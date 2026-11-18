@@ -17,7 +17,9 @@
 ## Supuestos tomados por las personas
 
 - S1 (entorno): PC de destino = Windows 11 build 26200, Intel Core 9 270H, RTX 5070 Laptop + Intel iGPU, 32 GB RAM; WSL2 Ubuntu con tmux 3.4 y Claude Code 2.1.327.
-- S2 (toolchain): el usuario instalará en Windows rustup + VS Build Tools 2022 (C++ + Windows SDK); se compila con cargo.exe invocado desde WSL.
+- S2 (toolchain, verificado 2026-11-18): Windows tiene rustc/cargo 1.100.0 (msvc), VS Build Tools 2022 17.14.37 con VC Tools + Windows SDK 10.0.26100, Node 26.13 y pnpm 11.1. cargo.exe se invoca por ruta completa (%USERPROFILE%\.cargo\bin) hasta reiniciar WSL. Compilación de prueba MSVC OK. El fallo de winget fue solo la actualización a 17.14.45 (irrelevante).
+- S9 (orquestador): el código del spike vive en el repo WSL (`spike/`) y se sincroniza a una carpeta de Windows para compilar con cargo.exe (evita rutas UNC en build scripts).
+- S10 (usuario): responder siempre en español.
 - S3 (brief): el 'suelo de latencia de ConPTY' es hipótesis; objetivo partido en <10 ms dentro de la app y ≤30 ms extremo a extremo. Finalistas del spike: Rust+GPUI+alacritty_terminal vs Tauri+xterm.js (WT como control); rutas PTY (a) ConPTY+tmux y (b) ayudante WSL por pipes.
 - S4 (PM): el PRD es agnóstico de stack salvo NFR; los NFR del brief son la puerta de decisión del spike. Marginales definidos por métrica.
 - S5 (PM): distribución solo personal, sin firma; usuario único.
@@ -40,5 +42,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-18
-- Resumen: análisis completo (docs/investigacion/stacks-*.md, docs/brief.md). Recomendación: Rust+GPUI. PRD en curso.
-- Siguiente paso: PRD → spike (cuando el toolchain esté instalado) → arquitectura
+- Resumen: análisis completo (docs/investigacion/stacks-*.md, docs/brief.md). Recomendación: Rust+GPUI. PRD hecho (docs/prd.md). Toolchain Windows verificado.
+- Siguiente paso: spike de rendimiento (toolchain listo) → arquitectura
