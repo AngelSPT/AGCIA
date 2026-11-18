@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/angel/PROYECTOS/agentic-framework/hooks/update-state.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
