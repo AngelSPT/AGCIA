@@ -67,3 +67,6 @@ Antes de cada medición con tmux conviene `wsl.exe -d Ubuntu -- tmux -L agm kill
   WT no expone latencia interna ni frames/p99: solo tiempo total de throughput medido con `date +%s%N` dentro de bash.
 - Concurrencia: hay otro Dev midiendo GPUI en la misma máquina; las mediciones sin coordinar se contaminan mutuamente (CPU/GPU/WSL).
   Repetir las críticas (RAM, idle) con la máquina en calma antes de decidir.
+- **Pasar listas (`-ArgList a,b,c`) desde WSL**: `powershell -File x.ps1 -ArgList a,b,c` entrega UNA sola cadena; usar `powershell -Command "& 'x.ps1' -ArgList 'a','b','c'"` (así entran como array). Con `-File` las apps arrancaban con los valores por defecto sin avisar.
+- `idle.ps1` (corregido 2026-11-18): la versión anterior daba siempre 0 % con árboles de varios procesos. `wt.ps1`: `Kill-Tmux` ya no falla cuando no hay servidor tmux (stderr de wsl.exe se trataba como error terminante).
+- NFR-7: `startup.ps1` **sin** `-KillTmux` con las sesiones tmux ya creadas; `spike-gpui --bench startup --terminals 10` reporta `all_content_from_cp_ms` (último terminal con contenido).

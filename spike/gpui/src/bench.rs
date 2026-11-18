@@ -139,6 +139,16 @@ pub fn run(scn: String, a: Arc<Args>, terms: Vec<Arc<TermShared>>, tree: Arc<Mut
             let internal = fc.duration_since(t_main).as_secs_f64() * 1000.;
             let rel = |o: Option<Instant>| o.map(|i| i.duration_since(t_main).as_secs_f64() * 1000.).unwrap_or(-1.);
             let (fb, fp) = (rel(*t.first_byte.lock().unwrap()), rel(*t.first_paint.lock().unwrap()));
+            // NFR-7: espera a que TODAS las terminales tengan contenido; la última marca el fin de la restauración
+            wait_until(Duration::from_secs(60), || terms.iter().all(|x| x.first_content.lock().unwrap().is_some()));
+            let all_fc: Vec<Instant> = terms.iter().filter_map(|x| *x.first_content.lock().unwrap()).collect();
+            let last_fc = all_fc.iter().copied().max().unwrap_or(fc);
+            let all_internal = last_fc.duration_since(t_main).as_secs_f64() * 1000.;
+            let per_term: Vec<f64> = all_fc.iter().map(|i| i.duration_since(t_main).as_secs_f64() * 1000.).collect();
+            #[cfg(windows)]
+            let all_from_cp = since_process_creation_ms() - last_fc.elapsed().as_secs_f64() * 1000.;
+            #[cfg(not(windows))]
+            let all_from_cp = all_internal;
             let relg = |o: Option<&Instant>| o.map(|i| i.duration_since(t_main).as_secs_f64() * 1000.).unwrap_or(-1.);
             let (tw, trn) = (relg(crate::T_WINDOW.get()), relg(crate::T_RENDER.get()));
             // desfase CreateProcess -> main(): ahora - instante de main - tiempo de proceso
@@ -163,7 +173,7 @@ pub fn run(scn: String, a: Arc<Args>, terms: Vec<Arc<TermShared>>, tree: Arc<Mut
                 a.terminals, a.cmd, kind, ok
             );
             let sv = a.variant.clone().or(if a.cmd == "claude" { Some("claude".to_string()) } else { None });
-            write_result(&a, "startup", sv.as_deref(), "ms", vec![from_cp], json!({"internal_ms": [internal], "window_created_ms": [tw], "first_render_start_ms": [trn], "cp_to_main_ms": [cp_to_main], "first_byte_ms": [fb], "first_paint_ms": [fp], "tree_list_ms": [tms], "tree_entries": tn, "tree_visible": tvis}), &notes);
+            write_result(&a, "startup", sv.as_deref(), "ms", vec![from_cp], json!({"internal_ms": [internal], "window_created_ms": [tw], "first_render_start_ms": [trn], "cp_to_main_ms": [cp_to_main], "first_byte_ms": [fb], "first_paint_ms": [fp], "tree_list_ms": [tms], "tree_entries": tn, "tree_visible": tvis, "all_content_from_cp_ms": [all_from_cp], "all_content_internal_ms": [all_internal], "terms_with_content": all_fc.len(), "per_term_content_internal_ms": per_term}), &notes);
             if tms >= 0. && a.cmd == "bash" && a.variant.is_none() {
                 let mut a2 = Args { ..clone_args(&a) };
                 a2.append = a.append;

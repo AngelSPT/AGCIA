@@ -1,0 +1,64 @@
+﻿{
+    "candidate":  "tauri",
+    "route":  "a",
+    "scenario":  "ram-10",
+    "unit":  "MB",
+    "samples":  [
+                    177.7109375,
+                    174.05859375,
+                    173.9296875,
+                    173.58984375,
+                    173.58984375
+                ],
+    "p50":  173.9296875,
+    "p95":  176.98046875,
+    "notes":  "samples = Private Working Set (MB) sumado de todo el arbol, 5 instantaneas tras 60 s de reposo. ws_mb = Working Set (cuenta paginas compartidas varias veces; Private WS es la cifra de referencia). vmmem/vmmemWSL = VM de WSL, compartida por todos los candidatos, aparte. ",
+    "terminals":  10,
+    "variant":  "claude-r1",
+    "private_ws_mb_p50":  173.9296875,
+    "ws_mb_p50":  998.703125,
+    "ws_mb_samples":  [
+                          999.10546875,
+                          998.4921875,
+                          999.04296875,
+                          998.703125,
+                          998.703125
+                      ],
+    "process_count":  57,
+    "by_process":  {
+                       "spike-tauri.exe":  {
+                                               "count":  1,
+                                               "ws_mb":  28.8,
+                                               "pws_mb":  5.2
+                                           },
+                       "msedgewebview2.exe":  {
+                                                  "count":  6,
+                                                  "ws_mb":  384,
+                                                  "pws_mb":  99.7
+                                              },
+                       "OpenConsole.exe":  {
+                                               "count":  10,
+                                               "ws_mb":  120.8,
+                                               "pws_mb":  16
+                                           },
+                       "wsl.exe":  {
+                                       "count":  20,
+                                       "ws_mb":  227.4,
+                                       "pws_mb":  26.6
+                                   },
+                       "wslhost.exe":  {
+                                           "count":  10,
+                                           "ws_mb":  132.6,
+                                           "pws_mb":  15
+                                       },
+                       "conhost.exe":  {
+                                           "count":  10,
+                                           "ws_mb":  105.5,
+                                           "pws_mb":  11
+                                       }
+                   },
+    "vmmem_mb":  {
+                     "vmmemWSL#38260":  9248.6
+                 },
+    "settle_seconds":  60
+}

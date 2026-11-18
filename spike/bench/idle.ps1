@@ -18,7 +18,15 @@ function Roots { if ($NewProcName) { return @(Get-Process -Name $NewProcName -Er
 $names = @($ExeNames); if ($Exe) { $names += [IO.Path]::GetFileName($Exe) }
 $cores = [Environment]::ProcessorCount
 $cpu = @{}   # pid -> último CPU s
-function Sample-Cpu($tree) { $d = 0.0; $cur = @{}; foreach ($p in $tree) { $c = [W32]::CpuSeconds([uint32]$p.ProcessId); if ($c -lt 0) { continue }; $cur[[int]$p.ProcessId] = $c; if ($cpu.ContainsKey([int]$p.ProcessId)) { $d += [math]::Max(0, $c - $cpu[[int]$p.ProcessId]) } else { $d += 0 } }
+function Sample-Cpu($tree) {
+  # Corregido: la versión anterior (`[math]::Max(0, $c - $cpu[[int]$p.ProcessId])`) devolvía siempre 0 con árboles de varios procesos
+  # (CPU en reposo = 0 % en los 4 candidatos, imposible). Ahora la diferencia se calcula con variables explícitas.
+  $d = 0.0; $cur = @{}
+  foreach ($p in $tree) {
+    $c = [W32]::CpuSeconds([uint32]$p.ProcessId); if ($c -lt 0) { continue }
+    $id = [int]$p.ProcessId; $cur[$id] = $c
+    if ($cpu.ContainsKey($id)) { $dd = [double]$c - [double]$cpu[$id]; if ($dd -gt 0) { $d += $dd } }
+  }
   foreach ($k in $cur.Keys) { $cpu[$k] = $cur[$k] }; return $d }
 $vm0 = @{}; foreach ($n in 'vmmem','vmmemWSL') { foreach ($p in Get-Process -Name $n -ErrorAction SilentlyContinue) { $vm0[$p.Id] = $p.TotalProcessorTime.TotalSeconds } }
 $tree = Get-Tree (Roots) $names; [void](Sample-Cpu $tree)

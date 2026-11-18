@@ -1,0 +1,54 @@
+﻿{
+    "candidate":  "gpui",
+    "route":  "b",
+    "scenario":  "ram-10",
+    "unit":  "MB",
+    "samples":  [
+                    29.328125,
+                    29.3046875,
+                    29.3046875,
+                    29.3046875,
+                    29.265625
+                ],
+    "p50":  29.3046875,
+    "p95":  29.3234375,
+    "notes":  "samples = Private Working Set (MB) sumado de todo el arbol, 5 instantaneas tras 60 s de reposo. ws_mb = Working Set (cuenta paginas compartidas varias veces; Private WS es la cifra de referencia). vmmem/vmmemWSL = VM de WSL, compartida por todos los candidatos, aparte. ",
+    "terminals":  10,
+    "variant":  "claude-r1",
+    "private_ws_mb_p50":  29.3046875,
+    "ws_mb_p50":  119.94921875,
+    "ws_mb_samples":  [
+                          119.97265625,
+                          119.94921875,
+                          119.94921875,
+                          119.94921875,
+                          119.94921875
+                      ],
+    "process_count":  6,
+    "by_process":  {
+                       "spike-gpui.exe":  {
+                                              "count":  1,
+                                              "ws_mb":  64.8,
+                                              "pws_mb":  22.6
+                                          },
+                       "wsl.exe":  {
+                                       "count":  2,
+                                       "ws_mb":  23.4,
+                                       "pws_mb":  3.3
+                                   },
+                       "conhost.exe":  {
+                                           "count":  2,
+                                           "ws_mb":  18.4,
+                                           "pws_mb":  1.9
+                                       },
+                       "wslhost.exe":  {
+                                           "count":  1,
+                                           "ws_mb":  13.3,
+                                           "pws_mb":  1.5
+                                       }
+                   },
+    "vmmem_mb":  {
+                     "vmmemWSL#38260":  9468.3
+                 },
+    "settle_seconds":  60
+}

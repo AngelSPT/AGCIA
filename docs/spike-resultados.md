@@ -1,6 +1,6 @@
 # Resultados del spike de rendimiento — PARCIAL
 
-> Estado: **pausado por el usuario el 2026-11-18** (≈ día 1 del timebox de 10 días); reanudado el mismo día para arranque, throughput y latencia a/b.
+> Estado: **pausado por el usuario el 2026-11-18** (≈ día 1 del timebox de 10 días); reanudado el mismo día para arranque, throughput y latencia a/b, y de nuevo para RAM, CPU en reposo, NFR-7 y la línea base de Windows Terminal.
 > Datos brutos: `spike/bench/results/*.json`. Método y convenciones: `spike/README.md`.
 > PC: Windows 11 build 26200, Core 9 270H, RTX 5070 Laptop, 32 GB; WSL2 Ubuntu 24.04, tmux 3.4, Claude Code 2.1.327.
 > Todas las cifras: build release, p50 / p95 en ms, n = 10 (arranque, árbol), 200 (latencia; 600 por ruta en `claude` a/b) o 5–10 (throughput, ver §2).
@@ -12,7 +12,7 @@
 | `agm-helper` (Linux, PTYs nativas, protocolo binario por stdio; `spike/helper/PROTOCOL.md`) | Funciona; instalado en `~/.local/bin/agm-helper` |
 | F1 `spike-gpui` (GPUI + alacritty_terminal, rutas a y b, árbol, 6 terminales) | Compila en Windows y renderiza `claude`. **Punto de control superado** |
 | F2 `spike-tauri` (Tauri v2 + xterm.js WebGL, ruta a) | Compila y funciona; benchmarks parciales |
-| `spike/bench/*.ps1` (startup, ram, idle, wt) | Escritos; **sin ejecutar** RAM/idle/WT. `run-tauri.ps1` funciona (latencia ejecutada) |
+| `spike/bench/*.ps1` (startup, ram, idle, wt) | Ejecutados todos (RAM, idle, startup y throughput de WT, NFR-7). Dos correcciones en esta sesión, ver §2 "Notas de método" de RAM e idle |
 | `NOTAS.md` de gpui y tauri | **No escritas** |
 
 ## 2. Resultados medidos
@@ -109,6 +109,79 @@ Lectura:
 - **La ruta b es ≈ 36 % más rápida en `cat` sin tmux (1,24 vs 1,94 s) y ≈ 15 % en `seq`**, porque evita ConPTY/conhost en el camino de datos; con tmux la ventaja desaparece (tmux es el cuello de botella).
 - NFR-5 (≥ 60 fps y p99 de frame < 16,7 ms): fps pasa de sobra en todo; el p99 por repetición (mediana) pasa en todos salvo `cat` sin tmux en la ruta a (17,6 ms: marginal por ≈ 1 ms; el p95 de los p99 de la ruta b sin tmux también roza 18,6 ms). Tauri `seq` sin tmux falla el p99 (33 ms, 75 ms en p95). Falta comparar con Windows Terminal y comprobar artefactos visualmente.
 
+### RAM con `claude` (medido 2026-11-18)
+
+`ram.ps1`: suma de **Private Working Set** del árbol de procesos de la app (con `-Exe`; incluye `wsl.exe`, `conhost`, `OpenConsole`, `wslhost` y, en Tauri, los `msedgewebview2` propios), mediana de 5 instantáneas tras 60 s de reposo; **3 repeticiones por caso** (app lanzada de cero, tmux y helper muertos antes de cada una) y la tabla da la mediana de las 3. Terminales: N sesiones tmux con `claude` real (no bash). Windows Terminal: `wt.ps1 -Scenario ram` (ventana maximizada, N paneles con `wsl.exe` → tmux → `claude`). Cada celda: MB (rango de las 3 repeticiones).
+
+| Candidato | 6 terminales | 10 terminales | Procesos (10 term.) | NFR-4 (10 term.: < 150 MB, ≤ 250) |
+|---|---|---|---|---|
+| GPUI a (ConPTY) | **64,9** (64,7–169,9) | **93,8** (93,8–93,8) | 51 | **Pasa** |
+| GPUI b (helper) | **28,5** (28,1–28,6) | **29,4** (29,3–29,4) | 6 | Pasa (con la salvedad de abajo) |
+| Tauri a (ConPTY) | **141,3** (139,2–142,4) | **180,6** (173,9–180,9) | 57 | **Marginal** (150–250) |
+| Windows Terminal (control) | 57,6 (57,4–57,7) | 83,5 (83,0–83,6) | 26 | (referencia) |
+
+Working Set (suma que cuenta páginas compartidas varias veces; **no** es la cifra del NFR): GPUI a 417 / 653 MB, GPUI b 119 / 120, Tauri 755 / 1011, WT 290 / 419 (6 / 10 terminales).
+
+Notas de método y lectura:
+- **GPUI ruta a**: la repetición 1 con 6 terminales dio 169,9 MB (WS 683 MB, 32 procesos) frente a 64,7 y 64,9 en las otras dos; es un valor atípico (no reproducido, causa no identificada, quizá procesos `wsl.exe`/`conhost` aún sin asentarse tras un arranque en frío del sistema); la mediana lo descarta, pero se conserva en el JSON.
+- **GPUI ruta b no es comparable "uno a uno" con el resto**: en la ruta b el árbol de Windows son solo la app y 2 `wsl.exe` (6 procesos); las PTY las posee `agm-helper` **dentro de WSL** (en la VM), y eso no entra en el Private WS de Windows. Cuesta algo de RAM Linux (helper + tmux + `claude`, esto último común a todos) que aquí no se ve. Para comparar justamente falta medir el RSS del helper en WSL (no hecho; es un binario Rust pequeño, previsiblemente unos pocos MB). Con ConPTY (ruta a, Tauri, WT) cada panel arrastra su `wsl.exe` + `conhost` + `OpenConsole` + `wslhost` (≈ 5 procesos, ≈ 7 MB de Private WS por panel), y eso es la mayor parte del Private WS de GPUI a (la propia `spike-gpui.exe` pesa ≈ 19 MB).
+- Tauri se queda en la banda marginal por los `msedgewebview2` (el 10 terminales ya son 57 procesos); Windows Terminal, con 10 paneles, también ronda los 84 MB, así que un terminal "normal" ya cuesta más de la mitad del presupuesto de NFR-4.
+- `vmmem`/`vmmemWSL` (VM de WSL) quedó entre 5,9 y 9,7 GB en todas las mediciones, pero **no es utilizable para comparar candidatos**: contiene también las sesiones Claude Code del propio usuario, el agente que ejecuta este spike y la caché de archivos. Se reporta en los JSON (`vmmem_mb`) solo como dato.
+- Primer intento invalidado: el primer lote se lanzó con `powershell -File ... -ArgList a,b,c`, que **pasa la lista como una sola cadena**; la app arrancó con valores por defecto (6 terminales con `bash`, ruta a) y por eso salían cifras idénticas (60 MB) en ruta a y b. Se descartó y se repitió llamando a los scripts con `-Command` (las listas entran como array). Los resultados de arriba son del lote bueno (comprobado: la ruta b ya muestra 6 procesos, y `claude` corriendo en las sesiones).
+
+### CPU en reposo (medido 2026-11-18)
+
+`idle.ps1`: 5 min tras 30 s de asentamiento (60 s en WT), 6 sesiones tmux con `claude` sin tocar. Tiempo de CPU kernel + usuario (`GetProcessTimes`) de todo el árbol, 1 muestra/s. **1 repetición por candidato** (5 min cada una; no se repitió por tiempo). "% de un núcleo" = 100 % es un núcleo lógico entero; "% del sistema" = sobre los 20 núcleos lógicos. p95 = percentil 95 de las ventanas de 10 s (30 por medición).
+
+| Candidato | % de un núcleo (media) | p95 de ventanas de 10 s | % del sistema | NFR-6 (< 1 %, ≤ 3) |
+|---|---|---|---|---|
+| GPUI a (ConPTY) | **0,75** | 1,50 | 0,038 | **Pasa**, pero al borde |
+| GPUI b (helper) | **0,90** | 1,98 | 0,045 | **Pasa**, pero al borde |
+| Tauri a (ConPTY) | **0,23** | 0,61 | 0,011 | Pasa |
+| Windows Terminal (control) | 0,04 | 0,09 | 0,002 | (referencia) |
+
+- El NFR-6 es ambiguo respecto a la base del porcentaje (brief: "< 1 %"). Como % **del sistema** todos pasan por dos órdenes de magnitud (< 0,05 %); como % de **un núcleo** GPUI queda a 0,75–0,90 %, es decir, pasa de poco y con ventanas de 10 s que superan el 1 % (p95 1,5–2,0 %).
+- GPUI gasta ≈ 3–4× más CPU que Tauri y ≈ 20× más que WT en reposo. Hipótesis (**no verificada**): repinta de forma continua (parpadeo del cursor o pacer de frames sin dormirse) en lugar de dormir hasta el siguiente evento. Es arreglable en un producto real, pero hoy es el punto flojo de GPUI frente a Tauri.
+- No se midió GPU ni *wakeups* (PresentMon/xperf no instalados). La CPU de `vmmemWSL` salió 0 en los JSON: el contador (`TotalProcessorTime`) no es legible para ese proceso desde esta sesión, así que **no es una medida válida** de lo que consume WSL.
+- **Corrección de `idle.ps1`** (obligada): la primera ejecución dio 0,000 % en los 4 candidatos, imposible (el árbol tiene 6–37 procesos y la propia `spike-gpui.exe` acumulaba CPU). La función `Sample-Cpu` devolvía siempre 0 con árboles de varios procesos (cálculo `[math]::Max(0, $c - $cpu[[int]$p.ProcessId])`; no se llegó a aislar exactamente por qué, ya que con un solo proceso funcionaba). Se reescribió con variables explícitas y se comprobó en un proceso de prueba (98 % con un bucle ocupado) y con los candidatos. Las cifras de arriba son de la versión corregida; los JSON con 0 se descartaron.
+
+### Restauración, NFR-7 (10 terminales `claude`; medido 2026-11-18)
+
+Método: se crean 10 sesiones tmux (`-L agm`) con `claude` real lanzando la app con `--terminals 10 --cmd claude` 25 s y cerrándola (las sesiones sobreviven en el servidor tmux, comprobado: `list-sessions` = 10 antes y después); luego `startup.ps1` lanza la app **10 veces + 1 "fría"** (frío = solo 5 s sin el candidato aquí, sin vaciar caché) **sin matar tmux**, de modo que `new -A` **reengancha** las 10 sesiones vivas. Para poder medirlo se amplió el escenario `startup` de `spike-gpui` (`bench.rs`): además del terminal 0, espera a que **las 10 terminales** tengan contenido y reporta el instante del **último** (`all_content_from_cp_ms`, desde `CreateProcess`). "Contenido" = primer frame que contiene algún carácter no vacío en esa terminal (aquí, la pantalla de `claude` repintada por tmux al reenganchar). p50 / p95 en ms:
+
+| Ruta | Ventana externa (i) | Primer frame UI | **Último de 10 terminales con contenido (NFR-7)** | Externo (JSON escrito) |
+|---|---|---|---|---|
+| GPUI a (ConPTY) | 314,9 / 561 | 549 / 575 | **676 / 696 ms** | 695 / 717 |
+| GPUI b (helper) | 312,2 / 333 | 291 / 315 | **333 / 358 ms** | 344 / 368 |
+
+- **NFR-7 (< 2 s): pasa con holgura en las dos rutas** (0,68 s y 0,33 s). La ruta b reenganchando 10 sesiones tarda lo mismo que con 6 (≈ 0,34 s); la ruta a paga ≈ 0,12 s más por las 10 `ConPTY` creadas de forma síncrona.
+- Límites: "prompt visible" se aproxima como "primer carácter no vacío"; tras reenganchar, tmux repinta la pantalla guardada de `claude`, así que con sesiones vivas coincide con el contenido real, pero no se mide el prompt interactivo como tal. No cubre la restauración con **sesiones muertas** (arranque en frío de 10 `claude`, ≈ 2,7 s solo para el primero con 6 terminales, medición previa) ni la persistencia entre reinicios de la máquina. No se comparó con Tauri (no está implementado en su bench).
+
+### Línea base de Windows Terminal (medido 2026-11-18)
+
+`wt.ps1` (ventana nueva con nombre, solo se cierra el `WindowsTerminal.exe` lanzado por el script).
+
+**Arranque** (1 panel con `wsl.exe` + bash, sin tmux; `wt.exe` → ventana visible que responde, y "listo" = el shell dentro del panel escribe un marcador; 1 frío + 10 templados, p50 / p95 ms):
+
+| Candidato | Ventana externa | Primer dato del shell |
+|---|---|---|
+| Windows Terminal | **478 / 506** (frío 582) | 448 / 483 (frío 541) |
+| GPUI a / b (sesiones nuevas, 6 term., ver Arranque) | 313 / 464, 320 / 338 | 346 / 355, 328 / 378 (primer byte) |
+| Tauri a | 136 / 206 (ventana vacía) | 838 / 1098 (primer frame, interno) |
+
+WT no es más rápido que GPUI en arranque: cuesta ≈ 480 ms hasta una ventana útil, más que la ruta b de GPUI (≈ 320 ms) y por encima del NFR-1 (< 300 ms, ≤ 500) en el límite marginal. Es una referencia razonable de lo que el usuario acepta hoy. (Los dos métodos no son idénticos: WT es 1 panel y mide el marcador del shell; las apps GPUI abren 6 terminales.)
+
+**Throughput** (mismo guion del banco: `cat` de 100 MiB y `seq 1 5000000` con `date +%s%N` dentro de bash, n = 10; tiempo total, p50 / p95; WT no expone fps ni p99 de frame; fichero de `cat` = texto repetido de `yes`, distinto del base64 aleatorio de GPUI y del de Tauri, mismo tamaño):
+
+| Caso | Windows Terminal | GPUI a | GPUI b | Tauri a |
+|---|---|---|---|---|
+| `cat` 100 MB sin tmux | 1,64 / 1,68 s (≈ 61 MiB/s) | 1,94 / 2,28 | **1,24 / 1,43** | 5,17 / 6,09 |
+| `cat` 100 MB con tmux | 7,53 / 7,87 s | 6,43 / 6,81 | 6,43 / 6,59 | 20,97 / 22,45 |
+| `seq` sin tmux | 1,63 / 1,70 s | 1,73 / 1,92 | **1,48 / 1,55** | 2,63 / 2,82 |
+| `seq` con tmux | 3,15 / 3,32 s | 3,23 / 3,36 | 3,12 / 3,22 | 3,40 / 3,51 |
+
+- Sin tmux, **GPUI b es ≈ 25 % más rápido que WT** en `cat` y ≈ 9 % en `seq`; GPUI a es ≈ 18 % más lento en `cat` y ≈ 6 % en `seq`; **Tauri es ≈ 3,1× más lento que WT en `cat`** y ≈ 1,6× en `seq`. Con tmux, el suelo (≈ 6,4 s por 100 MB) lo pone tmux y GPUI queda ≈ 15 % por debajo de WT (WT 7,5 s). NFR-5 "MB/s frente a Windows Terminal": GPUI a/b están en paridad o mejor, Tauri no.
+
 ### Checklist del TUI de Claude (GPUI, autotest automático por inyección)
 
 Color verdadero, ratón SGR, bracketed paste, focus events, Shift+Enter → `ESC CR`, Backspace → DEL, UTF-8 de doble ancho y DEC 2026: ✅ en ambas rutas, con y sin tmux. Pantalla alternativa: ✅ sin tmux, ❌ con tmux (probablemente el autotest no ve el alt-screen interno porque tmux redibuja; **por verificar**, no concluir que sea un fallo). Sin verificar a ojo: restos/parpadeo de `claude`, IME, redimensionado y cierre sin cuelgues.
@@ -117,8 +190,8 @@ Color verdadero, ratón SGR, bracketed paste, focus events, Shift+Enter → `ESC
 
 1. ~~Unificar los puntos t1/t2 de latencia entre GPUI y Tauri y repetir las dos.~~ **Hecho (2026-11-18)**: t1 en el `read()` de Rust, t2r/t2p; ver §2. Incluye la ruta b de GPUI en bash.
 2. ~~GPUI: separar el arranque de la ventana del arranque de WSL; throughput (`cat`, `seq`) en las rutas a y b.~~ **Hecho (2026-11-18)**: arranque en cuatro marcas y throughput a/b frente a Tauri (completado `seq` de Tauri); además la latencia a/b en `claude` con n = 600: la ventaja de b es ruido. Ver §2.
-3. RAM (6 y 10 terminales con `claude`) e idle 5 min con `bench/ram.ps1` e `idle.ps1` para GPUI, Tauri y Windows Terminal.
-4. Línea base de Windows Terminal (startup, RAM, throughput).
+3. ~~RAM (6 y 10 terminales con `claude`) e idle 5 min con `bench/ram.ps1` e `idle.ps1` para GPUI, Tauri y Windows Terminal.~~ **Hecho (2026-11-18)**: RAM con 3 repeticiones por caso (mediana), idle 5 min (1 repetición), y NFR-7 con 10 terminales reenganchando sesiones vivas (GPUI a y b); ver §2. Se corrigieron `idle.ps1` y `wt.ps1` (y se amplió el escenario `startup` de `spike-gpui`).
+4. ~~Línea base de Windows Terminal (startup, RAM, throughput).~~ **Hecho (2026-11-18)**: arranque, RAM (6/10), idle y throughput de WT; ver §2.
 5. Árbol de archivos vía helper (inotify/`ignore` dentro de WSL).
 6. Verificación visual de `claude` (restos/parpadeo) en las dos apps; investigar alt-screen con tmux.
 7. ~~Arreglar `spike/bench/run-tauri.ps1`~~ **Hecho**: no tenía error de sintaxis (verificado con el parser de PowerShell) y se ejecutó entero para la latencia. Pendiente: escribir `spike/gpui/NOTAS.md` y `spike/tauri/NOTAS.md`.
@@ -131,3 +204,8 @@ Color verdadero, ratón SGR, bracketed paste, focus events, Shift+Enter → `ESC
 - **La ruta b (ayudante) no mejora la latencia**: repetida con n = 600 por ruta en `claude`, a y b empatan (+2 % p50, −3 % p95, no significativo). Tampoco el arranque ni el throughput con tmux (el cuello es tmux). Sí ayuda en `cat` masivo sin tmux (−36 %) y a abrir la ventana ≈ 100 ms antes (ConPTY síncrono en el hilo de UI). Por el criterio del brief §5 (iii), el ayudante-dueño-de-PTYs queda en v2 por latencia; su caso queda en el árbol de archivos (leer por `\\wsl.localhost` tarda 4 s) y en el throughput, no en la latencia.
 - **Arranque: GPUI queda marginal, no pasa**: primer frame de UI ≈ 320 ms (ruta b) a 450 ms (ruta a) desde `CreateProcess`, frente a < 300 ms de NFR-1; de ellos ≈ 290 ms son el arranque de GPUI/DirectX antes de renderizar. Tauri queda en ≈ 840 ms (falla). El resto del "arranque" anterior (1,1–1,4 s) era WSL+tmux+bash y no cuenta para NFR-1, aunque sí para la sensación de "sesión lista" (≈ 0,45–0,6 s tras el primer frame).
 - Throughput: GPUI es 2,7–4× más rápido que Tauri y pasa NFR-5 en fps; `cat` sin tmux en la ruta a roza el límite de p99 (17,6 ms vs 16,7). La salida masiva con tmux (≈ 6,4 s por 100 MB, ×3–5) y la lectura del árbol por `\\wsl.localhost` (4 s) son los dos cuellos de botella claros, y ambos dependen de WSL, no de la app.
+- **RAM (NFR-4, 10 terminales con `claude`)**: GPUI a 94 MB (**pasa**, < 150), GPUI b 29 MB (pasa, pero sin contar el helper dentro de WSL), Tauri 181 MB (**marginal**, 150–250); Windows Terminal, de control, 84 MB. Tauri ya no cumple el objetivo, GPUI sí, y el coste de GPUI a es casi todo `wsl.exe`/`conhost`/`OpenConsole` por panel, no la app.
+- **CPU en reposo (NFR-6)**: pasa en los cuatro (GPUI 0,75–0,90 % de un núcleo; Tauri 0,23 %; WT 0,04 %; todos < 0,05 % del sistema), pero GPUI queda **a menos de 0,25 puntos del límite de 1 %** y es el peor de los cuatro (hipótesis sin verificar: repintado continuo). Una sola repetición; si pasa a decidir, repetirla y medir GPU/*wakeups*.
+- **Restauración (NFR-7)**: pasa con mucha holgura (ruta a 0,68 s, ruta b 0,33 s con 10 terminales `claude` reenganchadas).
+- **Windows Terminal como referencia**: arranque ≈ 480 ms, 84 MB con 10 paneles, 0,04 % de CPU, 1,6 s por 100 MB sin tmux. GPUI b lo supera en arranque (≈ 320 ms) y throughput sin tmux (-25 %), pero gasta ≈ 20× más CPU en reposo; Tauri queda por detrás en todo salvo CPU en reposo.
+- Balance actualizado: con los NFR medidos hasta ahora **GPUI pasa NFR-4, 6 y 7 y queda marginal en NFR-1; Tauri falla NFR-1 y NFR-5 y es marginal en NFR-4**. La ruta b sigue sin justificarse por latencia; su ventaja (arranque y throughput sin tmux) y su coste (RAM Linux no medida) quedan por pesar en la decisión final (§3, punto 8).

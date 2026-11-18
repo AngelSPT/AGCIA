@@ -1,0 +1,55 @@
+﻿{
+    "candidate":  "wt",
+    "route":  "a",
+    "scenario":  "startup",
+    "unit":  "ms",
+    "samples":  [
+                    485.7867,
+                    475.96320000000003,
+                    479.7624,
+                    463.1136,
+                    479.44750000000005,
+                    475.6657,
+                    496.64430000000004,
+                    513.98980000000006,
+                    457.5196,
+                    472.5984
+                ],
+    "p50":  477.70535000000007,
+    "p95":  506.18432500000006,
+    "notes":  "samples = 10 arranques templados, tiempo externo CreateProcess -\u003e ventana visible que responde (Stopwatch). Frio = 1 arranque aparte tras 30 s sin el candidato, sin vaciar la cache de ficheros (sin admin ni reinicio). wt.exe -w spike con un panel wsl.exe bash. ready = el shell dentro del panel escribe un marcador (equivalente al primer dato de terminal en las apps).",
+    "variant":  "bash-notmux",
+    "cold":  {
+                 "window_ms":  582.1094,
+                 "ready_ms":  540.596,
+                 "internal_ms":  {
+
+                                 }
+             },
+    "warm_ready_ms":  [
+                          465.6764,
+                          445.68980000000005,
+                          448.3801,
+                          446.3197,
+                          448.4017,
+                          458.8686,
+                          464.21270000000004,
+                          482.7352,
+                          443.8021,
+                          441.2914
+                      ],
+    "warm_ready_p50":  448.3909,
+    "warm_ready_p95":  475.05874,
+    "internal_first_frame_ms":  [
+
+                                ],
+    "internal_first_frame_p50":  null,
+    "internal_first_frame_p95":  null,
+    "internal_first_term_data_ms":  [
+
+                                    ],
+    "internal_first_term_data_p50":  null,
+    "internal_tree_ready_p50":  null,
+    "internal_tree_walk_p50":  null,
+    "internal_js_main_start_p50":  null
+}

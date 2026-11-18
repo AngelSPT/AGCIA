@@ -19,7 +19,7 @@ param([Parameter(Mandatory)][ValidateSet('startup','ram','idle','throughput')][s
 $wt = 'wt.exe'; $dir = '/home/angel/PROYECTOS/gestor-multiproyecto'
 $conf = "$dir/spike/tmux/agm.conf"; $claude = '/home/angel/.local/bin/claude'
 $marker = '/mnt/c/Users/angel/dev/gm-spike/bench/wt-ready.marker'; $markerWin = 'C:\Users\angel\dev\gm-spike\bench\wt-ready.marker'
-function Kill-Tmux { & wsl.exe -d Ubuntu -- tmux -L agm-wt kill-server 2>$null | Out-Null }
+function Kill-Tmux { $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; & wsl.exe -d Ubuntu -- tmux -L agm-wt kill-server 2>&1 | Out-Null; $ErrorActionPreference = $ea }   # sin servidor tmux, wsl.exe escribe en stderr: con 'Stop' era un error terminante
 
 # panel: orden de línea de comandos para wsl.exe
 function Pane-Cmd([int]$n, [string]$cmd, [bool]$tmux) {

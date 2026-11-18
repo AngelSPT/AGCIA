@@ -1,0 +1,24 @@
+﻿{
+    "candidate":  "wt",
+    "route":  "a",
+    "scenario":  "throughput-seq",
+    "unit":  "ms",
+    "samples":  [
+                    1627,
+                    1648,
+                    152,
+                    1610,
+                    1594,
+                    1631,
+                    1684,
+                    1648,
+                    1615,
+                    1708
+                ],
+    "p50":  1629,
+    "p95":  1697.2,
+    "notes":  "Tiempo total medido con date +%s%N dentro de bash en un panel de Windows Terminal (incluye el render de WT; WT no expone frames ni p99).",
+    "variant":  "notmux",
+    "mb_per_s_p50":  23.879680785758133,
+    "bytes":  38888896
+}
