@@ -115,26 +115,51 @@ const marks: Record<string, number> = {};
 let firstDataCb: (() => void) | null = null;
 function onFirstData(_t: T) { if (!marks.first_term_data) { marks.first_term_data = now(); firstDataCb?.(); } }
 
+// Calibración de relojes JS (performance.now) <-> Rust (Instant desde START): offset = rust - js, con el RTT mínimo de N round-trips de invoke.
+async function calibrate(n = 50) {
+  for (let i = 0; i < 5; i++) await invoke<number>("elapsed_ms"); // calentamiento
+  let best = { rtt: Infinity, off: 0 }; const rtts: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = now(); const r = await invoke<number>("elapsed_ms"); const b = now();
+    rtts.push(b - a); if (b - a < best.rtt) best = { rtt: b - a, off: r - (a + b) / 2 };
+  }
+  return { off: best.off, rttMin: best.rtt, rttP50: pctl(rtts, 50) };
+}
+
 async function benchLatency(t: T) {
   const N = 200, WARM = 10;
   await t.waitQuiet(cfg.cmd === "claude" ? 2500 : 600, 45000);
   t.term.focus();
-  const tot: number[] = [], a: number[] = [], b: number[] = [];
+  const cal0 = await calibrate();
+  const tot: number[] = [], t0t1: number[] = [], t1t2r: number[] = [], t2rt2p: number[] = [], ipc: number[] = [], parsed: number[] = [], t1t2p: number[] = [];
+  let lost = 0;
   for (let i = 0; i < N + WARM; i++) {
-    let t1 = 0; let resolveEcho!: () => void; const echo = new Promise<void>((r) => (resolveEcho = r));
-    t.tap = (bytes, tt) => { if (!t1 && bytes.includes(120 /* 'x' */)) { t1 = tt; t.tap = null; resolveEcho(); } };
+    let tArr = 0; let resolveEcho!: () => void; const echo = new Promise<void>((r) => (resolveEcho = r));
+    t.tap = (bytes, tt) => { if (!tArr && bytes.includes(120 /* 'x' */)) { tArr = tt; t.tap = null; resolveEcho(); } };
+    await invoke("probe_arm");
     // Inyección en el manejador de teclado JS: t0 = entrada de la tecla en la app.
     const t0 = now(); sendInput(t, "x");
     await echo;
-    // t2: siguiente rAF tras terminar de escribir en xterm el chunk que contiene el eco
-    await new Promise<void>((r) => t.term.write("", () => r())); // cola de escritura de xterm vacía ⇒ eco ya parseado
-    await raf(); const t2 = now(); // now() dentro del callback rAF (el timestamp del frame es el inicio del vsync, anterior)
-    if (i >= WARM) { tot.push(t2 - t0); a.push(t1 - t0); b.push(t2 - t1); }
+    // cola de escritura de xterm vacía ⇒ eco ya parseado
+    await new Promise<void>((r) => t.term.write("", () => r())); const tPar = now();
+    // t2r: primer rAF tras parsear (el rAF de render de xterm se encoló antes, así que corre antes que este)
+    await raf(); const t2r = now();
+    // t2p: un rAF más (inicio del frame siguiente, aprox. de Present)
+    await raf(); const t2p = now();
+    const r1 = await invoke<number | null>("probe_t1"); // fuera de la zona medida
+    if (r1 !== null && i >= WARM) {
+      const t1 = r1 - cal0.off; // t1 de Rust llevado al reloj JS
+      tot.push(t2p - t0); t0t1.push(t1 - t0); t1t2r.push(t2r - t1); t2rt2p.push(t2p - t2r);
+      ipc.push(tArr - t1); parsed.push(tPar - t1); t1t2p.push(t2p - t1);
+    } else if (r1 === null) lost++;
     await sleep(20); sendInput(t, "\x7f"); await t.waitQuiet(i % 5 === 0 ? 150 : 80, 5000);
   }
+  const cal1 = await calibrate();
+  const stats = (k: string, v: number[]) => ({ [`${k}_ms`]: v, [`${k}_p50`]: pctl(v, 50), [`${k}_p95`]: pctl(v, 95) });
   await finish(`tauri-a-latency-${variantOf()}.json`, "latency", "ms", tot,
-    "t0=tecla inyectada en manejador JS; t1=eco llegado al frontend (onmessage del Channel); t2=primer rAF tras vaciarse la cola de escritura de xterm (aprox. del Present: el rAF de xterm WebGL ya se encolo antes). Excluye entrada SO y compositor. 10 calentamientos descartados.",
-    { t0_t1: a, t1_t2: b, p50_t0_t1: pctl(a, 50), p95_t0_t1: pctl(a, 95), p50_t1_t2: pctl(b, 50), p95_t1_t2: pctl(b, 95), variant: variantOf() });
+    "Definicion comun GPUI/Tauri. t0=tecla inyectada en el manejador JS (performance.now). t1=el read() del proceso Rust (portable-pty/ConPTY) devuelve el trozo que contiene el eco, antes de enviarlo por IPC; tomado con Instant en Rust y llevado al reloj JS con el offset calibrado (min RTT de 50 invoke antes de medir; verificado con otra calibracion al final). t2r=primer callback rAF tras vaciarse la cola de escritura de xterm (ya renderizado el eco en ese frame). t2p=un rAF mas (inicio del frame siguiente, aprox. de Present). NO incluye entrada SO, GPU real ni compositor. samples=t2p-t0. Tramos t0_t1,t1_t2r,t2r_t2p; subtramos t1_arrive (t1->llegada al frontend por IPC) y t1_parsed (t1->eco parseado por xterm). El error del offset (±RTT/2) afecta a t0_t1 y t1_t2r (signo opuesto) pero no al total ni a t2r_t2p. 10 calentamientos descartados.",
+    { ...stats("t0_t1", t0t1), ...stats("t1_t2r", t1t2r), ...stats("t2r_t2p", t2rt2p), ...stats("t1_t2p", t1t2p), ...stats("t1_arrive", ipc), ...stats("t1_parsed", parsed),
+      clock_cal: { start: cal0, end: cal1, drift_ms: cal1.off - cal0.off, err_bound_ms: cal0.rttMin / 2 }, lost, variant: variantOf() });
 }
 
 async function main() {

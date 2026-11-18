@@ -21,6 +21,11 @@ const CLAUDE: &str = "/home/angel/.local/bin/claude";
 const TREE_ROOT: &str =
     r"\\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\spike\fixtures\big";
 const BATCH_MS: u64 = 4;
+
+// Sonda de latencia: el lector toma t1 en cuanto read() devuelve el trozo que contiene el eco ('x').
+static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+static PROBE_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PROBE_T1: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX); // f64 ms desde START (bits)
 const UNACKED_LIMIT: usize = 4 << 20;
 const BUF_LIMIT: usize = 2 << 20;
 
@@ -94,6 +99,21 @@ fn elapsed_ms(s: State<AppState>) -> f64 {
     s.t0.elapsed().as_secs_f64() * 1000.0
 }
 
+/// Arma la sonda (antes de inyectar la tecla).
+#[tauri::command]
+fn probe_arm() {
+    use std::sync::atomic::Ordering::SeqCst;
+    PROBE_T1.store(u64::MAX, SeqCst);
+    PROBE_ARMED.store(true, SeqCst);
+}
+
+/// t1 en ms desde START (mismo origen que elapsed_ms), o None si no se vio el eco.
+#[tauri::command]
+fn probe_t1() -> Option<f64> {
+    let b = PROBE_T1.load(std::sync::atomic::Ordering::SeqCst);
+    if b == u64::MAX { None } else { Some(f64::from_bits(b)) }
+}
+
 #[derive(Serialize)]
 struct TreeResult {
     // [nombre, profundidad, es_dir] aplanado en orden DFS
@@ -164,6 +184,15 @@ fn spawn_term(
             match reader.read(&mut tmp) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    // t1: read() acaba de devolver (antes de bloquear, copiar o enviar por IPC)
+                    let t_read = START.get().map(|s| s.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
+                    {
+                        use std::sync::atomic::Ordering::SeqCst;
+                        if PROBE_ARMED.load(SeqCst) && tmp[..n].contains(&b'x') {
+                            PROBE_T1.store(t_read.to_bits(), SeqCst);
+                            PROBE_ARMED.store(false, SeqCst);
+                        }
+                    }
                     let (m, cv) = &*l1;
                     let mut g = m.lock().unwrap();
                     while g.buf.len() > BUF_LIMIT && !g.closed {
@@ -293,11 +322,12 @@ fn bench_finish(
 
 fn main() {
     let cfg = parse_args();
-    let state = AppState { terms: Mutex::new(HashMap::new()), cfg, t0: Instant::now() };
+    let t0 = *START.get_or_init(Instant::now);
+    let state = AppState { terms: Mutex::new(HashMap::new()), cfg, t0 };
     tauri::Builder::default()
         .manage(state)
         .invoke_handler(tauri::generate_handler![
-            get_config, elapsed_ms, list_tree, spawn_term, write_term, ack_term, resize_term,
+            get_config, elapsed_ms, probe_arm, probe_t1, list_tree, spawn_term, write_term, ack_term, resize_term,
             bench_finish
         ])
         .on_window_event(|w, ev| {

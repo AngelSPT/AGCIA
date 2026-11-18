@@ -45,4 +45,4 @@
 
 - Fecha: 2026-11-18
 - Resumen: análisis, brief y PRD hechos. Spike ≈ día 1: helper, app GPUI (rutas a/b) y app Tauri construidas y funcionando; GPUI supera el punto de control (renderiza claude). Medidas parciales de latencia, arranque, árbol y throughput en docs/spike-resultados.md. Pausado por el usuario; todos los procesos del spike detenidos (tmux -L agm cerrado).
-- Siguiente paso: reanudar el spike con la lista "Pendiente para reanudar" de docs/spike-resultados.md §3 (lo primero: unificar t1/t2 de latencia entre GPUI y Tauri). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike (ahí siguen los target/ compilados, ~2,6 GB).
+- Siguiente paso: reanudar el spike con la lista "Pendiente para reanudar" de docs/spike-resultados.md §3 (el punto 1, unificar t1/t2 de latencia, ya está hecho: ver §2; lo siguiente es el punto 2). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike (ahí siguen los target/ compilados, ~2,6 GB).

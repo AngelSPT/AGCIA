@@ -12,22 +12,43 @@
 | `agm-helper` (Linux, PTYs nativas, protocolo binario por stdio; `spike/helper/PROTOCOL.md`) | Funciona; instalado en `~/.local/bin/agm-helper` |
 | F1 `spike-gpui` (GPUI + alacritty_terminal, rutas a y b, árbol, 6 terminales) | Compila en Windows y renderiza `claude`. **Punto de control superado** |
 | F2 `spike-tauri` (Tauri v2 + xterm.js WebGL, ruta a) | Compila y funciona; benchmarks parciales |
-| `spike/bench/*.ps1` (startup, ram, idle, wt) | Escritos; **sin ejecutar** RAM/idle/WT. `run-tauri.ps1` quedó a medio editar (posible error de sintaxis) |
+| `spike/bench/*.ps1` (startup, ram, idle, wt) | Escritos; **sin ejecutar** RAM/idle/WT. `run-tauri.ps1` funciona (latencia ejecutada) |
 | `NOTAS.md` de gpui y tauri | **No escritas** |
 
 ## 2. Resultados medidos
 
-### Latencia interna (tecla inyectada en el manejador de la app → eco → frame)
+### Latencia interna (definición unificada, medida 2026-11-18)
 
-| Candidato / ruta | bash sin tmux | bash + tmux | dentro de `claude` | desglose `claude` (PTY / render) |
-|---|---|---|---|---|
-| GPUI ruta a (ConPTY) | 3,9 / 6,6 | 4,0 / 6,6 | 15,6 / **54,3** | 11,2 / 3,8 |
-| GPUI ruta b (helper) | — | — | **11,3 / 24,6** | 7,2 / 3,7 |
-| Tauri ruta a (ConPTY) | 2,6 / 3,5 | 3,1 / 4,9 | 7,7 / 14,1 | 7,0 / 0,7 |
+Misma definición en GPUI y Tauri; tecla inyectada en el manejador de teclado de la app (sin SO), 200 pulsaciones tras calentamiento, build release, p50 / p95 en ms:
 
-**No comparables todavía entre GPUI y Tauri**: GPUI para t1 cuando el eco ya está parseado en la rejilla y t2 al terminar de construir la escena; Tauri para t1 al llegar los bytes al frontend y t2 en el siguiente `requestAnimationFrame`. Hay que unificar los puntos de medida antes de concluir.
+- **t0**: la tecla entra en el manejador de teclado de la app.
+- **t1**: el `read()` del proceso Rust devuelve el trozo que contiene el eco (pipe de ConPTY o stdout del helper), antes de parsear o enviar por IPC.
+- **t2r** (fin de render en CPU): GPUI = fin de la construcción de escena (paint) del frame con el eco; Tauri = primer callback rAF tras parsear el eco en xterm (corre después del render de xterm de ese frame).
+- **t2p** (aproximación a Present): empieza el frame siguiente. GPUI = callback `Window::on_next_frame` pedido en ese paint (gpui-pre 0.3.12, corre al inicio del siguiente tick, antes de dibujar); Tauri = un rAF más.
+- Total = t2p − t0. No incluye GPU real, Present ni compositor DWM.
 
-Sí es válido dentro de GPUI: **la ruta b (helper) reduce la latencia en `claude` un 27 % en p50 y un 55 % en p95**, y el ahorro está en el tramo PTY (11,2 → 7,2 ms), no en el render. Con criterios del brief: mejora < 30 % y < 10 ms en p50 ⇒ aún **no** "gana claramente"; el p95 sí apunta a ello. Pendiente: render de `claude` sin repintado forzado por ambas rutas.
+| Candidato / ruta | Escenario | **Total t0→t2p** | t0→t1 | t1→t2r | t2r→t2p |
+|---|---|---|---|---|---|
+| GPUI a (ConPTY) | bash sin tmux | 8,8 / 11,8 | 0,4 / 0,7 | 2,7 / 5,7 | 5,8 / 6,0 |
+| GPUI b (helper) | bash sin tmux | 9,0 / 11,7 | 0,4 / 0,6 | 2,9 / 5,7 | 5,8 / 6,0 |
+| Tauri a (ConPTY) | bash sin tmux | **6,7 / 10,4** | 1,3 / 3,7 | 0,7 / 1,0 | 4,4 / 7,6 |
+| GPUI a (ConPTY) | bash + tmux | 9,5 / 12,0 | 0,6 / 0,8 | 3,3 / 5,6 | 5,8 / 6,0 |
+| GPUI b (helper) | bash + tmux | 9,4 / 11,6 | 0,6 / 0,8 | 3,6 / 5,5 | 5,3 / 5,6 |
+| Tauri a (ConPTY) | bash + tmux | **7,0 / 11,4** | 1,2 / 1,9 | 0,7 / 3,9 | 4,9 / 8,1 |
+| GPUI a (ConPTY) | `claude` | 13,8 / 18,8 | 5,0 / 9,2 | 3,4 / 5,9 | 5,2 / 5,6 |
+| GPUI b (helper) | `claude` | 13,3 / 16,4 | 4,6 / 8,8 | 3,1 / 5,7 | 5,2 / 5,6 |
+| Tauri a (ConPTY) | `claude` | 13,1 / 16,3 | 5,1 / 6,4 | 1,0 / 2,3 | 6,5 / 9,8 |
+
+Subtramos propios (p50 / p95, dentro de t1→t2r): GPUI t1→eco parseado en la rejilla ≈ 0,01 / 0,01 ms (en todos los casos); Tauri t1→llegada al frontend por IPC 0,29 / 0,48 (bash), 0,27 / 0,66 (tmux), 0,49 / 1,39 (`claude`); Tauri t1→eco parseado por xterm 0,38 / 0,57, 0,37 / 0,84 y 0,62 / 1,49. Todos los JSON traen además las series y p50/p95 de cada tramo (`t0_t1`, `t1_t2r`, `t2r_t2p`, `t1_t2p`, `t1_parsed`, y `t1_arrive` en Tauri).
+
+**Calibración de relojes (Tauri)**: t0 se toma en JS (`performance.now`) y t1 en Rust (`Instant`, QPC). Offset = tiempo Rust − punto medio JS de 50 `invoke("elapsed_ms")`, quedándose con el de RTT mínimo (RTT mín. 0,6–0,8 ms, p50 ≈ 0,9 ms). Error acotado a ±RTT/2 ≈ **±0,3–0,4 ms** (más la resolución de `performance.now`, ~0,1 ms, y cualquier asimetría del IPC no medible). Recalibrando al final de cada ejecución el offset derivó ≤ 0,04 ms (ambos relojes son QPC). El error afecta solo a t0→t1 y t1→t2r (con signo contrario); no al total ni a t2r→t2p ni al reparto PTY/IPC dentro de Rust.
+
+**Lectura** (con la cautela de que t2p es una aproximación):
+- Dentro de `claude` **hay empate técnico** (13,1–13,8 ms p50; p95 16–19): domina el tramo PTY/WSL (t0→t1 ≈ 5 ms p50, hasta 9 ms p95 con ConPTY), igual en ambas apps. El render no desempata.
+- En bash, Tauri sale ≈ 2–2,5 ms mejor en p50 (6,7–7,0 vs 8,8–9,5), pero con p95 parecido (10–11 vs 12). Es un reparto distinto del tiempo: Tauri paga más en t0→t1 (1,2–1,3 ms, tecla → IPC → Rust → PTY; GPUI 0,4–0,6 al vivir todo en un proceso) y mucho menos en t1→t2r (0,7 vs 2,7–3,6 ms: el rAF de WebView2 llega casi en cuanto xterm parsea; en GPUI el frame espera al siguiente tick del pacer de frames tras despertar).
+- t2r→t2p vale ≈ un periodo de frame (≈ 5–6 ms; el monitor parece ir a ~165 Hz) en ambos: es parte de la definición (frame siguiente), no una latencia real adicional; sirve para comparar, no como coste absoluto. Quitándolo, la latencia "hasta fin de render CPU" es GPUI ≈ 3–3,7 ms (bash) / 8,5 (`claude`) y Tauri ≈ 2 ms / 6,2.
+- Ruta a vs ruta b (GPUI): ya **no se ve diferencia** en bash (±0,3 ms) y en `claude` b gana 0,5 ms en p50 y 2,4 ms en p95 (13,3/16,4 vs 13,8/18,8). Con esta medición repetida, la ventaja de la ruta b que aparecía en la tabla anterior (−27 % p50, −55 % p95) **no se reproduce**: la mejora es < 5 % en p50 y ≈ 13 % en p95, lejos del criterio del brief. Ojo: la ejecución anterior pudo estar afectada por ruido de sistema; conviene repetir con n mayor antes de descartar la ruta b.
+- Tanto GPUI como Tauri cumplen holgadamente el objetivo interno < 10 ms en bash; en `claude` ninguno (13–14 ms p50) por el tramo PTY.
 
 ### Arranque (desde `CreateProcess` hasta primer contenido del terminal 0)
 
@@ -59,17 +80,17 @@ Color verdadero, ratón SGR, bracketed paste, focus events, Shift+Enter → `ESC
 
 ## 3. Pendiente para reanudar
 
-1. Unificar los puntos t1/t2 de latencia entre GPUI y Tauri y repetir las dos.
-2. GPUI: separar el arranque de la ventana del arranque de WSL; throughput (`cat`, `seq`) en las rutas a y b; latencia de la ruta b en bash.
+1. ~~Unificar los puntos t1/t2 de latencia entre GPUI y Tauri y repetir las dos.~~ **Hecho (2026-11-18)**: t1 en el `read()` de Rust, t2r/t2p; ver §2. Incluye la ruta b de GPUI en bash.
+2. GPUI: separar el arranque de la ventana del arranque de WSL; throughput (`cat`, `seq`) en las rutas a y b. (La latencia de la ruta b en bash ya está medida.)
 3. RAM (6 y 10 terminales con `claude`) e idle 5 min con `bench/ram.ps1` e `idle.ps1` para GPUI, Tauri y Windows Terminal.
 4. Línea base de Windows Terminal (startup, RAM, throughput).
 5. Árbol de archivos vía helper (inotify/`ignore` dentro de WSL).
 6. Verificación visual de `claude` (restos/parpadeo) en las dos apps; investigar alt-screen con tmux.
-7. Arreglar `spike/bench/run-tauri.ps1` si quedó roto; escribir `spike/gpui/NOTAS.md` y `spike/tauri/NOTAS.md`.
+7. ~~Arreglar `spike/bench/run-tauri.ps1`~~ **Hecho**: no tenía error de sintaxis (verificado con el parser de PowerShell) y se ejecutó entero para la latencia. Pendiente: escribir `spike/gpui/NOTAS.md` y `spike/tauri/NOTAS.md`.
 8. Informe final y decisión con las reglas del brief §5.
 
 ## 4. Lectura provisional (no es la decisión)
 
 - GPUI cumple el punto de control y el checklist automático; su render (≈ 3,5 ms) está bajo los 10 ms internos.
-- Lo que domina la latencia dentro de `claude` es el tramo PTY/WSL (7–11 ms p50, colas de 50 ms con ConPTY), no la UI. Esto apoya la hipótesis del brief.
+- Lo que domina la latencia dentro de `claude` es el tramo PTY/WSL (≈ 5 ms p50 y 6–9 ms p95 hasta que el `read()` ve el eco), no la UI; ambas apps empatan ahí. Esto apoya la hipótesis del brief.
 - Leer el árbol por `\\wsl.localhost` (4 s) y la salida masiva a través de tmux (×4) son los dos cuellos de botella claros, y ambos apuntan a dar más peso al ayudante dentro de WSL.

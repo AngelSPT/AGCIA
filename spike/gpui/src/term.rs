@@ -108,7 +108,12 @@ pub struct Probe {
     pub t0: Option<Instant>,
     pub t1: Option<Instant>,
     pub target_version: u64,
+    /// instante en que el eco ya está parseado en la rejilla (t1 -> parseado)
+    pub t_parsed: Option<Instant>,
+    /// t2r: fin de la construcción de escena (CPU) del frame que contiene el eco
     pub t2: Option<Instant>,
+    /// t2p: entrada del callback on_next_frame pedido en ese paint (inicio del frame siguiente)
+    pub t2p: Option<Instant>,
 }
 
 /// Registro de throughput: marcador de fin detectado en la salida + tiempos de frame.
@@ -226,6 +231,8 @@ impl TermShared {
 
     /// Hilo lector de la PTY: parsea bajo el lock y marca sucio.
     fn on_bytes(&self, b: &[u8]) {
+        // t1 candidato: el read() de la PTY acaba de devolver este trozo (antes de parsear)
+        let t_read = Instant::now();
         if let Ok(d) = std::env::var("AGM_TRACE") {
             use std::io::Write as _;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{d}\\trace-{}.bin", self.id)) {
@@ -256,7 +263,8 @@ impl TermShared {
         {
             let mut p = self.probe.lock().unwrap();
             if echo_visible && p.armed && p.t0.is_some() && p.t1.is_none() {
-                p.t1 = Some(now);
+                p.t1 = Some(t_read);
+                p.t_parsed = Some(now);
                 p.target_version = v;
             }
         }
@@ -656,6 +664,15 @@ impl TermShared {
             let mut p = self.probe.lock().unwrap();
             if p.armed && p.t1.is_some() && p.t2.is_none() && version >= p.target_version {
                 p.t2 = Some(now);
+                drop(p);
+                // t2p: inicio del frame siguiente (los callbacks de on_next_frame corren al principio del siguiente tick, antes de dibujar)
+                let me = self.clone();
+                window.on_next_frame(move |_, _| {
+                    let mut p = me.probe.lock().unwrap();
+                    if p.armed && p.t2p.is_none() {
+                        p.t2p = Some(Instant::now());
+                    }
+                });
             }
         }
         {

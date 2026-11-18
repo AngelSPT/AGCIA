@@ -15,7 +15,7 @@ for sc in ["startup", "startup-claude", "startup-1term", "tree", "latency-bash-n
         if not d: continue
         det = ""
         if sc.startswith("latency"):
-            det = f"PTY→rejilla p50/p95 {r(d['pty_p50'])}/{r(d['pty_p95'])}; render p50/p95 {r(d['render_p50'])}/{r(d['render_p95'])}"
+            det = " ; ".join(f"{k} {r(d[k+'_p50'])}/{r(d[k+'_p95'])}" for k in ("t0_t1","t1_t2r","t2r_t2p"))
         elif sc.startswith("startup"):
             def med(k):
                 v = sorted(d.get(k, []));

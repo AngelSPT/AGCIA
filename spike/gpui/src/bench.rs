@@ -205,7 +205,7 @@ fn latency(a: &Args, t: &Arc<TermShared>, kind: &str) {
     wait_until(Duration::from_secs(60), || t.first_content.lock().unwrap().is_some());
     wait_quiet(t, quiet, Duration::from_secs(90));
     std::thread::sleep(Duration::from_millis(500));
-    let (mut tot, mut pty, mut render) = (vec![], vec![], vec![]);
+    let (mut tot, mut t0t1, mut parse, mut t1t2r, mut t2rt2p, mut t1t2p) = (vec![], vec![], vec![], vec![], vec![], vec![]);
     let letters = b"abcdefghijklmnopqrstuvwxyz";
     let mut timeouts = 0;
     let mut seed = 12345u64;
@@ -221,13 +221,17 @@ fn latency(a: &Args, t: &Arc<TermShared>, kind: &str) {
         let s = (c as char).to_string();
         let ks = key(&s, Some(&s), Modifiers::default());
         t.handle_keystroke(&ks); // t0 se toma dentro del manejador
-        let ok = wait_until(Duration::from_secs(1), || t.probe.lock().unwrap().t2.is_some());
+        let ok = wait_until(Duration::from_secs(1), || t.probe.lock().unwrap().t2p.is_some());
         let p = t.probe.lock().unwrap();
         if ok {
-            let (t0, t1, t2) = (p.t0.unwrap(), p.t1.unwrap(), p.t2.unwrap());
-            tot.push(t2.duration_since(t0).as_secs_f64() * 1000.);
-            pty.push(t1.duration_since(t0).as_secs_f64() * 1000.);
-            render.push(t2.duration_since(t1).as_secs_f64() * 1000.);
+            let (t0, t1, t2, t2p, tpar) = (p.t0.unwrap(), p.t1.unwrap(), p.t2.unwrap(), p.t2p.unwrap(), p.t_parsed.unwrap());
+            let ms = |a: Instant, b: Instant| b.saturating_duration_since(a).as_secs_f64() * 1000.;
+            tot.push(ms(t0, t2p));
+            t0t1.push(ms(t0, t1));
+            parse.push(ms(t1, tpar));
+            t1t2r.push(ms(t1, t2));
+            t2rt2p.push(ms(t2, t2p));
+            t1t2p.push(ms(t1, t2p));
         } else {
             timeouts += 1;
             if timeouts >= 20 && tot.is_empty() {
@@ -244,10 +248,18 @@ fn latency(a: &Args, t: &Arc<TermShared>, kind: &str) {
     }
     let variant = if is_claude { "claude".to_string() } else { format!("{}-{}", a.cmd, kind) };
     let notes = format!(
-        "t0=entrada en handle_keystroke (mismo manejador que on_key_down; sin SendInput); t1=el hilo lector ya ha parseado en la rejilla el eco (celda a la izquierda del cursor == tecla; en claude, fila '❯ <tecla>'), no solo recibido bytes; t2=fin de la construcción de escena (paint del canvas, antes de Present/GPU) del primer frame cuya rejilla incluye ese eco. NO incluye envío a GPU, Present ni compositor DWM. Fallos/timeouts: {timeouts}. cmd={} {}. samples=t2-t0",
+        "Definicion comun GPUI/Tauri. t0=entrada en handle_keystroke (mismo manejador que on_key_down; sin SendInput). t1=el read() del proceso devuelve el trozo que contiene el eco (pipe de ConPTY o stdout del helper), antes de parsear. t2r=fin del trabajo CPU del frame que contiene el eco (fin de la construccion de escena en paint). t2p=aproximacion a Present: entrada del callback on_next_frame pedido en ese paint (inicio del frame siguiente). NO incluye GPU, Present real ni compositor DWM. samples=t2p-t0. Tramos: t0_t1, t1_t2r, t2r_t2p; subtramo propio parse = t1->eco ya parseado en la rejilla (dentro de t1_t2r). El eco se detecta en la rejilla (celda a la izquierda del cursor == tecla; en claude, fila '❯ <tecla>'). Fallos/timeouts: {timeouts}. cmd={} {}",
         a.cmd, kind
     );
-    write_result(a, "latency", Some(&variant), "ms", tot, json!({"pty_ms": pty, "render_ms": render, "pty_p50": pct(&pty, 50.), "pty_p95": pct(&pty, 95.), "render_p50": pct(&render, 50.), "render_p95": pct(&render, 95.)}), &notes);
+    let st = |v: &Vec<f64>, k: &str| ((format!("{k}_p50")), pct(v, 50.), (format!("{k}_p95")), pct(v, 95.));
+    let mut extra = serde_json::Map::new();
+    for (k, v) in [("t0_t1", &t0t1), ("t1_t2r", &t1t2r), ("t2r_t2p", &t2rt2p), ("t1_t2p", &t1t2p), ("t1_parsed", &parse)] {
+        extra.insert(format!("{k}_ms"), json!(v));
+        let (a1, b1, a2, b2) = st(v, k);
+        extra.insert(a1, json!(b1));
+        extra.insert(a2, json!(b2));
+    }
+    write_result(a, "latency", Some(&variant), "ms", tot, Value::Object(extra), &notes);
 }
 
 fn throughput(a: &Args, t: &Arc<TermShared>, kind: &str) {
