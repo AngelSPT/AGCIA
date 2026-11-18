@@ -13,7 +13,7 @@ Se exige app nativa; Tauri solo si se demuestra que la nativa no es viable. Obje
 | Métrica | Objetivo del prompt | Ajuste propuesto |
 |---|---|---|
 | Arranque en frío | < 300 ms | Mantener (hasta primer frame útil de la ventana) |
-| Latencia tecla→píxel | < 10 ms | **Dividir**: <10 ms en la parte de la app (evento de tecla → pintado del eco); extremo a extremo (cámara/Typometer) ≤ 30 ms pasa, ≤ 50 ms marginal. Ver discrepancia 1 |
+| Latencia tecla→píxel | < 10 ms | **Dividir**: <10 ms en la parte de la app (evento de tecla → pintado del eco); recorrido completo con eco de la PTY (medido internamente) ≤ 30 ms pasa, ≤ 50 ms marginal. Ver discrepancia 1 |
 | RAM, 10 terminales | < 150 MB | Mantener, sumando **todo el árbol de procesos** (incl. `msedgewebview2`); la RAM de WSL (tmux/claude) es igual en todos y se mide aparte |
 | Scroll de salida masiva | 60+ fps | Mantener; además rendimiento de `cat` en MB/s frente a Windows Terminal en el mismo PC |
 | CPU en reposo (nuevo) | no definido | < 1 % con 6 sesiones `claude` inactivas |
@@ -55,7 +55,7 @@ Nota: el Rendimiento de los grupos 1, 3, 4 y 5 es teórico; el único dato Windo
 |---|---|
 | Arranque en frío | Tiempo desde `CreateProcess` (script PowerShell con `Stopwatch`) hasta primer frame con ventana visible, medido por marca interna (QPC) + comprobación externa con grabación de pantalla a 120+ fps. "Frío" = primer arranque tras reinicio y tras evictar caché de archivos; también se reporta "templado" |
 | RAM | Suma de Working Set **y** Private Working Set del árbol de procesos (`Get-Process` + hijos por PPID, incl. `msedgewebview2`), tras 60 s en reposo con 6 y con 10 terminales; `vmmem`/WSL aparte |
-| Latencia tecla→píxel | (1) **Principal e interna**, barata y automatizable: marca QPC en evento de tecla, eco recibido de la PTY y `Present`, descompone app vs PTY vs ConPTY. (2) **Validación externa**: Typometer (200 pulsaciones, `bash` en modo sin tmux y luego dentro de `claude`) y cámara a 240 Hz sobre 20 muestras para calibrar la herramienta (GPU swapchain puede sesgar Typometer). Mismas pruebas en Windows Terminal. Típica 80x50 y pantalla completa |
+| Latencia tecla→píxel | (1) **Principal e interna**, barata y automatizable: marca QPC en evento de tecla, eco recibido de la PTY y `Present`, descompone app vs PTY vs ConPTY. (2) **Validación externa opcional** (decisión del usuario, 2026-11-18: Typometer descartado por excesivo): vídeo a cámara lenta con el móvil (~20 muestras, también en Windows Terminal) solo si dos candidatos quedan a < 5 ms. Entrada del SO, compositor y monitor son comunes a todos los candidatos y no alteran la comparación. Típica 80x50 y pantalla completa |
 | fps / rendimiento | `cat` de archivo de 100 MB y `seq 1 5000000`; tiempo total (MB/s), frames presentados (contador interno / PresentMon) y p99 de tiempo de frame; render de `claude` con scroll largo y comprobación visual de restos/parpadeo |
 | CPU en reposo | 5 min con 6 sesiones `claude` inactivas: CPU media del árbol, wakeups, uso de GPU |
 | Corrección | Checklist: color verdadero, alt-screen, ratón SGR, paste, foco, Shift+Enter, DEL, redimensionado sin duplicar pantalla, cierre sin colgar |
@@ -79,7 +79,7 @@ Nota: el Rendimiento de los grupos 1, 3, 4 y 5 es teórico; el único dato Windo
 
 **Riesgos**: API de `gpui-pre` inestable y dependencia de un tercero; ConPTY (par de DLLs desincronizado, cuelgues al cerrar, UTF-8 partido) y frontera WSL, que proyectos con equipo parchean a diario [VB]; cambios de Claude Code (hooks, `claude --bg`/`agents --json` en vista previa); tentación de convertir el editor en IDE; IME/teclado de GPUI en Windows sin verificar; licencias (Runner pasó de GPL a MIT en 2026-09; verificar antes de reutilizar código; no copiar `crates/terminal` de Zed, GPL).
 
-**No verificado** (a resolver en el spike): DEC 2026/Kitty/foco en `alacritty_terminal` 0.26 y en el control de Windows Terminal embebido; qué crate PTY usan tty7/Runner en Windows con `wsl.exe`; si ConPTY deja pasar teclado Kitty a un host propio; RAM real de Tauri/WebView2 con 6 terminales; latencia real de xterm.js; calidad de Typometer con ventanas GPU.
+**No verificado** (a resolver en el spike): DEC 2026/Kitty/foco en `alacritty_terminal` 0.26 y en el control de Windows Terminal embebido; qué crate PTY usan tty7/Runner en Windows con `wsl.exe`; si ConPTY deja pasar teclado Kitty a un host propio; RAM real de Tauri/WebView2 con 6 terminales; latencia real de xterm.js.
 
 **Preguntas abiertas para el usuario**: (1) ¿Aceptas tope de 10 días para el spike? (2) ¿Si solo Tauri cumple marginalmente, prefieres entregar antes (MVP) y migrar la piel después, o esperar GPUI? (3) ¿Hardware de referencia (GPU/pantalla, Hz) para fijar los objetivos de latencia? (4) ¿Distribución solo personal (SmartScreen sin firma aceptable)?
 

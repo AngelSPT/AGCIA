@@ -34,7 +34,7 @@ Referencia: este PC (S1), build release, 10 repeticiones, p50/p95; método compl
 |---|---|---|---|
 | NFR-1 | Arranque en frío | < 300 ms (≤ 500) | Script PowerShell con `Stopwatch` desde `CreateProcess` hasta primer frame; marca interna QPC + grabación ≥120 fps; frío = tras reinicio y caché evictada; se informa también templado. |
 | NFR-2 | Latencia interna de app | < 10 ms (≤ 16) | Marca QPC en evento de tecla, eco de PTY y `Present`; descompone app/PTY/ConPTY. |
-| NFR-3 | Latencia extremo a extremo p50 | ≤ 30 ms y ≤ Windows Terminal (≤ 50) | Typometer (200 pulsaciones) + cámara 240 Hz (20 muestras) de calibración; en `bash` sin tmux y dentro de `claude`; mismo test en Windows Terminal. |
+| NFR-3 | Latencia del recorrido completo p50 (tecla → PTY → eco WSL → `Present`) | ≤ 30 ms (≤ 50 marginal) | Medición interna con QPC en la propia app (200 pulsaciones), en `bash` sin tmux, con tmux y dentro de `claude`, para cada ruta PTY. Sin Typometer. Validación externa opcional (vídeo a cámara lenta con el móvil, ~20 muestras, también en Windows Terminal) solo si dos candidatos quedan a < 5 ms. |
 | NFR-4 | RAM con 10 terminales | < 150 MB (≤ 250) | Working Set y Private WS sumados del árbol de procesos de la app (incl. `msedgewebview2` si aplica) tras 60 s en reposo; `vmmem`/WSL aparte. |
 | NFR-5 | Scroll de salida masiva | ≥ 60 fps y p99 de frame < 16,7 ms (≥ 30) | `cat` de 100 MB y `seq 1 5000000`; PresentMon/contador interno; MB/s frente a Windows Terminal; sin artefactos. |
 | NFR-6 | CPU en reposo | < 1 % (≤ 3) | 5 min con 6 sesiones `claude` inactivas; CPU media del árbol, wakeups y GPU. |
