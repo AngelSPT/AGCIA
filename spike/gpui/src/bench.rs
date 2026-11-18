@@ -139,6 +139,13 @@ pub fn run(scn: String, a: Arc<Args>, terms: Vec<Arc<TermShared>>, tree: Arc<Mut
             let internal = fc.duration_since(t_main).as_secs_f64() * 1000.;
             let rel = |o: Option<Instant>| o.map(|i| i.duration_since(t_main).as_secs_f64() * 1000.).unwrap_or(-1.);
             let (fb, fp) = (rel(*t.first_byte.lock().unwrap()), rel(*t.first_paint.lock().unwrap()));
+            let relg = |o: Option<&Instant>| o.map(|i| i.duration_since(t_main).as_secs_f64() * 1000.).unwrap_or(-1.);
+            let (tw, trn) = (relg(crate::T_WINDOW.get()), relg(crate::T_RENDER.get()));
+            // desfase CreateProcess -> main(): ahora - instante de main - tiempo de proceso
+            #[cfg(windows)]
+            let cp_to_main = since_process_creation_ms() - t_main.elapsed().as_secs_f64() * 1000.;
+            #[cfg(not(windows))]
+            let cp_to_main = 0.;
             #[cfg(windows)]
             let from_cp = since_process_creation_ms() - fc.elapsed().as_secs_f64() * 1000.;
             #[cfg(not(windows))]
@@ -156,7 +163,7 @@ pub fn run(scn: String, a: Arc<Args>, terms: Vec<Arc<TermShared>>, tree: Arc<Mut
                 a.terminals, a.cmd, kind, ok
             );
             let sv = a.variant.clone().or(if a.cmd == "claude" { Some("claude".to_string()) } else { None });
-            write_result(&a, "startup", sv.as_deref(), "ms", vec![from_cp], json!({"internal_ms": [internal], "first_byte_ms": [fb], "first_paint_ms": [fp], "tree_list_ms": [tms], "tree_entries": tn, "tree_visible": tvis}), &notes);
+            write_result(&a, "startup", sv.as_deref(), "ms", vec![from_cp], json!({"internal_ms": [internal], "window_created_ms": [tw], "first_render_start_ms": [trn], "cp_to_main_ms": [cp_to_main], "first_byte_ms": [fb], "first_paint_ms": [fp], "tree_list_ms": [tms], "tree_entries": tn, "tree_visible": tvis}), &notes);
             if tms >= 0. && a.cmd == "bash" && a.variant.is_none() {
                 let mut a2 = Args { ..clone_args(&a) };
                 a2.append = a.append;
@@ -196,6 +203,7 @@ fn clone_args(a: &Args) -> Args {
         cwd: a.cwd.clone(),
         no_tree: a.no_tree,
         variant: a.variant.clone(),
+        n: a.n,
     }
 }
 
@@ -209,7 +217,7 @@ fn latency(a: &Args, t: &Arc<TermShared>, kind: &str) {
     let letters = b"abcdefghijklmnopqrstuvwxyz";
     let mut timeouts = 0;
     let mut seed = 12345u64;
-    for i in 0..200 {
+    for i in 0..a.n {
         let c = letters[i % 26];
         {
             let mut p = t.probe.lock().unwrap();
@@ -246,7 +254,7 @@ fn latency(a: &Args, t: &Arc<TermShared>, kind: &str) {
         t.handle_keystroke(&key("backspace", None, Modifiers::default()));
         std::thread::sleep(Duration::from_millis(80));
     }
-    let variant = if is_claude { "claude".to_string() } else { format!("{}-{}", a.cmd, kind) };
+    let variant = if let Some(v) = &a.variant { v.clone() } else if is_claude { "claude".to_string() } else { format!("{}-{}", a.cmd, kind) };
     let notes = format!(
         "Definicion comun GPUI/Tauri. t0=entrada en handle_keystroke (mismo manejador que on_key_down; sin SendInput). t1=el read() del proceso devuelve el trozo que contiene el eco (pipe de ConPTY o stdout del helper), antes de parsear. t2r=fin del trabajo CPU del frame que contiene el eco (fin de la construccion de escena en paint). t2p=aproximacion a Present: entrada del callback on_next_frame pedido en ese paint (inicio del frame siguiente). NO incluye GPU, Present real ni compositor DWM. samples=t2p-t0. Tramos: t0_t1, t1_t2r, t2r_t2p; subtramo propio parse = t1->eco ya parseado en la rejilla (dentro de t1_t2r). El eco se detecta en la rejilla (celda a la izquierda del cursor == tecla; en claude, fila '❯ <tecla>'). Fallos/timeouts: {timeouts}. cmd={} {}",
         a.cmd, kind

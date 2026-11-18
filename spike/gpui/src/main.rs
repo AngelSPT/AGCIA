@@ -12,6 +12,8 @@ macro_rules! logln {
     }};
 }
 mod bench;
+pub static T_WINDOW: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+pub static T_RENDER: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 mod pty;
 mod term;
 mod tree;
@@ -37,6 +39,7 @@ pub struct Args {
     pub cwd: String,
     pub no_tree: bool,
     pub variant: Option<String>,
+    pub n: usize,
 }
 
 fn parse_args() -> Args {
@@ -54,6 +57,7 @@ fn parse_args() -> Args {
         cwd: pty::WSL_CWD.into(),
         no_tree: false,
         variant: None,
+        n: 200,
     };
     let v: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -75,6 +79,7 @@ fn parse_args() -> Args {
             "--tree-path" => a.tree_path = nx(&mut i),
             "--cwd" => a.cwd = nx(&mut i),
             "--no-tree" => a.no_tree = true,
+            "--n" => a.n = nx(&mut i).parse().unwrap_or(200),
             "--variant" => a.variant = Some(nx(&mut i)),
             _ => {}
         }
@@ -117,6 +122,7 @@ impl Render for AppView {
                 self.terms[old].read(cx).shared.send_focus(false);
             }
         }
+        T_RENDER.get_or_init(Instant::now);
         let act = window.is_window_active();
         for (i, t) in self.terms.iter().enumerate() {
             t.read(cx).shared.send_focus(act && i == self.focused);
@@ -257,6 +263,7 @@ fn main() {
                 },
             )
             .expect("open_window");
+        T_WINDOW.get_or_init(Instant::now);
         // wake-ups desde hilos lectores → notify del terminal correspondiente
         let win2 = win.clone();
         let sh3 = shareds.clone();

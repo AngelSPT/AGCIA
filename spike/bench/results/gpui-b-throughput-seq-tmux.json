@@ -1,0 +1,42 @@
+{
+  "candidate": "gpui",
+  "route": "b",
+  "scenario": "throughput",
+  "unit": "ms",
+  "samples": [
+    3233.7165,
+    3143.5376,
+    3123.5067,
+    3114.697,
+    3033.8834
+  ],
+  "p50": 3123.5067,
+  "p95": 3215.68072,
+  "notes": "seq: tiempo desde escribir el comando hasta recibir el marcador y presentar el frame con él (fin de escena); frames y p99 de intervalo entre paints (canvas) del terminal 0 durante la carga; ventana 1 terminal activo + 1 terminales totales; cmd=bash tmux",
+  "n": 5,
+  "frames": [
+    547.0,
+    527.0,
+    530.0,
+    531.0,
+    523.0
+  ],
+  "p99_frame_ms": [
+    10.533204999999976,
+    8.319075,
+    8.540400000000005,
+    8.079660000000002,
+    7.783548999999991
+  ],
+  "mb_per_s": [
+    2.054897205738351,
+    2.1263283124082877,
+    2.1300181619588012,
+    2.143421013344155,
+    2.199165597464952
+  ],
+  "p99_frame_ms_p50": 8.319075,
+  "frames_p50": 530.0,
+  "mb_per_s_p50": 2.1300181619588012,
+  "variant": "seq-tmux"
+}
