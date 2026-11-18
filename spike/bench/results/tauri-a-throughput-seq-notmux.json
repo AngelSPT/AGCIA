@@ -1,0 +1,11 @@
+{
+  "candidate": "tauri",
+  "error": "timeout",
+  "notes": "ABORTADO por timeout de 240 s en la repeticion 0",
+  "p50": null,
+  "p95": null,
+  "route": "a",
+  "samples": [],
+  "scenario": "throughput-seq",
+  "unit": "ms"
+}

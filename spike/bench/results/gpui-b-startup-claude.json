@@ -1,0 +1,48 @@
+{
+  "candidate": "gpui",
+  "route": "b",
+  "scenario": "startup",
+  "unit": "ms",
+  "samples": [
+    6442.827700000001,
+    4495.893999999999,
+    2116.089,
+    2545.6939,
+    2698.9111000000003
+  ],
+  "p50": 2698.9111000000003,
+  "p95": 6053.44096,
+  "notes": "desde CreateProcess (GetProcessTimes) hasta el primer frame con contenido en el terminal 0; 6 terminales, cmd=claude tmux; ok=true",
+  "n": 5,
+  "internal_ms": [
+    6126.622,
+    4443.854,
+    2068.0556,
+    2488.9348,
+    2647.6416
+  ],
+  "first_byte_ms": [
+    2620.66,
+    538.0353,
+    431.9712,
+    510.6604,
+    586.1388
+  ],
+  "first_paint_ms": [
+    2384.9231,
+    492.5777,
+    419.5892,
+    494.7342,
+    564.3287
+  ],
+  "tree_list_ms": [
+    12410.5062,
+    7952.1192,
+    6999.5545999999995,
+    8203.6273,
+    7313.2643
+  ],
+  "tree_entries": 21042,
+  "tree_visible": 42,
+  "variant": "claude"
+}

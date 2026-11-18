@@ -1,0 +1,23 @@
+{
+  "candidate": "gpui",
+  "route": "b",
+  "scenario": "tree",
+  "unit": "ms",
+  "samples": [
+    4260.4266,
+    3874.9953,
+    4195.4126,
+    4188.3417,
+    4141.3692,
+    4351.4698,
+    5395.487,
+    4611.907099999999,
+    4283.8008,
+    6063.5983
+  ],
+  "p50": 4272.1137,
+  "p95": 5762.948214999999,
+  "notes": "listado ignore::WalkBuilder sobre UNC \\\\wsl.localhost, hilo de fondo, respeta .gitignore",
+  "n": 10,
+  "entries": 21042
+}

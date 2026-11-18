@@ -1,0 +1,393 @@
+//! Modos --bench startup|latency|throughput|selftest. Escribe bench/results/gpui-<ruta>-<escenario>[-variante].json
+use crate::term::TermShared;
+use crate::tree::TreeState;
+use crate::Args;
+use gpui::{Keystroke, Modifiers};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+fn pct(v: &[f64], p: f64) -> f64 {
+    if v.is_empty() {
+        return 0.;
+    }
+    let mut s = v.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    // interpolación lineal
+    let r = p / 100. * (s.len() - 1) as f64;
+    let (lo, hi) = (r.floor() as usize, r.ceil() as usize);
+    s[lo] + (s[hi] - s[lo]) * (r - lo as f64)
+}
+
+fn out_dir(a: &Args) -> std::path::PathBuf {
+    if let Some(d) = &a.out_dir {
+        return d.into();
+    }
+    let exe = std::env::current_exe().unwrap();
+    // .../gm-spike/gpui/target/release/spike-gpui.exe -> .../gm-spike/bench/results
+    exe.ancestors().nth(4).unwrap().join("bench").join("results")
+}
+
+fn route_name(a: &Args) -> &'static str {
+    match a.route {
+        crate::pty::Route::A => "a",
+        crate::pty::Route::B => "b",
+    }
+}
+
+/// Escribe (o, con --append, amplía) el JSON de resultados.
+fn write_result(a: &Args, scenario: &str, variant: Option<&str>, unit: &str, samples: Vec<f64>, extra: Value, notes: &str) {
+    let dir = out_dir(a);
+    let _ = std::fs::create_dir_all(&dir);
+    let name = match variant {
+        Some(v) => format!("gpui-{}-{}-{}.json", route_name(a), scenario, v),
+        None => format!("gpui-{}-{}.json", route_name(a), scenario),
+    };
+    let path = dir.join(&name);
+    let mut samples = samples;
+    let mut extra_all = serde_json::Map::new();
+    if a.append {
+        if let Ok(s) = std::fs::read_to_string(&path) {
+            if let Ok(v) = serde_json::from_str::<Value>(&s) {
+                let mut prev: Vec<f64> = v["samples"].as_array().map(|x| x.iter().filter_map(|y| y.as_f64()).collect()).unwrap_or_default();
+                prev.extend(samples);
+                samples = prev;
+                if let Some(o) = v.as_object() {
+                    for (k, val) in o {
+                        if val.is_array() && k != "samples" {
+                            extra_all.insert(k.clone(), val.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(o) = extra.as_object() {
+        for (k, val) in o {
+            match (extra_all.get_mut(k), val) {
+                (Some(Value::Array(prev)), Value::Array(n)) => prev.extend(n.clone()),
+                _ => {
+                    extra_all.insert(k.clone(), val.clone());
+                }
+            }
+        }
+    }
+    let mut j = json!({
+        "candidate": "gpui", "route": route_name(a), "scenario": scenario, "unit": unit,
+        "samples": samples, "p50": pct(&samples, 50.), "p95": pct(&samples, 95.), "notes": notes,
+        "n": samples.len(),
+    });
+    for (k, v) in extra_all {
+        j[k] = v;
+    }
+    if let Some(v) = variant {
+        j["variant"] = json!(v);
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    crate::logln!("resultado: {}", path.display());
+}
+
+#[cfg(windows)]
+fn since_process_creation_ms() -> f64 {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    unsafe {
+        let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let _ = GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u);
+        let now = GetSystemTimePreciseAsFileTime();
+        let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64;
+        (t(now) - t(c)) / 10_000.
+    }
+}
+
+fn wait_until(timeout: Duration, mut f: impl FnMut() -> bool) -> bool {
+    let t0 = Instant::now();
+    while t0.elapsed() < timeout {
+        if f() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    false
+}
+
+fn wait_quiet(t: &TermShared, quiet: Duration, max: Duration) -> bool {
+    let t0 = Instant::now();
+    loop {
+        if t.bytes_total.load(std::sync::atomic::Ordering::Relaxed) > 0 && t.last_output.lock().unwrap().elapsed() >= quiet {
+            return true;
+        }
+        if t0.elapsed() > max {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn key(k: &str, ch: Option<&str>, mods: Modifiers) -> Keystroke {
+    Keystroke { modifiers: mods, key: k.to_string(), key_char: ch.map(|s| s.to_string()) }
+}
+
+pub fn run(scn: String, a: Arc<Args>, terms: Vec<Arc<TermShared>>, tree: Arc<Mutex<TreeState>>, t_main: Instant) {
+    let t = terms[0].clone();
+    let kind = if a.no_tmux { "notmux" } else { "tmux" };
+    match scn.as_str() {
+        "startup" => {
+            let ok = wait_until(Duration::from_secs(60), || t.first_content.lock().unwrap().is_some());
+            let fc = t.first_content.lock().unwrap().unwrap_or_else(Instant::now);
+            let internal = fc.duration_since(t_main).as_secs_f64() * 1000.;
+            let rel = |o: Option<Instant>| o.map(|i| i.duration_since(t_main).as_secs_f64() * 1000.).unwrap_or(-1.);
+            let (fb, fp) = (rel(*t.first_byte.lock().unwrap()), rel(*t.first_paint.lock().unwrap()));
+            #[cfg(windows)]
+            let from_cp = since_process_creation_ms() - fc.elapsed().as_secs_f64() * 1000.;
+            #[cfg(not(windows))]
+            let from_cp = internal;
+            // árbol
+            if !a.no_tree {
+                wait_until(Duration::from_secs(120), || tree.lock().unwrap().done);
+            }
+            let (tms, tn, tvis) = {
+                let s = tree.lock().unwrap();
+                (s.list_ms.unwrap_or(-1.), s.entries.len(), s.visible.len())
+            };
+            let notes = format!(
+                "desde CreateProcess (GetProcessTimes) hasta el primer frame con contenido en el terminal 0; {} terminales, cmd={} {}; ok={}",
+                a.terminals, a.cmd, kind, ok
+            );
+            let sv = a.variant.clone().or(if a.cmd == "claude" { Some("claude".to_string()) } else { None });
+            write_result(&a, "startup", sv.as_deref(), "ms", vec![from_cp], json!({"internal_ms": [internal], "first_byte_ms": [fb], "first_paint_ms": [fp], "tree_list_ms": [tms], "tree_entries": tn, "tree_visible": tvis}), &notes);
+            if tms >= 0. && a.cmd == "bash" && a.variant.is_none() {
+                let mut a2 = Args { ..clone_args(&a) };
+                a2.append = a.append;
+                write_result(&a2, "tree", None, "ms", vec![tms], json!({"entries": tn}), "listado ignore::WalkBuilder sobre UNC \\\\wsl.localhost, hilo de fondo, respeta .gitignore");
+            }
+        }
+        "latency" => latency(&a, &t, kind),
+        "throughput" => throughput(&a, &t, kind),
+        "selftest" => selftest(&a, &terms),
+        "dump" => {
+            wait_until(Duration::from_secs(60), || t.first_content.lock().unwrap().is_some());
+            wait_quiet(&t, Duration::from_millis(4000), Duration::from_secs(60));
+            for l in t.screen_text().lines() {
+                if !l.trim().is_empty() {
+                    crate::logln!("{:?}", l.trim_end());
+                    crate::logln!("{:?}", l.trim_end().chars().take(6).map(|c| c as u32).collect::<Vec<_>>());
+                }
+            }
+        }
+        other => crate::logln!("escenario desconocido {other}"),
+    }
+    std::process::exit(0);
+}
+
+fn clone_args(a: &Args) -> Args {
+    Args {
+        terminals: a.terminals,
+        route: a.route,
+        cmd: a.cmd.clone(),
+        no_tmux: a.no_tmux,
+        bench: a.bench.clone(),
+        append: a.append,
+        reps: a.reps,
+        conpty_flags: a.conpty_flags,
+        out_dir: a.out_dir.clone(),
+        tree_path: a.tree_path.clone(),
+        cwd: a.cwd.clone(),
+        no_tree: a.no_tree,
+        variant: a.variant.clone(),
+    }
+}
+
+fn latency(a: &Args, t: &Arc<TermShared>, kind: &str) {
+    let is_claude = a.cmd == "claude";
+    let quiet = if is_claude { Duration::from_millis(4000) } else { Duration::from_millis(1500) };
+    wait_until(Duration::from_secs(60), || t.first_content.lock().unwrap().is_some());
+    wait_quiet(t, quiet, Duration::from_secs(90));
+    std::thread::sleep(Duration::from_millis(500));
+    let (mut tot, mut pty, mut render) = (vec![], vec![], vec![]);
+    let letters = b"abcdefghijklmnopqrstuvwxyz";
+    let mut timeouts = 0;
+    let mut seed = 12345u64;
+    for i in 0..200 {
+        let c = letters[i % 26];
+        {
+            let mut p = t.probe.lock().unwrap();
+            *p = Default::default();
+            p.armed = true;
+            p.ch = c;
+            p.mode = if is_claude { 1 } else { 0 };
+        }
+        let s = (c as char).to_string();
+        let ks = key(&s, Some(&s), Modifiers::default());
+        t.handle_keystroke(&ks); // t0 se toma dentro del manejador
+        let ok = wait_until(Duration::from_secs(1), || t.probe.lock().unwrap().t2.is_some());
+        let p = t.probe.lock().unwrap();
+        if ok {
+            let (t0, t1, t2) = (p.t0.unwrap(), p.t1.unwrap(), p.t2.unwrap());
+            tot.push(t2.duration_since(t0).as_secs_f64() * 1000.);
+            pty.push(t1.duration_since(t0).as_secs_f64() * 1000.);
+            render.push(t2.duration_since(t1).as_secs_f64() * 1000.);
+        } else {
+            timeouts += 1;
+            if timeouts >= 20 && tot.is_empty() {
+                break;
+            }
+        }
+        drop(p);
+        t.probe.lock().unwrap().armed = false;
+        // jitter para no sincronizar con vsync
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        std::thread::sleep(Duration::from_millis(40 + (seed >> 58)));
+        t.handle_keystroke(&key("backspace", None, Modifiers::default()));
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    let variant = if is_claude { "claude".to_string() } else { format!("{}-{}", a.cmd, kind) };
+    let notes = format!(
+        "t0=entrada en handle_keystroke (mismo manejador que on_key_down; sin SendInput); t1=el hilo lector ya ha parseado en la rejilla el eco (celda a la izquierda del cursor == tecla; en claude, fila '❯ <tecla>'), no solo recibido bytes; t2=fin de la construcción de escena (paint del canvas, antes de Present/GPU) del primer frame cuya rejilla incluye ese eco. NO incluye envío a GPU, Present ni compositor DWM. Fallos/timeouts: {timeouts}. cmd={} {}. samples=t2-t0",
+        a.cmd, kind
+    );
+    write_result(a, "latency", Some(&variant), "ms", tot, json!({"pty_ms": pty, "render_ms": render, "pty_p50": pct(&pty, 50.), "pty_p95": pct(&pty, 95.), "render_p50": pct(&render, 50.), "render_p95": pct(&render, 95.)}), &notes);
+}
+
+fn throughput(a: &Args, t: &Arc<TermShared>, kind: &str) {
+    wait_until(Duration::from_secs(60), || t.first_content.lock().unwrap().is_some());
+    wait_quiet(t, Duration::from_millis(1500), Duration::from_secs(60));
+    let cases = [("cat", "cat /tmp/agm100m.txt; echo __DO\"\"NE__\r"), ("seq", "seq 1 5000000; echo __DO\"\"NE__\r")];
+    for (name, cmd) in cases {
+        let (mut totals, mut frames, mut p99s, mut mbs) = (vec![], vec![], vec![], vec![]);
+        for _rep in 0..a.reps {
+            {
+                let mut tp = t.tput.lock().unwrap();
+                *tp = Default::default();
+                tp.active = true;
+                tp.marker = b"__DONE__".to_vec();
+            }
+            let t0 = Instant::now();
+            t.write(cmd.as_bytes());
+            let ok = wait_until(Duration::from_secs(300), || t.tput.lock().unwrap().t_end.is_some());
+            let tp = t.tput.lock().unwrap();
+            if ok {
+                let end = tp.t_end.unwrap();
+                let total = end.duration_since(t0).as_secs_f64() * 1000.;
+                let fr: Vec<Instant> = tp.frames.iter().cloned().filter(|f| *f >= t0 && *f <= end).collect();
+                let mut dts: Vec<f64> = fr.windows(2).map(|w| w[1].duration_since(w[0]).as_secs_f64() * 1000.).collect();
+                if dts.is_empty() {
+                    dts.push(0.);
+                }
+                totals.push(total);
+                frames.push(fr.len() as f64);
+                p99s.push(pct(&dts, 99.));
+                mbs.push(tp.bytes as f64 / 1e6 / (total / 1000.));
+            }
+            drop(tp);
+            t.tput.lock().unwrap().active = false;
+            wait_quiet(t, Duration::from_millis(700), Duration::from_secs(30));
+            t.write(b"clear\r");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let variant = format!("{name}-{kind}");
+        let notes = format!(
+            "{}: tiempo desde escribir el comando hasta recibir el marcador y presentar el frame con él (fin de escena); frames y p99 de intervalo entre paints (canvas) del terminal 0 durante la carga; ventana 1 terminal activo + {} terminales totales; cmd={} {}",
+            name, a.terminals, a.cmd, kind
+        );
+        write_result(a, "throughput", Some(&variant), "ms", totals, json!({"frames": frames, "p99_frame_ms": p99s, "mb_per_s": mbs, "p99_frame_ms_p50": pct(&p99s, 50.), "frames_p50": pct(&frames, 50.), "mb_per_s_p50": pct(&mbs, 50.)}), &notes);
+    }
+}
+
+fn selftest(a: &Args, terms: &[Arc<TermShared>]) {
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::index::{Column, Line, Point as GP};
+    use alacritty_terminal::term::TermMode;
+    let t = terms[0].clone();
+    wait_until(Duration::from_secs(60), || t.first_content.lock().unwrap().is_some());
+    wait_quiet(&t, Duration::from_millis(1500), Duration::from_secs(60));
+    let mut res = serde_json::Map::new();
+    let b0 = std::cell::Cell::new(t.bytes_total.load(std::sync::atomic::Ordering::Relaxed));
+    let send = |s: &str| {
+        b0.set(t.bytes_total.load(std::sync::atomic::Ordering::Relaxed));
+        t.write(s.as_bytes())
+    };
+    let settle = || {
+        wait_until(Duration::from_secs(5), || t.bytes_total.load(std::sync::atomic::Ordering::Relaxed) > b0.get());
+        std::thread::sleep(Duration::from_millis(300));
+        wait_quiet(&t, Duration::from_millis(300), Duration::from_secs(10));
+    };
+    let cell = |l: i32, c: usize| -> (char, alacritty_terminal::vte::ansi::Color, alacritty_terminal::term::cell::Flags) {
+        let g = t.inner.lock().unwrap();
+        let x = &g.as_ref().unwrap().term.grid()[GP::new(Line(l), Column(c))];
+        (x.c, x.fg, x.flags)
+    };
+    // color verdadero
+    send("clear; printf '\\033[38;2;12;34;56mTCOLOR\\033[0m\\n'\r");
+    settle();
+    let mut ok = false;
+    for l in 0..t.size.lock().unwrap().1 as i32 {
+        let (c, fg, _) = cell(l, 0);
+        if c == 'T' {
+            if let alacritty_terminal::vte::ansi::Color::Spec(r) = fg {
+                ok = (r.r, r.g, r.b) == (12, 34, 56);
+            }
+        }
+    }
+    res.insert("color_verdadero".into(), json!(ok));
+    // pantalla alternativa
+    send("clear; echo MAIN_MARK; printf '\\033[?1049h'; echo ALT_MARK\r");
+    settle();
+    let alt_on = t.mode().contains(TermMode::ALT_SCREEN);
+    let txt_alt = t.screen_text();
+    send("printf '\\033[?1049l'\r");
+    settle();
+    let alt_off = !t.mode().contains(TermMode::ALT_SCREEN);
+    let txt_main = t.screen_text();
+    res.insert("alt_screen".into(), json!(alt_on && alt_off && txt_alt.contains("ALT_MARK") && !txt_alt.contains("MAIN_MARK") && txt_main.contains("MAIN_MARK") && !txt_main.contains("ALT_MARK")));
+    // DEC 2026 + modos con cat -v (stty -icrnl para ver CR)
+    send("clear; stty -icanon -icrnl -echo; (sleep 1; printf '\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h') & cat -v; echo EXIT=$?\r");
+    settle();
+    std::thread::sleep(Duration::from_millis(1800));
+    let m = t.mode();
+    let p = gpui::point(gpui::px(40.), gpui::px(40.));
+    t.mouse_report(0, Some(gpui::MouseButton::Left), p, &Modifiers::default(), false);
+    t.mouse_report(1, Some(gpui::MouseButton::Left), p, &Modifiers::default(), false);
+    t.mouse_report(3, None, p, &Modifiers::default(), true);
+    t.paste("hola\nmundo");
+    t.send_focus(false);
+    t.send_focus(true);
+    t.handle_keystroke(&key("enter", None, Modifiers { shift: true, ..Default::default() }));
+    t.handle_keystroke(&key("backspace", None, Modifiers::default()));
+    settle();
+    let s = t.screen_text();
+    res.insert("raton_sgr".into(), json!(m.contains(TermMode::SGR_MOUSE) && s.contains("^[[<0;") && s.contains("M^[[<0;") && s.contains("m") && s.contains("^[[<64;")));
+    res.insert("paste_bracketed".into(), json!(m.contains(TermMode::BRACKETED_PASTE) && s.contains("^[[200~hola") && s.contains("^[[201~")));
+    res.insert("focus_events".into(), json!(m.contains(TermMode::FOCUS_IN_OUT) && s.contains("^[[O") && s.contains("^[[I")));
+    res.insert("shift_enter_esc_cr".into(), json!(s.contains("^[^M")));
+    res.insert("backspace_del".into(), json!(s.contains("^?")));
+    res.insert("pantalla_cat_v".into(), json!(s));
+    send("\x03");
+    settle();
+    send("stty icrnl echo; clear; printf 'EMOJI:\\xf0\\x9f\\x98\\x80|CJK:\\xe4\\xb8\\xad|e\\xcc\\x81\\n'\r");
+    settle();
+    let s2 = t.screen_text();
+    // ancho doble: tras el emoji la barra debe estar 2 columnas después
+    let mut wide = false;
+    {
+        let g = t.inner.lock().unwrap();
+        let term = &g.as_ref().unwrap().term;
+        for l in 0..term.screen_lines() as i32 {
+            for c in 0..term.columns().saturating_sub(1) {
+                let x = &term.grid()[GP::new(Line(l), Column(c))];
+                if x.c == '😀' && x.flags.contains(alacritty_terminal::term::cell::Flags::WIDE_CHAR) {
+                    wide = true;
+                }
+            }
+        }
+    }
+    res.insert("utf8_ancho_doble".into(), json!(wide && s2.contains("CJK:")));
+    // sincronización 2026 no rompe el parser
+    send("clear; printf '\\033[?2026hSYNC_A\\033[?2026l SYNC_B\\n'\r");
+    settle();
+    let s3 = t.screen_text();
+    res.insert("dec2026".into(), json!(s3.contains("SYNC_A SYNC_B") || s3.contains("SYNC_ASYNC_B") || (s3.contains("SYNC_A") && s3.contains("SYNC_B"))));
+    let j = Value::Object(res);
+    write_result(a, "selftest", Some(&format!("{}-{}", a.cmd, if a.no_tmux { "notmux" } else { "tmux" })), "bool", vec![], j, "comprobaciones automáticas del checklist por inyección en el propio manejador y lectura de la rejilla alacritty");
+}

@@ -1,0 +1,28 @@
+{
+  "candidate": "gpui",
+  "route": "b",
+  "scenario": "startup",
+  "unit": "ms",
+  "samples": [
+    1158.1203
+  ],
+  "p50": 1158.1203,
+  "p95": 1158.1203,
+  "notes": "desde CreateProcess (GetProcessTimes) hasta el primer frame con contenido en el terminal 0; 1 terminales, cmd=bash tmux; ok=true",
+  "n": 1,
+  "internal_ms": [
+    1092.9092
+  ],
+  "first_byte_ms": [
+    506.39
+  ],
+  "first_paint_ms": [
+    492.95640000000003
+  ],
+  "tree_list_ms": [
+    -1.0
+  ],
+  "tree_entries": 0,
+  "tree_visible": 0,
+  "variant": "1term"
+}

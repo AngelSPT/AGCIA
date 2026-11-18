@@ -1,0 +1,71 @@
+﻿{
+    "candidate":  "tauri",
+    "route":  "a",
+    "scenario":  "startup",
+    "unit":  "ms",
+    "samples":  [
+                    119.5794,
+                    169.4096,
+                    116.8631,
+                    186.8879,
+                    118.5283,
+                    137.5798,
+                    133.6057,
+                    222.5068,
+                    147.9412,
+                    125.8799
+                ],
+    "p50":  135.59275000000002,
+    "p95":  206.47829499999997,
+    "notes":  "samples = 10 arranques templados, tiempo externo CreateProcess -\u003e ventana visible que responde (Stopwatch). Frio = 1 arranque aparte tras 30 s sin el candidato, sin vaciar la cache de ficheros (sin admin ni reinicio). 6 terminales bash con tmux; ready = JSON interno escrito (primer dato de terminal + arbol).",
+    "variant":  "bash-tmux",
+    "cold":  {
+                 "window_ms":  136.2418,
+                 "ready_ms":  4567.8848,
+                 "internal_ms":  789.727
+             },
+    "warm_ready_ms":  [
+                          4521.6703,
+                          4705.6139,
+                          4223.3887,
+                          4424.5119,
+                          4530.5222,
+                          4678.8333,
+                          4551.9288000000006,
+                          7880.2558000000008,
+                          4870.0611,
+                          4454.8932
+                      ],
+    "warm_ready_p50":  4541.2255000000005,
+    "warm_ready_p95":  6525.6681849999968,
+    "internal_first_frame_ms":  [
+                                    789.8667,
+                                    1097.3465,
+                                    754.7684999999999,
+                                    840.9947,
+                                    767.6034999999999,
+                                    831.7129,
+                                    845.3818,
+                                    1098.3369,
+                                    858.6361999999999,
+                                    834.1458
+                                ],
+    "internal_first_frame_p50":  837.57025,
+    "internal_first_frame_p95":  1097.89122,
+    "internal_first_term_data_ms":  [
+                                        4469.6907,
+                                        4633.7671,
+                                        4157.1207,
+                                        4348.1975999999995,
+                                        4478.6641,
+                                        4617.0237,
+                                        4484.5336,
+                                        7788.922,
+                                        4800.5476,
+                                        4389.3349
+                                    ],
+    "internal_first_term_data_p50":  4481.59885,
+    "internal_tree_ready_p50":  4488.51915,
+    "internal_tree_walk_p50":  3448.9228999999996,
+    "internal_js_main_start_p50":  586.08874999999989
+}

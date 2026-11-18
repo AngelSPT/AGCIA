@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** análisis comparativo de stacks (brief)
+**Feature activa:** spike de rendimiento — PAUSADO por el usuario (2026-11-18)
 **Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -20,6 +20,7 @@
 - S2 (toolchain, verificado 2026-11-18): Windows tiene rustc/cargo 1.100.0 (msvc), VS Build Tools 2022 17.14.37 con VC Tools + Windows SDK 10.0.26100, Node 26.13 y pnpm 11.1. cargo.exe se invoca por ruta completa (%USERPROFILE%\.cargo\bin) hasta reiniciar WSL. Compilación de prueba MSVC OK. El fallo de winget fue solo la actualización a 17.14.45 (irrelevante).
 - S9 (orquestador): el código del spike vive en el repo WSL (`spike/`) y se sincroniza a una carpeta de Windows para compilar con cargo.exe (evita rutas UNC en build scripts).
 - S10 (usuario): responder siempre en español.
+- S12 (orquestador): binarios conpty.dll/OpenConsole.exe del NuGet Microsoft.Windows.Console.ConPTY no se versionan (gitignore); el .nuspec queda en spike/gpui/vendor/conpty para saber qué versión descargar.
 - S11 (usuario): sin Typometer; latencia medida internamente (QPC tecla→eco PTY→Present). Vídeo con móvil solo si hay empate (< 5 ms).
 - S3 (brief): el 'suelo de latencia de ConPTY' es hipótesis; objetivo partido en <10 ms dentro de la app y ≤30 ms extremo a extremo. Finalistas del spike: Rust+GPUI+alacritty_terminal vs Tauri+xterm.js (WT como control); rutas PTY (a) ConPTY+tmux y (b) ayudante WSL por pipes.
 - S4 (PM): el PRD es agnóstico de stack salvo NFR; los NFR del brief son la puerta de decisión del spike. Marginales definidos por métrica.
@@ -43,5 +44,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-18
-- Resumen: análisis completo (docs/investigacion/stacks-*.md, docs/brief.md). Recomendación: Rust+GPUI. PRD hecho (docs/prd.md). Toolchain Windows verificado.
-- Siguiente paso: spike de rendimiento (toolchain listo) → arquitectura
+- Resumen: análisis, brief y PRD hechos. Spike ≈ día 1: helper, app GPUI (rutas a/b) y app Tauri construidas y funcionando; GPUI supera el punto de control (renderiza claude). Medidas parciales de latencia, arranque, árbol y throughput en docs/spike-resultados.md. Pausado por el usuario; todos los procesos del spike detenidos (tmux -L agm cerrado).
+- Siguiente paso: reanudar el spike con la lista "Pendiente para reanudar" de docs/spike-resultados.md §3 (lo primero: unificar t1/t2 de latencia entre GPUI y Tauri). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike (ahí siguen los target/ compilados, ~2,6 GB).
