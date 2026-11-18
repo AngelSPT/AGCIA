@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** spike de rendimiento — PAUSADO por el usuario (2026-11-18)
+**Feature activa:** spike de rendimiento — reanudado (2026-11-18)
 **Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -44,5 +44,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-18
-- Resumen: análisis, brief y PRD hechos. Spike ≈ día 1: helper, app GPUI (rutas a/b) y app Tauri construidas y funcionando; GPUI supera el punto de control (renderiza claude). Medidas parciales de latencia, arranque, árbol y throughput en docs/spike-resultados.md. Pausado por el usuario; todos los procesos del spike detenidos (tmux -L agm cerrado).
-- Siguiente paso: reanudar el spike con la lista "Pendiente para reanudar" de docs/spike-resultados.md §3 (el punto 1, unificar t1/t2 de latencia, ya está hecho: ver §2; lo siguiente es el punto 2). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike (ahí siguen los target/ compilados, ~2,6 GB).
+- Resumen: spike reanudado. Hechos los puntos 1, 2 y 7 (run-tauri.ps1) de docs/spike-resultados.md §3: latencia con definición común t0/t1/t2r/t2p (empate en claude ≈13–14 ms p50; ruta b sin ventaja en latencia, n=600), arranque GPUI separado de WSL (primer frame b ≈320 ms, a ≈450 ms; Tauri ≈840 ms) y throughput (GPUI 1,5–4× más rápido que Tauri). Commits 3bd2833 y 613225e. En curso: puntos 3+4 (RAM, idle, NFR-7, línea base WT) con un subagente Dev.
+- Siguiente paso: cuando terminen los puntos 3+4, puntos 5 (árbol vía helper), 6 (verificación visual claude / alt-screen tmux), NOTAS.md del 7 y, al final, 8 (informe y decisión según brief §5). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike.
