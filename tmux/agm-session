@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# agm-session: crea/reanuda la sesión tmux <proyecto>-<n> en el socket propio "agm".
+# Uso: agm-session <proyecto> <n> <cwd>
+#      agm-session --list      (lista socket agm y, aparte, el socket agf; solo lectura)
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONF="$DIR/agm.conf"
+SOCK="${AGM_SOCKET:-agm}"   # AGM_SOCKET permite sockets de test
+
+list_one() {
+  local label="$1" sock="$2" out
+  echo "== $label (socket: ${sock:-default}) =="
+  if [ -n "$sock" ]; then
+    out="$(tmux -L "$sock" ls -F '#{session_name} pid=#{pid} windows=#{session_windows} attached=#{session_attached}' 2>/dev/null || true)"
+  else
+    out="$(tmux ls -F '#{session_name} pid=#{pid} windows=#{session_windows} attached=#{session_attached}' 2>/dev/null || true)"
+  fi
+  echo "${out:-(sin sesiones)}"
+}
+
+if [ "${1:-}" = "--list" ]; then
+  list_one "agm" "$SOCK"
+  # Sesiones de agf: servidor tmux por defecto (agf no usa socket propio); solo lectura.
+  list_one "agf (no gestionadas por agm)" "${AGF_SOCKET:-}"
+  exit 0
+fi
+
+if [ $# -ne 3 ] || ! [[ "$2" =~ ^[0-9]+$ ]]; then
+  echo "uso: agm-session <proyecto> <n> <cwd> | --list" >&2; exit 64
+fi
+proyecto="$1"; n="$2"; cwd="$3"
+# tmux trata '.' y ':' como separadores de target
+proyecto="${proyecto//[.:]/_}"
+[ -d "$cwd" ] || { echo "cwd no existe: $cwd" >&2; exit 66; }
+
+# Sin TTY (p.ej. verificación) new -A fallaría al adjuntar: crear sin adjuntar y salir.
+if [ -t 0 ] && [ -t 1 ]; then
+  exec tmux -L "$SOCK" -f "$CONF" new -A -s "${proyecto}-${n}" -c "$cwd"
+else
+  tmux -L "$SOCK" -f "$CONF" has-session -t "=${proyecto}-${n}" 2>/dev/null \
+    || tmux -L "$SOCK" -f "$CONF" new -d -s "${proyecto}-${n}" -c "$cwd"
+fi
