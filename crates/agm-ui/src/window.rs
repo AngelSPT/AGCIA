@@ -1,6 +1,6 @@
 //! Ventana principal: fondo oscuro inmediato y marcas de arranque (story 03).
 //! Marcas con `Instant` (QPC en Windows), como en el spike.
-use crate::term_view::{TermConfig, TermView};
+use crate::tabs::{WorkspaceConfig, WorkspaceView};
 use gpui::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -28,8 +28,9 @@ pub struct UiOptions {
     pub on_first_frame: Box<dyn Fn(Marks) + Send + Sync + 'static>,
     /// Si es `Some`, cada 10 s se llama con el total de renders (diagnóstico de reposo; `AGM_STATS=1`).
     pub on_stats: Option<Box<dyn Fn(u64) + Send + 'static>>,
-    /// Terminal del panel. Su sesión se abre en un hilo DESPUÉS del primer frame (architecture §5).
-    pub term: Option<TermConfig>,
+    /// Pestañas de proyecto, cada una con su terminal. La sesión de la activa se abre en un hilo DESPUÉS del
+    /// primer frame (architecture §5).
+    pub term: Option<WorkspaceConfig>,
 }
 
 struct Shared {
@@ -49,7 +50,7 @@ impl Shared {
 struct Root {
     shared: Arc<Shared>,
     rendered: bool,
-    term: Option<Entity<TermView>>,
+    term: Option<Entity<WorkspaceView>>,
 }
 
 impl Render for Root {
@@ -70,7 +71,7 @@ impl Render for Root {
                 (sh.done)(m);
                 // El primer frame ya está presentado: ahora sí se crea la ConPTY (en un hilo de fondo).
                 if let Some(t) = term {
-                    t.update(_cx, |t, cx| t.start(cx));
+                    t.update(_cx, |t, cx| t.go_live(cx));
                 }
             });
         }
@@ -110,9 +111,7 @@ pub fn run(opts: UiOptions) {
             },
             move |window, cx| {
                 let term = term_cfg.lock().unwrap().take().map(|cfg| {
-                    let t = cx.new(|cx| TermView::new(cfg, window, cx));
-                    t.read(cx).focus_handle().focus(window, cx);
-                    t
+                    cx.new(|cx| WorkspaceView::new(cfg, window, cx))
                 });
                 cx.new(|_| Root { shared: sh, rendered: false, term })
             },

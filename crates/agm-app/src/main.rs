@@ -2,7 +2,7 @@
 //! agm-app: arranque que une core y ui. Ventana + primer frame y, tras él, un terminal con `claude` (stories 03 y 05).
 //!
 //! Opciones: `--cmd <comando>` (por defecto `claude`), `--cwd <ruta Linux>` (por defecto el home de WSL),
-//! `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
+//! `--open <carpeta>` (repetible: una pestaña por carpeta, ruta Windows o Linux), `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
 //! `--bench latency [--n 200] [--out <json>]` (latencia NFR-2/3 con QPC interno, S22),
 //! `--bench throughput [--reps 5] [--file /tmp/agm100m.txt] [--variant <sufijo>] --out <prefijo.json>` (NFR-5: `cat` 100 MB y `seq`),
 //! `--remote-file <fichero>` (modo remoto de verificación: `w`, `type`, `dump`, `sel`, `copy`, `clip`, `scrollup`, `quit`).
@@ -43,11 +43,9 @@ struct Tp {
     remote: Option<PathBuf>,
 }
 
-/// `C:\a\b` -> `/mnt/c/a/b` (ruta de WSL).
+/// `C:\a\b` -> `/mnt/c/a/b` (ruta de WSL); la traducción vive en `agm_core::model`.
 fn win_to_wsl(p: &std::path::Path) -> Option<String> {
-    let s = p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
-    let (d, rest) = s.split_once(':')?;
-    (d.len() == 1).then(|| format!("/mnt/{}{}", d.to_ascii_lowercase(), rest))
+    agm_core::model::to_wsl(&p.to_string_lossy())
 }
 
 /// `tmux/agm.conf` del repo/instalación, buscado junto al exe y en sus padres (target/release -> raíz del repo).
@@ -63,30 +61,36 @@ fn find_tmux_conf() -> Option<String> {
     None
 }
 
-/// Resuelve la configuración del terminal y guarda `state.json` (best-effort: un fallo solo se registra).
-fn resolve_term(cmd: Option<String>, cwd: Option<String>, socket: Option<String>, session: Option<String>, no_term: bool) -> (String, String, String, String) {
+/// Arranque (stories 07/08): lee `state.json` y `config.toml`, decide las pestañas (`model::plan_launch`:
+/// CLI > state.json > config.toml > defecto; una pestaña por CLI es efímera y no se persiste) y añade las
+/// carpetas de `--open`. Devuelve el plan y el directorio de estado donde persistir (si procede).
+fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> (agm_core::model::Launch, Option<PathBuf>) {
     use agm_core::state;
     let dir = state::state_dir();
     let (cfg, loaded) = match &dir {
-        Some(d) => (state::load_config(d), Some(state::load(d))),
-        None => (state::Config::default(), None),
+        Some(d) => (state::load_config(d), state::load(d)),
+        None => (state::Config::default(), state::Loaded { state: state::State::default(), bad_copy: None }),
     };
-    if let Some(b) = loaded.as_ref().and_then(|l| l.bad_copy.as_ref()) {
+    if let Some(b) = &loaded.bad_copy {
         log!("state.json ilegible: copia en {}; se arranca con estado vacío", b.display());
     }
-    let saved = loaded.as_ref().and_then(|l| l.state.term.clone()).unwrap_or_default();
-    let pick = |cli: Option<String>, st: &str, cf: Option<String>, def: &str| -> String {
-        cli.or_else(|| Some(st.to_string()).filter(|v| !v.is_empty())).or(cf).unwrap_or_else(|| def.to_string())
-    };
-    let r = (pick(cmd, &saved.cmd, cfg.cmd, "claude"), pick(cwd, &saved.cwd, cfg.cwd, ""), pick(socket, &saved.socket, cfg.socket, "agm"), pick(session, &saved.session, cfg.session, "agm-0"));
-    log!("estado: dir={dir:?} restaurado={} sesion={} socket={}", !saved.session.is_empty(), r.3, r.2);
-    if let (Some(d), false) = (&dir, no_term) {
-        let st = state::State { term: Some(state::TermState { socket: r.2.clone(), session: r.3.clone(), cwd: r.1.clone(), cmd: r.0.clone() }), ..Default::default() };
-        if let Err(e) = state::save(d, &st) {
+    let mut l = agm_core::model::plan_launch(&cli, &loaded.state, &cfg);
+    if !open.is_empty() && l.persist && loaded.state.tabs.is_empty() {
+        l.ws.tabs.clear(); // la pestaña por defecto sobra si el usuario pide carpetas concretas
+    }
+    for f in open {
+        if let Err(e) = l.ws.open_folder(f, &l.cmd) {
+            log!("--open {f}: {e}");
+        }
+    }
+    log!("estado: dir={dir:?} pestañas={} activa={} socket={} persistir={}", l.ws.tabs.len(), l.ws.active, l.socket, l.persist);
+    let persist_dir = if l.persist && !no_term { dir } else { None };
+    if let Some(d) = &persist_dir {
+        if let Err(e) = state::save(d, &l.ws.to_state(&l.socket)) {
             log!("no se pudo guardar state.json: {e}");
         }
     }
-    r
+    (l, persist_dir)
 }
 
 fn pct(v: &[f64], p: f64) -> f64 {
@@ -109,6 +113,7 @@ fn main() {
     logging::init();
     let mut ready_file: Option<PathBuf> = None;
     let (mut cmd, mut cwd, mut socket, mut session) = (None::<String>, None::<String>, None::<String>, None::<String>);
+    let mut open: Vec<String> = Vec::new();
     let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) = (false, false, None::<String>, 200usize, None::<PathBuf>);
     let (mut reps, mut big_file, mut variant, mut remote) = (5usize, "/tmp/agm100m.txt".to_string(), String::new(), None::<PathBuf>);
     let mut it = std::env::args().skip(1);
@@ -119,6 +124,7 @@ fn main() {
             "--cwd" => cwd = it.next().or(cwd),
             "--socket" => socket = it.next().or(socket),
             "--session" => session = it.next().or(session),
+            "--open" => open.extend(it.next()),
             "--no-tmux" => no_tmux = true,
             "--no-term" => no_term = true,
             "--bench" => bench = it.next(),
@@ -132,13 +138,13 @@ fn main() {
         }
     }
     // Story 07: precedencia CLI > state.json > config.toml > defecto. La sesión tmux guardada se reengancha con `new -A`.
-    let (cmd, cwd, socket, session) = resolve_term(cmd, cwd, socket, session, no_term);
+    let (launch, persist_dir) = resolve_launch(agm_core::model::Cli { cmd, cwd, socket, session }, &open, no_term);
     let stats = std::env::var("AGM_STATS").map(|v| v == "1").unwrap_or(false) || ready_file.is_some();
     // Desfase CreateProcess -> main(): ahora - tiempo de proceso - tiempo desde main.
     let cp_to_main = since_process_creation_ms() - t_main.elapsed().as_secs_f64() * 1000.;
     log!("arranque: main() a {cp_to_main:.1} ms de CreateProcess");
 
-    let term = if no_term { None } else { Some(term_config(t_main, cmd.clone(), cwd, socket, session, no_tmux, bench, bench_n, out, Tp { reps, file: big_file, variant, remote })) };
+    let term = if no_term { None } else { Some(term_config(t_main, launch, persist_dir, no_tmux, bench, bench_n, out, Tp { reps, file: big_file, variant, remote })) };
     agm_ui::run(agm_ui::UiOptions {
         term,
         title: "agm".into(),
@@ -170,36 +176,47 @@ fn main() {
 #[allow(clippy::too_many_arguments)]
 fn term_config(
     t_main: Instant,
-    cmd: String,
-    cwd: String,
-    socket: String,
-    session: String,
+    launch: agm_core::model::Launch,
+    persist_dir: Option<PathBuf>,
     no_tmux: bool,
     bench: Option<String>,
     bench_n: usize,
     out: Option<PathBuf>,
     tp: Tp,
-) -> agm_ui::TermConfig {
+) -> agm_ui::WorkspaceConfig {
     use agm_core::conpty::{ConPty, ConptyApi};
+    use agm_core::model::Tab;
     use agm_core::pty::{tmux_argv, Spec};
     use agm_core::session::TermSession;
+    use std::sync::{Arc, Mutex};
+    let agm_core::model::Launch { ws, socket, cmd, .. } = launch;
     let conf = find_tmux_conf();
-    log!("terminal: cmd={cmd} cwd={cwd:?} tmux={} conf={conf:?}", !no_tmux);
-    let cmd_name = cmd.clone();
-    let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
-    let open: agm_ui::Opener = Box::new(move |cols, rows, notify| {
-        let api = ConptyApi::load()?;
-        // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
-        let line = format!("exec {cmd}");
-        let sh: Vec<&str> = vec!["bash", "-lc", &line];
-        let argv = if no_tmux {
-            sh.iter().map(|s| s.to_string()).collect()
-        } else {
-            tmux_argv(&socket, conf.as_deref(), &session, &sh)
+    log!("terminal: {} pestaña(s) tmux={} conf={conf:?}", ws.tabs.len(), !no_tmux);
+    // Benchmarks y modo remoto (story 06) solo aplican a la primera pestaña que se abra.
+    let first = Arc::new(Mutex::new(Some((bench, bench_n, out, tp))));
+    let sock = socket.clone();
+    let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
+        let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
+        let (socket, conf) = (sock.clone(), conf.clone());
+        log!("terminal: cmd={cmd} cwd={cwd:?} sesion={session}");
+        let cmd_name = cmd.clone();
+        let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
+        let open: agm_ui::Opener = Box::new(move |cols, rows, notify| {
+            let api = ConptyApi::load()?;
+            // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
+            let line = format!("exec {cmd}");
+            let sh: Vec<&str> = vec!["bash", "-lc", &line];
+            let argv = if no_tmux {
+                sh.iter().map(|s| s.to_string()).collect()
+            } else {
+                tmux_argv(&socket, conf.as_deref(), &session, &sh)
+            };
+            let spec = Spec::new(cols, rows, cwd.clone(), argv);
+            TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
+        });
+        let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, remote: None };
         };
-        let spec = Spec::new(cols, rows, cwd.clone(), argv);
-        TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
-    });
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
         Some("latency") => Some(agm_ui::BenchSpec {
@@ -248,11 +265,35 @@ fn term_config(
             }),
         }
     });
-    agm_ui::TermConfig { open, t_main, log: std::sync::Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, remote: tp.remote }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, remote: tp.remote }
+    });
+    let sock = socket.clone();
+    let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
+        if let Some(d) = &persist_dir {
+            if let Err(e) = agm_core::state::save(d, &w.to_state(&sock)) {
+                log!("no se pudo guardar state.json: {e}");
+            }
+        }
+    });
+    // Matar la sesión tmux solo se hace a petición explícita (Ctrl+Shift+K).
+    let kill: Arc<dyn Fn(&Tab)> = Arc::new(move |t: &Tab| {
+        use std::os::windows::process::CommandExt;
+        let target = format!("={}", t.session);
+        let r = std::process::Command::new("wsl.exe")
+            .args(["-d", "Ubuntu", "--", "tmux", "-L", &socket, "kill-session", "-t", &target])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status();
+        log!("kill-session {target}: {r:?}");
+    });
+    let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| {
+        // Las rutas Linux no se pueden comprobar desde Windows: las valida `wsl --cd` al abrir.
+        if p.trim().starts_with('/') || std::path::Path::new(p.trim()).is_dir() { Ok(()) } else { Err(format!("la carpeta no existe: {p}")) }
+    });
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, check, log: Arc::new(|s| log!("{s}")) }
 }
 
 #[cfg(not(windows))]
 #[allow(clippy::too_many_arguments)]
-fn term_config(_: Instant, _: String, _: String, _: String, _: String, _: bool, _: Option<String>, _: usize, _: Option<PathBuf>, _: Tp) -> agm_ui::TermConfig {
+fn term_config(_: Instant, _: agm_core::model::Launch, _: Option<PathBuf>, _: bool, _: Option<String>, _: usize, _: Option<PathBuf>, _: Tp) -> agm_ui::WorkspaceConfig {
     unimplemented!("el terminal solo existe en Windows (ConPTY)")
 }

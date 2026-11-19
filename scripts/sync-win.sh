@@ -7,7 +7,18 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 DST="${AGM_WIN_DST:-/mnt/c/Users/angel/dev/agm}"
 mkdir -p "$DST/bench/results"
 rsync -a --delete --exclude target --exclude node_modules --exclude .git --exclude spike \
-  --exclude docs --exclude _bmad --exclude _bmad-output --exclude 'bench/results' \
+  --exclude docs --exclude _bmad --exclude _bmad-output --exclude 'bench/results' --exclude 'vendor/conpty/*.exe' --exclude 'vendor/conpty/*.dll' \
   "$SRC/${1:-}" "$DST/${1:+$(dirname "$1")/}"
+# vendor/conpty/*.exe|dll no están versionados (.gitignore): se copian del checkout principal (o de SRC) para
+# que la copia de Windows compile también desde un worktree. Sin ellos, avisa.
+MAIN="$(cd "$SRC" && cd "$(git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd || echo "$SRC")"
+mkdir -p "$DST/vendor/conpty"
+for d in "$SRC" "$MAIN"; do
+  if ls "$d"/vendor/conpty/*.dll "$d"/vendor/conpty/*.exe >/dev/null 2>&1; then
+    cp -u "$d"/vendor/conpty/*.dll "$d"/vendor/conpty/*.exe "$DST/vendor/conpty/" 2>/dev/null || true
+    break
+  fi
+done
+ls "$DST"/vendor/conpty/*.dll >/dev/null 2>&1 || echo "AVISO: faltan vendor/conpty/*.dll (ver vendor/README.md)" >&2
 rsync -a "$DST/bench/results/" "$SRC/bench/results/"
 wslpath -w "$DST/${1:-}"
