@@ -37,7 +37,7 @@ Permiso: claude → hook agm-hook → hook.sock → helper → HookEvent (stdio)
 ```
 
 ## 4. Protocolos e interfaces
-- **App↔helper:** `spike/helper/PROTOCOL.md` es la base y se declara **protocolo v1**: trama `u8 tipo | u32 LE id | u32 LE len | payload`. Añadidos de v1: `0x08 Hello` (C→H, JSON `{proto:1, app}`) y `0x87 HelloOk` (H→C, `{proto:1, helper_version}`); versión distinta = la app avisa e ignora el helper. Para hooks: `0x88 HookEvent` (H→C, JSON) y `0x09 HookDecision` (C→H, JSON `{id, decision}`); `0x8A StatusEvent`. Cambios incompatibles suben `proto`; los tipos desconocidos se descartan. El `agm-proto` crate es la única fuente de las tramas.
+- **App↔helper:** `spike/helper/PROTOCOL.md` es la base y se declara **protocolo v1**: trama `u8 tipo | u32 LE id | u32 LE len | payload`. Añadidos de v1: `0x08 Hello` (C→H, JSON `{proto:1, app}`) y `0x87 HelloOk` (H→C, `{proto:1, helper_version}`); versión distinta = la app avisa e ignora el helper. Para hooks: `0x88 HookEvent` (H→C, JSON) y `0x09 HookDecision` (C→H, JSON `{id, decision}`); `0x8A StatusEvent`; `0x8F Error` (H→C, JSON con mensaje; p. ej. ruta inexistente en `ListTree`/`Watch`, añadido en story 12). Cambios incompatibles suben `proto`; los tipos desconocidos se descartan. El `agm-proto` crate es la única fuente de las tramas.
 - **core↔UI:** `Command` (UI→core) y `Event` (core→UI) por canales tipados; el core nunca llama a GPUI. Así los tests del core no abren ventana.
 
 ## 5. Decisiones de riesgo (criterios verificables para las stories)

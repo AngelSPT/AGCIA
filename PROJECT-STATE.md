@@ -22,7 +22,7 @@
 | 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | pendiente | |
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | pendiente | |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
-| 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | en-progreso | |
+| 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | pendiente | |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | pendiente | |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
@@ -58,11 +58,11 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 0
+- Stories rechazadas por QA: 1 (12×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
 
 - Fecha: 2026-11-19
 - Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
-- Siguiente paso: 01 y 02 completadas. En curso 03 y 12 en paralelo; luego 04→11, 13, 14, 15.
+- Siguiente paso: 01, 02 y 12 completadas. En curso 03; luego 04→11, 13, 14, 15.
