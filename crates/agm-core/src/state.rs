@@ -24,7 +24,29 @@ pub struct PaneState {
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum NodeState {
     Leaf { id: u32 },
-    Split { axis: String, ratio: u32, a: Box<NodeState>, b: Box<NodeState> },
+    Split {
+        axis: String,
+        #[serde(deserialize_with = "lenient_ratio")]
+        ratio: u32,
+        a: Box<NodeState>,
+        b: Box<NodeState>,
+    },
+}
+
+/// `ratio` tolerante: cualquier número (negativo, enorme, decimal) se acota a 0..=1_000_000 en vez de invalidar
+/// todo el `state.json`.
+fn lenient_ratio<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let v = f64::deserialize(d)?;
+    Ok(if v.is_nan() { 500_000 } else { v.clamp(0., 1_000_000.).round() as u32 })
+}
+
+/// Layout tolerante: se lee como JSON en bruto (sin recursión, así un árbol absurdamente profundo no tumba la
+/// carga del resto del estado) y se interpreta aparte. Si no se puede interpretar (profundidad > límite de
+/// `serde_json`, tipos erróneos…) queda un layout vacío que `Layout::import` rechaza: esa pestaña acaba con un
+/// único panel y un aviso, y el resto del estado se conserva.
+fn lenient_layout<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<LayoutState>, D::Error> {
+    let raw: Option<Box<serde_json::value::RawValue>> = Option::deserialize(d)?;
+    Ok(raw.map(|r| serde_json::from_str::<LayoutState>(r.get()).unwrap_or_else(|_| LayoutState { root: NodeState::Leaf { id: 0 }, focus: 0, next: 0, panes: vec![] })))
 }
 
 /// Layout de una pestaña (v3): árbol, panel con foco, contador de ids y los paneles.
@@ -36,7 +58,9 @@ pub struct LayoutState {
     pub panes: Vec<PaneState>,
 }
 
-/// Tamaño y posición de la ventana (v3), en píxeles lógicos. Con `maximized`, `x/y/w/h` son los de restauración.
+/// Tamaño y posición de la ventana (v3). Con `maximized`, `x/y/w/h` son los de restauración. Con `phys` son píxeles
+/// FÍSICOS del escritorio virtual (válidos entre monitores con DPI distinto); sin él (estado escrito antes del fix
+/// de la 10) son lógicos con el DPI de la ventana de entonces y se interpretan con el del monitor principal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowState {
@@ -45,6 +69,7 @@ pub struct WindowState {
     pub w: u32,
     pub h: u32,
     pub maximized: bool,
+    pub phys: bool,
 }
 
 /// Pestaña de proyecto (v2+): lo necesario para reabrirla y reengancharse a su sesión tmux.
@@ -57,7 +82,7 @@ pub struct TabState {
     pub session: String,
     pub cmd: String,
     /// v3: paneles y divisiones. `None` = un único panel (la sesión de la pestaña).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_layout")]
     pub layout: Option<LayoutState>,
     /// v3: archivo abierto en el visor (hueco que usa la story 14), ruta en el sistema de la pestaña.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -337,7 +362,7 @@ mod tests {
         s.tabs[0].layout = Some(layout_ejemplo());
         s.tabs[0].file = Some("/x/src/main.rs".into());
         s.tree_hidden = true;
-        s.window = Some(WindowState { x: -20, y: 30, w: 1280, h: 720, maximized: true });
+        s.window = Some(WindowState { x: -20, y: 30, w: 1280, h: 720, maximized: true, phys: false });
         save(&d, &s).unwrap();
         assert_eq!(load(&d).state, s);
     }
@@ -382,5 +407,42 @@ mod tests {
         assert_eq!(load_config(&d).cmd.as_deref(), Some("bash"));
         std::fs::write(d.join("config.toml"), "= roto [[").unwrap();
         assert_eq!(load_config(&d), Config::default());
+    }
+
+    /// `state.json` con dos pestañas; la primera lleva `layout` (JSON en bruto).
+    fn con_layout(layout: &str) -> String {
+        format!(
+            r#"{{"version":3,"active":1,"tabs":[{{"project":"a","session":"a-0","cwd":"/a","origin":"/a","cmd":"claude","layout":{layout}}},{{"project":"b","session":"b-0","cwd":"/b","origin":"/b","cmd":"claude"}}]}}"#
+        )
+    }
+
+    fn anidado(n: usize) -> String {
+        let mut t = r#"{"t":"leaf","id":0}"#.to_string();
+        for i in 1..=n {
+            t = format!(r#"{{"t":"split","axis":"h","ratio":500000,"a":{t},"b":{{"t":"leaf","id":{i}}}}}"#);
+        }
+        let panes: Vec<String> = (0..=n).map(|i| format!(r#"{{"id":{i},"session":"a-{i}","kind":"bash"}}"#)).collect();
+        format!(r#"{{"root":{t},"focus":0,"next":{},"panes":[{}]}}"#, n + 1, panes.join(","))
+    }
+
+    #[test]
+    fn layout_hostil_no_descarta_el_resto_del_estado() {
+        let d = tmpdir("hostil");
+        let negativo = anidado(1).replace("500000", "-5");
+        let decimal = anidado(1).replace("500000", "1e9");
+        for (nombre, json) in [("prof64", anidado(64)), ("prof200", anidado(200)), ("prof5000", anidado(5000)), ("ratio-5", negativo), ("ratio-1e9", decimal), ("tipos", r#"{"root":3}"#.to_string())] {
+            std::fs::write(state_path(&d), con_layout(&json)).unwrap();
+            let l = load(&d);
+            assert!(l.bad_copy.is_none() && l.existed, "{nombre}: el estado no debe descartarse");
+            assert_eq!(l.state.tabs.len(), 2, "{nombre}: se conservan las pestañas");
+            assert_eq!(l.state.active, 1, "{nombre}");
+            assert_eq!(l.state.tabs[1].project, "b");
+            assert!(l.state.tabs[0].layout.is_some(), "{nombre}: el layout llega como cadena a validar");
+        }
+        // ratio negativo/enorme se acota, no invalida el layout
+        std::fs::write(state_path(&d), con_layout(&anidado(1).replace("500000", "-5"))).unwrap();
+        let l = load(&d);
+        let crate::state::NodeState::Split { ratio, .. } = &l.state.tabs[0].layout.as_ref().unwrap().root else { panic!() };
+        assert_eq!(*ratio, 0);
     }
 }

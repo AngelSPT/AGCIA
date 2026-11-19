@@ -188,3 +188,80 @@ fn paneles_en_carpetas_hostiles_no_inyectan() {
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
 }
+
+/// Story 10: sesiones de panel restauradas desde `state.json`. El layout guardado es input no fiable: sus nombres de
+/// sesión pasan por `Workspace::from_state_checked` (se regeneran los no válidos o repetidos) y solo entonces se
+/// abren con `tmux_argv_cwd` y se matan con `=nombre` (`tmux_arg`). Ningún centinela, ninguna sesión hostil viva.
+#[test]
+fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
+    use agm_core::state::{LayoutState, NodeState, PaneState, State, TabState};
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-r"), sock: format!("agm-test-{pid}-r") };
+    let sent = format!("{}/sentinelas", base.dir);
+    let dir = format!("{}/proy", base.dir);
+    assert!(run(&["mkdir", "-p", &sent, &dir]).0);
+    let hostiles = [
+        format!("#(touch {sent}/pwn1)-1"),
+        format!("$(touch {sent}/pwn2)"),
+        format!("`touch {sent}/pwn3`-2"),
+        "a;b".to_string(),
+        "x y".to_string(),
+        "-t".to_string(),
+        "proy-1".to_string(), // repetida con la de otro panel
+        "proy-1".to_string(),
+    ];
+    let n = hostiles.len() as u32;
+    // árbol en cadena (profundidad n-1) con una sesión hostil por panel; la de la pestaña (`proy-1`) también va en el layout
+    let mut root = NodeState::Leaf { id: 0 };
+    for i in 1..n {
+        root = NodeState::Split { axis: "h".into(), ratio: 500_000, a: Box::new(root), b: Box::new(NodeState::Leaf { id: i }) };
+    }
+    let layout = LayoutState { root, focus: 0, next: n, panes: hostiles.iter().enumerate().map(|(i, s)| PaneState { id: i as u32, session: s.clone(), kind: "bash".into() }).collect() };
+    let st = State { tabs: vec![TabState { project: "proy".into(), cwd: dir.clone(), origin: dir.clone(), session: "proy-1".into(), cmd: "bash".into(), layout: Some(layout), file: None }], ..State::default() };
+    let (ws, warns) = agm_core::model::Workspace::from_state_checked(&st);
+    assert!(warns.len() >= 6, "deben avisar las sesiones no válidas o repetidas: {warns:?}");
+    let panes = &ws.tabs[0].layout.as_ref().expect("el layout es coherente y se conserva").panes;
+    let names: Vec<&str> = panes.iter().map(|p| p.session.as_str()).collect();
+    let mut uniq = names.clone();
+    uniq.sort_unstable();
+    uniq.dedup();
+    assert_eq!(uniq.len(), names.len(), "sesiones repetidas: {names:?}");
+    assert!(names.iter().all(|s| agm_core::model::valid_session(s)), "sesión no válida tras sanear: {names:?}");
+    // abrirlas como hace la restauración real
+    let api = ConptyApi::load().expect("conpty.dll (scripts/fetch-conpty.sh)");
+    let mut open = vec![];
+    for sess in &names {
+        let argv = tmux_argv_cwd(&base.sock, None, sess, &dir, &["bash", "--norc", "-i"]);
+        let spec = Spec::new(100, 30, dir.clone(), argv);
+        let s = TermSession::open(100, 30, Box::new({
+            let api = api.clone();
+            move |d, e| ConPty::open(&api, &spec, d, e)
+        }))
+        .unwrap_or_else(|e| panic!("abrir {sess:?}: {e}"));
+        let t = Instant::now();
+        while !s.screen_text().contains('$') {
+            assert!(t.elapsed() < Duration::from_secs(20), "sin prompt en {sess:?}:\n{}", s.screen_text());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        open.push(s);
+    }
+    let (_, l) = run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
+    let mut live: Vec<String> = agm_core::model::parse_live(&l).into_iter().map(|l| l.name).collect();
+    live.sort();
+    let mut want: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+    want.sort();
+    assert_eq!(live, want, "las sesiones vivas son exactamente las saneadas");
+    // matar una con `=nombre`: solo muere esa
+    let dead = names[3];
+    let target = agm_core::wsl::tmux_arg(&format!("={dead}"));
+    assert!(exec_command(DISTRO, &["tmux", "-L", &base.sock, "kill-session", "-t", &target]).status().unwrap().success());
+    let (_, l) = run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
+    let live: Vec<String> = agm_core::model::parse_live(&l).into_iter().map(|l| l.name).collect();
+    assert_eq!(live.len(), names.len() - 1);
+    assert!(!live.iter().any(|s| s == dead));
+    for s in open {
+        s.send(Command::Close);
+    }
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+}

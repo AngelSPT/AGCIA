@@ -631,7 +631,7 @@ mod tests {
         let mut st = st_con(vec![("p", "p-0", Some(lay2("p-0", "p-1"))), ("q", "q-0", None)]);
         st.tree_hidden = true;
         st.active = 1;
-        st.window = Some(WindowState { x: 10, y: 20, w: 1000, h: 700, maximized: false });
+        st.window = Some(WindowState { x: 10, y: 20, w: 1000, h: 700, maximized: false, phys: false });
         let (ws, warns) = Workspace::from_state_checked(&st);
         assert!(warns.is_empty(), "{warns:?}");
         assert_eq!(ws.to_state(""), State { socket: String::new(), ..st.clone() });
@@ -673,7 +673,7 @@ mod tests {
     #[test]
     fn ventana_absurda_se_descarta() {
         let mut st = State::default();
-        st.window = Some(WindowState { x: 0, y: 0, w: 5, h: 700, maximized: false });
+        st.window = Some(WindowState { x: 0, y: 0, w: 5, h: 700, maximized: false, phys: false });
         assert!(Workspace::from_state_checked(&st).0.window.is_none());
     }
 
@@ -681,5 +681,27 @@ mod tests {
     fn valores_de_cli_no_se_persisten() {
         let l = plan_launch(&Cli { cmd: Some("bash".into()), ..Cli::default() }, &State::default(), &Config::default(), false);
         assert!(!l.persist);
+    }
+
+    #[test]
+    fn layout_hostil_deja_un_panel_con_aviso_y_conserva_las_pestanas() {
+        let d = std::env::temp_dir().join(format!("agm-model-hostil-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut t = r#"{"t":"leaf","id":0}"#.to_string();
+        for i in 1..=300 {
+            t = format!(r#"{{"t":"split","axis":"h","ratio":500000,"a":{t},"b":{{"t":"leaf","id":{i}}}}}"#);
+        }
+        let layout = format!(r#"{{"root":{t},"focus":0,"next":301,"panes":[{{"id":0,"session":"a-0","kind":"bash"}}]}}"#);
+        let json = format!(
+            r#"{{"version":3,"active":1,"tabs":[{{"project":"a","session":"a-0","cwd":"/a","origin":"/a","cmd":"claude","layout":{layout}}},{{"project":"b","session":"b-0","cwd":"/b","origin":"/b","cmd":"claude"}}]}}"#
+        );
+        std::fs::write(crate::state::state_path(&d), json).unwrap();
+        let l = crate::state::load(&d);
+        let (ws, warns) = Workspace::from_state_checked(&l.state);
+        assert_eq!((ws.tabs.len(), ws.active), (2, 1));
+        assert!(ws.tabs[0].layout.is_none() && ws.tabs[1].layout.is_none());
+        assert_eq!(warns.len(), 1, "{warns:?}");
+        assert!(warns[0].contains("layout incoherente"));
     }
 }

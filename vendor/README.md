@@ -52,3 +52,8 @@
 - La puerta es global (`static`): válida mientras haya una plataforma por proceso.
 - `MINIMUM_POWER` renderiza en la iGPU: en un portátil con la pantalla en la dGPU, DWM copia entre adaptadores (coste mínimo para
   terminales); si una versión futura necesitara GPU potente, usar `AGM_GPU=high`.
+
+### Parche story 10 (ventana en monitor con otro DPI)
+`window.rs`: si `WindowParams::display_id` está fijado, `CreateWindowExW` crea la ventana dentro de ese monitor (en vez de
+`CW_USEDEFAULT`, que la crea en el principal). Así `SetWindowPlacement` no cambia de DPI y Windows no reescala el tamaño
+(+25 % de 96 a 120 dpi). Comentario `AGM PATCH (story 10)`.

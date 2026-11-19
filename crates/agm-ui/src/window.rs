@@ -102,19 +102,19 @@ pub fn run(opts: UiOptions) {
     let saved_win = opts.term.as_ref().and_then(|t| t.ws.window);
     let term_cfg = Mutex::new(opts.term);
     gpui_platform::application().run(move |cx: &mut App| {
-        // Story 10: tamaño y posición guardados, si la barra de título cae dentro de alguna pantalla (si la pantalla
-        // ya no existe, ventana centrada por defecto).
-        let restored = saved_win.and_then(|w| {
-            let b = Bounds { origin: point(px(w.x as f32), px(w.y as f32)), size: size(px(w.w as f32), px(w.h as f32)) };
-            let grip = point(px(w.x as f32 + (w.w as f32 / 2.).min(200.)), px(w.y as f32 + 12.));
-            cx.displays().iter().any(|d| d.bounds().contains(&grip)).then_some((b, w.maximized))
-        });
-        let bounds = restored.map(|r| r.0).unwrap_or_else(|| Bounds::centered(None, size(px(1200.), px(800.)), cx));
-        let wb = if restored.is_some_and(|r| r.1) { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) };
+        // Story 10: tamaño y posición guardados (píxeles físicos). Se abre en el monitor que contiene la barra de título
+        // y se convierte con la escala de ESE monitor; si ya no existe, ventana centrada en el principal.
+        let restored = saved_win.and_then(|w| agm_core::winplace::place(&w, &monitors()));
+        let (bounds, display_id) = match restored {
+            Some(p) => (Bounds { origin: point(px(p.x), px(p.y)), size: size(px(p.w), px(p.h)) }, Some(DisplayId::new(p.display))),
+            None => (Bounds::centered(None, size(px(1200.), px(800.)), cx), None),
+        };
+        let wb = if restored.is_some_and(|r| r.maximized) { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) };
         let sh = shared.clone();
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(wb),
+                display_id,
                 titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
                 ..Default::default()
             },
@@ -136,4 +136,32 @@ pub fn run(opts: UiOptions) {
         .detach();
         cx.activate(true);
     });
+}
+
+/// Monitores con rectángulo físico, área de trabajo y escala (el id es el `HMONITOR`, el mismo que usa GPUI).
+#[cfg(windows)]
+fn monitors() -> Vec<agm_core::winplace::Monitor> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    unsafe extern "system" fn cb(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+        let out = unsafe { &mut *(data.0 as *mut Vec<agm_core::winplace::Monitor>) };
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if unsafe { GetMonitorInfoW(h, &mut info) }.as_bool() {
+            let (mut dx, mut dy) = (96u32, 96u32);
+            let _ = unsafe { GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
+            let r = |r: RECT| [r.left, r.top, r.right, r.bottom];
+            out.push(agm_core::winplace::Monitor { id: h.0 as u64, rect: r(info.rcMonitor), work: r(info.rcWork), scale: dx.max(48) as f32 / 96., primary: info.dwFlags & 1 != 0 });
+        }
+        true.into()
+    }
+    let mut v: Vec<agm_core::winplace::Monitor> = vec![];
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut v as *mut _ as isize)) };
+    v
+}
+
+#[cfg(not(windows))]
+fn monitors() -> Vec<agm_core::winplace::Monitor> {
+    vec![]
 }

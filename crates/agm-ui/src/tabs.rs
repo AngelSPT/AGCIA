@@ -313,12 +313,20 @@ impl WorkspaceView {
     fn split_pane(&mut self, axis: Axis, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        if !self.views[a].layout.can_split() {
+            self.notice = Some(format!("límite de paneles: máximo {} por pestaña y {} niveles de división", agm_core::layout::MAX_PANES, agm_core::layout::MAX_DEPTH));
+            cx.notify();
+            return;
+        }
         let live_fn = self.cfg.live.clone();
         cx.spawn_in(window, async move |this, cx| {
             let live = cx.background_executor().spawn(async move { live_fn() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // la pestaña activa pudo cambiar o cerrarse mientras tanto: entonces no se divide nada
                 if this.ws.tabs.get(a).map(|t| &t.session) != Some(&tab.session) {
+                    return;
+                }
+                if !this.views[a].layout.can_split() {
                     return;
                 }
                 let used = this.used_sessions();
@@ -693,14 +701,16 @@ impl Render for WorkspaceView {
     }
 }
 
-/// Tamaño y posición actuales de la ventana (píxeles lógicos); maximizada guarda los de restauración.
+/// Tamaño y posición actuales de la ventana en píxeles físicos (GPUI da lógicos con la escala de la ventana);
+/// maximizada guarda los de restauración.
 fn win_state(w: &Window) -> WindowState {
     let (b, maximized) = match w.window_bounds() {
         WindowBounds::Windowed(b) => (b, false),
         WindowBounds::Maximized(b) => (b, true),
         WindowBounds::Fullscreen(b) => (b, false),
     };
-    WindowState { x: f32::from(b.origin.x).round() as i32, y: f32::from(b.origin.y).round() as i32, w: f32::from(b.size.width).round().max(0.) as u32, h: f32::from(b.size.height).round().max(0.) as u32, maximized }
+    let f = |p: Pixels| f32::from(p);
+    agm_core::winplace::to_state([f(b.origin.x), f(b.origin.y), f(b.size.width), f(b.size.height)], w.scale_factor(), maximized)
 }
 
 trait TabExt {

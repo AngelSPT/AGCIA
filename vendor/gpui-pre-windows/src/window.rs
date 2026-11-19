@@ -548,16 +548,25 @@ impl WindowsWindow {
             draw_coordinator,
             parent_hwnd,
         };
+        let (create_x, create_y, create_cx, create_cy) = if params.display_id.is_some() {
+            let pb = context.display.physical_bounds();
+            (pb.origin.x.0 + 64, pb.origin.y.0 + 64, 640, 480)
+        } else {
+            (CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT)
+        };
         let creation_result = unsafe {
             CreateWindowExW(
                 dwexstyle,
                 WINDOW_CLASS_NAME,
                 &window_name,
                 dwstyle,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                // AGM PATCH (story 10): la ventana nace DENTRO del monitor de destino (con su DPI). Con CW_USEDEFAULT nace
+                // en el principal y `SetWindowPlacement` hacia un monitor con otro DPI dispara WM_DPICHANGED, que reescala
+                // el tamaño por el cociente de DPI (+25 % de 96 a 120 dpi) y la reapertura crece en cada ciclo.
+                create_x,
+                create_y,
+                create_cx,
+                create_cy,
                 parent_hwnd,
                 None,
                 Some(hinstance.into()),

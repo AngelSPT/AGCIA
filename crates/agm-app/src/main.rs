@@ -331,7 +331,24 @@ fn term_config(
     // Matar la sesión tmux solo se hace a petición explícita (Ctrl+Shift+K).
     let kill: Arc<dyn Fn(&Tab) + Send + Sync> = Arc::new(move |t: &Tab| {
         let target = agm_core::wsl::tmux_arg(&format!("={}", t.session));
-        let r = agm_core::wsl::exec_command(distro(), &["tmux", "-L", &socket, "kill-session", "-t", &target]).status();
+        // Con tiempo límite (10 s): si `wsl.exe` se cuelga se mata y el nombre de sesión queda libre en vez de
+        // reservado hasta reiniciar la app.
+        let r = agm_core::wsl::exec_command(distro(), &["tmux", "-L", &socket, "kill-session", "-t", &target]).spawn().map(|mut c| {
+            let t0 = std::time::Instant::now();
+            loop {
+                match c.try_wait() {
+                    Ok(Some(st)) => break Ok(st),
+                    Ok(None) if t0.elapsed() < std::time::Duration::from_secs(10) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                    Ok(None) => {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                        break Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "kill-session: tiempo agotado (10 s)"));
+                    }
+                    Err(e) => break Err(e),
+                }
+            }
+        });
+        let r = r.and_then(|x| x);
         log!("kill-session {target}: {r:?}");
     });
     let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));

@@ -10,6 +10,15 @@ pub const SEP: f32 = 4.0;
 /// Tamaño mínimo de un panel a cada lado de un separador, en píxeles lógicos.
 pub const MIN_PANE: f32 = 80.0;
 
+/// Tope de paneles de una pestaña. Acota también el coste de importar/pintar un `state.json` hostil.
+pub const MAX_PANES: usize = 32;
+/// Tope de profundidad del árbol (divisiones anidadas). Todas las funciones recursivas sobre `Node` quedan
+/// acotadas por él (la pila de la UI no aguanta layouts de cientos de niveles).
+pub const MAX_DEPTH: usize = 16;
+/// Proporción mínima/máxima de una división al importar (evita paneles de 1 columna).
+pub const RATIO_MIN: f32 = 0.05;
+pub const RATIO_MAX: f32 = 0.95;
+
 /// Eje de una división: `Horizontal` = paneles lado a lado (separador vertical); `Vertical` = apilados.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
@@ -64,6 +73,13 @@ pub struct Layout {
     next: PaneId,
 }
 
+fn contains(n: &Node, id: PaneId) -> bool {
+    match n {
+        Node::Leaf(i) => *i == id,
+        Node::Split { a, b, .. } => contains(a, id) || contains(b, id),
+    }
+}
+
 impl Default for Layout {
     fn default() -> Self {
         Self::new()
@@ -96,14 +112,16 @@ impl Layout {
     /// `MAX_PANES` paneles o profundidad absurda, o hojas que no coinciden con `panes`. Un foco que no existe pasa
     /// al primer panel; `next` se sube por encima de todos los ids.
     pub fn import(l: &LayoutState) -> Option<Layout> {
-        const MAX_PANES: usize = 64;
         fn go(n: &NodeState, depth: usize, ids: &mut Vec<PaneId>) -> Option<Node> {
-            if depth > MAX_PANES || ids.len() > MAX_PANES {
+            if depth > MAX_DEPTH {
                 return None;
             }
             match n {
                 NodeState::Leaf { id } => {
                     ids.push(*id);
+                    if ids.len() > MAX_PANES {
+                        return None;
+                    }
                     Some(Node::Leaf(*id))
                 }
                 NodeState::Split { axis, ratio, a, b } => {
@@ -112,7 +130,7 @@ impl Layout {
                         "v" => Axis::Vertical,
                         _ => return None,
                     };
-                    let ratio = (*ratio).min(1_000_000) as f32 / 1_000_000.;
+                    let ratio = ((*ratio).min(1_000_000) as f32 / 1_000_000.).clamp(RATIO_MIN, RATIO_MAX);
                     Some(Node::Split { axis, ratio, a: Box::new(go(a, depth + 1, ids)?), b: Box::new(go(b, depth + 1, ids)?) })
                 }
             }
@@ -171,6 +189,26 @@ impl Layout {
 
     pub fn is_empty(&self) -> bool {
         false
+    }
+
+    /// Profundidad (nº de divisiones por encima) de la hoja `id`.
+    fn depth_of(&self, id: PaneId) -> usize {
+        let mut n = &self.root;
+        let mut d = 0;
+        loop {
+            match n {
+                Node::Leaf(_) => return d,
+                Node::Split { a, b, .. } => {
+                    d += 1;
+                    n = if contains(a, id) { a } else { b };
+                }
+            }
+        }
+    }
+
+    /// `true` si el panel con foco se puede dividir sin pasar de `MAX_PANES` paneles ni `MAX_DEPTH` niveles.
+    pub fn can_split(&self) -> bool {
+        self.len() < MAX_PANES && self.depth_of(self.focus) < MAX_DEPTH
     }
 
     /// Divide el panel con foco en `axis`: el nuevo panel queda a la derecha/abajo, mitad y mitad, y toma el foco.
@@ -564,5 +602,64 @@ mod tests {
         let st = LayoutState { root: deep, focus: 0, next: 5000, panes: vec![] };
         assert!(Layout::import(&st).is_none());
         std::mem::forget(st); // soltar 5000 niveles recursivamente es innecesario aquí
+    }
+
+    fn cadena(n: u32) -> LayoutState {
+        // n+1 hojas anidadas hacia la izquierda (profundidad n)
+        let mut t = NodeState::Leaf { id: 0 };
+        for i in 1..=n {
+            t = NodeState::Split { axis: if i % 2 == 0 { "h" } else { "v" }.into(), ratio: 5e5 as u32, a: Box::new(t), b: Box::new(NodeState::Leaf { id: i }) };
+        }
+        LayoutState { root: t, focus: 0, next: n + 1, panes: (0..=n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect() }
+    }
+
+    #[test]
+    fn import_topes_de_profundidad_y_paneles() {
+        assert!(Layout::import(&cadena(MAX_DEPTH as u32)).is_some());
+        assert!(Layout::import(&cadena(MAX_DEPTH as u32 + 1)).is_none());
+        assert!(Layout::import(&cadena(64)).is_none());
+        fn bal(lo: u32, hi: u32) -> NodeState {
+            if hi - lo == 1 {
+                return NodeState::Leaf { id: lo };
+            }
+            let m = (lo + hi) / 2;
+            NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(bal(lo, m)), b: Box::new(bal(m, hi)) }
+        }
+        for (n, ok) in [(MAX_PANES as u32, true), (MAX_PANES as u32 + 1, false), (65, false)] {
+            let st = LayoutState { root: bal(0, n), focus: 0, next: n, panes: (0..n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect() };
+            assert_eq!(Layout::import(&st).is_some(), ok, "{n} paneles");
+        }
+    }
+
+    #[test]
+    fn import_acota_ratios() {
+        let mut st = cadena(1);
+        for (raw, esperado) in [(0u32, RATIO_MIN), (1_000_000, RATIO_MAX), (4_000_000_000, RATIO_MAX), (500_000, 0.5)] {
+            if let NodeState::Split { ratio, .. } = &mut st.root {
+                *ratio = raw;
+            }
+            let l = Layout::import(&st).unwrap();
+            let Node::Split { ratio, .. } = l.root() else { panic!() };
+            assert!((ratio - esperado).abs() < 1e-6, "{raw} -> {ratio}");
+        }
+    }
+
+    #[test]
+    fn can_split_respeta_topes() {
+        let mut l = Layout::new();
+        let mut n = 1;
+        while l.can_split() {
+            l.split(Axis::Horizontal); // el foco baja siempre por la derecha: profundidad creciente
+            n += 1;
+        }
+        assert_eq!(n, MAX_DEPTH + 1);
+        assert!(Layout::import(&l.export(panes_de(&l))).is_some(), "lo que la UI puede crear se puede importar");
+        let mut l = Layout::new();
+        while l.can_split() {
+            l.split(Axis::Horizontal);
+            l.set_focus(0);
+        }
+        assert!(l.len() <= MAX_PANES);
+        assert!(Layout::import(&l.export(panes_de(&l))).is_some());
     }
 }

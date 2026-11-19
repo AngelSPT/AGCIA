@@ -36,6 +36,17 @@ Permiso: claude → hook agm-hook → hook.sock → helper → HookEvent (stdio)
         → Command::Decide → helper → hook.sock → agm-hook imprime decisión → claude
 ```
 
+**Restauración (story 10).** Al reabrir arrancan TODAS las pestañas (la activa primero), no solo la visible: así un
+layout de 10 paneles cumple NFR-7 sin recorrer pestañas. Coste medido por QA (`bench/ram.ps1`): unos **9,8 MB por panel**
+(Private WS, incluye ConPTY + `wsl.exe` + tmux client), de modo que con **16 paneles o más** repartidos en varias
+pestañas se supera el límite de 150 MB de NFR-4 (10 paneles: 105 MB; 15: 147 MB). Decisión aceptada para el MVP; la
+mitigación (arranque diferido por pestaña inactiva) queda para la story 11. Topes del layout (defensa contra
+`state.json` hostil y contra la pila de la UI): **32 paneles y 16 niveles de división** por pestaña
+(`agm_core::layout::{MAX_PANES, MAX_DEPTH}`, aplicados al importar y al dividir); ratios acotados a [0,05; 0,95]; un
+layout ilegible o incoherente deja esa pestaña con 1 panel y un aviso sin descartar el resto del estado. La ventana se
+guarda en píxeles físicos y se reabre en el monitor que contiene su barra de título, convertida con la escala de ESE
+monitor (`agm_core::winplace`); si ya no existe, se centra en el principal.
+
 ## 4. Protocolos e interfaces
 - **App↔helper:** `spike/helper/PROTOCOL.md` es la base y se declara **protocolo v1**: trama `u8 tipo | u32 LE id | u32 LE len | payload`. Añadidos de v1: `0x08 Hello` (C→H, JSON `{proto:1, app}`) y `0x87 HelloOk` (H→C, `{proto:1, helper_version}`); versión distinta = la app avisa e ignora el helper. Para hooks: `0x88 HookEvent` (H→C, JSON) y `0x09 HookDecision` (C→H, JSON `{id, decision}`); `0x8A StatusEvent`; `0x8F Error` (H→C, JSON con mensaje; p. ej. ruta inexistente en `ListTree`/`Watch`, añadido en story 12). Cambios incompatibles suben `proto`; los tipos desconocidos se descartan. El `agm-proto` crate es la única fuente de las tramas.
 - **core↔UI:** `Command` (UI→core) y `Event` (core→UI) por canales tipados; el core nunca llama a GPUI. Así los tests del core no abren ventana.
