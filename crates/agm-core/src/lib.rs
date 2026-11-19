@@ -6,6 +6,7 @@ pub mod pty;
 pub mod session;
 pub mod state;
 pub mod term;
+pub mod tree;
 pub mod wsl;
 #[cfg(windows)]
 pub mod conpty;

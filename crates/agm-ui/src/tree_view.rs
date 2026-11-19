@@ -1,0 +1,255 @@
+//! Panel de árbol de archivos de una pestaña (story 13, FR-5). El listado, el `.gitignore` y la vigilancia viven en
+//! `agm_core::tree`; aquí solo se pinta (lista uniforme: solo se materializan las filas visibles) y se emite
+//! [`TreeEvent::OpenFile`] para el visor (story 14).
+//!
+//! Ratón: clic en carpeta = expandir/colapsar; clic en fichero = seleccionar y emitir `OpenFile`.
+//! Teclado (con el árbol enfocado): ↑/↓ mover, →/← expandir/colapsar, Enter abrir/alternar.
+use agm_core::tree::{spawn_tree, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
+use futures::StreamExt;
+use gpui::*;
+use std::sync::Arc;
+use std::time::Instant;
+
+const BG: u32 = 0x101010;
+const FG: u32 = 0xd0d0d0;
+const FG_DIM: u32 = 0x8a8a8a;
+const SEL: u32 = 0x2a3550;
+const ROW_H: f32 = 22.;
+pub const WIDTH: f32 = 260.;
+
+/// Evento hacia quien aloja el árbol.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TreeEvent {
+    /// Ruta completa (en el sistema de la raíz: Linux o `C:\…`) del fichero que el usuario quiere abrir.
+    OpenFile(String),
+}
+
+pub struct TreeView {
+    root: Root,
+    model: TreeModel,
+    handle: Option<TreeHandle>,
+    selected: Option<String>,
+    scroll: UniformListScrollHandle,
+    focus: FocusHandle,
+    error: Option<String>,
+    loaded: bool,
+    created: Instant,
+    log: Arc<dyn Fn(String)>,
+}
+
+impl EventEmitter<TreeEvent> for TreeView {}
+
+impl TreeView {
+    pub fn new(root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, cx: &mut Context<Self>) -> Self {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = tx.unbounded_send(());
+        });
+        let handle = spawn_tree(root.clone(), pool, notify);
+        cx.spawn(async move |this, cx| {
+            while rx.next().await.is_some() {
+                if this.update(cx, |v, cx| v.drain(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        log(format!("arbol: abierto {root:?}"));
+        TreeView {
+            root,
+            model: TreeModel::default(),
+            handle: Some(handle),
+            selected: None,
+            scroll: UniformListScrollHandle::new(),
+            focus: cx.focus_handle(),
+            error: None,
+            loaded: false,
+            created: Instant::now(),
+            log,
+        }
+    }
+
+    pub fn root(&self) -> &Root {
+        &self.root
+    }
+
+    fn drain(&mut self, cx: &mut Context<Self>) {
+        let Some(h) = &self.handle else { return };
+        let msgs: Vec<TreeMsg> = h.rx.try_iter().collect();
+        for m in msgs {
+            match m {
+                TreeMsg::Snapshot { entries, ms, refresh, since_event_ms } => {
+                    let n = entries.len();
+                    self.model.set_entries(entries);
+                    self.error = None;
+                    if refresh {
+                        (self.log)(format!("arbol: refresco {n} entradas; listado {ms:.1} ms; desde el evento de cambio {since_event_ms:.1} ms"));
+                    } else {
+                        self.loaded = true;
+                        (self.log)(format!("arbol: {n} entradas; listado {ms:.1} ms; {:.1} ms desde que se abrio el panel", self.created.elapsed().as_secs_f64() * 1000.));
+                    }
+                }
+                TreeMsg::Error(e) => {
+                    (self.log)(format!("arbol: error: {e}"));
+                    self.error = Some(e);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Expande o colapsa la carpeta `rel` (ruta relativa con `/`); lo usa también el gancho de pruebas.
+    pub fn toggle(&mut self, rel: &str, cx: &mut Context<Self>) {
+        if self.model.toggle(rel) {
+            cx.notify();
+        }
+    }
+
+    /// Selecciona `rel`; si es un fichero, emite `OpenFile`.
+    pub fn open(&mut self, rel: &str, cx: &mut Context<Self>) {
+        let Some(r) = self.model.rows().iter().find(|r| r.path == rel).cloned() else { return };
+        self.activate(&r, cx);
+    }
+
+    pub fn row_count(&self) -> usize {
+        self.model.rows().len()
+    }
+
+    fn activate(&mut self, r: &Row, cx: &mut Context<Self>) {
+        self.selected = Some(r.path.clone());
+        if r.is_dir {
+            self.model.toggle(&r.path);
+        } else {
+            let full = self.root.join(&r.path);
+            (self.log)(format!("arbol: abrir {full}"));
+            cx.emit(TreeEvent::OpenFile(full));
+        }
+        cx.notify();
+    }
+
+    fn move_sel(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let rows = self.model.rows();
+        if rows.is_empty() {
+            return;
+        }
+        let cur = self.selected.as_ref().and_then(|s| rows.iter().position(|r| &r.path == s));
+        let next = match cur {
+            None => 0,
+            Some(i) => (i as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
+        };
+        self.selected = Some(rows[next].path.clone());
+        self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let m = &ev.keystroke.modifiers;
+        if m.control || m.alt || m.platform {
+            return;
+        }
+        let cur = self.selected.as_ref().and_then(|s| self.model.rows().iter().find(|r| &r.path == s).cloned());
+        match ev.keystroke.key.as_str() {
+            "down" => self.move_sel(1, cx),
+            "up" => self.move_sel(-1, cx),
+            "right" => {
+                if let Some(r) = cur.filter(|r| r.is_dir && !r.expanded) {
+                    self.toggle(&r.path, cx);
+                }
+            }
+            "left" => {
+                if let Some(r) = cur {
+                    if r.is_dir && r.expanded {
+                        self.toggle(&r.path, cx);
+                    } else if let Some((parent, _)) = r.path.rsplit_once('/') {
+                        self.selected = Some(parent.to_string());
+                        cx.notify();
+                    }
+                }
+            }
+            "enter" => {
+                if let Some(r) = cur {
+                    self.activate(&r, cx);
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+}
+
+impl Render for TreeView {
+    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let name = self.root.path().rsplit(['/', '\\']).find(|c| !c.is_empty()).unwrap_or("/").to_string();
+        let status = match (&self.error, self.loaded) {
+            (Some(e), _) => e.clone(),
+            (None, false) => "cargando…".to_string(),
+            (None, true) => format!("{} entradas", self.model.len()),
+        };
+        let n = self.model.rows().len();
+        let list = uniform_list(
+            "arbol-filas",
+            n,
+            cx.processor(|this: &mut TreeView, range: std::ops::Range<usize>, _w: &mut Window, cx: &mut Context<TreeView>| {
+                let rows = this.model.rows();
+                range
+                    .filter_map(|i| rows.get(i).cloned().map(|r| (i, r)))
+                    .map(|(i, r)| {
+                        let sel = this.selected.as_deref() == Some(r.path.as_str());
+                        let (label, rr) = (format!("{}{}", if r.is_dir { if r.expanded { "▾ " } else { "▸ " } } else { "  " }, r.name), r.clone());
+                        div()
+                            .id(("fila", i))
+                            .h(px(ROW_H))
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .pl(px(6. + r.depth as f32 * 14.))
+                            .text_size(px(13.))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_color(rgb(if r.is_dir { FG } else { FG_DIM }))
+                            .when(sel, |d| d.bg(rgb(SEL)))
+                            .hover(|s| s.bg(rgb(0x1c2230)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
+                                this.focus.focus(w, cx);
+                                this.activate(&rr, cx)
+                            }))
+                            .child(label)
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .flex_1()
+        .min_h_0();
+        div()
+            .w(px(WIDTH))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .bg(rgb(BG))
+            .border_r_1()
+            .border_color(rgb(0x262626))
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| this.on_key(ev, cx)))
+            .child(
+                div()
+                    .h(px(24.))
+                    .flex_none()
+                    .px_2()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .text_size(px(12.))
+                    .text_color(rgb(FG_DIM))
+                    .child(div().overflow_hidden().whitespace_nowrap().child(name))
+                    .child(div().flex_none().ml_2().child(status)),
+            )
+            .child(list)
+    }
+}
+
+use gpui::prelude::FluentBuilder;

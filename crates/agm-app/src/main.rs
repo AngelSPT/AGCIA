@@ -335,7 +335,12 @@ fn term_config(
         log!("kill-session {target}: {r:?}");
     });
     let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, check, live, log: Arc::new(|s| log!("{s}")) }
+    let tree = Some(agm_ui::TreeConfig {
+        // un único helper por distro y sesión de app (A4/S18), lanzado al abrir el primer árbol WSL
+        pool: agm_core::tree::HelperPool::wsl(),
+        root_for: Arc::new(|t: &Tab| agm_core::tree::Root::for_tab(distro(), &t.cwd, &t.origin)),
+    });
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, check, live, log: Arc::new(|s| log!("{s}")), tree }
 }
 
 #[cfg(not(windows))]

@@ -3,7 +3,7 @@
 //!
 //! Atajos (se interceptan en fase de captura, antes de que el terminal los reciba):
 //! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` cerrar pestaña (la sesión tmux sigue viva) ·
-//! `Ctrl+Shift+K` cerrar y matar la sesión tmux · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
+//! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+K` cerrar y matar la sesión tmux · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 //!
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
@@ -11,8 +11,11 @@
 //! (mata su sesión tmux) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
+use crate::tree_view::{TreeEvent, TreeView};
 use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
+use agm_core::tree::{HelperPool, Root};
+use std::collections::HashMap;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::sync::Arc;
@@ -23,6 +26,13 @@ const TAB_ACTIVE: u32 = 0x303030;
 const FG: u32 = 0xd0d0d0;
 const FG_DIM: u32 = 0x8a8a8a;
 const ACCENT: u32 = 0x4f8cff;
+
+/// Árbol de archivos (story 13): qué carpeta muestra cada pestaña y el helper compartido por distro.
+pub struct TreeConfig {
+    pub pool: Arc<HelperPool>,
+    /// Raíz del árbol de una pestaña (`None` = sin carpeta, sin árbol).
+    pub root_for: Arc<dyn Fn(&Tab) -> Option<Root>>,
+}
 
 /// Lo que aporta la app (el crate de UI no conoce wsl/tmux ni el disco).
 pub struct WorkspaceConfig {
@@ -40,6 +50,7 @@ pub struct WorkspaceConfig {
     /// Sesiones vivas del servidor tmux (nombre + carpeta), para no reenganchar la de otra carpeta homónima.
     pub live: Arc<dyn Fn() -> Vec<LiveSession>>,
     pub log: Arc<dyn Fn(String)>,
+    pub tree: Option<TreeConfig>,
 }
 
 pub struct WorkspaceView {
@@ -61,6 +72,9 @@ pub struct WorkspaceView {
     /// Gancho de pruebas (`AGM_TEST_SCRIPT`): acciones separadas por `,` que se ejecutan una vez tras el primer
     /// frame, p.ej. `activate:1,move:1:0,close:2,kill:0,open:/tmp/x`. Permite verificar sin teclado sintético.
     script: Option<String>,
+    /// Árboles de archivos por sesión (clave única por pestaña); se crean al mostrar la pestaña y se podan al cerrarla.
+    trees: HashMap<String, Entity<TreeView>>,
+    tree_visible: bool,
 }
 
 #[derive(Clone)]
@@ -83,13 +97,15 @@ impl WorkspaceView {
     pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ws = std::mem::take(&mut cfg.ws);
         let views = ws.tabs.iter().map(|t| TabPanes::new(cx.new(|cx| TermView::new((cfg.make_term)(t), window, cx)), &t.session, &t.cmd)).collect();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()) }
+        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible: true }
     }
 
     /// Tras el primer frame: arranca solo la pestaña activa (las demás, al activarse: arranque y reposo baratos).
     pub fn go_live(&mut self, cx: &mut Context<Self>) {
         self.live = true;
         self.ensure_started(cx);
+        self.ensure_tree(cx);
+        cx.notify();
     }
 
     fn ensure_started(&mut self, cx: &mut Context<Self>) {
@@ -103,6 +119,34 @@ impl WorkspaceView {
                 p.view.update(cx, |t, cx| t.start(cx));
             }
         }
+    }
+
+    /// Crea (una vez) el árbol de la pestaña activa y poda los de pestañas cerradas.
+    fn ensure_tree(&mut self, cx: &mut Context<Self>) {
+        let Some(tc) = &self.cfg.tree else { return };
+        // Nada antes del primer frame (architecture §5): el árbol se crea desde `go_live`.
+        if !self.live {
+            return;
+        }
+        let sessions: Vec<&str> = self.ws.tabs.iter().map(|t| t.session.as_str()).collect();
+        self.trees.retain(|k, _| sessions.contains(&k.as_str()));
+        if !self.tree_visible {
+            return;
+        }
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
+        if self.trees.contains_key(&tab.session) {
+            return;
+        }
+        let Some(root) = (tc.root_for)(tab) else { return };
+        let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
+        let tree = cx.new(|cx| TreeView::new(root, pool, log, cx));
+        let log = self.cfg.log.clone();
+        cx.subscribe(&tree, move |_this, _t, ev: &TreeEvent, _cx| match ev {
+            // El visor (story 14) consumirá este evento; hasta entonces solo se registra.
+            TreeEvent::OpenFile(p) => log(format!("arbol: OpenFile {p}")),
+        })
+        .detach();
+        self.trees.insert(session, tree);
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -335,8 +379,18 @@ impl WorkspaceView {
                     }
                 }
             }
+            "tree" => self.toggle_tree(cx),
+            "expand" | "treeopen" => {
+                let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
+                t.update(cx, |t, cx| if op == "expand" { t.toggle(arg, cx) } else { t.open(arg, cx) });
+            }
             _ => (self.cfg.log)(format!("script: paso desconocido {step}")),
         }
+    }
+
+    fn toggle_tree(&mut self, cx: &mut Context<Self>) {
+        self.tree_visible = !self.tree_visible;
+        cx.notify();
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -365,6 +419,10 @@ impl WorkspaceView {
         let handled = match (ks.key.as_str(), m.shift) {
             ("t", true) => {
                 self.pick_folder(window, cx);
+                true
+            }
+            ("f", true) => {
+                self.toggle_tree(cx);
                 true
             }
             ("w", true) => {
@@ -429,6 +487,7 @@ impl Render for WorkspaceView {
                 self.run_script(&sc, window, cx);
             }
         }
+        self.ensure_tree(cx);
         let active = self.ws.active;
         if self.shown_active != Some(active) && !self.ws.tabs.is_empty() {
             self.shown_active = Some(active);
@@ -505,7 +564,10 @@ impl Render for WorkspaceView {
             bar = bar.child(div().ml_3().text_size(px(12.)).text_color(rgb(0xe0a050)).child(n.clone()));
         }
         let body = match self.views.get(active) {
-            Some(tp) => div().flex_1().min_h_0().w_full().child(panes::render_panes(tp, cx)),
+            Some(tp) => {
+                let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
+                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, cx)))
+            }
             None => div().flex_1().w_full().flex().items_center().justify_center().text_color(rgb(FG_DIM)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
         };
         div()
