@@ -48,6 +48,8 @@ Permiso: claude → hook agm-hook → hook.sock → helper → HookEvent (stdio)
 | NFR-6 CPU reposo GPUI | Aceptado en MVP (0,75–0,90 %). Story técnica v1: vendorizar/parchear el `VSyncProvider` de `gpui-pre-windows` para no invalidar sin frame pedido | `idle.ps1`, n ≥ 3, media < 1 % (regresión). |
 | Licencia/madurez GPUI | Ver §1: Apache-2.0; no copiar GPL; versión fija; plan B Tauri | `cargo deny`/revisión de licencias sin GPL en el árbol de dependencias de `agm-app`. |
 
+- **Seguridad de procesos (story 08, QA rondas 2–4):** toda invocación de `wsl.exe` se construye en `agm-core/src/wsl.rs` (`--exec`, escapado MSVC; nunca `--cd` ni rutas/nombres dentro de una línea de shell; la carpeta va como argumento posicional del script fijo `CD_SCRIPT`). Nombres de sesión validados con `model::valid_session` (`^[A-Za-z0-9_-]+$`) y `#`→`##` en `tmux new -s`. Rutas con `$`/`|`/control se guardan en `@agm_cwd` como `hex:`. Toda story nueva que lance procesos o pase datos a tmux debe reutilizar estas funciones y añadir casos a `tests/wsl_hostile.rs`.
+
 ## 6. NFR y medición (harness = `spike/bench/`, se promueve a `bench/` sin cambios de método)
 | NFR | Cómo se mide |
 |---|---|

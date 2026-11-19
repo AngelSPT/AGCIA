@@ -18,12 +18,12 @@
 | 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | completada | ad09f85; QA 1.ª (docs/qa/05.md). Latencia app p50 11 ms = marginal (riesgo); mojibake con VK_PACKET → revisar en 06 |
 | 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | completada | b2469e2; QA 1.ª (docs/qa/06.md): NFR-5 p99 ≤ 10,8 ms, idle 0,009 %. Para la 15: `--remote-file` tras flag de bench, harness por PID |
 | 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | completada | 80aba3f; QA 1.ª (docs/qa/07.md). Overflow u8 DIM en term_view.rs pasado a la 06 |
-| 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | en-progreso | 569d92e + fce7a80 + b75287d; QA rechazo 3 (expansión de formato tmux #() en nombre de sesión desde state/config/CLI). Inyección por rutas ya resuelta. Dev corrigiendo |
-| 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | pendiente | |
+| 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | completada | 569d92e + fce7a80 + b75287d + e9ab024; aprobada en ronda 4 tras 3 rechazos (homónimas/no ASCII; inyección en wsl.exe; formato tmux en -s). docs/qa/08.md |
+| 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | en-progreso | |
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | pendiente | |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
-| 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | pendiente | |
+| 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | en-progreso | |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | pendiente | |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
 
@@ -65,4 +65,4 @@
 
 - Fecha: 2026-11-19
 - Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
-- Siguiente paso: 01–07 y 12 completadas. 08 en corrección (rechazo 1); luego 09→11, 13, 14, 15. Pendientes para la 15: ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
+- Siguiente paso: 01–08 y 12 completadas. En curso 09 y 13 en paralelo; luego 10, 11, 14, 15. Pendientes para la 15: ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
