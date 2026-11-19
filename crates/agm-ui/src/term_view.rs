@@ -225,6 +225,17 @@ impl TermView {
         self.focus.clone()
     }
 
+    /// Celdas (columnas, filas) de la última medición del panel (0,0 si aún no se pintó). Diagnóstico y pruebas.
+    pub fn grid_size(&self) -> (u16, u16) {
+        let l = self.layout.lock().unwrap();
+        (l.cols, l.rows)
+    }
+
+    /// Escribe texto en la PTY como si se tecleara (gancho de pruebas `AGM_TEST_SCRIPT`, sin teclado sintético).
+    pub fn send_text(&self, text: &str) {
+        self.write(text.as_bytes());
+    }
+
     fn log(&self, s: String) {
         if let Some(l) = &self.log {
             l(s);

@@ -165,17 +165,21 @@ pub fn managed_sessions<'a>(listed: &[&'a str]) -> Vec<&'a str> {
     listed.iter().copied().filter(|s| parse_session(s).is_some()).collect()
 }
 
+/// Primera sesión `<slug>-<n>` fuera de `used` (sesiones ya abiertas en pestañas o paneles) y reutilizable: o no existe
+/// en tmux, o es de ESTA carpeta. Lo usan las pestañas y los paneles nuevos (story 09): cada panel = una sesión propia.
+pub fn pick_free_session(slug: &str, cwd: &str, used: &[&str], live: &[LiveSession]) -> String {
+    (0u32..)
+        .map(|n| session_name(slug, n))
+        .find(|s| !used.contains(&s.as_str()) && live.iter().find(|l| &l.name == s).is_none_or(|l| cwd.is_empty() || l.cwd == cwd))
+        .unwrap()
+}
+
 impl Workspace {
     /// Primera sesión `<slug>-<n>` que no esté en una pestaña abierta y que sea reutilizable: o no existe en tmux,
     /// o existe y es de ESTA carpeta (misma `cwd`). Una sesión viva de otra carpeta homónima se salta.
     pub fn pick_session(&self, slug: &str, cwd: &str, live: &[LiveSession]) -> String {
-        (0u32..)
-            .map(|n| session_name(slug, n))
-            .find(|s| {
-                !self.tabs.iter().any(|t| &t.session == s)
-                    && live.iter().find(|l| &l.name == s).is_none_or(|l| cwd.is_empty() || l.cwd == cwd)
-            })
-            .unwrap()
+        let used: Vec<&str> = self.tabs.iter().map(|t| t.session.as_str()).collect();
+        pick_free_session(slug, cwd, &used, live)
     }
 
     /// Abre (o añade) una pestaña para la carpeta `input` (ruta Windows o Linux) y la activa. `live` son las
@@ -324,6 +328,20 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sesion_libre_para_paneles() {
+        let live = vec![LiveSession { name: "p-1".into(), cwd: "/otra".into() }, LiveSession { name: "p-2".into(), cwd: "/a".into() }];
+        // p-0 usada por la pestaña; p-1 es de otra carpeta; p-2 es de esta y se reengancha.
+        assert_eq!(pick_free_session("p", "/a", &["p-0"], &live), "p-2");
+        assert_eq!(pick_free_session("p", "/a", &["p-0", "p-2"], &live), "p-3");
+        assert!(valid_session(&pick_free_session(&session_slug("ñ"), "/a", &[], &[])));
+        // Nombres de carpeta hostiles (formato tmux, shell): el nombre de la sesión de un panel siempre es válido.
+        for p in ["#(touch /tmp/x)", "#{host}", "a$(b)`c`\"d\\", "agf-x", "", "a b;c|d"] {
+            let used: Vec<&str> = vec![];
+            assert!(valid_session(&pick_free_session(&session_slug(p), "/a", &used, &[])), "{p}");
+        }
+    }
 
     #[test]
     fn rutas_windows_y_wsl() {

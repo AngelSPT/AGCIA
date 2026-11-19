@@ -5,7 +5,13 @@
 //! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` cerrar pestaña (la sesión tmux sigue viva) ·
 //! `Ctrl+Shift+K` cerrar y matar la sesión tmux · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
+//!
+//! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
+//! comando de la pestaña, `claude`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
+//! (mata su sesión tmux) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
+use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
+use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -36,14 +42,9 @@ pub struct WorkspaceConfig {
     pub log: Arc<dyn Fn(String)>,
 }
 
-struct Entry {
-    view: Entity<TermView>,
-    started: bool,
-}
-
 pub struct WorkspaceView {
     ws: Workspace,
-    views: Vec<Entry>,
+    views: Vec<TabPanes>,
     cfg: WorkspaceConfig,
     /// Enfocar el terminal activo en el siguiente render (hace falta `Window`).
     focus_pending: bool,
@@ -81,7 +82,7 @@ fn title(t: &Tab) -> String {
 impl WorkspaceView {
     pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ws = std::mem::take(&mut cfg.ws);
-        let views = ws.tabs.iter().map(|t| Entry { view: cx.new(|cx| TermView::new((cfg.make_term)(t), window, cx)), started: false }).collect();
+        let views = ws.tabs.iter().map(|t| TabPanes::new(cx.new(|cx| TermView::new((cfg.make_term)(t), window, cx)), &t.session, &t.cmd)).collect();
         WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()) }
     }
 
@@ -95,10 +96,11 @@ impl WorkspaceView {
         if !self.live {
             return;
         }
-        if let Some(e) = self.views.get_mut(self.ws.active) {
-            if !e.started {
-                e.started = true;
-                e.view.update(cx, |t, cx| t.start(cx));
+        // Todos los paneles de la pestaña activa (las pestañas inactivas no abren nada hasta activarse).
+        if let Some(tp) = self.views.get_mut(self.ws.active) {
+            for p in tp.panes.values_mut().filter(|p| !p.started) {
+                p.started = true;
+                p.view.update(cx, |t, cx| t.start(cx));
             }
         }
     }
@@ -122,7 +124,8 @@ impl WorkspaceView {
             Ok(i) => {
                 (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session));
                 let tc = (self.cfg.make_term)(&self.ws.tabs[i]);
-                self.views.push(Entry { view: cx.new(|cx| TermView::new(tc, window, cx)), started: false });
+                let t = &self.ws.tabs[i];
+                self.views.push(TabPanes::new(cx.new(|cx| TermView::new(tc, window, cx)), &t.session, &t.cmd));
                 self.notice = None;
                 self.changed(cx);
             }
@@ -154,10 +157,14 @@ impl WorkspaceView {
 
     fn close_at(&mut self, i: usize, kill: bool, cx: &mut Context<Self>) {
         let Some(t) = self.ws.close(i) else { return };
-        self.views.remove(i); // al soltar la vista se cierra la ConPTY; la sesión tmux sigue viva
-        (self.cfg.log)(format!("pestaña cerrada: sesion={} kill={kill}", t.session));
+        let tp = self.views.remove(i); // al soltar las vistas se cierran las ConPTY; las sesiones tmux siguen vivas
+        let sessions = tp.sessions();
+        drop(tp);
+        (self.cfg.log)(format!("pestaña cerrada: sesion={} paneles={} kill={kill}", t.session, sessions.len()));
         if kill {
-            (self.cfg.kill)(&t);
+            for s in sessions {
+                (self.cfg.kill)(&Tab { session: s, ..t.clone() });
+            }
         }
         self.changed(cx);
     }
@@ -179,11 +186,83 @@ impl WorkspaceView {
         }
     }
 
+    // ------------------------------------------------------------ paneles (story 09)
+    /// Todas las sesiones en uso (pestañas y paneles): un panel nuevo no puede reutilizar ninguna.
+    fn used_sessions(&self) -> Vec<String> {
+        self.views.iter().flat_map(|tp| tp.sessions()).chain(self.ws.tabs.iter().map(|t| t.session.clone())).collect()
+    }
+
+    /// Divide el panel con foco: el nuevo es una sesión tmux propia `<proyecto>-<n>` en la misma carpeta, toma el foco.
+    fn split_pane(&mut self, axis: Axis, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        let live = (self.cfg.live)();
+        let used = self.used_sessions();
+        let used: Vec<&str> = used.iter().map(String::as_str).collect();
+        let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
+        let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &tab.cmd), ..tab };
+        let view = cx.new(|cx| TermView::new((self.cfg.make_term)(&pane_tab), window, cx));
+        let tp = &mut self.views[a];
+        let id = tp.layout.split(axis);
+        tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind });
+        (self.cfg.log)(format!("panel {id} abierto: sesion={session} tipo={kind:?} paneles={}", tp.layout.len()));
+        self.notice = None;
+        self.changed(cx);
+    }
+
+    /// Cierra un panel y mata su sesión tmux (un panel cerrado no deja procesos): el hermano ocupa su espacio y el
+    /// foco pasa al vecino. El único panel de una pestaña no se cierra aquí (para eso está `Ctrl+Shift+W`).
+    fn close_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        let tp = &mut self.views[a];
+        let Some(focus) = tp.layout.close(id) else {
+            self.notice = Some("es el único panel: Ctrl+Shift+W cierra la pestaña".into());
+            cx.notify();
+            return;
+        };
+        let Some(p) = tp.panes.remove(&id) else { return };
+        let session = p.session.clone();
+        drop(p); // suelta la vista: se cierra la ConPTY
+        (self.cfg.log)(format!("panel {id} cerrado: sesion={session} foco={focus} paneles={}", self.views[a].layout.len()));
+        (self.cfg.kill)(&Tab { session, ..tab });
+        self.notice = None;
+        self.changed(cx);
+    }
+
+    pub(crate) fn focus_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
+        if let Some(tp) = self.views.get_mut(self.ws.active) {
+            if tp.layout.focus() != id && tp.layout.set_focus(id) {
+                cx.notify();
+            }
+        }
+    }
+
+    fn focus_dir(&mut self, dir: Dir, cx: &mut Context<Self>) -> bool {
+        let Some(tp) = self.views.get_mut(self.ws.active) else { return false };
+        let ok = tp.layout.focus_dir(dir, 1000., 1000.);
+        if ok {
+            self.focus_pending = true;
+            cx.notify();
+        }
+        ok
+    }
+
+    /// Arrastre de un separador: `pos` y `size` en píxeles dentro del contenedor de la división.
+    pub(crate) fn drag_sep(&mut self, path: &[bool], pos: f32, size: f32, cx: &mut Context<Self>) {
+        if let Some(tp) = self.views.get_mut(self.ws.active) {
+            if tp.layout.drag_in(path, pos, size) {
+                cx.notify();
+            }
+        }
+    }
+
     fn run_script(&mut self, sc: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let step_ms = std::env::var("AGM_TEST_STEP_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2500u64);
         let steps: Vec<String> = sc.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         cx.spawn_in(window, async move |this, cx| {
             for step in steps {
-                cx.background_executor().timer(std::time::Duration::from_millis(2500)).await; // deja arrancar cada sesión
+                cx.background_executor().timer(std::time::Duration::from_millis(step_ms)).await; // deja arrancar cada sesión
                 if this.update_in(cx, |this, window, cx| this.run_step(&step, window, cx)).is_err() {
                     break;
                 }
@@ -205,6 +284,57 @@ impl WorkspaceView {
             "close" => self.close_at(idx(arg), false, cx),
             "kill" => self.close_at(idx(arg), true, cx),
             "open" => self.open_folder(arg, window, cx),
+            // Paneles: split:h|v[:bash] · closepane[:id] · focus:<id>|left|right|up|down · ratio:<ruta 0/1 o ->:<0..1>
+            // · type:<texto con \r> (al panel con foco) · sizes (log de columnas x filas de cada panel)
+            "split" => {
+                let (ax, kind) = arg.split_once(':').unwrap_or((arg, ""));
+                let axis = if ax == "v" { Axis::Vertical } else { Axis::Horizontal };
+                self.split_pane(axis, if kind == "bash" { PaneKind::Bash } else { PaneKind::Claude }, window, cx)
+            }
+            "closepane" => {
+                let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
+                if let Some(id) = id {
+                    self.close_pane(id, cx)
+                }
+            }
+            "focus" => match arg {
+                "left" | "right" | "up" | "down" => {
+                    let d = match arg { "left" => Dir::Left, "right" => Dir::Right, "up" => Dir::Up, _ => Dir::Down };
+                    self.focus_dir(d, cx);
+                }
+                _ => {
+                    if let Ok(id) = arg.parse() {
+                        self.focus_pane(id, cx);
+                        self.focus_pending = true;
+                        cx.notify();
+                    }
+                }
+            },
+            "ratio" => {
+                let (p, r) = arg.split_once(':').unwrap_or(("-", "0.5"));
+                let path: Vec<bool> = p.chars().filter(|c| *c == '0' || *c == '1').map(|c| c == '1').collect();
+                if let Some(tp) = self.views.get_mut(self.ws.active) {
+                    tp.layout.set_ratio(&path, r.parse().unwrap_or(0.5), 1000., 1000.);
+                    cx.notify();
+                }
+            }
+            "type" => {
+                if let Some(p) = self.views.get(self.ws.active).and_then(|tp| tp.focused()) {
+                    p.view.read(cx).send_text(&arg.replace("\\r", "\r"));
+                }
+            }
+            "sizes" => {
+                if let Some(tp) = self.views.get(self.ws.active) {
+                    let mut ids = tp.layout.panes();
+                    ids.sort();
+                    for id in ids {
+                        if let Some(p) = tp.panes.get(&id) {
+                            let (c, r) = p.view.read(cx).grid_size();
+                            (self.cfg.log)(format!("panel {id}: sesion={} tipo={:?} {c}x{r}{}", p.session, p.kind, if tp.layout.focus() == id { " (foco)" } else { "" }));
+                        }
+                    }
+                }
+            }
             _ => (self.cfg.log)(format!("script: paso desconocido {step}")),
         }
     }
@@ -212,6 +342,21 @@ impl WorkspaceView {
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        // Alt+Shift+flechas: foco entre paneles (sin Ctrl: AltGr llega como Ctrl+Alt y no debe interceptarse).
+        if m.alt && m.shift && !m.control && !m.platform {
+            let d = match ks.key.as_str() {
+                "left" => Some(Dir::Left),
+                "right" => Some(Dir::Right),
+                "up" => Some(Dir::Up),
+                "down" => Some(Dir::Down),
+                _ => None,
+            };
+            if let Some(d) = d {
+                self.focus_dir(d, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         if !m.control || m.alt || m.platform {
             return;
         }
@@ -224,6 +369,18 @@ impl WorkspaceView {
             }
             ("w", true) => {
                 self.close_active(false, cx);
+                true
+            }
+            ("d", true) | ("e", true) | ("b", true) | ("n", true) if n > 0 => {
+                let axis = if matches!(ks.key.as_str(), "d" | "b") { Axis::Horizontal } else { Axis::Vertical };
+                let kind = if matches!(ks.key.as_str(), "d" | "e") { PaneKind::Claude } else { PaneKind::Bash };
+                self.split_pane(axis, kind, window, cx);
+                true
+            }
+            ("x", true) if n > 0 => {
+                if let Some(id) = self.views.get(a).map(|tp| tp.layout.focus()) {
+                    self.close_pane(id, cx);
+                }
                 true
             }
             ("k", true) => {
@@ -259,7 +416,11 @@ impl Render for WorkspaceView {
         if self.focus_pending {
             self.focus_pending = false;
             match self.views.get(self.ws.active) {
-                Some(e) => e.view.read(cx).focus_handle().focus(window, cx),
+                Some(tp) => {
+                if let Some(p) = tp.focused() {
+                    p.view.read(cx).focus_handle().focus(window, cx)
+                }
+            }
                 None => self.focus.focus(window, cx),
             }
         }
@@ -344,7 +505,7 @@ impl Render for WorkspaceView {
             bar = bar.child(div().ml_3().text_size(px(12.)).text_color(rgb(0xe0a050)).child(n.clone()));
         }
         let body = match self.views.get(active) {
-            Some(e) => div().flex_1().min_h_0().w_full().child(e.view.clone()),
+            Some(tp) => div().flex_1().min_h_0().w_full().child(panes::render_panes(tp, cx)),
             None => div().flex_1().w_full().flex().items_center().justify_center().text_color(rgb(FG_DIM)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
         };
         div()

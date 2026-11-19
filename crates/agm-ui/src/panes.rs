@@ -1,0 +1,139 @@
+//! Paneles y divisiones de una pestaña (story 09, FR-7). La geometría y las reglas viven en `agm_core::layout`;
+//! aquí solo se pintan (flexbox anidado: las proporciones y los separadores los resuelve el motor de layout) y se
+//! cablean ratón y foco. Cada panel es una sesión tmux propia `<proyecto>-<n>` con su `TermView`.
+use crate::tabs::WorkspaceView;
+use crate::term_view::TermView;
+use agm_core::layout::{Axis, Layout, Node, PaneId, PaneKind, SEP};
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use std::collections::HashMap;
+
+const SEP_BG: u32 = 0x262626;
+const SEP_HOVER: u32 = 0x4f8cff;
+const ACCENT: u32 = 0x4f8cff;
+
+pub struct Pane {
+    pub view: Entity<TermView>,
+    pub started: bool,
+    pub session: String,
+    pub kind: PaneKind,
+}
+
+/// Los paneles de una pestaña. El panel 0 es el de la pestaña (su sesión es `Tab::session`).
+pub struct TabPanes {
+    pub layout: Layout,
+    pub panes: HashMap<PaneId, Pane>,
+}
+
+impl TabPanes {
+    pub fn new(view: Entity<TermView>, session: &str, cmd: &str) -> TabPanes {
+        let mut panes = HashMap::new();
+        panes.insert(0, Pane { view, started: false, session: session.to_string(), kind: kind_of(cmd) });
+        TabPanes { layout: Layout::new(), panes }
+    }
+
+    pub fn sessions(&self) -> Vec<String> {
+        let mut ids = self.layout.panes();
+        ids.sort();
+        ids.iter().filter_map(|i| self.panes.get(i)).map(|p| p.session.clone()).collect()
+    }
+
+    pub fn focused(&self) -> Option<&Pane> {
+        self.panes.get(&self.layout.focus())
+    }
+}
+
+/// `bash` -> panel de bash; cualquier otra cosa (`claude`…) -> panel de claude.
+pub fn kind_of(cmd: &str) -> PaneKind {
+    if matches!(cmd.trim(), "bash" | "sh" | "zsh") { PaneKind::Bash } else { PaneKind::Claude }
+}
+
+/// Comando de un panel nuevo: bash, o el comando configurado de la pestaña (`claude` por defecto).
+pub fn cmd_for(kind: PaneKind, tab_cmd: &str) -> String {
+    match kind {
+        PaneKind::Bash => "bash".into(),
+        PaneKind::Claude => if kind_of(tab_cmd) == PaneKind::Bash { "claude".into() } else { tab_cmd.to_string() },
+    }
+}
+
+/// Carga que viaja con el arrastre de un separador (su ruta en el árbol).
+#[derive(Clone)]
+pub struct SepDrag(pub Vec<bool>);
+struct SepGhost;
+impl Render for SepGhost {
+    fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_0()
+    }
+}
+
+fn path_id(prefix: &str, path: &[bool]) -> SharedString {
+    format!("{prefix}{}", path.iter().map(|b| if *b { '1' } else { '0' }).collect::<String>()).into()
+}
+
+/// Pinta el árbol de la pestaña activa.
+pub fn render_panes(tp: &TabPanes, cx: &mut Context<WorkspaceView>) -> AnyElement {
+    let multi = tp.layout.len() > 1;
+    node(tp, tp.layout.root(), &mut vec![], multi, cx)
+}
+
+fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, cx: &mut Context<WorkspaceView>) -> AnyElement {
+    match n {
+        Node::Leaf(id) => {
+            let id = *id;
+            let focused = multi && tp.layout.focus() == id;
+            let view = tp.panes.get(&id).map(|p| p.view.clone());
+            div()
+                .id(("pane", id as usize))
+                .size_full()
+                .border_1()
+                .border_color(if focused { rgb(ACCENT) } else { rgb(0x0c0c0c) })
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)))
+                .when_some(view, |d, v| d.child(v))
+                .into_any_element()
+        }
+        Node::Split { axis, ratio, a, b } => {
+            let here = path.clone();
+            let horiz = *axis == Axis::Horizontal;
+            let side = |grow: f32| {
+                let d = div().flex_grow(grow).flex_basis(px(0.)).min_w(px(0.)).min_h(px(0.)).overflow_hidden();
+                d
+            };
+            path.push(false);
+            let ea = node(tp, a, path, multi, cx);
+            path.pop();
+            path.push(true);
+            let eb = node(tp, b, path, multi, cx);
+            path.pop();
+            let p_drag = here.clone();
+            let sep = div()
+                .id(path_id("sep", &here))
+                .flex_none()
+                .bg(rgb(SEP_BG))
+                .hover(|s| s.bg(rgb(SEP_HOVER)))
+                .when(horiz, |d| d.w(px(SEP)).h_full().cursor_col_resize())
+                .when(!horiz, |d| d.h(px(SEP)).w_full().cursor_row_resize())
+                .on_drag(SepDrag(here.clone()), |_d, _pos, _w, cx| cx.new(|_| SepGhost));
+            div()
+                .id(path_id("split", &here))
+                .size_full()
+                .flex()
+                .when(horiz, |d| d.flex_row())
+                .when(!horiz, |d| d.flex_col())
+                .on_drag_move::<SepDrag>(cx.listener(move |this, ev: &DragMoveEvent<SepDrag>, _w, cx| {
+                    if ev.drag(cx).0 != p_drag {
+                        return;
+                    }
+                    let (pos, size) = if horiz {
+                        (f32::from(ev.event.position.x - ev.bounds.origin.x), f32::from(ev.bounds.size.width))
+                    } else {
+                        (f32::from(ev.event.position.y - ev.bounds.origin.y), f32::from(ev.bounds.size.height))
+                    };
+                    this.drag_sep(&p_drag, pos, size, cx);
+                }))
+                .child(side((ratio * 1000.).max(1.)).child(div().size_full().child(ea)))
+                .child(sep)
+                .child(side(((1. - ratio) * 1000.).max(1.)).child(div().size_full().child(eb)))
+                .into_any_element()
+        }
+    }
+}
