@@ -44,11 +44,11 @@ pub struct WorkspaceConfig {
     /// Se llama tras cada cambio de pestañas/orden/activa (la app persiste `state.json`).
     pub persist: Arc<dyn Fn(&Workspace)>,
     /// Mata la sesión tmux de una pestaña (solo a petición explícita).
-    pub kill: Arc<dyn Fn(&Tab)>,
+    pub kill: Arc<dyn Fn(&Tab) + Send + Sync>,
     /// Valida una carpeta elegida (p.ej. que exista); `Err` = mensaje para la barra.
     pub check: Arc<dyn Fn(&str) -> Result<(), String>>,
     /// Sesiones vivas del servidor tmux (nombre + carpeta), para no reenganchar la de otra carpeta homónima.
-    pub live: Arc<dyn Fn() -> Vec<LiveSession>>,
+    pub live: Arc<dyn Fn() -> Vec<LiveSession> + Send + Sync>,
     pub log: Arc<dyn Fn(String)>,
     pub tree: Option<TreeConfig>,
 }
@@ -237,25 +237,37 @@ impl WorkspaceView {
     }
 
     /// Divide el panel con foco: el nuevo es una sesión tmux propia `<proyecto>-<n>` en la misma carpeta, toma el foco.
+    /// La consulta de sesiones vivas (`wsl.exe`, ~100-200 ms) corre en segundo plano; el hilo de UI no se bloquea.
     fn split_pane(&mut self, axis: Axis, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
-        let live = (self.cfg.live)();
-        let used = self.used_sessions();
-        let used: Vec<&str> = used.iter().map(String::as_str).collect();
-        let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
-        let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &tab.cmd), ..tab };
-        let view = cx.new(|cx| TermView::new((self.cfg.make_term)(&pane_tab), window, cx));
-        let tp = &mut self.views[a];
-        let id = tp.layout.split(axis);
-        tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind });
-        (self.cfg.log)(format!("panel {id} abierto: sesion={session} tipo={kind:?} paneles={}", tp.layout.len()));
-        self.notice = None;
-        self.changed(cx);
+        let live_fn = self.cfg.live.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let live = cx.background_executor().spawn(async move { live_fn() }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // la pestaña activa pudo cambiar o cerrarse mientras tanto: entonces no se divide nada
+                if this.ws.tabs.get(a).map(|t| &t.session) != Some(&tab.session) {
+                    return;
+                }
+                let used = this.used_sessions();
+                let used: Vec<&str> = used.iter().map(String::as_str).collect();
+                let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
+                let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &tab.cmd), ..tab.clone() };
+                let view = cx.new(|cx| TermView::new((this.cfg.make_term)(&pane_tab), window, cx));
+                let tp = &mut this.views[a];
+                let id = tp.layout.split(axis);
+                tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind });
+                (this.cfg.log)(format!("panel {id} abierto: sesion={session} tipo={kind:?} paneles={}", tp.layout.len()));
+                this.notice = None;
+                this.changed(cx);
+            });
+        })
+        .detach();
     }
 
     /// Cierra un panel y mata su sesión tmux (un panel cerrado no deja procesos): el hermano ocupa su espacio y el
     /// foco pasa al vecino. El único panel de una pestaña no se cierra aquí (para eso está `Ctrl+Shift+W`).
+    /// El `kill-session` (`wsl.exe`) corre en segundo plano.
     fn close_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
@@ -268,8 +280,17 @@ impl WorkspaceView {
         let Some(p) = tp.panes.remove(&id) else { return };
         let session = p.session.clone();
         drop(p); // suelta la vista: se cierra la ConPTY
+        // La sesión de la pestaña ya no existe si se cerró su panel: pasa a la del panel que recibe el foco,
+        // para que `state.json` no apunte a una sesión muerta.
+        if session == tab.session {
+            if let Some(np) = self.views[a].panes.get(&focus) {
+                self.ws.tabs[a].session = np.session.clone();
+            }
+        }
         (self.cfg.log)(format!("panel {id} cerrado: sesion={session} foco={focus} paneles={}", self.views[a].layout.len()));
-        (self.cfg.kill)(&Tab { session, ..tab });
+        let kill = self.cfg.kill.clone();
+        let dead = Tab { session, ..tab };
+        cx.background_executor().spawn(async move { kill(&dead) }).detach();
         self.notice = None;
         self.changed(cx);
     }
@@ -405,7 +426,9 @@ impl WorkspaceView {
                 "down" => Some(Dir::Down),
                 _ => None,
             };
-            if let Some(d) = d {
+            // con un solo panel no hay a dónde mover el foco: la combinación sigue a la PTY
+            let multi = self.views.get(self.ws.active).is_some_and(|tp| tp.layout.len() > 1);
+            if let (Some(d), true) = (d, multi) {
                 self.focus_dir(d, cx);
                 cx.stop_propagation();
             }

@@ -319,7 +319,7 @@ fn term_config(
         agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, remote: tp.remote }
     });
     let live_sock = socket.clone();
-    let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession>> = Arc::new(move || list_live(&live_sock));
+    let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));
     let sock = socket.clone();
     let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
         if let Some(d) = &persist_dir {
@@ -329,7 +329,7 @@ fn term_config(
         }
     });
     // Matar la sesión tmux solo se hace a petición explícita (Ctrl+Shift+K).
-    let kill: Arc<dyn Fn(&Tab)> = Arc::new(move |t: &Tab| {
+    let kill: Arc<dyn Fn(&Tab) + Send + Sync> = Arc::new(move |t: &Tab| {
         let target = agm_core::wsl::tmux_arg(&format!("={}", t.session));
         let r = agm_core::wsl::exec_command(distro(), &["tmux", "-L", &socket, "kill-session", "-t", &target]).status();
         log!("kill-session {target}: {r:?}");

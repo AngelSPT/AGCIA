@@ -74,11 +74,13 @@ function Get-Tree([int[]]$RootPids, [string[]]$ExeNames = @()) {
     foreach ($n in $ExeNames) { if ($n -and $cl -match [regex]::Escape("--webview-exe-name=$n")) { $hit = $true } }
     if ($hit) { Add-One ([int]$p.ProcessId) }
   }
-  while ($q.Count) { $id = $q.Dequeue(); if ($kids.ContainsKey($id)) { foreach ($c in $kids[$id]) { Add-One $c } } }
+  # un hijo solo cuenta si se creó después que su padre (un PID reutilizado tiene PPID de un padre ya muerto)
+  function Born-After($child, $parent) { try { return ([datetime]$child.CreationDate) -ge ([datetime]$parent.CreationDate) } catch { return $true } }
+  while ($q.Count) { $id = $q.Dequeue(); if ($kids.ContainsKey($id)) { foreach ($c in $kids[$id]) { if (Born-After $tab[$c] $tab[$id]) { Add-One $c } } } }
   # el árbol de msedgewebview2 puede colgar de un padre muerto: añade los que comparten --user-data-dir con alguno ya incluido
   $udd = @{}; foreach ($id in $set) { $c = $tab[$id].CommandLine; if ($tab[$id].Name -eq 'msedgewebview2.exe' -and $c -match '--user-data-dir=("[^"]+"|\S+)') { $udd[$Matches[1]] = 1 } }
   if ($udd.Count) { foreach ($p in $tab.Values) { if ($p.Name -eq 'msedgewebview2.exe' -and $p.CommandLine -match '--user-data-dir=("[^"]+"|\S+)' -and $udd.ContainsKey($Matches[1])) { Add-One ([int]$p.ProcessId) } } }
-  while ($q.Count) { $id = $q.Dequeue(); if ($kids.ContainsKey($id)) { foreach ($c in $kids[$id]) { Add-One $c } } }
+  while ($q.Count) { $id = $q.Dequeue(); if ($kids.ContainsKey($id)) { foreach ($c in $kids[$id]) { if (Born-After $tab[$c] $tab[$id]) { Add-One $c } } } }
   return @($set | ForEach-Object { $tab[$_] })
 }
 

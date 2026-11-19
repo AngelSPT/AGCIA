@@ -184,10 +184,39 @@ pub struct TermView {
     tput: Arc<Mutex<Tput>>,
     /// arrastre de selección en curso (botón izquierdo sin modo ratón de la aplicación, o con Shift)
     selecting: bool,
+    /// El botón izquierdo se pulsó dentro de este terminal (ver `sep_gate`, story 09).
+    down_here: bool,
     /// vencimiento DEC 2026 para el que ya hay un temporizador de repintado
     sync_timer: Option<Instant>,
     throughput: Option<ThroughputSpec>,
     remote: Option<std::path::PathBuf>,
+}
+
+/// Evento de ratón que llega al terminal (`pressed`: botón izquierdo pulsado).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum MouseEv {
+    Down,
+    Move { pressed: bool },
+    Up,
+}
+
+/// Decide si un evento de ratón debe ignorarse porque pertenece al arrastre de un separador de paneles (o a un clic
+/// que empezó fuera de este terminal): no llega a la PTY ni inicia selección (con `mouse on`, tmux entraría en modo
+/// copia). `drag_active`: GPUI tiene un arrastre en curso; `down_here`: el botón izquierdo se pulsó DENTRO de este
+/// terminal (GPUI solo activa el arrastre tras mover unos píxeles, así que `drag_active` solo no basta).
+/// Devuelve `(suprimir, nuevo_down_here)`; el `Up` y un movimiento sin botón siempre limpian la marca.
+pub(crate) fn sep_gate(drag_active: bool, down_here: bool, ev: MouseEv) -> (bool, bool) {
+    match ev {
+        MouseEv::Down => (drag_active, !drag_active),
+        MouseEv::Move { pressed } => {
+            if drag_active || (pressed && !down_here) {
+                (true, false)
+            } else {
+                (false, pressed)
+            }
+        }
+        MouseEv::Up => (drag_active || !down_here, false),
+    }
 }
 
 impl TermView {
@@ -215,6 +244,7 @@ impl TermView {
             start_dims: (0, 0),
             tput: Arc::new(Mutex::new(Tput::default())),
             selecting: false,
+            down_here: false,
             sync_timer: None,
             throughput: None,
             remote: None,
@@ -558,6 +588,13 @@ impl TermView {
         let x = ((f32::from(pos.x - l.origin.x) - PAD) / l.cell_w).floor().max(0.) as usize;
         let y = ((f32::from(pos.y - l.origin.y) - PAD) / l.cell_h).floor().max(0.) as usize;
         (x.min((l.cols as usize).saturating_sub(1)), y.min((l.rows as usize).saturating_sub(1)))
+    }
+
+    /// true si el evento debe ignorarse porque pertenece al arrastre de un separador (ver `sep_gate`).
+    fn gate(&mut self, ev: MouseEv, cx: &App) -> bool {
+        let (suppress, flag) = sep_gate(cx.has_active_drag(), self.down_here, ev);
+        self.down_here = flag;
+        suppress
     }
 
     /// Informe de ratón SGR/X10. `kind`: 0 down, 1 up, 2 move, 3 wheel. true si lo consumió el modo ratón.
@@ -952,6 +989,9 @@ impl Render for TermView {
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, w, cx| {
                     this.focus.focus(w, cx);
+                    if this.gate(MouseEv::Down, cx) {
+                        return;
+                    }
                     if !this.mouse_report(0, Some(MouseButton::Left), ev.position, &ev.modifiers, false) {
                         this.start_selection(ev.position, ev.click_count, cx);
                     }
@@ -966,6 +1006,13 @@ impl Render for TermView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseUpEvent, _w, cx| {
+                    if this.gate(MouseEv::Up, cx) {
+                        if this.selecting {
+                            this.clear_selection();
+                            cx.notify();
+                        }
+                        return;
+                    }
                     if this.selecting {
                         this.finish_selection(cx);
                     } else {
@@ -974,6 +1021,9 @@ impl Render for TermView {
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, cx| {
+                if this.gate(MouseEv::Move { pressed: ev.pressed_button == Some(MouseButton::Left) }, cx) {
+                    return;
+                }
                 if this.selecting {
                     if ev.pressed_button == Some(MouseButton::Left) {
                         this.update_selection(ev.position, cx);
@@ -1387,7 +1437,28 @@ impl EntityInputHandler for TermView {
 
 #[cfg(test)]
 mod tests {
-    use super::dim;
+    use super::{dim, sep_gate, MouseEv::*};
+
+    #[test]
+    fn arrastre_de_separador_no_llega_a_la_pty() {
+        // clic normal dentro del terminal: down, arrastre y up se reportan
+        let (s, h) = sep_gate(false, false, Down);
+        assert_eq!((s, h), (false, true));
+        assert_eq!(sep_gate(false, h, Move { pressed: true }), (false, true));
+        assert_eq!(sep_gate(false, h, Up), (false, false));
+        // movimiento sin botón: se reporta (modo de movimiento) y no deja marca
+        assert_eq!(sep_gate(false, false, Move { pressed: false }), (false, false));
+        // arrastre de separador con GPUI ya activo: nada llega a la PTY ni se inicia selección
+        assert_eq!(sep_gate(true, false, Down), (true, false));
+        assert_eq!(sep_gate(true, false, Move { pressed: true }), (true, false));
+        assert_eq!(sep_gate(true, false, Up), (true, false));
+        // el puntero entra al terminal con el botón pulsado ANTES de que GPUI active el arrastre (umbral de píxeles),
+        // o tras cerrarlo: el botón no se pulsó aquí, así que ni movimiento ni soltar se reportan
+        assert_eq!(sep_gate(false, false, Move { pressed: true }), (true, false));
+        assert_eq!(sep_gate(false, false, Up), (true, false));
+        // y después todo vuelve a la normalidad (nada pegado)
+        assert_eq!(sep_gate(false, false, Down), (false, true));
+    }
 
     #[test]
     fn dim_no_desborda() {
