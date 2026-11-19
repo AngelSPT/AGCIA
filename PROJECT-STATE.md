@@ -15,9 +15,9 @@
 | 02 | fase-cero-tmux (docs/stories/02-fase-cero-tmux.md) | completada | b178645; QA aprobada a la 1.ª (docs/qa/02.md). Pendiente usuario: checklist PRD §4 en WT |
 | 03 | ventana-primer-frame (docs/stories/03-ventana-primer-frame.md) | completada | aa7d57e + fix 8828747 (vendor gpui-pre-windows con vsync bajo demanda = S21, iGPU, DirectWrite sin checkForUpdates). QA 1.ª: arranque p50 133 ms, idle 0,01 % (docs/qa/03.md) |
 | 04 | core-ptyio-conpty (docs/stories/04-core-ptyio-conpty.md) | completada | 329f21c; QA aprobada a la 1.ª (docs/qa/04.md; 6 observaciones no bloqueantes para la 05) |
-| 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | en-progreso | |
-| 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | pendiente | |
-| 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | pendiente | |
+| 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | completada | ad09f85; QA 1.ª (docs/qa/05.md). Latencia app p50 11 ms = marginal (riesgo); mojibake con VK_PACKET → revisar en 06 |
+| 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | en-progreso | |
+| 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | en-progreso | |
 | 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | pendiente | |
 | 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | pendiente | |
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | pendiente | |
@@ -65,4 +65,4 @@
 
 - Fecha: 2026-11-19
 - Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
-- Siguiente paso: 01, 02, 03, 04 y 12 completadas. En curso 05; luego 06→11, 13, 14, 15.
+- Siguiente paso: 01–05 y 12 completadas. En curso 06 y 07 en paralelo; luego 08→11, 13, 14, 15.
