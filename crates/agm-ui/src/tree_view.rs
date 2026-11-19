@@ -3,7 +3,8 @@
 //! [`TreeEvent::OpenFile`] para el visor (story 14).
 //!
 //! Ratón: clic en carpeta = expandir/colapsar; clic en fichero = seleccionar y emitir `OpenFile`.
-//! Teclado (con el árbol enfocado): ↑/↓ mover, →/← expandir/colapsar, Enter abrir/alternar.
+//! Teclado (con el árbol enfocado): ↑/↓ mover, →/← expandir/colapsar, Enter abrir/alternar, Esc devuelve el foco al
+//! terminal (un clic en el terminal también lo recupera).
 use agm_core::tree::{spawn_tree, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
 use futures::StreamExt;
 use gpui::*;
@@ -22,6 +23,8 @@ pub const WIDTH: f32 = 260.;
 pub enum TreeEvent {
     /// Ruta completa (en el sistema de la raíz: Linux o `C:\…`) del fichero que el usuario quiere abrir.
     OpenFile(String),
+    /// El usuario pulsó Esc en el árbol: quien lo aloja devuelve el foco al terminal.
+    ReturnFocus,
 }
 
 pub struct TreeView {
@@ -171,6 +174,7 @@ impl TreeView {
                     self.activate(&r, cx);
                 }
             }
+            "escape" => cx.emit(TreeEvent::ReturnFocus),
             _ => return,
         }
         cx.stop_propagation();

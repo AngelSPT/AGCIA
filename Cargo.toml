@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-app"]
+members = ["crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ futures = "0.3"
 agm-proto = { path = "crates/agm-proto" }
 agm-core = { path = "crates/agm-core" }
 agm-ui = { path = "crates/agm-ui" }
+agm-tree = { path = "crates/agm-tree" }
 
 [profile.release]
 opt-level = 3

@@ -141,9 +141,13 @@ impl WorkspaceView {
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let tree = cx.new(|cx| TreeView::new(root, pool, log, cx));
         let log = self.cfg.log.clone();
-        cx.subscribe(&tree, move |_this, _t, ev: &TreeEvent, _cx| match ev {
+        cx.subscribe(&tree, move |this, _t, ev: &TreeEvent, cx| match ev {
             // El visor (story 14) consumirá este evento; hasta entonces solo se registra.
             TreeEvent::OpenFile(p) => log(format!("arbol: OpenFile {p}")),
+            TreeEvent::ReturnFocus => {
+                this.focus_pending = true;
+                cx.notify();
+            }
         })
         .detach();
         self.trees.insert(session, tree);
@@ -301,6 +305,9 @@ impl WorkspaceView {
                 cx.notify();
             }
         }
+        // Un clic en el terminal recupera siempre el foco (p. ej. tras haber clicado el árbol).
+        self.focus_pending = true;
+        cx.notify();
     }
 
     fn focus_dir(&mut self, dir: Dir, cx: &mut Context<Self>) -> bool {

@@ -76,6 +76,14 @@ impl<W: Write> HelperClient<W> {
         Ok(Self { w, helper_version: ok.helper_version, next_id: 1, rx, child: None })
     }
 
+    /// Mata el proceso del helper (si lo lanzó este cliente); idempotente.
+    pub fn shutdown(&mut self) {
+        if let Some(c) = self.child.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
     fn id(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id - 1

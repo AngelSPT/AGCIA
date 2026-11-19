@@ -6,9 +6,8 @@
 //! re-registra); los nombres no UTF-8 llegan con U+FFFD (`to_string_lossy`).
 use crate::{send, Out};
 use agm_proto::*;
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use agm_tree::{is_rules_file, Filter};
 use notify::{event::ModifyKind, EventKind, RecursiveMode, Watcher as _};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -26,71 +25,18 @@ fn kind_name(k: &EventKind) -> &'static str {
     }
 }
 
-/// Reglas de ignore para rutas bajo `root`: `.gitignore` de cada directorio ancestro (el más
-/// profundo gana) y `.git/info/exclude` de la raíz; `.git` siempre se ignora.
-pub struct Filter {
-    root: PathBuf,
-    cache: Mutex<HashMap<PathBuf, Option<Gitignore>>>,
-}
-
-impl Filter {
-    pub fn new(root: &Path) -> Self {
-        Self { root: root.to_path_buf(), cache: Mutex::new(HashMap::new()) }
-    }
-    /// Invalida las reglas cacheadas (cambió algún `.gitignore`).
-    pub fn reset(&self) {
-        self.cache.lock().unwrap().clear();
-    }
-    fn matcher(&self, dir: &Path) -> Option<Gitignore> {
-        let mut c = self.cache.lock().unwrap();
-        c.entry(dir.to_path_buf())
-            .or_insert_with(|| {
-                let mut b = GitignoreBuilder::new(dir);
-                let mut any = b.add(dir.join(".gitignore")).is_none() && dir.join(".gitignore").is_file();
-                if dir == self.root {
-                    any |= b.add(dir.join(".git/info/exclude")).is_none() && dir.join(".git/info/exclude").is_file();
-                }
-                if any { b.build().ok() } else { None }
-            })
-            .clone()
-    }
-    /// ¿Está `path` (o alguno de sus ancestros bajo la raíz) ignorado?
-    pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.root) else { return false };
-        let comps: Vec<_> = rel.components().collect();
-        let mut cur = self.root.clone();
-        let mut matchers: Vec<Gitignore> = self.matcher(&cur).into_iter().collect();
-        for (i, c) in comps.iter().enumerate() {
-            cur.push(c);
-            if c.as_os_str() == ".git" {
-                return true;
-            }
-            let dir = i + 1 < comps.len() || is_dir;
-            // El .gitignore más profundo manda: Ignore/Whitelist del primero que decida.
-            for m in matchers.iter().rev() {
-                let r = m.matched(&cur, dir);
-                if r.is_ignore() {
-                    return true;
-                }
-                if r.is_whitelist() {
-                    break;
-                }
-            }
-            if dir {
-                matchers.extend(self.matcher(&cur));
-            }
-        }
-        false
-    }
-}
-
 /// Registra el árbol inicial (mismo criterio que ListTree); devuelve cuántos watches añadió.
 fn watch_root(w: &mut notify::RecommendedWatcher, dir: &Path) -> usize {
     let mut n = 0;
-    for e in crate::tree::walker(&dir.to_string_lossy(), true).flatten() {
+    for e in agm_tree::walker(dir, true, None).flatten() {
         if e.file_type().is_some_and(|t| t.is_dir()) && w.watch(e.path(), RecursiveMode::NonRecursive).is_ok() {
             n += 1;
         }
+    }
+    // `.git/info/exclude` también son reglas de ignore: se vigila `.git/info` (no recursivo) para ver su edición.
+    let info = dir.join(".git/info");
+    if info.is_dir() && w.watch(&info, RecursiveMode::NonRecursive).is_ok() {
+        n += 1;
     }
     n
 }
@@ -147,11 +93,13 @@ impl Watcher {
             if matches!(ev.kind, EventKind::Access(_)) {
                 return;
             }
-            if ev.paths.iter().any(|p| p.file_name().is_some_and(|n| n == ".gitignore")) {
+            // Cualquier evento (también `modify`) sobre un fichero de reglas se reenvía siempre: la app relista.
+            let rules = ev.paths.iter().any(|p| is_rules_file(p));
+            if rules {
                 filter3.reset();
             }
             let removed = matches!(ev.kind, EventKind::Remove(_));
-            let kept: Vec<&PathBuf> = ev.paths.iter().filter(|p| !(filter3.is_ignored(p, p.is_dir()) || (removed && filter3.is_ignored(p, true)))).collect();
+            let kept: Vec<&PathBuf> = ev.paths.iter().filter(|p| is_rules_file(p) || !(filter3.is_ignored(p, p.is_dir()) || (removed && filter3.is_ignored(p, true)))).collect();
             if kept.is_empty() {
                 return;
             }

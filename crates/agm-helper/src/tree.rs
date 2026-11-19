@@ -2,21 +2,10 @@
 use crate::{send, send_error, Out};
 use agm_proto::*;
 
-pub fn walker(path: &str, hidden: bool) -> ignore::Walk {
-    ignore::WalkBuilder::new(path)
-        .hidden(!hidden)
-        .git_ignore(true)
-        .git_global(false)
-        .require_git(false) // respeta .gitignore aunque la raíz no sea un repo
-        .sort_by_file_name(|a, b| a.cmp(b))
-        .filter_entry(|e| e.file_name() != ".git")
-        .build()
-}
-
 /// Llama a `f(profundidad, es_dir, nombre)` por entrada (profundidad 0 = hijos directos).
 pub fn walk_tree(path: &str, hidden: bool, mut f: impl FnMut(u16, bool, &str)) -> u64 {
     let mut n = 0;
-    for r in walker(path, hidden) {
+    for r in agm_tree::walker(path, hidden, None) {
         let Ok(e) = r else { continue };
         if e.depth() == 0 {
             continue;

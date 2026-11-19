@@ -1,0 +1,14 @@
+[package]
+name = "agm-tree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Criterio de listado e ignore compartido por agm-core (árbol de Windows en proceso) y agm-helper (WSL).
+# Sin UI ni E/S de red; compila en Windows y Linux.
+[dependencies]
+ignore = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

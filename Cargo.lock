@@ -91,6 +91,7 @@ name = "agm-core"
 version = "0.1.0"
 dependencies = [
  "agm-proto",
+ "agm-tree",
  "alacritty_terminal",
  "ignore",
  "notify",
@@ -106,6 +107,7 @@ name = "agm-helper"
 version = "0.1.0"
 dependencies = [
  "agm-proto",
+ "agm-tree",
  "ignore",
  "notify",
  "serde_json",
@@ -118,6 +120,14 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "agm-tree"
+version = "0.1.0"
+dependencies = [
+ "ignore",
+ "tempfile",
 ]
 
 [[package]]

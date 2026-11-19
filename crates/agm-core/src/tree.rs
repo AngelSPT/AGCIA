@@ -8,7 +8,7 @@
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::helper_client::{HelperClient, HelperError};
 use agm_proto::{Msg, TreeEntry};
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use agm_tree::{is_rules_file, walker, Filter};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -21,8 +21,9 @@ use std::time::{Duration, Instant};
 const DEBOUNCE: Duration = Duration::from_millis(40);
 /// Tope de espera desde el primer evento de una ráfaga.
 const MAX_WAIT: Duration = Duration::from_millis(150);
-/// Pausa entre reintentos si el helper no arranca o se cae.
-const RETRY: Duration = Duration::from_secs(3);
+/// Backoff de reconexión al helper (si no arranca o se cae): 0,5 s, 1 s, 2 s… hasta el tope.
+const BACKOFF_START: Duration = Duration::from_millis(500);
+const BACKOFF_MAX: Duration = Duration::from_secs(8);
 
 /// Origen del árbol de una pestaña.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,21 +155,10 @@ impl TreeModel {
 // Listado en proceso (carpetas de Windows) y filtro de eventos
 // ---------------------------------------------------------------------------------------------
 
-fn walker(path: &Path) -> ignore::Walk {
-    ignore::WalkBuilder::new(path)
-        .hidden(false)
-        .git_ignore(true)
-        .git_global(false)
-        .require_git(false)
-        .sort_by_file_name(|a, b| a.cmp(b))
-        .filter_entry(|e| e.file_name() != ".git")
-        .build()
-}
-
-/// Mismo criterio que el helper (`agm-helper/src/tree.rs`): DFS ordenado, `.gitignore`, sin `.git`, sin seguir symlinks.
+/// Mismo criterio que el helper (ambos usan `agm_tree::walker`): DFS ordenado, `.gitignore`, sin `.git`, sin seguir symlinks.
 pub fn list_local(path: &Path) -> Vec<TreeEntry> {
     let mut v = Vec::new();
-    for r in walker(path) {
+    for r in walker(path, true, None) {
         let Ok(e) = r else { continue };
         if e.depth() == 0 {
             continue;
@@ -181,16 +171,7 @@ pub fn list_local(path: &Path) -> Vec<TreeEntry> {
 /// Hijos directos de `dir` (profundidad 0 en el resultado), con el mismo filtro y orden que `list_local`.
 fn list_children(dir: &Path) -> Vec<TreeEntry> {
     let mut v = Vec::new();
-    for r in ignore::WalkBuilder::new(dir)
-        .hidden(false)
-        .git_ignore(true)
-        .git_global(false)
-        .require_git(false)
-        .max_depth(Some(1))
-        .sort_by_file_name(|a, b| a.cmp(b))
-        .filter_entry(|e| e.file_name() != ".git")
-        .build()
-    {
+    for r in walker(dir, true, Some(1))    {
         let Ok(e) = r else { continue };
         if e.depth() == 0 {
             continue;
@@ -257,64 +238,12 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
     true
 }
 
-/// Reglas de ignore para rutas bajo `root` (`.gitignore` de cada ancestro; `.git` siempre ignorado). Equivale al
-/// `Filter` del helper; vive aquí porque el árbol de Windows no pasa por el helper.
-pub struct Filter {
-    root: PathBuf,
-    cache: Mutex<HashMap<PathBuf, Option<Gitignore>>>,
-}
-
-impl Filter {
-    pub fn new(root: &Path) -> Self {
-        Self { root: root.to_path_buf(), cache: Mutex::new(HashMap::new()) }
-    }
-    pub fn reset(&self) {
-        self.cache.lock().unwrap().clear();
-    }
-    fn matcher(&self, dir: &Path) -> Option<Gitignore> {
-        let mut c = self.cache.lock().unwrap();
-        c.entry(dir.to_path_buf())
-            .or_insert_with(|| {
-                let mut b = GitignoreBuilder::new(dir);
-                let mut any = b.add(dir.join(".gitignore")).is_none() && dir.join(".gitignore").is_file();
-                if dir == self.root {
-                    any |= b.add(dir.join(".git/info/exclude")).is_none() && dir.join(".git/info/exclude").is_file();
-                }
-                if any { b.build().ok() } else { None }
-            })
-            .clone()
-    }
-    pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.root) else { return false };
-        let comps: Vec<_> = rel.components().collect();
-        let mut cur = self.root.clone();
-        let mut matchers: Vec<Gitignore> = self.matcher(&cur).into_iter().collect();
-        for (i, c) in comps.iter().enumerate() {
-            cur.push(c);
-            if c.as_os_str() == ".git" {
-                return true;
-            }
-            let dir = i + 1 < comps.len() || is_dir;
-            for m in matchers.iter().rev() {
-                let r = m.matched(&cur, dir);
-                if r.is_ignore() {
-                    return true;
-                }
-                if r.is_whitelist() {
-                    break;
-                }
-            }
-            if dir {
-                matchers.extend(self.matcher(&cur));
-            }
-        }
-        false
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Helper compartido: uno por distro y sesión de app
 // ---------------------------------------------------------------------------------------------
+
+/// `Msg::Unknown { ty }` que el pool envía a los suscriptores cuando su helper murió.
+const HELPER_DIED: u8 = 1;
 
 type Spawner = dyn Fn(&str) -> Result<HelperClient<ChildStdin>, HelperError> + Send + Sync;
 
@@ -367,9 +296,12 @@ impl HelperPool {
                     let _ = tx.send(msg);
                 }
             }
-            // El helper murió: se marca y se avisa a todos los suscriptores (su `Sender` se suelta).
+            // El helper murió (EOF o error de lectura): se marca y se AVISA explícitamente a cada suscriptor
+            // (`Unknown{ty:1}`), porque los hilos de árbol conservan su propio `Sender` y `recv()` nunca fallaría.
             c2.dead.store(true, std::sync::atomic::Ordering::SeqCst);
-            c2.routes.lock().unwrap().clear();
+            for (_, tx) in c2.routes.lock().unwrap().drain() {
+                let _ = tx.send(Msg::Unknown { ty: HELPER_DIED });
+            }
         });
         m.insert(distro.to_string(), conn.clone());
         Ok(conn)
@@ -381,9 +313,26 @@ impl Conn {
     /// una respuesta rápida no se pierda.
     fn request(&self, tx: &Sender<Msg>, f: impl FnOnce(&mut HelperClient<ChildStdin>) -> std::io::Result<u32>) -> std::io::Result<u32> {
         let mut routes = self.routes.lock().unwrap();
-        let id = f(&mut self.client.lock().unwrap())?;
+        let r = f(&mut self.client.lock().unwrap());
+        let id = match r {
+            Ok(id) => id,
+            Err(e) => {
+                drop(routes);
+                self.kill(); // la tubería falló: no se reutiliza esta conexión
+                return Err(e);
+            }
+        };
         routes.insert(id, tx.clone());
         Ok(id)
+    }
+    /// Marca la conexión como muerta, suelta sus rutas (sin avisar: quien llama ya lo sabe) y mata el proceso.
+    fn kill(&self) {
+        self.dead.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.routes.lock().unwrap().clear();
+        self.client.lock().unwrap().shutdown();
+    }
+    fn is_dead(&self) -> bool {
+        self.dead.load(std::sync::atomic::Ordering::SeqCst)
     }
     fn forget(&self, id: u32) {
         self.routes.lock().unwrap().remove(&id);
@@ -474,8 +423,30 @@ impl Debounce {
 fn is_stop(m: &Msg) -> bool {
     matches!(m, Msg::Unknown { ty: 0 })
 }
-fn changes_tree(kind: &str) -> bool {
-    kind != "modify" && kind != "other"
+/// ¿Este evento del helper cambia el árbol? `modify` de un fichero no; pero cualquier evento sobre un fichero de
+/// reglas (`.gitignore`, `.git/info/exclude`) sí: cambia qué se ve.
+fn changes_tree(kind: &str, paths: &[String]) -> bool {
+    (kind != "modify" && kind != "other") || paths.iter().any(|p| is_rules_file(Path::new(p)))
+}
+
+/// Espera `d` atenta a la parada, descartando todo lo demás (mensajes viejos de una conexión muerta; los ids del
+/// helper nuevo vuelven a empezar y no deben mezclarse). `true` = hay que terminar.
+fn pause(rx: &Receiver<Msg>, d: Duration) -> bool {
+    let end = Instant::now() + d;
+    loop {
+        match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok(m) if is_stop(&m) => return true,
+            Ok(_) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+            Err(_) => return true,
+        }
+    }
+    while let Ok(m) = rx.try_recv() {
+        if is_stop(&m) {
+            return true;
+        }
+    }
+    false
 }
 
 fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
@@ -488,19 +459,23 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     let (f2, tx3) = (filter.clone(), tx.clone());
     let watcher = notify::recommended_watcher(move |r: notify::Result<notify::Event>| {
         let Ok(ev) = r else { return };
-        let kind = match ev.kind {
-            EventKind::Create(_) => "create",
-            EventKind::Remove(_) => "remove",
-            EventKind::Modify(notify::event::ModifyKind::Name(_)) => "rename",
-            _ => return, // modify/access: el contenido de un fichero no cambia el árbol
-        };
-        let mut kind = kind;
-        if ev.paths.iter().any(|p| p.file_name().is_some_and(|n| n == ".gitignore")) {
+        // Cualquier evento (también `modify`: `echo x >> .gitignore` escribe en sitio) sobre un fichero de reglas
+        // cambia qué se ve: relistado completo.
+        let rules = ev.paths.iter().any(|p| is_rules_file(p));
+        let kind = if rules {
             f2.reset();
-            kind = "full"; // cambian las reglas: relistado completo
-        }
+            "full"
+        } else {
+            match ev.kind {
+                EventKind::Create(_) => "create",
+                EventKind::Remove(_) => "remove",
+                EventKind::Modify(notify::event::ModifyKind::Name(_)) => "rename",
+                _ => return, // modify/access: el contenido de un fichero no cambia el árbol
+            }
+        };
         let removed = kind == "remove";
-        let kept: Vec<String> = ev.paths.iter().filter(|p| !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))).map(|p| p.to_string_lossy().into_owned()).collect();
+        // Filtro barato en el propio callback (veredicto cacheado por directorio): lo ignorado no llega al hilo.
+        let kept: Vec<String> = ev.paths.iter().filter(|p| rules || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))).map(|p| p.to_string_lossy().into_owned()).collect();
         if !kept.is_empty() {
             let _ = tx3.send(Msg::FsEvent { id: 0, event: agm_proto::FsEvent { kind: kind.into(), paths: kept } });
         }
@@ -524,7 +499,30 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     // carpetas cuyo contenido cambió desde el último listado; `full` = relistar todo
     let mut dirty: HashSet<PathBuf> = HashSet::new();
     let mut full = true;
+    let mut missing = false;
     loop {
+        // Raíz borrada: el mismo aviso que en WSL; se vuelve a mirar cada segundo por si reaparece.
+        if !root.is_dir() {
+            if !missing {
+                missing = true;
+                if !sink.send(TreeMsg::Error(format!("carpeta inexistente: {path}"))) {
+                    return;
+                }
+            }
+            match rx.recv_timeout(Duration::from_secs(1)) {
+                Ok(m) if is_stop(&m) => return,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                _ => continue,
+            }
+        }
+        if missing {
+            missing = false;
+            full = true;
+            last = None;
+            if let Some(w) = watcher.as_mut() {
+                let _ = w.watch(&root, RecursiveMode::Recursive);
+            }
+        }
         let t0 = Instant::now();
         let mut entries = last.clone().unwrap_or_default();
         if full || dirty.len() > 16 || !dirty.iter().all(|d| splice_dir(&mut entries, &root, d)) {
@@ -579,6 +577,7 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
 
 fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     let mut announced_err = false;
+    let mut backoff = BACKOFF_START;
     'connect: loop {
         let conn = match pool.conn(distro) {
             Ok(c) => c,
@@ -587,17 +586,20 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                     sink.send(TreeMsg::Error(e.to_string()));
                     announced_err = true;
                 }
-                // reintento, atento a la parada
-                match rx.recv_timeout(RETRY) {
-                    Ok(m) if is_stop(&m) => return,
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
-                    _ => continue 'connect,
+                if pause(&rx, backoff) {
+                    return;
                 }
+                backoff = (backoff * 2).min(BACKOFF_MAX);
+                continue 'connect;
             }
         };
         announced_err = false;
+        // Una petición fallida = tubería rota: `request` ya marcó la conexión como muerta; se reintenta con backoff.
         let Ok(mut watch_id) = conn.request(&tx, |c| c.watch(path)) else {
-            std::thread::sleep(RETRY);
+            if pause(&rx, backoff) {
+                return;
+            }
+            backoff = (backoff * 2).min(BACKOFF_MAX);
             continue 'connect;
         };
         let mut list_id: Option<u32>;
@@ -612,7 +614,10 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
         match conn.request(&tx, |c| c.list_tree(path, true)) {
             Ok(id) => list_id = Some(id),
             Err(_) => {
-                std::thread::sleep(RETRY);
+                if pause(&rx, backoff) {
+                    return;
+                }
+                backoff = (backoff * 2).min(BACKOFF_MAX);
                 continue 'connect;
             }
         }
@@ -632,12 +637,12 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                             conn.unwatch(watch_id);
                             match conn.request(&tx, |c| c.watch(path)) {
                                 Ok(id) => watch_id = id,
-                                Err(_) => continue 'connect,
+                                Err(_) => break,
                             }
                         }
                         match conn.request(&tx, |c| c.list_tree(path, true)) {
                             Ok(id) => list_id = Some(id),
-                            Err(_) => continue 'connect,
+                            Err(_) => break,
                         }
                     }
                 }
@@ -646,12 +651,12 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                 (None, Some(d)) if !d.is_zero() => match rx.recv_timeout(d) {
                     Ok(m) => m,
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(_) => break,
+                    Err(_) => return,
                 },
                 (None, Some(_)) => continue,
                 _ => match rx.recv() {
                     Ok(m) => m,
-                    Err(_) => break,
+                    Err(_) => return,
                 },
             };
             if is_stop(&m) {
@@ -662,10 +667,17 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                 return;
             }
             match m {
+                // El pool avisa de la muerte del helper; un aviso rezagado de una conexión anterior se ignora.
+                Msg::Unknown { ty: HELPER_DIED } => {
+                    if conn.is_dead() {
+                        break;
+                    }
+                }
                 Msg::TreeBatch { id, entries } if Some(id) == list_id => acc.extend(entries),
                 Msg::TreeDone { id, .. } if Some(id) == list_id => {
                     conn.forget(id);
                     list_id = None;
+                    backoff = BACKOFF_START; // la conexión funciona
                     let entries = std::mem::take(&mut acc);
                     if last.as_ref() != Some(&entries) {
                         let since = pending_since.map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
@@ -680,11 +692,12 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                     pending_since = None;
                 }
                 Msg::FsEvent { id, event } if id == watch_id => {
-                    if changes_tree(&event.kind) {
+                    if changes_tree(&event.kind, &event.paths) {
                         first_event.get_or_insert_with(Instant::now);
                         deb.hit();
-                        // El helper no re-registra un directorio renombrado (limitación v1): se renueva el Watch.
-                        if event.kind == "rename" {
+                        // El helper no re-registra un directorio renombrado (limitación v1) y, si cambian las
+                        // reglas, el conjunto de carpetas vigiladas cambia: se renueva el Watch.
+                        if event.kind == "rename" || event.paths.iter().any(|p| is_rules_file(Path::new(p))) {
                             need_rewatch = true;
                         }
                     }
@@ -698,13 +711,14 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                 _ => {}
             }
         }
-        // El helper se cayó: se avisa y se reintenta con uno nuevo.
+        // El helper se cayó (EOF, `kill -9`, reinicio de WSL): aviso y relanzado con backoff; al volver se hace
+        // otra vez `Watch` + `ListTree`. El pool no reutiliza la conexión muerta.
+        conn.kill();
         sink.send(TreeMsg::Error("el helper se desconectó; reintentando…".into()));
-        match rx.recv_timeout(RETRY) {
-            Ok(m) if is_stop(&m) => return,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
-            _ => {}
+        if pause(&rx, backoff) {
+            return;
         }
+        backoff = (backoff * 2).min(BACKOFF_MAX);
     }
 }
 
@@ -881,13 +895,217 @@ mod tests {
         drop(h);
     }
 
-    /// Helper real compilado en target/debug (si existe): árbol WSL por el pool, un solo helper para dos árboles.
+    /// Helper real de target/debug. Si falta se COMPILA aquí (nunca se salta en silencio; si no compila, el test
+    /// falla). En Windows no hay binario Linux local: esos tests salen como `ignored` en el resumen de cargo y
+    /// `windows_wsl_*` cubre el helper instalado vía `wsl.exe`.
     fn helper_bin() -> Option<String> {
         let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
-        std::path::Path::new(bin).exists().then(|| bin.to_string())
+        if !std::path::Path::new(bin).exists() {
+            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+            let st = std::process::Command::new(cargo).args(["build", "-p", "agm-helper"]).current_dir(env!("CARGO_MANIFEST_DIR")).status();
+            assert!(st.is_ok_and(|s| s.success()) && std::path::Path::new(bin).exists(), "no se pudo compilar agm-helper para los tests");
+        }
+        Some(bin.to_string())
+    }
+
+    fn append(p: &Path, s: &str) {
+        use std::io::Write;
+        std::fs::OpenOptions::new().append(true).open(p).unwrap().write_all(s.as_bytes()).unwrap();
+    }
+
+    /// Espera un snapshot (de cualquier tipo) que cumpla `ok`; los `Error` se ignoran salvo `fail_on_error`.
+    fn wait_snapshot(h: &TreeHandle, secs: u64, ok: impl Fn(&[TreeEntry]) -> bool) -> Option<Vec<TreeEntry>> {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            match h.rx.recv_timeout(left) {
+                Ok(TreeMsg::Snapshot { entries, .. }) if ok(&entries) => return Some(entries),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        None
+    }
+
+    fn gitignore_en_sitio(root: Root, dir: &Path) {
+        fs::write(dir.join(".gitignore"), "otro/\n").unwrap();
+        fs::create_dir_all(dir.join("dir")).unwrap();
+        fs::write(dir.join("dir/f.rs"), "").unwrap();
+        fs::create_dir_all(dir.join("otro")).unwrap();
+        fs::write(dir.join("otro/g.rs"), "").unwrap();
+        let pool = match &root {
+            Root::Local { .. } => HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            Root::Wsl { .. } => {
+                let Some(bin) = helper_bin() else { return };
+                HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "test")))
+            }
+        };
+        let h = spawn_tree(root, pool, Arc::new(|| {}));
+        let first = wait_snapshot(&h, 10, |_| true).expect("sin snapshot");
+        assert!(first.iter().any(|e| e.name == "dir") && !first.iter().any(|e| e.name == "otro"));
+        std::thread::sleep(Duration::from_millis(400));
+        // `echo 'dir/' >> .gitignore`: escritura en sitio (modify), sin rename ni create
+        append(&dir.join(".gitignore"), "dir/\n");
+        let v = wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir" || e.name == "f.rs")).expect("`.gitignore` modificado en sitio no se reflejó");
+        assert!(v.iter().any(|e| e.name == ".gitignore"));
+        // y al revés: quitar la regla vuelve a mostrar la carpeta (reescritura en sitio)
+        fs::write(dir.join(".gitignore"), "otro/\n").unwrap();
+        wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == "f.rs")).expect("quitar la regla no se reflejó");
     }
 
     #[test]
+    fn local_gitignore_modificado_en_sitio_se_refleja() {
+        let d = tmp();
+        gitignore_en_sitio(Root::Local { path: d.path().to_string_lossy().into() }, d.path());
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
+    fn wsl_gitignore_modificado_en_sitio_se_refleja() {
+        let d = tmp();
+        gitignore_en_sitio(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, d.path());
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
+    fn wsl_git_info_exclude_en_sitio_se_refleja() {
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let p = d.path();
+        fs::create_dir_all(p.join(".git/info")).unwrap();
+        fs::write(p.join(".git/info/exclude"), "# nada\n").unwrap();
+        fs::create_dir_all(p.join("dir")).unwrap();
+        fs::write(p.join("dir/f.rs"), "").unwrap();
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "test")));
+        let h = spawn_tree(Root::Wsl { distro: "X".into(), path: p.to_string_lossy().into() }, pool, Arc::new(|| {}));
+        wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "dir")).expect("sin snapshot");
+        std::thread::sleep(Duration::from_millis(400));
+        append(&p.join(".git/info/exclude"), "dir/\n");
+        wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir")).expect(".git/info/exclude modificado no se reflejó");
+    }
+
+    #[test]
+    fn local_git_info_exclude_en_sitio_se_refleja() {
+        let d = tmp();
+        let p = d.path();
+        fs::create_dir_all(p.join(".git/info")).unwrap();
+        fs::write(p.join(".git/info/exclude"), "# nada\n").unwrap();
+        fs::create_dir_all(p.join("dir")).unwrap();
+        fs::write(p.join("dir/f.rs"), "").unwrap();
+        let h = spawn_tree(Root::Local { path: p.to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), Arc::new(|| {}));
+        wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "dir")).expect("sin snapshot");
+        std::thread::sleep(Duration::from_millis(400));
+        append(&p.join(".git/info/exclude"), "dir/\n");
+        wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir")).expect(".git/info/exclude modificado no se reflejó");
+    }
+
+    #[test]
+    fn local_raiz_borrada_avisa() {
+        let d = tmp();
+        let p = d.path().join("raiz");
+        fs::create_dir_all(p.join("a")).unwrap();
+        fs::write(p.join("a/x"), "").unwrap();
+        let h = spawn_tree(Root::Local { path: p.to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), Arc::new(|| {}));
+        wait_snapshot(&h, 10, |v| !v.is_empty()).expect("sin snapshot");
+        std::thread::sleep(Duration::from_millis(300));
+        fs::remove_dir_all(&p).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            match h.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(TreeMsg::Error(m)) => {
+                    assert!(m.contains("inexistente"), "{m}");
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) => panic!("raíz borrada sin aviso"),
+            }
+        }
+        // si reaparece, el árbol se recupera
+        fs::create_dir_all(p.join("b")).unwrap();
+        fs::write(p.join("b/y"), "").unwrap();
+        wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == "y")).expect("raíz recreada sin recuperar");
+    }
+
+    /// Bloqueante 1: el helper muere a mitad de sesión (`kill -9`): aviso, relanzado con backoff, `ListTree` +
+    /// `Watch` de nuevo, y un fichero creado después aparece. Solo Linux (usa `kill`).
+    #[cfg(unix)]
+    #[test]
+    fn wsl_helper_muerto_avisa_y_se_recupera() {
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        fs::write(d.path().join("a.rs"), "").unwrap();
+        let pidf = d.path().join("..").join(format!("agm-pid-{}", std::process::id()));
+        let script = format!("echo $$ > '{}'; exec '{}' --stdio", pidf.display(), bin);
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with("sh", &["-c", &script], "test")));
+        let h = spawn_tree(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool.clone(), Arc::new(|| {}));
+        wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "a.rs")).expect("sin snapshot");
+        for round in 1..=2 {
+            let pid = fs::read_to_string(&pidf).unwrap().trim().to_string();
+            assert!(std::process::Command::new("kill").args(["-9", &pid]).status().unwrap().success());
+            let t = Instant::now();
+            // aviso
+            let end = Instant::now() + Duration::from_secs(5);
+            loop {
+                match h.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                    Ok(TreeMsg::Error(m)) => {
+                        assert!(m.contains("desconect"), "{m}");
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(_) => panic!("ronda {round}: helper muerto sin aviso"),
+                }
+            }
+            // recuperación: un fichero creado ahora aparece (la lista nueva o el Watch nuevo)
+            let name = format!("despues{round}.rs");
+            fs::write(d.path().join(&name), "").unwrap();
+            wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == name)).unwrap_or_else(|| panic!("ronda {round}: sin recuperación"));
+            assert_eq!(pool.spawned(), 1 + round);
+            eprintln!("ronda {round}: recuperado en {:?}", t.elapsed());
+            // y el Watch nuevo funciona: otro fichero posterior también llega
+            std::thread::sleep(Duration::from_millis(400));
+            let name2 = format!("watch{round}.rs");
+            fs::write(d.path().join(&name2), "").unwrap();
+            wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == name2)).unwrap_or_else(|| panic!("ronda {round}: el Watch nuevo no avisa"));
+        }
+        drop(h);
+        let _ = fs::remove_file(&pidf);
+    }
+
+    /// Windows: no hay binario Linux local; se usa el helper INSTALADO (`~/.local/bin/agm-helper`) vía `wsl.exe`
+    /// sobre una carpeta temporal de la distro por defecto. Si no hay WSL/helper, el salto es visible.
+    #[cfg(windows)]
+    #[test]
+    fn windows_wsl_gitignore_en_sitio_con_helper_instalado() {
+        fn sh(cmd: &str) -> Option<String> {
+            let o = std::process::Command::new("wsl.exe").args(["--exec", "sh", "-c", cmd]).output().ok()?;
+            o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        }
+        let Some(dir) = sh("mktemp -d /tmp/agm-t13-XXXXXX") else {
+            let why = "SALTADO: wsl.exe no disponible";
+            if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
+                panic!("{why}");
+            }
+            return eprintln!("\n*** {why} ***");
+        };
+        assert!(sh(&format!("cd {dir} && mkdir dir otro && echo otro/ > .gitignore && : > dir/f.rs && : > otro/g.rs")).is_some());
+        let pool = HelperPool::with_spawner(Box::new(|_| HelperClient::spawn_wsl(None, "test")));
+        let h = spawn_tree(Root::Wsl { distro: String::new(), path: dir.clone() }, pool, Arc::new(|| {}));
+        let first = wait_snapshot(&h, 20, |_| true);
+        let ok = (|| {
+            let first = first?;
+            if !first.iter().any(|e| e.name == "dir") || first.iter().any(|e| e.name == "otro") {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            sh(&format!("echo 'dir/' >> {dir}/.gitignore"))?;
+            wait_snapshot(&h, 8, |v| !v.iter().any(|e| e.name == "dir" || e.name == "f.rs"))
+        })();
+        drop(h);
+        let _ = sh(&format!("rm -rf {dir}"));
+        assert!(ok.is_some(), "el helper instalado no reflejó el .gitignore modificado en sitio");
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
     fn wsl_un_helper_para_dos_arboles_y_refresco() {
         let Some(bin) = helper_bin() else { return };
         let d1 = tmp();
@@ -921,6 +1139,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
     fn wsl_ruta_inexistente_da_error() {
         let Some(bin) = helper_bin() else { return };
         let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "test")));
