@@ -106,7 +106,8 @@ impl HelperClient<std::process::ChildStdin> {
         if let Some(d) = distro {
             args.extend(["-d", d]);
         }
-        args.extend(["--", "bash", "-c", WSL_HELPER_CMD]);
+        // `--exec`: sin shell intermedio; la cadena es fija (sin datos de usuario)
+        args.extend(["--exec", "bash", "-c", WSL_HELPER_CMD]);
         Self::spawn_with("wsl.exe", &args, app)
     }
     /// Lanza un programa arbitrario que hable el protocolo por stdio (tests, otros transportes).

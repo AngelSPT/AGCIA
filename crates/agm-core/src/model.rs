@@ -133,7 +133,7 @@ pub fn parse_live(out: &str) -> Vec<LiveSession> {
             let name = it.next()?.to_string();
             let opt = it.next()?;
             let pane = it.next()?;
-            (!name.is_empty()).then(|| LiveSession { name, cwd: norm_linux(if opt.is_empty() { pane } else { opt }) })
+            (!name.is_empty()).then(|| LiveSession { name, cwd: norm_linux(&crate::wsl::decode_cwd(if opt.is_empty() { pane } else { opt })) })
         })
         .collect()
 }

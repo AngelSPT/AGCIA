@@ -1,5 +1,5 @@
 //! ConPTY (ruta a) con el par empaquetado `conpty.dll` + `OpenConsole.exe` (S12, no versionados: `scripts/fetch-conpty.sh`).
-//! Lanza `wsl.exe -d <distro> --cd <cwd> -- <argv>` dentro de la pseudoconsola. Código propio (spike), no del terminal de Zed.
+//! Lanza `wsl.exe -d <distro> --exec [bash -c cd…] <argv>` dentro de la pseudoconsola (ver `wsl.rs`). Código propio (spike), no del terminal de Zed.
 use crate::pty::{OnData, OnExit, PtyIo, SharedPty, Spec};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -124,30 +124,14 @@ impl Drop for ConPty {
     }
 }
 
-fn quote(a: &str) -> String {
-    if !a.is_empty() && !a.contains([' ', '\t', '"']) {
-        a.to_string()
-    } else {
-        format!("\"{}\"", a.replace('"', "\\\""))
-    }
-}
-
-/// Línea de comandos Windows para un `Spec`.
+/// Línea de comandos Windows para un `Spec` (siempre `--exec`, sin shell; ver [`crate::wsl`]).
 pub fn wsl_cmdline(spec: &Spec) -> String {
-    let mut args: Vec<String> = vec!["wsl.exe".into(), "-d".into(), spec.distro.clone()];
-    if !spec.cwd.is_empty() {
-        args.push("--cd".into());
-        args.push(spec.cwd.clone());
-    }
-    args.push("--".into());
-    args.extend(spec.argv.iter().cloned());
-    args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
+    crate::wsl::exec_cmdline(&spec.distro, &spec.cwd, &spec.argv)
 }
 
 /// Comprueba que `cwd` (ruta Linux; vacío = por defecto) existe y es un directorio en la distro.
 /// `/mnt/<unidad>/...` se resuelve en el lado Windows (rápido); el resto con `wsl.exe -- test -d`.
 pub fn validate_cwd(distro: &str, cwd: &str) -> std::io::Result<()> {
-    use std::os::windows::process::CommandExt;
     if cwd.is_empty() {
         return Ok(());
     }
@@ -158,10 +142,10 @@ pub fn validate_cwd(distro: &str, cwd: &str) -> std::io::Result<()> {
         let win = format!("{}:{}", (b[5] as char).to_ascii_uppercase(), if rest.is_empty() { "\\".to_string() } else { rest });
         return if Path::new(&win).is_dir() { Ok(()) } else { Err(notfound()) };
     }
-    let st = std::process::Command::new("wsl.exe")
-        .args(["-d", distro, "--exec", "test", "-d", cwd])
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .status()?;
+    if crate::wsl::has_control(cwd) {
+        return Err(notfound());
+    }
+    let st = crate::wsl::exec_command(distro, &["test", "-d", cwd]).status()?;
     if st.success() { Ok(()) } else { Err(notfound()) }
 }
 

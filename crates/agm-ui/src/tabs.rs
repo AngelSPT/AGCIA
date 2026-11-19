@@ -54,6 +54,8 @@ pub struct WorkspaceView {
     focus: FocusHandle,
     /// Desplazamiento horizontal de la barra (muchas pestañas) y última pestaña activa mostrada.
     bar_scroll: ScrollHandle,
+    /// Fotogramas restantes en que se reclama el desplazamiento a la pestaña activa.
+    scroll_retry: u8,
     shown_active: Option<usize>,
     /// Gancho de pruebas (`AGM_TEST_SCRIPT`): acciones separadas por `,` que se ejecutan una vez tras el primer
     /// frame, p.ej. `activate:1,move:1:0,close:2,kill:0,open:/tmp/x`. Permite verificar sin teclado sintético.
@@ -80,7 +82,7 @@ impl WorkspaceView {
     pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ws = std::mem::take(&mut cfg.ws);
         let views = ws.tabs.iter().map(|t| Entry { view: cx.new(|cx| TermView::new((cfg.make_term)(t), window, cx)), started: false }).collect();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()) }
+        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()) }
     }
 
     /// Tras el primer frame: arranca solo la pestaña activa (las demás, al activarse: arranque y reposo baratos).
@@ -269,14 +271,22 @@ impl Render for WorkspaceView {
         let active = self.ws.active;
         if self.shown_active != Some(active) && !self.ws.tabs.is_empty() {
             self.shown_active = Some(active);
-            self.bar_scroll.scroll_to_item(active);
+            self.scroll_retry = 4;
         }
-        let mut bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_center().h(px(32.)).w_full().flex_none().bg(rgb(BAR_BG)).gap_px().px_1();
+        // En las primeras pasadas la barra aún no tiene medidas (al restaurar muchas pestañas el desplazamiento
+        // se perdía): se reclama la pestaña activa unos fotogramas seguidos.
+        if self.scroll_retry > 0 && !self.ws.tabs.is_empty() {
+            self.scroll_retry -= 1;
+            self.bar_scroll.scroll_to_item(active);
+            cx.notify();
+        }
+        // Las pestañas se desplazan dentro de su propio contenedor; el `+` y el aviso quedan siempre visibles.
+        let mut tabs_bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_center().flex_1().min_w_0().h_full().gap_px();
         for (i, t) in self.ws.tabs.iter().enumerate() {
             let label = title(t);
             let on = i == active;
             let tip = format!("{}  ·  {}", t.origin_or_cwd(), t.session);
-            bar = bar.child(
+            tabs_bar = tabs_bar.child(
                 div()
                     .id(("tab", i))
                     .flex_none()
@@ -314,7 +324,7 @@ impl Render for WorkspaceView {
                     ),
             );
         }
-        bar = bar.child(
+        let mut bar = div().flex().flex_row().items_center().h(px(32.)).w_full().flex_none().bg(rgb(BAR_BG)).px_1().child(tabs_bar).child(
             div()
                 .id("nueva")
                 .flex_none()

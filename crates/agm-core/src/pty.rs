@@ -16,12 +16,12 @@ pub trait PtyIo: Send + Sync {
     fn exit_code(&self) -> Option<i64>;
 }
 
-/// Qué ejecutar dentro de la PTY: `wsl.exe -d <distro> --cd <cwd> -- <argv…>`.
+/// Qué ejecutar dentro de la PTY: `wsl.exe -d <distro> --exec <argv…>` (con `cwd`: entrando antes en la carpeta, ver `wsl.rs`).
 #[derive(Clone, Debug)]
 pub struct Spec {
     pub cols: u16,
     pub rows: u16,
-    /// Directorio de trabajo Linux (se pasa a `wsl.exe --cd`). Vacío = el de por defecto.
+    /// Directorio de trabajo Linux (se pasa como argumento posicional a un `cd` fijo, nunca por un shell). Vacío = el de por defecto.
     pub cwd: String,
     pub argv: Vec<String>,
     pub distro: String,
@@ -34,15 +34,34 @@ impl Spec {
 }
 
 /// argv Linux de una sesión tmux persistente: `tmux -L <socket> [-f <conf>] new -A -s <sesion> [cmd…]`.
+/// Los datos van como argumentos propios (sin shell); tmux trata un `;` final como separador, de ahí [`crate::wsl::tmux_arg`].
 pub fn tmux_argv(socket: &str, conf: Option<&str>, session: &str, cmd: &[&str]) -> Vec<String> {
-    let mut v: Vec<String> = vec!["tmux".into(), "-L".into(), socket.into()];
+    use crate::wsl::tmux_arg;
+    let mut v: Vec<String> = vec!["tmux".into(), "-L".into(), tmux_arg(socket)];
     if let Some(c) = conf {
         v.push("-f".into());
-        v.push(c.into());
+        v.push(tmux_arg(c));
     }
     v.extend(["new", "-A", "-s"].map(String::from));
-    v.push(session.into());
-    v.extend(cmd.iter().map(|s| s.to_string()));
+    v.push(tmux_arg(session));
+    v.extend(cmd.iter().map(|s| tmux_arg(s)));
+    v
+}
+
+/// Como [`tmux_argv`], y en la misma invocación anota la carpeta de la sesión (`@agm_cwd`, identidad sesión<->carpeta)
+/// encadenando `\; set-option -q @agm_cwd <ruta>`: la ruta es un argumento más, nunca pasa por un shell.
+/// `cwd` vacío: se anota `#{pane_current_path}` (carpeta por defecto de WSL).
+pub fn tmux_argv_cwd(socket: &str, conf: Option<&str>, session: &str, cwd: &str, cmd: &[&str]) -> Vec<String> {
+    use crate::wsl::tmux_arg;
+    let mut v = tmux_argv(socket, conf, session, cmd);
+    v.push(";".into());
+    v.extend(["set-option", "-q"].map(String::from));
+    if cwd.is_empty() {
+        v.push("-F".into());
+    }
+    // sin `-t`: el objetivo implícito es la sesión recién creada/adjuntada (`-t =<sesión>` aún no resuelve en ese punto de la cola)
+    v.push("@agm_cwd".into());
+    v.push(tmux_arg(&if cwd.is_empty() { "#{pane_current_path}".to_string() } else { crate::wsl::encode_cwd(cwd) }));
     v
 }
 
@@ -64,3 +83,24 @@ pub enum Event {
 }
 
 pub type SharedPty = Arc<dyn PtyIo>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_ruta_va_como_argumento_propio_tras_el_separador() {
+        for cwd in ["/tmp/a b", "/tmp/c$(touch x)", "/tmp/`x`", "/tmp/q\"uo", "/tmp/end;", "/tmp/d$a|b"] {
+            let v = tmux_argv_cwd("s", None, "ses", cwd, &["bash", "-lc", "exec claude"]);
+            let i = v.iter().position(|a| a == ";").expect("separador");
+            assert_eq!(&v[i + 1..i + 4], ["set-option", "-q", "@agm_cwd"]);
+            // tmux quita la barra de `\;` (ver wsl::tmux_arg): el dato original se reconstruye exacto
+            let last = v.last().unwrap();
+            let last = last.strip_suffix("\\;").map(|x| format!("{x};")).unwrap_or(last.clone());
+            assert_eq!(crate::wsl::decode_cwd(&last), cwd);
+            assert!(!v.iter().any(|a| a.contains("sh -c") || a == "--"));
+        }
+        let v = tmux_argv_cwd("s", None, "ses", "", &["bash"]);
+        assert!(v.contains(&"-F".to_string()) && v.last().unwrap() == "#{pane_current_path}");
+    }
+}

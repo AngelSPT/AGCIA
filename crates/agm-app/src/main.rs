@@ -70,11 +70,7 @@ fn distro() -> &'static str {
 /// Sesiones vivas del servidor tmux del socket (nombre + carpeta). Sin servidor o sin wsl: lista vacía.
 #[cfg(windows)]
 fn list_live(socket: &str) -> Vec<agm_core::model::LiveSession> {
-    use std::os::windows::process::CommandExt;
-    let out = std::process::Command::new("wsl.exe")
-        .args(["-d", distro(), "--", "tmux", "-L", socket, "list-sessions", "-F", &sh_quote(agm_core::model::LIVE_FORMAT)]) // wsl.exe pasa los args por un shell: `#` y `|` irían sin comillas
-        .creation_flags(0x0800_0000)
-        .output();
+    let out = agm_core::wsl::exec_command(distro(), &["tmux", "-L", socket, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]).output();
     match out {
         Ok(o) if o.status.success() => agm_core::model::parse_live(&String::from_utf8_lossy(&o.stdout)),
         _ => Vec::new(),
@@ -85,9 +81,20 @@ fn list_live(_: &str) -> Vec<agm_core::model::LiveSession> {
     Vec::new()
 }
 
-/// Entre comillas simples para `bash -c`.
-fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
+/// Comprueba que una carpeta (Windows o Linux) existe. Las rutas Linux se validan con `--exec test -d` (sin shell).
+fn check_dir(p: &str) -> Result<(), String> {
+    let nf = || Err(format!("la carpeta no existe: {p}"));
+    if p.starts_with('/') {
+        #[cfg(windows)]
+        return match agm_core::conpty::validate_cwd(distro(), p) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => nf(),
+            Err(_) => Ok(()), // si wsl no responde, no se bloquea: lo validará `ConPty::open` al abrir
+        };
+        #[cfg(not(windows))]
+        return Ok(());
+    }
+    if agm_core::wsl::has_control(p) || !std::path::Path::new(p).is_dir() { nf() } else { Ok(()) }
 }
 
 /// Arranque (stories 07/08): lee `state.json` y `config.toml`, decide las pestañas (`model::plan_launch`:
@@ -112,6 +119,10 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
     }
     let live = if open.is_empty() || !l.persist { Vec::new() } else { list_live(&l.socket) };
     for f in open {
+        if let Err(e) = check_dir(f.trim()) {
+            log!("--open {f}: {e}");
+            continue;
+        }
         if let Err(e) = l.ws.open_folder(f, &l.cmd, &live) {
             log!("--open {f}: {e}");
         }
@@ -219,7 +230,7 @@ fn term_config(
 ) -> agm_ui::WorkspaceConfig {
     use agm_core::conpty::{ConPty, ConptyApi};
     use agm_core::model::Tab;
-    use agm_core::pty::{tmux_argv, Spec};
+    use agm_core::pty::{tmux_argv_cwd, Spec};
     use agm_core::session::TermSession;
     use std::sync::{Arc, Mutex};
     let agm_core::model::Launch { ws, socket, cmd, .. } = launch;
@@ -237,19 +248,15 @@ fn term_config(
         let open: agm_ui::Opener = Box::new(move |cols, rows, notify| {
             let api = ConptyApi::load()?;
             // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
-            // Con tmux, al crear la sesión se anota su carpeta (`@agm_cwd`): es la identidad sesión<->carpeta que
-            // usa `Workspace::pick_session` (más fiable que `pane_current_path`, que cambia con un `cd`).
-            let line = if no_tmux {
-                format!("exec {cmd}")
-            } else {
-                let c = if cwd.is_empty() { "$PWD".to_string() } else { sh_quote(&cwd) };
-                format!("tmux set -q @agm_cwd {c}; exec {cmd}")
-            };
+            // Con tmux, se anota la carpeta de la sesión (`@agm_cwd`): es la identidad sesión<->carpeta que usa
+            // `Workspace::pick_session` (más fiable que `pane_current_path`, que cambia con un `cd`). Se hace con un
+            // comando tmux encadenado: la ruta nunca entra en una línea de shell (`line` solo lleva el `cmd` del usuario).
+            let line = format!("exec {cmd}");
             let sh: Vec<&str> = vec!["bash", "-lc", &line];
             let argv = if no_tmux {
                 sh.iter().map(|s| s.to_string()).collect()
             } else {
-                tmux_argv(&socket, conf.as_deref(), &session, &sh)
+                tmux_argv_cwd(&socket, conf.as_deref(), &session, &cwd, &sh)
             };
             let mut spec = Spec::new(cols, rows, cwd.clone(), argv);
             spec.distro = distro().to_string();
@@ -320,29 +327,11 @@ fn term_config(
     });
     // Matar la sesión tmux solo se hace a petición explícita (Ctrl+Shift+K).
     let kill: Arc<dyn Fn(&Tab)> = Arc::new(move |t: &Tab| {
-        use std::os::windows::process::CommandExt;
-        let target = format!("={}", t.session);
-        let r = std::process::Command::new("wsl.exe")
-            .args(["-d", distro(), "--", "tmux", "-L", &socket, "kill-session", "-t", &target])
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .status();
+        let target = agm_core::wsl::tmux_arg(&format!("={}", t.session));
+        let r = agm_core::wsl::exec_command(distro(), &["tmux", "-L", &socket, "kill-session", "-t", &target]).status();
         log!("kill-session {target}: {r:?}");
     });
-    let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| {
-        use std::os::windows::process::CommandExt;
-        let p = p.trim();
-        if !p.starts_with('/') {
-            return if std::path::Path::new(p).is_dir() { Ok(()) } else { Err(format!("la carpeta no existe: {p}")) };
-        }
-        // Ruta Linux: se comprueba en WSL para no persistir una pestaña muerta.
-        let ok = std::process::Command::new("wsl.exe")
-            .args(["-d", distro(), "--", "test", "-d", &sh_quote(p)])
-            .creation_flags(0x0800_0000)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(true); // si wsl no responde, no se bloquea: lo validará `wsl --cd` al abrir
-        if ok { Ok(()) } else { Err(format!("la carpeta no existe: {p}")) }
-    });
+    let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));
     agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, check, live, log: Arc::new(|s| log!("{s}")) }
 }
 
