@@ -40,6 +40,8 @@ struct Config {
     tree_root: String,
     type_text: Option<String>,
     tmux_socket: String,
+    #[serde(skip)]
+    remote_file: Option<String>,
 }
 
 #[derive(Default)]
@@ -84,6 +86,7 @@ fn parse_args() -> Config {
         reps: get("--reps").and_then(|v| v.parse().ok()).unwrap_or(10),
         out,
         type_text: get("--type"),
+        remote_file: get("--remote-file"),
         tmux_socket: get("--tmux-socket").unwrap_or_else(|| "agm-tauri".into()),
         tree_root: get("--tree-root").unwrap_or_else(|| TREE_ROOT.into()),
     }
@@ -320,12 +323,56 @@ fn bench_finish(
     std::process::exit(0);
 }
 
+fn unescape(s: &str) -> Vec<u8> {
+    let (mut o, b, mut i) = (Vec::new(), s.as_bytes(), 0);
+    while i < b.len() {
+        if b[i] == b'\\' && i + 1 < b.len() {
+            i += 1;
+            o.push(match b[i] { b'r' => 13, b'n' => 10, b'e' => 27, b't' => 9, c => c });
+        } else {
+            o.push(b[i]);
+        }
+        i += 1;
+    }
+    o
+}
+
 fn main() {
     let cfg = parse_args();
     let t0 = *START.get_or_init(Instant::now);
     let state = AppState { terms: Mutex::new(HashMap::new()), cfg, t0 };
     tauri::Builder::default()
         .manage(state)
+        .setup(|app| {
+            // Modo remoto (verificación visual): líneas nuevas de --remote-file; `w <texto>` escribe en el terminal 1 (el primero), `quit` sale.
+            let h = app.handle().clone();
+            if let Some(file) = h.state::<AppState>().cfg.remote_file.clone() {
+                thread::spawn(move || {
+                    let mut done = 0usize;
+                    loop {
+                        let txt = std::fs::read_to_string(&file).unwrap_or_default();
+                        let lines: Vec<&str> = txt.lines().collect();
+                        while done < lines.len() {
+                            let l = lines[done];
+                            done += 1;
+                            if let Some(x) = l.strip_prefix("w ") {
+                                let st = h.state::<AppState>();
+                                let mut g = st.terms.lock().unwrap();
+                                if let Some(t) = g.get_mut(&1) {
+                                    let _ = t.writer.write_all(&unescape(x));
+                                    let _ = t.writer.flush();
+                                }
+                            } else if l == "quit" {
+                                kill_all(&h.state::<AppState>());
+                                std::process::exit(0);
+                            }
+                        }
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_config, elapsed_ms, probe_arm, probe_t1, list_tree, spawn_term, write_term, ack_term, resize_term,
             bench_finish

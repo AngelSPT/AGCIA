@@ -166,6 +166,7 @@ pub struct TermShared {
     pub focused: AtomicBool,
     pub dragging: AtomicBool,
     pub paints: AtomicU64,
+    pub reads: AtomicU64,
 }
 
 impl TermShared {
@@ -191,6 +192,7 @@ impl TermShared {
             focused: AtomicBool::new(false),
             dragging: AtomicBool::new(false),
             paints: AtomicU64::new(0),
+            reads: AtomicU64::new(0),
         })
     }
 
@@ -233,6 +235,7 @@ impl TermShared {
     fn on_bytes(&self, b: &[u8]) {
         // t1 candidato: el read() de la PTY acaba de devolver este trozo (antes de parsear)
         let t_read = Instant::now();
+        self.reads.fetch_add(1, Ordering::Relaxed);
         if let Ok(d) = std::env::var("AGM_TRACE") {
             use std::io::Write as _;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{d}\\trace-{}.bin", self.id)) {

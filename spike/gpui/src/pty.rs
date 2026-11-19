@@ -16,6 +16,14 @@ pub trait PtyIo: Send + Sync {
 pub type OnData = Box<dyn FnMut(&[u8]) + Send>;
 pub type OnExit = Box<dyn FnOnce(i64) + Send>;
 
+/// Mensajes de árbol/watch del helper (0x84 lote de entradas, 0x85 fin JSON, 0x86 evento JSON).
+pub enum TreeMsg<'a> {
+    Batch(&'a [u8]),
+    Done(&'a [u8]),
+    Event(&'a [u8]),
+}
+pub type OnTree = Box<dyn FnMut(TreeMsg) + Send>;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Route {
     A,
@@ -51,10 +59,16 @@ pub fn linux_argv(n: usize, cmd: &str, no_tmux: bool) -> Vec<String> {
 pub struct Helper {
     stdin: Mutex<std::process::ChildStdin>,
     handlers: Mutex<HashMap<u32, (OnData, Option<OnExit>)>>,
+    tree_handlers: Mutex<HashMap<u32, OnTree>>,
     _child: Mutex<std::process::Child>,
 }
 
+static SHARED: std::sync::OnceLock<Arc<Helper>> = std::sync::OnceLock::new();
+
 impl Helper {
+    pub fn shared() -> Option<Arc<Helper>> {
+        SHARED.get().cloned()
+    }
     pub fn start() -> Arc<Helper> {
         use std::os::windows::process::CommandExt;
         let mut child = std::process::Command::new("wsl.exe")
@@ -67,7 +81,8 @@ impl Helper {
             .expect("wsl.exe agm-helper");
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
-        let h = Arc::new(Helper { stdin: Mutex::new(stdin), handlers: Default::default(), _child: Mutex::new(child) });
+        let h = Arc::new(Helper { stdin: Mutex::new(stdin), handlers: Default::default(), tree_handlers: Default::default(), _child: Mutex::new(child) });
+        let _ = SHARED.set(h.clone());
         let h2 = h.clone();
         std::thread::spawn(move || {
             let mut r = std::io::BufReader::with_capacity(512 * 1024, stdout);
@@ -101,11 +116,34 @@ impl Helper {
                             e(code);
                         }
                     }
+                    0x84 | 0x85 | 0x86 => {
+                        if let Some(f) = h2.tree_handlers.lock().unwrap().get_mut(&id) {
+                            f(match t {
+                                0x84 => TreeMsg::Batch(&buf[..len]),
+                                0x85 => TreeMsg::Done(&buf[..len]),
+                                _ => TreeMsg::Event(&buf[..len]),
+                            });
+                        }
+                    }
                     _ => {}
                 }
             }
         });
         h
+    }
+    /// Pide el listado del árbol (ListTree 0x05) con id de petición `id`; las respuestas llegan a `cb`.
+    pub fn list_tree(&self, id: u32, path: &str, cb: OnTree) {
+        self.tree_handlers.lock().unwrap().insert(id, cb);
+        self.send(5, id, serde_json::json!({"path": path}).to_string().as_bytes());
+    }
+    /// Suscripción a cambios inotify recursiva (Watch 0x06); eventos 0x86 a `cb`.
+    pub fn watch(&self, id: u32, path: &str, cb: OnTree) {
+        self.tree_handlers.lock().unwrap().insert(id, cb);
+        self.send(6, id, serde_json::json!({"path": path}).to_string().as_bytes());
+    }
+    pub fn unwatch(&self, id: u32) {
+        self.send(7, id, b"");
+        self.tree_handlers.lock().unwrap().remove(&id);
     }
     fn send(&self, t: u8, id: u32, p: &[u8]) {
         let mut b = Vec::with_capacity(9 + p.len());

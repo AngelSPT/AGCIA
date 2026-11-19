@@ -1,0 +1,22 @@
+{
+ "candidate": "helper",
+ "route": "b",
+ "scenario": "inotify-inprocess",
+ "unit": "ms",
+ "samples": [
+  0.593,
+  0.107,
+  0.123,
+  0.107,
+  0.098,
+  0.15,
+  0.106,
+  0.101,
+  0.109,
+  0.11
+ ],
+ "p50": 0.108,
+ "p95": 0.3936499999999995,
+ "n": 10,
+ "notes": "agm-helper --watch-test: crear fichero (std::fs::write local) -> evento Create de notify/inotify dentro del mismo proceso"
+}

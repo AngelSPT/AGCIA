@@ -1,0 +1,22 @@
+{
+ "candidate": "helper",
+ "route": "b",
+ "scenario": "tree-pure",
+ "unit": "ms",
+ "samples": [
+  20.584,
+  19.883,
+  21.644,
+  20.631,
+  20.322,
+  19.209,
+  19.087,
+  19.17,
+  19.305,
+  19.684
+ ],
+ "p50": 19.7835,
+ "p95": 21.188149999999997,
+ "n": 10,
+ "notes": "agm-helper --list sobre fixtures/big dentro de WSL (ext4), sin transporte; 21042 entradas; cache de ficheros caliente"
+}

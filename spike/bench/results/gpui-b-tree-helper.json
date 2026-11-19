@@ -1,0 +1,60 @@
+{
+  "candidate": "gpui",
+  "route": "b",
+  "scenario": "tree",
+  "unit": "ms",
+  "samples": [
+    20.7578,
+    19.096,
+    20.4842,
+    20.016099999999998,
+    19.0588,
+    19.312900000000003,
+    19.337400000000002,
+    20.6938,
+    19.2896,
+    19.4297
+  ],
+  "p50": 19.38355,
+  "p95": 20.729,
+  "notes": "ListTree por el helper (wsl.exe + pipes): desde enviar la petición hasta recibir y decodificar el último lote (TreeDone). helper_walk_ms = tiempo del walk dentro de WSL medido por el propio helper. La primera petición tras arrancar el proceso va aparte (first_request_ms); samples = n repeticiones siguientes (cache de ficheros caliente)",
+  "n": 10,
+  "helper_walk_ms": [
+    21.43,
+    19.702,
+    20.995,
+    20.618,
+    19.628,
+    19.751,
+    19.864,
+    21.354,
+    19.879,
+    19.979
+  ],
+  "first_batch_ms": [
+    4.4971000000000005,
+    4.2120999999999995,
+    4.583699999999999,
+    4.478700000000001,
+    4.4274,
+    4.2692,
+    4.3737,
+    4.6266,
+    4.4510000000000005,
+    4.3923
+  ],
+  "entries": [
+    21042.0,
+    21042.0,
+    21042.0,
+    21042.0,
+    21042.0,
+    21042.0,
+    21042.0,
+    21042.0,
+    21042.0,
+    21042.0
+  ],
+  "first_request_ms": 21.7096,
+  "variant": "helper"
+}

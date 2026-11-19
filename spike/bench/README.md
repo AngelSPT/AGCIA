@@ -21,6 +21,9 @@ Las ventanas aparecen en el escritorio: los scripts cierran lo que lanzan (matan
 | `run-tauri.ps1` | Orquesta todos los benchmarks de Tauri |
 | `wt-throughput.sh` | Lo que corre dentro del panel WT (cat 100 MB / seq) |
 | `shot.ps1` | Captura PNG de la ventana principal de un proceso (DPI-aware) |
+| `visual.ps1` | Verificación visual de `claude`: conduce `spike-gpui` (a/b) o `spike-tauri` con un fichero de comandos (`--remote-file`), captura PNG en cada momento, cierra la ventana y lista procesos que quedan |
+| `altscreen.ps1` | Pantalla alternativa con/sin tmux: `less` + volcado de `ALT_SCREEN` y del texto (modo `--bench remote` de GPUI) |
+| `idle-breakdown.ps1` | CPU en reposo por nombre de proceso (diagnóstico de `idle.ps1`) y contadores de lecturas/paints de GPUI (`AGM_STATS=1`) |
 
 ## Selección del candidato (ram.ps1 / idle.ps1)
 - `-Exe <ruta> -ArgList a,b,c`: lanza el exe, mide, lo cierra (salvo `-KeepRunning`).

@@ -183,6 +183,8 @@ pub fn run(scn: String, a: Arc<Args>, terms: Vec<Arc<TermShared>>, tree: Arc<Mut
         "latency" => latency(&a, &t, kind),
         "throughput" => throughput(&a, &t, kind),
         "selftest" => selftest(&a, &terms),
+        "treehelper" => treehelper(&a),
+        "remote" => remote(&a, &terms),
         "dump" => {
             wait_until(Duration::from_secs(60), || t.first_content.lock().unwrap().is_some());
             wait_quiet(&t, Duration::from_millis(4000), Duration::from_secs(60));
@@ -210,6 +212,8 @@ fn clone_args(a: &Args) -> Args {
         conpty_flags: a.conpty_flags,
         out_dir: a.out_dir.clone(),
         tree_path: a.tree_path.clone(),
+        tree_wsl: a.tree_wsl.clone(),
+        remote_file: a.remote_file.clone(),
         cwd: a.cwd.clone(),
         no_tree: a.no_tree,
         variant: a.variant.clone(),
@@ -370,7 +374,10 @@ fn selftest(a: &Args, terms: &[Arc<TermShared>]) {
     settle();
     let alt_off = !t.mode().contains(TermMode::ALT_SCREEN);
     let txt_main = t.screen_text();
-    res.insert("alt_screen".into(), json!(alt_on && alt_off && txt_alt.contains("ALT_MARK") && !txt_alt.contains("MAIN_MARK") && txt_main.contains("MAIN_MARK") && !txt_main.contains("ALT_MARK")));
+    // con tmux la terminal externa ya está en pantalla alternativa (tmux la activa al engancharse: ALT_SCREEN siempre true) y tmux redibuja el alt-screen interno; solo se comprueba el contenido
+    let mode_ok = if a.no_tmux { alt_on && alt_off } else { true };
+    res.insert("alt_screen_mode_flag_toggles".into(), json!(alt_on && alt_off));
+    res.insert("alt_screen".into(), json!(mode_ok && txt_alt.contains("ALT_MARK") && !txt_alt.contains("MAIN_MARK") && txt_main.contains("MAIN_MARK") && !txt_main.contains("ALT_MARK")));
     // DEC 2026 + modos con cat -v (stty -icrnl para ver CR)
     send("clear; stty -icanon -icrnl -echo; (sleep 1; printf '\\033[?1000h\\033[?1006h\\033[?2004h\\033[?1004h') & cat -v; echo EXIT=$?\r");
     settle();
@@ -420,4 +427,175 @@ fn selftest(a: &Args, terms: &[Arc<TermShared>]) {
     res.insert("dec2026".into(), json!(s3.contains("SYNC_A SYNC_B") || s3.contains("SYNC_ASYNC_B") || (s3.contains("SYNC_A") && s3.contains("SYNC_B"))));
     let j = Value::Object(res);
     write_result(a, "selftest", Some(&format!("{}-{}", a.cmd, if a.no_tmux { "notmux" } else { "tmux" })), "bool", vec![], j, "comprobaciones automáticas del checklist por inyección en el propio manejador y lectura de la rejilla alacritty");
+}
+
+/// Decodifica un lote de TreeBatch (flags u8 | depth u16 LE | len u16 LE | nombre) y devuelve el número de entradas.
+fn decode_batch(b: &[u8], out: &mut Vec<crate::tree::Entry>) {
+    let mut i = 0;
+    while i + 5 <= b.len() {
+        let is_dir = b[i] & 1 == 1;
+        let depth = u16::from_le_bytes([b[i + 1], b[i + 2]]) as usize;
+        let n = u16::from_le_bytes([b[i + 3], b[i + 4]]) as usize;
+        let name = String::from_utf8_lossy(&b[i + 5..i + 5 + n]).into_owned();
+        out.push(crate::tree::Entry { depth, name, is_dir });
+        i += 5 + n;
+    }
+}
+
+/// Punto 5: árbol vía agm-helper (ruta b): petición -> árbol completo en el cliente; y latencia de inotify extremo a extremo.
+fn treehelper(a: &Arc<Args>) {
+    use crate::pty::TreeMsg;
+    let Some(h) = crate::pty::Helper::shared() else {
+        crate::logln!("treehelper requiere --route b");
+        return;
+    };
+    let path = a.tree_wsl.clone();
+    let mut totals = vec![];
+    let mut helper_ms = vec![];
+    let mut first_batch = vec![];
+    let mut counts = vec![];
+    let mut first_request = -1.0;
+    for rep in 0..(a.reps + 1) {
+        let (tx, rx) = std::sync::mpsc::channel::<f64>();
+        let t0 = Instant::now();
+        let mut entries: Vec<crate::tree::Entry> = Vec::new();
+        let mut fb: Option<f64> = None;
+        h.list_tree(
+            500 + rep as u32,
+            &path,
+            Box::new(move |m| match m {
+                TreeMsg::Batch(b) => {
+                    decode_batch(b, &mut entries);
+                    if fb.is_none() {
+                        fb = Some(t0.elapsed().as_secs_f64() * 1000.);
+                    }
+                }
+                TreeMsg::Done(j) => {
+                    let v: Value = serde_json::from_slice(j).unwrap_or(Value::Null);
+                    let total = t0.elapsed().as_secs_f64() * 1000.;
+                    // total, ms del helper, entradas decodificadas, primer lote
+                    let _ = tx.send(total);
+                    let _ = tx.send(v["ms"].as_f64().unwrap_or(-1.));
+                    let _ = tx.send(entries.len() as f64);
+                    let _ = tx.send(fb.unwrap_or(-1.));
+                }
+                _ => {}
+            }),
+        );
+        let get = || rx.recv_timeout(Duration::from_secs(60)).unwrap_or(-1.);
+        let (tot, hm, n, f) = (get(), get(), get(), get());
+        crate::logln!("treehelper rep {rep}: total {tot:.1} ms, helper {hm:.1} ms, {n} entradas, primer lote {f:.1} ms");
+        if rep == 0 {
+            first_request = tot;
+        } else {
+            totals.push(tot);
+            helper_ms.push(hm);
+            counts.push(n);
+            first_batch.push(f);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    write_result(a, "tree", Some("helper"), "ms", totals, json!({"helper_walk_ms": helper_ms, "first_batch_ms": first_batch, "entries": counts, "first_request_ms": first_request}),
+        "ListTree por el helper (wsl.exe + pipes): desde enviar la petición hasta recibir y decodificar el último lote (TreeDone). helper_walk_ms = tiempo del walk dentro de WSL medido por el propio helper. La primera petición tras arrancar el proceso va aparte (first_request_ms); samples = n repeticiones siguientes (cache de ficheros caliente)");
+
+    // inotify: crear fichero (vía UNC \\wsl.localhost) -> evento recibido por el protocolo
+    let unc_dir = a.tree_path.clone();
+    let wsl_dir = path.clone();
+    let (etx, erx) = std::sync::mpsc::channel::<(String, Instant)>();
+    let etx = Mutex::new(etx);
+    h.watch(
+        900,
+        &wsl_dir,
+        Box::new(move |m| {
+            if let TreeMsg::Event(j) = m {
+                let now = Instant::now();
+                if let Ok(v) = serde_json::from_slice::<Value>(j) {
+                    if v["kind"] == "create" {
+                        for p in v["paths"].as_array().into_iter().flatten() {
+                            let _ = etx.lock().unwrap().send((p.as_str().unwrap_or("").to_string(), now));
+                        }
+                    }
+                }
+            }
+        }),
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    let mut lat = vec![];
+    let mut timeouts = 0;
+    for i in 0..a.reps {
+        let name = format!("agm-watch-{i}.tmp");
+        let f = std::path::Path::new(&unc_dir).join(&name);
+        while erx.try_recv().is_ok() {}
+        let t0 = Instant::now();
+        let _ = std::fs::write(&f, b"x");
+        let mut got = None;
+        let dl = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < dl {
+            if let Ok((p, t)) = erx.recv_timeout(Duration::from_millis(50)) {
+                if p.ends_with(&name) {
+                    got = Some(t);
+                    break;
+                }
+            }
+        }
+        match got {
+            Some(t) => lat.push(t.duration_since(t0).as_secs_f64() * 1000.),
+            None => timeouts += 1,
+        }
+        let _ = std::fs::remove_file(&f);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    h.unwatch(900);
+    write_result(a, "tree-watch", Some("helper"), "ms", lat, json!({"timeouts": timeouts}),
+        "crear fichero con std::fs::write sobre \\\\wsl.localhost (9P) hasta recibir el evento Create por el protocolo (inotify recursivo sobre el fixture; el watch ya registrado). Incluye la escritura 9P del lado Windows");
+}
+
+/// Interpreta `\\r \\n \\e \\t \\\\` de una línea de comandos remotos.
+fn unescape(s: &str) -> Vec<u8> {
+    let mut o = Vec::new();
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 1 < b.len() {
+            i += 1;
+            match b[i] {
+                b'r' => o.push(13),
+                b'n' => o.push(10),
+                b'e' => o.push(27),
+                b't' => o.push(9),
+                c => o.push(c),
+            }
+        } else {
+            o.push(b[i]);
+        }
+        i += 1;
+    }
+    o
+}
+
+/// Modo remoto (verificación visual): lee líneas nuevas de --remote-file. `w <texto>` escribe en la PTY del terminal 0,
+/// `dump <fichero>` vuelca texto de pantalla + modo ALT_SCREEN, `quit` sale. Sin escribir resultados.
+fn remote(a: &Arc<Args>, terms: &[Arc<TermShared>]) {
+    use alacritty_terminal::term::TermMode;
+    let t = terms[0].clone();
+    let file = a.remote_file.clone().expect("--remote-file");
+    let mut done = 0usize;
+    loop {
+        let txt = std::fs::read_to_string(&file).unwrap_or_default();
+        let lines: Vec<&str> = txt.lines().collect();
+        while done < lines.len() {
+            let l = lines[done];
+            done += 1;
+            if let Some(x) = l.strip_prefix("w ") {
+                t.write(&unescape(x));
+            } else if let Some(p) = l.strip_prefix("dump ") {
+                let alt = t.mode().contains(TermMode::ALT_SCREEN);
+                let size = *t.size.lock().unwrap();
+                let _ = std::fs::write(p, format!("ALT_SCREEN={alt}\nSIZE={}x{}\n{}", size.0, size.1, t.screen_text()));
+            } else if l == "quit" {
+                std::process::exit(0);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

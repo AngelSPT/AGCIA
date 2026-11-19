@@ -44,5 +44,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-18
-- Resumen: spike reanudado. Hechos los puntos 1, 2 y 7 (run-tauri.ps1) de docs/spike-resultados.md §3: latencia con definición común t0/t1/t2r/t2p (empate en claude ≈13–14 ms p50; ruta b sin ventaja en latencia, n=600), arranque GPUI separado de WSL (primer frame b ≈320 ms, a ≈450 ms; Tauri ≈840 ms) y throughput (GPUI 1,5–4× más rápido que Tauri). Commits 3bd2833 y 613225e. En curso: puntos 3+4 (RAM, idle, NFR-7, línea base WT) con un subagente Dev.
-- Siguiente paso: cuando terminen los puntos 3+4, puntos 5 (árbol vía helper), 6 (verificación visual claude / alt-screen tmux), NOTAS.md del 7 y, al final, 8 (informe y decisión según brief §5). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike.
+- Resumen: spike reanudado. Hechos los puntos 1-4 (latencia, arranque, throughput, RAM, idle, NFR-7, línea base WT) y, en esta sesión, 5 (árbol vía helper: ListTree/Watch; 19,4 ms frente a ≈ 4 s por UNC; inotify 0,66 ms), 6 (verificación visual de claude en GPUI a/b y Tauri sin defectos; alt-screen con tmux era un falso negativo del autotest, corregido; cierre limpio; CPU en reposo de GPUI = hilo de vsync del framework, 0 paints en reposo) y 7 (NOTAS.md de gpui y tauri). Detalle en docs/spike-resultados.md §2-§4. Pendiente del usuario: IME, teclas muertas y parpadeo en vivo (§2, checklist).
+- Siguiente paso: 8 (informe final y decisión según brief §5). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike.

@@ -36,6 +36,8 @@ pub struct Args {
     pub conpty_flags: u32,
     pub out_dir: Option<String>,
     pub tree_path: String,
+    pub tree_wsl: String,
+    pub remote_file: Option<String>,
     pub cwd: String,
     pub no_tree: bool,
     pub variant: Option<String>,
@@ -54,6 +56,8 @@ fn parse_args() -> Args {
         conpty_flags: 0,
         out_dir: None,
         tree_path: r"\\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\spike\fixtures\big".into(),
+        remote_file: None,
+        tree_wsl: "/home/angel/PROYECTOS/gestor-multiproyecto/spike/fixtures/big".into(),
         cwd: pty::WSL_CWD.into(),
         no_tree: false,
         variant: None,
@@ -76,6 +80,8 @@ fn parse_args() -> Args {
             "--reps" => a.reps = nx(&mut i).parse().unwrap_or(10),
             "--conpty-flags" => a.conpty_flags = nx(&mut i).parse().unwrap_or(0),
             "--out-dir" => a.out_dir = Some(nx(&mut i)),
+            "--remote-file" => a.remote_file = Some(nx(&mut i)),
+            "--tree-wsl" => a.tree_wsl = nx(&mut i),
             "--tree-path" => a.tree_path = nx(&mut i),
             "--cwd" => a.cwd = nx(&mut i),
             "--no-tree" => a.no_tree = true,
@@ -286,6 +292,15 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_secs(420));
                 logln!("watchdog: tiempo agotado");
                 std::process::exit(3);
+            });
+        }
+        if std::env::var("AGM_STATS").is_ok() {
+            // contadores de reposo: cada 10 s, lecturas de PTY, bytes y paints por terminal (log AGM_LOG)
+            let sh = shareds.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                let r: Vec<String> = sh.iter().map(|s| format!("t{}: reads={} bytes={} paints={}", s.id, s.reads.load(std::sync::atomic::Ordering::Relaxed), s.bytes_total.load(std::sync::atomic::Ordering::Relaxed), s.paints.load(std::sync::atomic::Ordering::Relaxed))).collect();
+                logln!("stats {}", r.join(" | "));
             });
         }
         cx.activate(true);

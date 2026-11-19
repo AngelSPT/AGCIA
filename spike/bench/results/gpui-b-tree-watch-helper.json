@@ -1,0 +1,24 @@
+{
+  "candidate": "gpui",
+  "route": "b",
+  "scenario": "tree-watch",
+  "unit": "ms",
+  "samples": [
+    0.5938,
+    0.6607,
+    1.0746,
+    0.6759000000000001,
+    0.589,
+    0.6780999999999999,
+    0.6543,
+    0.6446,
+    0.6665,
+    0.6258
+  ],
+  "p50": 0.6575,
+  "p95": 0.8961749999999995,
+  "notes": "crear fichero con std::fs::write sobre \\\\wsl.localhost (9P) hasta recibir el evento Create por el protocolo (inotify recursivo sobre el fixture; el watch ya registrado). Incluye la escritura 9P del lado Windows",
+  "n": 10,
+  "timeouts": 0,
+  "variant": "helper"
+}
