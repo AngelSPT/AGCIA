@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** MVP — fase de arquitectura (spike completado y decisión cerrada 2026-11-19: docs/spike-decision.md)
-**Fase:** arquitectura
+**Fase:** stories
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -29,7 +29,7 @@
 - S7 (PM): coste/tokens por sesión es "mejor esfuerzo" (depende de la status line); edición ligera llega en v1, el MVP es visor.
 - S8 (PM, corregido por orquestador): hooks globales de usuario ⇒ el panel ve y responde permisos de cualquier sesión claude en WSL, incl. las de `agf` (mapeo por cwd); se añade NFR-7 (restauración <2 s con 10 paneles).
 - S13 (Architect, spike): stack = Rust + GPUI (gpui-pre fijado) + alacritty_terminal con núcleo sin UI (regla (i) del brief §5; Tauri falla NFR-1 con 838 ms). Terminales por ruta (a) ConPTY + tmux en el MVP; la ruta (b) no gana por latencia (+2 %, n=600), FR-18 queda en v2 (adelantable por NFR-1); el helper en WSL entra en v1 para árbol/inotify (≈200× más rápido que UNC). Gate de teclas muertas del español SUPERADO (InputHandler implementado; verificado a mano por el usuario 2026-11-19). Parpadeo en vivo verificado OK por el usuario (2026-11-19). Decisión CERRADA. Riesgos: CPU en reposo (0,75–0,90 %, hilo vsync, n=1), NFR-1 marginal, licencia/madurez de GPUI.
-- S14 (Architect, 2026-11-19): workspace agm-core (sin UI) / agm-ui (GPUI) / agm-proto / agm-helper (Linux) / agm-app; ConPTY+tmux tras trait PtyIo (helper PTY en v2); ListTree/Watch del helper ADELANTADOS al MVP por FR-5 (hooks/status line v1 vía socket Unix + `agm-helper hook`); protocolo helper v1 (Hello); EntityInputHandler obligatorio, primer frame antes de ConPTY (<300 ms), CPU de GPUI aceptada en MVP (parche vsync en v1), licencia gpui-pre* verificada Apache-2.0; ver docs/arquitectura.md.
+- S14 (Architect, 2026-11-19): workspace agm-core (sin UI) / agm-ui (GPUI) / agm-proto / agm-helper (Linux) / agm-app; ConPTY+tmux tras trait PtyIo (helper PTY en v2); ListTree/Watch del helper ADELANTADOS al MVP por FR-5 (hooks/status line v1 vía socket Unix + `agm-helper hook`); protocolo helper v1 (Hello); EntityInputHandler obligatorio, primer frame antes de ConPTY (<300 ms), CPU de GPUI aceptada en MVP (parche vsync en v1), licencia gpui-pre* verificada Apache-2.0; ver docs/architecture.md.
 
 ## Bloqueos
 
@@ -46,7 +46,7 @@
 ## Última sesión
 
 - Fecha: 2026-11-19
-- Resumen (arquitectura): Architect redactó docs/arquitectura.md (stack, crates, componentes, flujos, protocolo helper v1, riesgos como criterios verificables, NFR/harness, decisiones abiertas) y S14. Licencia gpui-pre* 0.3.12 = Apache-2.0. Helper ListTree/Watch adelantado al MVP.
+- Resumen (arquitectura): Architect redactó docs/architecture.md (stack, crates, componentes, flujos, protocolo helper v1, riesgos como criterios verificables, NFR/harness, decisiones abiertas) y S14. Licencia gpui-pre* 0.3.12 = Apache-2.0. Helper ListTree/Watch adelantado al MVP.
 - Siguiente paso: fase de stories (PM como subagente; `phase-gate.sh stories`), atendiendo a las decisiones abiertas A1-A7 de la arquitectura.
 - Resumen previo (2026-11-19): arreglo de teclas muertas/IME en spike-gpui (`EntityInputHandler` en `TermView`, `on_key_down` solo para teclas especiales); verificado por inyección SendInput con teclado español en rutas a/b con y sin tmux (`spike/gpui/ime-test.ps1`), selftest sin cambios, latencia `claude` a n=200: 13,35/16,67 ms (antes 13,85/18,79). Pendiente del usuario: probar a mano las teclas muertas en la caja de `claude` y el IME CJK real. Detalle en docs/spike-resultados.md (final) y docs/spike-decision.md §4/§5.
 - Resumen previo (2026-11-18): spike cerrado (punto 8). Decisión con las reglas del brief §5 en docs/spike-decision.md (enlazada desde docs/spike-resultados.md §0): GPUI + alacritty_terminal; ConPTY + tmux en el MVP; helper para árbol/eventos en v1; ruta b en v2. Ver S13. Pendiente del usuario: parpadeo en vivo (teclas muertas: ver resumen de 2026-11-19).
