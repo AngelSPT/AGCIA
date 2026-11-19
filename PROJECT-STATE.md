@@ -11,9 +11,9 @@
 
 | # | Story | Estado | Notas |
 |---|-------|--------|-------|
-| 01 | workspace-crates (docs/stories/01-workspace-crates.md) | en-progreso | Dev en curso |
+| 01 | workspace-crates (docs/stories/01-workspace-crates.md) | completada | 8a97499; QA aprobada a la 1.ª (docs/qa/01.md) |
 | 02 | fase-cero-tmux (docs/stories/02-fase-cero-tmux.md) | completada | b178645; QA aprobada a la 1.ª (docs/qa/02.md). Pendiente usuario: checklist PRD §4 en WT |
-| 03 | ventana-primer-frame (docs/stories/03-ventana-primer-frame.md) | pendiente | |
+| 03 | ventana-primer-frame (docs/stories/03-ventana-primer-frame.md) | en-progreso | |
 | 04 | core-ptyio-conpty (docs/stories/04-core-ptyio-conpty.md) | pendiente | |
 | 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | pendiente | |
 | 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | pendiente | |
@@ -22,7 +22,7 @@
 | 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | pendiente | |
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | pendiente | |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
-| 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | pendiente | |
+| 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | en-progreso | |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | pendiente | |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | pendiente | |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
@@ -65,4 +65,4 @@
 
 - Fecha: 2026-11-19
 - Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
-- Siguiente paso: QA de 02 y Dev/QA de 01; luego 03→11 en cadena con 12 en paralelo, 13, 14, 15.
+- Siguiente paso: 01 y 02 completadas. En curso 03 y 12 en paralelo; luego 04→11, 13, 14, 15.
