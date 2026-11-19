@@ -17,8 +17,8 @@
 | 04 | core-ptyio-conpty (docs/stories/04-core-ptyio-conpty.md) | completada | 329f21c; QA aprobada a la 1.ª (docs/qa/04.md; 6 observaciones no bloqueantes para la 05) |
 | 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | completada | ad09f85; QA 1.ª (docs/qa/05.md). Latencia app p50 11 ms = marginal (riesgo); mojibake con VK_PACKET → revisar en 06 |
 | 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | en-progreso | |
-| 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | en-progreso | |
-| 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | pendiente | |
+| 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | completada | 80aba3f; QA 1.ª (docs/qa/07.md). Overflow u8 DIM en term_view.rs pasado a la 06 |
+| 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | en-progreso | |
 | 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | pendiente | |
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | pendiente | |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
@@ -65,4 +65,4 @@
 
 - Fecha: 2026-11-19
 - Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
-- Siguiente paso: 01–05 y 12 completadas. En curso 06 y 07 en paralelo; luego 08→11, 13, 14, 15.
+- Siguiente paso: 01–05, 07 y 12 completadas. En curso 06 y 08; luego 09→11, 13, 14, 15.
