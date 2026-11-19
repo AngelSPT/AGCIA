@@ -19,11 +19,11 @@
 | 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | completada | b2469e2; QA 1.ª (docs/qa/06.md): NFR-5 p99 ≤ 10,8 ms, idle 0,009 %. Para la 15: `--remote-file` tras flag de bench, harness por PID |
 | 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | completada | 80aba3f; QA 1.ª (docs/qa/07.md). Overflow u8 DIM en term_view.rs pasado a la 06 |
 | 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | completada | 569d92e + fce7a80 + b75287d + e9ab024; aprobada en ronda 4 tras 3 rechazos (homónimas/no ASCII; inyección en wsl.exe; formato tmux en -s). docs/qa/08.md |
-| 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | en-progreso | |
+| 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | en-progreso | 91a77d9; QA rechazo 1 (arrastre de separador deja tmux en modo copia). RAM 10 paneles 105 MB OK. Dev corrigiendo |
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | pendiente | |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
-| 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | en-progreso | |
+| 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | en-progreso | Dev hecho (2d7ef79); QA en curso |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | pendiente | |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
 
@@ -58,7 +58,7 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 4 (12×1, 08×3)
+- Stories rechazadas por QA: 5 (12×1, 08×3, 09×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
