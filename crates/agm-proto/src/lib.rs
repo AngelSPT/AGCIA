@@ -1,1 +1,213 @@
-//! Tramas y tipos del protocolo app<->helper (compartido, sin I/O).
+//! Tramas y tipos del protocolo app<->helper v1 (compartido, sin I/O de red/ficheros).
+//! Trama: `u8 tipo | u32 LE id | u32 LE longitud | payload` (cabecera de 9 bytes).
+//! Los tipos desconocidos se descartan (`Msg::Unknown`), nunca son error.
+use serde::{Deserialize, Serialize};
+use std::io::{self, Read, Write};
+
+/// Versión del protocolo; un `HelloOk` con otra versión => la app ignora el helper.
+pub const PROTO_VERSION: u32 = 1;
+pub const HEADER_LEN: usize = 9;
+/// Límite defensivo de payload (64 MiB).
+pub const MAX_PAYLOAD: usize = 64 << 20;
+
+pub const LIST_TREE: u8 = 0x05;
+pub const WATCH: u8 = 0x06;
+pub const UNWATCH: u8 = 0x07;
+pub const HELLO: u8 = 0x08;
+pub const TREE_BATCH: u8 = 0x84;
+pub const TREE_DONE: u8 = 0x85;
+pub const FS_EVENT: u8 = 0x86;
+pub const HELLO_OK: u8 = 0x87;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub ty: u8,
+    pub id: u32,
+    pub payload: Vec<u8>,
+}
+
+impl Frame {
+    pub fn new(ty: u8, id: u32, payload: Vec<u8>) -> Self {
+        Self { ty, id, payload }
+    }
+    pub fn json<T: Serialize>(ty: u8, id: u32, v: &T) -> Self {
+        Self::new(ty, id, serde_json::to_vec(v).expect("serializar JSON"))
+    }
+    pub fn encode(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(HEADER_LEN + self.payload.len());
+        b.push(self.ty);
+        b.extend_from_slice(&self.id.to_le_bytes());
+        b.extend_from_slice(&(self.payload.len() as u32).to_le_bytes());
+        b.extend_from_slice(&self.payload);
+        b
+    }
+    /// Lee una trama; `Ok(None)` en EOF limpio (antes de la cabecera).
+    pub fn read_from<R: Read>(r: &mut R) -> io::Result<Option<Frame>> {
+        let mut h = [0u8; HEADER_LEN];
+        match r.read_exact(&mut h) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        let id = u32::from_le_bytes(h[1..5].try_into().unwrap());
+        let len = u32::from_le_bytes(h[5..9].try_into().unwrap()) as usize;
+        if len > MAX_PAYLOAD {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "trama demasiado grande"));
+        }
+        let mut payload = vec![0u8; len];
+        r.read_exact(&mut payload)?;
+        Ok(Some(Frame { ty: h[0], id, payload }))
+    }
+    pub fn write_to<W: Write>(&self, w: &mut W) -> io::Result<()> {
+        w.write_all(&self.encode())?;
+        w.flush()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Hello {
+    pub proto: u32,
+    pub app: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HelloOk {
+    pub proto: u32,
+    pub helper_version: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ListTreeReq {
+    pub path: String,
+    #[serde(default = "yes")]
+    pub hidden: bool,
+    #[serde(default = "batch_default")]
+    pub batch: u32,
+}
+fn yes() -> bool {
+    true
+}
+fn batch_default() -> u32 {
+    4000
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WatchReq {
+    pub path: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TreeDone {
+    pub count: u64,
+    pub ms: f64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsEvent {
+    pub kind: String,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeEntry {
+    pub is_dir: bool,
+    /// 0 = hijos directos de la raíz pedida.
+    pub depth: u16,
+    pub name: String,
+}
+
+/// Añade una entrada a un lote: `u8 flags (bit0=dir) | u16 LE profundidad | u16 LE len | nombre`.
+pub fn push_entry(buf: &mut Vec<u8>, depth: u16, is_dir: bool, name: &str) {
+    let mut n = name.len().min(u16::MAX as usize);
+    while !name.is_char_boundary(n) {
+        n -= 1; // no cortar a mitad de un carácter UTF-8
+    }
+    buf.push(is_dir as u8);
+    buf.extend_from_slice(&depth.to_le_bytes());
+    buf.extend_from_slice(&(n as u16).to_le_bytes());
+    buf.extend_from_slice(&name.as_bytes()[..n]);
+}
+
+/// Decodifica un `TreeBatch`; ignora un resto truncado.
+pub fn decode_entries(mut p: &[u8]) -> Vec<TreeEntry> {
+    let mut v = Vec::new();
+    while p.len() >= 5 {
+        let is_dir = p[0] & 1 != 0;
+        let depth = u16::from_le_bytes([p[1], p[2]]);
+        let n = u16::from_le_bytes([p[3], p[4]]) as usize;
+        if p.len() < 5 + n {
+            break;
+        }
+        v.push(TreeEntry { is_dir, depth, name: String::from_utf8_lossy(&p[5..5 + n]).into_owned() });
+        p = &p[5 + n..];
+    }
+    v
+}
+
+/// Mensaje helper->app ya interpretado.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Msg {
+    HelloOk(HelloOk),
+    TreeBatch { id: u32, entries: Vec<TreeEntry> },
+    TreeDone { id: u32, done: TreeDone },
+    FsEvent { id: u32, event: FsEvent },
+    /// Tipo desconocido o payload inválido: se descarta.
+    Unknown { ty: u8 },
+}
+
+impl Msg {
+    pub fn from_frame(f: &Frame) -> Msg {
+        let bad = Msg::Unknown { ty: f.ty };
+        match f.ty {
+            HELLO_OK => serde_json::from_slice(&f.payload).map_or(bad, Msg::HelloOk),
+            TREE_BATCH => Msg::TreeBatch { id: f.id, entries: decode_entries(&f.payload) },
+            TREE_DONE => serde_json::from_slice(&f.payload).map_or(bad, |done| Msg::TreeDone { id: f.id, done }),
+            FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
+            _ => bad,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_roundtrip() {
+        let f = Frame::new(HELLO, 7, b"{\"a\":1}".to_vec());
+        let b = f.encode();
+        assert_eq!(b.len(), HEADER_LEN + 7);
+        assert_eq!(&b[1..5], &7u32.to_le_bytes());
+        assert_eq!(Frame::read_from(&mut &b[..]).unwrap(), Some(f));
+    }
+    #[test]
+    fn eof_limpio_y_truncado() {
+        assert_eq!(Frame::read_from(&mut &b""[..]).unwrap(), None);
+        let mut b = Frame::new(1, 1, vec![1, 2, 3]).encode();
+        b.pop();
+        assert!(Frame::read_from(&mut &b[..]).is_err());
+    }
+    #[test]
+    fn tipo_desconocido_se_descarta() {
+        assert_eq!(Msg::from_frame(&Frame::new(0xEE, 1, vec![9])), Msg::Unknown { ty: 0xEE });
+        assert_eq!(Msg::from_frame(&Frame::new(HELLO_OK, 0, b"no json".to_vec())), Msg::Unknown { ty: HELLO_OK });
+    }
+    #[test]
+    fn hello_ok_se_interpreta() {
+        let f = Frame::json(HELLO_OK, 0, &HelloOk { proto: 1, helper_version: "0.1.0".into() });
+        assert_eq!(Msg::from_frame(&f), Msg::HelloOk(HelloOk { proto: 1, helper_version: "0.1.0".into() }));
+    }
+    #[test]
+    fn entradas_roundtrip_y_utf8() {
+        let mut b = Vec::new();
+        push_entry(&mut b, 0, true, "src");
+        push_entry(&mut b, 3, false, "ñandú.rs");
+        let long = "é".repeat(40000); // 80000 B: se trunca en frontera de carácter
+        push_entry(&mut b, 1, false, &long);
+        let e = decode_entries(&b);
+        assert_eq!(e[0], TreeEntry { is_dir: true, depth: 0, name: "src".into() });
+        assert_eq!(e[1], TreeEntry { is_dir: false, depth: 3, name: "ñandú.rs".into() });
+        assert_eq!(e[2].name.len(), 65534);
+    }
+    #[test]
+    fn list_req_defaults() {
+        let r: ListTreeReq = serde_json::from_str("{\"path\":\"/x\"}").unwrap();
+        assert!(r.hidden);
+        assert_eq!(r.batch, 4000);
+    }
+}

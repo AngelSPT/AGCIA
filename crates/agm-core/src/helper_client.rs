@@ -1,0 +1,187 @@
+//! Cliente del helper (protocolo v1): handshake `Hello`, `ListTree` y `Watch`.
+//! Genérico sobre Read/Write; `spawn_wsl` lo lanza con `wsl.exe -d <distro> -- agm-helper --stdio`.
+use agm_proto::*;
+use std::io::{self, BufReader, Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+
+#[derive(Debug)]
+pub enum HelperError {
+    Io(io::Error),
+    /// El helper habla otro protocolo: la app avisa e ignora el helper.
+    ProtoMismatch { app: u32, helper: u32, helper_version: String },
+    /// El helper cerró antes del `HelloOk` o respondió otra cosa.
+    NoHello,
+}
+impl std::fmt::Display for HelperError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HelperError::Io(e) => write!(f, "E/S del helper: {e}"),
+            HelperError::ProtoMismatch { app, helper, helper_version } => {
+                write!(f, "helper {helper_version} habla protocolo {helper}, la app {app}: helper ignorado (reinstálalo con scripts/install-helper.sh)")
+            }
+            HelperError::NoHello => write!(f, "el helper no respondió al Hello"),
+        }
+    }
+}
+impl std::error::Error for HelperError {}
+impl From<io::Error> for HelperError {
+    fn from(e: io::Error) -> Self {
+        HelperError::Io(e)
+    }
+}
+
+pub struct HelperClient<W: Write> {
+    w: W,
+    pub helper_version: String,
+    next_id: u32,
+    /// Mensajes del helper (TreeBatch/TreeDone/FsEvent); los tipos desconocidos ya están descartados.
+    pub rx: Receiver<Msg>,
+    child: Option<Child>,
+}
+
+impl<W: Write> HelperClient<W> {
+    /// Handshake síncrono y luego un hilo lector que alimenta `rx`.
+    pub fn connect<R: Read + Send + 'static>(r: R, mut w: W, app: &str) -> Result<Self, HelperError> {
+        let mut r = BufReader::new(r);
+        Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: app.into() }).write_to(&mut w)?;
+        let ok = loop {
+            match Frame::read_from(&mut r)? {
+                None => return Err(HelperError::NoHello),
+                Some(f) => match Msg::from_frame(&f) {
+                    Msg::HelloOk(ok) => break ok,
+                    _ => continue, // basura previa al HelloOk: se descarta
+                },
+            }
+        };
+        if ok.proto != PROTO_VERSION {
+            return Err(HelperError::ProtoMismatch { app: PROTO_VERSION, helper: ok.proto, helper_version: ok.helper_version });
+        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            while let Ok(Some(f)) = Frame::read_from(&mut r) {
+                match Msg::from_frame(&f) {
+                    Msg::Unknown { .. } => {}
+                    m => {
+                        if tx.send(m).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Ok(Self { w, helper_version: ok.helper_version, next_id: 1, rx, child: None })
+    }
+
+    fn id(&mut self) -> u32 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+    /// Pide el árbol; devuelve el id de la petición (llegan TreeBatch/TreeDone con ese id).
+    pub fn list_tree(&mut self, path: &str, hidden: bool) -> io::Result<u32> {
+        let id = self.id();
+        Frame::json(LIST_TREE, id, &ListTreeReq { path: path.into(), hidden, batch: 4000 }).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    /// Suscribe cambios; devuelve el id de la suscripción.
+    pub fn watch(&mut self, path: &str) -> io::Result<u32> {
+        let id = self.id();
+        Frame::json(WATCH, id, &WatchReq { path: path.into() }).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    pub fn unwatch(&mut self, id: u32) -> io::Result<()> {
+        Frame::new(UNWATCH, id, vec![]).write_to(&mut self.w)
+    }
+}
+
+impl HelperClient<std::process::ChildStdin> {
+    /// Lanza `wsl.exe [-d distro] -- agm-helper --stdio` (A4: un helper por distro y sesión).
+    pub fn spawn_wsl(distro: Option<&str>, app: &str) -> Result<Self, HelperError> {
+        let mut args: Vec<&str> = vec![];
+        if let Some(d) = distro {
+            args.extend(["-d", d]);
+        }
+        args.extend(["--", "agm-helper", "--stdio"]);
+        Self::spawn_with("wsl.exe", &args, app)
+    }
+    /// Lanza un programa arbitrario que hable el protocolo por stdio (tests, otros transportes).
+    pub fn spawn_with(program: &str, args: &[&str], app: &str) -> Result<Self, HelperError> {
+        let mut child = Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+        match Self::connect(stdout, stdin, app) {
+            Ok(mut c) => {
+                c.child = Some(child);
+                Ok(c)
+            }
+            Err(e) => {
+                let _ = child.kill();
+                Err(e)
+            }
+        }
+    }
+}
+
+impl<W: Write> Drop for HelperClient<W> {
+    fn drop(&mut self) {
+        if let Some(c) = self.child.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_reply(proto: u32) -> Vec<u8> {
+        let mut b = Frame::new(0x7E, 0, vec![1]).encode(); // desconocido previo
+        b.extend(Frame::json(HELLO_OK, 0, &HelloOk { proto, helper_version: "9.9.9".into() }).encode());
+        b
+    }
+
+    #[test]
+    fn proto_distinto_avisa_e_ignora() {
+        let r = std::io::Cursor::new(fake_reply(2));
+        match HelperClient::connect(r, Vec::new(), "t") {
+            Err(HelperError::ProtoMismatch { app: 1, helper: 2, helper_version }) => assert_eq!(helper_version, "9.9.9"),
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("debió rechazar el helper"),
+        }
+    }
+
+    #[test]
+    fn proto_igual_conecta_y_escribe_hello() {
+        let c = HelperClient::connect(std::io::Cursor::new(fake_reply(1)), Vec::new(), "t").unwrap();
+        assert_eq!(c.helper_version, "9.9.9");
+    }
+
+    #[test]
+    fn sin_respuesta_es_no_hello() {
+        assert!(matches!(HelperClient::connect(std::io::Cursor::new(Vec::new()), Vec::new(), "t"), Err(HelperError::NoHello)));
+    }
+
+    /// Extremo a extremo con el binario real (si está compilado en target/debug).
+    #[test]
+    fn extremo_a_extremo_con_helper_real() {
+        let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
+        if !std::path::Path::new(bin).exists() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("agm-e2e-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        std::fs::write(dir.join("a/f.txt"), "x").unwrap();
+        let mut c = HelperClient::spawn_with(bin, &["--stdio"], "t").unwrap();
+        let id = c.list_tree(dir.to_str().unwrap(), true).unwrap();
+        loop {
+            match c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+                Msg::TreeDone { id: i, done } if i == id => {
+                    assert_eq!(done.count, 2);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

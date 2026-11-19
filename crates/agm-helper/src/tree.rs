@@ -1,0 +1,58 @@
+//! ListTree: recorrido con `ignore` (respeta .gitignore, excluye `.git`), orden por nombre, DFS.
+use crate::{send, Out};
+use agm_proto::*;
+
+pub fn walker(path: &str, hidden: bool) -> ignore::Walk {
+    ignore::WalkBuilder::new(path)
+        .hidden(!hidden)
+        .git_ignore(true)
+        .git_global(false)
+        .require_git(false) // respeta .gitignore aunque la raíz no sea un repo
+        .sort_by_file_name(|a, b| a.cmp(b))
+        .filter_entry(|e| e.file_name() != ".git")
+        .build()
+}
+
+/// Llama a `f(profundidad, es_dir, nombre)` por entrada (profundidad 0 = hijos directos).
+pub fn walk_tree(path: &str, hidden: bool, mut f: impl FnMut(u16, bool, &str)) -> u64 {
+    let mut n = 0;
+    for r in walker(path, hidden) {
+        let Ok(e) = r else { continue };
+        if e.depth() == 0 {
+            continue;
+        }
+        f((e.depth() - 1) as u16, e.file_type().is_some_and(|t| t.is_dir()), &e.file_name().to_string_lossy());
+        n += 1;
+    }
+    n
+}
+
+pub fn list_tree(out: &Out, id: u32, req: ListTreeReq) {
+    let t0 = std::time::Instant::now();
+    let batch = req.batch.max(1) as usize;
+    let mut buf = Vec::with_capacity(128 * 1024);
+    let mut in_batch = 0usize;
+    let n = walk_tree(&req.path, req.hidden, |d, dir, name| {
+        push_entry(&mut buf, d, dir, name);
+        in_batch += 1;
+        if in_batch >= batch {
+            send(out, TREE_BATCH, id, &buf);
+            buf.clear();
+            in_batch = 0;
+        }
+    });
+    if !buf.is_empty() {
+        send(out, TREE_BATCH, id, &buf);
+    }
+    let done = TreeDone { count: n, ms: t0.elapsed().as_secs_f64() * 1000. };
+    send(out, TREE_DONE, id, &serde_json::to_vec(&done).unwrap());
+}
+
+pub fn cli_list(args: &[String]) {
+    let reps: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10);
+    for _ in 0..reps {
+        let t0 = std::time::Instant::now();
+        let n = walk_tree(&args[0], true, |_, _, _| {});
+        println!("{} entradas {:.3} ms", n, t0.elapsed().as_secs_f64() * 1000.);
+    }
+}
