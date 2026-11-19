@@ -5,6 +5,12 @@
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 DST="${AGM_WIN_DST:-/mnt/c/Users/angel/dev/agm}"
+# Protección: desde un worktree hay que fijar AGM_WIN_DST (ruta WSL /mnt/c/...); si no, se pisaría la copia por defecto.
+if [ -z "${AGM_WIN_DST:-}" ] && [ "$(git -C "$SRC" rev-parse --git-dir 2>/dev/null)" != "$(git -C "$SRC" rev-parse --git-common-dir 2>/dev/null)" ]; then
+  echo "ERROR: ejecutado desde un worktree sin AGM_WIN_DST; fija AGM_WIN_DST=/mnt/c/Users/angel/dev/<propia>" >&2
+  exit 2
+fi
+case "$DST" in /mnt/*) ;; *) echo "ERROR: AGM_WIN_DST debe ser una ruta WSL (/mnt/c/...): $DST" >&2; exit 2;; esac
 mkdir -p "$DST/bench/results"
 rsync -a --delete --exclude target --exclude node_modules --exclude .git --exclude spike \
   --exclude docs --exclude _bmad --exclude _bmad-output --exclude 'bench/results' --exclude 'vendor/conpty/*.exe' --exclude 'vendor/conpty/*.dll' \
