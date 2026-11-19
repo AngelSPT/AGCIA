@@ -12,7 +12,7 @@
 | # | Story | Estado | Notas |
 |---|-------|--------|-------|
 | 01 | workspace-crates (docs/stories/01-workspace-crates.md) | en-progreso | Dev en curso |
-| 02 | fase-cero-tmux (docs/stories/02-fase-cero-tmux.md) | en-progreso | Dev hecho (b178645); QA en curso |
+| 02 | fase-cero-tmux (docs/stories/02-fase-cero-tmux.md) | completada | b178645; QA aprobada a la 1.ª (docs/qa/02.md). Pendiente usuario: checklist PRD §4 en WT |
 | 03 | ventana-primer-frame (docs/stories/03-ventana-primer-frame.md) | pendiente | |
 | 04 | core-ptyio-conpty (docs/stories/04-core-ptyio-conpty.md) | pendiente | |
 | 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | pendiente | |
