@@ -82,6 +82,12 @@ pub fn tmux_arg(s: &str) -> String {
     }
 }
 
+/// Escapa `#` como `##` en un valor que tmux expande como formato (`new -s/-n/-c`, `rename-session`, `display`,
+/// `set-option -F`…): sin esto `#(cmd)` se ejecutaría. Defensa en profundidad: los nombres ya se validan al cargar.
+pub fn tmux_fmt_escape(s: &str) -> String {
+    s.replace('#', "##")
+}
+
 /// `true` si la ruta no se puede comprobar/guardar de forma fiable (saltos de línea o NUL).
 pub fn has_control(s: &str) -> bool {
     s.chars().any(|c| c == '\n' || c == '\r' || c == '\0')

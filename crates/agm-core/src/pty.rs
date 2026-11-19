@@ -43,7 +43,7 @@ pub fn tmux_argv(socket: &str, conf: Option<&str>, session: &str, cmd: &[&str]) 
         v.push(tmux_arg(c));
     }
     v.extend(["new", "-A", "-s"].map(String::from));
-    v.push(tmux_arg(session));
+    v.push(tmux_arg(&crate::wsl::tmux_fmt_escape(session)));
     v.extend(cmd.iter().map(|s| tmux_arg(s)));
     v
 }
@@ -87,6 +87,14 @@ pub type SharedPty = Arc<dyn PtyIo>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_nombre_de_sesion_escapa_formatos_de_tmux() {
+        let v = tmux_argv("s", None, "#(touch /x)-#{host}", &["bash"]);
+        let i = v.iter().position(|a| a == "-s").unwrap();
+        assert_eq!(v[i + 1], "##(touch /x)-##{host}");
+        assert_eq!(tmux_argv("s", None, "ok_1-0", &[])[i + 1], "ok_1-0");
+    }
 
     #[test]
     fn la_ruta_va_como_argumento_propio_tras_el_separador() {

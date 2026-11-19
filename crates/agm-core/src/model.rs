@@ -114,6 +114,13 @@ pub fn session_slug(project: &str) -> String {
     n
 }
 
+/// `true` si `name` es un nombre de sesión seguro para tmux: no vacío y solo `[A-Za-z0-9_-]` (lo que genera
+/// [`session_slug`] + `-<n>`). `new -s` expande formatos de tmux (`#(cmd)` ejecuta `cmd`, `#{host}`…), y tmux no
+/// admite `.` ni `:` en nombres, así que todo lo demás se rechaza.
+pub fn valid_session(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 /// Una sesión viva en tmux y la carpeta a la que pertenece (`@agm_cwd` si existe; si no, `pane_current_path`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveSession {
@@ -223,9 +230,25 @@ impl Workspace {
     }
 
     pub fn from_state(s: &State) -> Workspace {
-        let tabs: Vec<Tab> = s.tabs.iter().map(Tab::from_state).collect();
+        Self::from_state_checked(s).0
+    }
+
+    /// Como [`Workspace::from_state`], y además valida el nombre de sesión de cada pestaña ([`valid_session`]): uno
+    /// inválido se descarta y se genera otro con `session_slug`. Devuelve los avisos para el log (nunca falla).
+    pub fn from_state_checked(s: &State) -> (Workspace, Vec<String>) {
+        let mut tabs: Vec<Tab> = s.tabs.iter().map(Tab::from_state).collect();
+        let mut warns = vec![];
+        for i in 0..tabs.len() {
+            if valid_session(&tabs[i].session) {
+                continue;
+            }
+            let others = Workspace { tabs: tabs.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| t.clone()).collect(), active: 0 };
+            let new = others.pick_session(&session_slug(&tabs[i].project), &tabs[i].cwd, &[]);
+            warns.push(format!("state.json: nombre de sesión no válido {:?}; se descarta y se usa {new}", tabs[i].session));
+            tabs[i].session = new;
+        }
         let active = if s.active < tabs.len() { s.active } else { 0 };
-        Workspace { tabs, active }
+        (Workspace { tabs, active }, warns)
     }
 }
 
@@ -245,6 +268,8 @@ pub struct Launch {
     pub socket: String,
     pub cmd: String,
     pub persist: bool,
+    /// Avisos de validación (nombres de sesión descartados) para el log.
+    pub warnings: Vec<String>,
 }
 
 /// Decide con qué pestañas arranca la app. Precedencia: CLI > state.json > config.toml > defecto.
@@ -255,6 +280,19 @@ pub struct Launch {
 /// `has_state`: existe un `state.json` válido. Solo sin él se crea la pestaña por defecto: con `tabs: []`
 /// guardado (el usuario cerró la última) se arranca sin pestañas.
 pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> Launch {
+    let mut warnings = vec![];
+    // Nombre de sesión de CLI/config: si no es válido se descarta (aviso) y se genera con `session_slug`.
+    let pick = |warnings: &mut Vec<String>, src: &str, v: Option<&String>, project: &str| -> String {
+        match v {
+            Some(n) if valid_session(n) => n.clone(),
+            Some(n) => {
+                let new = session_name(&session_slug(project), 0);
+                warnings.push(format!("{src}: nombre de sesión no válido {n:?}; se descarta y se usa {new}"));
+                new
+            }
+            None => session_name(&session_slug(project), 0),
+        }
+    };
     let cfg_cmd = cfg.cmd.clone().unwrap_or_else(|| "claude".into());
     let ephemeral = cli.cmd.is_some() || cli.cwd.is_some() || cli.session.is_some() || cli.socket.is_some();
     if ephemeral {
@@ -262,21 +300,25 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
         let origin = cli.cwd.clone().or_else(|| cfg.cwd.clone()).unwrap_or_default();
         let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
         let project = project_name(&cwd);
-        let session = cli.session.clone().or_else(|| cfg.session.clone()).unwrap_or_else(|| session_name(&session_slug(&project), 0));
+        let session = match &cli.session {
+            Some(_) => pick(&mut warnings, "--session", cli.session.as_ref(), &project),
+            None => pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project),
+        };
         let socket = cli.socket.clone().or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
-        return Launch { ws: Workspace { tabs: vec![Tab { project, cwd, origin, session, cmd: cmd.clone() }], active: 0 }, socket, cmd, persist: false };
+        return Launch { ws: Workspace { tabs: vec![Tab { project, cwd, origin, session, cmd: cmd.clone() }], active: 0 }, socket, cmd, persist: false, warnings };
     }
     let socket = Some(state.socket.clone()).filter(|s| !s.is_empty()).or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
-    let mut ws = Workspace::from_state(state);
+    let (mut ws, st_warns) = Workspace::from_state_checked(state);
+    warnings.extend(st_warns);
     if ws.tabs.is_empty() && !has_state {
         let origin = cfg.cwd.clone().unwrap_or_default();
         let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
         let project = project_name(&cwd);
-        let session = cfg.session.clone().unwrap_or_else(|| session_name(&session_slug(&project), 0));
+        let session = pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project);
         ws.tabs.push(Tab { project, cwd, origin, session, cmd: cfg_cmd.clone() });
         ws.active = 0;
     }
-    Launch { ws, socket, cmd: cfg_cmd, persist: true }
+    Launch { ws, socket, cmd: cfg_cmd, persist: true, warnings }
 }
 
 #[cfg(test)]
@@ -471,5 +513,32 @@ mod tests {
         assert!(l.ws.tabs.is_empty());
         // sin state.json: pestaña por defecto
         assert_eq!(plan_launch(&Cli::default(), &State::default(), &cfg, false).ws.tabs.len(), 1);
+    }
+
+    #[test]
+    fn nombres_de_sesion_validos_y_saneado_al_cargar() {
+        assert!(valid_session("p_agf-tools-0") && valid_session("A-1") && valid_session(&session_name(&session_slug("日本 x.y:z"), 3)));
+        for bad in ["", "#(touch x)-0", "#{host}", "a b", "a.b", "a:b", "a;b", "ñ", "a\n"] {
+            assert!(!valid_session(bad), "{bad:?}");
+        }
+        // state.json
+        let mut st = State::default();
+        for s in ["#(touch /tmp/x)-0", "ok-1", "#{host}-0"] {
+            st.tabs.push(crate::state::TabState { project: "p".into(), cwd: "/x".into(), origin: "/x".into(), session: s.into(), cmd: "c".into() });
+        }
+        let l = plan_launch(&Cli::default(), &st, &Config::default(), true);
+        let names: Vec<_> = l.ws.tabs.iter().map(|t| t.session.as_str()).collect();
+        assert_eq!(names, ["p-0", "ok-1", "p-1"]);
+        assert_eq!(l.warnings.len(), 2);
+        // config.toml y --session
+        let cfg = Config { session: Some("#(touch x)".into()), ..Config::default() };
+        let l = plan_launch(&Cli::default(), &State::default(), &cfg, false);
+        assert!(valid_session(&l.ws.tabs[0].session) && l.warnings.len() == 1);
+        let cli = Cli { session: Some("a:b".into()), ..Cli::default() };
+        let l = plan_launch(&cli, &State::default(), &Config::default(), false);
+        assert!(valid_session(&l.ws.tabs[0].session) && l.warnings.len() == 1);
+        let cli = Cli { session: Some("bueno-7".into()), ..Cli::default() };
+        let l = plan_launch(&cli, &State::default(), &cfg, false);
+        assert_eq!((l.ws.tabs[0].session.as_str(), l.warnings.len()), ("bueno-7", 0));
     }
 }

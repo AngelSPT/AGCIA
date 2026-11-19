@@ -114,6 +114,9 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
         log!("state.json ilegible: copia en {}; se arranca con estado vacío", b.display());
     }
     let mut l = agm_core::model::plan_launch(&cli, &loaded.state, &cfg, loaded.existed);
+    for w in &l.warnings {
+        log!("{w}");
+    }
     if !open.is_empty() && l.persist && l.ws.tabs.len() == 1 && !loaded.existed {
         l.ws.tabs.clear(); // la pestaña por defecto sobra si el usuario pide carpetas concretas
     }
