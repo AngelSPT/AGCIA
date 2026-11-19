@@ -20,7 +20,7 @@
 | 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | completada | 80aba3f; QA 1.ª (docs/qa/07.md). Overflow u8 DIM en term_view.rs pasado a la 06 |
 | 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | completada | 569d92e + fce7a80 + b75287d + e9ab024; aprobada en ronda 4 tras 3 rechazos (homónimas/no ASCII; inyección en wsl.exe; formato tmux en -s). docs/qa/08.md |
 | 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | completada | 91a77d9 + a5c483c; aprobada en ronda 2 tras 1 rechazo (docs/qa/09.md). RAM 10 paneles 111 MB. Obs: selección arrastrada fuera deja tmux en modo copia → se corrige en la 10 |
-| 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | en-progreso | Dev hecho (798c779; state v3, NFR-7 p50 893 ms desde main; arranca todas las pestañas al restaurar); QA en curso |
+| 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | en-progreso | 798c779; QA rechazo 1 (stack overflow con layout profundo; estado completo perdido con layout inválido; ventana en monitor con otro DPI). NFR-7 p50 704 ms OK. Dev corrigiendo |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
@@ -58,7 +58,7 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 6 (12×1, 08×3, 09×1, 13×1)
+- Stories rechazadas por QA: 7 (12×1, 08×3, 09×1, 13×1, 10×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
