@@ -1,12 +1,13 @@
 //! Modelo proyecto/pestaña (story 08, architecture §2): sin UI ni procesos. Una pestaña = una carpeta de
 //! proyecto + su sesión tmux `<proyecto>-<n>` (mismo formato que `tmux/agm-session`). Los terminales son
 //! siempre WSL+tmux (S19): una carpeta de Windows `C:\x` se abre con cwd `/mnt/c/x`.
-use crate::state::{Config, State, TabState, SCHEMA_VERSION};
+use crate::layout::Layout;
+use crate::state::{Config, LayoutState, State, TabState, WindowState, SCHEMA_VERSION};
 
 /// Nombre de proyecto/sesión por defecto cuando no hay carpeta (cwd vacío = home de WSL): compatible con la story 05/07.
 pub const DEFAULT_PROJECT: &str = "agm";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tab {
     pub project: String,
     /// Directorio de trabajo en WSL (`/mnt/c/x`, `/home/u/p`); vacío = home por defecto.
@@ -15,14 +16,19 @@ pub struct Tab {
     pub origin: String,
     pub session: String,
     pub cmd: String,
+    /// Paneles y divisiones (story 10). Solo viaja de `state.json` a la UI al arrancar (ya validado) y de la UI a
+    /// `state.json` al guardar; mientras la app corre, el layout vivo es el de la UI.
+    pub layout: Option<LayoutState>,
+    /// Archivo abierto en el visor (hueco de la story 14).
+    pub file: Option<String>,
 }
 
 impl Tab {
     pub fn to_state(&self) -> TabState {
-        TabState { project: self.project.clone(), cwd: self.cwd.clone(), origin: self.origin.clone(), session: self.session.clone(), cmd: self.cmd.clone() }
+        TabState { project: self.project.clone(), cwd: self.cwd.clone(), origin: self.origin.clone(), session: self.session.clone(), cmd: self.cmd.clone(), layout: self.layout.clone(), file: self.file.clone() }
     }
     pub fn from_state(t: &TabState) -> Tab {
-        Tab { project: t.project.clone(), cwd: t.cwd.clone(), origin: t.origin.clone(), session: t.session.clone(), cmd: t.cmd.clone() }
+        Tab { project: t.project.clone(), cwd: t.cwd.clone(), origin: t.origin.clone(), session: t.session.clone(), cmd: t.cmd.clone(), layout: t.layout.clone(), file: t.file.clone() }
     }
 }
 
@@ -30,6 +36,10 @@ impl Tab {
 pub struct Workspace {
     pub tabs: Vec<Tab>,
     pub active: usize,
+    /// El árbol de archivos está oculto (story 10).
+    pub tree_hidden: bool,
+    /// Tamaño y posición de la ventana (story 10).
+    pub window: Option<WindowState>,
 }
 
 /// `C:\a\b` / `\\?\C:\a\b` -> `/mnt/c/a/b`; `\\wsl$\Ubuntu\home\u` o `\\wsl.localhost\Ubuntu\home\u` -> `/home/u`.
@@ -188,7 +198,7 @@ impl Workspace {
         let cwd = to_wsl(input).ok_or_else(|| format!("ruta no válida: {input}"))?;
         let project = project_name(&cwd);
         let session = self.pick_session(&session_slug(&project), &cwd, live);
-        self.tabs.push(Tab { session, project, cwd, origin: input.trim().to_string(), cmd: cmd.to_string() });
+        self.tabs.push(Tab { session, project, cwd, origin: input.trim().to_string(), cmd: cmd.to_string(), ..Default::default() });
         self.active = self.tabs.len() - 1;
         Ok(self.active)
     }
@@ -230,7 +240,7 @@ impl Workspace {
     }
 
     pub fn to_state(&self, socket: &str) -> State {
-        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, term: None }
+        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, term: None }
     }
 
     pub fn from_state(s: &State) -> Workspace {
@@ -246,13 +256,51 @@ impl Workspace {
             if valid_session(&tabs[i].session) {
                 continue;
             }
-            let others = Workspace { tabs: tabs.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| t.clone()).collect(), active: 0 };
+            let others = Workspace { tabs: tabs.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| t.clone()).collect(), ..Default::default() };
             let new = others.pick_session(&session_slug(&tabs[i].project), &tabs[i].cwd, &[]);
             warns.push(format!("state.json: nombre de sesión no válido {:?}; se descarta y se usa {new}", tabs[i].session));
             tabs[i].session = new;
         }
+        sanitize_layouts(&mut tabs, &mut warns);
         let active = if s.active < tabs.len() { s.active } else { 0 };
-        (Workspace { tabs, active }, warns)
+        let window = s.window.filter(|w| (100..=20_000).contains(&w.w) && (100..=20_000).contains(&w.h) && w.x.abs() < 100_000 && w.y.abs() < 100_000);
+        (Workspace { tabs, active, tree_hidden: s.tree_hidden, window }, warns)
+    }
+}
+
+/// Valida el layout de cada pestaña al cargar (story 10): un layout incoherente se descarta (un único panel, el de
+/// `Tab::session`); cada sesión de panel pasa por [`valid_session`] y no puede repetirse ni coincidir con la de otra
+/// pestaña (se genera otra con `session_slug`); el tipo desconocido pasa a `claude`; y `Tab::session` es siempre la de
+/// un panel de la pestaña. Nunca falla: deja avisos para el log.
+fn sanitize_layouts(tabs: &mut [Tab], warns: &mut Vec<String>) {
+    let mut taken: std::collections::HashSet<String> = tabs.iter().map(|t| t.session.clone()).collect();
+    for t in tabs.iter_mut() {
+        let Some(mut l) = t.layout.take() else { continue };
+        if Layout::import(&l).is_none() {
+            warns.push(format!("state.json: layout incoherente en la pestaña {}; se usa un único panel", t.project));
+            continue;
+        }
+        let mut local: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for p in l.panes.iter_mut() {
+            let ok = valid_session(&p.session) && !local.contains(&p.session) && (p.session == t.session || !taken.contains(&p.session));
+            if !ok {
+                let used: Vec<&str> = taken.iter().chain(local.iter()).map(String::as_str).collect();
+                let new = pick_free_session(&session_slug(&t.project), &t.cwd, &used, &[]);
+                warns.push(format!("state.json: sesión de panel no válida o repetida {:?}; se usa {new}", p.session));
+                p.session = new;
+            }
+            if !matches!(p.kind.as_str(), "claude" | "bash") {
+                p.kind = "claude".into();
+            }
+            local.insert(p.session.clone());
+        }
+        taken.extend(local.iter().cloned());
+        if !local.contains(&t.session) {
+            if let Some(f) = l.panes.iter().find(|p| p.id == l.focus).or(l.panes.first()) {
+                t.session = f.session.clone();
+            }
+        }
+        t.layout = Some(l);
     }
 }
 
@@ -309,7 +357,7 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
             None => pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project),
         };
         let socket = cli.socket.clone().or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
-        return Launch { ws: Workspace { tabs: vec![Tab { project, cwd, origin, session, cmd: cmd.clone() }], active: 0 }, socket, cmd, persist: false, warnings };
+        return Launch { ws: Workspace { tabs: vec![Tab { project, cwd, origin, session, cmd: cmd.clone(), ..Default::default() }], ..Default::default() }, socket, cmd, persist: false, warnings };
     }
     let socket = Some(state.socket.clone()).filter(|s| !s.is_empty()).or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
     let (mut ws, st_warns) = Workspace::from_state_checked(state);
@@ -319,7 +367,7 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
         let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
         let project = project_name(&cwd);
         let session = pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project);
-        ws.tabs.push(Tab { project, cwd, origin, session, cmd: cfg_cmd.clone() });
+        ws.tabs.push(Tab { project, cwd, origin, session, cmd: cfg_cmd.clone(), ..Default::default() });
         ws.active = 0;
     }
     Launch { ws, socket, cmd: cfg_cmd, persist: true, warnings }
@@ -542,7 +590,7 @@ mod tests {
         // state.json
         let mut st = State::default();
         for s in ["#(touch /tmp/x)-0", "ok-1", "#{host}-0"] {
-            st.tabs.push(crate::state::TabState { project: "p".into(), cwd: "/x".into(), origin: "/x".into(), session: s.into(), cmd: "c".into() });
+            st.tabs.push(crate::state::TabState { project: "p".into(), cwd: "/x".into(), origin: "/x".into(), session: s.into(), cmd: "c".into(), ..Default::default() });
         }
         let l = plan_launch(&Cli::default(), &st, &Config::default(), true);
         let names: Vec<_> = l.ws.tabs.iter().map(|t| t.session.as_str()).collect();
@@ -558,5 +606,80 @@ mod tests {
         let cli = Cli { session: Some("bueno-7".into()), ..Cli::default() };
         let l = plan_launch(&cli, &State::default(), &cfg, false);
         assert_eq!((l.ws.tabs[0].session.as_str(), l.warnings.len()), ("bueno-7", 0));
+    }
+
+    fn lay2(a: &str, b: &str) -> LayoutState {
+        use crate::state::{NodeState, PaneState};
+        LayoutState {
+            root: NodeState::Split { axis: "h".into(), ratio: 400_000, a: Box::new(NodeState::Leaf { id: 0 }), b: Box::new(NodeState::Leaf { id: 2 }) },
+            focus: 2,
+            next: 3,
+            panes: vec![PaneState { id: 0, session: a.into(), kind: "claude".into() }, PaneState { id: 2, session: b.into(), kind: "bash".into() }],
+        }
+    }
+
+    fn st_con(tabs: Vec<(&str, &str, Option<LayoutState>)>) -> State {
+        let mut st = State::default();
+        for (p, s, l) in tabs {
+            st.tabs.push(crate::state::TabState { project: p.into(), cwd: format!("/{p}"), origin: format!("/{p}"), session: s.into(), cmd: "claude".into(), layout: l, file: None });
+        }
+        st
+    }
+
+    #[test]
+    fn layout_valido_se_conserva_y_ida_y_vuelta_con_ventana() {
+        let mut st = st_con(vec![("p", "p-0", Some(lay2("p-0", "p-1"))), ("q", "q-0", None)]);
+        st.tree_hidden = true;
+        st.active = 1;
+        st.window = Some(WindowState { x: 10, y: 20, w: 1000, h: 700, maximized: false });
+        let (ws, warns) = Workspace::from_state_checked(&st);
+        assert!(warns.is_empty(), "{warns:?}");
+        assert_eq!(ws.to_state(""), State { socket: String::new(), ..st.clone() });
+        assert!(ws.tree_hidden && ws.window == st.window && ws.active == 1);
+    }
+
+    #[test]
+    fn sesiones_de_panel_se_validan_al_cargar() {
+        // inválida, repetida y colisionando con la de otra pestaña
+        let st = st_con(vec![("p", "p-0", Some(lay2("p-0", "#(touch /tmp/x)-1"))), ("q", "q-0", Some(lay2("q-0", "p-0")))]);
+        let (ws, warns) = Workspace::from_state_checked(&st);
+        assert_eq!(warns.len(), 2, "{warns:?}");
+        let mut all = vec![];
+        for t in &ws.tabs {
+            let l = t.layout.as_ref().unwrap();
+            for p in &l.panes {
+                assert!(valid_session(&p.session), "{:?}", p.session);
+                all.push(p.session.clone());
+            }
+            assert!(l.panes.iter().any(|p| p.session == t.session));
+        }
+        let n = all.len();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), n, "sesiones únicas entre todas las pestañas");
+        // tipo desconocido -> claude; layout incoherente -> descartado; Tab::session ausente del layout -> la del foco
+        let mut l = lay2("p-0", "p-1");
+        l.panes[1].kind = "rm -rf".into();
+        let mut l2 = lay2("q-0", "q-1");
+        l2.panes.pop();
+        let st = st_con(vec![("p", "p-7", Some(l)), ("q", "q-0", Some(l2))]);
+        let (ws, warns) = Workspace::from_state_checked(&st);
+        assert_eq!(warns.len(), 1);
+        assert_eq!(ws.tabs[0].layout.as_ref().unwrap().panes[1].kind, "claude");
+        assert_eq!(ws.tabs[0].session, "p-1");
+        assert!(ws.tabs[1].layout.is_none());
+    }
+
+    #[test]
+    fn ventana_absurda_se_descarta() {
+        let mut st = State::default();
+        st.window = Some(WindowState { x: 0, y: 0, w: 5, h: 700, maximized: false });
+        assert!(Workspace::from_state_checked(&st).0.window.is_none());
+    }
+
+    #[test]
+    fn valores_de_cli_no_se_persisten() {
+        let l = plan_launch(&Cli { cmd: Some("bash".into()), ..Cli::default() }, &State::default(), &Config::default(), false);
+        assert!(!l.persist);
     }
 }

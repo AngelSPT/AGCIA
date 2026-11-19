@@ -186,6 +186,8 @@ pub struct TermView {
     selecting: bool,
     /// El botón izquierdo se pulsó dentro de este terminal (ver `sep_gate`, story 09).
     down_here: bool,
+    /// Ya se registró el primer contenido visible (cronómetro de restauración, NFR-7).
+    content_logged: bool,
     /// vencimiento DEC 2026 para el que ya hay un temporizador de repintado
     sync_timer: Option<Instant>,
     throughput: Option<ThroughputSpec>,
@@ -245,6 +247,7 @@ impl TermView {
             tput: Arc::new(Mutex::new(Tput::default())),
             selecting: false,
             down_here: false,
+            content_logged: false,
             sync_timer: None,
             throughput: None,
             remote: None,
@@ -312,6 +315,10 @@ impl TermView {
         match m {
             Msg::Wake => {
                 self.drain();
+                if !self.content_logged && self.has_content() {
+                    self.content_logged = true;
+                    self.log(format!("pty: contenido visible a {:.1} ms de main", self.ms()));
+                }
                 self.after_output(cx);
                 cx.notify();
             }
@@ -591,6 +598,32 @@ impl TermView {
     }
 
     /// true si el evento debe ignorarse porque pertenece al arrastre de un separador (ver `sep_gate`).
+    /// El botón izquierdo se pulsó en este terminal y se soltó FUERA de él (otro panel, un separador, la barra, el
+    /// árbol o fuera de la ventana), o se soltó y el puntero ha vuelto con el botón ya libre: el `mouse_up` nunca
+    /// llegaría a este terminal y tmux se quedaría en modo copia hasta pulsar `q` (QA 09 obs. 1). Se cierra el
+    /// arrastre aquí: informe de soltar a la PTY, o fin de la selección local.
+    fn release_outside(&mut self, pos: Point<Pixels>, m: &Modifiers, cx: &mut Context<Self>) {
+        if !self.down_here {
+            return;
+        }
+        self.down_here = false;
+        if self.selecting {
+            self.finish_selection(cx);
+        } else {
+            self.mouse_report(1, Some(MouseButton::Left), pos, m, false);
+        }
+    }
+
+    /// true si hay contenido visible (alguna celda no vacía): marca de la restauración (NFR-7).
+    fn has_content(&self) -> bool {
+        self.with_session(|s| {
+            let ts = s.term.lock().unwrap();
+            let g = ts.term.grid();
+            (0..g.screen_lines()).any(|y| (0..g.columns()).any(|x| g[Line(y as i32)][Column(x)].c > ' '))
+        })
+        .unwrap_or(false)
+    }
+
     fn gate(&mut self, ev: MouseEv, cx: &App) -> bool {
         let (suppress, flag) = sep_gate(cx.has_active_drag(), self.down_here, ev);
         self.down_here = flag;
@@ -1063,6 +1096,18 @@ impl Render for TermView {
                         b
                     },
                     move |b, _s, w, c| {
+                        // Soltar el botón fuera de este terminal (o con el puntero de vuelta y el botón libre).
+                        let (e1, e2) = (ent.clone(), ent.clone());
+                        w.on_mouse_event(move |ev: &MouseUpEvent, phase, _w, cx| {
+                            if phase == DispatchPhase::Capture && ev.button == MouseButton::Left && !b.contains(&ev.position) {
+                                e1.update(cx, |t, cx| t.release_outside(ev.position, &ev.modifiers, cx));
+                            }
+                        });
+                        w.on_mouse_event(move |ev: &MouseMoveEvent, phase, _w, cx| {
+                            if phase == DispatchPhase::Capture && ev.pressed_button != Some(MouseButton::Left) {
+                                e2.update(cx, |t, cx| t.release_outside(ev.position, &ev.modifiers, cx));
+                            }
+                        });
                         paint(&slot2, &layout2, &cache2, &probe, &tput, &status, &preedit, focused, b, &font, cw, ch, w, c);
                         w.handle_input(&focus_in, ElementInputHandler::new(b, ent.clone()), c);
                     },

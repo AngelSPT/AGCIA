@@ -99,13 +99,22 @@ pub fn run(opts: UiOptions) {
         });
     }
     let title = opts.title;
+    let saved_win = opts.term.as_ref().and_then(|t| t.ws.window);
     let term_cfg = Mutex::new(opts.term);
     gpui_platform::application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+        // Story 10: tamaño y posición guardados, si la barra de título cae dentro de alguna pantalla (si la pantalla
+        // ya no existe, ventana centrada por defecto).
+        let restored = saved_win.and_then(|w| {
+            let b = Bounds { origin: point(px(w.x as f32), px(w.y as f32)), size: size(px(w.w as f32), px(w.h as f32)) };
+            let grip = point(px(w.x as f32 + (w.w as f32 / 2.).min(200.)), px(w.y as f32 + 12.));
+            cx.displays().iter().any(|d| d.bounds().contains(&grip)).then_some((b, w.maximized))
+        });
+        let bounds = restored.map(|r| r.0).unwrap_or_else(|| Bounds::centered(None, size(px(1200.), px(800.)), cx));
+        let wb = if restored.is_some_and(|r| r.1) { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) };
         let sh = shared.clone();
         cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(wb),
                 titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
                 ..Default::default()
             },

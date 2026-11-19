@@ -7,9 +7,47 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Versión actual del esquema de `state.json`. Una versión mayor se trata como ilegible (se aparta como `.bad`).
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
-/// Pestaña de proyecto (v2): lo necesario para reabrirla y reengancharse a su sesión tmux.
+/// Un panel de una pestaña (v3): su id en el árbol, su sesión tmux y qué ejecuta (`claude` | `bash`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PaneState {
+    pub id: u32,
+    pub session: String,
+    pub kind: String,
+}
+
+/// Árbol de divisiones (v3). `axis`: `h` = lado a lado, `v` = apilados. `ratio` en millonésimas (0..=1_000_000):
+/// entero para que el estado sea comparable (`Eq`) y la ida y vuelta, exacta.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+pub enum NodeState {
+    Leaf { id: u32 },
+    Split { axis: String, ratio: u32, a: Box<NodeState>, b: Box<NodeState> },
+}
+
+/// Layout de una pestaña (v3): árbol, panel con foco, contador de ids y los paneles.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayoutState {
+    pub root: NodeState,
+    pub focus: u32,
+    pub next: u32,
+    pub panes: Vec<PaneState>,
+}
+
+/// Tamaño y posición de la ventana (v3), en píxeles lógicos. Con `maximized`, `x/y/w/h` son los de restauración.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowState {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub maximized: bool,
+}
+
+/// Pestaña de proyecto (v2+): lo necesario para reabrirla y reengancharse a su sesión tmux.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabState {
@@ -18,6 +56,12 @@ pub struct TabState {
     pub origin: String,
     pub session: String,
     pub cmd: String,
+    /// v3: paneles y divisiones. `None` = un único panel (la sesión de la pestaña).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutState>,
+    /// v3: archivo abierto en el visor (hueco que usa la story 14), ruta en el sistema de la pestaña.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// Terminal único del formato v1 (story 07); solo se lee, para migrar a `tabs` (v2).
@@ -38,6 +82,11 @@ pub struct State {
     /// Pestañas en orden de aparición.
     pub tabs: Vec<TabState>,
     pub active: usize,
+    /// v3: el árbol de archivos está oculto (por defecto visible).
+    pub tree_hidden: bool,
+    /// v3: tamaño y posición de la ventana.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowState>,
     /// Solo v1: se migra a `tabs` al cargar y no se vuelve a escribir.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<TermState>,
@@ -45,7 +94,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, term: None }
+        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, term: None }
     }
 }
 
@@ -106,21 +155,22 @@ pub fn load(dir: &Path) -> Loaded {
     }
 }
 
-/// v1 -> v2: el terminal único pasa a ser la primera pestaña (y su socket el global).
+/// v1 -> v2 -> v3. v1: el terminal único pasa a ser la primera pestaña (y su socket el global). v2 -> v3: sin
+/// layout (cada pestaña = un panel), árbol visible y sin posición de ventana: son los valores por defecto.
 pub fn migrate(mut s: State) -> State {
     if s.version < 2 {
         if let Some(t) = s.term.take() {
             if s.tabs.is_empty() && !t.session.is_empty() {
                 let project = t.session.rsplit_once('-').map(|x| x.0).filter(|p| !p.is_empty()).unwrap_or(&t.session).to_string();
                 let origin = t.cwd.clone();
-                s.tabs.push(TabState { project, cwd: t.cwd, origin, session: t.session, cmd: t.cmd });
+                s.tabs.push(TabState { project, cwd: t.cwd, origin, session: t.session, cmd: t.cmd, ..Default::default() });
             }
             if s.socket.is_empty() {
                 s.socket = t.socket;
             }
         }
-        s.version = SCHEMA_VERSION;
     }
+    s.version = SCHEMA_VERSION;
     s.term = None;
     s
 }
@@ -168,8 +218,10 @@ mod tests {
         State {
             version: SCHEMA_VERSION,
             socket: "agm".into(),
-            tabs: vec![TabState { project: "p".into(), cwd: "/x".into(), origin: "/x".into(), session: "p-0".into(), cmd: "claude".into() }],
+            tabs: vec![TabState { project: "p".into(), cwd: "/x".into(), origin: "/x".into(), session: "p-0".into(), cmd: "claude".into(), ..Default::default() }],
             active: 0,
+            tree_hidden: false,
+            window: None,
             term: None,
         }
     }
@@ -195,7 +247,7 @@ mod tests {
     #[test]
     fn campos_desconocidos_se_toleran() {
         let d = tmpdir("unk");
-        std::fs::write(state_path(&d), r#"{"version":2,"futuro":{"a":1},"tabs":[{"session":"s","extra":true}]}"#).unwrap();
+        std::fs::write(state_path(&d), r#"{"version":3,"futuro":{"a":1},"tabs":[{"session":"s","extra":true}]}"#).unwrap();
         let l = load(&d);
         assert_eq!(l.state.tabs[0].session, "s");
         assert!(l.bad_copy.is_none());
@@ -229,7 +281,7 @@ mod tests {
         let d = tmpdir("cut");
         save(&d, &sample()).unwrap();
         // Simula un corte: .tmp a medias, rename nunca ocurrió.
-        std::fs::write(d.join("state.json.tmp"), br#"{"version":2,"tabs":[{"sess"#).unwrap();
+        std::fs::write(d.join("state.json.tmp"), br#"{"version":3,"tabs":[{"sess"#).unwrap();
         let l = load(&d);
         assert_eq!(l.state, sample());
         // y un guardado posterior se recupera del .tmp huérfano
@@ -250,14 +302,63 @@ mod tests {
         assert_eq!(l.state.tabs.len(), 1);
         let t = &l.state.tabs[0];
         assert_eq!((t.project.as_str(), t.session.as_str(), t.cwd.as_str(), t.cmd.as_str()), ("mi-proy", "mi-proy-0", "/mnt/c/x", "claude"));
-        // al guardar queda en v2 y sin `term`
+        // al guardar queda en v3 y sin `term`
         save(&d, &l.state).unwrap();
         let txt = std::fs::read_to_string(state_path(&d)).unwrap();
-        assert!(txt.contains("\"version\": 2") && !txt.contains("\"term\""), "{txt}");
+        assert!(txt.contains("\"version\": 3") && !txt.contains("\"term\""), "{txt}");
         assert_eq!(load(&d).state, l.state);
         // v1 sin term: vacío pero v2
         std::fs::write(state_path(&d), r#"{"version":1,"term":null}"#).unwrap();
         assert_eq!(load(&d).state, State::default());
+    }
+
+    fn layout_ejemplo() -> LayoutState {
+        LayoutState {
+            root: NodeState::Split {
+                axis: "h".into(),
+                ratio: 423_700,
+                a: Box::new(NodeState::Leaf { id: 0 }),
+                b: Box::new(NodeState::Split { axis: "v".into(), ratio: 500_000, a: Box::new(NodeState::Leaf { id: 1 }), b: Box::new(NodeState::Leaf { id: 3 }) }),
+            },
+            focus: 3,
+            next: 4,
+            panes: vec![
+                PaneState { id: 0, session: "p-0".into(), kind: "claude".into() },
+                PaneState { id: 1, session: "p-1".into(), kind: "bash".into() },
+                PaneState { id: 3, session: "p-2".into(), kind: "claude".into() },
+            ],
+        }
+    }
+
+    #[test]
+    fn v3_ida_y_vuelta_completa() {
+        let d = tmpdir("v3");
+        let mut s = sample();
+        s.tabs[0].layout = Some(layout_ejemplo());
+        s.tabs[0].file = Some("/x/src/main.rs".into());
+        s.tree_hidden = true;
+        s.window = Some(WindowState { x: -20, y: 30, w: 1280, h: 720, maximized: true });
+        save(&d, &s).unwrap();
+        assert_eq!(load(&d).state, s);
+    }
+
+    #[test]
+    fn migra_v2_a_v3() {
+        let d = tmpdir("v2");
+        std::fs::write(
+            state_path(&d),
+            r#"{"version":2,"socket":"agm","tabs":[{"project":"p","cwd":"/x","origin":"C:\\x","session":"p-0","cmd":"claude"},{"project":"q","cwd":"/y","origin":"/y","session":"q-1","cmd":"bash"}],"active":1}"#,
+        )
+        .unwrap();
+        let l = load(&d);
+        assert!(l.bad_copy.is_none() && l.existed);
+        let s = &l.state;
+        assert_eq!((s.version, s.active, s.tabs.len(), s.tree_hidden), (SCHEMA_VERSION, 1, 2, false));
+        assert!(s.window.is_none() && s.tabs.iter().all(|t| t.layout.is_none() && t.file.is_none()));
+        assert_eq!((s.tabs[0].origin.as_str(), s.tabs[1].session.as_str()), ("C:\\x", "q-1"));
+        save(&d, s).unwrap();
+        assert_eq!(load(&d).state, *s);
+        assert!(std::fs::read_to_string(state_path(&d)).unwrap().contains("\"version\": 3"));
     }
 
     #[test]

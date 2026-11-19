@@ -15,10 +15,11 @@ use crate::tree_view::{TreeEvent, TreeView};
 use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::tree::{HelperPool, Root};
-use std::collections::HashMap;
+use agm_core::state::WindowState;
+use std::collections::{HashMap, HashSet};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const BAR_BG: u32 = 0x141414;
 const TAB_BG: u32 = 0x1d1d1d;
@@ -75,6 +76,13 @@ pub struct WorkspaceView {
     /// Árboles de archivos por sesión (clave única por pestaña); se crean al mostrar la pestaña y se podan al cerrarla.
     trees: HashMap<String, Entity<TreeView>>,
     tree_visible: bool,
+    /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
+    win: Option<WindowState>,
+    /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
+    save_gen: u64,
+    /// Sesiones de paneles cerrados cuyo `kill-session` sigue en vuelo: no se reutiliza su nombre hasta que acabe
+    /// (QA 09 obs. 3).
+    closing: Arc<Mutex<HashSet<String>>>,
 }
 
 #[derive(Clone)]
@@ -86,21 +94,73 @@ impl Render for DragGhost {
     }
 }
 
+/// Título de la pestaña: el nombre del proyecto (nunca el sufijo de la sesión: al cerrar el panel 0 la sesión de la
+/// pestaña pasa a ser la de otro panel y el título no debe cambiar; QA 09 obs. 2).
 fn title(t: &Tab) -> String {
-    match model::parse_session(&t.session) {
-        Some((_, n)) if n > 0 => format!("{} #{n}", t.project),
-        _ => t.project.clone(),
-    }
+    t.project.clone()
 }
 
 impl WorkspaceView {
     pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let ws = std::mem::take(&mut cfg.ws);
-        let views = ws.tabs.iter().map(|t| TabPanes::new(cx.new(|cx| TermView::new((cfg.make_term)(t), window, cx)), &t.session, &t.cmd)).collect();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible: true }
+        let mut ws = std::mem::take(&mut cfg.ws);
+        // Story 10: cada pestaña recupera sus paneles y divisiones (las vistas se crean ya, pero ninguna PTY hasta `go_live`).
+        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, |pt| cx.new(|cx| TermView::new((cfg.make_term)(pt), window, cx)))).collect();
+        for t in ws.tabs.iter_mut() {
+            t.layout = None; // el layout vivo es el de `views`
+        }
+        let tree_visible = !ws.tree_hidden;
+        let win = Some(win_state(window));
+        // Al cerrar la ventana se guarda el estado (además del guardado en cada cambio).
+        let me = cx.weak_entity();
+        window.on_window_should_close(cx, move |_w, cx| {
+            let _ = me.update(cx, |this, _| this.save_now());
+            true
+        });
+        // Mover/redimensionar la ventana: guardado con retardo.
+        cx.observe_window_bounds(window, |this, window, cx| {
+            let w = win_state(window);
+            if this.win != Some(w) {
+                this.win = Some(w);
+                this.save_soon(cx);
+            }
+        })
+        .detach();
+        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, win, save_gen: 0, closing: Arc::new(Mutex::new(HashSet::new())) }
     }
 
-    /// Tras el primer frame: arranca solo la pestaña activa (las demás, al activarse: arranque y reposo baratos).
+    /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
+    fn snapshot(&self) -> Workspace {
+        let mut ws = self.ws.clone();
+        for (t, tp) in ws.tabs.iter_mut().zip(&self.views) {
+            t.layout = Some(tp.export());
+        }
+        ws.tree_hidden = !self.tree_visible;
+        ws.window = self.win;
+        ws
+    }
+
+    /// Guarda ya (cambio estructural o cierre de la ventana). Invalida cualquier guardado con retardo pendiente.
+    fn save_now(&mut self) {
+        self.save_gen += 1;
+        (self.cfg.persist)(&self.snapshot());
+    }
+
+    /// Guarda dentro de unos instantes (debounce): arrastres de separador, foco, mover/redimensionar la ventana.
+    fn save_soon(&mut self, cx: &mut Context<Self>) {
+        self.save_gen += 1;
+        let gen = self.save_gen;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            let _ = this.update(cx, |this, _| {
+                if this.save_gen == gen {
+                    this.save_now();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Tras el primer frame: arranca los paneles, primero los de la pestaña activa (story 10: restauración).
     pub fn go_live(&mut self, cx: &mut Context<Self>) {
         self.live = true;
         self.ensure_started(cx);
@@ -112,11 +172,18 @@ impl WorkspaceView {
         if !self.live {
             return;
         }
-        // Todos los paneles de la pestaña activa (las pestañas inactivas no abren nada hasta activarse).
-        if let Some(tp) = self.views.get_mut(self.ws.active) {
-            for p in tp.panes.values_mut().filter(|p| !p.started) {
-                p.started = true;
-                p.view.update(cx, |t, cx| t.start(cx));
+        // Los paneles de la pestaña activa primero y luego los de las demás: así los 10 paneles de una restauración
+        // tienen contenido sin esperar a activar cada pestaña (NFR-7). Un panel de una pestaña nueva arranca al crearse.
+        let order = std::iter::once(self.ws.active).chain((0..self.views.len()).filter(|i| *i != self.ws.active));
+        for i in order {
+            let Some(tp) = self.views.get_mut(i) else { continue };
+            let mut ids = tp.layout.panes();
+            ids.sort_unstable();
+            for id in ids {
+                if let Some(p) = tp.panes.get_mut(&id).filter(|p| !p.started) {
+                    p.started = true;
+                    p.view.update(cx, |t, cx| t.start(cx));
+                }
             }
         }
     }
@@ -154,7 +221,7 @@ impl WorkspaceView {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
-        (self.cfg.persist)(&self.ws);
+        self.save_now();
         self.ensure_started(cx);
         self.focus_pending = true;
         cx.notify();
@@ -237,7 +304,8 @@ impl WorkspaceView {
     // ------------------------------------------------------------ paneles (story 09)
     /// Todas las sesiones en uso (pestañas y paneles): un panel nuevo no puede reutilizar ninguna.
     fn used_sessions(&self) -> Vec<String> {
-        self.views.iter().flat_map(|tp| tp.sessions()).chain(self.ws.tabs.iter().map(|t| t.session.clone())).collect()
+        let closing: Vec<String> = self.closing.lock().unwrap().iter().cloned().collect();
+        self.views.iter().flat_map(|tp| tp.sessions()).chain(self.ws.tabs.iter().map(|t| t.session.clone())).chain(closing).collect()
     }
 
     /// Divide el panel con foco: el nuevo es una sesión tmux propia `<proyecto>-<n>` en la misma carpeta, toma el foco.
@@ -294,7 +362,15 @@ impl WorkspaceView {
         (self.cfg.log)(format!("panel {id} cerrado: sesion={session} foco={focus} paneles={}", self.views[a].layout.len()));
         let kill = self.cfg.kill.clone();
         let dead = Tab { session, ..tab };
-        cx.background_executor().spawn(async move { kill(&dead) }).detach();
+        // El nombre queda reservado hasta que el `kill-session` termine: una división inmediata no lo reutiliza.
+        self.closing.lock().unwrap().insert(dead.session.clone());
+        let closing = self.closing.clone();
+        cx.background_executor()
+            .spawn(async move {
+                kill(&dead);
+                closing.lock().unwrap().remove(&dead.session);
+            })
+            .detach();
         self.notice = None;
         self.changed(cx);
     }
@@ -302,6 +378,7 @@ impl WorkspaceView {
     pub(crate) fn focus_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
         if let Some(tp) = self.views.get_mut(self.ws.active) {
             if tp.layout.focus() != id && tp.layout.set_focus(id) {
+                self.save_soon(cx);
                 cx.notify();
             }
         }
@@ -314,6 +391,7 @@ impl WorkspaceView {
         let Some(tp) = self.views.get_mut(self.ws.active) else { return false };
         let ok = tp.layout.focus_dir(dir, 1000., 1000.);
         if ok {
+            self.save_soon(cx);
             self.focus_pending = true;
             cx.notify();
         }
@@ -324,6 +402,7 @@ impl WorkspaceView {
     pub(crate) fn drag_sep(&mut self, path: &[bool], pos: f32, size: f32, cx: &mut Context<Self>) {
         if let Some(tp) = self.views.get_mut(self.ws.active) {
             if tp.layout.drag_in(path, pos, size) {
+                self.save_soon(cx);
                 cx.notify();
             }
         }
@@ -387,6 +466,7 @@ impl WorkspaceView {
                 let path: Vec<bool> = p.chars().filter(|c| *c == '0' || *c == '1').map(|c| c == '1').collect();
                 if let Some(tp) = self.views.get_mut(self.ws.active) {
                     tp.layout.set_ratio(&path, r.parse().unwrap_or(0.5), 1000., 1000.);
+                    self.save_soon(cx);
                     cx.notify();
                 }
             }
@@ -418,6 +498,7 @@ impl WorkspaceView {
 
     fn toggle_tree(&mut self, cx: &mut Context<Self>) {
         self.tree_visible = !self.tree_visible;
+        self.save_now();
         cx.notify();
     }
 
@@ -610,6 +691,16 @@ impl Render for WorkspaceView {
             .child(bar)
             .child(body)
     }
+}
+
+/// Tamaño y posición actuales de la ventana (píxeles lógicos); maximizada guarda los de restauración.
+fn win_state(w: &Window) -> WindowState {
+    let (b, maximized) = match w.window_bounds() {
+        WindowBounds::Windowed(b) => (b, false),
+        WindowBounds::Maximized(b) => (b, true),
+        WindowBounds::Fullscreen(b) => (b, false),
+    };
+    WindowState { x: f32::from(b.origin.x).round() as i32, y: f32::from(b.origin.y).round() as i32, w: f32::from(b.size.width).round().max(0.) as u32, h: f32::from(b.size.height).round().max(0.) as u32, maximized }
 }
 
 trait TabExt {

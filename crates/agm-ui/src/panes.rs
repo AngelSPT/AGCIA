@@ -4,6 +4,8 @@
 use crate::tabs::WorkspaceView;
 use crate::term_view::TermView;
 use agm_core::layout::{Axis, Layout, Node, PaneId, PaneKind, SEP};
+use agm_core::model::Tab;
+use agm_core::state::{LayoutState, PaneState};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::collections::HashMap;
@@ -30,6 +32,32 @@ impl TabPanes {
         let mut panes = HashMap::new();
         panes.insert(0, Pane { view, started: false, session: session.to_string(), kind: kind_of(cmd) });
         TabPanes { layout: Layout::new(), panes }
+    }
+
+    /// Reconstruye los paneles de una pestaña desde su layout guardado (ya validado por `Workspace::from_state_checked`);
+    /// sin layout, o si `Layout::import` lo rechaza, un único panel con la sesión de la pestaña.
+    pub fn restore(tab: &Tab, mut make: impl FnMut(&Tab) -> Entity<TermView>) -> TabPanes {
+        if let Some((l, layout)) = tab.layout.as_ref().and_then(|l| Layout::import(l).map(|x| (l, x))) {
+            let mut panes = HashMap::new();
+            for p in &l.panes {
+                let kind = if p.kind == "bash" { PaneKind::Bash } else { PaneKind::Claude };
+                let pane_tab = Tab { session: p.session.clone(), cmd: cmd_for(kind, &tab.cmd), layout: None, file: None, ..tab.clone() };
+                panes.insert(p.id, Pane { view: make(&pane_tab), started: false, session: p.session.clone(), kind });
+            }
+            return TabPanes { layout, panes };
+        }
+        TabPanes::new(make(tab), &tab.session, &tab.cmd)
+    }
+
+    /// Layout para `state.json`: árbol, tamaños, foco y, por panel, sesión y tipo.
+    pub fn export(&self) -> LayoutState {
+        let panes = self
+            .layout
+            .panes()
+            .into_iter()
+            .filter_map(|id| self.panes.get(&id).map(|p| PaneState { id, session: p.session.clone(), kind: if p.kind == PaneKind::Bash { "bash" } else { "claude" }.into() }))
+            .collect();
+        self.layout.export(panes)
     }
 
     pub fn sessions(&self) -> Vec<String> {

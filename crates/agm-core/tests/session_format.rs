@@ -82,7 +82,7 @@ fn check(b: &Base, name: &str, how: &str, plan: impl Fn(&str) -> agm_core::model
 fn state_json_hostil() {
     let b = Base::new("s");
     for n in hostiles(&b) {
-        let st = State { version: state::SCHEMA_VERSION, socket: b.sock.clone(), active: 0, term: None, tabs: vec![TabState { project: "proy".into(), cwd: "/tmp".into(), origin: "/tmp".into(), session: n.clone(), cmd: "bash".into() }] };
+        let st = State { version: state::SCHEMA_VERSION, socket: b.sock.clone(), active: 0, tabs: vec![TabState { project: "proy".into(), cwd: "/tmp".into(), origin: "/tmp".into(), session: n.clone(), cmd: "bash".into(), ..Default::default() }], ..Default::default() };
         // por el fichero real
         std::fs::write(state::state_path(&b.win), serde_json::to_vec(&st).unwrap()).unwrap();
         let loaded = state::load(&b.win);
@@ -122,7 +122,7 @@ fn tmux_argv_escapa_formatos() {
 #[test]
 fn nombre_valido_se_conserva() {
     let b = Base::new("v");
-    let st = State { version: state::SCHEMA_VERSION, socket: b.sock.clone(), active: 0, term: None, tabs: vec![TabState { project: "proy".into(), cwd: "/tmp".into(), origin: "/tmp".into(), session: "mi_Sesion-3".into(), cmd: "bash".into() }] };
+    let st = State { version: state::SCHEMA_VERSION, socket: b.sock.clone(), active: 0, tabs: vec![TabState { project: "proy".into(), cwd: "/tmp".into(), origin: "/tmp".into(), session: "mi_Sesion-3".into(), cmd: "bash".into(), ..Default::default() }], ..Default::default() };
     let l = plan_launch(&Cli::default(), &st, &state::Config::default(), true);
     assert_eq!(l.ws.tabs[0].session, "mi_Sesion-3");
     assert!(l.warnings.is_empty());

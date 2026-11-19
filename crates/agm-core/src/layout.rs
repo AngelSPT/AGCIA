@@ -1,6 +1,7 @@
 //! Árbol de divisiones de los paneles de una pestaña (story 09, FR-7). Sin UI ni procesos: solo geometría y
 //! reglas (dividir, cerrar con reparto del espacio y foco al vecino, mover separadores, foco direccional).
-//! El layout vive en memoria: su persistencia es la story 10.
+//! Persistencia (story 10): `export`/`import` convierten de/a `state::NodeState` (`import` valida todo).
+use crate::state::{LayoutState, NodeState, PaneState};
 
 pub type PaneId = u32;
 
@@ -73,6 +74,62 @@ impl Layout {
     /// Un único panel (id 0) con el foco.
     pub fn new() -> Layout {
         Layout { root: Node::Leaf(0), focus: 0, next: 1 }
+    }
+
+    /// Árbol, foco y contador de ids para `state.json`; `panes` lo aporta quien conoce sesiones y tipos.
+    pub fn export(&self, panes: Vec<PaneState>) -> LayoutState {
+        fn go(n: &Node) -> NodeState {
+            match n {
+                Node::Leaf(id) => NodeState::Leaf { id: *id },
+                Node::Split { axis, ratio, a, b } => NodeState::Split {
+                    axis: if *axis == Axis::Horizontal { "h" } else { "v" }.into(),
+                    ratio: (ratio.clamp(0., 1.) as f64 * 1_000_000.).round() as u32,
+                    a: Box::new(go(a)),
+                    b: Box::new(go(b)),
+                },
+            }
+        }
+        LayoutState { root: go(&self.root), focus: self.focus, next: self.next, panes }
+    }
+
+    /// Reconstruye el layout de un `state.json`. `None` si es incoherente: eje desconocido, ids repetidos, más de
+    /// `MAX_PANES` paneles o profundidad absurda, o hojas que no coinciden con `panes`. Un foco que no existe pasa
+    /// al primer panel; `next` se sube por encima de todos los ids.
+    pub fn import(l: &LayoutState) -> Option<Layout> {
+        const MAX_PANES: usize = 64;
+        fn go(n: &NodeState, depth: usize, ids: &mut Vec<PaneId>) -> Option<Node> {
+            if depth > MAX_PANES || ids.len() > MAX_PANES {
+                return None;
+            }
+            match n {
+                NodeState::Leaf { id } => {
+                    ids.push(*id);
+                    Some(Node::Leaf(*id))
+                }
+                NodeState::Split { axis, ratio, a, b } => {
+                    let axis = match axis.as_str() {
+                        "h" => Axis::Horizontal,
+                        "v" => Axis::Vertical,
+                        _ => return None,
+                    };
+                    let ratio = (*ratio).min(1_000_000) as f32 / 1_000_000.;
+                    Some(Node::Split { axis, ratio, a: Box::new(go(a, depth + 1, ids)?), b: Box::new(go(b, depth + 1, ids)?) })
+                }
+            }
+        }
+        let mut ids = vec![];
+        let root = go(&l.root, 0, &mut ids)?;
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        let mut from_panes: Vec<PaneId> = l.panes.iter().map(|p| p.id).collect();
+        from_panes.sort_unstable();
+        if sorted.len() != ids.len() || sorted != from_panes {
+            return None;
+        }
+        let focus = if ids.contains(&l.focus) { l.focus } else { ids[0] };
+        let next = l.next.max(sorted.last().map_or(0, |m| m.saturating_add(1)));
+        Some(Layout { root, focus, next })
     }
 
     pub fn root(&self) -> &Node {
@@ -443,5 +500,69 @@ mod tests {
     fn celdas_por_panel() {
         assert_eq!(cells(800., 400., 4., 8., 16.), (99, 24));
         assert_eq!(cells(1., 1., 4., 8., 16.), (1, 1));
+    }
+
+    fn panes_de(l: &Layout) -> Vec<PaneState> {
+        l.panes().into_iter().map(|id| PaneState { id, session: format!("p-{id}"), kind: "claude".into() }).collect()
+    }
+
+    #[test]
+    fn export_import_ida_y_vuelta() {
+        let mut l = Layout::new();
+        l.split(Axis::Horizontal);
+        l.split(Axis::Vertical);
+        l.set_focus(1);
+        l.split(Axis::Vertical);
+        l.drag_in(&[], 333.0, 1000.);
+        l.close(2);
+        let ex = l.export(panes_de(&l));
+        let back = Layout::import(&ex).expect("importa");
+        assert_eq!(back.export(panes_de(&back)), ex);
+        assert_eq!((back.focus(), back.panes(), back.len()), (l.focus(), l.panes(), l.len()));
+        // los tamaños sobreviven (a 1e-6) y los ids no se reutilizan
+        let (r1, _) = l.rects(1000., 800.);
+        let (r2, _) = back.rects(1000., 800.);
+        for ((i1, a), (i2, b)) in r1.iter().zip(&r2) {
+            assert!(i1 == i2 && (a.w - b.w).abs() < 0.01 && (a.h - b.h).abs() < 0.01);
+        }
+        let mut back = back;
+        assert_eq!(back.split(Axis::Horizontal), l.export(vec![]).next);
+    }
+
+    #[test]
+    fn import_rechaza_incoherencias() {
+        let mut l = Layout::new();
+        l.split(Axis::Horizontal);
+        let ok = l.export(panes_de(&l));
+        assert!(Layout::import(&ok).is_some());
+        // ids repetidos
+        let dup = LayoutState { root: NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(NodeState::Leaf { id: 0 }), b: Box::new(NodeState::Leaf { id: 0 }) }, ..ok.clone() };
+        assert!(Layout::import(&dup).is_none());
+        // eje desconocido
+        let mut bad = ok.clone();
+        if let NodeState::Split { axis, .. } = &mut bad.root {
+            *axis = "x".into();
+        }
+        assert!(Layout::import(&bad).is_none());
+        // hojas y paneles no coinciden
+        let mut bad = ok.clone();
+        bad.panes.pop();
+        assert!(Layout::import(&bad).is_none());
+        // foco inexistente -> primer panel; next se sube por encima de los ids
+        let mut odd = ok.clone();
+        odd.focus = 99;
+        odd.next = 0;
+        let im = Layout::import(&odd).unwrap();
+        assert_eq!(im.focus(), 0);
+        let mut im = im;
+        assert_eq!(im.split(Axis::Vertical), 2);
+        // profundidad absurda: no desborda la pila
+        let mut deep = NodeState::Leaf { id: 0 };
+        for i in 1..5000u32 {
+            deep = NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(deep), b: Box::new(NodeState::Leaf { id: i }) };
+        }
+        let st = LayoutState { root: deep, focus: 0, next: 5000, panes: vec![] };
+        assert!(Layout::import(&st).is_none());
+        std::mem::forget(st); // soltar 5000 niveles recursivamente es innecesario aquí
     }
 }
