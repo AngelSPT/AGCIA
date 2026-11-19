@@ -18,7 +18,7 @@
 | 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | completada | ad09f85; QA 1.ª (docs/qa/05.md). Latencia app p50 11 ms = marginal (riesgo); mojibake con VK_PACKET → revisar en 06 |
 | 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | completada | b2469e2; QA 1.ª (docs/qa/06.md): NFR-5 p99 ≤ 10,8 ms, idle 0,009 %. Para la 15: `--remote-file` tras flag de bench, harness por PID |
 | 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | completada | 80aba3f; QA 1.ª (docs/qa/07.md). Overflow u8 DIM en term_view.rs pasado a la 06 |
-| 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | en-progreso | 569d92e; QA rechazo 1 (colisión de sesión entre carpetas homónimas, nombre no ASCII, foco sin pestañas, última pestaña no persistida); Dev corrigiendo |
+| 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | en-progreso | 569d92e + fce7a80; QA rechazo 2 (inyección de comandos vía nombre de carpeta en wsl.exe; espacios en test -d). Dev corrigiendo (reintentar hasta aprobar, instrucción del usuario) |
 | 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | pendiente | |
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | pendiente | |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
@@ -58,7 +58,7 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 2 (12×1, 08×1)
+- Stories rechazadas por QA: 3 (12×1, 08×2)
 - Notas de consumo de cuota: —
 
 ## Última sesión
