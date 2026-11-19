@@ -53,6 +53,32 @@ fn find_tmux_conf() -> Option<String> {
     None
 }
 
+/// Resuelve la configuración del terminal y guarda `state.json` (best-effort: un fallo solo se registra).
+fn resolve_term(cmd: Option<String>, cwd: Option<String>, socket: Option<String>, session: Option<String>, no_term: bool) -> (String, String, String, String) {
+    use agm_core::state;
+    let dir = state::state_dir();
+    let (cfg, loaded) = match &dir {
+        Some(d) => (state::load_config(d), Some(state::load(d))),
+        None => (state::Config::default(), None),
+    };
+    if let Some(b) = loaded.as_ref().and_then(|l| l.bad_copy.as_ref()) {
+        log!("state.json ilegible: copia en {}; se arranca con estado vacío", b.display());
+    }
+    let saved = loaded.as_ref().and_then(|l| l.state.term.clone()).unwrap_or_default();
+    let pick = |cli: Option<String>, st: &str, cf: Option<String>, def: &str| -> String {
+        cli.or_else(|| Some(st.to_string()).filter(|v| !v.is_empty())).or(cf).unwrap_or_else(|| def.to_string())
+    };
+    let r = (pick(cmd, &saved.cmd, cfg.cmd, "claude"), pick(cwd, &saved.cwd, cfg.cwd, ""), pick(socket, &saved.socket, cfg.socket, "agm"), pick(session, &saved.session, cfg.session, "agm-0"));
+    log!("estado: dir={dir:?} restaurado={} sesion={} socket={}", !saved.session.is_empty(), r.3, r.2);
+    if let (Some(d), false) = (&dir, no_term) {
+        let st = state::State { term: Some(state::TermState { socket: r.2.clone(), session: r.3.clone(), cwd: r.1.clone(), cmd: r.0.clone() }), ..Default::default() };
+        if let Err(e) = state::save(d, &st) {
+            log!("no se pudo guardar state.json: {e}");
+        }
+    }
+    r
+}
+
 fn pct(v: &[f64], p: f64) -> f64 {
     if v.is_empty() {
         return f64::NAN;
@@ -72,16 +98,16 @@ fn main() {
     let t_main = Instant::now();
     logging::init();
     let mut ready_file: Option<PathBuf> = None;
-    let (mut cmd, mut cwd, mut socket, mut session) = ("claude".to_string(), String::new(), "agm".to_string(), "agm-0".to_string());
+    let (mut cmd, mut cwd, mut socket, mut session) = (None::<String>, None::<String>, None::<String>, None::<String>);
     let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) = (false, false, None::<String>, 200usize, None::<PathBuf>);
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
             "--ready-file" => ready_file = it.next().map(PathBuf::from),
-            "--cmd" => cmd = it.next().unwrap_or(cmd),
-            "--cwd" => cwd = it.next().unwrap_or(cwd),
-            "--socket" => socket = it.next().unwrap_or(socket),
-            "--session" => session = it.next().unwrap_or(session),
+            "--cmd" => cmd = it.next().or(cmd),
+            "--cwd" => cwd = it.next().or(cwd),
+            "--socket" => socket = it.next().or(socket),
+            "--session" => session = it.next().or(session),
             "--no-tmux" => no_tmux = true,
             "--no-term" => no_term = true,
             "--bench" => bench = it.next(),
@@ -90,6 +116,8 @@ fn main() {
             _ => {}
         }
     }
+    // Story 07: precedencia CLI > state.json > config.toml > defecto. La sesión tmux guardada se reengancha con `new -A`.
+    let (cmd, cwd, socket, session) = resolve_term(cmd, cwd, socket, session, no_term);
     let stats = std::env::var("AGM_STATS").map(|v| v == "1").unwrap_or(false) || ready_file.is_some();
     // Desfase CreateProcess -> main(): ahora - tiempo de proceso - tiempo desde main.
     let cp_to_main = since_process_creation_ms() - t_main.elapsed().as_secs_f64() * 1000.;

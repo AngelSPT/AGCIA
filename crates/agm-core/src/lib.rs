@@ -2,6 +2,7 @@
 pub mod helper_client;
 pub mod pty;
 pub mod session;
+pub mod state;
 pub mod term;
 #[cfg(windows)]
 pub mod conpty;

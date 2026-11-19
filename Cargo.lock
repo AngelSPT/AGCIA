@@ -92,6 +92,9 @@ version = "0.1.0"
 dependencies = [
  "agm-proto",
  "alacritty_terminal",
+ "serde",
+ "serde_json",
+ "toml 1.2.1+spec-1.1.0",
  "windows 0.61.3",
 ]
 
