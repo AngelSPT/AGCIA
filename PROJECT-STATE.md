@@ -23,7 +23,7 @@
 | 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | en-progreso | |
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
-| 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | en-progreso | 2d7ef79 + 956aede (crate agm-tree); QA ronda 2 en curso |
+| 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | pendiente | |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
 
@@ -65,4 +65,4 @@
 
 - Fecha: 2026-11-19
 - Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
-- Siguiente paso: 01–09 y 12 completadas. En curso 10 y QA 13 ronda 2; luego 10, 11, 14, 15. Pendientes para la 15: repetir arranque con 3 pestañas con la máquina en reposo (QA 13 midió 585–622 ms con carga), ganchos de test (AGM_TEST_SCRIPT, --remote-file) tras feature test-hooks, ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
+- Siguiente paso: 01–09, 12 y 13 completadas. En curso 10; luego 11 y 14 (en paralelo), 15. Pendientes para la 15: cargo deny advisories falla por deps de gpui (rustybuzz, ttf-parser, zvariant, chrono) desde la línea base; test conpty_wsl::resize_y_eventos intermitente con carga; CPU del árbol Windows en ráfagas sobre carpetas ignoradas (~15–19 % de un núcleo); helper_client test con return silencioso; mensaje de Hello sin mencionar install-helper.sh; repetir arranque con 3 pestañas con la máquina en reposo (QA 13 midió 585–622 ms con carga), ganchos de test (AGM_TEST_SCRIPT, --remote-file) tras feature test-hooks, ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
