@@ -13,7 +13,7 @@
 |---|-------|--------|-------|
 | 01 | workspace-crates (docs/stories/01-workspace-crates.md) | completada | 8a97499; QA aprobada a la 1.ª (docs/qa/01.md) |
 | 02 | fase-cero-tmux (docs/stories/02-fase-cero-tmux.md) | completada | b178645; QA aprobada a la 1.ª (docs/qa/02.md). Pendiente usuario: checklist PRD §4 en WT |
-| 03 | ventana-primer-frame (docs/stories/03-ventana-primer-frame.md) | en-progreso | |
+| 03 | ventana-primer-frame (docs/stories/03-ventana-primer-frame.md) | en-progreso | aa7d57e: arranque 375 ms (meta <300) e idle 1,2–1,45 % (meta <1 %) con máquina cargada; pasada de optimización en curso (parche VSyncProvider vendorizado por S21 + desglose de arranque) antes de QA |
 | 04 | core-ptyio-conpty (docs/stories/04-core-ptyio-conpty.md) | completada | 329f21c; QA aprobada a la 1.ª (docs/qa/04.md; 6 observaciones no bloqueantes para la 05) |
 | 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | pendiente | |
 | 06 | compat-tui-rendimiento-terminal (docs/stories/06-compat-tui-rendimiento-terminal.md) | pendiente | |
