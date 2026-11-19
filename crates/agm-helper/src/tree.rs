@@ -1,5 +1,5 @@
 //! ListTree: recorrido con `ignore` (respeta .gitignore, excluye `.git`), orden por nombre, DFS.
-use crate::{send, Out};
+use crate::{send, send_error, Out};
 use agm_proto::*;
 
 pub fn walker(path: &str, hidden: bool) -> ignore::Walk {
@@ -28,6 +28,9 @@ pub fn walk_tree(path: &str, hidden: bool, mut f: impl FnMut(u16, bool, &str)) -
 }
 
 pub fn list_tree(out: &Out, id: u32, req: ListTreeReq) {
+    if !std::path::Path::new(&req.path).is_dir() {
+        return send_error(out, id, format!("ruta inexistente o no es un directorio: {}", req.path));
+    }
     let t0 = std::time::Instant::now();
     let batch = req.batch.max(1) as usize;
     let mut buf = Vec::with_capacity(128 * 1024);

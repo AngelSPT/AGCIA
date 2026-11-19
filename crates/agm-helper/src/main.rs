@@ -5,10 +5,13 @@ mod watch;
 
 use agm_proto::*;
 use std::collections::HashMap;
-use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 pub type Out = Arc<Mutex<std::io::Stdout>>;
+
+pub fn send_error(out: &Out, id: u32, message: String) {
+    send(out, ERROR, id, &serde_json::to_vec(&ErrorMsg { message }).unwrap());
+}
 
 pub fn send(out: &Out, ty: u8, id: u32, payload: &[u8]) {
     let mut o = out.lock().unwrap();
@@ -32,7 +35,16 @@ fn main() {
     let mut stdin = std::io::BufReader::with_capacity(256 * 1024, std::io::stdin());
     let mut watchers: HashMap<u32, watch::Watcher> = HashMap::new();
     // Si stdin falla o se cierra (app muerta) salimos; los watchers se sueltan.
-    while let Ok(Some(f)) = Frame::read_from(&mut stdin) {
+    loop {
+        let f = match Frame::read_from(&mut stdin) {
+            Ok(Some(f)) => f,
+            // stdin cerrado: salimos ya (sin flush, que podría bloquear con stdout lleno).
+            Ok(None) => std::process::exit(0),
+            Err(e) => {
+                eprintln!("agm-helper: trama inválida o truncada: {e}");
+                std::process::exit(1);
+            }
+        };
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
@@ -46,11 +58,18 @@ fn main() {
             }
             WATCH => {
                 let Ok(req) = serde_json::from_slice::<WatchReq>(&f.payload) else { continue };
+                if !std::path::Path::new(&req.path).is_dir() {
+                    send_error(&out, f.id, format!("ruta inexistente o no es un directorio: {}", req.path));
+                    continue;
+                }
                 match watch::Watcher::start(out.clone(), f.id, &req.path) {
                     Some(w) => {
                         watchers.insert(f.id, w);
                     }
-                    None => eprintln!("agm-helper: no se pudo vigilar {}", req.path),
+                    None => {
+                        eprintln!("agm-helper: no se pudo vigilar {}", req.path);
+                        send_error(&out, f.id, format!("no se pudo vigilar {}", req.path));
+                    }
                 }
             }
             UNWATCH => {
@@ -59,5 +78,4 @@ fn main() {
             _ => {} // tipos desconocidos: descartados
         }
     }
-    let _ = std::io::stdout().flush();
 }

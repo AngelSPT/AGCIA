@@ -1,5 +1,6 @@
 //! Tramas y tipos del protocolo app<->helper v1 (compartido, sin I/O de red/ficheros).
 //! Trama: `u8 tipo | u32 LE id | u32 LE longitud | payload` (cabecera de 9 bytes).
+//! Limitación v1: los nombres no UTF-8 se transmiten con `to_string_lossy` (U+FFFD).
 //! Los tipos desconocidos se descartan (`Msg::Unknown`), nunca son error.
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
@@ -18,6 +19,8 @@ pub const TREE_BATCH: u8 = 0x84;
 pub const TREE_DONE: u8 = 0x85;
 pub const FS_EVENT: u8 = 0x86;
 pub const HELLO_OK: u8 = 0x87;
+/// Error de una petición (mismo id que la petición): ruta inexistente, no vigilable, etc.
+pub const ERROR: u8 = 0x8F;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -103,6 +106,11 @@ pub struct FsEvent {
     pub paths: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ErrorMsg {
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeEntry {
     pub is_dir: bool,
@@ -146,6 +154,8 @@ pub enum Msg {
     TreeBatch { id: u32, entries: Vec<TreeEntry> },
     TreeDone { id: u32, done: TreeDone },
     FsEvent { id: u32, event: FsEvent },
+    /// El helper rechazó la petición `id`.
+    Error { id: u32, message: String },
     /// Tipo desconocido o payload inválido: se descarta.
     Unknown { ty: u8 },
 }
@@ -158,6 +168,7 @@ impl Msg {
             TREE_BATCH => Msg::TreeBatch { id: f.id, entries: decode_entries(&f.payload) },
             TREE_DONE => serde_json::from_slice(&f.payload).map_or(bad, |done| Msg::TreeDone { id: f.id, done }),
             FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
+            ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message }),
             _ => bad,
         }
     }

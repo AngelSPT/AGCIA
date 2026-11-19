@@ -152,3 +152,131 @@ fn watch_evento_menor_1s_y_solo_dirs_no_ignorados() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(h.inotify_watches(), 4);
 }
+
+impl H {
+    fn wait_event(&self, pred: impl Fn(&FsEvent) -> bool, ms: u64) -> bool {
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(ms) {
+            if let Ok(fr) = self.rx.recv_timeout(Duration::from_millis(50)) {
+                if let Msg::FsEvent { event, .. } = Msg::from_frame(&fr) {
+                    if pred(&event) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+#[test]
+fn dir_nuevo_ignorado_no_se_vigila_ni_emite() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::create_dir_all(p.join("src")).unwrap();
+    std::fs::write(p.join(".gitignore"), "target/\nnode_modules/\n").unwrap();
+    std::fs::write(p.join("src/.gitignore"), "gen/\n").unwrap();
+    let mut h = spawn();
+    h.send(Frame::json(WATCH, 5, &WatchReq { path: p.to_str().unwrap().into() }));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(h.inotify_watches(), 2); // raíz + src
+    std::fs::create_dir_all(p.join("target/x")).unwrap();
+    std::fs::create_dir_all(p.join("node_modules/a/b")).unwrap();
+    std::fs::create_dir_all(p.join("src/gen/z")).unwrap(); // ignorado por .gitignore anidado
+    std::fs::write(p.join("target/x/f"), "x").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(h.inotify_watches(), 2, "dirs ignorados nuevos no deben vigilarse");
+    // Ningún evento debe mencionar rutas ignoradas; uno no ignorado sí llega.
+    std::fs::write(p.join("src/ok.rs"), "x").unwrap();
+    let mut bad = false;
+    let mut got = false;
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(1) && !got {
+        if let Ok(fr) = h.rx.recv_timeout(Duration::from_millis(50)) {
+            if let Msg::FsEvent { event, .. } = Msg::from_frame(&fr) {
+                for q in &event.paths {
+                    if q.contains("/target") || q.contains("/node_modules") || q.contains("/gen") {
+                        bad = true;
+                    }
+                    if q.ends_with("ok.rs") {
+                        got = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(!bad, "evento de ruta ignorada");
+    assert!(got);
+}
+
+#[test]
+fn dir_nuevo_se_reescanea_y_emite_lo_ya_creado() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::create_dir_all(p.join("src")).unwrap();
+    let mut h = spawn();
+    h.send(Frame::json(WATCH, 5, &WatchReq { path: p.to_str().unwrap().into() }));
+    std::thread::sleep(Duration::from_millis(300));
+    // mkdir -p + fichero inmediato: el fichero puede crearse antes de registrar el watch.
+    std::fs::create_dir_all(p.join("src/n1/n2")).unwrap();
+    std::fs::write(p.join("src/n1/n2/rapido.txt"), "x").unwrap();
+    assert!(h.wait_event(|e| e.paths.iter().any(|q| q.ends_with("rapido.txt")), 2000), "se perdió el fichero");
+}
+
+#[test]
+fn ruta_inexistente_devuelve_error() {
+    let mut h = spawn();
+    h.send(Frame::json(WATCH, 3, &WatchReq { path: "/no/existe/agm".into() }));
+    h.send(Frame::json(LIST_TREE, 4, &ListTreeReq { path: "/no/existe/agm".into(), hidden: true, batch: 10 }));
+    let mut ids = vec![];
+    while ids.len() < 2 {
+        match Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(5)).unwrap()) {
+            Msg::Error { id, .. } => ids.push(id),
+            m => panic!("{m:?}"),
+        }
+    }
+    ids.sort();
+    assert_eq!(ids, vec![3, 4]);
+}
+
+#[test]
+fn trama_invalida_sale_con_error() {
+    use std::io::Write;
+    let mut h = spawn();
+    // len 0xFFFFFFFF > MAX_PAYLOAD
+    h.w.write_all(&[0x05, 1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]).unwrap();
+    h.w.flush().unwrap();
+    let t0 = Instant::now();
+    loop {
+        if let Some(st) = h.child.try_wait().unwrap() {
+            assert_eq!(st.code(), Some(1));
+            break;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(5), "el helper no salió");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn sale_al_cerrar_stdin_con_stdout_lleno() {
+    let d = tempfile::tempdir().unwrap();
+    for i in 0..30000 {
+        std::fs::write(d.path().join(format!("fichero_con_nombre_largo_{i:06}.txt")), "").unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agm-helper")).arg("--stdio").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut w = child.stdin.take().unwrap();
+    Frame::json(LIST_TREE, 1, &ListTreeReq { path: d.path().to_str().unwrap().into(), hidden: true, batch: 100 }).write_to(&mut w).unwrap();
+    std::thread::sleep(Duration::from_millis(500)); // nadie lee stdout: el pipe se llena
+    drop(w);
+    let t0 = Instant::now();
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if t0.elapsed() > Duration::from_secs(5) {
+            let _ = child.kill();
+            panic!("el helper no salió al cerrar stdin");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

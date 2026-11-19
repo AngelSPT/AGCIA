@@ -1,9 +1,12 @@
 //! Cliente del helper (protocolo v1): handshake `Hello`, `ListTree` y `Watch`.
-//! Genérico sobre Read/Write; `spawn_wsl` lo lanza con `wsl.exe -d <distro> -- agm-helper --stdio`.
+//! Genérico sobre Read/Write; `spawn_wsl` lo lanza con `wsl.exe -d <distro> -- bash -c 'exec ~/.local/bin/agm-helper --stdio'`.
 use agm_proto::*;
 use std::io::{self, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
+
+/// Comando que ejecuta bash dentro de WSL (la tilde la expande bash, sin comillas que escapar).
+pub const WSL_HELPER_CMD: &str = "exec ~/.local/bin/agm-helper --stdio";
 
 #[derive(Debug)]
 pub enum HelperError {
@@ -35,7 +38,7 @@ pub struct HelperClient<W: Write> {
     w: W,
     pub helper_version: String,
     next_id: u32,
-    /// Mensajes del helper (TreeBatch/TreeDone/FsEvent); los tipos desconocidos ya están descartados.
+    /// Mensajes del helper (TreeBatch/TreeDone/FsEvent/Error); los tipos desconocidos ya están descartados.
     pub rx: Receiver<Msg>,
     child: Option<Child>,
 }
@@ -95,13 +98,15 @@ impl<W: Write> HelperClient<W> {
 }
 
 impl HelperClient<std::process::ChildStdin> {
-    /// Lanza `wsl.exe [-d distro] -- agm-helper --stdio` (A4: un helper por distro y sesión).
+    /// Lanza `wsl.exe [-d distro] -- bash -c 'exec ~/.local/bin/agm-helper --stdio'` (A4: un helper
+    /// por distro y sesión). Se invoca por ruta: `~/.local/bin` no está en el PATH de un
+    /// `wsl.exe --` no interactivo (con `agm-helper` a secas falla con `execvpe`).
     pub fn spawn_wsl(distro: Option<&str>, app: &str) -> Result<Self, HelperError> {
         let mut args: Vec<&str> = vec![];
         if let Some(d) = distro {
             args.extend(["-d", d]);
         }
-        args.extend(["--", "agm-helper", "--stdio"]);
+        args.extend(["--", "bash", "-c", WSL_HELPER_CMD]);
         Self::spawn_with("wsl.exe", &args, app)
     }
     /// Lanza un programa arbitrario que hable el protocolo por stdio (tests, otros transportes).
@@ -148,6 +153,11 @@ mod tests {
             Err(e) => panic!("{e}"),
             Ok(_) => panic!("debió rechazar el helper"),
         }
+    }
+
+    #[test]
+    fn spawn_wsl_invoca_por_ruta() {
+        assert_eq!(WSL_HELPER_CMD, "exec ~/.local/bin/agm-helper --stdio");
     }
 
     #[test]
