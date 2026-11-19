@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** spike de rendimiento — reanudado (2026-11-18)
+**Feature activa:** spike de rendimiento — completado (2026-11-18); decisión en docs/spike-decision.md
 **Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -28,6 +28,7 @@
 - S6 (PM): Fase cero (tmux + tmux.conf) es independiente de la app y base de persistencia del MVP.
 - S7 (PM): coste/tokens por sesión es "mejor esfuerzo" (depende de la status line); edición ligera llega en v1, el MVP es visor.
 - S8 (PM, corregido por orquestador): hooks globales de usuario ⇒ el panel ve y responde permisos de cualquier sesión claude en WSL, incl. las de `agf` (mapeo por cwd); se añade NFR-7 (restauración <2 s con 10 paneles).
+- S13 (Architect, spike): stack = Rust + GPUI (gpui-pre fijado) + alacritty_terminal con núcleo sin UI (regla (i) del brief §5; Tauri falla NFR-1 con 838 ms). Terminales por ruta (a) ConPTY + tmux en el MVP; la ruta (b) no gana por latencia (+2 %, n=600), FR-18 queda en v2 (adelantable por NFR-1); el helper en WSL entra en v1 para árbol/inotify (≈200× más rápido que UNC). Gate: teclas muertas del español (`InputHandler`) y parpadeo en vivo, verificación manual pendiente; si GPUI no las soporta, regla (ii) y preguntar al usuario. Riesgos: CPU en reposo (0,75–0,90 %, hilo vsync, n=1), NFR-1 marginal, licencia/madurez de GPUI.
 
 ## Bloqueos
 
@@ -44,5 +45,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-18
-- Resumen: spike reanudado. Hechos los puntos 1-4 (latencia, arranque, throughput, RAM, idle, NFR-7, línea base WT) y, en esta sesión, 5 (árbol vía helper: ListTree/Watch; 19,4 ms frente a ≈ 4 s por UNC; inotify 0,66 ms), 6 (verificación visual de claude en GPUI a/b y Tauri sin defectos; alt-screen con tmux era un falso negativo del autotest, corregido; cierre limpio; CPU en reposo de GPUI = hilo de vsync del framework, 0 paints en reposo) y 7 (NOTAS.md de gpui y tauri). Detalle en docs/spike-resultados.md §2-§4. Pendiente del usuario: IME, teclas muertas y parpadeo en vivo (§2, checklist).
-- Siguiente paso: 8 (informe final y decisión según brief §5). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike.
+- Resumen: spike cerrado (punto 8). Decisión con las reglas del brief §5 en docs/spike-decision.md (enlazada desde docs/spike-resultados.md §0): GPUI + alacritty_terminal; ConPTY + tmux en el MVP; helper para árbol/eventos en v1; ruta b en v2. Ver S13. Pendiente del usuario: teclas muertas del español y parpadeo en vivo.
+- Siguiente paso: fase de arquitectura (`phase-gate.sh arquitectura`; Architect como subagente). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike.

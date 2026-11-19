@@ -1,4 +1,8 @@
-# Resultados del spike de rendimiento — PARCIAL
+# Resultados del spike de rendimiento
+
+## 0. Decisión
+
+Stack elegido: **Rust + GPUI + `alacritty_terminal`**; terminales por ConPTY + tmux en el MVP, helper en WSL para árbol/eventos desde v1 (PTYs del helper en v2). Gate previo: teclas muertas del español. Detalle, tabla de NFR y riesgos en [`spike-decision.md`](spike-decision.md).
 
 > Estado: **pausado por el usuario el 2026-11-18** (≈ día 1 del timebox de 10 días); reanudado el mismo día para arranque, throughput y latencia a/b, de nuevo para RAM, CPU en reposo, NFR-7 y la línea base de Windows Terminal, y por último para el árbol vía helper, la verificación visual de `claude`, la causa de la CPU en reposo de GPUI y las NOTAS.
 > Datos brutos: `spike/bench/results/*.json`. Método y convenciones: `spike/README.md`.
@@ -236,7 +240,7 @@ Resultado: **ningún resto, celda corrupta, parpadeo visible ni desalineación d
 5. ~~Árbol de archivos vía helper (inotify/`ignore` dentro de WSL).~~ **Hecho (2026-11-18)**: `ListTree` y `Watch` en el helper; árbol completo en 19,4 ms p50 frente a ≈ 4 s por `\\wsl.localhost`, evento inotify en 0,66 ms; ver §2.
 6. ~~Verificación visual de `claude` (restos/parpadeo) en las dos apps; investigar alt-screen con tmux.~~ **Hecho (2026-11-18)**: sin defectos visibles en GPUI a/b ni Tauri; el alt-screen con tmux era un falso negativo del autotest; cierre limpio. Pendiente solo lo manual (IME, teclas muertas, parpadeo en vivo); ver §2.
 7. ~~Arreglar `spike/bench/run-tauri.ps1`~~ **Hecho**: no tenía error de sintaxis (verificado con el parser de PowerShell) y se ejecutó entero para la latencia. **NOTAS.md de gpui y tauri escritas (2026-11-18).**
-8. Informe final y decisión con las reglas del brief §5.
+8. ~~Informe final y decisión con las reglas del brief §5.~~ **Hecho (2026-11-18)**: ver `docs/spike-decision.md` (stack GPUI; ConPTY+tmux en el MVP, helper para árbol/eventos).
 
 ## 4. Lectura provisional (no es la decisión)
 
