@@ -55,8 +55,8 @@ pub fn to_wsl(input: &str) -> Option<String> {
     Some(norm_linux(&format!("/mnt/{}{}", d.to_ascii_lowercase(), rest)))
 }
 
-/// `/mnt/c/a/b` -> `C:\a\b`; otra ruta Linux -> `\\wsl.localhost\Ubuntu\…`.
-pub fn to_windows(wsl: &str) -> String {
+/// `/mnt/c/a/b` -> `C:\a\b`; otra ruta Linux -> `\\wsl.localhost\<distro>\…`.
+pub fn to_windows(wsl: &str, distro: &str) -> String {
     let p = norm_linux(wsl);
     if let Some(r) = p.strip_prefix("/mnt/") {
         let (d, rest) = r.split_once('/').unwrap_or((r, ""));
@@ -64,7 +64,7 @@ pub fn to_windows(wsl: &str) -> String {
             return format!("{}:\\{}", d.to_ascii_uppercase(), rest.replace('/', "\\"));
         }
     }
-    format!(r"\\wsl.localhost\Ubuntu{}", p.replace('/', "\\"))
+    format!(r"\\wsl.localhost\{}{}", distro, p.replace('/', "\\"))
 }
 
 /// Quita `//`, `.` y la barra final (salvo la raíz).
@@ -73,18 +73,69 @@ fn norm_linux(p: &str) -> String {
     format!("/{}", parts.join("/"))
 }
 
-/// Nombre de proyecto: último componente de la ruta, saneado para tmux (sin `.`/`:`/espacios). Un nombre que
-/// empiece por `agf` se prefija con `p_` para no confundirse jamás con las sesiones de agf.
+/// Nombre de proyecto para mostrar: el último componente REAL de la ruta (con tildes, espacios…). Vacío = `agm`.
 pub fn project_name(cwd: &str) -> String {
     let last = cwd.rsplit('/').find(|c| !c.is_empty()).unwrap_or("");
-    let mut n: String = last.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
-    if n.is_empty() || n.chars().all(|c| c == '_') && last.is_empty() {
+    if last.is_empty() { DEFAULT_PROJECT.into() } else { last.to_string() }
+}
+
+/// Transliteración de un carácter latino con diacrítico a ASCII (`ñ` -> `n`); `None` si no la conocemos.
+fn translit(c: char) -> Option<&'static str> {
+    const T: &[(&str, &str)] = &[
+        ("àáâãäåāăą", "a"), ("çćčĉċ", "c"), ("ďđ", "d"), ("èéêëēĕėęě", "e"), ("ĝğġģ", "g"), ("ĥħ", "h"),
+        ("ìíîïĩīĭįı", "i"), ("ĵ", "j"), ("ķ", "k"), ("ĺļľŀł", "l"), ("ñńņňŉ", "n"), ("òóôõöøōŏő", "o"),
+        ("ŕŗř", "r"), ("śŝşš", "s"), ("ţťŧ", "t"), ("ùúûüũūŭůűų", "u"), ("ŵ", "w"), ("ýÿŷ", "y"), ("źżž", "z"),
+        ("ß", "ss"), ("æ", "ae"), ("œ", "oe"),
+    ];
+    let lower = c.to_lowercase().next()?;
+    T.iter().find(|(set, _)| set.contains(lower)).map(|x| x.1)
+}
+
+/// Nombre saneado para tmux (solo `[A-Za-z0-9_-]`): transliterado cuando se puede, `_` si no. Un nombre que
+/// empiece por `agf` se prefija con `p_` para no confundirse jamás con las sesiones de agf. Es con pérdida
+/// (`acción`/`accion`/`accio_n` coinciden): la identidad real sesión<->carpeta la decide `pick_session`.
+pub fn session_slug(project: &str) -> String {
+    let mut n = String::new();
+    for c in project.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+            n.push(c);
+        } else if let Some(t) = translit(c) {
+            if c.is_uppercase() { n.push_str(&t.to_uppercase()) } else { n.push_str(t) }
+        } else {
+            n.push('_');
+        }
+    }
+    if n.is_empty() {
         n = DEFAULT_PROJECT.into();
     }
     if n.to_ascii_lowercase().starts_with("agf") {
         n = format!("p_{n}");
     }
     n
+}
+
+/// Una sesión viva en tmux y la carpeta a la que pertenece (`@agm_cwd` si existe; si no, `pane_current_path`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSession {
+    pub name: String,
+    pub cwd: String,
+}
+
+/// Formato de `tmux list-sessions -F` que entiende `parse_live` (campos separados por `|`; `@agm_cwd` puede ir vacío).
+pub const LIVE_FORMAT: &str = "#{session_name}|#{@agm_cwd}|#{pane_current_path}";
+
+/// Interpreta la salida de `tmux list-sessions -F LIVE_FORMAT`. El nombre de sesión no puede contener `|`
+/// (el saneado lo impide); una ruta con `|` en `@agm_cwd` no coincidirá nunca (fallo seguro: se crea una sesión nueva).
+pub fn parse_live(out: &str) -> Vec<LiveSession> {
+    out.lines()
+        .filter_map(|l| {
+            let mut it = l.trim_end_matches('\r').splitn(3, '|');
+            let name = it.next()?.to_string();
+            let opt = it.next()?;
+            let pane = it.next()?;
+            (!name.is_empty()).then(|| LiveSession { name, cwd: norm_linux(if opt.is_empty() { pane } else { opt }) })
+        })
+        .collect()
 }
 
 /// `<proyecto>-<n>`.
@@ -108,14 +159,25 @@ pub fn managed_sessions<'a>(listed: &[&'a str]) -> Vec<&'a str> {
 }
 
 impl Workspace {
-    /// Abre (o añade) una pestaña para la carpeta `input` (ruta Windows o Linux) y la activa. La sesión es la
-    /// primera `<proyecto>-<n>` libre entre las pestañas abiertas: reabrir una carpeta cuya pestaña se cerró
-    /// reengancha la sesión que sigue viva en tmux.
-    pub fn open_folder(&mut self, input: &str, cmd: &str) -> Result<usize, String> {
+    /// Primera sesión `<slug>-<n>` que no esté en una pestaña abierta y que sea reutilizable: o no existe en tmux,
+    /// o existe y es de ESTA carpeta (misma `cwd`). Una sesión viva de otra carpeta homónima se salta.
+    pub fn pick_session(&self, slug: &str, cwd: &str, live: &[LiveSession]) -> String {
+        (0u32..)
+            .map(|n| session_name(slug, n))
+            .find(|s| {
+                !self.tabs.iter().any(|t| &t.session == s)
+                    && live.iter().find(|l| &l.name == s).is_none_or(|l| cwd.is_empty() || l.cwd == cwd)
+            })
+            .unwrap()
+    }
+
+    /// Abre (o añade) una pestaña para la carpeta `input` (ruta Windows o Linux) y la activa. `live` son las
+    /// sesiones vivas de tmux: reabrir una carpeta cuya pestaña se cerró reengancha SU sesión, nunca la de otra.
+    pub fn open_folder(&mut self, input: &str, cmd: &str, live: &[LiveSession]) -> Result<usize, String> {
         let cwd = to_wsl(input).ok_or_else(|| format!("ruta no válida: {input}"))?;
         let project = project_name(&cwd);
-        let n = (0u32..).find(|n| !self.tabs.iter().any(|t| t.session == session_name(&project, *n))).unwrap();
-        self.tabs.push(Tab { session: session_name(&project, n), project, cwd, origin: input.trim().to_string(), cmd: cmd.to_string() });
+        let session = self.pick_session(&session_slug(&project), &cwd, live);
+        self.tabs.push(Tab { session, project, cwd, origin: input.trim().to_string(), cmd: cmd.to_string() });
         self.active = self.tabs.len() - 1;
         Ok(self.active)
     }
@@ -189,7 +251,10 @@ pub struct Launch {
 /// Si la CLI trae `--cmd/--cwd/--session`, la pestaña es EFÍMERA (fuera de lo guardado: no se persiste nada
 /// en esa ejecución; observación QA 07: un valor de CLI no queda como valor guardado). El socket por CLI
 /// también es efímero.
-pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config) -> Launch {
+///
+/// `has_state`: existe un `state.json` válido. Solo sin él se crea la pestaña por defecto: con `tabs: []`
+/// guardado (el usuario cerró la última) se arranca sin pestañas.
+pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> Launch {
     let cfg_cmd = cfg.cmd.clone().unwrap_or_else(|| "claude".into());
     let ephemeral = cli.cmd.is_some() || cli.cwd.is_some() || cli.session.is_some() || cli.socket.is_some();
     if ephemeral {
@@ -197,17 +262,17 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config) -> Launch {
         let origin = cli.cwd.clone().or_else(|| cfg.cwd.clone()).unwrap_or_default();
         let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
         let project = project_name(&cwd);
-        let session = cli.session.clone().or_else(|| cfg.session.clone()).unwrap_or_else(|| session_name(&project, 0));
+        let session = cli.session.clone().or_else(|| cfg.session.clone()).unwrap_or_else(|| session_name(&session_slug(&project), 0));
         let socket = cli.socket.clone().or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
         return Launch { ws: Workspace { tabs: vec![Tab { project, cwd, origin, session, cmd: cmd.clone() }], active: 0 }, socket, cmd, persist: false };
     }
     let socket = Some(state.socket.clone()).filter(|s| !s.is_empty()).or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
     let mut ws = Workspace::from_state(state);
-    if ws.tabs.is_empty() {
+    if ws.tabs.is_empty() && !has_state {
         let origin = cfg.cwd.clone().unwrap_or_default();
         let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
         let project = project_name(&cwd);
-        let session = cfg.session.clone().unwrap_or_else(|| session_name(&project, 0));
+        let session = cfg.session.clone().unwrap_or_else(|| session_name(&session_slug(&project), 0));
         ws.tabs.push(Tab { project, cwd, origin, session, cmd: cfg_cmd.clone() });
         ws.active = 0;
     }
@@ -228,20 +293,25 @@ mod tests {
         assert_eq!(to_wsl("/home/u//p/./").as_deref(), Some("/home/u/p"));
         assert_eq!(to_wsl("relativo/x"), None);
         assert_eq!(to_wsl(r"CC:\x"), None);
-        assert_eq!(to_windows("/mnt/c/Users/a"), r"C:\Users\a");
-        assert_eq!(to_windows("/mnt/c"), r"C:\");
-        assert_eq!(to_windows("/home/u"), r"\\wsl.localhost\Ubuntu\home\u");
+        assert_eq!(to_windows("/mnt/c/Users/a", "Ubuntu"), r"C:\Users\a");
+        assert_eq!(to_windows("/mnt/c", "Ubuntu"), r"C:\");
+        assert_eq!(to_windows("/home/u", "Ubuntu"), r"\\wsl.localhost\Ubuntu\home\u");
         // ida y vuelta
-        assert_eq!(to_wsl(&to_windows("/mnt/e/x/y")).as_deref(), Some("/mnt/e/x/y"));
-        assert_eq!(to_wsl(&to_windows("/home/u/p")).as_deref(), Some("/home/u/p"));
+        assert_eq!(to_wsl(&to_windows("/mnt/e/x/y", "Ubuntu")).as_deref(), Some("/mnt/e/x/y"));
+        assert_eq!(to_wsl(&to_windows("/home/u/p", "Ubuntu")).as_deref(), Some("/home/u/p"));
     }
 
     #[test]
     fn nombres_de_proyecto_y_sesion() {
-        assert_eq!(project_name("/home/u/mi.proyecto:v2"), "mi_proyecto_v2");
+        assert_eq!(project_name("/home/u/mi.proyecto:v2"), "mi.proyecto:v2");
+        assert_eq!(project_name("/home/u/ñandú"), "ñandú");
         assert_eq!(project_name(""), "agm");
         assert_eq!(project_name("/"), "agm");
-        assert_eq!(project_name("/mnt/c/Users/a/agf-tools"), "p_agf-tools");
+        assert_eq!(session_slug("mi.proyecto:v2"), "mi_proyecto_v2");
+        assert_eq!(session_slug("ñandú"), "nandu");
+        assert_eq!(session_slug("Acción Ñu"), "Accion_Nu");
+        assert_eq!(session_slug("日本"), "__");
+        assert_eq!(session_slug("agf-tools"), "p_agf-tools");
         assert_eq!(session_name("p", 3), "p-3");
         assert_eq!(parse_session("proy-2"), Some(("proy", 2)));
         assert_eq!(parse_session("mi-proy-10"), Some(("mi-proy", 10)));
@@ -258,27 +328,27 @@ mod tests {
     #[test]
     fn tres_carpetas_dos_wsl_una_windows() {
         let mut w = Workspace::default();
-        w.open_folder("/home/u/uno", "claude").unwrap();
-        w.open_folder("/home/u/dos", "claude").unwrap();
-        w.open_folder(r"C:\Users\angel\tres", "claude").unwrap();
+        w.open_folder("/home/u/uno", "claude", &[]).unwrap();
+        w.open_folder("/home/u/dos", "claude", &[]).unwrap();
+        w.open_folder(r"C:\Users\angel\tres", "claude", &[]).unwrap();
         assert_eq!(w.tabs.len(), 3);
         assert_eq!(w.tabs.iter().map(|t| t.cwd.as_str()).collect::<Vec<_>>(), ["/home/u/uno", "/home/u/dos", "/mnt/c/Users/angel/tres"]);
         assert_eq!(w.tabs.iter().map(|t| t.session.as_str()).collect::<Vec<_>>(), ["uno-0", "dos-0", "tres-0"]);
         assert_eq!(w.tabs[2].origin, r"C:\Users\angel\tres");
         assert_eq!(w.active, 2);
-        assert!(w.open_folder("relativa", "claude").is_err());
+        assert!(w.open_folder("relativa", "claude", &[]).is_err());
     }
 
     #[test]
     fn misma_carpeta_dos_veces_y_reuso_de_sesion() {
         let mut w = Workspace::default();
-        w.open_folder("/home/u/p", "c").unwrap();
-        w.open_folder("/home/u/p", "c").unwrap();
+        w.open_folder("/home/u/p", "c", &[]).unwrap();
+        w.open_folder("/home/u/p", "c", &[]).unwrap();
         assert_eq!(w.tabs[1].session, "p-1");
         // cerrar p-0 y reabrir: reengancha p-0 (sigue viva en tmux), no p-2
         let t = w.close(0).unwrap();
         assert_eq!(t.session, "p-0");
-        w.open_folder("/home/u/p", "c").unwrap();
+        w.open_folder("/home/u/p", "c", &[]).unwrap();
         assert_eq!(w.tabs.last().unwrap().session, "p-0");
     }
 
@@ -286,7 +356,7 @@ mod tests {
     fn reordenar_y_cerrar_mantienen_la_activa() {
         let mut w = Workspace::default();
         for n in ["a", "b", "c", "d"] {
-            w.open_folder(&format!("/x/{n}"), "c").unwrap();
+            w.open_folder(&format!("/x/{n}"), "c", &[]).unwrap();
         }
         let names = |w: &Workspace| w.tabs.iter().map(|t| t.project.clone()).collect::<String>();
         w.activate(1); // b
@@ -315,9 +385,9 @@ mod tests {
     #[test]
     fn estado_ida_y_vuelta_conserva_orden_y_cwd() {
         let mut w = Workspace::default();
-        w.open_folder("/home/u/uno", "claude").unwrap();
-        w.open_folder(r"C:\w\dos", "claude").unwrap();
-        w.open_folder("/home/u/tres", "claude").unwrap();
+        w.open_folder("/home/u/uno", "claude", &[]).unwrap();
+        w.open_folder(r"C:\w\dos", "claude", &[]).unwrap();
+        w.open_folder("/home/u/tres", "claude", &[]).unwrap();
         w.move_tab(2, 0);
         w.close(1);
         let s = w.to_state("agm");
@@ -331,23 +401,75 @@ mod tests {
     fn plan_de_arranque() {
         let cfg = Config::default();
         // sin nada: una pestaña por defecto agm-0 (compatible con story 05/07)
-        let l = plan_launch(&Cli::default(), &State::default(), &cfg);
+        let l = plan_launch(&Cli::default(), &State::default(), &cfg, false);
         assert_eq!((l.ws.tabs[0].session.as_str(), l.socket.as_str(), l.persist), ("agm-0", "agm", true));
         // estado restaurado manda sobre config
         let mut w = Workspace::default();
-        w.open_folder("/home/u/p", "bash").unwrap();
+        w.open_folder("/home/u/p", "bash", &[]).unwrap();
         let st = w.to_state("sock");
         let cfg2 = Config { cwd: Some("/otra".into()), socket: Some("cfgsock".into()), ..Default::default() };
-        let l = plan_launch(&Cli::default(), &st, &cfg2);
+        let l = plan_launch(&Cli::default(), &st, &cfg2, true);
         assert_eq!((l.ws.tabs[0].cwd.as_str(), l.socket.as_str(), l.persist), ("/home/u/p", "sock", true));
         // CLI: efímera, no persiste y manda sobre estado
         let cli = Cli { session: Some("test-9".into()), cmd: Some("bash".into()), ..Default::default() };
-        let l = plan_launch(&cli, &st, &cfg2);
+        let l = plan_launch(&cli, &st, &cfg2, true);
         assert_eq!((l.ws.tabs[0].session.as_str(), l.ws.tabs[0].cmd.as_str(), l.persist), ("test-9", "bash", false));
         assert_eq!(l.socket, "cfgsock");
         // CLI con carpeta Windows
         let cli = Cli { cwd: Some(r"C:\x\y".into()), ..Default::default() };
-        let l = plan_launch(&cli, &State::default(), &cfg);
+        let l = plan_launch(&cli, &State::default(), &cfg, false);
         assert_eq!((l.ws.tabs[0].cwd.as_str(), l.ws.tabs[0].session.as_str()), ("/mnt/c/x/y", "y-0"));
+    }
+
+    fn live(l: &[(&str, &str)]) -> Vec<LiveSession> {
+        l.iter().map(|(n, c)| LiveSession { name: n.to_string(), cwd: c.to_string() }).collect()
+    }
+
+    #[test]
+    fn carpetas_homonimas_no_comparten_sesion() {
+        // Repro QA 08: a/proy -> proy-0, b/proy -> proy-1; se cierra proy-1; se reabre a/proy.
+        let mut w = Workspace::default();
+        let mut lv = Vec::new();
+        w.open_folder("/home/u/a/proy", "c", &lv).unwrap();
+        lv.push(LiveSession { name: "proy-0".into(), cwd: "/home/u/a/proy".into() });
+        w.open_folder("/home/u/b/proy", "c", &lv).unwrap();
+        lv.push(LiveSession { name: "proy-1".into(), cwd: "/home/u/b/proy".into() });
+        assert_eq!(w.tabs[1].session, "proy-1");
+        w.close(1); // proy-1 sigue viva en tmux, en b/proy
+        w.open_folder("/home/u/a/proy", "c", &lv).unwrap();
+        assert_eq!(w.tabs[1].session, "proy-2", "no debe reenganchar la sesión de b/proy");
+        // reabrir b/proy sí reengancha la suya
+        w.close(1);
+        w.open_folder("/home/u/b/proy", "c", &lv).unwrap();
+        assert_eq!(w.tabs[1].session, "proy-1");
+        // carpetas distintas cuyo nombre saneado coincide (acción / accion): sesiones distintas
+        let mut w = Workspace::default();
+        let lv = live(&[("accion-0", "/x/acción")]);
+        w.open_folder("/x/accion", "c", &lv).unwrap();
+        assert_eq!(w.tabs[0].session, "accion-1");
+        assert_eq!(w.tabs[0].project, "accion");
+        w.open_folder("/x/acción", "c", &lv).unwrap();
+        assert_eq!((w.tabs[1].project.as_str(), w.tabs[1].session.as_str()), ("acción", "accion-0"));
+    }
+
+    #[test]
+    fn parseo_de_sesiones_vivas() {
+        let out = "proy-0|/home/u/a/proy|/home/u/a/proy/src\nviejo-0||/home/u/viejo/\nraro-1|/x/a|/y/b\n";
+        assert_eq!(parse_live(out), live(&[("proy-0", "/home/u/a/proy"), ("viejo-0", "/home/u/viejo"), ("raro-1", "/x/a")]));
+    }
+
+    #[test]
+    fn cerrar_la_ultima_pestana_se_persiste() {
+        let cfg = Config::default();
+        let mut w = Workspace::default();
+        w.open_folder("/home/u/p", "claude", &[]).unwrap();
+        w.close(0);
+        let st = w.to_state("agm");
+        assert!(st.tabs.is_empty());
+        // hay state.json con tabs vacío: se arranca sin pestañas
+        let l = plan_launch(&Cli::default(), &st, &cfg, true);
+        assert!(l.ws.tabs.is_empty());
+        // sin state.json: pestaña por defecto
+        assert_eq!(plan_launch(&Cli::default(), &State::default(), &cfg, false).ws.tabs.len(), 1);
     }
 }

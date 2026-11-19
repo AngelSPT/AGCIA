@@ -6,7 +6,7 @@
 //! `Ctrl+Shift+K` cerrar y matar la sesión tmux · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 use crate::term_view::{TermConfig, TermView};
-use agm_core::model::{self, Tab, Workspace};
+use agm_core::model::{self, LiveSession, Tab, Workspace};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::sync::Arc;
@@ -31,6 +31,8 @@ pub struct WorkspaceConfig {
     pub kill: Arc<dyn Fn(&Tab)>,
     /// Valida una carpeta elegida (p.ej. que exista); `Err` = mensaje para la barra.
     pub check: Arc<dyn Fn(&str) -> Result<(), String>>,
+    /// Sesiones vivas del servidor tmux (nombre + carpeta), para no reenganchar la de otra carpeta homónima.
+    pub live: Arc<dyn Fn() -> Vec<LiveSession>>,
     pub log: Arc<dyn Fn(String)>,
 }
 
@@ -48,6 +50,11 @@ pub struct WorkspaceView {
     /// Si el primer frame ya se presentó (antes de eso no se crea ninguna ConPTY, architecture §5).
     live: bool,
     notice: Option<String>,
+    /// Foco del contenedor raíz: lo toma cuando no hay pestañas, para que `Ctrl+Shift+T` siga funcionando.
+    focus: FocusHandle,
+    /// Desplazamiento horizontal de la barra (muchas pestañas) y última pestaña activa mostrada.
+    bar_scroll: ScrollHandle,
+    shown_active: Option<usize>,
     /// Gancho de pruebas (`AGM_TEST_SCRIPT`): acciones separadas por `,` que se ejecutan una vez tras el primer
     /// frame, p.ej. `activate:1,move:1:0,close:2,kill:0,open:/tmp/x`. Permite verificar sin teclado sintético.
     script: Option<String>,
@@ -73,7 +80,7 @@ impl WorkspaceView {
     pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ws = std::mem::take(&mut cfg.ws);
         let views = ws.tabs.iter().map(|t| Entry { view: cx.new(|cx| TermView::new((cfg.make_term)(t), window, cx)), started: false }).collect();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()) }
+        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()) }
     }
 
     /// Tras el primer frame: arranca solo la pestaña activa (las demás, al activarse: arranque y reposo baratos).
@@ -108,7 +115,8 @@ impl WorkspaceView {
             cx.notify();
             return;
         }
-        match self.ws.open_folder(path, &self.cfg.cmd) {
+        let live = (self.cfg.live)();
+        match self.ws.open_folder(path, &self.cfg.cmd, &live) {
             Ok(i) => {
                 (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session));
                 let tc = (self.cfg.make_term)(&self.ws.tabs[i]);
@@ -247,9 +255,10 @@ impl WorkspaceView {
 impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.focus_pending {
-            if let Some(e) = self.views.get(self.ws.active) {
-                self.focus_pending = false;
-                e.view.read(cx).focus_handle().focus(window, cx);
+            self.focus_pending = false;
+            match self.views.get(self.ws.active) {
+                Some(e) => e.view.read(cx).focus_handle().focus(window, cx),
+                None => self.focus.focus(window, cx),
             }
         }
         if self.live {
@@ -258,7 +267,11 @@ impl Render for WorkspaceView {
             }
         }
         let active = self.ws.active;
-        let mut bar = div().flex().flex_row().items_center().h(px(32.)).w_full().flex_none().bg(rgb(BAR_BG)).gap_px().px_1();
+        if self.shown_active != Some(active) && !self.ws.tabs.is_empty() {
+            self.shown_active = Some(active);
+            self.bar_scroll.scroll_to_item(active);
+        }
+        let mut bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_center().h(px(32.)).w_full().flex_none().bg(rgb(BAR_BG)).gap_px().px_1();
         for (i, t) in self.ws.tabs.iter().enumerate() {
             let label = title(t);
             let on = i == active;
@@ -266,6 +279,7 @@ impl Render for WorkspaceView {
             bar = bar.child(
                 div()
                     .id(("tab", i))
+                    .flex_none()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -303,6 +317,7 @@ impl Render for WorkspaceView {
         bar = bar.child(
             div()
                 .id("nueva")
+                .flex_none()
                 .px_2()
                 .h(px(26.))
                 .flex()
@@ -327,6 +342,7 @@ impl Render for WorkspaceView {
             .flex()
             .flex_col()
             .bg(rgb(0x0c0c0c))
+            .track_focus(&self.focus)
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(bar)
             .child(body)

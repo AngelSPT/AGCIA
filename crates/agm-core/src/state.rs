@@ -57,6 +57,8 @@ pub struct Config {
     pub cwd: Option<String>,
     pub socket: Option<String>,
     pub session: Option<String>,
+    /// Distro de WSL (por defecto `Ubuntu`).
+    pub distro: Option<String>,
 }
 
 /// Directorio de estado/config.
@@ -82,6 +84,8 @@ pub fn state_path(dir: &Path) -> PathBuf {
 #[derive(Debug)]
 pub struct Loaded {
     pub state: State,
+    /// Había un `state.json` válido (aunque tenga `tabs` vacío): sin él es el primer arranque.
+    pub existed: bool,
     pub bad_copy: Option<PathBuf>,
 }
 
@@ -90,14 +94,14 @@ pub struct Loaded {
 pub fn load(dir: &Path) -> Loaded {
     let p = state_path(dir);
     let Ok(bytes) = std::fs::read(&p) else {
-        return Loaded { state: State::default(), bad_copy: None };
+        return Loaded { state: State::default(), existed: false, bad_copy: None };
     };
     match serde_json::from_slice::<State>(&bytes) {
-        Ok(s) if s.version <= SCHEMA_VERSION => Loaded { state: migrate(s), bad_copy: None },
+        Ok(s) if s.version <= SCHEMA_VERSION => Loaded { state: migrate(s), existed: true, bad_copy: None },
         _ => {
             let bad = free_bad_path(dir);
             let bad_copy = std::fs::rename(&p, &bad).ok().map(|_| bad);
-            Loaded { state: State::default(), bad_copy }
+            Loaded { state: State::default(), existed: false, bad_copy }
         }
     }
 }
