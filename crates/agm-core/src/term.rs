@@ -52,7 +52,18 @@ impl TermState {
     pub fn advance(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
     }
+    /// Cierra una actualización sincronizada (DEC 2026) vencida. Devuelve true si cambió la rejilla.
+    pub fn poll_sync(&mut self) -> bool {
+        if let Some(dl) = self.parser.sync_timeout().sync_timeout() {
+            if std::time::Instant::now() >= dl {
+                self.parser.stop_sync(&mut self.term);
+                return true;
+            }
+        }
+        false
+    }
     pub fn resize(&mut self, cols: u16, rows: u16) {
+        let (cols, rows) = (cols.clamp(1, 32767), rows.clamp(1, 32767));
         self.term.resize(TSize { cols: cols as usize, rows: rows as usize });
     }
     pub fn is_alt_screen(&self) -> bool {

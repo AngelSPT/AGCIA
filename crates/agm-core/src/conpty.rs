@@ -98,6 +98,8 @@ impl PtyIo for ConPty {
     }
     fn resize(&self, c: u16, r: u16) {
         if !self.hpc_closed.is_completed() {
+            // acotado a 1..=32767: el cast a i16 con 0 o >32767 daría una pseudoconsola inválida
+            let (c, r) = (c.clamp(1, 32767), r.clamp(1, 32767));
             unsafe { (self.api.resize)(self.hpc, Coord { x: c as i16, y: r as i16 }) };
         }
     }
@@ -142,9 +144,33 @@ pub fn wsl_cmdline(spec: &Spec) -> String {
     args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
 }
 
+/// Comprueba que `cwd` (ruta Linux; vacío = por defecto) existe y es un directorio en la distro.
+/// `/mnt/<unidad>/...` se resuelve en el lado Windows (rápido); el resto con `wsl.exe -- test -d`.
+pub fn validate_cwd(distro: &str, cwd: &str) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    if cwd.is_empty() {
+        return Ok(());
+    }
+    let notfound = || std::io::Error::new(std::io::ErrorKind::NotFound, format!("el directorio no existe: {cwd}"));
+    let b = cwd.as_bytes();
+    if b.len() >= 6 && cwd.starts_with("/mnt/") && b[5].is_ascii_alphabetic() && (b.len() == 6 || b[6] == b'/') {
+        let rest = cwd[6..].replace('/', "\\");
+        let win = format!("{}:{}", (b[5] as char).to_ascii_uppercase(), if rest.is_empty() { "\\".to_string() } else { rest });
+        return if Path::new(&win).is_dir() { Ok(()) } else { Err(notfound()) };
+    }
+    let st = std::process::Command::new("wsl.exe")
+        .args(["-d", distro, "--exec", "test", "-d", cwd])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status()?;
+    if st.success() { Ok(()) } else { Err(notfound()) }
+}
+
 impl ConPty {
     pub fn open(api: &Arc<ConptyApi>, spec: &Spec, on_data: OnData, on_exit: OnExit) -> std::io::Result<SharedPty> {
-        Self::open_cmdline(api, spec.cols, spec.rows, &wsl_cmdline(spec), on_data, on_exit)
+        // QA 04 obs. 4: validar el cwd antes de abrir (wsl.exe caería a `/` con solo un aviso en la rejilla).
+        validate_cwd(&spec.distro, &spec.cwd)?;
+        let (cols, rows) = (spec.cols.clamp(1, 32767), spec.rows.clamp(1, 32767));
+        Self::open_cmdline(api, cols, rows, &wsl_cmdline(spec), on_data, on_exit)
     }
 
     /// Variante con línea de comandos Windows arbitraria (tests).
@@ -172,14 +198,26 @@ impl ConPty {
                 return Err(std::io::Error::other(format!("ConptyCreatePseudoConsole hr={hr:#x}")));
             }
 
+            // QA 04 obs. 1: si falla la lista de atributos hay que cerrar hpc y las tuberías restantes.
+            let release = |hpc: isize| {
+                (api.close)(hpc);
+                let _ = CloseHandle(in_w);
+                let _ = CloseHandle(out_r);
+            };
             let mut size = 0usize;
             let _ = InitializeProcThreadAttributeList(None, 1, None, &mut size);
             let mut attr_buf = vec![0u8; size];
             let attrs = LPPROC_THREAD_ATTRIBUTE_LIST(attr_buf.as_mut_ptr() as *mut _);
-            InitializeProcThreadAttributeList(Some(attrs), 1, None, &mut size).map_err(|e| werr("InitAttrList", e))?;
+            if let Err(e) = InitializeProcThreadAttributeList(Some(attrs), 1, None, &mut size) {
+                release(hpc);
+                return Err(werr("InitAttrList", e));
+            }
             // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
-            UpdateProcThreadAttribute(attrs, 0, 0x0002_0016, Some(hpc as *const _), std::mem::size_of::<isize>(), None, None)
-                .map_err(|e| werr("UpdateProcThreadAttribute", e))?;
+            if let Err(e) = UpdateProcThreadAttribute(attrs, 0, 0x0002_0016, Some(hpc as *const _), std::mem::size_of::<isize>(), None, None) {
+                DeleteProcThreadAttributeList(attrs);
+                release(hpc);
+                return Err(werr("UpdateProcThreadAttribute", e));
+            }
             let mut si = STARTUPINFOEXW::default();
             si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
             si.lpAttributeList = attrs;
@@ -190,9 +228,7 @@ impl ConPty {
             let r = CreateProcessW(PCWSTR::null(), Some(PWSTR(wide.as_mut_ptr())), None, None, false, EXTENDED_STARTUPINFO_PRESENT, None, PCWSTR::null(), &si.StartupInfo, &mut pi);
             DeleteProcThreadAttributeList(attrs);
             if let Err(e) = r {
-                (api.close)(hpc);
-                let _ = CloseHandle(in_w);
-                let _ = CloseHandle(out_r);
+                release(hpc);
                 return Err(werr("CreateProcessW", e));
             }
             let _ = CloseHandle(pi.hThread);
@@ -244,5 +280,19 @@ impl ConPty {
             });
             Ok(pty)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_cwd;
+
+    #[test]
+    fn cwd_se_valida_antes_de_abrir() {
+        assert!(validate_cwd("Ubuntu", "").is_ok());
+        assert!(validate_cwd("Ubuntu", "/tmp").is_ok());
+        assert!(validate_cwd("Ubuntu", "/mnt/c/Windows").is_ok());
+        assert_eq!(validate_cwd("Ubuntu", "/mnt/c/no-existe-agm").unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(validate_cwd("Ubuntu", "/no/existe/agm").unwrap_err().kind(), std::io::ErrorKind::NotFound);
     }
 }

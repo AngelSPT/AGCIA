@@ -13,6 +13,7 @@ publish = false
 gpui = { package = "gpui-pre", version = "=0.3.12" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["font-kit", "runtime_shaders"] }
 alacritty_terminal = "=0.26.0"
+futures = "0.3"
 agm-proto = { path = "crates/agm-proto" }
 agm-core = { path = "crates/agm-core" }
 agm-ui = { path = "crates/agm-ui" }

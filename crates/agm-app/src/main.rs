@@ -1,5 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-//! agm-app: arranque que une core y ui. Ventana + primer frame, sin PTY (story 03).
+//! agm-app: arranque que une core y ui. Ventana + primer frame y, tras él, un terminal con `claude` (stories 03 y 05).
+//!
+//! Opciones: `--cmd <comando>` (por defecto `claude`), `--cwd <ruta Linux>` (por defecto el home de WSL),
+//! `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
+//! `--bench latency [--n 200] [--out <json>]` (latencia NFR-2/3 con QPC interno, S22).
 //!
 //! Medición: con `AGM_STATS=1` (o `--ready-file <ruta>`) se escribe un JSON con
 //! `first_frame_ms` etc. (formato que lee `bench/startup.ps1 -ReadyFile`).
@@ -29,14 +33,61 @@ fn since_process_creation_ms() -> f64 {
     0.
 }
 
+/// `C:\a\b` -> `/mnt/c/a/b` (ruta de WSL).
+fn win_to_wsl(p: &std::path::Path) -> Option<String> {
+    let s = p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+    let (d, rest) = s.split_once(':')?;
+    (d.len() == 1).then(|| format!("/mnt/{}{}", d.to_ascii_lowercase(), rest))
+}
+
+/// `tmux/agm.conf` del repo/instalación, buscado junto al exe y en sus padres (target/release -> raíz del repo).
+fn find_tmux_conf() -> Option<String> {
+    let mut d = std::env::current_exe().ok()?;
+    for _ in 0..4 {
+        d.pop();
+        let c = d.join("tmux").join("agm.conf");
+        if c.exists() {
+            return win_to_wsl(&c);
+        }
+    }
+    None
+}
+
+fn pct(v: &[f64], p: f64) -> f64 {
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    let mut s = v.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let r = p / 100. * (s.len() - 1) as f64;
+    let (lo, hi) = (r.floor() as usize, r.ceil() as usize);
+    s[lo] + (s[hi] - s[lo]) * (r - lo as f64)
+}
+
+fn arr(v: &[f64]) -> String {
+    format!("[{}]", v.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(","))
+}
+
 fn main() {
     let t_main = Instant::now();
     logging::init();
     let mut ready_file: Option<PathBuf> = None;
+    let (mut cmd, mut cwd, mut socket, mut session) = ("claude".to_string(), String::new(), "agm".to_string(), "agm-0".to_string());
+    let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) = (false, false, None::<String>, 200usize, None::<PathBuf>);
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
-        if a == "--ready-file" {
-            ready_file = it.next().map(PathBuf::from);
+        match a.as_str() {
+            "--ready-file" => ready_file = it.next().map(PathBuf::from),
+            "--cmd" => cmd = it.next().unwrap_or(cmd),
+            "--cwd" => cwd = it.next().unwrap_or(cwd),
+            "--socket" => socket = it.next().unwrap_or(socket),
+            "--session" => session = it.next().unwrap_or(session),
+            "--no-tmux" => no_tmux = true,
+            "--no-term" => no_term = true,
+            "--bench" => bench = it.next(),
+            "--n" => bench_n = it.next().and_then(|v| v.parse().ok()).unwrap_or(bench_n),
+            "--out" => out = it.next().map(PathBuf::from),
+            _ => {}
         }
     }
     let stats = std::env::var("AGM_STATS").map(|v| v == "1").unwrap_or(false) || ready_file.is_some();
@@ -44,7 +95,9 @@ fn main() {
     let cp_to_main = since_process_creation_ms() - t_main.elapsed().as_secs_f64() * 1000.;
     log!("arranque: main() a {cp_to_main:.1} ms de CreateProcess");
 
+    let term = if no_term { None } else { Some(term_config(t_main, cmd.clone(), cwd, socket, session, no_tmux, bench, bench_n, out)) };
     agm_ui::run(agm_ui::UiOptions {
+        term,
         title: "agm".into(),
         t_main,
         on_stats: if stats { Some(Box::new(|n| log!("stats renders={n}"))) } else { None },
@@ -68,4 +121,64 @@ fn main() {
         }),
     });
     log!("salida limpia");
+}
+
+#[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
+fn term_config(
+    t_main: Instant,
+    cmd: String,
+    cwd: String,
+    socket: String,
+    session: String,
+    no_tmux: bool,
+    bench: Option<String>,
+    bench_n: usize,
+    out: Option<PathBuf>,
+) -> agm_ui::TermConfig {
+    use agm_core::conpty::{ConPty, ConptyApi};
+    use agm_core::pty::{tmux_argv, Spec};
+    use agm_core::session::TermSession;
+    let conf = find_tmux_conf();
+    log!("terminal: cmd={cmd} cwd={cwd:?} tmux={} conf={conf:?}", !no_tmux);
+    let cmd_name = cmd.clone();
+    let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
+    let open: agm_ui::Opener = Box::new(move |cols, rows, notify| {
+        let api = ConptyApi::load()?;
+        // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
+        let line = format!("exec {cmd}");
+        let sh: Vec<&str> = vec!["bash", "-lc", &line];
+        let argv = if no_tmux {
+            sh.iter().map(|s| s.to_string()).collect()
+        } else {
+            tmux_argv(&socket, conf.as_deref(), &session, &sh)
+        };
+        let spec = Spec::new(cols, rows, cwd.clone(), argv);
+        TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
+    });
+    let bench_spec = match bench.as_deref() {
+        Some("latency") => Some(agm_ui::BenchSpec {
+            n: bench_n,
+            quiet_ms,
+            done: Box::new(move |r| {
+                let (t, p, a) = (&r.total_ms, &r.pty_ms, &r.app_ms);
+                let json = format!(
+                    "{{\"scenario\":\"latency\",\"cmd\":\"{cmd_name}\",\"n\":{},\"timeouts\":{},\"note\":\"{}\",\"total_p50\":{:.3},\"total_p95\":{:.3},\"pty_p50\":{:.3},\"pty_p95\":{:.3},\"app_p50\":{:.3},\"app_p95\":{:.3},\"total_ms\":{},\"pty_ms\":{},\"app_ms\":{}}}",
+                    t.len(), r.timeouts, r.note, pct(t, 50.), pct(t, 95.), pct(p, 50.), pct(p, 95.), pct(a, 50.), pct(a, 95.), arr(t), arr(p), arr(a),
+                );
+                log!("bench latency: total p50 {:.2} ms, app p50 {:.2} ms, pty p50 {:.2} ms (n={}, timeouts={})", pct(t, 50.), pct(a, 50.), pct(p, 50.), t.len(), r.timeouts);
+                if let Some(p) = &out {
+                    let _ = std::fs::write(p, json);
+                }
+            }),
+        }),
+        _ => None,
+    };
+    agm_ui::TermConfig { open, t_main, log: std::sync::Arc::new(|s| log!("{s}")), bench: bench_spec }
+}
+
+#[cfg(not(windows))]
+#[allow(clippy::too_many_arguments)]
+fn term_config(_: Instant, _: String, _: String, _: String, _: String, _: bool, _: Option<String>, _: usize, _: Option<PathBuf>) -> agm_ui::TermConfig {
+    unimplemented!("el terminal solo existe en Windows (ConPTY)")
 }

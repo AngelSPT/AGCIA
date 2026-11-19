@@ -9,3 +9,5 @@ publish.workspace = true
 agm-core.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+alacritty_terminal.workspace = true
+futures.workspace = true

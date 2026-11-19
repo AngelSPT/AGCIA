@@ -1,12 +1,13 @@
 //! Ventana principal: fondo oscuro inmediato y marcas de arranque (story 03).
 //! Marcas con `Instant` (QPC en Windows), como en el spike.
+use crate::term_view::{TermConfig, TermView};
 use gpui::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// Fondo oscuro de la ventana (se pinta desde el primer frame).
-const BG: u32 = 0x1e1e2e;
+const BG: u32 = 0x0c0c0c; // = fondo del terminal (DEF_BG), sin parpadeo al aparecer la vista
 
 /// Instantes relevantes del arranque, en ms desde `t_main`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,6 +28,8 @@ pub struct UiOptions {
     pub on_first_frame: Box<dyn Fn(Marks) + Send + Sync + 'static>,
     /// Si es `Some`, cada 10 s se llama con el total de renders (diagnóstico de reposo; `AGM_STATS=1`).
     pub on_stats: Option<Box<dyn Fn(u64) + Send + 'static>>,
+    /// Terminal del panel. Su sesión se abre en un hilo DESPUÉS del primer frame (architecture §5).
+    pub term: Option<TermConfig>,
 }
 
 struct Shared {
@@ -46,6 +49,7 @@ impl Shared {
 struct Root {
     shared: Arc<Shared>,
     rendered: bool,
+    term: Option<Entity<TermView>>,
 }
 
 impl Render for Root {
@@ -53,6 +57,7 @@ impl Render for Root {
         self.shared.renders.fetch_add(1, Ordering::Relaxed);
         if !self.rendered {
             self.rendered = true;
+            let term = self.term.clone();
             self.shared.marks.lock().unwrap().first_render_ms = self.shared.ms();
             let sh = self.shared.clone();
             // El callback del siguiente frame corre cuando el primero ya se ha presentado.
@@ -63,9 +68,17 @@ impl Render for Root {
                     *m
                 };
                 (sh.done)(m);
+                // El primer frame ya está presentado: ahora sí se crea la ConPTY (en un hilo de fondo).
+                if let Some(t) = term {
+                    t.update(_cx, |t, cx| t.start(cx));
+                }
             });
         }
-        div().size_full().bg(rgb(BG))
+        let mut root = div().size_full().bg(rgb(BG));
+        if let Some(t) = &self.term {
+            root = root.child(t.clone());
+        }
+        root
     }
 }
 
@@ -85,6 +98,7 @@ pub fn run(opts: UiOptions) {
         });
     }
     let title = opts.title;
+    let term_cfg = Mutex::new(opts.term);
     gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
         let sh = shared.clone();
@@ -94,7 +108,14 @@ pub fn run(opts: UiOptions) {
                 titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
                 ..Default::default()
             },
-            move |_window, cx| cx.new(|_| Root { shared: sh, rendered: false }),
+            move |window, cx| {
+                let term = term_cfg.lock().unwrap().take().map(|cfg| {
+                    let t = cx.new(|cx| TermView::new(cfg, window, cx));
+                    t.read(cx).focus_handle().focus(window, cx);
+                    t
+                });
+                cx.new(|_| Root { shared: sh, rendered: false, term })
+            },
         )
         .expect("open_window");
         shared.marks.lock().unwrap().window_created_ms = shared.ms();
