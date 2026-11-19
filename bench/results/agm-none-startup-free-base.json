@@ -1,0 +1,46 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "startup",
+    "unit":  "ms",
+    "samples":  [
+                    360.7882,
+                    354.9938,
+                    409.5135,
+                    361.57980000000003,
+                    403.38910000000004,
+                    359.85450000000003,
+                    384.5178,
+                    346.7855,
+                    360.6736,
+                    359.8911
+                ],
+    "p50":  360.7309,
+    "p95":  406.75752,
+    "notes":  "samples = 10 arranques templados, tiempo externo CreateProcess -\u003e ventana visible que responde (Stopwatch). Frio = 1 arranque aparte tras 30 s sin el candidato, sin vaciar la cache de ficheros (sin admin ni reinicio). ",
+    "variant":  "free-base",
+    "cold":  {
+                 "window_ms":  699.9937,
+                 "ready_ms":  null,
+                 "internal_ms":  {
+
+                                 }
+             },
+    "warm_ready_ms":  [
+
+                      ],
+    "warm_ready_p50":  null,
+    "warm_ready_p95":  null,
+    "internal_first_frame_ms":  [
+
+                                ],
+    "internal_first_frame_p50":  null,
+    "internal_first_frame_p95":  null,
+    "internal_first_term_data_ms":  [
+
+                                    ],
+    "internal_first_term_data_p50":  null,
+    "internal_tree_ready_p50":  null,
+    "internal_tree_walk_p50":  null,
+    "internal_js_main_start_p50":  null
+}

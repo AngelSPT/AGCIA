@@ -1,0 +1,54 @@
+# vendor/
+
+## conpty/
+`conpty.dll` y `OpenConsole.exe` empaquetados (story 04). Ver `conpty/*.nuspec`.
+
+## gpui-pre-windows/ (parche S21, story 03)
+
+- **Qué es:** copia de `gpui-pre-windows` **0.3.12** (backend Windows de `gpui-pre`, snapshot de Zed `d2a4fb6`),
+  tal cual publicada en crates.io salvo el parche de abajo (sin `Cargo.lock`, que no se usa en una dependencia).
+- **Licencia:** Apache-2.0, texto en `gpui-pre-windows/LICENSE-APACHE` (sin tocar); `cargo deny check licenses` sigue en verde.
+- **Conexión:** `[patch.crates-io] gpui-pre-windows = { path = "vendor/gpui-pre-windows" }` en el `Cargo.toml` raíz.
+  La versión (0.3.12) debe coincidir con la de `gpui-pre =0.3.12`.
+- **Diff completo contra upstream:** `gpui-pre-windows-agm.patch` (6 ficheros, ~200 líneas; todo cambio lleva el comentario `AGM PATCH (S21)`).
+
+### Qué se cambió y por qué
+
+1. **El hilo `VSyncProvider` ya no corre a 165 Hz en reposo (CPU en reposo, NFR-6).**
+   Upstream, ese hilo hace `DwmFlush()` + `RedrawWindow(RDW_INVALIDATE)` a cada vsync mientras la ventana es visible,
+   despertando dos hilos ~165 veces por segundo aunque GPUI no tenga nada que dibujar (1,26–1,41 % de un núcleo con
+   la máquina libre; el suelo del framework, ver `docs/spike-resultados.md`).
+   GPUI ya expone el gancho de demanda: `PlatformWindow::frame_waker()` y `schedule_frame()` (el backend de Windows no los
+   implementaba; los usan Wayland/macOS). Ahora:
+   - `vsync.rs`: `VsyncGate` (Mutex<bool> + Condvar, global `VSYNC_GATE`). El hilo espera la demanda con timeout de 250 ms
+     (solo para vigilar `stop` y la pérdida de dispositivo: ~4 despertares/s). Sin demanda no hay `DwmFlush` ni `RedrawWindow`.
+   - `window.rs`: `frame_waker()` y `schedule_frame()` llaman a `VSYNC_GATE.wake()`.
+   - `events.rs`: wake también (a) cuando un draw reentrante queda diferido (antes lo reintentaba el siguiente vsync) y
+     (b) en `WM_POINTER` hit-test del touchpad y cuando DirectManipulation produce eventos (la inercia necesita `Update()` por frame).
+   - `platform.rs`: el bucle consume la demanda; tras recuperar un dispositivo perdido fuerza un frame.
+   Con demanda activa el comportamiento es el de upstream (mismo `DwmFlush`, `RedrawWindow`, `frame_signal`).
+2. **Arranque (NFR-1): adaptador de menor consumo** (`directx_devices.rs`). Upstream usa `EnumAdapters(0)`, que en el portátil
+   híbrido es la RTX 5070; crear su dispositivo D3D11 cuesta ~170–185 ms (carga del driver NVIDIA) frente a ~25 ms en la iGPU Intel.
+   Se usa `EnumAdapterByGpuPreference(MINIMUM_POWER)` con el mismo bucle de reintento sobre los demás adaptadores.
+   Variable `AGM_GPU=high` (alto rendimiento) o `AGM_GPU=default` (índice 0, como upstream) para volver al comportamiento anterior.
+3. **Arranque: fuentes del sistema** (`direct_write.rs`): `GetSystemFontCollection(.., checkForUpdates = false)`; con `true`
+   DirectWrite hace una comprobación de cambios que costaba ~60 ms (DirectWrite pasa de ~80 a ~20 ms).
+   Efecto: una fuente instalada mientras la app corre no se ve hasta reiniciarla (el catálogo se lee al arrancar de todos modos).
+
+### Cómo rebasar sobre una versión nueva de gpui-pre-windows
+1. Copiar el crate nuevo a `vendor/gpui-pre-windows/` (desde `~/.cargo/registry/src/*/gpui-pre-windows-X.Y.Z`; borrar `Cargo.lock` y `.cargo-ok`).
+2. Reaplicar: `cd vendor && patch -p1 < gpui-pre-windows-agm.patch` (si falla, aplicar a mano buscando `AGM PATCH`).
+3. Subir la versión en `gpui = ...`/`gpui_platform = ...` del `Cargo.toml` raíz y regenerar `Cargo.lock`.
+4. Regenerar el parche contra el crate nuevo (`diff -ru --exclude=Cargo.lock <upstream> gpui-pre-windows`) y reejecutar
+   `bench/idle.ps1` (n=3) y `bench/startup.ps1`.
+5. Si upstream ya implementa `frame_waker`/`schedule_frame` en Windows o desactiva el bucle en reposo, **quitar el parche 1**.
+   Si cambia `begin_vsync_thread` el parche 1 no aplica: rehacerlo con la misma idea (esperar demanda antes de `wait_for_vsync`).
+
+### Riesgos
+- Cualquier fuente de repintado que no pase por `frame_waker`/`schedule_frame` (código nuevo de upstream o de la app que
+  invalide la ventana con `RedrawWindow`/`InvalidateRect` propio) ya no será servida por el vsync: la ventana se quedaría sin repintar
+  hasta el siguiente aviso. Se ha verificado: primer frame, redimensionado (incl. ráfagas), minimizar/restaurar. Sin verificar
+  en este repo: inercia del touchpad (DirectManipulation) y animaciones continuas (usan `on_next_frame`, que sí despierta).
+- La puerta es global (`static`): válida mientras haya una plataforma por proceso.
+- `MINIMUM_POWER` renderiza en la iGPU: en un portátil con la pantalla en la dGPU, DWM copia entre adaptadores (coste mínimo para
+  terminales); si una versión futura necesitara GPU potente, usar `AGM_GPU=high`.

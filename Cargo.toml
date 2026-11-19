@@ -20,3 +20,7 @@ agm-ui = { path = "crates/agm-ui" }
 [profile.release]
 opt-level = 3
 debug = 1
+
+# S21: parche minimo del hilo vsync de gpui-pre-windows (ver vendor/README.md). Apache-2.0.
+[patch.crates-io]
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }

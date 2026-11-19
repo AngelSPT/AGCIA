@@ -1,0 +1,38 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "idle",
+    "unit":  "% core",
+    "samples":  [
+                    1.367,
+                    0.607,
+                    1.974,
+                    0.753,
+                    1.2,
+                    1.515,
+                    0.907,
+                    1.059,
+                    1.821,
+                    1.967,
+                    1.064,
+                    2.277,
+                    1.814,
+                    1.669,
+                    1.208,
+                    1.661,
+                    1.82
+                ],
+    "p50":  1.515,
+    "p95":  2.0345999999999997,
+    "notes":  "samples = % de un nucleo logico (100 = 1 nucleo) por ventana de 10 s sobre el arbol del candidato, 3 min tras 20 s de asentamiento. mean_pct_system = media sobre los 20 nucleos logicos (como el Administrador de tareas). No mide GPU ni wakeups. ",
+    "variant":  "free-base-run3",
+    "minutes":  3,
+    "mean_pct_core":  1.4114,
+    "mean_pct_system":  0.0706,
+    "cpu_seconds_total":  2.547,
+    "logical_cores":  20,
+    "max_process_count":  0,
+    "vmmem_pct_core_informativo":  {
+                                       "vmmemWSL#76000":  0
+                                   }
+}
