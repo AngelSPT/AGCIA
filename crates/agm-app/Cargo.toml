@@ -1,0 +1,10 @@
+[package]
+name = "agm-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+agm-core.workspace = true
+agm-ui.workspace = true

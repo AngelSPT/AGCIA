@@ -3,3 +3,5 @@ spike/**/target/
 spike/**/node_modules/
 spike/gpui/vendor/conpty/*.exe
 spike/gpui/vendor/conpty/*.dll
+/target/
+bench/results/*.json

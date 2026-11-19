@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Verificación story 01: build del workspace en Windows, build WSL de helper+proto,
+# núcleo sin gpui y licencias. Uso: scripts/check.sh
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+export PATH="$HOME/.cargo/bin:$PATH"
+WINCARGO=/mnt/c/Users/angel/.cargo/bin/cargo.exe
+
+echo "== sync a Windows =="
+WIN=$("$HERE/sync-win.sh")
+echo "$WIN"
+
+echo "== cargo.exe build --workspace (Windows) =="
+( cd /mnt/c && "$WINCARGO" build --workspace --manifest-path "${WIN}\\Cargo.toml" 2>&1 )
+
+echo "== cargo build -p agm-helper -p agm-proto (WSL) =="
+( cd "$HERE/.." && cargo build -p agm-helper -p agm-proto )
+
+echo "== agm-core sin gpui =="
+n=$( cd "$HERE/.." && cargo tree -p agm-core | grep -c gpui || true )
+echo "apariciones de gpui: $n"
+[ "$n" = 0 ]
+
+echo "== cargo deny check licenses =="
+( cd "$HERE/.." && cargo deny check licenses )
+echo "OK"
