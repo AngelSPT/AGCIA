@@ -3,7 +3,9 @@
 //!
 //! Opciones: `--cmd <comando>` (por defecto `claude`), `--cwd <ruta Linux>` (por defecto el home de WSL),
 //! `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
-//! `--bench latency [--n 200] [--out <json>]` (latencia NFR-2/3 con QPC interno, S22).
+//! `--bench latency [--n 200] [--out <json>]` (latencia NFR-2/3 con QPC interno, S22),
+//! `--bench throughput [--reps 5] [--file /tmp/agm100m.txt] [--variant <sufijo>] --out <prefijo.json>` (NFR-5: `cat` 100 MB y `seq`),
+//! `--remote-file <fichero>` (modo remoto de verificación: `w`, `type`, `dump`, `sel`, `copy`, `clip`, `scrollup`, `quit`).
 //!
 //! Medición: con `AGM_STATS=1` (o `--ready-file <ruta>`) se escribe un JSON con
 //! `first_frame_ms` etc. (formato que lee `bench/startup.ps1 -ReadyFile`).
@@ -31,6 +33,14 @@ fn since_process_creation_ms() -> f64 {
 #[cfg(not(windows))]
 fn since_process_creation_ms() -> f64 {
     0.
+}
+
+/// Opciones de `--bench throughput` y del modo remoto.
+struct Tp {
+    reps: usize,
+    file: String,
+    variant: String,
+    remote: Option<PathBuf>,
 }
 
 /// `C:\a\b` -> `/mnt/c/a/b` (ruta de WSL).
@@ -100,6 +110,7 @@ fn main() {
     let mut ready_file: Option<PathBuf> = None;
     let (mut cmd, mut cwd, mut socket, mut session) = (None::<String>, None::<String>, None::<String>, None::<String>);
     let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) = (false, false, None::<String>, 200usize, None::<PathBuf>);
+    let (mut reps, mut big_file, mut variant, mut remote) = (5usize, "/tmp/agm100m.txt".to_string(), String::new(), None::<PathBuf>);
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -113,6 +124,10 @@ fn main() {
             "--bench" => bench = it.next(),
             "--n" => bench_n = it.next().and_then(|v| v.parse().ok()).unwrap_or(bench_n),
             "--out" => out = it.next().map(PathBuf::from),
+            "--reps" => reps = it.next().and_then(|v| v.parse().ok()).unwrap_or(reps),
+            "--file" => big_file = it.next().unwrap_or(big_file),
+            "--variant" => variant = it.next().unwrap_or(variant),
+            "--remote-file" => remote = it.next().map(PathBuf::from),
             _ => {}
         }
     }
@@ -123,7 +138,7 @@ fn main() {
     let cp_to_main = since_process_creation_ms() - t_main.elapsed().as_secs_f64() * 1000.;
     log!("arranque: main() a {cp_to_main:.1} ms de CreateProcess");
 
-    let term = if no_term { None } else { Some(term_config(t_main, cmd.clone(), cwd, socket, session, no_tmux, bench, bench_n, out)) };
+    let term = if no_term { None } else { Some(term_config(t_main, cmd.clone(), cwd, socket, session, no_tmux, bench, bench_n, out, Tp { reps, file: big_file, variant, remote })) };
     agm_ui::run(agm_ui::UiOptions {
         term,
         title: "agm".into(),
@@ -163,6 +178,7 @@ fn term_config(
     bench: Option<String>,
     bench_n: usize,
     out: Option<PathBuf>,
+    tp: Tp,
 ) -> agm_ui::TermConfig {
     use agm_core::conpty::{ConPty, ConptyApi};
     use agm_core::pty::{tmux_argv, Spec};
@@ -184,6 +200,7 @@ fn term_config(
         let spec = Spec::new(cols, rows, cwd.clone(), argv);
         TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
     });
+    let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
         Some("latency") => Some(agm_ui::BenchSpec {
             n: bench_n,
@@ -202,11 +219,40 @@ fn term_config(
         }),
         _ => None,
     };
-    agm_ui::TermConfig { open, t_main, log: std::sync::Arc::new(|s| log!("{s}")), bench: bench_spec }
+    // NFR-5: `cat` de 100 MB (`--file`, por defecto /tmp/agm100m.txt) y `seq 1 5000000`. `__DO""NE__` evita que el eco del
+    // comando coincida con el marcador. Un JSON por caso: `<out sin .json>-<caso>[-variant].json`.
+    let throughput_spec = (bench.as_deref() == Some("throughput")).then(|| {
+        let (file, variant) = (tp.file.clone(), tp.variant.clone());
+        let (out, cmd_name) = (out_t, cmd_name_t);
+        agm_ui::ThroughputSpec {
+            reps: tp.reps,
+            cases: vec![
+                ("cat".to_string(), format!("cat {file}; echo __DO\"\"NE__\r")),
+                ("seq".to_string(), "seq 1 5000000; echo __DO\"\"NE__\r".to_string()),
+            ],
+            quiet_ms,
+            done: Box::new(move |cases| {
+                let route = if no_tmux { "sin tmux" } else { "con tmux" };
+                for c in &cases {
+                    let notes = format!("agm-app --bench throughput ({route}, cmd={cmd_name}); tiempo = escribir el comando hasta el primer paint tras ver el marcador; fps = paints/tiempo; p99 = intervalo entre paints dentro de la repeticion");
+                    let v = if variant.is_empty() { c.name.clone() } else { format!("{}-{variant}", c.name) };
+                    let json = c.json(&v, &notes);
+                    log!("bench throughput {v}: n={} fallos={} total_p50={:.0} ms fps_p50={:.1} p99_frame_p50={:.2} ms (p95 {:.2}) max_frame_p50={:.1} ms {:.1} MB/s",
+                        c.total_ms.len(), c.failed, agm_ui::pct(&c.total_ms, 50.), agm_ui::pct(&c.fps, 50.), agm_ui::pct(&c.p99_frame_ms, 50.), agm_ui::pct(&c.p99_frame_ms, 95.), agm_ui::pct(&c.max_frame_ms, 50.), agm_ui::pct(&c.mb_per_s, 50.));
+                    if let Some(p) = &out {
+                        let stem = p.with_extension("");
+                        let f = format!("{}-{v}.json", stem.to_string_lossy());
+                        let _ = std::fs::write(f, json);
+                    }
+                }
+            }),
+        }
+    });
+    agm_ui::TermConfig { open, t_main, log: std::sync::Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, remote: tp.remote }
 }
 
 #[cfg(not(windows))]
 #[allow(clippy::too_many_arguments)]
-fn term_config(_: Instant, _: String, _: String, _: String, _: String, _: bool, _: Option<String>, _: usize, _: Option<PathBuf>) -> agm_ui::TermConfig {
+fn term_config(_: Instant, _: String, _: String, _: String, _: String, _: bool, _: Option<String>, _: usize, _: Option<PathBuf>, _: Tp) -> agm_ui::TermConfig {
     unimplemented!("el terminal solo existe en Windows (ConPTY)")
 }

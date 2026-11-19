@@ -9,9 +9,11 @@
 use crate::keys::{encode_key, is_text_key};
 use agm_core::pty::{Command, Event};
 use agm_core::session::TermSession;
-use agm_core::term::Listener;
+use agm_core::term::{indexed, Listener, ANSI};
+pub use agm_core::term::{Rgb3, DEF_BG, DEF_FG};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line};
+use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
+use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
@@ -24,9 +26,6 @@ pub const FONT_FAMILY: &str = "Cascadia Mono";
 pub const FONT_SIZE: f32 = 14.0;
 const PAD: f32 = 4.0;
 
-type Rgb3 = (u8, u8, u8);
-pub const DEF_FG: Rgb3 = (0xcc, 0xcc, 0xcc);
-pub const DEF_BG: Rgb3 = (0x0c, 0x0c, 0x0c);
 
 /// Cómo abrir la sesión (lo aporta la app; el crate de UI no conoce wsl/tmux). Se ejecuta en un hilo de fondo.
 pub type Opener = Box<dyn FnOnce(u16, u16, Arc<dyn Fn() + Send + Sync>) -> std::io::Result<TermSession> + Send>;
@@ -36,6 +35,61 @@ pub struct TermConfig {
     pub t_main: Instant,
     pub log: Arc<dyn Fn(String) + Send + Sync>,
     pub bench: Option<BenchSpec>,
+    /// Benchmark de salida masiva (NFR-5). Excluyente con `bench`.
+    pub throughput: Option<ThroughputSpec>,
+    /// Fichero de comandos para verificación visual/automática (`--remote-file`, ver `start_remote`).
+    pub remote: Option<std::path::PathBuf>,
+}
+
+/// Benchmark de throughput (NFR-5): ejecuta cada comando `reps` veces y mide tiempo total, fps y p99 de frame.
+pub struct ThroughputSpec {
+    pub reps: usize,
+    /// (nombre, comando de shell). El comando debe terminar imprimiendo `__DONE__` (escrito como `__DO""NE__`).
+    pub cases: Vec<(String, String)>,
+    pub quiet_ms: u64,
+    pub done: Box<dyn FnOnce(Vec<ThroughputCase>) + Send>,
+}
+#[derive(Default, Debug, Clone)]
+pub struct ThroughputCase {
+    pub name: String,
+    /// desde escribir el comando hasta presentar el frame con el marcador final, ms
+    pub total_ms: Vec<f64>,
+    pub frames: Vec<f64>,
+    pub fps: Vec<f64>,
+    /// p99 del intervalo entre paints dentro de cada repetición, ms
+    pub p99_frame_ms: Vec<f64>,
+    pub max_frame_ms: Vec<f64>,
+    pub mb_per_s: Vec<f64>,
+    pub bytes: Vec<f64>,
+    pub failed: usize,
+}
+pub fn pct(v: &[f64], p: f64) -> f64 {
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    let mut s = v.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let r = p / 100. * (s.len() - 1) as f64;
+    let (lo, hi) = (r.floor() as usize, r.ceil() as usize);
+    s[lo] + (s[hi] - s[lo]) * (r - lo as f64)
+}
+impl ThroughputCase {
+    /// JSON en el formato de `bench/results` (`candidate, route, scenario, unit, samples, p50, p95, notes` + extras).
+    pub fn json(&self, variant: &str, notes: &str) -> String {
+        let arr = |v: &[f64]| format!("[{}]", v.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(","));
+        format!(
+            "{{\"candidate\":\"agm\",\"route\":\"none\",\"scenario\":\"throughput\",\"variant\":\"{variant}\",\"unit\":\"ms\",\"n\":{},\"failed\":{},\"samples\":{},\"p50\":{:.3},\"p95\":{:.3},\"frames\":{},\"fps\":{},\"fps_p50\":{:.2},\"p99_frame_ms\":{},\"p99_frame_ms_p50\":{:.3},\"p99_frame_ms_p95\":{:.3},\"max_frame_ms\":{},\"mb_per_s\":{},\"mb_per_s_p50\":{:.2},\"bytes\":{},\"notes\":\"{}\"}}",
+            self.total_ms.len(), self.failed, arr(&self.total_ms), pct(&self.total_ms, 50.), pct(&self.total_ms, 95.), arr(&self.frames), arr(&self.fps), pct(&self.fps, 50.),
+            arr(&self.p99_frame_ms), pct(&self.p99_frame_ms, 50.), pct(&self.p99_frame_ms, 95.), arr(&self.max_frame_ms), arr(&self.mb_per_s), pct(&self.mb_per_s, 50.), arr(&self.bytes), notes.replace('"', "'"),
+        )
+    }
+}
+
+/// Registro de paints para el benchmark de throughput.
+#[derive(Default)]
+struct Tput {
+    active: bool,
+    frames: Vec<Instant>,
 }
 
 /// Benchmark de latencia (NFR-2/3) con QPC interno (S22): inyecta `n` teclas y mide tecla → eco en pantalla.
@@ -94,6 +148,8 @@ struct RowCache {
     force_full: bool,
     /// filas reconstruidas en el último paint (diagnóstico/tests)
     rebuilt_last: usize,
+    /// selección con la que se construyeron las filas (si cambia, se reconstruye todo)
+    sel: Option<SelectionRange>,
 }
 
 #[derive(Default)]
@@ -125,6 +181,13 @@ pub struct TermView {
     start_dims: (u16, u16),
     log: Option<Arc<dyn Fn(String) + Send + Sync>>,
     t_main: Instant,
+    tput: Arc<Mutex<Tput>>,
+    /// arrastre de selección en curso (botón izquierdo sin modo ratón de la aplicación, o con Shift)
+    selecting: bool,
+    /// vencimiento DEC 2026 para el que ya hay un temporizador de repintado
+    sync_timer: Option<Instant>,
+    throughput: Option<ThroughputSpec>,
+    remote: Option<std::path::PathBuf>,
 }
 
 impl TermView {
@@ -150,6 +213,11 @@ impl TermView {
             cfg: Some(cfg),
             bench: None,
             start_dims: (0, 0),
+            tput: Arc::new(Mutex::new(Tput::default())),
+            selecting: false,
+            sync_timer: None,
+            throughput: None,
+            remote: None,
         }
     }
 
@@ -181,8 +249,10 @@ impl TermView {
             let _ = tx2.unbounded_send(Msg::Wake);
         });
         self.log(format!("pty: apertura asincrona lanzada a {:.1} ms de main ({cols}x{rows}), tras el primer frame", self.ms()));
-        let TermConfig { open, bench, .. } = cfg;
+        let TermConfig { open, bench, throughput, remote, .. } = cfg;
         self.bench = bench;
+        self.throughput = throughput;
+        self.remote = remote;
         std::thread::spawn(move || {
             let r = open(cols, rows, notify);
             let _ = tx.unbounded_send(Msg::Opened(r));
@@ -201,6 +271,7 @@ impl TermView {
         match m {
             Msg::Wake => {
                 self.drain();
+                self.after_output(cx);
                 cx.notify();
             }
             Msg::Opened(Ok(s)) => {
@@ -219,8 +290,17 @@ impl TermView {
                 }
                 self.cache.lock().unwrap().force_full = true;
                 self.drain();
+                if let Some((w, h)) = self.metrics {
+                    self.with_session(|s| s.term.lock().unwrap().set_cell_px(w.round() as u16, h.round() as u16));
+                }
                 if let Some(b) = self.bench.take() {
                     self.start_bench(b, cx);
+                }
+                if let Some(t) = self.throughput.take() {
+                    self.start_throughput(t, cx);
+                }
+                if let Some(r) = self.remote.take() {
+                    self.start_remote(r, cx);
                 }
                 self.sync_focus_now();
                 cx.notify();
@@ -244,6 +324,36 @@ impl TermView {
             }
         }
         s.ack_wakeup();
+    }
+
+    /// Tras procesar salida: copia al portapapeles lo que la aplicación pidió por OSC 52 y, si hay una actualización
+    /// sincronizada (DEC 2026) abierta, programa el repintado para cuando venza su timeout aunque no llegue más salida
+    /// (sin esto, un `ESC[?2026h` sin su `l` dejaría la pantalla congelada hasta la siguiente tecla/salida).
+    fn after_output(&mut self, cx: &mut Context<Self>) {
+        let (clips, dl) = self
+            .with_session(|s| {
+                let mut ts = s.term.lock().unwrap();
+                (ts.take_clipboard(), ts.sync_deadline())
+            })
+            .unwrap_or_default();
+        for t in clips {
+            cx.write_to_clipboard(ClipboardItem::new_string(t));
+        }
+        if let Some(dl) = dl {
+            if self.sync_timer != Some(dl) {
+                self.sync_timer = Some(dl);
+                cx.spawn(async move |this, cx| {
+                    let wait = dl.saturating_duration_since(Instant::now()) + Duration::from_millis(2);
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |v, cx| {
+                        v.sync_timer = None;
+                        v.with_session(|s| s.term.lock().unwrap().poll_sync());
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
     }
 
     fn with_session<R>(&self, f: impl FnOnce(&TermSession) -> R) -> Option<R> {
@@ -289,10 +399,29 @@ impl TermView {
     // ------------------------------------------------------------ entrada
     fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let ks = &ev.keystroke;
-        if ks.modifiers.control && ks.modifiers.shift && ks.key == "v" {
+        let m = &ks.modifiers;
+        if (m.control && m.shift && ks.key == "v") || (m.shift && !m.control && !m.alt && ks.key == "insert") {
             if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                self.clear_selection();
                 self.paste_text(&t);
             }
+            cx.notify();
+            return;
+        }
+        if (m.control && m.shift && ks.key == "c") || (m.control && !m.shift && !m.alt && ks.key == "insert") {
+            self.copy_selection(cx);
+            return;
+        }
+        // Historial local (fuera de pantalla alterna): Shift+RePág/AvPág/Inicio/Fin
+        if m.shift && !m.control && !m.alt && matches!(ks.key.as_str(), "pageup" | "pagedown" | "home" | "end") && !self.mode().contains(TermMode::ALT_SCREEN) {
+            let sc = match ks.key.as_str() {
+                "pageup" => Scroll::PageUp,
+                "pagedown" => Scroll::PageDown,
+                "home" => Scroll::Top,
+                _ => Scroll::Bottom,
+            };
+            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(sc));
+            cx.notify();
             return;
         }
         if is_text_key(ks) {
@@ -302,9 +431,87 @@ impl TermView {
             self.swallow_space = true;
         }
         if let Some(b) = encode_key(ks, self.mode()) {
+            if self.clear_selection() {
+                cx.notify();
+            }
             self.scroll_bottom();
             self.write(&b);
         }
+    }
+
+    // ------------------------------------------------------------ selección y copiado
+    /// (punto de la rejilla, lado de la celda) bajo una posición de ventana, teniendo en cuenta el desplazamiento del historial.
+    fn grid_point(&self, pos: Point<Pixels>) -> (GridPoint, Side) {
+        let (x, y) = self.cell_at(pos);
+        let off = self.with_session(|s| s.term.lock().unwrap().term.grid().display_offset() as i32).unwrap_or(0);
+        let l = self.layout.lock().unwrap();
+        let fx = (f32::from(pos.x - l.origin.x) - PAD) / l.cell_w - x as f32;
+        (GridPoint::new(Line(y as i32 - off), Column(x)), if fx < 0.5 { Side::Left } else { Side::Right })
+    }
+
+    fn start_selection(&mut self, pos: Point<Pixels>, clicks: usize, cx: &mut Context<Self>) {
+        let (pt, side) = self.grid_point(pos);
+        let ty = match clicks {
+            0 | 1 => SelectionType::Simple,
+            2 => SelectionType::Semantic,
+            _ => SelectionType::Lines,
+        };
+        self.with_session(|s| s.term.lock().unwrap().term.selection = Some(Selection::new(ty, pt, side)));
+        self.selecting = true;
+        self.cache.lock().unwrap().force_full = true;
+        cx.notify();
+    }
+
+    fn update_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        // arrastre fuera de la ventana: desplaza el historial
+        let (top, bottom) = {
+            let l = self.layout.lock().unwrap();
+            (l.origin.y, l.origin.y + px(l.rows as f32 * l.cell_h + 2. * PAD))
+        };
+        if pos.y < top {
+            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(1)));
+        } else if pos.y > bottom {
+            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(-1)));
+        }
+        let (pt, side) = self.grid_point(pos);
+        self.with_session(|s| {
+            if let Some(sel) = s.term.lock().unwrap().term.selection.as_mut() {
+                sel.update(pt, side);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Termina el arrastre: copia lo seleccionado (copiar al seleccionar); un clic simple sin arrastre solo limpia.
+    fn finish_selection(&mut self, cx: &mut Context<Self>) {
+        self.selecting = false;
+        let empty = self.with_session(|s| s.term.lock().unwrap().term.selection.as_ref().is_none_or(|x| x.is_empty())).unwrap_or(true);
+        if empty {
+            self.clear_selection();
+        } else {
+            self.copy_selection(cx);
+        }
+        cx.notify();
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        self.with_session(|s| s.term.lock().unwrap().term.selection_to_string()).flatten().filter(|t| !t.is_empty())
+    }
+
+    fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = self.selected_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(t));
+        }
+    }
+
+    /// Quita la selección; true si había una.
+    fn clear_selection(&mut self) -> bool {
+        self.selecting = false;
+        let had = self.with_session(|s| s.term.lock().unwrap().term.selection.take().is_some()).unwrap_or(false);
+        if had {
+            self.cache.lock().unwrap().force_full = true;
+        }
+        had
     }
 
     /// Texto confirmado por el sistema (tecla muerta compuesta, AltGr, carácter normal, resultado de IME).
@@ -317,6 +524,7 @@ impl TermView {
             return;
         }
         self.swallow_space = false;
+        self.clear_selection();
         self.scroll_bottom();
         self.write(text.as_bytes());
     }
@@ -344,7 +552,8 @@ impl TermView {
     /// Informe de ratón SGR/X10. `kind`: 0 down, 1 up, 2 move, 3 wheel. true si lo consumió el modo ratón.
     fn mouse_report(&self, kind: u8, button: Option<MouseButton>, pos: Point<Pixels>, m: &Modifiers, wheel_up: bool) -> bool {
         let mode = self.mode();
-        if !mode.intersects(TermMode::MOUSE_MODE) {
+        // Shift fuerza la selección local aunque la aplicación pida ratón (convención xterm)
+        if !mode.intersects(TermMode::MOUSE_MODE) || m.shift {
             return false;
         }
         if kind == 2 && !(mode.contains(TermMode::MOUSE_MOTION) || (mode.contains(TermMode::MOUSE_DRAG) && button.is_some())) {
@@ -475,6 +684,172 @@ impl TermView {
         .detach();
     }
 
+    // ------------------------------------------------------------ bench de throughput (NFR-5)
+    fn start_throughput(&mut self, t: ThroughputSpec, cx: &mut Context<Self>) {
+        let ThroughputSpec { reps, cases, quiet_ms, done } = t;
+        let tput = self.tput.clone();
+        cx.spawn(async move |this, cx| {
+            let exec = cx.background_executor().clone();
+            let _ = wait_quiet(&this, cx, quiet_ms, Duration::from_secs(120)).await;
+            let mut out: Vec<ThroughputCase> = Vec::new();
+            for (name, cmd) in &cases {
+                let mut case = ThroughputCase { name: name.clone(), ..Default::default() };
+                for _rep in 0..reps {
+                    exec.timer(Duration::from_millis(300)).await;
+                    let b0 = this.update(cx, |v, _| v.with_session(|s| s.bytes_total()).unwrap_or(0)).unwrap_or(0);
+                    let t0 = Instant::now();
+                    {
+                        let mut t = tput.lock().unwrap();
+                        t.frames.clear();
+                        t.active = true;
+                    }
+                    let _ = this.update(cx, |v, _| v.write(cmd.as_bytes()));
+                    // espera al marcador en la rejilla (fin de la salida); sondeo cada 5 ms
+                    let mut t_mark: Option<Instant> = None;
+                    while t0.elapsed() < Duration::from_secs(300) {
+                        exec.timer(Duration::from_millis(5)).await;
+                        let seen = this.update(cx, |v, _| v.with_session(|s| s.screen_text().contains("__DONE__")).unwrap_or(false)).unwrap_or(true);
+                        if seen {
+                            t_mark = Some(Instant::now());
+                            break;
+                        }
+                    }
+                    // el frame que contiene el marcador: primer paint posterior a la detección
+                    let mut t_end = None;
+                    if let Some(tm) = t_mark {
+                        for _ in 0..100 {
+                            exec.timer(Duration::from_millis(2)).await;
+                            if let Some(f) = tput.lock().unwrap().frames.iter().find(|f| **f >= tm) {
+                                t_end = Some(*f);
+                                break;
+                            }
+                        }
+                    }
+                    let frames: Vec<Instant> = {
+                        let mut t = tput.lock().unwrap();
+                        t.active = false;
+                        std::mem::take(&mut t.frames)
+                    };
+                    let b1 = this.update(cx, |v, _| v.with_session(|s| s.bytes_total()).unwrap_or(0)).unwrap_or(0);
+                    match t_end.or(t_mark) {
+                        Some(end) => {
+                            let total = end.duration_since(t0).as_secs_f64();
+                            let fr: Vec<Instant> = frames.into_iter().filter(|f| *f >= t0 && *f <= end).collect();
+                            let mut dts: Vec<f64> = fr.windows(2).map(|w| w[1].duration_since(w[0]).as_secs_f64() * 1000.).collect();
+                            if dts.is_empty() {
+                                dts.push(0.);
+                            }
+                            case.total_ms.push(total * 1000.);
+                            case.frames.push(fr.len() as f64);
+                            case.fps.push(fr.len() as f64 / total);
+                            case.p99_frame_ms.push(pct(&dts, 99.));
+                            case.max_frame_ms.push(dts.iter().cloned().fold(0., f64::max));
+                            case.bytes.push((b1 - b0) as f64);
+                            case.mb_per_s.push((b1 - b0) as f64 / 1e6 / total);
+                        }
+                        None => case.failed += 1,
+                    }
+                    let _ = wait_quiet(&this, cx, quiet_ms, Duration::from_secs(60)).await;
+                    let _ = this.update(cx, |v, _| v.write(b"clear\r"));
+                    exec.timer(Duration::from_millis(400)).await;
+                }
+                out.push(case);
+            }
+            done(out);
+            let _ = cx.update(|cx| cx.quit());
+        })
+        .detach();
+    }
+
+    // ------------------------------------------------------------ modo remoto (verificación visual/automática)
+    /// Lee líneas nuevas del fichero y las ejecuta:
+    /// `w <texto>` escribe bytes crudos en la PTY (escapes `\r \n \e \t \\ \xHH`), `type <texto>` entra por el camino de
+    /// texto (como WM_CHAR), `dump <ruta>` vuelca estado + pantalla, `sel c0 r0 c1 r1` selecciona (coordenadas de pantalla),
+    /// `copy` copia la selección, `paste` pega el portapapeles, `clip <ruta>` vuelca el portapapeles, `scrollup <n>`/`scrolldown <n>`, `quit`.
+    fn start_remote(&mut self, file: std::path::PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let mut done = 0usize;
+            loop {
+                cx.background_executor().timer(Duration::from_millis(50)).await;
+                let txt = std::fs::read_to_string(&file).unwrap_or_default();
+                let lines: Vec<String> = txt.lines().map(String::from).collect();
+                while done < lines.len() {
+                    let l = lines[done].clone();
+                    done += 1;
+                    if l == "quit" {
+                        let _ = cx.update(|cx| cx.quit());
+                        return;
+                    }
+                    if this.update(cx, |v, cx| v.remote_cmd(&l, cx)).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn remote_cmd(&mut self, l: &str, cx: &mut Context<Self>) {
+        let l = l.trim_start_matches('\u{feff}');
+        if let Some(x) = l.strip_prefix("w ") {
+            self.write(&unescape(x));
+        } else if let Some(x) = l.strip_prefix("type ") {
+            let t = String::from_utf8_lossy(&unescape(x)).into_owned();
+            self.input_text(&t);
+        } else if let Some(p) = l.strip_prefix("dump ") {
+            let d = self
+                .with_session(|s| {
+                    let ts = s.term.lock().unwrap();
+                    let g = ts.term.grid();
+                    format!(
+                        "ALT_SCREEN={}\nSIZE={}x{}\nOFFSET={}\nCURSOR={},{}\nMODE={:?}\nSELECTED={:?}\n---\n{}",
+                        ts.is_alt_screen(),
+                        g.columns(),
+                        g.screen_lines(),
+                        g.display_offset(),
+                        g.cursor.point.line.0,
+                        g.cursor.point.column.0,
+                        ts.term.mode(),
+                        ts.term.selection_to_string(),
+                        ts.screen_text()
+                    )
+                })
+                .unwrap_or_default();
+            let _ = std::fs::write(p, d);
+        } else if let Some(a) = l.strip_prefix("sel ") {
+            let n: Vec<i32> = a.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            if n.len() == 4 {
+                self.with_session(|s| {
+                    let mut ts = s.term.lock().unwrap();
+                    let off = ts.term.grid().display_offset() as i32;
+                    let mut sel = Selection::new(SelectionType::Simple, GridPoint::new(Line(n[1] - off), Column(n[0] as usize)), Side::Left);
+                    sel.update(GridPoint::new(Line(n[3] - off), Column(n[2] as usize)), Side::Right);
+                    ts.term.selection = Some(sel);
+                });
+                self.cache.lock().unwrap().force_full = true;
+                cx.notify();
+            }
+        } else if l == "paste" {
+            if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                self.clear_selection();
+                self.paste_text(&t);
+            }
+        } else if l == "copy" {
+            self.copy_selection(cx);
+        } else if let Some(p) = l.strip_prefix("clip ") {
+            let t = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+            let _ = std::fs::write(p, t);
+        } else if let Some(n) = l.strip_prefix("scrollup ") {
+            let n: i32 = n.trim().parse().unwrap_or(1);
+            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(n)));
+            cx.notify();
+        } else if let Some(n) = l.strip_prefix("scrolldown ") {
+            let n: i32 = n.trim().parse().unwrap_or(1);
+            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(-n)));
+            cx.notify();
+        }
+    }
+
     fn quiet_for(&self, ms: u64) -> bool {
         self.with_session(|s| {
             s.last_output_at().is_some_and(|t| t.elapsed() >= Duration::from_millis(ms))
@@ -482,6 +857,49 @@ impl TermView {
         })
         .unwrap_or(false)
     }
+}
+
+/// Espera a que la salida lleve `quiet_ms` en silencio (y haya contenido), hasta `max`.
+async fn wait_quiet(this: &WeakEntity<TermView>, cx: &mut AsyncApp, quiet_ms: u64, max: Duration) -> bool {
+    let exec = cx.background_executor().clone();
+    let t = Instant::now();
+    loop {
+        exec.timer(Duration::from_millis(100)).await;
+        let q = this.update(cx, |v, _| v.quiet_for(quiet_ms)).unwrap_or(true);
+        if q || t.elapsed() > max {
+            return q;
+        }
+    }
+}
+
+/// Escapes del modo remoto: `\r \n \e \t \\ \xHH`.
+fn unescape(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut o = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 1 < b.len() {
+            i += 1;
+            match b[i] {
+                b'r' => o.push(b'\r'),
+                b'n' => o.push(b'\n'),
+                b't' => o.push(b'\t'),
+                b'e' => o.push(0x1b),
+                b'\\' => o.push(b'\\'),
+                b'x' if i + 2 < b.len() => {
+                    if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                        o.push(v);
+                        i += 2;
+                    }
+                }
+                c => o.push(c),
+            }
+        } else {
+            o.push(b[i]);
+        }
+        i += 1;
+    }
+    o
 }
 
 // ------------------------------------------------------------------ render
@@ -506,6 +924,7 @@ impl Render for TermView {
         let (layout, layout2) = (self.layout.clone(), self.layout.clone());
         let (cache, cache2) = (self.cache.clone(), self.cache.clone());
         let probe = self.probe.clone();
+        let tput = self.tput.clone();
         let status = self.status.lock().unwrap().clone();
         let preedit = self.preedit.clone();
         let focused = self.focused;
@@ -522,7 +941,9 @@ impl Render for TermView {
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, w, cx| {
                     this.focus.focus(w, cx);
-                    this.mouse_report(0, Some(MouseButton::Left), ev.position, &ev.modifiers, false);
+                    if !this.mouse_report(0, Some(MouseButton::Left), ev.position, &ev.modifiers, false) {
+                        this.start_selection(ev.position, ev.click_count, cx);
+                    }
                 }),
             )
             .on_mouse_down(
@@ -533,12 +954,24 @@ impl Render for TermView {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, ev: &MouseUpEvent, _w, _cx| {
-                    this.mouse_report(1, Some(MouseButton::Left), ev.position, &ev.modifiers, false);
+                cx.listener(|this, ev: &MouseUpEvent, _w, cx| {
+                    if this.selecting {
+                        this.finish_selection(cx);
+                    } else {
+                        this.mouse_report(1, Some(MouseButton::Left), ev.position, &ev.modifiers, false);
+                    }
                 }),
             )
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, _cx| {
-                this.mouse_report(2, ev.pressed_button, ev.position, &ev.modifiers, false);
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, cx| {
+                if this.selecting {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.update_selection(ev.position, cx);
+                    } else {
+                        this.finish_selection(cx); // se soltó fuera de la ventana
+                    }
+                } else {
+                    this.mouse_report(2, ev.pressed_button, ev.position, &ev.modifiers, false);
+                }
             }))
             .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _w, cx| {
                 let d = ev.delta.pixel_delta(px(ch));
@@ -569,7 +1002,7 @@ impl Render for TermView {
                         b
                     },
                     move |b, _s, w, c| {
-                        paint(&slot2, &layout2, &cache2, &probe, &status, &preedit, focused, b, &font, cw, ch, w, c);
+                        paint(&slot2, &layout2, &cache2, &probe, &tput, &status, &preedit, focused, b, &font, cw, ch, w, c);
                         w.handle_input(&focus_in, ElementInputHandler::new(b, ent.clone()), c);
                     },
                 )
@@ -584,6 +1017,7 @@ fn paint(
     layout: &Mutex<Layout>,
     cache: &Mutex<RowCache>,
     probe: &Arc<Mutex<Probe>>,
+    tput: &Mutex<Tput>,
     status: &str,
     preedit: &str,
     focused: bool,
@@ -594,6 +1028,12 @@ fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
+    {
+        let mut t = tput.lock().unwrap();
+        if t.active {
+            t.frames.push(Instant::now());
+        }
+    }
     let origin = bounds.origin + point(px(PAD), px(PAD));
     window.paint_quad(fill(bounds, rgb_h(DEF_BG)));
     let fsize = px(FONT_SIZE);
@@ -619,7 +1059,9 @@ fn paint(
         let ncols = term.columns();
         let off = term.grid().display_offset() as i32;
         let mut c = cache.lock().unwrap();
-        let full = c.force_full || c.offset != off || c.rows.len() != nrows;
+        let sel = term.selection.as_ref().and_then(|s| s.to_range(term));
+        let full = c.force_full || c.offset != off || c.rows.len() != nrows || c.sel != sel;
+        c.sel = sel;
         let mut dirty: Vec<usize> = Vec::new();
         match term.damage() {
             TermDamage::Full => dirty.extend(0..nrows),
@@ -639,7 +1081,7 @@ fn paint(
         c.offset = off;
         c.rebuilt_last = dirty.len();
         for r in dirty {
-            let row = build_row(term, r, off, ncols);
+            let row = build_row(term, r, off, ncols, sel);
             c.rows[r] = row;
         }
         drop(c);
@@ -779,7 +1221,7 @@ fn echo_in_grid(term: &Term<Listener>, ch: char, nrows: usize, ncols: usize) -> 
     cp.column.0 > 0 && g[cp.line][Column(cp.column.0 - 1)].c == ch
 }
 
-fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize) -> RowData {
+fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Option<SelectionRange>) -> RowData {
     let line = &term.grid()[Line(r as i32 - off)];
     let colors = term.colors();
     let mut rd = RowData::default();
@@ -791,11 +1233,11 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize) -> RowData
         }
         let mut fg = resolve(cell.fg, colors, true, fl.contains(Flags::BOLD) && !fl.contains(Flags::DIM));
         let mut bg = resolve(cell.bg, colors, false, false);
-        if fl.contains(Flags::INVERSE) {
+        if fl.contains(Flags::INVERSE) != sel.is_some_and(|s| s.contains(GridPoint::new(Line(r as i32 - off), Column(col)))) {
             std::mem::swap(&mut fg, &mut bg);
         }
         if fl.contains(Flags::DIM) {
-            fg = (fg.0 * 2 / 3, fg.1 * 2 / 3, fg.2 * 2 / 3);
+            fg = dim(fg);
         }
         let wide = fl.contains(Flags::WIDE_CHAR);
         if bg != DEF_BG {
@@ -834,24 +1276,6 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize) -> RowData
 }
 
 // ------------------------------------------------------------------ colores
-const ANSI: [Rgb3; 16] = [
-    (0x0c, 0x0c, 0x0c), (0xc5, 0x0f, 0x1f), (0x13, 0xa1, 0x0e), (0xc1, 0x9c, 0x00),
-    (0x00, 0x37, 0xda), (0x88, 0x17, 0x98), (0x3a, 0x96, 0xdd), (0xcc, 0xcc, 0xcc),
-    (0x76, 0x76, 0x76), (0xe7, 0x48, 0x56), (0x16, 0xc6, 0x0c), (0xf9, 0xf1, 0xa5),
-    (0x3b, 0x78, 0xff), (0xb4, 0x00, 0x9e), (0x61, 0xd6, 0xd6), (0xf2, 0xf2, 0xf2),
-];
-fn indexed(i: usize) -> Rgb3 {
-    if i < 16 {
-        ANSI[i]
-    } else if i < 232 {
-        let n = i - 16;
-        let f = |v: usize| if v == 0 { 0 } else { (55 + v * 40) as u8 };
-        (f(n / 36), f((n / 6) % 6), f(n % 6))
-    } else {
-        let v = (8 + (i - 232) * 10) as u8;
-        (v, v, v)
-    }
-}
 fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool, bold: bool) -> Rgb3 {
     match c {
         Color::Spec(r) => (r.r, r.g, r.b),
@@ -877,12 +1301,17 @@ fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool,
                 }
                 _ if (259..=266).contains(&idx) => {
                     let b = ANSI[idx - 259];
-                    (b.0 * 2 / 3, b.1 * 2 / 3, b.2 * 2 / 3)
+                    dim(b)
                 }
                 _ => DEF_FG,
             }
         }
     }
+}
+/// Atenúa un color (SGR 2) a 2/3; se calcula en u16 (en u8, `255 * 2` desbordaba).
+fn dim(c: Rgb3) -> Rgb3 {
+    let f = |v: u8| (v as u16 * 2 / 3) as u8;
+    (f(c.0), f(c.1), f(c.2))
 }
 pub fn rgb_h(c: Rgb3) -> Hsla {
     Rgba { r: c.0 as f32 / 255., g: c.1 as f32 / 255., b: c.2 as f32 / 255., a: 1.0 }.into()
@@ -942,5 +1371,16 @@ impl EntityInputHandler for TermView {
 
     fn character_index_for_point(&mut self, _p: Point<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dim;
+
+    #[test]
+    fn dim_no_desborda() {
+        assert_eq!(dim((255, 255, 255)), (170, 170, 170));
+        assert_eq!(dim((0, 128, 200)), (0, 85, 133));
     }
 }

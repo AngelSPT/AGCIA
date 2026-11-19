@@ -1,22 +1,27 @@
-<#
- altscreen.ps1 - investiga la pantalla alternativa con y sin tmux en spike-gpui (modo remoto): lanza bash (con o sin tmux),
- ejecuta `less` (usa ESC[?1049h) y vuelca el estado ALT_SCREEN de la rejilla y el texto en 4 momentos.
- Uso: .\altscreen.ps1 -Route a|b [-NoTmux] -OutDir C:\...\alt
+﻿<#
+ altscreen.ps1 - pantalla alternativa con y sin tmux en agm-app (story 06): lanza bash (con o sin tmux, socket propio), ejecuta `less`
+ (usa ESC[?1049h) y vuelca el estado ALT_SCREEN de la rejilla y el texto en 4 momentos (modo remoto --remote-file).
+ Uso: .\altscreen.ps1 [-NoTmux] [-Exe ...\agm-app.exe] -OutDir C:\...\alt
+ Salida: <tag>-N-*.txt en OutDir y lineas "MAIN_MARK visible / less visible" por momento. Cierra la app y el socket tmux propio.
 #>
-param([string]$Route = 'a', [switch]$NoTmux, [string]$OutDir = 'C:\Users\angel\dev\alt')
+param([switch]$NoTmux, [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe', [string]$OutDir = 'C:\Users\angel\dev\alt', [string]$Socket = 'agm06alt')
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-$tag = "$Route-" + $(if ($NoTmux) { 'notmux' } else { 'tmux' })
+$tag = if ($NoTmux) { 'notmux' } else { 'tmux' }
 $cmdf = "$OutDir\cmd-$tag.txt"; Set-Content $cmdf '' -Encoding ASCII
-wsl.exe -d Ubuntu -- tmux -L agm kill-server 2>$null; wsl.exe -d Ubuntu -- pkill -x agm-helper 2>$null
-$a = @('--terminals','1','--cmd','bash','--route',$Route,'--bench','remote','--remote-file',$cmdf,'--no-tree')
+wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null
+$a = @('--cmd','bash','--cwd','/tmp','--socket',$Socket,'--session',"$Socket-0",'--remote-file',$cmdf)
 if ($NoTmux) { $a += '--no-tmux' }
-$p = Start-Process 'C:\Users\angel\dev\agm\gpui\target\release\spike-gpui.exe' -ArgumentList $a -PassThru
-function Send($l) { Add-Content $cmdf $l -Encoding ASCII }
+$env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
+$p = Start-Process $Exe -ArgumentList $a -PassThru
+function Send($l) { for ($k = 0; $k -lt 10; $k++) { try { Add-Content $cmdf $l -Encoding UTF8 -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 40 } } }
 function Dump($n) { Send "dump $OutDir\$tag-$n.txt"; Start-Sleep -Milliseconds 700; "== $tag $n"; Get-Content "$OutDir\$tag-$n.txt" | Select-Object -First 3; $t = (Get-Content "$OutDir\$tag-$n.txt" -Raw); "MAIN_MARK visible: " + $t.Contains('MAIN_MARK') + "  less visible: " + ($t.Contains('PRETTY_NAME') -or $t.Contains('/etc/os-release')) }
-Start-Sleep 6; Dump '0-inicio'
-Send 'w clear; echo MAIN_MARK\r'; Start-Sleep 1; Dump '1-main'
-Send 'w less /etc/os-release\r'; Start-Sleep 2; Dump '2-less'
-Send 'w q'; Start-Sleep 2; Dump '3-tras-q'
-Send 'quit'; Start-Sleep 2
-if (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) { Stop-Process -Id $p.Id -Force }
-wsl.exe -d Ubuntu -- tmux -L agm kill-server 2>$null; wsl.exe -d Ubuntu -- pkill -x agm-helper 2>$null
+try {
+  Start-Sleep 6; Dump '0-inicio'
+  Send 'w clear; echo MAIN_MARK\r'; Start-Sleep 1; Dump '1-main'
+  Send 'w less /etc/os-release\r'; Start-Sleep 2; Dump '2-less'
+  Send 'w q'; Start-Sleep 2; Dump '3-tras-q'
+  Send 'quit'; Start-Sleep 2
+} finally {
+  if (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) { Stop-Process -Id $p.Id -Force }
+  wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null
+}

@@ -3,5 +3,5 @@ mod keys;
 mod term_view;
 mod window;
 
-pub use term_view::{BenchResult, BenchSpec, Opener, TermConfig};
+pub use term_view::{pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec};
 pub use window::{run, Marks, UiOptions};

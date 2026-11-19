@@ -1,4 +1,4 @@
-# Prueba de entrada de texto de agm-app (story 05): teclas muertas, AltGr y teclas especiales inyectadas con SendInput
+﻿# Prueba de entrada de texto de agm-app (story 05): teclas muertas, AltGr y teclas especiales inyectadas con SendInput
 # por scancode, con la distribucion espanola (040A) o latinoamericana (080A). Cada tecla debe llegar a la PTY exactamente una vez.
 # uso: powershell -File bench\ime-test.ps1 [-Layout 040A|080A] [-Exe <ruta agm-app.exe>] [-Shot <png>]
 # Carga la distribucion SOLO en la ventana de la app (WM_INPUTLANGCHANGEREQUEST) y restaura la original al terminar.
@@ -90,6 +90,7 @@ $n = ($expected -split ' ').Count
 
 $out = '/tmp/agm-ime-o.txt'
 & wsl.exe -d Ubuntu -- rm -f $out
+$env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
 $p = Start-Process -FilePath $Exe -ArgumentList @('--cmd', 'bash', '--no-tmux', '--cwd', '/tmp') -PassThru
 $orig = $null; $h = [IntPtr]::Zero; $tid = 0
 try {

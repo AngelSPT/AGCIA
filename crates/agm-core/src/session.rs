@@ -26,6 +26,8 @@ struct Shared {
     wake_pending: AtomicBool,
     /// ns desde `base` del último trozo de salida ya parseado en la rejilla (0 = ninguno).
     last_data: AtomicU64,
+    /// bytes leídos de la PTY en total (benchmark de throughput)
+    bytes_total: AtomicU64,
     tx: Sender<Event>,
     /// Aviso a la UI (se llama desde el hilo lector al encolar un evento; debe ser barato y no bloquear).
     notify: Arc<dyn Fn() + Send + Sync>,
@@ -52,6 +54,7 @@ impl TermSession {
             samples: Mutex::new(Vec::new()),
             wake_pending: AtomicBool::new(false),
             last_data: AtomicU64::new(0),
+            bytes_total: AtomicU64::new(0),
             tx,
             notify,
         });
@@ -66,6 +69,7 @@ impl TermSession {
             if w != 0 {
                 s2.samples.lock().unwrap().push(now.saturating_sub(w));
             }
+            s2.bytes_total.fetch_add(bytes.len() as u64, Ordering::Relaxed);
             t2.lock().unwrap().advance(bytes);
             s2.last_data.store(s2.base.elapsed().as_nanos() as u64 + 1, Ordering::Release);
             if !s2.wake_pending.swap(true, Ordering::AcqRel) {
@@ -108,6 +112,11 @@ impl TermSession {
             0 => None,
             ns => Some(self.shared.base + std::time::Duration::from_nanos(ns - 1)),
         }
+    }
+
+    /// Bytes leídos de la PTY desde que se abrió la sesión.
+    pub fn bytes_total(&self) -> u64 {
+        self.shared.bytes_total.load(Ordering::Relaxed)
     }
 
     /// La UI debe llamar a esto ANTES de leer la rejilla al procesar un `Wakeup`: así, la salida que llegue
