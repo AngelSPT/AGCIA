@@ -44,6 +44,7 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-18
-- Resumen: spike cerrado (punto 8). Decisión con las reglas del brief §5 en docs/spike-decision.md (enlazada desde docs/spike-resultados.md §0): GPUI + alacritty_terminal; ConPTY + tmux en el MVP; helper para árbol/eventos en v1; ruta b en v2. Ver S13. Pendiente del usuario: teclas muertas del español y parpadeo en vivo.
+- Fecha: 2026-11-19
+- Resumen (2026-11-19): arreglo de teclas muertas/IME en spike-gpui (`EntityInputHandler` en `TermView`, `on_key_down` solo para teclas especiales); verificado por inyección SendInput con teclado español en rutas a/b con y sin tmux (`spike/gpui/ime-test.ps1`), selftest sin cambios, latencia `claude` a n=200: 13,35/16,67 ms (antes 13,85/18,79). Pendiente del usuario: probar a mano las teclas muertas en la caja de `claude` y el IME CJK real. Detalle en docs/spike-resultados.md (final) y docs/spike-decision.md §4/§5.
+- Resumen previo (2026-11-18): spike cerrado (punto 8). Decisión con las reglas del brief §5 en docs/spike-decision.md (enlazada desde docs/spike-resultados.md §0): GPUI + alacritty_terminal; ConPTY + tmux en el MVP; helper para árbol/eventos en v1; ruta b en v2. Ver S13. Pendiente del usuario: parpadeo en vivo (teclas muertas: ver resumen de 2026-11-19).
 - Siguiente paso: fase de arquitectura (`phase-gate.sh arquitectura`; Architect como subagente). Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike.

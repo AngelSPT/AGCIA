@@ -18,7 +18,7 @@ Código desechable; cifras en `docs/spike-resultados.md`. Esto es lo que se apre
 ## Rarezas de la API
 - Binario con `windows_subsystem = "windows"`: sin consola, hay que loguear a fichero (`AGM_LOG`).
 - `Window::on_next_frame` corre al inicio del siguiente tick, antes de dibujar (útil como aproximación a Present, no es Present).
-- Sin `InputHandler` propio no hay IME: el texto llega por `KeyDownEvent.key_char`; la composición (japonés/chino) no está implementada.
+- Entrada de texto: ver la sección "API de entrada de texto" abajo (ya implementada; antes faltaba y se perdían las teclas muertas).
 - `uniform_list` pide un `cx.processor(...)` y los hijos clicables necesitan `.id(...)`; los `Entity` se actualizan desde un `cx.spawn` que consume el canal de avisos.
 - Compilación incremental de la app ~5 s; la primera, minutos.
 
@@ -26,3 +26,11 @@ Código desechable; cifras en `docs/spike-resultados.md`. Esto es lo que se apre
 - La separación `TermShared` (estado + hilo lector) / `TermView` (render) y el patrón aviso→`notify`.
 - El trait `PtyIo`, el helper y su protocolo (ya con árbol y watch), y el harness de bench y los scripts de `spike/bench/`.
 - No reutilizaríamos el árbol por UNC, el ConPTY síncrono en el hilo de UI ni el pintado por runs sin caché de líneas (añadir caché por fila sucia antes de escalar).
+
+## API de entrada de texto (2026-11-19)
+- En Windows, `WM_KEYDOWN` y `WM_CHAR` son independientes: `TranslateMessage` genera `WM_CHAR` aunque `on_key_down` devuelva "manejado". `handle_char_msg` filtra los caracteres de control y llama a `InputHandler::replace_text_in_range(None, texto)` solo si hay un handler registrado en el frame; el IME (`WM_IME_COMPOSITION`) usa el mismo handler (`replace_and_mark_text_in_range` para el texto en composición, `replace_text_in_range` para el resultado, `replace_text_in_range("")` para cancelar).
+- Registro: `window.handle_input(&focus_handle, ElementInputHandler::new(bounds, entity), cx)` dentro del paint (el canvas de `TermView`); solo se registra si el `FocusHandle` tiene el foco. `TermView` implementa `EntityInputHandler` (los métodos sin sentido en un terminal devuelven `None`).
+- La tecla muerta da `key_char` = acento suelto en su `KeyDown` (GPUI llama a `ToUnicode` con el flag 0x4 y no consume el estado) y el compuesto solo llega por `WM_CHAR`. Por eso `on_key_down` NO debe escribir las teclas de texto: `TermShared::is_text_key` (`key_char` sin Ctrl/Alt, o Ctrl+Alt = AltGr) las deja pasar. Alt+tecla genera `WM_SYSCHAR`, que GPUI no entrega al handler, así que se queda en `on_key_down`. Ctrl+Espacio genera además un `WM_CHAR` `' '` que hay que descartar (`swallow_space`).
+- `prefer_character_input` / `accepts_text_input` solo deciden entre acciones enlazadas y texto en el despacho de acciones de GPUI; este prototipo no usa acciones, y por eso no hizo falta.
+- Prueba: `spike/gpui/ime-test.ps1` (SendInput por scancode con la distribución 0000040A cargada solo en la ventana de la app). Escribir la orden inicial con eventos Unicode (`VK_PACKET`) evita depender de la distribución y ejercita también el camino `WM_CHAR`. ConPTY descarta el NUL de Ctrl+Espacio.
+

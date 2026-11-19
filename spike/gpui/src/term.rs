@@ -164,6 +164,10 @@ pub struct TermShared {
     pub last_output: Mutex<Instant>,
     pub bytes_total: AtomicU64,
     pub focused: AtomicBool,
+    /// texto de composición IME (marcado); se envía a la PTY solo al confirmar
+    pub preedit: Mutex<String>,
+    /// ctrl+espacio: el WM_CHAR ' ' posterior se descarta (ya se envió NUL por keydown)
+    pub swallow_space: AtomicBool,
     pub dragging: AtomicBool,
     pub paints: AtomicU64,
     pub reads: AtomicU64,
@@ -190,6 +194,8 @@ impl TermShared {
             last_output: Mutex::new(Instant::now()),
             bytes_total: AtomicU64::new(0),
             focused: AtomicBool::new(false),
+            preedit: Mutex::new(String::new()),
+            swallow_space: AtomicBool::new(false),
             dragging: AtomicBool::new(false),
             paints: AtomicU64::new(0),
             reads: AtomicU64::new(0),
@@ -316,6 +322,62 @@ impl TermShared {
     // ------------------------------------------------------------ entrada
     /// Manejador de teclado ÚNICO: lo usan el on_key_down real y la inyección del bench.
     pub fn handle_keystroke(&self, ks: &Keystroke) {
+        self.keystroke_inner(ks, false)
+    }
+
+    /// Tecla que produce texto y que Windows entrega además por WM_CHAR (-> InputHandler).
+    /// Alt solo (WM_SYSCHAR) y Ctrl solo no llegan por WM_CHAR, así que siguen en keydown.
+    /// Ctrl+Alt = AltGr: sí produce WM_CHAR.
+    pub fn is_text_key(ks: &Keystroke) -> bool {
+        let m = &ks.modifiers;
+        let text_mods = (!m.control && !m.alt) || (m.control && m.alt);
+        text_mods && !m.platform && ks.key_char.as_deref().is_some_and(|s| !s.is_empty())
+    }
+
+    /// Entrada real del SO (on_key_down): las teclas de texto se omiten porque llegan por
+    /// `replace_text_in_range` (WM_CHAR / IME) y, si no, saldrían dos veces.
+    pub fn handle_os_keystroke(&self, ks: &Keystroke) {
+        if Self::is_text_key(ks) {
+            return;
+        }
+        if ks.key == "space" && ks.modifiers.control {
+            self.swallow_space.store(true, Ordering::SeqCst);
+        }
+        self.keystroke_inner(ks, true)
+    }
+
+    /// Texto confirmado por el sistema (tecla muerta compuesta, carácter normal, resultado de IME).
+    pub fn input_text(&self, text: &str) {
+        self.preedit.lock().unwrap().clear();
+        if text.is_empty() {
+            return;
+        }
+        if text == " " && self.swallow_space.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        self.swallow_space.store(false, Ordering::SeqCst);
+        {
+            let mut p = self.probe.lock().unwrap();
+            if p.armed && p.t0.is_none() && text.as_bytes() == [p.ch] {
+                p.t0 = Some(Instant::now());
+            }
+        }
+        self.scroll_bottom();
+        self.write(text.as_bytes());
+    }
+
+    /// Celda del cursor (fila, columna) en la vista actual.
+    pub fn cursor_cell(&self) -> (usize, usize) {
+        match self.inner.lock().unwrap().as_ref() {
+            Some(i) => {
+                let c = i.term.grid().cursor.point;
+                (c.line.0.max(0) as usize, c.column.0)
+            }
+            None => (0, 0),
+        }
+    }
+
+    fn keystroke_inner(&self, ks: &Keystroke, _os: bool) {
         let t0 = Instant::now();
         {
             let mut p = self.probe.lock().unwrap();
@@ -653,6 +715,28 @@ impl TermShared {
             }
         }
 
+        // composición IME: texto marcado subrayado en la celda del cursor
+        {
+            let pre = self.preedit.lock().unwrap().clone();
+            if !pre.is_empty() {
+                let (row, col) = self.cursor_cell();
+                let fg = rgb_h(DEF_FG);
+                let n = pre.chars().count();
+                let p = point(origin.x + px(col as f32 * cell_w), origin.y + px(row as f32 * cell_h));
+                window.paint_quad(fill(Bounds::new(p, size(px(n as f32 * cell_w), px(cell_h))), rgb_h(DEF_BG)));
+                let run = TextRun {
+                    len: pre.len(),
+                    font: font_base.clone(),
+                    color: fg,
+                    background_color: None,
+                    underline: Some(UnderlineStyle { thickness: px(1.), color: Some(fg), wavy: false }),
+                    strikethrough: None,
+                };
+                let line = window.text_system().shape_line(pre.into(), fsize, &[run], None);
+                let _ = line.paint(p, px(cell_h), TextAlign::Left, None, window, cx);
+            }
+        }
+
         // ---- marcas del bench (fin de construcción de escena de este frame)
         let now = Instant::now();
         self.paints.fetch_add(1, Ordering::Relaxed);
@@ -948,6 +1032,8 @@ impl Render for TermView {
         let sh_m = self.shared.clone();
         let sh_s = self.shared.clone();
         let fh = self.focus.clone();
+        let ent = cx.entity();
+        let focus_in = self.focus.clone();
         div()
             .id(("term", self.shared.id))
             .size_full()
@@ -966,7 +1052,7 @@ impl Render for TermView {
                     }
                     return;
                 }
-                sh_k.handle_keystroke(ks);
+                sh_k.handle_os_keystroke(ks);
             })
             .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, w, _cx| {
                 fh.focus(w, _cx);
@@ -1009,9 +1095,60 @@ impl Render for TermView {
                     },
                     move |b, _s, w, c| {
                         sh2.paint(b, &font, cw, ch, w, c);
+                        w.handle_input(&focus_in, ElementInputHandler::new(b, ent.clone()), c);
                     },
                 )
                 .size_full(),
             )
+    }
+}
+
+// ------------------------------------------------------------------ entrada de texto (WM_CHAR / IME)
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+impl EntityInputHandler for TermView {
+    fn text_for_range(&mut self, _r: std::ops::Range<usize>, adj: &mut Option<std::ops::Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
+        *adj = None;
+        None
+    }
+
+    fn selected_text_range(&mut self, _ignore: bool, _w: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
+        let n = utf16_len(&self.shared.preedit.lock().unwrap());
+        Some(UTF16Selection { range: n..n, reversed: false })
+    }
+
+    fn marked_text_range(&self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<std::ops::Range<usize>> {
+        let p = self.shared.preedit.lock().unwrap();
+        if p.is_empty() { None } else { Some(0..utf16_len(&p)) }
+    }
+
+    fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        self.shared.preedit.lock().unwrap().clear();
+        cx.notify();
+    }
+
+    fn replace_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+        self.shared.input_text(text);
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, new_text: &str, _sel: Option<std::ops::Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
+        *self.shared.preedit.lock().unwrap() = new_text.to_string();
+        cx.notify();
+    }
+
+    fn bounds_for_range(&mut self, _r: std::ops::Range<usize>, _eb: Bounds<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        let (row, col) = self.shared.cursor_cell();
+        let l = self.shared.layout.lock().unwrap();
+        Some(Bounds::new(
+            point(l.origin.x + px(PAD + col as f32 * l.cell_w), l.origin.y + px(PAD + row as f32 * l.cell_h)),
+            size(px(l.cell_w), px(l.cell_h)),
+        ))
+    }
+
+    fn character_index_for_point(&mut self, _p: Point<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+        None
     }
 }
