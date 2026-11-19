@@ -11,8 +11,8 @@
 
 | # | Story | Estado | Notas |
 |---|-------|--------|-------|
-| 01 | workspace-crates (docs/stories/01-workspace-crates.md) | pendiente | |
-| 02 | fase-cero-tmux (docs/stories/02-fase-cero-tmux.md) | pendiente | |
+| 01 | workspace-crates (docs/stories/01-workspace-crates.md) | en-progreso | Dev en curso |
+| 02 | fase-cero-tmux (docs/stories/02-fase-cero-tmux.md) | en-progreso | Dev hecho (b178645); QA en curso |
 | 03 | ventana-primer-frame (docs/stories/03-ventana-primer-frame.md) | pendiente | |
 | 04 | core-ptyio-conpty (docs/stories/04-core-ptyio-conpty.md) | pendiente | |
 | 05 | terminal-claude-gpui (docs/stories/05-terminal-claude-gpui.md) | pendiente | |
@@ -64,9 +64,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-19
-- Resumen (stories): PM troceó el MVP en 15 stories (docs/stories/, índice en README.md) y cerró A1–A7 (S15–S22).
-- Siguiente paso: implementación de la story 01 (workspace-crates); cada story pasa por Dev y QA como subagentes.
-- Resumen previo (arquitectura): Architect redactó docs/architecture.md y S14; helper ListTree/Watch adelantado al MVP.
-- Resumen previo (2026-11-19): arreglo de teclas muertas/IME en spike-gpui (`EntityInputHandler` en `TermView`, `on_key_down` solo para teclas especiales); verificado por inyección SendInput con teclado español en rutas a/b con y sin tmux (`spike/gpui/ime-test.ps1`), selftest sin cambios, latencia `claude` a n=200: 13,35/16,67 ms (antes 13,85/18,79). Pendiente del usuario: probar a mano las teclas muertas en la caja de `claude` y el IME CJK real. Detalle en docs/spike-resultados.md (final) y docs/spike-decision.md §4/§5.
-- Resumen previo (2026-11-18): spike cerrado (punto 8). Decisión con las reglas del brief §5 en docs/spike-decision.md (enlazada desde docs/spike-resultados.md §0): GPUI + alacritty_terminal; ConPTY + tmux en el MVP; helper para árbol/eventos en v1; ruta b en v2. Ver S13. Pendiente del usuario: parpadeo en vivo (teclas muertas: ver resumen de 2026-11-19).
-- Compilación en Windows: spike/sync-win.sh <subcarpeta> → C:\Users\angel\dev\gm-spike.
+- Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
+- Siguiente paso: QA de 02 y Dev/QA de 01; luego 03→11 en cadena con 12 en paralelo, 13, 14, 15.
