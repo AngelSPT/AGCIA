@@ -28,7 +28,7 @@
 - S6 (PM): Fase cero (tmux + tmux.conf) es independiente de la app y base de persistencia del MVP.
 - S7 (PM): coste/tokens por sesión es "mejor esfuerzo" (depende de la status line); edición ligera llega en v1, el MVP es visor.
 - S8 (PM, corregido por orquestador): hooks globales de usuario ⇒ el panel ve y responde permisos de cualquier sesión claude en WSL, incl. las de `agf` (mapeo por cwd); se añade NFR-7 (restauración <2 s con 10 paneles).
-- S13 (Architect, spike): stack = Rust + GPUI (gpui-pre fijado) + alacritty_terminal con núcleo sin UI (regla (i) del brief §5; Tauri falla NFR-1 con 838 ms). Terminales por ruta (a) ConPTY + tmux en el MVP; la ruta (b) no gana por latencia (+2 %, n=600), FR-18 queda en v2 (adelantable por NFR-1); el helper en WSL entra en v1 para árbol/inotify (≈200× más rápido que UNC). Gate: teclas muertas del español (`InputHandler`) y parpadeo en vivo, verificación manual pendiente; si GPUI no las soporta, regla (ii) y preguntar al usuario. Riesgos: CPU en reposo (0,75–0,90 %, hilo vsync, n=1), NFR-1 marginal, licencia/madurez de GPUI.
+- S13 (Architect, spike): stack = Rust + GPUI (gpui-pre fijado) + alacritty_terminal con núcleo sin UI (regla (i) del brief §5; Tauri falla NFR-1 con 838 ms). Terminales por ruta (a) ConPTY + tmux en el MVP; la ruta (b) no gana por latencia (+2 %, n=600), FR-18 queda en v2 (adelantable por NFR-1); el helper en WSL entra en v1 para árbol/inotify (≈200× más rápido que UNC). Gate de teclas muertas del español SUPERADO (InputHandler implementado; verificado a mano por el usuario 2026-11-19). Pendiente: parpadeo en vivo. Riesgos: CPU en reposo (0,75–0,90 %, hilo vsync, n=1), NFR-1 marginal, licencia/madurez de GPUI.
 
 ## Bloqueos
 
