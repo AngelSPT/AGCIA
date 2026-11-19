@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** MVP — fase de arquitectura (spike completado y decisión cerrada 2026-11-19: docs/spike-decision.md)
-**Fase:** stories
+**Fase:** implementacion
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
