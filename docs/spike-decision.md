@@ -57,7 +57,7 @@ Razón: el único dato que *exige* helper es el árbol; para los terminales la r
 ## 5. Verificación manual antes de cerrar la decisión
 
 1. **Teclas muertas en español** (`´`+`a`, `´`+`e`, `~`+`n`, `^`, `¨`) en la caja de `claude` en `spike-gpui` (rutas a y b) y en `spike-tauri`. **Arreglo hecho y verificado por inyección (2026-11-19; ver §4)**; **Verificado a mano por el usuario (2026-11-19)** en la caja de `claude` con su teclado (latinoamericano, incl. AltGr: `~`, `@`, `{}`): ✅. Gate superado.
-2. **Parpadeo en vivo**: respuesta larga en streaming a pantalla completa y arrastrando el borde. Si hay parpadeo visible, NFR-5 pasa a "artefactos" (Falla) y cambia la decisión.
+2. **Parpadeo en vivo**: respuesta larga en streaming a pantalla completa y arrastrando el borde. **Verificado a mano por el usuario (2026-11-19): sin parpadeo ni artefactos ✅.** Decisión cerrada.
 3. IME CJK (no cambia la decisión; el usuario escribe en español).
 
 ## 6. Siguientes pasos en el ciclo AGF
