@@ -1,0 +1,248 @@
+//! ConPTY (ruta a) con el par empaquetado `conpty.dll` + `OpenConsole.exe` (S12, no versionados: `scripts/fetch-conpty.sh`).
+//! Lanza `wsl.exe -d <distro> --cd <cwd> -- <argv>` dentro de la pseudoconsola. Código propio (spike), no del terminal de Zed.
+use crate::pty::{OnData, OnExit, PtyIo, SharedPty, Spec};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Once};
+use windows::core::{PCSTR, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Pipes::CreatePipe;
+use windows::Win32::System::Threading::*;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Coord {
+    x: i16,
+    y: i16,
+}
+type FnCreate = unsafe extern "system" fn(Coord, HANDLE, HANDLE, u32, *mut isize) -> i32;
+type FnResize = unsafe extern "system" fn(isize, Coord) -> i32;
+type FnClose = unsafe extern "system" fn(isize);
+
+pub struct ConptyApi {
+    create: FnCreate,
+    resize: FnResize,
+    close: FnClose,
+    pub dll_path: PathBuf,
+}
+unsafe impl Send for ConptyApi {}
+unsafe impl Sync for ConptyApi {}
+
+/// Busca `conpty.dll` (con `OpenConsole.exe` al lado): `AGM_CONPTY_DIR`, junto al exe (y su padre, para tests/examples),
+/// y `vendor/conpty` del workspace.
+pub fn find_conpty_dir() -> Option<PathBuf> {
+    let mut c: Vec<PathBuf> = vec![];
+    if let Ok(d) = std::env::var("AGM_CONPTY_DIR") {
+        c.push(d.into());
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(p) = exe.parent() {
+            c.push(p.to_path_buf());
+            if let Some(pp) = p.parent() {
+                c.push(pp.to_path_buf());
+            }
+        }
+    }
+    c.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/conpty"));
+    c.into_iter().find(|d| d.join("conpty.dll").exists() && d.join("OpenConsole.exe").exists())
+}
+
+impl ConptyApi {
+    /// Carga EXACTAMENTE el `conpty.dll` empaquetado (ruta absoluta), nunca el de System32.
+    pub fn load() -> std::io::Result<Arc<ConptyApi>> {
+        let dir = find_conpty_dir().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "falta conpty.dll/OpenConsole.exe: ejecuta scripts/fetch-conpty.sh")
+        })?;
+        let dll = std::fs::canonicalize(dir.join("conpty.dll"))?;
+        let s = dll.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        let wide: Vec<u16> = s.encode_utf16().chain(Some(0)).collect();
+        unsafe {
+            let m: HMODULE = LoadLibraryW(PCWSTR(wide.as_ptr())).map_err(|e| std::io::Error::other(format!("LoadLibrary {s}: {e}")))?;
+            let f = |name: &'static [u8]| {
+                GetProcAddress(m, PCSTR(name.as_ptr())).ok_or_else(|| std::io::Error::other(format!("export {}", String::from_utf8_lossy(name))))
+            };
+            Ok(Arc::new(ConptyApi {
+                create: std::mem::transmute(f(b"ConptyCreatePseudoConsole\0")?),
+                resize: std::mem::transmute(f(b"ConptyResizePseudoConsole\0")?),
+                close: std::mem::transmute(f(b"ConptyClosePseudoConsole\0")?),
+                dll_path: PathBuf::from(s),
+            }))
+        }
+    }
+}
+
+pub struct ConPty {
+    api: Arc<ConptyApi>,
+    hpc: isize,
+    input: Mutex<Option<std::fs::File>>,
+    /// Handle del proceso hijo; `None` cuando ya terminó y se cerró (protege TerminateProcess tras el cierre).
+    process: Mutex<Option<isize>>,
+    exit: Mutex<Option<i64>>,
+    hpc_closed: Once,
+}
+unsafe impl Send for ConPty {}
+unsafe impl Sync for ConPty {}
+
+impl ConPty {
+    fn close_hpc(&self) {
+        self.hpc_closed.call_once(|| unsafe { (self.api.close)(self.hpc) });
+    }
+}
+
+impl PtyIo for ConPty {
+    fn write(&self, d: &[u8]) {
+        if let Some(f) = self.input.lock().unwrap().as_mut() {
+            let _ = f.write_all(d);
+        }
+    }
+    fn resize(&self, c: u16, r: u16) {
+        if !self.hpc_closed.is_completed() {
+            unsafe { (self.api.resize)(self.hpc, Coord { x: c as i16, y: r as i16 }) };
+        }
+    }
+    fn close(&self) {
+        if let Some(h) = *self.process.lock().unwrap() {
+            unsafe {
+                let _ = TerminateProcess(HANDLE(h as *mut _), 1);
+            }
+        }
+        // cerrar la entrada y la pseudoconsola; el hilo lector sigue drenando hasta EOF
+        self.input.lock().unwrap().take();
+        self.close_hpc();
+    }
+    fn exit_code(&self) -> Option<i64> {
+        *self.exit.lock().unwrap()
+    }
+}
+
+impl Drop for ConPty {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn quote(a: &str) -> String {
+    if !a.is_empty() && !a.contains([' ', '\t', '"']) {
+        a.to_string()
+    } else {
+        format!("\"{}\"", a.replace('"', "\\\""))
+    }
+}
+
+/// Línea de comandos Windows para un `Spec`.
+pub fn wsl_cmdline(spec: &Spec) -> String {
+    let mut args: Vec<String> = vec!["wsl.exe".into(), "-d".into(), spec.distro.clone()];
+    if !spec.cwd.is_empty() {
+        args.push("--cd".into());
+        args.push(spec.cwd.clone());
+    }
+    args.push("--".into());
+    args.extend(spec.argv.iter().cloned());
+    args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
+}
+
+impl ConPty {
+    pub fn open(api: &Arc<ConptyApi>, spec: &Spec, on_data: OnData, on_exit: OnExit) -> std::io::Result<SharedPty> {
+        Self::open_cmdline(api, spec.cols, spec.rows, &wsl_cmdline(spec), on_data, on_exit)
+    }
+
+    /// Variante con línea de comandos Windows arbitraria (tests).
+    pub fn open_cmdline(
+        api: &Arc<ConptyApi>,
+        cols: u16,
+        rows: u16,
+        cmdline: &str,
+        mut on_data: OnData,
+        on_exit: OnExit,
+    ) -> std::io::Result<SharedPty> {
+        use std::os::windows::io::{FromRawHandle, RawHandle};
+        let werr = |what: &str, e: windows::core::Error| std::io::Error::other(format!("{what}: {e}"));
+        unsafe {
+            let (mut in_r, mut in_w, mut out_r, mut out_w) = (HANDLE::default(), HANDLE::default(), HANDLE::default(), HANDLE::default());
+            CreatePipe(&mut in_r, &mut in_w, None, 0).map_err(|e| werr("CreatePipe", e))?;
+            CreatePipe(&mut out_r, &mut out_w, None, 0).map_err(|e| werr("CreatePipe", e))?;
+            let mut hpc: isize = 0;
+            let hr = (api.create)(Coord { x: cols as i16, y: rows as i16 }, in_r, out_w, 0, &mut hpc);
+            let _ = CloseHandle(in_r);
+            let _ = CloseHandle(out_w);
+            if hr < 0 {
+                let _ = CloseHandle(in_w);
+                let _ = CloseHandle(out_r);
+                return Err(std::io::Error::other(format!("ConptyCreatePseudoConsole hr={hr:#x}")));
+            }
+
+            let mut size = 0usize;
+            let _ = InitializeProcThreadAttributeList(None, 1, None, &mut size);
+            let mut attr_buf = vec![0u8; size];
+            let attrs = LPPROC_THREAD_ATTRIBUTE_LIST(attr_buf.as_mut_ptr() as *mut _);
+            InitializeProcThreadAttributeList(Some(attrs), 1, None, &mut size).map_err(|e| werr("InitAttrList", e))?;
+            // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
+            UpdateProcThreadAttribute(attrs, 0, 0x0002_0016, Some(hpc as *const _), std::mem::size_of::<isize>(), None, None)
+                .map_err(|e| werr("UpdateProcThreadAttribute", e))?;
+            let mut si = STARTUPINFOEXW::default();
+            si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+            si.lpAttributeList = attrs;
+            // sin esto el hijo hereda std handles inválidos (proceso GUI) y no escribe en la pseudoconsola
+            si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            let mut wide: Vec<u16> = cmdline.encode_utf16().chain(Some(0)).collect();
+            let mut pi = PROCESS_INFORMATION::default();
+            let r = CreateProcessW(PCWSTR::null(), Some(PWSTR(wide.as_mut_ptr())), None, None, false, EXTENDED_STARTUPINFO_PRESENT, None, PCWSTR::null(), &si.StartupInfo, &mut pi);
+            DeleteProcThreadAttributeList(attrs);
+            if let Err(e) = r {
+                (api.close)(hpc);
+                let _ = CloseHandle(in_w);
+                let _ = CloseHandle(out_r);
+                return Err(werr("CreateProcessW", e));
+            }
+            let _ = CloseHandle(pi.hThread);
+
+            let mut reader = std::fs::File::from_raw_handle(out_r.0 as RawHandle);
+            let input = std::fs::File::from_raw_handle(in_w.0 as RawHandle);
+            let pty = Arc::new(ConPty {
+                api: api.clone(),
+                hpc,
+                input: Mutex::new(Some(input)),
+                process: Mutex::new(Some(pi.hProcess.0 as isize)),
+                exit: Mutex::new(None),
+                hpc_closed: Once::new(),
+            });
+
+            // Vigilante: al terminar el hijo anota el código y cierra la pseudoconsola (sin esto la tubería no da EOF).
+            let w = pty.clone();
+            let ph = pi.hProcess.0 as isize;
+            std::thread::spawn(move || {
+                let mut code = 0u32;
+                WaitForSingleObject(HANDLE(ph as *mut _), INFINITE);
+                let _ = GetExitCodeProcess(HANDLE(ph as *mut _), &mut code);
+                *w.exit.lock().unwrap() = Some(code as i64);
+                let mut g = w.process.lock().unwrap();
+                *g = None;
+                let _ = CloseHandle(HANDLE(ph as *mut _));
+                drop(g);
+                w.close_hpc();
+            });
+            // Lector: solo sostiene Weak-like acceso al código de salida mediante el Arc (se suelta al terminar).
+            let r = pty.clone();
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 64 * 1024];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => on_data(&buf[..n]),
+                    }
+                }
+                // el vigilante puede ir un instante por detrás del EOF
+                for _ in 0..200 {
+                    if r.exit.lock().unwrap().is_some() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                let code = r.exit.lock().unwrap().unwrap_or(-1);
+                on_exit(code);
+            });
+            Ok(pty)
+        }
+    }
+}

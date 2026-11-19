@@ -5,3 +5,5 @@ spike/gpui/vendor/conpty/*.exe
 spike/gpui/vendor/conpty/*.dll
 /target/
 bench/results/*.json
+vendor/conpty/*.exe
+vendor/conpty/*.dll
