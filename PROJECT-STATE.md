@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1 (MVP completado 2026-11-20). En curso: story 17 (marca en la app) + PRD v1 con rediseño visual (elegancia como eje)
-**Fase:** arquitectura
+**Fase:** stories
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -54,6 +54,7 @@
 - S25 (usuario, 2026-11-20): orden: story 17 (marca en la app); luego v1 por el camino recomendado (v1-01 spike A2 permisos por stdout ∥ story de deuda UX; FR-12→13→15; FR-16, FR-17; rendimiento/pulido con vsync, CPU árbol y Nerd Font al final). Además planificar un REDISEÑO VISUAL: limpio, elegante, que inspire software/IA/desarrollo; la elegancia es la piedra central de la UI; Claude Desktop solo como idea de referencia; marca AGCIA (brand/).
 - S26–S31 (PM, v1): ver docs/prd.md §7 (rediseño visual FR-21…24 central; tokens en v1-02 antes del panel; tema oscuro principal; fuentes OFL embebidas; nombre AGCIA visible/agm interno; FR-19 a v1). Hitos v1-01…v1-09 en docs/prd.md §6b. Preguntas abiertas respondidas en S32.
 - S32 (usuario, 2026-11-20): terminal con Nerd Font (JetBrainsMono Nerd Font propuesta); sin tema claro en v1; puerta estética con capturas del panel global antes de FR-12/FR-24; FR-14 a v2. Reflejado en docs/prd.md y comunicado al Architect.
+- S33–S40 (Architect, v1; renumerados para no chocar con S32 del usuario): ver docs/architecture.md §8 (crate agm-theme; un receptor de hooks; 'trabajando' con hora de inicio; git Windows solo con git local; EOL mixtos normalizan tras confirmar; paleta pasa a Ctrl+Shift+P; agf sin trama nueva; puerta estética del panel por el usuario). Decisiones abiertas A8 (veredicto A2), A10 (puerta de latencia Nerd Font), A11, A12; riesgos R7–R12.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -72,4 +73,4 @@
 
 - Fecha: 2026-11-20
 - Resumen: 2026-11-20: MVP cerrado (16/16). Identidad AGCIA decidida y guardada en brand/ (83e2948). Story 17 (marca en la app) en curso por Dev: sus cambios sin commitear en bench/*, crates/agm-app/* y docs/compat-tui.md son trabajo en progreso, no del orquestador. PRD v1 hecho (0ba241e) + decisiones S32. Architect actualizando docs/architecture.md.
-- Siguiente paso: PRD v1 hecho (0ba241e). Architect actualiza docs/architecture.md para v1; Dev 17 en curso. Después: UX (dirección visual en lienzo para aprobación del usuario) y stories v1.
+- Siguiente paso: arquitectura v1 hecha (17b16ef). Escribir stories v1 18–33 (partición del Architect). Luego v1-01: Dev 18 (spike A2) ∥ Dev 19 (deuda UX) cuando termine la 17.
