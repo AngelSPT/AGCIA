@@ -1,0 +1,16 @@
+# 29 — Panel global (UI)
+**Objetivo:** mostrar de un vistazo qué proyecto espera atención, con el diseño aprobado por el usuario.
+**Cubre:** FR-12 (UI), FR-24, NFR-8/9, S40.
+**Dependencias:** 28, 24 (tokens y estados vacíos), **puerta estética aprobada** (ver README). Hito v1-04.
+**Alcance — incluye:**
+- Implementar exactamente la maqueta/capturas aprobadas: tarjeta por proyecto + sesiones «externas»; indicadores con colores `status.*` siempre acompañados de glifo y texto; «trabajando» = glifo estático + hora de inicio absoluta (sin contadores ni pulsos, S35); clic en tarjeta enfoca pestaña/panel (`Command::Focus`).
+- Estados vacíos (sin sesiones, helper sin hooks instalados con acción `install-hooks`).
+- Cero literales; capturas de todos los estados (trabajando, permiso, espera, terminado, error, externo, vacío).
+**No incluye:** botones allow/deny (30), toasts (31), coste/tokens (FR-14, v2).
+**Criterios de aceptación**
+- Given la maqueta aprobada, Then las capturas de la implementación coinciden en estructura/jerarquía y el usuario las aprueba.
+- Given un `PermissionRequest`, When llega, Then la tarjeta del proyecto muestra «esperando permiso» en < 1 s.
+- Given cada estado, Then el significado se entiende sin color (glifo/texto) y pasa NFR-8.
+- Given el panel abierto y 6 `claude` inactivos 5 min, Then NFR-6 < 1 % (sin temporizadores).
+**Cómo verificar:** capturas de cada estado revisadas por QA; `idle.ps1`; manual con 2 sesiones reales.
+**Notas de arquitectura:** §8.2 (Panel y puerta estética), §8.1.
