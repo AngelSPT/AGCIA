@@ -2,25 +2,28 @@
 //! El modelo (orden, sesiones, rutas) vive en `agm_core::model`; aquí solo se pinta y se cablean los atajos.
 //!
 //! Atajos (se interceptan en fase de captura, antes de que el terminal los reciba):
-//! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` cerrar pestaña (la sesión tmux sigue viva) ·
-//! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+K` cerrar y matar la sesión tmux · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
+//! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` cerrar pestaña (mata las sesiones tmux de TODOS sus paneles; cerrar la
+//! ventana no mata nada) ·
+//! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+K` igual que `Ctrl+Shift+W` · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 //!
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
 //! comando de la pestaña, `claude`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 use crate::code_view::{CodeEvent, CodeView};
+use crate::input_gate::{InputGate, ModalGuard};
 use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
 use crate::tree_view::{TreeEvent, TreeView};
 use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::tree::{HelperPool, Root};
+use agm_core::sessions::{self, Killer, KillTracker};
 use agm_core::state::WindowState;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const BAR_BG: u32 = 0x141414;
 const TAB_BG: u32 = 0x1d1d1d;
@@ -45,8 +48,10 @@ pub struct WorkspaceConfig {
     pub make_term: Box<dyn Fn(&Tab) -> TermConfig>,
     /// Se llama tras cada cambio de pestañas/orden/activa (la app persiste `state.json`).
     pub persist: Arc<dyn Fn(&Workspace)>,
-    /// Mata la sesión tmux de una pestaña (solo a petición explícita).
-    pub kill: Arc<dyn Fn(&Tab) + Send + Sync>,
+    /// Mata una sesión tmux por nombre (`true` = ya no existe). Se llama en hilos de fondo al cerrar una pestaña o un panel.
+    pub kill: Killer,
+    /// Conjunto de sesiones con el kill en vuelo (no se reutiliza su nombre) y anotación de los fallidos (story 19).
+    pub tracker: Arc<KillTracker>,
     /// Valida una carpeta elegida (p.ej. que exista); `Err` = mensaje para la barra.
     pub check: Arc<dyn Fn(&str) -> Result<(), String>>,
     /// Sesiones vivas del servidor tmux (nombre + carpeta), para no reenganchar la de otra carpeta homónima.
@@ -86,13 +91,14 @@ pub struct WorkspaceView {
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
     save_gen: u64,
-    /// Sesiones de paneles cerrados cuyo `kill-session` sigue en vuelo: no se reutiliza su nombre hasta que acabe
-    /// (QA 09 obs. 3).
-    closing: Arc<Mutex<HashSet<String>>>,
+    /// Puerta de entrada de ESTA ventana (story 19): la comparten sus terminales y la cierra el modal abierto.
+    gate: InputGate,
 }
 
 /// Estado de la paleta Ctrl+P: consulta, ficheros candidatos (rutas relativas del árbol) y resultados.
 struct Palette {
+    /// Mientras exista, el terminal de esta ventana descarta texto/IME; soltarla (por el camino que sea) lo libera.
+    _guard: ModalGuard,
     session: String,
     query: String,
     files: Vec<String>,
@@ -126,8 +132,9 @@ fn title(t: &Tab) -> String {
 impl WorkspaceView {
     pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut ws = std::mem::take(&mut cfg.ws);
+        let gate = InputGate::new();
         // Story 10: cada pestaña recupera sus paneles y divisiones (las vistas se crean ya, pero ninguna PTY hasta `go_live`).
-        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, |pt| cx.new(|cx| TermView::new((cfg.make_term)(pt), window, cx)))).collect();
+        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, |pt| cx.new(|cx| TermView::new((cfg.make_term)(pt), gate.clone(), window, cx)))).collect();
         for t in ws.tabs.iter_mut() {
             t.layout = None; // el layout vivo es el de `views`
         }
@@ -148,7 +155,7 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, closing: Arc::new(Mutex::new(HashSet::new())) }
+        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -188,6 +195,13 @@ impl WorkspaceView {
         self.live = true;
         // Carga de syntaxes/temas fuera del primer frame y del hilo de UI (NFR-1).
         std::thread::spawn(agm_core::viewer::preload);
+        // Story 19: kills fallidos de una ejecución anterior (solo lo anotado por la app; nunca las sesiones de las
+        // pestañas y paneles restaurados).
+        let protected = self.live_sessions();
+        let n = sessions::retry_pending(&self.cfg.tracker, &protected, self.cfg.kill.clone()).len();
+        if n > 0 {
+            (self.cfg.log)(format!("kill-session: reintentando {n} sesión(es) huérfana(s) de una ejecución anterior"));
+        }
         self.ensure_started(cx);
         self.ensure_tree(cx);
         cx.notify();
@@ -303,10 +317,9 @@ impl WorkspaceView {
         let Some(t) = self.ws.tabs.get(self.ws.active) else { return };
         let Some(tree) = self.trees.get(&t.session) else { return };
         let files = tree.read(cx).files();
-        let mut p = Palette { session: t.session.clone(), query: String::new(), files, results: vec![], sel: 0 };
+        let mut p = Palette { _guard: self.gate.block(), session: t.session.clone(), query: String::new(), files, results: vec![], sel: 0 };
         p.refilter();
         self.palette = Some(p);
-        crate::term_view::set_input_blocked(true);
         cx.notify();
     }
 
@@ -317,20 +330,17 @@ impl WorkspaceView {
         let Some(p) = self.palette.as_mut() else { return };
         match ks.key.as_str() {
             "escape" => {
-                self.palette = None;
-                crate::term_view::set_input_blocked(false);
+                self.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
                 self.focus_pending = true;
             }
             "p" if m.control && !m.alt => {
-                self.palette = None;
-                crate::term_view::set_input_blocked(false);
+                self.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
                 self.focus_pending = true;
             }
             "enter" => {
                 let pick = p.results.get(p.sel).and_then(|i| p.files.get(*i)).cloned();
                 let session = p.session.clone();
-                self.palette = None;
-                crate::term_view::set_input_blocked(false);
+                self.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
                 self.focus_pending = true;
                 if let (Some(rel), Some(tree)) = (pick, self.trees.get(&session).cloned()) {
                     tree.update(cx, |t, cx| t.open_path(&rel, cx));
@@ -358,6 +368,11 @@ impl WorkspaceView {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        // La paleta es de una pestaña: si esa pestaña ya no es la activa (cerrada, otra activada), la paleta se descarta
+        // y con ella su ModalGuard (otro camino de cierre distinto de Esc/Enter).
+        if self.palette.as_ref().is_some_and(|p| self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&p.session)) {
+            self.palette = None;
+        }
         self.save_now();
         self.ensure_started(cx);
         self.focus_pending = true;
@@ -372,12 +387,14 @@ impl WorkspaceView {
             return;
         }
         let live = (self.cfg.live)();
-        match self.ws.open_folder(path, &self.cfg.cmd, &live) {
+        // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
+        let extra = self.used_sessions();
+        match self.ws.open_folder_excluding(path, &self.cfg.cmd, &live, &extra) {
             Ok(i) => {
-                (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session));
+                (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={} reservadas={:?}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session, self.cfg.tracker.reserved()));
                 let tc = (self.cfg.make_term)(&self.ws.tabs[i]);
                 let t = &self.ws.tabs[i];
-                self.views.push(TabPanes::new(cx.new(|cx| TermView::new(tc, window, cx)), &t.session, &t.cmd));
+                self.views.push(TabPanes::new(cx.new(|cx| TermView::new(tc, self.gate.clone(), window, cx)), &t.session, &t.cmd));
                 self.notice = None;
                 self.changed(cx);
             }
@@ -403,20 +420,25 @@ impl WorkspaceView {
         .detach();
     }
 
-    fn close_active(&mut self, kill: bool, cx: &mut Context<Self>) {
-        self.close_at(self.ws.active, kill, cx);
+    fn close_active(&mut self, cx: &mut Context<Self>) {
+        self.close_at(self.ws.active, cx);
     }
 
-    fn close_at(&mut self, i: usize, kill: bool, cx: &mut Context<Self>) {
+    /// Cierra la pestaña `i` y mata las sesiones tmux de TODOS sus paneles (FR-25 b). Los nombres quedan reservados
+    /// (conjunto "en vuelo") hasta que cada `kill-session` confirme; los `wsl.exe` corren en hilos de fondo. Cerrar la
+    /// VENTANA no pasa por aquí: no mata nada.
+    fn close_at(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(t) = self.ws.close(i) else { return };
-        let tp = self.views.remove(i); // al soltar las vistas se cierran las ConPTY; las sesiones tmux siguen vivas
-        let sessions = tp.sessions();
+        let tp = self.views.remove(i); // al soltar las vistas se cierran las ConPTY
+        let mut sessions = tp.sessions();
         drop(tp);
-        (self.cfg.log)(format!("pestaña cerrada: sesion={} paneles={} kill={kill}", t.session, sessions.len()));
-        if kill {
-            for s in sessions {
-                (self.cfg.kill)(&Tab { session: s, ..t.clone() });
-            }
+        if !sessions.contains(&t.session) {
+            sessions.push(t.session.clone());
+        }
+        (self.cfg.log)(format!("pestaña cerrada: sesion={} paneles={} kill={sessions:?}", t.session, sessions.len()));
+        let c = sessions::close_sessions(&self.cfg.tracker, sessions, self.cfg.kill.clone());
+        for r in c.rejected {
+            (self.cfg.log)(format!("kill-session: nombre no válido {r:?}; no se mata nada con él"));
         }
         self.changed(cx);
     }
@@ -439,10 +461,17 @@ impl WorkspaceView {
     }
 
     // ------------------------------------------------------------ paneles (story 09)
-    /// Todas las sesiones en uso (pestañas y paneles): un panel nuevo no puede reutilizar ninguna.
+    /// Sesiones de las pestañas y paneles abiertos.
+    fn live_sessions(&self) -> Vec<String> {
+        self.views.iter().flat_map(|tp| tp.sessions()).chain(self.ws.tabs.iter().map(|t| t.session.clone())).collect()
+    }
+
+    /// Todas las sesiones en uso (pestañas y paneles) más las que tienen el kill en vuelo: una pestaña o panel nuevo no
+    /// puede reutilizar ninguna.
     fn used_sessions(&self) -> Vec<String> {
-        let closing: Vec<String> = self.closing.lock().unwrap().iter().cloned().collect();
-        self.views.iter().flat_map(|tp| tp.sessions()).chain(self.ws.tabs.iter().map(|t| t.session.clone())).chain(closing).collect()
+        let mut v = self.live_sessions();
+        v.extend(self.cfg.tracker.reserved());
+        v
     }
 
     /// Divide el panel con foco: el nuevo es una sesión tmux propia `<proyecto>-<n>` en la misma carpeta, toma el foco.
@@ -470,7 +499,7 @@ impl WorkspaceView {
                 let used: Vec<&str> = used.iter().map(String::as_str).collect();
                 let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
                 let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &tab.cmd), ..tab.clone() };
-                let view = cx.new(|cx| TermView::new((this.cfg.make_term)(&pane_tab), window, cx));
+                let view = cx.new(|cx| TermView::new((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx));
                 let tp = &mut this.views[a];
                 let id = tp.layout.split(axis);
                 tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind });
@@ -505,17 +534,11 @@ impl WorkspaceView {
             }
         }
         (self.cfg.log)(format!("panel {id} cerrado: sesion={session} foco={focus} paneles={}", self.views[a].layout.len()));
-        let kill = self.cfg.kill.clone();
-        let dead = Tab { session, ..tab };
         // El nombre queda reservado hasta que el `kill-session` termine: una división inmediata no lo reutiliza.
-        self.closing.lock().unwrap().insert(dead.session.clone());
-        let closing = self.closing.clone();
-        cx.background_executor()
-            .spawn(async move {
-                kill(&dead);
-                closing.lock().unwrap().remove(&dead.session);
-            })
-            .detach();
+        let c = sessions::close_sessions(&self.cfg.tracker, vec![session], self.cfg.kill.clone());
+        for r in c.rejected {
+            (self.cfg.log)(format!("kill-session: nombre no válido {r:?}; no se mata nada con él"));
+        }
         self.notice = None;
         self.changed(cx);
     }
@@ -579,8 +602,7 @@ impl WorkspaceView {
                 let (f, t) = arg.split_once(':').unwrap_or(("", ""));
                 self.move_tab(idx(f), idx(t), cx)
             }
-            "close" => self.close_at(idx(arg), false, cx),
-            "kill" => self.close_at(idx(arg), true, cx),
+            "close" | "kill" => self.close_at(idx(arg), cx),
             "open" => self.open_folder(arg, window, cx),
             // Paneles: split:h|v[:bash] · closepane[:id] · focus:<id>|left|right|up|down · ratio:<ruta 0/1 o ->:<0..1>
             // · type:<texto con \r> (al panel con foco) · sizes (log de columnas x filas de cada panel)
@@ -647,6 +669,18 @@ impl WorkspaceView {
                     self.palette_key(&KeyDownEvent { keystroke: k, is_held: false, prefer_character_input: false }, cx);
                 }
             }
+            // Story 19: `ime:<texto>` entrega texto por el camino de WM_CHAR/IME (pasa por el InputGate);
+            // `palettedrop` destruye la paleta sin pasar por Esc/Enter; `gate` anota el estado del gate en el log.
+            "ime" => {
+                if let Some(p) = self.views.get(self.ws.active).and_then(|tp| tp.focused()) {
+                    p.view.update(cx, |t, _| t.ime_text(&arg.replace("\\r", "\r")));
+                }
+            }
+            "palettedrop" => {
+                self.palette = None;
+                cx.notify();
+            }
+            "gate" => (self.cfg.log)(format!("gate: bloqueado={} paleta={}", self.gate.blocked(), self.palette.is_some())),
             "closefile" => self.close_file(cx),
             "expand" | "treeopen" => {
                 let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
@@ -709,7 +743,7 @@ impl WorkspaceView {
                 true
             }
             ("w", true) => {
-                self.close_active(false, cx);
+                self.close_active(cx);
                 true
             }
             ("d", true) | ("e", true) | ("b", true) | ("n", true) if n > 0 => {
@@ -725,7 +759,7 @@ impl WorkspaceView {
                 true
             }
             ("k", true) => {
-                self.close_active(true, cx);
+                self.close_active(cx);
                 true
             }
             ("left", true) if n > 1 => {
@@ -822,7 +856,7 @@ impl Render for WorkspaceView {
                             .hover(|s| s.bg(rgb(0x4a2a2a)).text_color(rgb(0xffffff)))
                             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                 cx.stop_propagation();
-                                this.close_at(i, false, cx)
+                                this.close_at(i, cx)
                             }))
                             .child("×"),
                     ),
@@ -935,5 +969,21 @@ trait TabExt {
 impl TabExt for Tab {
     fn origin_or_cwd(&self) -> &str {
         if self.origin.is_empty() { &self.cwd } else { &self.origin }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::title;
+    use agm_core::model::Tab;
+
+    /// QA 09 obs. 2 (story 19): el título no se deriva del sufijo de `session`: al cerrar el panel 0 la sesión de la
+    /// pestaña pasa a ser otra (`p3-0` -> `p3-2`) y el título no cambia (`p3`, nunca `p3 #2`).
+    #[test]
+    fn el_titulo_no_depende_de_la_sesion() {
+        let mut t = Tab { project: "p3".into(), session: "p3-0".into(), ..Default::default() };
+        assert_eq!(title(&t), "p3");
+        t.session = "p3-2".into();
+        assert_eq!(title(&t), "p3");
     }
 }

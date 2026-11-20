@@ -6,6 +6,7 @@
 //!   entrega por canal. La salida de la PTY despierta a la UI por el camino de GPUI (tarea en primer plano + `cx.notify()`);
 //!   no hay `RedrawWindow`/`InvalidateRect` propios (parche vsync S21).
 //! - Pintado por filas sucias: `Term::damage()` indica qué filas cambiaron; solo esas se reconstruyen (runs de texto y fondos).
+use crate::input_gate::InputGate;
 use crate::keys::{encode_key, is_text_key};
 use agm_core::pty::{Command, Event};
 use agm_core::session::TermSession;
@@ -40,6 +41,9 @@ pub struct TermConfig {
     /// Fichero de comandos para verificación visual/automática (`--remote-file`, ver `start_remote`).
     #[cfg(feature = "test-hooks")]
     pub remote: Option<std::path::PathBuf>,
+    /// Story 19 (FR-25 a): se llama (en un hilo de fondo) cuando un arrastre iniciado en este terminal acaba FUERA de él:
+    /// el core cancela el modo copia de tmux de su sesión (`send-keys -X cancel` por `wsl.rs`) si `#{pane_in_mode}`=1.
+    pub cancel_copy: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Benchmark de throughput (NFR-5): ejecuta cada comando `reps` veces y mide tiempo total, fps y p99 de frame.
@@ -163,17 +167,11 @@ struct Probe {
     t2p: Option<Instant>,
 }
 
-/// Con la paleta (u otro modal) abierta el terminal sigue enfocado y Windows le entrega el texto por WM_CHAR/IME
-/// (teclas muertas, AltGr, composición): este indicador hace que `TermView` lo descarte en vez de escribirlo a la PTY.
-static INPUT_BLOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn set_input_blocked(b: bool) {
-    INPUT_BLOCKED.store(b, std::sync::atomic::Ordering::SeqCst);
-}
-fn input_blocked() -> bool {
-    INPUT_BLOCKED.load(std::sync::atomic::Ordering::SeqCst)
-}
-
 pub struct TermView {
+    /// Puerta de entrada de la ventana (story 19): cerrada con un modal abierto, el texto/IME no llega a la PTY.
+    gate: InputGate,
+    /// Cancelación del modo copia de tmux por el core (story 19); ver `TermConfig::cancel_copy`.
+    cancel_copy: Option<Arc<dyn Fn() + Send + Sync>>,
     slot: Arc<Mutex<Option<TermSession>>>,
     layout: Arc<Mutex<Layout>>,
     cache: Arc<Mutex<RowCache>>,
@@ -234,12 +232,14 @@ pub(crate) fn sep_gate(drag_active: bool, down_here: bool, ev: MouseEv) -> (bool
 }
 
 impl TermView {
-    pub fn new(cfg: TermConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(cfg: TermConfig, gate: InputGate, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         cx.observe_window_activation(window, |this, window, cx| this.sync_focus(window, cx)).detach();
         cx.on_focus_in(&focus, window, |this, window, cx| this.sync_focus(window, cx)).detach();
         cx.on_focus_out(&focus, window, |this, _e, window, cx| this.sync_focus(window, cx)).detach();
         TermView {
+            gate,
+            cancel_copy: cfg.cancel_copy.clone(),
             slot: Arc::new(Mutex::new(None)),
             layout: Arc::new(Mutex::new(Layout { cell_w: 8., cell_h: 16., ..Default::default() })),
             cache: Arc::new(Mutex::new(RowCache { force_full: true, ..Default::default() })),
@@ -282,6 +282,12 @@ impl TermView {
     #[cfg(feature = "test-hooks")]
     pub fn send_text(&self, text: &str) {
         self.write(text.as_bytes());
+    }
+
+    /// Entrega `text` por el mismo camino que WM_CHAR/IME (`input_text`, con el `InputGate`): gancho de pruebas del gate.
+    #[cfg(feature = "test-hooks")]
+    pub fn ime_text(&mut self, text: &str) {
+        self.input_text(text);
     }
 
     fn log(&self, s: String) {
@@ -586,7 +592,7 @@ impl TermView {
     /// Texto confirmado por el sistema (tecla muerta compuesta, AltGr, carácter normal, resultado de IME).
     fn input_text(&mut self, text: &str) {
         self.preedit.clear();
-        if input_blocked() {
+        if self.gate.blocked() {
             return;
         }
         if text.is_empty() {
@@ -635,6 +641,11 @@ impl TermView {
             self.finish_selection(cx);
         } else {
             self.mouse_report(1, Some(MouseButton::Left), pos, m, false);
+        }
+        // Red de seguridad (story 19, architecture §8.4): si tmux sigue en modo copia, el core lo cancela por `wsl.rs`
+        // (nunca con teclas al panel). Va en un hilo: `wsl.exe` tarda ~100-200 ms.
+        if let Some(c) = self.cancel_copy.clone() {
+            std::thread::spawn(move || c());
         }
     }
 
@@ -1490,7 +1501,7 @@ impl EntityInputHandler for TermView {
     }
 
     fn replace_and_mark_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, new_text: &str, _sel: Option<std::ops::Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
-        self.preedit = if input_blocked() { String::new() } else { new_text.to_string() };
+        self.preedit = if self.gate.blocked() { String::new() } else { new_text.to_string() };
         cx.notify();
     }
 

@@ -265,3 +265,170 @@ fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 19 (FR-25): cerrar pestaña mata las sesiones de sus paneles; cancelar el modo copia. Prefijo de socket `dev19-`.
+
+fn live_names(sock: &str) -> Vec<String> {
+    let (_, l) = run(&["tmux", "-L", sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
+    let mut v: Vec<String> = agm_core::model::parse_live(&l).into_iter().map(|l| l.name).collect();
+    v.sort();
+    v
+}
+
+/// Abre una sesión tmux real cuyo proceso de panel es `sleep <marca>` (la marca permite contar procesos huérfanos).
+fn open_sleeper(api: &std::sync::Arc<ConptyApi>, sock: &str, sess: &str, dir: &str, mark: &str) -> TermSession {
+    let argv = tmux_argv_cwd(sock, None, sess, dir, &["sleep", mark]);
+    let spec = Spec::new(100, 30, dir.to_string(), argv);
+    let s = TermSession::open(100, 30, Box::new({
+        let api = api.clone();
+        move |d, e| ConPty::open(&api, &spec, d, e)
+    }))
+    .unwrap_or_else(|e| panic!("abrir {sess:?} en {dir:?}: {e}"));
+    let t = Instant::now();
+    while !live_names(sock).contains(&sess.to_string()) {
+        assert!(t.elapsed() < Duration::from_secs(20), "la sesión {sess} no aparece en tmux");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    s
+}
+
+fn count_procs(pattern: &str) -> usize {
+    let (_, o) = run(&["pgrep", "-f", "-x", "-c", "--", pattern]);
+    o.trim().parse().unwrap_or(0)
+}
+
+/// Cerrar una pestaña con 3 paneles (carpetas con nombres hostiles): `close_sessions` + `kill_session` reales matan SOLO
+/// las 3 sesiones (no una vecina), sin procesos `sleep` huérfanos; mientras el kill está en vuelo el nombre no se reutiliza;
+/// un nombre de sesión hostil no ejecuta nada (ni se mata nada con él).
+#[test]
+fn cerrar_pestana_mata_sus_sesiones_en_carpetas_y_nombres_hostiles() {
+    use agm_core::sessions::{close_sessions, kill_session, KillTracker, Killer};
+    use std::sync::{mpsc, Arc, Mutex};
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/dev19-hostile-{pid}-k"), sock: format!("dev19-{pid}-k") };
+    let sent = format!("{}/sentinelas", base.dir);
+    assert!(run(&["mkdir", "-p", &sent]).0);
+    let api = ConptyApi::load().expect("conpty.dll (scripts/fetch-conpty.sh)");
+    let mark = format!("7{pid}");
+    let all = names(&sent);
+    for (k, n) in all.iter().enumerate().filter(|(_, n)| !n.contains('|')).take(8) {
+        let dir = format!("{}/{n}", base.dir);
+        assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir}");
+        let slug = agm_core::model::session_slug(&agm_core::model::project_name(&dir));
+        // sesión vecina (otra pestaña) que NO debe morir
+        let other = format!("vecina-{k}");
+        let _o = open_sleeper(&api, &base.sock, &other, &dir, &mark);
+        // pestaña = 3 paneles
+        let (mut used, mut ptys) = (vec![], vec![]);
+        for _ in 0..3 {
+            let refs: Vec<&str> = used.iter().map(String::as_str).collect();
+            let sess = agm_core::model::pick_free_session(&slug, &dir, &refs, &agm_core::model::parse_live(&run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]).1));
+            ptys.push(open_sleeper(&api, &base.sock, &sess, &dir, &mark));
+            used.push(sess);
+        }
+        assert_eq!(count_procs(&format!("sleep {mark}")), 4, "3 paneles + la vecina");
+        // el killer real, retenido hasta que el test haya comprobado la reserva
+        let (go_tx, go_rx) = mpsc::channel::<()>();
+        let go_rx = Arc::new(Mutex::new(go_rx));
+        let sock = base.sock.clone();
+        let killer: Killer = Arc::new(move |s: &str| {
+            go_rx.lock().unwrap().recv().unwrap();
+            kill_session(DISTRO, &sock, s, &|m| eprintln!("{m}"))
+        });
+        let tracker = KillTracker::new(&base.sock, None);
+        // al cerrar la pestaña se sueltan primero las ConPTY (como `close_at`) y luego se lanza el kill; los nombres
+        // hostiles inyectados en la lista no ejecutan nada
+        for p in &ptys {
+            p.send(Command::Close);
+        }
+        let mut sessions = used.clone();
+        sessions.extend([format!("x;touch {sent}/pwn4"), format!("$(touch {sent}/pwn5)"), "a b".into(), format!("#(touch {sent}/pwn6)")]);
+        let c = close_sessions(&tracker, sessions, killer);
+        assert_eq!(c.rejected.len(), 4, "los 4 nombres hostiles se rechazan: {:?}", c.rejected);
+        // en vuelo: no se reutiliza ningún nombre y siguen vivas
+        let reserved = tracker.reserved();
+        assert_eq!(reserved.len(), 3, "{reserved:?}");
+        let refs: Vec<&str> = reserved.iter().map(String::as_str).collect();
+        let next = agm_core::model::pick_free_session(&slug, &dir, &refs, &[]);
+        assert!(!used.contains(&next), "{next} reutiliza un nombre con el kill en vuelo");
+        assert!(live_names(&base.sock).contains(&used[0]), "no debía morir antes de soltar el kill");
+        for _ in 0..used.len() {
+            go_tx.send(()).unwrap();
+        }
+        for h in c.handles {
+            h.join().unwrap();
+        }
+        assert!(tracker.reserved().is_empty(), "kill confirmado: nombres libres");
+        let live = live_names(&base.sock);
+        for u in &used {
+            assert!(!live.contains(u), "{u} sigue viva tras cerrar la pestaña: {live:?}");
+        }
+        assert!(live.contains(&other), "la sesión vecina murió: {live:?}");
+        // sin procesos huérfanos (SIGHUP al panel al morir la sesión)
+        let t = Instant::now();
+        while count_procs(&format!("sleep {mark}")) != 1 {
+            assert!(t.elapsed() < Duration::from_secs(10), "quedan procesos huérfanos: {}", count_procs(&format!("sleep {mark}")));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let (_, ls) = run(&["ls", "-A", &sent]);
+        assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+        assert!(run(&["tmux", "-L", &base.sock, "kill-session", "-t", &agm_core::wsl::tmux_arg(&format!("={other}"))]).0);
+    }
+}
+
+/// `kill_session` y `cancel_copy_mode` con nombres hostiles: no se ejecuta nada ajeno y no se toca ninguna sesión.
+#[test]
+fn kill_y_cancel_con_nombres_hostiles_no_ejecutan_nada() {
+    use agm_core::sessions::{cancel_copy_mode, kill_session};
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/dev19-hostile-{pid}-c"), sock: format!("dev19-{pid}-c") };
+    let sent = format!("{}/sentinelas", base.dir);
+    assert!(run(&["mkdir", "-p", &sent]).0);
+    let api = ConptyApi::load().expect("conpty.dll");
+    let mark = format!("6{pid}");
+    let _keep = open_sleeper(&api, &base.sock, "viva-0", &base.dir, &mark);
+    for h in [
+        format!("x;touch {sent}/pwn1"),
+        format!("$(touch {sent}/pwn2)"),
+        format!("`touch {sent}/pwn3`"),
+        format!("#(touch {sent}/pwn4)"),
+        "viva-0;kill-server".into(),
+        "viva-0 ".into(),
+        "=viva-0".into(),
+        "viva-0:".into(),
+        "".into(),
+    ] {
+        assert!(!kill_session(DISTRO, &base.sock, &h, &|_| {}), "{h:?}");
+        assert!(!cancel_copy_mode(DISTRO, &base.sock, &h, &|_| {}), "{h:?}");
+        assert_eq!(live_names(&base.sock), vec!["viva-0".to_string()], "{h:?} tocó otra sesión");
+    }
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+    // kill de una sesión inexistente (válida): "ya no existe" = true, y no toca la viva
+    assert!(kill_session(DISTRO, &base.sock, "no-existe-9", &|_| {}));
+    assert_eq!(live_names(&base.sock), vec!["viva-0".to_string()]);
+}
+
+/// `#{pane_in_mode}`: `cancel_copy_mode` saca del modo copia a la sesión pedida (solo a ella) y no falla si no lo hay.
+#[test]
+fn cancel_copy_mode_sale_del_modo_copia_solo_en_su_sesion() {
+    use agm_core::sessions::cancel_copy_mode;
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/dev19-hostile-{pid}-m"), sock: format!("dev19-{pid}-m") };
+    assert!(run(&["mkdir", "-p", &base.dir]).0);
+    let api = ConptyApi::load().expect("conpty.dll");
+    let mark = format!("5{pid}");
+    let (_a, _b) = (open_sleeper(&api, &base.sock, "ma-0", &base.dir, &mark), open_sleeper(&api, &base.sock, "ma-1", &base.dir, &mark));
+    let in_mode = |s: &str| run(&["tmux", "-L", &base.sock, "display", "-p", "-t", &format!("={s}:"), "#{pane_in_mode}"]).1.trim().to_string();
+    for s in ["ma-0", "ma-1"] {
+        assert!(run(&["tmux", "-L", &base.sock, "copy-mode", "-t", &format!("={s}:")]).0);
+        assert_eq!(in_mode(s), "1");
+    }
+    assert!(cancel_copy_mode(DISTRO, &base.sock, "ma-0", &|_| {}));
+    assert_eq!(in_mode("ma-0"), "0");
+    assert_eq!(in_mode("ma-1"), "1", "la otra sesión no debe tocarse");
+    // sin modo copia: no falla ni hace nada
+    assert!(cancel_copy_mode(DISTRO, &base.sock, "ma-0", &|_| {}));
+    assert_eq!(in_mode("ma-0"), "0");
+}

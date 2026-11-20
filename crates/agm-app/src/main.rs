@@ -294,6 +294,14 @@ fn term_config(
         let restored = !no_tmux && take_restored(&session);
         let (live_once, sock2) = (live_once.clone(), sock.clone());
         let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
+        // Story 19: un arrastre iniciado en este terminal que acaba fuera lo deja en modo copia de tmux; el core lo cancela
+        // (`send-keys -X cancel` por wsl.rs, solo si `#{pane_in_mode}`=1). Sin tmux no hay nada que cancelar.
+        let cancel_copy: Option<Arc<dyn Fn() + Send + Sync>> = (!no_tmux).then(|| {
+            let (sock, sess) = (sock.clone(), session.clone());
+            Arc::new(move || {
+                agm_core::sessions::cancel_copy_mode(distro(), &sock, &sess, &|s| log!("{s}"));
+            }) as Arc<dyn Fn() + Send + Sync>
+        });
         let open: agm_ui::Opener = Box::new(move |cols, rows, notify| {
             let api = ConptyApi::load()?;
             // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
@@ -327,7 +335,7 @@ fn term_config(
             TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None };
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy };
         };
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
@@ -377,11 +385,12 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy }
     });
     let live_sock = socket.clone();
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));
     let sock = socket.clone();
+    let persist_dir_for_tracker = persist_dir.clone();
     let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
         if let Some(d) = &persist_dir {
             if let Err(e) = agm_core::state::save(d, &w.to_state(&sock)) {
@@ -389,36 +398,25 @@ fn term_config(
             }
         }
     });
-    // Matar la sesión tmux solo se hace a petición explícita (Ctrl+Shift+K).
-    let kill: Arc<dyn Fn(&Tab) + Send + Sync> = Arc::new(move |t: &Tab| {
-        let target = agm_core::wsl::tmux_arg(&format!("={}", t.session));
-        // Con tiempo límite (10 s): si `wsl.exe` se cuelga se mata y el nombre de sesión queda libre en vez de
-        // reservado hasta reiniciar la app.
-        let r = agm_core::wsl::exec_command(distro(), &["tmux", "-L", &socket, "kill-session", "-t", &target]).spawn().map(|mut c| {
-            let t0 = std::time::Instant::now();
-            loop {
-                match c.try_wait() {
-                    Ok(Some(st)) => break Ok(st),
-                    Ok(None) if t0.elapsed() < std::time::Duration::from_secs(10) => std::thread::sleep(std::time::Duration::from_millis(25)),
-                    Ok(None) => {
-                        let _ = c.kill();
-                        let _ = c.wait();
-                        break Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "kill-session: tiempo agotado (10 s)"));
-                    }
-                    Err(e) => break Err(e),
-                }
-            }
-        });
-        let r = r.and_then(|x| x);
-        log!("kill-session {target}: {r:?}");
+    // Cerrar una pestaña o un panel mata sus sesiones (story 19); cerrar la ventana no mata nada. El kill corre en
+    // hilos de fondo con tiempo límite de 10 s (`agm_core::sessions`); el conjunto "en vuelo" vive en `tracker`.
+    let kill_sock = socket.clone();
+    let kill: agm_core::sessions::Killer = Arc::new(move |session: &str| {
+        // Solo con `test-hooks`: retrasa el kill para observar el nombre "en vuelo" de forma determinista (e2e de la story 19).
+        #[cfg(feature = "test-hooks")]
+        if let Some(ms) = std::env::var("AGM_TEST_KILL_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+        agm_core::sessions::kill_session(distro(), &kill_sock, session, &|s| log!("{s}"))
     });
+    let tracker = agm_core::sessions::KillTracker::new(&socket, persist_dir_for_tracker.as_deref());
     let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));
     let tree = Some(agm_ui::TreeConfig {
         // un único helper por distro y sesión de app (A4/S18), lanzado al abrir el primer árbol WSL
         pool: agm_core::tree::HelperPool::wsl(),
         root_for: Arc::new(|t: &Tab| agm_core::tree::Root::for_tab(distro(), &t.cwd, &t.origin)),
     });
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, check, live, log: Arc::new(|s| log!("{s}")), tree }
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree }
 }
 
 #[cfg(not(windows))]

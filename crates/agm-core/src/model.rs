@@ -188,16 +188,27 @@ impl Workspace {
     /// Primera sesión `<slug>-<n>` que no esté en una pestaña abierta y que sea reutilizable: o no existe en tmux,
     /// o existe y es de ESTA carpeta (misma `cwd`). Una sesión viva de otra carpeta homónima se salta.
     pub fn pick_session(&self, slug: &str, cwd: &str, live: &[LiveSession]) -> String {
-        let used: Vec<&str> = self.tabs.iter().map(|t| t.session.as_str()).collect();
+        self.pick_session_excluding(slug, cwd, live, &[])
+    }
+
+    /// Como [`Workspace::pick_session`], saltando además `extra` (sesiones de paneles de otras pestañas y nombres cuyo
+    /// `kill-session` sigue en vuelo, story 19).
+    pub fn pick_session_excluding(&self, slug: &str, cwd: &str, live: &[LiveSession], extra: &[String]) -> String {
+        let used: Vec<&str> = self.tabs.iter().map(|t| t.session.as_str()).chain(extra.iter().map(String::as_str)).collect();
         pick_free_session(slug, cwd, &used, live)
     }
 
     /// Abre (o añade) una pestaña para la carpeta `input` (ruta Windows o Linux) y la activa. `live` son las
     /// sesiones vivas de tmux: reabrir una carpeta cuya pestaña se cerró reengancha SU sesión, nunca la de otra.
     pub fn open_folder(&mut self, input: &str, cmd: &str, live: &[LiveSession]) -> Result<usize, String> {
+        self.open_folder_excluding(input, cmd, live, &[])
+    }
+
+    /// Como [`Workspace::open_folder`], sin reutilizar ninguna sesión de `extra` (story 19: nombres con el kill en vuelo).
+    pub fn open_folder_excluding(&mut self, input: &str, cmd: &str, live: &[LiveSession], extra: &[String]) -> Result<usize, String> {
         let cwd = to_wsl(input).ok_or_else(|| format!("ruta no válida: {input}"))?;
         let project = project_name(&cwd);
-        let session = self.pick_session(&session_slug(&project), &cwd, live);
+        let session = self.pick_session_excluding(&session_slug(&project), &cwd, live, extra);
         self.tabs.push(Tab { session, project, cwd, origin: input.trim().to_string(), cmd: cmd.to_string(), ..Default::default() });
         self.active = self.tabs.len() - 1;
         Ok(self.active)
@@ -458,6 +469,18 @@ mod tests {
         assert_eq!(t.session, "p-0");
         w.open_folder("/home/u/p", "c", &[]).unwrap();
         assert_eq!(w.tabs.last().unwrap().session, "p-0");
+    }
+
+    #[test]
+    fn abrir_carpeta_salta_sesiones_con_kill_en_vuelo_y_de_paneles_ajenos() {
+        let mut w = Workspace::default();
+        w.open_folder("/home/u/p", "c", &[]).unwrap(); // p-0
+        let live = [LiveSession { name: "p-0".into(), cwd: "/home/u/p".into() }, LiveSession { name: "p-1".into(), cwd: "/home/u/p".into() }];
+        // p-1 es un panel de la pestaña 0 (viva y de la misma carpeta): sin exclusión se reutilizaría
+        assert_eq!(w.pick_session("p", "/home/u/p", &live), "p-1");
+        // con `extra` (panel p-1 y p-2 con el kill en vuelo) se salta
+        w.open_folder_excluding("/home/u/p", "c", &live, &["p-1".into(), "p-2".into()]).unwrap();
+        assert_eq!(w.tabs[1].session, "p-3");
     }
 
     #[test]

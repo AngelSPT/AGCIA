@@ -1,0 +1,403 @@
+//! Ciclo de vida de las sesiones tmux al cerrar una pestaña (story 19, FR-25 b) y cancelación del modo copia (FR-25 a).
+//!
+//! - Cerrar una pestaña mata las sesiones de TODOS sus paneles (`kill-session`, vía `wsl.rs`); cerrar la VENTANA no
+//!   mata nada (persistencia). Los nombres pasan por [`valid_session`] y se pasan a tmux como `=<nombre>` por
+//!   [`tmux_arg`] (coincidencia exacta; nunca en una línea de shell).
+//! - [`KillTracker`] es el conjunto "en vuelo": un nombre cuyo kill no ha terminado no puede reutilizarse (una pestaña o
+//!   panel nuevo con ese nombre se engancharía a la sesión moribunda). Si el kill falla o expira, el nombre sigue
+//!   reservado hasta reiniciar la app y queda anotado en `pending-kill.json` (carpeta de estado): al arrancar se reintenta
+//!   (solo lo anotado por la propia app, nunca "toda sesión sin pestaña": podrían ser del usuario o de `agf`).
+//! - [`cancel_copy_mode`]: si un arrastre termina fuera del terminal y tmux sigue en modo copia (`#{pane_in_mode}`=1),
+//!   el core lo cancela con `send-keys -X cancel` (no se envían teclas al panel).
+use crate::model::valid_session;
+use crate::wsl::{exec_command, tmux_arg};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Tiempo máximo de un `wsl.exe` de kill/cancelación: si se cuelga se mata y el nombre queda reservado (no libre).
+pub const KILL_TIMEOUT: Duration = Duration::from_secs(10);
+pub const PENDING_FILE: &str = "pending-kill.json";
+
+/// Argumentos tmux (tras `wsl.exe -d <distro> --exec`) de `kill-session`; `None` si el nombre no es válido.
+pub fn kill_argv(socket: &str, session: &str) -> Option<Vec<String>> {
+    valid_session(session).then(|| ["tmux", "-L", socket, "kill-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
+}
+
+/// `has-session` con coincidencia exacta (sale con 1 si la sesión no existe).
+pub fn has_argv(socket: &str, session: &str) -> Option<Vec<String>> {
+    valid_session(session).then(|| ["tmux", "-L", socket, "has-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
+}
+
+/// Consulta `#{pane_in_mode} #{pane_id}` del panel activo de la sesión. El objetivo es `=<nombre>:` (sesión exacta,
+/// ventana actual, panel activo): `=<nombre>` a secas no resuelve un panel.
+pub fn probe_mode_argv(socket: &str, session: &str) -> Option<Vec<String>> {
+    valid_session(session).then(|| ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), "#{pane_in_mode} #{pane_id}"].map(String::from).to_vec())
+}
+
+/// `send-keys -X cancel` dirigido al panel por su id (`%<n>`, devuelto por tmux, nunca un dato de usuario). No se usa
+/// `if-shell`: su comando no hereda el `-t` y se ejecutaría contra otra sesión.
+pub fn cancel_argv(socket: &str, pane_id: &str) -> Option<Vec<String>> {
+    let ok = pane_id.strip_prefix('%').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    ok.then(|| ["tmux", "-L", socket, "send-keys", "-X", "-t", pane_id, "cancel"].map(String::from).to_vec())
+}
+
+/// Interpreta la salida de [`probe_mode_argv`]: `Some(pane_id)` si el panel está en modo copia (`#{pane_in_mode}` = 1).
+pub fn parse_probe(out: &str) -> Option<String> {
+    let (m, id) = out.trim().split_once(' ')?;
+    (m == "1").then(|| id.to_string())
+}
+
+/// Ejecuta `wsl.exe -d <distro> --exec <argv>` con tiempo límite. `Err(TimedOut)` si se agota (el proceso se mata).
+fn run_wsl(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<std::process::ExitStatus> {
+    run_wsl_out(distro, argv, timeout).map(|(st, _)| st)
+}
+
+/// Como [`run_wsl`], devolviendo también la salida estándar (pequeña: se lee al terminar).
+fn run_wsl_out(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<(std::process::ExitStatus, String)> {
+    use std::io::Read;
+    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut cmd = exec_command(distro, &refs);
+    cmd.stdout(std::process::Stdio::piped());
+    let mut c = cmd.spawn()?;
+    let t0 = Instant::now();
+    loop {
+        match c.try_wait()? {
+            Some(st) => {
+                let mut out = String::new();
+                if let Some(mut o) = c.stdout.take() {
+                    let _ = o.read_to_string(&mut out);
+                }
+                return Ok((st, out));
+            }
+            None if t0.elapsed() < timeout => std::thread::sleep(Duration::from_millis(25)),
+            None => {
+                let _ = c.kill();
+                let _ = c.wait();
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("wsl.exe: tiempo agotado ({} s)", timeout.as_secs())));
+            }
+        }
+    }
+}
+
+/// Mata la sesión con `kill-session`. `true` = la sesión ya no existe (se mató, o ya no estaba). `false` = fallo o
+/// tiempo agotado (la sesión puede seguir viva). `log` recibe el detalle.
+pub fn kill_session(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> bool {
+    let (Some(kill), Some(has)) = (kill_argv(socket, session), has_argv(socket, session)) else {
+        log(format!("kill-session: nombre no válido {session:?}; no se ejecuta nada"));
+        return false;
+    };
+    match run_wsl(distro, &kill, KILL_TIMEOUT) {
+        Ok(st) if st.success() => {
+            log(format!("kill-session ={session}: ok"));
+            true
+        }
+        Ok(st) => {
+            // p. ej. "can't find session" (ya muerta) o servidor tmux inexistente: has-session sale con 1
+            let gone = matches!(run_wsl(distro, &has, KILL_TIMEOUT), Ok(h) if h.code() == Some(1));
+            log(format!("kill-session ={session}: {st}; ya no existe: {gone}"));
+            gone
+        }
+        Err(e) => {
+            log(format!("kill-session ={session}: {e}"));
+            false
+        }
+    }
+}
+
+/// Cancela el modo copia de la sesión SOLO si `#{pane_in_mode}` es 1 (consulta + `send-keys -X cancel`, ver
+/// [`probe_mode_argv`]). `true` = la sesión no está en modo copia al terminar (ya no lo estaba, o se canceló).
+pub fn cancel_copy_mode(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> bool {
+    let Some(probe) = probe_mode_argv(socket, session) else {
+        log(format!("cancel modo copia: nombre no válido {session:?}; no se ejecuta nada"));
+        return false;
+    };
+    let out = match run_wsl_out(distro, &probe, KILL_TIMEOUT) {
+        Ok((st, out)) if st.success() => out,
+        Ok((st, _)) => {
+            log(format!("cancel modo copia ={session}: consulta {st}"));
+            return false;
+        }
+        Err(e) => {
+            log(format!("cancel modo copia ={session}: {e}"));
+            return false;
+        }
+    };
+    let Some(pane) = parse_probe(&out) else {
+        log(format!("cancel modo copia ={session}: pane_in_mode=0, nada que cancelar"));
+        return true;
+    };
+    let Some(cancel) = cancel_argv(socket, &pane) else {
+        log(format!("cancel modo copia ={session}: id de panel inesperado {pane:?}; no se ejecuta nada"));
+        return false;
+    };
+    match run_wsl(distro, &cancel, KILL_TIMEOUT) {
+        Ok(st) => {
+            log(format!("cancel modo copia ={session} {pane}: {st}"));
+            st.success()
+        }
+        Err(e) => {
+            log(format!("cancel modo copia ={session} {pane}: {e}"));
+            false
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct PendingEntry {
+    socket: String,
+    session: String,
+}
+
+#[derive(Default)]
+struct Inner {
+    /// Nombres cuyo kill no ha terminado con éxito (en curso, fallido o heredado de `pending-kill.json`).
+    inflight: HashSet<String>,
+    /// Lo anotado en disco (todos los sockets: no se pisan las entradas de otro socket).
+    pending: Vec<PendingEntry>,
+}
+
+/// Conjunto "en vuelo" de sesiones en cierre + su anotación persistente.
+pub struct KillTracker {
+    socket: String,
+    file: Option<PathBuf>,
+    inner: Mutex<Inner>,
+}
+
+impl KillTracker {
+    /// `dir`: carpeta de estado donde anotar los kills pendientes (`None` = sin persistencia). Lo anotado de un arranque
+    /// anterior para este `socket` queda reservado hasta que [`retry_pending`] lo resuelva.
+    pub fn new(socket: &str, dir: Option<&Path>) -> Arc<Self> {
+        let file = dir.map(|d| d.join(PENDING_FILE));
+        let pending: Vec<PendingEntry> = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let inflight = pending.iter().filter(|e| e.socket == socket && valid_session(&e.session)).map(|e| e.session.clone()).collect();
+        Arc::new(KillTracker { socket: socket.to_string(), file, inner: Mutex::new(Inner { inflight, pending }) })
+    }
+
+    /// Nombres que no pueden reutilizarse ahora mismo.
+    pub fn reserved(&self) -> Vec<String> {
+        self.inner.lock().unwrap().inflight.iter().cloned().collect()
+    }
+
+    pub fn is_reserved(&self, session: &str) -> bool {
+        self.inner.lock().unwrap().inflight.contains(session)
+    }
+
+    fn save(&self, g: &Inner) {
+        if let Some(f) = &self.file {
+            let tmp = f.with_extension("tmp");
+            if let Ok(b) = serde_json::to_vec(&g.pending) {
+                if std::fs::write(&tmp, b).is_ok() {
+                    let _ = std::fs::rename(&tmp, f);
+                }
+            }
+        }
+    }
+
+    /// Reserva `session` y la anota. `false` si el nombre no es válido (no se mata nada con él).
+    fn begin(&self, session: &str) -> bool {
+        if !valid_session(session) {
+            return false;
+        }
+        let mut g = self.inner.lock().unwrap();
+        g.inflight.insert(session.to_string());
+        let e = PendingEntry { socket: self.socket.clone(), session: session.to_string() };
+        if !g.pending.contains(&e) {
+            g.pending.push(e);
+            self.save(&g);
+        }
+        true
+    }
+
+    /// El kill terminó: con éxito se libera el nombre y se borra la anotación; si no, sigue reservado y anotado.
+    fn finish(&self, session: &str, gone: bool) {
+        if !gone {
+            return;
+        }
+        let mut g = self.inner.lock().unwrap();
+        g.inflight.remove(session);
+        let (socket, before) = (self.socket.clone(), g.pending.len());
+        g.pending.retain(|e| !(e.socket == socket && e.session == session));
+        if g.pending.len() != before {
+            self.save(&g);
+        }
+    }
+
+    /// Entradas anotadas para este socket (reintento al arrancar).
+    fn pending_for_socket(&self) -> Vec<String> {
+        self.inner.lock().unwrap().pending.iter().filter(|e| e.socket == self.socket).map(|e| e.session.clone()).collect()
+    }
+}
+
+/// Función que mata una sesión por nombre; `true` = ya no existe.
+pub type Killer = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// Resultado de [`close_sessions`].
+pub struct Closing {
+    /// Un hilo por sesión aceptada (los tests lo esperan; la app los suelta).
+    pub handles: Vec<std::thread::JoinHandle<()>>,
+    /// Nombres no válidos: no se mata nada con ellos.
+    pub rejected: Vec<String>,
+}
+
+/// Cierra una pestaña: reserva los nombres (síncrono, ANTES de volver: una pestaña nueva abierta justo después no puede
+/// reutilizarlos) y lanza un `kill` por sesión en hilos propios (el hilo de UI no espera a `wsl.exe`).
+pub fn close_sessions(tracker: &Arc<KillTracker>, sessions: Vec<String>, killer: Killer) -> Closing {
+    let mut seen = HashSet::new();
+    let (mut handles, mut rejected) = (vec![], vec![]);
+    for s in sessions.into_iter().filter(|s| seen.insert(s.clone())) {
+        if !tracker.begin(&s) {
+            rejected.push(s);
+            continue;
+        }
+        let (t, k) = (tracker.clone(), killer.clone());
+        handles.push(std::thread::spawn(move || {
+            let gone = k(&s);
+            t.finish(&s, gone);
+        }));
+    }
+    Closing { handles, rejected }
+}
+
+/// Al arrancar: reintenta los kills anotados y fallidos de una ejecución anterior. `protected`: sesiones de las pestañas y
+/// paneles restaurados; una de ellas nunca se mata (se borra la anotación). Devuelve los hilos lanzados.
+pub fn retry_pending(tracker: &Arc<KillTracker>, protected: &[String], killer: Killer) -> Vec<std::thread::JoinHandle<()>> {
+    let mut handles = vec![];
+    for s in tracker.pending_for_socket() {
+        if protected.contains(&s) || !valid_session(&s) {
+            tracker.finish(&s, true); // no es una sesión que matar: se libera el nombre y se borra la anotación
+            continue;
+        }
+        let (t, k) = (tracker.clone(), killer.clone());
+        handles.push(std::thread::spawn(move || {
+            let gone = k(&s);
+            t.finish(&s, gone);
+        }));
+    }
+    handles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    const HOSTILE: &[&str] = &["a;b", "$(touch /tmp/X)", "x y", "`id`", "a\"b", "#(id)-1", "p;", "", "a:b", "a.b", "ñ"];
+
+    #[test]
+    fn argv_de_kill_y_cancel_solo_con_nombres_validos() {
+        assert_eq!(kill_argv("agm", "p3-1").unwrap(), ["tmux", "-L", "agm", "kill-session", "-t", "=p3-1"]);
+        assert_eq!(has_argv("agm", "p3-1").unwrap().last().unwrap(), "=p3-1");
+        let c = probe_mode_argv("agm", "p3-1").unwrap();
+        assert_eq!(&c[3..], ["display-message", "-p", "-t", "=p3-1:", "#{pane_in_mode} #{pane_id}"]);
+        assert_eq!(cancel_argv("agm", "%12").unwrap(), ["tmux", "-L", "agm", "send-keys", "-X", "-t", "%12", "cancel"]);
+        for h in HOSTILE {
+            assert!(kill_argv("agm", h).is_none() && has_argv("agm", h).is_none() && probe_mode_argv("agm", h).is_none(), "{h:?}");
+        }
+        for bad in ["", "%", "12", "%1;x", "%1 2", "$(id)", "%-1", "=a-0:"] {
+            assert!(cancel_argv("agm", bad).is_none(), "{bad:?}");
+        }
+        assert_eq!(parse_probe("1 %5\n"), Some("%5".into()));
+        assert_eq!(parse_probe("0 %5\n"), None);
+        assert_eq!(parse_probe(""), None);
+    }
+
+    fn killer_ok(log: Arc<Mutex<Vec<String>>>) -> Killer {
+        Arc::new(move |s| {
+            log.lock().unwrap().push(s.to_string());
+            true
+        })
+    }
+
+    #[test]
+    fn el_nombre_queda_reservado_mientras_el_kill_esta_en_vuelo() {
+        let t = KillTracker::new("dev19-t", None);
+        let (go_tx, go_rx) = channel::<()>();
+        let (started_tx, started_rx) = channel::<()>();
+        let go_rx = Arc::new(Mutex::new(go_rx));
+        let started_tx = Mutex::new(started_tx);
+        let killer: Killer = Arc::new(move |_| {
+            started_tx.lock().unwrap().send(()).unwrap();
+            go_rx.lock().unwrap().recv().unwrap(); // el kill "sigue en vuelo" hasta que el test lo suelte
+            true
+        });
+        let c = close_sessions(&t, vec!["p3-0".into(), "p3-1".into(), "p3-2".into()], killer);
+        // reservado de forma síncrona, antes de que ningún kill termine
+        for n in ["p3-0", "p3-1", "p3-2"] {
+            assert!(t.is_reserved(n), "{n}");
+        }
+        // la elección de nombre de una pestaña/panel nuevo salta los reservados
+        let res = t.reserved();
+        let used: Vec<&str> = res.iter().map(String::as_str).collect();
+        assert_eq!(crate::model::pick_free_session("p3", "/x", &used, &[]), "p3-3");
+        for _ in 0..3 {
+            started_rx.recv().unwrap();
+        }
+        for _ in 0..3 {
+            go_tx.send(()).unwrap();
+        }
+        for h in c.handles {
+            h.join().unwrap();
+        }
+        assert!(t.reserved().is_empty(), "al confirmar el kill el nombre se libera");
+        assert_eq!(crate::model::pick_free_session("p3", "/x", &[], &[]), "p3-0");
+    }
+
+    #[test]
+    fn nombres_hostiles_o_repetidos_no_se_matan() {
+        let t = KillTracker::new("dev19-t", None);
+        let log = Arc::new(Mutex::new(vec![]));
+        let mut names: Vec<String> = HOSTILE.iter().map(|s| s.to_string()).collect();
+        names.extend(["ok-1".into(), "ok-1".into()]);
+        let c = close_sessions(&t, names, killer_ok(log.clone()));
+        assert_eq!(c.rejected.len(), HOSTILE.len());
+        for h in c.handles {
+            h.join().unwrap();
+        }
+        assert_eq!(*log.lock().unwrap(), vec!["ok-1".to_string()]);
+    }
+
+    #[test]
+    fn fallo_deja_el_nombre_reservado_y_anotado_y_el_siguiente_arranque_reintenta() {
+        let d = tempfile::tempdir().unwrap();
+        let t = KillTracker::new("dev19-t", Some(d.path()));
+        let fail: Killer = Arc::new(|_| false);
+        for h in close_sessions(&t, vec!["a-0".into(), "a-1".into()], fail).handles {
+            h.join().unwrap();
+        }
+        assert!(t.is_reserved("a-0") && t.is_reserved("a-1"), "un kill fallido no libera el nombre");
+        // se anotó en disco
+        let on_disk: Vec<PendingEntry> = serde_json::from_slice(&std::fs::read(d.path().join(PENDING_FILE)).unwrap()).unwrap();
+        assert_eq!(on_disk.len(), 2);
+        // "arranque" siguiente: otro socket no se toca; a-1 pertenece a una pestaña restaurada: no se mata
+        let other = KillTracker::new("otro-socket", Some(d.path()));
+        assert!(other.reserved().is_empty());
+        let t2 = KillTracker::new("dev19-t", Some(d.path()));
+        assert!(t2.is_reserved("a-0") && t2.is_reserved("a-1"), "lo pendiente sigue reservado al arrancar");
+        let log = Arc::new(Mutex::new(vec![]));
+        for h in retry_pending(&t2, &["a-1".to_string()], killer_ok(log.clone())) {
+            h.join().unwrap();
+        }
+        assert_eq!(*log.lock().unwrap(), vec!["a-0".to_string()], "solo la huérfana");
+        assert!(t2.reserved().is_empty());
+        let on_disk: Vec<PendingEntry> = serde_json::from_slice(&std::fs::read(d.path().join(PENDING_FILE)).unwrap()).unwrap();
+        assert!(on_disk.is_empty(), "{on_disk:?}");
+    }
+
+    #[test]
+    fn fichero_pendiente_corrupto_o_hostil_no_mata_nada() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join(PENDING_FILE), "no es json").unwrap();
+        let t = KillTracker::new("dev19-t", Some(d.path()));
+        assert!(t.reserved().is_empty());
+        std::fs::write(d.path().join(PENDING_FILE), r#"[{"socket":"dev19-t","session":"a;b"},{"socket":"dev19-t","session":"$(id)"}]"#).unwrap();
+        let t = KillTracker::new("dev19-t", Some(d.path()));
+        let log = Arc::new(Mutex::new(vec![]));
+        for h in retry_pending(&t, &[], killer_ok(log.clone())) {
+            h.join().unwrap();
+        }
+        assert!(log.lock().unwrap().is_empty());
+    }
+}
