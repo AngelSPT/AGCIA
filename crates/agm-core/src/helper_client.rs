@@ -100,6 +100,12 @@ impl<W: Write> HelperClient<W> {
         Frame::json(WATCH, id, &WatchReq { path: path.into() }).write_to(&mut self.w)?;
         Ok(id)
     }
+    /// Pide hasta `max` bytes de un fichero (story 14); llega un `FileData` o un `Error` con ese id.
+    pub fn read_file(&mut self, path: &str, max: u64) -> io::Result<u32> {
+        let id = self.id();
+        Frame::json(READ_FILE, id, &ReadFileReq { path: path.into(), max }).write_to(&mut self.w)?;
+        Ok(id)
+    }
     pub fn unwatch(&mut self, id: u32) -> io::Result<()> {
         Frame::new(UNWATCH, id, vec![]).write_to(&mut self.w)
     }
@@ -201,6 +207,22 @@ mod tests {
                 _ => {}
             }
         }
+        // story 14: ReadFile (completo, truncado, directorio y ausente)
+        std::fs::write(dir.join("g.txt"), "0123456789").unwrap();
+        let mut ask = |path: &std::path::Path, max: u64| {
+            let id = c.read_file(path.to_str().unwrap(), max).unwrap();
+            loop {
+                match c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+                    Msg::FileData { id: i, truncated, total, data } if i == id => return Ok((truncated, total, data)),
+                    Msg::Error { id: i, message } if i == id => return Err(message),
+                    _ => {}
+                }
+            }
+        };
+        assert_eq!(ask(&dir.join("g.txt"), 100).unwrap(), (false, 10, b"0123456789".to_vec()));
+        assert_eq!(ask(&dir.join("g.txt"), 4).unwrap(), (true, 10, b"0123".to_vec()));
+        assert!(ask(&dir, 4).is_err());
+        assert!(ask(&dir.join("nope"), 4).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

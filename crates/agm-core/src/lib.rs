@@ -9,5 +9,6 @@ pub mod term;
 pub mod tree;
 pub mod winplace;
 pub mod wsl;
+pub mod viewer;
 #[cfg(windows)]
 pub mod conpty;

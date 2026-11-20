@@ -1,4 +1,4 @@
-//! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch.
+//! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile.
 //! Sin PTYs, hooks ni git (v1/v2). `--list RUTA [reps]` y `--version` para diagnóstico.
 mod tree;
 mod watch;
@@ -17,6 +17,25 @@ pub fn send(out: &Out, ty: u8, id: u32, payload: &[u8]) {
     let mut o = out.lock().unwrap();
     if Frame::new(ty, id, payload.to_vec()).write_to(&mut *o).is_err() {
         std::process::exit(0); // el cliente se fue
+    }
+}
+
+/// Story 14: lee hasta `max` bytes de un fichero regular (no sigue dispositivos ni FIFOs: `is_file`).
+fn read_file(out: &Out, id: u32, req: ReadFileReq) {
+    use std::io::Read;
+    let res = (|| -> std::io::Result<(bool, u64, Vec<u8>)> {
+        let f = std::fs::File::open(&req.path)?;
+        let meta = f.metadata()?;
+        if !meta.is_file() {
+            return Err(std::io::Error::other("no es un fichero regular"));
+        }
+        let mut buf = Vec::with_capacity(meta.len().min(req.max) as usize);
+        f.take(req.max).read_to_end(&mut buf)?;
+        Ok((meta.len() > buf.len() as u64, meta.len(), buf))
+    })();
+    match res {
+        Ok((trunc, total, data)) => send(out, FILE_DATA, id, &encode_file_data(trunc, total, &data)),
+        Err(e) => send_error(out, id, format!("no se pudo leer {}: {e}", req.path)),
     }
 }
 
@@ -71,6 +90,11 @@ fn main() {
                         send_error(&out, f.id, format!("no se pudo vigilar {}", req.path));
                     }
                 }
+            }
+            READ_FILE => {
+                let Ok(req) = serde_json::from_slice::<ReadFileReq>(&f.payload) else { continue };
+                let (o, id) = (out.clone(), f.id);
+                std::thread::spawn(move || read_file(&o, id, req));
             }
             UNWATCH => {
                 watchers.remove(&f.id);
