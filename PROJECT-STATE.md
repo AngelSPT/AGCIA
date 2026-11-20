@@ -71,5 +71,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: stories 10, 11, 14, 15 y 16 aprobadas; harness compat/ime corregido (79feabe: FAIL falsos por $Error y clics sobre el árbol). El usuario da por pasadas las pruebas manuales y cierra el MVP; Nerd Font a v1.
+- Resumen: 2026-11-20: MVP cerrado (16/16). Identidad AGCIA decidida y guardada en brand/ (83e2948). Story 17 (marca en la app) en curso por Dev: sus cambios sin commitear en bench/*, crates/agm-app/* y docs/compat-tui.md son trabajo en progreso, no del orquestador. PRD v1 hecho (0ba241e) + decisiones S32. Architect actualizando docs/architecture.md.
 - Siguiente paso: PRD v1 hecho (0ba241e). Architect actualiza docs/architecture.md para v1; Dev 17 en curso. Después: UX (dirección visual en lienzo para aprobación del usuario) y stories v1.
