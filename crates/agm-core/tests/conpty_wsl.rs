@@ -72,7 +72,14 @@ fn resize_y_eventos() {
     let argv = tmux_argv(&sock.0, Some(&conf()), "t04-rsz", &["bash", "--norc", "-i"]);
     let s = open(Spec::new(80, 24, "/tmp", argv));
     wait_for(&s, "prompt", 20, |t| t.contains('$'));
-    assert_eq!(s.events.recv_timeout(Duration::from_secs(5)), Ok(Event::Wakeup));
+    // Intermitente con carga (QA 08/13): se esperaba un Wakeup exacto justo tras ver el prompt, pero la cola puede traer
+    // antes otros eventos o venir ya drenada. Se busca un Wakeup entre los eventos que llegan en una ventana holgada.
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut woke = false;
+    while !woke && Instant::now() < end {
+        woke = matches!(s.events.recv_timeout(Duration::from_millis(200)), Ok(Event::Wakeup));
+    }
+    assert!(woke, "sin Event::Wakeup en 10 s");
     s.send(Command::Resize { cols: 100, rows: 30 });
     s.write(b"tput cols; tput lines\r");
     wait_for(&s, "100 y 30", 10, |t| has_line(t, "100") && has_line(t, "30"));

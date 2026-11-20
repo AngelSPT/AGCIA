@@ -73,3 +73,10 @@ Antes de cada medición con tmux conviene `wsl.exe -d Ubuntu -- tmux -L agm kill
 - **Pasar listas (`-ArgList a,b,c`) desde WSL**: `powershell -File x.ps1 -ArgList a,b,c` entrega UNA sola cadena; usar `powershell -Command "& 'x.ps1' -ArgList 'a','b','c'"` (así entran como array). Con `-File` las apps arrancaban con los valores por defecto sin avisar.
 - `idle.ps1` (corregido 2026-11-18): la versión anterior daba siempre 0 % con árboles de varios procesos. `wt.ps1`: `Kill-Tmux` ya no falla cuando no hay servidor tmux (stderr de wsl.exe se trataba como error terminante).
 - NFR-7: `startup.ps1` **sin** `-KillTmux` con las sesiones tmux ya creadas; `spike-gpui --bench startup --terminals 10` reporta `all_content_from_cp_ms` (último terminal con contenido).
+
+## Ganchos de test (story 15)
+`--remote-file` y `AGM_TEST_SCRIPT` (usados por `compat.ps1`, `visual.ps1`, `altscreen.ps1`, `ime-test.ps1` y los QA) solo existen si
+`agm-app` se compila con la feature `test-hooks`: `cargo.exe build --release -p agm-app --features test-hooks`. El build release normal
+(`startup/ram/idle/throughput/latencia` y el binario de uso diario) no los incluye. Las capturas (`shot.ps1`) se hacen por PID
+(`-ProcessId`) y `compat.ps1` cuenta como FAIL cualquier excepción o error no terminal; `startup.ps1` sale con código 1 y `FAIL:`
+si algún arranque no produce ventana que responda.

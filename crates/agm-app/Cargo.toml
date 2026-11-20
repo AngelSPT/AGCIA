@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Ganchos de test/bench (AGM_TEST_SCRIPT, --remote-file); el harness de QA/bench los activa con `--features test-hooks`.
+test-hooks = ["agm-ui/test-hooks"]
+
 [dependencies]
 agm-core.workspace = true
 agm-ui.workspace = true

@@ -23,7 +23,7 @@ impl std::fmt::Display for HelperError {
             HelperError::ProtoMismatch { app, helper, helper_version } => {
                 write!(f, "helper {helper_version} habla protocolo {helper}, la app {app}: helper ignorado (reinstálalo con scripts/install-helper.sh)")
             }
-            HelperError::NoHello => write!(f, "el helper no respondió al Hello"),
+            HelperError::NoHello => write!(f, "el helper no respondió al Hello (¿falta o es antiguo? instálalo con scripts/install-helper.sh)"),
         }
     }
 }
@@ -153,8 +153,23 @@ impl<W: Write> Drop for HelperClient<W> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Ruta del helper de depuración. Si no está compilado el test se SALTA de forma visible (aviso en stderr) y
+    /// con `AGM_REQUIRE_HELPER=1` (CI/cierre) falla en lugar de pasar en silencio.
+    pub(crate) fn helper_debug_bin() -> Option<&'static str> {
+        let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
+        if std::path::Path::new(bin).exists() {
+            return Some(bin);
+        }
+        let why = "SALTADO: falta target/debug/agm-helper (cargo build -p agm-helper)";
+        if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
+            panic!("{why}");
+        }
+        eprintln!("\n*** {why} ***");
+        None
+    }
 
     fn fake_reply(proto: u32) -> Vec<u8> {
         let mut b = Frame::new(0x7E, 0, vec![1]).encode(); // desconocido previo
@@ -191,10 +206,7 @@ mod tests {
     /// Extremo a extremo con el binario real (si está compilado en target/debug).
     #[test]
     fn extremo_a_extremo_con_helper_real() {
-        let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
-        if !std::path::Path::new(bin).exists() {
-            return;
-        }
+        let Some(bin) = helper_debug_bin() else { return };
         let dir = std::env::temp_dir().join(format!("agm-e2e-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::write(dir.join("a/f.txt"), "x").unwrap();

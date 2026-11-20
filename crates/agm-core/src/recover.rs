@@ -14,6 +14,10 @@ use crate::model::LiveSession;
 /// Un `claude --continue` que acaba con error antes de esto se considera "no hay conversación": se lanza `claude` limpio.
 pub const FAST_FAIL_SECS: u32 = 15;
 
+/// Pausa tras imprimir el aviso de recuperación: la TUI de `claude` limpia la pantalla nada más arrancar y sin pausa
+/// el aviso no llega a verse (QA 11). Solo se aplica a paneles recuperados (tras reinicio de WSL), no al arranque normal.
+pub const NOTICE_SECS: &str = "1.5";
+
 /// `true` si el comando del panel es `claude` (con o sin argumentos), el único tipo que se recupera.
 pub fn is_claude_cmd(cmd: &str) -> bool {
     cmd.split_whitespace().next() == Some("claude")
@@ -31,10 +35,10 @@ pub fn launch_line(cmd: &str, recover: bool) -> String {
         return format!("exec {cmd}");
     }
     format!(
-        "printf '\\033[2m[agm] sesion tmux recreada: claude --continue\\033[0m\\n'; \
+        "printf '\\033[2m[agm] sesion tmux recreada: claude --continue\\033[0m\\n'; sleep {NOTICE_SECS}; \
          t=$SECONDS; {cmd} --continue; rc=$?; \
          if [ $rc -ne 0 ] && [ $((SECONDS-t)) -lt {FAST_FAIL_SECS} ]; then \
-         printf '\\033[2m[agm] sin conversacion previa: claude limpio\\033[0m\\n'; exec {cmd}; fi; exit $rc"
+         printf '\\033[2m[agm] sin conversacion previa: claude limpio\\033[0m\\n'; sleep {NOTICE_SECS}; exec {cmd}; fi; exit $rc"
     )
 }
 

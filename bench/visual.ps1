@@ -22,7 +22,7 @@ $args2 = if ($App -eq 'agm') { $x = @('--cmd','claude','--cwd',$Cwd,'--socket',$
 $env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
 $p = Start-Process -FilePath $exe -ArgumentList $args2 -PassThru
 function Send($line) { for ($k = 0; $k -lt 10; $k++) { try { Add-Content $cmdf $line -Encoding UTF8 -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 40 } } }
-function Shot($n) { & "$PSScriptRoot\shot.ps1" -Name $pname -Out "$OutDir\$tag-$n.png" }
+function Shot($n) { & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out "$OutDir\$tag-$n.png" }
 function Resize($w,$h) { $hw = (Get-Process -Id $p.Id).MainWindowHandle; [void][Win]::SetWindowPos($hw, [IntPtr]::Zero, 100, 50, $w, $h, 0x14) }
 Start-Sleep 14; Shot '1-arranque'
 Send "w $Prompt"

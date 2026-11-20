@@ -109,10 +109,10 @@ try {
   Start-Sleep -Seconds 4
   TypeText "stty raw -echo; head -c $n | od -An -tx1 -v > $out"
   Tap 0x1C; Start-Sleep -Milliseconds 800
-  if ($Shot) { & powershell.exe -NoProfile -File "$PSScriptRoot\shot.ps1" -Name agm-app -Out ($Shot -replace '\.png$','-0.png') }
+  if ($Shot) { & powershell.exe -NoProfile -File "$PSScriptRoot\shot.ps1" -ProcessId $($p.Id) -Out ($Shot -replace '\.png$','-0.png') }
   foreach ($t in $tests) { & $t[1] }
   Start-Sleep -Milliseconds 800
-  if ($Shot) { & powershell.exe -NoProfile -File "$PSScriptRoot\shot.ps1" -Name agm-app -Out $Shot }
+  if ($Shot) { & powershell.exe -NoProfile -File "$PSScriptRoot\shot.ps1" -ProcessId $($p.Id) -Out $Shot }
 } finally {
   if ($orig -and $h -ne [IntPtr]::Zero) { [void][K]::PostMessage($h, 0x50, [IntPtr]::Zero, $orig); Start-Sleep -Milliseconds 300 }
   if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }

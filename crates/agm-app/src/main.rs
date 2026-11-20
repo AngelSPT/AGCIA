@@ -5,7 +5,7 @@
 //! `--open <carpeta>` (repetible: una pestaña por carpeta, ruta Windows o Linux), `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
 //! `--bench latency [--n 200] [--out <json>]` (latencia NFR-2/3 con QPC interno, S22),
 //! `--bench throughput [--reps 5] [--file /tmp/agm100m.txt] [--variant <sufijo>] --out <prefijo.json>` (NFR-5: `cat` 100 MB y `seq`),
-//! `--remote-file <fichero>` (modo remoto de verificación: `w`, `type`, `dump`, `sel`, `copy`, `clip`, `scrollup`, `quit`).
+//! `--remote-file <fichero>` (solo con `--features test-hooks`; modo remoto de verificación: `w`, `type`, `dump`, `sel`, `copy`, `clip`, `scrollup`, `quit`).
 //!
 //! Medición: con `AGM_STATS=1` (o `--ready-file <ruta>`) se escribe un JSON con
 //! `first_frame_ms` etc. (formato que lee `bench/startup.ps1 -ReadyFile`).
@@ -40,6 +40,7 @@ struct Tp {
     reps: usize,
     file: String,
     variant: String,
+    #[cfg(feature = "test-hooks")]
     remote: Option<PathBuf>,
 }
 
@@ -186,6 +187,8 @@ fn main() {
     let mut open: Vec<String> = Vec::new();
     let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) = (false, false, None::<String>, 200usize, None::<PathBuf>);
     let (mut reps, mut big_file, mut variant, mut remote) = (5usize, "/tmp/agm100m.txt".to_string(), String::new(), None::<PathBuf>);
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = &mut remote;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -203,6 +206,7 @@ fn main() {
             "--reps" => reps = it.next().and_then(|v| v.parse().ok()).unwrap_or(reps),
             "--file" => big_file = it.next().unwrap_or(big_file),
             "--variant" => variant = it.next().unwrap_or(variant),
+            #[cfg(feature = "test-hooks")]
             "--remote-file" => remote = it.next().map(PathBuf::from),
             _ => {}
         }
@@ -214,7 +218,7 @@ fn main() {
     let cp_to_main = since_process_creation_ms() - t_main.elapsed().as_secs_f64() * 1000.;
     log!("arranque: main() a {cp_to_main:.1} ms de CreateProcess");
 
-    let term = if no_term { None } else { Some(term_config(t_main, launch, persist_dir, no_tmux, bench, bench_n, out, Tp { reps, file: big_file, variant, remote })) };
+    let term = if no_term { None } else { Some(term_config(t_main, launch, persist_dir, no_tmux, bench, bench_n, out, Tp { reps, file: big_file, variant, #[cfg(feature = "test-hooks")] remote })) };
     agm_ui::run(agm_ui::UiOptions {
         term,
         title: "agm".into(),
@@ -282,15 +286,20 @@ fn term_config(
             // Con tmux, se anota la carpeta de la sesión (`@agm_cwd`): es la identidad sesión<->carpeta que usa
             // `Workspace::pick_session` (más fiable que `pane_current_path`, que cambia con un `cd`). Se hace con un
             // comando tmux encadenado: la ruta nunca entra en una línea de shell (`line` solo lleva el `cmd` del usuario).
-            let recover = restored && {
+            // `alive`: la sesión sigue en tmux (solo se consulta si el panel viene de state.json).
+            let (recover, alive) = if restored {
                 let mut g = live_once.lock().unwrap();
                 let live = g.get_or_insert_with(|| list_live(&sock2));
-                agm_core::recover::needs_recovery(true, &cmd, &session, live)
+                (agm_core::recover::needs_recovery(true, &cmd, &session, live), live.iter().any(|l| l.name == session))
+            } else {
+                (false, false)
             };
             if recover {
                 log!("recuperacion: sesion {session} inexistente en tmux; se recrea en {cwd:?} con `{cmd} --continue`");
-            } else if restored {
+            } else if restored && alive {
                 log!("recuperacion: sesion {session} viva; se reengancha");
+            } else if restored {
+                log!("recuperacion: sesion {session} inexistente en tmux; se crea de nuevo (`{cmd}`, sin --continue)");
             }
             let line = agm_core::recover::launch_line(&cmd, recover);
             let sh: Vec<&str> = vec!["bash", "-lc", &line];
@@ -304,7 +313,7 @@ fn term_config(
             TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, remote: None };
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None };
         };
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
@@ -354,7 +363,7 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, remote: tp.remote }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote }
     });
     let live_sock = socket.clone();
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));

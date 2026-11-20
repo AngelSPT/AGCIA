@@ -38,6 +38,7 @@ pub struct TermConfig {
     /// Benchmark de salida masiva (NFR-5). Excluyente con `bench`.
     pub throughput: Option<ThroughputSpec>,
     /// Fichero de comandos para verificación visual/automática (`--remote-file`, ver `start_remote`).
+    #[cfg(feature = "test-hooks")]
     pub remote: Option<std::path::PathBuf>,
 }
 
@@ -201,6 +202,7 @@ pub struct TermView {
     /// vencimiento DEC 2026 para el que ya hay un temporizador de repintado
     sync_timer: Option<Instant>,
     throughput: Option<ThroughputSpec>,
+    #[cfg(feature = "test-hooks")]
     remote: Option<std::path::PathBuf>,
 }
 
@@ -260,6 +262,7 @@ impl TermView {
             content_logged: false,
             sync_timer: None,
             throughput: None,
+            #[cfg(feature = "test-hooks")]
             remote: None,
         }
     }
@@ -269,12 +272,14 @@ impl TermView {
     }
 
     /// Celdas (columnas, filas) de la última medición del panel (0,0 si aún no se pintó). Diagnóstico y pruebas.
+    #[cfg(feature = "test-hooks")]
     pub fn grid_size(&self) -> (u16, u16) {
         let l = self.layout.lock().unwrap();
         (l.cols, l.rows)
     }
 
     /// Escribe texto en la PTY como si se tecleara (gancho de pruebas `AGM_TEST_SCRIPT`, sin teclado sintético).
+    #[cfg(feature = "test-hooks")]
     pub fn send_text(&self, text: &str) {
         self.write(text.as_bytes());
     }
@@ -303,10 +308,15 @@ impl TermView {
             let _ = tx2.unbounded_send(Msg::Wake);
         });
         self.log(format!("pty: apertura asincrona lanzada a {:.1} ms de main ({cols}x{rows}), tras el primer frame", self.ms()));
-        let TermConfig { open, bench, throughput, remote, .. } = cfg;
+        let TermConfig { open, bench, throughput, .. } = cfg;
+        #[cfg(feature = "test-hooks")]
+        let remote = cfg.remote;
         self.bench = bench;
         self.throughput = throughput;
-        self.remote = remote;
+        #[cfg(feature = "test-hooks")]
+        {
+            self.remote = remote;
+        }
         std::thread::spawn(move || {
             let r = open(cols, rows, notify);
             let _ = tx.unbounded_send(Msg::Opened(r));
@@ -357,6 +367,7 @@ impl TermView {
                 if let Some(t) = self.throughput.take() {
                     self.start_throughput(t, cx);
                 }
+                #[cfg(feature = "test-hooks")]
                 if let Some(r) = self.remote.take() {
                     self.start_remote(r, cx);
                 }
@@ -860,6 +871,7 @@ impl TermView {
     /// `w <texto>` escribe bytes crudos en la PTY (escapes `\r \n \e \t \\ \xHH`), `type <texto>` entra por el camino de
     /// texto (como WM_CHAR), `dump <ruta>` vuelca estado + pantalla, `sel c0 r0 c1 r1` selecciona (coordenadas de pantalla),
     /// `copy` copia la selección, `paste` pega el portapapeles, `clip <ruta>` vuelca el portapapeles, `scrollup <n>`/`scrolldown <n>`, `quit`.
+    #[cfg(feature = "test-hooks")]
     fn start_remote(&mut self, file: std::path::PathBuf, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let mut done = 0usize;
@@ -883,6 +895,7 @@ impl TermView {
         .detach();
     }
 
+    #[cfg(feature = "test-hooks")]
     fn remote_cmd(&mut self, l: &str, cx: &mut Context<Self>) {
         let l = l.trim_start_matches('\u{feff}');
         if let Some(x) = l.strip_prefix("w ") {
@@ -967,6 +980,7 @@ async fn wait_quiet(this: &WeakEntity<TermView>, cx: &mut AsyncApp, quiet_ms: u6
 }
 
 /// Escapes del modo remoto: `\r \n \e \t \\ \xHH`.
+#[cfg(feature = "test-hooks")]
 fn unescape(s: &str) -> Vec<u8> {
     let b = s.as_bytes();
     let mut o = Vec::new();

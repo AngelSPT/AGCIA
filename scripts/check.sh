@@ -21,6 +21,6 @@ n=$( cd "$HERE/.." && cargo tree -p agm-core | grep -c gpui || true )
 echo "apariciones de gpui: $n"
 [ "$n" = 0 ]
 
-echo "== cargo deny check licenses =="
-( cd "$HERE/.." && cargo deny check licenses )
+echo "== cargo deny check (licencias + avisos) =="
+( cd "$HERE/.." && cargo deny check )
 echo "OK"

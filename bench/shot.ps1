@@ -1,5 +1,5 @@
-# shot.ps1 - captura la ventana principal de un proceso a PNG (PrintWindow + CopyFromScreen de respaldo). Uso: shot.ps1 -Name spike-tauri -Out C:\tmp\a.png
-param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Out)
+# shot.ps1 - captura la ventana principal de un proceso a PNG (PrintWindow + CopyFromScreen de respaldo). Uso: shot.ps1 -ProcessId <pid> -Out C:\tmp\a.png (preferido: por PID, no se confunde con otra instancia) | -Name spike-tauri (el proceso mas reciente con ese nombre)
+param([string]$Name, [int]$ProcessId = 0, [Parameter(Mandatory)][string]$Out)
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -10,7 +10,10 @@ public static class Cap { [StructLayout(LayoutKind.Sequential)] public struct R 
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
 '@
 [void][Cap]::SetProcessDPIAware()
-$p = Get-Process -Name $Name | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if ($ProcessId -gt 0) { $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } }
+elseif ($Name) { $p = Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Sort-Object StartTime | Select-Object -Last 1 }
+else { throw 'shot.ps1: indique -ProcessId o -Name' }
+if (-not $p) { throw "shot.ps1: sin ventana para pid=$ProcessId name=$Name" }
 $r = New-Object Cap+R; [void][Cap]::GetWindowRect($p.MainWindowHandle, [ref]$r)
 $w = $r.r - $r.l; $h = $r.b - $r.t
 $bmp = New-Object System.Drawing.Bitmap $w, $h; $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()

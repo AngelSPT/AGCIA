@@ -51,9 +51,13 @@ fn read_file_inner(path: &str, max: u64) -> std::io::Result<(bool, u64, Vec<u8>)
     Ok((meta.len() > buf.len() as u64, meta.len(), buf))
 }
 
+/// Techo de `ReadFileReq::max` en el helper.
+const READ_FILE_CAP: u64 = 16 * 1024 * 1024;
+
 fn read_file(out: &Out, id: u32, req: ReadFileReq) {
-    // `max` acotado para que FILE_DATA (9 B de cabecera propia) quepa siempre en MAX_PAYLOAD.
-    let max = req.max.min((MAX_PAYLOAD - 16) as u64);
+    // `max` acotado: techo prudente de 16 MiB (la app pide 2 MiB; QA 14), y siempre menor que MAX_PAYLOAD para que
+    // FILE_DATA (9 B de cabecera propia) quepa en una trama.
+    let max = req.max.min(READ_FILE_CAP).min((MAX_PAYLOAD - 16) as u64);
     match read_file_inner(&req.path, max) {
         Ok((trunc, total, data)) => send(out, FILE_DATA, id, &encode_file_data(trunc, total, &data)),
         Err(e) => {

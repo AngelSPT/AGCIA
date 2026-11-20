@@ -303,10 +303,7 @@ mod tests {
     /// Lectura de una carpeta WSL por el pool con el helper real (si está compilado en target/debug).
     #[test]
     fn load_wsl_por_helper_real() {
-        let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
-        if !std::path::Path::new(bin).exists() {
-            return;
-        }
+        let Some(bin) = crate::helper_client::tests::helper_debug_bin() else { return };
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("f.rs");
         std::fs::write(&p, "fn main() {}\n".repeat(200_000)).unwrap(); // ~2,6 MB

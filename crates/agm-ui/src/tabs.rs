@@ -73,6 +73,7 @@ pub struct WorkspaceView {
     shown_active: Option<usize>,
     /// Gancho de pruebas (`AGM_TEST_SCRIPT`): acciones separadas por `,` que se ejecutan una vez tras el primer
     /// frame, p.ej. `activate:1,move:1:0,close:2,kill:0,open:/tmp/x`. Permite verificar sin teclado sintético.
+    #[cfg(feature = "test-hooks")]
     script: Option<String>,
     /// Árboles de archivos por sesión (clave única por pestaña); se crean al mostrar la pestaña y se podan al cerrarla.
     trees: HashMap<String, Entity<TreeView>>,
@@ -147,7 +148,7 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, closing: Arc::new(Mutex::new(HashSet::new())) }
+        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, closing: Arc::new(Mutex::new(HashSet::new())) }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -552,6 +553,7 @@ impl WorkspaceView {
         }
     }
 
+    #[cfg(feature = "test-hooks")]
     fn run_script(&mut self, sc: &str, window: &mut Window, cx: &mut Context<Self>) {
         let step_ms = std::env::var("AGM_TEST_STEP_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2500u64);
         let steps: Vec<String> = sc.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
@@ -566,6 +568,7 @@ impl WorkspaceView {
         .detach();
     }
 
+    #[cfg(feature = "test-hooks")]
     fn run_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (op, arg) = step.split_once(':').unwrap_or((step, ""));
         let idx = |a: &str| a.parse::<usize>().unwrap_or(usize::MAX);
@@ -762,6 +765,7 @@ impl Render for WorkspaceView {
                 None => self.focus.focus(window, cx),
             }
         }
+        #[cfg(feature = "test-hooks")]
         if self.live {
             if let Some(sc) = self.script.take() {
                 self.run_script(&sc, window, cx);

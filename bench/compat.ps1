@@ -41,9 +41,9 @@ $cf = "$OutDir\cmd-$tag.txt"; Set-Content $cf '' -Encoding ASCII
 function Send($l) { for ($k = 0; $k -lt 10; $k++) { try { Add-Content $cf $l -Encoding UTF8 -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 40 } } }
 function W([string]$s) { Send ('w ' + $s) }
 $script:fails = 0
-function Check($name, [bool]$ok, $detail = '') { if ($ok) { "PASS [$tag] $name $detail" } else { $script:fails++; "FAIL [$tag] $name $detail" } }
+function Check($name, $ok, $detail = '') { if ($ok -eq $true) { "PASS [$tag] $name $detail" } else { $script:fails++; "FAIL [$tag] $name $detail" } }
 function Dump($n) { $f = "$OutDir\$tag-$n.txt"; Remove-Item $f -ErrorAction SilentlyContinue; Send "dump $f"; for ($i = 0; $i -lt 40 -and -not (Test-Path $f); $i++) { Start-Sleep -Milliseconds 50 }; Start-Sleep -Milliseconds 50; Get-Content $f -Raw -Encoding UTF8 }
-function Shot($n) { & "$PSScriptRoot\shot.ps1" -Name agm-app -Out "$OutDir\$tag-$n.png" | Out-Null }
+function Shot($n) { & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out "$OutDir\$tag-$n.png" | Out-Null }
 function Want($s) { return ($Only.Count -eq 0 -or $Only -contains $s) }
 function Pause($ms) { Start-Sleep -Milliseconds $ms }
 function Tap($sc, [switch]$ext, $mods = @()) {
@@ -87,6 +87,7 @@ $a = @('--cmd', 'bash', '--cwd', '/tmp', '--remote-file', $cf, '--socket', $Sock
 if (-not $Tmux) { $a += '--no-tmux' }
 $env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
 $p = Start-Process $Exe -ArgumentList $a -PassThru
+$Error.Clear()
 try {
   $script:hwnd = [IntPtr]::Zero
   for ($i = 0; $i -lt 60 -and $script:hwnd -eq [IntPtr]::Zero; $i++) { Pause 250; $p.Refresh(); $script:hwnd = $p.MainWindowHandle }
@@ -229,9 +230,13 @@ try {
     $t = Get-Date; [void]$p.CloseMainWindow(); $ok = $p.WaitForExit(5000); $ms = [int]((Get-Date) - $t).TotalMilliseconds
     Check 'cierre de ventana sin cuelgue' $ok "($ms ms)"
   }
+} catch {
+  $script:fails++; "FAIL [$tag] excepcion: $($_.Exception.Message)"
 } finally {
   if ($p -and -not $p.HasExited) { Send 'quit'; Pause 1500; if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
   wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null
 }
+# Errores no terminales (p. ej. un Check mal invocado) cuentan como FAIL: nunca "0 fallos" con excepciones impresas.
+foreach ($e in $Error) { $script:fails++; "FAIL [$tag] error: $($e.Exception.Message)" }
 "RESUMEN [$tag]: $script:fails fallos"
 exit $script:fails

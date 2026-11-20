@@ -79,3 +79,6 @@ $n = "samples = $Reps arranques templados, tiempo externo CreateProcess -> venta
 foreach ($k in ($ik.Keys | Sort-Object)) { $extra["int_$k"] = $ik[$k]; $extra["int_${k}_p50"] = (Get-Pct $ik[$k] 50); $extra["int_${k}_p95"] = (Get-Pct $ik[$k] 95) }
 if ($cold.internal) { $ci = [ordered]@{}; foreach ($pr in $cold.internal.PSObject.Properties) { if ($pr.Name -like '*_ms' -and $pr.Value -is [array] -and $pr.Value.Count -eq 1) { $ci[$pr.Name] = $pr.Value[0] } }; $extra['cold_internal'] = $ci }
 Write-Result $OutDir $name $Candidate $Route 'startup' 'ms' $win $n $extra
+# Fallos como FAIL (no silenciosos): arranques sin ventana que responda dentro de -TimeoutSec.
+$bad = $Reps - $win.Count + $(if ($null -eq $cold.window) { 1 } else { 0 })
+if ($bad -gt 0) { Write-Host "FAIL: $bad arranque(s) sin ventana que responda en $TimeoutSec s"; exit 1 }

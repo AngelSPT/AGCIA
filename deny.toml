@@ -10,3 +10,19 @@ allow = [
   "0BSD", "OFL-1.1", "Ubuntu-font-1.0", "CDLA-Permissive-2.0", "NCSA",
 ]
 # Cualquier licencia no listada (incl. GPL-*, AGPL-*, LGPL-*) se rechaza.
+
+# Avisos (story 15): los 8 de la línea base son de tipo "unmaintained" (informativos), NO vulnerabilidades (sin CVE,
+# sin explotación). Todos llegan por gpui-pre (fuentes/texto, D-Bus del portal de Linux) o por syntect (yaml-rust,
+# bincode), sobre datos locales de confianza (fuentes del sistema, gramáticas incrustadas); el binario de Windows no
+# usa zbus. No hay alternativa mantenida sin cambiar de framework (ver docs/mvp-resultados.md). Se revisan al subir gpui-pre.
+[advisories]
+ignore = [
+  { id = "RUSTSEC-2024-0320", reason = "yaml-rust sin mantenimiento; solo la usa syntect para gramáticas .sublime-syntax incrustadas (entrada de confianza)" },
+  { id = "RUSTSEC-2025-0141", reason = "bincode 1.x sin mantenimiento; syntect deserializa sus volcados incrustados en compilación (entrada de confianza)" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser sin mantenimiento; vía fontdb de gpui-pre, lee solo fuentes locales del sistema" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz sin mantenimiento; vía gpui-pre (shaping), texto local sin superficie remota" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant sin mantenimiento como crate independiente; solo en la pila D-Bus de gpui en Linux, no se enlaza en Windows" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: igual que zvariant (D-Bus solo en Linux)" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: igual que zvariant (D-Bus solo en Linux)" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono sin mantenimiento (aviso informativo, sin vulnerabilidad); dependencia transitiva de gpui-pre" },
+]
