@@ -72,5 +72,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: MVP cerrado (16/16). Identidad AGCIA decidida y guardada en brand/ (83e2948). Story 17 (marca en la app) en curso por Dev: sus cambios sin commitear en bench/*, crates/agm-app/* y docs/compat-tui.md son trabajo en progreso, no del orquestador. PRD v1 hecho (0ba241e) + decisiones S32. Architect actualizando docs/architecture.md.
+- Resumen: 2026-11-20: MVP cerrado (16/16); identidad AGCIA en brand/; PRD v1 (0ba241e + S32) y arquitectura v1 (17b16ef, S33–S40) hechos. En curso: Dev 17 (cambios sin commitear en bench/*, crates/agm-app/*, docs/compat-tui.md = su trabajo en progreso) y PM escribiendo stories 18–33 (docs/stories/, también en progreso).
 - Siguiente paso: arquitectura v1 hecha (17b16ef). Escribir stories v1 18–33 (partición del Architect). Luego v1-01: Dev 18 (spike A2) ∥ Dev 19 (deuda UX) cuando termine la 17.
