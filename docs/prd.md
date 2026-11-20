@@ -21,7 +21,7 @@ Fecha: 2026-11-18 · v1: 2026-11-20 · Autor: PM (BMAD) · Entradas: `PROMPT-INI
 | FR-11 | v1 | Ayudante Linux en WSL: receptor de hooks (socket Unix + `agm-helper hook`), git y status line, sobre el protocolo ya existente (árbol/inotify entregados en MVP). |
 | FR-12 | v1 | Panel global: tarjeta por proyecto con estado (trabajando, esperando permiso/respuesta, terminado, error), alimentado por hooks oficiales (UserPromptSubmit, PreToolUse, Notification, PermissionRequest, Stop, StopFailure, SessionEnd) y reconciliado con `claude agents --json`; sin raspar pantalla. |
 | FR-13 | v1 | Bandeja de peticiones entrantes: ver y responder allow/deny a permisos pendientes desde el panel (condicionado al spike A2; si no, solo notificación). |
-| FR-14 | v1 | Coste/tokens/contexto por sesión (status line), mejor esfuerzo; si no, "n/d". |
+| FR-14 | v2 | Coste/tokens/contexto por sesión (status line), mejor esfuerzo; si no, "n/d". Movido a v2 por el usuario (S32). |
 | FR-15 | v1 | Notificación de Windows cuando una sesión pasa a "espera"; clic lleva al panel/terminal. |
 | FR-16 | v1 | Integración `agf`: fase y feature de `PROJECT-STATE.md` por proyecto. |
 | FR-17 | v1 | Edición ligera y guardado de archivos (sin refactor, LSP ni depurador). |
@@ -46,7 +46,7 @@ Referencia: este PC (S1), build release, 10 repeticiones, p50/p95; método compl
 | NFR-5 | Scroll de salida masiva | ≥ 60 fps y p99 de frame < 16,7 ms (≥ 30) | `cat` de 100 MB y `seq 1 5000000`; PresentMon/contador interno; MB/s frente a Windows Terminal; sin artefactos. |
 | NFR-6 | CPU en reposo | < 1 % (≤ 3) | 5 min con 6 sesiones `claude` inactivas; CPU media del árbol, wakeups y GPU. |
 | NFR-7 | Restauración | < 2 s hasta terminales reconectados con 10 paneles | Cronómetro interno desde arranque hasta último panel con prompt visible. |
-| NFR-8 | Contraste (v1) | Texto normal ≥ 4,5:1 y componentes/foco ≥ 3:1 (WCAG AA) en todos los pares token fondo/primer plano, en tema oscuro y claro | Test automático que recorre los pares declarados del módulo de tema (beige sobre blanco nunca para texto: ≈ 2,3:1). |
+| NFR-8 | Contraste (v1) | Texto normal ≥ 4,5:1 y componentes/foco ≥ 3:1 (WCAG AA) en todos los pares token fondo/primer plano, en el tema oscuro (único en v1, S32) | Test automático que recorre los pares declarados del módulo de tema (beige sobre blanco nunca para texto: ≈ 2,3:1). |
 | NFR-9 | Coherencia de tokens (v1) | 0 colores, tamaños de fuente ni espaciados literales fuera del módulo de tema | Test/grep en CI sobre `agm-ui` y `agm-app`; revisión visual QA con capturas de cada pantalla (pestañas, paneles, árbol, visor, paleta, panel global, estados vacíos). |
 | NFR-10 | Coste del rediseño (v1) | NFR-1 y NFR-6 siguen en "Pasa" con fuentes embebidas y animaciones; NFR-4 sin subir > 10 MB | Se repiten `startup.ps1`, `idle.ps1` (6 `claude`, 5 min, n=3) y `ram.ps1` antes y después; animaciones solo bajo demanda (sin temporizadores en reposo), ≤ 150 ms y desactivadas si Windows pide reducir movimiento. |
 
@@ -81,8 +81,8 @@ Nota (cierre MVP): la referencia de NFR-4 es Private WS (el Working Set suma ~71
 | v1-01 | Spike A2 (permisos por stdout) ∥ FR-25 deuda UX | Sin dependencias entre sí; máximo 2 ciclos simultáneos. |
 | v1-02 | FR-21 sistema visual (tokens, tema, fuentes) y aplicación al marco (FR-22) | Antes de crear UI nueva. |
 | v1-03 | FR-23 retoque de árbol/visor/paleta ∥ FR-11 (receptor de hooks, git, status line) | UI existente y backend sin UI en paralelo. |
-| v1-04…06 | FR-12 + FR-24 → FR-13 → FR-15 (en bloque) | Panel, bandeja y notificaciones ya con el sistema visual. |
-| v1-07 | FR-16 (+ FR-14 mejor esfuerzo) | |
+| v1-04…06 | **Puerta estética previa:** el usuario aprueba capturas/maqueta del panel global (S32); después FR-12 + FR-24 → FR-13 → FR-15 (en bloque) | Panel, bandeja y notificaciones ya con el sistema visual. |
+| v1-07 | FR-16 | FR-14 pasa a v2 (S32). |
 | v1-08 | FR-17 edición ligera | |
 | v1-09 | FR-19 pulido (vsync, CPU árbol, Nerd Font, frío real) y cierre de NFR-8…10 | |
 
@@ -101,6 +101,7 @@ Nota (cierre MVP): la referencia de NFR-4 es Private WS (el Working Set suma ~71
 - S29 (PM): fuentes Space Grotesk y JetBrains Mono embebidas en el binario (SIL OFL, avisos de licencia incluidos). El terminal puede seguir con Cascadia Mono o pasar a JetBrains Mono según NFR-2/3 y el cierre de Nerd Font; se decide en v1-02 midiendo, sin degradar latencia.
 - S30 (PM): el nombre visible es AGCIA; `agm` se mantiene en crates, binario, socket tmux (`-L agm`) y protocolo.
 - S31 (PM): FR-19 (antes v2) pasa a v1 por S23 y S25; FR-18 sigue en v2. Las observaciones de QA no listadas en FR-19/FR-25 quedan en el backlog de `docs/stories/README.md`.
+- S32 (usuario, 2026-11-20): (a) fuente del terminal = Nerd Font (propuesta: JetBrainsMono Nerd Font, OFL, embebida; unifica con la marca y resuelve los glifos Nerd/Powerline, que sale de FR-19); (b) sin tema claro en v1 (futuro, no prioritario); S28 queda en solo tema oscuro; (c) puerta estética: el usuario aprueba capturas/maqueta del panel global antes de implementar FR-12/FR-24; (d) FR-14 (coste/tokens) pasa a v2.
 - Resueltos por el MVP: A1 (helper con ListTree/Watch), A6 (`syntect`); A2 sigue abierto hasta el spike (S16).
 
 ## 8. Riesgos principales
