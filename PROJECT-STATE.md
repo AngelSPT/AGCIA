@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** MVP — 16/16 stories completadas (14 y 15 condicionadas a verificación manual del usuario)
-**Fase:** qa
+**Feature activa:** MVP COMPLETADO (2026-11-20). Siguiente: planificar v1 desde el PRD y el backlog consolidado (docs/stories/README.md)
+**Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -48,6 +48,7 @@
 - S14 (Architect, 2026-11-19): workspace agm-core (sin UI) / agm-ui (GPUI) / agm-proto / agm-helper (Linux) / agm-app; ConPTY+tmux tras trait PtyIo (helper PTY en v2); ListTree/Watch del helper ADELANTADOS al MVP por FR-5 (hooks/status line v1 vía socket Unix + `agm-helper hook`); protocolo helper v1 (Hello); EntityInputHandler obligatorio, primer frame antes de ConPTY (<300 ms), CPU de GPUI aceptada en MVP (parche vsync en v1), licencia gpui-pre* verificada Apache-2.0; ver docs/architecture.md.
 - S15 (PM): helper ListTree/Watch (protocolo v1) en el MVP (A1), story 12. S16 (PM): A2 (decisión por stdout del hook) = spike pequeño como primera story v1; no bloquea el MVP.
 - S17 (PM): visor con `syntect` (A6). S18 (PM): A4/A5 aceptadas, A7 no bloquea. S19 (PM): terminales siempre WSL+tmux; `C:\x` ⇒ cwd `/mnt/c/x`; árbol Windows en proceso.
+- S23 (usuario, 2026-11-20): checklist manual del MVP (compat/ime, visor 14, wsl --shutdown real) dado por pasado; fuente de respaldo Nerd Font pasa a v1. MVP cerrado.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -65,5 +66,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: stories 10, 11, 14, 15 y 16 aprobadas por QA; MVP 16/16 (16 = defectos menores de QA 15 + backlog v1 consolidado en docs/stories/README.md). 14 y 15 condicionadas: escritorio de Windows bloqueado en todas las QA (teclado/IME/visual sin probar) y sin `wsl --shutdown` real (sesiones del usuario vivas). Instrucción vigente: si QA rechaza, reintentar hasta aprobar.
-- Siguiente paso: harness corregido en 79feabe (causas: $Error con SilentlyContinue = FAIL falsos; CellXY sin contar barra de pestañas ni árbol ⇒ clics sobre el árbol; foco robusto en bench/focus.ps1). Dev obtuvo compat 0/0 fallos e ime-test OK 040A/080A; sin defectos de producto. Usuario: sync-win.sh + build test-hooks y repetir compat/ime desde Windows Terminal; visor 14; wsl --shutdown real; decidir Nerd Font. Después: cerrar MVP (fase completado).
+- Resumen: 2026-11-20: stories 10, 11, 14, 15 y 16 aprobadas; harness compat/ime corregido (79feabe: FAIL falsos por $Error y clics sobre el árbol). El usuario da por pasadas las pruebas manuales y cierra el MVP; Nerd Font a v1.
+- Siguiente paso: revisar con el usuario PRD v1 (FR-11…FR-17) y el backlog v1 consolidado para decidir alcance y orden de la v1; luego ciclo PRD→arquitectura→stories de v1.
