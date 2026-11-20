@@ -29,8 +29,8 @@
 | 16 | cierre-defectos-qa15 (docs/stories/16-cierre-defectos-qa15.md) | completada | c43c07e; QA aprobada a la 1.ª (docs/qa/16.md, c048708). Huecos del backlog (QA 06/07/11) y obs. de QA 16 añadidos por el orquestador a docs/stories/README.md. compat.ps1 completo: 36/30 fallos con escritorio bloqueado (mismo patrón que QA 15, no atribuible) |
 | 17 | marca-agcia-en-app (docs/stories/17-marca-agcia-en-app.md) | completada | 8906cdf; QA aprobada a la 1.ª (docs/qa/17.md, ff3f448). Obs. para 23: print! panic con tubería rota (os error 232); WM_DPICHANGED no recarga iconos; banner de log 'agm' y DEFAULT_PROJECT 'agm' visibles |
 | 18 | spike-a2-permisos-stdout (docs/stories/18-spike-a2-permisos-stdout.md) | completada | c6d272c; QA aprobada a la 1.ª (docs/qa/18.md, eb36e4c). A2 = SÍ (A8 cerrada). QA corrigió: el hook NO se mata al responder en el TUI (limpiar pending por PreToolUse/PostToolUse/Stop). Riesgos añadidos a stories 26 y 30 por el orquestador. settings.json real intacto |
-| 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | en-progreso | 879f308; en QA ronda 1. KillTracker + pending-kill.json, InputGate/ModalGuard, cancel_copy_mode; × y Ctrl+Shift+W ahora matan sesiones de la pestaña. Modo copia: HEAD previo ya pasaba 8/8 (arreglado en la 10) |
-| 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | pendiente | v1-01 |
+| 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | completada | 879f308; QA aprobada a la 1.ª (docs/qa/19.md, 678f556) con teclado/ratón reales. DECISIÓN PENDIENTE DEL USUARIO: × y Ctrl+Shift+W matan claude sin confirmar (QA recomienda confirmar si hay proceso distinto del shell en primer plano, o 'cerrar sin matar'); ¿retirar Ctrl+Shift+K? |
+| 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | en-progreso | v1-01 |
 | 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | pendiente | v1-02 |
 | 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | pendiente | v1-02 |
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
