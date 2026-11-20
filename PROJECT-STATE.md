@@ -36,7 +36,7 @@
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
 | 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
-| 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | en-progreso | v1-03 | Adelantada (backend, sin UI) mientras QA 19; 20 espera a la 19.
+| 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | en-progreso | v1-03. Adelantada (backend, sin UI) mientras QA 19; la 20 espera a la 19 |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | pendiente | v1-03 |
 | 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | pendiente | v1-04 |
 | 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
