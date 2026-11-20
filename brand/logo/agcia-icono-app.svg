@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="AGCIA">
+  <title>AGCIA</title>
+  <rect width="256" height="256" rx="56" fill="#111111"/>
+  <polyline points="78.08,81.92 43.52,128 78.08,174.08" fill="none" stroke="#FFFFFF" stroke-width="13.44" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="177.92,81.92 212.48,128 177.92,174.08" fill="none" stroke="#FFFFFF" stroke-width="13.44" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="99.2,177.92 128,78.08 156.8,177.92" fill="none" stroke="#D9A07A" stroke-width="13.44" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="108.8,145.28 147.2,145.28" fill="none" stroke="#D9A07A" stroke-width="6.72" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="145.28" r="12.48" fill="#FFFFFF"/>
+</svg>

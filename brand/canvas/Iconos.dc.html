@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Prueba de icono a tamaño real</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&amp;family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1100px; height: 900px; box-sizing: border-box; padding: 56px 64px; background: #F7F4EF; color: #111111; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 28px">
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 36px; letter-spacing: -0.02em">Icono de la app a tamaño real</h1>
+    <p style="margin: 0; font-size: 15px; color: #3D3833">128 · 64 · 32 · 16 px sobre negro, y en una barra de tareas clara. Un buen icono se sigue leyendo a 16 px.</p>
+  </div>
+
+  <div style="display: grid; grid-template-columns: 140px repeat(4, minmax(0, 1fr)) 220px; gap: 0; align-items: center; font-size: 12px; font-family: 'JetBrains Mono', monospace; color: #5C5249">
+    <span></span><span>128</span><span>64</span><span>32</span><span>16</span><span>Barra de tareas</span>
+  </div>
+
+  <!-- AGMEN -->
+  <div style="display: grid; grid-template-columns: 140px repeat(4, minmax(0, 1fr)) 220px; align-items: center; padding-bottom: 20px; border-bottom: 1px solid #E4DDD3">
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px">agmen</span>
+    <div style="width: 128px; height: 128px; border-radius: 28px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="84" height="84" viewBox="0 0 100 100" aria-hidden="true"><polygon points="12,86 39,14 54,14 27,86" fill="{{beige}}"></polygon><polygon points="46,14 61,14 88,86 73,86" fill="#FFFFFF"></polygon><rect x="39" y="58" width="22" height="10" fill="{{beige}}"></rect></svg></div>
+    <div style="width: 64px; height: 64px; border-radius: 14px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="42" height="42" viewBox="0 0 100 100" aria-hidden="true"><polygon points="12,86 39,14 54,14 27,86" fill="{{beige}}"></polygon><polygon points="46,14 61,14 88,86 73,86" fill="#FFFFFF"></polygon><rect x="39" y="58" width="22" height="10" fill="{{beige}}"></rect></svg></div>
+    <div style="width: 32px; height: 32px; border-radius: 7px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><polygon points="12,86 39,14 54,14 27,86" fill="{{beige}}"></polygon><polygon points="46,14 61,14 88,86 73,86" fill="#FFFFFF"></polygon><rect x="39" y="58" width="22" height="10" fill="{{beige}}"></rect></svg></div>
+    <div style="width: 16px; height: 16px; border-radius: 4px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 100 100" aria-hidden="true"><polygon points="12,86 39,14 54,14 27,86" fill="{{beige}}"></polygon><polygon points="46,14 61,14 88,86 73,86" fill="#FFFFFF"></polygon><rect x="39" y="58" width="22" height="10" fill="{{beige}}"></rect></svg></div>
+    <div style="height: 48px; border-radius: 10px; background: #EDEAE6; display: flex; align-items: center; gap: 14px; padding: 0 14px">
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true"><polygon points="12,86 39,14 54,14 27,86" fill="{{beige}}"></polygon><polygon points="46,14 61,14 88,86 73,86" fill="#FFFFFF"></polygon><rect x="39" y="58" width="22" height="10" fill="{{beige}}"></rect></svg></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+    </div>
+  </div>
+
+  <!-- TELAR -->
+  <div style="display: grid; grid-template-columns: 140px repeat(4, minmax(0, 1fr)) 220px; align-items: center; padding-bottom: 20px; border-bottom: 1px solid #E4DDD3">
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px">telar</span>
+    <div style="width: 128px; height: 128px; border-radius: 28px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="88" height="88" viewBox="0 0 100 100" aria-hidden="true"><rect x="9" y="9" width="82" height="82" rx="14" fill="none" stroke="#FFFFFF" stroke-width="6"></rect><line x1="44" y1="12" x2="44" y2="88" stroke="#FFFFFF" stroke-width="6"></line><line x1="44" y1="50" x2="88" y2="50" stroke="#FFFFFF" stroke-width="6"></line><rect x="52" y="17" width="31" height="25" rx="4" fill="{{beige}}"></rect><rect x="18" y="24" width="18" height="5" rx="2.5" fill="{{beige}}"></rect><rect x="18" y="35" width="11" height="5" rx="2.5" fill="{{beige}}"></rect><rect x="18" y="46" width="16" height="5" rx="2.5" fill="{{beige}}"></rect><polyline points="56,62 64,70 56,78" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg></div>
+    <div style="width: 64px; height: 64px; border-radius: 14px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="44" height="44" viewBox="0 0 100 100" aria-hidden="true"><rect x="9" y="9" width="82" height="82" rx="14" fill="none" stroke="#FFFFFF" stroke-width="6"></rect><line x1="44" y1="12" x2="44" y2="88" stroke="#FFFFFF" stroke-width="6"></line><line x1="44" y1="50" x2="88" y2="50" stroke="#FFFFFF" stroke-width="6"></line><rect x="52" y="17" width="31" height="25" rx="4" fill="{{beige}}"></rect><rect x="18" y="24" width="18" height="5" rx="2.5" fill="{{beige}}"></rect><rect x="18" y="35" width="11" height="5" rx="2.5" fill="{{beige}}"></rect><rect x="18" y="46" width="16" height="5" rx="2.5" fill="{{beige}}"></rect><polyline points="56,62 64,70 56,78" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg></div>
+    <div style="width: 32px; height: 32px; border-radius: 7px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 100 100" aria-hidden="true"><rect x="9" y="9" width="82" height="82" rx="14" fill="none" stroke="#FFFFFF" stroke-width="7"></rect><line x1="44" y1="12" x2="44" y2="88" stroke="#FFFFFF" stroke-width="7"></line><line x1="44" y1="50" x2="88" y2="50" stroke="#FFFFFF" stroke-width="7"></line><rect x="52" y="17" width="31" height="25" rx="4" fill="{{beige}}"></rect></svg></div>
+    <div style="width: 16px; height: 16px; border-radius: 4px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 100 100" aria-hidden="true"><rect x="9" y="9" width="82" height="82" rx="14" fill="none" stroke="#FFFFFF" stroke-width="9"></rect><line x1="44" y1="12" x2="44" y2="88" stroke="#FFFFFF" stroke-width="9"></line><rect x="52" y="17" width="31" height="25" rx="4" fill="{{beige}}"></rect></svg></div>
+    <div style="height: 48px; border-radius: 10px; background: #EDEAE6; display: flex; align-items: center; gap: 14px; padding: 0 14px">
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 100 100" aria-hidden="true"><rect x="9" y="9" width="82" height="82" rx="14" fill="none" stroke="#FFFFFF" stroke-width="8"></rect><line x1="44" y1="12" x2="44" y2="88" stroke="#FFFFFF" stroke-width="8"></line><line x1="44" y1="50" x2="88" y2="50" stroke="#FFFFFF" stroke-width="8"></line><rect x="52" y="17" width="31" height="25" rx="4" fill="{{beige}}"></rect></svg></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+    </div>
+  </div>
+
+  <!-- NODO -->
+  <div style="display: grid; grid-template-columns: 140px repeat(4, minmax(0, 1fr)) 220px; align-items: center; padding-bottom: 20px; border-bottom: 1px solid #E4DDD3">
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px">nodo</span>
+    <div style="width: 128px; height: 128px; border-radius: 28px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="88" height="88" viewBox="0 0 100 100" aria-hidden="true"><polyline points="30,24 9,50 30,76" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="70,24 91,50 70,76" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"></polyline><line x1="50" y1="52" x2="50" y2="29" stroke="{{beige}}" stroke-width="4"></line><line x1="50" y1="52" x2="37" y2="68" stroke="{{beige}}" stroke-width="4"></line><line x1="50" y1="52" x2="63" y2="68" stroke="{{beige}}" stroke-width="4"></line><circle cx="50" cy="52" r="9" fill="{{beige}}"></circle><circle cx="50" cy="27" r="5.5" fill="{{beige}}"></circle><circle cx="36" cy="69" r="5.5" fill="{{beige}}"></circle><circle cx="64" cy="69" r="5.5" fill="{{beige}}"></circle></svg></div>
+    <div style="width: 64px; height: 64px; border-radius: 14px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="44" height="44" viewBox="0 0 100 100" aria-hidden="true"><polyline points="30,24 9,50 30,76" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="70,24 91,50 70,76" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"></polyline><line x1="50" y1="52" x2="50" y2="29" stroke="{{beige}}" stroke-width="4"></line><line x1="50" y1="52" x2="37" y2="68" stroke="{{beige}}" stroke-width="4"></line><line x1="50" y1="52" x2="63" y2="68" stroke="{{beige}}" stroke-width="4"></line><circle cx="50" cy="52" r="9" fill="{{beige}}"></circle><circle cx="50" cy="27" r="5.5" fill="{{beige}}"></circle><circle cx="36" cy="69" r="5.5" fill="{{beige}}"></circle><circle cx="64" cy="69" r="5.5" fill="{{beige}}"></circle></svg></div>
+    <div style="width: 32px; height: 32px; border-radius: 7px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 100 100" aria-hidden="true"><polyline points="30,24 9,50 30,76" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="70,24 91,50 70,76" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><circle cx="50" cy="50" r="12" fill="{{beige}}"></circle></svg></div>
+    <div style="width: 16px; height: 16px; border-radius: 4px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 100 100" aria-hidden="true"><polyline points="30,24 9,50 30,76" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="70,24 91,50 70,76" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"></polyline><circle cx="50" cy="50" r="14" fill="{{beige}}"></circle></svg></div>
+    <div style="height: 48px; border-radius: 10px; background: #EDEAE6; display: flex; align-items: center; gap: 14px; padding: 0 14px">
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 100 100" aria-hidden="true"><polyline points="30,24 9,50 30,76" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="70,24 91,50 70,76" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><circle cx="50" cy="50" r="12" fill="{{beige}}"></circle></svg></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+    </div>
+  </div>
+
+  <!-- FORJA -->
+  <div style="display: grid; grid-template-columns: 140px repeat(4, minmax(0, 1fr)) 220px; align-items: center">
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px">forja</span>
+    <div style="width: 128px; height: 128px; border-radius: 28px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="88" height="88" viewBox="0 0 100 100" aria-hidden="true"><polyline points="12,32 34,52 12,72" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"></polyline><rect x="42" y="66" width="30" height="9" rx="2" fill="#FFFFFF"></rect><path d="M74 8 L79.5 24.5 L96 30 L79.5 35.5 L74 52 L68.5 35.5 L52 30 L68.5 24.5 Z" fill="{{beige}}"></path></svg></div>
+    <div style="width: 64px; height: 64px; border-radius: 14px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="44" height="44" viewBox="0 0 100 100" aria-hidden="true"><polyline points="12,32 34,52 12,72" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"></polyline><rect x="42" y="66" width="30" height="9" rx="2" fill="#FFFFFF"></rect><path d="M74 8 L79.5 24.5 L96 30 L79.5 35.5 L74 52 L68.5 35.5 L52 30 L68.5 24.5 Z" fill="{{beige}}"></path></svg></div>
+    <div style="width: 32px; height: 32px; border-radius: 7px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 100 100" aria-hidden="true"><polyline points="12,32 34,52 12,72" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"></polyline><rect x="42" y="64" width="30" height="11" rx="2" fill="#FFFFFF"></rect><path d="M74 8 L79.5 24.5 L96 30 L79.5 35.5 L74 52 L68.5 35.5 L52 30 L68.5 24.5 Z" fill="{{beige}}"></path></svg></div>
+    <div style="width: 16px; height: 16px; border-radius: 4px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 100 100" aria-hidden="true"><polyline points="12,32 34,52 12,72" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"></polyline><path d="M74 8 L79.5 24.5 L96 30 L79.5 35.5 L74 52 L68.5 35.5 L52 30 L68.5 24.5 Z" fill="{{beige}}"></path></svg></div>
+    <div style="height: 48px; border-radius: 10px; background: #EDEAE6; display: flex; align-items: center; gap: 14px; padding: 0 14px">
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #111111; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 100 100" aria-hidden="true"><polyline points="12,32 34,52 12,72" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"></polyline><rect x="42" y="64" width="30" height="11" rx="2" fill="#FFFFFF"></rect><path d="M74 8 L79.5 24.5 L96 30 L79.5 35.5 L74 52 L68.5 35.5 L52 30 L68.5 24.5 Z" fill="{{beige}}"></path></svg></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: #C9C4BE"></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"beige":{"editor":"color","default":"#D9A07A","options":["#D9A07A","#DDA27A","#D4A584","#E0A689"]},"$preview":{"width":1100,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { beige: this.props.beige ?? '#D9A07A' };
+}
+}
+</script>
+</body>
+</html>
