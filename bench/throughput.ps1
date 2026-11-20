@@ -1,10 +1,10 @@
 ﻿<#
- throughput.ps1 - NFR-5 (story 06): `cat` de 100 MB y `seq 1 5000000` en agm-app (`--bench throughput`), con y sin tmux (socket propio).
+ throughput.ps1 - NFR-5 (story 06): `cat` de 100 MB y `seq 1 5000000` en AGCIA (`--bench throughput`), con y sin tmux (socket propio).
  Por cada caso: n repeticiones; JSON en bench\results\agm-none-throughput-<caso>-<variante>.json con fps, p99 de frame (intervalo entre paints),
  MB/s y tiempos. Genera /tmp/agm100m.txt (100 MB de base64) en WSL si no existe. La app se cierra sola al terminar; se mata si se cuelga.
- Uso: .\throughput.ps1 [-Reps 5] [-Only notmux|tmux] [-Exe ...\agm-app.exe] [-Variant sufijo] [-OutDir ...\results]
+ Uso: .\throughput.ps1 [-Reps 5] [-Only notmux|tmux] [-Exe ...\agcia.exe] [-Variant sufijo] [-OutDir ...\results]
 #>
-param([int]$Reps = 5, [string]$Only = '', [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe', [string]$Variant = '',
+param([int]$Reps = 5, [string]$Only = '', [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agcia.exe', [string]$Variant = '',
       [string]$OutDir = "$PSScriptRoot\results", [string]$Socket = 'agm06t')
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 & wsl.exe -d Ubuntu -- bash -lc 'test -s /tmp/agm100m.txt || (head -c 74000000 /dev/urandom | base64 -w 76 > /tmp/agm100m.txt); ls -l /tmp/agm100m.txt'

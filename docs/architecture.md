@@ -13,7 +13,7 @@ Workspace Cargo (raíz del repo, `crates/`):
 | `agm-ui` | Windows, GPUI | Ventana, pestañas, paneles, `TermView`, árbol, visor, panel global, `EntityInputHandler`. Único crate que importa `gpui`. |
 | `agm-proto` | ambos | Tramas y tipos del protocolo app↔helper (compartido, sin I/O). |
 | `agm-helper` | Linux (WSL), `~/.local/bin` | Árbol (`ignore`), inotify (`notify`), receptor de hooks, PTYs propias (solo v2). Binario `agm-helper --stdio` y subcomando `agm-helper hook`. |
-| `agm-app` | Windows | `main`: arranque, une core y ui. |
+| `agm-app` | Windows | `main`: arranque, une core y ui. Produce `agcia.exe` (`[[bin]] name`; icono incrustado por `build.rs`, story 17). |
 
 Licencia de GPUI (verificada 2026-11-19 en el registro cargo): los 14 crates `gpui-pre*` 0.3.12 declaran `license = "Apache-2.0"` y traen `LICENSE-APACHE` (sin GPL). Regla: **no copiar código de Zed con licencia GPL** (p. ej. el terminal de Zed); versión fijada; revisar la licencia de cualquier crate de terceros antes de reutilizarlo. Madurez: espejo de GPUI de Zed, API inestable: se absorbe con el núcleo sin UI y el plan B Tauri.
 

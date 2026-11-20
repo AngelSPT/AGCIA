@@ -9,7 +9,7 @@
  Salida: <OutDir>\agm-none-restore-<Variant>.json (+ resumen por consola; lineas FAIL y codigo de salida != 0 si algo falla).
  Tras recuperar se cuentan los `claude` en marcha dentro de WSL (script por stdin, `bash -s`) y el script FALLA (exit 1) si son < 10.
  -InjectNoClaude: autoprueba del recuento; sustituye el proceso de un panel (respawn-pane -k, solo en el socket de prueba) por `sleep` y el script debe terminar en FAIL.
- Uso: .\mvp.ps1 -Exe C:\...\agm-app.exe [-Reps 5] [-Socket dev16m] [-Dir C:\...\mvp] [-Variant dev16] [-InjectNoClaude]
+ Uso: .\mvp.ps1 -Exe C:\...\agcia.exe [-Reps 5] [-Socket dev16m] [-Dir C:\...\mvp] [-Variant dev16] [-InjectNoClaude]
 #>
 param([Parameter(Mandatory)][string]$Exe, [int]$Reps = 5, [string]$Socket = 'mvpm', [string]$Dir = 'C:\Users\angel\dev\agm-mvp',
       [string]$Variant = 'local', [string]$OutDir = "$PSScriptRoot\results", [switch]$NoCleanup, [switch]$InjectNoClaude)   # -NoCleanup deja el estado y las 10 sesiones vivas (startup.ps1/ram.ps1 con ese estado)

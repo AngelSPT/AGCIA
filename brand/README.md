@@ -40,4 +40,4 @@ Ambas con licencia SIL OFL (Google Fonts).
 ## Pendiente
 - Convertir el texto de `agcia-logo-*.svg` a trazos.
 - Comprobar que «AGCIA» no choca con marcas o proyectos existentes.
-- Integrar `icons/agcia.ico` en el `.exe` y la ventana, y el nombre visible en la app (story aparte).
+- (Hecho, story 17) Icono en el `.exe` (`crates/agm-app/build.rs`), ventana y barra de tareas; ejecutable `agcia.exe`.

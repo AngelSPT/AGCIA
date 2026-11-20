@@ -127,6 +127,8 @@ pub fn run(opts: UiOptions) {
         )
         .expect("open_window");
         shared.marks.lock().unwrap().window_created_ms = shared.ms();
+        #[cfg(windows)]
+        set_window_icons();
         // Salir al cerrar la última ventana (sin procesos huérfanos).
         cx.on_window_closed(|cx, _id| {
             if cx.windows().is_empty() {
@@ -136,6 +138,38 @@ pub fn run(opts: UiOptions) {
         .detach();
         cx.activate(true);
     });
+}
+
+/// Story 17: icono AGCIA (recurso ID 1 del exe) en ventana y barra de tareas. GPUI ya lo pone en la clase de ventana,
+/// pero a tamaño grande y dejando que Windows derive el pequeño (borroso a 16 px): aquí se carga cada tamaño de
+/// sistema (ICON_BIG = SM_CXICON, ICON_SMALL = SM_CXSMICON, al DPI de la ventana) con `WM_SETICON`. Sin recurso, no hace nada.
+#[cfg(windows)]
+fn set_window_icons() {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumThreadWindows, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXICON, SM_CXSMICON, SM_CYICON,
+        SM_CYSMICON, WM_SETICON,
+    };
+    unsafe extern "system" fn cb(hwnd: HWND, _: LPARAM) -> BOOL {
+        unsafe {
+            let Ok(module) = GetModuleHandleW(None) else { return BOOL(1) };
+            let dpi = GetDpiForWindow(hwnd).max(96);
+            for (kind, cx, cy) in [(ICON_BIG, SM_CXICON, SM_CYICON), (ICON_SMALL, SM_CXSMICON, SM_CYSMICON)] {
+                let (w, h) = (GetSystemMetricsForDpi(cx, dpi), GetSystemMetricsForDpi(cy, dpi));
+                if let Ok(icon) = LoadImageW(Some(module.into()), windows::core::PCWSTR(1 as _), IMAGE_ICON, w, h, LR_SHARED) {
+                    SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
+                }
+            }
+        }
+        BOOL(1)
+    }
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(cb), LPARAM(0));
+    }
 }
 
 /// Monitores con rectángulo físico, área de trabajo y escala (el id es el `HMONITOR`, el mismo que usa GPUI).

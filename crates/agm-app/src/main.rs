@@ -1,5 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-//! agm-app: arranque que une core y ui. Ventana + primer frame y, tras él, un terminal con `claude` (stories 03 y 05).
+//! AGCIA (binario `agcia`, crate `agm-app`): arranque que une core y ui. Ventana + primer frame y, tras él, un terminal con `claude` (stories 03 y 05).
 //!
 //! Opciones: `--cmd <comando>` (por defecto `claude`), `--cwd <ruta Linux>` (por defecto el home de WSL),
 //! `--open <carpeta>` (repetible: una pestaña por carpeta, ruta Windows o Linux), `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
@@ -33,6 +33,18 @@ fn since_process_creation_ms() -> f64 {
 #[cfg(not(windows))]
 fn since_process_creation_ms() -> f64 {
     0.
+}
+
+const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--help]\n";
+
+/// Escribe `--help`/`--version` en la consola del padre: el exe es de subsistema Windows (sin consola propia).
+fn print_info(text: &str) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+    print!("{text}");
 }
 
 /// Opciones de `--bench throughput` y del modo remoto.
@@ -192,6 +204,8 @@ fn main() {
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--version" | "-V" => return print_info(&format!("AGCIA {}\n", env!("CARGO_PKG_VERSION"))),
+            "--help" | "-h" => return print_info(HELP),
             "--ready-file" => ready_file = it.next().map(PathBuf::from),
             "--cmd" => cmd = it.next().or(cmd),
             "--cwd" => cwd = it.next().or(cwd),
@@ -221,7 +235,7 @@ fn main() {
     let term = if no_term { None } else { Some(term_config(t_main, launch, persist_dir, no_tmux, bench, bench_n, out, Tp { reps, file: big_file, variant, #[cfg(feature = "test-hooks")] remote })) };
     agm_ui::run(agm_ui::UiOptions {
         term,
-        title: "agm".into(),
+        title: "AGCIA".into(),
         t_main,
         on_stats: if stats { Some(Box::new(|n| log!("stats renders={n}"))) } else { None },
         on_first_frame: Box::new(move |m| {
@@ -349,7 +363,7 @@ fn term_config(
             done: Box::new(move |cases| {
                 let route = if no_tmux { "sin tmux" } else { "con tmux" };
                 for c in &cases {
-                    let notes = format!("agm-app --bench throughput ({route}, cmd={cmd_name}); tiempo = escribir el comando hasta el primer paint tras ver el marcador; fps = paints/tiempo; p99 = intervalo entre paints dentro de la repeticion");
+                    let notes = format!("agcia --bench throughput ({route}, cmd={cmd_name}); tiempo = escribir el comando hasta el primer paint tras ver el marcador; fps = paints/tiempo; p99 = intervalo entre paints dentro de la repeticion");
                     let v = if variant.is_empty() { c.name.clone() } else { format!("{}-{variant}", c.name) };
                     let json = c.json(&v, &notes);
                     log!("bench throughput {v}: n={} fallos={} total_p50={:.0} ms fps_p50={:.1} p99_frame_p50={:.2} ms (p95 {:.2}) max_frame_p50={:.1} ms {:.1} MB/s",

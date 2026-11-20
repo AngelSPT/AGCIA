@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+# Ejecutable distribuido: agcia.exe (story 17, marca AGCIA). El crate y los paquetes siguen siendo agm-*.
+name = "agcia"
+path = "src/main.rs"
+
 [features]
 # Ganchos de test/bench (AGM_TEST_SCRIPT, --remote-file); el harness de QA/bench los activa con `--features test-hooks`.
 test-hooks = ["agm-ui/test-hooks"]
@@ -14,4 +19,7 @@ agm-core.workspace = true
 agm-ui.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Console"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

@@ -76,12 +76,12 @@ Antes de cada medición con tmux conviene `wsl.exe -d Ubuntu -- tmux -L agm kill
 
 ## Ganchos de test (story 15)
 `--remote-file` y `AGM_TEST_SCRIPT` (usados por `compat.ps1`, `visual.ps1`, `altscreen.ps1`, `ime-test.ps1` y los QA) solo existen si
-`agm-app` se compila con la feature `test-hooks`: `cargo.exe build --release -p agm-app --features test-hooks`. El build release normal
+AGCIA (paquete `agm-app`, ejecutable `agcia.exe` desde la story 17) se compila con la feature `test-hooks`: `cargo.exe build --release -p agm-app --features test-hooks`. El build release normal
 (`startup/ram/idle/throughput/latencia` y el binario de uso diario) no los incluye. Las capturas (`shot.ps1`) se hacen por PID
 (`-ProcessId`) y `compat.ps1` cuenta como FAIL cualquier excepción o error no terminal; `startup.ps1` sale con código 1 y `FAIL:`
 si algún arranque no produce ventana que responda.
 
 ## Aislamiento del estado y del log (story 16)
-`compat.ps1`, `ime-test.ps1` y `mvp.ps1` lanzan la app con `AGM_STATE_DIR` y `LOCALAPPDATA` de prueba (`%TEMP%\agm-test-compat|ime`, o `-Dir` en `mvp.ps1`), de modo que ni `state.json` ni `%LOCALAPPDATA%\agm\logs\agm.log` reales se tocan; `compat.ps1` imprime el SHA256 del log real y falla si cambia, y exige un `agm-app` compilado con `--features test-hooks` (comprueba que contiene `AGM_TEST_SCRIPT`). `mvp.ps1` usa el escenario PRD §5 (2 proyectos WSL + 1 Windows), cuenta los `claude` tras recuperar dentro de WSL (`bash -s`) y sale con exit 1 si son < 10 (`-InjectNoClaude` lo autoprueba). Los JSON de `bench/results` están en `.gitignore`; los citados por `docs/mvp-resultados.md` se añaden con `git add -f`.
+`compat.ps1`, `ime-test.ps1` y `mvp.ps1` lanzan la app con `AGM_STATE_DIR` y `LOCALAPPDATA` de prueba (`%TEMP%\agm-test-compat|ime`, o `-Dir` en `mvp.ps1`), de modo que ni `state.json` ni `%LOCALAPPDATA%\agm\logs\agm.log` reales se tocan; `compat.ps1` imprime el SHA256 del log real y falla si cambia, y exige un `agcia.exe` compilado con `--features test-hooks` (comprueba que contiene `AGM_TEST_SCRIPT`). `mvp.ps1` usa el escenario PRD §5 (2 proyectos WSL + 1 Windows), cuenta los `claude` tras recuperar dentro de WSL (`bash -s`) y sale con exit 1 si son < 10 (`-InjectNoClaude` lo autoprueba). Los JSON de `bench/results` están en `.gitignore`; los citados por `docs/mvp-resultados.md` se añaden con `git add -f`.
 
 `focus.ps1` (compartido por `compat.ps1` e `ime-test.ps1`): localiza la ventana por PID (EnumWindows) y fuerza el primer plano con `AttachThreadInput` + `BringWindowToTop`/`SetForegroundWindow`/`SwitchToThisWindow` con reintentos; si no lo logra, falla con diagnóstico (ventana en primer plano) en vez de inyectar a ciegas. `compat.ps1` calcula la posición de las celdas con `GEOM=` del dump (origen, celda y padding del terminal: ya no ocupa toda la ventana por la barra de pestañas y el árbol de ficheros).

@@ -1,6 +1,6 @@
 # Compatibilidad del terminal con el TUI de Claude (PRD §4) — story 06
 
-Verificado con `agm-app` (release) en Windows 11, WSL2 Ubuntu, `bash` y `claude` 2.1.328, **con y sin tmux** (`bench/compat.ps1`, `bench/compat.ps1 -Tmux`; socket tmux propio).
+Verificado con AGCIA (`agcia.exe`, release) en Windows 11, WSL2 Ubuntu, `bash` y `claude` 2.1.328, **con y sin tmux** (`bench/compat.ps1`, `bench/compat.ps1 -Tmux`; socket tmux propio).
 Los escenarios automáticos inyectan teclado/ratón reales con `SendInput` y leen la rejilla por el modo remoto (`--remote-file`); los visuales dejan PNG y se revisaron a ojo (`bench/visual.ps1`, `claude` real, con y sin tmux).
 
 | Ítem PRD §4 | Estado | Cómo / notas |

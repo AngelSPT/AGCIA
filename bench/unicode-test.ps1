@@ -4,8 +4,8 @@
 # "日" dentro del script se convertia en U+00E6 U+2014 U+00A5 ANTES de inyectarse; la app lo codificaba fiel a UTF-8
 # (c3 a6 e2 80 94 c2 a5). Por eso este script guarda los caracteres como puntos de codigo ([char]0x65E5), sin literales no ASCII.
 # El caso 'control-cp1252' reproduce a proposito el error del harness y debe dar justo esos bytes.
-# uso: powershell -File bench\unicode-test.ps1 [-Exe <ruta agm-app.exe>]
-param([string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe')
+# uso: powershell -File bench\unicode-test.ps1 [-Exe <ruta agcia.exe>]
+param([string]$Exe = 'C:\Users\angel\dev\agm\target\release\agcia.exe')
 $ErrorActionPreference = 'Continue'
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;

@@ -1,10 +1,10 @@
 ﻿<#
- altscreen.ps1 - pantalla alternativa con y sin tmux en agm-app (story 06): lanza bash (con o sin tmux, socket propio), ejecuta `less`
+ altscreen.ps1 - pantalla alternativa con y sin tmux en AGCIA (story 06): lanza bash (con o sin tmux, socket propio), ejecuta `less`
  (usa ESC[?1049h) y vuelca el estado ALT_SCREEN de la rejilla y el texto en 4 momentos (modo remoto --remote-file).
- Uso: .\altscreen.ps1 [-NoTmux] [-Exe ...\agm-app.exe] -OutDir C:\...\alt
+ Uso: .\altscreen.ps1 [-NoTmux] [-Exe ...\agcia.exe] -OutDir C:\...\alt
  Salida: <tag>-N-*.txt en OutDir y lineas "MAIN_MARK visible / less visible" por momento. Cierra la app y el socket tmux propio.
 #>
-param([switch]$NoTmux, [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe', [string]$OutDir = 'C:\Users\angel\dev\alt', [string]$Socket = 'agm06alt')
+param([switch]$NoTmux, [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agcia.exe', [string]$OutDir = 'C:\Users\angel\dev\alt', [string]$Socket = 'agm06alt')
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $tag = if ($NoTmux) { 'notmux' } else { 'tmux' }
 $cmdf = "$OutDir\cmd-$tag.txt"; Set-Content $cmdf '' -Encoding ASCII

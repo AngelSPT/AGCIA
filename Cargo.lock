@@ -83,6 +83,7 @@ version = "0.1.0"
 dependencies = [
  "agm-core",
  "agm-ui",
+ "embed-resource",
  "windows 0.61.3",
 ]
 

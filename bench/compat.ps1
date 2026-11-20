@@ -1,12 +1,12 @@
 ﻿<#
- compat.ps1 - checklist PRD s.4 (story 06) contra agm-app con `bash`, con y sin tmux (socket propio). Conduce la app por
+ compat.ps1 - checklist PRD s.4 (story 06) contra AGCIA (agcia.exe) con `bash`, con y sin tmux (socket propio). Conduce la app por
  --remote-file (w/type/dump/sel/copy/paste/clip/scrollup) e inyecta teclado/raton real con SendInput. Cada comprobacion
  imprime PASS/FAIL/INFO; las visuales dejan PNG en -OutDir (revisar a ojo). Cierra todo lo que lanza.
- Uso: .\compat.ps1 [-Tmux] [-Exe ...agm-app.exe] [-OutDir C:\...\compat] [-Only nombre1,nombre2]
+ Uso: .\compat.ps1 [-Tmux] [-Exe ...agcia.exe] [-OutDir C:\...\compat] [-Only nombre1,nombre2]
  Escenarios: color altscreen less lessresize mouse paste focus keys sync kitty osc wide scrollback select resize close
  Fuente ASCII + BOM: los caracteres no ASCII se construyen por punto de codigo ([char]0x65E5) (ver unicode-test.ps1).
 #>
-param([switch]$Tmux, [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe', [string]$OutDir = 'C:\Users\angel\dev\compat',
+param([switch]$Tmux, [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agcia.exe', [string]$OutDir = 'C:\Users\angel\dev\compat',
       [string]$Socket = 'agm06c', [string[]]$Only = @())
 . "$PSScriptRoot\focus.ps1"
 $ErrorActionPreference = 'Continue'; $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

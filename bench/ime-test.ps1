@@ -1,8 +1,8 @@
-﻿# Prueba de entrada de texto de agm-app (story 05): teclas muertas, AltGr y teclas especiales inyectadas con SendInput
+﻿# Prueba de entrada de texto de AGCIA (story 05): teclas muertas, AltGr y teclas especiales inyectadas con SendInput
 # por scancode, con la distribucion espanola (040A) o latinoamericana (080A). Cada tecla debe llegar a la PTY exactamente una vez.
-# uso: powershell -File bench\ime-test.ps1 [-Layout 040A|080A] [-Exe <ruta agm-app.exe>] [-Shot <png>]
+# uso: powershell -File bench\ime-test.ps1 [-Layout 040A|080A] [-Exe <ruta agcia.exe>] [-Shot <png>]
 # Carga la distribucion SOLO en la ventana de la app (WM_INPUTLANGCHANGEREQUEST) y restaura la original al terminar.
-param([ValidateSet('040A','080A')][string]$Layout = '040A', [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe', [string]$Shot = '')
+param([ValidateSet('040A','080A')][string]$Layout = '040A', [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agcia.exe', [string]$Shot = '')
 $ErrorActionPreference = 'Continue'
 . "$PSScriptRoot\focus.ps1"
 Add-Type -TypeDefinition @'
