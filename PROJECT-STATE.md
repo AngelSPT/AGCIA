@@ -49,6 +49,7 @@
 - S15 (PM): helper ListTree/Watch (protocolo v1) en el MVP (A1), story 12. S16 (PM): A2 (decisión por stdout del hook) = spike pequeño como primera story v1; no bloquea el MVP.
 - S17 (PM): visor con `syntect` (A6). S18 (PM): A4/A5 aceptadas, A7 no bloquea. S19 (PM): terminales siempre WSL+tmux; `C:\x` ⇒ cwd `/mnt/c/x`; árbol Windows en proceso.
 - S23 (usuario, 2026-11-20): checklist manual del MVP (compat/ime, visor 14, wsl --shutdown real) dado por pasado; fuente de respaldo Nerd Font pasa a v1. MVP cerrado.
+- S24 (usuario, 2026-11-20): nombre del programa = AGCIA; logo = variante B «<A>» (corchetes de código en blanco/negro + «A» beige con neurona como travesaño; a ≤32 px sin neurona). Paleta: beige arcilla #D9A07A, negro #111111, blanco #FFFFFF; tipografías Space Grotesk / JetBrains Mono. Lienzo: https://claude.ai/artifact/38hYAP72R1r8j3JAcsKSnK. Pendiente: exportar SVG/.ico, icono de app/ventana y renombrado en código/docs.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
