@@ -27,9 +27,9 @@
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | completada | c33a544 + b76c7c4; aprobada en ronda 2 tras 1 rechazo, CONDICIONADA (docs/qa/14.md, 9516aaa): escritorio bloqueado → pendiente usuario: Ctrl+P/paleta con teclado real, teclas muertas 040A sin fuga a tmux, resaltado visual, rueda, ×/Esc. 1 MB listo 9–15 ms; NFR-1 p50 169 ms. Obs: INPUT_BLOCKED static global; techo max 64 MiB holgado |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | completada | 350b285 + 0dfa850; QA aprobada a la 1.ª CONDICIONADA (docs/qa/15.md, c5785dd). NFR-1…7 reproducidos sin Falla (NFR-2 app p50 9,8–10,0 ms = marginal). deny OK, 0 GPL. 4 defectos menores de harness/registro (mvp.ps1 recuento claude 0/10 roto; cifra NFR-7 doc≠JSON; tests helper saltados sin aviso visible; escenario sin proyecto Windows) → story 16. Pendiente usuario: compat.ps1 ±Tmux e IME con escritorio desbloqueado, visor 14, wsl --shutdown real |
 | 16 | cierre-defectos-qa15 (docs/stories/16-cierre-defectos-qa15.md) | completada | c43c07e; QA aprobada a la 1.ª (docs/qa/16.md, c048708). Huecos del backlog (QA 06/07/11) y obs. de QA 16 añadidos por el orquestador a docs/stories/README.md. compat.ps1 completo: 36/30 fallos con escritorio bloqueado (mismo patrón que QA 15, no atribuible) |
-| 17 | marca-agcia-en-app (docs/stories/17-marca-agcia-en-app.md) | en-progreso | 8906cdf; en QA ronda 1. agcia.exe ([[bin]]), icono por embed-resource + WM_SETICON, VERSIONINFO, --help/--version, título AGCIA; reenganche sin migración verificado; NFR-1 153 ms. Rutas de bench → agcia.exe (requiere recompilar C:\Users\angel\dev\agm) |
-| 18 | spike-a2-permisos-stdout (docs/stories/18-spike-a2-permisos-stdout.md) | en-progreso | v1-01 |
-| 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | pendiente | v1-01 |
+| 17 | marca-agcia-en-app (docs/stories/17-marca-agcia-en-app.md) | completada | 8906cdf; QA aprobada a la 1.ª (docs/qa/17.md, ff3f448). Obs. para 23: print! panic con tubería rota (os error 232); WM_DPICHANGED no recarga iconos; banner de log 'agm' y DEFAULT_PROJECT 'agm' visibles |
+| 18 | spike-a2-permisos-stdout (docs/stories/18-spike-a2-permisos-stdout.md) | en-progreso | c6d272c; veredicto A2 = SÍ (allow/deny por stdout de PermissionRequest; TUI y hook coexisten, gana el primero; sin tool_use_id). Plan story 30: A2. Claude real 2.1.329. settings.json real intacto (hash). En QA |
+| 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | en-progreso | v1-01 |
 | 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | pendiente | v1-01 |
 | 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | pendiente | v1-02 |
 | 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | pendiente | v1-02 |
@@ -53,7 +53,7 @@
 
 ## Supuestos tomados por las personas
 
-- S1 (entorno): PC de destino = Windows 11 build 26200, Intel Core 9 270H, RTX 5070 Laptop + Intel iGPU, 32 GB RAM; WSL2 Ubuntu con tmux 3.4 y Claude Code 2.1.327.
+- S1 (entorno): PC de destino = Windows 11 build 26200, Intel Core 9 270H, RTX 5070 Laptop + Intel iGPU, 32 GB RAM; WSL2 Ubuntu con tmux 3.4 y Claude Code 2.1.327 (2.1.329 el 2026-11-20).
 - S2 (toolchain, verificado 2026-11-18): Windows tiene rustc/cargo 1.100.0 (msvc), VS Build Tools 2022 17.14.37 con VC Tools + Windows SDK 10.0.26100, Node 26.13 y pnpm 11.1. cargo.exe se invoca por ruta completa (%USERPROFILE%\.cargo\bin) hasta reiniciar WSL. Compilación de prueba MSVC OK. El fallo de winget fue solo la actualización a 17.14.45 (irrelevante).
 - S9 (orquestador): el código del spike vive en el repo WSL (`spike/`) y se sincroniza a una carpeta de Windows para compilar con cargo.exe (evita rutas UNC en build scripts).
 - S10 (usuario): responder siempre en español.
