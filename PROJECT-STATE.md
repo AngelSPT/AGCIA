@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** MVP COMPLETADO (2026-11-20). Siguiente: planificar v1 desde el PRD y el backlog consolidado (docs/stories/README.md)
-**Fase:** completado
+**Feature activa:** v1 (MVP completado 2026-11-20). En curso: story 17 (marca en la app) + PRD v1 con rediseño visual (elegancia como eje)
+**Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -27,6 +27,7 @@
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | completada | c33a544 + b76c7c4; aprobada en ronda 2 tras 1 rechazo, CONDICIONADA (docs/qa/14.md, 9516aaa): escritorio bloqueado → pendiente usuario: Ctrl+P/paleta con teclado real, teclas muertas 040A sin fuga a tmux, resaltado visual, rueda, ×/Esc. 1 MB listo 9–15 ms; NFR-1 p50 169 ms. Obs: INPUT_BLOCKED static global; techo max 64 MiB holgado |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | completada | 350b285 + 0dfa850; QA aprobada a la 1.ª CONDICIONADA (docs/qa/15.md, c5785dd). NFR-1…7 reproducidos sin Falla (NFR-2 app p50 9,8–10,0 ms = marginal). deny OK, 0 GPL. 4 defectos menores de harness/registro (mvp.ps1 recuento claude 0/10 roto; cifra NFR-7 doc≠JSON; tests helper saltados sin aviso visible; escenario sin proyecto Windows) → story 16. Pendiente usuario: compat.ps1 ±Tmux e IME con escritorio desbloqueado, visor 14, wsl --shutdown real |
 | 16 | cierre-defectos-qa15 (docs/stories/16-cierre-defectos-qa15.md) | completada | c43c07e; QA aprobada a la 1.ª (docs/qa/16.md, c048708). Huecos del backlog (QA 06/07/11) y obs. de QA 16 añadidos por el orquestador a docs/stories/README.md. compat.ps1 completo: 36/30 fallos con escritorio bloqueado (mismo patrón que QA 15, no atribuible) |
+| 17 | marca-agcia-en-app (docs/stories/17-marca-agcia-en-app.md) | en-progreso | Pedida por el usuario 2026-11-20: icono .exe/ventana y nombre visible AGCIA; agm se queda por dentro |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -50,6 +51,7 @@
 - S17 (PM): visor con `syntect` (A6). S18 (PM): A4/A5 aceptadas, A7 no bloquea. S19 (PM): terminales siempre WSL+tmux; `C:\x` ⇒ cwd `/mnt/c/x`; árbol Windows en proceso.
 - S23 (usuario, 2026-11-20): checklist manual del MVP (compat/ime, visor 14, wsl --shutdown real) dado por pasado; fuente de respaldo Nerd Font pasa a v1. MVP cerrado.
 - S24 (usuario, 2026-11-20): nombre del programa = AGCIA; logo = variante B «<A>» (corchetes de código en blanco/negro + «A» beige con neurona como travesaño; a ≤32 px sin neurona). Paleta: beige arcilla #D9A07A, negro #111111, blanco #FFFFFF; tipografías Space Grotesk / JetBrains Mono. Lienzo: https://claude.ai/artifact/38hYAP72R1r8j3JAcsKSnK. Pendiente: exportar SVG/.ico, icono de app/ventana y renombrado en código/docs.
+- S25 (usuario, 2026-11-20): orden: story 17 (marca en la app); luego v1 por el camino recomendado (v1-01 spike A2 permisos por stdout ∥ story de deuda UX; FR-12→13→15; FR-16, FR-17; rendimiento/pulido con vsync, CPU árbol y Nerd Font al final). Además planificar un REDISEÑO VISUAL: limpio, elegante, que inspire software/IA/desarrollo; la elegancia es la piedra central de la UI; Claude Desktop solo como idea de referencia; marca AGCIA (brand/).
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -68,4 +70,4 @@
 
 - Fecha: 2026-11-20
 - Resumen: 2026-11-20: stories 10, 11, 14, 15 y 16 aprobadas; harness compat/ime corregido (79feabe: FAIL falsos por $Error y clics sobre el árbol). El usuario da por pasadas las pruebas manuales y cierra el MVP; Nerd Font a v1.
-- Siguiente paso: revisar con el usuario PRD v1 (FR-11…FR-17) y el backlog v1 consolidado para decidir alcance y orden de la v1; luego ciclo PRD→arquitectura→stories de v1.
+- Siguiente paso: Dev 17 en curso; PM actualiza docs/prd.md con v1 (orden S25 + rediseño visual); después UX (dirección visual) y Architect; luego stories v1.
