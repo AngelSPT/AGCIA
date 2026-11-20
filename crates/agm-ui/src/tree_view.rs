@@ -108,10 +108,14 @@ impl TreeView {
         }
     }
 
-    /// Selecciona `rel`; si es un fichero, emite `OpenFile`.
+    /// Selecciona `rel`; si es un fichero, emite `OpenFile`. Si `rel` está en una carpeta sin expandir (no hay fila
+    /// visible) se despliegan sus carpetas, como en la paleta (`treeopen:` del arnés, backlog 14).
     pub fn open(&mut self, rel: &str, cx: &mut Context<Self>) {
-        let Some(r) = self.model.rows().iter().find(|r| r.path == rel).cloned() else { return };
-        self.activate(&r, cx);
+        match self.model.rows().iter().find(|r| r.path == rel).cloned() {
+            Some(r) => self.activate(&r, cx),
+            None if self.model.file_paths().iter().any(|f| f == rel) => self.open_path(rel, cx),
+            None => {}
+        }
     }
 
     /// Rutas relativas de todos los ficheros del árbol (para Ctrl+P, story 14).

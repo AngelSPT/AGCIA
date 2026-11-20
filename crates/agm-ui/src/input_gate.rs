@@ -5,15 +5,33 @@
 //! la PTY. Cada ventana tiene su gate (contador en un `Rc<Cell>`), así que un modal en una ventana no enmudece a otra.
 //! El modal toma un [`ModalGuard`]; su `Drop` libera el gate, salga el modal por Esc/Enter, por otro camino o porque la
 //! vista se destruya (incluso desenrollando un `panic`): no hay un "desbloquear" que se pueda olvidar.
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+/// Texto que el terminal recibe por WM_CHAR/IME mientras hay un modal abierto y que NO debe escribir a la PTY.
+pub enum ModalText<'a> {
+    /// Texto confirmado (tecla muerta ya compuesta, AltGr, IME).
+    Commit(&'a str),
+    /// Texto en composición (preedit) o vacío para limpiarlo.
+    Preedit(&'a str),
+}
+
+/// Receptor del texto desviado: el modal (p. ej. la paleta) lo consume con su propio `EntityInputHandler`.
+pub type ModalSink = Rc<dyn Fn(ModalText<'_>, &mut gpui::App)>;
+
 #[derive(Clone, Default)]
-pub struct InputGate(Rc<Cell<u32>>);
+pub struct InputGate {
+    count: Rc<Cell<u32>>,
+    sink: Rc<RefCell<Option<ModalSink>>>,
+}
 
 /// Mientras exista, el gate está cerrado. Liberar = soltarlo.
 #[must_use = "el gate se libera al soltar el guard: guárdalo mientras el modal esté abierto"]
-pub struct ModalGuard(Rc<Cell<u32>>);
+pub struct ModalGuard {
+    count: Rc<Cell<u32>>,
+    /// Si este guard registró el receptor de texto, lo retira al soltarse.
+    sink: Option<Rc<RefCell<Option<ModalSink>>>>,
+}
 
 impl InputGate {
     pub fn new() -> Self {
@@ -22,19 +40,48 @@ impl InputGate {
 
     /// Cierra el gate hasta que se suelte el guard devuelto (admite varios modales a la vez: es un contador).
     pub fn block(&self) -> ModalGuard {
-        self.0.set(self.0.get().saturating_add(1));
-        ModalGuard(self.0.clone())
+        self.count.set(self.count.get().saturating_add(1));
+        ModalGuard { count: self.count.clone(), sink: None }
+    }
+
+    /// Como [`block`](Self::block), y además el texto WM_CHAR/IME que el terminal descartaría se entrega a `sink`
+    /// (el modal lo consume en vez de que se pierda; sigue sin llegar a tmux). El receptor se retira al soltar el guard.
+    pub fn block_with(&self, sink: ModalSink) -> ModalGuard {
+        let mut g = self.block();
+        *self.sink.borrow_mut() = Some(sink);
+        g.sink = Some(self.sink.clone());
+        g
     }
 
     /// `true` si algún modal de esta ventana tiene el gate cerrado.
     pub fn blocked(&self) -> bool {
-        self.0.get() > 0
+        self.count.get() > 0
+    }
+
+    /// `true` si el modal abierto consume el texto desviado.
+    pub fn has_sink(&self) -> bool {
+        self.sink.borrow().is_some()
+    }
+
+    /// Entrega texto al modal; `false` si no hay receptor (el texto se descarta, como en la story 19).
+    pub fn deliver(&self, t: ModalText<'_>, cx: &mut gpui::App) -> bool {
+        let s = self.sink.borrow().clone();
+        match s {
+            Some(f) => {
+                f(t, cx);
+                true
+            }
+            None => false,
+        }
     }
 }
 
 impl Drop for ModalGuard {
     fn drop(&mut self) {
-        self.0.set(self.0.get().saturating_sub(1));
+        self.count.set(self.count.get().saturating_sub(1));
+        if let Some(s) = self.sink.take() {
+            s.borrow_mut().take();
+        }
     }
 }
 
@@ -93,5 +140,22 @@ mod tests {
         }));
         assert!(r.is_err());
         assert!(!g.blocked(), "el panic no deja el terminal mudo");
+    }
+
+    #[test]
+    fn el_receptor_de_texto_vive_lo_que_el_guard() {
+        let g = InputGate::new();
+        assert!(!g.has_sink());
+        let m = g.block_with(Rc::new(|_t, _cx| {}));
+        assert!(g.blocked() && g.has_sink());
+        drop(m);
+        assert!(!g.blocked() && !g.has_sink(), "soltar el guard retira el receptor");
+        // un guard sin receptor no retira el de otro modal
+        let m2 = g.block_with(Rc::new(|_t, _cx| {}));
+        let plain = g.block();
+        drop(plain);
+        assert!(g.has_sink());
+        drop(m2);
+        assert!(!g.has_sink());
     }
 }

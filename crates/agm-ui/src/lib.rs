@@ -2,6 +2,7 @@
 mod code_view;
 mod input_gate;
 mod keys;
+mod palette;
 mod panes;
 mod tabs;
 mod term_view;

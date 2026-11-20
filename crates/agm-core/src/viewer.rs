@@ -170,15 +170,58 @@ impl Highlighter {
 // Búsqueda por nombre (Ctrl+P)
 // ---------------------------------------------------------------------------------------------
 
-/// Puntuación de `query` (subsecuencia, sin distinguir mayúsculas) sobre la ruta `path`; `None` si no coincide.
-/// Premia coincidir en el nombre de archivo, el inicio de palabra y los caracteres contiguos, y penaliza rutas largas.
-pub fn fuzzy_score(path: &str, query: &str) -> Option<i64> {
-    let q: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(|c| c.to_lowercase()).collect();
+/// Pliega un carácter para comparar: minúscula y sin marca diacrítica latina (`á`→`a`, `ñ`→`n`, `ü`→`u`, `ç`→`c`).
+/// Cubre Latin-1 y Latin Extended-A, que es lo que aparece en nombres de archivo en español/portugués/francés/etc.
+/// Es 1→1 (cada carácter da uno), así que las posiciones y la longitud de la ruta no cambian. Los demás alfabetos
+/// (cirílico, CJK...) solo se pasan a minúscula.
+#[inline]
+pub fn fold_char(c: char) -> char {
+    if c.is_ascii() {
+        return c.to_ascii_lowercase();
+    }
+    match c {
+        'À'..='Å' | 'à'..='å' | 'Ā' | 'ā' | 'Ă' | 'ă' | 'Ą' | 'ą' => 'a',
+        'Ç' | 'ç' | 'Ć' | 'ć' | 'Ĉ' | 'ĉ' | 'Ċ' | 'ċ' | 'Č' | 'č' => 'c',
+        'Ď' | 'ď' | 'Đ' | 'đ' | 'Ð' | 'ð' => 'd',
+        'È'..='Ë' | 'è'..='ë' | 'Ē' | 'ē' | 'Ĕ' | 'ĕ' | 'Ė' | 'ė' | 'Ę' | 'ę' | 'Ě' | 'ě' => 'e',
+        'Ĝ' | 'ĝ' | 'Ğ' | 'ğ' | 'Ġ' | 'ġ' | 'Ģ' | 'ģ' => 'g',
+        'Ĥ' | 'ĥ' | 'Ħ' | 'ħ' => 'h',
+        'Ì'..='Ï' | 'ì'..='ï' | 'Ĩ' | 'ĩ' | 'Ī' | 'ī' | 'Ĭ' | 'ĭ' | 'Į' | 'į' | 'İ' | 'ı' => 'i',
+        'Ĵ' | 'ĵ' => 'j',
+        'Ķ' | 'ķ' => 'k',
+        'Ĺ' | 'ĺ' | 'Ļ' | 'ļ' | 'Ľ' | 'ľ' | 'Ŀ' | 'ŀ' | 'Ł' | 'ł' => 'l',
+        'Ñ' | 'ñ' | 'Ń' | 'ń' | 'Ņ' | 'ņ' | 'Ň' | 'ň' => 'n',
+        'Ò'..='Ö' | 'ò'..='ö' | 'Ø' | 'ø' | 'Ō' | 'ō' | 'Ŏ' | 'ŏ' | 'Ő' | 'ő' => 'o',
+        'Ŕ' | 'ŕ' | 'Ŗ' | 'ŗ' | 'Ř' | 'ř' => 'r',
+        'Ś' | 'ś' | 'Ŝ' | 'ŝ' | 'Ş' | 'ş' | 'Š' | 'š' => 's',
+        'Ţ' | 'ţ' | 'Ť' | 'ť' | 'Ŧ' | 'ŧ' => 't',
+        'Ù'..='Ü' | 'ù'..='ü' | 'Ũ' | 'ũ' | 'Ū' | 'ū' | 'Ŭ' | 'ŭ' | 'Ů' | 'ů' | 'Ű' | 'ű' | 'Ų' | 'ų' => 'u',
+        'Ŵ' | 'ŵ' => 'w',
+        'Ý' | 'ý' | 'ÿ' | 'Ŷ' | 'ŷ' | 'Ÿ' => 'y',
+        'Ź' | 'ź' | 'Ż' | 'ż' | 'Ž' | 'ž' => 'z',
+        // otros alfabetos: solo minúscula
+        _ => c.to_lowercase().next().unwrap_or(c),
+    }
+}
+
+/// Clave de comparación: `fold_char` de cada carácter, sin espacios si `strip_ws`.
+pub fn fold_key(s: &str, strip_ws: bool) -> Vec<char> {
+    let mut v = Vec::with_capacity(s.len());
+    for c in s.chars() {
+        // Marcas combinantes U+0300..U+036F (NFD): se descartan, así `a\u{301}` ≡ `á` ≡ `a`.
+        if ('\u{300}'..='\u{36f}').contains(&c) || (strip_ws && c.is_whitespace()) {
+            continue;
+        }
+        v.push(fold_char(c));
+    }
+    v
+}
+
+/// Puntuación sobre claves ya plegadas (`p` = ruta, `name_start` = índice del nombre, `q` = consulta).
+fn score_key(p: &[char], name_start: usize, q: &[char]) -> Option<i64> {
     if q.is_empty() {
         return Some(0);
     }
-    let p: Vec<char> = path.chars().flat_map(|c| c.to_lowercase()).collect();
-    let name_start = p.iter().rposition(|&c| c == '/' || c == '\\').map_or(0, |i| i + 1);
     let mut score = 0i64;
     let (mut qi, mut prev) = (0usize, None::<usize>);
     for (i, &c) in p.iter().enumerate() {
@@ -201,23 +244,81 @@ pub fn fuzzy_score(path: &str, query: &str) -> Option<i64> {
         return None;
     }
     // el nombre contiene la consulta tal cual: gran premio
-    let name: String = p[name_start..].iter().collect();
-    let qs: String = q.iter().collect();
-    if name.contains(&qs) {
+    let name = &p[name_start..];
+    if name.windows(q.len()).any(|w| w == q) {
         score += 40;
     }
-    if name.starts_with(&qs) {
+    if name.starts_with(q) {
         score += 20;
     }
     Some(score * 10 - p.len() as i64)
 }
 
+fn name_start_of(p: &[char]) -> usize {
+    p.iter().rposition(|&c| c == '/' || c == '\\').map_or(0, |i| i + 1)
+}
+
+/// Puntuación de `query` (subsecuencia, sin distinguir mayúsculas ni acentos) sobre la ruta `path`; `None` si no coincide.
+/// Premia coincidir en el nombre de archivo, el inicio de palabra y los caracteres contiguos, y penaliza rutas largas.
+pub fn fuzzy_score(path: &str, query: &str) -> Option<i64> {
+    let q = fold_key(query, true);
+    let p = fold_key(path, false);
+    score_key(&p, name_start_of(&p), &q)
+}
+
 /// Los `limit` mejores resultados (índices en `paths`), de mayor a menor puntuación.
 pub fn fuzzy_filter(paths: &[String], query: &str, limit: usize) -> Vec<usize> {
-    let mut v: Vec<(i64, usize)> = paths.iter().enumerate().filter_map(|(i, p)| fuzzy_score(p, query).map(|s| (s, i))).collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    v.truncate(limit);
-    v.into_iter().map(|x| x.1).collect()
+    FuzzyIndex::new(paths).filter(query, limit, &|| false).unwrap_or_default()
+}
+
+/// Índice de búsqueda: la clave normalizada (minúsculas, sin acentos) de cada ruta se calcula UNA vez al listar, así cada
+/// pulsación solo recorre claves ya plegadas (sin asignaciones por ruta).
+pub struct FuzzyIndex {
+    keys: Vec<Box<[char]>>,
+    name_start: Vec<u32>,
+}
+
+impl FuzzyIndex {
+    pub fn new(paths: &[String]) -> Self {
+        let mut keys = Vec::with_capacity(paths.len());
+        let mut name_start = Vec::with_capacity(paths.len());
+        for p in paths {
+            let k = fold_key(p, false);
+            name_start.push(name_start_of(&k) as u32);
+            keys.push(k.into_boxed_slice());
+        }
+        FuzzyIndex { keys, name_start }
+    }
+
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// Los `limit` mejores índices; `None` si `cancelled()` devuelve `true` a mitad de la búsqueda (se consulta cada
+    /// 1024 rutas: una pulsación nueva descarta la búsqueda anterior sin esperar a que termine).
+    pub fn filter(&self, query: &str, limit: usize, cancelled: &dyn Fn() -> bool) -> Option<Vec<usize>> {
+        let q = fold_key(query, true);
+        let mut v: Vec<(i64, usize)> = Vec::new();
+        for (i, k) in self.keys.iter().enumerate() {
+            if i % 1024 == 0 && cancelled() {
+                return None;
+            }
+            if let Some(s) = score_key(k, self.name_start[i] as usize, &q) {
+                v.push((s, i));
+            }
+        }
+        let cmp = |a: &(i64, usize), b: &(i64, usize)| b.0.cmp(&a.0).then(a.1.cmp(&b.1));
+        if v.len() > limit {
+            v.select_nth_unstable_by(limit, cmp);
+            v.truncate(limit);
+        }
+        v.sort_by(cmp);
+        Some(v.into_iter().map(|x| x.1).collect())
+    }
 }
 
 #[cfg(test)]
@@ -324,9 +425,37 @@ mod tests {
         assert_eq!(v[fuzzy_filter(&v, "main", 5)[0]], "src/main.rs");
         assert_eq!(fuzzy_filter(&v, "readme", 5), vec![3]);
         assert!(fuzzy_filter(&v, "zzz", 5).is_empty());
-        assert_eq!(fuzzy_filter(&v, "MAÑ", 5), vec![4]);
+        assert_eq!(fuzzy_filter(&v, "MAÑ", 5)[0], 4); // pliegue de acentos: "mañ" = "man" casa tambien main.rs, pero mañana va primero
         assert_eq!(fuzzy_filter(&v, "", 3).len(), 3);
         assert_eq!(v[fuzzy_filter(&v, "mdl", 5)[0]], "src/domain/model.rs");
+    }
+
+    #[test]
+    fn fuzzy_ignora_acentos_y_mayusculas() {
+        let v: Vec<String> = ["src/canción.rs", "src/cancion.rs", "docs/CANCIÓN-ñandú.md", "src/otro.rs"].iter().map(|s| s.to_string()).collect();
+        for q in ["cancion", "canción", "CANCION", "CANCIÓN", "cancio\u{301}n"] {
+            let r = fuzzy_filter(&v, q, 10);
+            assert!(r.contains(&0) && r.contains(&1) && r.contains(&2) && !r.contains(&3), "{q:?} -> {r:?}");
+        }
+        assert_eq!(fuzzy_filter(&v, "nandu", 10), vec![2]);
+        assert_eq!(fuzzy_filter(&v, "ñandú", 10), vec![2]);
+        // ruta en NFD (macOS/WSL con marcas sueltas) también coincide con la consulta sin marcas
+        let nfd = vec!["src/canci\u{f3}n.rs".to_string(), "src/cancio\u{301}n.rs".to_string()];
+        assert_eq!(fuzzy_filter(&nfd, "cancion", 10).len(), 2);
+        assert_eq!(fold_key("ÁÉÍÓÚÜÑ", false).into_iter().collect::<String>(), "aeiouun");
+    }
+
+    #[test]
+    fn el_indice_se_cancela_y_coincide_con_fuzzy_filter() {
+        let v: Vec<String> = (0..5000).map(|i| format!("src/m{i}/archivo_{i}.rs")).collect();
+        let idx = FuzzyIndex::new(&v);
+        assert_eq!(idx.filter("archivo_42", 5, &|| false).unwrap(), fuzzy_filter(&v, "archivo_42", 5));
+        // cancelada desde el principio: no devuelve resultado
+        assert!(idx.filter("archivo", 5, &|| true).is_none());
+        // y si se cancela a mitad (tras unas cuantas consultas) tampoco
+        let n = std::cell::Cell::new(0);
+        assert!(idx.filter("archivo", 5, &|| { n.set(n.get() + 1); n.get() > 2 }).is_none());
+        assert_eq!(idx.len(), 5000);
     }
 
     /// Tiempos de referencia (no falla): `cargo test -p agm-core --release viewer::tests::bench -- --nocapture`.
@@ -350,6 +479,29 @@ mod tests {
             let t_first = t1.elapsed();
             let all: Vec<_> = lines.iter().skip(200).map(|x| h.line(x)).collect();
             eprintln!("{name}: {} KB, {} lineas; trocear {:.1} ms; primeras 200 lineas {:.1} ms; todo {:.1} ms ({})", src.len() / 1024, lines.len(), t_split.as_secs_f64() * 1e3, t_first.as_secs_f64() * 1e3, t1.elapsed().as_secs_f64() * 1e3, first.len() + all.len());
+        }
+    }
+
+    /// Medida (story 20): `cargo test --release -p agm-core -- --ignored --nocapture bench_fuzzy`.
+    /// 21 000 rutas: construir el índice una vez y coste por pulsación (con y sin índice precalculado).
+    #[test]
+    #[ignore = "medida, no regresion"]
+    fn bench_fuzzy_21k() {
+        let v: Vec<String> = (0..21_000).map(|i| format!("crates/modulo{}/src/sub{}/archivo_{i}_canción.rs", i % 40, i % 300)).collect();
+        let t = std::time::Instant::now();
+        let idx = FuzzyIndex::new(&v);
+        eprintln!("indice 21k: {:.2} ms", t.elapsed().as_secs_f64() * 1000.);
+        for q in ["a", "arch", "cancion", "archivo_123", "moduloxsrc"] {
+            let mut best = f64::MAX;
+            for _ in 0..20 {
+                let t = std::time::Instant::now();
+                let r = idx.filter(q, 12, &|| false).unwrap();
+                best = best.min(t.elapsed().as_secs_f64() * 1000.);
+                std::hint::black_box(r);
+            }
+            let t = std::time::Instant::now();
+            let r2 = fuzzy_filter(&v, q, 12); // construye el índice en cada llamada: coste de la ruta antigua sin precalcular
+            eprintln!("consulta {q:>12}: indexada {best:.2} ms; sin precalcular {:.2} ms ({} res)", t.elapsed().as_secs_f64() * 1000., r2.len());
         }
     }
 }

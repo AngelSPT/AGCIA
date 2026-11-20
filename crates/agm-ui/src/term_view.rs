@@ -6,7 +6,7 @@
 //!   entrega por canal. La salida de la PTY despierta a la UI por el camino de GPUI (tarea en primer plano + `cx.notify()`);
 //!   no hay `RedrawWindow`/`InvalidateRect` propios (parche vsync S21).
 //! - Pintado por filas sucias: `Term::damage()` indica qué filas cambiaron; solo esas se reconstruyen (runs de texto y fondos).
-use crate::input_gate::InputGate;
+use crate::input_gate::{InputGate, ModalText};
 use crate::keys::{encode_key, is_text_key};
 use agm_core::pty::{Command, Event};
 use agm_core::session::TermSession;
@@ -286,7 +286,18 @@ impl TermView {
 
     /// Entrega `text` por el mismo camino que WM_CHAR/IME (`input_text`, con el `InputGate`): gancho de pruebas del gate.
     #[cfg(feature = "test-hooks")]
-    pub fn ime_text(&mut self, text: &str) {
+    pub fn ime_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.route_text(text, cx);
+    }
+
+    /// Texto de WM_CHAR/IME: con un modal abierto (paleta) se desvía a su receptor y NO llega a la PTY (story 20);
+    /// sin modal, a la PTY.
+    fn route_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.gate.blocked() {
+            self.preedit.clear();
+            self.gate.deliver(ModalText::Commit(text), cx);
+            return;
+        }
         self.input_text(text);
     }
 
@@ -1489,19 +1500,27 @@ impl EntityInputHandler for TermView {
 
     fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
         self.preedit.clear();
+        if self.gate.blocked() {
+            self.gate.deliver(ModalText::Preedit(""), cx);
+        }
         cx.notify();
     }
 
     fn replace_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
         let had_preedit = !self.preedit.is_empty();
-        self.input_text(text);
+        self.route_text(text, cx);
         if had_preedit {
             cx.notify(); // solo hay que repintar si desaparece el texto en composición
         }
     }
 
     fn replace_and_mark_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, new_text: &str, _sel: Option<std::ops::Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
-        self.preedit = if self.gate.blocked() { String::new() } else { new_text.to_string() };
+        if self.gate.blocked() {
+            self.preedit.clear();
+            self.gate.deliver(ModalText::Preedit(new_text), cx);
+        } else {
+            self.preedit = new_text.to_string();
+        }
         cx.notify();
     }
 

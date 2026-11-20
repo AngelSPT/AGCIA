@@ -4,14 +4,16 @@
 //! Atajos (se interceptan en fase de captura, antes de que el terminal los reciba):
 //! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` cerrar pestaña (mata las sesiones tmux de TODOS sus paneles; cerrar la
 //! ventana no mata nada) ·
-//! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+K` igual que `Ctrl+Shift+W` · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
+//! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+P` paleta de archivos (`Ctrl+P` solo con el foco
+//! fuera del terminal; en el terminal sigue a readline/claude, story 20) · `Ctrl+Shift+K` igual que `Ctrl+Shift+W` · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 //!
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
 //! comando de la pestaña, `claude`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 use crate::code_view::{CodeEvent, CodeView};
-use crate::input_gate::{InputGate, ModalGuard};
+use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
+use crate::palette::{PaletteEvent, PaletteView};
 use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
 use crate::tree_view::{TreeEvent, TreeView};
@@ -85,8 +87,8 @@ pub struct WorkspaceView {
     tree_visible: bool,
     /// Visores de código por sesión de pestaña (story 14): se crean al abrir un archivo o al restaurar `Tab::file`.
     viewers: HashMap<String, Entity<CodeView>>,
-    /// Búsqueda rápida de archivos por nombre (Ctrl+P, story 14).
-    palette: Option<Palette>,
+    /// Búsqueda rápida de archivos por nombre (Ctrl+Shift+P, story 14/20).
+    palette: Option<PaletteSlot>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
@@ -95,23 +97,14 @@ pub struct WorkspaceView {
     gate: InputGate,
 }
 
-/// Estado de la paleta Ctrl+P: consulta, ficheros candidatos (rutas relativas del árbol) y resultados.
-struct Palette {
-    /// Mientras exista, el terminal de esta ventana descarta texto/IME; soltarla (por el camino que sea) lo libera.
-    _guard: ModalGuard,
+/// Paleta abierta: la vista (consulta, índice, resultados), la pestaña a la que pertenece y lo que la mantiene viva.
+/// Soltar el slot (Esc, Enter, cambio/cierre de pestaña, destrucción de la vista) suelta su `ModalGuard`: el terminal
+/// vuelve a recibir texto y se retira el receptor del texto desviado.
+struct PaletteSlot {
+    view: Entity<PaletteView>,
     session: String,
-    query: String,
-    files: Vec<String>,
-    results: Vec<usize>,
-    sel: usize,
-}
-const PALETTE_ROWS: usize = 12;
-
-impl Palette {
-    fn refilter(&mut self) {
-        self.results = agm_core::viewer::fuzzy_filter(&self.files, &self.query, PALETTE_ROWS);
-        self.sel = 0;
-    }
+    _guard: ModalGuard,
+    _sub: Subscription,
 }
 
 #[derive(Clone)]
@@ -313,58 +306,50 @@ impl WorkspaceView {
         }
     }
 
+    /// Abre la paleta de la pestaña activa. El foco pasa al terminal (si estaba en el árbol/visor): es el que tiene el
+    /// `EntityInputHandler` registrado y desvía a la paleta el texto WM_CHAR/IME mientras el gate esté cerrado.
     fn open_palette(&mut self, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            return;
+        }
         let Some(t) = self.ws.tabs.get(self.ws.active) else { return };
         let Some(tree) = self.trees.get(&t.session) else { return };
         let files = tree.read(cx).files();
-        let mut p = Palette { _guard: self.gate.block(), session: t.session.clone(), query: String::new(), files, results: vec![], sel: 0 };
-        p.refilter();
-        self.palette = Some(p);
+        let session = t.session.clone();
+        let log = self.cfg.log.clone();
+        (log)(format!("paleta: abierta ({} rutas)", files.len()));
+        let view = cx.new(|cx| PaletteView::new(files, log, cx));
+        let weak = view.downgrade();
+        let sink: ModalSink = std::rc::Rc::new(move |t: ModalText<'_>, cx: &mut App| {
+            let _ = weak.update(cx, |p, cx| match t {
+                ModalText::Commit(s) => p.commit(s, cx),
+                ModalText::Preedit(s) => p.preedit(s, cx),
+            });
+        });
+        let _guard = self.gate.block_with(sink);
+        let _sub = cx.subscribe(&view, |this, _v, ev: &PaletteEvent, cx| {
+            let session = this.palette.as_ref().map(|p| p.session.clone());
+            (this.cfg.log)(match ev {
+                PaletteEvent::Close => "paleta: cerrada".to_string(),
+                PaletteEvent::Pick(r) => format!("paleta: elegida {r}"),
+            });
+            this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
+            this.focus_pending = true;
+            if let (PaletteEvent::Pick(rel), Some(s)) = (ev, session) {
+                if let Some(tree) = this.trees.get(&s).cloned() {
+                    tree.update(cx, |t, cx| t.open_path(rel, cx));
+                }
+            }
+            cx.notify();
+        });
+        self.palette = Some(PaletteSlot { view, session, _guard, _sub });
+        self.focus_pending = true;
         cx.notify();
     }
 
-    /// Teclas con la paleta abierta (se interceptan todas: nada llega al terminal).
-    fn palette_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let ks = &ev.keystroke;
-        let m = &ks.modifiers;
-        let Some(p) = self.palette.as_mut() else { return };
-        match ks.key.as_str() {
-            "escape" => {
-                self.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
-                self.focus_pending = true;
-            }
-            "p" if m.control && !m.alt => {
-                self.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
-                self.focus_pending = true;
-            }
-            "enter" => {
-                let pick = p.results.get(p.sel).and_then(|i| p.files.get(*i)).cloned();
-                let session = p.session.clone();
-                self.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
-                self.focus_pending = true;
-                if let (Some(rel), Some(tree)) = (pick, self.trees.get(&session).cloned()) {
-                    tree.update(cx, |t, cx| t.open_path(&rel, cx));
-                }
-            }
-            "down" => p.sel = (p.sel + 1).min(p.results.len().saturating_sub(1)),
-            "up" => p.sel = p.sel.saturating_sub(1),
-            "backspace" => {
-                p.query.pop();
-                p.refilter();
-            }
-            _ => {
-                // texto: no cuenta Ctrl sin Alt (AltGr llega como Ctrl+Alt y sí escribe)
-                match ks.key_char.as_deref() {
-                    Some(c) if !(m.control && !m.alt) && !m.platform && !c.chars().any(|x| x.is_control()) => {
-                        p.query.push_str(c);
-                        p.refilter();
-                    }
-                    _ => {}
-                }
-            }
-        }
-        cx.stop_propagation();
-        cx.notify();
+    /// ¿Algún terminal de la pestaña activa tiene el foco? (Ctrl+P solo abre la paleta si NO lo tiene.)
+    fn terminal_focused(&self, window: &Window, cx: &App) -> bool {
+        self.views.get(self.ws.active).is_some_and(|tp| tp.panes.values().any(|p| p.view.read(cx).focus_handle().is_focused(window)))
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -659,28 +644,30 @@ impl WorkspaceView {
             "tree" => self.toggle_tree(cx),
             "palette" => {
                 self.open_palette(cx);
-                if let Some(p) = self.palette.as_mut() {
-                    p.query = arg.to_string();
-                    p.refilter();
+                if let Some(p) = self.palette.as_ref() {
+                    p.view.update(cx, |v, cx| v.set_query(arg, cx));
                 }
             }
             "palettepick" => {
-                if let Ok(k) = Keystroke::parse("enter") {
-                    self.palette_key(&KeyDownEvent { keystroke: k, is_held: false, prefer_character_input: false }, cx);
+                if let (Some(p), Ok(k)) = (self.palette.as_ref(), Keystroke::parse("enter")) {
+                    p.view.update(cx, |v, cx| v.key(&KeyDownEvent { keystroke: k, is_held: false, prefer_character_input: false }, cx));
                 }
             }
             // Story 19: `ime:<texto>` entrega texto por el camino de WM_CHAR/IME (pasa por el InputGate);
             // `palettedrop` destruye la paleta sin pasar por Esc/Enter; `gate` anota el estado del gate en el log.
             "ime" => {
                 if let Some(p) = self.views.get(self.ws.active).and_then(|tp| tp.focused()) {
-                    p.view.update(cx, |t, _| t.ime_text(&arg.replace("\\r", "\r")));
+                    p.view.update(cx, |t, cx| t.ime_text(&arg.replace("\\r", "\r"), cx));
                 }
             }
             "palettedrop" => {
                 self.palette = None;
                 cx.notify();
             }
-            "gate" => (self.cfg.log)(format!("gate: bloqueado={} paleta={}", self.gate.blocked(), self.palette.is_some())),
+            "gate" => {
+                let q = self.palette.as_ref().map(|p| p.view.read(cx).query().to_string());
+                (self.cfg.log)(format!("gate: bloqueado={} paleta={} consulta={:?} receptor={}", self.gate.blocked(), self.palette.is_some(), q.unwrap_or_default(), self.gate.has_sink()))
+            }
             "closefile" => self.close_file(cx),
             "expand" | "treeopen" => {
                 let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
@@ -697,8 +684,13 @@ impl WorkspaceView {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.is_some() {
-            self.palette_key(ev, cx);
+        if let Some(p) = &self.palette {
+            // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
+            // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
+            let v = p.view.clone();
+            if v.update(cx, |v, cx| v.key(ev, cx)) {
+                cx.stop_propagation();
+            }
             return;
         }
         let ks = &ev.keystroke;
@@ -734,11 +726,16 @@ impl WorkspaceView {
                 self.toggle_tree(cx);
                 true
             }
-            // Ctrl+P: buscar archivo por nombre (story 14). Pisa "historial anterior" de readline/claude mientras dure
-            // la sesión de la app: es el atajo que pide la story.
+            // Ctrl+Shift+P (S38): buscar archivo por nombre, desde cualquier foco. Ctrl+P a secas solo abre la paleta si el
+            // foco está FUERA del terminal (árbol/visor); con el foco en el terminal sigue a readline/claude (historial).
             // Sin modelo de árbol (arranque con `tree_hidden` y aún no mostrado) no hay índice de archivos: la tecla
-            // NO se consume y sigue al terminal (Ctrl+P de readline); tras mostrar el árbol una vez, la paleta funciona.
-            ("p", false) if n > 0 && self.cfg.tree.is_some() && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session)) => {
+            // NO se consume y sigue al terminal; tras mostrar el árbol una vez, la paleta funciona.
+            ("p", shift)
+                if n > 0
+                    && self.cfg.tree.is_some()
+                    && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session))
+                    && (shift || !self.terminal_focused(window, cx)) =>
+            {
                 self.open_palette(cx);
                 true
             }
@@ -898,57 +895,8 @@ impl Render for WorkspaceView {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(bar)
             .child(body)
-            .when_some(self.palette.as_ref().map(palette_view), |d, v| d.child(v))
+            .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| d.child(v))
     }
-}
-
-/// Paleta Ctrl+P: caja de consulta y hasta 12 resultados; se pinta encima de todo.
-fn palette_view(p: &Palette) -> impl IntoElement {
-    let mut list = div().flex().flex_col();
-    for (k, i) in p.results.iter().enumerate() {
-        let path = p.files.get(*i).cloned().unwrap_or_default();
-        let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (d, n));
-        list = list.child(
-            div()
-                .h(px(24.))
-                .px_3()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .text_size(px(13.))
-                .when(k == p.sel, |d| d.bg(rgb(0x2a3550)))
-                .child(div().flex_none().text_color(rgb(FG)).child(name.to_string()))
-                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_color(rgb(FG_DIM)).text_size(px(11.)).child(dir.to_string())),
-        );
-    }
-    if p.results.is_empty() {
-        list = list.child(div().h(px(24.)).px_3().flex().items_center().text_size(px(12.)).text_color(rgb(FG_DIM)).child("sin coincidencias"));
-    }
-    div().absolute().top(px(44.)).left_0().right_0().flex().justify_center().child(
-        div()
-            .w(px(560.))
-            .flex()
-            .flex_col()
-            .bg(rgb(0x1b1d22))
-            .border_1()
-            .border_color(rgb(0x3a3f4b))
-            .rounded_md()
-            .shadow_lg()
-            .child(
-                div()
-                    .h(px(30.))
-                    .px_3()
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(rgb(0x2c2f38))
-                    .text_size(px(13.))
-                    .text_color(rgb(FG))
-                    .child(if p.query.is_empty() { "buscar archivo por nombre…".to_string() } else { format!("{}▏", p.query) }),
-            )
-            .child(list),
-    )
 }
 
 /// Tamaño y posición actuales de la ventana en píxeles físicos (GPUI da lógicos con la escala de la ventana);

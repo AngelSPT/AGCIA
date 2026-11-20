@@ -56,6 +56,11 @@ pub struct CodeView {
     total: u64,
     binary: bool,
     scroll: UniformListScrollHandle,
+    /// Línea de referencia del teclado (flechas/AvPág/Inicio/Fin) y desplazamiento horizontal en píxeles.
+    cursor: usize,
+    hscroll: f32,
+    /// Columna más larga (en caracteres): acota el desplazamiento horizontal.
+    max_cols: usize,
     focus: FocusHandle,
     cancel: Arc<AtomicBool>,
     opened: Instant,
@@ -95,6 +100,9 @@ impl CodeView {
             total: 0,
             binary: false,
             scroll: UniformListScrollHandle::new(),
+            cursor: 0,
+            hscroll: 0.,
+            max_cols: 0,
             focus: cx.focus_handle(),
             cancel,
             opened: Instant::now(),
@@ -116,6 +124,7 @@ impl CodeView {
                         if binary { ", binario" } else { "" },
                         self.opened.elapsed().as_secs_f64() * 1000.
                     ));
+                    self.max_cols = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
                     self.lines = lines;
                     self.spans = spans;
                     self.language = language;
@@ -135,6 +144,51 @@ impl CodeView {
             }
         }
         cx.notify();
+    }
+}
+
+/// Ancho aproximado de una columna del texto del visor (JetBrains Mono 13 px) y salto de las flechas/AvPág.
+const COL_W: f32 = 7.9;
+const PAGE_LINES: usize = 30;
+const H_STEP: f32 = 40.;
+
+impl CodeView {
+    fn max_hscroll(&self) -> f32 {
+        (self.max_cols as f32 * COL_W - 200.).max(0.)
+    }
+
+    /// Teclado básico del visor: flechas, AvPág/RePág, Inicio/Fin (Ctrl+Inicio/Fin = principio/final del archivo).
+    /// Devuelve `true` si la tecla se atendió.
+    fn nav_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let m = &ev.keystroke.modifiers;
+        if m.alt || m.platform || (m.control && !matches!(ev.keystroke.key.as_str(), "home" | "end")) {
+            return false;
+        }
+        let n = self.lines.len();
+        if n == 0 {
+            return false;
+        }
+        let last = n - 1;
+        let cur = self.cursor.min(last);
+        match ev.keystroke.key.as_str() {
+            "down" => self.cursor = (cur + 1).min(last),
+            "up" => self.cursor = cur.saturating_sub(1),
+            "pagedown" => self.cursor = (cur + PAGE_LINES).min(last),
+            "pageup" => self.cursor = cur.saturating_sub(PAGE_LINES),
+            "home" if m.control => {
+                self.cursor = 0;
+                self.hscroll = 0.;
+            }
+            "end" if m.control => self.cursor = last,
+            "home" => self.hscroll = 0.,
+            "end" => self.hscroll = self.max_hscroll(),
+            "left" => self.hscroll = (self.hscroll - H_STEP).max(0.),
+            "right" => self.hscroll = (self.hscroll + H_STEP).min(self.max_hscroll()),
+            _ => return false,
+        }
+        self.scroll.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+        cx.notify();
+        true
     }
 }
 
@@ -200,6 +254,7 @@ impl Render for CodeView {
         let n = if matches!(self.status, Status::Ready) && !self.binary { self.lines.len() } else { 0 };
         let width_digits = self.lines.len().max(1).to_string().len().max(3);
         let gutter = GUTTER_W.max(width_digits as f32 * 8. + 16.);
+        let hscroll = self.hscroll;
         let list = uniform_list(
             "codigo-lineas",
             n,
@@ -216,7 +271,7 @@ impl Render for CodeView {
                             .flex_row()
                             .items_center()
                             .child(div().w(px(gutter)).flex_none().pr_2().flex().justify_end().text_color(rgb(FG_DIM)).child((i + 1).to_string()))
-                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(StyledText::new(text).with_highlights(hl)))
+                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(div().relative().left(px(-hscroll)).child(StyledText::new(text).with_highlights(hl))))
                     })
                     .collect()
             }),
@@ -243,10 +298,21 @@ impl Render for CodeView {
             .text_size(px(13.))
             .text_color(rgb(FG))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|_this, ev: &KeyDownEvent, _w, cx| {
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
                 if ev.keystroke.key == "escape" {
                     cx.emit(CodeEvent::ReturnFocus);
                     cx.stop_propagation();
+                } else if this.nav_key(ev, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            // rueda horizontal / Shift+rueda: desplazamiento lateral (la vertical la atiende la lista)
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _w, cx| {
+                let d = ev.delta.pixel_delta(px(LINE_H));
+                let dx = if f32::from(d.x) != 0. { f32::from(d.x) } else if ev.modifiers.shift { f32::from(d.y) } else { 0. };
+                if dx != 0. {
+                    this.hscroll = (this.hscroll - dx).clamp(0., this.max_hscroll());
+                    cx.notify();
                 }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _e: &MouseDownEvent, w, cx| this.focus.focus(w, cx)))

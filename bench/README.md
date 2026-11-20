@@ -25,6 +25,7 @@ Las ventanas aparecen en el escritorio: los scripts cierran lo que lanzan (matan
 | `altscreen.ps1` | Pantalla alternativa con/sin tmux: `less` + volcado de `ALT_SCREEN` y del texto (modo `--bench remote` de GPUI) |
 | `idle-breakdown.ps1` | CPU en reposo por nombre de proceso (diagnóstico de `idle.ps1`) y contadores de lecturas/paints de GPUI (`AGM_STATS=1`) |
 | `gate19.ps1` | e2e de la story 19 (build `--features test-hooks`, sockets `dev19e*`): cierre de pestana con 3 paneles (kill en vuelo/nombres/huerfanas/ventana), reintento de `pending-kill.json`, arrastre de raton REAL que acaba fuera (`pane_in_mode`=0), InputGate con teclado real y ganchos. Las pruebas con inyeccion comprueban escritorio desbloqueado y libre |
+| `gate20.ps1` | e2e de la story 20 (build `--features test-hooks`, sockets `dev20e*`, `AGM_STATE_DIR`/`LOCALAPPDATA` de prueba): `hooks` (fuzzy `cancion`/`canción`, texto IME desviado a la paleta sin llegar al terminal, `treeopen` de subcarpeta), `kbd` (teclado REAL con 040A y 080A: Ctrl+P a readline/`cat -v`, Ctrl+Shift+P abre, teclas muertas y AltGr dentro de la paleta, Ctrl+P con foco en el árbol) y `viewer` (visor enfocado: sin fuga a tmux; AvPág/Fin; capturas). Comprueba escritorio libre y primer plano por PID |
 
 ## Selección del candidato (ram.ps1 / idle.ps1)
 - `-Exe <ruta> -ArgList a,b,c`: lanza el exe, mide, lo cierra (salvo `-KeepRunning`).
