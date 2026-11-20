@@ -10,8 +10,9 @@
 **No incluye:** pulsar teclas en tmux (descartado); coste/tokens.
 **Criterios de aceptación**
 - Given plan A2 = Sí, When pulso allow, Then la herramienta se ejecuta sin prompt en `claude` y la tarjeta vuelve a Working; con deny, la herramienta se rechaza.
-- Given la decisión sin responder 55 s, Then Claude muestra su prompt normal y la bandeja lo refleja.
+- Given una petición pendiente, When el usuario responde en el terminal, Then la bandeja la retira (por `PreToolUse`/`PostToolUse`/`Stop`) y la salida tardía del hook no tiene efecto; Given 55 s sin respuesta, Then el hook sale sin decisión y la bandeja muestra «responder en el terminal».
 - Given plan B2, Then «ir al terminal» enfoca el panel correcto en < 300 ms.
 - Given una petición con comandos hostiles en el texto, Then se muestra sin ejecutarse.
 **Cómo verificar:** prueba manual con `claude` real (allow, deny, expiración); test unitario de `Decide`/`pending`; capturas de la bandeja.
+**Riesgos del spike A2 (QA 18) que esta story debe cubrir:** `PermissionRequest` no trae `tool_use_id` (correlacionar por `session_id`+`tool_name`+`tool_input`); el hook NO se cancela cuando el usuario responde en el TUI (limpiar la petición pendiente por `PreToolUse`/`PostToolUse`/`Stop`, no por cancelación, y tolerar salida tardía sin efecto); los modos `auto`/`acceptEdits`/`bypassPermissions` y las herramientas de solo lectura no generan `PermissionRequest`; el diálogo del TUI está visible desde el inicio (≈0,2 s), así que el criterio es «la bandeja y el terminal coexisten y gana el primero», no «a los 55 s aparece el prompt». Muestras reales de Claude Code 2.1.329 en `crates/agm-core/tests/fixtures/hooks/`; faltan (capturar en la 26) `Notification` idle/input, `StopFailure`, `PostToolUse` y `PermissionRequest` de Edit/WebFetch y con otros `permission_mode`.
 **Notas de arquitectura:** §8.2 (veredicto A2, B1/B2), R7, R9.
