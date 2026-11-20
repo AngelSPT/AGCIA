@@ -24,7 +24,7 @@
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | completada | c81f42f; QA aprobada a la 1.ª (docs/qa/11.md, e1ddcfb). Criterio 1 con kill-server (no wsl --shutdown: había sesiones del usuario). NFR-7 1,1–1,45 s. Para la 15: aviso de recuperación casi invisible con claude real (TUI limpia pantalla, ~1,2 s); umbral 15 s cuenta desde el lanzamiento; log "viva" también para bash muerto |
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
-| 14 | visor-codigo (docs/stories/14-visor-codigo.md) | en-progreso | c33a544; QA rechazo 1 (263a880): tipos de trama 0x09/0x88 chocan con HookDecision/HookEvent de arch §4; FIFO cuelga el helper. Menores: max sin acotar, Ctrl+P sin árbol. Escritorio bloqueado en QA → ronda 2 debe probar teclado/visual real. Dev corrigiendo |
+| 14 | visor-codigo (docs/stories/14-visor-codigo.md) | en-progreso | c33a544; QA rechazo 1 (263a880): tipos de trama 0x09/0x88 chocan con HookDecision/HookEvent de arch §4; FIFO cuelga el helper. Menores: max sin acotar, Ctrl+P sin árbol. Escritorio bloqueado en QA → ronda 2 debe probar teclado/visual real. Fix b76c7c4 (0x0A/0x89, FIFO O_NONBLOCK+fstat, max acotado, features en Hello, fuga de teclas con paleta abierta) → QA ronda 2 |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
