@@ -39,7 +39,8 @@ pub fn write(line: std::fmt::Arguments) {
     if let Some(Some(p)) = PATH.get() {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
             let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-            let _ = writeln!(f, "[{ms}] {line}");
+            // Una sola escritura: `writeln!` sobre un File hace varias y, con paneles abriéndose en hilos, las líneas se entremezclaban.
+            let _ = f.write_all(format!("[{ms}] {line}\n").as_bytes());
         }
     }
 }

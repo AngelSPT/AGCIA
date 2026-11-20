@@ -1,0 +1,180 @@
+{
+  "version": 3,
+  "socket": "@SOCK@",
+  "tabs": [
+    {
+      "project": "a",
+      "cwd": "/tmp/@SOCK@/a",
+      "origin": "/tmp/@SOCK@/a",
+      "session": "@SOCK@-a-2",
+      "cmd": "claude",
+      "layout": {
+        "root": {
+          "t": "split",
+          "axis": "h",
+          "ratio": 400000,
+          "a": {
+            "t": "split",
+            "axis": "v",
+            "ratio": 650000,
+            "a": {
+              "t": "split",
+              "axis": "h",
+              "ratio": 300000,
+              "a": {
+                "t": "leaf",
+                "id": 0
+              },
+              "b": {
+                "t": "leaf",
+                "id": 1
+              }
+            },
+            "b": {
+              "t": "leaf",
+              "id": 2
+            }
+          },
+          "b": {
+            "t": "leaf",
+            "id": 3
+          }
+        },
+        "focus": 2,
+        "next": 4,
+        "panes": [
+          {
+            "id": 0,
+            "session": "@SOCK@-a-0",
+            "kind": "claude"
+          },
+          {
+            "id": 1,
+            "session": "@SOCK@-a-1",
+            "kind": "claude"
+          },
+          {
+            "id": 2,
+            "session": "@SOCK@-a-2",
+            "kind": "claude"
+          },
+          {
+            "id": 3,
+            "session": "@SOCK@-a-3",
+            "kind": "claude"
+          }
+        ]
+      }
+    },
+    {
+      "project": "b",
+      "cwd": "/tmp/@SOCK@/b",
+      "origin": "/tmp/@SOCK@/b",
+      "session": "@SOCK@-b-1",
+      "cmd": "claude",
+      "layout": {
+        "root": {
+          "t": "split",
+          "axis": "v",
+          "ratio": 550000,
+          "a": {
+            "t": "split",
+            "axis": "h",
+            "ratio": 400000,
+            "a": {
+              "t": "leaf",
+              "id": 0
+            },
+            "b": {
+              "t": "leaf",
+              "id": 1
+            }
+          },
+          "b": {
+            "t": "leaf",
+            "id": 2
+          }
+        },
+        "focus": 1,
+        "next": 3,
+        "panes": [
+          {
+            "id": 0,
+            "session": "@SOCK@-b-0",
+            "kind": "claude"
+          },
+          {
+            "id": 1,
+            "session": "@SOCK@-b-1",
+            "kind": "claude"
+          },
+          {
+            "id": 2,
+            "session": "@SOCK@-b-2",
+            "kind": "claude"
+          }
+        ]
+      }
+    },
+    {
+      "project": "c",
+      "cwd": "/tmp/@SOCK@/c",
+      "origin": "/tmp/@SOCK@/c",
+      "session": "@SOCK@-c-2",
+      "cmd": "claude",
+      "layout": {
+        "root": {
+          "t": "split",
+          "axis": "v",
+          "ratio": 350000,
+          "a": {
+            "t": "split",
+            "axis": "h",
+            "ratio": 500000,
+            "a": {
+              "t": "leaf",
+              "id": 0
+            },
+            "b": {
+              "t": "leaf",
+              "id": 1
+            }
+          },
+          "b": {
+            "t": "leaf",
+            "id": 2
+          }
+        },
+        "focus": 2,
+        "next": 3,
+        "panes": [
+          {
+            "id": 0,
+            "session": "@SOCK@-c-0",
+            "kind": "claude"
+          },
+          {
+            "id": 1,
+            "session": "@SOCK@-c-1",
+            "kind": "claude"
+          },
+          {
+            "id": 2,
+            "session": "@SOCK@-c-2",
+            "kind": "claude"
+          }
+        ]
+      }
+    }
+  ],
+  "active": 1,
+  "tree_hidden": false,
+  "window": {
+    "x": 120,
+    "y": 90,
+    "w": 1220,
+    "h": 790,
+    "maximized": false,
+    "phys": true
+  }
+}
