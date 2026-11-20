@@ -30,7 +30,7 @@
 | 17 | marca-agcia-en-app (docs/stories/17-marca-agcia-en-app.md) | completada | 8906cdf; QA aprobada a la 1.ª (docs/qa/17.md, ff3f448). Obs. para 23: print! panic con tubería rota (os error 232); WM_DPICHANGED no recarga iconos; banner de log 'agm' y DEFAULT_PROJECT 'agm' visibles |
 | 18 | spike-a2-permisos-stdout (docs/stories/18-spike-a2-permisos-stdout.md) | completada | c6d272c; QA aprobada a la 1.ª (docs/qa/18.md, eb36e4c). A2 = SÍ (A8 cerrada). QA corrigió: el hook NO se mata al responder en el TUI (limpiar pending por PreToolUse/PostToolUse/Stop). Riesgos añadidos a stories 26 y 30 por el orquestador. settings.json real intacto |
 | 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | completada | 879f308; QA aprobada a la 1.ª (docs/qa/19.md, 678f556) con teclado/ratón reales. DECISIÓN PENDIENTE DEL USUARIO: × y Ctrl+Shift+W matan claude sin confirmar (QA recomienda confirmar si hay proceso distinto del shell en primer plano, o 'cerrar sin matar'); ¿retirar Ctrl+Shift+K? |
-| 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | en-progreso | v1-01 |
+| 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | en-progreso | 7e2d478; en QA ronda 1. Ctrl+Shift+P; Ctrl+P al terminal; teclas muertas/AltGr en paleta (040A/080A) por desvío del InputHandler del terminal; fuzzy sin acentos en segundo plano (0,5–1,6 ms/pulsación con 21 k); visor con teclado (flechas, AvPág, Inicio/Fin, scroll horizontal) |
 | 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | pendiente | v1-02 |
 | 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | pendiente | v1-02 |
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
@@ -92,5 +92,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: MVP cerrado (16/16); identidad AGCIA en brand/; PRD v1 (0ba241e + S32) y arquitectura v1 (17b16ef, S33–S40) hechos. En curso: Dev 17 (cambios sin commitear en bench/*, crates/agm-app/*, docs/compat-tui.md = su trabajo en progreso) y PM escribiendo stories 18–33 (docs/stories/, también en progreso).
-- Siguiente paso: stories v1 18–37 escritas (e76df54; el asunto dice 18–33 pero se partieron 4 → 18–37). Esperar Dev 17 → QA 17. Luego v1-01: Dev 18 (spike A2) ∥ Dev 19 (sesiones/InputGate/modo copia); 20 tras 19. Paralelismo y dependencias en docs/stories/README.md (23 y 25 nunca juntas).
+- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA (brand/); PRD v1 + S32, arquitectura v1 (S33–S40), stories 18–37. Completadas 17, 18 (A2 = sí), 19. En curso (cambios sin commitear de sus Dev en el árbol): 20 (paleta Ctrl+Shift+P, acentos) y 26 (receptor de hooks).
+- Siguiente paso: QA de 20 y 26. Pendiente del usuario: ¿confirmación al cerrar pestaña con claude activo (a: confirmar si hay proceso en primer plano, b: dejar, c: cerrar sin matar)? ¿retirar Ctrl+Shift+K? Limpieza manual: kill 1230227 (WSL), borrar C:\Users\angel\dev\agm-dev17b y agm-qa17, pestaña agm06v en el estado real. Después: 21→22→23→24 (sistema visual), 25 ∥ 27, 28, puerta estética, 29…
