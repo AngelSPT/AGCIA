@@ -1,0 +1,18 @@
+{
+  "session_id": "25509104-29af-4fde-8143-c8c6405057b4",
+  "transcript_path": "/tmp/spike18/home/projects/-tmp-spike18-proj/25509104-29af-4fde-8143-c8c6405057b4.jsonl",
+  "cwd": "/tmp/spike18/proj",
+  "scratchpad_dir": "/tmp/claude-1000/-tmp-spike18-proj/25509104-29af-4fde-8143-c8c6405057b4/scratchpad",
+  "prompt_id": "b7383364-84e7-46e8-92b1-b14ddadf5676",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "touch /tmp/spike18/proj/bash-ok.txt && ls -l /tmp/spike18/proj/bash-ok.txt",
+    "description": "Create bash-ok.txt in the project directory and confirm it exists"
+  },
+  "tool_use_id": "toolu_01Y3MicdgzCKL9Ju7ZGLhHHE"
+}

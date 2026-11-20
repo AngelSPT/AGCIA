@@ -1,0 +1,8 @@
+{
+  "session_id": "8aa0e882-d557-44fc-bd34-c10a25bd8145",
+  "transcript_path": "/tmp/spike18/home/projects/-tmp-spike18-proj/8aa0e882-d557-44fc-bd34-c10a25bd8145.jsonl",
+  "cwd": "/tmp/spike18/proj",
+  "scratchpad_dir": "/tmp/claude-1000/-tmp-spike18-proj/8aa0e882-d557-44fc-bd34-c10a25bd8145/scratchpad",
+  "hook_event_name": "SessionEnd",
+  "reason": "other"
+}
