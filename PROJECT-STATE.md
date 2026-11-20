@@ -24,7 +24,7 @@
 | 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | en-progreso | c81f42f (merge 234d17b); en QA ronda 1. Decisiones Dev: fallback a claude limpio (no --resume) si --continue falla en <15 s; aviso como línea tenue en el panel |
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
-| 14 | visor-codigo (docs/stories/14-visor-codigo.md) | en-progreso | |
+| 14 | visor-codigo (docs/stories/14-visor-codigo.md) | en-progreso | c33a544 (merge con la 11 sin conflictos); en QA ronda 1. Dev: lectura WSL por tramas aditivas READ_FILE/FILE_DATA del helper (requiere reinstalar helper), syntect default-onig, 1 MB listo en 9–14 ms |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
