@@ -20,11 +20,11 @@
 | 07 | estado-reenganche (docs/stories/07-estado-reenganche.md) | completada | 80aba3f; QA 1.ª (docs/qa/07.md). Overflow u8 DIM en term_view.rs pasado a la 06 |
 | 08 | pestanas-proyecto (docs/stories/08-pestanas-proyecto.md) | completada | 569d92e + fce7a80 + b75287d + e9ab024; aprobada en ronda 4 tras 3 rechazos (homónimas/no ASCII; inyección en wsl.exe; formato tmux en -s). docs/qa/08.md |
 | 09 | paneles-divisiones (docs/stories/09-paneles-divisiones.md) | completada | 91a77d9 + a5c483c; aprobada en ronda 2 tras 1 rechazo (docs/qa/09.md). RAM 10 paneles 111 MB. Obs: selección arrastrada fuera deja tmux en modo copia → se corrige en la 10 |
-| 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | en-progreso | 798c779; QA rechazo 1 (stack overflow con layout profundo; estado completo perdido con layout inválido; ventana en monitor con otro DPI). NFR-7 p50 704 ms OK. Fix 4eac4fb → QA ronda 2 |
-| 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | pendiente | |
+| 10 | persistencia-layout (docs/stories/10-persistencia-layout.md) | completada | 798c779 + 4eac4fb; aprobada en ronda 2 tras 1 rechazo (docs/qa/10.md). NFR-7 p50 1029 ms (host de hoy; binario r1 ~1008), NFR-1 162 ms. Obs: ratio -5 se acota (no cae a 1 panel); ~9,8 MB/panel con arranque de todas las pestañas → valorar tope en la 11 |
+| 11 | recuperar-claude-continue (docs/stories/11-recuperar-claude-continue.md) | en-progreso | |
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
-| 14 | visor-codigo (docs/stories/14-visor-codigo.md) | pendiente | |
+| 14 | visor-codigo (docs/stories/14-visor-codigo.md) | en-progreso | |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | pendiente | |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
@@ -63,6 +63,6 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-19
+- Fecha: 2026-11-20
 - Resumen: decisión del spike cerrada (teclas muertas y parpadeo verificados a mano), arquitectura (docs/architecture.md) y 15 stories del MVP (docs/stories/). Fase implementacion iniciada: stories 01 y 02 en paralelo. Instrucción del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
-- Siguiente paso: 01–09, 12 y 13 completadas. En curso 10; luego 11 y 14 (en paralelo), 15. Pendientes para la 15: cargo deny advisories falla por deps de gpui (rustybuzz, ttf-parser, zvariant, chrono) desde la línea base; test conpty_wsl::resize_y_eventos intermitente con carga; CPU del árbol Windows en ráfagas sobre carpetas ignoradas (~15–19 % de un núcleo); helper_client test con return silencioso; mensaje de Hello sin mencionar install-helper.sh; repetir arranque con 3 pestañas con la máquina en reposo (QA 13 midió 585–622 ms con carga), ganchos de test (AGM_TEST_SCRIPT, --remote-file) tras feature test-hooks, ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
+- Siguiente paso: 01–10, 12 y 13 completadas. En curso 11 y 14 (en paralelo, worktrees separados); luego 15. Pendientes para la 15: cargo deny advisories falla por deps de gpui (rustybuzz, ttf-parser, zvariant, chrono) desde la línea base; test conpty_wsl::resize_y_eventos intermitente con carga; CPU del árbol Windows en ráfagas sobre carpetas ignoradas (~15–19 % de un núcleo); helper_client test con return silencioso; mensaje de Hello sin mencionar install-helper.sh; repetir arranque con 3 pestañas con la máquina en reposo (QA 13 midió 585–622 ms con carga), ganchos de test (AGM_TEST_SCRIPT, --remote-file) tras feature test-hooks, ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
