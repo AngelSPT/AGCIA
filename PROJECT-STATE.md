@@ -25,7 +25,7 @@
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | completada | c33a544 + b76c7c4; aprobada en ronda 2 tras 1 rechazo, CONDICIONADA (docs/qa/14.md, 9516aaa): escritorio bloqueado → pendiente usuario: Ctrl+P/paleta con teclado real, teclas muertas 040A sin fuga a tmux, resaltado visual, rueda, ×/Esc. 1 MB listo 9–15 ms; NFR-1 p50 169 ms. Obs: INPUT_BLOCKED static global; techo max 64 MiB holgado |
-| 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | en-progreso | Parte A en 350b285 (test-hooks, harness por PID, deny.toml, aviso de recuperación); Dev ejecutando harness (bench/mvp.ps1) |
+| 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | en-progreso | 350b285 + 0dfa850; docs/mvp-resultados.md: NFR-1 p50 200 ms, NFR-2/3 app p50 9,6 ms (marginal), RAM 111,8 MB, NFR-5 p99 6,6 ms, NFR-6 ≤0,021 %, NFR-7 p50 1037 ms; deny OK. En QA ronda 1. Sin compat.ps1/IME (escritorio bloqueado) ni wsl --shutdown real |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
