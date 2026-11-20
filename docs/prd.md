@@ -1,6 +1,6 @@
-# PRD: Gestor multiproyecto para Claude Code
+# PRD: AGCIA (gestor multiproyecto para Claude Code)
 
-Fecha: 2026-11-18 · Autor: PM (BMAD) · Entradas: `PROMPT-INICIAL.md`, `docs/brief.md`. Stack: **pendiente del spike** (finalistas F1 Rust+GPUI+alacritty_terminal, F2 Tauri v2+xterm.js); este PRD es agnóstico salvo en los NFR.
+Fecha: 2026-11-18 · v1: 2026-11-20 · Autor: PM (BMAD) · Entradas: `PROMPT-INICIAL.md`, `docs/brief.md`, `docs/mvp-resultados.md`, `brand/README.md`. Stack decidido (S13): Rust + GPUI + `alacritty_terminal`, núcleo sin UI. **MVP completado (2026-11-20)**: FR-1…FR-10 y story 17 (marca) entregados; sus filas/criterios se conservan abajo como histórico. Producto: **AGCIA**; el nombre interno (crates, binario, socket) sigue siendo `agm`.
 
 ## 1. Objetivo y usuario
 **Usuario único**: el propio desarrollador (Windows 11 + WSL2 Ubuntu, 6–10 proyectos Odoo/web/agentes). **Objetivo**: sustituir "una ventana de VS Code por proyecto" por una sola app nativa con pestañas por proyecto, árbol + visor ligero, varios terminales con `claude` interactivo, persistencia total y un panel global de estado/permisos. No es un IDE. **Éxito**: cerrar las N ventanas de VS Code y ver de un vistazo qué proyecto espera atención, con menos RAM que hoy.
@@ -18,15 +18,22 @@ Fecha: 2026-11-18 · Autor: PM (BMAD) · Entradas: `PROMPT-INICIAL.md`, `docs/br
 | FR-8 | MVP | Terminal compatible con el TUI de Claude (ver §4). |
 | FR-9 | MVP | Guardar/restaurar: pestañas, paneles, tamaños, carpetas y archivo abierto; las sesiones tmux sobreviven al cierre de la ventana y se reconectan al abrir. |
 | FR-10 | MVP | Si la sesión tmux murió (p. ej. reinicio de Windows), relanzar con `claude --continue`/`--resume` en el mismo cwd. |
-| FR-11 | v1 | Ayudante Linux en WSL (JSON-RPC por stdio de `wsl.exe`): árbol, inotify, git, receptor de hooks HTTP y status line. |
+| FR-11 | v1 | Ayudante Linux en WSL: receptor de hooks (socket Unix + `agm-helper hook`), git y status line, sobre el protocolo ya existente (árbol/inotify entregados en MVP). |
 | FR-12 | v1 | Panel global: tarjeta por proyecto con estado (trabajando, esperando permiso/respuesta, terminado, error), alimentado por hooks oficiales (UserPromptSubmit, PreToolUse, Notification, PermissionRequest, Stop, StopFailure, SessionEnd) y reconciliado con `claude agents --json`; sin raspar pantalla. |
-| FR-13 | v1 | Bandeja de peticiones entrantes: ver y responder allow/deny a permisos pendientes desde el panel. |
-| FR-14 | v1 | Coste/tokens/contexto por sesión (vía status line) cuando esté disponible; si no, "n/d". |
+| FR-13 | v1 | Bandeja de peticiones entrantes: ver y responder allow/deny a permisos pendientes desde el panel (condicionado al spike A2; si no, solo notificación). |
+| FR-14 | v1 | Coste/tokens/contexto por sesión (status line), mejor esfuerzo; si no, "n/d". |
 | FR-15 | v1 | Notificación de Windows cuando una sesión pasa a "espera"; clic lleva al panel/terminal. |
-| FR-16 | v1 | Integración `agf`: mostrar fase y feature de `PROJECT-STATE.md` de cada proyecto. |
+| FR-16 | v1 | Integración `agf`: fase y feature de `PROJECT-STATE.md` por proyecto. |
 | FR-17 | v1 | Edición ligera y guardado de archivos (sin refactor, LSP ni depurador). |
-| FR-18 | v2 | El ayudante posee PTYs Linux nativas (sin ConPTY) si el spike lo respalda (regla de decisión del brief §5). |
-| FR-19 | v2 | Pulido de rendimiento hasta cumplir todos los NFR en "Pasa". |
+| FR-18 | v2 | El ayudante posee PTYs Linux nativas (sin ConPTY) si lo respalda el brief §5. |
+| FR-19 | v1 | Pulido de rendimiento y robustez: parche vsync de GPUI (margen a NFR-2/3), CPU del árbol Windows en ráfagas sobre carpetas ignoradas (filtrar antes de vigilar), fuente de respaldo Nerd Font/Powerline (S23), arranque en frío real y NFR-5 sin paradas. |
+| FR-20 | MVP (entregado) | Marca AGCIA en la app: icono del `.exe`/ventana y nombre visible (story 17). |
+| **FR-21** | v1 | **Sistema visual y tema** (núcleo del rediseño). Un único módulo de tema con tokens (color, tipografía, espaciado, radios, bordes, elevación, movimiento) derivados de la marca: negro `#111111` y blanco como base, beige arcilla `#D9A07A` solo como acento (foco, selección, estado activo), grises neutros derivados; Space Grotesk (UI) y JetBrains Mono (código/etiquetas) embebidas (OFL). Tema oscuro por defecto; el claro se define con los mismos tokens. Ningún componente usa valores literales. Principio rector: **elegancia** = pocos elementos, jerarquía clara, espaciado generoso, bordes finos, sin ruido ni adornos. Referencia de ideas: Claude Desktop (no se copia). |
+| **FR-22** | v1 | Rediseño del marco con el sistema visual: barra de pestañas, divisiones y foco de paneles, barra de estado, diálogos/menús, estados vacíos (sin proyectos, sin sesión, helper no instalado) con mensaje y acción clara, y microinteracciones sobrias (hover, foco, transición ≤ 150 ms). |
+| **FR-23** | v1 | Rediseño de árbol de archivos, visor y paleta Ctrl+P (iconografía por tipo, sangría, selección, tema de resaltado `syntect` coherente con la paleta de marca). |
+| **FR-24** | v1 | Diseño del panel global (FR-12/13/15) y de la bandeja: tarjetas, indicadores de estado y notificaciones construidos desde el primer día con FR-21 (los colores de estado son semánticos y accesibles, no solo el beige). |
+| **FR-25** | v1 | Deuda UX: (a) selección arrastrada que acaba fuera del terminal deja tmux en modo copia; (b) cerrar una pestaña mata las sesiones tmux de todos sus paneles; (c) teclado y acentos del visor y la paleta (Ctrl+P pisa readline, `INPUT_BLOCKED` atado al ciclo de vida del modal, fuzzy sin normalizar acentos, teclas muertas sin fuga a tmux). |
+
 
 ## 3. Requisitos no funcionales de rendimiento
 Referencia: este PC (S1), build release, 10 repeticiones, p50/p95; método completo en brief §5. "Pasa" = objetivo; entre paréntesis, límite "Marginal".
@@ -39,6 +46,11 @@ Referencia: este PC (S1), build release, 10 repeticiones, p50/p95; método compl
 | NFR-5 | Scroll de salida masiva | ≥ 60 fps y p99 de frame < 16,7 ms (≥ 30) | `cat` de 100 MB y `seq 1 5000000`; PresentMon/contador interno; MB/s frente a Windows Terminal; sin artefactos. |
 | NFR-6 | CPU en reposo | < 1 % (≤ 3) | 5 min con 6 sesiones `claude` inactivas; CPU media del árbol, wakeups y GPU. |
 | NFR-7 | Restauración | < 2 s hasta terminales reconectados con 10 paneles | Cronómetro interno desde arranque hasta último panel con prompt visible. |
+| NFR-8 | Contraste (v1) | Texto normal ≥ 4,5:1 y componentes/foco ≥ 3:1 (WCAG AA) en todos los pares token fondo/primer plano, en tema oscuro y claro | Test automático que recorre los pares declarados del módulo de tema (beige sobre blanco nunca para texto: ≈ 2,3:1). |
+| NFR-9 | Coherencia de tokens (v1) | 0 colores, tamaños de fuente ni espaciados literales fuera del módulo de tema | Test/grep en CI sobre `agm-ui` y `agm-app`; revisión visual QA con capturas de cada pantalla (pestañas, paneles, árbol, visor, paleta, panel global, estados vacíos). |
+| NFR-10 | Coste del rediseño (v1) | NFR-1 y NFR-6 siguen en "Pasa" con fuentes embebidas y animaciones; NFR-4 sin subir > 10 MB | Se repiten `startup.ps1`, `idle.ps1` (6 `claude`, 5 min, n=3) y `ram.ps1` antes y después; animaciones solo bajo demanda (sin temporizadores en reposo), ≤ 150 ms y desactivadas si Windows pide reducir movimiento. |
+
+Nota (cierre MVP): la referencia de NFR-4 es Private WS (el Working Set suma ~712 MB por páginas compartidas).
 
 ## 4. Compatibilidad del terminal con el TUI de Claude (checklist verificable)
 - [ ] Color verdadero (24 bit) · [ ] Pantalla alternativa (entrar/salir sin restos) · [ ] Ratón SGR (clic, rueda, arrastre).
@@ -54,14 +66,25 @@ Referencia: este PC (S1), build release, 10 repeticiones, p50/p95; método compl
 |---|---|
 | Fase cero | Given tmux 3.4 en WSL, When ejecuto el comando para un proyecto dos veces, Then hay una sola sesión `agm` y la segunda ejecución se reengancha. `claude` dentro pasa el checklist §4 en un terminal externo (Windows Terminal). Las sesiones `agf` siguen intactas. |
 | MVP | Given 3 proyectos (2 WSL, 1 Windows) con 2–3 paneles cada uno, When cierro la ventana y la reabro, Then pestañas, paneles, tamaños y cwd son idénticos y las sesiones `claude` siguen vivas (mismo PID). Given reinicio de WSL, Then se relanza `claude --continue`. Árbol respeta `.gitignore` (repo ~20 k ficheros) y refleja crear/borrar en < 1 s. Checklist §4 completo. NFR-1…NFR-6 sin "Falla". |
-| v1 | Given una sesión que pide permiso, When llega el hook PermissionRequest, Then el panel muestra "esperando" en < 1 s, notifica, y allow/deny desde el panel se aplica en la sesión. Fase/feature de `agf` visibles para todo proyecto con `PROJECT-STATE.md`. Con un campo desconocido en un hook, la app no falla. Editar y guardar un archivo conserva codificación y finales de línea. |
+| v1 | (1) Spike A2 documentado con veredicto (decisión por stdout sí/no) antes de FR-13. (2) Given una sesión que pide permiso, When llega el hook `PermissionRequest`, Then el panel muestra "esperando" en < 1 s, notifica con clic que lleva al terminal y, si A2 es sí, allow/deny desde el panel se aplica en la sesión. Un campo desconocido en un hook no hace fallar la app. (3) Fase/feature de `agf` visibles en todo proyecto con `PROJECT-STATE.md`. (4) Editar y guardar conserva codificación y finales de línea. (5) Deuda UX FR-25: tras un arrastre que acaba fuera no queda modo copia (4/4); cerrar una pestaña no deja sesiones tmux huérfanas; teclas muertas y acentos funcionan en visor y paleta. (6) Visual: NFR-8, NFR-9 y NFR-10 en "Pasa"; capturas de todas las pantallas revisadas por QA y por el usuario con el criterio "limpio, elegante, software/IA/desarrollo"; todas las pantallas nuevas (panel, bandeja, vacíos) usan FR-21 desde su story. (7) FR-19: CPU del árbol Windows < 5 % de un núcleo en ráfaga sobre carpetas ignoradas; prompt con Nerd Font sin cajas; NFR-2 app p50 < 10 ms con holgura (≥ 1 ms). |
 | v2 | Todos los NFR en "Pasa"; si FR-18 entra, latencia p50 ≥ 30 % o ≥ 10 ms menor que con ConPTY. |
 
 ## 6. Restricciones
 - **Facturación**: cada panel ejecuta el `claude` interactivo oficial; la app solo observa. Prohibido `claude -p` y el Agent SDK para simular el chat.
 - **Adaptador de Claude aislado** en un único módulo; tolerante a campos desconocidos y a ausencia de hooks/`agents --json` (degrada a "desconocido"); versión probada registrada (hoy 2.1.327).
 - **Arquitectura** (validar): núcleo sin UI separado de la capa gráfica; tmux con socket propio.
-- **Fuera de alcance**: depurador, LSP completo, extensiones/plugins, sincronización en la nube, macOS/Linux como escritorio, distribución pública firmada.
+- **Fuera de alcance**: depurador, LSP completo, extensiones/plugins, sincronización en la nube, macOS/Linux como escritorio, distribución pública firmada; en v1 además: editor de temas por el usuario, tema que sigue al sistema, animaciones decorativas, copiar la UI de Claude Desktop.
+
+## 6b. Orden e hitos de v1 (S25, usuario)
+| Hito | Contenido | Notas |
+|---|---|---|
+| v1-01 | Spike A2 (permisos por stdout) ∥ FR-25 deuda UX | Sin dependencias entre sí; máximo 2 ciclos simultáneos. |
+| v1-02 | FR-21 sistema visual (tokens, tema, fuentes) y aplicación al marco (FR-22) | Antes de crear UI nueva. |
+| v1-03 | FR-23 retoque de árbol/visor/paleta ∥ FR-11 (receptor de hooks, git, status line) | UI existente y backend sin UI en paralelo. |
+| v1-04…06 | FR-12 + FR-24 → FR-13 → FR-15 (en bloque) | Panel, bandeja y notificaciones ya con el sistema visual. |
+| v1-07 | FR-16 (+ FR-14 mejor esfuerzo) | |
+| v1-08 | FR-17 edición ligera | |
+| v1-09 | FR-19 pulido (vsync, CPU árbol, Nerd Font, frío real) y cierre de NFR-8…10 | |
 
 ## 7. Supuestos
 - P1: usuario único, PC S1; distribución solo personal (sin firma, SmartScreen aceptable).
@@ -71,6 +94,14 @@ Referencia: este PC (S1), build release, 10 repeticiones, p50/p95; método compl
 - P5: coste/tokens (FR-14) depende de la status line; es "mejor esfuerzo".
 - P6: carpetas de Windows se abren con shell Windows (o WSL vía `/mnt/c`); los hooks se configuran a nivel de usuario (`~/.claude/settings.json`), así que el panel observa y puede responder permisos de cualquier sesión `claude` en WSL (incluidas las tmux de `agf`), asignándolas a proyecto por `cwd`; las sesiones sin pestaña abierta aparecen como "externas" en el panel.
 - P7: la edición (FR-17) llega en v1; el MVP es visor.
+
+- S26 (PM): el rediseño visual (FR-21…24) se planifica como requisito central de v1; la elegancia es el criterio de aceptación estético y se comprueba con NFR-8/9/10 más revisión de capturas por el usuario (lo subjetivo no se automatiza).
+- S27 (PM): el sistema visual (FR-21) va en v1-02, antes de FR-12/13/15, porque esas stories crean UI nueva y reconstruirla después duplicaría trabajo; el retoque de pantallas existentes (FR-22/23) va después de tener tokens, no junto a la deuda UX, que no necesita el tema y se mantiene en v1-01 con el spike (orden S25 respetado). Alternativa descartada: rediseñar todo al final (rehacer FR-12/13/15).
+- S28 (PM): tema oscuro es el principal (afinidad con terminal y marca); el claro se define con los mismos tokens pero su pulido no bloquea v1. Beige arcilla solo acento y nunca texto pequeño sobre blanco (brand/README). Estados (error, aviso, ok) usan colores semánticos auxiliares derivados, no ampliando la paleta de marca en logo ni icono.
+- S29 (PM): fuentes Space Grotesk y JetBrains Mono embebidas en el binario (SIL OFL, avisos de licencia incluidos). El terminal puede seguir con Cascadia Mono o pasar a JetBrains Mono según NFR-2/3 y el cierre de Nerd Font; se decide en v1-02 midiendo, sin degradar latencia.
+- S30 (PM): el nombre visible es AGCIA; `agm` se mantiene en crates, binario, socket tmux (`-L agm`) y protocolo.
+- S31 (PM): FR-19 (antes v2) pasa a v1 por S23 y S25; FR-18 sigue en v2. Las observaciones de QA no listadas en FR-19/FR-25 quedan en el backlog de `docs/stories/README.md`.
+- Resueltos por el MVP: A1 (helper con ListTree/Watch), A6 (`syntect`); A2 sigue abierto hasta el spike (S16).
 
 ## 8. Riesgos principales
 | # | Riesgo | Mitigación |
