@@ -25,7 +25,7 @@
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | completada | c33a544 + b76c7c4; aprobada en ronda 2 tras 1 rechazo, CONDICIONADA (docs/qa/14.md, 9516aaa): escritorio bloqueado → pendiente usuario: Ctrl+P/paleta con teclado real, teclas muertas 040A sin fuga a tmux, resaltado visual, rueda, ×/Esc. 1 MB listo 9–15 ms; NFR-1 p50 169 ms. Obs: INPUT_BLOCKED static global; techo max 64 MiB holgado |
-| 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | en-progreso | |
+| 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | en-progreso | Parte A en 350b285 (test-hooks, harness por PID, deny.toml, aviso de recuperación); Dev ejecutando harness (bench/mvp.ps1) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -64,5 +64,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: QA ronda 2 de la story 10 APROBADA (7f32f45). Lanzados Dev 11 y Dev 14 en paralelo (worktrees en .claude/worktrees/, a fusionar en master y pasar QA cada una). Instrucción vigente del usuario: si QA rechaza, reintentar hasta aprobar (anula la regla de parar tras 2 rechazos).
+- Resumen: 2026-11-20: story 10 aprobada (ronda 2); 11 aprobada a la 1.ª; 14 aprobada en ronda 2 condicionada (escritorio bloqueado: falta prueba manual con teclado real). Story 15 en curso (Dev). Prohibido `wsl --shutdown` por los agentes (sesiones del usuario vivas): reinicio real de WSL queda como verificación manual del usuario. Instrucción vigente: si QA rechaza, reintentar hasta aprobar.
 - Siguiente paso: 01–14 completadas (14 condicionada a prueba manual con teclado real). En curso 15 (cierre MVP). Pendientes para la 15: cargo deny advisories falla por deps de gpui (rustybuzz, ttf-parser, zvariant, chrono) desde la línea base; test conpty_wsl::resize_y_eventos intermitente con carga; CPU del árbol Windows en ráfagas sobre carpetas ignoradas (~15–19 % de un núcleo); helper_client test con return silencioso; mensaje de Hello sin mencionar install-helper.sh; repetir arranque con 3 pestañas con la máquina en reposo (QA 13 midió 585–622 ms con carga), ganchos de test (AGM_TEST_SCRIPT, --remote-file) tras feature test-hooks, ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
