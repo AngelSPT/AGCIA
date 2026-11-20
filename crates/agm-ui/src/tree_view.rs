@@ -43,6 +43,10 @@ pub struct TreeView {
 impl EventEmitter<TreeEvent> for TreeView {}
 
 impl TreeView {
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
     pub fn new(root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, cx: &mut Context<Self>) -> Self {
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {

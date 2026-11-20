@@ -68,6 +68,10 @@ pub struct WorkspaceView {
     cfg: WorkspaceConfig,
     /// Enfocar el terminal activo en el siguiente render (hace falta `Window`).
     focus_pending: bool,
+    /// Dónde devolver el foco al cerrar la paleta (el que tenía al abrirla; tras Enter con resultado, el visor).
+    restore: Restore,
+    /// Foco que tenía al abrir la paleta (se copia a `restore` al cerrarla con Esc/Enter).
+    prev_focus: Restore,
     /// Si el primer frame ya se presentó (antes de eso no se crea ninguna ConPTY, architecture §5).
     live: bool,
     notice: Option<String>,
@@ -100,6 +104,13 @@ pub struct WorkspaceView {
 /// Paleta abierta: la vista (consulta, índice, resultados), la pestaña a la que pertenece y lo que la mantiene viva.
 /// Soltar el slot (Esc, Enter, cambio/cierre de pestaña, destrucción de la vista) suelta su `ModalGuard`: el terminal
 /// vuelve a recibir texto y se retira el receptor del texto desviado.
+#[derive(Clone, Copy, PartialEq)]
+enum Restore {
+    Terminal,
+    Tree,
+    Viewer,
+}
+
 struct PaletteSlot {
     view: Entity<PaletteView>,
     session: String,
@@ -148,7 +159,7 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -308,11 +319,19 @@ impl WorkspaceView {
 
     /// Abre la paleta de la pestaña activa. El foco pasa al terminal (si estaba en el árbol/visor): es el que tiene el
     /// `EntityInputHandler` registrado y desvía a la paleta el texto WM_CHAR/IME mientras el gate esté cerrado.
-    fn open_palette(&mut self, cx: &mut Context<Self>) {
+    fn open_palette(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             return;
         }
         let Some(t) = self.ws.tabs.get(self.ws.active) else { return };
+        self.prev_focus = if self.trees.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+            Restore::Tree
+        } else if self.viewers.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+            Restore::Viewer
+        } else {
+            Restore::Terminal
+        };
+
         let Some(tree) = self.trees.get(&t.session) else { return };
         let files = tree.read(cx).files();
         let session = t.session.clone();
@@ -334,10 +353,12 @@ impl WorkspaceView {
                 PaletteEvent::Pick(r) => format!("paleta: elegida {r}"),
             });
             this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
+            this.restore = this.prev_focus;
             this.focus_pending = true;
             if let (PaletteEvent::Pick(rel), Some(s)) = (ev, session) {
                 if let Some(tree) = this.trees.get(&s).cloned() {
                     tree.update(cx, |t, cx| t.open_path(rel, cx));
+                    this.restore = Restore::Viewer;
                 }
             }
             cx.notify();
@@ -345,6 +366,14 @@ impl WorkspaceView {
         self.palette = Some(PaletteSlot { view, session, _guard, _sub });
         self.focus_pending = true;
         cx.notify();
+    }
+
+    /// Cierra la paleta por un clic fuera de su caja (D1): el clic sigue su curso y el foco lo decide él.
+    fn dismiss_palette(&mut self, cx: &mut Context<Self>) {
+        if self.palette.take().is_some() {
+            (self.cfg.log)("paleta: cerrada".to_string());
+            cx.notify();
+        }
     }
 
     /// ¿Algún terminal de la pestaña activa tiene el foco? (Ctrl+P solo abre la paleta si NO lo tiene.)
@@ -643,7 +672,7 @@ impl WorkspaceView {
             }
             "tree" => self.toggle_tree(cx),
             "palette" => {
-                self.open_palette(cx);
+                self.open_palette(window, cx);
                 if let Some(p) = self.palette.as_ref() {
                     p.view.update(cx, |v, cx| v.set_query(arg, cx));
                 }
@@ -736,7 +765,7 @@ impl WorkspaceView {
                     && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session))
                     && (shift || !self.terminal_focused(window, cx)) =>
             {
-                self.open_palette(cx);
+                self.open_palette(window, cx);
                 true
             }
             ("w", true) => {
@@ -787,7 +816,27 @@ impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.focus_pending {
             self.focus_pending = false;
-            match self.views.get(self.ws.active) {
+            let sess = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone());
+            let want = std::mem::replace(&mut self.restore, Restore::Terminal);
+            let mut done = false;
+            if let Some(s) = &sess {
+                match want {
+                    Restore::Tree => {
+                        if let Some(v) = self.trees.get(s) {
+                            v.read(cx).focus_handle().focus(window, cx);
+                            done = true;
+                        }
+                    }
+                    Restore::Viewer => {
+                        if let Some(v) = self.viewers.get(s) {
+                            v.read(cx).focus_handle().focus(window, cx);
+                            done = true;
+                        }
+                    }
+                    Restore::Terminal => {}
+                }
+            }
+            match self.views.get(self.ws.active).filter(|_| !done) {
                 Some(tp) => {
                 if let Some(p) = tp.focused() {
                     p.view.read(cx).focus_handle().focus(window, cx)
@@ -892,6 +941,7 @@ impl Render for WorkspaceView {
             .flex_col()
             .bg(rgb(0x0c0c0c))
             .track_focus(&self.focus)
+            .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| this.dismiss_palette(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(bar)
             .child(body)

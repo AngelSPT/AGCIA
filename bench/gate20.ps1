@@ -2,12 +2,14 @@
  gate20.ps1 - e2e de la story 20 (paleta a Ctrl+Shift+P, Ctrl+P a readline, teclas muertas en la paleta, fuzzy sin acentos, treeopen)
  con la app REAL (build con --features test-hooks). Estado propio: AGM_STATE_DIR y LOCALAPPDATA = <Dir>, socket tmux <Socket>* (prefijo dev20),
  carpetas /tmp/<Socket>*. Nunca toca otros sockets (agm, alicia...). Solo mata por PID exacto lo que lanza.
- Escenarios (-Scenario hooks|kbd|all):
+ Escenarios (-Scenario hooks|kbd|viewer|click|all):
    hooks : sin teclado: `cancion`/`canci(o con acento)n` encuentran ambos archivos, `ime:` (WM_CHAR/IME simulado) con la paleta abierta llega a la
            paleta y NO al terminal, treeopen de una subcarpeta sin expandir, al cerrar la paleta el texto vuelve al terminal.
    kbd   : teclado REAL (SendInput por scancode) con las distribuciones 040A y 080A cargadas solo en la ventana de la app: Ctrl+P en el terminal
            llega a readline (historial), Ctrl+Shift+P abre la paleta, teclas muertas dentro de la paleta (acento+a, dieresis+u, circunflejo+e),
            nada llega al terminal (capture-pane), Esc devuelve el teclado. Comprueba escritorio desbloqueado y libre y aborta si el primer plano cambia.
+    click : (fix 20b) clic real en arbol/visor con la paleta abierta la cierra y libera el gate; clic dentro de la caja no; Esc devuelve el foco previo
+           (visor); Enter con resultado abre el archivo y enfoca el visor.
  Uso: .\gate20.ps1 -Exe C:\...\agcia.exe [-Scenario all] [-Socket dev20e] [-Dir C:\Users\angel\dev\dev20-e2e]
 #>
 
@@ -292,10 +294,72 @@ function Test-Viewer {
   Close-App $p
 }
 
+# ------------------------------------------------------------------------------------------------ click (fix 20b: D1 + foco previo)
+function Click($fx, $y) {   # clic real en (fraccion del ancho cliente, y en px logicos)
+  $r = New-Object G20+RECT; [void][G20]::GetClientRect($script:hwnd, [ref]$r)
+  $o = New-Object G20+POINT; [void][G20]::ClientToScreen($script:hwnd, [ref]$o)
+  $s2 = [G20]::GetDpiForWindow($script:hwnd) / 96.0
+  [void][G20]::SetCursorPos($o.X + [int]($r.r * $fx), $o.Y + [int]($y * $s2)); Start-Sleep -Milliseconds 200
+  [G20]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [G20]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
+}
+function Test-Click {
+  Write-Host "== click (teclado/raton real): clic fuera de la paleta la cierra y libera el gate; el foco previo se restaura; Enter abre y enfoca el visor =="
+  Desk-Check
+  Prep @('dev20ec:1'); Mk-Files 'dev20ec'
+  $p = Run-App @{ AGM_TEST_SCRIPT = 'treeopen:cancion.rs'; AGM_TEST_STEP_MS = '4000' }
+  if (-not (Wait-Until { (LogText) -match 'visor: .*listo para pintar' } 25 'visor abierto')) { Fail 'no abrio el visor'; return }
+  Start-Sleep -Seconds 2
+  $script:hwnd = Get-AppWindow $p; Set-AppForeground $script:hwnd; Start-Sleep -Milliseconds 500
+  $tid = [G20]::WinTid($script:hwnd); $orig = [G20]::GetKeyboardLayout($tid)
+  function GuardFg { if ([G20]::FgPid() -ne $p.Id) { throw "el primer plano cambio ($([FG]::Describe([FG]::GetForegroundWindow()))); se aborta sin inyectar" } }
+  try {
+    Kbd-Layout '040A'; GuardFg
+    foreach ($t in @(@('arbol', 0.03, 90), @('visor', 0.42, 200))) {
+      $nom, $fx, $fy = $t
+      GuardFg; $a0 = Pal-Count 'abierta'; $c0 = Pal-Count 'cerrada'
+      Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 700
+      if ((Pal-Count 'abierta') -eq $a0 + 1) { Ok "paleta abierta (clic en $nom a continuacion)" } else { Fail "no abrio la paleta ($nom)" }
+      TypeWord 'can'; Start-Sleep -Milliseconds 500
+      Click $fx $fy; GuardFg
+      if ((Pal-Count 'cerrada') -eq $c0 + 1) { Ok "clic en el $nom con la paleta abierta la CIERRA" } else { Fail "el clic en el $nom no cerro la paleta" }
+      TypeWord 'zzleak'; Start-Sleep -Milliseconds 400
+      if ((Capture 'dev20ec-0') -notmatch 'zzleak') { Ok "tras el clic en el $nom el foco esta en el $nom (el texto no llega al terminal) y no hay fuga" } else { Fail "FUGA/foco: zzleak llego al terminal tras clic en el $nom" }
+      # el gate esta libre: clic en el terminal y el texto llega
+      Click 0.85 300; GuardFg; TypeWord 'back'; Tap 0x1C; Start-Sleep -Milliseconds 500
+      if ((Capture 'dev20ec-0') -match 'back') { Ok "tras el clic en el $nom y volver al terminal, el teclado llega al terminal (gate libre)" } else { Fail "el teclado no volvio al terminal tras clic en el $nom" }
+    }
+    # clic DENTRO de la caja de la paleta: no la cierra
+    GuardFg; $c0 = Pal-Count 'cerrada'; Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 700
+    Click 0.5 80; GuardFg
+    if ((Pal-Count 'cerrada') -eq $c0) { Ok 'clic dentro de la caja de la paleta NO la cierra' } else { Fail 'clic dentro de la paleta la cerro' }
+    Tap 0x01; Start-Sleep -Milliseconds 500
+    # foco previo: abierta desde el visor, Esc devuelve el foco AL VISOR (Ctrl+P a secas abre solo si el foco no esta en el terminal)
+    GuardFg; Click 0.42 200; $a0 = Pal-Count 'abierta'
+    Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 600; Tap 0x01; Start-Sleep -Milliseconds 600
+    TypeWord 'zqvis'; Start-Sleep -Milliseconds 400; $a1 = Pal-Count 'abierta'
+    Tap 0x19 -mods @(0x1D); Start-Sleep -Milliseconds 700
+    if ((Capture 'dev20ec-0') -notmatch 'zqvis' -and (Pal-Count 'abierta') -eq $a1 + 1) { Ok 'abierta desde el visor, Esc devuelve el foco al visor (texto no va al terminal; Ctrl+P abre)' } else { Fail "Esc no devolvio el foco al visor (abiertas +$((Pal-Count 'abierta') - $a1); zqvis en terminal: $((Capture 'dev20ec-0') -match 'zqvis'))" }
+    Tap 0x01; Start-Sleep -Milliseconds 500
+    # Enter con resultado: abre el archivo y el foco pasa al visor
+    GuardFg; Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 600
+    TypeWord 'cancion'; Start-Sleep -Milliseconds 600; $o0 = @((LogText) -split "`n" | Where-Object { $_ -match 'arbol: abrir' }).Count; Tap 0x1C; Start-Sleep -Milliseconds 900
+    if ((LogText) -match 'paleta: elegida') { Ok 'Enter elige el resultado' } else { Fail 'Enter no eligio' }
+    if (@((LogText) -split "`n" | Where-Object { $_ -match 'arbol: abrir' }).Count -gt $o0) { Ok 'Enter con resultado abre el archivo' } else { Fail 'Enter no abrio el archivo' }
+    TypeWord 'entvis'; Start-Sleep -Milliseconds 400; $a1 = Pal-Count 'abierta'
+    Tap 0x19 -mods @(0x1D); Start-Sleep -Milliseconds 700
+    if ((Capture 'dev20ec-0') -notmatch 'entvis' -and (Pal-Count 'abierta') -eq $a1 + 1) { Ok 'tras Enter con resultado el foco esta en el visor' } else { Fail 'tras Enter el foco no esta en el visor' }
+    Tap 0x01; Start-Sleep -Milliseconds 500
+  } finally {
+    if ($orig -ne [IntPtr]::Zero) { [void][G20]::PostMessage($script:hwnd, 0x50, [IntPtr]::Zero, $orig); Start-Sleep -Milliseconds 300 }
+  }
+  Close-App $p
+}
+
 try {
   if ($Scenario -in 'hooks', 'all') { Test-Hooks }
   if ($Scenario -in 'kbd', 'all') { Test-Kbd }
   if ($Scenario -in 'viewer', 'all') { Test-Viewer }
+  if ($Scenario -in 'click', 'all') { Test-Click }
 } catch { Fail "excepcion: $($_.Exception.Message)" }
 finally { Cleanup }
 if ($fails -gt 0) { Write-Host "RESULTADO: $fails fallo(s)"; exit 1 } else { Write-Host 'RESULTADO: OK'; exit 0 }

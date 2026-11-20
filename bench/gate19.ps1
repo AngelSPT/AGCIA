@@ -243,8 +243,8 @@ function Test-Gate {
   GuardFg; TypeWord 'baseok'; Start-Sleep -Milliseconds 600
   if ((Capture 'dev19eg-0') -match 'baseok') { Ok 'sin modal las teclas llegan' } else { Fail 'sin modal no llegaron las teclas' }
   Tap 0x1C -mods @(); Start-Sleep -Milliseconds 300
-  # 2) paleta (Ctrl+P) -> teclas no llegan; Esc -> vuelven
-  GuardFg; Tap 0x19 -mods @(0x1D); Start-Sleep -Milliseconds 600
+  # 2) paleta (Ctrl+Shift+P desde la 20) -> teclas no llegan; Esc -> vuelven
+  GuardFg; Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 600
   TypeWord 'blockedesc'; Start-Sleep -Milliseconds 600
   Tap 0x01; Start-Sleep -Milliseconds 500
   TypeWord 'afteresc'; Start-Sleep -Milliseconds 600
@@ -253,7 +253,7 @@ function Test-Gate {
   if ($c -match 'afteresc') { Ok 'tras Esc las teclas vuelven al terminal' } else { Fail 'tras Esc no llegan las teclas' }
   Tap 0x1C; Start-Sleep -Milliseconds 300
   # 3) paleta -> Enter (abre el primer resultado) -> vuelven
-  GuardFg; Tap 0x19 -mods @(0x1D); Start-Sleep -Milliseconds 600
+  GuardFg; Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 600
   TypeWord 'blockedenter'; Start-Sleep -Milliseconds 600
   Tap 0x1C; Start-Sleep -Milliseconds 900
   TypeWord 'afterenter'; Start-Sleep -Milliseconds 600
@@ -262,9 +262,9 @@ function Test-Gate {
   if ($c -match 'afterenter') { Ok 'tras Enter las teclas vuelven al terminal' } else { Fail 'tras Enter no llegan las teclas' }
   # 4) paleta -> Ctrl+P de nuevo (cierre) -> vuelven
   Tap 0x1C; Start-Sleep -Milliseconds 300
-  GuardFg; Tap 0x19 -mods @(0x1D); Start-Sleep -Milliseconds 600
+  GuardFg; Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 600
   TypeWord 'blockedtoggle'; Start-Sleep -Milliseconds 500
-  Tap 0x19 -mods @(0x1D); Start-Sleep -Milliseconds 500
+  Tap 0x19 -mods @(0x1D, 0x2A); Start-Sleep -Milliseconds 500
   TypeWord 'aftertoggle'; Start-Sleep -Milliseconds 600
   $c = Capture 'dev19eg-0'
   if ($c -notmatch 'blockedtoggle' -and $c -match 'aftertoggle') { Ok 'Ctrl+P (cierre) tambien libera el gate' } else { Fail 'Ctrl+P cierre: fuga o teclas no vuelven' }
@@ -278,7 +278,7 @@ function Test-GateHooks {
   $n = ($steps -split ',').Count
   Wait-Until { (@((LogText) -split "`n" | Where-Object { $_ -match 'script: ime:zzaft4' })).Count -ge 1 } (10 + 2 * $n) 'script completo' | Out-Null
   Start-Sleep -Seconds 1
-  $g = @((LogText) -split "`n" | Where-Object { $_ -match 'gate: bloqueado' } | ForEach-Object { ($_ -replace '^.*gate: ', '') })
+  $g = @((LogText) -split "`n" | Where-Object { $_ -match 'gate: bloqueado' } | ForEach-Object { ($_ -replace '^.*gate: ', '' -replace ' consulta=.*$', '') })   # story 20 anade ` consulta=... receptor=...`
   Write-Host ("gate log: " + ($g -join ' | '))
   $want = @('bloqueado=true paleta=true', 'bloqueado=false paleta=false', 'bloqueado=true paleta=true', 'bloqueado=false paleta=false')
   if (($g -join '|') -eq ($want -join '|')) { Ok 'estado del gate: abierta=bloqueado, destruida sin Esc=libre, cambio de pestana=libre' } else { Fail "estados del gate inesperados: $($g -join ' | ')" }

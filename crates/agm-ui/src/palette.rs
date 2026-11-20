@@ -216,6 +216,7 @@ impl Render for PaletteView {
         div().absolute().top(px(44.)).left_0().right_0().flex().justify_center().child(
             div()
                 .w(px(560.))
+                .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
                 .flex()
                 .flex_col()
                 .bg(rgb(BG))

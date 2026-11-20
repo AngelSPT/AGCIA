@@ -70,6 +70,10 @@ pub struct CodeView {
 impl EventEmitter<CodeEvent> for CodeView {}
 
 impl CodeView {
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
     pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, cx: &mut Context<Self>) -> Self {
         let (ntx, mut nrx) = futures::channel::mpsc::unbounded::<()>();
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
