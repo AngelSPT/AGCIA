@@ -908,11 +908,17 @@ impl TermView {
                 .with_session(|s| {
                     let ts = s.term.lock().unwrap();
                     let g = ts.term.grid();
+                    let l = self.layout.lock().unwrap();
                     format!(
-                        "ALT_SCREEN={}\nSIZE={}x{}\nOFFSET={}\nCURSOR={},{}\nMODE={:?}\nSELECTED={:?}\n---\n{}",
+                        "ALT_SCREEN={}\nSIZE={}x{} GEOM={},{},{},{},{}\nOFFSET={}\nCURSOR={},{}\nMODE={:?}\nSELECTED={:?}\n---\n{}",
                         ts.is_alt_screen(),
                         g.columns(),
                         g.screen_lines(),
+                        f32::from(l.origin.x),
+                        f32::from(l.origin.y),
+                        l.cell_w,
+                        l.cell_h,
+                        PAD,
                         g.display_offset(),
                         g.cursor.point.line.0,
                         g.cursor.point.column.0,

@@ -8,6 +8,7 @@
 #>
 param([switch]$Tmux, [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe', [string]$OutDir = 'C:\Users\angel\dev\compat',
       [string]$Socket = 'agm06c', [string[]]$Only = @())
+. "$PSScriptRoot\focus.ps1"
 $ErrorActionPreference = 'Continue'; $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @'
@@ -27,6 +28,7 @@ public static class M {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref PT p);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
   static void Send(ushort vk, ushort sc, uint fl) { var i = new IN[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.sc = sc; i[0].ki.fl = fl; SendInput(1, i, Marshal.SizeOf(typeof(IN))); }
   public static void Sc(ushort sc, bool ext, bool up) { Send(0, sc, 8u | (up ? 2u : 0u) | (ext ? 1u : 0u)); }
@@ -42,7 +44,7 @@ function Send($l) { for ($k = 0; $k -lt 10; $k++) { try { Add-Content $cf $l -En
 function W([string]$s) { Send ('w ' + $s) }
 $script:fails = 0
 function Check($name, $ok, $detail = '') { if ($ok -eq $true) { "PASS [$tag] $name $detail" } else { $script:fails++; "FAIL [$tag] $name $detail" } }
-function Dump($n) { $f = "$OutDir\$tag-$n.txt"; Remove-Item $f -ErrorAction SilentlyContinue; Send "dump $f"; for ($i = 0; $i -lt 40 -and -not (Test-Path $f); $i++) { Start-Sleep -Milliseconds 50 }; Start-Sleep -Milliseconds 50; Get-Content $f -Raw -Encoding UTF8 }
+function Dump($n) { $f = "$OutDir\$tag-$n.txt"; Remove-Item $f -ErrorAction Ignore; Send "dump $f"; for ($i = 0; $i -lt 40 -and -not (Test-Path $f); $i++) { Start-Sleep -Milliseconds 50 }; Start-Sleep -Milliseconds 50; Get-Content $f -Raw -Encoding UTF8 }
 function Shot($n) { & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out "$OutDir\$tag-$n.png" | Out-Null }
 function Want($s) { return ($Only.Count -eq 0 -or $Only -contains $s) }
 function Pause($ms) { Start-Sleep -Milliseconds $ms }
@@ -56,10 +58,16 @@ $SHIFT = 0x2A; $CTRL = 0x1D
 function UC([int[]]$cps) { -join ($cps | ForEach-Object { [char]::ConvertFromUtf32($_) }) }
 # cuadricula -> pantalla (px). cols/rows salen del dump (SIZE=CxR).
 function CellXY($dumpText, $col, $row) {
-  $m = [regex]::Match($dumpText, 'SIZE=(\d+)x(\d+)'); $cols = [int]$m.Groups[1].Value; $rows = [int]$m.Groups[2].Value
-  $r = New-Object M+RECT; [void][M]::GetClientRect($script:hwnd, [ref]$r); $o = New-Object M+PT; [void][M]::ClientToScreen($script:hwnd, [ref]$o)
-  $cw = ($r.r - 8.0) / $cols; $ch = ($r.b - 8.0) / $rows
-  return @([int]($o.x + 4 + ($col + 0.5) * $cw), [int]($o.y + 4 + ($row + 0.5) * $ch), $cw, $ch)
+  # El terminal ya no ocupa toda la ventana (barra de pestanas, arbol de ficheros, paneles): el origen y la celda salen de
+  # GEOM=ox,oy,cw,ch,pad del dump (px logicos de ventana); escala = DPI de la ventana / 96.
+  $g = [regex]::Match($dumpText, 'GEOM=([\d.]+),([\d.]+),([\d.]+),([\d.]+),([\d.]+)')
+  if (-not $g.Success) { throw 'el dump no trae GEOM (compilar con --features test-hooks actual)' }
+  $ci = [Globalization.CultureInfo]::InvariantCulture
+  $v = 1..5 | ForEach-Object { [double]::Parse($g.Groups[$_].Value, $ci) }
+  $sc = [M]::GetDpiForWindow($script:hwnd) / 96.0; if ($sc -le 0) { $sc = 1.0 }
+  $o = New-Object M+PT; [void][M]::ClientToScreen($script:hwnd, [ref]$o)
+  $cw = $v[2] * $sc; $ch = $v[3] * $sc
+  return @([int]($o.x + ($v[0] + $v[4]) * $sc + ($col + 0.5) * $cw), [int]($o.y + ($v[1] + $v[4]) * $sc + ($row + 0.5) * $ch), $cw, $ch)
 }
 function MouseTo($x, $y) { [void][M]::SetCursorPos($x, $y); Pause 40 }
 function Click($x, $y, $n = 1) { MouseTo $x $y; for ($i = 0; $i -lt $n; $i++) { [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Pause 20; [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Pause 40 } }
@@ -71,11 +79,11 @@ function Drag($x0, $y0, $x1, $y1, [switch]$shift) {
   if ($shift) { [M]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero); Pause 50 }
 }
 function Wheel($x, $y, $delta) { MouseTo $x $y; [M]::mouse_event(0x800, 0, 0, $delta, [UIntPtr]::Zero); Pause 150 }
-function Focus-App { [M]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [M]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [void][M]::SetForegroundWindow($script:hwnd); Pause 400 }
+function Focus-App { Set-AppForeground $script:hwnd }
 function Catv([string]$what, [scriptblock]$inject) {
   # captura con `cat -v` lo que la app envia a la PTY mientras se ejecuta $inject; devuelve el texto
   W 'clear; stty -echo -icanon -icrnl -ixon\r'; Pause 300; W ($what + '\r'); Pause 500
-  & $inject; Pause 600
+  Focus-App; & $inject; Pause 600
   $d = (Dump 'catv') -replace "`n", ''
   W '\x03'; Pause 300; W 'stty sane\r'; Pause 300
   return $d
@@ -102,10 +110,8 @@ $env:AGM_STATE_DIR = $envBak.S; $env:LOCALAPPDATA = $envBak.L
 $Error.Clear()
 try {
   $script:hwnd = [IntPtr]::Zero
-  for ($i = 0; $i -lt 60 -and $script:hwnd -eq [IntPtr]::Zero; $i++) { Pause 250; $p.Refresh(); $script:hwnd = $p.MainWindowHandle }
-  if ($script:hwnd -eq [IntPtr]::Zero) { throw 'sin ventana' }
-  Pause 5000; Focus-App
-  if ([M]::GetForegroundWindow() -ne $script:hwnd) { throw 'la ventana no esta en primer plano' }
+  $script:hwnd = Get-AppWindow $p 15000
+  Pause 5000; Focus-App   # lanza con diagnostico si no se logra el primer plano
   W 'PS1=\x27$ \x27; clear\r'; Pause 500
 
   if (Want 'color') {
@@ -143,7 +149,7 @@ try {
     Check 'pegado entre corchetes ^[[200~...^[[201~ una vez' (($d -match '\^\[\[200~hola\^Mmundo\^\[\[201~') -and (([regex]::Matches($d, '200~')).Count -eq 1))
   }
   if (Want 'focus') {
-    $d = Catv 'printf "\\e[?1004h"; cat -v' { [void][M]::SetForegroundWindow([M]::GetShellWindow()); Pause 600; Focus-App; Pause 400 }
+    $d = Catv 'printf "\\e[?1004h"; cat -v' { [void][FG]::Force([M]::GetShellWindow(), 1); Pause 600; Focus-App; Pause 400 }
     W 'printf "\\e[?1004l"\r'; Pause 300
     Check 'foco DEC 1004: ^[[O al perder y ^[[I al ganar' (($d -match '\^\[\[O') -and ($d -match '\^\[\[I'))
   }
@@ -170,7 +176,7 @@ try {
     # con tmux, DA1/DA2 de la aplicacion las contesta tmux (su propio emulador); sin tmux las contesta agm
     Check 'DA1 respondido (^[[?...c)' ($d -match '\^\[\[\?[0-9;]+c'); Check 'DA2 respondido (^[[>...c)' ($d -match '\^\[\[>[0-9;]+c'); Check 'DSR/CPR respondido (^[[N;MR)' ($d -match '\^\[\[\d+;\d+R'); Check 'OSC 11 color de fondo (rgb:0c0c/0c0c/0c0c)' ($d -match 'rgb:0c0c/0c0c/0c0c')
     W 'clear; printf "\\e]52;c;%s\\a" $(printf copiadoOSC52 | base64)\r'; Pause 600
-    Send "clip $OutDir\$tag-clip52.txt"; Pause 300; $c = Get-Content "$OutDir\$tag-clip52.txt" -Raw -ErrorAction SilentlyContinue
+    Send "clip $OutDir\$tag-clip52.txt"; Pause 300; $c = Get-Content "$OutDir\$tag-clip52.txt" -Raw -ErrorAction Ignore
     Check 'OSC 52 (escritura) llega al portapapeles' ($c -eq 'copiadoOSC52') "('$c')"
   }
   if (Want 'wide') {

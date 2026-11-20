@@ -4,6 +4,7 @@
 # Carga la distribucion SOLO en la ventana de la app (WM_INPUTLANGCHANGEREQUEST) y restaura la original al terminar.
 param([ValidateSet('040A','080A')][string]$Layout = '040A', [string]$Exe = 'C:\Users\angel\dev\agm\target\release\agm-app.exe', [string]$Shot = '')
 $ErrorActionPreference = 'Continue'
+. "$PSScriptRoot\focus.ps1"
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class K {
@@ -102,11 +103,8 @@ $p = Start-Process -FilePath $Exe -ArgumentList @('--cmd', 'bash', '--no-tmux', 
 $env:AGM_STATE_DIR = $envBak.S; $env:LOCALAPPDATA = $envBak.L
 $orig = $null; $h = [IntPtr]::Zero; $tid = 0
 try {
-  for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $h = $p.MainWindowHandle }
-  if ($h -eq [IntPtr]::Zero) { throw 'sin ventana' }
-  [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)  # permite SetForegroundWindow
-  [void][K]::SetForegroundWindow($h); Start-Sleep -Milliseconds 500
-  if ([K]::GetForegroundWindow() -ne $h) { throw 'la ventana no esta en primer plano; no se inyecta nada' }
+  $h = Get-AppWindow $p 15000
+  Start-Sleep -Seconds 3; Set-AppForeground $h   # lanza con diagnostico si no se logra el primer plano
   $pid2 = 0; $tid = [K]::GetWindowThreadProcessId($h, [ref]$pid2)
   $orig = [K]::GetKeyboardLayout($tid)
   $lay = [K]::LoadKeyboardLayout("0000$Layout", 0)
@@ -114,7 +112,7 @@ try {
   $cur = [K]::GetKeyboardLayout($tid)
   "layout original=0x{0:X} activo=0x{1:X}" -f $orig.ToInt64(), $cur.ToInt64()
   if (($cur.ToInt64() -band 0xFFFF) -ne [Convert]::ToInt32($Layout, 16)) { throw "no se pudo activar la distribucion $Layout en la ventana" }
-  Start-Sleep -Seconds 4
+  Start-Sleep -Seconds 6; Set-AppForeground $h   # shell de WSL en frio: da margen y reverifica el primer plano antes de inyectar
   TypeText "stty raw -echo; head -c $n | od -An -tx1 -v > $out"
   Tap 0x1C; Start-Sleep -Milliseconds 800
   if ($Shot) { & powershell.exe -NoProfile -File "$PSScriptRoot\shot.ps1" -ProcessId $($p.Id) -Out ($Shot -replace '\.png$','-0.png') }
