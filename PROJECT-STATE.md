@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1 (MVP completado 2026-11-20). En curso: story 17 (marca en la app) + PRD v1 con rediseño visual (elegancia como eje)
-**Fase:** stories
+**Fase:** implementacion
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -28,6 +28,26 @@
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | completada | 350b285 + 0dfa850; QA aprobada a la 1.ª CONDICIONADA (docs/qa/15.md, c5785dd). NFR-1…7 reproducidos sin Falla (NFR-2 app p50 9,8–10,0 ms = marginal). deny OK, 0 GPL. 4 defectos menores de harness/registro (mvp.ps1 recuento claude 0/10 roto; cifra NFR-7 doc≠JSON; tests helper saltados sin aviso visible; escenario sin proyecto Windows) → story 16. Pendiente usuario: compat.ps1 ±Tmux e IME con escritorio desbloqueado, visor 14, wsl --shutdown real |
 | 16 | cierre-defectos-qa15 (docs/stories/16-cierre-defectos-qa15.md) | completada | c43c07e; QA aprobada a la 1.ª (docs/qa/16.md, c048708). Huecos del backlog (QA 06/07/11) y obs. de QA 16 añadidos por el orquestador a docs/stories/README.md. compat.ps1 completo: 36/30 fallos con escritorio bloqueado (mismo patrón que QA 15, no atribuible) |
 | 17 | marca-agcia-en-app (docs/stories/17-marca-agcia-en-app.md) | en-progreso | Pedida por el usuario 2026-11-20: icono .exe/ventana y nombre visible AGCIA; agm se queda por dentro |
+| 18 | spike-a2-permisos-stdout (docs/stories/18-spike-a2-permisos-stdout.md) | pendiente | v1-01 |
+| 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | pendiente | v1-01 |
+| 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | pendiente | v1-01 |
+| 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | pendiente | v1-02 |
+| 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | pendiente | v1-02 |
+| 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
+| 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
+| 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
+| 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | pendiente | v1-03 |
+| 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | pendiente | v1-03 |
+| 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | pendiente | v1-04 |
+| 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
+| 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
+| 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
+| 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
+| 33 | editor-core (docs/stories/33-editor-core.md) | pendiente | v1-08 |
+| 34 | editor-ui (docs/stories/34-editor-ui.md) | pendiente | v1-08 |
+| 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | pendiente | v1-09 |
+| 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
+| 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | pendiente | v1-09 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -73,4 +93,4 @@
 
 - Fecha: 2026-11-20
 - Resumen: 2026-11-20: MVP cerrado (16/16); identidad AGCIA en brand/; PRD v1 (0ba241e + S32) y arquitectura v1 (17b16ef, S33–S40) hechos. En curso: Dev 17 (cambios sin commitear en bench/*, crates/agm-app/*, docs/compat-tui.md = su trabajo en progreso) y PM escribiendo stories 18–33 (docs/stories/, también en progreso).
-- Siguiente paso: arquitectura v1 hecha (17b16ef). Escribir stories v1 18–33 (partición del Architect). Luego v1-01: Dev 18 (spike A2) ∥ Dev 19 (deuda UX) cuando termine la 17.
+- Siguiente paso: stories v1 18–37 escritas (e76df54; el asunto dice 18–33 pero se partieron 4 → 18–37). Esperar Dev 17 → QA 17. Luego v1-01: Dev 18 (spike A2) ∥ Dev 19 (sesiones/InputGate/modo copia); 20 tras 19. Paralelismo y dependencias en docs/stories/README.md (23 y 25 nunca juntas).
