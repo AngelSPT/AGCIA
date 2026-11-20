@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1 (MVP completado 2026-11-20). En curso: story 17 (marca en la app) + PRD v1 con rediseño visual (elegancia como eje)
-**Fase:** prd
+**Fase:** arquitectura
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -52,6 +52,7 @@
 - S23 (usuario, 2026-11-20): checklist manual del MVP (compat/ime, visor 14, wsl --shutdown real) dado por pasado; fuente de respaldo Nerd Font pasa a v1. MVP cerrado.
 - S24 (usuario, 2026-11-20): nombre del programa = AGCIA; logo = variante B «<A>» (corchetes de código en blanco/negro + «A» beige con neurona como travesaño; a ≤32 px sin neurona). Paleta: beige arcilla #D9A07A, negro #111111, blanco #FFFFFF; tipografías Space Grotesk / JetBrains Mono. Lienzo: https://claude.ai/artifact/38hYAP72R1r8j3JAcsKSnK. Pendiente: exportar SVG/.ico, icono de app/ventana y renombrado en código/docs.
 - S25 (usuario, 2026-11-20): orden: story 17 (marca en la app); luego v1 por el camino recomendado (v1-01 spike A2 permisos por stdout ∥ story de deuda UX; FR-12→13→15; FR-16, FR-17; rendimiento/pulido con vsync, CPU árbol y Nerd Font al final). Además planificar un REDISEÑO VISUAL: limpio, elegante, que inspire software/IA/desarrollo; la elegancia es la piedra central de la UI; Claude Desktop solo como idea de referencia; marca AGCIA (brand/).
+- S26–S31 (PM, v1): ver docs/prd.md §7 (rediseño visual FR-21…24 central; tokens en v1-02 antes del panel; tema oscuro principal; fuentes OFL embebidas; nombre AGCIA visible/agm interno; FR-19 a v1). Hitos v1-01…v1-09 en docs/prd.md §6b. Preguntas abiertas al usuario: fuente del terminal, tema claro en v1, puerta estética con capturas tras v1-02, FR-14 en v1 o v2.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -70,4 +71,4 @@
 
 - Fecha: 2026-11-20
 - Resumen: 2026-11-20: stories 10, 11, 14, 15 y 16 aprobadas; harness compat/ime corregido (79feabe: FAIL falsos por $Error y clics sobre el árbol). El usuario da por pasadas las pruebas manuales y cierra el MVP; Nerd Font a v1.
-- Siguiente paso: Dev 17 en curso; PM actualiza docs/prd.md con v1 (orden S25 + rediseño visual); después UX (dirección visual) y Architect; luego stories v1.
+- Siguiente paso: PRD v1 hecho (0ba241e). Architect actualiza docs/architecture.md para v1; Dev 17 en curso. Después: UX (dirección visual en lienzo para aprobación del usuario) y stories v1.
