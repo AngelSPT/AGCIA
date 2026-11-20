@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** MVP — fase de arquitectura (spike completado y decisión cerrada 2026-11-19: docs/spike-decision.md)
-**Fase:** implementacion
+**Feature activa:** MVP — 15/15 stories completadas (14 y 15 condicionadas a verificación manual del usuario)
+**Fase:** qa
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -25,7 +25,7 @@
 | 12 | helper-listtree-watch (docs/stories/12-helper-listtree-watch.md) | completada | 1073df9 + fix 4e2a80e; QA rechazo 1 y aprobada en ronda 2 (docs/qa/12.md) |
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | completada | c33a544 + b76c7c4; aprobada en ronda 2 tras 1 rechazo, CONDICIONADA (docs/qa/14.md, 9516aaa): escritorio bloqueado → pendiente usuario: Ctrl+P/paleta con teclado real, teclas muertas 040A sin fuga a tmux, resaltado visual, rueda, ×/Esc. 1 MB listo 9–15 ms; NFR-1 p50 169 ms. Obs: INPUT_BLOCKED static global; techo max 64 MiB holgado |
-| 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | en-progreso | 350b285 + 0dfa850; docs/mvp-resultados.md: NFR-1 p50 200 ms, NFR-2/3 app p50 9,6 ms (marginal), RAM 111,8 MB, NFR-5 p99 6,6 ms, NFR-6 ≤0,021 %, NFR-7 p50 1037 ms; deny OK. En QA ronda 1. Sin compat.ps1/IME (escritorio bloqueado) ni wsl --shutdown real |
+| 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | completada | 350b285 + 0dfa850; QA aprobada a la 1.ª CONDICIONADA (docs/qa/15.md, c5785dd). NFR-1…7 reproducidos sin Falla (NFR-2 app p50 9,8–10,0 ms = marginal). deny OK, 0 GPL. 4 defectos menores de harness/registro (mvp.ps1 recuento claude 0/10 roto; cifra NFR-7 doc≠JSON; tests helper saltados sin aviso visible; escenario sin proyecto Windows) → story 16. Pendiente usuario: compat.ps1 ±Tmux e IME con escritorio desbloqueado, visor 14, wsl --shutdown real |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -64,5 +64,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: story 10 aprobada (ronda 2); 11 aprobada a la 1.ª; 14 aprobada en ronda 2 condicionada (escritorio bloqueado: falta prueba manual con teclado real). Story 15 en curso (Dev). Prohibido `wsl --shutdown` por los agentes (sesiones del usuario vivas): reinicio real de WSL queda como verificación manual del usuario. Instrucción vigente: si QA rechaza, reintentar hasta aprobar.
-- Siguiente paso: story 15 implementada por Dev (pendiente QA). 01–14 completadas (14 condicionada a prueba manual con teclado real). En curso 15 (cierre MVP). Pendientes para la 15: cargo deny advisories falla por deps de gpui (rustybuzz, ttf-parser, zvariant, chrono) desde la línea base; test conpty_wsl::resize_y_eventos intermitente con carga; CPU del árbol Windows en ráfagas sobre carpetas ignoradas (~15–19 % de un núcleo); helper_client test con return silencioso; mensaje de Hello sin mencionar install-helper.sh; repetir arranque con 3 pestañas con la máquina en reposo (QA 13 midió 585–622 ms con carga), ganchos de test (AGM_TEST_SCRIPT, --remote-file) tras feature test-hooks, ocultar `--remote-file` tras flag de bench (QA 06), harness de bench por PID y fallos como FAIL (QA 06), fuente de respaldo Nerd Font.
+- Resumen: 2026-11-20: stories 10, 11, 14 y 15 aprobadas por QA; MVP 15/15. 14 y 15 condicionadas: escritorio de Windows bloqueado durante QA (teclado/IME/visual sin probar) y sin `wsl --shutdown` real (sesiones del usuario vivas). Helper reinstalado desde master. Instrucción vigente: si QA rechaza, reintentar hasta aprobar.
+- Siguiente paso: (1) usuario: checklist manual en docs/qa/15.md §Pendiente (compat.ps1 con build --features test-hooks ±Tmux, ime-test.ps1, teclas muertas/AltGr, visor Ctrl+P, wsl --shutdown real + arranque en frío, decidir Nerd Font). (2) story 16 propuesta: arreglar defectos menores QA 15 (mvp.ps1 recuento vía bash -s y Fail <10, regenerar cifra NFR-7, tests helper #[ignore]/AGM_REQUIRE_HELPER en check.sh, pestaña Windows en mvp-state.json, compat.ps1 con LOCALAPPDATA de prueba) y consolidar backlog v1 en docs/stories/README.md.
