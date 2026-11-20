@@ -36,7 +36,7 @@ La 12 es independiente y puede adelantarse en paralelo a 03–11.
 v1 (producto): spike de decisión del hook (A2) · helper: hooks/git/status line (FR-11) · panel global de estado (FR-12) · bandeja de permisos (FR-13) · coste/tokens (FR-14) · notificaciones (FR-15) · integración `agf` (FR-16) · edición ligera (FR-17) · parche vsync de GPUI (da margen a NFR-2/3: app p50 9,6-10,0 ms, «Pasa en el límite»).
 v2: PTYs en el helper (FR-18) · pulido de rendimiento (FR-19).
 
-### Backlog v1 consolidado de observaciones abiertas de QA 05-15 (story 16)
+### Backlog v1 consolidado de observaciones abiertas de QA 05-16 (story 16)
 Fuente entre paréntesis (`docs/qa/NN.md`). Lo ya resuelto (advisories, `test-hooks`, harness por PID, helper `max` 16 MiB, `Get-Tree`/PID reutilizados, `conpty_wsl`, log atómico, aviso de recuperación, ratios acotados, tipos de trama, FIFO) no se repite.
 
 Terminal y entrada
@@ -46,6 +46,7 @@ Terminal y entrada
 - Alt+Shift+flechas usa un lienzo ficticio 1000x1000 en `focus_dir` e ignora `MIN_PANE`/`SEP` reales; split/close síncronos en origen ya resueltos en la 09 r2 (09).
 - `INPUT_BLOCKED` es un `static` global: atarlo al ciclo de vida (Drop) de la paleta/modal; con varias ventanas dejaría el terminal mudo (14).
 - Ctrl+P de la paleta pisa readline (historial previo) (14).
+- Costuras de 1 px en los bloques U+2580..259F (logo de `claude`) (06 #4).
 
 Layout y persistencia
 - Título de pestaña derivado del sufijo de `session` (`p3` -> `p3 #2` al cerrar el panel 0): no derivarlo cuando hay paneles (09 #2).
@@ -55,7 +56,9 @@ Layout y persistencia
 - `kill-session` con timeout no verificado con un cuelgue real; `save_now` síncrono en el hilo de UI (10, 14).
 - Tope de 32 paneles sin prueba interactiva; arrastre en varias pantallas/DPI mixtos sin probar; ventana vuelve con 1-4 px de diferencia en monitor secundario (09, 10).
 - Con arranque de todas las pestañas la RAM crece ~9,8 MB por panel: valorar tope o arranque diferido (10).
-- `kill`/`to_windows` usan la distro fija `Ubuntu` (08).
+- `to_wsl` descarta el nombre de distro (`kill`/`to_windows` ya respetan `config.toml` vía `main.rs::distro()`) (08, 16 #2).
+- `--session`/`--cmd` de CLI se persisten en `state.json`; `state.json.bad` se sobrescribe en cada corrupción; `vendor/conpty` no versionado (07 #2, #3, #5).
+- Recuperación: el umbral de 15 s cuenta desde el lanzamiento (con "No, exit" pasados 15 s la sesión muere sin fallback); sin escalonado de 10 `claude --continue` simultáneos (11 #2, #6).
 
 Helper, árbol y visor
 - Reintento del helper sin instalar cada 3 s (backoff hasta 8 s ya existe para el Hello fallido) (13).
@@ -71,6 +74,7 @@ Rendimiento y medición
 - NFR-7 tras `kill-server` cuenta el aviso de recuperación como «contenido visible»; medir hasta que `claude --continue` esté listo (15 #4).
 - Receta de latencia: usar una carpeta ya confiada por `claude` (si no, 20 timeouts) y decirlo en `bench/README.md` (15 #10).
 - `startup.ps1`, `idle.ps1`, `ram.ps1`, `altscreen/visual/throughput.ps1` aún no fijan `LOCALAPPDATA` de prueba (solo `compat.ps1`, `ime-test.ps1` y `mvp.ps1` lo hacen desde la story 16) (07 #4, 15 #6).
+- `ime-test.ps1` calcula `$realHash` y no lo compara; `agm-none-restore-dev16.json` tiene `notes` antiguas ("3 proyectos"): regenerar; `CountClaude` cuenta el `bash -lc` de recuperación aunque `claude` haya salido (usar `pane_current_command`); `mvp.ps1` falló 1/4 con 49 sesiones tmux (esperar 10 paneles estables); `wsl_hostile` falló 1 vez con `cargo test` de WSL en paralelo (16 #3-#6).
 - `cargo deny check` necesita la base RustSec (red en la primera ejecución) y avisa `license-not-encountered`: podar permisos sin uso (15 #8).
 
 Pendiente manual del usuario (no es backlog de código; `docs/qa/15.md`): `compat.ps1` con y sin `-Tmux` en escritorio desbloqueado, `ime-test.ps1` y teclas muertas/AltGr, visor con teclado real, `wsl --shutdown` real y arranque en frío, reinstalar el helper (`scripts/install-helper.sh`).

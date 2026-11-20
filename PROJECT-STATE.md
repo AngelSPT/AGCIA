@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** MVP — 15/15 stories completadas (14 y 15 condicionadas a verificación manual del usuario)
-**Fase:** implementacion
+**Feature activa:** MVP — 16/16 stories completadas (14 y 15 condicionadas a verificación manual del usuario)
+**Fase:** qa
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -26,7 +26,7 @@
 | 13 | arbol-archivos (docs/stories/13-arbol-archivos.md) | completada | 2d7ef79 + 956aede (crate agm-tree); aprobada en ronda 2 tras 1 rechazo (docs/qa/13.md). WSL 21 k: 199 ms listado, refresco ~1 ms; helper se recupera en ~0,75 s |
 | 14 | visor-codigo (docs/stories/14-visor-codigo.md) | completada | c33a544 + b76c7c4; aprobada en ronda 2 tras 1 rechazo, CONDICIONADA (docs/qa/14.md, 9516aaa): escritorio bloqueado → pendiente usuario: Ctrl+P/paleta con teclado real, teclas muertas 040A sin fuga a tmux, resaltado visual, rueda, ×/Esc. 1 MB listo 9–15 ms; NFR-1 p50 169 ms. Obs: INPUT_BLOCKED static global; techo max 64 MiB holgado |
 | 15 | cierre-mvp-nfr (docs/stories/15-cierre-mvp-nfr.md) | completada | 350b285 + 0dfa850; QA aprobada a la 1.ª CONDICIONADA (docs/qa/15.md, c5785dd). NFR-1…7 reproducidos sin Falla (NFR-2 app p50 9,8–10,0 ms = marginal). deny OK, 0 GPL. 4 defectos menores de harness/registro (mvp.ps1 recuento claude 0/10 roto; cifra NFR-7 doc≠JSON; tests helper saltados sin aviso visible; escenario sin proyecto Windows) → story 16. Pendiente usuario: compat.ps1 ±Tmux e IME con escritorio desbloqueado, visor 14, wsl --shutdown real |
-| 16 | cierre-defectos-qa15 (docs/stories/16-cierre-defectos-qa15.md) | en-progreso | c43c07e; en QA ronda 1. mvp.ps1 10/10 y Fail con -InjectNoClaude; NFR-7 regenerado p50 1466 ms (dev16.json); tests helper #[ignore] + --include-ignored en check.sh; compat/ime con LOCALAPPDATA de prueba (solo -Only color verificado, escritorio bloqueado); backlog v1 en docs/stories/README.md |
+| 16 | cierre-defectos-qa15 (docs/stories/16-cierre-defectos-qa15.md) | completada | c43c07e; QA aprobada a la 1.ª (docs/qa/16.md, c048708). Huecos del backlog (QA 06/07/11) y obs. de QA 16 añadidos por el orquestador a docs/stories/README.md. compat.ps1 completo: 36/30 fallos con escritorio bloqueado (mismo patrón que QA 15, no atribuible) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -65,5 +65,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: stories 10, 11, 14 y 15 aprobadas por QA; MVP 15/15. 14 y 15 condicionadas: escritorio de Windows bloqueado durante QA (teclado/IME/visual sin probar) y sin `wsl --shutdown` real (sesiones del usuario vivas). Helper reinstalado desde master. Instrucción vigente: si QA rechaza, reintentar hasta aprobar.
-- Siguiente paso: (1) usuario: checklist manual en docs/qa/15.md §Pendiente (compat.ps1 con build --features test-hooks ±Tmux, ime-test.ps1, teclas muertas/AltGr, visor Ctrl+P, wsl --shutdown real + arranque en frío, decidir Nerd Font). (2) story 16 propuesta: arreglar defectos menores QA 15 (mvp.ps1 recuento vía bash -s y Fail <10, regenerar cifra NFR-7, tests helper #[ignore]/AGM_REQUIRE_HELPER en check.sh, pestaña Windows en mvp-state.json, compat.ps1 con LOCALAPPDATA de prueba) y consolidar backlog v1 en docs/stories/README.md.
+- Resumen: 2026-11-20: stories 10, 11, 14, 15 y 16 aprobadas por QA; MVP 16/16 (16 = defectos menores de QA 15 + backlog v1 consolidado en docs/stories/README.md). 14 y 15 condicionadas: escritorio de Windows bloqueado en todas las QA (teclado/IME/visual sin probar) y sin `wsl --shutdown` real (sesiones del usuario vivas). Instrucción vigente: si QA rechaza, reintentar hasta aprobar.
+- Siguiente paso: usuario, con escritorio desbloqueado: (1) `compat.ps1` con build `--features test-hooks`, sin y con `-Tmux` (esperado 0 fallos); (2) `ime-test.ps1`, teclas muertas ES/LatAm, AltGr; (3) visor 14 con teclado real (Ctrl+P, resaltado, rueda, ×/Esc); (4) `wsl --shutdown` real + arranque en frío; (5) decidir fuente Nerd Font; (6) reinstalar helper. Ojo: `scripts/check.sh` → `sync-win.sh` hace rsync --delete sobre C:\Users\angel\dev\agm. Tras eso: cerrar MVP (fase completado) o abrir v1 desde el backlog.
