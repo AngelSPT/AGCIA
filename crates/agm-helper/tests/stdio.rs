@@ -280,3 +280,67 @@ fn sale_al_cerrar_stdin_con_stdout_lleno() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+fn read_req(h: &mut H, id: u32, path: &str, max: u64) -> Msg {
+    h.send(Frame::json(READ_FILE, id, &ReadFileReq { path: path.into(), max }));
+    Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(5)).expect("el helper debe responder (no colgarse)"))
+}
+
+#[test]
+fn hello_declara_read_file() {
+    let mut h = spawn();
+    h.send(Frame::json(HELLO, 0, &Hello { proto: 1, app: "t".into() }));
+    match Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(5)).unwrap()) {
+        Msg::HelloOk(ok) => assert!(ok.features.iter().any(|f| f == FEATURE_READ_FILE)),
+        m => panic!("{m:?}"),
+    }
+}
+
+#[test]
+fn read_file_fifo_responde_error_sin_colgar() {
+    let d = tempfile::tempdir().unwrap();
+    let fifo = d.path().join("ff");
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let mut h = spawn();
+    match read_req(&mut h, 5, fifo.to_str().unwrap(), 1024) {
+        Msg::Error { id: 5, message } => assert!(message.contains("no es un fichero regular"), "{message}"),
+        m => panic!("{m:?}"),
+    }
+    // el helper sigue vivo y sirve ficheros normales
+    let f = d.path().join("a.txt");
+    std::fs::write(&f, "hola").unwrap();
+    match read_req(&mut h, 6, f.to_str().unwrap(), 1024) {
+        Msg::FileData { id: 6, truncated: false, total: 4, data } => assert_eq!(data, b"hola"),
+        m => panic!("{m:?}"),
+    }
+}
+
+#[test]
+fn read_file_dir_inexistente_y_max_enorme() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = spawn();
+    assert!(matches!(read_req(&mut h, 1, d.path().to_str().unwrap(), 10), Msg::Error { id: 1, .. }));
+    assert!(matches!(read_req(&mut h, 2, "/no/existe/x", 10), Msg::Error { id: 2, .. }));
+    let f = d.path().join("b.bin");
+    std::fs::write(&f, vec![7u8; 5000]).unwrap();
+    match read_req(&mut h, 3, f.to_str().unwrap(), u64::MAX) {
+        Msg::FileData { truncated: false, total: 5000, data, .. } => assert_eq!(data.len(), 5000),
+        m => panic!("{m:?}"),
+    }
+    match read_req(&mut h, 4, f.to_str().unwrap(), 100) {
+        Msg::FileData { truncated: true, total: 5000, data, .. } => assert_eq!(data.len(), 100),
+        m => panic!("{m:?}"),
+    }
+}
+
+#[test]
+fn read_file_json_invalido_da_error_y_no_mata_la_conexion() {
+    let mut h = spawn();
+    h.send(Frame::new(READ_FILE, 9, b"no json".to_vec()));
+    match Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(5)).unwrap()) {
+        Msg::Error { id: 9, .. } => {}
+        m => panic!("{m:?}"),
+    }
+    h.send(Frame::json(HELLO, 0, &Hello { proto: 1, app: "t".into() }));
+    assert_eq!(h.rx.recv_timeout(Duration::from_secs(5)).unwrap().ty, HELLO_OK);
+}

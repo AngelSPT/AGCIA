@@ -305,6 +305,7 @@ impl WorkspaceView {
         let mut p = Palette { session: t.session.clone(), query: String::new(), files, results: vec![], sel: 0 };
         p.refilter();
         self.palette = Some(p);
+        crate::term_view::set_input_blocked(true);
         cx.notify();
     }
 
@@ -316,16 +317,19 @@ impl WorkspaceView {
         match ks.key.as_str() {
             "escape" => {
                 self.palette = None;
+                crate::term_view::set_input_blocked(false);
                 self.focus_pending = true;
             }
             "p" if m.control && !m.alt => {
                 self.palette = None;
+                crate::term_view::set_input_blocked(false);
                 self.focus_pending = true;
             }
             "enter" => {
                 let pick = p.results.get(p.sel).and_then(|i| p.files.get(*i)).cloned();
                 let session = p.session.clone();
                 self.palette = None;
+                crate::term_view::set_input_blocked(false);
                 self.focus_pending = true;
                 if let (Some(rel), Some(tree)) = (pick, self.trees.get(&session).cloned()) {
                     tree.update(cx, |t, cx| t.open_path(&rel, cx));
@@ -695,7 +699,9 @@ impl WorkspaceView {
             }
             // Ctrl+P: buscar archivo por nombre (story 14). Pisa "historial anterior" de readline/claude mientras dure
             // la sesión de la app: es el atajo que pide la story.
-            ("p", false) if n > 0 && self.cfg.tree.is_some() => {
+            // Sin modelo de árbol (arranque con `tree_hidden` y aún no mostrado) no hay índice de archivos: la tecla
+            // NO se consume y sigue al terminal (Ctrl+P de readline); tras mostrar el árbol una vez, la paleta funciona.
+            ("p", false) if n > 0 && self.cfg.tree.is_some() && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session)) => {
                 self.open_palette(cx);
                 true
             }

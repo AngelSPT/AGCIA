@@ -7,7 +7,7 @@
 //! (excluye `.git`), y un hilo por árbol la republica entera cuando algo cambia (debounce ~40 ms).
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::helper_client::{HelperClient, HelperError};
-use agm_proto::{Msg, TreeEntry};
+use agm_proto::{Msg, TreeEntry, FEATURE_READ_FILE};
 use agm_tree::{is_rules_file, walker, Filter};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 use std::collections::{HashMap, HashSet};
@@ -326,6 +326,13 @@ impl HelperPool {
     /// ~190 ms). Bloqueante: llamar desde un hilo de fondo. Devuelve `(datos, truncado, tamaño total)`.
     pub fn read_file(&self, distro: &str, path: &str, max: u64) -> Result<(Vec<u8>, bool, u64), String> {
         let conn = self.conn(distro).map_err(|e| e.to_string())?;
+        // Un helper anterior a la story 14 no declara `read_file` en su Hello: aviso inmediato, sin esperar.
+        {
+            let c = conn.client.lock().unwrap();
+            if !c.features.iter().any(|f| f == FEATURE_READ_FILE) {
+                return Err(format!("el helper instalado ({}) es anterior a la story 14 y no lee ficheros: reinstálalo con scripts/install-helper.sh", c.helper_version));
+            }
+        }
         let (tx, rx) = channel();
         let id = conn.request(&tx, |c| c.read_file(path, max)).map_err(|e| e.to_string())?;
         // Un helper anterior a la 14 descarta el tipo sin responder: tope de espera y aviso claro.
@@ -335,7 +342,7 @@ impl HelperPool {
                 Ok(Msg::Error { message, .. }) => break Err(message),
                 Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err("el helper se desconectó".into()),
                 Ok(_) => {}
-                Err(_) => break Err("el helper no respondió (¿anterior a la story 14? reinstálalo con scripts/install-helper.sh)".into()),
+                Err(_) => break Err("el helper no respondió en 10 s (si persiste, reinstálalo con scripts/install-helper.sh)".into()),
             }
         };
         conn.forget(id);

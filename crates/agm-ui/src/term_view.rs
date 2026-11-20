@@ -162,6 +162,16 @@ struct Probe {
     t2p: Option<Instant>,
 }
 
+/// Con la paleta (u otro modal) abierta el terminal sigue enfocado y Windows le entrega el texto por WM_CHAR/IME
+/// (teclas muertas, AltGr, composición): este indicador hace que `TermView` lo descarte en vez de escribirlo a la PTY.
+static INPUT_BLOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_input_blocked(b: bool) {
+    INPUT_BLOCKED.store(b, std::sync::atomic::Ordering::SeqCst);
+}
+fn input_blocked() -> bool {
+    INPUT_BLOCKED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 pub struct TermView {
     slot: Arc<Mutex<Option<TermSession>>>,
     layout: Arc<Mutex<Layout>>,
@@ -565,6 +575,9 @@ impl TermView {
     /// Texto confirmado por el sistema (tecla muerta compuesta, AltGr, carácter normal, resultado de IME).
     fn input_text(&mut self, text: &str) {
         self.preedit.clear();
+        if input_blocked() {
+            return;
+        }
         if text.is_empty() {
             return;
         }
@@ -1457,7 +1470,7 @@ impl EntityInputHandler for TermView {
     }
 
     fn replace_and_mark_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, new_text: &str, _sel: Option<std::ops::Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
-        self.preedit = new_text.to_string();
+        self.preedit = if input_blocked() { String::new() } else { new_text.to_string() };
         cx.notify();
     }
 

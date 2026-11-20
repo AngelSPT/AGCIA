@@ -9,3 +9,7 @@
 - Given cerrar/reabrir, Then el archivo abierto se restaura.
 **Cómo verificar:** manual con 3 archivos; `cargo deny check licenses`; test de carga con 1 MB.
 **Notas de arquitectura:** A6 (architecture §7); crate `agm-ui`, formato de archivo abierto en `state.json`.
+
+## Ronda 2 (Dev) — decisiones
+- Ctrl+P sin modelo de árbol (arranque con `tree_hidden` y árbol aún no mostrado): la tecla NO se consume y sigue al terminal; tras mostrar el árbol una vez, la paleta funciona.
+- Con la paleta abierta el terminal sigue enfocado y recibiría el texto de WM_CHAR/IME (teclas muertas, AltGr): `TermView` lo descarta mientras `set_input_blocked(true)`.

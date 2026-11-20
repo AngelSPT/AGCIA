@@ -127,6 +127,8 @@ impl CodeView {
                 CodeMsg::Chunk(c) => self.spans.extend(c),
                 CodeMsg::Done { ms } => (self.log)(format!("visor: resaltado completo en {ms:.0} ms ({} lineas)", self.lines.len())),
                 CodeMsg::Error(e) => {
+                    // Rutas enormes: se recorta el mensaje (cabecera y log).
+                    let e = if e.chars().count() > 300 { format!("{}…", e.chars().take(300).collect::<String>()) } else { e };
                     (self.log)(format!("visor: error: {e}"));
                     self.status = Status::Error(e);
                 }

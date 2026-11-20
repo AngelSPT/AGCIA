@@ -16,13 +16,13 @@ pub const WATCH: u8 = 0x06;
 pub const UNWATCH: u8 = 0x07;
 pub const HELLO: u8 = 0x08;
 /// Story 14: lee un fichero (hasta `max` bytes). Aditivo: un helper anterior descarta el tipo sin responder.
-pub const READ_FILE: u8 = 0x09;
+pub const READ_FILE: u8 = 0x0A;
 pub const TREE_BATCH: u8 = 0x84;
 pub const TREE_DONE: u8 = 0x85;
 pub const FS_EVENT: u8 = 0x86;
 pub const HELLO_OK: u8 = 0x87;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
-pub const FILE_DATA: u8 = 0x88;
+pub const FILE_DATA: u8 = 0x89;
 /// Error de una petición (mismo id que la petición): ruta inexistente, no vigilable, etc.
 pub const ERROR: u8 = 0x8F;
 
@@ -80,7 +80,12 @@ pub struct Hello {
 pub struct HelloOk {
     pub proto: u32,
     pub helper_version: String,
+    /// Capacidades aditivas del helper (p. ej. `read_file`). Ausente en helpers anteriores a la story 14.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
+/// Capacidad: el helper entiende `READ_FILE`.
+pub const FEATURE_READ_FILE: &str = "read_file";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ListTreeReq {
     pub path: String,
@@ -231,8 +236,8 @@ mod tests {
     }
     #[test]
     fn hello_ok_se_interpreta() {
-        let f = Frame::json(HELLO_OK, 0, &HelloOk { proto: 1, helper_version: "0.1.0".into() });
-        assert_eq!(Msg::from_frame(&f), Msg::HelloOk(HelloOk { proto: 1, helper_version: "0.1.0".into() }));
+        let f = Frame::json(HELLO_OK, 0, &HelloOk { proto: 1, helper_version: "0.1.0".into(), features: vec![] });
+        assert_eq!(Msg::from_frame(&f), Msg::HelloOk(HelloOk { proto: 1, helper_version: "0.1.0".into(), features: vec![] }));
     }
     #[test]
     fn entradas_roundtrip_y_utf8() {
@@ -253,6 +258,37 @@ mod tests {
         assert_eq!(decode_file_data(&b[..8]), None);
         let m = Msg::from_frame(&Frame::new(FILE_DATA, 3, b));
         assert_eq!(m, Msg::FileData { id: 3, truncated: true, total: 5_000_000, data: b"hola".to_vec() });
+    }
+    /// Tipos de trama reservados en architecture §4 (hooks, estado) que ninguna constante puede reutilizar.
+    const RESERVADOS: [u8; 3] = [0x09, 0x88, 0x8A];
+    #[test]
+    fn tipos_de_trama_sin_duplicados_ni_reservados() {
+        let t = [
+            ("LIST_TREE", LIST_TREE),
+            ("WATCH", WATCH),
+            ("UNWATCH", UNWATCH),
+            ("HELLO", HELLO),
+            ("READ_FILE", READ_FILE),
+            ("TREE_BATCH", TREE_BATCH),
+            ("TREE_DONE", TREE_DONE),
+            ("FS_EVENT", FS_EVENT),
+            ("HELLO_OK", HELLO_OK),
+            ("FILE_DATA", FILE_DATA),
+            ("ERROR", ERROR),
+        ];
+        for (i, (n, v)) in t.iter().enumerate() {
+            assert!(!RESERVADOS.contains(v), "{n}={v:#04x} reutiliza un tipo reservado (architecture §4)");
+            for (m, w) in &t[i + 1..] {
+                assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
+            }
+            // C->H < 0x80 <= H->C
+            assert_eq!(*v >= 0x80, ["TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "FILE_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
+        }
+    }
+    #[test]
+    fn hello_ok_antiguo_sin_features() {
+        let ok: HelloOk = serde_json::from_str("{\"proto\":1,\"helper_version\":\"0.1.0\"}").unwrap();
+        assert!(ok.features.is_empty());
     }
     #[test]
     fn list_req_defaults() {

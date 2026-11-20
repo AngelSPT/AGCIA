@@ -37,6 +37,8 @@ impl From<io::Error> for HelperError {
 pub struct HelperClient<W: Write> {
     w: W,
     pub helper_version: String,
+    /// Capacidades declaradas en el `HelloOk` (vacío en helpers anteriores a la story 14).
+    pub features: Vec<String>,
     next_id: u32,
     /// Mensajes del helper (TreeBatch/TreeDone/FsEvent/Error); los tipos desconocidos ya están descartados.
     pub rx: Receiver<Msg>,
@@ -73,7 +75,7 @@ impl<W: Write> HelperClient<W> {
                 }
             }
         });
-        Ok(Self { w, helper_version: ok.helper_version, next_id: 1, rx, child: None })
+        Ok(Self { w, helper_version: ok.helper_version, features: ok.features, next_id: 1, rx, child: None })
     }
 
     /// Mata el proceso del helper (si lo lanzó este cliente); idempotente.
@@ -156,7 +158,7 @@ mod tests {
 
     fn fake_reply(proto: u32) -> Vec<u8> {
         let mut b = Frame::new(0x7E, 0, vec![1]).encode(); // desconocido previo
-        b.extend(Frame::json(HELLO_OK, 0, &HelloOk { proto, helper_version: "9.9.9".into() }).encode());
+        b.extend(Frame::json(HELLO_OK, 0, &HelloOk { proto, helper_version: "9.9.9".into(), features: vec![] }).encode());
         b
     }
 
