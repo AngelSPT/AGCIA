@@ -114,6 +114,31 @@ impl TreeView {
         self.activate(&r, cx);
     }
 
+    /// Rutas relativas de todos los ficheros del árbol (para Ctrl+P, story 14).
+    pub fn files(&self) -> Vec<String> {
+        self.model.file_paths()
+    }
+
+    /// Abre un fichero por ruta relativa (Ctrl+P): despliega sus carpetas, lo selecciona y emite `OpenFile`.
+    pub fn open_path(&mut self, rel: &str, cx: &mut Context<Self>) {
+        let mut dir = String::new();
+        for part in rel.split('/').take(rel.split('/').count().saturating_sub(1)) {
+            if !dir.is_empty() {
+                dir.push('/');
+            }
+            dir.push_str(part);
+            self.model.set_expanded(&dir, true);
+        }
+        self.selected = Some(rel.to_string());
+        if let Some(i) = self.model.rows().iter().position(|r| r.path == rel) {
+            self.scroll.scroll_to_item(i, ScrollStrategy::Center);
+        }
+        let full = self.root.join(rel);
+        (self.log)(format!("arbol: abrir {full}"));
+        cx.emit(TreeEvent::OpenFile(full));
+        cx.notify();
+    }
+
     pub fn row_count(&self) -> usize {
         self.model.rows().len()
     }

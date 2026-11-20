@@ -15,10 +15,14 @@ pub const LIST_TREE: u8 = 0x05;
 pub const WATCH: u8 = 0x06;
 pub const UNWATCH: u8 = 0x07;
 pub const HELLO: u8 = 0x08;
+/// Story 14: lee un fichero (hasta `max` bytes). Aditivo: un helper anterior descarta el tipo sin responder.
+pub const READ_FILE: u8 = 0x09;
 pub const TREE_BATCH: u8 = 0x84;
 pub const TREE_DONE: u8 = 0x85;
 pub const FS_EVENT: u8 = 0x86;
 pub const HELLO_OK: u8 = 0x87;
+/// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
+pub const FILE_DATA: u8 = 0x88;
 /// Error de una petición (mismo id que la petición): ruta inexistente, no vigilable, etc.
 pub const ERROR: u8 = 0x8F;
 
@@ -95,6 +99,30 @@ fn batch_default() -> u32 {
 pub struct WatchReq {
     pub path: String,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReadFileReq {
+    pub path: String,
+    /// Máximo de bytes a devolver (el resto se trunca y se avisa).
+    pub max: u64,
+}
+
+/// Cuerpo de `FILE_DATA`.
+pub fn encode_file_data(truncated: bool, total: u64, data: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(9 + data.len());
+    v.push(truncated as u8);
+    v.extend_from_slice(&total.to_le_bytes());
+    v.extend_from_slice(data);
+    v
+}
+
+/// Decodifica un `FILE_DATA` (`None` si está truncado).
+pub fn decode_file_data(p: &[u8]) -> Option<(bool, u64, &[u8])> {
+    if p.len() < 9 {
+        return None;
+    }
+    Some((p[0] & 1 != 0, u64::from_le_bytes(p[1..9].try_into().ok()?), &p[9..]))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TreeDone {
     pub count: u64,
@@ -154,6 +182,8 @@ pub enum Msg {
     TreeBatch { id: u32, entries: Vec<TreeEntry> },
     TreeDone { id: u32, done: TreeDone },
     FsEvent { id: u32, event: FsEvent },
+    /// Contenido de un fichero pedido con `READ_FILE`.
+    FileData { id: u32, truncated: bool, total: u64, data: Vec<u8> },
     /// El helper rechazó la petición `id`.
     Error { id: u32, message: String },
     /// Tipo desconocido o payload inválido: se descarta.
@@ -168,6 +198,7 @@ impl Msg {
             TREE_BATCH => Msg::TreeBatch { id: f.id, entries: decode_entries(&f.payload) },
             TREE_DONE => serde_json::from_slice(&f.payload).map_or(bad, |done| Msg::TreeDone { id: f.id, done }),
             FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
+            FILE_DATA => decode_file_data(&f.payload).map_or(bad, |(truncated, total, d)| Msg::FileData { id: f.id, truncated, total, data: d.to_vec() }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message }),
             _ => bad,
         }
@@ -214,6 +245,14 @@ mod tests {
         assert_eq!(e[0], TreeEntry { is_dir: true, depth: 0, name: "src".into() });
         assert_eq!(e[1], TreeEntry { is_dir: false, depth: 3, name: "ñandú.rs".into() });
         assert_eq!(e[2].name.len(), 65534);
+    }
+    #[test]
+    fn file_data_roundtrip() {
+        let b = encode_file_data(true, 5_000_000, b"hola");
+        assert_eq!(decode_file_data(&b), Some((true, 5_000_000, &b"hola"[..])));
+        assert_eq!(decode_file_data(&b[..8]), None);
+        let m = Msg::from_frame(&Frame::new(FILE_DATA, 3, b));
+        assert_eq!(m, Msg::FileData { id: 3, truncated: true, total: 5_000_000, data: b"hola".to_vec() });
     }
     #[test]
     fn list_req_defaults() {

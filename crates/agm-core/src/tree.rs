@@ -118,6 +118,19 @@ impl TreeModel {
         }
         self.toggle(path)
     }
+    /// Rutas relativas (con `/`) de TODOS los ficheros, también los de carpetas colapsadas (búsqueda Ctrl+P, story 14).
+    pub fn file_paths(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack: Vec<&str> = Vec::new();
+        for e in &self.entries {
+            stack.truncate(e.depth as usize);
+            stack.push(&e.name);
+            if !e.is_dir {
+                out.push(stack.join("/"));
+            }
+        }
+        out
+    }
     fn entries_has_dir(&self, path: &str) -> bool {
         self.rows.iter().any(|r| r.is_dir && r.path == path)
     }
@@ -288,7 +301,7 @@ impl HelperPool {
         std::thread::spawn(move || {
             while let Ok(msg) = rx.recv() {
                 let id = match &msg {
-                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } => *id,
+                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = c2.routes.lock().unwrap();
@@ -305,6 +318,28 @@ impl HelperPool {
         });
         m.insert(distro.to_string(), conn.clone());
         Ok(conn)
+    }
+}
+
+impl HelperPool {
+    /// Lee un fichero de la distro con el helper compartido (story 14; sin `wsl.exe` por lectura: ~ms en vez de
+    /// ~190 ms). Bloqueante: llamar desde un hilo de fondo. Devuelve `(datos, truncado, tamaño total)`.
+    pub fn read_file(&self, distro: &str, path: &str, max: u64) -> Result<(Vec<u8>, bool, u64), String> {
+        let conn = self.conn(distro).map_err(|e| e.to_string())?;
+        let (tx, rx) = channel();
+        let id = conn.request(&tx, |c| c.read_file(path, max)).map_err(|e| e.to_string())?;
+        // Un helper anterior a la 14 descarta el tipo sin responder: tope de espera y aviso claro.
+        let r = loop {
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(Msg::FileData { truncated, total, data, .. }) => break Ok((data, truncated, total)),
+                Ok(Msg::Error { message, .. }) => break Err(message),
+                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err("el helper se desconectó".into()),
+                Ok(_) => {}
+                Err(_) => break Err("el helper no respondió (¿anterior a la story 14? reinstálalo con scripts/install-helper.sh)".into()),
+            }
+        };
+        conn.forget(id);
+        r
     }
 }
 
@@ -797,6 +832,15 @@ mod tests {
 
     fn tmp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn file_paths_incluye_carpetas_colapsadas() {
+        let mut m = TreeModel::default();
+        let e = |d: u16, dir: bool, n: &str| TreeEntry { is_dir: dir, depth: d, name: n.into() };
+        m.set_entries(vec![e(0, true, "a"), e(1, true, "b"), e(2, false, "x.rs"), e(1, false, "y.rs"), e(0, false, "z.md")]);
+        assert_eq!(m.rows().len(), 2); // `a` colapsada + `z.md`
+        assert_eq!(m.file_paths(), vec!["a/b/x.rs", "a/y.rs", "z.md"]);
     }
 
     #[test]

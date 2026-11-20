@@ -49,6 +49,13 @@ fn lenient_layout<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Layou
     Ok(raw.map(|r| serde_json::from_str::<LayoutState>(r.get()).unwrap_or_else(|_| LayoutState { root: NodeState::Leaf { id: 0 }, focus: 0, next: 0, panes: vec![] })))
 }
 
+/// `file` tolerante (story 14): un valor que no sea cadena (a mano, de otra versión) se descarta en vez de invalidar
+/// todo el `state.json`.
+fn lenient_file<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str().map(String::from).filter(|s| !s.is_empty()))
+}
+
 /// Layout de una pestaña (v3): árbol, panel con foco, contador de ids y los paneles.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutState {
@@ -85,7 +92,7 @@ pub struct TabState {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_layout")]
     pub layout: Option<LayoutState>,
     /// v3: archivo abierto en el visor (hueco que usa la story 14), ruta en el sistema de la pestaña.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_file")]
     pub file: Option<String>,
 }
 
@@ -365,6 +372,19 @@ mod tests {
         s.window = Some(WindowState { x: -20, y: 30, w: 1280, h: 720, maximized: true, phys: false });
         save(&d, &s).unwrap();
         assert_eq!(load(&d).state, s);
+    }
+
+    #[test]
+    fn file_tolerante_a_tipos_erroneos() {
+        let j = |f: &str| format!(r#"{{"version":3,"tabs":[{{"project":"p","session":"s","file":{f}}}]}}"#);
+        let d = tempfile::tempdir().unwrap();
+        for (f, want) in [("\"/a/b.rs\"", Some("/a/b.rs")), ("5", None), ("null", None), ("{\"x\":1}", None), ("\"\"", None)] {
+            std::fs::write(state_path(d.path()), j(f)).unwrap();
+            let l = load(d.path());
+            assert_eq!(l.state.tabs.len(), 1, "{f}");
+            assert_eq!(l.state.tabs[0].file.as_deref(), want, "{f}");
+            assert!(l.bad_copy.is_none());
+        }
     }
 
     #[test]

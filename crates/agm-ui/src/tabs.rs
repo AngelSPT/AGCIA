@@ -9,6 +9,7 @@
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
 //! comando de la pestaña, `claude`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
+use crate::code_view::{CodeEvent, CodeView};
 use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
 use crate::tree_view::{TreeEvent, TreeView};
@@ -76,6 +77,10 @@ pub struct WorkspaceView {
     /// Árboles de archivos por sesión (clave única por pestaña); se crean al mostrar la pestaña y se podan al cerrarla.
     trees: HashMap<String, Entity<TreeView>>,
     tree_visible: bool,
+    /// Visores de código por sesión de pestaña (story 14): se crean al abrir un archivo o al restaurar `Tab::file`.
+    viewers: HashMap<String, Entity<CodeView>>,
+    /// Búsqueda rápida de archivos por nombre (Ctrl+P, story 14).
+    palette: Option<Palette>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
@@ -83,6 +88,23 @@ pub struct WorkspaceView {
     /// Sesiones de paneles cerrados cuyo `kill-session` sigue en vuelo: no se reutiliza su nombre hasta que acabe
     /// (QA 09 obs. 3).
     closing: Arc<Mutex<HashSet<String>>>,
+}
+
+/// Estado de la paleta Ctrl+P: consulta, ficheros candidatos (rutas relativas del árbol) y resultados.
+struct Palette {
+    session: String,
+    query: String,
+    files: Vec<String>,
+    results: Vec<usize>,
+    sel: usize,
+}
+const PALETTE_ROWS: usize = 12;
+
+impl Palette {
+    fn refilter(&mut self) {
+        self.results = agm_core::viewer::fuzzy_filter(&self.files, &self.query, PALETTE_ROWS);
+        self.sel = 0;
+    }
 }
 
 #[derive(Clone)]
@@ -125,7 +147,7 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, win, save_gen: 0, closing: Arc::new(Mutex::new(HashSet::new())) }
+        WorkspaceView { ws, views, cfg, focus_pending: true, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, closing: Arc::new(Mutex::new(HashSet::new())) }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -163,6 +185,8 @@ impl WorkspaceView {
     /// Tras el primer frame: arranca los paneles, primero los de la pestaña activa (story 10: restauración).
     pub fn go_live(&mut self, cx: &mut Context<Self>) {
         self.live = true;
+        // Carga de syntaxes/temas fuera del primer frame y del hilo de UI (NFR-1).
+        std::thread::spawn(agm_core::viewer::preload);
         self.ensure_started(cx);
         self.ensure_tree(cx);
         cx.notify();
@@ -190,13 +214,14 @@ impl WorkspaceView {
 
     /// Crea (una vez) el árbol de la pestaña activa y poda los de pestañas cerradas.
     fn ensure_tree(&mut self, cx: &mut Context<Self>) {
-        let Some(tc) = &self.cfg.tree else { return };
         // Nada antes del primer frame (architecture §5): el árbol se crea desde `go_live`.
-        if !self.live {
+        if self.cfg.tree.is_none() || !self.live {
             return;
         }
         let sessions: Vec<&str> = self.ws.tabs.iter().map(|t| t.session.as_str()).collect();
         self.trees.retain(|k, _| sessions.contains(&k.as_str()));
+        self.viewers.retain(|k, _| sessions.contains(&k.as_str()));
+        self.ensure_viewer(cx);
         if !self.tree_visible {
             return;
         }
@@ -204,13 +229,16 @@ impl WorkspaceView {
         if self.trees.contains_key(&tab.session) {
             return;
         }
+        let Some(tc) = &self.cfg.tree else { return };
         let Some(root) = (tc.root_for)(tab) else { return };
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let tree = cx.new(|cx| TreeView::new(root, pool, log, cx));
         let log = self.cfg.log.clone();
         cx.subscribe(&tree, move |this, _t, ev: &TreeEvent, cx| match ev {
-            // El visor (story 14) consumirá este evento; hasta entonces solo se registra.
-            TreeEvent::OpenFile(p) => log(format!("arbol: OpenFile {p}")),
+            TreeEvent::OpenFile(p) => {
+                log(format!("arbol: OpenFile {p}"));
+                this.open_file(p.clone(), cx);
+            }
             TreeEvent::ReturnFocus => {
                 this.focus_pending = true;
                 cx.notify();
@@ -218,6 +246,110 @@ impl WorkspaceView {
         })
         .detach();
         self.trees.insert(session, tree);
+    }
+
+    /// Crea el visor de `full` para la pestaña activa (sin tocar `Tab::file`).
+    fn make_viewer(&mut self, full: String, cx: &mut Context<Self>) {
+        let Some(tc) = &self.cfg.tree else { return };
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
+        let Some(root) = (tc.root_for)(tab) else { return };
+        let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
+        let v = cx.new(|cx| CodeView::new(full, root, pool, log, cx));
+        cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
+            CodeEvent::Close => this.close_file(cx),
+            CodeEvent::ReturnFocus => {
+                this.focus_pending = true;
+                cx.notify();
+            }
+        })
+        .detach();
+        self.viewers.insert(session, v);
+    }
+
+    /// Abre `full` en el visor de la pestaña activa y lo persiste (FR-9).
+    fn open_file(&mut self, full: String, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        if self.ws.tabs.get(a).is_none() {
+            return;
+        }
+        self.ws.tabs[a].file = Some(full.clone());
+        self.make_viewer(full, cx);
+        self.save_now();
+        cx.notify();
+    }
+
+    fn close_file(&mut self, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        let Some(t) = self.ws.tabs.get_mut(a) else { return };
+        t.file = None;
+        let s = t.session.clone();
+        self.viewers.remove(&s);
+        self.focus_pending = true;
+        self.save_now();
+        cx.notify();
+    }
+
+    /// Restaura el archivo abierto de la pestaña activa (al arrancar o al activarla).
+    fn ensure_viewer(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
+        let Some(f) = tab.file.clone().filter(|f| !f.is_empty()) else { return };
+        if !self.viewers.contains_key(&tab.session) {
+            self.make_viewer(f, cx);
+        }
+    }
+
+    fn open_palette(&mut self, cx: &mut Context<Self>) {
+        let Some(t) = self.ws.tabs.get(self.ws.active) else { return };
+        let Some(tree) = self.trees.get(&t.session) else { return };
+        let files = tree.read(cx).files();
+        let mut p = Palette { session: t.session.clone(), query: String::new(), files, results: vec![], sel: 0 };
+        p.refilter();
+        self.palette = Some(p);
+        cx.notify();
+    }
+
+    /// Teclas con la paleta abierta (se interceptan todas: nada llega al terminal).
+    fn palette_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        let Some(p) = self.palette.as_mut() else { return };
+        match ks.key.as_str() {
+            "escape" => {
+                self.palette = None;
+                self.focus_pending = true;
+            }
+            "p" if m.control && !m.alt => {
+                self.palette = None;
+                self.focus_pending = true;
+            }
+            "enter" => {
+                let pick = p.results.get(p.sel).and_then(|i| p.files.get(*i)).cloned();
+                let session = p.session.clone();
+                self.palette = None;
+                self.focus_pending = true;
+                if let (Some(rel), Some(tree)) = (pick, self.trees.get(&session).cloned()) {
+                    tree.update(cx, |t, cx| t.open_path(&rel, cx));
+                }
+            }
+            "down" => p.sel = (p.sel + 1).min(p.results.len().saturating_sub(1)),
+            "up" => p.sel = p.sel.saturating_sub(1),
+            "backspace" => {
+                p.query.pop();
+                p.refilter();
+            }
+            _ => {
+                // texto: no cuenta Ctrl sin Alt (AltGr llega como Ctrl+Alt y sí escribe)
+                match ks.key_char.as_deref() {
+                    Some(c) if !(m.control && !m.alt) && !m.platform && !c.chars().any(|x| x.is_control()) => {
+                        p.query.push_str(c);
+                        p.refilter();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        cx.stop_propagation();
+        cx.notify();
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -496,6 +628,19 @@ impl WorkspaceView {
                 }
             }
             "tree" => self.toggle_tree(cx),
+            "palette" => {
+                self.open_palette(cx);
+                if let Some(p) = self.palette.as_mut() {
+                    p.query = arg.to_string();
+                    p.refilter();
+                }
+            }
+            "palettepick" => {
+                if let Ok(k) = Keystroke::parse("enter") {
+                    self.palette_key(&KeyDownEvent { keystroke: k, is_held: false, prefer_character_input: false }, cx);
+                }
+            }
+            "closefile" => self.close_file(cx),
             "expand" | "treeopen" => {
                 let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
                 t.update(cx, |t, cx| if op == "expand" { t.toggle(arg, cx) } else { t.open(arg, cx) });
@@ -511,6 +656,10 @@ impl WorkspaceView {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.palette_key(ev, cx);
+            return;
+        }
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
         // Alt+Shift+flechas: foco entre paneles (sin Ctrl: AltGr llega como Ctrl+Alt y no debe interceptarse).
@@ -542,6 +691,12 @@ impl WorkspaceView {
             }
             ("f", true) => {
                 self.toggle_tree(cx);
+                true
+            }
+            // Ctrl+P: buscar archivo por nombre (story 14). Pisa "historial anterior" de readline/claude mientras dure
+            // la sesión de la app: es el atajo que pide la story.
+            ("p", false) if n > 0 && self.cfg.tree.is_some() => {
+                self.open_palette(cx);
                 true
             }
             ("w", true) => {
@@ -684,8 +839,9 @@ impl Render for WorkspaceView {
         }
         let body = match self.views.get(active) {
             Some(tp) => {
+                let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
-                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, cx)))
+                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, cx)))
             }
             None => div().flex_1().w_full().flex().items_center().justify_center().text_color(rgb(FG_DIM)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
         };
@@ -698,7 +854,57 @@ impl Render for WorkspaceView {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(bar)
             .child(body)
+            .when_some(self.palette.as_ref().map(palette_view), |d, v| d.child(v))
     }
+}
+
+/// Paleta Ctrl+P: caja de consulta y hasta 12 resultados; se pinta encima de todo.
+fn palette_view(p: &Palette) -> impl IntoElement {
+    let mut list = div().flex().flex_col();
+    for (k, i) in p.results.iter().enumerate() {
+        let path = p.files.get(*i).cloned().unwrap_or_default();
+        let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (d, n));
+        list = list.child(
+            div()
+                .h(px(24.))
+                .px_3()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .text_size(px(13.))
+                .when(k == p.sel, |d| d.bg(rgb(0x2a3550)))
+                .child(div().flex_none().text_color(rgb(FG)).child(name.to_string()))
+                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_color(rgb(FG_DIM)).text_size(px(11.)).child(dir.to_string())),
+        );
+    }
+    if p.results.is_empty() {
+        list = list.child(div().h(px(24.)).px_3().flex().items_center().text_size(px(12.)).text_color(rgb(FG_DIM)).child("sin coincidencias"));
+    }
+    div().absolute().top(px(44.)).left_0().right_0().flex().justify_center().child(
+        div()
+            .w(px(560.))
+            .flex()
+            .flex_col()
+            .bg(rgb(0x1b1d22))
+            .border_1()
+            .border_color(rgb(0x3a3f4b))
+            .rounded_md()
+            .shadow_lg()
+            .child(
+                div()
+                    .h(px(30.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(rgb(0x2c2f38))
+                    .text_size(px(13.))
+                    .text_color(rgb(FG))
+                    .child(if p.query.is_empty() { "buscar archivo por nombre…".to_string() } else { format!("{}▏", p.query) }),
+            )
+            .child(list),
+    )
 }
 
 /// Tamaño y posición actuales de la ventana en píxeles físicos (GPUI da lógicos con la escala de la ventana);
