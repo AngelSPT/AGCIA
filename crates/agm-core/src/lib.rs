@@ -3,6 +3,7 @@ pub mod helper_client;
 pub mod layout;
 pub mod model;
 pub mod pty;
+pub mod recover;
 pub mod session;
 pub mod state;
 pub mod term;

@@ -67,6 +67,21 @@ fn distro() -> &'static str {
     DISTRO.get().map(|s| s.as_str()).unwrap_or("Ubuntu")
 }
 
+/// Sesiones tmux que la app restauró de `state.json` en este arranque (story 11): se consumen al abrir cada panel.
+static RESTORED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// `true` (y la olvida) si la sesión venía de `state.json` en este arranque.
+fn take_restored(session: &str) -> bool {
+    let mut r = RESTORED.lock().unwrap();
+    match r.iter().position(|s| s == session) {
+        Some(i) => {
+            r.swap_remove(i);
+            true
+        }
+        None => false,
+    }
+}
+
 /// Sesiones vivas del servidor tmux del socket (nombre + carpeta). Sin servidor o sin wsl: lista vacía.
 #[cfg(windows)]
 fn list_live(socket: &str) -> Vec<agm_core::model::LiveSession> {
@@ -116,6 +131,14 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
     let mut l = agm_core::model::plan_launch(&cli, &loaded.state, &cfg, loaded.existed);
     for w in &l.warnings {
         log!("{w}");
+    }
+    if l.persist && loaded.existed {
+        // Story 11: sesiones que vienen de `state.json` (pestañas y paneles). Solo estas se recuperan con `--continue`.
+        let mut r = RESTORED.lock().unwrap();
+        for t in &l.ws.tabs {
+            r.push(t.session.clone());
+            r.extend(t.layout.iter().flat_map(|ly| ly.panes.iter().map(|p| p.session.clone())));
+        }
     }
     if !open.is_empty() && l.persist && l.ws.tabs.len() == 1 && !loaded.existed {
         l.ws.tabs.clear(); // la pestaña por defecto sobra si el usuario pide carpetas concretas
@@ -242,11 +265,16 @@ fn term_config(
     // Benchmarks y modo remoto (story 06) solo aplican a la primera pestaña que se abra.
     let first = Arc::new(Mutex::new(Some((bench, bench_n, out, tp))));
     let sock = socket.clone();
+    // Story 11: una sola consulta `list-sessions` compartida por todos los paneles restaurados (las aperturas corren
+    // en hilos propios; el resto espera a la primera). Se hace justo antes de abrir, no al arrancar.
+    let live_once: Arc<Mutex<Option<Vec<agm_core::model::LiveSession>>>> = Arc::new(Mutex::new(None));
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
         let (socket, conf) = (sock.clone(), conf.clone());
         log!("terminal: cmd={cmd} cwd={cwd:?} sesion={session}");
         let cmd_name = cmd.clone();
+        let restored = !no_tmux && take_restored(&session);
+        let (live_once, sock2) = (live_once.clone(), sock.clone());
         let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
         let open: agm_ui::Opener = Box::new(move |cols, rows, notify| {
             let api = ConptyApi::load()?;
@@ -254,7 +282,17 @@ fn term_config(
             // Con tmux, se anota la carpeta de la sesión (`@agm_cwd`): es la identidad sesión<->carpeta que usa
             // `Workspace::pick_session` (más fiable que `pane_current_path`, que cambia con un `cd`). Se hace con un
             // comando tmux encadenado: la ruta nunca entra en una línea de shell (`line` solo lleva el `cmd` del usuario).
-            let line = format!("exec {cmd}");
+            let recover = restored && {
+                let mut g = live_once.lock().unwrap();
+                let live = g.get_or_insert_with(|| list_live(&sock2));
+                agm_core::recover::needs_recovery(true, &cmd, &session, live)
+            };
+            if recover {
+                log!("recuperacion: sesion {session} inexistente en tmux; se recrea en {cwd:?} con `{cmd} --continue`");
+            } else if restored {
+                log!("recuperacion: sesion {session} viva; se reengancha");
+            }
+            let line = agm_core::recover::launch_line(&cmd, recover);
             let sh: Vec<&str> = vec!["bash", "-lc", &line];
             let argv = if no_tmux {
                 sh.iter().map(|s| s.to_string()).collect()
