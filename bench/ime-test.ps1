@@ -90,8 +90,16 @@ $n = ($expected -split ' ').Count
 
 $out = '/tmp/agm-ime-o.txt'
 & wsl.exe -d Ubuntu -- rm -f $out
-$env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
+# Aislamiento (story 16): estado Y log de prueba. La app escribe en %LOCALAPPDATA%\agm\logs\agm.log y en AGM_STATE_DIR; ambos van a una
+# carpeta temporal de prueba y el entorno real se restaura justo tras lanzar la app (wsl.exe y el resto ven el LOCALAPPDATA real).
+$TestRoot = Join-Path $env:TEMP 'agm-test-ime'
+$realLog = Join-Path $env:LOCALAPPDATA 'agm\logs\agm.log'
+$realHash = if (Test-Path $realLog) { (Get-FileHash $realLog -Algorithm SHA256).Hash } else { 'ausente' }
+$envBak = @{ S = $env:AGM_STATE_DIR; L = $env:LOCALAPPDATA }
+New-Item -ItemType Directory -Force "$TestRoot\state", "$TestRoot\la" | Out-Null
+$env:AGM_STATE_DIR = "$TestRoot\state"; $env:LOCALAPPDATA = "$TestRoot\la"
 $p = Start-Process -FilePath $Exe -ArgumentList @('--cmd', 'bash', '--no-tmux', '--cwd', '/tmp') -PassThru
+$env:AGM_STATE_DIR = $envBak.S; $env:LOCALAPPDATA = $envBak.L
 $orig = $null; $h = [IntPtr]::Zero; $tid = 0
 try {
   for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh(); $h = $p.MainWindowHandle }

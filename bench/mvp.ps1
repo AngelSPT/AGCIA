@@ -1,16 +1,18 @@
 <#
  mvp.ps1 - escenario MVP del PRD s.5 y NFR-7 (story 15) con la app REAL, sin tocar sesiones del usuario.
- Estado de prueba: bench\mvp-state.json (3 proyectos, 10 paneles `claude`: 4+3+3), socket tmux propio (-Socket, por defecto dev15m),
- AGM_STATE_DIR y LOCALAPPDATA propios (carpeta -Dir). Pasos:
+ Estado de prueba: bench\mvp-state.json (PRD s.5: 3 proyectos = 2 WSL + 1 Windows, 10 paneles `claude`: 4+3+3; la carpeta Windows
+ es <Dir>\c, que el script crea), socket tmux propio (-Socket), AGM_STATE_DIR y LOCALAPPDATA propios (carpeta -Dir). Pasos:
    1. arranque inicial (crea las 10 sesiones), 2. -Reps reaperturas: NFR-7 = ms desde CreateProcess hasta el ultimo de los 10
    "contenido visible" del log + mismos PID de panel (sesiones vivas) + state.json identico,
    3. reinicio simulado de WSL = `tmux -L <socket> kill-server` (NUNCA `wsl --shutdown`): reapertura, deben recrearse las 10 sesiones
    (log "se recrea ... --continue"), y se mide la restauracion.
  Salida: <OutDir>\agm-none-restore-<Variant>.json (+ resumen por consola; lineas FAIL y codigo de salida != 0 si algo falla).
- Uso: .\mvp.ps1 -Exe C:\...\agm-app.exe [-Reps 5] [-Socket dev15m] [-Dir C:\...\mvp] [-Variant dev15]
+ Tras recuperar se cuentan los `claude` en marcha dentro de WSL (script por stdin, `bash -s`) y el script FALLA (exit 1) si son < 10.
+ -InjectNoClaude: autoprueba del recuento; sustituye el proceso de un panel (respawn-pane -k, solo en el socket de prueba) por `sleep` y el script debe terminar en FAIL.
+ Uso: .\mvp.ps1 -Exe C:\...\agm-app.exe [-Reps 5] [-Socket dev16m] [-Dir C:\...\mvp] [-Variant dev16] [-InjectNoClaude]
 #>
-param([Parameter(Mandatory)][string]$Exe, [int]$Reps = 5, [string]$Socket = 'dev15m', [string]$Dir = 'C:\Users\angel\dev\agm-dev15\mvp',
-      [string]$Variant = 'dev15', [string]$OutDir = "$PSScriptRoot\results", [switch]$NoCleanup)   # -NoCleanup deja el estado y las 10 sesiones vivas (startup.ps1/ram.ps1 con ese estado)
+param([Parameter(Mandatory)][string]$Exe, [int]$Reps = 5, [string]$Socket = 'mvpm', [string]$Dir = 'C:\Users\angel\dev\agm-mvp',
+      [string]$Variant = 'local', [string]$OutDir = "$PSScriptRoot\results", [switch]$NoCleanup, [switch]$InjectNoClaude)   # -NoCleanup deja el estado y las 10 sesiones vivas (startup.ps1/ram.ps1 con ese estado)
 . "$PSScriptRoot\common.ps1"
 if (-not $PSBoundParameters.ContainsKey('OutDir')) { $OutDir = Join-Path $PSScriptRoot 'results' }   # $PSScriptRoot puede estar vacio en el valor por defecto del param
 $ErrorActionPreference = 'Continue'
@@ -18,9 +20,22 @@ $fails = 0
 function Fail($m) { $script:fails++; Write-Host "FAIL: $m" }
 $log = "$Dir\la\agm\logs\agm.log"
 function Wsl($c) { (& wsl.exe -d Ubuntu -- bash -c $c) -join "`n" }
+# Script multilinea por stdin (`bash -s`): evita que wsl.exe/bash -c mutilen `$(...)` y comillas. El `#` final absorbe el CR que
+# PowerShell 5.1 anade al canalizar a un ejecutable nativo.
+function WslS([string]$script) { (($script -replace "`r", '') + "`n#" | & wsl.exe -d Ubuntu -- bash -s) -join "`n" }
+# N. de paneles del socket con un `claude` hijo del shell del panel (o el propio proceso del panel).
+function CountClaude { [int](WslS @"
+n=0
+for p in `$(tmux -L $Socket list-panes -a -F '#{pane_pid}'); do
+  if pgrep -P "`$p" -f claude >/dev/null || [ "`$(cat /proc/`$p/comm)" = claude ]; then n=`$((n+1)); fi
+done
+echo `$n
+"@) }
 function Pids { ((Wsl "tmux -L $Socket list-panes -a -F '#{session_name}=#{pane_pid}' 2>/dev/null") -split "`n" | Where-Object { $_ } | Sort-Object) -join ' ' }
-function Prep { Remove-Item "$Dir\la" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$Dir\la" | Out-Null
-  [IO.File]::WriteAllText("$Dir\state.json", (Get-Content "$PSScriptRoot\mvp-state.json" -Raw).Replace('@SOCK@', $Socket).TrimStart([char]0xFEFF), (New-Object Text.UTF8Encoding $false)) }
+function Prep { Remove-Item "$Dir\la" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$Dir\la", "$Dir\c" | Out-Null
+  $winC = "$Dir\c"; $wslC = '/mnt/' + $winC.Substring(0, 1).ToLower() + $winC.Substring(2).Replace('\', '/')   # C:\x\c -> /mnt/c/x/c (S19)
+  $st = (Get-Content "$PSScriptRoot\mvp-state.json" -Raw).Replace('@SOCK@', $Socket).Replace('@WINC_JSON@', $winC.Replace('\', '\\')).Replace('@WSLC@', $wslC)
+  [IO.File]::WriteAllText("$Dir\state.json", $st.TrimStart([char]0xFEFF), (New-Object Text.UTF8Encoding $false)) }
 function Run-App([int]$wait = 30) {
   $env:AGM_STATE_DIR = $Dir; $env:LOCALAPPDATA = "$Dir\la"; New-Item -ItemType Directory -Force "$Dir\la" | Out-Null
   Remove-Item $log -ErrorAction SilentlyContinue
@@ -70,11 +85,16 @@ try {
   Write-Host ("tras kill-server: visibles={0} nfr7_ms={1} recreadas_en_log={2} sesiones={3}" -f $r.visibles, $r.ms, $rec, $nn)
   if ($rec -ne 10) { Fail "recuperacion: $rec/10 paneles recreados con --continue" }
   if ($nn -ne 10) { Fail "recuperacion: $nn/10 sesiones tmux" }
-  $argsOk = [int](Wsl "for p in `$(tmux -L $Socket list-panes -a -F '#{pane_pid}'); do pgrep -P `$p -a; done | grep -c 'claude'")   # claude es hijo del bash -lc de recuperacion
-  Write-Host "paneles con claude en primer plano tras la recuperacion: $argsOk/10 (hijos del shell de recuperacion: --continue, o claude limpio si no habia conversacion previa)"
+  if ($InjectNoClaude) {   # autoprueba: un panel sin `claude` (el shell relanza claude si se mata, asi que se reemplaza el proceso del panel)
+    $pane = (Wsl "tmux -L $Socket list-panes -a -F '#{pane_id}' | head -1").Trim()
+    Write-Host "InjectNoClaude: respawn-pane -k $pane con sleep 3600"; Wsl "tmux -L $Socket respawn-pane -k -t $pane 'sleep 3600'" | Out-Null; Start-Sleep -Seconds 2
+  }
+  $argsOk = CountClaude   # claude es hijo del bash -lc de recuperacion
+  Write-Host "paneles con claude en primer plano tras la recuperacion: $argsOk/10"
+  if ($argsOk -lt 10) { Fail "recuperacion: solo $argsOk/10 paneles con claude en marcha" }
   $recMs = $r.ms
   Close-App $r.p
-  Write-Result $OutDir "agm-none-restore-$Variant.json" 'agm' 'none' 'restore-10' 'ms' $ms ("samples = NFR-7: ms CreateProcess -> ultimo de 10 'contenido visible' (3 proyectos, 10 paneles claude, sesiones vivas), n=$Reps. recuperacion tras kill-server (simula reinicio de WSL, NO wsl --shutdown): ms=$recMs, recreadas=$rec/10, sesiones=$nn.") ([ordered]@{
+  Write-Result $OutDir "agm-none-restore-$Variant.json" 'agm' 'none' 'restore-10' 'ms' $ms ("samples = NFR-7: ms CreateProcess -> ultimo de 10 'contenido visible' (3 proyectos: 2 WSL + 1 Windows, 10 paneles claude, sesiones vivas), n=$Reps. recuperacion tras kill-server (simula reinicio de WSL, NO wsl --shutdown): ms=$recMs, recreadas=$rec/10, sesiones=$nn.") ([ordered]@{
     reps = $Reps; pids_iguales = "$same/$Reps"; state_json_identico = "$stateSame/$Reps"; recovery_ms = $recMs; recovery_recreated = $rec; recovery_sessions = $nn; recovery_panes_with_claude = $argsOk; fails = $fails })
 } finally {
   if (-not $NoCleanup) { Wsl "tmux -L $Socket kill-server 2>/dev/null; rm -rf /tmp/$Socket" | Out-Null }

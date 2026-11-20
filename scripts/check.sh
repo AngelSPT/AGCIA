@@ -10,11 +10,16 @@ echo "== sync a Windows =="
 WIN=$("$HERE/sync-win.sh")
 echo "$WIN"
 
-echo "== cargo.exe build --workspace (Windows) =="
-( cd /mnt/c && "$WINCARGO" build --workspace --manifest-path "${WIN}\\Cargo.toml" 2>&1 )
+echo "== cargo.exe build --workspace --exclude agm-helper (Windows; el helper es solo Linux) =="
+( cd /mnt/c && "$WINCARGO" build --workspace --exclude agm-helper --manifest-path "${WIN}\\Cargo.toml" 2>&1 )
 
 echo "== cargo build -p agm-helper -p agm-proto (WSL) =="
 ( cd "$HERE/.." && cargo build -p agm-helper -p agm-proto )
+
+echo "== cargo test (WSL): helper, proto, tree y agm-core con los tests de helper real (--include-ignored) =="
+# Los tests que necesitan target/debug/agm-helper están #[ignore]: en `cargo test` normal salen como "ignored";
+# aquí el helper ya está compilado (paso anterior) y se ejecutan de verdad.
+( cd "$HERE/.." && cargo test -p agm-helper -p agm-proto -p agm-tree && cargo test -p agm-core --lib -- --include-ignored )
 
 echo "== agm-core sin gpui =="
 n=$( cd "$HERE/.." && cargo tree -p agm-core | grep -c gpui || true )

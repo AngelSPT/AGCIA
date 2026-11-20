@@ -156,19 +156,13 @@ impl<W: Write> Drop for HelperClient<W> {
 pub(crate) mod tests {
     use super::*;
 
-    /// Ruta del helper de depuración. Si no está compilado el test se SALTA de forma visible (aviso en stderr) y
-    /// con `AGM_REQUIRE_HELPER=1` (CI/cierre) falla en lugar de pasar en silencio.
-    pub(crate) fn helper_debug_bin() -> Option<&'static str> {
+    /// Ruta del helper de depuración. Los tests que lo usan están `#[ignore]` (salen como "ignored" en el resumen de
+    /// `cargo test`, nunca como `ok` sin ejecutarse) y se ejecutan con `--include-ignored` (scripts/check.sh) tras
+    /// `cargo build -p agm-helper`; si el binario falta, el test FALLA en lugar de pasar en silencio.
+    pub(crate) fn helper_debug_bin() -> &'static str {
         let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
-        if std::path::Path::new(bin).exists() {
-            return Some(bin);
-        }
-        let why = "SALTADO: falta target/debug/agm-helper (cargo build -p agm-helper)";
-        if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
-            panic!("{why}");
-        }
-        eprintln!("\n*** {why} ***");
-        None
+        assert!(std::path::Path::new(bin).exists(), "falta target/debug/agm-helper (cargo build -p agm-helper)");
+        bin
     }
 
     fn fake_reply(proto: u32) -> Vec<u8> {
@@ -205,8 +199,9 @@ pub(crate) mod tests {
 
     /// Extremo a extremo con el binario real (si está compilado en target/debug).
     #[test]
+    #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
     fn extremo_a_extremo_con_helper_real() {
-        let Some(bin) = helper_debug_bin() else { return };
+        let bin = helper_debug_bin();
         let dir = std::env::temp_dir().join(format!("agm-e2e-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::write(dir.join("a/f.txt"), "x").unwrap();

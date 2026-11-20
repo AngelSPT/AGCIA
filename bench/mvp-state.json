@@ -118,8 +118,8 @@
     },
     {
       "project": "c",
-      "cwd": "/tmp/@SOCK@/c",
-      "origin": "/tmp/@SOCK@/c",
+      "cwd": "@WSLC@",
+      "origin": "@WINC_JSON@",
       "session": "@SOCK@-c-2",
       "cmd": "claude",
       "layout": {

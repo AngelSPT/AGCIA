@@ -302,8 +302,9 @@ mod tests {
 
     /// Lectura de una carpeta WSL por el pool con el helper real (si está compilado en target/debug).
     #[test]
+    #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
     fn load_wsl_por_helper_real() {
-        let Some(bin) = crate::helper_client::tests::helper_debug_bin() else { return };
+        let bin = crate::helper_client::tests::helper_debug_bin();
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("f.rs");
         std::fs::write(&p, "fn main() {}\n".repeat(200_000)).unwrap(); // ~2,6 MB

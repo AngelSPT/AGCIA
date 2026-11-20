@@ -82,11 +82,23 @@ function Catv([string]$what, [scriptblock]$inject) {
 }
 
 # --- arranque
-wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null
+wsl.exe -d Ubuntu -- bash -c "tmux -L $Socket kill-server 2>/dev/null; true"
+# compat.ps1 conduce la app por --remote-file: exige el build `cargo.exe build --release -p agm-app --features test-hooks`.
+$exeBytes = [IO.File]::ReadAllBytes($Exe)
+if ([Text.Encoding]::GetEncoding(28591).GetString($exeBytes).IndexOf('AGM_TEST_SCRIPT') -lt 0) { "FAIL: $Exe no contiene los ganchos de test (compilar con --features test-hooks)"; exit 1 }
+$exeBytes = $null
 $a = @('--cmd', 'bash', '--cwd', '/tmp', '--remote-file', $cf, '--socket', $Socket, '--session', "$Socket-0")
 if (-not $Tmux) { $a += '--no-tmux' }
-$env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
+# Aislamiento (story 16): estado Y log de prueba. La app escribe en %LOCALAPPDATA%\agm\logs\agm.log y en AGM_STATE_DIR; ambos van a una
+# carpeta temporal de prueba y el entorno real se restaura justo tras lanzar la app (wsl.exe y el resto ven el LOCALAPPDATA real).
+$TestRoot = Join-Path $env:TEMP 'agm-test-compat'
+$realLog = Join-Path $env:LOCALAPPDATA 'agm\logs\agm.log'
+$realHash = if (Test-Path $realLog) { (Get-FileHash $realLog -Algorithm SHA256).Hash } else { 'ausente' }
+$envBak = @{ S = $env:AGM_STATE_DIR; L = $env:LOCALAPPDATA }
+New-Item -ItemType Directory -Force "$TestRoot\state", "$TestRoot\la" | Out-Null
+$env:AGM_STATE_DIR = "$TestRoot\state"; $env:LOCALAPPDATA = "$TestRoot\la"
 $p = Start-Process $Exe -ArgumentList $a -PassThru
+$env:AGM_STATE_DIR = $envBak.S; $env:LOCALAPPDATA = $envBak.L
 $Error.Clear()
 try {
   $script:hwnd = [IntPtr]::Zero
@@ -234,9 +246,11 @@ try {
   $script:fails++; "FAIL [$tag] excepcion: $($_.Exception.Message)"
 } finally {
   if ($p -and -not $p.HasExited) { Send 'quit'; Pause 1500; if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
-  wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null
+  wsl.exe -d Ubuntu -- bash -c "tmux -L $Socket kill-server 2>/dev/null; true"
 }
 # Errores no terminales (p. ej. un Check mal invocado) cuentan como FAIL: nunca "0 fallos" con excepciones impresas.
 foreach ($e in $Error) { $script:fails++; "FAIL [$tag] error: $($e.Exception.Message)" }
+$realHashAfter = if (Test-Path $realLog) { (Get-FileHash $realLog -Algorithm SHA256).Hash } else { 'ausente' }
+if ($realHashAfter -ne $realHash) { $script:fails++; "FAIL [$tag] el log real $realLog cambio durante la prueba (antes $realHash, despues $realHashAfter; si la app real estaba abierta, no es de este script)" } else { "PASS [$tag] log real intacto (SHA256 $realHash)" }
 "RESUMEN [$tag]: $script:fails fallos"
 exit $script:fails
