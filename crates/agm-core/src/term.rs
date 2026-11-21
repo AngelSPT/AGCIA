@@ -24,20 +24,29 @@ impl Dimensions for TSize {
     }
 }
 
-/// Colores por defecto del terminal (consola de Windows). Los usa la UI para pintar y el core para responder a OSC 4/10/11.
+/// Colores del terminal: salen del tema (`theme.terminal`, story 23/NFR-9); la UI los usa para pintar y el core para
+/// responder a OSC 4/10/11.
 pub type Rgb3 = (u8, u8, u8);
-pub const DEF_FG: Rgb3 = (0xcc, 0xcc, 0xcc);
-pub const DEF_BG: Rgb3 = (0x0c, 0x0c, 0x0c);
-pub const ANSI: [Rgb3; 16] = [
-    (0x0c, 0x0c, 0x0c), (0xc5, 0x0f, 0x1f), (0x13, 0xa1, 0x0e), (0xc1, 0x9c, 0x00),
-    (0x00, 0x37, 0xda), (0x88, 0x17, 0x98), (0x3a, 0x96, 0xdd), (0xcc, 0xcc, 0xcc),
-    (0x76, 0x76, 0x76), (0xe7, 0x48, 0x56), (0x16, 0xc6, 0x0c), (0xf9, 0xf1, 0xa5),
-    (0x3b, 0x78, 0xff), (0xb4, 0x00, 0x9e), (0x61, 0xd6, 0xd6), (0xf2, 0xf2, 0xf2),
-];
+/// `0xRRGGBB` -> `(r, g, b)`.
+pub const fn rgb3(c: u32) -> Rgb3 {
+    ((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+/// Primer plano por defecto del terminal.
+pub fn def_fg() -> Rgb3 {
+    rgb3(agm_theme::dark().terminal.fg)
+}
+/// Fondo por defecto del terminal.
+pub fn def_bg() -> Rgb3 {
+    rgb3(agm_theme::dark().terminal.bg)
+}
+/// Color ANSI `i` (0..=15) del tema.
+pub fn ansi(i: usize) -> Rgb3 {
+    rgb3(agm_theme::dark().terminal.ansi[i])
+}
 /// Color de la paleta indexada de 256 (16 ANSI + cubo 6x6x6 + grises).
 pub fn indexed(i: usize) -> Rgb3 {
     if i < 16 {
-        ANSI[i]
+        ansi(i)
     } else if i < 232 {
         let n = i - 16;
         let f = |v: usize| if v == 0 { 0 } else { (55 + v * 40) as u8 };
@@ -115,8 +124,8 @@ impl TermState {
                         Some(c) => (c.r, c.g, c.b),
                         None => match i {
                             0..=255 => indexed(i),
-                            257 => DEF_BG,
-                            _ => DEF_FG,
+                            257 => def_bg(),
+                            _ => def_fg(),
                         },
                     };
                     f(Rgb { r, g, b })
@@ -239,9 +248,12 @@ mod tests {
         s.set_cell_px(9, 20);
         s.advance(b"\x1b]11;?\x07\x1b]10;?\x1b\\\x1b]4;1;?\x07\x1b[14t\x1b[18t");
         let t = sent(&r);
-        assert!(t.contains("\x1b]11;rgb:0c0c/0c0c/0c0c\x07"), "OSC 11: {t:?}");
-        assert!(t.contains("\x1b]10;rgb:cccc/cccc/cccc\x1b\\"), "OSC 10: {t:?}");
-        assert!(t.contains("\x1b]4;1;rgb:c5c5/0f0f/1f1f\x07"), "OSC 4: {t:?}");
+        // Story 23: las respuestas salen del tema (`theme.terminal`), no de una paleta propia del core.
+        let th = agm_theme::dark().terminal;
+        let hex = |c: u32| format!("rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}", (c >> 16) & 255, (c >> 8) & 255, c & 255);
+        assert!(t.contains(&format!("\x1b]11;{}\x07", hex(th.bg))), "OSC 11: {t:?}");
+        assert!(t.contains(&format!("\x1b]10;{}\x1b\\", hex(th.fg))), "OSC 10: {t:?}");
+        assert!(t.contains(&format!("\x1b]4;1;{}\x07", hex(th.ansi[1]))), "OSC 4: {t:?}");
         assert!(t.contains("\x1b[4;100;360t"), "CSI 14 t: {t:?}");
         assert!(t.contains("\x1b[8;5;40t"), "CSI 18 t: {t:?}");
     }

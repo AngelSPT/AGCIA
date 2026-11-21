@@ -69,7 +69,9 @@ fn print_info(text: &str) {
         use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
-    print!("{text}");
+    // Sin `print!`: con la salida cerrada (tubería rota, os error 232) haría panic. Aquí el error se ignora (QA 17 obs. 1).
+    use std::io::Write;
+    let _ = std::io::stdout().write_all(text.as_bytes());
 }
 
 /// Opciones de `--bench throughput` y del modo remoto.

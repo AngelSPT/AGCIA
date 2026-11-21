@@ -32,7 +32,7 @@ pub fn init() {
         }
         Some(p)
     });
-    log!("--- agm {} ---", env!("CARGO_PKG_VERSION"));
+    log!("--- AGCIA {} ---", env!("CARGO_PKG_VERSION"));
 }
 
 pub fn write(line: std::fmt::Arguments) {

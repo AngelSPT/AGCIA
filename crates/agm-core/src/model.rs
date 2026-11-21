@@ -5,7 +5,10 @@ use crate::layout::Layout;
 use crate::state::{Config, LayoutState, State, TabState, WindowState, SCHEMA_VERSION};
 
 /// Nombre de proyecto/sesión por defecto cuando no hay carpeta (cwd vacío = home de WSL): compatible con la story 05/07.
-pub const DEFAULT_PROJECT: &str = "agm";
+/// Nombre VISIBLE de la pestaña cuando la carpeta no da ninguno (raíz o vacía): el del programa (story 23).
+pub const DEFAULT_PROJECT: &str = "AGCIA";
+/// Nombre INTERNO equivalente para sesiones de tmux (`agm-0`): no se renombra (S30, compatibilidad con `state.json`).
+const DEFAULT_SLUG: &str = "agm";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tab {
@@ -83,7 +86,7 @@ fn norm_linux(p: &str) -> String {
     format!("/{}", parts.join("/"))
 }
 
-/// Nombre de proyecto para mostrar: el último componente REAL de la ruta (con tildes, espacios…). Vacío = `agm`.
+/// Nombre de proyecto para mostrar: el último componente REAL de la ruta (con tildes, espacios…). Vacío = `AGCIA` (nombre visible).
 pub fn project_name(cwd: &str) -> String {
     let last = cwd.rsplit('/').find(|c| !c.is_empty()).unwrap_or("");
     if last.is_empty() { DEFAULT_PROJECT.into() } else { last.to_string() }
@@ -105,6 +108,9 @@ fn translit(c: char) -> Option<&'static str> {
 /// empiece por `agf` se prefija con `p_` para no confundirse jamás con las sesiones de agf. Es con pérdida
 /// (`acción`/`accion`/`accio_n` coinciden): la identidad real sesión<->carpeta la decide `pick_session`.
 pub fn session_slug(project: &str) -> String {
+    if project == DEFAULT_PROJECT {
+        return DEFAULT_SLUG.into();
+    }
     let mut n = String::new();
     for c in project.chars() {
         if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
@@ -116,7 +122,7 @@ pub fn session_slug(project: &str) -> String {
         }
     }
     if n.is_empty() {
-        n = DEFAULT_PROJECT.into();
+        n = DEFAULT_SLUG.into();
     }
     if n.to_ascii_lowercase().starts_with("agf") {
         n = format!("p_{n}");
@@ -424,8 +430,10 @@ mod tests {
     fn nombres_de_proyecto_y_sesion() {
         assert_eq!(project_name("/home/u/mi.proyecto:v2"), "mi.proyecto:v2");
         assert_eq!(project_name("/home/u/ñandú"), "ñandú");
-        assert_eq!(project_name(""), "agm");
-        assert_eq!(project_name("/"), "agm");
+        assert_eq!(project_name(""), "AGCIA");
+        assert_eq!(project_name("/"), "AGCIA");
+        // lo visible es AGCIA, pero la sesión de tmux sigue siendo `agm-N` (S30)
+        assert_eq!(session_slug(&project_name("/")), "agm");
         assert_eq!(session_slug("mi.proyecto:v2"), "mi_proyecto_v2");
         assert_eq!(session_slug("ñandú"), "nandu");
         assert_eq!(session_slug("Acción Ñu"), "Accion_Nu");
