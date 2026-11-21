@@ -51,7 +51,7 @@ Permiso: claude → hook agm-hook → hook.sock → helper → HookEvent (stdio)
 | `0x0B WriteFile` | C→H | `u32 LE hlen \| JSON {path, expect_sha256?, create, eol_agnostic:true} \| bytes` | `0x8B WriteOk` JSON `{size, sha256}` o `0x8F Error` (`code: conflict\|perm\|io`) |
 | `0x0C GitStatus` | C→H | JSON `{root}` | `0x8C GitInfo` JSON `{branch, ahead, behind, staged, modified, untracked, files:[{p,x,y}]≤2000}` o `0x8F` (no es repo = `code:"norepo"`) |
 | `0x0D AgentsList` | C→H | vacío | `0x8D AgentsData` = stdout crudo de `claude agents --json` (lo interpreta el adaptador del core) o `0x8F` |
-`HelloOk.features` añade `"hooks","write_file","git","agents"`; la app solo emite una trama si la feature figura (helper antiguo = degradación con aviso, nunca bloqueo). Regla §5 sin cambios, salvo: todo proceso que lance el helper (`git`, `claude`) usa `exec` directo (nunca shell), con timeout y `GIT_OPTIONAL_LOCKS=0`.
+`HelloOk.features` añade `"hooks","write_file","git","agents"` (y `"hooks_busy"` cuando otro helper ya es el receptor del socket de hooks, story 26: la app distingue «otro receptor» de «helper antiguo»); la app solo emite una trama si la feature figura (helper antiguo = degradación con aviso, nunca bloqueo). Regla §5 sin cambios, salvo: todo proceso que lance el helper (`git`, `claude`) usa `exec` directo (nunca shell), con timeout y `GIT_OPTIONAL_LOCKS=0`.
 - **core↔UI:** `Command` (UI→core) y `Event` (core→UI) por canales tipados; el core nunca llama a GPUI. Así los tests del core no abren ventana.
 
 ## 5. Decisiones de riesgo (criterios verificables para las stories)
