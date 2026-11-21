@@ -32,8 +32,8 @@
 | 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | completada | 879f308; QA aprobada a la 1.ª (docs/qa/19.md, 678f556) con teclado/ratón reales. DECISIÓN PENDIENTE DEL USUARIO: × y Ctrl+Shift+W matan claude sin confirmar (QA recomienda confirmar si hay proceso distinto del shell en primer plano, o 'cerrar sin matar'); ¿retirar Ctrl+Shift+K? |
 | 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | completada | 7e2d478 + 005dc33; QA aprobada a la 1.ª con D1 menor (docs/qa/20.md) corregido en 005dc33 (clic fuera cierra la paleta, foco previo; gate19/20 actualizados, click 13/13 con ratón real). S41 en architecture |
 | 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | completada | 42de7c6 + efd1a21; QA aprobada a la 1.ª con D1/D2 (docs/qa/21.md) corregidos: detector ampliado (130 literales, 120 pendientes para la 23), excepciones por línea, matriz UX de pares, tokens! macro. Selección terminal #3D3028→#322721 y ANSI 8 #6E6E6E→#737373 por contraste |
-| 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | en-progreso | 2e0fd1c; QA 1 APROBADA (docs/qa/22.md, c7cbddf): A10 reproducida (Nerd−Cascadia −0,00 ms; NFR-1 +3,5 ms; RAM +5,2 MB). NFR-2 ~11,5 ms también con el binario de la 15 hoy → deriva del host, Marginal; holgura <10 queda para FR-19. D1 JSON de la puerta sin commitear; D2 THIRD-PARTY-LICENSES. Decisión orquestador (S45): ligaduras OFF con variante NL oficial; alto de celda del terminal según UX (18 px). Fix en curso |
-| 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
+| 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | completada | 2e0fd1c + 86561e0; QA 1 APROBADA (docs/qa/22.md, c7cbddf). Fix S45: variante NL sin ligaduras, celda 18 px (141×42), THIRD-PARTY-LICENSES + `agcia --licenses` (D2), JSON de la puerta versionados (D1). Re-pasada A10: Δ app p50 NL−Cascadia +0,02 ms, NFR-1 +5,1 ms, RAM +5,0 MB. NFR-2 ~11,5 ms = deriva del host (Marginal) |
+| 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | en-progreso | v1-02 |
 | 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
@@ -95,6 +95,6 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-20
-- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta aprobada (S43). Completadas 17–21, 26, 27, 28. 22 aprobada por QA, fix en curso (S45: sin ligaduras, celda 18 px, licencias, JSON). 33 (editor core) en curso. WIP de ambos Dev sin commitear en el árbol.
-- Siguiente paso: cerrar fix 22 → 23 (marco, 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar, revisar selección) → 24 → 25; QA 33 al terminar. Antes de la 29 (que incluye driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Fecha: 2026-11-21
+- Resumen: 2026-11-21: fix 22 commiteado (86561e0) → 22 completada. 23 en Dev; QA 33 ronda 1 relanzada (la sesión anterior se cortó).
+- Siguiente paso: 23 (marco, 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar, revisar selección) → 24 → 25; QA 33 al terminar. Antes de la 29 (que incluye driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
