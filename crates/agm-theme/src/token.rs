@@ -1,52 +1,40 @@
 use crate::Theme;
 
-/// Cada color con significado del tema. El `match` de `Theme::get`/`role` es exhaustivo: añadir un
-/// token obliga a decidir su papel y, por NFR-8, a declararle un par de contraste (o su exención).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Token {
-    BgBase,
-    BgSurface,
-    BgRaised,
-    BgOverlay,
-    FgPrimary,
-    FgSecondary,
-    FgMuted,
-    BorderSubtle,
-    BorderDefault,
-    BorderStrong,
-    AccentBase,
-    AccentHover,
-    AccentOnAccent,
-    AccentText,
-    Focus,
-    Selection,
-    StatusOkFg,
-    StatusOkTint,
-    StatusWarnFg,
-    StatusWarnTint,
-    StatusErrorFg,
-    StatusErrorTint,
-    StatusInfoFg,
-    StatusInfoTint,
-    StatusWorkingFg,
-    StatusWorkingTint,
-    StatusWaitingFg,
-    StatusWaitingTint,
-    TerminalFg,
-    TerminalBg,
-    TerminalCursor,
-    TerminalSelection,
-    /// ANSI 0..=15.
-    Ansi(u8),
-    SyntaxComment,
-    SyntaxKeyword,
-    SyntaxString,
-    SyntaxNumber,
-    SyntaxFunction,
-    SyntaxType,
-    SyntaxConstant,
-    SyntaxPunct,
-    Scrollbar,
+/// Declara `Token` y `Token::all()` desde UNA sola lista de variantes: imposible olvidar un token en `all()`.
+/// `Ansi(u8)` (0..=15) se añade aparte.
+macro_rules! tokens {
+    (before_ansi: [$($a:ident),* $(,)?], after_ansi: [$($z:ident),* $(,)?]) => {
+        /// Cada color con significado del tema. El `match` de `Theme::get`/`role` es exhaustivo: añadir un
+        /// token obliga a decidir su papel y, por NFR-8, a declararle un par de contraste (o su exención).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Token {
+            $($a,)*
+            /// ANSI 0..=15.
+            Ansi(u8),
+            $($z,)*
+        }
+
+        impl Token {
+            /// Todos los tokens, en orden estable (generado con el `enum`: no puede quedar uno fuera).
+            pub fn all() -> Vec<Token> {
+                let mut v = vec![$(Token::$a),*];
+                v.extend((0..16).map(Token::Ansi));
+                v.extend([$(Token::$z),*]);
+                v
+            }
+        }
+    };
+}
+
+tokens! {
+    before_ansi: [
+        BgBase, BgSurface, BgRaised, BgOverlay, FgPrimary, FgSecondary, FgMuted, BorderSubtle, BorderDefault, BorderStrong,
+        AccentBase, AccentHover, AccentOnAccent, AccentText, Focus, Selection, StatusOkFg, StatusOkTint, StatusWarnFg, StatusWarnTint,
+        StatusErrorFg, StatusErrorTint, StatusInfoFg, StatusInfoTint, StatusWorkingFg, StatusWorkingTint, StatusWaitingFg, StatusWaitingTint, TerminalFg, TerminalBg, TerminalCursor, TerminalSelection
+    ],
+    after_ansi: [
+        SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant, SyntaxPunct, Scrollbar
+    ]
 }
 
 /// Papel de un token en NFR-8.
@@ -61,24 +49,6 @@ pub enum Role {
 }
 
 impl Token {
-    /// Todos los tokens, en orden estable.
-    pub fn all() -> Vec<Token> {
-        use Token::*;
-        let mut v = vec![
-            BgBase, BgSurface, BgRaised, BgOverlay, FgPrimary, FgSecondary, FgMuted, BorderSubtle, BorderDefault,
-            BorderStrong, AccentBase, AccentHover, AccentOnAccent, AccentText, Focus, Selection, StatusOkFg,
-            StatusOkTint, StatusWarnFg, StatusWarnTint, StatusErrorFg, StatusErrorTint, StatusInfoFg, StatusInfoTint,
-            StatusWorkingFg, StatusWorkingTint, StatusWaitingFg, StatusWaitingTint, TerminalFg, TerminalBg,
-            TerminalCursor, TerminalSelection,
-        ];
-        v.extend((0..16).map(Ansi));
-        v.extend([
-            SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant,
-            SyntaxPunct, Scrollbar,
-        ]);
-        v
-    }
-
     pub fn role(self) -> Role {
         use Token::*;
         match self {

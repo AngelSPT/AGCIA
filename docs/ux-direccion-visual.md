@@ -47,7 +47,7 @@ Nota: dentro de overlay los controles usan además texto/fondo propio (el contor
 | `accent.text` | `#D9A07A` | Solo sobre fondos oscuros (≥ 6,67). **Prohibido sobre blanco (≈ 2,3:1)** |
 | `focus` | `#D9A07A` | Anillo 1 px (panel enfocado) o 2 px interior (controles); ≥ 3:1 en todos los fondos |
 | `selection` | `#2D2520` | Fila seleccionada (acento al 14 % sobre base). `fg.primary` 12,84 · `fg.secondary` 7,25 · `fg.muted` 4,71 |
-| `selection.terminal` | `#3D3028` | Texto seleccionado en terminal/visor (acento 22 %). `fg.primary` 10,86 |
+| `selection.terminal` | `#322721` | Texto seleccionado en terminal/visor. `fg.primary` 12,39 · `fg.muted`/`syntax.comment`/`punct` 4,54 · visible sobre `bg.base` 1,30:1. *Motivo (story 21, QA obs. 3):* el `#3D3028` original (acento 22 %) dejaba muted/comment/punct a 3,98:1; mismo tono y matiz al 82 % de luminosidad cumple 4,5:1 sin perder la selección visible. |
 
 ### Estados semánticos (apagados, sin neón; `tint` = color al 12 % sobre `bg.surface`)
 | Token | `fg` | contraste fg s/base · s/surface | `tint` | fg s/tint |
@@ -63,7 +63,7 @@ Nota: dentro de overlay los controles usan además texto/fondo propio (el contor
 ### Terminal (fondo `#111111`; texto `#EDEDED` 16,13; cursor `#D9A07A` 8,33)
 | # | Hex | Contraste | # | Hex | Contraste |
 |---|---|---|---|---|---|
-| 0 negro | `#3A3A3A` | 1,66 *excepción* | 8 negro br. | `#6E6E6E` | 3,70 |
+| 0 negro | `#3A3A3A` | 1,66 *excepción* | 8 negro br. | `#737373` | 3,98 (3,06 s/selección terminal; antes `#6E6E6E`, 2,84) |
 | 1 rojo | `#E07A6E` | 6,45 | 9 rojo br. | `#EE9488` | 8,30 |
 | 2 verde | `#8DB48E` | 8,14 | 10 verde br. | `#A6C9A6` | 10,36 |
 | 3 amarillo | `#D8B45C` | 9,53 | 11 amar. br. | `#E6C77E` | 11,54 |
@@ -74,7 +74,7 @@ Nota: dentro de overlay los controles usan además texto/fondo propio (el contor
 Excepción documentada (§8.1): el «negro» ANSI (0) se usa como fondo de selección de programas y no como texto; se fija en `#3A3A3A` para que sea distinguible del fondo. El resto ≥ 3:1.
 
 ### Sintaxis (sin beige; fondo `#111111`; sin cursivas: la fuente mono no las trae)
-`comment #909090` 5,91 · `keyword #B7A3D1` 8,25 · `string #A3BE8C` 9,26 · `number #D6B27A` 9,45 · `function #8FB3D9` 8,65 · `type #8FB3B0` 8,31 · `constant #E0907F` 7,61 · `punct #909090` 5,91. Todos ≥ 4,5 también sobre `selection` (≥ 4,7) y `bg.surface`.
+`comment #909090` 5,91 · `keyword #B7A3D1` 8,25 · `string #A3BE8C` 9,26 · `number #D6B27A` 9,45 · `function #8FB3D9` 8,65 · `type #8FB3B0` 8,31 · `constant #E0907F` 7,61 · `punct #909090` 5,91. Todos ≥ 4,5 también sobre `selection` (≥ 4,7), `selection.terminal` (≥ 4,54) y `bg.surface`.
 
 ## 3. Tipografía
 Familias: `ui` = Space Grotesk (400/500/700); `mono` = JetBrainsMono Nerd Font Mono (400/700; sin 500, sin cursiva). Marca «AGCIA» siempre en mayúsculas, Space Grotesk 700. Sin mayúsculas forzadas ni espaciado de letras en la UI.
@@ -133,5 +133,5 @@ Terminal: mono 13 / 18 de celda (geometría en `theme-allow.txt`). Negrita solo 
 
 ## 7. Notas para el implementador
 - Cada color de este documento mapea 1:1 a un campo de `Theme`; los porcentajes (`tint`, scrim, sombras) se precalculan como `u32` RGB(A) en el crate.
-- `PAIRS` mínimos: todo `fg.*` sobre los 4 fondos; `accent.text`/`focus`/`status.*.fg` sobre base, surface, raised y su `tint`; `syntax.*` sobre base y `selection`; `border.strong` (componente, 3:1) sobre base/surface/raised; `fg.muted` sobre `selection` (4,71).
+- `PAIRS` mínimos: todo `fg.*` sobre los 4 fondos; `accent.text`/`focus`/`status.*.fg` sobre base, surface, raised y su `tint`; `syntax.*` sobre base y `selection`; `border.strong` (componente, 3:1) sobre base/surface/raised; `fg.muted` sobre `selection` (4,71); `fg.*`, `syntax.*` y `terminal.fg` sobre `selection.terminal` (texto 4,5:1) y ANSI 1–15 sobre `selection.terminal` (3:1). La matriz completa vive en `tests/contrast.rs` (`matriz_ux`).
 - Hoy la UI no tiene barra de estado ni diálogos propios (solo `notice` en la barra de pestañas); sus especificaciones son nuevas para las stories 23/24.

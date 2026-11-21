@@ -31,6 +31,89 @@ fn todo_token_tiene_par_declarado() {
     assert_eq!(uncovered(PAIRS), vec![], "tokens sin par en PAIRS");
 }
 
+/// Matriz fondo x texto de `docs/ux-direccion-visual.md` §7 (más los pares sobre `selection.terminal`).
+/// Cada celda debe existir en `PAIRS`: quitar una sola la hace fallar (no basta «cada token en algún par»).
+fn matriz_ux() -> Vec<(Token, Token)> {
+    use Token::*;
+    let fondos4 = [BgBase, BgSurface, BgRaised, BgOverlay];
+    let fondos3 = [BgBase, BgSurface, BgRaised];
+    let mut m = vec![];
+    // Todo `fg.*` sobre los 4 fondos y sobre ambas selecciones.
+    for fg in [FgPrimary, FgSecondary, FgMuted] {
+        m.extend(fondos4.iter().chain(&[Selection, TerminalSelection]).map(|bg| (fg, *bg)));
+    }
+    // `accent.text` y `focus` sobre los 4 fondos (accent.text además sobre selection); `accent.base` igual.
+    for fg in [AccentText, Focus, AccentBase] {
+        m.extend(fondos4.iter().map(|bg| (fg, *bg)));
+    }
+    m.push((AccentText, Selection));
+    m.push((AccentHover, BgBase));
+    m.push((AccentOnAccent, AccentBase));
+    // `status.*.fg` sobre base, surface, raised y su `tint`.
+    for (fg, tint) in [
+        (StatusOkFg, StatusOkTint), (StatusWarnFg, StatusWarnTint), (StatusErrorFg, StatusErrorTint),
+        (StatusInfoFg, StatusInfoTint), (StatusWorkingFg, StatusWorkingTint), (StatusWaitingFg, StatusWaitingTint),
+    ] {
+        m.extend(fondos3.iter().map(|bg| (fg, *bg)));
+        m.push((fg, tint));
+        m.push((FgPrimary, tint));
+    }
+    // `syntax.*` sobre base, surface, selection y selection.terminal.
+    for fg in [SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant, SyntaxPunct] {
+        m.extend([BgBase, BgSurface, Selection, TerminalSelection].iter().map(|bg| (fg, *bg)));
+    }
+    // `border.strong` (componente) sobre base/surface/raised.
+    m.extend(fondos3.iter().map(|bg| (BorderStrong, *bg)));
+    // Terminal: texto y cursor sobre su fondo; texto, cursor y ANSI 1..15 (0 es excepción) sobre la selección.
+    m.push((TerminalFg, TerminalBg));
+    m.push((TerminalCursor, TerminalBg));
+    m.push((TerminalFg, TerminalSelection));
+    for i in 1..16 {
+        m.push((Ansi(i), TerminalBg));
+        m.push((Ansi(i), TerminalSelection));
+    }
+    m
+}
+
+fn faltan_de_la_matriz(pairs: &[Pair]) -> Vec<(Token, Token)> {
+    matriz_ux().into_iter().filter(|(f, b)| !pairs.iter().any(|p| p.fg == *f && p.bg == *b)).collect()
+}
+
+#[test]
+fn la_matriz_del_ux_esta_declarada_entera() {
+    assert_eq!(faltan_de_la_matriz(PAIRS), vec![], "pares del §7 sin declarar en PAIRS");
+}
+
+#[test]
+fn quitar_una_celda_de_la_matriz_se_detecta() {
+    for (f, b) in [(Token::FgMuted, Token::BgOverlay), (Token::StatusInfoFg, Token::BgBase), (Token::SyntaxComment, Token::TerminalSelection)] {
+        let sin: Vec<Pair> = PAIRS.iter().copied().filter(|p| !(p.fg == f && p.bg == b)).collect();
+        assert_eq!(faltan_de_la_matriz(&sin), vec![(f, b)]);
+    }
+}
+
+#[test]
+fn token_all_cubre_todo_el_enum() {
+    // Un `match` exhaustivo SIN comodín: añadir una variante no compila hasta listarla aquí.
+    fn indice(t: Token) -> usize {
+        use Token::*;
+        match t {
+            BgBase => 0, BgSurface => 1, BgRaised => 2, BgOverlay => 3, FgPrimary => 4, FgSecondary => 5, FgMuted => 6,
+            BorderSubtle => 7, BorderDefault => 8, BorderStrong => 9, AccentBase => 10, AccentHover => 11,
+            AccentOnAccent => 12, AccentText => 13, Focus => 14, Selection => 15, StatusOkFg => 16, StatusOkTint => 17,
+            StatusWarnFg => 18, StatusWarnTint => 19, StatusErrorFg => 20, StatusErrorTint => 21, StatusInfoFg => 22,
+            StatusInfoTint => 23, StatusWorkingFg => 24, StatusWorkingTint => 25, StatusWaitingFg => 26,
+            StatusWaitingTint => 27, TerminalFg => 28, TerminalBg => 29, TerminalCursor => 30, TerminalSelection => 31,
+            Ansi(i) => 32 + i as usize, // 32..=47
+            SyntaxComment => 48, SyntaxKeyword => 49, SyntaxString => 50, SyntaxNumber => 51, SyntaxFunction => 52,
+            SyntaxType => 53, SyntaxConstant => 54, SyntaxPunct => 55, Scrollbar => 56,
+        }
+    }
+    let mut idx: Vec<usize> = Token::all().into_iter().map(indice).collect();
+    idx.sort_unstable();
+    assert_eq!(idx, (0..57).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
+}
+
 #[test]
 fn falla_si_se_anade_un_fg_sin_par() {
     // Token de prueba: simulamos que `SyntaxPunct` se añadió sin declarar su par.
@@ -66,7 +149,13 @@ fn excepciones_documentadas_son_las_que_dice_el_ux() {
     let r = contrast(th.terminal.ansi[0], th.terminal.bg);
     assert!((1.6..1.7).contains(&r), "ansi0/bg = {r:.2}");
     assert!(!PAIRS.iter().any(|p| p.fg == Token::Ansi(0)));
-    // Los 15 restantes cumplen ≥ 3:1 (también «negro brillante», 3,70).
+    // La selección de terminal (#322721) mantiene muted/comment/punct ≥ 4,5 y sigue visible sobre base.
+    let sel = th.terminal.selection;
+    assert!(contrast(th.fg.muted, sel) >= 4.5 && contrast(th.syntax.comment, sel) >= 4.5 && contrast(th.syntax.punct, sel) >= 4.5);
+    assert!(contrast(sel, th.bg.base) >= 1.3, "selección terminal poco visible: {:.3}", contrast(sel, th.bg.base));
+    // ANSI 8 (#737373) cumple 3:1 sobre la selección del terminal.
+    assert!(contrast(th.terminal.ansi[8], sel) >= 3.0);
+    // Los 15 restantes cumplen ≥ 3:1 (también «negro brillante», 3,98).
     for i in 1..16u8 {
         assert!(contrast(th.terminal.ansi[i as usize], th.terminal.bg) >= 3.0, "ansi {i}");
     }

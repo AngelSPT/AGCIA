@@ -71,7 +71,8 @@ pub const PAIRS: &[Pair] = &[
     p(FgMuted, BgBase, T), p(FgMuted, BgSurface, T), p(FgMuted, BgRaised, T), p(FgMuted, BgOverlay, T),
     // Texto sobre selección y sobre tints de estado.
     p(FgPrimary, Selection, T), p(FgSecondary, Selection, T), p(FgMuted, Selection, T),
-    p(FgPrimary, TerminalSelection, T),
+    p(FgPrimary, TerminalSelection, T), p(FgSecondary, TerminalSelection, T), p(FgMuted, TerminalSelection, T),
+    p(TerminalFg, TerminalSelection, T),
     p(FgPrimary, StatusOkTint, T), p(FgPrimary, StatusWarnTint, T), p(FgPrimary, StatusErrorTint, T),
     p(FgPrimary, StatusInfoTint, T), p(FgPrimary, StatusWorkingTint, T), p(FgPrimary, StatusWaitingTint, T),
     // Bordes de control (componente) sobre base, surface y raised (overlay: excepción documentada).
@@ -106,4 +107,14 @@ pub const PAIRS: &[Pair] = &[
     p(SyntaxType, BgBase, T), p(SyntaxType, BgSurface, T), p(SyntaxType, Selection, T),
     p(SyntaxConstant, BgBase, T), p(SyntaxConstant, BgSurface, T), p(SyntaxConstant, Selection, T),
     p(SyntaxPunct, BgBase, T), p(SyntaxPunct, BgSurface, T), p(SyntaxPunct, Selection, T),
+    // Sintaxis sobre el texto seleccionado del visor/terminal.
+    p(SyntaxComment, TerminalSelection, T), p(SyntaxKeyword, TerminalSelection, T), p(SyntaxString, TerminalSelection, T),
+    p(SyntaxNumber, TerminalSelection, T), p(SyntaxFunction, TerminalSelection, T), p(SyntaxType, TerminalSelection, T),
+    p(SyntaxConstant, TerminalSelection, T), p(SyntaxPunct, TerminalSelection, T),
+    // ANSI 1..15 sobre el texto seleccionado del terminal (0 es el fondo de selección de programas).
+    p(Ansi(1), TerminalSelection, C), p(Ansi(2), TerminalSelection, C), p(Ansi(3), TerminalSelection, C),
+    p(Ansi(4), TerminalSelection, C), p(Ansi(5), TerminalSelection, C), p(Ansi(6), TerminalSelection, C),
+    p(Ansi(7), TerminalSelection, C), p(Ansi(8), TerminalSelection, C), p(Ansi(9), TerminalSelection, C),
+    p(Ansi(10), TerminalSelection, C), p(Ansi(11), TerminalSelection, C), p(Ansi(12), TerminalSelection, C),
+    p(Ansi(13), TerminalSelection, C), p(Ansi(14), TerminalSelection, C), p(Ansi(15), TerminalSelection, C),
 ];

@@ -1,8 +1,13 @@
-# Excepciones de NFR-9 (`tests/no_literals.rs`). Formato: `ruta | literal | motivo` (ruta desde la raíz del
-# workspace; el literal es el texto exacto que detecta el test; vale para todas sus apariciones en el fichero).
+# Excepciones de NFR-9 (`tests/no_literals.rs`). Formato: `ruta | literal | contexto | motivo`.
+# - `ruta`: desde la raíz del workspace. `literal`: el texto exacto que detecta el test.
+# - `contexto`: fragmento de la LÍNEA donde está el literal; la excepción solo cubre las líneas que lo contienen
+#   (un `px(1.)` nuevo en otra línea del mismo fichero NO queda exceptuado).
 # Cada excepción exige motivo y la revisa QA; una entrada que ya no coincide con nada hace fallar el test.
-crates/agm-ui/src/panes.rs | px(0.) | layout flex: base/mínimo cero para que los paneles se encojan (cálculo de layout, no medida visual)
-crates/agm-ui/src/window.rs | px(1200.) | tamaño inicial de la ventana (geometría de ventana, no del tema)
-crates/agm-ui/src/window.rs | px(800.) | tamaño inicial de la ventana (geometría de ventana, no del tema)
-crates/agm-ui/src/term_view.rs | px(1.) | grosor de subrayado/tachado en la celda del terminal (geometría de celda)
-crates/agm-ui/src/term_view.rs | px(2.) | ancho del cursor en barra en la celda del terminal (geometría de celda)
+# `agm-core/src/term.rs` (paleta ANSI y DEF_FG/DEF_BG) entra en las raíces del test y NO se exceptúa: la 23 debe
+# hacer que el terminal lea `theme.terminal` (el core recibe la paleta del tema o la UI la sobrescribe).
+crates/agm-ui/src/panes.rs | px(0.) | flex_basis(px(0.)) | layout flex: base/mínimo cero para que los paneles se encojan (cálculo de layout, no medida visual)
+crates/agm-ui/src/window.rs | px(1200.) | size(px(1200.), px(800.)) | tamaño inicial de la ventana (geometría de ventana, no del tema)
+crates/agm-ui/src/window.rs | px(800.) | size(px(1200.), px(800.)) | tamaño inicial de la ventana (geometría de ventana, no del tema)
+crates/agm-ui/src/term_view.rs | px(1.) | thickness: px(1.) | grosor de subrayado/tachado en la celda del terminal (geometría de celda)
+crates/agm-ui/src/term_view.rs | px(2.) | size(px(cw), px(2.)) | grosor del cursor subrayado en la celda del terminal (geometría de celda)
+crates/agm-ui/src/term_view.rs | px(2.) | size(px(2.), px(ch)) | ancho del cursor en barra en la celda del terminal (geometría de celda)

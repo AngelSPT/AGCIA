@@ -25,10 +25,11 @@ pub static DARK: Theme = Theme {
         fg: 0xEDEDED,
         bg: 0x111111,
         cursor: 0xD9A07A,
-        selection: 0x3D3028,
+        // Antes #3D3028: dejaba fg.muted/syntax.comment/punct a 3,98:1; misma familia, 18 % más oscuro (4,54:1).
+        selection: 0x322721,
         ansi: [
             0x3A3A3A, 0xE07A6E, 0x8DB48E, 0xD8B45C, 0x7FA6CC, 0xB99BC9, 0x7FB5B0, 0xC8C8C8, // 0-7
-            0x6E6E6E, 0xEE9488, 0xA6C9A6, 0xE6C77E, 0x9BBCDB, 0xCDB4DA, 0x9CCBC6, 0xEDEDED, // 8-15
+            0x737373, 0xEE9488, 0xA6C9A6, 0xE6C77E, 0x9BBCDB, 0xCDB4DA, 0x9CCBC6, 0xEDEDED, // 8-15
         ],
     },
     syntax: Syntax {
