@@ -9,6 +9,7 @@ publish.workspace = true
 agm-proto.workspace = true
 agm-tree.workspace = true
 agm-git.workspace = true
+agm-theme.workspace = true
 alacritty_terminal.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

@@ -23,7 +23,6 @@ use gpui::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub const FONT_FAMILY: &str = "Cascadia Mono";
 pub const FONT_SIZE: f32 = 14.0;
 const PAD: f32 = 4.0;
 
@@ -179,6 +178,8 @@ pub struct TermView {
     status: Arc<Mutex<String>>,
     focus: FocusHandle,
     font: Font,
+    /// Familia con la que se creó `font` (la Nerd Font se registra tras el primer frame, ver `fonts`).
+    font_family: &'static str,
     metrics: Option<(f32, f32)>,
     /// texto en composición IME; se envía a la PTY solo al confirmarse
     preedit: String,
@@ -246,7 +247,8 @@ impl TermView {
             probe: Arc::new(Mutex::new(Probe::default())),
             status: Arc::new(Mutex::new(String::new())),
             focus,
-            font: font(FONT_FAMILY),
+            font: font(crate::fonts::terminal_family()),
+            font_family: crate::fonts::terminal_family(),
             metrics: None,
             preedit: String::new(),
             swallow_space: false,
@@ -1050,6 +1052,14 @@ fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
 
 impl Render for TermView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fam = crate::fonts::terminal_family();
+        if fam != self.font_family {
+            // La fuente del terminal cambió (Nerd Font registrada tras el primer frame): se remide y se repinta todo.
+            self.font_family = fam;
+            self.font = font(fam);
+            self.metrics = None;
+            self.cache.lock().unwrap().force_full = true;
+        }
         let (cw, ch) = *self.metrics.get_or_insert_with(|| measure(window, &self.font));
         {
             let mut l = self.layout.lock().unwrap();

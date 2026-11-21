@@ -1,5 +1,6 @@
 //! Ventana principal: fondo oscuro inmediato y marcas de arranque (story 03).
 //! Marcas con `Instant` (QPC en Windows), como en el spike.
+use crate::fonts::{self, FontConfig};
 use crate::tabs::{WorkspaceConfig, WorkspaceView};
 use gpui::*;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,6 +32,8 @@ pub struct UiOptions {
     /// Pestañas de proyecto, cada una con su terminal. La sesión de la activa se abre en un hilo DESPUÉS del
     /// primer frame (architecture §5).
     pub term: Option<WorkspaceConfig>,
+    /// Fuentes embebidas (story 22). `None` = solo las del sistema (Cascadia Mono).
+    pub fonts: Option<FontConfig>,
 }
 
 struct Shared {
@@ -39,6 +42,8 @@ struct Shared {
     done: Box<dyn Fn(Marks) + Send + Sync>,
     /// Nº de `render` de la vista raíz (diagnóstico de reposo, `on_stats`).
     renders: AtomicU64,
+    /// Fuentes pendientes de registrar tras el primer frame (se consumen una vez).
+    fonts: Mutex<Option<FontConfig>>,
 }
 
 impl Shared {
@@ -69,10 +74,28 @@ impl Render for Root {
                     *m
                 };
                 (sh.done)(m);
-                // El primer frame ya está presentado: ahora sí se crea la ConPTY (en un hilo de fondo).
-                if let Some(t) = term {
-                    t.update(_cx, |t, cx| t.go_live(cx));
-                }
+                // El primer frame ya está presentado: la Nerd Font se registra en un hilo de fondo y, solo cuando
+                // termina (éxito o fallo => Cascadia), se crea la ConPTY: la fuente queda lista antes del primer byte.
+                let fonts_cfg = sh.fonts.lock().unwrap().take();
+                let ts = _cx.text_system().clone();
+                _cx.spawn(async move |cx| {
+                    if let Some(f) = fonts_cfg {
+                        let (ts2, t0) = (ts.clone(), Instant::now());
+                        cx
+                            .background_executor()
+                            .spawn(async move {
+                                let adder = |b: Vec<std::borrow::Cow<'static, [u8]>>| ts2.add_fonts(b).map_err(|e| e.to_string());
+                                let probe = |n: &str| ts2.all_font_names().iter().any(|x| x == n);
+                                let fam = fonts::register_mono(&adder, &probe, &f.bytes, fonts::want_nerd(f.terminal_nerd), fonts::force_fail(), &*f.log);
+                                (f.log)(format!("fuentes: registro tras el primer frame en {:.1} ms (terminal: {fam})", t0.elapsed().as_secs_f64() * 1000.));
+                            })
+                            .await;
+                    }
+                    if let Some(t) = term {
+                        let _ = t.update(cx, |t, cx| t.go_live(cx));
+                    }
+                })
+                .detach();
             });
         }
         let mut root = div().size_full().bg(rgb(BG));
@@ -90,7 +113,9 @@ pub fn run(opts: UiOptions) {
         marks: Mutex::new(Marks::default()),
         done: opts.on_first_frame,
         renders: AtomicU64::new(0),
+        fonts: Mutex::new(opts.fonts.clone()),
     });
+    let fonts_cfg = opts.fonts;
     if let Some(f) = opts.on_stats {
         let sh = shared.clone();
         std::thread::spawn(move || loop {
@@ -110,6 +135,14 @@ pub fn run(opts: UiOptions) {
             None => (Bounds::centered(None, size(px(1200.), px(800.)), cx), None),
         };
         let wb = if restored.is_some_and(|r| r.maximized) { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) };
+        // Space Grotesk 400/500 ANTES del primer frame (NFR-1: presupuesto +5 ms; se anota el coste).
+        if let Some(f) = &fonts_cfg {
+            let t0 = Instant::now();
+            let ts = cx.text_system().clone();
+            let adder = |b: Vec<std::borrow::Cow<'static, [u8]>>| ts.add_fonts(b).map_err(|e| e.to_string());
+            let ok = fonts::register_ui(&adder, &f.bytes, fonts::force_fail(), &*f.log);
+            (f.log)(format!("fuentes: Space Grotesk 400/500 {} en {:.2} ms (antes del primer frame)", if ok { "registradas" } else { "NO registradas" }, t0.elapsed().as_secs_f64() * 1000.));
+        }
         let sh = shared.clone();
         cx.open_window(
             WindowOptions {

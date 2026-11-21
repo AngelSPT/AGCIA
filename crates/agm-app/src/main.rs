@@ -35,6 +35,28 @@ fn since_process_creation_ms() -> f64 {
     0.
 }
 
+/// Fuentes OFL embebidas (story 22; licencias y orígenes en `assets/fonts/NOTICE.md`).
+fn font_config() -> agm_ui::fonts::FontConfig {
+    macro_rules! ttf {
+        ($n:literal) => {
+            include_bytes!(concat!("../assets/fonts/", $n)) as &'static [u8]
+        };
+    }
+    agm_ui::fonts::FontConfig {
+        bytes: agm_ui::fonts::FontBytes {
+            ui_first: vec![ttf!("SpaceGrotesk-Regular.ttf"), ttf!("SpaceGrotesk-Medium.ttf")],
+            ui_late: vec![ttf!("SpaceGrotesk-Bold.ttf")],
+            mono: vec![ttf!("JetBrainsMonoNerdFontMono-Regular.ttf"), ttf!("JetBrainsMonoNerdFontMono-Bold.ttf")],
+        },
+        terminal_nerd: TERMINAL_NERD_FONT,
+        log: std::sync::Arc::new(|s| log!("{s}")),
+    }
+}
+
+/// Puerta de latencia A10 (architecture §8.1): `true` = la Nerd Font es la fuente del terminal. Decisión medida de la
+/// story 22 en `bench/results/` (ver `docs/compat-tui.md`). `AGM_TERM_FONT=cascadia|nerd` la anula solo para medir.
+const TERMINAL_NERD_FONT: bool = true;
+
 const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--help]\n";
 
 /// Escribe `--help`/`--version` en la consola del padre: el exe es de subsistema Windows (sin consola propia).
@@ -236,6 +258,7 @@ fn main() {
     agm_ui::run(agm_ui::UiOptions {
         term,
         title: "AGCIA".into(),
+        fonts: Some(font_config()),
         t_main,
         on_stats: if stats { Some(Box::new(|n| log!("stats renders={n}"))) } else { None },
         on_first_frame: Box::new(move |m| {
@@ -423,4 +446,48 @@ fn term_config(
 #[allow(clippy::too_many_arguments)]
 fn term_config(_: Instant, _: agm_core::model::Launch, _: Option<PathBuf>, _: bool, _: Option<String>, _: usize, _: Option<PathBuf>, _: Tp) -> agm_ui::WorkspaceConfig {
     unimplemented!("el terminal solo existe en Windows (ConPTY)")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nombres tipográficos (ID 16, o 1 si no hay) de la tabla `name` de un TTF.
+    fn families(d: &[u8]) -> Vec<String> {
+        let u16at = |o: usize| u16::from_be_bytes([d[o], d[o + 1]]) as usize;
+        let u32at = |o: usize| u32::from_be_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]) as usize;
+        assert_eq!(&d[0..4], &[0, 1, 0, 0], "no es un TTF");
+        let tag = (0..u16at(4)).map(|i| 12 + 16 * i).find(|o| &d[*o..*o + 4] == b"name").expect("tabla name");
+        let (t, n) = (u32at(tag + 8), u16at(u32at(tag + 8) + 2));
+        let so = t + u16at(t + 4);
+        let mut by_id = |want: usize| -> Vec<String> {
+            (0..n)
+                .map(|j| t + 6 + 12 * j)
+                .filter(|r| u16at(*r) == 3 && u16at(*r + 6) == want)
+                .map(|r| {
+                    let (l, o) = (u16at(r + 8), u16at(r + 10));
+                    let u: Vec<u16> = d[so + o..so + o + l].chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                    String::from_utf16_lossy(&u)
+                })
+                .collect()
+        };
+        let f16 = by_id(16);
+        if f16.is_empty() { by_id(1) } else { f16 }
+    }
+
+    #[test]
+    fn fuentes_embebidas_son_ttf_con_la_familia_que_declara_el_tema() {
+        let f = font_config().bytes;
+        let t = agm_theme::dark().fonts;
+        for b in f.ui_first.iter().chain(&f.ui_late) {
+            assert!(families(b).iter().any(|n| n == t.ui), "{:?}", families(b));
+        }
+        assert_eq!(f.mono.len(), 2);
+        for b in &f.mono {
+            assert!(families(b).iter().any(|n| n == t.mono), "{:?}", families(b));
+        }
+        // El conjunto pesa lo anotado en la story (≈ 5 MB).
+        let total: usize = f.ui_first.iter().chain(&f.ui_late).chain(&f.mono).map(|b| b.len()).sum();
+        assert!((5_000_000..6_000_000).contains(&total), "{total}");
+    }
 }

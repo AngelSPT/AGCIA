@@ -298,7 +298,7 @@ impl Render for CodeView {
             .bg(rgb(BG))
             .border_r_1()
             .border_color(rgb(0x262626))
-            .font_family(crate::term_view::FONT_FAMILY)
+            .font_family(crate::fonts::terminal_family())
             .text_size(px(13.))
             .text_color(rgb(FG))
             .track_focus(&self.focus)

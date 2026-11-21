@@ -14,7 +14,7 @@ Los escenarios automáticos inyectan teclado/ratón reales con `SendInput` y lee
 | Sincronización DEC 2026 | ✓ | alacritty retiene el frame hasta `ESC[?2026l` o su timeout; **la app repinta al vencer el timeout aunque no llegue más salida** (temporizador tras cada `Wakeup`, `after_output`). Test unitario `dec2026_retiene_y_vence_sin_mas_salida` y escenario `sync`. |
 | Teclado extendido / Kitty | ⚠ degradación documentada | ConPTY no reenvía `CSI > u` / `CSI ? u` (sondeado con `AGM_KITTY=1`: ni el modo ni la respuesta llegan), así que el protocolo Kitty es inalcanzable por la ruta (a). Se usan secuencias xterm clásicas: Shift+Enter = `ESC CR` (lo que `claude` acepta), Alt+tecla = `ESC tecla`, Ctrl+letra, F1–F12, modificadores `CSI 1;m`. tmux conserva `extended-keys on` pero la app no genera CSI-u. |
 | Redimensionado sin duplicar pantalla ni corromper scrollback | ✓ | 900×600 → 1500×900 → 1000×700 con bash y con `claude` (PNG): una sola copia del contenido; `less` mantiene la barra en la última fila tras redimensionar. |
-| UTF-8 sin cortes; emoji y ancho doble | ✓ | Test de cortes en cada byte (core); `日本語 😀 ñ AB|` alineado (PNG `wide` y `claude`). VK_PACKET: ver abajo. Limitación: los glifos Nerd Font/Powerline del prompt del usuario (zona privada) salen como cajas con *Cascadia Mono* (falta fuente de respaldo); no afecta a `claude`. |
+| UTF-8 sin cortes; emoji y ancho doble | ✓ | Test de cortes en cada byte (core); `日本語 😀 ñ AB|` alineado (PNG `wide` y `claude`). VK_PACKET: ver abajo. Los glifos Nerd Font/Powerline (zona privada) salían como cajas con *Cascadia Mono*; resuelto en la story 22 con JetBrainsMono Nerd Font Mono embebida (ver «Fuentes del terminal» abajo). |
 | Scroll del historial y selección/copiar sin romper el modo ratón | ✓ | Sin tmux: rueda y Shift+RePág/AvPág/Inicio/Fin recorren 10 000 líneas locales; selección con arrastre, doble clic (palabra), triple (línea), copia al soltar y Ctrl+Shift+C / Ctrl+Insert. Con tmux (ratón activo) la rueda entra en el copy-mode de tmux y su selección llega al portapapeles por OSC 52; **Shift+arrastre** = selección local. |
 | Cierre de panel/ventana sin cuelgues | ✓ | Cierre en ~50 ms con bash/tmux y con `claude` (QA 05: 46 ms); la sesión tmux sobrevive. |
 | Igual con y sin tmux (`allow-passthrough on`) | ✓ | Mismos escenarios con ambos modos; ver notas de DA1/DA2. |
@@ -38,3 +38,22 @@ Ver `bench/results/agm-none-throughput-*.json` (n = 5, `--bench throughput`, 100
 | `seq 1 5000000` con tmux | 177 | 9,4 ms (10,2) | 2,95 s | 2,0 |
 
 NFR-5 **Pasa** en los cuatro (≥ 60 fps y p99 < 16,7 ms). El tiempo con tmux lo fija tmux (como en el spike). Una primera pasada idéntica dio cifras equivalentes (fps 167–179, p99 ≤ 10,8 ms) mientras el otro Dev compilaba. Método: fps = paints del terminal / tiempo total; p99 = intervalo entre paints dentro de cada repetición; fin = primer paint tras ver `__DONE__` en la rejilla.
+
+## Fuentes del terminal (story 22, puerta A10)
+Terminal con **JetBrainsMono Nerd Font Mono** (Regular+Bold, embebida, OFL 1.1; `crates/agm-app/assets/fonts/NOTICE.md`), registrada en segundo plano tras el primer frame y antes de abrir la primera PTY. Fallo de registro o familia no resoluble = Cascadia Mono + aviso en el log (`AGM_FONT_FAIL=1` lo fuerza; `AGM_TERM_FONT=cascadia|nerd` fija la fuente solo para medir).
+
+- **Glifos:** prompt de prueba (Powerline `U+E0A0..E0B6`, Nerd `U+F015/F07B/F121/E62B/F418/E718/E7A8/F17A/F489`, `U+F0219`) sin cajas con la Nerd Font (`bench/results/dev22-glyphs-nerd.png`); con Cascadia salen cajas (`dev22-glyphs-cascadia.png`, misma ruta). JetBrains Mono trae ligaduras (`->`, `=>`, `!=`, `>=`) activas.
+- **Puerta de latencia** (`--bench latency`, n = 200 × 5 rondas alternadas = 1000 por variante, `--cmd bash --no-tmux`, mismo binario con `AGM_TERM_FONT`; `agm-none-latency-dev22-gate.json` y `…-dev22-{cascadia,nerd,base}-r1..r5.json`):
+
+| Variante | app p50 | app p95 | total p50 |
+|---|---|---|---|
+| Cascadia Mono | 11,47 ms | 36,5 ms | 12,03 ms |
+| JetBrainsMono Nerd Font Mono | 11,54 ms | 22,2 ms | 12,07 ms |
+| Control: binario de HEAD sin cambios | 11,56 ms | 38,3 ms | 12,07 ms |
+
+  Δ app p50 Nerd − Cascadia = **+0,07 ms** (mediana de rondas +0,02; rondas −0,69…+1,49 por ruido de host) < 0,5 ms: **pasa**. El p50 absoluto (~11,5 ms) es el marginal ya conocido de NFR-2 (HEAD sin cambios: 11,56), no lo introduce la fuente.
+- **NFR-1** (`startup.ps1`, 8 rondas × 5 arranques alternando HEAD/new = 40 por binario; `agm-none-startup-dev22-gate.json` y `…-{base,new}-r1..r8.json`): ventana p50 144,3 ms (HEAD) vs 151,2 ms (new); Δ mediana por ronda emparejada **+3,4 ms** (rondas limpias +1,9…+5,6; dos rondas contaminadas por el host dan −72/+52). Registro de Space Grotesk antes del primer frame: 0,4–0,7 ms (log); Nerd Font tras el primer frame: 6–9 ms en hilo de fondo. Δ < 10 ms y p50 ≪ 300 ms: **pasa**.
+- **RAM** (`ram.ps1`, 1 terminal, 60 s de reposo, 2 rondas alternadas): Private WS 38,9 / 38,8 MB (HEAD) → 44,0 / 44,1 MB (new) = **+5,2 MB** (< tope NFR-10 +10 MB). Binario release 14 642 688 → 20 152 320 bytes (**+5,5 MB**).
+
+**Decisión A10: la Nerd Font es la fuente del terminal** (latencia y NFR-1 dentro de la puerta). El fallback de Cascadia Mono queda activo ante cualquier fallo de registro.
+

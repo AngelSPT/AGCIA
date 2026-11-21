@@ -107,6 +107,10 @@ pub const PAIRS: &[Pair] = &[
     p(SyntaxType, BgBase, T), p(SyntaxType, BgSurface, T), p(SyntaxType, Selection, T),
     p(SyntaxConstant, BgBase, T), p(SyntaxConstant, BgSurface, T), p(SyntaxConstant, Selection, T),
     p(SyntaxPunct, BgBase, T), p(SyntaxPunct, BgSurface, T), p(SyntaxPunct, Selection, T),
+    // Tema `syntect` del visor (story 22): fondo = `terminal.bg`, texto por defecto = `terminal.fg`.
+    p(SyntaxComment, TerminalBg, T), p(SyntaxKeyword, TerminalBg, T), p(SyntaxString, TerminalBg, T),
+    p(SyntaxNumber, TerminalBg, T), p(SyntaxFunction, TerminalBg, T), p(SyntaxType, TerminalBg, T),
+    p(SyntaxConstant, TerminalBg, T), p(SyntaxPunct, TerminalBg, T),
     // Sintaxis sobre el texto seleccionado del visor/terminal.
     p(SyntaxComment, TerminalSelection, T), p(SyntaxKeyword, TerminalSelection, T), p(SyntaxString, TerminalSelection, T),
     p(SyntaxNumber, TerminalSelection, T), p(SyntaxFunction, TerminalSelection, T), p(SyntaxType, TerminalSelection, T),

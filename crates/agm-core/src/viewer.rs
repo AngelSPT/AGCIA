@@ -8,7 +8,8 @@ use crate::tree::{HelperPool, Root};
 use std::ops::Range;
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
-use syntect::highlighting::{Theme, ThemeSet};
+use std::str::FromStr;
+use syntect::highlighting::{Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings};
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 /// Tope de lectura: por encima se trunca y se avisa (un archivo de 1 MB entra entero).
@@ -102,10 +103,51 @@ static ASSETS: OnceLock<Assets> = OnceLock::new();
 fn assets() -> &'static Assets {
     ASSETS.get_or_init(|| {
         let ss = SyntaxSet::load_defaults_newlines();
-        let mut ts = ThemeSet::load_defaults();
-        let theme = ts.themes.remove("base16-ocean.dark").or_else(|| ts.themes.into_values().next()).expect("temas por defecto");
-        Assets { ss, theme }
+        Assets { ss, theme: theme_from_tokens(agm_theme::dark()) }
     })
+}
+
+fn rgb_color(c: u32) -> Color {
+    Color { r: (c >> 16) as u8, g: (c >> 8) as u8, b: c as u8, a: 0xFF }
+}
+
+/// Tema de `syntect` construido en memoria desde los tokens `syntax.*`, `terminal.{fg,bg,cursor,selection}` (story 22,
+/// FR-23); no hay `.tmTheme` en disco. Neutros + pocos matices: operadores y puntuación en el neutro `syntax.punct`;
+/// el acento (beige) solo aparece como cursor y selección, nunca como color de sintaxis. Todos los pares
+/// (color, fondo) están declarados en `agm_theme::PAIRS` y pasan ≥ 4,5:1.
+pub fn theme_from_tokens(t: &agm_theme::Theme) -> Theme {
+    let s = &t.syntax;
+    // De más general a más específico; con igual especificidad gana la regla posterior.
+    let rules: &[(&str, u32)] = &[
+        ("comment, punctuation.definition.comment", s.comment),
+        ("keyword, storage, keyword.control, storage.modifier, entity.name.tag, keyword.other, variable.language", s.keyword),
+        ("punctuation, keyword.operator, meta.brace, punctuation.separator, punctuation.terminator, punctuation.accessor", s.punct),
+        ("string, punctuation.definition.string, punctuation.definition.string.begin, punctuation.definition.string.end", s.string),
+        ("constant.numeric, constant.numeric punctuation", s.number),
+        ("constant, support.constant, constant.character.escape, constant.language", s.constant),
+        ("entity.name.function, support.function, variable.function, meta.function-call entity.name, entity.name.function.decorator, meta.annotation", s.function),
+        ("entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.trait, entity.name.namespace, entity.other.inherited-class, support.type, support.class, storage.type.numeric, storage.type.primitive, entity.other.attribute-name", s.r#type),
+    ];
+    let scopes = rules
+        .iter()
+        .map(|(sel, c)| ThemeItem {
+            scope: ScopeSelectors::from_str(sel).expect("selector de scope válido"),
+            style: StyleModifier { foreground: Some(rgb_color(*c)), background: None, font_style: None },
+        })
+        .collect();
+    Theme {
+        name: Some("agcia-dark".into()),
+        author: Some("AGCIA (tokens agm-theme)".into()),
+        settings: ThemeSettings {
+            foreground: Some(rgb_color(t.terminal.fg)),
+            background: Some(rgb_color(t.terminal.bg)),
+            caret: Some(rgb_color(t.terminal.cursor)),
+            selection: Some(rgb_color(t.terminal.selection)),
+            selection_foreground: Some(rgb_color(t.terminal.fg)),
+            ..ThemeSettings::default()
+        },
+        scopes,
+    }
 }
 
 /// Carga syntaxes y tema (idempotente, bloqueante). Se llama desde un hilo tras el primer frame.
@@ -346,6 +388,43 @@ mod tests {
         // distintos colores en una misma línea (palabra clave vs cadena)
         let cols: std::collections::HashSet<u32> = hl_all("m.rs", "let s = \"x\";\n").1[0].iter().map(|x| x.1).collect();
         assert!(cols.len() >= 2, "{cols:?}");
+    }
+
+    #[test]
+    fn tema_desde_tokens_pasa_contraste_y_solo_usa_tokens() {
+        use agm_theme::{contrast, dark};
+        let t = dark();
+        let th = theme_from_tokens(t);
+        let s = &t.syntax;
+        let hex = |c: Color| (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32;
+        assert_eq!(hex(th.settings.background.unwrap()), t.terminal.bg);
+        assert_eq!(hex(th.settings.selection.unwrap()), t.terminal.selection);
+        assert_eq!(hex(th.settings.caret.unwrap()), t.terminal.cursor);
+        let allowed = [t.terminal.fg, s.comment, s.keyword, s.string, s.number, s.function, s.r#type, s.constant, s.punct];
+        // Ningún token de sintaxis usa el acento (solo cursor/selección).
+        assert!(allowed.iter().all(|c| *c != t.accent.base));
+        let srcs = [
+            ("a.rs", "use std::collections::HashMap;\n\n/// Doc\n#[derive(Debug)]\npub struct S<'a> { x: &'a str, n: u32 }\nimpl S<'_> {\n    pub fn f(&self, y: i64) -> Option<u32> {\n        let m: HashMap<String, u32> = HashMap::new();\n        println!(\"{}\\n\", 42 + y as i32); // fin\n        if self.n > 0x10 { return None }\n        Some(1)\n    }\n}\n"),
+            ("b.py", "import os\n\n@dec\nclass A(Base):\n    def f(self, x: int = 3) -> str:\n        \"\"\"doc\"\"\"\n        return 'a' + str(x) if x is not None else True  # c\n"),
+            ("c.xml", "<?xml version=\"1.0\"?>\n<!-- c -->\n<a b=\"c\" d='1'><d>texto &amp; 5</d></a>\n"),
+        ];
+        let mut used = std::collections::BTreeSet::new();
+        for (path, src) in srcs {
+            let (_, spans) = hl_all(path, src);
+            for line in spans {
+                for (_, c) in line {
+                    assert!(allowed.contains(&c), "{path}: color {c:06x} no viene de los tokens");
+                    used.insert(c);
+                }
+            }
+        }
+        for c in &used {
+            for bg in [t.terminal.bg, t.bg.base, t.bg.surface, t.terminal.selection] {
+                assert!(contrast(*c, bg) >= 4.5, "{c:06x} sobre {bg:06x}: {:.2}", contrast(*c, bg));
+            }
+        }
+        // Neutros + matices: al menos 5 colores distintos en uso entre los tres lenguajes (incl. el texto por defecto).
+        assert!(used.len() >= 5, "{used:06x?}");
     }
 
     #[test]
