@@ -43,7 +43,7 @@
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
-| 33 | editor-core (docs/stories/33-editor-core.md) | pendiente | v1-08 |
+| 33 | editor-core (docs/stories/33-editor-core.md) | en-progreso | v1-08 |
 | 34 | editor-ui (docs/stories/34-editor-ui.md) | pendiente | v1-08 |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | pendiente | v1-09 |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
