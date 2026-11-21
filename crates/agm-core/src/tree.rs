@@ -987,7 +987,7 @@ mod tests {
             Root::Local { .. } => HelperPool::with_spawner(Box::new(|_| unreachable!())),
             Root::Wsl { .. } => {
                 let Some(bin) = helper_bin() else { return };
-                HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "test")))
+                HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")))
             }
         };
         let h = spawn_tree(root, pool, Arc::new(|| {}));
@@ -1026,7 +1026,7 @@ mod tests {
         fs::write(p.join(".git/info/exclude"), "# nada\n").unwrap();
         fs::create_dir_all(p.join("dir")).unwrap();
         fs::write(p.join("dir/f.rs"), "").unwrap();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "test")));
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
         let h = spawn_tree(Root::Wsl { distro: "X".into(), path: p.to_string_lossy().into() }, pool, Arc::new(|| {}));
         wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "dir")).expect("sin snapshot");
         std::thread::sleep(Duration::from_millis(400));
@@ -1085,7 +1085,8 @@ mod tests {
         let d = tmp();
         fs::write(d.path().join("a.rs"), "").unwrap();
         let pidf = d.path().join("..").join(format!("agm-pid-{}", std::process::id()));
-        let script = format!("echo $$ > '{}'; exec '{}' --stdio", pidf.display(), bin);
+        let xdg = tmp(); // runtime propio: no tomar el hook.sock real (S26-D1)
+        let script = format!("echo $$ > '{}'; XDG_RUNTIME_DIR='{}' AGM_NO_CLAUDE_VERSION=1 exec '{}' --stdio", pidf.display(), xdg.path().display(), bin);
         let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with("sh", &["-c", &script], "test")));
         let h = spawn_tree(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool.clone(), Arc::new(|| {}));
         wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "a.rs")).expect("sin snapshot");
@@ -1166,7 +1167,7 @@ mod tests {
         fs::write(d1.path().join("ign/x"), "").unwrap();
         fs::write(d1.path().join("$(touch pwn) `x`.rs"), "").unwrap();
         fs::write(d2.path().join("b.rs"), "").unwrap();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "test")));
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
         let mk = |d: &tempfile::TempDir| spawn_tree(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool.clone(), Arc::new(|| {}));
         let (h1, h2) = (mk(&d1), mk(&d2));
         let (v1, _, _) = collect_snapshot(&h1, false);
@@ -1193,7 +1194,7 @@ mod tests {
     #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
     fn wsl_ruta_inexistente_da_error() {
         let Some(bin) = helper_bin() else { return };
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "test")));
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
         let h = spawn_tree(Root::Wsl { distro: "X".into(), path: "/no/existe/agm".into() }, pool, Arc::new(|| {}));
         match h.rx.recv_timeout(Duration::from_secs(5)).unwrap() {
             TreeMsg::Error(m) => assert!(m.contains("inexistente") || m.contains("existe"), "{m}"),

@@ -25,7 +25,7 @@ fn main() {
         "wsl" => {
             let (distro, path) = (a[1].clone(), a[2].clone());
             let pool = match a.get(3).cloned() {
-                Some(bin) => HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with(&bin, &["--stdio"], "bench"))),
+                Some(bin) => HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "bench"))),
                 None => HelperPool::wsl(),
             };
             let d2 = distro.clone();

@@ -1,6 +1,6 @@
 //! Story 26 (R10): `install-hooks` / `uninstall-hooks` sobre el `settings.json` de Claude.
 //! Mezcla idempotente con marca `agm-managed` (en el propio comando, como comentario de shell, para no añadir claves
-//! desconocidas a la config de Claude), copia `.bak`, escritura atómica y rechazo claro de ficheros hostiles.
+//! desconocidas a la config de Claude), copia `.agm-bak`, escritura atómica y rechazo claro de ficheros hostiles.
 //! No toca los hooks del usuario ni `statusLine`; las claves conservan su orden (`preserve_order`).
 use serde_json::{json, Map, Value};
 use std::os::unix::fs::PermissionsExt;
@@ -162,7 +162,7 @@ fn unmerged(root: &Value) -> Value {
 
 fn bak_path(path: &Path) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
-    s.push(".bak");
+    s.push(".agm-bak"); // no `.bak`: no pisar una copia del propio usuario
     PathBuf::from(s)
 }
 

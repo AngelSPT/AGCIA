@@ -409,7 +409,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("f.rs");
         std::fs::write(&p, "fn main() {}\n".repeat(200_000)).unwrap(); // ~2,6 MB
-        let pool = HelperPool::with_spawner(Box::new(move |_| crate::helper_client::HelperClient::spawn_with(bin, &["--stdio"], "t")));
+        let pool = HelperPool::with_spawner(Box::new(move |_| crate::helper_client::HelperClient::spawn_isolated(bin, "t")));
         let root = Root::Wsl { distro: "x".into(), path: d.path().to_string_lossy().into_owned() };
         let l = load(&root, &p.to_string_lossy(), &pool).unwrap();
         assert!(l.truncated && l.total > MAX_BYTES && l.text.len() as u64 <= MAX_BYTES && !l.binary);

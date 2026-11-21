@@ -92,7 +92,9 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
         }
     };
     let r = if cmd == "install-hooks" {
-        let helper = helper_arg.or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())).unwrap_or_else(|| "agm-helper".into());
+        // Sin --helper: el instalado en ~/.local/bin si existe (ruta estable); si no, el ejecutable actual (p. ej. target/debug).
+        let installed = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/agm-helper")).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
+        let helper = helper_arg.or(installed).or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())).unwrap_or_else(|| "agm-helper".into());
         settings::install(&path, &helper)
     } else {
         settings::uninstall(&path)

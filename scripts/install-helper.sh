@@ -17,3 +17,5 @@ fi
 install -m 755 target/release/agm-helper "$dest.new" && mv -f "$dest.new" "$dest"
 echo "instalado: $dest"
 "$dest" --version
+echo "hooks de Claude (opcional, edita ~/.claude/settings.json con copia settings.json.agm-bak):"
+echo "  $dest install-hooks --helper $dest"

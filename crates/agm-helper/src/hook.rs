@@ -10,7 +10,7 @@
 use agm_proto::*;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -98,7 +98,7 @@ impl Receiver {
             return Start::Failed(e);
         }
         // Un único receptor por socket: flock sobre un fichero hermano (se libera si el proceso muere).
-        let lock = match std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("hook.lock")) {
+        let lock = match std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(dir.join("hook.lock")) {
             Ok(f) => f,
             Err(e) => return Start::Failed(format!("no se pudo abrir hook.lock: {e}")),
         };
@@ -156,8 +156,31 @@ impl Receiver {
 }
 
 fn ensure_dir(dir: &std::path::Path) -> Result<(), String> {
+    // Con XDG_RUNTIME_DIR el padre es del sistema (`/run/user/<uid>`); en el fallback `/tmp/agm-run-<uid>` (nombre
+    // predecible en un /tmp compartido) hay que validar el padre (S26-D2).
+    ensure_dir_with(dir, std::env::var_os("XDG_RUNTIME_DIR").is_none_or(|d| d.is_empty() || !std::path::Path::new(&d).is_absolute()), uid())
+}
+
+/// Directorio real (no symlink), del uid indicado y sin bits de grupo/otros.
+fn check_private_dir(d: &std::path::Path, my_uid: u32) -> Result<(), String> {
+    let m = std::fs::symlink_metadata(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    if !m.is_dir() || m.uid() != my_uid {
+        return Err(format!("{} no es un directorio propio (symlink, otro dueño o no es directorio)", d.display()));
+    }
+    if m.permissions().mode() & 0o077 != 0 {
+        return Err(format!("{} tiene permisos demasiado abiertos (se exige sin bits 077)", d.display()));
+    }
+    Ok(())
+}
+
+fn ensure_dir_with(dir: &std::path::Path, strict_parent: bool, my_uid: u32) -> Result<(), String> {
     if let Some(parent) = dir.parent() {
-        if !parent.exists() {
+        if strict_parent {
+            if std::fs::symlink_metadata(parent).is_err() {
+                std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            check_private_dir(parent, my_uid)?;
+        } else if !parent.exists() {
             std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
     }
@@ -167,13 +190,27 @@ fn ensure_dir(dir: &std::path::Path) -> Result<(), String> {
         }
     }
     let m = std::fs::symlink_metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    if !m.is_dir() || m.uid() != uid() {
+    if !m.is_dir() || m.uid() != my_uid {
         return Err(format!("{} no es un directorio propio", dir.display()));
     }
     if m.permissions().mode() & 0o077 != 0 {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     Ok(())
+}
+
+/// Cliente: el socket debe ser un socket (no symlink) del mismo usuario y vivir en un directorio propio; si no, no se
+/// envía nada (un tercero podría haber suplantado el receptor y recibir prompts/comandos o contestar `allow`).
+fn socket_trusted(sock: &std::path::Path, my_uid: u32) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let Ok(m) = std::fs::symlink_metadata(sock) else { return false };
+    if !m.file_type().is_socket() || m.uid() != my_uid {
+        return false;
+    }
+    match sock.parent() {
+        Some(d) => std::fs::symlink_metadata(d).is_ok_and(|dm| dm.is_dir() && dm.uid() == my_uid && dm.permissions().mode() & 0o022 == 0),
+        None => false,
+    }
 }
 
 fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
@@ -224,6 +261,9 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
 /// Cliente: `agm-helper hook <evento>`. Nunca falla hacia `claude`: cualquier problema sale 0 sin salida.
 pub fn run_client(event: &str) -> ! {
     if event.is_empty() || event.len() > 64 || !event.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        std::process::exit(0);
+    }
+    if !socket_trusted(&sock_path(), uid()) {
         std::process::exit(0);
     }
     // Connect con tope (un helper congelado no debe frenar a `claude`, R9).
@@ -420,5 +460,83 @@ mod tests {
         let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
         // el payload "\n{}" llega con evento vacío; lo relevante: nada se cayó y la secuencia sigue
         assert!(ev.event == "Stop" || ev.event.is_empty());
+    }
+
+    // ---- S26-D2 ----
+    #[test]
+    fn fallback_rechaza_padre_symlink_laxo_o_ajeno() {
+        use std::os::unix::fs::symlink;
+        let me = uid();
+        let t = tempfile::tempdir().unwrap();
+        // padre correcto (0700, propio): ok
+        let ok = t.path().join("ok");
+        std::fs::DirBuilder::new().mode(0o700).create(&ok).unwrap();
+        assert!(ensure_dir_with(&ok.join("agm"), true, me).is_ok());
+        // padre inexistente: se crea 0700
+        let nuevo = t.path().join("nuevo");
+        assert!(ensure_dir_with(&nuevo.join("agm"), true, me).is_ok());
+        assert_eq!(std::fs::metadata(&nuevo).unwrap().permissions().mode() & 0o777, 0o700);
+        // symlink a una carpeta 0777
+        let real = t.path().join("real");
+        std::fs::DirBuilder::new().mode(0o700).create(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let ln = t.path().join("ln");
+        symlink(&real, &ln).unwrap();
+        let e = ensure_dir_with(&ln.join("agm"), true, me).unwrap_err();
+        assert!(e.contains("no es un directorio propio"), "{e}");
+        assert!(!real.join("agm").exists(), "no debe crear nada a través del symlink");
+        // symlink a carpeta 0700 propia: también se rechaza (es symlink)
+        let real2 = t.path().join("real2");
+        std::fs::DirBuilder::new().mode(0o700).create(&real2).unwrap();
+        let ln2 = t.path().join("ln2");
+        symlink(&real2, &ln2).unwrap();
+        assert!(ensure_dir_with(&ln2.join("agm"), true, me).is_err());
+        // permisos laxos (0755 y 0777)
+        for m in [0o755, 0o770, 0o777] {
+            let p = t.path().join(format!("lax{m:o}"));
+            std::fs::DirBuilder::new().mode(0o700).create(&p).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(m)).unwrap();
+            let e = ensure_dir_with(&p.join("agm"), true, me).unwrap_err();
+            assert!(e.contains("permisos"), "{m:o}: {e}");
+        }
+        // dueño ajeno (simulado: otro uid esperado)
+        assert!(ensure_dir_with(&ok.join("agm2"), true, me + 1).is_err());
+        // sin modo estricto (XDG_RUNTIME_DIR) un padre 0755 sigue valiendo
+        let p = t.path().join("sistema");
+        std::fs::create_dir(&p).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(ensure_dir_with(&p.join("agm"), false, me).is_ok());
+    }
+
+    #[test]
+    fn cliente_no_confia_en_socket_ajeno_symlink_o_en_dir_abierto() {
+        use std::os::unix::fs::symlink;
+        let me = uid();
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("agm");
+        std::fs::DirBuilder::new().mode(0o700).create(&d).unwrap();
+        let sock = d.join("hook.sock");
+        let _l = UnixListener::bind(&sock).unwrap();
+        assert!(socket_trusted(&sock, me));
+        assert!(!socket_trusted(&sock, me + 1), "socket de otro uid");
+        // fichero normal en lugar de socket
+        std::fs::write(d.join("f"), "").unwrap();
+        assert!(!socket_trusted(&d.join("f"), me));
+        // symlink al socket
+        let ln = d.join("ln.sock");
+        symlink(&sock, &ln).unwrap();
+        assert!(!socket_trusted(&ln, me));
+        // directorio abierto a otros (escritura de grupo/otros)
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(!socket_trusted(&sock, me));
+        // inexistente
+        assert!(!socket_trusted(&t.path().join("nada"), me));
+    }
+
+    #[test]
+    fn hook_lock_es_0600() {
+        let (d, _r, _rx, _g) = start();
+        let m = std::fs::metadata(d.path().join("agm/hook.lock")).unwrap();
+        assert_eq!(m.permissions().mode() & 0o777, 0o600);
     }
 }

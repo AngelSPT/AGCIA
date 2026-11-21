@@ -43,6 +43,8 @@ pub struct HelperClient<W: Write> {
     /// Mensajes del helper (TreeBatch/TreeDone/FsEvent/Error); los tipos desconocidos ya están descartados.
     pub rx: Receiver<Msg>,
     child: Option<Child>,
+    /// Carpeta de runtime propia de `spawn_isolated` (se borra al soltar el cliente).
+    iso_dir: Option<std::path::PathBuf>,
 }
 
 impl<W: Write> HelperClient<W> {
@@ -75,7 +77,7 @@ impl<W: Write> HelperClient<W> {
                 }
             }
         });
-        Ok(Self { w, helper_version: ok.helper_version, features: ok.features, next_id: 1, rx, child: None })
+        Ok(Self { w, helper_version: ok.helper_version, features: ok.features, next_id: 1, rx, child: None, iso_dir: None })
     }
 
     /// Mata el proceso del helper (si lo lanzó este cliente); idempotente.
@@ -83,6 +85,9 @@ impl<W: Write> HelperClient<W> {
         if let Some(c) = self.child.as_mut() {
             let _ = c.kill();
             let _ = c.wait();
+        }
+        if let Some(d) = self.iso_dir.take() {
+            let _ = std::fs::remove_dir_all(d);
         }
     }
 
@@ -141,6 +146,24 @@ impl HelperClient<std::process::ChildStdin> {
         // `--exec`: sin shell intermedio; la cadena es fija (sin datos de usuario)
         args.extend(["--exec", "bash", "-c", WSL_HELPER_CMD]);
         Self::spawn_with("wsl.exe", &args, app)
+    }
+    /// Lanza `<bin> --stdio` AISLADO: `XDG_RUNTIME_DIR` propio (carpeta temporal) y `AGM_NO_CLAUDE_VERSION=1`, de modo que
+    /// nunca toma el `hook.sock` real del usuario. Obligatorio en tests, ejemplos y benches (S26-D1; lo vigila un test).
+    pub fn spawn_isolated(bin: &str, app: &str) -> Result<Self, HelperError> {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!("agm-iso-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        std::fs::create_dir_all(&dir)?;
+        let xdg = format!("XDG_RUNTIME_DIR={}", dir.display());
+        match Self::spawn_with("env", &[&xdg, "AGM_NO_CLAUDE_VERSION=1", bin, "--stdio"], app) {
+            Ok(mut c) => {
+                c.iso_dir = Some(dir);
+                Ok(c)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                Err(e)
+            }
+        }
     }
     /// Lanza un programa arbitrario que hable el protocolo por stdio (tests, otros transportes).
     pub fn spawn_with(program: &str, args: &[&str], app: &str) -> Result<Self, HelperError> {
@@ -221,7 +244,7 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("agm-e2e-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::write(dir.join("a/f.txt"), "x").unwrap();
-        let mut c = HelperClient::spawn_with(bin, &["--stdio"], "t").unwrap();
+        let mut c = HelperClient::spawn_isolated(bin, "t").unwrap();
         let id = c.list_tree(dir.to_str().unwrap(), true).unwrap();
         loop {
             match c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
@@ -285,5 +308,39 @@ pub(crate) mod tests {
         assert!(out.status.success());
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), crate::claude::permission_output(ev.seq, Decision::Allow, None).unwrap());
         let _ = std::fs::remove_dir_all(xdg);
+    }
+
+    /// S26-D1: ningún test/ejemplo/bench puede lanzar el helper con `--stdio` sin aislar `XDG_RUNTIME_DIR` (tomaría el
+    /// `hook.sock` real del usuario). Solo se admite `spawn_isolated`, o un `env XDG_RUNTIME_DIR=` / script con la variable.
+    #[test]
+    fn nadie_lanza_helper_stdio_sin_aislar() {
+        fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = vec![];
+        for sub in ["src", "tests", "examples", "benches"] {
+            walk(&root.join(sub), &mut files);
+        }
+        let bare = format!("[\"--{}\"]", "stdio"); // el literal partido evita que este test se detecte a sí mismo
+        let mut bad = vec![];
+        for f in &files {
+            for (i, l) in std::fs::read_to_string(f).unwrap().lines().enumerate() {
+                let t = l.trim_start();
+                if !t.starts_with("//") && (l.contains(&bare) || (l.contains("--stdio") && l.contains("exec") && !l.contains("XDG_RUNTIME_DIR") && !l.contains("env_xdg"))) {
+                    bad.push(format!("{}:{}: {}", f.display(), i + 1, l.trim()));
+                }
+            }
+        }
+        // las únicas apariciones legítimas están en `spawn_with("env", [.., "--stdio"])` (no coinciden con `bare`) y en WSL_HELPER_CMD (no es test)
+        let bad: Vec<_> = bad.into_iter().filter(|b| !b.contains("WSL_HELPER_CMD")).collect();
+        assert!(bad.is_empty(), "lanzan el helper --stdio sin XDG_RUNTIME_DIR propio (usa HelperClient::spawn_isolated):\n{}", bad.join("\n"));
     }
 }

@@ -359,7 +359,7 @@ fn instalador_cli_sobre_home_de_prueba() {
     let o = run("install-hooks", &[]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let once = std::fs::read(&st).unwrap();
-    assert!(cfg.join("settings.json.bak").exists());
+    assert!(cfg.join("settings.json.agm-bak").exists());
     let o = run("install-hooks", &[]);
     assert!(String::from_utf8_lossy(&o.stdout).contains("sin cambios"));
     assert_eq!(std::fs::read(&st).unwrap(), once);
