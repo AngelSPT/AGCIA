@@ -9,8 +9,8 @@
 use crate::helper_client::{HelperClient, HelperError};
 use agm_git::GitFail;
 use agm_proto::{GitInfo, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS, FEATURE_GIT, FEATURE_READ_FILE, FEATURE_WRITE_FILE};
-use agm_tree::{is_rules_file, walker, Filter};
-use notify::{EventKind, RecursiveMode, Watcher as _};
+use agm_tree::watch::{TreeWatcher, WatchEvent, MAX_DIRS};
+use agm_tree::{is_rules_file, walker};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ChildStdin;
@@ -509,6 +509,8 @@ pub enum TreeMsg {
     /// `since_event_ms` = desde el primer evento de cambio hasta publicar (solo en refrescos).
     Snapshot { entries: Vec<TreeEntry>, ms: f64, refresh: bool, since_event_ms: f64 },
     Error(String),
+    /// Aviso no fatal (p. ej. más de 8000 directorios: solo se vigila el primer nivel).
+    Warn(String),
 }
 
 /// Árbol en marcha. Al soltarlo se detienen el hilo, el `Watch` y el watcher en proceso.
@@ -611,56 +613,48 @@ fn pause(rx: &Receiver<Msg>, d: Duration) -> bool {
     false
 }
 
+#[allow(unused_assignments, unused_variables)] // `watcher` solo mantiene vivo el vigilante (se suelta al salir)
 fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     let root = PathBuf::from(path);
     if !root.is_dir() {
         sink.send(TreeMsg::Error(format!("carpeta inexistente: {path}")));
         return;
     }
-    let filter = Arc::new(Filter::new(&root));
-    let (f2, tx3, on_fs) = (filter.clone(), tx.clone(), sink.on_fs.clone());
-    let watcher = notify::recommended_watcher(move |r: notify::Result<notify::Event>| {
-        let Ok(ev) = r else { return };
-        // Señal para git: cualquier cambio real (no `access`) fuera de lo ignorado, o en `.git/HEAD|index`.
-        if let (Some(f), false) = (&on_fs, matches!(ev.kind, EventKind::Access(_))) {
-            let git_meta = |p: &PathBuf| p.parent().is_some_and(|d| d.file_name().is_some_and(|n| n == ".git")) && p.file_name().is_some_and(|n| n == "HEAD" || n == "index");
-            if ev.paths.iter().any(|p| git_meta(p) || !f2.is_ignored(p, p.is_dir())) {
+    // Vigilancia por directorio no ignorado (story 35): ver `agm_tree::watch`.
+    let start_watch = |sink: &Sink| -> Option<TreeWatcher> {
+        let (tx3, on_fs) = (tx.clone(), sink.on_fs.clone());
+        let on_event = Arc::new(move |e: WatchEvent| {
+            // Señal para git: cualquier cambio real (no `access`) fuera de lo ignorado, o en `.git/HEAD|index`.
+            if let Some(f) = &on_fs {
                 f();
             }
-        }
-        // Cualquier evento (también `modify`: `echo x >> .gitignore` escribe en sitio) sobre un fichero de reglas
-        // cambia qué se ve: relistado completo.
-        let rules = ev.paths.iter().any(|p| is_rules_file(p));
-        let kind = if rules {
-            f2.reset();
-            "full"
-        } else {
-            match ev.kind {
-                EventKind::Create(_) => "create",
-                EventKind::Remove(_) => "remove",
-                EventKind::Modify(notify::event::ModifyKind::Name(_)) => "rename",
-                _ => return, // modify/access: el contenido de un fichero no cambia el árbol
+            // Cualquier evento sobre un fichero de reglas cambia qué se ve (relistado completo); `modify`/`access`
+            // de un fichero no cambian el árbol.
+            let kind = if e.rules || e.kind == "full" {
+                "full"
+            } else if matches!(e.kind, "create" | "remove" | "rename") {
+                e.kind
+            } else {
+                return;
+            };
+            let paths = e.paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let _ = tx3.send(Msg::FsEvent { id: 0, event: agm_proto::FsEvent { kind: kind.into(), paths } });
+        });
+        let (wtx, wnotify) = (sink.tx.clone(), sink.notify.clone());
+        let on_warn = Arc::new(move |m: String| {
+            if wtx.send(TreeMsg::Warn(m)).is_ok() {
+                wnotify();
             }
-        };
-        let removed = kind == "remove";
-        // Filtro barato en el propio callback (veredicto cacheado por directorio): lo ignorado no llega al hilo.
-        let kept: Vec<String> = ev.paths.iter().filter(|p| rules || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))).map(|p| p.to_string_lossy().into_owned()).collect();
-        if !kept.is_empty() {
-            let _ = tx3.send(Msg::FsEvent { id: 0, event: agm_proto::FsEvent { kind: kind.into(), paths: kept } });
-        }
-    });
-    let mut watcher = match watcher {
-        Ok(w) => Some(w),
-        Err(e) => {
-            sink.send(TreeMsg::Error(format!("sin vigilancia de cambios: {e}")));
-            None
+        });
+        match TreeWatcher::start(&root, MAX_DIRS, on_event, on_warn) {
+            Ok(w) => Some(w),
+            Err(e) => {
+                sink.send(TreeMsg::Error(format!("sin vigilancia de cambios: {e}")));
+                None
+            }
         }
     };
-    if let Some(w) = watcher.as_mut() {
-        if let Err(e) = w.watch(&root, RecursiveMode::Recursive) {
-            sink.send(TreeMsg::Error(format!("sin vigilancia de cambios: {e}")));
-        }
-    }
+    let mut watcher = start_watch(sink);
     let mut last: Option<Vec<TreeEntry>> = None;
     let mut deb = Debounce::new();
     let mut first_event: Option<Instant> = None;
@@ -688,9 +682,7 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
             missing = false;
             full = true;
             last = None;
-            if let Some(w) = watcher.as_mut() {
-                let _ = w.watch(&root, RecursiveMode::Recursive);
-            }
+            watcher = start_watch(sink);
         }
         let t0 = Instant::now();
         let mut entries = last.clone().unwrap_or_default();
@@ -1010,7 +1002,7 @@ mod tests {
         loop {
             match h.rx.recv_timeout(Duration::from_secs(10)).expect("sin snapshot") {
                 TreeMsg::Snapshot { entries, ms, refresh: r, since_event_ms } if r == refresh => return (entries, ms, since_event_ms),
-                TreeMsg::Snapshot { .. } => {}
+                TreeMsg::Snapshot { .. } | TreeMsg::Warn(_) => {}
                 TreeMsg::Error(e) => panic!("{e}"),
             }
         }

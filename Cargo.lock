@@ -99,7 +99,6 @@ dependencies = [
  "alacritty_terminal",
  "encoding_rs",
  "ignore",
- "notify",
  "ropey",
  "serde",
  "serde_json",
@@ -127,7 +126,6 @@ dependencies = [
  "agm-proto",
  "agm-tree",
  "ignore",
- "notify",
  "serde_json",
  "sha2",
  "tempfile",
@@ -150,6 +148,7 @@ name = "agm-tree"
 version = "0.1.0"
 dependencies = [
  "ignore",
+ "notify",
  "tempfile",
 ]
 

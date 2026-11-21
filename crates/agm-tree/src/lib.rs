@@ -1,5 +1,7 @@
 //! Criterio único del árbol de archivos (story 13): el mismo recorrido y el mismo filtro de ignore para el
 //! helper de WSL y para el árbol de Windows en proceso, de modo que no puedan divergir.
+pub mod watch;
+
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -1,0 +1,391 @@
+//! Vigilante del árbol por directorio (story 35, §8.4): un watch NO recursivo por cada directorio que devuelve
+//! `ignore` (mismo criterio que el listado), compartido por `agm-helper::watch` (inotify) y por el árbol de Windows
+//! en proceso (ReadDirectoryChangesW). Así `node_modules`/`target` ignorados no registran ningún watch ni generan
+//! eventos (con el `notify` recursivo cada evento de una carpeta ignorada despertaba al proceso para filtrarlo).
+//!
+//! * Directorios nuevos: se añaden al vuelo (y se devuelven como `create` los ya existentes en ellos).
+//! * Cambio de `.gitignore`/`.git/info/exclude`: se reconstruye el conjunto (se quitan los directorios que pasan a
+//!   ignorarse y se añaden los que dejan de estarlo) sin reiniciar; el evento sale con `rules = true`.
+//! * Tope de directorios (`max_dirs`, 8000): por encima se pasa a modo degradado con aviso: solo se vigila la raíz
+//!   (y `.git`) y un sondeo cada 3 s compara la fecha de modificación de los directorios del primer nivel.
+use crate::{is_rules_file, walker, Filter};
+use notify::{event::ModifyKind, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+/// Tope de directorios vigilados (architecture §8.4).
+pub const MAX_DIRS: usize = 8000;
+const POLL: Duration = Duration::from_secs(3);
+
+/// Evento ya filtrado (nada ignorado). `kind`: `create|remove|rename|modify|other|full` (`full` = relistar todo, solo
+/// en modo degradado). `rules` = toca un fichero de reglas de ignore.
+#[derive(Debug, Clone)]
+pub struct WatchEvent {
+    pub kind: &'static str,
+    pub paths: Vec<PathBuf>,
+    pub rules: bool,
+}
+
+pub type OnEvent = Arc<dyn Fn(WatchEvent) + Send + Sync>;
+pub type OnWarn = Arc<dyn Fn(String) + Send + Sync>;
+
+enum Cmd {
+    New(PathBuf),
+    Forget(PathBuf),
+    Rebuild,
+}
+
+struct Inner {
+    w: Option<RecommendedWatcher>,
+    dirs: HashSet<PathBuf>,
+    degraded: bool,
+}
+
+struct Shared {
+    root: PathBuf,
+    max: usize,
+    inner: Mutex<Inner>,
+    degraded: AtomicBool,
+    stop: AtomicBool,
+    on_event: OnEvent,
+    on_warn: OnWarn,
+}
+
+pub struct TreeWatcher {
+    shared: Arc<Shared>,
+}
+
+fn kind_name(k: &EventKind) -> &'static str {
+    match k {
+        EventKind::Create(_) => "create",
+        EventKind::Modify(ModifyKind::Name(_)) => "rename",
+        EventKind::Modify(_) => "modify",
+        EventKind::Remove(_) => "remove",
+        _ => "other",
+    }
+}
+
+/// `.git/HEAD` o `.git/index` (cambian con commit, add, checkout...).
+pub fn is_git_meta(p: &Path) -> bool {
+    p.file_name().is_some_and(|n| n == "HEAD" || n == "index") && p.parent().and_then(|d| d.file_name()).is_some_and(|n| n == ".git")
+}
+
+/// Directorios que hay que vigilar: los no ignorados (hasta `max + 1` para detectar el exceso) más `.git` y
+/// `.git/info` (solo para ver `HEAD`, `index` y `info/exclude`; el resto se filtra).
+fn desired_dirs(root: &Path, max: usize) -> (Vec<PathBuf>, bool) {
+    let v: Vec<PathBuf> = walker(root, true, None).flatten().filter(|e| e.file_type().is_some_and(|t| t.is_dir())).take(max + 1).map(|e| e.into_path()).collect();
+    let over = v.len() > max;
+    (v, over)
+}
+
+fn git_dirs(root: &Path) -> impl Iterator<Item = PathBuf> {
+    [root.join(".git"), root.join(".git/info")].into_iter().filter(|d| d.is_dir())
+}
+
+impl Shared {
+    fn emit(&self, e: WatchEvent) {
+        (self.on_event)(e);
+    }
+
+    /// Ajusta el conjunto vigilado al deseado (reconstrucción tras cambiar reglas o pasar el tope).
+    fn rebuild(&self) {
+        let (all, over) = desired_dirs(&self.root, self.max);
+        let target: HashSet<PathBuf> = if over { std::iter::once(self.root.clone()).chain(git_dirs(&self.root)).collect() } else { all.into_iter().chain(git_dirs(&self.root)).collect() };
+        let mut g = self.inner.lock().unwrap();
+        let was = g.degraded;
+        g.degraded = over;
+        self.degraded.store(over, Ordering::Relaxed);
+        let Inner { w, dirs, .. } = &mut *g;
+        let Some(w) = w.as_mut() else { return };
+        let old: Vec<PathBuf> = dirs.iter().filter(|d| !target.contains(*d)).cloned().collect();
+        for d in old {
+            let _ = w.unwatch(&d);
+            dirs.remove(&d);
+        }
+        for d in target {
+            if !dirs.contains(&d) && w.watch(&d, RecursiveMode::NonRecursive).is_ok() {
+                dirs.insert(d);
+            }
+        }
+        drop(g);
+        if over && !was {
+            (self.on_warn)(format!("más de {} directorios no ignorados en {}: se vigila solo el primer nivel (sondeo cada {} s)", self.max, self.root.display(), POLL.as_secs()));
+        }
+    }
+
+    /// Registra un directorio nuevo y sus subdirectorios no ignorados; `found` = entradas ya existentes.
+    fn add_tree(&self, w: &mut RecommendedWatcher, dirs: &mut HashSet<PathBuf>, f: &Filter, dir: &Path, found: &mut Vec<PathBuf>) {
+        if f.is_ignored(dir, true) || dirs.len() > self.max || w.watch(dir, RecursiveMode::NonRecursive).is_err() {
+            return;
+        }
+        dirs.insert(dir.to_path_buf());
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let is_dir = e.file_type().is_ok_and(|t| t.is_dir()); // symlinks no se siguen
+            let p = e.path();
+            if f.is_ignored(&p, is_dir) {
+                continue;
+            }
+            found.push(p.clone());
+            if is_dir {
+                self.add_tree(w, dirs, f, &p, found);
+            }
+        }
+    }
+}
+
+impl TreeWatcher {
+    /// Arranca el vigilante de `root`. `Err` si no es un directorio o no se pudo vigilar nada.
+    pub fn start(root: &Path, max_dirs: usize, on_event: OnEvent, on_warn: OnWarn) -> Result<TreeWatcher, String> {
+        if !root.is_dir() {
+            return Err(format!("carpeta inexistente: {}", root.display()));
+        }
+        let filter = Arc::new(Filter::new(root));
+        let shared = Arc::new(Shared { root: root.to_path_buf(), max: max_dirs, inner: Mutex::new(Inner { w: None, dirs: HashSet::new(), degraded: false }), degraded: AtomicBool::new(false), stop: AtomicBool::new(false), on_event, on_warn });
+        let (tx, rx) = channel::<Cmd>();
+        let (sh, f2) = (shared.clone(), filter.clone());
+        let tx2: Sender<Cmd> = tx;
+        let w = notify::recommended_watcher(move |r: notify::Result<notify::Event>| {
+            let Ok(ev) = r else { return };
+            if matches!(ev.kind, EventKind::Access(_)) {
+                return;
+            }
+            // Cualquier evento (también `modify`) sobre un fichero de reglas se reenvía siempre: la app relista.
+            let rules = ev.paths.iter().any(|p| is_rules_file(p));
+            if rules {
+                f2.reset();
+                let _ = tx2.send(Cmd::Rebuild);
+            }
+            let removed = matches!(ev.kind, EventKind::Remove(_));
+            let kept: Vec<PathBuf> = ev.paths.iter().filter(|p| is_rules_file(p) || is_git_meta(p) || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))).cloned().collect();
+            if kept.is_empty() {
+                return;
+            }
+            // Altas y bajas de directorios: lo hace otro hilo (watch() desde el hilo de eventos de notify puede bloquear).
+            // En Windows un directorio renombrado o borrado pierde su watch: se olvida el viejo y se registra el nuevo.
+            match ev.kind {
+                EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => {
+                    for p in &kept {
+                        let _ = tx2.send(Cmd::Forget(p.clone()));
+                    }
+                    for p in kept.iter().filter(|p| p.is_dir()) {
+                        let _ = tx2.send(Cmd::New(p.clone()));
+                    }
+                }
+                EventKind::Create(_) => {
+                    for p in kept.iter().filter(|p| p.is_dir()) {
+                        let _ = tx2.send(Cmd::New(p.clone()));
+                    }
+                }
+                _ => {}
+            }
+            sh.emit(WatchEvent { kind: kind_name(&ev.kind), paths: kept, rules });
+        })
+        .map_err(|e| e.to_string())?;
+        shared.inner.lock().unwrap().w = Some(w);
+        shared.rebuild();
+        if shared.inner.lock().unwrap().dirs.is_empty() {
+            return Err("no se pudo vigilar ningún directorio".into());
+        }
+        // Hilo de altas/bajas: termina cuando cae el último `tx` (al soltar el notify::Watcher).
+        let (sh, f3) = (shared.clone(), filter);
+        std::thread::spawn(move || {
+            while let Ok(cmd) = rx.recv() {
+                match cmd {
+                    Cmd::Rebuild => sh.rebuild(),
+                    Cmd::Forget(p) => {
+                        let mut g = sh.inner.lock().unwrap();
+                        let Inner { w, dirs, .. } = &mut *g;
+                        let gone: Vec<PathBuf> = dirs.iter().filter(|d| d.starts_with(&p) && **d != sh.root).cloned().collect();
+                        for d in gone {
+                            if let Some(w) = w.as_mut() {
+                                let _ = w.unwatch(&d);
+                            }
+                            dirs.remove(&d);
+                        }
+                    }
+                    Cmd::New(d) => {
+                        let mut found = vec![];
+                        let over;
+                        {
+                            let mut g = sh.inner.lock().unwrap();
+                            if g.degraded {
+                                continue;
+                            }
+                            let Inner { w, dirs, .. } = &mut *g;
+                            if let Some(w) = w.as_mut() {
+                                sh.add_tree(w, dirs, &f3, &d, &mut found);
+                            }
+                            over = dirs.len() > sh.max;
+                        }
+                        if over {
+                            sh.rebuild();
+                        }
+                        if !found.is_empty() {
+                            sh.emit(WatchEvent { kind: "create", paths: found, rules: false });
+                        }
+                    }
+                }
+            }
+        });
+        // Sondeo del primer nivel (solo trabaja en modo degradado).
+        let sh = shared.clone();
+        std::thread::spawn(move || {
+            let mut seen: HashMap<PathBuf, Option<SystemTime>> = HashMap::new();
+            while !sh.stop.load(Ordering::Relaxed) {
+                std::thread::sleep(POLL);
+                if !sh.degraded.load(Ordering::Relaxed) {
+                    seen.clear();
+                    continue;
+                }
+                let mut now: HashMap<PathBuf, Option<SystemTime>> = HashMap::new();
+                now.insert(sh.root.clone(), std::fs::metadata(&sh.root).and_then(|m| m.modified()).ok());
+                if let Ok(rd) = std::fs::read_dir(&sh.root) {
+                    for e in rd.flatten() {
+                        if e.file_type().is_ok_and(|t| t.is_dir()) && e.file_name() != ".git" {
+                            now.insert(e.path(), e.metadata().and_then(|m| m.modified()).ok());
+                        }
+                    }
+                }
+                let changed = !seen.is_empty() && seen != now;
+                seen = now;
+                if changed {
+                    sh.emit(WatchEvent { kind: "full", paths: vec![sh.root.clone()], rules: false });
+                }
+            }
+        });
+        Ok(TreeWatcher { shared })
+    }
+
+    /// Directorios vigilados ahora mismo (pruebas y diagnóstico).
+    pub fn watched(&self) -> usize {
+        self.shared.inner.lock().unwrap().dirs.len()
+    }
+    /// ¿Está en modo degradado (más directorios que el tope)?
+    pub fn degraded(&self) -> bool {
+        self.shared.degraded.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for TreeWatcher {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        // Soltar el notify::Watcher cierra el inotify/handles y termina el hilo auxiliar.
+        let mut g = self.shared.inner.lock().unwrap();
+        g.w = None;
+        g.dirs.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError};
+
+    fn start(p: &Path, max: usize) -> (TreeWatcher, Receiver<WatchEvent>, Receiver<String>) {
+        let (tx, rx) = channel();
+        let (wtx, wrx) = channel();
+        let tx = Mutex::new(tx);
+        let wtx = Mutex::new(wtx);
+        let w = TreeWatcher::start(p, max, Arc::new(move |e| drop(tx.lock().unwrap().send(e))), Arc::new(move |s| drop(wtx.lock().unwrap().send(s)))).unwrap();
+        (w, rx, wrx)
+    }
+    fn wait(rx: &Receiver<WatchEvent>, mut f: impl FnMut(&WatchEvent) -> bool) -> bool {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            match rx.recv_timeout(end.saturating_duration_since(std::time::Instant::now())) {
+                Ok(e) if f(&e) => return true,
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) | Err(_) => return false,
+            }
+        }
+    }
+    fn quiet(rx: &Receiver<WatchEvent>, ms: u64) -> Vec<WatchEvent> {
+        let mut v = vec![];
+        while let Ok(e) = rx.recv_timeout(Duration::from_millis(ms)) {
+            v.push(e);
+        }
+        v
+    }
+
+    #[test]
+    fn no_vigila_directorios_ignorados_y_ve_los_demas() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        fs::write(p.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::create_dir_all(p.join("node_modules/a/b")).unwrap();
+        fs::create_dir_all(p.join("src")).unwrap();
+        let (w, rx, _) = start(p, MAX_DIRS);
+        assert_eq!(w.watched(), 2, "raíz y src; no node_modules");
+        quiet(&rx, 100);
+        for i in 0..200 {
+            fs::write(p.join("node_modules/a/b").join(format!("f{i}")), "x").unwrap();
+        }
+        assert!(quiet(&rx, 300).is_empty(), "lo ignorado no genera eventos");
+        fs::write(p.join("src/x.rs"), "").unwrap();
+        assert!(wait(&rx, |e| e.kind == "create" && e.paths.iter().any(|q| q.ends_with("x.rs"))));
+        fs::remove_file(p.join("src/x.rs")).unwrap();
+        assert!(wait(&rx, |e| e.kind == "remove" && e.paths.iter().any(|q| q.ends_with("x.rs"))));
+    }
+
+    #[test]
+    fn directorio_nuevo_se_vigila_y_se_devuelve_su_contenido() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        let (w, rx, _) = start(p, MAX_DIRS);
+        fs::create_dir_all(p.join("n/m")).unwrap();
+        fs::write(p.join("n/m/pre.txt"), "").unwrap();
+        assert!(wait(&rx, |e| e.kind == "create" && e.paths.iter().any(|q| q.ends_with("pre.txt"))));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(w.watched(), 3);
+        fs::write(p.join("n/m/post.txt"), "").unwrap();
+        assert!(wait(&rx, |e| e.kind == "create" && e.paths.iter().any(|q| q.ends_with("post.txt"))));
+    }
+
+    #[test]
+    fn cambio_de_gitignore_ajusta_el_conjunto() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        fs::write(p.join(".gitignore"), "gen/\n").unwrap();
+        fs::create_dir_all(p.join("gen")).unwrap();
+        fs::create_dir_all(p.join("src")).unwrap();
+        let (w, rx, _) = start(p, MAX_DIRS);
+        assert_eq!(w.watched(), 2);
+        // gen deja de estar ignorado, src pasa a estarlo
+        fs::write(p.join(".gitignore"), "src/\n").unwrap();
+        assert!(wait(&rx, |e| e.rules));
+        std::thread::sleep(Duration::from_millis(400));
+        quiet(&rx, 200);
+        fs::write(p.join("gen/g.rs"), "").unwrap();
+        assert!(wait(&rx, |e| e.paths.iter().any(|q| q.ends_with("g.rs"))), "gen ya se vigila");
+        quiet(&rx, 100);
+        fs::write(p.join("src/s.rs"), "").unwrap();
+        assert!(quiet(&rx, 400).iter().all(|e| !e.paths.iter().any(|q| q.ends_with("s.rs"))), "src ya no se vigila");
+        assert_eq!(w.watched(), 2);
+    }
+
+    #[test]
+    fn tope_de_directorios_degrada_con_aviso_y_sondea_primer_nivel() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        for i in 0..6 {
+            fs::create_dir_all(p.join(format!("d{i}/sub"))).unwrap();
+        }
+        let (w, rx, wrx) = start(p, 5);
+        assert!(w.degraded());
+        assert_eq!(w.watched(), 1, "solo la raíz");
+        let msg = wrx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(msg.contains("primer nivel"), "{msg}");
+        quiet(&rx, 100);
+        std::thread::sleep(POLL + Duration::from_millis(300)); // primera pasada del sondeo
+        fs::write(p.join("d3/otro.txt"), "").unwrap(); // cambia la fecha de d3 (profundidad 1, no vigilada)
+        assert!(wait(&rx, |e| e.kind == "full"));
+    }
+}

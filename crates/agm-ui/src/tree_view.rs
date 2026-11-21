@@ -83,11 +83,15 @@ impl TreeView {
     fn drain(&mut self, cx: &mut Context<Self>) {
         let Some(h) = &self.handle else { return };
         let msgs: Vec<TreeMsg> = h.rx.try_iter().collect();
-        for m in msgs {
+        // Con varios snapshots en cola basta el último: solo ese reconstruye el modelo (backlog 13).
+        let last_snap = msgs.iter().rposition(|m| matches!(m, TreeMsg::Snapshot { .. }));
+        for (i, m) in msgs.into_iter().enumerate() {
             match m {
                 TreeMsg::Snapshot { entries, ms, refresh, since_event_ms } => {
                     let n = entries.len();
-                    self.model.set_entries(entries);
+                    if Some(i) == last_snap {
+                        self.model.set_entries(entries);
+                    }
                     self.error = None;
                     if refresh {
                         (self.log)(format!("arbol: refresco {n} entradas; listado {ms:.1} ms; desde el evento de cambio {since_event_ms:.1} ms"));
@@ -96,6 +100,7 @@ impl TreeView {
                         (self.log)(format!("arbol: {n} entradas; listado {ms:.1} ms; {:.1} ms desde que se abrio el panel", self.created.elapsed().as_secs_f64() * 1000.));
                     }
                 }
+                TreeMsg::Warn(w) => (self.log)(format!("arbol: aviso: {w}")),
                 TreeMsg::Error(e) => {
                     (self.log)(format!("arbol: error: {e}"));
                     self.error = Some(e);
