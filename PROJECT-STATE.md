@@ -37,7 +37,7 @@
 | 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
-| 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | en-progreso | e7947a9; en QA ronda 1. Crate agm-git (exec directo, timeout 2 s, ≤2000 rutas), tramas 0x0C/0x8C/0x0D/0x8D, GitMonitor con debounce, parse_agents tolerante; `claude agents --json` existe en 2.1.330 (fixture). Sin cablear a la UI (28/32). settings.json real intacto |
+| 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | en-progreso | e7947a9; QA rechazo 1 (docs/qa/27.md, 8e65aa2): D1 ALTO Slot::take decrementa doble al rechazar → contador en wrap y todo `busy` permanente con 9 consultas simultáneas; D2 bajo: timeout no mata el grupo de procesos (hijos huérfanos). Dev corrigiendo |
 | 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | pendiente | v1-04 |
 | 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
@@ -88,7 +88,7 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 9 (12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1)
+- Stories rechazadas por QA: 10 (12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
