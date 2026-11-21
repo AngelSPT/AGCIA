@@ -120,8 +120,8 @@ fn watch_evento_menor_1s_y_solo_dirs_no_ignorados() {
     let mut h = spawn();
     h.send(Frame::json(WATCH, 5, &WatchReq { path: d.path().to_str().unwrap().into() }));
     std::thread::sleep(Duration::from_millis(300));
-    // Dirs no ignorados: raíz, src, src/sub = 3 (no node_modules/{a,b}, target/debug, .git/*).
-    assert_eq!(h.inotify_watches(), 3);
+    // Dirs no ignorados: raíz, src, src/sub + `.git` (solo HEAD/index) = 4 (no node_modules/{a,b}, target/debug, .git/objects).
+    assert_eq!(h.inotify_watches(), 4);
     let f = d.path().join("src/sub/nuevo.txt");
     let t0 = Instant::now();
     std::fs::write(&f, "x").unwrap();
@@ -157,7 +157,7 @@ fn watch_evento_menor_1s_y_solo_dirs_no_ignorados() {
     std::fs::create_dir(d.path().join("src/nuevo_dir")).unwrap();
     std::fs::create_dir(d.path().join("target/otro")).unwrap();
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(h.inotify_watches(), 4);
+    assert_eq!(h.inotify_watches(), 5);
 }
 
 impl H {
@@ -350,4 +350,32 @@ fn read_file_json_invalido_da_error_y_no_mata_la_conexion() {
     }
     h.send(Frame::json(HELLO, 0, &Hello { proto: 1, app: "t".into() }));
     assert_eq!(h.rx.recv_timeout(Duration::from_secs(5)).unwrap().ty, HELLO_OK);
+}
+
+#[test]
+fn watch_avisa_de_head_e_index_de_git_pero_no_del_resto_de_dot_git() {
+    let d = fixture();
+    let mut h = spawn();
+    h.send(Frame::json(WATCH, 5, &WatchReq { path: d.path().to_str().unwrap().into() }));
+    std::thread::sleep(Duration::from_millis(300));
+    let mut vistos: Vec<String> = vec![];
+    let drena = |h: &H, ms: u64, vistos: &mut Vec<String>| {
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(ms) {
+            if let Ok(fr) = h.rx.recv_timeout(Duration::from_millis(50)) {
+                if let Msg::FsEvent { event, .. } = Msg::from_frame(&fr) {
+                    vistos.extend(event.paths);
+                }
+            }
+        }
+    };
+    // lo que hace git: escribe index.lock y lo renombra a index; HEAD igual
+    std::fs::write(d.path().join(".git/index.lock"), "x").unwrap();
+    std::fs::write(d.path().join(".git/COMMIT_EDITMSG"), "x").unwrap();
+    std::fs::rename(d.path().join(".git/index.lock"), d.path().join(".git/index")).unwrap();
+    std::fs::write(d.path().join(".git/HEAD"), "ref: refs/heads/otra").unwrap();
+    drena(&h, 800, &mut vistos);
+    assert!(vistos.iter().any(|p| p.ends_with(".git/index")), "sin aviso de .git/index: {vistos:?}");
+    assert!(vistos.iter().any(|p| p.ends_with(".git/HEAD")), "sin aviso de .git/HEAD: {vistos:?}");
+    assert!(!vistos.iter().any(|p| p.ends_with("index.lock") || p.ends_with("COMMIT_EDITMSG")), "ruido de .git: {vistos:?}");
 }

@@ -218,17 +218,88 @@ fn git_colgado_responde_error_a_los_2s_y_el_helper_sigue_atendiendo() {
     assert!(matches!(h2.reply(1, Duration::from_secs(5)), Msg::Error { code: Some(c), .. } if c == "nogit"));
 }
 
+/// Procesos vivos cuyo comando contiene `needle` (lee `ps`; sin `pgrep -f`). El propio `ps` no coincide: se filtra por pid.
+fn vivos(needle: &str) -> Vec<String> {
+    let o = Command::new("ps").args(["-eo", "pid=,args="]).output().unwrap();
+    String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.contains(needle) && !l.contains("ps -eo")).map(str::to_string).collect()
+}
+fn sin_vivos(needle: &str) {
+    let end = Instant::now() + Duration::from_secs(3);
+    while !vivos(needle).is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let v = vivos(needle);
+    for l in &v {
+        if let Some(pid) = l.split_whitespace().next() {
+            let _ = Command::new("kill").args(["-KILL", pid]).status(); // limpieza por PID exacto
+        }
+    }
+    assert!(v.is_empty(), "procesos huérfanos tras el timeout: {v:?}");
+}
+
+#[test]
+fn doce_peticiones_con_git_colgado_dan_4_busy_y_8_timeout_y_el_helper_se_recupera() {
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    script(&bin, "git", "exec sleep 31401");
+    let mut h = spawn(Some(&sys_path(&bin)), None);
+    let work = t.path().join("w");
+    std::fs::create_dir(&work).unwrap();
+    for ronda in 0..3u32 {
+        for i in 0..12 {
+            h.git(ronda * 100 + i + 1, work.to_str().unwrap());
+        }
+        let (mut busy, mut timeout) = (0, 0);
+        let end = Instant::now() + Duration::from_secs(10);
+        for _ in 0..12 {
+            // las respuestas llegan en cualquier orden (busy al instante, timeout a los 2 s)
+            let f = h.rx.recv_timeout(end.saturating_duration_since(Instant::now())).expect("faltan respuestas");
+            match Msg::from_frame(&f) {
+                Msg::Error { code: Some(c), .. } if c == "busy" => busy += 1,
+                Msg::Error { code: Some(c), .. } if c == "timeout" => timeout += 1,
+                m => panic!("ronda {ronda}: {m:?}"),
+            }
+        }
+        assert_eq!((busy, timeout), (4, 8), "ronda {ronda}");
+    }
+    sin_vivos("sleep 31401");
+    // con un git normal el helper responde bien (contador intacto)
+    let repo = t.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    script(&bin, "git", "printf '# branch.oid abc\\0# branch.head main\\0'");
+    let info = h.git_info(9000, repo.to_str().unwrap());
+    assert_eq!(info.branch, "main");
+}
+
+#[test]
+fn timeout_mata_el_grupo_entero_sin_huerfanos_en_git_y_en_claude() {
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    script(&bin, "git", "sleep 31411 & sleep 31412; echo tarde");
+    script(&bin, "claude", "sleep 31413 & sleep 31414; echo tarde");
+    let mut h = spawn(Some(&sys_path(&bin)), None);
+    h.git(1, t.path().to_str().unwrap());
+    assert!(matches!(h.reply(1, Duration::from_secs(6)), Msg::Error { code: Some(c), .. } if c == "timeout"));
+    sin_vivos("sleep 3141");
+    h.agents(2);
+    assert!(matches!(h.reply(2, Duration::from_secs(15)), Msg::Error { code: Some(c), .. } if c == "timeout"));
+    sin_vivos("sleep 3141");
+}
+
 #[test]
 fn git_que_no_sale_con_exec_tambien_se_corta_a_los_2s() {
     let t = tempfile::tempdir().unwrap();
     let bin = t.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
-    script(&bin, "git", "sleep 20; echo tarde"); // el nieto `sleep` retiene la tubería
+    script(&bin, "git", "sleep 31421; echo tarde"); // el nieto `sleep` retiene la tubería
     let mut h = spawn(Some(&sys_path(&bin)), None);
     let t0 = Instant::now();
     h.git(1, t.path().to_str().unwrap());
     assert!(matches!(h.reply(1, Duration::from_secs(6)), Msg::Error { code: Some(c), .. } if c == "timeout"));
     assert!(t0.elapsed() < Duration::from_millis(3000), "{:?}", t0.elapsed());
+    sin_vivos("sleep 31421"); // el grupo entero muere: ni el sleep queda huérfano
 }
 
 #[test]

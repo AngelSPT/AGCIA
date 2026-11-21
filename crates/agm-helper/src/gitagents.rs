@@ -22,10 +22,13 @@ fn error(out: &Out, id: u32, code: &str, message: String) {
 struct Slot;
 impl Slot {
     fn take() -> Option<Slot> {
-        (INFLIGHT.fetch_add(1, Ordering::SeqCst) < MAX_INFLIGHT).then_some(Slot).or_else(|| {
+        // Un único decremento por rechazo: aquí no se construye ningún `Slot` (su `Drop` también decrementa).
+        if INFLIGHT.fetch_add(1, Ordering::SeqCst) < MAX_INFLIGHT {
+            Some(Slot)
+        } else {
             INFLIGHT.fetch_sub(1, Ordering::SeqCst);
             None
-        })
+        }
     }
 }
 impl Drop for Slot {

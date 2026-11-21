@@ -103,6 +103,25 @@ impl Drain {
     }
 }
 
+/// Mata al hijo y a todos sus descendientes. Unix: `killpg(SIGKILL)` del grupo que creó `process_group(0)` (pgid = pid).
+/// Windows: sin Job Object (el crate `windows` del árbol no trae esas features); se usa `taskkill /T /F` (mata el árbol
+/// por pid) como mejor esfuerzo: un descendiente que ya se desvinculó de su padre podría sobrevivir (limitación documentada).
+fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        // SAFETY: llamada FFI sin punteros; el pgid es el del hijo recién creado y aún no reaprovechado (sin `wait` previo).
+        unsafe {
+            libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(0x0800_0000).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+    let _ = child.kill();
+}
+
 /// Ejecuta `cmd` (exec directo) con stdin nulo, salida acotada y un timeout duro: al vencer, mata al hijo y devuelve
 /// `Timeout` sin esperar a sus nietos (los lectores quedan desacoplados).
 pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured, ExecError> {
@@ -110,6 +129,11 @@ pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured,
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0); // grupo propio: al vencer el timeout se mata todo el grupo (git/claude y sus hijos)
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child: Child = cmd.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { ExecError::NotFound } else { ExecError::Io(e.to_string()) })?;
@@ -120,7 +144,7 @@ pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured,
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if Instant::now() >= end => {
-                let _ = child.kill();
+                kill_tree(&mut child);
                 let _ = child.wait();
                 return Err(ExecError::Timeout);
             }

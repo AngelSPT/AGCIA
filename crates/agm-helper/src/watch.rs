@@ -25,6 +25,11 @@ fn kind_name(k: &EventKind) -> &'static str {
     }
 }
 
+/// `.git/HEAD` o `.git/index` (cambian con commit, add, checkout...).
+fn is_git_meta(p: &Path) -> bool {
+    p.file_name().is_some_and(|n| n == "HEAD" || n == "index") && p.parent().and_then(|d| d.file_name()).is_some_and(|n| n == ".git")
+}
+
 /// Registra el árbol inicial (mismo criterio que ListTree); devuelve cuántos watches añadió.
 fn watch_root(w: &mut notify::RecommendedWatcher, dir: &Path) -> usize {
     let mut n = 0;
@@ -34,6 +39,11 @@ fn watch_root(w: &mut notify::RecommendedWatcher, dir: &Path) -> usize {
         }
     }
     // `.git/info/exclude` también son reglas de ignore: se vigila `.git/info` (no recursivo) para ver su edición.
+    // `.git` (no recursivo) solo para ver `HEAD` e `index` (git add/commit/checkout por terminal); el resto se filtra.
+    let gitdir = dir.join(".git");
+    if gitdir.is_dir() && w.watch(&gitdir, RecursiveMode::NonRecursive).is_ok() {
+        n += 1;
+    }
     let info = dir.join(".git/info");
     if info.is_dir() && w.watch(&info, RecursiveMode::NonRecursive).is_ok() {
         n += 1;
@@ -99,7 +109,7 @@ impl Watcher {
                 filter3.reset();
             }
             let removed = matches!(ev.kind, EventKind::Remove(_));
-            let kept: Vec<&PathBuf> = ev.paths.iter().filter(|p| is_rules_file(p) || !(filter3.is_ignored(p, p.is_dir()) || (removed && filter3.is_ignored(p, true)))).collect();
+            let kept: Vec<&PathBuf> = ev.paths.iter().filter(|p| is_rules_file(p) || is_git_meta(p) || !(filter3.is_ignored(p, p.is_dir()) || (removed && filter3.is_ignored(p, true)))).collect();
             if kept.is_empty() {
                 return;
             }
