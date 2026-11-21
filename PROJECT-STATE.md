@@ -45,7 +45,7 @@
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
 | 33 | editor-core (docs/stories/33-editor-core.md) | completada | v1-08 (adelantada). 3131650; QA aprobada a la 1.ª (docs/qa/33.md, 5350684), sin defectos. Riesgo aceptado: xattr/ACL y enlaces duros no se conservan en WSL. O1/O3–O8 añadidas a la 34 |
 | 34 | editor-ui (docs/stories/34-editor-ui.md) | pendiente | v1-08 |
-| 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | en-progreso | v1-09 |
+| 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | en-progreso | v1-09. a6e76a0 (rama worktree-agent-ad83d0af140e3dc9e, sin merge); en QA ronda 1. CPU ráfaga 20k en node_modules 64,4 % → 1,26 % núcleo; reflejo p50 44 ms; notify retirado; >8000 dirs = modo degradado (aviso solo en log) |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
 | 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | pendiente | v1-09 |
 
@@ -96,5 +96,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-21
-- Resumen: 2026-11-21: fix 22 commiteado (86561e0) → 22 completada. QA 33 aprobada a la 1.ª (5350684) → 33 completada. 23 en Dev; 35 en Dev (worktree, en paralelo).
+- Resumen: 2026-11-21: fix 22 commiteado (86561e0) → 22 completada. QA 33 aprobada a la 1.ª (5350684) → 33 completada. 23 en Dev; 35 en QA (rama worktree, Dev declaró 64 % → 1,3 % CPU).
 - Siguiente paso: al volver Dev 23 → QA 23; al volver Dev 35 (rama worktree) → QA 35 y merge. Luego 24 → 25 → 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v). WIP del Dev 23 en el árbol (p. ej. bench/shot23.ps1).
