@@ -24,6 +24,8 @@ pub enum Event {
     Git { root: String, state: GitState },
     /// Resultado de `claude agents --json`; `Err` = degradación (comando ausente, helper antiguo…), sin error visible.
     Agents(Result<Vec<AgentSession>, String>),
+    /// Estado del panel (story 28): instantánea incremental de `panel::SessionBook::take_changed`; la UI no interpreta hooks.
+    Sessions(crate::panel::Snapshot),
 }
 
 pub type Query = dyn Fn() -> GitState + Send + Sync;

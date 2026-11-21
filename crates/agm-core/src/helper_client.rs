@@ -329,6 +329,43 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(xdg);
     }
 
+    /// Story 28, criterio 5 con el helper real: un `PermissionRequest` llega al modelo del panel y el snapshot sale en < 1 s.
+    #[test]
+    #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+    fn permission_request_llega_al_panel_en_menos_de_1s() {
+        use std::io::Write;
+        let bin = helper_debug_bin();
+        let mut c = HelperClient::spawn_isolated(bin, "t").unwrap();
+        assert!(c.has_hooks());
+        let xdg = c.iso_dir.clone().expect("spawn_isolated fija iso_dir");
+        let mut book = crate::panel::SessionBook::new();
+        book.set_projects(vec![crate::panel::ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+        book.on_connect();
+        let _ = book.take_changed();
+        let fx = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hooks/PermissionRequest.bash.json")).unwrap();
+        let t0 = std::time::Instant::now();
+        let mut hook = std::process::Command::new(bin)
+            .args(["hook", "PermissionRequest"])
+            .env("XDG_RUNTIME_DIR", &xdg)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        hook.stdin.take().unwrap().write_all(fx.as_bytes()).unwrap();
+        let ev = loop {
+            if let Msg::HookEvent(e) = c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+                break e;
+            }
+        };
+        assert!(book.apply_hook(&crate::claude::parse(&ev), 1_000));
+        let snap = book.take_changed().expect("snapshot");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1), "{:?}", t0.elapsed());
+        assert_eq!(snap.projects[0].state, Some(crate::panel::SessionState::WaitingPermission));
+        assert_eq!(snap.projects[0].sessions[0].pending.as_ref().unwrap().tool, "Bash");
+        assert!(c.hook_decide(ev.seq, Decision::Deny, Some("test")).unwrap());
+        let _ = hook.wait_with_output();
+    }
+
     /// S26-D1: ningún test/ejemplo/bench puede lanzar el helper con `--stdio` sin aislar `XDG_RUNTIME_DIR` (tomaría el
     /// `hook.sock` real del usuario). Solo se admite `spawn_isolated`, o un `env XDG_RUNTIME_DIR=` / script con la variable.
     #[test]

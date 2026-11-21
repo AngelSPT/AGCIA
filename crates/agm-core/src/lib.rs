@@ -4,6 +4,7 @@ pub mod helper_client;
 pub mod layout;
 pub mod model;
 pub mod monitor;
+pub mod panel;
 pub mod pty;
 pub mod recover;
 pub mod session;

@@ -1,0 +1,1042 @@
+//! Story 28 (FR-12, architecture §8.2): modelo de estado de las sesiones de Claude, backend del panel. Datos puros y
+//! deterministas (el reloj entra siempre como `now_ms`, milisegundos desde la época): sin hilos, sin UI, sin helper.
+//!
+//! - [`SessionBook`] guarda una [`Session`] por `session_id`, alimentada por eventos de hook ya interpretados
+//!   (`claude::Parsed`, [`SessionBook::apply_hook`]) y por la reconciliación con `claude agents --json`
+//!   ([`SessionBook::apply_agents`]). Nunca se raspa pantalla.
+//! - Los hooks son la fuente de verdad del estado; el listado de agentes solo descubre sesiones sin hooks, revive/retira
+//!   las que ya no existen y aporta nombre/pid/hora de inicio.
+//! - Orden y duplicados: cada evento lleva el `seq` monótono del helper; para una sesión se descarta todo `seq` menor o
+//!   igual al último visto (duplicados y llegadas fuera de orden). [`SessionBook::on_connect`] reinicia esa memoria
+//!   (el `seq` vuelve a 1 cuando arranca otro helper) y pide reconciliar.
+//! - [`SessionBook::take_changed`] entrega el [`Snapshot`] que viaja en `monitor::Event::Sessions` solo cuando algo
+//!   visible cambió (incremental); la UI no interpreta hooks.
+//!
+//! Tabla de transiciones (hook -> estado; «=» = sin cambio):
+//!
+//! | Evento | Efecto |
+//! |---|---|
+//! | `SessionStart` | sesión nueva/`Ended`/`Unknown` -> `Done`; si no, = (compactar/reanudar no pisa un `Working`) |
+//! | `UserPromptSubmit` | -> `Working`, limpia `pending` |
+//! | `PreToolUse` | -> `Working`; limpia `pending` si es la MISMA llamada (o el pendiente no tiene clave); otra llamada: = |
+//! | `PermissionRequest` | -> `WaitingPermission`, `pending = {tool, resumen, seq}` |
+//! | `PostToolUse`/`PostToolUseFailure` | misma llamada que el pendiente: limpia y vuelve a `Working`; sin pendiente: `Unknown` -> `Working`, el resto = |
+//! | `Notification idle_prompt` | `Done`/`Unknown`/`WaitingInput` -> `WaitingInput`; en `Working`/`WaitingPermission`/`Error` = |
+//! | `Notification` `*input*`/`*elicitation*` | `Working`/`Done`/`Unknown`/`WaitingInput` -> `WaitingInput` |
+//! | `Notification permission_prompt` y demás | = (el `PermissionRequest` es la señal autoritativa; la notificación puede llegar tras la respuesta) |
+//! | `Stop` | -> `Done`, limpia `pending` |
+//! | `StopFailure` | -> `Error` (`detail` = mensaje), limpia `pending` |
+//! | `SessionEnd` | -> `Ended` (causa: hook), limpia `pending`; solo `SessionStart`/`UserPromptSubmit` la reviven |
+//! | evento desconocido | = (no crea sesiones) |
+use crate::claude::{AgentSession, AgentState, Kind, NotificationKind, Parsed};
+use crate::model::to_wsl;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// Una sesión `Ended` se purga a los 10 minutos de terminar.
+pub const PURGE_ENDED_MS: u64 = 10 * 60_000;
+/// Cadencia de la reconciliación mientras haya sesiones no terminadas.
+pub const RECONCILE_EVERY_MS: u64 = 30_000;
+/// Una sesión ausente del listado y sin eventos durante este tiempo pasa a `Ended`.
+pub const ABSENT_GRACE_MS: u64 = 120_000;
+/// Longitud máxima del resumen de la herramienta/comando pendiente.
+pub const SUMMARY_MAX: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SessionState {
+    Working,
+    WaitingPermission,
+    WaitingInput,
+    Done,
+    Error,
+    Ended,
+    /// Sin estado conocido (el listado de agentes no declara uno que entendamos).
+    Unknown,
+}
+
+impl SessionState {
+    /// Urgencia para el estado del proyecto: permiso > error > espera > trabajando > (desconocido) > terminado.
+    pub fn rank(self) -> u8 {
+        match self {
+            SessionState::WaitingPermission => 6,
+            SessionState::Error => 5,
+            SessionState::WaitingInput => 4,
+            SessionState::Working => 3,
+            SessionState::Unknown => 2,
+            SessionState::Done => 1,
+            SessionState::Ended => 0,
+        }
+    }
+}
+
+/// De dónde salió la sesión.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Se ha visto al menos un evento de hook.
+    Hooks,
+    /// Solo la conoce `claude agents --json` (sin hooks: hooks no instalados o app abierta después).
+    Reconciled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndCause {
+    Hook,
+    Reconcile,
+}
+
+/// Herramienta/permiso pendiente de respuesta (lo que muestra la tarjeta y lo que decide la bandeja de la 30).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub tool: String,
+    /// Comando (`Bash`), ruta (`Edit`/`Write`/`Read`), URL (`WebFetch`)…, recortado a [`SUMMARY_MAX`].
+    pub summary: String,
+    pub requested_ms: u64,
+    /// `seq` del `HookEvent` (para `hook_decide`); 0 si se desconoce.
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Session {
+    pub session_id: String,
+    pub cwd: String,
+    /// `ProjectRoot::id` al que pertenece; `None` = sesión «externa» (S8).
+    pub project: Option<String>,
+    pub state: SessionState,
+    /// Hora absoluta (ms de época) en que entró en `state` (S35: «trabajando desde 18:42»).
+    pub since_ms: u64,
+    pub pending: Option<Pending>,
+    /// Nombre del último evento de hook recibido (vacío si solo viene del listado) y cuándo.
+    pub last_event: String,
+    pub last_event_ms: u64,
+    /// Última señal de vida (evento o aparición en el listado).
+    pub last_seen_ms: u64,
+    pub source: Source,
+    pub end_cause: Option<EndCause>,
+    pub name: Option<String>,
+    pub pid: Option<u32>,
+    pub started_at_ms: Option<u64>,
+    pub model: Option<String>,
+    pub permission_mode: Option<String>,
+    /// Mensaje del `StopFailure` / motivo del `SessionEnd`.
+    pub detail: Option<String>,
+    last_seq: u64,
+    pending_key: Option<String>,
+}
+
+/// Raíz de un proyecto (pestaña) a efectos de mapeo; `path` puede ser `/mnt/c/x`, `C:\x` o `\\wsl.localhost\..`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRoot {
+    pub id: String,
+    pub path: String,
+}
+
+/// Lo que la UI pinta de una sesión (sin internos del modelo).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionView {
+    pub session_id: String,
+    pub cwd: String,
+    pub name: Option<String>,
+    pub state: SessionState,
+    pub since_ms: u64,
+    pub pending: Option<Pending>,
+    pub external: bool,
+    pub source: Source,
+    pub permission_mode: Option<String>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectView {
+    pub id: String,
+    /// Estado de mayor prioridad entre sus sesiones vivas; `None` si no tiene ninguna.
+    pub state: Option<SessionState>,
+    /// Desde cuándo está el proyecto en ese estado (la sesión más antigua en él).
+    pub since_ms: Option<u64>,
+    /// Ordenadas por urgencia, luego por antigüedad.
+    pub sessions: Vec<SessionView>,
+}
+
+/// Estado completo del panel; `rev` crece con cada instantánea emitida.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub rev: u64,
+    pub projects: Vec<ProjectView>,
+    pub external: Vec<SessionView>,
+}
+
+#[derive(Debug, Default)]
+pub struct SessionBook {
+    projects: Vec<ProjectRoot>,
+    sessions: BTreeMap<String, Session>,
+    last_global_seq: Option<u64>,
+    gap: bool,
+    want_reconcile: bool,
+    last_reconcile_ms: Option<u64>,
+    rev: u64,
+    emitted: Option<(Vec<ProjectView>, Vec<SessionView>)>,
+    dropped: u64,
+}
+
+/// Clave de comparación de rutas: Linux normalizado; las de unidad Windows (`/mnt/<x>/…`) sin distinguir mayúsculas.
+/// No se resuelven symlinks. `None` si la ruta no es absoluta/válida.
+fn path_key(p: &str) -> Option<String> {
+    let w = to_wsl(p)?;
+    let drive = w.strip_prefix("/mnt/").is_some_and(|r| {
+        let d = r.split('/').next().unwrap_or("");
+        d.len() == 1 && d.chars().all(|c| c.is_ascii_alphabetic())
+    });
+    Some(if drive { w.to_lowercase() } else { w })
+}
+
+fn within(key: &str, root: &str) -> bool {
+    root == "/" || key == root || key.strip_prefix(root).is_some_and(|r| r.starts_with('/'))
+}
+
+fn clip(s: &str) -> String {
+    let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() <= SUMMARY_MAX {
+        one
+    } else {
+        let mut t: String = one.chars().take(SUMMARY_MAX - 1).collect();
+        t.push('…');
+        t
+    }
+}
+
+/// Resumen legible de la herramienta pendiente.
+fn summarize(tool: &str, input: Option<&Value>) -> String {
+    let get = |k: &str| input.and_then(|i| i.get(k)).and_then(Value::as_str).map(clip);
+    let by_tool = match tool {
+        "Bash" => get("command"),
+        "Edit" | "Write" | "Read" | "MultiEdit" | "NotebookEdit" => get("file_path").or_else(|| get("notebook_path")),
+        "WebFetch" => get("url"),
+        "WebSearch" => get("query"),
+        _ => None,
+    };
+    by_tool
+        .or_else(|| input.and_then(Value::as_object).and_then(|o| o.values().find_map(Value::as_str)).map(clip))
+        .unwrap_or_default()
+}
+
+impl Session {
+    fn new(id: &str, cwd: &str, now: u64) -> Self {
+        Session {
+            session_id: id.to_string(),
+            cwd: cwd.to_string(),
+            project: None,
+            state: SessionState::Unknown,
+            since_ms: now,
+            pending: None,
+            last_event: String::new(),
+            last_event_ms: now,
+            last_seen_ms: now,
+            source: Source::Hooks,
+            end_cause: None,
+            name: None,
+            pid: None,
+            started_at_ms: None,
+            model: None,
+            permission_mode: None,
+            detail: None,
+            last_seq: 0,
+            pending_key: None,
+        }
+    }
+    fn enter(&mut self, st: SessionState, now: u64) {
+        if self.state != st {
+            self.state = st;
+            self.since_ms = now;
+        }
+        if st != SessionState::Ended {
+            self.end_cause = None;
+        }
+    }
+    fn clear_pending(&mut self) {
+        self.pending = None;
+        self.pending_key = None;
+    }
+    fn view(&self) -> SessionView {
+        SessionView {
+            session_id: self.session_id.clone(),
+            cwd: self.cwd.clone(),
+            name: self.name.clone(),
+            state: self.state,
+            since_ms: self.since_ms,
+            pending: self.pending.clone(),
+            external: self.project.is_none(),
+            source: self.source,
+            permission_mode: self.permission_mode.clone(),
+            detail: self.detail.clone(),
+        }
+    }
+}
+
+impl SessionBook {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Fija las raíces de proyecto (pestañas abiertas) y vuelve a mapear todas las sesiones.
+    pub fn set_projects(&mut self, projects: Vec<ProjectRoot>) {
+        self.projects = projects;
+        let map: Vec<(String, Option<String>)> = self.sessions.values().map(|s| (s.session_id.clone(), self.project_of(&s.cwd))).collect();
+        for (id, p) in map {
+            if let Some(s) = self.sessions.get_mut(&id) {
+                s.project = p;
+            }
+        }
+    }
+
+    /// Proyecto de un `cwd`: prefijo de ruta más largo sobre rutas normalizadas; `None` = externa.
+    /// Con raíces idénticas gana la primera registrada.
+    pub fn project_of(&self, cwd: &str) -> Option<String> {
+        let k = path_key(cwd)?;
+        let mut best: Option<(usize, &ProjectRoot)> = None;
+        for r in &self.projects {
+            let Some(rk) = path_key(&r.path) else { continue };
+            if within(&k, &rk) && best.is_none_or(|(l, _)| rk.len() > l) {
+                best = Some((rk.len(), r));
+            }
+        }
+        best.map(|(_, r)| r.id.clone())
+    }
+
+    pub fn get(&self, session_id: &str) -> Option<&Session> {
+        self.sessions.get(session_id)
+    }
+    pub fn len(&self) -> usize {
+        self.sessions.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.sessions.is_empty()
+    }
+    /// Eventos descartados por no traer `session_id`.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    /// Conexión (o reconexión) con el helper: su `seq` vuelve a empezar, así que se olvida el orden visto y se pide
+    /// reconciliar de inmediato.
+    pub fn on_connect(&mut self) {
+        self.last_global_seq = None;
+        self.gap = false;
+        self.want_reconcile = true;
+        for s in self.sessions.values_mut() {
+            s.last_seq = 0;
+        }
+    }
+
+    /// Alimenta el modelo con un evento de hook. Devuelve `false` si se descartó (sin `session_id`, duplicado, fuera de
+    /// orden, evento desconocido de una sesión no vista, o tardío tras `SessionEnd`).
+    pub fn apply_hook(&mut self, p: &Parsed, now: u64) -> bool {
+        let id = p.input.session_id.trim().to_string();
+        if id.is_empty() {
+            self.dropped += 1;
+            return false;
+        }
+        if p.seq != 0 {
+            if self.last_global_seq.is_some_and(|l| p.seq > l + 1) {
+                self.gap = true; // hueco de eventos: reconciliar
+            }
+            self.last_global_seq = Some(self.last_global_seq.map_or(p.seq, |l| l.max(p.seq)));
+        }
+        let existing = self.sessions.get(&id);
+        if let Some(s) = existing {
+            if p.seq != 0 && p.seq <= s.last_seq {
+                return false; // duplicado o fuera de orden
+            }
+            let revives = matches!(p.kind, Kind::SessionStart | Kind::UserPromptSubmit);
+            if s.state == SessionState::Ended && s.end_cause == Some(EndCause::Hook) && !revives {
+                return false; // evento tardío de una sesión ya terminada
+            }
+        } else if matches!(p.kind, Kind::Unknown(_)) {
+            return false;
+        }
+        let is_new = existing.is_none();
+        let mut s = self.sessions.remove(&id).unwrap_or_else(|| Session::new(&id, &p.input.cwd, now));
+        if !p.input.cwd.is_empty() && p.input.cwd != s.cwd {
+            s.cwd = p.input.cwd.clone();
+        }
+        s.project = self.project_of(&s.cwd);
+        if p.seq != 0 {
+            s.last_seq = p.seq;
+        }
+        s.last_seen_ms = now;
+        s.last_event = p.raw.get("hook_event_name").and_then(Value::as_str).map_or_else(|| format!("{:?}", p.kind), str::to_string);
+        s.last_event_ms = now;
+        s.source = Source::Hooks;
+        if let Some(m) = &p.input.model {
+            s.model = Some(m.clone());
+        }
+        if let Some(m) = &p.input.permission_mode {
+            s.permission_mode = Some(m.clone());
+        }
+        use SessionState as St;
+        match &p.kind {
+            Kind::SessionStart => {
+                if is_new || matches!(s.state, St::Ended | St::Unknown) {
+                    s.enter(St::Done, now);
+                    s.clear_pending();
+                    s.detail = None;
+                }
+            }
+            Kind::UserPromptSubmit => {
+                s.enter(St::Working, now);
+                s.clear_pending();
+                s.detail = None;
+            }
+            Kind::PreToolUse => {
+                if Self::resolves(&s, p) {
+                    s.clear_pending();
+                }
+                if s.pending.is_none() {
+                    s.enter(St::Working, now);
+                }
+            }
+            Kind::PostToolUse | Kind::PostToolUseFailure => {
+                if s.pending.is_some() {
+                    if Self::resolves(&s, p) {
+                        s.clear_pending();
+                        s.enter(St::Working, now);
+                    }
+                } else if s.state == St::Unknown {
+                    s.enter(St::Working, now);
+                }
+            }
+            Kind::PermissionRequest => {
+                let tool = p.input.tool_name.clone().unwrap_or_default();
+                s.pending = Some(Pending { summary: summarize(&tool, p.input.tool_input.as_ref()), tool, requested_ms: now, seq: p.seq });
+                s.pending_key = p.call_key();
+                s.enter(St::WaitingPermission, now);
+            }
+            Kind::Notification => match p.notification_kind() {
+                NotificationKind::IdlePrompt => {
+                    if matches!(s.state, St::Done | St::Unknown | St::WaitingInput) {
+                        s.enter(St::WaitingInput, now);
+                    }
+                }
+                NotificationKind::Other(t) if t.contains("input") || t.contains("elicitation") => {
+                    if matches!(s.state, St::Working | St::Done | St::Unknown | St::WaitingInput) {
+                        s.enter(St::WaitingInput, now);
+                    }
+                }
+                _ => {}
+            },
+            Kind::Stop => {
+                s.enter(St::Done, now);
+                s.clear_pending();
+            }
+            Kind::StopFailure => {
+                s.enter(St::Error, now);
+                s.clear_pending();
+                s.detail = p.input.last_assistant_message.as_deref().or(p.raw.get("error").and_then(Value::as_str)).map(clip);
+            }
+            Kind::SessionEnd => {
+                s.enter(St::Ended, now);
+                s.end_cause = Some(EndCause::Hook);
+                s.clear_pending();
+                s.detail = p.input.reason.clone();
+            }
+            Kind::Unknown(_) => {}
+        }
+        self.sessions.insert(id, s);
+        true
+    }
+
+    /// ¿Este `PreToolUse`/`PostToolUse` corresponde a la llamada pendiente de `s`? Sin clave en el pendiente (el
+    /// `PermissionRequest` no traía herramienta/entrada) cualquier evento de herramienta lo resuelve.
+    fn resolves(s: &Session, p: &Parsed) -> bool {
+        match (&s.pending_key, p.call_key()) {
+            (Some(a), Some(b)) => *a == b,
+            (None, _) => s.pending.is_some(),
+            (Some(_), None) => false,
+        }
+    }
+
+    /// ¿Toca pedir `claude agents --json`? Al conectar, tras un hueco de eventos, o cada 30 s mientras haya sesiones no
+    /// terminadas (`Ended`).
+    pub fn reconcile_due(&self, now: u64) -> bool {
+        if self.want_reconcile || self.gap {
+            return true;
+        }
+        let live = self.sessions.values().any(|s| s.state != SessionState::Ended);
+        live && self.last_reconcile_ms.is_none_or(|t| now.saturating_sub(t) >= RECONCILE_EVERY_MS)
+    }
+
+    /// Aplica el resultado de la reconciliación. `Err` (comando ausente/fallido) se omite: solo se anota el intento
+    /// para no insistir antes de tiempo. Devuelve si el modelo cambió.
+    pub fn apply_agents(&mut self, res: &Result<Vec<AgentSession>, String>, now: u64) -> bool {
+        self.last_reconcile_ms = Some(now);
+        self.want_reconcile = false;
+        self.gap = false;
+        let Ok(list) = res else { return false };
+        let before = self.views();
+        let mut seen = std::collections::HashSet::new();
+        for a in list {
+            let Some(id) = a.session_id.as_deref().map(str::trim).filter(|i| !i.is_empty()) else { continue };
+            seen.insert(id.to_string());
+            let declared = match a.state {
+                AgentState::Working => SessionState::Working,
+                AgentState::Blocked => SessionState::WaitingPermission,
+                AgentState::Idle | AgentState::Done => SessionState::Done,
+                AgentState::Other(_) | AgentState::Unknown => SessionState::Unknown,
+            };
+            let project = self.project_of(&a.cwd);
+            match self.sessions.get_mut(id) {
+                Some(s) => {
+                    s.last_seen_ms = now;
+                    s.name = a.name.clone().or(s.name.take());
+                    s.pid = a.pid.or(s.pid);
+                    s.started_at_ms = a.started_at_ms.or(s.started_at_ms);
+                    if s.state == SessionState::Ended && s.end_cause == Some(EndCause::Reconcile) {
+                        s.enter(declared, now); // reapareció: no estaba muerta
+                    } else if s.state == SessionState::Unknown && s.source == Source::Reconciled {
+                        s.enter(declared, now);
+                    }
+                }
+                None => {
+                    let mut s = Session::new(id, &a.cwd, a.started_at_ms.unwrap_or(now));
+                    s.source = Source::Reconciled;
+                    s.project = project;
+                    s.name = a.name.clone();
+                    s.pid = a.pid;
+                    s.started_at_ms = a.started_at_ms;
+                    s.last_seen_ms = now;
+                    s.state = declared;
+                    self.sessions.insert(id.to_string(), s);
+                }
+            }
+        }
+        for s in self.sessions.values_mut() {
+            if !seen.contains(&s.session_id) && s.state != SessionState::Ended && now.saturating_sub(s.last_seen_ms) > ABSENT_GRACE_MS {
+                s.enter(SessionState::Ended, now);
+                s.end_cause = Some(EndCause::Reconcile);
+                s.clear_pending();
+            }
+        }
+        before != self.views()
+    }
+
+    /// Mantenimiento periódico: purga las sesiones `Ended` de hace ≥ 10 min. Devuelve si quitó alguna.
+    pub fn tick(&mut self, now: u64) -> bool {
+        let n = self.sessions.len();
+        self.sessions.retain(|_, s| !(s.state == SessionState::Ended && now.saturating_sub(s.since_ms) >= PURGE_ENDED_MS));
+        n != self.sessions.len()
+    }
+
+    fn views(&self) -> (Vec<ProjectView>, Vec<SessionView>) {
+        let order = |a: &&Session, b: &&Session| b.state.rank().cmp(&a.state.rank()).then(a.since_ms.cmp(&b.since_ms)).then(a.session_id.cmp(&b.session_id));
+        let projects = self
+            .projects
+            .iter()
+            .map(|r| {
+                let mut ss: Vec<&Session> = self.sessions.values().filter(|s| s.project.as_deref() == Some(r.id.as_str())).collect();
+                ss.sort_by(order);
+                let live = ss.iter().filter(|s| s.state != SessionState::Ended);
+                let top = live.clone().map(|s| s.state).max_by_key(|s| s.rank());
+                let since_ms = top.and_then(|t| live.filter(|s| s.state == t).map(|s| s.since_ms).min());
+                ProjectView { id: r.id.clone(), state: top, since_ms, sessions: ss.iter().map(|s| s.view()).collect() }
+            })
+            .collect();
+        let mut ext: Vec<&Session> = self.sessions.values().filter(|s| s.project.is_none()).collect();
+        ext.sort_by(order);
+        (projects, ext.iter().map(|s| s.view()).collect())
+    }
+
+    /// Instantánea actual (sin consumirla ni avanzar `rev`).
+    pub fn snapshot(&self) -> Snapshot {
+        let (projects, external) = self.views();
+        Snapshot { rev: self.rev, projects, external }
+    }
+
+    /// Instantánea solo si lo visible cambió desde la última entregada (la primera siempre se entrega).
+    pub fn take_changed(&mut self) -> Option<Snapshot> {
+        let v = self.views();
+        if self.emitted.as_ref() == Some(&v) {
+            return None;
+        }
+        self.rev += 1;
+        let snap = Snapshot { rev: self.rev, projects: v.0.clone(), external: v.1.clone() };
+        self.emitted = Some(v);
+        Some(snap)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::claude::{parse, parse_agents};
+    use agm_proto::HookEvent;
+    use SessionState as St;
+
+    const T0: u64 = 1_790_000_000_000;
+
+    fn fixture(name: &str) -> Value {
+        let p = format!("{}/tests/fixtures/hooks/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}"))).unwrap()
+    }
+    /// Evento a partir de un fixture real, con sesión y cwd forzados (los fixtures traen UUID/cwd de prueba).
+    fn ev_cwd(seq: u64, fx: &str, sid: &str, cwd: &str) -> Parsed {
+        let mut raw = fixture(fx);
+        raw["session_id"] = sid.into();
+        raw["cwd"] = cwd.into();
+        let event = raw["hook_event_name"].as_str().unwrap().to_string();
+        parse(&HookEvent { seq, event, session_id: sid.into(), cwd: cwd.into(), transcript: None, raw })
+    }
+    fn ev(seq: u64, fx: &str, sid: &str) -> Parsed {
+        ev_cwd(seq, fx, sid, "/home/a/p")
+    }
+    /// `PostToolUse.write` con la entrada de la herramienta del `PermissionRequest.write` (los fixtures vienen de
+    /// capturas distintas): misma llamada.
+    fn post_same_call(seq: u64, sid: &str) -> Parsed {
+        let mut raw = fixture("PostToolUse.write");
+        raw["session_id"] = sid.into();
+        raw["tool_input"] = fixture("PermissionRequest.write")["tool_input"].clone();
+        parse(&HookEvent { seq, event: "PostToolUse".into(), session_id: sid.into(), cwd: "/home/a/p".into(), transcript: None, raw })
+    }
+    fn book() -> SessionBook {
+        let mut b = SessionBook::new();
+        b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }]);
+        b
+    }
+    fn st(b: &SessionBook, sid: &str) -> St {
+        b.get(sid).unwrap().state
+    }
+    /// Aplica y devuelve el estado de la sesión tras cada evento.
+    fn run(b: &mut SessionBook, evs: &[Parsed]) -> Vec<St> {
+        evs.iter()
+            .enumerate()
+            .map(|(i, e)| {
+                b.apply_hook(e, T0 + i as u64 * 1000);
+                st(b, &e.input.session_id)
+            })
+            .collect()
+    }
+    fn agent(sid: &str, cwd: &str, state: AgentState) -> AgentSession {
+        AgentSession { id: None, session_id: Some(sid.into()), pid: Some(7), cwd: cwd.into(), kind: "interactive".into(), name: Some("n".into()), state, started_at_ms: Some(T0 - 5000), extra: Default::default() }
+    }
+
+    #[test]
+    fn criterio_secuencia_prompt_permiso_pretool_stop() {
+        let mut b = book();
+        let evs = [ev(1, "UserPromptSubmit", "s"), ev(2, "PermissionRequest.bash", "s"), ev(3, "PreToolUse.bash", "s"), ev(4, "Stop", "s")];
+        let mut out = vec![];
+        for (i, e) in evs.iter().enumerate() {
+            b.apply_hook(e, T0 + i as u64);
+            out.push((st(&b, "s"), b.get("s").unwrap().pending.is_some()));
+        }
+        assert_eq!(out, vec![(St::Working, false), (St::WaitingPermission, true), (St::Working, false), (St::Done, false)]);
+    }
+
+    #[test]
+    fn orden_real_pretool_permiso_posttool_y_resumen_del_pendiente() {
+        let mut b = book();
+        let evs = [ev(1, "SessionStart", "s"), ev(2, "UserPromptSubmit", "s"), ev(3, "PreToolUse.write", "s"), ev(4, "PermissionRequest.write", "s")];
+        assert_eq!(run(&mut b, &evs), vec![St::Done, St::Working, St::Working, St::WaitingPermission]);
+        let pe = b.get("s").unwrap().pending.clone().unwrap();
+        assert_eq!((pe.tool.as_str(), pe.seq), ("Write", 4));
+        assert!(pe.summary.contains('/') && pe.summary.len() <= SUMMARY_MAX, "{pe:?}");
+        assert_eq!(b.get("s").unwrap().since_ms, T0 + 3000);
+        // PostToolUse de OTRA llamada (otra entrada): el permiso sigue pendiente
+        assert_eq!(run(&mut b, &[ev(5, "PostToolUse.write", "s")]), vec![St::WaitingPermission]);
+        assert_eq!(run(&mut b, &[post_same_call(6, "s"), ev(7, "Stop", "s")]), vec![St::Working, St::Done]);
+        assert!(b.get("s").unwrap().pending.is_none());
+    }
+
+    #[test]
+    fn pendiente_de_bash_muestra_el_comando() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "PermissionRequest.bash", "s"), T0);
+        assert!(b.get("s").unwrap().pending.as_ref().unwrap().summary.starts_with("touch /tmp/spike18/proj/bash-ok.txt"));
+    }
+
+    #[test]
+    fn otra_llamada_no_resuelve_el_pendiente() {
+        // PermissionRequest(Bash) pendiente; un PreToolUse de OTRA llamada (Read) no lo borra.
+        let mut b = book();
+        b.apply_hook(&ev(1, "PermissionRequest.bash", "s"), T0);
+        b.apply_hook(&ev(2, "PreToolUse.read", "s"), T0 + 1);
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+        assert!(b.get("s").unwrap().pending.is_some());
+        b.apply_hook(&ev(3, "PreToolUse.bash", "s"), T0 + 2);
+        assert_eq!(st(&b, "s"), St::Working);
+    }
+
+    #[test]
+    fn dos_sesiones_en_un_proyecto_muestra_el_de_mayor_prioridad() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "a"), ev(2, "PermissionRequest.bash", "a"), ev(3, "UserPromptSubmit", "b")]);
+        let s = b.snapshot();
+        let p = &s.projects[0];
+        assert_eq!(p.state, Some(St::WaitingPermission));
+        assert_eq!(p.sessions.iter().map(|v| v.session_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(p.since_ms, Some(T0 + 1000));
+    }
+
+    #[test]
+    fn prioridad_permiso_error_espera_trabajando_terminado() {
+        let order = [St::WaitingPermission, St::Error, St::WaitingInput, St::Working, St::Unknown, St::Done, St::Ended];
+        assert!(order.windows(2).all(|w| w[0].rank() > w[1].rank()));
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "w"), ev(2, "Stop", "d"), ev(3, "StopFailure", "e"), ev(4, "SessionEnd", "x")]);
+        assert_eq!(b.snapshot().projects[0].state, Some(St::Error));
+        b.apply_hook(&ev(5, "Notification.idle", "d"), T0 + 5000);
+        // espera (d) < error (e)
+        assert_eq!(b.snapshot().projects[0].state, Some(St::Error));
+        run(&mut b, &[ev(6, "UserPromptSubmit", "e")]);
+        assert_eq!(b.snapshot().projects[0].state, Some(St::WaitingInput));
+        run(&mut b, &[ev(7, "UserPromptSubmit", "d")]);
+        assert_eq!(b.snapshot().projects[0].state, Some(St::Working));
+        run(&mut b, &[ev(8, "Stop", "d"), ev(9, "Stop", "e"), ev(10, "Stop", "w")]);
+        assert_eq!(b.snapshot().projects[0].state, Some(St::Done), "Ended no cuenta");
+        run(&mut b, &[ev(11, "SessionEnd", "d"), ev(12, "SessionEnd", "e"), ev(13, "SessionEnd", "w")]);
+        assert_eq!(b.snapshot().projects[0].state, None);
+    }
+
+    #[test]
+    fn mapeo_por_prefijo_de_cwd_mas_largo() {
+        let mut b = SessionBook::new();
+        b.set_projects(vec![
+            ProjectRoot { id: "win".into(), path: r"C:\Users\x\proy".into() },
+            ProjectRoot { id: "sub".into(), path: "/mnt/c/Users/x/proy/sub".into() },
+            ProjectRoot { id: "lin".into(), path: "/home/a/p".into() },
+        ]);
+        assert_eq!(b.project_of("/mnt/c/Users/x/proy/otra/cosa").as_deref(), Some("win"));
+        assert_eq!(b.project_of("/mnt/c/Users/x/proy/sub/deep").as_deref(), Some("sub"), "gana el prefijo más largo");
+        assert_eq!(b.project_of("/mnt/c/Users/x/proy").as_deref(), Some("win"));
+        assert_eq!(b.project_of(r"c:\users\X\PROY\sub").as_deref(), Some("sub"), "unidades Windows sin mayúsculas");
+        assert_eq!(b.project_of("/mnt/c/Users/x/proy2"), None, "frontera de componente: proy2 no es proy");
+        assert_eq!(b.project_of("/home/a/otro"), None, "externa");
+        assert_eq!(b.project_of("/home/A/p"), None, "Linux distingue mayúsculas");
+        assert_eq!(b.project_of("/home/a/p/./x//y").as_deref(), Some("lin"));
+        assert_eq!(b.project_of("relativa/ruta"), None);
+        assert_eq!(b.project_of(""), None);
+        // sesión externa en el snapshot, y vuelve a asignarse al abrir la pestaña
+        b.apply_hook(&ev_cwd(1, "UserPromptSubmit", "e", "/home/a/otro"), T0);
+        assert!(b.get("e").unwrap().project.is_none());
+        assert_eq!(b.snapshot().external.len(), 1);
+        assert!(b.snapshot().external[0].external);
+        b.set_projects(vec![ProjectRoot { id: "otro".into(), path: "/home/a/otro".into() }]);
+        assert_eq!(b.get("e").unwrap().project.as_deref(), Some("otro"));
+        assert!(b.snapshot().external.is_empty());
+    }
+
+    #[test]
+    fn cwd_cambia_entre_eventos_remapea() {
+        let mut b = book();
+        b.apply_hook(&ev_cwd(1, "UserPromptSubmit", "s", "/otro"), T0);
+        assert!(b.get("s").unwrap().project.is_none());
+        b.apply_hook(&ev_cwd(2, "Stop", "s", "/home/a/p/sub"), T0 + 1);
+        assert_eq!(b.get("s").unwrap().project.as_deref(), Some("p"));
+    }
+
+    #[test]
+    fn notification_idle_y_permiso() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "Stop", "s")]);
+        assert_eq!(run(&mut b, &[ev(3, "Notification.idle", "s")]), vec![St::WaitingInput]);
+        // idle mientras trabaja: contradictorio, gana Working
+        run(&mut b, &[ev(4, "UserPromptSubmit", "s")]);
+        assert_eq!(run(&mut b, &[ev(5, "Notification.idle", "s")]), vec![St::Working]);
+        // la notificación de permiso no mueve el estado (lo hace el PermissionRequest)
+        assert_eq!(run(&mut b, &[ev(6, "Notification", "s")]), vec![St::Working]);
+        assert_eq!(run(&mut b, &[ev(7, "Notification.webfetch-permission", "s")]), vec![St::Working]);
+        assert_eq!(b.get("s").unwrap().last_event, "Notification");
+        // idle tras un error no lo tapa
+        run(&mut b, &[ev(8, "StopFailure", "s")]);
+        assert_eq!(run(&mut b, &[ev(9, "Notification.idle", "s")]), vec![St::Error]);
+    }
+
+    #[test]
+    fn notification_de_entrada_nueva() {
+        let mut b = book();
+        let mut raw = fixture("Notification.idle");
+        raw["session_id"] = "s".into();
+        raw["notification_type"] = "elicitation_dialog".into();
+        let p = parse(&HookEvent { seq: 1, event: "Notification".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw });
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        let mut p = p;
+        p.seq = 2;
+        b.apply_hook(&p, T0 + 1);
+        assert_eq!(st(&b, "s"), St::WaitingInput);
+    }
+
+    #[test]
+    fn stopfailure_es_error_y_se_recupera() {
+        let mut b = book();
+        assert_eq!(run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "StopFailure", "s")]), vec![St::Working, St::Error]);
+        assert!(b.get("s").unwrap().detail.as_deref().unwrap().contains("Connection refused"));
+        assert_eq!(run(&mut b, &[ev(3, "UserPromptSubmit", "s")]), vec![St::Working]);
+        assert!(b.get("s").unwrap().detail.is_none());
+    }
+
+    #[test]
+    fn sessionend_termina_ignora_tardios_y_se_purga() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "PermissionRequest.bash", "s"), ev(3, "SessionEnd", "s")]);
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.pending.is_none(), s.end_cause), (St::Ended, true, Some(EndCause::Hook)));
+        assert_eq!(s.detail.as_deref(), Some("other"));
+        // evento tardío (p. ej. Stop o PreToolUse con seq mayor) no la resucita
+        assert!(!b.apply_hook(&ev(4, "PreToolUse.bash", "s"), T0 + 4000));
+        assert_eq!(st(&b, "s"), St::Ended);
+        // purga: a los 10 min exactos desde que terminó (T0+2000)
+        assert!(!b.tick(T0 + 2000 + PURGE_ENDED_MS - 1));
+        assert!(b.tick(T0 + 2000 + PURGE_ENDED_MS));
+        assert!(b.is_empty());
+    }
+
+    #[test]
+    fn sessionstart_y_prompt_reviven_una_sesion_terminada() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "SessionEnd", "s")]);
+        assert_eq!(run(&mut b, &[ev(2, "SessionStart", "s")]), vec![St::Done]);
+        run(&mut b, &[ev(3, "SessionEnd", "s")]);
+        assert_eq!(run(&mut b, &[ev(4, "UserPromptSubmit", "s")]), vec![St::Working]);
+    }
+
+    #[test]
+    fn sessionstart_no_pisa_un_working() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "s")]);
+        assert_eq!(run(&mut b, &[ev(2, "SessionStart", "s")]), vec![St::Working], "p. ej. source=compact");
+    }
+
+    #[test]
+    fn duplicados_y_fuera_de_orden_se_descartan_por_seq() {
+        let mut b = book();
+        assert!(b.apply_hook(&ev(5, "UserPromptSubmit", "s"), T0));
+        assert!(!b.apply_hook(&ev(5, "UserPromptSubmit", "s"), T0 + 1), "duplicado");
+        assert!(b.apply_hook(&ev(7, "Stop", "s"), T0 + 2));
+        assert!(!b.apply_hook(&ev(6, "PermissionRequest.bash", "s"), T0 + 3), "llega tarde: seq 6 < 7");
+        assert_eq!(st(&b, "s"), St::Done);
+        assert!(b.get("s").unwrap().pending.is_none());
+        // otra sesión no se ve afectada por el seq de ésta
+        assert!(b.apply_hook(&ev(6, "UserPromptSubmit", "t"), T0 + 4));
+    }
+
+    #[test]
+    fn evento_sin_orden_sobre_sesion_nueva_la_crea_por_el_estado_del_evento() {
+        // hooks instalados con claude ya en marcha: el primer evento visto es mitad del turno
+        let mut b = book();
+        assert_eq!(run(&mut b, &[ev(1, "PostToolUse.write", "s")]), vec![St::Working]);
+        let mut b = book();
+        assert_eq!(run(&mut b, &[ev(1, "Stop", "s")]), vec![St::Done]);
+        let mut b = book();
+        assert_eq!(run(&mut b, &[ev(1, "PermissionRequest.edit", "s")]), vec![St::WaitingPermission]);
+    }
+
+    #[test]
+    fn posttool_tardio_no_revive_una_sesion_terminada_de_turno() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "Stop", "s")]);
+        assert_eq!(run(&mut b, &[ev(3, "PostToolUse.write", "s")]), vec![St::Done]);
+    }
+
+    #[test]
+    fn sin_session_id_se_descarta_y_se_cuenta() {
+        let mut b = book();
+        let p = parse(&HookEvent { seq: 1, event: "Stop".into(), session_id: String::new(), cwd: "/x".into(), transcript: None, raw: serde_json::json!({"hook_event_name":"Stop"}) });
+        assert!(!b.apply_hook(&p, T0));
+        let p = parse(&HookEvent { seq: 2, event: "Stop".into(), session_id: "  ".into(), cwd: "/x".into(), transcript: None, raw: serde_json::json!(null) });
+        assert!(!b.apply_hook(&p, T0));
+        assert_eq!((b.len(), b.dropped()), (0, 2));
+    }
+
+    #[test]
+    fn session_id_y_cwd_de_la_cabecera_cuando_el_raw_no_los_trae() {
+        let mut b = book();
+        let p = parse(&HookEvent { seq: 1, event: "UserPromptSubmit".into(), session_id: "h".into(), cwd: "/home/a/p/z".into(), transcript: None, raw: serde_json::json!({"hook_event_name":"UserPromptSubmit"}) });
+        assert!(b.apply_hook(&p, T0));
+        assert_eq!((b.get("h").unwrap().project.as_deref(), st(&b, "h")), (Some("p"), St::Working));
+    }
+
+    #[test]
+    fn campos_y_eventos_desconocidos_no_rompen_nada() {
+        let mut b = book();
+        let mut raw = fixture("UserPromptSubmit");
+        raw["session_id"] = "s".into();
+        raw["campo_inventado"] = serde_json::json!({"a": [1, 2]});
+        let p = parse(&HookEvent { seq: 1, event: "UserPromptSubmit".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw });
+        assert!(b.apply_hook(&p, T0));
+        assert_eq!(st(&b, "s"), St::Working);
+        // evento desconocido: no cambia el estado de una sesión conocida (sí cuenta como señal de vida)...
+        let u = parse(&HookEvent { seq: 2, event: "EventoDelFuturo".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw: serde_json::json!({"session_id":"s"}) });
+        assert!(b.apply_hook(&u, T0 + 9));
+        assert_eq!((st(&b, "s"), b.get("s").unwrap().last_seen_ms), (St::Working, T0 + 9));
+        // ...y no crea sesiones nuevas
+        let u2 = parse(&HookEvent { seq: 3, event: "EventoDelFuturo".into(), session_id: "otra".into(), cwd: "/x".into(), transcript: None, raw: serde_json::json!({"session_id":"otra"}) });
+        assert!(!b.apply_hook(&u2, T0 + 10));
+        assert!(b.get("otra").is_none());
+        // tipo de campo inesperado: se recupera la cabecera
+        let mut raw = fixture("Stop");
+        raw["stop_hook_active"] = "no-es-bool".into();
+        let p = parse(&HookEvent { seq: 4, event: "Stop".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw });
+        assert!(b.apply_hook(&p, T0 + 11));
+        assert_eq!(st(&b, "s"), St::Done);
+    }
+
+    #[test]
+    fn todos_los_fixtures_de_hooks_se_aplican_sin_panico() {
+        let dir = format!("{}/tests/fixtures/hooks", env!("CARGO_MANIFEST_DIR"));
+        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().trim_end_matches(".json").to_string()).filter(|n| !n.starts_with("out.")).collect();
+        names.sort();
+        assert!(names.len() >= 15);
+        let mut b = book();
+        for (i, n) in names.iter().enumerate() {
+            b.apply_hook(&ev(i as u64 + 1, n, "s"), T0 + i as u64);
+        }
+        assert!(b.get("s").is_some());
+        let _ = b.take_changed();
+    }
+
+    #[test]
+    fn reconciliacion_descubre_sesiones_sin_hooks() {
+        let mut b = book();
+        let r = Ok(vec![agent("x", "/home/a/p/sub", AgentState::Working), agent("y", "/home/a/otro", AgentState::Blocked), agent("z", "/home/a/p", AgentState::Idle), agent("q", "/home/a/p", AgentState::Other("rarísimo".into()))]);
+        assert!(b.apply_agents(&r, T0));
+        let x = b.get("x").unwrap();
+        assert_eq!((x.state, x.source, x.project.as_deref(), x.name.as_deref(), x.pid, x.since_ms), (St::Working, Source::Reconciled, Some("p"), Some("n"), Some(7), T0 - 5000));
+        assert_eq!((st(&b, "y"), b.get("y").unwrap().project.clone()), (St::WaitingPermission, None));
+        assert_eq!((st(&b, "z"), st(&b, "q")), (St::Done, St::Unknown));
+        assert!(!b.apply_agents(&r, T0 + 1), "idempotente");
+        // un evento de hook pasa a mandar sobre el estado declarado
+        b.apply_hook(&ev(1, "Stop", "x"), T0 + 2);
+        assert_eq!((st(&b, "x"), b.get("x").unwrap().source), (St::Done, Source::Hooks));
+        b.apply_agents(&Ok(vec![agent("x", "/home/a/p", AgentState::Working)]), T0 + 3);
+        assert_eq!(st(&b, "x"), St::Done, "el listado no pisa lo que dicen los hooks");
+    }
+
+    #[test]
+    fn reconciliacion_con_el_fixture_real_de_agentes() {
+        let raw = std::fs::read(format!("{}/tests/fixtures/agents/agents.2.1.330.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut b = SessionBook::new();
+        b.set_projects(vec![ProjectRoot { id: "a".into(), path: "/home/user/proyecto-a".into() }]);
+        assert!(b.apply_agents(&parse_agents(&raw), T0));
+        assert_eq!(b.len(), 3);
+        let s = b.snapshot();
+        assert_eq!(s.projects[0].state, Some(St::WaitingPermission), "background `blocked`");
+        assert_eq!(s.external.len(), 2);
+        assert!(s.external.iter().all(|v| v.state == St::Done));
+    }
+
+    #[test]
+    fn ausente_y_sin_eventos_mas_de_2_min_pasa_a_ended() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 10);
+        let vacio = Ok(vec![]);
+        assert!(!b.apply_agents(&vacio, T0 + ABSENT_GRACE_MS + 9), "justo en el límite (120 s sin eventos): aún no");
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+        assert!(b.apply_agents(&vacio, T0 + 10 + ABSENT_GRACE_MS + 1));
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.end_cause, s.pending.is_none()), (St::Ended, Some(EndCause::Reconcile), true));
+        // presente en el listado: nunca se termina, aunque no haya eventos
+        let mut b = book();
+        b.apply_hook(&ev(1, "Stop", "s"), T0);
+        b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Idle)]), T0 + 3_000_000);
+        assert_eq!(st(&b, "s"), St::Done);
+        // si reaparece tras terminar por reconciliación, vuelve
+        let mut b = book();
+        b.apply_hook(&ev(1, "Stop", "s"), T0);
+        b.apply_agents(&Ok(vec![]), T0 + ABSENT_GRACE_MS + 1);
+        assert_eq!(st(&b, "s"), St::Ended);
+        b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Working)]), T0 + ABSENT_GRACE_MS + 2);
+        assert_eq!(st(&b, "s"), St::Working);
+    }
+
+    #[test]
+    fn evento_reciente_protege_de_la_reconciliacion() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_agents(&Ok(vec![]), T0 + 500_000);
+        assert_eq!(st(&b, "s"), St::Ended);
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 499_000);
+        b.apply_agents(&Ok(vec![]), T0 + 500_000);
+        assert_eq!(st(&b, "s"), St::Working);
+    }
+
+    #[test]
+    fn si_el_comando_falla_se_omite_la_reconciliacion() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        assert!(!b.apply_agents(&Err("claude: command not found".into()), T0 + 10_000_000));
+        assert_eq!(st(&b, "s"), St::Working, "no termina nada por un fallo");
+    }
+
+    #[test]
+    fn cuando_toca_reconciliar() {
+        let mut b = book();
+        assert!(!b.reconcile_due(T0), "sin sesiones no hay nada que vigilar");
+        b.on_connect();
+        assert!(b.reconcile_due(T0), "al conectar");
+        b.apply_agents(&Ok(vec![]), T0);
+        assert!(!b.reconcile_due(T0 + 1000));
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 1000);
+        assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS - 1));
+        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con sesiones vivas");
+        b.apply_agents(&Err("x".into()), T0 + RECONCILE_EVERY_MS);
+        assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 1), "un fallo no provoca insistencia inmediata");
+        // hueco de eventos (seq 1 -> 5)
+        b.apply_hook(&ev(5, "Stop", "s"), T0 + RECONCILE_EVERY_MS + 2);
+        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS + 3));
+        b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Idle)]), T0 + RECONCILE_EVERY_MS + 4);
+        assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 5));
+        // sin sesiones vivas (todas Ended) tampoco se sondea
+        b.apply_hook(&ev(6, "SessionEnd", "s"), T0 + 70_000);
+        assert!(!b.reconcile_due(T0 + 10_000_000));
+    }
+
+    #[test]
+    fn on_connect_olvida_el_orden_del_helper_anterior() {
+        let mut b = book();
+        b.apply_hook(&ev(50, "UserPromptSubmit", "s"), T0);
+        assert!(!b.apply_hook(&ev(1, "Stop", "s"), T0 + 1), "seq menor: descartado");
+        b.on_connect(); // helper nuevo: seq empieza de 1
+        assert!(b.apply_hook(&ev(1, "Stop", "s"), T0 + 2));
+        assert_eq!(st(&b, "s"), St::Done);
+        assert!(b.reconcile_due(T0 + 2));
+    }
+
+    #[test]
+    fn snapshot_incremental_solo_si_cambia_lo_visible() {
+        let mut b = book();
+        let s1 = b.take_changed().expect("la primera siempre se entrega");
+        assert_eq!((s1.rev, s1.projects.len(), s1.projects[0].state), (1, 1, None));
+        assert!(b.take_changed().is_none());
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        let s2 = b.take_changed().unwrap();
+        assert_eq!((s2.rev, s2.projects[0].state), (2, Some(St::Working)));
+        // PreToolUse/PostToolUse con el mismo estado: nada visible cambia
+        b.apply_hook(&ev(2, "PreToolUse.bash", "s"), T0 + 5);
+        b.apply_hook(&ev(3, "PostToolUse.write", "s"), T0 + 6);
+        assert!(b.take_changed().is_none());
+        b.apply_hook(&ev(4, "PermissionRequest.bash", "s"), T0 + 7);
+        let s3 = b.take_changed().unwrap();
+        assert_eq!(s3.projects[0].sessions[0].pending.as_ref().unwrap().tool, "Bash");
+        assert_eq!(b.snapshot().rev, 3);
+    }
+
+    #[test]
+    fn working_conserva_su_hora_de_inicio_absoluta_s35() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_hook(&ev(2, "PreToolUse.bash", "s"), T0 + 60_000);
+        b.apply_hook(&ev(3, "PostToolUse.write", "s"), T0 + 90_000);
+        assert_eq!(b.get("s").unwrap().since_ms, T0, "los eventos que siguen en Working no mueven la hora");
+        assert_eq!(b.snapshot().projects[0].since_ms, Some(T0));
+    }
+
+    #[test]
+    fn varios_proyectos_y_orden_estable() {
+        let mut b = SessionBook::new();
+        b.set_projects(vec![ProjectRoot { id: "b".into(), path: "/b".into() }, ProjectRoot { id: "a".into(), path: "/a".into() }]);
+        b.apply_hook(&ev_cwd(1, "UserPromptSubmit", "s1", "/a"), T0);
+        b.apply_hook(&ev_cwd(2, "Stop", "s2", "/a"), T0 + 1);
+        let s = b.snapshot();
+        assert_eq!(s.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["b", "a"], "orden de pestañas");
+        assert_eq!(s.projects[0].state, None);
+        assert_eq!(s.projects[1].sessions.iter().map(|v| v.session_id.as_str()).collect::<Vec<_>>(), ["s1", "s2"]);
+    }
+}
