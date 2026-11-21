@@ -125,6 +125,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "agm-theme"
+version = "0.1.0"
+
+[[package]]
 name = "agm-tree"
 version = "0.1.0"
 dependencies = [
@@ -137,6 +141,7 @@ name = "agm-ui"
 version = "0.1.0"
 dependencies = [
  "agm-core",
+ "agm-theme",
  "alacritty_terminal",
  "futures",
  "gpui-pre",

@@ -1,0 +1,109 @@
+use crate::{Theme, Token};
+
+pub const WHITE: u32 = 0xFFFFFF;
+
+/// Mínimo WCAG 2.x del par: texto 4,5:1; componente (foco, borde de control, glifo, ANSI) 3:1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Min {
+    Text,
+    Component,
+}
+
+impl Min {
+    pub fn ratio(self) -> f64 {
+        match self {
+            Min::Text => 4.5,
+            Min::Component => 3.0,
+        }
+    }
+}
+
+/// Un par declarado `(primer plano, fondo, mínimo)` de NFR-8.
+#[derive(Debug, Clone, Copy)]
+pub struct Pair {
+    pub fg: Token,
+    pub bg: Token,
+    pub min: Min,
+}
+
+/// Luminancia relativa WCAG de un color `0xRRGGBB`.
+pub fn luminance(rgb: u32) -> f64 {
+    let ch = |shift: u32| {
+        let c = ((rgb >> shift) & 0xFF) as f64 / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+}
+
+/// Razón de contraste WCAG entre dos colores (1..=21).
+pub fn contrast(a: u32, b: u32) -> f64 {
+    let (la, lb) = (luminance(a), luminance(b));
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+impl Pair {
+    pub fn ratio(&self, t: &Theme) -> f64 {
+        contrast(t.get(self.fg), t.get(self.bg))
+    }
+}
+
+use Min::{Component as C, Text as T};
+use Token::*;
+
+const fn p(fg: Token, bg: Token, min: Min) -> Pair {
+    Pair { fg, bg, min }
+}
+
+/// Pares de contraste declarados (NFR-8). Excepciones documentadas, que NO son pares:
+/// - `border.strong` sobre `bg.overlay`: 2,97:1 (controles dentro de overlay llevan además texto/fondo propio).
+/// - ANSI 0 («negro», `#3A3A3A`): fondo de selección de programas, no texto (1,66:1).
+/// - `border.subtle`, `border.default`, `scrollbar`: decorativos (ver `Token::role`).
+/// - `accent.*` / `focus` / `status.waiting` NUNCA sobre blanco: no hay fondo claro en el tema.
+pub const PAIRS: &[Pair] = &[
+    // Texto sobre los 4 fondos.
+    p(FgPrimary, BgBase, T), p(FgPrimary, BgSurface, T), p(FgPrimary, BgRaised, T), p(FgPrimary, BgOverlay, T),
+    p(FgSecondary, BgBase, T), p(FgSecondary, BgSurface, T), p(FgSecondary, BgRaised, T), p(FgSecondary, BgOverlay, T),
+    p(FgMuted, BgBase, T), p(FgMuted, BgSurface, T), p(FgMuted, BgRaised, T), p(FgMuted, BgOverlay, T),
+    // Texto sobre selección y sobre tints de estado.
+    p(FgPrimary, Selection, T), p(FgSecondary, Selection, T), p(FgMuted, Selection, T),
+    p(FgPrimary, TerminalSelection, T),
+    p(FgPrimary, StatusOkTint, T), p(FgPrimary, StatusWarnTint, T), p(FgPrimary, StatusErrorTint, T),
+    p(FgPrimary, StatusInfoTint, T), p(FgPrimary, StatusWorkingTint, T), p(FgPrimary, StatusWaitingTint, T),
+    // Bordes de control (componente) sobre base, surface y raised (overlay: excepción documentada).
+    p(BorderStrong, BgBase, C), p(BorderStrong, BgSurface, C), p(BorderStrong, BgRaised, C),
+    // Acento.
+    p(AccentBase, BgBase, C), p(AccentBase, BgSurface, C), p(AccentBase, BgRaised, C), p(AccentBase, BgOverlay, C),
+    p(AccentHover, BgBase, C),
+    p(AccentOnAccent, AccentBase, T),
+    p(AccentText, BgBase, T), p(AccentText, BgSurface, T), p(AccentText, BgRaised, T), p(AccentText, BgOverlay, T),
+    p(AccentText, Selection, T),
+    // Foco (anillo): componente en los 4 fondos.
+    p(Focus, BgBase, C), p(Focus, BgSurface, C), p(Focus, BgRaised, C), p(Focus, BgOverlay, C),
+    // Estados: texto sobre base, surface, raised y su tint.
+    p(StatusOkFg, BgBase, T), p(StatusOkFg, BgSurface, T), p(StatusOkFg, BgRaised, T), p(StatusOkFg, StatusOkTint, T),
+    p(StatusWarnFg, BgBase, T), p(StatusWarnFg, BgSurface, T), p(StatusWarnFg, BgRaised, T), p(StatusWarnFg, StatusWarnTint, T),
+    p(StatusErrorFg, BgBase, T), p(StatusErrorFg, BgSurface, T), p(StatusErrorFg, BgRaised, T), p(StatusErrorFg, StatusErrorTint, T),
+    p(StatusInfoFg, BgBase, T), p(StatusInfoFg, BgSurface, T), p(StatusInfoFg, BgRaised, T), p(StatusInfoFg, StatusInfoTint, T),
+    p(StatusWorkingFg, BgBase, T), p(StatusWorkingFg, BgSurface, T), p(StatusWorkingFg, BgRaised, T), p(StatusWorkingFg, StatusWorkingTint, T),
+    p(StatusWaitingFg, BgBase, T), p(StatusWaitingFg, BgSurface, T), p(StatusWaitingFg, BgRaised, T), p(StatusWaitingFg, StatusWaitingTint, T),
+    // Terminal.
+    p(TerminalFg, TerminalBg, T), p(TerminalCursor, TerminalBg, C),
+    p(Ansi(1), TerminalBg, C), p(Ansi(2), TerminalBg, C), p(Ansi(3), TerminalBg, C), p(Ansi(4), TerminalBg, C),
+    p(Ansi(5), TerminalBg, C), p(Ansi(6), TerminalBg, C), p(Ansi(7), TerminalBg, C), p(Ansi(8), TerminalBg, C),
+    p(Ansi(9), TerminalBg, C), p(Ansi(10), TerminalBg, C), p(Ansi(11), TerminalBg, C), p(Ansi(12), TerminalBg, C),
+    p(Ansi(13), TerminalBg, C), p(Ansi(14), TerminalBg, C), p(Ansi(15), TerminalBg, C),
+    // Sintaxis: texto sobre base, surface y selección.
+    p(SyntaxComment, BgBase, T), p(SyntaxComment, BgSurface, T), p(SyntaxComment, Selection, T),
+    p(SyntaxKeyword, BgBase, T), p(SyntaxKeyword, BgSurface, T), p(SyntaxKeyword, Selection, T),
+    p(SyntaxString, BgBase, T), p(SyntaxString, BgSurface, T), p(SyntaxString, Selection, T),
+    p(SyntaxNumber, BgBase, T), p(SyntaxNumber, BgSurface, T), p(SyntaxNumber, Selection, T),
+    p(SyntaxFunction, BgBase, T), p(SyntaxFunction, BgSurface, T), p(SyntaxFunction, Selection, T),
+    p(SyntaxType, BgBase, T), p(SyntaxType, BgSurface, T), p(SyntaxType, Selection, T),
+    p(SyntaxConstant, BgBase, T), p(SyntaxConstant, BgSurface, T), p(SyntaxConstant, Selection, T),
+    p(SyntaxPunct, BgBase, T), p(SyntaxPunct, BgSurface, T), p(SyntaxPunct, Selection, T),
+];

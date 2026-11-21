@@ -21,6 +21,12 @@ echo "== cargo test (WSL): helper, proto, tree y agm-core con los tests de helpe
 # aquí el helper ya está compilado (paso anterior) y se ejecutan de verdad.
 ( cd "$HERE/.." && cargo test -p agm-helper -p agm-proto -p agm-tree && cargo test -p agm-core --lib -- --include-ignored )
 
+echo "== agm-theme: contraste (NFR-8), literales (NFR-9, modo informe hasta la story 23) y sin dependencias =="
+( cd "$HERE/.." && cargo test -p agm-theme )
+t=$( cd "$HERE/.." && cargo tree -p agm-theme --prefix none | grep -vc '^agm-theme ' || true )
+echo "dependencias de agm-theme: $t"
+[ "$t" = 0 ]
+
 echo "== agm-core sin gpui =="
 n=$( cd "$HERE/.." && cargo tree -p agm-core | grep -c gpui || true )
 echo "apariciones de gpui: $n"

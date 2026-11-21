@@ -1,0 +1,9 @@
+[package]
+name = "agm-theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Sistema visual de AGCIA como datos puros: tokens, pares de contraste (NFR-8) y test de literales (NFR-9). Sin dependencias."
+
+[dependencies]

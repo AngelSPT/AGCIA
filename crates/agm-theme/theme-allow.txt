@@ -1,0 +1,8 @@
+# Excepciones de NFR-9 (`tests/no_literals.rs`). Formato: `ruta | literal | motivo` (ruta desde la raíz del
+# workspace; el literal es el texto exacto que detecta el test; vale para todas sus apariciones en el fichero).
+# Cada excepción exige motivo y la revisa QA; una entrada que ya no coincide con nada hace fallar el test.
+crates/agm-ui/src/panes.rs | px(0.) | layout flex: base/mínimo cero para que los paneles se encojan (cálculo de layout, no medida visual)
+crates/agm-ui/src/window.rs | px(1200.) | tamaño inicial de la ventana (geometría de ventana, no del tema)
+crates/agm-ui/src/window.rs | px(800.) | tamaño inicial de la ventana (geometría de ventana, no del tema)
+crates/agm-ui/src/term_view.rs | px(1.) | grosor de subrayado/tachado en la celda del terminal (geometría de celda)
+crates/agm-ui/src/term_view.rs | px(2.) | ancho del cursor en barra en la celda del terminal (geometría de celda)

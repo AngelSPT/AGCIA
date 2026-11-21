@@ -1,0 +1,214 @@
+//! Sistema visual de AGCIA como datos puros (arquitectura §8.1, `docs/ux-direccion-visual.md`).
+//!
+//! Sin dependencias ni `gpui`: permite el test de contraste (NFR-8) y el de literales (NFR-9) sin abrir
+//! ventana, y que `agm-core` construya el tema de `syntect` sin depender de la UI. v1 entrega solo el
+//! tema oscuro (S32/S43): un único `&'static Theme` (`dark()`). Los colores son `u32` RGB (`0xRRGGBB`).
+
+mod contrast;
+mod dark;
+mod token;
+
+pub use contrast::{contrast, luminance, Min, Pair, PAIRS, WHITE};
+pub use dark::{dark, DARK};
+pub use token::{Role, Token};
+
+/// Color con opacidad (scrim, sombras): RGB más alfa en `0.0..=1.0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Alpha {
+    pub rgb: u32,
+    pub a: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Bg {
+    pub base: u32,
+    pub surface: u32,
+    pub raised: u32,
+    pub overlay: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Fg {
+    pub primary: u32,
+    pub secondary: u32,
+    pub muted: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Border {
+    /// Decorativo (guías, divisor de cabecera): exento de NFR-8.
+    pub subtle: u32,
+    /// Decorativo (separadores, tarjetas): exento de NFR-8.
+    pub default: u32,
+    /// Controles (botones, campos, chips): componente, ≥ 3:1.
+    pub strong: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Accent {
+    pub base: u32,
+    pub hover: u32,
+    pub on_accent: u32,
+    /// Solo sobre fondos oscuros. Prohibido sobre blanco (≈ 2,3:1).
+    pub text: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StatusColor {
+    pub fg: u32,
+    /// `fg` al 12 % sobre `bg.surface`, precalculado.
+    pub tint: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Status {
+    pub ok: StatusColor,
+    pub warn: StatusColor,
+    pub error: StatusColor,
+    pub info: StatusColor,
+    pub working: StatusColor,
+    pub waiting: StatusColor,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Terminal {
+    pub fg: u32,
+    pub bg: u32,
+    pub cursor: u32,
+    /// Texto seleccionado en terminal/visor (acento al 22 %).
+    pub selection: u32,
+    pub ansi: [u32; 16],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Syntax {
+    pub comment: u32,
+    pub keyword: u32,
+    pub string: u32,
+    pub number: u32,
+    pub function: u32,
+    pub r#type: u32,
+    pub constant: u32,
+    pub punct: u32,
+}
+
+/// Una entrada de la escala tipográfica: tamaño y alto de línea en px lógicos, y peso.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextStyle {
+    pub size: f32,
+    pub line: f32,
+    pub weight: u16,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Fonts {
+    /// Familia de la interfaz.
+    pub ui: &'static str,
+    /// Familia de código, etiquetas técnicas y terminal.
+    pub mono: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TypeScale {
+    pub xs: TextStyle,
+    pub sm: TextStyle,
+    pub base: TextStyle,
+    pub md: TextStyle,
+    pub lg: TextStyle,
+    pub xl: TextStyle,
+    /// Terminal: tamaño 13 y celda de 18 px (geometría).
+    pub terminal: TextStyle,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Space {
+    pub s1: f32,
+    pub s2: f32,
+    pub s3: f32,
+    pub s4: f32,
+    pub s5: f32,
+    pub s6: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Radii {
+    pub sm: f32,
+    pub md: f32,
+    pub lg: f32,
+    /// Pulgar de la barra de desplazamiento.
+    pub thumb: f32,
+}
+
+/// Alturas de componentes en px lógicos.
+#[derive(Debug, Clone, Copy)]
+pub struct Heights {
+    pub tab_bar: f32,
+    pub tab: f32,
+    pub status_bar: f32,
+    pub tree_row: f32,
+    pub palette_row: f32,
+    pub palette_field: f32,
+    pub session_row: f32,
+    pub button: f32,
+    pub viewer_header: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Borders {
+    /// Grosor fino, 1 px lógico.
+    pub hairline: f32,
+    /// Foco interior en controles y marcador de selección / pestaña activa.
+    pub marker: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Shadow {
+    pub y: f32,
+    pub blur: f32,
+    pub color: Alpha,
+}
+
+/// Elevación solo para overlays: superficie `bg.overlay` + borde `default` + sombra.
+#[derive(Debug, Clone, Copy)]
+pub struct Elevation {
+    /// Menús.
+    pub level1: Shadow,
+    /// Paleta y diálogos.
+    pub level2: Shadow,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Motion {
+    /// Hover, color de pestaña (ms).
+    pub fast_ms: u32,
+    /// Aparición de paleta/diálogo (ms); tope del PRD.
+    pub base_ms: u32,
+    /// Curva ease-out como bézier cúbico `(x1, y1, x2, y2)`.
+    pub ease_out: (f32, f32, f32, f32),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    pub bg: Bg,
+    pub fg: Fg,
+    pub border: Border,
+    pub accent: Accent,
+    pub focus: u32,
+    /// Fila seleccionada (acento al 14 % sobre base).
+    pub selection: u32,
+    pub status: Status,
+    pub terminal: Terminal,
+    pub syntax: Syntax,
+    /// Pulgar de scroll (decorativo, exento de NFR-8).
+    pub scrollbar: u32,
+    /// Velo tras diálogos.
+    pub scrim: Alpha,
+    pub fonts: Fonts,
+    pub text: TypeScale,
+    pub space: Space,
+    pub radii: Radii,
+    pub heights: Heights,
+    pub borders: Borders,
+    pub elevation: Elevation,
+    pub motion: Motion,
+}

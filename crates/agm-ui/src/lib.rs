@@ -8,6 +8,7 @@ mod tabs;
 mod term_view;
 mod tree_view;
 mod window;
+pub mod theme;
 
 pub use tabs::{TreeConfig, WorkspaceConfig, WorkspaceView};
 pub use input_gate::{InputGate, ModalGuard};
