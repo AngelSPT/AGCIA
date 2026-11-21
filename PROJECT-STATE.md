@@ -36,7 +36,7 @@
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
 | 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
-| 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | en-progreso | v1-03. 00525be; QA rechazo 1 (docs/qa/26.md, 8ab0323): D1 tests de agm-core levantan el helper sin XDG_RUNTIME_DIR propio y usurpan el hook.sock real; D2 fallback /tmp/agm-run-<uid> no valida el padre (symlink/otro usuario) y el cliente no verifica dueño del socket. Funcionalidad OK con claude 2.1.330. Dev corrigiendo |
+| 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | en-progreso | v1-03. 00525be; QA rechazo 1 (docs/qa/26.md, 8ab0323): D1 tests de agm-core levantan el helper sin XDG_RUNTIME_DIR propio y usurpan el hook.sock real; D2 fallback /tmp/agm-run-<uid> no valida el padre (symlink/otro usuario) y el cliente no verifica dueño del socket. Funcionalidad OK con claude 2.1.330. Fix a2bb352 (spawn_isolated + guardia, fallback y cliente validan dueño/permisos, .agm-bak, hook.lock 0600) → QA ronda 2 |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | pendiente | v1-03 |
 | 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | pendiente | v1-04 |
 | 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
