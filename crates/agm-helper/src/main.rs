@@ -1,6 +1,7 @@
 //! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile.
 //! Story 26: receptor de hooks de Claude dentro de `--stdio` (`hook.sock`), cliente `hook <evento>` e instalador
-//! `install-hooks`/`uninstall-hooks`. Sin PTYs ni git (v1/v2). `--list RUTA [reps]` y `--version` para diagnóstico.
+//! `install-hooks`/`uninstall-hooks`. Story 27: `GitStatus` y `AgentsList`. Sin PTYs (v2). `--list RUTA [reps]` y `--version` para diagnóstico.
+mod gitagents;
 mod hook;
 mod settings;
 mod tree;
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex};
 pub type Out = Arc<Mutex<std::io::Stdout>>;
 
 pub fn send_error(out: &Out, id: u32, message: String) {
-    send(out, ERROR, id, &serde_json::to_vec(&ErrorMsg { message }).unwrap());
+    send(out, ERROR, id, &serde_json::to_vec(&ErrorMsg { message, code: None }).unwrap());
 }
 
 pub fn send(out: &Out, ty: u8, id: u32, payload: &[u8]) {
@@ -197,7 +198,7 @@ fn main() {
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
-                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
+                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_GIT), Some(FEATURE_AGENTS), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
             }
             LIST_TREE => {
@@ -229,6 +230,8 @@ fn main() {
                 let (o, id) = (out.clone(), f.id);
                 std::thread::spawn(move || read_file(&o, id, req));
             }
+            GIT_STATUS => gitagents::git_status(&out, f.id, &f.payload),
+            AGENTS_LIST => gitagents::agents_list(&out, f.id),
             HOOK_DECISION => {
                 // Decisión tardía o de una petición ya resuelta: sin efecto.
                 if let (Some(r), Ok(d)) = (&receiver, serde_json::from_slice::<HookDecision>(&f.payload)) {

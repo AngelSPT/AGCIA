@@ -1,0 +1,222 @@
+//! Story 27: git (FR-11) y agentes de Claude (base de la reconciliación de FR-12) hacia el modelo de la story 28.
+//! - [`GitMonitor`]: consulta al abrir la pestaña y, tras los eventos del sistema de ficheros, con debounce de
+//!   [`DEBOUNCE`] (ráfagas de `FsEvent` = UNA consulta). Carpetas WSL: `GitStatus` al helper; carpetas Windows: `git`
+//!   local si existe, si no «n/d» (S36, `GitState::Unavailable`).
+//! - [`fetch_agents`]: `AgentsList` al helper y parseo tolerante con `claude::parse_agents`.
+//!
+//! La UI no interviene: recibe [`Event`] por canal (el core nunca llama a GPUI).
+use crate::claude::{parse_agents, AgentSession, GitState};
+use crate::tree::{HelperPool, Root};
+use agm_git::GitFail;
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Silencio que se espera tras el último evento antes de consultar git.
+pub const DEBOUNCE: Duration = Duration::from_millis(500);
+/// Tope de espera si los eventos no paran (un `cargo build` continuo no deja git sin refrescar indefinidamente).
+pub const MAX_WAIT: Duration = Duration::from_secs(3);
+
+/// Eventos core -> UI/modelo de esta story.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// Estado de git de `root`; solo se emite cuando cambia respecto al anterior.
+    Git { root: String, state: GitState },
+    /// Resultado de `claude agents --json`; `Err` = degradación (comando ausente, helper antiguo…), sin error visible.
+    Agents(Result<Vec<AgentSession>, String>),
+}
+
+pub type Query = dyn Fn() -> GitState + Send + Sync;
+
+enum Cmd {
+    Touch,
+    Stop,
+}
+
+/// Monitor de git de una carpeta. Al soltarlo se detiene el hilo.
+pub struct GitMonitor {
+    tx: Sender<Cmd>,
+}
+
+impl GitMonitor {
+    /// Monitor con una consulta arbitraria (tests). Consulta una vez al arrancar.
+    pub fn spawn_with(root: String, query: Arc<Query>, sink: Sender<Event>, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
+        let (tx, rx) = channel::<Cmd>();
+        std::thread::spawn(move || {
+            let mut last: Option<GitState> = None;
+            let run = |last: &mut Option<GitState>| -> bool {
+                let state = query();
+                if last.as_ref() == Some(&state) {
+                    return true;
+                }
+                *last = Some(state.clone());
+                let ok = sink.send(Event::Git { root: root.clone(), state }).is_ok();
+                if ok {
+                    notify();
+                }
+                ok
+            };
+            if !run(&mut last) {
+                return;
+            }
+            loop {
+                match rx.recv() {
+                    Ok(Cmd::Touch) => {}
+                    _ => return,
+                }
+                // Debounce con cola: espera a que cesen los eventos (o `MAX_WAIT` desde el primero).
+                let (first, mut quiet) = (Instant::now(), Instant::now());
+                loop {
+                    let due = (quiet + DEBOUNCE).min(first + MAX_WAIT);
+                    match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                        Ok(Cmd::Touch) => quiet = Instant::now(),
+                        Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                        Err(RecvTimeoutError::Timeout) => break,
+                    }
+                }
+                if !run(&mut last) {
+                    return;
+                }
+            }
+        });
+        Self { tx }
+    }
+
+    /// Monitor de la carpeta `root` de una pestaña: WSL por el helper compartido, Windows con `git` local.
+    pub fn spawn(root: &Root, pool: Arc<HelperPool>, sink: Sender<Event>, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
+        let (label, query): (String, Arc<Query>) = match root.clone() {
+            Root::Wsl { distro, path } => {
+                let p = path.clone();
+                (path, Arc::new(move || git_state(pool.git_status(&distro, &p))))
+            }
+            Root::Local { path } => {
+                let p = path.clone();
+                (path, Arc::new(move || git_state(agm_git::status(std::path::Path::new(&p)))))
+            }
+        };
+        Self::spawn_with(label, query, sink, notify)
+    }
+
+    /// Avisa de un cambio en el sistema de ficheros (barato; se puede llamar por cada `FsEvent`).
+    pub fn touch(&self) {
+        let _ = self.tx.send(Cmd::Touch);
+    }
+
+    /// Cierre que pasar a `tree::spawn_tree_with(.., on_fs)`: cada evento de ficheros llama a [`GitMonitor::touch`].
+    pub fn toucher(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let tx = std::sync::Mutex::new(self.tx.clone());
+        Arc::new(move || {
+            let _ = tx.lock().unwrap().send(Cmd::Touch);
+        })
+    }
+}
+
+impl Drop for GitMonitor {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Cmd::Stop);
+    }
+}
+
+/// `norepo` = «sin git»; cualquier otro fallo = no disponible («n/d»).
+pub fn git_state(r: Result<agm_proto::GitInfo, GitFail>) -> GitState {
+    match r {
+        Ok(i) => GitState::Repo(i),
+        Err(GitFail::NoRepo) => GitState::NoRepo,
+        Err(e) => GitState::Unavailable(e.message()),
+    }
+}
+
+/// `AgentsList` al helper de `distro` y parseo tolerante. Bloqueante (hasta ~15 s): llamar desde un hilo de fondo.
+/// Cualquier fallo es `Event::Agents(Err(..))`: la reconciliación se omite y se degrada a lo que dicen los hooks.
+pub fn fetch_agents(pool: &HelperPool, distro: &str) -> Event {
+    Event::Agents(pool.agents_list(distro).and_then(|raw| parse_agents(&raw)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn counting() -> (Arc<AtomicUsize>, Arc<Query>) {
+        let n = Arc::new(AtomicUsize::new(0));
+        let n2 = n.clone();
+        // cada consulta devuelve un estado distinto para que cada una emita un evento
+        (n, Arc::new(move || GitState::Unavailable(format!("q{}", n2.fetch_add(1, Ordering::SeqCst)))))
+    }
+
+    #[test]
+    fn diez_eventos_en_500_ms_son_una_sola_consulta() {
+        let (n, q) = counting();
+        let (tx, rx) = channel();
+        let m = GitMonitor::spawn_with("/r".into(), q, tx, Arc::new(|| {}));
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Event::Git { .. }));
+        assert_eq!(n.load(Ordering::SeqCst), 1, "una consulta al abrir la pestaña");
+        let t = Instant::now();
+        for _ in 0..10 {
+            m.touch();
+            std::thread::sleep(Duration::from_millis(45));
+        }
+        assert!(t.elapsed() < Duration::from_millis(500));
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), Event::Git { .. }));
+        std::thread::sleep(Duration::from_millis(1200)); // sin consultas rezagadas
+        assert_eq!(n.load(Ordering::SeqCst), 2, "10 FsEvent = 1 consulta (+ la inicial)");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn la_consulta_espera_al_silencio_y_no_antes() {
+        let (n, q) = counting();
+        let (tx, rx) = channel();
+        let m = GitMonitor::spawn_with("/r".into(), q, tx, Arc::new(|| {}));
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        m.touch();
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(n.load(Ordering::SeqCst), 1, "aún dentro de la ventana de 500 ms");
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(n.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn eventos_continuos_no_dejan_a_git_sin_refrescar() {
+        let (n, q) = counting();
+        let (tx, rx) = channel();
+        let m = GitMonitor::spawn_with("/r".into(), q, tx, Arc::new(|| {}));
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let t = Instant::now();
+        while t.elapsed() < MAX_WAIT + Duration::from_millis(600) {
+            m.touch();
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(n.load(Ordering::SeqCst) >= 2, "MAX_WAIT fuerza una consulta");
+    }
+
+    #[test]
+    fn solo_se_emite_si_cambia_el_estado() {
+        let n = Arc::new(AtomicUsize::new(0));
+        let n2 = n.clone();
+        let (tx, rx) = channel();
+        let m = GitMonitor::spawn_with("/r".into(), Arc::new(move || {
+            n2.fetch_add(1, Ordering::SeqCst);
+            GitState::NoRepo
+        }), tx, Arc::new(|| {}));
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        m.touch();
+        std::thread::sleep(Duration::from_millis(900));
+        assert_eq!(n.load(Ordering::SeqCst), 2);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn git_ausente_es_nd_y_norepo_es_sin_git() {
+        assert_eq!(git_state(Err(GitFail::NoRepo)), GitState::NoRepo);
+        assert!(matches!(git_state(Err(GitFail::NoGit)), GitState::Unavailable(_)));
+        assert!(matches!(git_state(Err(GitFail::Timeout)), GitState::Unavailable(_)));
+    }
+
+    #[test]
+    fn carpeta_local_sin_git_ni_repo() {
+        let d = tempfile::tempdir().unwrap();
+        let st = git_state(agm_git::status(d.path()));
+        assert!(matches!(st, GitState::NoRepo | GitState::Unavailable(_)), "{st:?}");
+    }
+}

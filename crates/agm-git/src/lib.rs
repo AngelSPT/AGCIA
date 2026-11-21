@@ -1,0 +1,281 @@
+//! Estado de git por exec directo (story 27, architecture §4/§5/§8.2).
+//! - Nunca pasa por un shell: `git` con `current_dir(root)` y argumentos fijos; la ruta no se interpola en ninguna cadena.
+//! - `GIT_OPTIONAL_LOCKS=0` (el `status` no escribe el índice, así no dispara a su propio vigilante), `LC_ALL=C`,
+//!   sin prompts, y `core.fsmonitor=false` (un repo ajeno no ejecuta un hook de `.git/config` al consultarlo).
+//! - Timeout duro (2 s para git) y tope de salida; un git colgado se mata y responde `Timeout`.
+use agm_proto::{GitFile, GitInfo, GIT_MAX_FILES};
+use std::io::Read;
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Tiempo máximo de `git status`.
+pub const GIT_TIMEOUT: Duration = Duration::from_secs(2);
+/// Tope de bytes de stdout que se conservan (el resto se descarta leyéndolo, para no bloquear al hijo).
+pub const OUTPUT_CAP: usize = 32 << 20;
+
+/// Por qué no hay `GitInfo`. `code()` es el `ErrorMsg::code` de la trama.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitFail {
+    /// La carpeta no es un repositorio.
+    NoRepo,
+    /// No hay ejecutable `git` (en Windows: «n/d», S36).
+    NoGit,
+    /// `git` no terminó a tiempo (se mató).
+    Timeout,
+    /// La raíz no es una ruta absoluta de una carpeta existente.
+    BadRoot(String),
+    /// Cualquier otro fallo de git (propiedad dudosa, índice corrupto…).
+    Failed(String),
+}
+impl GitFail {
+    pub fn code(&self) -> &'static str {
+        match self {
+            GitFail::NoRepo => agm_proto::CODE_NOREPO,
+            GitFail::NoGit => "nogit",
+            GitFail::Timeout => "timeout",
+            GitFail::BadRoot(_) => "noroot",
+            GitFail::Failed(_) => "failed",
+        }
+    }
+    pub fn message(&self) -> String {
+        match self {
+            GitFail::NoRepo => "no es un repositorio git".into(),
+            GitFail::NoGit => "git no está instalado".into(),
+            GitFail::Timeout => format!("git no respondió en {} s", GIT_TIMEOUT.as_secs()),
+            GitFail::BadRoot(m) | GitFail::Failed(m) => m.clone(),
+        }
+    }
+}
+
+/// Salida de un proceso acotado.
+#[derive(Debug)]
+pub struct Captured {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+    /// stdout superó `cap`.
+    pub truncated: bool,
+    pub stderr: Vec<u8>,
+}
+#[derive(Debug)]
+pub enum ExecError {
+    /// El ejecutable no existe.
+    NotFound,
+    Timeout,
+    Io(String),
+}
+
+struct Drain {
+    buf: Arc<Mutex<Vec<u8>>>,
+    over: Arc<std::sync::atomic::AtomicBool>,
+    done: Arc<std::sync::atomic::AtomicBool>,
+}
+fn drain<R: Read + Send + 'static>(mut r: R, cap: usize) -> Drain {
+    let d = Drain { buf: Arc::default(), over: Arc::default(), done: Arc::default() };
+    let (buf, over, done) = (d.buf.clone(), d.over.clone(), d.done.clone());
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 64 * 1024];
+        while let Ok(n) = r.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            let mut b = buf.lock().unwrap();
+            let room = cap.saturating_sub(b.len());
+            b.extend_from_slice(&chunk[..n.min(room)]);
+            if n > room {
+                over.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    d
+}
+impl Drain {
+    /// Espera un poco a que el lector termine (un nieto podría mantener la tubería abierta) y devuelve lo leído.
+    fn finish(self) -> (Vec<u8>, bool) {
+        let end = Instant::now() + Duration::from_millis(300);
+        while !self.done.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let v = std::mem::take(&mut *self.buf.lock().unwrap());
+        (v, self.over.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+/// Ejecuta `cmd` (exec directo) con stdin nulo, salida acotada y un timeout duro: al vencer, mata al hijo y devuelve
+/// `Timeout` sin esperar a sus nietos (los lectores quedan desacoplados).
+pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured, ExecError> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child: Child = cmd.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { ExecError::NotFound } else { ExecError::Io(e.to_string()) })?;
+    let out = drain(child.stdout.take().expect("stdout"), cap);
+    let err = drain(child.stderr.take().expect("stderr"), 64 * 1024);
+    let end = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() >= end => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ExecError::Timeout);
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+            Err(e) => return Err(ExecError::Io(e.to_string())),
+        }
+    };
+    let (stdout, truncated) = out.finish();
+    let (stderr, _) = err.finish();
+    Ok(Captured { status, stdout, truncated, stderr })
+}
+
+/// `git status --porcelain=v2 --branch -z` en `root` (ruta absoluta de una carpeta existente).
+pub fn status(root: &Path) -> Result<GitInfo, GitFail> {
+    status_with(root, "git", GIT_TIMEOUT)
+}
+
+/// Igual que [`status`] con el ejecutable y el timeout elegidos (tests).
+pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo, GitFail> {
+    if !root.is_absolute() || !root.is_dir() {
+        return Err(GitFail::BadRoot(format!("la raíz no es una carpeta absoluta existente: {}", root.display().to_string().chars().take(200).collect::<String>())));
+    }
+    let mut cmd = Command::new(git);
+    cmd.args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z"])
+        .current_dir(root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+    let out = exec(cmd, timeout, OUTPUT_CAP).map_err(|e| match e {
+        ExecError::NotFound => GitFail::NoGit,
+        ExecError::Timeout => GitFail::Timeout,
+        ExecError::Io(m) => GitFail::Failed(m),
+    })?;
+    if !out.status.success() {
+        let msg = String::from_utf8_lossy(&out.stderr);
+        if msg.contains("not a git repository") {
+            return Err(GitFail::NoRepo);
+        }
+        return Err(GitFail::Failed(msg.lines().next().unwrap_or("git falló").chars().take(300).collect()));
+    }
+    let mut info = parse_porcelain_v2(&out.stdout);
+    if out.truncated {
+        info.truncated = true; // salida cortada por el tope: los contadores son parciales
+    }
+    Ok(info)
+}
+
+/// Interpreta la salida de `git status --porcelain=v2 --branch -z`. Tolerante: registros desconocidos se ignoran.
+pub fn parse_porcelain_v2(out: &[u8]) -> GitInfo {
+    let mut info = GitInfo::default();
+    let mut toks = out.split(|b| *b == 0);
+    while let Some(t) = toks.next() {
+        let t = String::from_utf8_lossy(t);
+        let t: &str = &t;
+        if let Some(h) = t.strip_prefix("# ") {
+            let mut it = h.splitn(2, ' ');
+            match (it.next(), it.next()) {
+                (Some("branch.head"), Some(v)) => info.branch = v.to_string(),
+                (Some("branch.upstream"), Some(v)) => info.upstream = Some(v.to_string()),
+                (Some("branch.ab"), Some(v)) => {
+                    for p in v.split(' ') {
+                        if let Some(n) = p.strip_prefix('+') {
+                            info.ahead = n.parse().unwrap_or(0);
+                        } else if let Some(n) = p.strip_prefix('-') {
+                            info.behind = n.parse().unwrap_or(0);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let (xy, path) = match t.as_bytes().first() {
+            Some(b'1') => (t.get(2..4), t.splitn(9, ' ').nth(8)),
+            Some(b'2') => {
+                let r = (t.get(2..4), t.splitn(10, ' ').nth(9));
+                toks.next(); // ruta de origen del renombrado/copia (campo NUL aparte)
+                r
+            }
+            Some(b'u') => (t.get(2..4), t.splitn(11, ' ').nth(10)),
+            Some(b'?') => (Some("??"), t.get(2..)),
+            _ => continue, // `!` (ignorados) y lo desconocido
+        };
+        let (Some(xy), Some(path)) = (xy, path) else { continue };
+        let (x, y) = (&xy[..1], &xy[1..]);
+        info.total += 1;
+        match t.as_bytes()[0] {
+            b'?' => info.untracked += 1,
+            b'u' => info.conflicted += 1,
+            _ => {
+                if x != "." {
+                    info.staged += 1;
+                }
+                if y != "." {
+                    info.modified += 1;
+                }
+            }
+        }
+        if info.files.len() < GIT_MAX_FILES {
+            info.files.push(GitFile { p: path.to_string(), x: x.to_string(), y: y.to_string() });
+        } else {
+            info.truncated = true;
+        }
+    }
+    info
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parsea_cabecera_y_tipos_de_registro() {
+        let raw = b"# branch.oid abc\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +3 -1\0\
+1 M. N... 100644 100644 100644 a b a b.rs\0\
+1 .M N... 100644 100644 100644 a b src/x.rs\0\
+1 MM N... 100644 100644 100644 a b both.rs\0\
+2 R. N... 100644 100644 100644 a b R100 nuevo.rs\0viejo.rs\0\
+u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
+? sin seguimiento\nsalto.txt\0\
+! ignorado.o\0";
+        let i = parse_porcelain_v2(raw);
+        assert_eq!((i.branch.as_str(), i.upstream.as_deref(), i.ahead, i.behind), ("main", Some("origin/main"), 3, 1));
+        assert_eq!((i.staged, i.modified, i.untracked, i.conflicted, i.total), (3, 2, 1, 1, 6));
+        assert!(!i.truncated);
+        assert_eq!(i.files[0], GitFile { p: "a b.rs".into(), x: "M".into(), y: ".".into() });
+        assert_eq!(i.files[3].p, "nuevo.rs"); // el origen del renombrado no es un registro aparte
+        assert_eq!(i.files[4].p, "conflicto con espacio.rs");
+        assert_eq!(i.files[5], GitFile { p: "sin seguimiento\nsalto.txt".into(), x: "?".into(), y: "?".into() });
+    }
+
+    #[test]
+    fn tope_de_rutas_con_truncado_y_contadores_completos() {
+        let mut raw = b"# branch.head main\0".to_vec();
+        for n in 0..5000 {
+            raw.extend_from_slice(format!("? f{n}.txt\0").as_bytes());
+        }
+        let i = parse_porcelain_v2(&raw);
+        assert_eq!((i.files.len(), i.untracked, i.total, i.truncated), (2000, 5000, 5000, true));
+    }
+
+    #[test]
+    fn rama_suelta_sin_upstream_y_basura() {
+        let i = parse_porcelain_v2(b"# branch.oid (initial)\0# branch.head (detached)\0\xff\xfe\0basura\0");
+        assert_eq!((i.branch.as_str(), i.upstream, i.ahead, i.total), ("(detached)", None, 0, 0));
+        assert_eq!(parse_porcelain_v2(b""), GitInfo::default());
+    }
+
+    #[test]
+    fn raiz_no_absoluta_o_inexistente() {
+        assert!(matches!(status(Path::new("relativa")), Err(GitFail::BadRoot(_))));
+        assert!(matches!(status(Path::new("/no/existe/agm")), Err(GitFail::BadRoot(_))));
+        assert_eq!(GitFail::NoRepo.code(), "norepo");
+    }
+}

@@ -310,7 +310,7 @@ fn read_file_fifo_responde_error_sin_colgar() {
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let mut h = spawn();
     match read_req(&mut h, 5, fifo.to_str().unwrap(), 1024) {
-        Msg::Error { id: 5, message } => assert!(message.contains("no es un fichero regular"), "{message}"),
+        Msg::Error { id: 5, message, .. } => assert!(message.contains("no es un fichero regular"), "{message}"),
         m => panic!("{m:?}"),
     }
     // el helper sigue vivo y sirve ficheros normales

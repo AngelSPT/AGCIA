@@ -19,12 +19,20 @@ pub const HELLO: u8 = 0x08;
 pub const READ_FILE: u8 = 0x0A;
 /// Story 26: decisión de la app para un `PermissionRequest` pendiente (`HookDecision`, JSON). Sin respuesta.
 pub const HOOK_DECISION: u8 = 0x09;
+/// Story 27: estado de git de una carpeta (`GitStatusReq`, JSON) -> `GIT_INFO` o `ERROR` (`code:"norepo"`, ...).
+pub const GIT_STATUS: u8 = 0x0C;
+/// Story 27: listado de agentes de Claude (vacío) -> `AGENTS_DATA` (stdout crudo de `claude agents --json`) o `ERROR`.
+pub const AGENTS_LIST: u8 = 0x0D;
 pub const TREE_BATCH: u8 = 0x84;
 pub const TREE_DONE: u8 = 0x85;
 pub const FS_EVENT: u8 = 0x86;
 pub const HELLO_OK: u8 = 0x87;
 /// Story 26: evento de hook de Claude recibido por el socket del helper (`HookEvent`, JSON).
 pub const HOOK_EVENT: u8 = 0x88;
+/// Story 27: respuesta a `GIT_STATUS` (`GitInfo`, JSON).
+pub const GIT_INFO: u8 = 0x8C;
+/// Story 27: respuesta a `AGENTS_LIST`: stdout crudo de `claude agents --json` (lo interpreta `agm-core::claude`).
+pub const AGENTS_DATA: u8 = 0x8D;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Error de una petición (mismo id que la petición): ruta inexistente, no vigilable, etc.
@@ -95,6 +103,14 @@ pub const FEATURE_HOOKS: &str = "hooks";
 /// Capacidad informativa: este helper NO recibe hooks porque otro ya es el receptor del socket (S34, un único
 /// receptor por socket). La app lo avisa; distingue este caso de un helper antiguo (sin ninguna de las dos).
 pub const FEATURE_HOOKS_BUSY: &str = "hooks_busy";
+/// Capacidad: el helper entiende `GIT_STATUS` (story 27).
+pub const FEATURE_GIT: &str = "git";
+/// Capacidad: el helper entiende `AGENTS_LIST` (story 27).
+pub const FEATURE_AGENTS: &str = "agents";
+/// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
+pub const GIT_MAX_FILES: usize = 2000;
+/// `ErrorMsg::code` de `GIT_STATUS` cuando la carpeta no es un repositorio.
+pub const CODE_NOREPO: &str = "norepo";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ListTreeReq {
     pub path: String,
@@ -205,9 +221,49 @@ pub fn correlation_key(raw: &serde_json::Value) -> Option<String> {
     Some(format!("{s}\u{0}{n}\u{0}{i}"))
 }
 
+/// Cuerpo de `GIT_STATUS`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GitStatusReq {
+    pub root: String,
+}
+
+/// Una ruta con cambios: `x` = índice, `y` = árbol de trabajo (códigos de `--porcelain=v2`; `?` = sin seguimiento).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct GitFile {
+    pub p: String,
+    pub x: String,
+    pub y: String,
+}
+
+/// Cuerpo de `GIT_INFO`. Todo con `default`: un helper futuro puede añadir campos y uno antiguo omitirlos.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct GitInfo {
+    /// Rama actual; `(detached)` si HEAD está suelto.
+    pub branch: String,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub staged: u32,
+    pub modified: u32,
+    pub untracked: u32,
+    /// Rutas con conflicto sin resolver (entradas `u`).
+    pub conflicted: u32,
+    /// Hasta `GIT_MAX_FILES` rutas.
+    pub files: Vec<GitFile>,
+    /// Había más rutas que `GIT_MAX_FILES` (los contadores sí son completos).
+    pub truncated: bool,
+    /// Total de rutas con cambios (≥ `files.len()`).
+    pub total: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ErrorMsg {
     pub message: String,
+    /// Código estable opcional (story 27): `norepo`, `nogit`, `timeout`, `noroot`, `busy`, `failed`, `noclaude`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,8 +313,12 @@ pub enum Msg {
     FileData { id: u32, truncated: bool, total: u64, data: Vec<u8> },
     /// Evento de hook de Claude (story 26).
     HookEvent(HookEvent),
-    /// El helper rechazó la petición `id`.
-    Error { id: u32, message: String },
+    /// Estado de git (story 27).
+    GitInfo { id: u32, info: GitInfo },
+    /// Stdout crudo de `claude agents --json` (story 27).
+    AgentsData { id: u32, raw: Vec<u8> },
+    /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
+    Error { id: u32, message: String, code: Option<String> },
     /// Tipo desconocido o payload inválido: se descarta.
     Unknown { ty: u8 },
 }
@@ -273,7 +333,9 @@ impl Msg {
             FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
             FILE_DATA => decode_file_data(&f.payload).map_or(bad, |(truncated, total, d)| Msg::FileData { id: f.id, truncated, total, data: d.to_vec() }),
             HOOK_EVENT => serde_json::from_slice(&f.payload).map_or(bad, Msg::HookEvent),
-            ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message }),
+            GIT_INFO => serde_json::from_slice(&f.payload).map_or(bad, |info| Msg::GitInfo { id: f.id, info }),
+            AGENTS_DATA => Msg::AgentsData { id: f.id, raw: f.payload.clone() },
+            ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message, code: e.code }),
             _ => bad,
         }
     }
@@ -339,11 +401,15 @@ mod tests {
             ("HELLO", HELLO),
             ("READ_FILE", READ_FILE),
             ("HOOK_DECISION", HOOK_DECISION),
+            ("GIT_STATUS", GIT_STATUS),
+            ("AGENTS_LIST", AGENTS_LIST),
             ("HOOK_EVENT", HOOK_EVENT),
             ("TREE_BATCH", TREE_BATCH),
             ("TREE_DONE", TREE_DONE),
             ("FS_EVENT", FS_EVENT),
             ("HELLO_OK", HELLO_OK),
+            ("GIT_INFO", GIT_INFO),
+            ("AGENTS_DATA", AGENTS_DATA),
             ("FILE_DATA", FILE_DATA),
             ("ERROR", ERROR),
         ];
@@ -353,7 +419,7 @@ mod tests {
                 assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
             }
             // C->H < 0x80 <= H->C
-            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "FILE_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
+            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
         }
     }
     #[test]
@@ -398,5 +464,38 @@ mod tests {
         let r: ListTreeReq = serde_json::from_str("{\"path\":\"/x\"}").unwrap();
         assert!(r.hidden);
         assert_eq!(r.batch, 4000);
+    }
+    /// Story 27: números de trama de git/agentes fijados por la arquitectura §4 y roundtrip de cada tipo nuevo.
+    #[test]
+    fn git_y_agentes_roundtrip() {
+        assert_eq!((GIT_STATUS, AGENTS_LIST, GIT_INFO, AGENTS_DATA), (0x0C, 0x0D, 0x8C, 0x8D));
+        let req = GitStatusReq { root: "/tmp/a b;$x\nz".into() };
+        let f = Frame::json(GIT_STATUS, 4, &req);
+        assert_eq!(serde_json::from_slice::<GitStatusReq>(&f.payload).unwrap(), req);
+        let info = GitInfo {
+            branch: "main".into(),
+            upstream: Some("origin/main".into()),
+            ahead: 2,
+            behind: 1,
+            staged: 1,
+            modified: 2,
+            untracked: 3,
+            conflicted: 0,
+            files: vec![GitFile { p: "a b.rs".into(), x: "M".into(), y: ".".into() }],
+            truncated: true,
+            total: 6,
+        };
+        let f = Frame::json(GIT_INFO, 4, &info);
+        assert_eq!(Msg::from_frame(&f), Msg::GitInfo { id: 4, info });
+        // tolerante: un GitInfo mínimo o con campos de un helper futuro sigue interpretándose
+        let f = Frame::new(GIT_INFO, 5, br#"{"branch":"x","futuro":1}"#.to_vec());
+        assert!(matches!(Msg::from_frame(&f), Msg::GitInfo { info, .. } if info.branch == "x" && info.files.is_empty()));
+        let f = Frame::new(AGENTS_DATA, 6, b"[]".to_vec());
+        assert_eq!(Msg::from_frame(&f), Msg::AgentsData { id: 6, raw: b"[]".to_vec() });
+        assert_eq!(Frame::new(AGENTS_LIST, 6, vec![]).encode().len(), HEADER_LEN);
+        let f = Frame::json(ERROR, 7, &ErrorMsg { message: "no".into(), code: Some(CODE_NOREPO.into()) });
+        assert_eq!(Msg::from_frame(&f), Msg::Error { id: 7, message: "no".into(), code: Some("norepo".into()) });
+        let f = Frame::new(ERROR, 8, br#"{"message":"viejo"}"#.to_vec());
+        assert_eq!(Msg::from_frame(&f), Msg::Error { id: 8, message: "viejo".into(), code: None });
     }
 }

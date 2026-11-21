@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 agm-proto.workspace = true
 agm-tree.workspace = true
+agm-git.workspace = true
 # preserve_order: el instalador de hooks conserva el orden de claves del settings.json del usuario (R10).
 serde_json = { version = "1", features = ["preserve_order"] }
 ignore = "0.4"

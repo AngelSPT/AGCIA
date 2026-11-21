@@ -129,6 +129,25 @@ impl<W: Write> HelperClient<W> {
         Frame::json(HOOK_DECISION, 0, &HookDecision { seq, decision, reason: reason.map(Into::into) }).write_to(&mut self.w)?;
         Ok(true)
     }
+    /// Pide el estado de git de `root` (story 27); llega un `GitInfo` o un `Error` (`norepo`, `timeout`…) con ese id.
+    /// Sin la feature `git` no se emite nada (`Err(Unsupported)`): degradación sin bloqueo.
+    pub fn git_status(&mut self, root: &str) -> io::Result<u32> {
+        if !self.features.iter().any(|f| f == FEATURE_GIT) {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «git»"));
+        }
+        let id = self.id();
+        Frame::json(GIT_STATUS, id, &GitStatusReq { root: root.into() }).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    /// Pide `claude agents --json` (story 27); llega `AgentsData` o `Error`. Sin la feature `agents` no se emite.
+    pub fn agents_list(&mut self) -> io::Result<u32> {
+        if !self.features.iter().any(|f| f == FEATURE_AGENTS) {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «agents»"));
+        }
+        let id = self.id();
+        Frame::new(AGENTS_LIST, id, vec![]).write_to(&mut self.w)?;
+        Ok(id)
+    }
     pub fn unwatch(&mut self, id: u32) -> io::Result<()> {
         Frame::new(UNWATCH, id, vec![]).write_to(&mut self.w)
     }
@@ -262,7 +281,7 @@ pub(crate) mod tests {
             loop {
                 match c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
                     Msg::FileData { id: i, truncated, total, data } if i == id => return Ok((truncated, total, data)),
-                    Msg::Error { id: i, message } if i == id => return Err(message),
+                    Msg::Error { id: i, message, .. } if i == id => return Err(message),
                     _ => {}
                 }
             }

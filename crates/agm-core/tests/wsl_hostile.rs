@@ -507,3 +507,53 @@ fn eventos_de_hook_con_cwd_y_rutas_hostiles_llegan_literales() {
     drop(w);
     let _ = child.wait();
 }
+
+/// Story 27: `GitStatus` con `root` hostil (`$`, `;`, `` ` ``, comillas, saltos de línea, espacios) contra `wsl.exe` real,
+/// por el camino de la app (`HelperPool::git_status` -> helper por `wsl.exe --exec`). El helper de la rama se pasa en
+/// `AGM_HELPER_TEST_BIN` (ruta WSL). Cada carpeta es un repo con un fichero sin seguimiento y debe informar `1`; las
+/// raíces que parecen comandos y no existen responden `noroot`; no debe crearse ningún fichero centinela.
+#[test]
+fn git_status_con_root_hostil_no_ejecuta_nada() {
+    use agm_core::helper_client::HelperClient;
+    use agm_core::tree::HelperPool;
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+        let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con git; requiere WSLENV=AGM_HELPER_TEST_BIN)";
+        if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
+            panic!("{why}");
+        }
+        return eprintln!("\n*** {why} ***");
+    };
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-git"), sock: String::new() };
+    let sent = format!("{}/sentinelas", base.dir);
+    let xdg = format!("{}/xdg", base.dir);
+    assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
+    let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
+    let pool = HelperPool::with_spawner(Box::new(move |d| {
+        let args = ["-d", d, "--exec", "env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"];
+        HelperClient::spawn_with("wsl.exe", &args, "hostile")
+    }));
+    let mut nombres = names(&sent);
+    nombres.extend(["salto\nlinea".into(), "dos\n\nsaltos; y $x".into(), "ñandú\ttab y 日本".into(), "$(touch pwn)".into()]);
+    for n in nombres {
+        let dir = format!("{}/{n}", base.dir);
+        assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir:?}");
+        assert!(run(&["git", "-C", &dir, "init", "-q"]).0, "git init {dir:?}");
+        assert!(run(&["touch", &format!("{dir}/a.txt")]).0);
+        let info = pool.git_status(DISTRO, &dir).unwrap_or_else(|e| panic!("{dir:?}: {e:?}"));
+        assert_eq!((info.untracked, info.total), (1, 1), "{dir:?}: {info:?}");
+        assert_eq!(info.files[0].p, "a.txt");
+    }
+    for raiz in [format!("/tmp/x; touch {sent}/pwn1"), format!("$(touch {sent}/pwn2)"), format!("{}/`touch {sent}/pwn3`", base.dir), "relativa".to_string(), "-C".to_string()] {
+        match pool.git_status(DISTRO, &raiz) {
+            Err(agm_git::GitFail::BadRoot(_)) => {}
+            o => panic!("{raiz:?}: se esperaba noroot, hubo {o:?}"),
+        }
+    }
+    // una carpeta que no es repo = norepo (sin git), no error
+    let plain = format!("{}/sin repo", base.dir);
+    assert!(run(&["mkdir", "-p", "--", &plain]).0);
+    assert!(matches!(pool.git_status(DISTRO, &plain), Err(agm_git::GitFail::NoRepo)));
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+}

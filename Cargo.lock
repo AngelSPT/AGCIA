@@ -91,6 +91,7 @@ dependencies = [
 name = "agm-core"
 version = "0.1.0"
 dependencies = [
+ "agm-git",
  "agm-proto",
  "agm-tree",
  "alacritty_terminal",
@@ -105,9 +106,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "agm-git"
+version = "0.1.0"
+dependencies = [
+ "agm-proto",
+ "tempfile",
+]
+
+[[package]]
 name = "agm-helper"
 version = "0.1.0"
 dependencies = [
+ "agm-git",
  "agm-proto",
  "agm-tree",
  "ignore",

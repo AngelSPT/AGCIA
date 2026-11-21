@@ -1,0 +1,29 @@
+[
+  {
+    "id": "aaaa0000",
+    "cwd": "/home/user/proyecto-a",
+    "kind": "background",
+    "startedAt": 1790000000000,
+    "sessionId": "00000000-0000-4000-8000-000000000000",
+    "name": "sesion-a",
+    "state": "blocked"
+  },
+  {
+    "pid": 1001,
+    "cwd": "/home/user/proyecto-b",
+    "kind": "interactive",
+    "startedAt": 1790000001000,
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "name": "sesion-b",
+    "status": "idle"
+  },
+  {
+    "pid": 1002,
+    "cwd": "/home/user/proyecto-c",
+    "kind": "interactive",
+    "startedAt": 1790000002000,
+    "sessionId": "00000000-0000-4000-8000-000000000002",
+    "name": "sesion-c",
+    "status": "idle"
+  }
+]

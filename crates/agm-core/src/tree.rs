@@ -7,7 +7,8 @@
 //! (excluye `.git`), y un hilo por árbol la republica entera cuando algo cambia (debounce ~40 ms).
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::helper_client::{HelperClient, HelperError};
-use agm_proto::{Msg, TreeEntry, FEATURE_READ_FILE};
+use agm_git::GitFail;
+use agm_proto::{GitInfo, Msg, TreeEntry, FEATURE_AGENTS, FEATURE_GIT, FEATURE_READ_FILE};
 use agm_tree::{is_rules_file, walker, Filter};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 use std::collections::{HashMap, HashSet};
@@ -301,7 +302,7 @@ impl HelperPool {
         std::thread::spawn(move || {
             while let Ok(msg) = rx.recv() {
                 let id = match &msg {
-                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } => *id,
+                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = c2.routes.lock().unwrap();
@@ -348,6 +349,82 @@ impl HelperPool {
         conn.forget(id);
         r
     }
+}
+
+impl HelperPool {
+    /// Pregunta algo al helper de `distro` si declara `feature` (helper antiguo = `Err(Old)` al instante, sin emitir la
+    /// trama: degradación con aviso, nunca bloqueo). Espera como mucho `wait`. Bloqueante: hilo de fondo.
+    fn ask(&self, distro: &str, feature: &str, wait: Duration, send: impl FnOnce(&mut HelperClient<ChildStdin>) -> std::io::Result<u32>, mut take: impl FnMut(Msg) -> Option<Result<Vec<u8>, (Option<String>, String)>>) -> Result<Vec<u8>, Ask> {
+        let conn = self.conn(distro).map_err(|e| Ask::Down(e.to_string()))?;
+        {
+            let c = conn.client.lock().unwrap();
+            if !c.features.iter().any(|f| f == feature) {
+                return Err(Ask::Old(format!("el helper instalado ({}) no soporta «{feature}»: reinstálalo con scripts/install-helper.sh", c.helper_version)));
+            }
+        }
+        let (tx, rx) = channel();
+        let id = conn.request(&tx, send).map_err(|e| Ask::Down(e.to_string()))?;
+        let end = Instant::now() + wait;
+        let r = loop {
+            match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err(Ask::Down("el helper se desconectó".into())),
+                Ok(Msg::Error { message, code, .. }) => break Err(Ask::Remote(code, message)),
+                Ok(m) => {
+                    if let Some(r) = take(m) {
+                        break r.map_err(|(c, m)| Ask::Remote(c, m));
+                    }
+                }
+                Err(_) => break Err(Ask::Down(format!("el helper no respondió en {} s", wait.as_secs()))),
+            }
+        };
+        conn.forget(id);
+        r
+    }
+
+    /// Estado de git de `root` (ruta Linux dentro de la distro) con el helper compartido (story 27).
+    pub fn git_status(&self, distro: &str, root: &str) -> Result<GitInfo, GitFail> {
+        let mut info = None;
+        let r = self.ask(distro, FEATURE_GIT, Duration::from_secs(5), |c| c.git_status(root), |m| match m {
+            Msg::GitInfo { info: i, .. } => {
+                info = Some(i);
+                Some(Ok(vec![]))
+            }
+            _ => None,
+        });
+        match r {
+            Ok(_) => info.ok_or_else(|| GitFail::Failed("respuesta vacía".into())),
+            Err(Ask::Remote(code, m)) => Err(match code.as_deref() {
+                Some("norepo") => GitFail::NoRepo,
+                Some("nogit") => GitFail::NoGit,
+                Some("timeout") => GitFail::Timeout,
+                Some("noroot") => GitFail::BadRoot(m),
+                _ => GitFail::Failed(m),
+            }),
+            Err(Ask::Old(m) | Ask::Down(m)) => Err(GitFail::Failed(m)),
+        }
+    }
+
+    /// stdout crudo de `claude agents --json` en la distro (story 27); `Err` = comando ausente/fallido/helper antiguo.
+    /// El adaptador `claude::parse_agents` lo interpreta.
+    pub fn agents_list(&self, distro: &str) -> Result<Vec<u8>, String> {
+        self.ask(distro, FEATURE_AGENTS, Duration::from_secs(15), |c| c.agents_list(), |m| match m {
+            Msg::AgentsData { raw, .. } => Some(Ok(raw)),
+            _ => None,
+        })
+        .map_err(|e| match e {
+            Ask::Old(m) | Ask::Down(m) | Ask::Remote(_, m) => m,
+        })
+    }
+}
+
+/// Fallo de una consulta al helper.
+enum Ask {
+    /// El helper no declara la feature.
+    Old(String),
+    /// Sin conexión, muerto o sin respuesta a tiempo.
+    Down(String),
+    /// El helper respondió `Error` (código opcional, mensaje).
+    Remote(Option<String>, String),
 }
 
 impl Conn {
@@ -412,11 +489,17 @@ impl Drop for TreeHandle {
 
 /// Pone en marcha el árbol de `root`. `notify` se llama (desde otro hilo) cada vez que hay algo en `rx`.
 pub fn spawn_tree(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send + Sync>) -> TreeHandle {
+    spawn_tree_with(root, pool, notify, None)
+}
+
+/// Como [`spawn_tree`], y `on_fs` se llama (desde otro hilo, barato: un envío por canal) por cada evento de cambio
+/// del sistema de ficheros, también los `modify` que no cambian el árbol: es la señal del monitor de git (story 27).
+pub fn spawn_tree_with(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send + Sync>, on_fs: Option<Arc<dyn Fn() + Send + Sync>>) -> TreeHandle {
     let (out_tx, out_rx) = channel();
     let (tx, rx) = channel::<Msg>();
     let tx2 = tx.clone();
     std::thread::spawn(move || {
-        let sink = Sink { tx: out_tx, notify };
+        let sink = Sink { tx: out_tx, notify, on_fs };
         match root {
             Root::Local { path } => run_local(&path, tx2, rx, &sink),
             Root::Wsl { distro, path } => run_wsl(&pool, &distro, &path, tx2, rx, &sink),
@@ -428,6 +511,7 @@ pub fn spawn_tree(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send
 struct Sink {
     tx: Sender<TreeMsg>,
     notify: Arc<dyn Fn() + Send + Sync>,
+    on_fs: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl Sink {
     /// `false` si la UI ya no escucha.
@@ -498,9 +582,16 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
         return;
     }
     let filter = Arc::new(Filter::new(&root));
-    let (f2, tx3) = (filter.clone(), tx.clone());
+    let (f2, tx3, on_fs) = (filter.clone(), tx.clone(), sink.on_fs.clone());
     let watcher = notify::recommended_watcher(move |r: notify::Result<notify::Event>| {
         let Ok(ev) = r else { return };
+        // Señal para git: cualquier cambio real (no `access`) fuera de lo ignorado, o en `.git/HEAD|index`.
+        if let (Some(f), false) = (&on_fs, matches!(ev.kind, EventKind::Access(_))) {
+            let git_meta = |p: &PathBuf| p.parent().is_some_and(|d| d.file_name().is_some_and(|n| n == ".git")) && p.file_name().is_some_and(|n| n == "HEAD" || n == "index");
+            if ev.paths.iter().any(|p| git_meta(p) || !f2.is_ignored(p, p.is_dir())) {
+                f();
+            }
+        }
         // Cualquier evento (también `modify`: `echo x >> .gitignore` escribe en sitio) sobre un fichero de reglas
         // cambia qué se ve: relistado completo.
         let rules = ev.paths.iter().any(|p| is_rules_file(p));
@@ -734,6 +825,9 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                     pending_since = None;
                 }
                 Msg::FsEvent { id, event } if id == watch_id => {
+                    if let Some(f) = &sink.on_fs {
+                        f();
+                    }
                     if changes_tree(&event.kind, &event.paths) {
                         first_event.get_or_insert_with(Instant::now);
                         deb.hit();
@@ -744,7 +838,7 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                         }
                     }
                 }
-                Msg::Error { id, message } if Some(id) == list_id || id == watch_id => {
+                Msg::Error { id, message, .. } if Some(id) == list_id || id == watch_id => {
                     sink.send(TreeMsg::Error(message));
                     if Some(id) == list_id {
                         list_id = None;
@@ -1200,5 +1294,85 @@ mod tests {
             TreeMsg::Error(m) => assert!(m.contains("inexistente") || m.contains("existe"), "{m}"),
             o => panic!("{o:?}"),
         }
+    }
+
+    // ---- story 27: git y agentes por el pool y el monitor ----
+
+    fn git_cmd(dir: &Path, args: &[&str]) {
+        let o = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local")]
+    fn wsl_git_y_agentes_por_el_pool() {
+        use crate::claude::parse_agents;
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        git_cmd(d.path(), &["init", "-q"]);
+        fs::write(d.path().join("a b.txt"), "x").unwrap();
+        let sin = tmp();
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        let i = pool.git_status("X", d.path().to_str().unwrap()).unwrap();
+        assert_eq!((i.untracked, i.total, i.files[0].p.as_str()), (1, 1, "a b.txt"));
+        assert_eq!(pool.git_status("X", sin.path().to_str().unwrap()), Err(GitFail::NoRepo));
+        assert!(matches!(pool.git_status("X", "/no/existe/agm"), Err(GitFail::BadRoot(_))));
+        // agentes: depende de que `claude` esté instalado; en cualquier caso no bloquea ni falla: Ok interpretable o Err
+        match pool.agents_list("X") {
+            Ok(raw) => assert!(parse_agents(&raw).is_ok(), "{}", String::from_utf8_lossy(&raw)),
+            Err(m) => assert!(!m.is_empty()),
+        }
+        assert_eq!(pool.spawned(), 1);
+    }
+
+    /// El monitor pide git al abrir y vuelve a pedirlo tras un `FsEvent` (también un `modify` de un fichero versionado).
+    fn monitor_sigue_cambios(root: Root, pool: Arc<HelperPool>, dir: &Path) {
+        use crate::claude::GitState;
+        use crate::monitor::{Event, GitMonitor};
+        git_cmd(dir, &["init", "-q"]);
+        fs::write(dir.join("v.txt"), "1").unwrap();
+        git_cmd(dir, &["add", "."]);
+        git_cmd(dir, &["commit", "-q", "-m", "x"]);
+        let (tx, rx) = channel();
+        let m = GitMonitor::spawn(&root, pool.clone(), tx, Arc::new(|| {}));
+        let h = spawn_tree_with(root, pool, Arc::new(|| {}), Some(m.toucher()));
+        let wait = |ok: &dyn Fn(&agm_proto::GitInfo) -> bool| {
+            let end = Instant::now() + Duration::from_secs(8);
+            loop {
+                match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                    Ok(Event::Git { state: GitState::Repo(i), .. }) if ok(&i) => return i,
+                    Ok(_) => {}
+                    Err(_) => panic!("el monitor no informó del cambio"),
+                }
+            }
+        };
+        wait(&|i| i.total == 0);
+        std::thread::sleep(Duration::from_millis(400)); // el watcher ya está activo
+        fs::write(dir.join("nuevo.txt"), "n").unwrap();
+        wait(&|i| i.untracked == 1);
+        fs::write(dir.join("v.txt"), "2").unwrap();
+        let i = wait(&|i| i.modified == 1);
+        assert_eq!(i.branch.is_empty(), false);
+        drop(h);
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local")]
+    fn wsl_monitor_de_git_sigue_los_cambios() {
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        monitor_sigue_cambios(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool, d.path());
+    }
+
+    #[test]
+    fn local_monitor_de_git_sigue_los_cambios() {
+        let d = tmp();
+        monitor_sigue_cambios(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path());
     }
 }

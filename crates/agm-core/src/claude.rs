@@ -159,6 +159,105 @@ pub fn parse_version(out: &str) -> Option<String> {
     (v.split('.').count() >= 2 && v.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))).then(|| v.to_string())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Story 27: `GitInfo` y `claude agents --json`
+// ---------------------------------------------------------------------------------------------
+
+/// Estado de git de una carpeta tal como lo ve el core (lo consume el modelo de la story 28 y la UI de la 32).
+#[derive(Debug, Clone, PartialEq)]
+pub enum GitState {
+    Repo(agm_proto::GitInfo),
+    /// La carpeta no es un repositorio: «sin git» (no es un error).
+    NoRepo,
+    /// No se pudo consultar (git ausente: «n/d», S36; helper antiguo; git colgado…). El texto es solo para el log.
+    Unavailable(String),
+}
+
+/// Interpreta el cuerpo de una trama `GitInfo`. Tolerante: campos ausentes toman su valor por defecto y los
+/// desconocidos se ignoran; `None` solo si no es JSON de objeto.
+pub fn parse_git_info(payload: &[u8]) -> Option<agm_proto::GitInfo> {
+    serde_json::from_slice::<Value>(payload).ok().filter(Value::is_object).and_then(|v| serde_json::from_value(v).ok())
+}
+
+/// Estado declarado de un agente/sesión en `claude agents --json`.
+/// Valores observados con claude 2.1.330: `idle` (sesión interactiva), `blocked` (sesión en segundo plano).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentState {
+    Working,
+    Idle,
+    /// Espera una decisión del usuario (permiso).
+    Blocked,
+    Done,
+    /// Valor que esta versión no conoce (se conserva el texto).
+    Other(String),
+    /// El elemento no declara estado.
+    Unknown,
+}
+impl AgentState {
+    pub fn from_name(n: &str) -> AgentState {
+        match n.to_ascii_lowercase().as_str() {
+            "working" | "running" | "busy" | "active" => AgentState::Working,
+            "idle" | "waiting" => AgentState::Idle,
+            "blocked" | "needs_input" | "permission" => AgentState::Blocked,
+            "done" | "completed" | "finished" | "stopped" => AgentState::Done,
+            o => AgentState::Other(o.to_string()),
+        }
+    }
+}
+
+/// Una sesión de `claude agents --json`. Forma observada (2.1.330, ver `tests/fixtures/agents/`): array de objetos con
+/// `cwd`, `kind` (`interactive`|`background`), `startedAt` (ms epoch), `sessionId`, `name` y `state` (background) o
+/// `status` (interactive); las interactivas traen `pid`, las de segundo plano `id` corto. Todo opcional.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentSession {
+    pub id: Option<String>,
+    pub session_id: Option<String>,
+    pub pid: Option<u32>,
+    pub cwd: String,
+    pub kind: String,
+    pub name: Option<String>,
+    pub state: AgentState,
+    pub started_at_ms: Option<u64>,
+    /// Campos de primer nivel que el adaptador no conoce (versiones futuras).
+    pub extra: Map<String, Value>,
+}
+
+const AGENT_KNOWN: [&str; 8] = ["id", "sessionId", "pid", "cwd", "kind", "name", "state", "status"];
+
+/// Interpreta el stdout crudo de `claude agents --json`. Tolerante: acepta un array (lo observado) o un objeto con un
+/// array en `agents`/`sessions`; un elemento que no es objeto se descarta; los campos desconocidos van a `extra`.
+/// `Err` solo si no es JSON o no contiene una lista (la app degrada a lo que dicen los hooks, nunca falla).
+pub fn parse_agents(raw: &[u8]) -> Result<Vec<AgentSession>, String> {
+    let v: Value = serde_json::from_slice(raw).map_err(|e| format!("claude agents --json no es JSON: {e}"))?;
+    let list = match v {
+        Value::Array(a) => a,
+        Value::Object(mut o) => match ["agents", "sessions"].iter().find_map(|k| o.remove(*k)) {
+            Some(Value::Array(a)) => a,
+            _ => return Err("claude agents --json no contiene una lista".into()),
+        },
+        _ => return Err("claude agents --json no contiene una lista".into()),
+    };
+    let s = |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
+    Ok(list
+        .into_iter()
+        .filter_map(|e| {
+            let Value::Object(o) = e else { return None };
+            let state = o.get("state").or_else(|| o.get("status")).and_then(Value::as_str).map_or(AgentState::Unknown, AgentState::from_name);
+            Some(AgentSession {
+                id: s(&o, "id"),
+                session_id: s(&o, "sessionId"),
+                pid: o.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()),
+                cwd: s(&o, "cwd").unwrap_or_default(),
+                kind: s(&o, "kind").unwrap_or_default(),
+                name: s(&o, "name"),
+                state,
+                started_at_ms: o.get("startedAt").and_then(Value::as_u64),
+                extra: o.iter().filter(|(k, _)| !AGENT_KNOWN.contains(&k.as_str()) && k.as_str() != "startedAt").map(|(k, v)| (k.clone(), v.clone())).collect(),
+            })
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +415,42 @@ mod tests {
         assert_eq!(parse_version("2.1.329").as_deref(), Some("2.1.329"));
         assert_eq!(parse_version("bash: claude: not found"), None);
         assert_eq!(parse_version(""), None);
+    }
+
+    const AGENTS_FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/agents");
+
+    #[test]
+    fn agentes_muestra_real_2_1_330() {
+        let raw = std::fs::read(format!("{AGENTS_FIX}/agents.2.1.330.json")).unwrap();
+        let a = parse_agents(&raw).unwrap();
+        assert_eq!(a.len(), 3);
+        assert_eq!((a[0].kind.as_str(), &a[0].state, a[0].id.as_deref(), a[0].pid), ("background", &AgentState::Blocked, Some("aaaa0000"), None));
+        assert_eq!((a[1].kind.as_str(), &a[1].state, a[1].pid), ("interactive", &AgentState::Idle, Some(1001)));
+        assert!(a.iter().all(|s| s.extra.is_empty() && s.started_at_ms.is_some() && s.session_id.is_some() && !s.cwd.is_empty()), "campos conocidos: {a:?}");
+        assert_eq!(parse_agents(b"[]").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn agentes_tolerante_a_cambios_de_forma() {
+        // campos nuevos, estado nuevo, elementos basura, envoltorio de objeto
+        let a = parse_agents(br#"{"agents":[{"cwd":"/x","status":"hibernating","futuro":{"a":1},"startedAt":5},7,"x",{"state":"working"}]}"#).unwrap();
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[0].state, AgentState::Other("hibernating".into()));
+        assert_eq!(a[0].extra.get("futuro"), Some(&json!({"a":1})));
+        assert_eq!((a[1].state.clone(), a[1].cwd.as_str()), (AgentState::Working, ""));
+        // no es una lista / no es JSON: Err (la app degrada, no falla)
+        assert!(parse_agents(b"{\"x\":1}").is_err());
+        assert!(parse_agents(b"42").is_err());
+        assert!(parse_agents(b"Error: no se puede").is_err());
+        assert!(parse_agents(b"").is_err());
+    }
+
+    #[test]
+    fn git_info_tolerante() {
+        let i = parse_git_info(br#"{"branch":"main","ahead":2,"futuro":[1],"files":[{"p":"a","x":"M"}]}"#).unwrap();
+        assert_eq!((i.branch.as_str(), i.ahead, i.behind, i.files.len(), i.files[0].y.as_str()), ("main", 2, 0, 1, ""));
+        assert!(parse_git_info(b"[]").is_none());
+        assert!(parse_git_info(b"basura").is_none());
+        assert_eq!(parse_git_info(b"{}").unwrap(), agm_proto::GitInfo::default());
     }
 }
