@@ -125,7 +125,7 @@ Módulo `agm-core::editor`: `Document { buffer: ropey::Rope (texto interno con `
 | R9 | Hooks bloqueantes ralentizan a `claude` (timeouts, helper colgado) | Salida inmediata sin socket; solo `PermissionRequest` espera y con tope; `timeout` de 60 s en settings. |
 | R10 | `settings.json` del usuario dañado por el instalador | Mezcla idempotente, `.bak`, `uninstall-hooks`, prueba con configuraciones hostiles. |
 | R11 | Pérdida de datos al guardar (codificación/EOL/concurrencia) | Hash de base, escritura atómica, pruebas por codificación/EOL, nunca marcar limpio sin `WriteOk`. |
-| R12 | Regresión de UI por la migración a tokens (43 literales) | Un único PR de migración con capturas antes/después y el test `no_literals` como puerta. |
+| R12 | Regresión de UI por la migración a tokens (130 literales detectados, 120 por migrar; story 21) | Un único PR de migración con capturas antes/después y el test `no_literals` como puerta. |
 Decisiones abiertas: **A8** CERRADA: A2 = sí (`docs/spike-a2.md`, QA `docs/qa/18.md`); la story 30 implementa la bandeja allow/deny por stdout. **A10** fuente del terminal: decidida JetBrainsMono Nerd Font Mono, condicionada a la puerta de latencia de §8.1. **A11** palanca de latencia de FR-19 (§8.4) validada solo por medición. **A12** activación de toast en proceso en una app sin empaquetar: si falla en la práctica, protocolo `agcia://` con instancia única.
 
 ### 8.6 Supuestos nuevos (Architect)

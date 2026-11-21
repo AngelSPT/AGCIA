@@ -31,8 +31,8 @@
 | 18 | spike-a2-permisos-stdout (docs/stories/18-spike-a2-permisos-stdout.md) | completada | c6d272c; QA aprobada a la 1.ª (docs/qa/18.md, eb36e4c). A2 = SÍ (A8 cerrada). QA corrigió: el hook NO se mata al responder en el TUI (limpiar pending por PreToolUse/PostToolUse/Stop). Riesgos añadidos a stories 26 y 30 por el orquestador. settings.json real intacto |
 | 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | completada | 879f308; QA aprobada a la 1.ª (docs/qa/19.md, 678f556) con teclado/ratón reales. DECISIÓN PENDIENTE DEL USUARIO: × y Ctrl+Shift+W matan claude sin confirmar (QA recomienda confirmar si hay proceso distinto del shell en primer plano, o 'cerrar sin matar'); ¿retirar Ctrl+Shift+K? |
 | 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | completada | 7e2d478 + 005dc33; QA aprobada a la 1.ª con D1 menor (docs/qa/20.md) corregido en 005dc33 (clic fuera cierra la paleta, foco previo; gate19/20 actualizados, click 13/13 con ratón real). S41 en architecture |
-| 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | en-progreso | 42de7c6; QA 1 APROBADA con D1/D2 menores (docs/qa/21.md, 9390642): 0 discrepancias con UX, 105 pares recalculados OK, mutaciones fallan bien. D1 no_literals cuenta literales del test de theme.rs; D2 detector no ve ~46 literales (px_3/gap_2…, constantes f32, tuplas rgb_h, ANSI en agm-core). Obs: selection.terminal #3D3028 deja muted/comment a 3,98:1. Dev corrigiendo antes de la 22/23 |
-| 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | pendiente | v1-02 |
+| 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | completada | 42de7c6 + efd1a21; QA aprobada a la 1.ª con D1/D2 (docs/qa/21.md) corregidos: detector ampliado (130 literales, 120 pendientes para la 23), excepciones por línea, matriz UX de pares, tokens! macro. Selección terminal #3D3028→#322721 y ANSI 8 #6E6E6E→#737373 por contraste |
+| 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | en-progreso | v1-02 |
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
 | 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
@@ -94,5 +94,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA (brand/); PRD v1 + S32, arquitectura v1 (S33–S40), stories 18–37. Completadas 17, 18 (A2 = sí), 19. En curso (cambios sin commitear de sus Dev en el árbol): 20 (paleta Ctrl+Shift+P, acentos) y 26 (receptor de hooks).
-- Siguiente paso: maqueta aprobada (S43). Dev 21 (agm-theme con los valores de docs/ux-direccion-visual.md) ∥ Dev 26 (en curso). Luego 22→23 (incluye confirmación al cerrar y Ctrl+Shift+K = cerrar sin terminar)→24; la 29 ya tiene la puerta estética superada.
+- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta v1 aprobada (S43). Completadas 17, 18, 19, 20, 26. 21 aprobada por QA con D1/D2 en corrección (WIP sin commitear en crates/agm-theme y docs/ux-direccion-visual.md). 27 en curso.
+- Siguiente paso: cerrar fix 21 → 22 (fuentes, syntect, puerta de latencia Nerd Font) → 23 (marco + confirmación al cerrar + Ctrl+Shift+K sin terminar) → 24. QA 27 cuando termine. Antes de la 29: usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).

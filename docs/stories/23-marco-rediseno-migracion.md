@@ -1,10 +1,10 @@
-# 23 — Marco rediseñado y migración de los 43 literales
+# 23 — Marco rediseñado y migración de los literales al tema
 **Objetivo:** aplicar el sistema visual al marco de la app (pestañas, divisiones/foco de paneles, barra de estado, diálogos y menús) y hacer bloqueante `no_literals`.
 **Cubre:** FR-22 (marco), FR-21 (ningún literal), NFR-8, NFR-9; R12.
 **Dependencias:** 21, 22. Hito v1-02.
 **Alcance — incluye:**
 - Barra de pestañas, divisores, borde/foco de panel (acento solo en foco), barra de estado, diálogos y menús con tokens; hover/foco con transición ≤ 150 ms usando solo el `Motion` de la 24 si ya está (si no, sin animación).
-- Migrar los ≈ 43 literales de `agm-ui`/`agm-app` al tema en un único cambio, con capturas antes/después de cada pantalla del marco en `docs/qa/` (o carpeta de capturas del proyecto).
+- Migrar los 120 literales pendientes del inventario de `no_literals` (story 21, `efd1a21`: 130 detectados, 10 exceptuados; incluye `agm-core/src/term.rs`: el terminal debe leer `theme.terminal`, también para responder OSC 4/10/11) al tema; antes de `BLOCKING=true`, pasar el contexto de las excepciones de `term_view.rs` a constantes nombradas; revisar a ojo la selección del terminal `#322721` (1,30:1 frente a bg; alternativa: texto seleccionado en `fg.primary`) en un único cambio, con capturas antes/después de cada pantalla del marco en `docs/qa/` (o carpeta de capturas del proyecto).
 - **Confirmación al cerrar pestaña (S42, usuario 2026-11-20):** `Ctrl+Shift+W` y el × piden confirmación con el diálogo de la maqueta (`Componentes`) si algún panel de la pestaña tiene un proceso distinto del shell en primer plano (p. ej. `claude`); si todos están en el shell, cierran sin preguntar. Casilla «No volver a preguntar» persistida. `Ctrl+Shift+K` = cerrar la pestaña SIN terminar sus sesiones (siguen vivas y se reenganchan al reabrir la carpeta; sin confirmación), S43.
 - `no_literals` pasa a bloqueante en `scripts/check.sh` y CI; `theme-allow.txt` revisado.
 - Sin cambios funcionales: el estado del usuario (`state.json`, nombres `agm`, socket `-L agm`) no se migra ni se renombra (S30).
