@@ -97,4 +97,4 @@
 
 - Fecha: 2026-11-21
 - Resumen: 2026-11-21: fix 22 commiteado (86561e0) → 22 completada. QA 33 aprobada a la 1.ª (5350684) → 33 completada. 23 en Dev; 35 en Dev (worktree, en paralelo).
-- Siguiente paso: 23 (marco, 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar, revisar selección) → 24 → 25; QA 33 al terminar. Antes de la 29 (que incluye driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Siguiente paso: al volver Dev 23 → QA 23; al volver Dev 35 (rama worktree) → QA 35 y merge. Luego 24 → 25 → 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v). WIP del Dev 23 en el árbol (p. ej. bench/shot23.ps1).
