@@ -37,7 +37,7 @@
 | 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
-| 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | en-progreso | v1-03 |
+| 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | en-progreso | e7947a9; en QA ronda 1. Crate agm-git (exec directo, timeout 2 s, ≤2000 rutas), tramas 0x0C/0x8C/0x0D/0x8D, GitMonitor con debounce, parse_agents tolerante; `claude agents --json` existe en 2.1.330 (fixture). Sin cablear a la UI (28/32). settings.json real intacto |
 | 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | pendiente | v1-04 |
 | 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
@@ -94,5 +94,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta v1 aprobada (S43). Completadas 17, 18, 19, 20, 26. 21 aprobada por QA con D1/D2 en corrección (WIP sin commitear en crates/agm-theme y docs/ux-direccion-visual.md). 27 en curso.
-- Siguiente paso: cerrar fix 21 → 22 (fuentes, syntect, puerta de latencia Nerd Font) → 23 (marco + confirmación al cerrar + Ctrl+Shift+K sin terminar) → 24. QA 27 cuando termine. Antes de la 29: usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta v1 aprobada (S43). Completadas 17–21 y 26. En curso (WIP de sus Dev sin commitear): 22 (fuentes, syntect, puerta Nerd Font) y 27 (git, claude agents).
+- Siguiente paso: QA de 22 y 27 cuando terminen → 23 (marco, migración de 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar, revisar selección #322721) → 24 → 25 → 28 → 29 (antes: usuario reinstala helper y decide install-hooks real). Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
