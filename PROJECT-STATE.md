@@ -38,7 +38,7 @@
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | completada | e7947a9 + 3bbe9f7; aprobada en ronda 2 tras 1 rechazo (docs/qa/27.md, af2afb3). Ráfagas 12/50/200 sin wrap; árbol de procesos muerto en Linux y Windows (taskkill /T); .git/HEAD e index sin bucle. Para la 32: untracked cuenta entradas, n/d sin reintento, Job Object en Windows |
-| 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | en-progreso | v1-04 |
+| 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | en-progreso | a101891; en QA ronda 1. SessionBook (datos puros, reloj inyectado), 7 estados, prioridad WaitingPermission>Error>WaitingInput>Working>Unknown>Done, mapeo por prefijo con to_wsl, reconciliación 30 s/120 s, 39 tests + e2e helper real <1 s. Falta el driver (glue de la 29) |
 | 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
@@ -94,5 +94,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta v1 aprobada (S43). Completadas 17–21 y 26. En curso (WIP de sus Dev sin commitear): 22 (fuentes, syntect, puerta Nerd Font) y 27 (git, claude agents).
-- Siguiente paso: QA de 22 y 27 cuando terminen → 23 (marco, migración de 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar, revisar selección #322721) → 24 → 25 → 28 → 29 (antes: usuario reinstala helper y decide install-hooks real). Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta aprobada (S43). Completadas 17–21, 26, 27. 22 en QA (Nerd Font aprobada por la puerta A10). 28 en curso (WIP de su Dev sin commitear).
+- Siguiente paso: QA 22 (decidir ligaduras en el terminal; comprobar NFR-2 app p50 ~11,5 ms frente a 9,8 de la 15) y Dev 28 → QA 28. Luego 23 (marco, 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar) → 24 → 25; antes de la 29: usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
