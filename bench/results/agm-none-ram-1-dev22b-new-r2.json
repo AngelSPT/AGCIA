@@ -1,0 +1,59 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "ram-1",
+    "unit":  "MB",
+    "samples":  [
+                    43.98828125,
+                    43.98828125,
+                    43.98828125,
+                    43.98828125,
+                    43.96875
+                ],
+    "p50":  43.98828125,
+    "p95":  43.98828125,
+    "notes":  "samples = Private Working Set (MB) sumado de todo el arbol, 5 instantaneas tras 60 s de reposo. ws_mb = Working Set (cuenta paginas compartidas varias veces; Private WS es la cifra de referencia). vmmem/vmmemWSL = VM de WSL, compartida por todos los candidatos, aparte. ",
+    "terminals":  1,
+    "variant":  "dev22b-new-r2",
+    "private_ws_mb_p50":  43.98828125,
+    "ws_mb_p50":  137.44921875,
+    "ws_mb_samples":  [
+                          137.44921875,
+                          137.44921875,
+                          137.44921875,
+                          137.44921875,
+                          137.43359375
+                      ],
+    "process_count":  6,
+    "by_process":  {
+                       "agcia.exe":  {
+                                         "count":  1,
+                                         "ws_mb":  78.9,
+                                         "pws_mb":  37.2
+                                     },
+                       "wsl.exe":  {
+                                       "count":  2,
+                                       "ws_mb":  22.6,
+                                       "pws_mb":  2.5
+                                   },
+                       "OpenConsole.exe":  {
+                                               "count":  1,
+                                               "ws_mb":  11.9,
+                                               "pws_mb":  1.6
+                                           },
+                       "wslhost.exe":  {
+                                           "count":  1,
+                                           "ws_mb":  13.4,
+                                           "pws_mb":  1.5
+                                       },
+                       "conhost.exe":  {
+                                           "count":  1,
+                                           "ws_mb":  10.6,
+                                           "pws_mb":  1.1
+                                       }
+                   },
+    "vmmem_mb":  {
+                     "vmmemWSL#71460":  9639.4
+                 },
+    "settle_seconds":  60
+}

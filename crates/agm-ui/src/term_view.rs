@@ -1046,8 +1046,10 @@ fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
     let fid = ts.resolve_font(font);
     let fsize = px(FONT_SIZE);
     let w = ts.advance(fid, fsize, 'M').map(|s| f32::from(s.width)).unwrap_or(8.4);
-    let h = f32::from(ts.ascent(fid, fsize) + ts.descent(fid, fsize).abs());
-    (w, h.ceil().max(8.))
+    // Alto de celda = `text.terminal.line` (S45: 18 px aprobado en `ux-direccion-visual.md`), no el natural de la
+    // fuente (la Nerd Font mide 19 px a 14 px de cuerpo).
+    let line = agm_theme::dark().text.terminal.line;
+    (w, line.max(8.))
 }
 
 impl Render for TermView {

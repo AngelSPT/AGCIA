@@ -46,7 +46,7 @@ fn font_config() -> agm_ui::fonts::FontConfig {
         bytes: agm_ui::fonts::FontBytes {
             ui_first: vec![ttf!("SpaceGrotesk-Regular.ttf"), ttf!("SpaceGrotesk-Medium.ttf")],
             ui_late: vec![ttf!("SpaceGrotesk-Bold.ttf")],
-            mono: vec![ttf!("JetBrainsMonoNerdFontMono-Regular.ttf"), ttf!("JetBrainsMonoNerdFontMono-Bold.ttf")],
+            mono: vec![ttf!("JetBrainsMonoNLNerdFontMono-Regular.ttf"), ttf!("JetBrainsMonoNLNerdFontMono-Bold.ttf")],
         },
         terminal_nerd: TERMINAL_NERD_FONT,
         log: std::sync::Arc::new(|s| log!("{s}")),
@@ -57,7 +57,10 @@ fn font_config() -> agm_ui::fonts::FontConfig {
 /// story 22 en `bench/results/` (ver `docs/compat-tui.md`). `AGM_TERM_FONT=cascadia|nerd` la anula solo para medir.
 const TERMINAL_NERD_FONT: bool = true;
 
-const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--help]\n";
+const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--licenses] [--help]\n";
+
+/// Avisos y licencias de las fuentes embebidas (OFL 1.1, MIT, Apache 2.0, CC BY 4.0); `agcia --licenses` los imprime.
+const THIRD_PARTY_LICENSES: &str = include_str!("../assets/fonts/THIRD-PARTY-LICENSES.txt");
 
 /// Escribe `--help`/`--version` en la consola del padre: el exe es de subsistema Windows (sin consola propia).
 fn print_info(text: &str) {
@@ -228,6 +231,7 @@ fn main() {
         match a.as_str() {
             "--version" | "-V" => return print_info(&format!("AGCIA {}\n", env!("CARGO_PKG_VERSION"))),
             "--help" | "-h" => return print_info(HELP),
+            "--licenses" => return print_info(THIRD_PARTY_LICENSES),
             "--ready-file" => ready_file = it.next().map(PathBuf::from),
             "--cmd" => cmd = it.next().or(cmd),
             "--cwd" => cwd = it.next().or(cwd),
@@ -476,6 +480,13 @@ mod tests {
     }
 
     #[test]
+    fn licencias_de_terceros_van_en_el_binario() {
+        for needle in ["SIL OPEN FONT LICENSE Version 1.1", "Apache License", "Version 2.0, January 2004", "https://creativecommons.org/licenses/by/4.0/", "MIT License", "Codicons", "Font Awesome", "Space Grotesk", "JetBrainsMonoNL"] {
+            assert!(THIRD_PARTY_LICENSES.contains(needle), "falta {needle}");
+        }
+    }
+
+    #[test]
     fn fuentes_embebidas_son_ttf_con_la_familia_que_declara_el_tema() {
         let f = font_config().bytes;
         let t = agm_theme::dark().fonts;
@@ -486,8 +497,8 @@ mod tests {
         for b in &f.mono {
             assert!(families(b).iter().any(|n| n == t.mono), "{:?}", families(b));
         }
-        // El conjunto pesa lo anotado en la story (≈ 5 MB).
+        // El conjunto pesa lo anotado en la story (≈ 5,3 MB (NL: 2 x 2,5 MB + Space Grotesk 0,35 MB)).
         let total: usize = f.ui_first.iter().chain(&f.ui_late).chain(&f.mono).map(|b| b.len()).sum();
-        assert!((5_000_000..6_000_000).contains(&total), "{total}");
+        assert!((5_200_000..5_500_000).contains(&total), "{total}");
     }
 }

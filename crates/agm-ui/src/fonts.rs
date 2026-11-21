@@ -4,7 +4,7 @@
 //! sistema de texto de GPUI y decide la familia del terminal:
 //! - ANTES del primer frame: Space Grotesk 400/500 (`register_ui`; presupuesto +5 ms de NFR-1).
 //! - DESPUÉS del primer frame, en un hilo de fondo y ANTES de abrir la primera PTY: Space Grotesk 700 y la Nerd Font
-//!   (`register_mono`). Si la puerta A10 aprobó la Nerd Font, el terminal usa `JetBrainsMono Nerd Font Mono`.
+//!   (`register_mono`). Si la puerta A10 aprobó la Nerd Font (variante NL, sin ligaduras, S45), el terminal usa `JetBrainsMonoNL Nerd Font Mono`.
 //! - Cualquier fallo (registro o familia no resoluble) = Cascadia Mono + aviso en el log; nunca un error.
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +25,7 @@ pub struct FontBytes {
     pub ui_first: Vec<&'static [u8]>,
     /// Tras el primer frame (Space Grotesk 700).
     pub ui_late: Vec<&'static [u8]>,
-    /// Fuente del terminal tras el primer frame (JetBrainsMono Nerd Font Mono Regular+Bold).
+    /// Fuente del terminal tras el primer frame (JetBrainsMonoNL Nerd Font Mono Regular+Bold).
     pub mono: Vec<&'static [u8]>,
 }
 

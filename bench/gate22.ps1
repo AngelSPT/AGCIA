@@ -2,6 +2,7 @@
  gate22.ps1 - puerta de latencia A10 de la story 22 (fuente del terminal: Cascadia Mono vs JetBrainsMono Nerd Font Mono).
  Necesita DOS binarios: -Base (HEAD sin las fuentes) y -New (con ellas), cada uno con conpty.dll/OpenConsole.exe/tmux\agm.conf al lado.
  Siempre con LOCALAPPDATA/AGM_STATE_DIR de prueba (-Root) y sockets propios (dev22*): no toca estado ni sockets reales.
+   (-Tag dev22b: prefijo de los JSON/variantes, p. ej. la re-pasada S45 con la variante NL)
    .\gate22.ps1 -What startup -Base C:\x\base\agcia.exe -New C:\x\new\agcia.exe   # NFR-1, rondas alternadas base/new
    .\gate22.ps1 -What latency ...   # NFR-2/3 --bench latency: AGM_TERM_FONT=cascadia / nerd (mismo binario new) + base de control
    .\gate22.ps1 -What ram ...       # Private WS (1 terminal)
@@ -10,7 +11,7 @@
 #>
 param([Parameter(Mandatory)][ValidateSet('startup','latency','ram','glyph')][string]$What, [string]$Base, [string]$New,
   [string]$Root = 'C:\Users\angel\dev\dev22-run', [int]$Rounds = 5, [int]$Reps = 5, [int]$N = 200, [int]$First = 1,
-  [string]$Font = 'nerd', [string]$Out = '', [string]$GlyphScript = '/tmp/dev22-glyphs.sh', [int]$MinIdleSec = 20)
+  [string]$Font = 'nerd', [string]$Out = '', [string]$GlyphScript = '/tmp/dev22-glyphs.sh', [int]$MinIdleSec = 20, [string]$Tag = 'dev22')
 $res = "$PSScriptRoot\results"
 $env:LOCALAPPDATA = "$Root\local"; $env:AGM_STATE_DIR = "$Root\state"
 New-Item -ItemType Directory $env:AGM_STATE_DIR -Force | Out-Null
@@ -20,13 +21,13 @@ switch ($What) {
   'startup' {
     foreach ($r in $First..($First + $Rounds - 1)) { foreach ($v in 'base','new') {
       $exe = if ($v -eq 'base') { $Base } else { $New }
-      & "$PSScriptRoot\startup.ps1" -Exe $exe -ArgList '--cmd','bash','--no-tmux','--socket','dev22s','--ready-file',"$Root\ready-$v.json" -ReadyFile "$Root\ready-$v.json" -Candidate agm -Route none -Variant "dev22-$v-r$r" -Reps $Reps -ColdIdleSeconds 3 -OutDir $res -Notes "story 22 NFR-1: $v alternado, ronda $r"
+      & "$PSScriptRoot\startup.ps1" -Exe $exe -ArgList '--cmd','bash','--no-tmux','--socket','dev22s','--ready-file',"$Root\ready-$v.json" -ReadyFile "$Root\ready-$v.json" -Candidate agm -Route none -Variant "$Tag-$v-r$r" -Reps $Reps -ColdIdleSeconds 3 -OutDir $res -Notes "story 22 ($Tag) NFR-1: $v alternado, ronda $r"
     } }
   }
   'latency' {
     $variants = @(@{ name='cascadia'; exe=$New; font='cascadia' }, @{ name='nerd'; exe=$New; font='nerd' }, @{ name='base'; exe=$Base; font='' })
     foreach ($r in $First..($First + $Rounds - 1)) { foreach ($v in $variants) {
-      $out = "$res\agm-none-latency-dev22-$($v.name)-r$r.json"; Remove-Item $out -ErrorAction SilentlyContinue
+      $out = "$res\agm-none-latency-$Tag-$($v.name)-r$r.json"; Remove-Item $out -ErrorAction SilentlyContinue
       if ($v.font) { $env:AGM_TERM_FONT = $v.font } else { Remove-Item env:AGM_TERM_FONT -ErrorAction SilentlyContinue }
       $p = Start-Process -FilePath $v.exe -ArgumentList '--cmd','bash','--no-tmux','--socket','dev22l','--bench','latency','--n',"$N",'--out',$out -PassThru
       $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -40,7 +41,7 @@ switch ($What) {
   'ram' {
     foreach ($r in 1..$Rounds) { foreach ($v in 'base','new') {
       $exe = if ($v -eq 'base') { $Base } else { $New }
-      & "$PSScriptRoot\ram.ps1" -Exe $exe -ArgList '--cmd','bash','--no-tmux','--socket','dev22r' -Candidate agm -Route none -Terminals 1 -Variant "dev22-$v-r$r" -SettleSeconds 60 -OutDir $res
+      & "$PSScriptRoot\ram.ps1" -Exe $exe -ArgList '--cmd','bash','--no-tmux','--socket','dev22r' -Candidate agm -Route none -Terminals 1 -Variant "$Tag-$v-r$r" -SettleSeconds 60 -OutDir $res
       Start-Sleep -Seconds 3
     } }
   }

@@ -1,0 +1,99 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "startup",
+    "unit":  "ms",
+    "samples":  [
+                    149.3857,
+                    153.079,
+                    148.9804,
+                    167.53640000000001,
+                    149.2399
+                ],
+    "p50":  149.3857,
+    "p95":  164.64492,
+    "notes":  "samples = 5 arranques templados, tiempo externo CreateProcess -\u003e ventana visible que responde (Stopwatch). Frio = 1 arranque aparte tras 3 s sin el candidato, sin vaciar la cache de ficheros (sin admin ni reinicio). story 22 (dev22b) NFR-1: new alternado, ronda 5",
+    "variant":  "dev22b-new-r5",
+    "cold":  {
+                 "window_ms":  154.5212,
+                 "ready_ms":  176.4592,
+                 "internal_ms":  165.59
+             },
+    "warm_ready_ms":  [
+                          184.5324,
+                          184.78910000000002,
+                          180.1526,
+                          202.83200000000002,
+                          177.459
+                      ],
+    "warm_ready_p50":  184.5324,
+    "warm_ready_p95":  199.22342000000003,
+    "internal_first_frame_ms":  [
+                                    165.44,
+                                    165.90,
+                                    160.24,
+                                    177.94,
+                                    162.02
+                                ],
+    "internal_first_frame_p50":  165.44,
+    "internal_first_frame_p95":  175.53199999999998,
+    "internal_first_term_data_ms":  [
+
+                                    ],
+    "internal_first_term_data_p50":  null,
+    "internal_tree_ready_p50":  null,
+    "internal_tree_walk_p50":  null,
+    "internal_js_main_start_p50":  null,
+    "int_cp_to_main_ms":  [
+                              27.55,
+                              28.56,
+                              27.83,
+                              35.48,
+                              27.55
+                          ],
+    "int_cp_to_main_ms_p50":  27.83,
+    "int_cp_to_main_ms_p95":  34.096,
+    "int_first_frame_from_cp_ms":  [
+                                       165.44,
+                                       165.9,
+                                       160.24,
+                                       177.94,
+                                       162.02
+                                   ],
+    "int_first_frame_from_cp_ms_p50":  165.44,
+    "int_first_frame_from_cp_ms_p95":  175.53199999999998,
+    "int_first_frame_ms":  [
+                               137.89,
+                               137.34,
+                               132.4,
+                               142.45,
+                               134.48
+                           ],
+    "int_first_frame_ms_p50":  137.34,
+    "int_first_frame_ms_p95":  141.53799999999998,
+    "int_first_render_ms":  [
+                                131.66,
+                                132.53,
+                                128.11,
+                                138.84,
+                                128.37
+                            ],
+    "int_first_render_ms_p50":  131.66,
+    "int_first_render_ms_p95":  137.578,
+    "int_window_created_ms":  [
+                                  134.2,
+                                  135.03,
+                                  130.12,
+                                  140.9,
+                                  130.42
+                              ],
+    "int_window_created_ms_p50":  134.2,
+    "int_window_created_ms_p95":  139.726,
+    "cold_internal":  {
+                          "first_frame_ms":  136.42,
+                          "first_frame_from_cp_ms":  165.59,
+                          "window_created_ms":  134.27,
+                          "first_render_ms":  132.25,
+                          "cp_to_main_ms":  29.16
+                      }
+}

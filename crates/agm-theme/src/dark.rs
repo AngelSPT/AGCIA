@@ -44,7 +44,7 @@ pub static DARK: Theme = Theme {
     },
     scrollbar: 0x3A3A3A,
     scrim: Alpha { rgb: 0x000000, a: 0.55 },
-    fonts: Fonts { ui: "Space Grotesk", mono: "JetBrainsMono Nerd Font Mono" },
+    fonts: Fonts { ui: "Space Grotesk", mono: "JetBrainsMonoNL Nerd Font Mono" },
     text: TypeScale {
         xs: TextStyle { size: 11.0, line: 16.0, weight: 400 },
         sm: TextStyle { size: 12.0, line: 18.0, weight: 400 },

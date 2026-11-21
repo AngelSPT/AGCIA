@@ -1,0 +1,61 @@
+{
+ "candidate": "agm",
+ "route": "none",
+ "scenario": "latency-gate-a10",
+ "unit": "ms",
+ "n_por_variante": 1000,
+ "notes": "story 22 puerta A10: --bench latency n=200 x 5 rondas alternadas (cascadia, nerd = mismo binario con AGM_TERM_FONT; base = HEAD 38e4407 sin cambios), --cmd bash --no-tmux; host con carga de fondo; r4 y r5 con ruido externo (tambien en base). Fuentes: agm-none-latency-dev22-{cascadia,nerd,base}-r1..r5.json",
+ "cascadia": {
+  "app_p50": 11.474,
+  "app_p95": 36.479649999999985,
+  "total_p50": 12.031500000000001,
+  "total_p95": 38.407399999999996,
+  "pty_p50": 0.517,
+  "app_p50_por_ronda": {
+   "1": 10.34,
+   "2": 11.509,
+   "3": 11.403,
+   "4": 11.546,
+   "5": 13.245
+  }
+ },
+ "nerd": {
+  "app_p50": 11.539,
+  "app_p95": 22.228099999999966,
+  "total_p50": 12.074,
+  "total_p95": 35.4858,
+  "pty_p50": 0.439,
+  "app_p50_por_ronda": {
+   "1": 11.464,
+   "2": 11.532,
+   "3": 10.997,
+   "4": 13.031,
+   "5": 12.558
+  }
+ },
+ "base": {
+  "app_p50": 11.564,
+  "app_p95": 38.27419999999999,
+  "total_p50": 12.0695,
+  "total_p95": 38.750750000000004,
+  "pty_p50": 0.4175,
+  "app_p50_por_ronda": {
+   "1": 11.522,
+   "2": 11.831,
+   "3": 11.49,
+   "4": 11.502,
+   "5": 13.552
+  }
+ },
+ "delta_app_p50_nerd_menos_cascadia_ms": 0.0649999999999995,
+ "delta_app_p50_por_ronda_ms": [
+  1.124,
+  0.023,
+  -0.406,
+  1.485,
+  -0.687
+ ],
+ "delta_mediana_rondas_ms": 0.022999999999999687,
+ "p50": 11.539,
+ "p95": 22.228099999999966
+}
