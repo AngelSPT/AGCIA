@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Panel global</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; flex-direction: column; background: #111111; color: #EDEDED; font-family: 'Space Grotesk', sans-serif; font-size: 13px; line-height: 20px; overflow: hidden">
+
+  <div style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid #222222">
+    <svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true"><polyline points="24,26 6,50 24,74" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="76,26 94,50 76,74" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="35,76 50,24 65,76" fill="none" stroke="#D9A07A" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+    <span style="font-size: 12px; color: #B4B4B4">AGCIA</span>
+    <div style="margin-left: auto; display: flex; gap: 28px; color: #909090; font-size: 12px"><span>—</span><span>☐</span><span>✕</span></div>
+  </div>
+
+  <div style="height: 36px; display: flex; align-items: flex-end; gap: 2px; padding: 0 8px; border-bottom: 1px solid #222222">
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 6px 6px 0 0; background: #1E1E1E; box-shadow: inset 0 -2px 0 #D9A07A">
+      <span style="font-weight: 500">Panel</span>
+      <span style="font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; background: #2E2723; color: #D9A07A">1</span>
+    </div>
+    <div style="width: 1px; height: 16px; margin: 0 6px 6px; background: #2E2E2E"></div>
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: #B4B4B4"><span style="color: #8FB3B0; font-size: 12px">◐</span><span>agcia</span></div>
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: #B4B4B4"><span style="color: #D9A07A; font-size: 12px">◆</span><span>odoo-erp</span></div>
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: #B4B4B4"><span style="color: #8DB48E; font-size: 12px">✓</span><span>portal-web</span></div>
+  </div>
+
+  <main style="flex: 1; padding: 32px 40px; display: flex; flex-direction: column; gap: 24px">
+    <header style="display: flex; align-items: flex-end; gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; letter-spacing: -0.01em">Panel</h1>
+        <span style="color: #B4B4B4">3 proyectos · 5 sesiones de Claude</span>
+      </div>
+      <div style="margin-left: auto; display: flex; gap: 8px; font-size: 12px; line-height: 18px">
+        <span style="padding: 3px 10px; border-radius: 6px; background: #2E2723; color: #D9A07A">◆ 1 esperando permiso</span>
+        <span style="padding: 3px 10px; border-radius: 6px; background: #252A29; color: #8FB3B0">◐ 2 trabajando</span>
+        <span style="padding: 3px 10px; border-radius: 6px; background: #252A25; color: #8DB48E">✓ 1 terminada</span>
+        <span style="padding: 3px 10px; border-radius: 6px; background: #2F2321; color: #E07A6E">✕ 1 error</span>
+      </div>
+    </header>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start">
+
+      <!-- odoo-erp: esperando permiso -->
+      <article style="background: #171717; border: 1px solid #2E2E2E; border-radius: 10px; box-shadow: inset 2px 0 0 #D9A07A; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 14px; line-height: 22px; font-weight: 500">odoo-erp</span>
+          <span style="margin-left: auto; font-size: 11px; line-height: 16px; color: #B4B4B4; border: 1px solid #2E2E2E; border-radius: 4px; padding: 0 6px">qa · story 08</span>
+        </div>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 16px; color: #909090">C:\Users\angel\odoo-erp · develop</span>
+        <div style="height: 1px; background: #222222"></div>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 12px; padding: 0 8px; border-radius: 4px; background: #2E2723; color: #D9A07A">◆ Permiso</span>
+          <span>odoo-erp-0</span>
+          <span style="margin-left: auto; font-size: 11px; color: #909090">desde 18:51</span>
+        </div>
+        <div style="background: #1E1E1E; border: 1px solid #2E2E2E; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+          <span style="font-size: 12px; color: #B4B4B4">Claude quiere ejecutar <span style="color: #EDEDED; font-weight: 500">Bash</span></span>
+          <code style="font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 18px; color: #EDEDED; background: #111111; border-radius: 4px; padding: 6px 8px">python -m pytest tests/test_ventas.py -q</code>
+          <div style="display: flex; gap: 8px; align-items: center">
+            <button type="button" style="height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid #2E2E2E; background: #171717; color: #EDEDED; font-family: inherit; font-size: 12px; font-weight: 500">Denegar</button>
+            <button type="button" style="height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid #D9A07A; background: #171717; color: #D9A07A; font-family: inherit; font-size: 12px; font-weight: 500">Permitir</button>
+            <a href="#" style="margin-left: auto; font-size: 12px; color: #B4B4B4; text-decoration: none">Ir al terminal ›</a>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 12px; padding: 0 8px; border-radius: 4px; background: #252A29; color: #8FB3B0">◐ Trabajando</span>
+          <span>odoo-erp-1</span>
+          <span style="margin-left: auto; font-size: 11px; color: #909090">desde 18:47</span>
+        </div>
+      </article>
+
+      <!-- agcia: trabajando + error -->
+      <article style="background: #171717; border: 1px solid #2E2E2E; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 14px; line-height: 22px; font-weight: 500">agcia</span>
+          <span style="margin-left: auto; font-size: 11px; line-height: 16px; color: #B4B4B4; border: 1px solid #2E2E2E; border-radius: 4px; padding: 0 6px">implementacion · story 21</span>
+        </div>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 16px; color: #909090">~/proyectos/agcia · master</span>
+        <div style="height: 1px; background: #222222"></div>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 12px; padding: 0 8px; border-radius: 4px; background: #252A29; color: #8FB3B0">◐ Trabajando</span>
+          <span>agcia-0</span>
+          <span style="margin-left: auto; font-size: 11px; color: #909090">desde 18:42</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span style="font-size: 12px; padding: 0 8px; border-radius: 4px; background: #2F2321; color: #E07A6E">✕ Error</span>
+            <span>agcia-2</span>
+            <span style="margin-left: auto; font-size: 11px; color: #909090">18:30</span>
+          </div>
+          <span style="font-size: 12px; line-height: 18px; color: #B4B4B4; padding-left: 4px">La sesión terminó con un fallo de la API. Reanudar con <span style="font-family: 'JetBrains Mono', monospace">claude --continue</span>.</span>
+        </div>
+      </article>
+
+      <!-- portal-web: terminada -->
+      <article style="background: #171717; border: 1px solid #2E2E2E; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 14px; line-height: 22px; font-weight: 500">portal-web</span>
+          <span style="margin-left: auto; font-size: 11px; line-height: 16px; color: #909090">sin PROJECT-STATE</span>
+        </div>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 16px; color: #909090">~/proyectos/portal-web · main</span>
+        <div style="height: 1px; background: #222222"></div>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 12px; padding: 0 8px; border-radius: 4px; background: #252A25; color: #8DB48E">✓ Terminado</span>
+          <span>portal-web-0</span>
+          <span style="margin-left: auto; font-size: 11px; color: #909090">18:12</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 12px; padding: 0 8px; border-radius: 4px; background: #23282D; color: #7FA6CC">○ Espera</span>
+          <span>portal-web-1</span>
+          <span style="margin-left: auto; font-size: 11px; color: #909090">17:58</span>
+        </div>
+      </article>
+    </div>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <span style="font-size: 12px; color: #909090; text-transform: uppercase; letter-spacing: 0.06em">Fuera de los proyectos abiertos</span>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1px solid #222222; border-radius: 6px; color: #B4B4B4">
+        <span style="font-size: 12px; padding: 0 8px; border-radius: 4px; background: #252A29; color: #8FB3B0">◐ Trabajando</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">~/scripts/backup</span>
+        <span style="margin-left: auto; font-size: 11px; color: #909090">sesión externa · desde 18:20</span>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

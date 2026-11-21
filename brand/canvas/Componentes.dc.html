@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Paleta, diálogo, vacío y aviso</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 720px; box-sizing: border-box; padding: 40px; background: #0B0B0B; color: #EDEDED; font-family: 'Space Grotesk', sans-serif; font-size: 13px; line-height: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px">
+
+  <!-- Paleta Ctrl+Shift+P -->
+  <section style="display: flex; flex-direction: column; gap: 12px">
+    <span style="font-size: 12px; color: #909090; text-transform: uppercase; letter-spacing: 0.06em">Búsqueda · Ctrl+Shift+P</span>
+    <div style="background: #262626; border: 1px solid #2E2E2E; border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,0.55); overflow: hidden">
+      <div style="height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid #2E2E2E">
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="#909090" stroke-width="1.3"></circle><path d="M10.5 10.5L14 14" stroke="#909090" stroke-width="1.3"></path></svg>
+        <span style="font-size: 14px">cancion<span style="color: #D9A07A">▍</span></span>
+        <span style="margin-left: auto; font-size: 11px; color: #909090">3 resultados</span>
+      </div>
+      <div style="padding: 6px 0; display: flex; flex-direction: column">
+        <div style="height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #2D2520; box-shadow: inset 2px 0 0 #D9A07A"><span><span style="color: #D9A07A">canción</span>.rs</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #909090">src/audio</span></div>
+        <div style="height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 16px; color: #B4B4B4"><span><span style="color: #EDEDED">cancion</span>es_test.py</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #909090">tests</span></div>
+        <div style="height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 16px; color: #B4B4B4"><span>mis_<span style="color: #EDEDED">canciones</span>.md</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #909090">docs</span></div>
+      </div>
+      <div style="height: 28px; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid #2E2E2E; font-size: 11px; color: #909090"><span>↑↓ moverse</span><span>Enter abrir</span><span>Esc cerrar</span></div>
+    </div>
+  </section>
+
+  <!-- Diálogo de confirmación al cerrar pestaña -->
+  <section style="display: flex; flex-direction: column; gap: 12px">
+    <span style="font-size: 12px; color: #909090; text-transform: uppercase; letter-spacing: 0.06em">Confirmación · cerrar pestaña con Claude activo</span>
+    <div role="dialog" aria-labelledby="dlg-t" style="background: #262626; border: 1px solid #2E2E2E; border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,0.55); padding: 24px; display: flex; flex-direction: column; gap: 16px">
+      <h2 id="dlg-t" style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 500">¿Cerrar «odoo-erp»?</h2>
+      <p style="margin: 0; color: #B4B4B4">Se terminarán 2 sesiones de terminal. Una tiene a Claude trabajando; su conversación se podrá reanudar con <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #EDEDED">claude --continue</span>, pero se perderá el turno en curso.</p>
+      <label style="display: flex; align-items: center; gap: 8px; color: #B4B4B4; font-size: 12px"><input type="checkbox"> No volver a preguntar</label>
+      <div style="display: flex; justify-content: flex-end; gap: 8px">
+        <button type="button" style="height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid #2E2E2E; background: #1E1E1E; color: #EDEDED; font-family: inherit; font-size: 12px; font-weight: 500">Cancelar</button>
+        <button type="button" style="height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid #E07A6E; background: #1E1E1E; color: #E07A6E; font-family: inherit; font-size: 12px; font-weight: 500">Cerrar y terminar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Estado vacío -->
+  <section style="display: flex; flex-direction: column; gap: 12px">
+    <span style="font-size: 12px; color: #909090; text-transform: uppercase; letter-spacing: 0.06em">Estado vacío · sin proyectos</span>
+    <div style="height: 236px; background: #111111; border: 1px solid #222222; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px">
+      <svg width="40" height="40" viewBox="0 0 100 100" aria-hidden="true"><polyline points="24,26 6,50 24,74" fill="none" stroke="#6E6E6E" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="76,26 94,50 76,74" fill="none" stroke="#6E6E6E" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="35,76 50,24 65,76" fill="none" stroke="#D9A07A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+      <span style="font-size: 16px; line-height: 24px; font-weight: 500">Abre tu primer proyecto</span>
+      <span style="color: #909090; font-size: 12px">Una carpeta de Windows o de WSL. Sus terminales sobreviven al cerrar la ventana.</span>
+      <div style="display: flex; gap: 8px">
+        <button type="button" style="height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid #D9A07A; background: #111111; color: #D9A07A; font-family: inherit; font-size: 12px; font-weight: 500">Abrir carpeta…</button>
+        <span style="height: 28px; display: flex; align-items: center; padding: 0 8px; font-size: 11px; color: #909090; font-family: 'JetBrains Mono', monospace">Ctrl+Shift+N</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Notificación de Windows -->
+  <section style="display: flex; flex-direction: column; gap: 12px">
+    <span style="font-size: 12px; color: #909090; text-transform: uppercase; letter-spacing: 0.06em">Aviso de Windows · sesión esperando</span>
+    <div style="width: 380px; background: #1E1E1E; border: 1px solid #2E2E2E; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); padding: 14px 16px; display: flex; gap: 12px">
+      <div style="width: 32px; height: 32px; border-radius: 7px; background: #111111; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg width="24" height="24" viewBox="0 0 100 100" aria-hidden="true"><polyline points="24,26 6,50 24,74" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="76,26 94,50 76,74" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="35,76 50,24 65,76" fill="none" stroke="#D9A07A" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline></svg></div>
+      <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+        <span style="font-size: 11px; color: #909090">AGCIA</span>
+        <span style="font-weight: 500">odoo-erp necesita permiso</span>
+        <span style="color: #B4B4B4; font-size: 12px; line-height: 18px">Bash: <span style="font-family: 'JetBrains Mono', monospace">python -m pytest tests/test_ventas.py -q</span></span>
+        <span style="color: #909090; font-size: 11px; margin-top: 4px">Haz clic para abrir el panel</span>
+      </div>
+    </div>
+    <p style="margin: 0; max-width: 520px; font-size: 12px; line-height: 18px; color: #909090">El aviso real lo dibuja Windows con su propio estilo; aquí solo se fija el contenido: proyecto, herramienta y el comando resumido.</p>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":720}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

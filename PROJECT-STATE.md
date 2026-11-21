@@ -31,7 +31,7 @@
 | 18 | spike-a2-permisos-stdout (docs/stories/18-spike-a2-permisos-stdout.md) | completada | c6d272c; QA aprobada a la 1.ª (docs/qa/18.md, eb36e4c). A2 = SÍ (A8 cerrada). QA corrigió: el hook NO se mata al responder en el TUI (limpiar pending por PreToolUse/PostToolUse/Stop). Riesgos añadidos a stories 26 y 30 por el orquestador. settings.json real intacto |
 | 19 | deuda-ux-sesiones-gate (docs/stories/19-deuda-ux-sesiones-gate.md) | completada | 879f308; QA aprobada a la 1.ª (docs/qa/19.md, 678f556) con teclado/ratón reales. DECISIÓN PENDIENTE DEL USUARIO: × y Ctrl+Shift+W matan claude sin confirmar (QA recomienda confirmar si hay proceso distinto del shell en primer plano, o 'cerrar sin matar'); ¿retirar Ctrl+Shift+K? |
 | 20 | deuda-ux-paleta-teclado (docs/stories/20-deuda-ux-paleta-teclado.md) | completada | 7e2d478 + 005dc33; QA aprobada a la 1.ª con D1 menor (docs/qa/20.md) corregido en 005dc33 (clic fuera cierra la paleta, foco previo; gate19/20 actualizados, click 13/13 con ratón real). S41 en architecture |
-| 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | pendiente | v1-02 |
+| 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | en-progreso | v1-02 |
 | 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | pendiente | v1-02 |
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | pendiente | v1-02 |
 | 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | pendiente | v1-02 |
@@ -76,6 +76,7 @@
 - S32 (usuario, 2026-11-20): terminal con Nerd Font (JetBrainsMono Nerd Font propuesta); sin tema claro en v1; puerta estética con capturas del panel global antes de FR-12/FR-24; FR-14 a v2. Reflejado en docs/prd.md y comunicado al Architect.
 - S33–S40 (Architect, v1; renumerados para no chocar con S32 del usuario): ver docs/architecture.md §8 (crate agm-theme; un receptor de hooks; 'trabajando' con hora de inicio; git Windows solo con git local; EOL mixtos normalizan tras confirmar; paleta pasa a Ctrl+Shift+P; agf sin trama nueva; puerta estética del panel por el usuario). Decisiones abiertas A8 (veredicto A2), A10 (puerta de latencia Nerd Font), A11, A12; riesgos R7–R12.
 - S42 (usuario, 2026-11-20): cerrar pestaña con claude (u otro proceso en primer plano) activo PIDE CONFIRMACIÓN; se implementa en la story 23 con el diálogo de la maqueta. Ctrl+Shift+K: pendiente de decisión (propuesta: recuperar su significado original de la 08 = cerrar SIN terminar las sesiones).
+- S43 (usuario, 2026-11-20): MAQUETA v1 APROBADA («hermosa, así me gusta») = puerta estética superada para el marco y el panel global (brand/canvas/Workspace|Panel|Componentes.dc.html; docs/ux-direccion-visual.md). Se adoptan las recomendaciones UX que la maqueta aplica: beige para «esperando permiso», barra de título nativa oscura, panel global como pestaña fija «Panel». Ctrl+Shift+K: se adopta la propuesta (cerrar SIN terminar sesiones) salvo que el usuario diga lo contrario.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -94,4 +95,4 @@
 
 - Fecha: 2026-11-20
 - Resumen: 2026-11-20: MVP cerrado; identidad AGCIA (brand/); PRD v1 + S32, arquitectura v1 (S33–S40), stories 18–37. Completadas 17, 18 (A2 = sí), 19. En curso (cambios sin commitear de sus Dev en el árbol): 20 (paleta Ctrl+Shift+P, acentos) y 26 (receptor de hooks).
-- Siguiente paso: UX entregó docs/ux-direccion-visual.md (7a40dd4). Maqueta v1 publicada en el lienzo (Workspace, Panel, Componentes) = puerta estética: ESPERANDO APROBACIÓN DEL USUARIO antes de la 21. Decisiones UX abiertas: beige para «esperando permiso», barra de título nativa, panel como pestaña fija. Pendiente del usuario: confirmación al cerrar pestaña (maqueta muestra opción a) y retirar Ctrl+Shift+K. Dev 26 en curso.
+- Siguiente paso: maqueta aprobada (S43). Dev 21 (agm-theme con los valores de docs/ux-direccion-visual.md) ∥ Dev 26 (en curso). Luego 22→23 (incluye confirmación al cerrar y Ctrl+Shift+K = cerrar sin terminar)→24; la 29 ya tiene la puerta estética superada.

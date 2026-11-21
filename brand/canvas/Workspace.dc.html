@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Espacio de trabajo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; flex-direction: column; background: #111111; color: #EDEDED; font-family: 'Space Grotesk', sans-serif; font-size: 13px; line-height: 20px; overflow: hidden">
+
+  <!-- Barra de título nativa (modo oscuro) -->
+  <div style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #111111; border-bottom: 1px solid #222222">
+    <svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#111111"></rect><polyline points="24,26 6,50 24,74" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="76,26 94,50 76,74" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline><polyline points="35,76 50,24 65,76" fill="none" stroke="#D9A07A" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+    <span style="font-size: 12px; color: #B4B4B4">AGCIA</span>
+    <div style="margin-left: auto; display: flex; gap: 28px; color: #909090; font-size: 12px"><span>—</span><span>☐</span><span>✕</span></div>
+  </div>
+
+  <!-- Barra de pestañas -->
+  <div style="height: 36px; display: flex; align-items: flex-end; gap: 2px; padding: 0 8px; background: #111111; border-bottom: 1px solid #222222">
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 6px 6px 0 0; color: #B4B4B4">
+      <span style="font-size: 12px">Panel</span>
+      <span style="font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; background: #2E2723; color: #D9A07A">1</span>
+    </div>
+    <div style="width: 1px; height: 16px; margin: 0 6px 6px; background: #2E2E2E"></div>
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 6px 6px 0 0; background: #1E1E1E; box-shadow: inset 0 -2px 0 #D9A07A">
+      <span style="color: #8FB3B0; font-size: 12px">◐</span>
+      <span style="font-weight: 500">agcia</span>
+      <span style="color: #909090; font-size: 11px">✕</span>
+    </div>
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 6px 6px 0 0; color: #B4B4B4">
+      <span style="color: #D9A07A; font-size: 12px">◆</span>
+      <span>odoo-erp</span>
+    </div>
+    <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 6px 6px 0 0; color: #B4B4B4">
+      <span style="color: #8DB48E; font-size: 12px">✓</span>
+      <span>portal-web</span>
+    </div>
+    <div style="height: 28px; display: flex; align-items: center; padding: 0 10px; color: #909090; font-size: 16px">+</div>
+  </div>
+
+  <!-- Cuerpo -->
+  <div style="flex: 1; display: flex; min-height: 0">
+
+    <!-- Árbol -->
+    <aside style="width: 248px; background: #171717; border-right: 1px solid #222222; display: flex; flex-direction: column; padding: 12px 0">
+      <div style="padding: 0 16px 12px; display: flex; flex-direction: column; gap: 2px">
+        <span style="font-size: 14px; line-height: 22px; font-weight: 500">agcia</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 16px; color: #909090">~/proyectos/agcia · master</span>
+      </div>
+      <div style="display: flex; flex-direction: column; font-size: 13px">
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 16px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6l3 3 3-3" fill="none" stroke="#909090" stroke-width="1.3"></path></svg>crates</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 32px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 5l3 3-3 3" fill="none" stroke="#909090" stroke-width="1.3"></path></svg>agm-core</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 32px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 5l3 3-3 3" fill="none" stroke="#909090" stroke-width="1.3"></path></svg>agm-helper</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 32px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6l3 3 3-3" fill="none" stroke="#909090" stroke-width="1.3"></path></svg>agm-theme</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 52px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h5l3 3v9H4z" fill="none" stroke="#909090" stroke-width="1.2"></path></svg>Cargo.toml</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 50px; background: #2D2520; box-shadow: inset 2px 0 0 #D9A07A; color: #EDEDED"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h5l3 3v9H4z" fill="none" stroke="#B4B4B4" stroke-width="1.2"></path></svg>lib.rs</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 52px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h5l3 3v9H4z" fill="none" stroke="#909090" stroke-width="1.2"></path></svg>pairs.rs</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 32px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 5l3 3-3 3" fill="none" stroke="#909090" stroke-width="1.3"></path></svg>agm-ui</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 16px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 5l3 3-3 3" fill="none" stroke="#909090" stroke-width="1.3"></path></svg>docs</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 16px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 5l3 3-3 3" fill="none" stroke="#909090" stroke-width="1.3"></path></svg>brand</div>
+        <div style="height: 24px; display: flex; align-items: center; gap: 8px; padding-left: 20px; color: #B4B4B4"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h5l3 3v9H4z" fill="none" stroke="#909090" stroke-width="1.2"></path></svg>PROJECT-STATE.md</div>
+      </div>
+    </aside>
+
+    <!-- Visor -->
+    <section style="width: 560px; display: flex; flex-direction: column; background: #111111; border-right: 1px solid #222222">
+      <div style="height: 32px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid #222222">
+        <span style="font-weight: 500">lib.rs</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #909090">crates/agm-theme/src</span>
+        <span style="margin-left: auto; font-size: 11px; color: #909090">Rust · 142 líneas · solo lectura</span>
+      </div>
+      <div style="flex: 1; display: flex; padding-top: 12px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 20px">
+        <div style="width: 48px; text-align: right; padding-right: 16px; color: #6E6E6E; display: flex; flex-direction: column">
+          <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span><span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span><span>28</span><span>29</span><span>30</span><span>31</span><span>32</span>
+        </div>
+        <div style="display: flex; flex-direction: column; white-space: pre; color: #EDEDED">
+          <span style="color: #909090">//! Tokens del sistema visual de AGCIA.</span>
+          <span style="color: #909090">//! Solo datos: sin gpui ni dependencias.</span>
+          <span> </span>
+          <span><span style="color: #B7A3D1">pub struct</span> <span style="color: #8FB3B0">Rgb</span><span style="color: #909090">(</span><span style="color: #B7A3D1">pub</span> <span style="color: #8FB3B0">u32</span><span style="color: #909090">);</span></span>
+          <span> </span>
+          <span><span style="color: #B7A3D1">pub struct</span> <span style="color: #8FB3B0">Theme</span> <span style="color: #909090">{</span></span>
+          <span>    <span style="color: #B7A3D1">pub</span> bg<span style="color: #909090">:</span> <span style="color: #8FB3B0">Surfaces</span><span style="color: #909090">,</span></span>
+          <span>    <span style="color: #B7A3D1">pub</span> fg<span style="color: #909090">:</span> <span style="color: #8FB3B0">Text</span><span style="color: #909090">,</span></span>
+          <span>    <span style="color: #B7A3D1">pub</span> accent<span style="color: #909090">:</span> <span style="color: #8FB3B0">Rgb</span><span style="color: #909090">,</span></span>
+          <span>    <span style="color: #B7A3D1">pub</span> status<span style="color: #909090">:</span> <span style="color: #8FB3B0">Status</span><span style="color: #909090">,</span></span>
+          <span><span style="color: #909090">}</span></span>
+          <span> </span>
+          <span><span style="color: #B7A3D1">pub const</span> <span style="color: #E0907F">DARK</span><span style="color: #909090">:</span> <span style="color: #8FB3B0">Theme</span> <span style="color: #909090">=</span> <span style="color: #8FB3B0">Theme</span> <span style="color: #909090">{</span></span>
+          <span>    bg<span style="color: #909090">:</span> <span style="color: #8FB3B0">Surfaces</span> <span style="color: #909090">{</span></span>
+          <span>        base<span style="color: #909090">:</span> <span style="color: #8FB3D9">Rgb</span><span style="color: #909090">(</span><span style="color: #D6B27A">0x111111</span><span style="color: #909090">),</span></span>
+          <span>        surface<span style="color: #909090">:</span> <span style="color: #8FB3D9">Rgb</span><span style="color: #909090">(</span><span style="color: #D6B27A">0x171717</span><span style="color: #909090">),</span></span>
+          <span>        raised<span style="color: #909090">:</span> <span style="color: #8FB3D9">Rgb</span><span style="color: #909090">(</span><span style="color: #D6B27A">0x1E1E1E</span><span style="color: #909090">),</span></span>
+          <span>        overlay<span style="color: #909090">:</span> <span style="color: #8FB3D9">Rgb</span><span style="color: #909090">(</span><span style="color: #D6B27A">0x262626</span><span style="color: #909090">),</span></span>
+          <span>    <span style="color: #909090">},</span></span>
+          <span>    accent<span style="color: #909090">:</span> <span style="color: #8FB3D9">Rgb</span><span style="color: #909090">(</span><span style="color: #D6B27A">0xD9A07A</span><span style="color: #909090">),</span></span>
+          <span style="background: #3D3028">    <span style="color: #909090">// arcilla: solo acento, nunca texto sobre blanco</span></span>
+          <span>    <span style="color: #909090">..</span></span>
+          <span><span style="color: #909090">};</span></span>
+          <span> </span>
+          <span><span style="color: #B7A3D1">pub fn</span> <span style="color: #8FB3D9">contrast</span><span style="color: #909090">(</span>a<span style="color: #909090">:</span> <span style="color: #8FB3B0">Rgb</span><span style="color: #909090">,</span> b<span style="color: #909090">:</span> <span style="color: #8FB3B0">Rgb</span><span style="color: #909090">)</span> <span style="color: #909090">-&gt;</span> <span style="color: #8FB3B0">f32</span> <span style="color: #909090">{</span></span>
+          <span>    <span style="color: #B7A3D1">let</span> <span style="color: #909090">(</span>l1<span style="color: #909090">,</span> l2<span style="color: #909090">)</span> <span style="color: #909090">=</span> <span style="color: #909090">(</span><span style="color: #8FB3D9">lum</span><span style="color: #909090">(</span>a<span style="color: #909090">),</span> <span style="color: #8FB3D9">lum</span><span style="color: #909090">(</span>b<span style="color: #909090">));</span></span>
+          <span>    <span style="color: #909090">(</span>l1<span style="color: #909090">.</span><span style="color: #8FB3D9">max</span><span style="color: #909090">(</span>l2<span style="color: #909090">)</span> <span style="color: #909090">+</span> <span style="color: #D6B27A">0.05</span><span style="color: #909090">)</span> <span style="color: #909090">/</span> <span style="color: #909090">(</span>l1<span style="color: #909090">.</span><span style="color: #8FB3D9">min</span><span style="color: #909090">(</span>l2<span style="color: #909090">)</span> <span style="color: #909090">+</span> <span style="color: #D6B27A">0.05</span><span style="color: #909090">)</span></span>
+          <span><span style="color: #909090">}</span></span>
+          <span> </span>
+          <span style="color: #909090">#[cfg(test)]</span>
+          <span><span style="color: #B7A3D1">mod</span> tests<span style="color: #909090">;</span></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Terminales -->
+    <section style="flex: 1; display: flex; flex-direction: column; min-width: 0">
+      <div style="flex: 3; display: flex; flex-direction: column; border-bottom: 1px solid #2E2E2E; box-shadow: inset 0 0 0 1px #6E6E6E">
+        <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid #222222; background: #171717">
+          <span style="color: #8FB3B0; font-size: 12px">◐</span>
+          <span style="font-size: 12px; font-weight: 500">claude</span>
+          <span style="font-size: 11px; color: #909090">Trabajando · desde 18:42</span>
+        </div>
+        <div style="flex: 1; padding: 10px 14px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 18px; white-space: pre; color: #EDEDED; display: flex; flex-direction: column">
+          <span><span style="color: #9BBCDB">❯</span> Crea el crate agm-theme con los tokens de</span>
+          <span>  docs/ux-direccion-visual.md</span>
+          <span> </span>
+          <span><span style="color: #8DB48E">●</span> Leyendo docs/ux-direccion-visual.md</span>
+          <span><span style="color: #8DB48E">●</span> Creando crates/agm-theme/Cargo.toml</span>
+          <span><span style="color: #8DB48E">●</span> Escribiendo crates/agm-theme/src/lib.rs</span>
+          <span><span style="color: #D8B45C">●</span> Ejecutando cargo test -p agm-theme</span>
+          <span style="color: #909090">  test pares_cumplen_wcag ... ok</span>
+          <span style="color: #909090">  test todo_fg_tiene_par ... ok</span>
+          <span style="color: #909090">  test beige_no_es_texto_sobre_blanco ... ok</span>
+          <span> </span>
+          <span><span style="color: #8FB3B0">✻</span> Migrando literales de agm-ui…</span>
+          <span> </span>
+          <span><span style="color: #D9A07A">▍</span></span>
+        </div>
+      </div>
+      <div style="flex: 2; display: flex; flex-direction: column">
+        <div style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid #222222; background: #171717">
+          <span style="color: #909090; font-size: 12px">–</span>
+          <span style="font-size: 12px; color: #B4B4B4">bash</span>
+        </div>
+        <div style="flex: 1; padding: 10px 14px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 18px; white-space: pre; color: #EDEDED; display: flex; flex-direction: column">
+          <span><span style="color: #7FA6CC"> ~/proyectos/agcia</span> <span style="color: #909090"> master</span> <span style="color: #8DB48E">❯</span> git status -sb</span>
+          <span style="color: #909090">## master...origin/master</span>
+          <span><span style="color: #8DB48E"> M</span> crates/agm-ui/src/tabs.rs</span>
+          <span><span style="color: #E07A6E">??</span> crates/agm-theme/</span>
+          <span><span style="color: #7FA6CC"> ~/proyectos/agcia</span> <span style="color: #909090"> master</span> <span style="color: #8DB48E">❯</span> </span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Barra de estado -->
+  <footer style="height: 24px; display: flex; align-items: center; gap: 16px; padding: 0 12px; background: #111111; border-top: 1px solid #222222; font-size: 11px; line-height: 16px; color: #909090">
+    <span> master · 2 cambios</span>
+    <span>WSL · Ubuntu</span>
+    <span style="color: #B4B4B4">implementacion · story 21</span>
+    <span style="margin-left: auto"><span style="color: #8FB3B0">◐ 1 trabajando</span> · <span style="color: #D9A07A">◆ 1 permiso</span> · <span style="color: #8DB48E">✓ 1 terminada</span></span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
