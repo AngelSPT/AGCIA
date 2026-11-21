@@ -43,7 +43,7 @@
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
-| 33 | editor-core (docs/stories/33-editor-core.md) | en-progreso | v1-08 (adelantada). 3131650; en QA ronda 1. Document (ropey/encoding_rs/sha2), WriteFile 0x0B/0x8B atómico por el helper, ReplaceFileW flags 0 en Windows; ida y vuelta byte a byte (600×4 aleatorios), conflicto por sha, nunca limpio sin WriteOk, truncado no guardable. Riesgo: xattr/ACL y enlaces duros no se conservan en WSL |
+| 33 | editor-core (docs/stories/33-editor-core.md) | completada | v1-08 (adelantada). 3131650; QA aprobada a la 1.ª (docs/qa/33.md, 5350684), sin defectos. Riesgo aceptado: xattr/ACL y enlaces duros no se conservan en WSL. O1/O3–O8 añadidas a la 34 |
 | 34 | editor-ui (docs/stories/34-editor-ui.md) | pendiente | v1-08 |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | pendiente | v1-09 |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
@@ -96,5 +96,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-21
-- Resumen: 2026-11-21: fix 22 commiteado (86561e0) → 22 completada. 23 en Dev; QA 33 ronda 1 relanzada (la sesión anterior se cortó).
+- Resumen: 2026-11-21: fix 22 commiteado (86561e0) → 22 completada. QA 33 aprobada a la 1.ª (5350684) → 33 completada. 23 en Dev.
 - Siguiente paso: 23 (marco, 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar, revisar selección) → 24 → 25; QA 33 al terminar. Antes de la 29 (que incluye driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).

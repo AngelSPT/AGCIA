@@ -17,3 +17,9 @@
 - Given cerrar con cambios sin guardar, Then pide confirmación.
 **Cómo verificar:** pruebas manuales con teclado real; arnés con `test-hooks`; capturas; comparación de hashes tras guardar.
 **Notas de arquitectura:** §8.3, §8.4 (EntityInputHandler).
+
+**Observaciones de QA 33 (docs/qa/33.md) a resolver aquí:**
+- O1 (media): `ropey` con features por defecto cuenta VT/FF/NEL/LS/PS como salto de línea (`len_lines()` 6 donde se esperan 2; `line(i)` solo recorta `\n`). Usar `ropey` con `default-features=false` (sin `unicode_lines`) o numerar líneas solo por `\n`.
+- O7: `new_file` guarda sin salto final salvo `set_final_newline(true)`: decidir el valor por defecto en la UI.
+- O8: tras timeout/caída del helper a mitad de guardado el documento sigue sucio y el siguiente guardado da `conflict`: la UI debe ofrecer sobrescribir (`SaveOpts::overwrite`) o recargar.
+- Menores (helper/core): O3 creación de fichero nuevo por `hard_link` sin fallback a rename (FS sin enlaces duros); O4 fichero escribible por grupo de otro propietario da `perm`; O5 `disk_sha` detecta «no existe» por texto del error (usar `code`); O6 temporales `.nombre.agm-*.tmp` huérfanos tras caída real, sin barrido.
