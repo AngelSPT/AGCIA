@@ -43,7 +43,7 @@
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
-| 33 | editor-core (docs/stories/33-editor-core.md) | en-progreso | v1-08 |
+| 33 | editor-core (docs/stories/33-editor-core.md) | en-progreso | v1-08 (adelantada). 3131650; en QA ronda 1. Document (ropey/encoding_rs/sha2), WriteFile 0x0B/0x8B atómico por el helper, ReplaceFileW flags 0 en Windows; ida y vuelta byte a byte (600×4 aleatorios), conflicto por sha, nunca limpio sin WriteOk, truncado no guardable. Riesgo: xattr/ACL y enlaces duros no se conservan en WSL |
 | 34 | editor-ui (docs/stories/34-editor-ui.md) | pendiente | v1-08 |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | pendiente | v1-09 |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
@@ -96,5 +96,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-20
-- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta aprobada (S43). Completadas 17–21, 26, 27. 22 en QA (Nerd Font aprobada por la puerta A10). 28 en curso (WIP de su Dev sin commitear).
-- Siguiente paso: QA 22 (decidir ligaduras en el terminal; comprobar NFR-2 app p50 ~11,5 ms frente a 9,8 de la 15) y Dev 28 → QA 28. Luego 23 (marco, 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar) → 24 → 25; antes de la 29: usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-20: MVP cerrado; identidad AGCIA; PRD/arquitectura/stories v1; maqueta aprobada (S43). Completadas 17–21, 26, 27, 28. 22 aprobada por QA, fix en curso (S45: sin ligaduras, celda 18 px, licencias, JSON). 33 (editor core) en curso. WIP de ambos Dev sin commitear en el árbol.
+- Siguiente paso: cerrar fix 22 → 23 (marco, 120 literales, confirmación al cerrar, Ctrl+Shift+K sin terminar, revisar selección) → 24 → 25; QA 33 al terminar. Antes de la 29 (que incluye driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
