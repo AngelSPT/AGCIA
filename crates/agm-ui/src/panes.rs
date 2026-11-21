@@ -3,16 +3,13 @@
 //! cablean ratón y foco. Cada panel es una sesión tmux propia `<proyecto>-<n>` con su `TermView`.
 use crate::tabs::WorkspaceView;
 use crate::term_view::TermView;
+use crate::theme::{self as th, ActiveTheme};
 use agm_core::layout::{Axis, Layout, Node, PaneId, PaneKind, SEP};
 use agm_core::model::Tab;
 use agm_core::state::{LayoutState, PaneState};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::collections::HashMap;
-
-const SEP_BG: u32 = 0x262626;
-const SEP_HOVER: u32 = 0x4f8cff;
-const ACCENT: u32 = 0x4f8cff;
 
 pub struct Pane {
     pub view: Entity<TermView>,
@@ -110,11 +107,13 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, cx: &mut Con
             let id = *id;
             let focused = multi && tp.layout.focus() == id;
             let view = tp.panes.get(&id).map(|p| p.view.clone());
+            let t = cx.theme();
+            // Panel con foco: borde de 1 px `focus` (el acento solo marca el foco); sin foco: 1 px `bg.base` (sin línea).
             div()
                 .id(("pane", id as usize))
                 .size_full()
-                .border_1()
-                .border_color(if focused { rgb(ACCENT) } else { rgb(0x0c0c0c) })
+                .border(px(t.borders.hairline))
+                .border_color(th::color(if focused { t.focus } else { t.bg.base }))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)))
                 .when_some(view, |d, v| d.child(v))
                 .into_any_element()
@@ -123,8 +122,7 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, cx: &mut Con
             let here = path.clone();
             let horiz = *axis == Axis::Horizontal;
             let side = |grow: f32| {
-                let d = div().flex_grow(grow).flex_basis(px(0.)).min_w(px(0.)).min_h(px(0.)).overflow_hidden();
-                d
+                div().flex_grow(grow).flex_basis(Pixels::ZERO).min_w_0().min_h_0().overflow_hidden()
             };
             path.push(false);
             let ea = node(tp, a, path, multi, cx);
@@ -133,13 +131,28 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, cx: &mut Con
             let eb = node(tp, b, path, multi, cx);
             path.pop();
             let p_drag = here.clone();
+            // Separador: zona de captura de `SEP` px con una línea de 1 px centrada: `border.default`; `border.strong` al
+            // pasar el ratón y `accent` mientras se arrastra (UX §5).
+            let t = cx.theme();
+            let group: SharedString = path_id("sepg", &here);
+            let line = div()
+                .id(path_id("sepl", &here))
+                .bg(th::color(t.border.default))
+                .group_hover(group.clone(), |s| s.bg(th::color(t.border.strong)))
+                .group_active(group.clone(), |s| s.bg(th::color(t.accent.base)))
+                .when(horiz, |d| d.w(px(t.borders.hairline)).h_full())
+                .when(!horiz, |d| d.h(px(t.borders.hairline)).w_full());
             let sep = div()
                 .id(path_id("sep", &here))
+                .group(group)
                 .flex_none()
-                .bg(rgb(SEP_BG))
-                .hover(|s| s.bg(rgb(SEP_HOVER)))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(th::color(t.bg.base))
                 .when(horiz, |d| d.w(px(SEP)).h_full().cursor_col_resize())
                 .when(!horiz, |d| d.h(px(SEP)).w_full().cursor_row_resize())
+                .child(line)
                 .on_drag(SepDrag(here.clone()), |_d, _pos, _w, cx| cx.new(|_| SepGhost));
             div()
                 .id(path_id("split", &here))

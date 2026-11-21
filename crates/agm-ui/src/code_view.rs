@@ -8,18 +8,13 @@ use agm_core::tree::{HelperPool, Root};
 use agm_core::viewer::{self, Span};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
+use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Instant;
 
-const BG: u32 = 0x14161a;
-const FG: u32 = 0xc0c5ce;
-const FG_DIM: u32 = 0x6b7280;
-const WARN: u32 = 0xe0a050;
-const LINE_H: f32 = 18.;
-const GUTTER_W: f32 = 52.;
 /// Líneas resaltadas antes de publicar el primer pintado (una pantalla larga) y tamaño de las tandas siguientes.
 const FIRST_CHUNK: usize = 120;
 const CHUNK: usize = 1500;
@@ -151,14 +146,19 @@ impl CodeView {
     }
 }
 
-/// Ancho aproximado de una columna del texto del visor (JetBrains Mono 13 px) y salto de las flechas/AvPág.
-const COL_W: f32 = 7.9;
+/// Salto de las flechas/AvPág (líneas) y del desplazamiento horizontal (columnas).
 const PAGE_LINES: usize = 30;
-const H_STEP: f32 = 40.;
+const H_STEP_COLS: usize = 5;
+
+/// Ancho aproximado de una columna del texto del visor: avance de la familia mono por el tamaño `base` (13 px).
+fn col_w() -> f32 {
+    let t = agm_theme::dark();
+    t.text.base.size * t.fonts.mono_advance
+}
 
 impl CodeView {
     fn max_hscroll(&self) -> f32 {
-        (self.max_cols as f32 * COL_W - 200.).max(0.)
+        (self.max_cols as f32 * col_w() - 200.).max(0.)
     }
 
     /// Teclado básico del visor: flechas, AvPág/RePág, Inicio/Fin (Ctrl+Inicio/Fin = principio/final del archivo).
@@ -186,8 +186,8 @@ impl CodeView {
             "end" if m.control => self.cursor = last,
             "home" => self.hscroll = 0.,
             "end" => self.hscroll = self.max_hscroll(),
-            "left" => self.hscroll = (self.hscroll - H_STEP).max(0.),
-            "right" => self.hscroll = (self.hscroll + H_STEP).min(self.max_hscroll()),
+            "left" => self.hscroll = (self.hscroll - H_STEP_COLS as f32 * col_w()).max(0.),
+            "right" => self.hscroll = (self.hscroll + H_STEP_COLS as f32 * col_w()).min(self.max_hscroll()),
             _ => return false,
         }
         self.scroll.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
@@ -250,6 +250,9 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
 
 impl Render for CodeView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        let c = th::color;
+        let line_h = t.text.base.line;
         let name = self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string();
         let mut info = String::new();
         if matches!(self.status, Status::Ready) && !self.binary {
@@ -257,7 +260,8 @@ impl Render for CodeView {
         }
         let n = if matches!(self.status, Status::Ready) && !self.binary { self.lines.len() } else { 0 };
         let width_digits = self.lines.len().max(1).to_string().len().max(3);
-        let gutter = GUTTER_W.max(width_digits as f32 * 8. + 16.);
+        // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
+        let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
         let hscroll = self.hscroll;
         let list = uniform_list(
             "codigo-lineas",
@@ -269,12 +273,12 @@ impl Render for CodeView {
                         let hl: Vec<(std::ops::Range<usize>, HighlightStyle)> =
                             this.spans.get(i).map(|v| v.iter().map(|(r, c)| (r.clone(), HighlightStyle { color: Some(rgb(*c).into()), ..Default::default() })).collect()).unwrap_or_default();
                         div()
-                            .h(px(LINE_H))
+                            .h(px(line_h))
                             .w_full()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .child(div().w(px(gutter)).flex_none().pr_2().flex().justify_end().text_color(rgb(FG_DIM)).child((i + 1).to_string()))
+                            .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child((i + 1).to_string()))
                             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(div().relative().left(px(-hscroll)).child(StyledText::new(text).with_highlights(hl))))
                     })
                     .collect()
@@ -284,9 +288,9 @@ impl Render for CodeView {
         .flex_1()
         .min_h_0();
         let body = match &self.status {
-            Status::Loading => div().p_3().text_color(rgb(FG_DIM)).child("abriendo…").into_any_element(),
-            Status::Error(e) => div().p_3().text_color(rgb(WARN)).child(e.clone()).into_any_element(),
-            Status::Ready if self.binary => div().p_3().text_color(rgb(WARN)).child(format!("archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
+            Status::Loading => div().p(px(t.space.s3)).text_color(c(t.fg.muted)).child("abriendo…").into_any_element(),
+            Status::Error(e) => div().p(px(t.space.s3)).text_color(c(t.status.warn.fg)).child(e.clone()).into_any_element(),
+            Status::Ready if self.binary => div().p(px(t.space.s3)).text_color(c(t.status.warn.fg)).child(format!("archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
             Status::Ready => list.into_any_element(),
         };
         div()
@@ -295,12 +299,12 @@ impl Render for CodeView {
             .h_full()
             .flex()
             .flex_col()
-            .bg(rgb(BG))
-            .border_r_1()
-            .border_color(rgb(0x262626))
+            .bg(c(t.bg.base))
+            .border_r(px(t.borders.hairline))
+            .border_color(c(t.border.subtle))
             .font_family(crate::fonts::terminal_family())
-            .text_size(px(13.))
-            .text_color(rgb(FG))
+            .text_size(px(t.text.base.size))
+            .text_color(c(t.fg.primary))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
                 if ev.keystroke.key == "escape" {
@@ -312,7 +316,7 @@ impl Render for CodeView {
             }))
             // rueda horizontal / Shift+rueda: desplazamiento lateral (la vertical la atiende la lista)
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _w, cx| {
-                let d = ev.delta.pixel_delta(px(LINE_H));
+                let d = ev.delta.pixel_delta(px(agm_theme::dark().text.base.line));
                 let dx = if f32::from(d.x) != 0. { f32::from(d.x) } else if ev.modifiers.shift { f32::from(d.y) } else { 0. };
                 if dx != 0. {
                     this.hscroll = (this.hscroll - dx).clamp(0., this.max_hscroll());
@@ -321,17 +325,20 @@ impl Render for CodeView {
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _e: &MouseDownEvent, w, cx| this.focus.focus(w, cx)))
             .child(
-                div()
-                    .h(px(24.))
+                // Cabecera (UX §5): `bg.surface`, borde inferior `subtle`; nombre `primary` 500, resto `xs muted`.
+                th::text(div(), t.text.xs)
+                    .h(px(t.heights.viewer_header))
                     .flex_none()
-                    .px_2()
+                    .px(px(t.space.s4))
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .text_size(px(12.))
-                    .text_color(rgb(FG_DIM))
-                    .child(div().flex().flex_row().items_center().min_w_0().overflow_hidden().whitespace_nowrap().child(div().flex_none().text_color(rgb(FG)).child(name)).child(div().ml_2().flex_none().child(info)))
+                    .bg(c(t.bg.surface))
+                    .border_b(px(t.borders.hairline))
+                    .border_color(c(t.border.subtle))
+                    .text_color(c(t.fg.muted))
+                    .child(div().flex().flex_row().items_center().min_w_0().overflow_hidden().whitespace_nowrap().child(th::text(div(), t.text.base).flex_none().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name)).child(div().ml(px(t.space.s3)).flex_none().child(info)))
                     .child(
                         div()
                             .flex()
@@ -339,14 +346,14 @@ impl Render for CodeView {
                             .items_center()
                             .flex_none()
                             .when(self.truncated, |d| {
-                                d.child(div().mr_3().text_color(rgb(WARN)).child(format!("truncado: se muestran {} de {} KB", viewer::MAX_BYTES / 1024, self.total / 1024)))
+                                d.child(div().mr(px(t.space.s3)).text_color(c(t.status.warn.fg)).child(format!("truncado: se muestran {} de {} KB", viewer::MAX_BYTES / 1024, self.total / 1024)))
                             })
                             .child(
                                 div()
                                     .id("cerrar-visor")
-                                    .px_1()
+                                    .px(px(t.space.s1))
                                     .cursor_pointer()
-                                    .hover(|s| s.text_color(rgb(FG)))
+                                    .hover(|s| s.text_color(c(t.fg.primary)))
                                     .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(CodeEvent::Close)))
                                     .child("×"),
                             ),

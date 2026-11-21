@@ -10,8 +10,8 @@ use crate::input_gate::{InputGate, ModalText};
 use crate::keys::{encode_key, is_text_key};
 use agm_core::pty::{Command, Event};
 use agm_core::session::TermSession;
-use agm_core::term::{indexed, Listener, ANSI};
-pub use agm_core::term::{Rgb3, DEF_BG, DEF_FG};
+use agm_core::term::{ansi, indexed, Listener};
+pub use agm_core::term::{def_bg, def_fg, rgb3, Rgb3};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
@@ -23,8 +23,24 @@ use gpui::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Tamaño de fuente del terminal en px. Se mantiene el 14 medido en la puerta A10 (S45) mientras el token
+/// `text.terminal.size` (13) no se aplique: cambiarlo altera columnas/filas (excepción documentada en `theme-allow.txt`).
 pub const FONT_SIZE: f32 = 14.0;
-const PAD: f32 = 4.0;
+
+/// Relleno interior del terminal: `space.s1`.
+fn pad() -> f32 {
+    agm_theme::dark().space.s1
+}
+
+/// Grosor de subrayado/tachado y del anillo del cursor hueco: el borde fino del tema.
+fn hairline() -> Pixels {
+    px(agm_theme::dark().borders.hairline)
+}
+
+/// Grosor del cursor subrayado o en barra: el marcador del tema.
+fn marker() -> f32 {
+    agm_theme::dark().borders.marker
+}
 
 
 /// Cómo abrir la sesión (lo aporta la app; el crate de UI no conoce wsl/tmux). Se ejecuta en un hilo de fondo.
@@ -533,7 +549,7 @@ impl TermView {
         let (x, y) = self.cell_at(pos);
         let off = self.with_session(|s| s.term.lock().unwrap().term.grid().display_offset() as i32).unwrap_or(0);
         let l = self.layout.lock().unwrap();
-        let fx = (f32::from(pos.x - l.origin.x) - PAD) / l.cell_w - x as f32;
+        let fx = (f32::from(pos.x - l.origin.x) - pad()) / l.cell_w - x as f32;
         (GridPoint::new(Line(y as i32 - off), Column(x)), if fx < 0.5 { Side::Left } else { Side::Right })
     }
 
@@ -554,7 +570,7 @@ impl TermView {
         // arrastre fuera de la ventana: desplaza el historial
         let (top, bottom) = {
             let l = self.layout.lock().unwrap();
-            (l.origin.y, l.origin.y + px(l.rows as f32 * l.cell_h + 2. * PAD))
+            (l.origin.y, l.origin.y + px(l.rows as f32 * l.cell_h + 2. * pad()))
         };
         if pos.y < top {
             self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(1)));
@@ -635,8 +651,8 @@ impl TermView {
 
     fn cell_at(&self, pos: Point<Pixels>) -> (usize, usize) {
         let l = self.layout.lock().unwrap();
-        let x = ((f32::from(pos.x - l.origin.x) - PAD) / l.cell_w).floor().max(0.) as usize;
-        let y = ((f32::from(pos.y - l.origin.y) - PAD) / l.cell_h).floor().max(0.) as usize;
+        let x = ((f32::from(pos.x - l.origin.x) - pad()) / l.cell_w).floor().max(0.) as usize;
+        let y = ((f32::from(pos.y - l.origin.y) - pad()) / l.cell_h).floor().max(0.) as usize;
         (x.min((l.cols as usize).saturating_sub(1)), y.min((l.rows as usize).saturating_sub(1)))
     }
 
@@ -942,7 +958,7 @@ impl TermView {
                         f32::from(l.origin.y),
                         l.cell_w,
                         l.cell_h,
-                        PAD,
+                        pad(),
                         g.display_offset(),
                         g.cursor.point.line.0,
                         g.cursor.point.column.0,
@@ -1082,7 +1098,7 @@ impl Render for TermView {
         div()
             .id("term")
             .size_full()
-            .bg(rgb_h(DEF_BG))
+            .bg(rgb_h(def_bg()))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| this.on_key(ev, cx)))
             .on_mouse_down(
@@ -1144,8 +1160,8 @@ impl Render for TermView {
             .child(
                 canvas(
                     move |b, _w, _c| {
-                        let cols = (((f32::from(b.size.width) - 2. * PAD) / cw).floor() as i32).clamp(1, 32767) as u16;
-                        let rows = (((f32::from(b.size.height) - 2. * PAD) / ch).floor() as i32).clamp(1, 32767) as u16;
+                        let cols = (((f32::from(b.size.width) - 2. * pad()) / cw).floor() as i32).clamp(1, 32767) as u16;
+                        let rows = (((f32::from(b.size.height) - 2. * pad()) / ch).floor() as i32).clamp(1, 32767) as u16;
                         let changed = {
                             let mut l = layout.lock().unwrap();
                             l.origin = b.origin;
@@ -1207,13 +1223,13 @@ fn paint(
             t.frames.push(Instant::now());
         }
     }
-    let origin = bounds.origin + point(px(PAD), px(PAD));
-    window.paint_quad(fill(bounds, rgb_h(DEF_BG)));
+    let origin = bounds.origin + point(px(pad()), px(pad()));
+    window.paint_quad(fill(bounds, rgb_h(def_bg())));
     let fsize = px(FONT_SIZE);
     let guard = slot.lock().unwrap();
     let Some(sess) = guard.as_ref() else {
         if !status.is_empty() {
-            let run = TextRun { len: status.len(), font: font_base.clone(), color: rgb_h((0x88, 0x88, 0x88)), background_color: None, underline: None, strikethrough: None };
+            let run = TextRun { len: status.len(), font: font_base.clone(), color: rgb_h(rgb3(agm_theme::dark().fg.muted)), background_color: None, underline: None, strikethrough: None };
             let line = window.text_system().shape_line(status.to_string().into(), fsize, &[run], None);
             let _ = line.paint(origin, px(ch), TextAlign::Left, None, window, cx);
         }
@@ -1299,8 +1315,8 @@ fn paint(
                 font: f,
                 color: r.fg,
                 background_color: None,
-                underline: r.ul.then(|| UnderlineStyle { thickness: px(1.), color: Some(r.fg), wavy: false }),
-                strikethrough: r.strike.then(|| StrikethroughStyle { thickness: px(1.), color: Some(r.fg) }),
+                underline: r.ul.then(|| UnderlineStyle { thickness: hairline(), color: Some(r.fg), wavy: false }),
+                strikethrough: r.strike.then(|| StrikethroughStyle { thickness: hairline(), color: Some(r.fg) }),
             };
             let fw = if r.wide { px(cw * 2.) } else { px(cw) };
             let line = window.text_system().shape_line(r.text.clone().into(), fsize, &[run], Some(fw));
@@ -1312,19 +1328,19 @@ fn paint(
     // cursor
     if let Some((row, col, shape, cell_c)) = cursor {
         let b = Bounds::new(point(origin.x + px(col as f32 * cw), origin.y + px(row as f32 * ch)), size(px(cw), px(ch)));
-        let cc = rgb_h(DEF_FG);
+        let cc = rgb_h(rgb3(agm_theme::dark().terminal.cursor));
         if !focused {
             window.paint_quad(outline(b, cc, BorderStyle::Solid));
         } else {
             match shape {
-                CursorShape::Underline => window.paint_quad(fill(Bounds::new(point(b.origin.x, b.origin.y + px(ch - 2.)), size(px(cw), px(2.))), cc)),
-                CursorShape::Beam => window.paint_quad(fill(Bounds::new(b.origin, size(px(2.), px(ch))), cc)),
+                CursorShape::Underline => window.paint_quad(fill(Bounds::new(point(b.origin.x, b.origin.y + px(ch - marker())), size(px(cw), px(marker()))), cc)),
+                CursorShape::Beam => window.paint_quad(fill(Bounds::new(b.origin, size(px(marker()), px(ch))), cc)),
                 CursorShape::HollowBlock => window.paint_quad(outline(b, cc, BorderStyle::Solid)),
                 _ => {
                     window.paint_quad(fill(b, cc));
                     if cell_c != ' ' && cell_c != '\0' {
                         let s = cell_c.to_string();
-                        let run = TextRun { len: s.len(), font: font_base.clone(), color: rgb_h(DEF_BG), background_color: None, underline: None, strikethrough: None };
+                        let run = TextRun { len: s.len(), font: font_base.clone(), color: rgb_h(def_bg()), background_color: None, underline: None, strikethrough: None };
                         let line = window.text_system().shape_line(s.into(), fsize, &[run], Some(px(cw)));
                         let _ = line.paint(b.origin, px(ch), TextAlign::Left, None, window, cx);
                     }
@@ -1334,16 +1350,16 @@ fn paint(
     }
     // composición IME: texto marcado subrayado en la celda del cursor
     if !preedit.is_empty() {
-        let fg = rgb_h(DEF_FG);
+        let fg = rgb_h(def_fg());
         let n = preedit.chars().count();
         let p = point(origin.x + px(cur_col as f32 * cw), origin.y + px(cur_row as f32 * ch));
-        window.paint_quad(fill(Bounds::new(p, size(px(n as f32 * cw), px(ch))), rgb_h(DEF_BG)));
+        window.paint_quad(fill(Bounds::new(p, size(px(n as f32 * cw), px(ch))), rgb_h(def_bg())));
         let run = TextRun {
             len: preedit.len(),
             font: font_base.clone(),
             color: fg,
             background_color: None,
-            underline: Some(UnderlineStyle { thickness: px(1.), color: Some(fg), wavy: false }),
+            underline: Some(UnderlineStyle { thickness: hairline(), color: Some(fg), wavy: false }),
             strikethrough: None,
         };
         let line = window.text_system().shape_line(preedit.to_string().into(), fsize, &[run], None);
@@ -1352,7 +1368,7 @@ fn paint(
     if !status.is_empty() {
         // p. ej. "[proceso terminado con código N]" en la última fila
         let rows = layout.lock().unwrap().rows as f32;
-        let run = TextRun { len: status.len(), font: font_base.clone(), color: rgb_h((0xe7, 0x48, 0x56)), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun { len: status.len(), font: font_base.clone(), color: rgb_h(rgb3(agm_theme::dark().status.error.fg)), background_color: None, underline: None, strikethrough: None };
         let line = window.text_system().shape_line(status.to_string().into(), fsize, &[run], None);
         let _ = line.paint(point(origin.x, origin.y + px((rows - 1.).max(0.) * ch)), px(ch), TextAlign::Left, None, window, cx);
     }
@@ -1406,14 +1422,19 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Optio
         }
         let mut fg = resolve(cell.fg, colors, true, fl.contains(Flags::BOLD) && !fl.contains(Flags::DIM));
         let mut bg = resolve(cell.bg, colors, false, false);
-        if fl.contains(Flags::INVERSE) != sel.is_some_and(|s| s.contains(GridPoint::new(Line(r as i32 - off), Column(col)))) {
+        if fl.contains(Flags::INVERSE) {
             std::mem::swap(&mut fg, &mut bg);
+        }
+        // Texto seleccionado: fondo `terminal.selection` (acento al 22 % oscurecido, NFR-8 sobre todo el texto) y el texto
+        // conserva su color (decisión de la story 23 con capturas: docs/qa/capturas-23); antes se invertía el vídeo.
+        if sel.is_some_and(|s| s.contains(GridPoint::new(Line(r as i32 - off), Column(col)))) {
+            bg = rgb3(agm_theme::dark().terminal.selection);
         }
         if fl.contains(Flags::DIM) {
             fg = dim(fg);
         }
         let wide = fl.contains(Flags::WIDE_CHAR);
-        if bg != DEF_BG {
+        if bg != def_bg() {
             let w = if wide { 2 } else { 1 };
             let bh = rgb_h(bg);
             match rd.bgs.last_mut() {
@@ -1465,18 +1486,18 @@ fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool,
                 return (r.r, r.g, r.b);
             }
             match n {
-                NamedColor::Foreground | NamedColor::BrightForeground => DEF_FG,
-                NamedColor::Background => DEF_BG,
-                NamedColor::DimForeground => (0x88, 0x88, 0x88),
-                NamedColor::Cursor => DEF_FG,
+                NamedColor::Foreground | NamedColor::BrightForeground => def_fg(),
+                NamedColor::Background => def_bg(),
+                NamedColor::DimForeground => rgb3(agm_theme::dark().fg.muted),
+                NamedColor::Cursor => rgb3(agm_theme::dark().terminal.cursor),
                 _ if idx < 16 => {
-                    if bold && idx < 8 && fg { ANSI[idx + 8] } else { ANSI[idx] }
+                    if bold && idx < 8 && fg { ansi(idx + 8) } else { ansi(idx) }
                 }
                 _ if (259..=266).contains(&idx) => {
-                    let b = ANSI[idx - 259];
+                    let b = ansi(idx - 259);
                     dim(b)
                 }
-                _ => DEF_FG,
+                _ => def_fg(),
             }
         }
     }
@@ -1545,7 +1566,7 @@ impl EntityInputHandler for TermView {
             .unwrap_or((0, 0));
         let l = self.layout.lock().unwrap();
         Some(Bounds::new(
-            point(l.origin.x + px(PAD + col as f32 * l.cell_w), l.origin.y + px(PAD + row as f32 * l.cell_h)),
+            point(l.origin.x + px(pad() + col as f32 * l.cell_w), l.origin.y + px(pad() + row as f32 * l.cell_h)),
             size(px(l.cell_w), px(l.cell_h)),
         ))
     }

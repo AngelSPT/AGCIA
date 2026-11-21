@@ -2,10 +2,10 @@
 //! El modelo (orden, sesiones, rutas) vive en `agm_core::model`; aquí solo se pinta y se cablean los atajos.
 //!
 //! Atajos (se interceptan en fase de captura, antes de que el terminal los reciba):
-//! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` cerrar pestaña (mata las sesiones tmux de TODOS sus paneles; cerrar la
-//! ventana no mata nada) ·
+//! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` y `×` cerrar pestaña (mata las sesiones tmux de TODOS sus paneles; con un
+//! proceso distinto del shell en primer plano piden confirmación, story 23/S42; cerrar la ventana no mata nada) ·
 //! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+P` paleta de archivos (`Ctrl+P` solo con el foco
-//! fuera del terminal; en el terminal sigue a readline/claude, story 20) · `Ctrl+Shift+K` igual que `Ctrl+Shift+W` · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
+//! fuera del terminal; en el terminal sigue a readline/claude, story 20) · `Ctrl+Shift+K` cierra la pestaña SIN terminar sus sesiones (siguen vivas en tmux; sin confirmación, S43) · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 //!
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
@@ -16,23 +16,17 @@ use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
+use crate::theme::{self as th, ActiveTheme};
 use crate::tree_view::{TreeEvent, TreeView};
 use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::tree::{HelperPool, Root};
-use agm_core::sessions::{self, Killer, KillTracker};
+use agm_core::sessions::{self, Killer, KillTracker, PaneProc};
 use agm_core::state::WindowState;
 use std::collections::HashMap;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::sync::Arc;
-
-const BAR_BG: u32 = 0x141414;
-const TAB_BG: u32 = 0x1d1d1d;
-const TAB_ACTIVE: u32 = 0x303030;
-const FG: u32 = 0xd0d0d0;
-const FG_DIM: u32 = 0x8a8a8a;
-const ACCENT: u32 = 0x4f8cff;
 
 /// Árbol de archivos (story 13): qué carpeta muestra cada pestaña y el helper compartido por distro.
 pub struct TreeConfig {
@@ -60,6 +54,9 @@ pub struct WorkspaceConfig {
     pub live: Arc<dyn Fn() -> Vec<LiveSession> + Send + Sync>,
     pub log: Arc<dyn Fn(String)>,
     pub tree: Option<TreeConfig>,
+    /// Procesos en primer plano de las sesiones dadas (tmux `pane_current_command`); corre en un hilo de fondo. `Err` =
+    /// no se pudo comprobar. Lo usa la confirmación al cerrar una pestaña (story 23, S42).
+    pub fg: Arc<dyn Fn(&[String]) -> Result<Vec<PaneProc>, String> + Send + Sync>,
 }
 
 pub struct WorkspaceView {
@@ -99,6 +96,30 @@ pub struct WorkspaceView {
     save_gen: u64,
     /// Puerta de entrada de ESTA ventana (story 19): la comparten sus terminales y la cierra el modal abierto.
     gate: InputGate,
+    /// Diálogo «¿Cerrar «proyecto»?» abierto (story 23, S42).
+    confirm: Option<CloseConfirm>,
+    /// Hay una comprobación de procesos en primer plano en vuelo (no se encadenan cierres).
+    checking: bool,
+    /// Escala de la ventana: si cambia (otro monitor) se recargan los iconos (QA 17 obs. 3).
+    scale: f32,
+}
+
+/// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
+struct CloseConfirm {
+    session: String,
+    project: String,
+    /// Sesiones de terminal que se terminarían (todos los paneles).
+    sessions: usize,
+    /// Programas en primer plano (uno por panel que no está en el shell).
+    procs: Vec<String>,
+    /// Algún panel de claude está en primer plano: la conversación se puede reanudar con `claude --continue`.
+    claude: bool,
+    /// No se pudo comprobar qué corre: se pregunta por precaución.
+    unknown: bool,
+    dont_ask: bool,
+    /// Control con el foco: 0 Cancelar (inicial), 1 casilla, 2 confirmar.
+    focus: usize,
+    _guard: ModalGuard,
 }
 
 /// Paleta abierta: la vista (consulta, índice, resultados), la pestaña a la que pertenece y lo que la mantiene viva.
@@ -122,8 +143,16 @@ struct PaletteSlot {
 struct DragTab(usize, String);
 struct DragGhost(String);
 impl Render for DragGhost {
-    fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().px_3().py_1().bg(rgb(TAB_ACTIVE)).text_color(rgb(FG)).text_size(px(13.)).rounded_sm().child(self.0.clone())
+    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        th::text(div(), t.text.base)
+            .font_family(crate::fonts::ui_family())
+            .px(px(t.space.s3))
+            .py(px(t.space.s1))
+            .bg(th::color(t.bg.overlay))
+            .text_color(th::color(t.fg.primary))
+            .rounded(px(t.radii.sm))
+            .child(self.0.clone())
     }
 }
 
@@ -152,6 +181,12 @@ impl WorkspaceView {
         });
         // Mover/redimensionar la ventana: guardado con retardo.
         cx.observe_window_bounds(window, |this, window, cx| {
+            // Otro monitor con otro DPI: los iconos de ventana/barra de tareas se recargan al tamaño nuevo (QA 17 obs. 3).
+            let sf = window.scale_factor();
+            if (sf - this.scale).abs() > f32::EPSILON {
+                this.scale = sf;
+                crate::window::refresh_window_icons();
+            }
             let w = win_state(window);
             if this.win != Some(w) {
                 this.win = Some(w);
@@ -159,7 +194,7 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor() }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -434,8 +469,116 @@ impl WorkspaceView {
         .detach();
     }
 
+    /// `Ctrl+Shift+W`: igual que el `×` de la pestaña activa.
     fn close_active(&mut self, cx: &mut Context<Self>) {
-        self.close_at(self.ws.active, cx);
+        self.request_close(self.ws.active, cx);
+    }
+
+    /// Pide cerrar la pestaña `i` (`×`, `Ctrl+Shift+W`; S42): si algún panel tiene en primer plano un proceso distinto
+    /// del shell (p. ej. `claude`) abre el diálogo de confirmación; si todos están en el shell, cierra sin preguntar. La
+    /// consulta a tmux (`wsl.exe`) corre en un hilo de fondo. Con «No volver a preguntar» activado cierra directamente.
+    fn request_close(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(t) = self.ws.tabs.get(i) else { return };
+        if self.confirm.is_some() || self.checking {
+            return;
+        }
+        if self.ws.skip_close_confirm {
+            self.close_at(i, cx);
+            return;
+        }
+        let key = t.session.clone();
+        let mut sessions = self.views.get(i).map(|tp| tp.sessions()).unwrap_or_default();
+        if !sessions.contains(&key) {
+            sessions.push(key.clone());
+        }
+        let claude: Vec<String> = self.views.get(i).map(|tp| tp.panes.values().filter(|p| p.kind == PaneKind::Claude).map(|p| p.session.clone()).collect()).unwrap_or_default();
+        let fg = self.cfg.fg.clone();
+        let list = sessions.clone();
+        self.checking = true;
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { fg(&list) }).await;
+            let _ = this.update(cx, |this, cx| this.finish_close_check(key, sessions.len(), claude, res, cx));
+        })
+        .detach();
+    }
+
+    /// Resultado de la consulta de procesos: cierra, o abre el diálogo si hay algo en primer plano (o no se pudo saber).
+    fn finish_close_check(&mut self, key: String, n: usize, claude: Vec<String>, res: Result<Vec<PaneProc>, String>, cx: &mut Context<Self>) {
+        self.checking = false;
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else { return };
+        let (procs, unknown, has_claude) = match &res {
+            Ok(v) => {
+                let busy: Vec<&PaneProc> = v.iter().filter(|p| !sessions::is_shell(&p.command)).collect();
+                let names = busy.iter().map(|p| if claude.contains(&p.session) { "claude".to_string() } else { p.command.clone() }).collect::<Vec<_>>();
+                (names, false, busy.iter().any(|p| claude.contains(&p.session)))
+            }
+            Err(_) => (Vec::new(), true, false),
+        };
+        if procs.is_empty() && !unknown {
+            (self.cfg.log)(format!("cerrar pestaña {key}: todos los paneles en el shell; sin confirmación"));
+            self.close_at(i, cx);
+            return;
+        }
+        (self.cfg.log)(format!("cerrar pestaña {key}: confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
+        let project = self.ws.tabs[i].project.clone();
+        self.confirm = Some(CloseConfirm { session: key, project, sessions: n, procs, claude: has_claude, unknown, dont_ask: false, focus: 0, _guard: self.gate.block() });
+        cx.notify();
+    }
+
+    /// «Cerrar y terminar»: guarda «No volver a preguntar» si está marcada y cierra la pestaña (mata sus sesiones).
+    fn confirm_close(&mut self, cx: &mut Context<Self>) {
+        let Some(c) = self.confirm.take() else { return };
+        if c.dont_ask {
+            self.ws.skip_close_confirm = true;
+            self.save_now();
+        }
+        if let Some(i) = self.ws.tabs.iter().position(|t| t.session == c.session) {
+            self.close_at(i, cx);
+        }
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    fn cancel_close(&mut self, cx: &mut Context<Self>) {
+        if self.confirm.take().is_some() {
+            (self.cfg.log)("cerrar pestaña: cancelado".to_string());
+            self.focus_pending = true;
+            cx.notify();
+        }
+    }
+
+    /// Teclas con el diálogo abierto: Esc cancela; Tab/flechas mueven el foco; Enter/Espacio activan el control enfocado.
+    fn confirm_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) {
+        let Some(c) = self.confirm.as_mut() else { return };
+        match key {
+            "escape" => self.cancel_close(cx),
+            "tab" | "left" | "right" => {
+                let back = (key == "tab" && shift) || key == "left";
+                c.focus = if back { (c.focus + 2) % 3 } else { (c.focus + 1) % 3 };
+                cx.notify();
+            }
+            "enter" | "space" => match c.focus {
+                0 if key == "enter" => self.cancel_close(cx),
+                1 => {
+                    c.dont_ask = !c.dont_ask;
+                    cx.notify();
+                }
+                2 if key == "enter" => self.confirm_close(cx),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    /// `Ctrl+Shift+K` (S43): cierra la pestaña SIN terminar sus sesiones y sin confirmación. Al soltar las vistas se cierran
+    /// las ConPTY (clientes de tmux); las sesiones siguen vivas y se reenganchan al reabrir la carpeta (como al cerrar la ventana).
+    fn detach_at(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(t) = self.ws.close(i) else { return };
+        let tp = self.views.remove(i);
+        let sessions = tp.sessions();
+        drop(tp);
+        (self.cfg.log)(format!("pestaña cerrada sin terminar sesiones: sesion={} paneles={} siguen vivas={sessions:?}", t.session, sessions.len()));
+        self.changed(cx);
     }
 
     /// Cierra la pestaña `i` y mata las sesiones tmux de TODOS sus paneles (FR-25 b). Los nombres quedan reservados
@@ -617,6 +760,11 @@ impl WorkspaceView {
                 self.move_tab(idx(f), idx(t), cx)
             }
             "close" | "kill" => self.close_at(idx(arg), cx),
+            // Story 23: `closereq` = flujo del `×`/Ctrl+Shift+W (con confirmación); `detach` = Ctrl+Shift+K;
+            // `confirm:<tecla>` entrega una tecla al diálogo (`escape`, `tab`, `space`, `enter`).
+            "closereq" => self.request_close(idx(arg), cx),
+            "detach" => self.detach_at(idx(arg), cx),
+            "confirm" => self.confirm_key(arg, false, cx),
             "open" => self.open_folder(arg, window, cx),
             // Paneles: split:h|v[:bash] · closepane[:id] · focus:<id>|left|right|up|down · ratio:<ruta 0/1 o ->:<0..1>
             // · type:<texto con \r> (al panel con foco) · sizes (log de columnas x filas de cada panel)
@@ -713,6 +861,12 @@ impl WorkspaceView {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            // Diálogo abierto: nada llega al terminal ni a los atajos (el texto WM_CHAR/IME lo descarta el `InputGate`).
+            self.confirm_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx);
+            cx.stop_propagation();
+            return;
+        }
         if let Some(p) = &self.palette {
             // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
             // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
@@ -784,8 +938,8 @@ impl WorkspaceView {
                 }
                 true
             }
-            ("k", true) => {
-                self.close_active(cx);
+            ("k", true) if n > 0 => {
+                self.detach_at(a, cx);
                 true
             }
             ("left", true) if n > 1 => {
@@ -864,68 +1018,94 @@ impl Render for WorkspaceView {
             self.bar_scroll.scroll_to_item(active);
             cx.notify();
         }
+        let t = cx.theme();
+        let (c, px_) = (th::color, px);
         // Las pestañas se desplazan dentro de su propio contenedor; el `+` y el aviso quedan siempre visibles.
-        let mut tabs_bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_center().flex_1().min_w_0().h_full().gap_px();
-        for (i, t) in self.ws.tabs.iter().enumerate() {
-            let label = title(t);
+        let mut tabs_bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_end().flex_1().min_w_0().h_full().gap(px_(t.space.s1));
+        for (i, tab) in self.ws.tabs.iter().enumerate() {
+            let label = title(tab);
             let on = i == active;
-            let tip = format!("{}  ·  {}", t.origin_or_cwd(), t.session);
+            let tip = format!("{}  ·  {}", tab.origin_or_cwd(), tab.session);
+            let group: SharedString = format!("tab-{i}").into();
+            let mut el = div()
+                .id(("tab", i))
+                .group(group.clone())
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .min_w(px_(t.widths.tab_min))
+                .max_w(px_(t.widths.tab_max))
+                .pl(px_(t.space.s3))
+                .pr(px_(t.space.s2))
+                .rounded_t(px_(t.radii.sm))
+                .cursor_pointer()
+                .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+                .font_weight(th::weight(if on { t.text.md.weight } else { t.text.base.weight }));
+            el = if on {
+                el.bg(c(t.bg.raised)).border_b(px_(t.borders.marker)).border_color(c(t.accent.base))
+            } else {
+                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+            };
             tabs_bar = tabs_bar.child(
-                div()
-                    .id(("tab", i))
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .h(px(26.))
-                    .pl_3()
-                    .pr_1()
-                    .rounded_sm()
-                    .bg(rgb(if on { TAB_ACTIVE } else { TAB_BG }))
-                    .text_size(px(13.))
-                    .text_color(rgb(if on { FG } else { FG_DIM }))
-                    .cursor_pointer()
-                    .when(on, |d| d.border_b_2().border_color(rgb(ACCENT)))
-                    .tooltip(move |_w, cx| cx.new(|_| DragGhost(tip.clone())).into())
+                el.tooltip(move |_w, cx| cx.new(|_| DragGhost(tip.clone())).into())
                     .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.activate(i, cx)))
                     .on_drag(DragTab(i, label.clone()), |d, _pos, _w, cx| cx.new(|_| DragGhost(d.1.clone())))
-                    .drag_over::<DragTab>(|s, _, _, _| s.bg(rgb(0x3a4a66)))
+                    .drag_over::<DragTab>(move |s, _, _, _| s.bg(c(t.bg.overlay)))
                     .on_drop(cx.listener(move |this, d: &DragTab, _w, cx| this.move_tab(d.0, i, cx)))
-                    .child(label)
-                    .child(
-                        div()
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
+                    .child({
+                        // «×»: visible en la activa y al pasar por la pestaña; `muted` -> `primary` al pasar por encima.
+                        let x = div()
                             .id(("close", i))
-                            .px_1()
-                            .rounded_sm()
-                            .text_color(rgb(FG_DIM))
-                            .hover(|s| s.bg(rgb(0x4a2a2a)).text_color(rgb(0xffffff)))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px_(t.heights.icon_button))
+                            .rounded(px_(t.radii.sm))
+                            .text_color(c(t.fg.muted))
+                            .hover(|s| s.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
                             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                 cx.stop_propagation();
-                                this.close_at(i, cx)
+                                this.request_close(i, cx)
                             }))
-                            .child("×"),
-                    ),
+                            .child("×");
+                        if on { x } else { x.invisible().group_hover(group, |s| s.visible()) }
+                    }),
             );
         }
-        let mut bar = div().flex().flex_row().items_center().h(px(32.)).w_full().flex_none().bg(rgb(BAR_BG)).px_1().child(tabs_bar).child(
-            div()
-                .id("nueva")
-                .flex_none()
-                .px_2()
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .rounded_sm()
-                .text_size(px(15.))
-                .text_color(rgb(FG_DIM))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(TAB_ACTIVE)).text_color(rgb(FG)))
-                .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(w, cx)))
-                .child("+"),
-        );
+        let mut bar = th::text(div(), t.text.base)
+            .flex()
+            .flex_row()
+            .items_end()
+            .h(px_(t.heights.tab_bar))
+            .w_full()
+            .flex_none()
+            .px(px_(t.space.s2))
+            .bg(c(t.bg.surface))
+            .border_b(px_(t.borders.hairline))
+            .border_color(c(t.border.subtle))
+            .child(tabs_bar)
+            .child(
+                div()
+                    .id("nueva")
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px_(t.heights.tab))
+                    .rounded_t(px_(t.radii.sm))
+                    .text_color(c(t.fg.muted))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+                    .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(w, cx)))
+                    .child("+"),
+            );
         if let Some(n) = &self.notice {
-            bar = bar.child(div().ml_3().text_size(px(12.)).text_color(rgb(0xe0a050)).child(n.clone()));
+            bar = bar.child(th::text(div(), t.text.sm).flex_none().h(px_(t.heights.tab)).flex().items_center().ml(px_(t.space.s3)).text_color(c(t.status.warn.fg)).child(n.clone()));
         }
         let body = match self.views.get(active) {
             Some(tp) => {
@@ -933,19 +1113,168 @@ impl Render for WorkspaceView {
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
                 div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, cx)))
             }
-            None => div().flex_1().w_full().flex().items_center().justify_center().text_color(rgb(FG_DIM)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
+            None => th::text(div(), t.text.base).flex_1().w_full().flex().items_center().justify_center().text_color(c(t.fg.muted)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
         };
+        // Barra de estado (UX §5): ruta del proyecto (mono) a la izquierda y nº de sesiones a la derecha; ninguna sin pestañas.
+        let status = self.ws.tabs.get(active).map(|tab| {
+            let n = self.views.get(active).map(|tp| tp.layout.len()).unwrap_or(1);
+            th::text(div(), t.text.xs)
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .h(px_(t.heights.status_bar))
+                .w_full()
+                .px(px_(t.space.s3))
+                .bg(c(t.bg.surface))
+                .border_t(px_(t.borders.hairline))
+                .border_color(c(t.border.subtle))
+                .text_color(c(t.fg.secondary))
+                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(crate::fonts::terminal_family()).child(tab.origin_or_cwd().to_string()))
+                .child(div().flex_none().ml(px_(t.space.s4)).child(if n == 1 { "1 sesión".to_string() } else { format!("{n} sesiones") }))
+        });
+        let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
-            .bg(rgb(0x0c0c0c))
+            .font_family(crate::fonts::ui_family())
+            .text_color(c(t.fg.primary))
+            .bg(c(t.bg.base))
             .track_focus(&self.focus)
             .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| this.dismiss_palette(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(bar)
             .child(body)
+            .when_some(status, |d, s| d.child(s))
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| d.child(v))
+            .when_some(dialog, |d, v| d.child(v))
+    }
+}
+
+impl WorkspaceView {
+    /// Diálogo de confirmación (UX §5, maqueta `Componentes`): nivel 2, 400 px, radio `lg`, relleno `s5`, velo al 55 %.
+    /// Cancelar (secundario) tiene el foco inicial; confirmar es secundario con borde y texto `status.error`
+    /// (destruye): nunca un botón rojo relleno. Esc cancela.
+    fn render_confirm(&self, d: &CloseConfirm, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        let c = th::color;
+        let n = d.sessions;
+        let mut body = if n == 1 { "Se terminará 1 sesión de terminal.".to_string() } else { format!("Se terminarán {n} sesiones de terminal.") };
+        if d.unknown {
+            body.push_str(" No se pudo comprobar si hay programas en ejecución.");
+        } else if n == 1 {
+            body.push_str(&format!(" Tiene en ejecución {}.", d.procs.first().cloned().unwrap_or_default()));
+        } else if d.procs.len() == 1 {
+            body.push_str(&format!(" Una tiene en ejecución {}.", d.procs[0]));
+        } else {
+            let mut u = d.procs.clone();
+            u.sort();
+            u.dedup();
+            body.push_str(&format!(" {} tienen programas en ejecución ({}).", d.procs.len(), u.join(", ")));
+        }
+        let mut hl = Vec::new();
+        if d.claude {
+            let cmd = "claude --continue";
+            body.push_str(" Su conversación se podrá reanudar con ");
+            let start = body.len();
+            body.push_str(cmd);
+            hl.push((start..start + cmd.len(), HighlightStyle { color: Some(c(t.fg.primary)), ..Default::default() }));
+            body.push_str(", pero se perderá el turno en curso.");
+        }
+        let button = |id: &'static str, label: &'static str, focused: bool, color: u32, border: u32| {
+            let mut b = th::text(div().id(id), t.text.sm)
+                .font_weight(th::weight(t.text.md.weight))
+                .flex()
+                .items_center()
+                .h(px(t.heights.button))
+                .px(px(t.space.s3))
+                .rounded(px(t.radii.sm))
+                .border(px(t.borders.hairline))
+                .border_color(c(border))
+                .bg(c(t.bg.raised))
+                .text_color(c(color))
+                .cursor_pointer()
+                .hover(|s| s.bg(c(t.bg.overlay)))
+                .child(label);
+            if focused {
+                b = b.shadow(vec![th::ring(c(t.focus), t.borders.marker)]);
+            }
+            b
+        };
+        let check = div()
+            .id("no-preguntar")
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s2))
+            .cursor_pointer()
+            .child({
+                let mut bx = div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(t.heights.checkbox))
+                    .rounded(px(t.radii.sm))
+                    .border(px(t.borders.hairline))
+                    .border_color(c(if d.dont_ask { t.accent.base } else { t.border.strong }))
+                    .when(d.dont_ask, |b| b.bg(c(t.accent.base)).text_color(c(t.accent.on_accent)).child("✓"));
+                if d.focus == 1 {
+                    bx = bx.shadow(vec![th::ring(c(t.focus), t.borders.marker)]);
+                }
+                bx
+            })
+            .child(th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).child("No volver a preguntar"))
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                if let Some(d) = this.confirm.as_mut() {
+                    d.dont_ask = !d.dont_ask;
+                    d.focus = 1;
+                    cx.notify();
+                }
+            }));
+        let card = div()
+            .id("dialogo-cerrar")
+            .w(px(t.widths.dialog))
+            .flex()
+            .flex_col()
+            .gap(px(t.space.s4))
+            .p(px(t.space.s5))
+            .bg(c(t.bg.overlay))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .rounded(px(t.radii.lg))
+            .shadow(vec![th::shadow(t.elevation.level2)])
+            .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+            .child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(format!("¿Cerrar «{}»?", d.project)))
+            .child(th::text(div(), t.text.base).text_color(c(t.fg.secondary)).child(StyledText::new(body).with_highlights(hl)))
+            .child(check)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .gap(px(t.space.s2))
+                    .child(button("cancelar", "Cancelar", d.focus == 0, t.fg.primary, t.border.strong).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cancel_close(cx))))
+                    .child(button("terminar", "Cerrar y terminar", d.focus == 2, t.status.error.fg, t.status.error.fg).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.confirm_close(cx)))),
+            );
+        div()
+            .id("velo")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(th::alpha(t.scrim))
+            .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                this.cancel_close(cx);
+                cx.stop_propagation();
+            }))
+            .child(card)
     }
 }
 

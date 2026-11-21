@@ -13,12 +13,12 @@
 //! Las excepciones viven en `theme-allow.txt` (`ruta | literal | contexto | motivo`) y se anclan a la LÍNEA: el
 //! `contexto` es un fragmento de la línea del literal. Una excepción que ya no coincide con nada falla.
 //!
-//! Story 21: MODO INFORME (`BLOCKING = false`): imprime el inventario (`cargo test -p agm-theme --test
-//! no_literals -- --nocapture`). La story 23 pasa `BLOCKING` a `true` (falla ante cualquier literal pendiente).
+//! Story 23: BLOQUEANTE (`BLOCKING = true`): falla ante cualquier literal pendiente; el informe del inventario sigue
+//! disponible con `cargo test -p agm-theme --test no_literals -- --nocapture`.
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const BLOCKING: bool = false;
+const BLOCKING: bool = true;
 /// Directorios o ficheros. `agm-core/src/term.rs` define la paleta ANSI y `DEF_FG`/`DEF_BG` (colores de UI).
 const ROOTS: [&str; 3] = ["crates/agm-ui/src", "crates/agm-app/src", "crates/agm-core/src/term.rs"];
 const KINDS: [&str; 8] = ["hex", "tupla", "rgb", "px", "rems", "tamaño", "escalón", "const"];

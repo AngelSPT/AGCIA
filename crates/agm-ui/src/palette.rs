@@ -9,15 +9,13 @@
 //!   (comprobación cada 1024 rutas), sin bloquear el hilo de UI.
 use agm_core::viewer::FuzzyIndex;
 use gpui::prelude::FluentBuilder;
+use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
 pub const PALETTE_ROWS: usize = 12;
-const BG: u32 = 0x1b1d22;
-const FG: u32 = 0xd0d0d0;
-const FG_DIM: u32 = 0x8a8a8a;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaletteEvent {
@@ -180,31 +178,34 @@ impl PaletteView {
 }
 
 impl Render for PaletteView {
-    fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        let c = th::color;
         let mut list = div().flex().flex_col();
         for (k, i) in self.results.iter().enumerate() {
             let path = self.files.get(*i).cloned().unwrap_or_default();
             let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (d, n));
+            let on = k == self.sel;
+            // Fila activa: `selection` + barra de 2 px de acento a la izquierda (UX §5).
             list = list.child(
-                div()
-                    .h(px(24.))
-                    .px_3()
+                th::text(div(), t.text.base)
+                    .h(px(t.heights.palette_row))
+                    .px(px(t.space.s3))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .text_size(px(13.))
-                    .when(k == self.sel, |d| d.bg(rgb(0x2a3550)))
-                    .child(div().flex_none().text_color(rgb(FG)).child(name.to_string()))
-                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_color(rgb(FG_DIM)).text_size(px(11.)).child(dir.to_string())),
+                    .gap(px(t.space.s2))
+                    .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+                    .child(div().flex_none().text_color(c(if on { t.fg.primary } else { t.fg.secondary })).child(name.to_string()))
+                    .child(th::text(div(), t.text.xs).min_w_0().overflow_hidden().whitespace_nowrap().text_color(c(t.fg.muted)).child(dir.to_string())),
             );
         }
         if self.results.is_empty() {
             let msg = if self.index.is_none() { "indexando…" } else { "sin coincidencias" };
-            list = list.child(div().h(px(24.)).px_3().flex().items_center().text_size(px(12.)).text_color(rgb(FG_DIM)).child(msg));
+            list = list.child(th::text(div(), t.text.sm).h(px(t.heights.palette_row)).px(px(t.space.s3)).flex().items_center().text_color(c(t.fg.secondary)).child(msg));
         }
         let shown = if self.query.is_empty() && self.preedit.is_empty() {
-            div().text_color(rgb(FG_DIM)).child("buscar archivo por nombre…")
+            div().text_color(c(t.fg.muted)).child("buscar archivo por nombre…")
         } else {
             div()
                 .flex()
@@ -213,18 +214,19 @@ impl Render for PaletteView {
                 .when(!self.preedit.is_empty(), |d| d.child(div().underline().child(self.preedit.clone())))
                 .child("▏")
         };
-        div().absolute().top(px(44.)).left_0().right_0().flex().justify_center().child(
+        // Overlay de nivel 2: `bg.overlay` + borde `default` + sombra; sin velo (UX §5).
+        div().absolute().top(relative(0.15)).left_0().right_0().flex().justify_center().child(
             div()
-                .w(px(560.))
+                .w(px(t.widths.palette))
                 .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
                 .flex()
                 .flex_col()
-                .bg(rgb(BG))
-                .border_1()
-                .border_color(rgb(0x3a3f4b))
-                .rounded_md()
-                .shadow_lg()
-                .child(div().h(px(30.)).px_3().flex().items_center().border_b_1().border_color(rgb(0x2c2f38)).text_size(px(13.)).text_color(rgb(FG)).child(shown))
+                .bg(c(t.bg.overlay))
+                .border(px(t.borders.hairline))
+                .border_color(c(t.border.default))
+                .rounded(px(t.radii.lg))
+                .shadow(vec![th::shadow(t.elevation.level2)])
+                .child(th::text(div(), t.text.md).h(px(t.heights.palette_field)).px(px(t.space.s4)).flex().items_center().border_b(px(t.borders.hairline)).border_color(c(t.border.default)).text_color(c(t.fg.primary)).child(shown))
                 .child(list),
         )
     }

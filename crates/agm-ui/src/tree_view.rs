@@ -7,16 +7,11 @@
 //! terminal (un clic en el terminal también lo recupera).
 use agm_core::tree::{spawn_tree, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
 use futures::StreamExt;
+use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::Arc;
 use std::time::Instant;
 
-const BG: u32 = 0x101010;
-const FG: u32 = 0xd0d0d0;
-const FG_DIM: u32 = 0x8a8a8a;
-const SEL: u32 = 0x2a3550;
-const ROW_H: f32 = 22.;
-pub const WIDTH: f32 = 260.;
 
 /// Evento hacia quien aloja el árbol.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,27 +221,30 @@ impl Render for TreeView {
         let list = uniform_list(
             "arbol-filas",
             n,
-            cx.processor(|this: &mut TreeView, range: std::ops::Range<usize>, _w: &mut Window, cx: &mut Context<TreeView>| {
+            cx.processor(|this: &mut TreeView, range: std::ops::Range<usize>, w: &mut Window, cx: &mut Context<TreeView>| {
+                let t = cx.theme();
+                let c = th::color;
+                let has_focus = this.focus.is_focused(w);
                 let rows = this.model.rows();
                 range
                     .filter_map(|i| rows.get(i).cloned().map(|r| (i, r)))
                     .map(|(i, r)| {
                         let sel = this.selected.as_deref() == Some(r.path.as_str());
                         let (label, rr) = (format!("{}{}", if r.is_dir { if r.expanded { "▾ " } else { "▸ " } } else { "  " }, r.name), r.clone());
-                        div()
-                            .id(("fila", i))
-                            .h(px(ROW_H))
+                        // Seleccionada con foco: `selection` + barra de 2 px de acento; sin foco: `bg.raised` sin barra (UX §5).
+                        th::text(div().id(("fila", i)), t.text.base)
+                            .h(px(t.heights.tree_row))
                             .w_full()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .pl(px(6. + r.depth as f32 * 14.))
-                            .text_size(px(13.))
+                            .pl(px(t.space.s2 + r.depth as f32 * t.space.s3))
                             .whitespace_nowrap()
                             .overflow_hidden()
-                            .text_color(rgb(if r.is_dir { FG } else { FG_DIM }))
-                            .when(sel, |d| d.bg(rgb(SEL)))
-                            .hover(|s| s.bg(rgb(0x1c2230)))
+                            .text_color(c(if sel && has_focus { t.fg.primary } else if r.is_dir { t.fg.primary } else { t.fg.secondary }))
+                            .when(sel && has_focus, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+                            .when(sel && !has_focus, |d| d.bg(c(t.bg.raised)))
+                            .hover(|s| s.bg(c(t.bg.raised)))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
                                 this.focus.focus(w, cx);
@@ -260,30 +258,31 @@ impl Render for TreeView {
         .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
+        let t = cx.theme();
+        let c = th::color;
         div()
-            .w(px(WIDTH))
+            .w(px(t.widths.tree))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
-            .bg(rgb(BG))
-            .border_r_1()
-            .border_color(rgb(0x262626))
+            .bg(c(t.bg.surface))
+            .border_r(px(t.borders.hairline))
+            .border_color(c(t.border.default))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| this.on_key(ev, cx)))
             .child(
-                div()
-                    .h(px(24.))
+                th::text(div(), t.text.sm)
+                    .h(px(t.heights.tree_row))
                     .flex_none()
-                    .px_2()
+                    .px(px(t.space.s2))
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .text_size(px(12.))
-                    .text_color(rgb(FG_DIM))
+                    .text_color(c(t.fg.muted))
                     .child(div().overflow_hidden().whitespace_nowrap().child(name))
-                    .child(div().flex_none().ml_2().child(status)),
+                    .child(div().flex_none().ml(px(t.space.s2)).child(status)),
             )
             .child(list)
     }

@@ -7,9 +7,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-/// Fondo oscuro de la ventana (se pinta desde el primer frame).
-const BG: u32 = 0x0c0c0c; // = fondo del terminal (DEF_BG), sin parpadeo al aparecer la vista
-
 /// Instantes relevantes del arranque, en ms desde `t_main`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Marks {
@@ -98,7 +95,8 @@ impl Render for Root {
                 .detach();
             });
         }
-        let mut root = div().size_full().bg(rgb(BG));
+        // Fondo de ventana = `bg.base` = fondo del terminal (`terminal.bg`): sin destello al aparecer la vista.
+        let mut root = div().size_full().bg(crate::theme::color(agm_theme::dark().bg.base));
         if let Some(t) = &self.term {
             root = root.child(t.clone());
         }
@@ -203,6 +201,12 @@ fn set_window_icons() {
     unsafe {
         let _ = EnumThreadWindows(GetCurrentThreadId(), Some(cb), LPARAM(0));
     }
+}
+
+/// Recarga los iconos de ventana y barra de tareas al DPI actual (`WM_DPICHANGED`/cambio de escala, QA 17 obs. 3).
+pub(crate) fn refresh_window_icons() {
+    #[cfg(windows)]
+    set_window_icons();
 }
 
 /// Monitores con rectángulo físico, área de trabajo y escala (el id es el `HMONITOR`, el mismo que usa GPUI).

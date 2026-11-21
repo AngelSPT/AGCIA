@@ -3,11 +3,10 @@
 # - `contexto`: fragmento de la LÍNEA donde está el literal; la excepción solo cubre las líneas que lo contienen
 #   (un `px(1.)` nuevo en otra línea del mismo fichero NO queda exceptuado).
 # Cada excepción exige motivo y la revisa QA; una entrada que ya no coincide con nada hace fallar el test.
-# `agm-core/src/term.rs` (paleta ANSI y DEF_FG/DEF_BG) entra en las raíces del test y NO se exceptúa: la 23 debe
-# hacer que el terminal lea `theme.terminal` (el core recibe la paleta del tema o la UI la sobrescribe).
-crates/agm-ui/src/panes.rs | px(0.) | flex_basis(px(0.)) | layout flex: base/mínimo cero para que los paneles se encojan (cálculo de layout, no medida visual)
+# `agm-core/src/term.rs` entra en las raíces del test y NO se exceptúa: desde la story 23 el terminal lee `theme.terminal`
+# (paleta ANSI, fg, bg, cursor, selección) y responde OSC 4/10/11 con esos mismos valores.
+# Story 23: el grosor de subrayado/tachado/cursor y el relleno del terminal salen de `borders.*`/`space.s1`; el `px(0.)` del
+# layout flex es `Pixels::ZERO`. Solo quedan la geometría de la ventana y el tamaño de fuente del terminal (revisadas por QA).
 crates/agm-ui/src/window.rs | px(1200.) | size(px(1200.), px(800.)) | tamaño inicial de la ventana (geometría de ventana, no del tema)
 crates/agm-ui/src/window.rs | px(800.) | size(px(1200.), px(800.)) | tamaño inicial de la ventana (geometría de ventana, no del tema)
-crates/agm-ui/src/term_view.rs | px(1.) | thickness: px(1.) | grosor de subrayado/tachado en la celda del terminal (geometría de celda)
-crates/agm-ui/src/term_view.rs | px(2.) | size(px(cw), px(2.)) | grosor del cursor subrayado en la celda del terminal (geometría de celda)
-crates/agm-ui/src/term_view.rs | px(2.) | size(px(2.), px(ch)) | ancho del cursor en barra en la celda del terminal (geometría de celda)
+crates/agm-ui/src/term_view.rs | const FONT_SIZE: f32 = 14.0 | pub const FONT_SIZE: f32 = 14.0 | tamaño de fuente del terminal en px: el 14 medido y aprobado en la puerta A10 (S45); el token `text.terminal.size` (13) no se aplica aún porque cambia columnas/filas y la latencia ya validada; decisión pendiente del usuario/UX

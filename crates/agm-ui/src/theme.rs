@@ -2,8 +2,8 @@
 //!
 //! `agm-theme` es datos puros; aquí solo se traducen colores y medidas. Cambiar de tema = llamar a
 //! `set_theme` con otro `&'static Theme` (v1 solo trae el oscuro).
-use agm_theme::{Alpha, Theme};
-use gpui::{rgb, App, Global, Hsla, Pixels};
+use agm_theme::{Alpha, Shadow, TextStyle, Theme};
+use gpui::{point, rgb, App, BoxShadow, FontWeight, Global, Hsla, Pixels, Styled};
 
 struct Active(&'static Theme);
 impl Global for Active {}
@@ -23,6 +23,26 @@ pub fn alpha(a: Alpha) -> Hsla {
 /// Medida del tema (px lógicos) -> `Pixels`.
 pub fn px(v: f32) -> Pixels {
     gpui::px(v)
+}
+
+/// Peso de fuente del tema (`400`, `500`, `700`).
+pub fn weight(w: u16) -> FontWeight {
+    FontWeight(f32::from(w))
+}
+
+/// Sombra de overlay del tema (solo vertical: sin desplazamiento horizontal ni expansión).
+pub fn shadow(s: Shadow) -> BoxShadow {
+    BoxShadow { color: alpha(s.color), offset: point(Pixels::ZERO, px(s.y)), blur_radius: px(s.blur), spread_radius: Pixels::ZERO, inset: false }
+}
+
+/// Anillo de foco de 1 px alrededor de un control (sombra sin desenfoque ni desplazamiento), para no cambiar su tamaño.
+pub fn ring(color: Hsla, width: f32) -> BoxShadow {
+    BoxShadow { color, offset: point(Pixels::ZERO, Pixels::ZERO), blur_radius: Pixels::ZERO, spread_radius: px(width), inset: false }
+}
+
+/// Aplica una entrada de la escala tipográfica: tamaño, interlínea y peso.
+pub fn text<E: Styled>(e: E, t: TextStyle) -> E {
+    e.text_size(px(t.size)).line_height(px(t.line)).font_weight(weight(t.weight))
 }
 
 /// Instala `theme` como tema activo y repinta las ventanas.
