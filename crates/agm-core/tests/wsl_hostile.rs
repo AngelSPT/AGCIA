@@ -557,3 +557,71 @@ fn git_status_con_root_hostil_no_ejecuta_nada() {
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
 }
+
+/// Story 33: `WriteFile` (0x0B) con rutas hostiles (`$`, `;`, `` ` ``, comillas, saltos de línea, espacios, `-`, Unicode)
+/// contra `wsl.exe` real, por el camino de la app (`HelperPool::write_file` -> helper por `wsl.exe --exec`, sin shell). El
+/// helper de la rama va en `AGM_HELPER_TEST_BIN` (ruta WSL). Cada ruta se crea, se reescribe con `expect_sha256`, se
+/// comprueba el contenido por `cat` y que no quedan temporales; las rutas que parecen comandos u opciones o son relativas
+/// responden `io` sin crear nada; no debe existir ningún fichero centinela. Cubre también conflicto, symlink y solo lectura.
+#[test]
+fn write_file_con_rutas_hostiles_no_ejecuta_nada() {
+    use agm_core::helper_client::HelperClient;
+    use agm_core::tree::{HelperPool, WriteFail};
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+        let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con write_file; requiere WSLENV=AGM_HELPER_TEST_BIN)";
+        if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
+            panic!("{why}");
+        }
+        return eprintln!("\n*** {why} ***");
+    };
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-write"), sock: String::new() };
+    let sent = format!("{}/sentinelas", base.dir);
+    let xdg = format!("{}/xdg", base.dir);
+    assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
+    let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
+    let pool = HelperPool::with_spawner(Box::new(move |d| {
+        let args = ["-d", d, "--exec", "env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"];
+        HelperClient::spawn_with("wsl.exe", &args, "hostile")
+    }));
+    let sha = |s: &str| -> String { run(&["sh", "-c", &format!("printf %s '{s}' | sha256sum | cut -d' ' -f1")]).1.trim().to_string() };
+    let mut nombres = names(&sent);
+    nombres.extend(["salto\nlinea".into(), "dos\n\nsaltos; y $x".into(), "ñandú\ttab y 日本".into(), "$(touch pwn)".into()]);
+    for n in nombres {
+        let dir = format!("{}/{n}", base.dir);
+        assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir:?}");
+        let leaf = n.replace('/', "_"); // algunos nombres llevan `/` (rutas anidadas): el último componente no puede
+        let f = format!("{dir}/{leaf}");
+        let ok = pool.write_file(DISTRO, &f, None, true, b"v1").unwrap_or_else(|e| panic!("crear {f:?}: {e:?}"));
+        assert_eq!(ok.sha256, sha("v1"), "{f:?}");
+        pool.write_file(DISTRO, &f, Some(&ok.sha256), false, b"v2").unwrap_or_else(|e| panic!("reescribir {f:?}: {e:?}"));
+        assert_eq!(run(&["cat", "--", &f]).1, "v2", "{f:?}");
+        let (_, ls) = run(&["ls", "-A", "--", &dir]);
+        assert_eq!(ls.trim_end_matches('\n'), leaf, "temporal o fichero extra en {dir:?}: {ls:?}");
+        // conflicto: el hash viejo ya no vale y el contenido no cambia
+        assert!(matches!(pool.write_file(DISTRO, &f, Some(&ok.sha256), false, b"v3"), Err(WriteFail::Conflict(_))), "{f:?}");
+        assert_eq!(run(&["cat", "--", &f]).1, "v2");
+        // symlink con nombre hostil: se escribe el destino y el enlace se conserva
+        let l = format!("{dir}/enlace {leaf}");
+        assert!(run(&["ln", "-s", "--", &f, &l]).0);
+        pool.write_file(DISTRO, &l, Some(&sha("v2")), false, b"v4").unwrap_or_else(|e| panic!("symlink {l:?}: {e:?}"));
+        assert_eq!(run(&["cat", "--", &f]).1, "v4");
+        assert!(run(&["test", "-L", &l]).0, "el enlace debe seguir siéndolo");
+    }
+    for raiz in [format!("/tmp/x; touch {sent}/pwn1"), format!("$(touch {sent}/pwn2)"), "relativa".to_string(), "-C".to_string(), "--help".to_string(), "".to_string()] {
+        match pool.write_file(DISTRO, &raiz, None, true, b"x") {
+            Err(WriteFail::Io(_)) => {}
+            o => panic!("{raiz:?}: se esperaba io, hubo {o:?}"),
+        }
+    }
+    // una ruta absoluta que parece un comando pero cuyo directorio no existe => io, y no se crea ni ejecuta nada
+    let lit = format!("{}/x; touch {sent}/pwn1", base.dir);
+    assert!(matches!(pool.write_file(DISTRO, &lit, None, true, b"x"), Err(WriteFail::Io(_))));
+    // solo lectura => perm
+    let ro = format!("{}/ro {pid}", base.dir);
+    assert!(run(&["sh", "-c", &format!("printf x > '{ro}' && chmod 444 '{ro}'")]).0);
+    assert!(matches!(pool.write_file(DISTRO, &ro, Some(&sha("x")), false, b"y"), Err(WriteFail::Perm(_))));
+    assert_eq!(run(&["cat", "--", &ro]).1, "x");
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+}

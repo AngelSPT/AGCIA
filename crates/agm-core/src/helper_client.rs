@@ -113,6 +113,20 @@ impl<W: Write> HelperClient<W> {
         Frame::json(READ_FILE, id, &ReadFileReq { path: path.into(), max }).write_to(&mut self.w)?;
         Ok(id)
     }
+    /// Pide escribir `data` en `path` de forma atómica (story 33); llega un `WriteOk` o un `Error` (`conflict`, `perm`, `io`)
+    /// con ese id. Sin la feature `write_file` no se emite nada (`Err(Unsupported)`): degradación con aviso, nunca bloqueo.
+    pub fn write_file(&mut self, path: &str, expect_sha256: Option<&str>, create: bool, data: &[u8]) -> io::Result<u32> {
+        if !self.features.iter().any(|f| f == FEATURE_WRITE_FILE) {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «write_file»"));
+        }
+        if data.len() + path.len() + 512 > MAX_PAYLOAD {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "contenido demasiado grande para una trama"));
+        }
+        let id = self.id();
+        let req = WriteFileReq { path: path.into(), expect_sha256: expect_sha256.map(Into::into), create, eol_agnostic: true };
+        Frame::new(WRITE_FILE, id, encode_write_file(&req, data)).write_to(&mut self.w)?;
+        Ok(id)
+    }
     /// ¿El helper es el receptor de hooks (story 26)? Sin la feature no se emite `HookDecision` (degradación sin bloqueo).
     pub fn has_hooks(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_HOOKS)

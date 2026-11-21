@@ -15,5 +15,6 @@ pub mod tree;
 pub mod winplace;
 pub mod wsl;
 pub mod viewer;
+pub mod editor;
 #[cfg(windows)]
 pub mod conpty;

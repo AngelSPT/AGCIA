@@ -8,7 +8,7 @@
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::helper_client::{HelperClient, HelperError};
 use agm_git::GitFail;
-use agm_proto::{GitInfo, Msg, TreeEntry, FEATURE_AGENTS, FEATURE_GIT, FEATURE_READ_FILE};
+use agm_proto::{GitInfo, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS, FEATURE_GIT, FEATURE_READ_FILE, FEATURE_WRITE_FILE};
 use agm_tree::{is_rules_file, walker, Filter};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 use std::collections::{HashMap, HashSet};
@@ -302,7 +302,7 @@ impl HelperPool {
         std::thread::spawn(move || {
             while let Ok(msg) = rx.recv() {
                 let id = match &msg {
-                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } => *id,
+                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = c2.routes.lock().unwrap();
@@ -414,6 +414,42 @@ impl HelperPool {
         .map_err(|e| match e {
             Ask::Old(m) | Ask::Down(m) | Ask::Remote(_, m) => m,
         })
+    }
+}
+
+/// Fallo de `WRITE_FILE` (story 33).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteFail {
+    /// El fichero cambió, apareció o desapareció desde que se leyó: no se escribió nada.
+    Conflict(String),
+    /// Sin permiso (solo lectura, directorio no escribible...).
+    Perm(String),
+    /// Otro fallo; si la conexión se cayó a mitad, el resultado en disco es desconocido (el documento sigue sucio).
+    Io(String),
+}
+
+impl HelperPool {
+    /// Escribe `data` en `path` (ruta Linux) con el helper compartido, de forma atómica (story 33; architecture §8.3).
+    /// `expect_sha256` = hash del contenido leído (`None` = el fichero no debe existir). Devuelve el tamaño y hash que
+    /// quedaron en disco. Bloqueante: llamar desde un hilo de fondo. Sin `write_file` en el helper = `Io` con aviso.
+    pub fn write_file(&self, distro: &str, path: &str, expect_sha256: Option<&str>, create: bool, data: &[u8]) -> Result<WriteOk, WriteFail> {
+        let mut ok = None;
+        let r = self.ask(distro, FEATURE_WRITE_FILE, Duration::from_secs(30), |c| c.write_file(path, expect_sha256, create, data), |m| match m {
+            Msg::WriteOk { ok: o, .. } => {
+                ok = Some(o);
+                Some(Ok(vec![]))
+            }
+            _ => None,
+        });
+        match r {
+            Ok(_) => ok.ok_or_else(|| WriteFail::Io("respuesta vacía del helper".into())),
+            Err(Ask::Remote(code, m)) => Err(match code.as_deref() {
+                Some(CODE_CONFLICT) => WriteFail::Conflict(m),
+                Some(CODE_PERM) => WriteFail::Perm(m),
+                _ => WriteFail::Io(m),
+            }),
+            Err(Ask::Old(m) | Ask::Down(m)) => Err(WriteFail::Io(m)),
+        }
     }
 }
 

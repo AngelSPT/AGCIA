@@ -17,6 +17,9 @@ pub const UNWATCH: u8 = 0x07;
 pub const HELLO: u8 = 0x08;
 /// Story 14: lee un fichero (hasta `max` bytes). Aditivo: un helper anterior descarta el tipo sin responder.
 pub const READ_FILE: u8 = 0x0A;
+/// Story 33: escribe un fichero de forma atómica (`u32 LE hlen | JSON WriteFileReq | bytes`) -> `WRITE_OK` o `ERROR`
+/// (`code`: `conflict`, `perm`, `io`). Aditivo: un helper anterior descarta el tipo; la app lo evita sin la feature.
+pub const WRITE_FILE: u8 = 0x0B;
 /// Story 26: decisión de la app para un `PermissionRequest` pendiente (`HookDecision`, JSON). Sin respuesta.
 pub const HOOK_DECISION: u8 = 0x09;
 /// Story 27: estado de git de una carpeta (`GitStatusReq`, JSON) -> `GIT_INFO` o `ERROR` (`code:"norepo"`, ...).
@@ -35,6 +38,8 @@ pub const GIT_INFO: u8 = 0x8C;
 pub const AGENTS_DATA: u8 = 0x8D;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
+/// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
+pub const WRITE_OK: u8 = 0x8B;
 /// Error de una petición (mismo id que la petición): ruta inexistente, no vigilable, etc.
 pub const ERROR: u8 = 0x8F;
 
@@ -98,6 +103,14 @@ pub struct HelloOk {
 }
 /// Capacidad: el helper entiende `READ_FILE`.
 pub const FEATURE_READ_FILE: &str = "read_file";
+/// Capacidad: el helper entiende `WRITE_FILE` (story 33).
+pub const FEATURE_WRITE_FILE: &str = "write_file";
+/// `ErrorMsg::code` de `WRITE_FILE`: el fichero cambió (o apareció/desapareció) desde que se leyó; no se escribió nada.
+pub const CODE_CONFLICT: &str = "conflict";
+/// `ErrorMsg::code` de `WRITE_FILE`: sin permiso (solo lectura, directorio no escribible, propietario no conservable).
+pub const CODE_PERM: &str = "perm";
+/// `ErrorMsg::code` de `WRITE_FILE`: otro fallo de E/S o ruta/petición no válida; el original queda intacto.
+pub const CODE_IO: &str = "io";
 /// Capacidad: el helper recibe hooks (`HOOK_EVENT`/`HOOK_DECISION`). Solo la declara el helper que es dueño del socket.
 pub const FEATURE_HOOKS: &str = "hooks";
 /// Capacidad informativa: este helper NO recibe hooks porque otro ya es el receptor del socket (S34, un único
@@ -134,6 +147,48 @@ pub struct ReadFileReq {
     pub path: String,
     /// Máximo de bytes a devolver (el resto se trunca y se avisa).
     pub max: u64,
+}
+
+/// Cabecera JSON de `WRITE_FILE` (los bytes del fichero van detrás, sin codificar).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WriteFileReq {
+    /// Ruta absoluta en el sistema del helper. Si es un symlink se escribe su destino y el enlace se conserva.
+    pub path: String,
+    /// SHA-256 (hex minúscula) del contenido que la app leyó. Si el del disco difiere => `conflict`. Sin él, el
+    /// fichero NO debe existir (si existe => `conflict`): nunca se pisa a ciegas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_sha256: Option<String>,
+    /// Crear el fichero si no existe (el directorio padre debe existir).
+    #[serde(default)]
+    pub create: bool,
+    /// Los bytes se escriben tal cual (sin tocar finales de línea). Debe ser `true`; con `false` el helper responde `io`.
+    #[serde(default = "yes")]
+    pub eol_agnostic: bool,
+}
+
+/// Cuerpo de `WRITE_OK`: tamaño y SHA-256 (hex) de lo que quedó en disco.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WriteOk {
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// Cuerpo de `WRITE_FILE`: `u32 LE hlen | JSON | bytes`.
+pub fn encode_write_file(req: &WriteFileReq, data: &[u8]) -> Vec<u8> {
+    let h = serde_json::to_vec(req).expect("serializar WriteFileReq");
+    let mut v = Vec::with_capacity(4 + h.len() + data.len());
+    v.extend_from_slice(&(h.len() as u32).to_le_bytes());
+    v.extend_from_slice(&h);
+    v.extend_from_slice(data);
+    v
+}
+
+/// Decodifica un `WRITE_FILE`: `Err` con el motivo si está truncado o el JSON no es válido.
+pub fn decode_write_file(p: &[u8]) -> Result<(WriteFileReq, &[u8]), String> {
+    let hlen = u32::from_le_bytes(p.get(..4).ok_or("WRITE_FILE truncado (sin longitud de cabecera)")?.try_into().unwrap()) as usize;
+    let end = 4usize.checked_add(hlen).filter(|e| *e <= p.len()).ok_or("WRITE_FILE truncado (cabecera incompleta)")?;
+    let req = serde_json::from_slice::<WriteFileReq>(&p[4..end]).map_err(|e| format!("WRITE_FILE: JSON inválido: {e}"))?;
+    Ok((req, &p[end..]))
 }
 
 /// Cuerpo de `FILE_DATA`.
@@ -311,6 +366,8 @@ pub enum Msg {
     FsEvent { id: u32, event: FsEvent },
     /// Contenido de un fichero pedido con `READ_FILE`.
     FileData { id: u32, truncated: bool, total: u64, data: Vec<u8> },
+    /// El helper escribió el fichero de `WRITE_FILE` (story 33).
+    WriteOk { id: u32, ok: WriteOk },
     /// Evento de hook de Claude (story 26).
     HookEvent(HookEvent),
     /// Estado de git (story 27).
@@ -332,6 +389,7 @@ impl Msg {
             TREE_DONE => serde_json::from_slice(&f.payload).map_or(bad, |done| Msg::TreeDone { id: f.id, done }),
             FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
             FILE_DATA => decode_file_data(&f.payload).map_or(bad, |(truncated, total, d)| Msg::FileData { id: f.id, truncated, total, data: d.to_vec() }),
+            WRITE_OK => serde_json::from_slice(&f.payload).map_or(bad, |ok| Msg::WriteOk { id: f.id, ok }),
             HOOK_EVENT => serde_json::from_slice(&f.payload).map_or(bad, Msg::HookEvent),
             GIT_INFO => serde_json::from_slice(&f.payload).map_or(bad, |info| Msg::GitInfo { id: f.id, info }),
             AGENTS_DATA => Msg::AgentsData { id: f.id, raw: f.payload.clone() },
@@ -390,6 +448,32 @@ mod tests {
         let m = Msg::from_frame(&Frame::new(FILE_DATA, 3, b));
         assert_eq!(m, Msg::FileData { id: 3, truncated: true, total: 5_000_000, data: b"hola".to_vec() });
     }
+    #[test]
+    fn write_file_roundtrip_y_truncados() {
+        let req = WriteFileReq { path: "/tmp/a b".into(), expect_sha256: Some("ab".repeat(32)), create: true, eol_agnostic: true };
+        let b = encode_write_file(&req, b"hola\r\n\0");
+        let (r, d) = decode_write_file(&b).unwrap();
+        assert_eq!((r, d), (req, &b"hola\r\n\0"[..]));
+        let r2 = WriteFileReq { path: "/x".into(), expect_sha256: None, create: false, eol_agnostic: true };
+        assert_eq!(decode_write_file(&encode_write_file(&r2, b"")).unwrap(), (r2, &b""[..]));
+        // truncados / inválidos / longitud de cabecera absurda
+        assert!(decode_write_file(&[1, 0]).is_err());
+        assert!(decode_write_file(&b[..10]).is_err());
+        assert!(decode_write_file(&[255, 255, 255, 255, 1]).is_err());
+        assert!(decode_write_file(&[2, 0, 0, 0, b'{', b'x']).is_err());
+        // los campos opcionales son aditivos: sin `create` ni `eol_agnostic` => false / true
+        let h = br#"{"path":"a"}"#;
+        let mut v = (h.len() as u32).to_le_bytes().to_vec();
+        v.extend_from_slice(h);
+        let (r3, d3) = decode_write_file(&v).unwrap();
+        assert_eq!((r3.path.as_str(), r3.create, r3.eol_agnostic, r3.expect_sha256, d3.len()), ("a", false, true, None, 0));
+    }
+    #[test]
+    fn write_ok_se_interpreta() {
+        let ok = WriteOk { size: 3, sha256: "00".repeat(32) };
+        assert_eq!(Msg::from_frame(&Frame::json(WRITE_OK, 9, &ok)), Msg::WriteOk { id: 9, ok });
+        assert_eq!(Msg::from_frame(&Frame::new(WRITE_OK, 9, b"x".to_vec())), Msg::Unknown { ty: WRITE_OK });
+    }
     /// Tipos de trama reservados en architecture §4 (hooks, estado) que ninguna constante puede reutilizar.
     const RESERVADOS: [u8; 1] = [0x8A];
     #[test]
@@ -400,6 +484,7 @@ mod tests {
             ("UNWATCH", UNWATCH),
             ("HELLO", HELLO),
             ("READ_FILE", READ_FILE),
+            ("WRITE_FILE", WRITE_FILE),
             ("HOOK_DECISION", HOOK_DECISION),
             ("GIT_STATUS", GIT_STATUS),
             ("AGENTS_LIST", AGENTS_LIST),
@@ -411,6 +496,7 @@ mod tests {
             ("GIT_INFO", GIT_INFO),
             ("AGENTS_DATA", AGENTS_DATA),
             ("FILE_DATA", FILE_DATA),
+            ("WRITE_OK", WRITE_OK),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -419,7 +505,7 @@ mod tests {
                 assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
             }
             // C->H < 0x80 <= H->C
-            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
+            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "ERROR"].contains(n), "{n}: dirección incoherente");
         }
     }
     #[test]

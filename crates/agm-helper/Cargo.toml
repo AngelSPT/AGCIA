@@ -13,6 +13,7 @@ agm-git.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 ignore = "0.4"
 notify = "8"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"

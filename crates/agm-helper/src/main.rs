@@ -1,4 +1,4 @@
-//! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile.
+//! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile, WriteFile (story 33).
 //! Story 26: receptor de hooks de Claude dentro de `--stdio` (`hook.sock`), cliente `hook <evento>` e instalador
 //! `install-hooks`/`uninstall-hooks`. Story 27: `GitStatus` y `AgentsList`. Sin PTYs (v2). `--list RUTA [reps]` y `--version` para diagnóstico.
 mod gitagents;
@@ -6,6 +6,7 @@ mod hook;
 mod settings;
 mod tree;
 mod watch;
+mod write;
 
 use agm_proto::*;
 use std::collections::HashMap;
@@ -53,6 +54,25 @@ fn read_file_inner(path: &str, max: u64) -> std::io::Result<(bool, u64, Vec<u8>)
     let mut buf = Vec::with_capacity(meta.len().min(max) as usize);
     f.take(max).read_to_end(&mut buf)?;
     Ok((meta.len() > buf.len() as u64, meta.len(), buf))
+}
+
+pub fn send_error_code(out: &Out, id: u32, message: String, code: &str) {
+    send(out, ERROR, id, &serde_json::to_vec(&ErrorMsg { message, code: Some(code.into()) }).unwrap());
+}
+
+/// Story 33: `WRITE_FILE`; la lógica (y sus protecciones) vive en `write.rs`.
+fn write_file(out: &Out, id: u32, payload: Vec<u8>) {
+    let (req, data) = match decode_write_file(&payload) {
+        Ok(x) => x,
+        Err(e) => return send_error_code(out, id, e, CODE_IO),
+    };
+    match write::write_file(&req, data) {
+        Ok(ok) => send(out, WRITE_OK, id, &serde_json::to_vec(&ok).unwrap()),
+        Err(e) => {
+            let p: String = req.path.chars().take(200).collect();
+            send_error_code(out, id, format!("no se pudo escribir {p}: {}", e.message()), e.code())
+        }
+    }
 }
 
 /// Techo de `ReadFileReq::max` en el helper.
@@ -198,7 +218,7 @@ fn main() {
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
-                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_GIT), Some(FEATURE_AGENTS), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
+                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_GIT), Some(FEATURE_AGENTS), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
             }
             LIST_TREE => {
@@ -229,6 +249,10 @@ fn main() {
                 };
                 let (o, id) = (out.clone(), f.id);
                 std::thread::spawn(move || read_file(&o, id, req));
+            }
+            WRITE_FILE => {
+                let (o, id) = (out.clone(), f.id);
+                std::thread::spawn(move || write_file(&o, id, f.payload));
             }
             GIT_STATUS => gitagents::git_status(&out, f.id, &f.payload),
             AGENTS_LIST => gitagents::agents_list(&out, f.id),
