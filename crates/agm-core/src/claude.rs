@@ -180,7 +180,8 @@ pub fn parse_git_info(payload: &[u8]) -> Option<agm_proto::GitInfo> {
 }
 
 /// Estado declarado de un agente/sesión en `claude agents --json`.
-/// Valores observados con claude 2.1.330: `idle` (sesión interactiva), `blocked` (sesión en segundo plano).
+/// Valores observados con claude 2.1.330: `busy` (trabajando), `waiting` (diálogo de permiso abierto), `idle` (reposo)
+/// en sesiones interactivas; `blocked` en sesiones en segundo plano.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentState {
     Working,
@@ -197,8 +198,8 @@ impl AgentState {
     pub fn from_name(n: &str) -> AgentState {
         match n.to_ascii_lowercase().as_str() {
             "working" | "running" | "busy" | "active" => AgentState::Working,
-            "idle" | "waiting" => AgentState::Idle,
-            "blocked" | "needs_input" | "permission" => AgentState::Blocked,
+            "idle" => AgentState::Idle,
+            "waiting" | "blocked" | "needs_input" | "permission" => AgentState::Blocked,
             "done" | "completed" | "finished" | "stopped" => AgentState::Done,
             o => AgentState::Other(o.to_string()),
         }
@@ -428,6 +429,17 @@ mod tests {
         assert_eq!((a[1].kind.as_str(), &a[1].state, a[1].pid), ("interactive", &AgentState::Idle, Some(1001)));
         assert!(a.iter().all(|s| s.extra.is_empty() && s.started_at_ms.is_some() && s.session_id.is_some() && !s.cwd.is_empty()), "campos conocidos: {a:?}");
         assert_eq!(parse_agents(b"[]").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn estado_del_listado_valores_reales_y_desconocidos() {
+        assert_eq!(AgentState::from_name("busy"), AgentState::Working);
+        assert_eq!(AgentState::from_name("waiting"), AgentState::Blocked, "diálogo de permiso abierto, no reposo");
+        assert_eq!(AgentState::from_name("idle"), AgentState::Idle);
+        assert_eq!(AgentState::from_name("IDLE"), AgentState::Idle);
+        assert_eq!(AgentState::from_name("blocked"), AgentState::Blocked);
+        assert_eq!(AgentState::from_name("hibernating"), AgentState::Other("hibernating".into()));
+        assert_eq!(AgentState::from_name(""), AgentState::Other(String::new()));
     }
 
     #[test]

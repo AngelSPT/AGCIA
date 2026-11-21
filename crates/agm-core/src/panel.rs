@@ -21,13 +21,27 @@
 //! | `PreToolUse` | -> `Working`; limpia `pending` si es la MISMA llamada (o el pendiente no tiene clave); otra llamada: = |
 //! | `PermissionRequest` | -> `WaitingPermission`, `pending = {tool, resumen, seq}` |
 //! | `PostToolUse`/`PostToolUseFailure` | misma llamada que el pendiente: limpia y vuelve a `Working`; sin pendiente: `Unknown` -> `Working`, el resto = |
-//! | `Notification idle_prompt` | `Done`/`Unknown`/`WaitingInput` -> `WaitingInput`; en `Working`/`WaitingPermission`/`Error` = |
+//! | `Notification idle_prompt` | = (decisión S44: tras un `Stop` la sesión sigue `Done`; solo actualiza `last_event`) |
 //! | `Notification` `*input*`/`*elicitation*` | `Working`/`Done`/`Unknown`/`WaitingInput` -> `WaitingInput` |
 //! | `Notification permission_prompt` y demás | = (el `PermissionRequest` es la señal autoritativa; la notificación puede llegar tras la respuesta) |
-//! | `Stop` | -> `Done`, limpia `pending` |
+//! | `Stop` | -> `Done`, limpia `pending` y `detail` |
 //! | `StopFailure` | -> `Error` (`detail` = mensaje), limpia `pending` |
 //! | `SessionEnd` | -> `Ended` (causa: hook), limpia `pending`; solo `SessionStart`/`UserPromptSubmit` la reviven |
 //! | evento desconocido | = (no crea sesiones) |
+//!
+//! Reconciliación con `claude agents --json` (`status`: `busy` = trabajando, `waiting` = diálogo de permiso abierto,
+//! `idle` = reposo). Claude NO emite hook alguno al denegar un permiso en el TUI (o cerrar el diálogo con Esc) ni al
+//! interrumpir un turno con Ctrl-C, así que para una sesión con hooks el listado corrige lo que los hooks ya no pueden:
+//!
+//! | Modelo (sesión con hooks) | Listado | Efecto |
+//! |---|---|---|
+//! | `WaitingPermission`/`Working`, ≥ 10 s desde `last_event_ms` | `idle` | -> `Done`, limpia `pending`, `detail = «reconciliado»` |
+//! | `WaitingPermission`/`Working`, < 10 s desde el último evento | `idle` | = (margen frente a la carrera con el siguiente hook) |
+//! | `Working` sin `pending` | `waiting` | -> `WaitingPermission` sin `pending` (no hay datos; el siguiente `PreToolUse`/`PostToolUse`/`Stop` lo resuelve) |
+//! | cualquiera | `busy` | = |
+//!
+//! Con `WaitingPermission`/`Working` sin eventos la reconciliación se pide cada [`RECONCILE_FAST_MS`] (10 s) en vez de
+//! cada 30 s, para que un atasco dure segundos.
 use crate::claude::{AgentSession, AgentState, Kind, NotificationKind, Parsed};
 use crate::model::to_wsl;
 use serde_json::Value;
@@ -37,6 +51,11 @@ use std::collections::BTreeMap;
 pub const PURGE_ENDED_MS: u64 = 10 * 60_000;
 /// Cadencia de la reconciliación mientras haya sesiones no terminadas.
 pub const RECONCILE_EVERY_MS: u64 = 30_000;
+/// Cadencia de la reconciliación mientras haya una sesión con hooks en `WaitingPermission` o `Working` (las únicas que
+/// pueden quedar atascadas si Claude no emite hook al cerrar el diálogo/interrumpir).
+pub const RECONCILE_FAST_MS: u64 = 10_000;
+/// Margen desde el último evento antes de dar por atascada una sesión que el listado declara `idle`.
+pub const STUCK_GRACE_MS: u64 = 10_000;
 /// Una sesión ausente del listado y sin eventos durante este tiempo pasa a `Ended`.
 pub const ABSENT_GRACE_MS: u64 = 120_000;
 /// Longitud máxima del resumen de la herramienta/comando pendiente.
@@ -156,12 +175,41 @@ pub struct ProjectView {
     pub sessions: Vec<SessionView>,
 }
 
+impl SessionView {
+    /// `false` solo para `Ended` (no cuenta en los recuentos del encabezado).
+    pub fn is_live(&self) -> bool {
+        self.state != SessionState::Ended
+    }
+}
+
+impl ProjectView {
+    /// Sesiones no terminadas (las `Ended` siguen listadas hasta su purga, pero no se cuentan).
+    pub fn live(&self) -> impl Iterator<Item = &SessionView> {
+        self.sessions.iter().filter(|s| s.is_live())
+    }
+}
+
 /// Estado completo del panel; `rev` crece con cada instantánea emitida.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
     pub rev: u64,
     pub projects: Vec<ProjectView>,
     pub external: Vec<SessionView>,
+}
+
+impl Snapshot {
+    /// Todas las sesiones no terminadas (proyectos + externas).
+    pub fn live(&self) -> impl Iterator<Item = &SessionView> {
+        self.projects.iter().flat_map(|p| p.live()).chain(self.external.iter().filter(|s| s.is_live()))
+    }
+    /// Recuento de sesiones vivas en un estado (p. ej. «1 esperando permiso»); `Ended` nunca cuenta.
+    pub fn count(&self, st: SessionState) -> usize {
+        self.live().filter(|s| s.state == st).count()
+    }
+    /// Recuento de sesiones vivas («5 sesiones»).
+    pub fn live_count(&self) -> usize {
+        self.live().count()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -180,12 +228,27 @@ pub struct SessionBook {
 /// Clave de comparación de rutas: Linux normalizado; las de unidad Windows (`/mnt/<x>/…`) sin distinguir mayúsculas.
 /// No se resuelven symlinks. `None` si la ruta no es absoluta/válida.
 fn path_key(p: &str) -> Option<String> {
-    let w = to_wsl(p)?;
+    let w = collapse_dots(&to_wsl(p)?);
     let drive = w.strip_prefix("/mnt/").is_some_and(|r| {
         let d = r.split('/').next().unwrap_or("");
         d.len() == 1 && d.chars().all(|c| c.is_ascii_alphabetic())
     });
     Some(if drive { w.to_lowercase() } else { w })
+}
+
+/// Colapsa `.` y `..` de una ruta absoluta Linux (léxicamente; sin resolver symlinks). `..` en la raíz se queda en ella.
+fn collapse_dots(p: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for c in p.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    format!("/{}", out.join("/"))
 }
 
 fn within(key: &str, root: &str) -> bool {
@@ -399,7 +462,9 @@ impl SessionBook {
                         s.clear_pending();
                         s.enter(St::Working, now);
                     }
-                } else if s.state == St::Unknown {
+                } else if matches!(s.state, St::Unknown | St::WaitingPermission) {
+                    // `WaitingPermission` sin `pending` solo sale de la reconciliación (`waiting` sin datos): la herramienta
+                    // terminó, así que el diálogo ya no existe.
                     s.enter(St::Working, now);
                 }
             }
@@ -410,11 +475,8 @@ impl SessionBook {
                 s.enter(St::WaitingPermission, now);
             }
             Kind::Notification => match p.notification_kind() {
-                NotificationKind::IdlePrompt => {
-                    if matches!(s.state, St::Done | St::Unknown | St::WaitingInput) {
-                        s.enter(St::WaitingInput, now);
-                    }
-                }
+                // S44: `idle_prompt` llega ~60 s tras cada `Stop`; no es una petición al usuario: la sesión sigue `Done`.
+                NotificationKind::IdlePrompt => {}
                 NotificationKind::Other(t) if t.contains("input") || t.contains("elicitation") => {
                     if matches!(s.state, St::Working | St::Done | St::Unknown | St::WaitingInput) {
                         s.enter(St::WaitingInput, now);
@@ -425,6 +487,7 @@ impl SessionBook {
             Kind::Stop => {
                 s.enter(St::Done, now);
                 s.clear_pending();
+                s.detail = None;
             }
             Kind::StopFailure => {
                 s.enter(St::Error, now);
@@ -453,14 +516,16 @@ impl SessionBook {
         }
     }
 
-    /// ¿Toca pedir `claude agents --json`? Al conectar, tras un hueco de eventos, o cada 30 s mientras haya sesiones no
-    /// terminadas (`Ended`).
+    /// ¿Toca pedir `claude agents --json`? Al conectar, tras un hueco de eventos, cada 10 s mientras haya una sesión con
+    /// hooks en `WaitingPermission`/`Working` (puede atascarse) y cada 30 s si solo hay otras sesiones no terminadas.
     pub fn reconcile_due(&self, now: u64) -> bool {
         if self.want_reconcile || self.gap {
             return true;
         }
         let live = self.sessions.values().any(|s| s.state != SessionState::Ended);
-        live && self.last_reconcile_ms.is_none_or(|t| now.saturating_sub(t) >= RECONCILE_EVERY_MS)
+        let can_stick = self.sessions.values().any(|s| s.source == Source::Hooks && matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
+        let every = if can_stick { RECONCILE_FAST_MS } else { RECONCILE_EVERY_MS };
+        live && self.last_reconcile_ms.is_none_or(|t| now.saturating_sub(t) >= every)
     }
 
     /// Aplica el resultado de la reconciliación. `Err` (comando ausente/fallido) se omite: solo se anota el intento
@@ -492,6 +557,17 @@ impl SessionBook {
                         s.enter(declared, now); // reapareció: no estaba muerta
                     } else if s.state == SessionState::Unknown && s.source == Source::Reconciled {
                         s.enter(declared, now);
+                    } else if s.source == Source::Hooks {
+                        let stuck = matches!(s.state, SessionState::Working | SessionState::WaitingPermission);
+                        let quiet = now.saturating_sub(s.last_event_ms) >= STUCK_GRACE_MS;
+                        if stuck && quiet && matches!(a.state, AgentState::Idle | AgentState::Done) {
+                            // Denegar/Esc en el diálogo o Ctrl-C no emiten hook: el listado dice reposo, así que terminó.
+                            s.enter(SessionState::Done, now);
+                            s.clear_pending();
+                            s.detail = Some("reconciliado".into());
+                        } else if s.state == SessionState::Working && s.pending.is_none() && a.state == AgentState::Blocked {
+                            s.enter(SessionState::WaitingPermission, now); // diálogo abierto del que no llegó hook (sin datos)
+                        }
                     }
                 }
                 None => {
@@ -594,6 +670,14 @@ mod tests {
         raw["tool_input"] = fixture("PermissionRequest.write")["tool_input"].clone();
         parse(&HookEvent { seq, event: "PostToolUse".into(), session_id: sid.into(), cwd: "/home/a/p".into(), transcript: None, raw })
     }
+    /// Notificación de entrada/elicitation (la única que da `WaitingInput`).
+    fn notif_input(seq: u64, sid: &str) -> Parsed {
+        let mut raw = fixture("Notification.idle");
+        raw["session_id"] = sid.into();
+        raw["cwd"] = "/home/a/p".into();
+        raw["notification_type"] = "elicitation_dialog".into();
+        parse(&HookEvent { seq, event: "Notification".into(), session_id: sid.into(), cwd: "/home/a/p".into(), transcript: None, raw })
+    }
     fn book() -> SessionBook {
         let mut b = SessionBook::new();
         b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }]);
@@ -680,7 +764,7 @@ mod tests {
         let mut b = book();
         run(&mut b, &[ev(1, "UserPromptSubmit", "w"), ev(2, "Stop", "d"), ev(3, "StopFailure", "e"), ev(4, "SessionEnd", "x")]);
         assert_eq!(b.snapshot().projects[0].state, Some(St::Error));
-        b.apply_hook(&ev(5, "Notification.idle", "d"), T0 + 5000);
+        b.apply_hook(&notif_input(5, "d"), T0 + 5000);
         // espera (d) < error (e)
         assert_eq!(b.snapshot().projects[0].state, Some(St::Error));
         run(&mut b, &[ev(6, "UserPromptSubmit", "e")]);
@@ -689,8 +773,12 @@ mod tests {
         assert_eq!(b.snapshot().projects[0].state, Some(St::Working));
         run(&mut b, &[ev(8, "Stop", "d"), ev(9, "Stop", "e"), ev(10, "Stop", "w")]);
         assert_eq!(b.snapshot().projects[0].state, Some(St::Done), "Ended no cuenta");
+        let n = b.snapshot();
+        assert_eq!((n.live_count(), n.count(St::Done)), (3, 3));
         run(&mut b, &[ev(11, "SessionEnd", "d"), ev(12, "SessionEnd", "e"), ev(13, "SessionEnd", "w")]);
-        assert_eq!(b.snapshot().projects[0].state, None);
+        let n = b.snapshot();
+        assert_eq!(n.projects[0].state, None);
+        assert_eq!((n.projects[0].sessions.len(), n.projects[0].live().count(), n.live_count()), (4, 0, 0), "Ended listada pero sin contar");
     }
 
     #[test]
@@ -734,17 +822,22 @@ mod tests {
     fn notification_idle_y_permiso() {
         let mut b = book();
         run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "Stop", "s")]);
-        assert_eq!(run(&mut b, &[ev(3, "Notification.idle", "s")]), vec![St::WaitingInput]);
+        // S44: `idle_prompt` tras un Stop NO cambia el estado (sigue Done) pero sí cuenta como evento
+        assert_eq!(run(&mut b, &[ev(3, "Notification.idle", "s")]), vec![St::Done]);
+        assert_eq!(b.get("s").unwrap().last_event, "Notification");
+        // WaitingInput solo con notificaciones de entrada/elicitation
+        assert_eq!(run(&mut b, &[notif_input(4, "s")]), vec![St::WaitingInput]);
+        assert_eq!(run(&mut b, &[ev(5, "Notification.idle", "s")]), vec![St::WaitingInput], "idle_prompt no lo cambia");
         // idle mientras trabaja: contradictorio, gana Working
-        run(&mut b, &[ev(4, "UserPromptSubmit", "s")]);
-        assert_eq!(run(&mut b, &[ev(5, "Notification.idle", "s")]), vec![St::Working]);
+        run(&mut b, &[ev(6, "UserPromptSubmit", "s")]);
+        assert_eq!(run(&mut b, &[ev(7, "Notification.idle", "s")]), vec![St::Working]);
         // la notificación de permiso no mueve el estado (lo hace el PermissionRequest)
-        assert_eq!(run(&mut b, &[ev(6, "Notification", "s")]), vec![St::Working]);
-        assert_eq!(run(&mut b, &[ev(7, "Notification.webfetch-permission", "s")]), vec![St::Working]);
+        assert_eq!(run(&mut b, &[ev(8, "Notification", "s")]), vec![St::Working]);
+        assert_eq!(run(&mut b, &[ev(9, "Notification.webfetch-permission", "s")]), vec![St::Working]);
         assert_eq!(b.get("s").unwrap().last_event, "Notification");
         // idle tras un error no lo tapa
-        run(&mut b, &[ev(8, "StopFailure", "s")]);
-        assert_eq!(run(&mut b, &[ev(9, "Notification.idle", "s")]), vec![St::Error]);
+        run(&mut b, &[ev(10, "StopFailure", "s")]);
+        assert_eq!(run(&mut b, &[ev(11, "Notification.idle", "s")]), vec![St::Error]);
     }
 
     #[test]
@@ -973,9 +1066,9 @@ mod tests {
         assert!(b.reconcile_due(T0), "al conectar");
         b.apply_agents(&Ok(vec![]), T0);
         assert!(!b.reconcile_due(T0 + 1000));
-        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 1000);
+        b.apply_hook(&ev(1, "Stop", "s"), T0 + 1000);
         assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS - 1));
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con sesiones vivas");
+        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con sesiones vivas en reposo");
         b.apply_agents(&Err("x".into()), T0 + RECONCILE_EVERY_MS);
         assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 1), "un fallo no provoca insistencia inmediata");
         // hueco de eventos (seq 1 -> 5)
@@ -1038,5 +1131,253 @@ mod tests {
         assert_eq!(s.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["b", "a"], "orden de pestañas");
         assert_eq!(s.projects[0].state, None);
         assert_eq!(s.projects[1].sessions.iter().map(|v| v.session_id.as_str()).collect::<Vec<_>>(), ["s1", "s2"]);
+    }
+
+    // ---- Ronda 2 (QA 28): secuencias REALES de claude 2.1.330 con reconciliación simulada y reloj inyectado ----
+
+    const FAST: u64 = RECONCILE_FAST_MS;
+    /// Margen máximo de atasco desde que el listado dice `idle`: espera del sondeo (10 s) + gracia (10 s) + holgura.
+    const MAX_STUCK: u64 = FAST + STUCK_GRACE_MS + 1_000;
+
+    /// Simulador: avanza el reloj en pasos de 500 ms desde `T0`, entrega los hooks `(t_ms, evento)` en su instante y
+    /// ejecuta la reconciliación (`apply_agents` con `agents(t)`) cada vez que `reconcile_due` lo pide.
+    /// `obs(t, &book)` se llama tras cada paso.
+    fn simulate(b: &mut SessionBook, evs: &[(u64, Parsed)], agents: impl Fn(u64) -> Vec<AgentSession>, end: u64, mut obs: impl FnMut(u64, &SessionBook)) {
+        let (mut t, mut next) = (0, 0);
+        while t <= end {
+            while next < evs.len() && evs[next].0 <= t {
+                b.apply_hook(&evs[next].1, T0 + evs[next].0);
+                next += 1;
+            }
+            if b.reconcile_due(T0 + t) {
+                b.apply_agents(&Ok(agents(t)), T0 + t);
+            }
+            obs(t, b);
+            t += 500;
+        }
+    }
+    /// Línea de tiempo del estado de `sid`.
+    fn timeline(b: &mut SessionBook, evs: &[(u64, Parsed)], agents: impl Fn(u64) -> Vec<AgentSession>, end: u64, sid: &str) -> Vec<(u64, St)> {
+        let mut tl = vec![];
+        simulate(b, evs, agents, end, |t, b| {
+            if let Some(s) = b.get(sid) {
+                tl.push((t, s.state));
+            }
+        });
+        tl
+    }
+    fn at(tl: &[(u64, St)], t: u64) -> St {
+        tl.iter().rev().find(|(x, _)| *x <= t).unwrap().1
+    }
+    fn one(sid: &str, st: AgentState) -> Vec<AgentSession> {
+        vec![agent(sid, "/home/a/p", st)]
+    }
+    fn first(tl: &[(u64, St)], st: St, from: u64) -> Option<u64> {
+        tl.iter().find(|(t, s)| *t >= from && *s == st).map(|x| x.0)
+    }
+
+    #[test]
+    fn real_3_permiso_denegado_en_tui_no_queda_atascado_d1() {
+        // UserPromptSubmit, PreToolUse, PermissionRequest, Notification(permission_prompt) y nada más.
+        let evs = [(0, ev(1, "UserPromptSubmit", "s")), (1_000, ev(2, "PreToolUse.write", "s")), (1_025, ev(3, "PermissionRequest.write", "s")), (7_000, ev(4, "Notification", "s"))];
+        let deny = 20_000;
+        let listing = |t: u64| one("s", if t < 1_000 { AgentState::Working } else if t < deny { AgentState::Blocked } else { AgentState::Idle });
+        let mut b = book();
+        let tl = timeline(&mut b, &evs, listing, deny + 60_000, "s");
+        assert_eq!(at(&tl, 3_000), St::WaitingPermission);
+        assert_eq!(at(&tl, deny - 500), St::WaitingPermission, "el listado `waiting` no limpia un permiso vivo");
+        let done = first(&tl, St::Done, deny).expect("debe salir de WaitingPermission");
+        assert!(done - deny <= MAX_STUCK, "atascada {} ms", done - deny);
+        assert!(tl.iter().filter(|(t, _)| *t >= done).all(|(_, s)| *s == St::Done));
+        let s = b.get("s").unwrap();
+        assert_eq!((s.pending.is_none(), s.detail.as_deref()), (true, Some("reconciliado")));
+        assert_eq!(b.snapshot().projects[0].state, Some(St::Done));
+    }
+
+    #[test]
+    fn real_4b_esc_en_el_dialogo_no_queda_atascado_d1() {
+        // Esc cierra el diálogo a los 12 s sin más eventos; el listado pasa de `waiting` a `idle`.
+        let evs = [(0, ev(1, "UserPromptSubmit", "s")), (1_000, ev(2, "PreToolUse.bash", "s")), (1_030, ev(3, "PermissionRequest.bash", "s")), (7_000, ev(4, "Notification", "s"))];
+        let esc = 12_000;
+        let listing = |t: u64| one("s", if t < esc { AgentState::Blocked } else { AgentState::Idle });
+        let mut b = book();
+        let tl = timeline(&mut b, &evs, listing, esc + 40_000, "s");
+        let done = first(&tl, St::Done, esc).unwrap();
+        assert!(done - esc <= MAX_STUCK, "atascada {} ms", done - esc);
+        assert!(b.get("s").unwrap().pending.is_none());
+    }
+
+    #[test]
+    fn real_4_ctrl_c_a_mitad_de_turno_no_queda_trabajando_d2() {
+        // UserPromptSubmit y nada más (sin Stop); el listado dice `idle` justo tras la interrupción.
+        let evs = [(0, ev(1, "UserPromptSubmit", "s"))];
+        let ctrl_c = 5_000;
+        let listing = |t: u64| one("s", if t < ctrl_c { AgentState::Working } else { AgentState::Idle });
+        let mut b = book();
+        let tl = timeline(&mut b, &evs, listing, 90_000, "s");
+        assert_eq!(at(&tl, ctrl_c - 500), St::Working, "busy no limpia nada");
+        let done = first(&tl, St::Done, 0).unwrap();
+        assert!(done >= STUCK_GRACE_MS && done - ctrl_c <= MAX_STUCK, "Done a los {done} ms");
+        assert_eq!(b.get("s").unwrap().detail.as_deref(), Some("reconciliado"));
+    }
+
+    #[test]
+    fn carrera_idle_reciente_no_pisa_un_estado_vivo() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + STUCK_GRACE_MS - 1);
+        assert_eq!(st(&b, "s"), St::Working, "< 10 s desde el último evento: puede ser la carrera con el siguiente hook");
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + STUCK_GRACE_MS);
+        assert_eq!(st(&b, "s"), St::Done);
+        // un hook posterior lo revive (el listado nunca es la última palabra frente a un evento nuevo)
+        b.apply_hook(&ev(2, "PreToolUse.bash", "s"), T0 + STUCK_GRACE_MS + 1);
+        assert_eq!(st(&b, "s"), St::Working);
+        // `busy`/`waiting` con permiso vivo: no limpian nada
+        b.apply_hook(&ev(3, "PermissionRequest.bash", "s"), T0 + 20_000);
+        b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 60_000);
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 61_000);
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.pending.is_some()), (St::WaitingPermission, true));
+    }
+
+    #[test]
+    fn waiting_del_listado_con_working_sin_pending_marca_permiso_sin_inventar_pending() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        assert!(b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 1_000));
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.pending.is_none(), s.since_ms), (St::WaitingPermission, true, T0 + 1_000));
+        // ese mismo estado se mantiene mientras el listado diga `waiting`
+        b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 30_000);
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+        // la herramienta termina (PostToolUse sin pendiente) -> vuelve a Working; Stop -> Done
+        b.apply_hook(&post_same_call(2, "s"), T0 + 31_000);
+        assert_eq!(st(&b, "s"), St::Working);
+        b.apply_hook(&ev(3, "Stop", "s"), T0 + 32_000);
+        assert_eq!(st(&b, "s"), St::Done);
+        // y si se deniega (nada más), `idle` lo saca
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 1_000);
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 20_000);
+        assert_eq!(st(&b, "s"), St::Done);
+    }
+
+    #[test]
+    fn la_reconciliacion_va_a_10_s_con_permiso_o_trabajo_y_a_30_s_sin_ellos() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0);
+        assert!(!b.reconcile_due(T0 + FAST - 1));
+        assert!(b.reconcile_due(T0 + FAST), "Working: cada 10 s");
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1);
+        assert!(b.reconcile_due(T0 + FAST), "WaitingPermission: cada 10 s");
+        b.apply_hook(&ev(3, "Stop", "s"), T0 + 2);
+        assert!(!b.reconcile_due(T0 + FAST), "Done: vuelve a 30 s");
+        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS));
+    }
+
+    #[test]
+    fn real_1_turno_sin_herramientas_idle_prompt_no_cambia_done_s44() {
+        let evs = [(0, ev(1, "SessionStart", "s")), (100, ev(2, "UserPromptSubmit", "s")), (900, ev(3, "Stop", "s")), (60_500, ev(4, "Notification.idle", "s"))];
+        let listing = |t: u64| one("s", if (100..900).contains(&t) { AgentState::Working } else { AgentState::Idle });
+        let mut b = book();
+        let tl = timeline(&mut b, &evs, listing, 120_000, "s");
+        assert_eq!(at(&tl, 0), St::Done);
+        assert_eq!(at(&tl, 500), St::Working);
+        assert!(tl.iter().filter(|(t, _)| *t >= 1_000).all(|(_, s)| *s == St::Done), "nunca WaitingInput tras idle_prompt");
+        assert_eq!(b.get("s").unwrap().last_event, "Notification");
+    }
+
+    #[test]
+    fn real_2_permiso_aceptado_en_tui_y_nunca_se_da_por_terminada() {
+        let evs = [
+            (0, ev(1, "UserPromptSubmit", "s")),
+            (1_000, ev(2, "PreToolUse.write", "s")),
+            (1_025, ev(3, "PermissionRequest.write", "s")),
+            (7_000, ev(4, "Notification", "s")),
+            (12_000, post_same_call(5, "s")),
+            (12_600, ev(6, "Stop", "s")),
+        ];
+        // `busy` -> `waiting` mientras el diálogo (1 s..12 s) -> `busy` -> `idle`
+        let listing = |t: u64| one("s", if (1_000..12_000).contains(&t) { AgentState::Blocked } else if t < 12_600 { AgentState::Working } else { AgentState::Idle });
+        let mut b = book();
+        let tl = timeline(&mut b, &evs, listing, 60_000, "s");
+        assert_eq!(at(&tl, 8_000), St::WaitingPermission);
+        assert_eq!(at(&tl, 12_500), St::Working);
+        assert!(tl.iter().filter(|(t, _)| *t < 12_600).all(|(_, s)| *s != St::Done), "no se pisa un turno vivo");
+        assert!(tl.iter().filter(|(t, _)| *t >= 12_600).all(|(_, s)| *s == St::Done));
+        assert!(b.get("s").unwrap().pending.is_none());
+    }
+
+    #[test]
+    fn real_5_exit_y_7_resume_misma_sesion_sin_duplicar() {
+        let evs = [
+            (0, ev(1, "SessionStart", "s")),
+            (500, ev(2, "UserPromptSubmit", "s")),
+            (1_000, ev(3, "Stop", "s")),
+            (5_000, ev(4, "SessionEnd", "s")),
+            (60_000, ev(5, "SessionStart", "s")), // --resume: mismo session_id
+            (60_500, ev(6, "UserPromptSubmit", "s")),
+            (62_000, ev(7, "Stop", "s")),
+        ];
+        // el listado sigue devolviendo la sesión (idle) tras /exit: no la revive
+        let listing = |_t: u64| one("s", AgentState::Idle);
+        let mut b = book();
+        let tl = timeline(&mut b, &evs, listing, 90_000, "s");
+        assert_eq!(at(&tl, 6_000), St::Ended);
+        assert_eq!(at(&tl, 59_500), St::Ended, "el listado no revive una sesión terminada por hook");
+        assert_eq!(at(&tl, 60_000), St::Done);
+        assert_eq!(at(&tl, 61_000), St::Working);
+        assert_eq!(at(&tl, 63_000), St::Done);
+        assert_eq!(b.len(), 1);
+    }
+
+    #[test]
+    fn real_6_dos_sesiones_una_en_permiso_y_otra_trabajando() {
+        // A (en permiso 3 s..14 s, aceptado) y B (trabaja 2 s..9 s y 16 s..20 s) intercaladas.
+        let evs = [
+            (0, ev(1, "UserPromptSubmit", "a")),
+            (2_000, ev(2, "UserPromptSubmit", "b")),
+            (3_000, ev(3, "PreToolUse.write", "a")),
+            (3_025, ev(4, "PermissionRequest.write", "a")),
+            (9_000, ev(5, "Stop", "b")),
+            (14_000, post_same_call(6, "a")),
+            (14_500, ev(7, "Stop", "a")),
+            (16_000, ev(8, "UserPromptSubmit", "b")),
+            (20_000, ev(9, "Stop", "b")),
+            (25_000, ev(10, "SessionEnd", "a")),
+            (26_000, ev(11, "SessionEnd", "b")),
+        ];
+        let listing = |t: u64| {
+            let a = if (3_000..14_000).contains(&t) { AgentState::Blocked } else if t < 14_500 { AgentState::Working } else { AgentState::Idle };
+            let bb = if (2_000..9_000).contains(&t) || (16_000..20_000).contains(&t) { AgentState::Working } else { AgentState::Idle };
+            vec![agent("a", "/home/a/p", a), agent("b", "/home/a/p", bb)]
+        };
+        let mut b = book();
+        let mut proj = vec![];
+        simulate(&mut b, &evs, listing, 40_000, |t, b| proj.push((t, b.snapshot().projects[0].state, b.snapshot().live_count())));
+        let p = |t: u64| proj.iter().rev().find(|x| x.0 <= t).unwrap().clone();
+        assert_eq!(p(8_000).1, Some(St::WaitingPermission));
+        assert_eq!(p(12_000).1, Some(St::WaitingPermission), "B pasa a Done pero A sigue pidiendo permiso");
+        assert_eq!(p(15_000).1, Some(St::Done));
+        assert_eq!(p(17_000).1, Some(St::Working));
+        assert_eq!(p(21_000).1, Some(St::Done));
+        assert_eq!((p(21_000).2, p(30_000).2), (2, 0), "Ended no cuenta");
+        assert_eq!(b.snapshot().projects[0].state, None);
+    }
+
+    #[test]
+    fn cwd_con_puntos_se_normaliza_antes_del_mapeo() {
+        let b = {
+            let mut b = SessionBook::new();
+            b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/mnt/c/x/proy".into() }, ProjectRoot { id: "p2".into(), path: r"C:\x\proy2".into() }]);
+            b
+        };
+        assert_eq!(b.project_of("/mnt/c/x/proy/../proy2/q").as_deref(), Some("p2"));
+        assert_eq!(b.project_of("/mnt/c/x/./proy/sub/..").as_deref(), Some("p"));
+        assert_eq!(b.project_of("/mnt/c/x/proy/../../y"), None);
+        assert_eq!(b.project_of("/mnt/c/x/proy/../../../../proy"), None, "`..` sobre la raíz se queda en la raíz");
+        assert_eq!(b.project_of(r"C:\x\proy2\a\..\b").as_deref(), Some("p2"));
     }
 }
