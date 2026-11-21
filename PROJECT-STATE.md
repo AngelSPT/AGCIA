@@ -38,7 +38,7 @@
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | pendiente | v1-03 |
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | completada | e7947a9 + 3bbe9f7; aprobada en ronda 2 tras 1 rechazo (docs/qa/27.md, af2afb3). Ráfagas 12/50/200 sin wrap; árbol de procesos muerto en Linux y Windows (taskkill /T); .git/HEAD e index sin bucle. Para la 32: untracked cuenta entradas, n/d sin reintento, Job Object en Windows |
-| 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | en-progreso | a101891; en QA ronda 1. SessionBook (datos puros, reloj inyectado), 7 estados, prioridad WaitingPermission>Error>WaitingInput>Working>Unknown>Done, mapeo por prefijo con to_wsl, reconciliación 30 s/120 s, 39 tests + e2e helper real <1 s. Falta el driver (glue de la 29) |
+| 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | en-progreso | a101891; QA rechazo 1 (docs/qa/28.md, 8bb9c9e) con claude real: D1 permiso denegado/Esc deja WaitingPermission eterno (no hay Stop); D2 Ctrl-C deja Working eterno; D3 'waiting' de agents se mapea a Idle (es diálogo de permiso). Dev corrigiendo (reconciliación con agents corrige atascos) |
 | 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
@@ -77,6 +77,7 @@
 - S33–S40 (Architect, v1; renumerados para no chocar con S32 del usuario): ver docs/architecture.md §8 (crate agm-theme; un receptor de hooks; 'trabajando' con hora de inicio; git Windows solo con git local; EOL mixtos normalizan tras confirmar; paleta pasa a Ctrl+Shift+P; agf sin trama nueva; puerta estética del panel por el usuario). Decisiones abiertas A8 (veredicto A2), A10 (puerta de latencia Nerd Font), A11, A12; riesgos R7–R12.
 - S42 (usuario, 2026-11-20): cerrar pestaña con claude (u otro proceso en primer plano) activo PIDE CONFIRMACIÓN; se implementa en la story 23 con el diálogo de la maqueta. Ctrl+Shift+K: pendiente de decisión (propuesta: recuperar su significado original de la 08 = cerrar SIN terminar las sesiones).
 - S43 (usuario, 2026-11-20): MAQUETA v1 APROBADA («hermosa, así me gusta») = puerta estética superada para el marco y el panel global (brand/canvas/Workspace|Panel|Componentes.dc.html; docs/ux-direccion-visual.md). Se adoptan las recomendaciones UX que la maqueta aplica: beige para «esperando permiso», barra de título nativa oscura, panel global como pestaña fija «Panel». Ctrl+Shift+K: el usuario dice «Deja Ctrl+Shift+K» → se mantiene, con la propuesta (cerrar SIN terminar sesiones).
+- S44 (orquestador, 2026-11-20): `Notification idle_prompt` tras un Stop NO pasa la sesión a WaitingInput (seguiría Done): evitaría un aviso de Windows por cada turno terminado (FR-15). WaitingInput solo por notificaciones de input/elicitation. Reversible si el usuario prefiere lo contrario.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -88,7 +89,7 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 10 (12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1)
+- Stories rechazadas por QA: 11 (12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1, 28×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
