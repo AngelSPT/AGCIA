@@ -1,0 +1,26 @@
+{
+  "session_id": "6404c9f7-8822-4d95-8077-ce68a61d5621",
+  "transcript_path": "/tmp/agcia-fixture/home/projects/-tmp-agcia-fixture-proj/6404c9f7-8822-4d95-8077-ce68a61d5621.jsonl",
+  "cwd": "/tmp/agcia-fixture/proj",
+  "scratchpad_dir": "/tmp/claude-UID/-tmp-agcia-fixture-proj/6404c9f7-8822-4d95-8077-ce68a61d5621/scratchpad",
+  "prompt_id": "4e369d8a-97eb-42bb-82bb-1e1c5ee93504",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/tmp/agcia-fixture/proj/a.txt",
+    "old_string": "hi",
+    "new_string": "bye",
+    "replace_all": false
+  },
+  "permission_suggestions": [
+    {
+      "type": "setMode",
+      "mode": "acceptEdits",
+      "destination": "session"
+    }
+  ]
+}

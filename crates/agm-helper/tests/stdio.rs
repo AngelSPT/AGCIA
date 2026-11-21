@@ -9,8 +9,15 @@ struct H {
     w: ChildStdin,
     rx: Receiver<Frame>,
 }
+/// Cada helper de estos tests usa su propio XDG_RUNTIME_DIR: nunca toca el `hook.sock` real del usuario.
+fn iso_runtime() -> std::path::PathBuf {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let d = std::env::temp_dir().join(format!("agm-stdio-xdg-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
 fn spawn() -> H {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_agm-helper")).arg("--stdio").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agm-helper")).arg("--stdio").env("XDG_RUNTIME_DIR", iso_runtime()).env("AGM_NO_CLAUDE_VERSION", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let w = child.stdin.take().unwrap();
     let mut r: ChildStdout = child.stdout.take().unwrap();
     let (tx, rx) = channel();
@@ -263,7 +270,7 @@ fn sale_al_cerrar_stdin_con_stdout_lleno() {
     for i in 0..30000 {
         std::fs::write(d.path().join(format!("fichero_con_nombre_largo_{i:06}.txt")), "").unwrap();
     }
-    let mut child = Command::new(env!("CARGO_BIN_EXE_agm-helper")).arg("--stdio").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agm-helper")).arg("--stdio").env("XDG_RUNTIME_DIR", iso_runtime()).env("AGM_NO_CLAUDE_VERSION", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut w = child.stdin.take().unwrap();
     Frame::json(LIST_TREE, 1, &ListTreeReq { path: d.path().to_str().unwrap().into(), hidden: true, batch: 100 }).write_to(&mut w).unwrap();
     std::thread::sleep(Duration::from_millis(500)); // nadie lee stdout: el pipe se llena

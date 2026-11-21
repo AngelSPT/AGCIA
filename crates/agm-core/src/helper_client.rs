@@ -108,6 +108,22 @@ impl<W: Write> HelperClient<W> {
         Frame::json(READ_FILE, id, &ReadFileReq { path: path.into(), max }).write_to(&mut self.w)?;
         Ok(id)
     }
+    /// ¿El helper es el receptor de hooks (story 26)? Sin la feature no se emite `HookDecision` (degradación sin bloqueo).
+    pub fn has_hooks(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_HOOKS)
+    }
+    /// Otro helper ya recibe los hooks de este socket (S34): la app lo avisa.
+    pub fn hooks_busy(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_HOOKS_BUSY)
+    }
+    /// Responde a un `PermissionRequest` pendiente (`seq` = el del `HookEvent`). No hace nada sin la feature `hooks`.
+    pub fn hook_decide(&mut self, seq: u64, decision: Decision, reason: Option<&str>) -> io::Result<bool> {
+        if !self.has_hooks() {
+            return Ok(false);
+        }
+        Frame::json(HOOK_DECISION, 0, &HookDecision { seq, decision, reason: reason.map(Into::into) }).write_to(&mut self.w)?;
+        Ok(true)
+    }
     pub fn unwatch(&mut self, id: u32) -> io::Result<()> {
         Frame::new(UNWATCH, id, vec![]).write_to(&mut self.w)
     }
@@ -233,5 +249,41 @@ pub(crate) mod tests {
         assert!(ask(&dir, 4).is_err());
         assert!(ask(&dir.join("nope"), 4).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+    /// Story 26, extremo a extremo con el helper real: HookEvent llega por `rx` y `hook_decide` desbloquea el hook.
+    #[test]
+    #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+    fn hooks_extremo_a_extremo_con_helper_real() {
+        use std::io::Write;
+        let bin = helper_debug_bin();
+        let xdg = std::env::temp_dir().join(format!("agm-e2e-hook-{}", std::process::id()));
+        std::fs::create_dir_all(&xdg).unwrap();
+        let xdg_s = xdg.to_str().unwrap().to_string();
+        let spawn = || HelperClient::spawn_with("env", &[&format!("XDG_RUNTIME_DIR={xdg_s}"), "AGM_NO_CLAUDE_VERSION=1", bin, "--stdio"], "t").unwrap();
+        let mut c = spawn();
+        assert!(c.has_hooks() && !c.hooks_busy());
+        let busy = spawn(); // S34: un único receptor por socket
+        assert!(!busy.has_hooks() && busy.hooks_busy());
+        let mut hook = std::process::Command::new(bin)
+            .args(["hook", "PermissionRequest"])
+            .env("XDG_RUNTIME_DIR", &xdg)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let fx = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hooks/PermissionRequest.bash.json")).unwrap();
+        hook.stdin.take().unwrap().write_all(fx.as_bytes()).unwrap();
+        let ev = loop {
+            if let Msg::HookEvent(e) = c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+                break e;
+            }
+        };
+        let p = crate::claude::parse(&ev);
+        assert_eq!(p.kind, crate::claude::Kind::PermissionRequest);
+        assert!(c.hook_decide(ev.seq, Decision::Allow, None).unwrap());
+        let out = hook.wait_with_output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), crate::claude::permission_output(ev.seq, Decision::Allow, None).unwrap());
+        let _ = std::fs::remove_dir_all(xdg);
     }
 }

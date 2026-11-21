@@ -1,0 +1,424 @@
+//! Story 26: receptor de hooks de Claude (dentro de `agm-helper --stdio`) y cliente `agm-helper hook <evento>`.
+//!
+//! Recorrido (architecture §8.2): `claude` -> `agm-helper hook <evento>` (JSON por stdin) -> socket Unix
+//! `$XDG_RUNTIME_DIR/agm/hook.sock` (0600, dir 0700) -> el helper asigna `seq` y emite `0x88 HookEvent` -> la app.
+//! Solo `PermissionRequest` espera `0x09 HookDecision{seq}` (55 s). Sin socket o app cerrada, el cliente sale 0 al instante.
+//!
+//! Protocolo hook<->helper (interno, mismo marco de 9 bytes que agm-proto): el cliente envía UNA trama
+//! `HOOK_EVENT` con payload `<evento>\n<json crudo de stdin>`; para `PermissionRequest` deja el socket abierto y lee
+//! una trama `HOOK_DECISION`. El helper puede cerrar el socket sin decisión (petición resuelta en el terminal).
+use agm_proto::*;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Espera máxima del cliente por la decisión (el `timeout` de settings.json es 60 s).
+pub const WAIT_MS: u64 = 55_000;
+const MAX_CONNS: usize = 64;
+const MAX_PENDING: usize = 256;
+
+fn uid() -> u32 {
+    std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0)
+}
+
+/// Directorio de runtime: `$XDG_RUNTIME_DIR` o, si falta, `/tmp/agm-run-<uid>`.
+fn runtime_dir() -> PathBuf {
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(d) if !d.is_empty() && std::path::Path::new(&d).is_absolute() => PathBuf::from(d),
+        _ => PathBuf::from(format!("/tmp/agm-run-{}", uid())),
+    }
+}
+pub fn sock_dir() -> PathBuf {
+    runtime_dir().join("agm")
+}
+pub fn sock_path() -> PathBuf {
+    sock_dir().join("hook.sock")
+}
+
+/// Salida de eventos hacia la app (en el helper: trama `0x88` por stdout; en los tests: un canal).
+pub type Emit = Arc<dyn Fn(&HookEvent) + Send + Sync>;
+
+pub enum Start {
+    Active(Receiver),
+    /// Otro helper ya es el receptor de este socket (S34): esta instancia no recibe hooks.
+    Busy,
+    Failed(String),
+}
+
+pub struct Receiver {
+    state: Arc<State>,
+    _lock: std::fs::File,
+}
+
+#[derive(Default)]
+struct State {
+    seq: AtomicU64,
+    conns: AtomicUsize,
+    pending: Mutex<HashMap<u64, Pending>>,
+}
+struct Pending {
+    session: String,
+    key: Option<String>,
+    stream: UnixStream,
+}
+
+impl State {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Pending>> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Quita pendientes ya resueltos por otro camino (p. ej. el usuario respondió en el TUI): el hook no se cancela
+    /// al responder allí, así que se limpia por eventos posteriores de la misma sesión y se cierra su socket.
+    fn resolve(&self, event: &str, raw: &serde_json::Value) {
+        let session = raw.get("session_id").and_then(|s| s.as_str()).unwrap_or("");
+        let key = correlation_key(raw);
+        let by_key = matches!(event, "PostToolUse" | "PostToolUseFailure" | "PreToolUse");
+        let whole = matches!(event, "Stop" | "StopFailure" | "SessionEnd" | "SessionStart" | "UserPromptSubmit");
+        if !(by_key || whole) || session.is_empty() {
+            return;
+        }
+        let mut g = self.lock();
+        let seqs: Vec<u64> = g.iter().filter(|(_, p)| p.session == session && (whole || (key.is_some() && p.key == key))).map(|(s, _)| *s).collect();
+        for s in seqs {
+            if let Some(p) = g.remove(&s) {
+                let _ = p.stream.shutdown(std::net::Shutdown::Both);
+            }
+        }
+    }
+}
+
+impl Receiver {
+    pub fn start(out: Emit) -> Start {
+        let dir = sock_dir();
+        if let Err(e) = ensure_dir(&dir) {
+            return Start::Failed(e);
+        }
+        // Un único receptor por socket: flock sobre un fichero hermano (se libera si el proceso muere).
+        let lock = match std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("hook.lock")) {
+            Ok(f) => f,
+            Err(e) => return Start::Failed(format!("no se pudo abrir hook.lock: {e}")),
+        };
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Start::Busy,
+            Err(std::fs::TryLockError::Error(e)) => return Start::Failed(format!("hook.lock: {e}")),
+        }
+        let path = sock_path();
+        let _ = std::fs::remove_file(&path); // obsoleto: somos el dueño del lock
+        let listener = match UnixListener::bind(&path) {
+            Ok(l) => l,
+            Err(e) => return Start::Failed(format!("no se pudo crear {}: {e}", path.display())),
+        };
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        let state = Arc::new(State::default());
+        let st = state.clone();
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                let Ok(conn) = conn else { continue };
+                if st.conns.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
+                    st.conns.fetch_sub(1, Ordering::SeqCst);
+                    continue; // sobrecarga: el cliente verá EOF y saldrá 0
+                }
+                let (st2, out2) = (st.clone(), out.clone());
+                std::thread::spawn(move || {
+                    handle(conn, &st2, &out2);
+                    st2.conns.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        Start::Active(Receiver { state, _lock: lock })
+    }
+
+    /// Entrega la decisión de la app. `false` si ya no hay petición con ese `seq` (el hook salió, expiró o fue resuelta
+    /// en el terminal): una decisión tardía no tiene efecto.
+    pub fn deliver(&self, d: &HookDecision) -> bool {
+        let Some(p) = self.state.lock().remove(&d.seq) else { return false };
+        let mut s = p.stream;
+        let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+        let ok = Frame::json(HOOK_DECISION, 0, d).write_to(&mut s).is_ok();
+        let _ = s.shutdown(std::net::Shutdown::Both);
+        ok
+    }
+
+    #[cfg(test)]
+    pub fn pending_len(&self) -> usize {
+        self.state.lock().len()
+    }
+
+    /// Borra el socket al salir (solo si sigue siendo el nuestro: el lock lo garantiza mientras vivimos).
+    pub fn cleanup(&self) {
+        let _ = std::fs::remove_file(sock_path());
+    }
+}
+
+fn ensure_dir(dir: &std::path::Path) -> Result<(), String> {
+    if let Some(parent) = dir.parent() {
+        if !parent.exists() {
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+    }
+    if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            return Err(format!("{}: {e}", dir.display()));
+        }
+    }
+    let m = std::fs::symlink_metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !m.is_dir() || m.uid() != uid() {
+        return Err(format!("{} no es un directorio propio", dir.display()));
+    }
+    if m.permissions().mode() & 0o077 != 0 {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    Ok(())
+}
+
+fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
+    let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
+    let Ok(Some(f)) = Frame::read_from(&mut conn) else { return };
+    if f.ty != HOOK_EVENT {
+        return;
+    }
+    let Some(nl) = f.payload.iter().position(|b| *b == b'\n') else { return };
+    let event = String::from_utf8_lossy(&f.payload[..nl]).into_owned();
+    let Ok(raw) = serde_json::from_slice::<serde_json::Value>(&f.payload[nl + 1..]) else {
+        eprintln!("agm-helper: hook {event}: stdin no es JSON; descartado");
+        return;
+    };
+    let text = |k: &str| raw.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    st.resolve(&event, &raw);
+    let seq = st.seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let ev = HookEvent {
+        seq,
+        event: event.clone(),
+        session_id: text("session_id").unwrap_or_default(),
+        cwd: text("cwd").unwrap_or_default(),
+        transcript: text("transcript_path"),
+        raw: raw.clone(),
+    };
+    let wait = event == "PermissionRequest";
+    if wait {
+        let Ok(clone) = conn.try_clone() else { return };
+        let mut g = st.lock();
+        if g.len() >= MAX_PENDING {
+            return;
+        }
+        // Registrado ANTES de emitir: una decisión inmediata de la app ya encuentra la petición.
+        g.insert(seq, Pending { session: ev.session_id.clone(), key: correlation_key(&raw), stream: clone });
+    }
+    emit(&ev);
+    if !wait {
+        return;
+    }
+    // Espera a que el cliente se vaya (EOF: salió, expiró o `claude` lo mató), o a que `deliver`/`resolve` cierren el
+    // socket. Con cualquier final la petición se borra: nada queda colgado aunque el hook siga vivo tras responder en el TUI.
+    let _ = conn.set_read_timeout(Some(Duration::from_millis(WAIT_MS + 2_000)));
+    let mut b = [0u8; 1];
+    let _ = conn.read(&mut b);
+    st.lock().remove(&seq);
+}
+
+/// Cliente: `agm-helper hook <evento>`. Nunca falla hacia `claude`: cualquier problema sale 0 sin salida.
+pub fn run_client(event: &str) -> ! {
+    if event.is_empty() || event.len() > 64 || !event.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        std::process::exit(0);
+    }
+    // Connect con tope (un helper congelado no debe frenar a `claude`, R9).
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = sock_path();
+    std::thread::spawn(move || {
+        let _ = tx.send(UnixStream::connect(path));
+    });
+    let Ok(Ok(mut s)) = rx.recv_timeout(Duration::from_millis(300)) else { std::process::exit(0) };
+    let mut input = Vec::new();
+    let _ = std::io::stdin().take(MAX_PAYLOAD as u64 - 128).read_to_end(&mut input);
+    let mut payload = event.as_bytes().to_vec();
+    payload.push(b'\n');
+    payload.extend_from_slice(&input);
+    let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
+    if Frame::new(HOOK_EVENT, 0, payload).write_to(&mut s).is_err() || event != "PermissionRequest" {
+        std::process::exit(0);
+    }
+    let wait = std::env::var("AGM_HOOK_WAIT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(WAIT_MS);
+    let end = Instant::now() + Duration::from_millis(wait);
+    let left = end.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+    let _ = s.set_read_timeout(Some(left));
+    if let Ok(Some(f)) = Frame::read_from(&mut s) {
+        if f.ty == HOOK_DECISION {
+            if let Some(o) = serde_json::from_slice::<HookDecision>(&f.payload).ok().as_ref().and_then(permission_output) {
+                let mut so = std::io::stdout().lock();
+                let _ = so.write_all(o.as_bytes());
+                let _ = so.write_all(b"\n");
+                let _ = so.flush();
+            }
+        }
+    }
+    std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{channel, Receiver as Rx};
+    use std::sync::Mutex as M;
+
+    /// Los tests tocan XDG_RUNTIME_DIR (global del proceso): se serializan.
+    static ENV: M<()> = M::new(());
+
+    fn start() -> (tempfile::TempDir, Receiver, Rx<HookEvent>, std::sync::MutexGuard<'static, ()>) {
+        let g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_RUNTIME_DIR", d.path());
+        let (tx, rx) = channel();
+        let tx = M::new(tx);
+        let Start::Active(r) = Receiver::start(Arc::new(move |e: &HookEvent| {
+            let _ = tx.lock().unwrap().send(e.clone());
+        })) else {
+            panic!("debió ser el receptor")
+        };
+        (d, r, rx, g)
+    }
+    fn send_ev(event: &str, raw: &serde_json::Value) -> UnixStream {
+        let mut s = UnixStream::connect(sock_path()).unwrap();
+        let mut p = format!("{event}\n").into_bytes();
+        p.extend(serde_json::to_vec(raw).unwrap());
+        Frame::new(HOOK_EVENT, 0, p).write_to(&mut s).unwrap();
+        s
+    }
+    fn perm(cmd: &str) -> serde_json::Value {
+        serde_json::json!({"session_id":"S1","cwd":"/p","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":cmd}})
+    }
+    fn wait_until(f: impl Fn() -> bool) -> bool {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(3) {
+            if f() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[test]
+    fn socket_0600_en_dir_0700() {
+        let (d, _r, _rx, _g) = start();
+        let m = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(m(d.path().join("agm")), 0o700);
+        assert_eq!(m(d.path().join("agm/hook.sock")), 0o600);
+    }
+
+    #[test]
+    fn un_unico_receptor_por_socket() {
+        let (_d, r, rx, _g) = start();
+        let second = Receiver::start(Arc::new(|_| {}));
+        assert!(matches!(second, Start::Busy), "la segunda instancia no debe ser receptor");
+        // el primero sigue funcionando
+        let _s = send_ev("Stop", &serde_json::json!({"session_id":"S1"}));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap().event, "Stop");
+        drop(r); // el lock se libera al soltar el receptor
+        assert!(matches!(Receiver::start(Arc::new(|_| {})), Start::Active(_)), "con el dueño muerto, otro puede tomar el socket");
+    }
+
+    #[test]
+    fn decision_correlada_por_seq_y_estado_limpio() {
+        let (_d, r, rx, _g) = start();
+        let mut s = send_ev("PermissionRequest", &perm("ls"));
+        let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!((ev.seq, ev.event.as_str(), ev.cwd.as_str()), (1, "PermissionRequest", "/p"));
+        assert_eq!(r.pending_len(), 1);
+        assert!(r.deliver(&HookDecision { seq: ev.seq, decision: Decision::Allow, reason: None }));
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let f = Frame::read_from(&mut s).unwrap().unwrap();
+        assert_eq!(f.ty, HOOK_DECISION);
+        assert!(wait_until(|| r.pending_len() == 0));
+        // una segunda decisión para el mismo seq (o para uno inexistente) no tiene efecto
+        assert!(!r.deliver(&HookDecision { seq: ev.seq, decision: Decision::Deny, reason: None }));
+        assert!(!r.deliver(&HookDecision { seq: 999, decision: Decision::Allow, reason: None }));
+    }
+
+    #[test]
+    fn salida_tardia_del_hook_sin_efecto() {
+        // El hook sale (timeout propio o `claude` lo mata) y la app decide después: no hay a quién entregar.
+        let (_d, r, rx, _g) = start();
+        let s = send_ev("PermissionRequest", &perm("ls"));
+        let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        drop(s);
+        assert!(wait_until(|| r.pending_len() == 0), "un hook que sale no debe dejar la petición pendiente");
+        assert!(!r.deliver(&HookDecision { seq: ev.seq, decision: Decision::Allow, reason: None }));
+        // el receptor sigue sano y numera bien
+        let _s = send_ev("Stop", &serde_json::json!({"session_id":"S1"}));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap().seq, ev.seq + 1);
+    }
+
+    /// El usuario responde en el TUI y el hook NO se cancela (QA 18): un evento posterior de la misma llamada limpia
+    /// la petición y cierra el socket, sin necesidad de que el hook muera.
+    #[test]
+    fn hook_vivo_tras_responder_en_el_tui_se_limpia_por_eventos() {
+        let (_d, r, rx, _g) = start();
+        let cierres: Vec<(&str, serde_json::Value, bool)> = vec![
+            // (evento, payload, ¿debe limpiar la petición de `ls`?)
+            ("PostToolUse", serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t1"}), true),
+            ("PostToolUse", serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"otro"},"tool_use_id":"t2"}), false),
+            ("PostToolUse", serde_json::json!({"session_id":"S2","tool_name":"Bash","tool_input":{"command":"ls"}}), false),
+            ("PreToolUse", serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t3"}), true),
+            ("Stop", serde_json::json!({"session_id":"S1"}), true),
+            ("SessionEnd", serde_json::json!({"session_id":"S1"}), true),
+            ("UserPromptSubmit", serde_json::json!({"session_id":"S1","prompt":"x"}), true),
+            ("Stop", serde_json::json!({"session_id":"S2"}), false),
+            ("Notification", serde_json::json!({"session_id":"S1","notification_type":"permission_prompt"}), false),
+        ];
+        for (ev, payload, limpia) in cierres {
+            let mut hook = send_ev("PermissionRequest", &perm("ls"));
+            let pe = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(r.pending_len(), 1);
+            let _otro = send_ev(ev, &payload);
+            rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            if limpia {
+                assert!(wait_until(|| r.pending_len() == 0), "{ev} {payload} debió limpiar");
+                // el hook ve el cierre (EOF sin decisión) y saldría 0 sin salida
+                hook.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                assert!(Frame::read_from(&mut hook).map(|f| f.is_none()).unwrap_or(true));
+                assert!(!r.deliver(&HookDecision { seq: pe.seq, decision: Decision::Allow, reason: None }), "decisión tardía sin efecto");
+            } else {
+                std::thread::sleep(Duration::from_millis(150));
+                assert_eq!(r.pending_len(), 1, "{ev} {payload} no debía limpiar");
+                assert!(r.deliver(&HookDecision { seq: pe.seq, decision: Decision::Deny, reason: None }));
+                assert!(wait_until(|| r.pending_len() == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn raw_integro_con_campos_desconocidos_y_hostiles() {
+        let (_d, _r, rx, _g) = start();
+        let raw = serde_json::json!({
+            "session_id":"S1","cwd":"/tmp/$(touch x) `y` \"q\" ñ\n日本","transcript_path":"/t.jsonl",
+            "campo_inventado":{"a":[1,2,{"b":null}]},"hook_event_name":"Notification","message":"m","notification_type":"idle_prompt"
+        });
+        let _s = send_ev("Notification", &raw);
+        let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(ev.raw, raw);
+        assert_eq!(ev.cwd, raw["cwd"].as_str().unwrap());
+        assert_eq!(ev.transcript.as_deref(), Some("/t.jsonl"));
+    }
+
+    #[test]
+    fn basura_no_tumba_al_receptor() {
+        let (_d, _r, rx, _g) = start();
+        for payload in [&b"sin salto de linea"[..], b"Stop\nno es json", b"Stop\n", b"\n{}"] {
+            let mut s = UnixStream::connect(sock_path()).unwrap();
+            Frame::new(HOOK_EVENT, 0, payload.to_vec()).write_to(&mut s).unwrap();
+        }
+        let mut s = UnixStream::connect(sock_path()).unwrap();
+        Frame::new(0x42, 0, b"x".to_vec()).write_to(&mut s).unwrap();
+        s.write_all(&[1, 2, 3]).unwrap(); // cabecera truncada
+        drop(s);
+        let _ok = send_ev("Stop", &serde_json::json!({"session_id":"S1"}));
+        let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        // el payload "\n{}" llega con evento vacío; lo relevante: nada se cayó y la secuencia sigue
+        assert!(ev.event == "Stop" || ev.event.is_empty());
+    }
+}

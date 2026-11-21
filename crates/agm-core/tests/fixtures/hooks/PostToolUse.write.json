@@ -1,0 +1,27 @@
+{
+  "session_id": "6404c9f7-8822-4d95-8077-ce68a61d5621",
+  "transcript_path": "/tmp/agcia-fixture/home/projects/-tmp-agcia-fixture-proj/6404c9f7-8822-4d95-8077-ce68a61d5621.jsonl",
+  "cwd": "/tmp/agcia-fixture/proj",
+  "scratchpad_dir": "/tmp/claude-UID/-tmp-agcia-fixture-proj/6404c9f7-8822-4d95-8077-ce68a61d5621/scratchpad",
+  "prompt_id": "4397589c-1e07-473d-8dbe-18c943a86de3",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/tmp/agcia-fixture/proj/a.txt",
+    "content": "hi"
+  },
+  "tool_response": {
+    "type": "create",
+    "filePath": "/tmp/agcia-fixture/proj/a.txt",
+    "content": "hi",
+    "structuredPatch": [],
+    "originalFile": null,
+    "userModified": false
+  },
+  "tool_use_id": "toolu_01LXuqHgKzHcteZECYW2r7pE",
+  "duration_ms": 113
+}

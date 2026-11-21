@@ -1,5 +1,8 @@
 //! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile.
-//! Sin PTYs, hooks ni git (v1/v2). `--list RUTA [reps]` y `--version` para diagnóstico.
+//! Story 26: receptor de hooks de Claude dentro de `--stdio` (`hook.sock`), cliente `hook <evento>` e instalador
+//! `install-hooks`/`uninstall-hooks`. Sin PTYs ni git (v1/v2). `--list RUTA [reps]` y `--version` para diagnóstico.
+mod hook;
+mod settings;
 mod tree;
 mod watch;
 
@@ -67,26 +70,123 @@ fn read_file(out: &Out, id: u32, req: ReadFileReq) {
     }
 }
 
+/// `install-hooks` / `uninstall-hooks [--settings FICHERO] [--helper RUTA]`; devuelve el código de salida.
+fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
+    let (mut settings_arg, mut helper_arg) = (None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--settings" => settings_arg = it.next().cloned(),
+            "--helper" => helper_arg = it.next().cloned(),
+            o => {
+                eprintln!("agm-helper {cmd}: argumento desconocido {o}");
+                return 2;
+            }
+        }
+    }
+    let path = match settings_arg.map(std::path::PathBuf::from).map_or_else(settings::default_path, Ok) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("agm-helper {cmd}: {e}");
+            return 1;
+        }
+    };
+    let r = if cmd == "install-hooks" {
+        let helper = helper_arg.or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())).unwrap_or_else(|| "agm-helper".into());
+        settings::install(&path, &helper)
+    } else {
+        settings::uninstall(&path)
+    };
+    match r {
+        Ok(settings::Outcome::Unchanged) => println!("sin cambios: {}", path.display()),
+        Ok(settings::Outcome::Changed { backup }) => {
+            println!("actualizado: {}", path.display());
+            if let Some(b) = backup {
+                println!("copia: {}", b.display());
+            }
+        }
+        Err(e) => {
+            eprintln!("agm-helper {cmd}: {e}");
+            return 1;
+        }
+    }
+    0
+}
+
+/// Registra la versión de `claude` en el log (stderr) sin bloquear el arranque: exec directo, sin shell, con tope.
+fn log_claude_version() {
+    if std::env::var_os("AGM_NO_CLAUDE_VERSION").is_some() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let local = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/claude"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut cands = vec![std::path::PathBuf::from("claude")];
+            cands.extend(local);
+            for c in cands {
+                if let Ok(o) = std::process::Command::new(&c).arg("--version").stdin(std::process::Stdio::null()).output() {
+                    if o.status.success() {
+                        let _ = tx.send(String::from_utf8_lossy(&o.stdout).trim().chars().take(80).collect::<String>());
+                        return;
+                    }
+                }
+            }
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(v) => eprintln!("agm-helper: claude {v}"),
+            Err(_) => eprintln!("agm-helper: versión de claude desconocida (no encontrado o sin respuesta)"),
+        }
+    });
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match argv.first().map(String::as_str) {
         Some("--version") => return println!("agm-helper {} (proto {})", env!("CARGO_PKG_VERSION"), PROTO_VERSION),
         Some("--list") if argv.len() > 1 => return tree::cli_list(&argv[1..]),
+        Some("hook") => hook::run_client(argv.get(1).map(String::as_str).unwrap_or("")),
+        Some(c @ ("install-hooks" | "uninstall-hooks")) => std::process::exit(hooks_cli(c, &argv[1..])),
         Some("--stdio") => {}
         _ => {
-            eprintln!("uso: agm-helper --stdio | --list RUTA [reps] | --version");
+            eprintln!("uso: agm-helper --stdio | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --version");
             std::process::exit(2);
         }
     }
     let out: Out = Arc::new(Mutex::new(std::io::stdout()));
     let mut stdin = std::io::BufReader::with_capacity(256 * 1024, std::io::stdin());
     let mut watchers: HashMap<u32, watch::Watcher> = HashMap::new();
+    // Un único receptor por socket (S34): si otro helper ya lo es, esta instancia no declara "hooks" y avisa.
+    let mut busy = false;
+    let receiver = match hook::Receiver::start({
+        let o = out.clone();
+        Arc::new(move |ev: &HookEvent| send(&o, HOOK_EVENT, 0, &serde_json::to_vec(ev).expect("serializar HookEvent")))
+    }) {
+        hook::Start::Active(r) => Some(r),
+        hook::Start::Busy => {
+            eprintln!("agm-helper: ya hay otro receptor de hooks activo en {}; esta instancia no recibirá hooks", hook::sock_path().display());
+            busy = true;
+            None
+        }
+        hook::Start::Failed(e) => {
+            eprintln!("agm-helper: receptor de hooks desactivado: {e}");
+            None
+        }
+    };
+    if receiver.is_some() {
+        log_claude_version();
+    }
     // Si stdin falla o se cierra (app muerta) salimos; los watchers se sueltan.
     loop {
         let f = match Frame::read_from(&mut stdin) {
             Ok(Some(f)) => f,
             // stdin cerrado: salimos ya (sin flush, que podría bloquear con stdout lleno).
-            Ok(None) => std::process::exit(0),
+            Ok(None) => {
+                if let Some(r) = &receiver {
+                    r.cleanup();
+                }
+                std::process::exit(0)
+            }
             Err(e) => {
                 eprintln!("agm-helper: trama inválida o truncada: {e}");
                 std::process::exit(1);
@@ -95,7 +195,7 @@ fn main() {
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
-                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: vec![FEATURE_READ_FILE.into()] };
+                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
             }
             LIST_TREE => {
@@ -126,6 +226,12 @@ fn main() {
                 };
                 let (o, id) = (out.clone(), f.id);
                 std::thread::spawn(move || read_file(&o, id, req));
+            }
+            HOOK_DECISION => {
+                // Decisión tardía o de una petición ya resuelta: sin efecto.
+                if let (Some(r), Ok(d)) = (&receiver, serde_json::from_slice::<HookDecision>(&f.payload)) {
+                    r.deliver(&d);
+                }
             }
             UNWATCH => {
                 watchers.remove(&f.id);

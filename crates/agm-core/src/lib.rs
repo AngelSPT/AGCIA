@@ -1,4 +1,5 @@
 //! Núcleo sin UI: modelo, estado, PtyIo, emulación, cliente del helper. No depende de gpui.
+pub mod claude;
 pub mod helper_client;
 pub mod layout;
 pub mod model;

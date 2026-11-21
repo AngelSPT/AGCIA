@@ -432,3 +432,78 @@ fn cancel_copy_mode_sale_del_modo_copia_solo_en_su_sesion() {
     assert!(cancel_copy_mode(DISTRO, &base.sock, "ma-0", &|_| {}));
     assert_eq!(in_mode("ma-0"), "0");
 }
+
+/// Story 26: eventos de hook con `cwd`/rutas hostiles contra `wsl.exe` real. Se usa el helper de la rama (ruta WSL en
+/// `AGM_HELPER_TEST_BIN`; el instalado puede ser anterior a la story 26). El hook corre con `--cd <carpeta hostil>`
+/// y `--exec` (sin shell, como `claude` lo lanzaría); el `cwd` del JSON y la ruta de `transcript_path` deben llegar
+/// literales a la trama `HookEvent`, y no debe ejecutarse nada de lo que parezca un comando.
+#[test]
+fn eventos_de_hook_con_cwd_y_rutas_hostiles_llegan_literales() {
+    use agm_proto::*;
+    use std::io::Write;
+    use std::process::Stdio;
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+        let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con hooks; requiere WSLENV=AGM_HELPER_TEST_BIN)";
+        if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
+            panic!("{why}");
+        }
+        return eprintln!("\n*** {why} ***");
+    };
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-hook"), sock: String::new() };
+    let sent = format!("{}/sentinelas", base.dir);
+    let xdg = format!("{}/xdg", base.dir);
+    assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
+    let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
+    // helper receptor (stdio por wsl.exe, como lo lanza la app)
+    let mut child = exec_command(DISTRO, &["env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("wsl.exe");
+    let mut w = child.stdin.take().unwrap();
+    let mut r = child.stdout.take().unwrap();
+    Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: "hostile".into() }).write_to(&mut w).unwrap();
+    let ok = match Msg::from_frame(&Frame::read_from(&mut r).unwrap().expect("HelloOk")) {
+        Msg::HelloOk(ok) => ok,
+        m => panic!("{m:?}"),
+    };
+    assert!(ok.features.iter().any(|f| f == FEATURE_HOOKS), "el helper de AGM_HELPER_TEST_BIN no recibe hooks: {:?}", ok.features);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok(Some(f)) = Frame::read_from(&mut r) {
+            if let Msg::HookEvent(e) = Msg::from_frame(&f) {
+                if tx.send(e).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    let mut extra = names(&sent);
+    extra.push("ñandú\ttab y 日本\u{1F600}".into());
+    for n in extra {
+        let dir = format!("{}/{n}", base.dir);
+        assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir}");
+        let raw = serde_json::json!({
+            "session_id": "hostil", "cwd": dir, "transcript_path": format!("{dir}/t.jsonl"),
+            "hook_event_name": "Notification", "message": dir, "notification_type": "idle_prompt", "campo_futuro": {"x": [1]}
+        });
+        // `claude` lanza el hook con cwd = la carpeta del proyecto
+        let argv: Vec<String> = ["env".to_string(), env_xdg.clone(), bin.clone(), "hook".into(), "Notification".into()].to_vec();
+        let mut c = std::process::Command::new("wsl.exe");
+        c.args(agm_core::wsl::exec_args(DISTRO, &dir, &argv)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut hook = c.spawn().expect("wsl.exe hook");
+        hook.stdin.take().unwrap().write_all(raw.to_string().as_bytes()).unwrap();
+        let o = hook.wait_with_output().unwrap();
+        assert!(o.status.success() && o.stdout.is_empty(), "{dir:?}: {:?} {:?}", o.status, String::from_utf8_lossy(&o.stderr));
+        let ev = rx.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| panic!("sin HookEvent para {dir:?}"));
+        assert_eq!(ev.cwd, dir, "cwd alterado");
+        assert_eq!(ev.transcript.as_deref(), Some(format!("{dir}/t.jsonl").as_str()));
+        assert_eq!(ev.raw, raw, "raw alterado para {dir:?}");
+    }
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+    drop(w);
+    let _ = child.wait();
+}

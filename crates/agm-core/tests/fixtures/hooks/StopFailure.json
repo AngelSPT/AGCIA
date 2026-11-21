@@ -1,0 +1,13 @@
+{
+  "session_id": "5dc0ca03-6fdb-4530-90d6-da7e1c7b5c83",
+  "transcript_path": "/tmp/agcia-fixture/home/projects/-tmp-agcia-fixture-proj/5dc0ca03-6fdb-4530-90d6-da7e1c7b5c83.jsonl",
+  "cwd": "/tmp/agcia-fixture/proj",
+  "scratchpad_dir": "/tmp/claude-UID/-tmp-agcia-fixture-proj/5dc0ca03-6fdb-4530-90d6-da7e1c7b5c83/scratchpad",
+  "prompt_id": "7188f0c1-de4e-4186-b60d-fd1a29ed8c37",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "StopFailure",
+  "error": "server_error",
+  "last_assistant_message": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"
+}

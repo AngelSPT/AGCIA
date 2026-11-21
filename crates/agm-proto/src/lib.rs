@@ -17,10 +17,14 @@ pub const UNWATCH: u8 = 0x07;
 pub const HELLO: u8 = 0x08;
 /// Story 14: lee un fichero (hasta `max` bytes). Aditivo: un helper anterior descarta el tipo sin responder.
 pub const READ_FILE: u8 = 0x0A;
+/// Story 26: decisión de la app para un `PermissionRequest` pendiente (`HookDecision`, JSON). Sin respuesta.
+pub const HOOK_DECISION: u8 = 0x09;
 pub const TREE_BATCH: u8 = 0x84;
 pub const TREE_DONE: u8 = 0x85;
 pub const FS_EVENT: u8 = 0x86;
 pub const HELLO_OK: u8 = 0x87;
+/// Story 26: evento de hook de Claude recibido por el socket del helper (`HookEvent`, JSON).
+pub const HOOK_EVENT: u8 = 0x88;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Error de una petición (mismo id que la petición): ruta inexistente, no vigilable, etc.
@@ -86,6 +90,11 @@ pub struct HelloOk {
 }
 /// Capacidad: el helper entiende `READ_FILE`.
 pub const FEATURE_READ_FILE: &str = "read_file";
+/// Capacidad: el helper recibe hooks (`HOOK_EVENT`/`HOOK_DECISION`). Solo la declara el helper que es dueño del socket.
+pub const FEATURE_HOOKS: &str = "hooks";
+/// Capacidad informativa: este helper NO recibe hooks porque otro ya es el receptor del socket (S34, un único
+/// receptor por socket). La app lo avisa; distingue este caso de un helper antiguo (sin ninguna de las dos).
+pub const FEATURE_HOOKS_BUSY: &str = "hooks_busy";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ListTreeReq {
     pub path: String,
@@ -139,6 +148,63 @@ pub struct FsEvent {
     pub paths: Vec<String>,
 }
 
+/// Cuerpo de `HOOK_EVENT` (H->C). `raw` es el JSON que escribió `claude` por stdin, con todos sus campos.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HookEvent {
+    /// Número de secuencia asignado por el helper (monótono desde 1 en cada proceso del helper).
+    pub seq: u64,
+    pub event: String,
+    #[serde(default)]
+    pub session_id: String,
+    #[serde(default)]
+    pub cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<String>,
+    pub raw: serde_json::Value,
+}
+
+/// Decisión de la app para un `PermissionRequest` (C->H, `HOOK_DECISION`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HookDecision {
+    pub seq: u64,
+    pub decision: Decision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    Allow,
+    Deny,
+    /// Sin decisión: el hook sale sin salida y `claude` muestra su diálogo.
+    Ask,
+}
+
+/// Salida que debe imprimir el hook `PermissionRequest` (formato verificado con Claude Code 2.1.329, spike A2).
+/// `Ask` no imprime nada. El adaptador de `agm-core::claude` la contrasta con los fixtures reales.
+pub fn permission_output(d: &HookDecision) -> Option<String> {
+    // Texto construido a mano: el orden de claves no depende de las features de serde_json (p. ej. `preserve_order`).
+    let decision = match d.decision {
+        Decision::Allow => r#"{"behavior":"allow"}"#.to_string(),
+        Decision::Deny => match d.reason.as_deref().filter(|r| !r.is_empty()) {
+            Some(r) => format!(r#"{{"behavior":"deny","message":{}}}"#, serde_json::to_string(r).expect("cadena JSON")),
+            None => r#"{"behavior":"deny"}"#.to_string(),
+        },
+        Decision::Ask => return None,
+    };
+    Some(format!(r#"{{"hookSpecificOutput":{{"hookEventName":"PermissionRequest","decision":{decision}}}}}"#))
+}
+
+/// Clave de correlación de un `PermissionRequest` con otros eventos de la misma llamada: `PermissionRequest` NO
+/// trae `tool_use_id` (spike A2), así que se usa `session_id` + `tool_name` + `tool_input`.
+pub fn correlation_key(raw: &serde_json::Value) -> Option<String> {
+    let s = raw.get("session_id")?.as_str()?;
+    let n = raw.get("tool_name")?.as_str()?;
+    let i = raw.get("tool_input")?;
+    Some(format!("{s}\u{0}{n}\u{0}{i}"))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ErrorMsg {
     pub message: String,
@@ -189,6 +255,8 @@ pub enum Msg {
     FsEvent { id: u32, event: FsEvent },
     /// Contenido de un fichero pedido con `READ_FILE`.
     FileData { id: u32, truncated: bool, total: u64, data: Vec<u8> },
+    /// Evento de hook de Claude (story 26).
+    HookEvent(HookEvent),
     /// El helper rechazó la petición `id`.
     Error { id: u32, message: String },
     /// Tipo desconocido o payload inválido: se descarta.
@@ -204,6 +272,7 @@ impl Msg {
             TREE_DONE => serde_json::from_slice(&f.payload).map_or(bad, |done| Msg::TreeDone { id: f.id, done }),
             FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
             FILE_DATA => decode_file_data(&f.payload).map_or(bad, |(truncated, total, d)| Msg::FileData { id: f.id, truncated, total, data: d.to_vec() }),
+            HOOK_EVENT => serde_json::from_slice(&f.payload).map_or(bad, Msg::HookEvent),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message }),
             _ => bad,
         }
@@ -260,7 +329,7 @@ mod tests {
         assert_eq!(m, Msg::FileData { id: 3, truncated: true, total: 5_000_000, data: b"hola".to_vec() });
     }
     /// Tipos de trama reservados en architecture §4 (hooks, estado) que ninguna constante puede reutilizar.
-    const RESERVADOS: [u8; 3] = [0x09, 0x88, 0x8A];
+    const RESERVADOS: [u8; 1] = [0x8A];
     #[test]
     fn tipos_de_trama_sin_duplicados_ni_reservados() {
         let t = [
@@ -269,6 +338,8 @@ mod tests {
             ("UNWATCH", UNWATCH),
             ("HELLO", HELLO),
             ("READ_FILE", READ_FILE),
+            ("HOOK_DECISION", HOOK_DECISION),
+            ("HOOK_EVENT", HOOK_EVENT),
             ("TREE_BATCH", TREE_BATCH),
             ("TREE_DONE", TREE_DONE),
             ("FS_EVENT", FS_EVENT),
@@ -282,8 +353,40 @@ mod tests {
                 assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
             }
             // C->H < 0x80 <= H->C
-            assert_eq!(*v >= 0x80, ["TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "FILE_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
+            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "FILE_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
         }
+    }
+    #[test]
+    fn hook_event_roundtrip_con_campos_desconocidos() {
+        let raw = serde_json::json!({"session_id":"s","cwd":"/x","campo_nuevo":{"a":[1,2]},"hook_event_name":"Stop"});
+        let ev = HookEvent { seq: 7, event: "Stop".into(), session_id: "s".into(), cwd: "/x".into(), transcript: None, raw: raw.clone() };
+        let f = Frame::json(HOOK_EVENT, 0, &ev);
+        assert_eq!(f.ty, 0x88);
+        assert_eq!(Msg::from_frame(&f), Msg::HookEvent(ev));
+        // un HookEvent con campos extra de un helper futuro sigue interpretándose
+        let f = Frame::new(HOOK_EVENT, 0, br#"{"seq":1,"event":"X","raw":{},"futuro":true}"#.to_vec());
+        assert!(matches!(Msg::from_frame(&f), Msg::HookEvent(e) if e.seq == 1 && e.cwd.is_empty()));
+    }
+    #[test]
+    fn hook_decision_roundtrip_y_salida() {
+        assert_eq!(HOOK_DECISION, 0x09);
+        let d = HookDecision { seq: 3, decision: Decision::Deny, reason: Some("no".into()) };
+        let f = Frame::json(HOOK_DECISION, 0, &d);
+        assert_eq!(serde_json::from_slice::<HookDecision>(&f.payload).unwrap(), d);
+        let sin_reason: HookDecision = serde_json::from_str(r#"{"seq":1,"decision":"allow"}"#).unwrap();
+        assert_eq!(sin_reason.reason, None);
+        let o: serde_json::Value = serde_json::from_str(&permission_output(&sin_reason).unwrap()).unwrap();
+        assert_eq!(o["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        assert!(permission_output(&HookDecision { seq: 1, decision: Decision::Ask, reason: None }).is_none());
+    }
+    #[test]
+    fn correlacion_sin_tool_use_id() {
+        let a = serde_json::json!({"session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"},"hook_event_name":"PermissionRequest"});
+        let b = serde_json::json!({"session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t1","hook_event_name":"PostToolUse"});
+        let c = serde_json::json!({"session_id":"s","tool_name":"Bash","tool_input":{"command":"pwd"}});
+        assert_eq!(correlation_key(&a), correlation_key(&b));
+        assert_ne!(correlation_key(&a), correlation_key(&c));
+        assert_eq!(correlation_key(&serde_json::json!({"session_id":"s"})), None);
     }
     #[test]
     fn hello_ok_antiguo_sin_features() {

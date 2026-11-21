@@ -1,0 +1,32 @@
+{
+  "session_id": "6404c9f7-8822-4d95-8077-ce68a61d5621",
+  "transcript_path": "/tmp/agcia-fixture/home/projects/-tmp-agcia-fixture-proj/6404c9f7-8822-4d95-8077-ce68a61d5621.jsonl",
+  "cwd": "/tmp/agcia-fixture/proj",
+  "scratchpad_dir": "/tmp/claude-UID/-tmp-agcia-fixture-proj/6404c9f7-8822-4d95-8077-ce68a61d5621/scratchpad",
+  "prompt_id": "62e1ebf6-953d-4e4c-95c6-8da46f2d4d3d",
+  "permission_mode": "default",
+  "agent_id": "a61dbaf0ae2e8ca98",
+  "agent_type": "web-fetch",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "WebFetch",
+  "tool_input": {
+    "url": "https://example.com",
+    "prompt": "Return the exact text content of the page's <title> element. Output only the title text."
+  },
+  "permission_suggestions": [
+    {
+      "type": "addRules",
+      "destination": "localSettings",
+      "rules": [
+        {
+          "toolName": "WebFetch",
+          "ruleContent": "domain:example.com"
+        }
+      ],
+      "behavior": "allow"
+    }
+  ]
+}
