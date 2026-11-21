@@ -75,6 +75,7 @@
 - S26–S31 (PM, v1): ver docs/prd.md §7 (rediseño visual FR-21…24 central; tokens en v1-02 antes del panel; tema oscuro principal; fuentes OFL embebidas; nombre AGCIA visible/agm interno; FR-19 a v1). Hitos v1-01…v1-09 en docs/prd.md §6b. Preguntas abiertas respondidas en S32.
 - S32 (usuario, 2026-11-20): terminal con Nerd Font (JetBrainsMono Nerd Font propuesta); sin tema claro en v1; puerta estética con capturas del panel global antes de FR-12/FR-24; FR-14 a v2. Reflejado en docs/prd.md y comunicado al Architect.
 - S33–S40 (Architect, v1; renumerados para no chocar con S32 del usuario): ver docs/architecture.md §8 (crate agm-theme; un receptor de hooks; 'trabajando' con hora de inicio; git Windows solo con git local; EOL mixtos normalizan tras confirmar; paleta pasa a Ctrl+Shift+P; agf sin trama nueva; puerta estética del panel por el usuario). Decisiones abiertas A8 (veredicto A2), A10 (puerta de latencia Nerd Font), A11, A12; riesgos R7–R12.
+- S42 (usuario, 2026-11-20): cerrar pestaña con claude (u otro proceso en primer plano) activo PIDE CONFIRMACIÓN; se implementa en la story 23 con el diálogo de la maqueta. Ctrl+Shift+K: pendiente de decisión (propuesta: recuperar su significado original de la 08 = cerrar SIN terminar las sesiones).
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -93,4 +94,4 @@
 
 - Fecha: 2026-11-20
 - Resumen: 2026-11-20: MVP cerrado; identidad AGCIA (brand/); PRD v1 + S32, arquitectura v1 (S33–S40), stories 18–37. Completadas 17, 18 (A2 = sí), 19. En curso (cambios sin commitear de sus Dev en el árbol): 20 (paleta Ctrl+Shift+P, acentos) y 26 (receptor de hooks).
-- Siguiente paso: Dev 26 en curso; luego QA 26. v1-01 terminado (18, 19, 20). Siguiente: 21 (agm-theme tokens). Pendiente del usuario: ¿confirmación al cerrar pestaña con claude activo (a: confirmar si hay proceso en primer plano, b: dejar, c: cerrar sin matar)? ¿retirar Ctrl+Shift+K? Limpieza manual: kill 1230227 (WSL), borrar C:\Users\angel\dev\agm-dev17b y agm-qa17, pestaña agm06v en el estado real. Después: 21→22→23→24 (sistema visual), 25 ∥ 27, 28, puerta estética, 29…
+- Siguiente paso: UX entregó docs/ux-direccion-visual.md (7a40dd4). Maqueta v1 publicada en el lienzo (Workspace, Panel, Componentes) = puerta estética: ESPERANDO APROBACIÓN DEL USUARIO antes de la 21. Decisiones UX abiertas: beige para «esperando permiso», barra de título nativa, panel como pestaña fija. Pendiente del usuario: confirmación al cerrar pestaña (maqueta muestra opción a) y retirar Ctrl+Shift+K. Dev 26 en curso.
