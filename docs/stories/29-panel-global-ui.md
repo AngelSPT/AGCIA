@@ -3,6 +3,7 @@
 **Cubre:** FR-12 (UI), FR-24, NFR-8/9, S40.
 **Dependencias:** 28, 24 (tokens y estados vacíos), **puerta estética aprobada** (ver README). Hito v1-04.
 **Alcance — incluye:**
+- **Driver del modelo (story 28, QA 28):** hilo/temporizador que conecta helper → `SessionBook::apply_hook`, llama `on_connect()` en cada (re)conexión, `reconcile_due`→`fetch_agents`→`apply_agents`, `tick` y emite `Event::Sessions` con `take_changed`. Además (QA 28 O1/O2): en `apply_agents`, sesión con hooks en WaitingPermission + listado `busy` ≥ 10 s tras el último evento → Working y limpia `pending` (permiso aceptado en el TUI con herramienta larga); `waitingFor:"input needed"` del listado → WaitingInput (no permiso). Los recuentos excluyen Ended (`Snapshot::live_count`).
 - Implementar exactamente la maqueta/capturas aprobadas: tarjeta por proyecto + sesiones «externas»; indicadores con colores `status.*` siempre acompañados de glifo y texto; «trabajando» = glifo estático + hora de inicio absoluta (sin contadores ni pulsos, S35); clic en tarjeta enfoca pestaña/panel (`Command::Focus`).
 - Estados vacíos (sin sesiones, helper sin hooks instalados con acción `install-hooks`).
 - Cero literales; capturas de todos los estados (trabajando, permiso, espera, terminado, error, externo, vacío).
