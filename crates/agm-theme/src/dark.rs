@@ -44,7 +44,7 @@ pub static DARK: Theme = Theme {
     },
     scrollbar: 0x3A3A3A,
     scrim: Alpha { rgb: 0x000000, a: 0.55 },
-    fonts: Fonts { ui: "Space Grotesk", mono: "JetBrainsMonoNL Nerd Font Mono" },
+    fonts: Fonts { ui: "Space Grotesk", mono: "JetBrainsMonoNL Nerd Font Mono", mono_advance: 0.6 },
     text: TypeScale {
         xs: TextStyle { size: 11.0, line: 16.0, weight: 400 },
         sm: TextStyle { size: 12.0, line: 18.0, weight: 400 },
@@ -66,7 +66,10 @@ pub static DARK: Theme = Theme {
         session_row: 28.0,
         button: 28.0,
         viewer_header: 32.0,
+        icon_button: 20.0,
+        checkbox: 14.0,
     },
+    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0 },
     borders: Borders { hairline: 1.0, marker: 2.0 },
     elevation: Elevation {
         level1: Shadow { y: 8.0, blur: 24.0, color: Alpha { rgb: 0x000000, a: 0.45 } },

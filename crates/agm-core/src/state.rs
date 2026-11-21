@@ -119,6 +119,10 @@ pub struct State {
     /// v3: tamaño y posición de la ventana.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowState>,
+    /// Story 23: «No volver a preguntar» al cerrar una pestaña con un proceso en primer plano. Solo se escribe si es
+    /// `true`: un `state.json` del MVP se lee y se vuelve a guardar igual, sin campos nuevos.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skip_close_confirm: bool,
     /// Solo v1: se migra a `tabs` al cargar y no se vuelve a escribir.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<TermState>,
@@ -126,7 +130,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, term: None }
+        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, term: None }
     }
 }
 
@@ -254,6 +258,7 @@ mod tests {
             active: 0,
             tree_hidden: false,
             window: None,
+            skip_close_confirm: false,
             term: None,
         }
     }
@@ -266,6 +271,23 @@ mod tests {
         assert_eq!(l.state, sample());
         assert!(l.bad_copy.is_none());
         assert!(!d.join("state.json.tmp").exists());
+    }
+
+    /// Story 23: un `state.json` del MVP (sin el campo nuevo `skip_close_confirm`) se lee y se vuelve a escribir igual.
+    #[test]
+    fn el_estado_del_mvp_se_restaura_identico() {
+        let raw = include_str!("../../../bench/mvp-state.json").replace("@SOCK@", "agm");
+        let d = tmpdir("mvp23");
+        std::fs::write(state_path(&d), &raw).unwrap();
+        let l = load(&d);
+        assert!(l.bad_copy.is_none() && l.existed);
+        assert!(!l.state.skip_close_confirm);
+        let back = serde_json::to_value(&l.state).unwrap();
+        let orig: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back, orig, "el estado del MVP debe volver a serializarse sin cambios");
+        let mut st = l.state.clone();
+        st.skip_close_confirm = true;
+        assert_eq!(serde_json::to_value(&st).unwrap()["skip_close_confirm"], true);
     }
 
     #[test]

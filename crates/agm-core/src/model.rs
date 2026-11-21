@@ -43,6 +43,8 @@ pub struct Workspace {
     pub tree_hidden: bool,
     /// Tamaño y posición de la ventana (story 10).
     pub window: Option<WindowState>,
+    /// «No volver a preguntar» al cerrar una pestaña con un proceso en primer plano (story 23, S42).
+    pub skip_close_confirm: bool,
 }
 
 /// `C:\a\b` / `\\?\C:\a\b` -> `/mnt/c/a/b`; `\\wsl$\Ubuntu\home\u` o `\\wsl.localhost\Ubuntu\home\u` -> `/home/u`.
@@ -257,7 +259,7 @@ impl Workspace {
     }
 
     pub fn to_state(&self, socket: &str) -> State {
-        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, term: None }
+        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, term: None }
     }
 
     pub fn from_state(s: &State) -> Workspace {
@@ -281,7 +283,7 @@ impl Workspace {
         sanitize_layouts(&mut tabs, &mut warns);
         let active = if s.active < tabs.len() { s.active } else { 0 };
         let window = s.window.filter(|w| (100..=20_000).contains(&w.w) && (100..=20_000).contains(&w.h) && w.x.abs() < 100_000 && w.y.abs() < 100_000);
-        (Workspace { tabs, active, tree_hidden: s.tree_hidden, window }, warns)
+        (Workspace { tabs, active, tree_hidden: s.tree_hidden, window, skip_close_confirm: s.skip_close_confirm }, warns)
     }
 }
 

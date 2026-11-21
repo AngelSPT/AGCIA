@@ -445,7 +445,11 @@ fn term_config(
         pool: agm_core::tree::HelperPool::wsl(),
         root_for: Arc::new(|t: &Tab| agm_core::tree::Root::for_tab(distro(), &t.cwd, &t.origin)),
     });
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree }
+    // Story 23 (S42): proceso en primer plano de cada panel, para confirmar al cerrar una pestaña con `claude` activo.
+    let fg_sock = socket.clone();
+    let fg: Arc<dyn Fn(&[String]) -> Result<Vec<agm_core::sessions::PaneProc>, String> + Send + Sync> =
+        Arc::new(move |sessions: &[String]| agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}")));
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg }
 }
 
 #[cfg(not(windows))]

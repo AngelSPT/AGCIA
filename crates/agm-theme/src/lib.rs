@@ -106,6 +106,8 @@ pub struct Fonts {
     pub ui: &'static str,
     /// Familia de código, etiquetas técnicas y terminal.
     pub mono: &'static str,
+    /// Avance de un carácter de la familia mono en em (JetBrains Mono: 0,6): da el ancho de columna del visor.
+    pub mono_advance: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -151,6 +153,20 @@ pub struct Heights {
     pub session_row: f32,
     pub button: f32,
     pub viewer_header: f32,
+    /// Botón de icono (× de pestaña, «+»): cuadrado.
+    pub icon_button: f32,
+    /// Casilla de verificación (lado).
+    pub checkbox: f32,
+}
+
+/// Anchuras de componentes en px lógicos (`docs/ux-direccion-visual.md` §5).
+#[derive(Debug, Clone, Copy)]
+pub struct Widths {
+    pub tab_min: f32,
+    pub tab_max: f32,
+    pub tree: f32,
+    pub palette: f32,
+    pub dialog: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -208,6 +224,7 @@ pub struct Theme {
     pub space: Space,
     pub radii: Radii,
     pub heights: Heights,
+    pub widths: Widths,
     pub borders: Borders,
     pub elevation: Elevation,
     pub motion: Motion,

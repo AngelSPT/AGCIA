@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 /// Tiempo máximo de un `wsl.exe` de kill/cancelación: si se cuelga se mata y el nombre queda reservado (no libre).
 pub const KILL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Tiempo máximo de la consulta del proceso en primer plano al cerrar una pestaña.
+pub const FG_TIMEOUT: Duration = Duration::from_secs(4);
 pub const PENDING_FILE: &str = "pending-kill.json";
 
 /// Argumentos tmux (tras `wsl.exe -d <distro> --exec`) de `kill-session`; `None` si el nombre no es válido.
@@ -78,6 +80,50 @@ fn run_wsl_out(distro: &str, argv: &[String], timeout: Duration) -> std::io::Res
                 let _ = c.wait();
                 return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("wsl.exe: tiempo agotado ({} s)", timeout.as_secs())));
             }
+        }
+    }
+}
+
+/// Proceso en primer plano de un panel (`#{pane_current_command}` de tmux).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneProc {
+    pub session: String,
+    pub command: String,
+}
+
+/// `true` si `cmd` es un intérprete de órdenes (el panel está «en el shell», sin otro programa delante). Acepta el
+/// prefijo `-` de los shells de login (`-bash`).
+pub fn is_shell(cmd: &str) -> bool {
+    matches!(cmd.trim().trim_start_matches('-'), "bash" | "sh" | "zsh" | "fish" | "dash" | "ksh" | "csh" | "tcsh" | "ash")
+}
+
+/// Argumentos tmux (tras `wsl.exe -d <distro> --exec`) que listan nombre de sesión y proceso en primer plano de TODOS los
+/// paneles del servidor del socket (una sola llamada para todos los paneles de una pestaña).
+pub fn fg_argv(socket: &str) -> Vec<String> {
+    ["tmux", "-L", socket, "list-panes", "-a", "-F", "#{session_name} #{pane_current_command}"].map(String::from).to_vec()
+}
+
+/// Interpreta la salida de [`fg_argv`] y se queda con los paneles de `sessions`.
+pub fn parse_fg(out: &str, sessions: &[String]) -> Vec<PaneProc> {
+    out.lines()
+        .filter_map(|l| l.split_once(' '))
+        .filter(|(s, _)| sessions.iter().any(|x| x == s))
+        .map(|(s, c)| PaneProc { session: s.to_string(), command: c.trim().to_string() })
+        .collect()
+}
+
+/// Procesos en primer plano de los paneles de `sessions` (story 23, S42). Sin servidor tmux no hay paneles: lista
+/// vacía. `Err` si `wsl.exe` no responde a tiempo: quien llama decide (la UI pregunta por precaución).
+pub fn foreground_commands(distro: &str, socket: &str, sessions: &[String], log: &dyn Fn(String)) -> Result<Vec<PaneProc>, String> {
+    match run_wsl_out(distro, &fg_argv(socket), FG_TIMEOUT) {
+        Ok((st, out)) if st.success() => Ok(parse_fg(&out, sessions)),
+        Ok((st, _)) => {
+            log(format!("proceso en primer plano: {st} (sin servidor tmux: no hay paneles vivos)"));
+            Ok(Vec::new())
+        }
+        Err(e) => {
+            log(format!("proceso en primer plano: {e}"));
+            Err(e.to_string())
         }
     }
 }
@@ -281,6 +327,21 @@ pub fn retry_pending(tracker: &Arc<KillTracker>, protected: &[String], killer: K
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shell_o_programa_en_primer_plano() {
+        for sh in ["bash", "-bash", "zsh", "sh", "fish"] {
+            assert!(super::is_shell(sh), "{sh}");
+        }
+        for p in ["claude", "node", "vim", "2.1.330", "python3", "sleep", "bashful"] {
+            assert!(!super::is_shell(p), "{p}");
+        }
+        let out = "a-0 bash\na-1 claude\nb-0 vim\nraro\nc-0 -bash\n";
+        let r = super::parse_fg(out, &["a-0".into(), "a-1".into(), "c-0".into()]);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[1], super::PaneProc { session: "a-1".into(), command: "claude".into() });
+        assert!(super::fg_argv("agm").contains(&"-a".to_string()));
+    }
+
     use super::*;
     use std::sync::mpsc::channel;
 
