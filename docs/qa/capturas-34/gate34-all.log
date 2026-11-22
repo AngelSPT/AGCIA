@@ -1,0 +1,223 @@
+NOTA: escritorio BLOQUEADO (LogonUI): sin teclado/ratón reales; solo ganchos y WM_CHAR por PostMessage.
+== crlf (wsl): archivo Windows-1252 + CRLF; edito una línea y guardo ==
+  [1795330412935] editor: /tmp/dev34w/dev34crlf.txt listo para editar en 0.9 ms (lectura+decodificación; 30 líneas, Windows-1252, CRLF)
+  [1795330412937] editor: diálogo Windows1252
+  [1795330414137] editor: diálogo Windows1252 -> botón 1
+  [1795330415341] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795330418953] editor-estado: edicion=si sucio=true cursor=(9, 9) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795330420158] editor: guardando /tmp/dev34w/dev34crlf.txt (692 B)
+  [1795330420164] editor: guardado /tmp/dev34w/dev34crlf.txt WriteOk 692 B sha256=883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51 en 5.6 ms; limpio=true
+  sha original 4110fa97d9af6e17630779c344d6e84e282f1da8af4a4966ef10b1019db2ba0a
+  sha guardado 883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51; bytes 690 -> 692; diferentes=478
+ok:   wsl: aparece el diálogo de Windows-1252 y se edita
+ok:   wsl: el guardado llegó a disco con WriteOk y quedó limpio
+ok:   wsl: solo cambian los 2 bytes insertados (+2 B), el resto idéntico
+ok:   wsl: conserva CRLF (30/30) y Windows-1252 (0xED/0xF3/0xF1 intactos, sin BOM ni UTF-8)
+ok:   wsl: sin temporales huérfanos .agm-*.tmp
+== crlf (win): archivo Windows-1252 + CRLF; edito una línea y guardo ==
+  [1795330424629] editor: C:\Users\angel\dev\dev34-e2e\win\dev34crlf.txt listo para editar en 0.4 ms (lectura+decodificación; 30 líneas, Windows-1252, CRLF)
+  [1795330424631] editor: diálogo Windows1252
+  [1795330425831] editor: diálogo Windows1252 -> botón 1
+  [1795330427038] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795330430647] editor-estado: edicion=si sucio=true cursor=(9, 9) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795330431851] editor: guardando C:\Users\angel\dev\dev34-e2e\win\dev34crlf.txt (692 B)
+  [1795330431861] editor: guardado C:\Users\angel\dev\dev34-e2e\win\dev34crlf.txt WriteOk 692 B sha256=883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51 en 9.4 ms; limpio=true
+  sha original 4110fa97d9af6e17630779c344d6e84e282f1da8af4a4966ef10b1019db2ba0a
+  sha guardado 883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51; bytes 690 -> 692; diferentes=478
+ok:   win: aparece el diálogo de Windows-1252 y se edita
+ok:   win: el guardado llegó a disco con WriteOk y quedó limpio
+ok:   win: solo cambian los 2 bytes insertados (+2 B), el resto idéntico
+ok:   win: conserva CRLF (30/30) y Windows-1252 (0xED/0xF3/0xF1 intactos, sin BOM ni UTF-8)
+ok:   win: sin temporales huérfanos .agm-*.tmp
+== noedit (wsl): abrir en edición y guardar sin cambios devuelve el mismo hash ==
+ok:   wsl: hash idéntico tras abrir y guardar sin editar
+== noedit (win): abrir en edición y guardar sin cambios devuelve el mismo hash ==
+ok:   win: hash idéntico tras abrir y guardar sin editar
+== conflict (wsl): cambio externo; guardo y elijo «cancelar» ==
+ok:   wsl/cancelar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795330454031] editor: /tmp/dev34w/dev34c.txt listo para editar en 0.7 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795330457637] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330458841] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330460047] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330461252] editor: guardando /tmp/dev34w/dev34c.txt (84 B)
+  [1795330461255] editor: conflicto al guardar /tmp/dev34w/dev34c.txt: no se pudo escribir /tmp/dev34w/dev34c.txt: el fichero cambió en disco desde que se abrió
+  [1795330461256] editor: diálogo Conflict
+  [1795330462456] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795330463660] editor: diálogo Conflict -> botón 0
+  [1795330464873] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330466077] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   wsl/cancelar: no se escribió nada (queda la versión externa) y el documento sigue sucio
+== conflict (wsl): cambio externo; guardo y elijo «recargar» ==
+ok:   wsl/recargar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795330470448] editor: /tmp/dev34w/dev34c.txt listo para editar en 0.6 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795330474066] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330475270] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330476474] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330477679] editor: guardando /tmp/dev34w/dev34c.txt (84 B)
+  [1795330477682] editor: conflicto al guardar /tmp/dev34w/dev34c.txt: no se pudo escribir /tmp/dev34w/dev34c.txt: el fichero cambió en disco desde que se abrió
+  [1795330477685] editor: diálogo Conflict
+  [1795330478887] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795330480091] editor: diálogo Conflict -> botón 1
+  [1795330480093] editor: recargado desde disco
+  [1795330481296] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330482501] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   wsl/recargar: el disco no cambia y el documento queda limpio con el texto externo
+== conflict (wsl): cambio externo; guardo y elijo «sobrescribir» ==
+ok:   wsl/sobrescribir: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795330486736] editor: /tmp/dev34w/dev34c.txt listo para editar en 0.6 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795330490343] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330491548] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330492753] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330493974] editor: guardando /tmp/dev34w/dev34c.txt (84 B)
+  [1795330493978] editor: conflicto al guardar /tmp/dev34w/dev34c.txt: no se pudo escribir /tmp/dev34w/dev34c.txt: el fichero cambió en disco desde que se abrió
+  [1795330493980] editor: diálogo Conflict
+  [1795330495180] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795330496386] editor: diálogo Conflict -> botón 2
+  [1795330496388] editor: guardando /tmp/dev34w/dev34c.txt (84 B, sobrescribiendo)
+  [1795330496395] editor: guardado /tmp/dev34w/dev34c.txt WriteOk 84 B sha256=eddd6dc9e3677aa46290631b157494b01c308b9d7ef15b16a3278f42831e3362 en 7.2 ms; limpio=true
+  [1795330497597] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330498802] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   wsl/sobrescribir: queda MI versión en disco, limpia solo tras WriteOk
+== conflict (win): cambio externo; guardo y elijo «cancelar» ==
+ok:   win/cancelar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795330502874] editor: C:\Users\angel\dev\dev34-e2e\win\dev34c.txt listo para editar en 0.3 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795330506482] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330507687] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330508893] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330510098] editor: guardando C:\Users\angel\dev\dev34-e2e\win\dev34c.txt (84 B)
+  [1795330510101] editor: conflicto al guardar C:\Users\angel\dev\dev34-e2e\win\dev34c.txt: el fichero cambió en disco desde que se abrió
+  [1795330510103] editor: diálogo Conflict
+  [1795330511304] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795330512509] editor: diálogo Conflict -> botón 0
+  [1795330513713] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330514920] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   win/cancelar: no se escribió nada (queda la versión externa) y el documento sigue sucio
+== conflict (win): cambio externo; guardo y elijo «recargar» ==
+ok:   win/recargar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795330519182] editor: C:\Users\angel\dev\dev34-e2e\win\dev34c.txt listo para editar en 14.4 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795330522775] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330523978] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330525182] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330526388] editor: guardando C:\Users\angel\dev\dev34-e2e\win\dev34c.txt (84 B)
+  [1795330526392] editor: conflicto al guardar C:\Users\angel\dev\dev34-e2e\win\dev34c.txt: el fichero cambió en disco desde que se abrió
+  [1795330526400] editor: diálogo Conflict
+  [1795330527594] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795330528798] editor: diálogo Conflict -> botón 1
+  [1795330528800] editor: recargado desde disco
+  [1795330530003] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330531208] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   win/recargar: el disco no cambia y el documento queda limpio con el texto externo
+== conflict (win): cambio externo; guardo y elijo «sobrescribir» ==
+ok:   win/sobrescribir: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795330535462] editor: C:\Users\angel\dev\dev34-e2e\win\dev34c.txt listo para editar en 0.3 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795330539072] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330540279] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330541484] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330542690] editor: guardando C:\Users\angel\dev\dev34-e2e\win\dev34c.txt (84 B)
+  [1795330542693] editor: conflicto al guardar C:\Users\angel\dev\dev34-e2e\win\dev34c.txt: el fichero cambió en disco desde que se abrió
+  [1795330542695] editor: diálogo Conflict
+  [1795330543895] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795330545100] editor: diálogo Conflict -> botón 2
+  [1795330545102] editor: guardando C:\Users\angel\dev\dev34-e2e\win\dev34c.txt (84 B, sobrescribiendo)
+  [1795330545111] editor: guardado C:\Users\angel\dev\dev34-e2e\win\dev34c.txt WriteOk 84 B sha256=eddd6dc9e3677aa46290631b157494b01c308b9d7ef15b16a3278f42831e3362 en 8.6 ms; limpio=true
+  [1795330546306] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330547510] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   win/sobrescribir: queda MI versión en disco, limpia solo tras WriteOk
+== dirty: cerrar/salir/cambiar de archivo con cambios pide confirmación ==
+  [1795330551766] editor: /tmp/dev34w/dev34d.txt listo para editar en 0.7 ms (lectura+decodificación; 3 líneas, UTF-8, LF)
+  [1795330554170] editor: cambios sin guardar en /tmp/dev34w/dev34d.txt: se pide confirmación (Close)
+  [1795330554172] editor: diálogo Discard(Close)
+  [1795330555377] editor: diálogo Discard(Close) -> botón 0
+  [1795330556581] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330557785] editor: cambios sin guardar en /tmp/dev34w/dev34d.txt: se pide confirmación (CloseTab("dev34s-0"))
+  [1795330557787] editor: diálogo Discard(CloseTab("dev34s-0"))
+  [1795330558991] editor: diálogo Discard(CloseTab("dev34s-0")) -> botón 0
+  [1795330560197] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330561406] editor: cambios sin guardar en /tmp/dev34w/dev34d.txt: se pide confirmación (Open("/tmp/dev34w/dev34e.txt"))
+  [1795330561407] editor: diálogo Discard(Open("/tmp/dev34w/dev34e.txt"))
+  [1795330562613] editor: diálogo Discard(Open("/tmp/dev34w/dev34e.txt")) -> botón 0
+  [1795330563818] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330565023] editor: cambios sin guardar en /tmp/dev34w/dev34d.txt: se pide confirmación (Close)
+  [1795330565026] editor: diálogo Discard(Close)
+  [1795330566232] editor: diálogo Discard(Close) -> botón 1
+  [1795330566233] editor: cambios descartados en /tmp/dev34w/dev34d.txt
+ok:   wsl: × con cambios abre «¿Guardar?»
+ok:   wsl: cerrar la pestaña con cambios abre «¿Guardar?»
+ok:   wsl: abrir otro archivo con cambios abre «¿Guardar?»
+ok:   wsl: Cancelar deja el editor abierto y sucio
+ok:   wsl: Descartar cierra sin escribir (hash intacto)
+ok:   wsl: Guardar escribe y cierra (solo +1 B)
+  [1795330581227] editor: C:\Users\angel\dev\dev34-e2e\win\dev34d.txt listo para editar en 0.3 ms (lectura+decodificación; 3 líneas, UTF-8, LF)
+  [1795330583632] editor: cambios sin guardar en C:\Users\angel\dev\dev34-e2e\win\dev34d.txt: se pide confirmación (Close)
+  [1795330583634] editor: diálogo Discard(Close)
+  [1795330584838] editor: diálogo Discard(Close) -> botón 0
+  [1795330586045] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330587251] editor: cambios sin guardar en C:\Users\angel\dev\dev34-e2e\win\dev34d.txt: se pide confirmación (CloseTab("dev34s-0"))
+  [1795330587255] editor: diálogo Discard(CloseTab("dev34s-0"))
+  [1795330588459] editor: diálogo Discard(CloseTab("dev34s-0")) -> botón 0
+  [1795330589663] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330590871] editor: cambios sin guardar en C:\Users\angel\dev\dev34-e2e\win\dev34d.txt: se pide confirmación (Open("C:\\Users\\angel\\dev\\dev34-e2e\\win\\dev34e.txt"))
+  [1795330590873] editor: diálogo Discard(Open("C:\\Users\\angel\\dev\\dev34-e2e\\win\\dev34e.txt"))
+  [1795330592077] editor: diálogo Discard(Open("C:\\Users\\angel\\dev\\dev34-e2e\\win\\dev34e.txt")) -> botón 0
+  [1795330593283] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795330594490] editor: cambios sin guardar en C:\Users\angel\dev\dev34-e2e\win\dev34d.txt: se pide confirmación (Close)
+  [1795330594492] editor: diálogo Discard(Close)
+  [1795330595698] editor: diálogo Discard(Close) -> botón 1
+  [1795330595701] editor: cambios descartados en C:\Users\angel\dev\dev34-e2e\win\dev34d.txt
+ok:   win: × con cambios abre «¿Guardar?»
+ok:   win: cerrar la pestaña con cambios abre «¿Guardar?»
+ok:   win: abrir otro archivo con cambios abre «¿Guardar?»
+ok:   win: Cancelar deja el editor abierto y sucio
+ok:   win: Descartar cierra sin escribir (hash intacto)
+ok:   win: Guardar escribe y cierra (solo +1 B)
+-- cerrar la VENTANA con cambios --
+ok:   hay ventana principal
+ok:   cerrar la ventana con cambios abre el diálogo y NO cierra la app
+== exit: «Solo lectura» con cambios pregunta; Guardar vuelve al visor con el texto nuevo ==
+  [1795330616267] visor: abriendo /tmp/dev34w/dev34x.txt
+  [1795330616268] visor: /tmp/dev34w/dev34x.txt Texto (2 lineas, 0 KB); lectura 0.5 ms, primer resaltado 0.0 ms; listo para pintar a los 0.0 ms de abrir
+  [1795330616269] visor: resaltado completo en 0 ms (2 lineas)
+  [1795330617475] editor: /tmp/dev34w/dev34x.txt listo para editar en 0.6 ms (lectura+decodificación; 2 líneas, UTF-8, LF)
+  [1795330621084] editor: cambios sin guardar en /tmp/dev34w/dev34x.txt: se pide confirmación (ExitEdit)
+  [1795330621086] editor: diálogo Discard(ExitEdit)
+  [1795330622291] editor: diálogo Discard(ExitEdit) -> botón 2
+  [1795330622293] editor: guardando /tmp/dev34w/dev34x.txt (9 B)
+  [1795330622303] editor: guardado /tmp/dev34w/dev34x.txt WriteOk 9 B sha256=7db65f878a49c684f1b1a749158b8b13411a35014f77e380a031b2c2e536bdb2 en 10.1 ms; limpio=true
+  [1795330622305] visor: /tmp/dev34w/dev34x.txt Texto (2 lineas, 0 KB); lectura 0.4 ms, primer resaltado 0.0 ms; listo para pintar a los 0.6 ms de abrir
+  [1795330622307] visor: resaltado completo en 0 ms (2 lineas)
+  [1795330623500] editor-estado: edicion=no diálogo=false ocupado=false
+ok:   eexit con cambios abre «¿Guardar?» (ExitEdit)
+ok:   Guardar escribe, sale de edición y el visor se relee (2.ª apertura)
+ok:   el archivo tiene el cambio
+== eol: finales mezclados (normaliza tras confirmar) y carácter no representable ==
+ok:   wsl: guardar con finales mezclados pide confirmar la normalización
+ok:   wsl: tras confirmar, todo CRLF (dominante) y solo cambió lo editado
+ok:   wsl: carácter fuera de Windows-1252 abre el diálogo de conversión
+ok:   wsl: convertido a UTF-8 (0xC3 0xAD de í; flecha E2 86 92) y guardado
+ok:   win: guardar con finales mezclados pide confirmar la normalización
+ok:   win: tras confirmar, todo CRLF (dominante) y solo cambió lo editado
+ok:   win: carácter fuera de Windows-1252 abre el diálogo de conversión
+ok:   win: convertido a UTF-8 (0xC3 0xAD de í; flecha E2 86 92) y guardado
+== ime: WM_CHAR real a la ventana (tecla muerta compuesta, AltGr, IME): llega al editor y NO a tmux ==
+  disco: C3-A1-C3-B1-7B-7D-C3-91-F0-9F-98-80-66-69-6E-0A
+ok:   el texto compuesto (á ñ { } Ñ 😀) quedó en el archivo, UTF-8 correcto
+ok:   nada de ese texto llegó al terminal (tmux capture-pane)
+ok:   sin duplicados (cada carácter una sola vez)
+== keys: WM_KEYDOWN/WM_CHAR a la ventana: Enter, Tab, Retroceso, Supr, flechas, Fin (sin duplicados ni fuga) ==
+  disco: 61-62-0A-63-65-66-69-6E-7A-0A
+ok:   Enter/Tab/Retroceso/Supr/flechas/Fin editan el texto una sola vez (esperado «ab\ncefinz\n»)
+ok:   ninguna tecla llegó al terminal (el panel no contiene lo tecleado)
+== perf: archivo de 1 MB: apertura y fotograma al teclear ==
+  big.rs: 1048590 B
+  300 caracteres en 9.5 s
+  [1795330705051] visor: /tmp/dev34w/big.rs Rust (11760 lineas, 1024 KB); lectura 6.5 ms, primer resaltado 9.0 ms; listo para pintar a los 14.0 ms de abrir
+  [1795330705581] visor: resaltado completo en 539 ms (11760 lineas)
+  [1795330708764] editor: /tmp/dev34w/big.rs listo para editar en 16.6 ms (lectura+decodificación; 11760 líneas, UTF-8, LF)
+  [1795330728317] editor-latencia tecla-a-pintado: n=282 p50=8.30 p99=18.85 max=36.03 ms
+  [1795330728319] editor-latencia fotograma-editor: n=282 p50=3.88 p99=5.70 max=8.50 ms
+  [1795330729555] editor: guardado /tmp/dev34w/big.rs WriteOk 1048890 B sha256=bb6720e186713f724a4682899d3dd709bcdb8a78c37c37d54cbbe3f2e19fb710 en 30.8 ms; limpio=true
+ok:   apertura del visor (1 MB) < 100 ms
+ok:   apertura del editor (lectura+decodificación) < 100 ms
+ok:   fotograma del editor al teclear: p99 < 16,7 ms
+ok:   guardado de 1 MB por el helper con WriteOk
+FALLOS: 0
