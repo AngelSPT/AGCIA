@@ -100,6 +100,11 @@ impl Filter {
         self.dirs.lock().unwrap().insert(dir.to_path_buf(), v);
         v
     }
+    /// ¿Está ignorado el directorio que contiene `path`? Barato (veredicto cacheado por directorio, sin tocar el disco):
+    /// descarta los eventos de carpetas ignoradas antes de cualquier otro trabajo.
+    pub fn parent_ignored(&self, path: &Path) -> bool {
+        path.starts_with(&self.root) && path.parent().is_some_and(|p| self.dir_ignored(p))
+    }
     /// ¿Está `path` (o alguno de sus ancestros bajo la raíz) ignorado?
     pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
         if !path.starts_with(&self.root) || path == self.root {

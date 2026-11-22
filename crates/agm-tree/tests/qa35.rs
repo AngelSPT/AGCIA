@@ -40,7 +40,6 @@ fn sees(rx: &Receiver<WatchEvent>, name: &str) -> bool {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "D1 (QA 35): en Windows el SO deniega renombrar un directorio con subdirectorios vigilados; ejecutar con --ignored para reproducir")]
 fn qa_rename_de_directorio_no_deja_dirs_sin_vigilar() {
     let d = tmp();
     let p = d.path();
@@ -79,7 +78,6 @@ fn qa_rename_de_directorio_no_deja_dirs_sin_vigilar() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "D1 (QA 35): en Windows el SO deniega renombrar un directorio con subdirectorios vigilados; ejecutar con --ignored para reproducir")]
 fn qa_rename_rapido_encadenado() {
     let d = tmp();
     let p = d.path();

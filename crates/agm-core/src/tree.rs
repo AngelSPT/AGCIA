@@ -630,6 +630,9 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
             }
             // Cualquier evento sobre un fichero de reglas cambia qué se ve (relistado completo); `modify`/`access`
             // de un fichero no cambian el árbol.
+            if e.git_only {
+                return; // `.git/HEAD|index`: solo señal para git, no cambia el árbol
+            }
             let kind = if e.rules || e.kind == "full" {
                 "full"
             } else if matches!(e.kind, "create" | "remove" | "rename") {
