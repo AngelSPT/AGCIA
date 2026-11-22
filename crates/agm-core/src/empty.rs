@@ -56,4 +56,13 @@ mod tests {
         assert_eq!(tree_state(None, true, 0), Some(TreeState::Empty));
         assert_eq!(tree_state(None, true, 3), None);
     }
+
+    /// QA 24: el error REAL de un helper que no existe (binario inexistente, EOF antes del Hello) lleva al estado
+    /// «helper no instalado», no a «carpeta ilegible».
+    #[test]
+    fn el_helper_real_ausente_lleva_a_helper_no_instalado() {
+        let e = crate::helper_client::HelperClient::spawn_isolated("/nonexistent/agm-helper-qa24", "qa24").err().expect("debe fallar");
+        let msg = e.to_string();
+        assert_eq!(tree_state(Some(&msg), false, 0), Some(TreeState::HelperMissing), "error real: {msg}");
+    }
 }
