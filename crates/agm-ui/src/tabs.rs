@@ -1154,7 +1154,12 @@ impl Render for WorkspaceView {
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
                 div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), cx)))
             }
-            None => th::text(div(), t.text.base).flex_1().w_full().flex().items_center().justify_center().text_color(c(t.fg.muted)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
+            None => {
+                // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
+                let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(w, cx));
+                let action: crate::empty_state::Action = std::rc::Rc::new(move |w, app| open(&(), w, app));
+                div().flex_1().w_full().child(crate::empty_state::render(&crate::empty_state::Empty::NoProjects, "sin-proyectos", Some(action), window, cx))
+            }
         };
         // Barra de estado (UX §5): ruta del proyecto (mono) a la izquierda y nº de sesiones a la derecha; ninguna sin pestañas.
         let status = self.ws.tabs.get(active).map(|tab| {
@@ -1206,6 +1211,23 @@ impl Render for WorkspaceView {
 }
 
 impl WorkspaceView {
+    /// Story 24: recrea el panel `id` de la pestaña activa (su sesión terminó o no se pudo abrir); la sesión tmux se
+    /// reengancha o se crea con el mismo nombre.
+    pub(crate) fn restart_pane(&mut self, id: agm_core::layout::PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        let Some(p) = self.views.get(a).and_then(|tp| tp.panes.get(&id)) else { return };
+        let pane_tab = Tab { session: p.session.clone(), cmd: panes::cmd_for(p.kind, &tab.cmd), layout: None, file: None, ..tab };
+        (self.cfg.log)(format!("panel {id}: reiniciar sesion={}", pane_tab.session));
+        let view = cx.new(|cx| TermView::new((self.cfg.make_term)(&pane_tab), self.gate.clone(), window, cx));
+        if let Some(p) = self.views[a].panes.get_mut(&id) {
+            p.view = view;
+            p.started = false;
+        }
+        self.ensure_started(cx);
+        cx.notify();
+    }
+
     /// Diálogo de confirmación (UX §5, maqueta `Componentes`): nivel 2, 400 px, radio `lg`, relleno `s5`, velo al 55 %.
     /// Cancelar (secundario) tiene el foco inicial; confirmar es secundario con borde y texto `status.error`
     /// (destruye): nunca un botón rojo relleno. Esc cancela.

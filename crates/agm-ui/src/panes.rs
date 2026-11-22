@@ -107,6 +107,12 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
             let id = *id;
             let focused = multi && tp.layout.focus() == id;
             let view = tp.panes.get(&id).map(|p| p.view.clone());
+            // Story 24: «Iniciar sesión» del estado vacío de un panel sin sesión recrea este panel.
+            if let Some(v) = &view {
+                let restart = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, w, cx));
+                let who = if tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash) { "bash" } else { "Claude" };
+                v.update(cx, |v, _| v.set_restart(who, std::rc::Rc::new(move |w, app| restart(&(), w, app))));
+            }
             let kind = tp.panes.get(&id).map(|p| p.kind);
             let t = cx.theme();
             let name = if kind == Some(PaneKind::Bash) { "bash" } else { "claude" };

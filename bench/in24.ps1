@@ -1,0 +1,90 @@
+<#
+ in24.ps1 - story 24: entrada REAL (SendInput/SetCursorPos/mouse_event) sobre una instancia de agcia con estado y socket propios.
+ Uso: in24.ps1 -Cmd <orden> -A 'arg1|arg2|...'.  Subórdenes:  start <exe> | shot <png> | key <teclas> | type <texto> | click <x> <y> | move <x> <y> | down | up | stop | find <png> <hex> | info
+ Coordenadas x,y en px LÓGICOS del área cliente (origen arriba-izquierda de la ventana de la app). Antes de CADA inyección se exige
+ que el primer plano sea la app; si no, se aborta (no se toca otra ventana). Estado: C:\Users\angel\dev\dev24-in, socket dev24t.
+ Teclas: 'ctrl+shift+w', 'esc', 'tab', 'space', 'enter', letras. Aislamiento: LOCALAPPDATA/AGM_STATE_DIR de prueba.
+#>
+param([Parameter(Mandatory)][string]$Cmd, [string[]]$A = @())
+$A = @($A | ForEach-Object { $_ -split '\|' })   # con -File los argumentos van en una sola cadena separada por |
+. "$PSScriptRoot\focus.ps1"
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Q24 {
+  [StructLayout(LayoutKind.Sequential)] public struct KI { public ushort vk; public ushort sc; public uint fl; public uint t; public IntPtr ex; }
+  [StructLayout(LayoutKind.Explicit, Size=40)] public struct IN { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KI ki; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern uint SendInput(uint n, IN[] i, int sz);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint fl, uint dx, uint dy, uint d, UIntPtr ex);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+  public static void Sc(ushort sc, bool up) { var i = new IN[1]; i[0].type = 1; i[0].ki.sc = sc; i[0].ki.fl = 8u | (up ? 2u : 0u); SendInput(1, i, Marshal.SizeOf(typeof(IN))); }
+}
+'@
+[void][Q24]::SetProcessDPIAware()
+$Dir = 'C:\Users\angel\dev\dev24-in'; $Sock = 'dev24t'; $PidFile = "$Dir\pid.txt"
+$SC = @{ ctrl=0x1D; shift=0x2A; alt=0x38; esc=0x01; tab=0x0F; space=0x39; enter=0x1C; left=0x4B; right=0x4D; up=0x48; down=0x50; '1'=2;'2'=3;'3'=4;'0'=0x0B;'-'=0x35
+  q=0x10;w=0x11;e=0x12;r=0x13;t=0x14;y=0x15;u=0x16;i=0x17;o=0x18;p=0x19;a=0x1E;s=0x1F;d=0x20;f=0x21;g=0x22;h=0x23;j=0x24;k=0x25;l=0x26;z=0x2C;x=0x2D;c=0x2E;v=0x2F;b=0x30;n=0x31;m=0x32 }
+function AppProc { $id = [int](Get-Content $PidFile); Get-Process -Id $id -ErrorAction Stop }
+function Win { $p = AppProc; [FG]::ByPid([uint32]$p.Id)[0] }
+function Guard { $h = Win; if ([FG]::GetForegroundWindow() -ne $h) { try { Set-AppForeground $h 3 } catch { throw "ABORTA: el primer plano no es la app ($($_.Exception.Message))" } }
+  if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }; $h }
+function Scale { $h = Win; [Q24]::GetDpiForWindow($h) / 96.0 }
+function ClientOrigin { $h = Win; $pt = New-Object Q24+POINT; [void][Q24]::ClientToScreen($h, [ref]$pt); $pt }
+function MoveTo([double]$x, [double]$y) { $h = Guard; $s = Scale; $o = ClientOrigin; [void][Q24]::SetCursorPos([int]($o.X + $x * $s), [int]($o.Y + $y * $s)) }
+function KeyCombo([string]$combo) {
+  $keys = $combo.ToLower().Split('+'); $codes = $keys | ForEach-Object { if (-not $SC.ContainsKey($_)) { throw "tecla desconocida $_" }; [uint16]$SC[$_] }
+  [void](Guard)
+  foreach ($c in $codes) { [Q24]::Sc($c, $false); Start-Sleep -Milliseconds 25 }
+  Start-Sleep -Milliseconds 40
+  [array]::Reverse($codes); foreach ($c in $codes) { [Q24]::Sc($c, $true); Start-Sleep -Milliseconds 25 }
+}
+function Shot([string]$out) {
+  $h = Win; $r = New-Object Q24+RECT; [void][Q24]::GetClientRect($h, [ref]$r); $o = ClientOrigin
+  $bmp = New-Object System.Drawing.Bitmap $r.r, $r.b; $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($o.X, $o.Y, 0, 0, $bmp.Size); $g.Dispose(); $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  "$out $($r.r)x$($r.b) escala=$(Scale)"
+}
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Idle24 {
+  [StructLayout(LayoutKind.Sequential)] public struct LII { public uint cb; public uint t; }
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII p);
+  [DllImport("kernel32.dll")] public static extern uint GetTickCount();
+  public static double Sec() { var l = new LII(); l.cb = 8; GetLastInputInfo(ref l); return (GetTickCount() - l.t) / 1000.0; }
+}
+'@
+switch ($Cmd) {
+  'idle' { "idle {0:N0} s; LogonUI={1}" -f [Idle24]::Sec(), [bool](Get-Process LogonUI -ErrorAction SilentlyContinue) }
+  'start' {
+    if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }
+    Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$Dir\state","$Dir\local" -Force | Out-Null
+    wsl.exe -d Ubuntu -- bash -c 'tmux -L dev24t kill-server 2>/dev/null; mkdir -p /tmp/dev24a /tmp/dev24b; printf "hola\n" > /tmp/dev24a/a.txt' | Out-Null
+    Set-Content "$Dir\state\config.toml" "cmd = `"bash`"`ncwd = `"/tmp/dev24a`"`nsocket = `"$Sock`"`n" -Encoding ASCII
+    $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'
+    # sin argumentos de CLI la app PERSISTE su estado (con --cwd/--session no lo hace): `start <exe> persist` usa solo config.toml
+    $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd','bash','--cwd','/tmp/dev24a','--socket',$Sock,'--session','dev24t-0') }
+    $p = if ($argl.Count) { Start-Process -FilePath $A[0] -ArgumentList $argl -PassThru } else { Start-Process -FilePath $A[0] -PassThru }
+    $p.Id | Set-Content $PidFile
+    $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h
+    "app pid=$($p.Id) escala=$(Scale)"
+  }
+  'shot' { [void](Guard); Shot $A[0] }
+  'key' { KeyCombo $A[0] }
+  'type' { foreach ($ch in $A[0].ToCharArray()) { $k = [string]$ch; if ($k -eq ' ') { $k = 'space' }; KeyCombo $k } }
+  'move' { MoveTo ([double]$A[0]) ([double]$A[1]) }
+  'click' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q24]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [Q24]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+  'down' { [void](Guard); [Q24]::mouse_event(2,0,0,0,[UIntPtr]::Zero) }
+  'up' { [Q24]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+  'drag' { # drag x0 y0 x1 y1 [png]: pulsa, mueve en pasos, captura A[4] a mitad, suelta
+    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 200; [Q24]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 100
+    $n = 12; foreach ($k in 1..$n) { MoveTo ([double]$A[0] + ([double]$A[2]-[double]$A[0])*$k/$n) ([double]$A[1] + ([double]$A[3]-[double]$A[1])*$k/$n); Start-Sleep -Milliseconds 40 }
+    Start-Sleep -Milliseconds 300; if ($A.Count -gt 4) { Shot $A[4] }; [Q24]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+  'stop' { try { Stop-Process -Id ([int](Get-Content $PidFile)) -Force -ErrorAction SilentlyContinue } catch {}; wsl.exe -d Ubuntu -- tmux -L $Sock kill-server 2>$null; 'parado' }
+  'info' { "pid=$((AppProc).Id) escala=$(Scale) fg_ok=$([FG]::GetForegroundWindow() -eq (Win))"; Get-Content "$Dir\local\agm\logs\agm.log" -Tail ([int]($A[0] | ForEach-Object { if ($_) { $_ } else { 15 } })) }
+}

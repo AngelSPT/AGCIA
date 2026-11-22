@@ -197,6 +197,13 @@ pub struct Elevation {
     pub level2: Shadow,
 }
 
+/// Medidas de los estados vacíos (UX §5: columna centrada de ancho máximo 360, marca de 48 px).
+#[derive(Debug, Clone, Copy)]
+pub struct EmptyState {
+    pub column: f32,
+    pub mark: f32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Motion {
     /// Hover, color de pestaña (ms).
@@ -232,4 +239,6 @@ pub struct Theme {
     pub borders: Borders,
     pub elevation: Elevation,
     pub motion: Motion,
+    /// Estados vacíos (story 24).
+    pub empty: EmptyState,
 }

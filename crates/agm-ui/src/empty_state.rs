@@ -1,0 +1,236 @@
+//! Estados vacíos (story 24, FR-22; UX §5 y maqueta `Componentes`): columna centrada, sin tarjeta, con título, una frase
+//! y una acción clara. Casos: sin proyectos, proyecto sin sesión, helper no instalado (con `scripts/install-helper.sh`) y
+//! árbol vacío o ilegible (una línea `muted`).
+//!
+//! La acción es un [`ActionButton`]: hover y foco de teclado se animan con un `Motion` propio (≤ 150 ms, 0 con «reducir
+//! animaciones»); mientras no hay animación en curso no pide ningún frame.
+use crate::motion::{self, Motion};
+use crate::theme::{self as th, ActiveTheme};
+use agm_core::empty::{TreeState, INSTALL_HELPER};
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use std::rc::Rc;
+use std::time::Instant;
+
+/// Qué estado vacío pintar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Empty {
+    /// Sin pestañas: «Abre tu primer proyecto».
+    NoProjects,
+    /// El panel no tiene sesión (terminó o no se pudo abrir). `who`: «Claude» o «bash»; `detail`: motivo, si se conoce.
+    NoSession { who: String, detail: String },
+    /// Falta el helper en WSL.
+    HelperMissing,
+    /// El árbol no tiene entradas.
+    TreeEmpty,
+    /// El árbol no se puede leer.
+    TreeUnreadable(String),
+}
+
+impl From<TreeState> for Empty {
+    fn from(s: TreeState) -> Self {
+        match s {
+            TreeState::Empty => Empty::TreeEmpty,
+            TreeState::HelperMissing => Empty::HelperMissing,
+            TreeState::Unreadable(e) => Empty::TreeUnreadable(e),
+        }
+    }
+}
+
+/// Acción principal del estado vacío (se llama al pulsar el botón o Enter/Espacio con foco).
+pub type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Acción principal: borde y texto de acento.
+    Primary,
+    /// Acción secundaria: borde `strong`.
+    Secondary,
+}
+
+/// Botón con hover y foco animados.
+pub struct ActionButton {
+    label: SharedString,
+    kind: Kind,
+    /// Si es `Some`, al pulsar copia este texto al portapapeles y el botón dice «Copiado».
+    copy: Option<SharedString>,
+    copied: bool,
+    on_click: Option<Action>,
+    hover: Motion,
+    ring: Motion,
+    focus: FocusHandle,
+}
+
+impl ActionButton {
+    fn new(label: &str, kind: Kind, copy: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let curve = cx.theme().motion.ease_out;
+        let focus = cx.focus_handle();
+        // Foco de teclado: el anillo aparece animado; con el ratón no se dibuja (el clic no es «navegar por teclado»).
+        cx.on_focus_in(&focus, window, |this, window, cx| {
+            if window.last_input_was_keyboard() {
+                this.ring.retarget(1.0, Instant::now(), cx.theme().motion.fast_ms);
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.on_focus_out(&focus, window, |this, _e, _w, cx| {
+            this.ring.retarget(0.0, Instant::now(), cx.theme().motion.fast_ms);
+            cx.notify();
+        })
+        .detach();
+        ActionButton { label: label.to_string().into(), kind, copy: copy.map(|c| c.to_string().into()), copied: false, on_click: None, hover: Motion::new(0.0, curve), ring: Motion::new(0.0, curve), focus }
+    }
+
+    fn fire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = &self.copy {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+            self.copied = true;
+            cx.notify();
+        }
+        if let Some(f) = self.on_click.clone() {
+            f(window, cx);
+        }
+    }
+
+    /// ¿Hay una animación en curso (hover o anillo de foco)? Es lo único que justifica pedir otro frame.
+    pub fn animating(&self, now: Instant) -> bool {
+        self.hover.active(now) || self.ring.active(now)
+    }
+}
+
+impl Render for ActionButton {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = Instant::now();
+        let t = cx.theme();
+        let c = th::color;
+        let (h, r) = (self.hover.value(now), self.ring.value(now));
+        if self.animating(now) {
+            motion::next_frame(window);
+        }
+        let (rest, over, border, text) = match self.kind {
+            Kind::Primary => (c(t.bg.base), c(t.bg.raised), c(t.accent.base), c(t.accent.text)),
+            Kind::Secondary => (c(t.bg.raised), c(t.bg.overlay), c(t.border.strong), c(t.fg.primary)),
+        };
+        let label = if self.copied { SharedString::from("Copiado") } else { self.label.clone() };
+        th::text(div().id(SharedString::from(format!("accion-{}", self.label))), t.text.sm)
+            .font_weight(th::weight(t.text.md.weight))
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(t.heights.button))
+            .px(px(t.space.s3))
+            .rounded(px(t.radii.md))
+            .border(px(t.borders.hairline))
+            .border_color(border)
+            .bg(motion::mix(rest, over, h))
+            .text_color(text)
+            .cursor_pointer()
+            .track_focus(&self.focus)
+            .tab_stop(true)
+            .when(r > 0.0, |d| d.shadow(vec![th::ring(c(t.focus).opacity(r), t.borders.marker)]))
+            .on_hover(cx.listener(|this, hovered: &bool, _w, cx| {
+                this.hover.retarget(if *hovered { 1.0 } else { 0.0 }, Instant::now(), cx.theme().motion.fast_ms);
+                cx.notify();
+            }))
+            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.fire(w, cx)))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| {
+                if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                    this.fire(w, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(label)
+    }
+}
+
+/// Botón con estado propio (vive mientras se pinte en frames consecutivos).
+fn button<T: 'static>(id: &str, label: &str, kind: Kind, copy: Option<&str>, on_click: Option<Action>, window: &mut Window, cx: &mut Context<T>) -> Entity<ActionButton> {
+    let b = window.use_keyed_state(SharedString::from(format!("{id}-boton")), cx, |w, cx| ActionButton::new(label, kind, copy, w, cx));
+    b.update(cx, |b, _| b.on_click = on_click);
+    b
+}
+
+/// Pinta el estado vacío `e`. `id` distingue el sitio (cada uno tiene sus botones y sus animaciones). `action` es la
+/// acción principal (abrir carpeta, iniciar sesión); los estados sin acción la ignoran.
+pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &mut Window, cx: &mut Context<T>) -> AnyElement {
+    let t = cx.theme();
+    let c = th::color;
+    match e {
+        Empty::TreeEmpty => line(t, "Carpeta vacía").into_any_element(),
+        Empty::TreeUnreadable(why) => line(t, &format!("No se puede leer la carpeta: {why}")).into_any_element(),
+        _ => {
+            let column = div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .text_center()
+                .gap(px(t.space.s3))
+                .w_full()
+                .max_w(px(t.empty.column))
+                .px(px(t.space.s3));
+            let title = |s: &str| th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(s.to_string());
+            let sentence = |s: &str| th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).child(s.to_string());
+            let body = match e {
+                Empty::NoProjects => {
+                    let go = button(id, "Abrir carpeta…", Kind::Primary, None, action, window, cx);
+                    column
+                        .child(mark(t))
+                        .child(title("Abre tu primer proyecto"))
+                        .child(sentence("Una carpeta de Windows o de WSL. Sus terminales sobreviven al cerrar la ventana."))
+                        .child(
+                            div().flex().flex_row().items_center().gap(px(t.space.s2)).child(go).child(
+                                th::text(div(), t.text.xs).font_family(crate::fonts::terminal_family()).text_color(c(t.fg.muted)).child("Ctrl+Shift+T"),
+                            ),
+                        )
+                }
+                Empty::NoSession { who, detail } => {
+                    let go = button(id, "Iniciar sesión", Kind::Primary, None, action, window, cx);
+                    let why = if detail.is_empty() { "La sesión de este panel terminó o no se pudo abrir.".to_string() } else { detail.clone() };
+                    column.child(title(&format!("Sin sesión de {who}"))).child(sentence(&why)).child(go)
+                }
+                Empty::HelperMissing => {
+                    let copy = button(id, "Copiar", Kind::Secondary, Some(INSTALL_HELPER), None, window, cx);
+                    column
+                        .child(title("Falta el helper en WSL"))
+                        .child(sentence("El árbol y el visor de WSL lo necesitan. Instálalo desde la carpeta del repositorio:"))
+                        .child(
+                            th::text(div(), t.text.sm)
+                                .font_family(crate::fonts::terminal_family())
+                                .text_color(c(t.fg.primary))
+                                .px(px(t.space.s3))
+                                .py(px(t.space.s2))
+                                .rounded(px(t.radii.md))
+                                .border(px(t.borders.hairline))
+                                .border_color(c(t.border.default))
+                                .bg(c(t.bg.raised))
+                                .child(INSTALL_HELPER),
+                        )
+                        .child(copy)
+                }
+                Empty::TreeEmpty | Empty::TreeUnreadable(_) => column,
+            };
+            div().size_full().flex().items_center().justify_center().child(body).into_any_element()
+        }
+    }
+}
+
+/// Una línea `muted` (árbol vacío o ilegible).
+fn line(t: &agm_theme::Theme, s: &str) -> Div {
+    th::text(div(), t.text.sm).px(px(t.space.s2)).py(px(t.space.s2)).text_color(th::color(t.fg.muted)).child(s.to_string())
+}
+
+/// Marca «<A>» de 48 px: los corchetes en `muted`, la A en acento (maqueta `Componentes`, sin ilustraciones).
+fn mark(t: &agm_theme::Theme) -> Div {
+    let c = th::color;
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .font_family(crate::fonts::terminal_family())
+        .font_weight(th::weight(t.text.xl.weight))
+        .text_size(px(t.empty.mark))
+        .line_height(px(t.empty.mark + t.space.s2))
+        .child(div().text_color(c(t.fg.muted)).child("<"))
+        .child(div().text_color(c(t.accent.base)).child("A"))
+        .child(div().text_color(c(t.fg.muted)).child(">"))
+}

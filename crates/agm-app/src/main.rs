@@ -266,7 +266,7 @@ fn main() {
         title: "AGCIA".into(),
         fonts: Some(font_config()),
         t_main,
-        on_stats: if stats { Some(Box::new(|n| log!("stats renders={n}"))) } else { None },
+        on_stats: if stats { Some(Box::new(|n| log!("stats renders={n} wakeups={} reducir_animaciones={}", agm_core::motion::wakeups(), agm_core::motion::reduce()))) } else { None },
         on_first_frame: Box::new(move |m| {
             let from_cp = cp_to_main + m.first_frame_ms;
             log!("primer frame: {:.1} ms desde main, {from_cp:.1} ms desde CreateProcess", m.first_frame_ms);
@@ -442,7 +442,7 @@ fn term_config(
     let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));
     let tree = Some(agm_ui::TreeConfig {
         // un único helper por distro y sesión de app (A4/S18), lanzado al abrir el primer árbol WSL
-        pool: agm_core::tree::HelperPool::wsl(),
+        pool: helper_pool(),
         root_for: Arc::new(|t: &Tab| agm_core::tree::Root::for_tab(distro(), &t.cwd, &t.origin)),
     });
     // Story 23 (S42): proceso en primer plano de cada panel, para confirmar al cerrar una pestaña con `claude` activo.
@@ -451,6 +451,17 @@ fn term_config(
         Arc::new(move |sessions: &[String]| agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}")));
     let mark_restored: Arc<dyn Fn(&[String])> = Arc::new(|s: &[String]| RESTORED.lock().unwrap().extend(s.iter().cloned()));
     agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored }
+}
+
+/// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»
+/// (el listado recibe el mismo error que sin `~/.local/bin/agm-helper`) sin tocar el helper real (story 24).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn helper_pool() -> std::sync::Arc<agm_core::tree::HelperPool> {
+    #[cfg(feature = "test-hooks")]
+    if std::env::var("AGM_TEST_HELPER_MISSING").is_ok_and(|v| v == "1") {
+        return agm_core::tree::HelperPool::with_spawner(Box::new(|_| Err(agm_core::helper_client::HelperError::NoHello)));
+    }
+    agm_core::tree::HelperPool::wsl()
 }
 
 #[cfg(not(windows))]

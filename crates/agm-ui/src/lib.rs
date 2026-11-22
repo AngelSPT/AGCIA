@@ -1,8 +1,10 @@
 //! Único crate que importa `gpui`: ventana, paneles, TermView.
 mod code_view;
+mod empty_state;
 pub mod fonts;
 mod input_gate;
 mod keys;
+pub mod motion;
 mod palette;
 mod panes;
 mod tabs;

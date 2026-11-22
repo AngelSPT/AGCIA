@@ -1,0 +1,59 @@
+//! Estados vacíos del árbol (story 24, FR-22): qué mostrar según lo que informó el listado. Lógica pura; el pintado
+//! vive en `agm-ui::empty_state`.
+
+/// Acción que se indica cuando falta el helper en WSL.
+pub const INSTALL_HELPER: &str = "scripts/install-helper.sh";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TreeState {
+    /// Listado correcto y sin entradas.
+    Empty,
+    /// El helper no está instalado (o es de otra versión): la acción es `scripts/install-helper.sh`.
+    HelperMissing,
+    /// La carpeta no se puede leer (no existe, sin permisos, el helper se cayó): mensaje del origen.
+    Unreadable(String),
+}
+
+/// ¿El error del listado indica que falta el helper? Los mensajes de `helper_client`/`tree` que remiten a
+/// `scripts/install-helper.sh` son exactamente los de «falta», «antiguo» y «protocolo distinto».
+pub fn helper_missing(error: &str) -> bool {
+    error.contains(INSTALL_HELPER)
+}
+
+/// Estado vacío del árbol, si lo hay. `error`: último error del listado; `loaded`: ya llegó el primer listado;
+/// `entries`: entradas del modelo.
+pub fn tree_state(error: Option<&str>, loaded: bool, entries: usize) -> Option<TreeState> {
+    match error {
+        Some(e) if helper_missing(e) => Some(TreeState::HelperMissing),
+        Some(e) => Some(TreeState::Unreadable(e.to_string())),
+        None if loaded && entries == 0 => Some(TreeState::Empty),
+        None => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::helper_client::HelperError;
+
+    #[test]
+    fn el_error_de_helper_ausente_se_reconoce() {
+        let e = HelperError::NoHello.to_string();
+        assert_eq!(tree_state(Some(&e), false, 0), Some(TreeState::HelperMissing));
+        let p = HelperError::ProtoMismatch { app: 1, helper: 2, helper_version: "0.0.1".into() }.to_string();
+        assert!(helper_missing(&p));
+    }
+
+    #[test]
+    fn otros_errores_son_carpeta_ilegible() {
+        let s = tree_state(Some("carpeta inexistente: /tmp/x"), false, 0);
+        assert_eq!(s, Some(TreeState::Unreadable("carpeta inexistente: /tmp/x".into())));
+    }
+
+    #[test]
+    fn vacio_solo_tras_cargar_y_sin_entradas() {
+        assert_eq!(tree_state(None, false, 0), None, "cargando no es vacío");
+        assert_eq!(tree_state(None, true, 0), Some(TreeState::Empty));
+        assert_eq!(tree_state(None, true, 3), None);
+    }
+}

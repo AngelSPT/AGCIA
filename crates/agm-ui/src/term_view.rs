@@ -218,6 +218,12 @@ pub struct TermView {
     /// vencimiento DEC 2026 para el que ya hay un temporizador de repintado
     sync_timer: Option<Instant>,
     throughput: Option<ThroughputSpec>,
+    /// Story 24: el panel no tiene sesión (el proceso terminó o la apertura falló); motivo para el estado vacío.
+    ended: Option<String>,
+    /// Acción «Iniciar sesión» del estado vacío (la pone quien aloja el panel).
+    restart: Option<crate::empty_state::Action>,
+    /// «Claude» o «bash»: de qué es la sesión (título del estado vacío).
+    who: String,
     #[cfg(feature = "test-hooks")]
     remote: Option<std::path::PathBuf>,
 }
@@ -281,9 +287,18 @@ impl TermView {
             content_logged: false,
             sync_timer: None,
             throughput: None,
+            ended: None,
+            restart: None,
+            who: "Claude".into(),
             #[cfg(feature = "test-hooks")]
             remote: None,
         }
+    }
+
+    /// Acción del estado vacío «Sin sesión»: recrear el panel (la pone `WorkspaceView`).
+    pub(crate) fn set_restart(&mut self, who: &str, f: crate::empty_state::Action) {
+        self.who = who.to_string();
+        self.restart = Some(f);
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
@@ -413,6 +428,7 @@ impl TermView {
             Msg::Opened(Err(e)) => {
                 self.log(format!("pty: error al abrir: {e}"));
                 *self.status.lock().unwrap() = format!("No se pudo abrir el terminal: {e}");
+                self.ended = Some(format!("No se pudo abrir la sesión: {e}"));
                 cx.notify();
             }
         }
@@ -426,6 +442,7 @@ impl TermView {
         while let Ok(ev) = s.events.try_recv() {
             if let Event::Exit(code) = ev {
                 *self.status.lock().unwrap() = format!("[proceso terminado con código {code}]");
+                self.ended = Some(format!("La sesión terminó (código {code})."));
             }
         }
         s.ack_wakeup();
@@ -1071,6 +1088,12 @@ fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
 
 impl Render for TermView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(why) = self.ended.clone() {
+            let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
+            let bg = crate::theme::color(agm_theme::dark().bg.base);
+            let e = crate::empty_state::Empty::NoSession { who: self.who.clone(), detail: why };
+            return div().size_full().bg(bg).child(crate::empty_state::render(&e, &id, self.restart.clone(), window, cx)).into_any_element();
+        }
         let fam = crate::fonts::terminal_family();
         if fam != self.font_family {
             // La fuente del terminal cambió (Nerd Font registrada tras el primer frame): se remide y se repinta todo.
@@ -1198,6 +1221,7 @@ impl Render for TermView {
                 )
                 .size_full(),
             )
+            .into_any_element()
     }
 }
 
