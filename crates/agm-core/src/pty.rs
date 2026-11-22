@@ -52,8 +52,21 @@ pub fn tmux_argv(socket: &str, conf: Option<&str>, session: &str, cmd: &[&str]) 
 /// encadenando `\; set-option -q @agm_cwd <ruta>`: la ruta es un argumento más, nunca pasa por un shell.
 /// `cwd` vacío: se anota `#{pane_current_path}` (carpeta por defecto de WSL).
 pub fn tmux_argv_cwd(socket: &str, conf: Option<&str>, session: &str, cwd: &str, cmd: &[&str]) -> Vec<String> {
+    tmux_argv_cwd_nonce(socket, conf, session, cwd, cmd, "")
+}
+
+/// Como [`tmux_argv_cwd`], con la marca única del lanzamiento en la línea de «proceso terminado» (QA 24 D8).
+pub fn tmux_argv_cwd_nonce(socket: &str, conf: Option<&str>, session: &str, cwd: &str, cmd: &[&str], nonce: &str) -> Vec<String> {
     use crate::wsl::tmux_arg;
     let mut v = tmux_argv(socket, conf, session, cmd);
+    // Story 24 (S47): el panel conserva su salida al morir el proceso (`remain-on-exit`) y tmux dibuja al pie una línea con el
+    // código REAL (`crate::empty::dead_format`), que la app reconoce. Por panel (no solo en `agm.conf`) para que valga también
+    // en un servidor tmux ya iniciado con la configuración anterior.
+    for (opt, val) in [("remain-on-exit", "on"), ("remain-on-exit-format", crate::empty::dead_format(nonce).as_str())] {
+        v.push(";".into());
+        v.extend(["set-option", "-q", "-p", opt].map(String::from));
+        v.push(crate::wsl::tmux_arg(val));
+    }
     v.push(";".into());
     v.extend(["set-option", "-q"].map(String::from));
     if cwd.is_empty() {
@@ -100,8 +113,9 @@ mod tests {
     fn la_ruta_va_como_argumento_propio_tras_el_separador() {
         for cwd in ["/tmp/a b", "/tmp/c$(touch x)", "/tmp/`x`", "/tmp/q\"uo", "/tmp/end;", "/tmp/d$a|b"] {
             let v = tmux_argv_cwd("s", None, "ses", cwd, &["bash", "-lc", "exec claude"]);
-            let i = v.iter().position(|a| a == ";").expect("separador");
-            assert_eq!(&v[i + 1..i + 4], ["set-option", "-q", "@agm_cwd"]);
+            let i = v.iter().position(|a| a == "@agm_cwd").expect("@agm_cwd") - 2;
+            assert_eq!(&v[i - 1..i + 3], [";", "set-option", "-q", "@agm_cwd"]);
+            assert!(v.contains(&"remain-on-exit".to_string()), "S47: remain-on-exit por panel");
             // tmux quita la barra de `\;` (ver wsl::tmux_arg): el dato original se reconstruye exacto
             let last = v.last().unwrap();
             let last = last.strip_suffix("\\;").map(|x| format!("{x};")).unwrap_or(last.clone());

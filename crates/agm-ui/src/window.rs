@@ -71,6 +71,8 @@ impl Render for Root {
                     *m
                 };
                 (sh.done)(m);
+                // Story 24: con la ventana ya visible se engancha `WM_SETTINGCHANGE` (antes de mostrarse no se ve).
+                crate::motion::watch_system_setting();
                 // El primer frame ya está presentado: la Nerd Font se registra en un hilo de fondo y, solo cuando
                 // termina (éxito o fallo => Cascadia), se crea la ConPTY: la fuente queda lista antes del primer byte.
                 let fonts_cfg = sh.fonts.lock().unwrap().take();
@@ -122,6 +124,8 @@ pub fn run(opts: UiOptions) {
         });
     }
     let title = opts.title;
+    // Story 24: «reducir animaciones» de Windows, leído antes de la primera animación.
+    crate::motion::read_system_setting();
     let saved_win = opts.term.as_ref().and_then(|t| t.ws.window);
     let term_cfg = Mutex::new(opts.term);
     gpui_platform::application().run(move |cx: &mut App| {

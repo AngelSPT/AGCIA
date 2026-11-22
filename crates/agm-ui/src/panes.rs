@@ -107,6 +107,22 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
             let id = *id;
             let focused = multi && tp.layout.focus() == id;
             let view = tp.panes.get(&id).map(|p| p.view.clone());
+            // Story 24: «Iniciar sesión» del estado vacío de un panel sin sesión recrea este panel.
+            if let Some(v) = &view {
+                let resume = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, true, w, cx));
+                let fresh = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
+                let bash = tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash);
+                // Panel de claude: «Continuar conversación» (`claude --continue`, primaria) y «Nueva conversación»; bash: una sola acción.
+                let acts = if bash {
+                    vec![crate::empty_state::BandAction::new(agm_core::empty::START, std::rc::Rc::new(move |w, app| fresh(&(), w, app)))]
+                } else {
+                    vec![
+                        crate::empty_state::BandAction::new(agm_core::empty::CONTINUE, std::rc::Rc::new(move |w, app| resume(&(), w, app))),
+                        crate::empty_state::BandAction::new(agm_core::empty::NEW_CHAT, std::rc::Rc::new(move |w, app| fresh(&(), w, app))),
+                    ]
+                };
+                v.update(cx, |v, _| v.set_actions(acts));
+            }
             let kind = tp.panes.get(&id).map(|p| p.kind);
             let t = cx.theme();
             let name = if kind == Some(PaneKind::Bash) { "bash" } else { "claude" };

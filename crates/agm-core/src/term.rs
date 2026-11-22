@@ -169,6 +169,23 @@ impl TermState {
     pub fn is_alt_screen(&self) -> bool {
         self.term.mode().contains(TermMode::ALT_SCREEN)
     }
+    /// Texto de las últimas `n` filas de la rejilla visible (tmux dibuja ahí la línea de «proceso terminado», S47). Barato:
+    /// solo `n` filas, sin asignar la pantalla entera.
+    pub fn bottom_text(&self, n: usize) -> String {
+        let g = self.term.grid();
+        let rows = g.screen_lines();
+        let mut out = String::new();
+        for l in rows.saturating_sub(n)..rows {
+            for c in 0..g.columns() {
+                let cell = &g[Point::new(Line(l as i32), Column(c))];
+                if !cell.flags.contains(alacritty_terminal::term::cell::Flags::WIDE_CHAR_SPACER) {
+                    out.push(cell.c);
+                }
+            }
+            out.push('\n');
+        }
+        out
+    }
     /// Texto de la rejilla visible (respeta el desplazamiento por el historial), una línea por fila (sin espacios finales).
     pub fn screen_text(&self) -> String {
         let g = self.term.grid();

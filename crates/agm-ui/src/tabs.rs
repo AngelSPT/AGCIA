@@ -61,6 +61,10 @@ pub struct WorkspaceConfig {
     /// Marca sesiones como «restauradas» (si ya no existen en tmux se recuperan con `--continue`, story 11): lo usa la
     /// reapertura de una pestaña cerrada con `Ctrl+Shift+K` (story 23, S43).
     pub mark_restored: Arc<dyn Fn(&[String])>,
+    /// `respawn-pane -k` de la sesión dada con el comando del panel (`true` = continuar la conversación: `--continue`).
+    /// Corre en un hilo de fondo (S47).
+    /// El último argumento es la marca única del nuevo lanzamiento (QA 24 D8).
+    pub respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync>,
 }
 
 pub struct WorkspaceView {
@@ -960,6 +964,22 @@ impl WorkspaceView {
                     p.view.update(cx, |v, cx| v.set_query(arg, cx));
                 }
             }
+            // Story 24: `key:<pulsación>` (p. ej. `key:tab`, `key:shift-tab`, `key:enter`) entra por el despacho de teclado de GPUI.
+            "key" => {
+                if let Ok(k) = Keystroke::parse(Box::leak(arg.to_string().into_boxed_str())) {
+                    // Diferido: el despacho vuelve a entrar en esta vista, que ahora está prestada.
+                    let log = self.cfg.log.clone();
+                    let name = arg.to_string();
+                    window.defer(cx, move |window, cx| {
+                        let handled = window.dispatch_keystroke(k, cx);
+                        log(format!("script: key {name} tratada={handled}"));
+                    });
+                }
+            }
+            "termfocus" => {
+                let on = self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle().is_focused(window));
+                (self.cfg.log)(format!("script: terminal con foco={on:?}"));
+            }
             "palettepick" => {
                 if let (Some(p), Ok(k)) = (self.palette.as_ref(), Keystroke::parse("enter")) {
                     p.view.update(cx, |v, cx| v.key(&KeyDownEvent { keystroke: k, is_held: false, prefer_character_input: false }, cx));
@@ -1276,7 +1296,12 @@ impl Render for WorkspaceView {
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
                 div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), cx)))
             }
-            None => th::text(div(), t.text.base).flex_1().w_full().flex().items_center().justify_center().text_color(c(t.fg.muted)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
+            None => {
+                // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
+                let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(w, cx));
+                let action: crate::empty_state::Action = std::rc::Rc::new(move |w, app| open(&(), w, app));
+                div().flex_1().w_full().child(crate::empty_state::render(&crate::empty_state::Empty::NoProjects, "sin-proyectos", Some(action), window, cx))
+            }
         };
         // Barra de estado (UX §5, maqueta `Workspace`): ruta del proyecto (mono), rama y recuentos de git, fase/feature de
         // `agf` y, a la derecha, el nº de sesiones; ninguna sin pestañas.
@@ -1382,6 +1407,44 @@ impl Render for WorkspaceView {
 }
 
 impl WorkspaceView {
+    /// Story 24: recrea el panel `id` de la pestaña activa (su sesión terminó o no se pudo abrir); la sesión tmux se
+    /// reengancha o se crea con el mismo nombre.
+    pub(crate) fn restart_pane(&mut self, id: agm_core::layout::PaneId, resume: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        let Some(p) = self.views.get(a).and_then(|tp| tp.panes.get(&id)) else { return };
+        let pane_tab = Tab { session: p.session.clone(), cmd: panes::cmd_for(p.kind, &tab.cmd), layout: None, file: None, ..tab };
+        (self.cfg.log)(format!("panel {id}: reiniciar sesion={} continuar={resume}", pane_tab.session));
+        // S47: el panel murió pero tmux lo conserva con su salida: `respawn-pane -k` relanza el proceso en el mismo panel
+        // (la vista y su rejilla siguen; la banda se oculta). El hilo de fondo evita bloquear la UI con `wsl.exe`.
+        if p.view.read(cx).dead_in_tmux() {
+            let view = p.view.clone();
+            let nonce = agm_core::empty::new_nonce();
+            let n2 = nonce.clone();
+            view.update(cx, |v, cx| v.begin_respawn(n2, cx));
+            let (f, session, cmd) = (self.cfg.respawn.clone(), pane_tab.session.clone(), pane_tab.cmd.clone());
+            cx.background_executor().spawn(async move { f(&session, &cmd, resume, &nonce) }).detach();
+            self.restore = Restore::Terminal;
+            self.focus_pending = true;
+            cx.notify();
+            return;
+        }
+        // «Continuar»: la sesión se recrea con `claude --continue` (como tras reiniciar WSL, story 11); «Nueva»: `claude` limpio.
+        if resume {
+            (self.cfg.mark_restored)(std::slice::from_ref(&pane_tab.session));
+        }
+        let view = cx.new(|cx| TermView::new((self.cfg.make_term)(&pane_tab), self.gate.clone(), window, cx));
+        if let Some(p) = self.views[a].panes.get_mut(&id) {
+            p.view = view;
+            p.started = false;
+        }
+        self.ensure_started(cx);
+        // QA 24 D4: el terminal nuevo recibe el foco.
+        self.restore = Restore::Terminal;
+        self.focus_pending = true;
+        cx.notify();
+    }
+
     /// Diálogo de confirmación (UX §5, maqueta `Componentes`): nivel 2, 400 px, radio `lg`, relleno `s5`, velo al 55 %.
     /// Cancelar (secundario) tiene el foco inicial; confirmar es secundario con borde y texto `status.error`
     /// (destruye): nunca un botón rojo relleno. Esc cancela.
@@ -1418,7 +1481,7 @@ impl WorkspaceView {
                 .items_center()
                 .h(px(t.heights.button))
                 .px(px(t.space.s3))
-                .rounded(px(t.radii.sm))
+                .rounded(px(t.radii.md))
                 .border(px(t.borders.hairline))
                 .border_color(c(border))
                 .bg(c(t.bg.raised))

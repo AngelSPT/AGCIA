@@ -298,10 +298,10 @@ impl TreeView {
 }
 
 impl Render for TreeView {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = self.root.path().rsplit(['/', '\\']).find(|c| !c.is_empty()).unwrap_or("/").to_string();
         let status = match (&self.error, self.loaded) {
-            (Some(e), _) => e.clone(),
+            (Some(_), _) => "sin acceso".to_string(),
             (None, false) => "cargando…".to_string(),
             (None, true) => format!("{} entradas", self.model.len()),
         };
@@ -376,6 +376,11 @@ impl Render for TreeView {
         .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
+        // Story 24: árbol vacío, ilegible o sin helper -> estado vacío en lugar de la lista.
+        let list: AnyElement = match agm_core::empty::tree_state(self.error.as_deref(), self.loaded, self.model.len()) {
+            Some(s) => crate::empty_state::render(&s.into(), "arbol-vacio", None, w, cx),
+            None => list.into_any_element(),
+        };
         let t = cx.theme();
         let c = th::color;
         div()

@@ -2,9 +2,11 @@
 pub mod agf;
 pub mod claude;
 pub mod gitmarks;
+pub mod empty;
 pub mod helper_client;
 pub mod layout;
 pub mod model;
+pub mod motion;
 pub mod monitor;
 pub mod panel;
 pub mod pty;
