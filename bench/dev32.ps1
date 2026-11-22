@@ -46,9 +46,11 @@ switch ($Cmd) {
     $cwd = if ($where -like 'win*') { 'C:\Users\angel\dev\dev32-win' } else { '/tmp/dev32w' }
     wsl.exe -d Ubuntu -- bash -c "tmux -L $Sock kill-server 2>/dev/null; true" | Out-Null
     $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_HELPER_BIN = '/tmp/dev32/agm-helper'
+    if ($A.Count -gt 3 -and $A[3]) { Copy-Item $A[3] "$Dir\state\state.json" }   # state.json propio (p.ej. tree_hidden)
     if ($A.Count -gt 2 -and $A[2]) { $env:AGM_TEST_SCRIPT = $A[2]; $env:AGM_TEST_STEP_MS = '600' }
     if ($where -eq 'winnogit') { $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -notmatch '\\Git\\' }) -join ';' }
-    $p = Start-Process -FilePath $A[0] -ArgumentList @('--cmd','bash','--cwd',$cwd,'--socket',$Sock,'--session','dev32t-0') -PassThru
+    if ($A.Count -gt 3 -and $A[3]) { $p = Start-Process -FilePath $A[0] -PassThru }   # con state.json propio: sin argumentos
+    else { $p = Start-Process -FilePath $A[0] -ArgumentList @('--cmd','bash','--cwd',$cwd,'--socket',$Sock,'--session','dev32t-0') -PassThru }
     $p.Id | Set-Content $PidFile
     $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h
     "app pid=$($p.Id) cwd=$cwd"

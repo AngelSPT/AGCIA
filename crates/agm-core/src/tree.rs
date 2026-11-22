@@ -1432,6 +1432,14 @@ mod tests {
     /// Story 32: editar `PROJECT-STATE.md` (copia en carpeta temporal) llega como `Event::Agf` por el `FsEvent` del árbol
     /// (sin trama nueva) en menos de 2 s, y leer un archivo ajeno no dispara nada.
     fn agf_sigue_el_archivo(root: Root, pool: Arc<HelperPool>, dir: &Path) {
+        agf_sigue_el_archivo_ign(root, pool, dir, false)
+    }
+
+    /// `ignored`: `PROJECT-STATE.md` está en `.gitignore` (QA 32 D2): el evento llega igualmente.
+    fn agf_sigue_el_archivo_ign(root: Root, pool: Arc<HelperPool>, dir: &Path, ignored: bool) {
+        if ignored {
+            fs::write(dir.join(".gitignore"), "PROJECT-STATE.md\n").unwrap();
+        }
         use crate::agf::{AgfMonitor, STATE_FILE};
         use crate::monitor::Event;
         let f = dir.join(STATE_FILE);
@@ -1473,6 +1481,21 @@ mod tests {
         let d = tmp();
         let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
         agf_sigue_el_archivo(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool, d.path());
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local")]
+    fn wsl_agf_sigue_el_archivo_ignorado() {
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        agf_sigue_el_archivo_ign(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool, d.path(), true);
+    }
+
+    #[test]
+    fn local_agf_sigue_el_archivo_ignorado() {
+        let d = tmp();
+        agf_sigue_el_archivo_ign(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path(), true);
     }
 
     #[test]

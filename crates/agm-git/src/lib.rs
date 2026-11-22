@@ -188,15 +188,34 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
         }
         return Err(GitFail::Failed(msg.lines().next().unwrap_or("git falló").chars().take(300).collect()));
     }
-    let mut info = parse_porcelain_v2(&out.stdout);
+    // Story 32 (QA 32 D3): si `root` es un subdirectorio del repo, las rutas de git son relativas a la raíz del repo;
+    // se queda solo lo de dentro de `root` y se recortan. Sin prefijo (o si rev-parse falla) = comportamiento anterior.
+    let prefix = show_prefix(root, git, timeout);
+    let mut info = parse_porcelain_v2_in(&out.stdout, &prefix);
     if out.truncated {
         info.truncated = true; // salida cortada por el tope: los contadores son parciales
     }
     Ok(info)
 }
 
+/// `git rev-parse --show-prefix`: ruta de `root` dentro del repo (`"proj/"`), vacía en la raíz o si falla.
+fn show_prefix(root: &Path, git: &str, timeout: Duration) -> String {
+    let mut cmd = Command::new(git);
+    cmd.args(["rev-parse", "--show-prefix"]).current_dir(root).env("GIT_OPTIONAL_LOCKS", "0").env("LC_ALL", "C").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE");
+    match exec(cmd, timeout, 4096) {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim_end_matches(['\r', '\n']).to_string(),
+        _ => String::new(),
+    }
+}
+
 /// Interpreta la salida de `git status --porcelain=v2 --branch -z`. Tolerante: registros desconocidos se ignoran.
 pub fn parse_porcelain_v2(out: &[u8]) -> GitInfo {
+    parse_porcelain_v2_in(out, "")
+}
+
+/// Como [`parse_porcelain_v2`] para un proyecto que vive en `prefix` (con `/` final) dentro del repo: descarta lo que
+/// queda fuera (tampoco cuenta en los contadores) y recorta el prefijo de las rutas.
+pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
     let mut info = GitInfo::default();
     let mut toks = out.split(|b| *b == 0);
     while let Some(t) = toks.next() {
@@ -232,6 +251,7 @@ pub fn parse_porcelain_v2(out: &[u8]) -> GitInfo {
             _ => continue, // `!` (ignorados) y lo desconocido
         };
         let (Some(xy), Some(path)) = (xy, path) else { continue };
+        let Some(path) = path.strip_prefix(prefix) else { continue };
         let (x, y) = (&xy[..1], &xy[1..]);
         info.total += 1;
         match t.as_bytes()[0] {
@@ -301,5 +321,43 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         assert!(matches!(status(Path::new("relativa")), Err(GitFail::BadRoot(_))));
         assert!(matches!(status(Path::new("/no/existe/agm")), Err(GitFail::BadRoot(_))));
         assert_eq!(GitFail::NoRepo.code(), "norepo");
+    }
+
+    #[test]
+    fn prefijo_filtra_y_recorta_y_los_contadores_son_del_subdirectorio() {
+        let raw = b"# branch.head main\0? proj/nuevo.txt\0? otro.txt\0\
+1 .M N... 100644 100644 100644 a b proj/src/a.rs\0\
+1 .M N... 100644 100644 100644 a b fuera.rs\0\
+1 A. N... 100644 100644 100644 a b projeto/x.rs\0";
+        let i = parse_porcelain_v2_in(raw, "proj/");
+        assert_eq!((i.untracked, i.modified, i.staged, i.total), (1, 1, 0, 2));
+        let p: Vec<&str> = i.files.iter().map(|f| f.p.as_str()).collect();
+        assert_eq!(p, ["nuevo.txt", "src/a.rs"]);
+        assert_eq!(parse_porcelain_v2_in(raw, "").total, 5);
+    }
+
+    #[test]
+    fn proyecto_en_subdirectorio_de_un_repo_real() {
+        let d = tempfile::tempdir().unwrap();
+        let g = |args: &[&str], dir: &Path| {
+            let o = Command::new("git").args(args).current_dir(dir).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d").output().unwrap();
+            assert!(o.status.success(), "{args:?}");
+        };
+        g(&["init", "-q"], d.path());
+        std::fs::create_dir_all(d.path().join("proj/src")).unwrap();
+        std::fs::write(d.path().join("proj/src/a.rs"), "1").unwrap();
+        std::fs::write(d.path().join("fuera.rs"), "1").unwrap();
+        g(&["add", "."], d.path());
+        g(&["commit", "-q", "-m", "x"], d.path());
+        std::fs::write(d.path().join("fuera.rs"), "2").unwrap();
+        std::fs::write(d.path().join("proj/src/a.rs"), "2").unwrap();
+        std::fs::write(d.path().join("proj/nuevo.txt"), "n").unwrap();
+        let i = status(&d.path().join("proj")).unwrap();
+        assert_eq!((i.modified, i.untracked, i.total), (1, 1, 2), "{i:?}");
+        let mut p: Vec<&str> = i.files.iter().map(|f| f.p.as_str()).collect();
+        p.sort();
+        assert_eq!(p, ["nuevo.txt", "src/a.rs"]);
+        // La raíz del repo sigue contando todo.
+        assert_eq!(status(d.path()).unwrap().total, 3);
     }
 }

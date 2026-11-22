@@ -290,9 +290,8 @@ impl WorkspaceView {
         self.trees.retain(|k, _| sessions.contains(&k.as_str()));
         self.viewers.retain(|k, _| sessions.contains(&k.as_str()));
         self.ensure_viewer(cx);
-        if !self.tree_visible {
-            return;
-        }
+        // QA 32 D1: la entidad del árbol (y con ella el vigilante único y los monitores de git y `agf`) existe también con
+        // el árbol oculto; solo se deja de pintar. Así la barra de estado no depende de un ajuste de interfaz.
         let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
         if self.trees.contains_key(&tab.session) {
             return;
