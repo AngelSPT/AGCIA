@@ -18,6 +18,7 @@ use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
 use crate::theme::{self as th, ActiveTheme};
 use crate::tree_view::{TreeEvent, TreeView};
+use agm_core::claude::GitState;
 use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::tree::{HelperPool, Root};
@@ -306,6 +307,7 @@ impl WorkspaceView {
                 this.focus_pending = true;
                 cx.notify();
             }
+            TreeEvent::Info => cx.notify(),
         })
         .detach();
         self.trees.insert(session, tree);
@@ -1183,7 +1185,10 @@ impl Render for WorkspaceView {
         for (i, tab) in self.ws.tabs.iter().enumerate() {
             let label = title(tab);
             let on = i == active;
-            let tip = format!("{}  ·  {}", tab.origin_or_cwd(), tab.session);
+            let mut tip = format!("{}  ·  {}", tab.origin_or_cwd(), tab.session);
+            if let Some(a) = self.trees.get(&tab.session).and_then(|t| t.read(cx).agf().cloned()) {
+                tip.push_str(&format!("  ·  {}", a.label()));
+            }
             let group: SharedString = format!("tab-{i}").into();
             let mut el = div()
                 .id(("tab", i))
@@ -1273,9 +1278,51 @@ impl Render for WorkspaceView {
             }
             None => th::text(div(), t.text.base).flex_1().w_full().flex().items_center().justify_center().text_color(c(t.fg.muted)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
         };
-        // Barra de estado (UX §5): ruta del proyecto (mono) a la izquierda y nº de sesiones a la derecha; ninguna sin pestañas.
+        // Barra de estado (UX §5, maqueta `Workspace`): ruta del proyecto (mono), rama y recuentos de git, fase/feature de
+        // `agf` y, a la derecha, el nº de sesiones; ninguna sin pestañas.
         let status = self.ws.tabs.get(active).map(|tab| {
             let n = self.views.get(active).map(|tp| tp.layout.len()).unwrap_or(1);
+            let tree = self.trees.get(&tab.session).map(|t| t.read(cx));
+            let mono = crate::fonts::terminal_family();
+            let git = tree.and_then(|tv| tv.git().map(|g| (g.clone(), tv.git_counts())));
+            let agf = tree.and_then(|tv| tv.agf().cloned());
+            let git_el = git.map(|(g, cn)| match g {
+                GitState::Repo(i) => {
+                    let mut det: Vec<String> = Vec::new();
+                    for (l, v) in [("M", cn.modified), ("A", cn.added), ("?", cn.untracked), ("!", cn.conflicted)] {
+                        if v > 0 {
+                            det.push(format!("{l} {v}"));
+                        }
+                    }
+                    if i.ahead > 0 {
+                        det.push(format!("↑{}", i.ahead));
+                    }
+                    if i.behind > 0 {
+                        det.push(format!("↓{}", i.behind));
+                    }
+                    let det = if det.is_empty() { "sin cambios".to_string() } else { det.join(" · ") };
+                    div()
+                        .id("barra-git")
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .gap(px_(t.space.s2))
+                        .child(div().font_family(mono).text_color(c(t.fg.secondary)).child(i.branch.clone()))
+                        .child(div().text_color(c(t.fg.muted)).child(det))
+                }
+                _ => div().id("barra-git").flex_none().text_color(c(t.fg.muted)).child("git n/d"),
+            });
+            let agf_el = agf.map(|a| {
+                div()
+                    .id("barra-agf")
+                    .flex()
+                    .flex_row()
+                    .flex_shrink()
+                    .min_w_0()
+                    .gap(px_(t.space.s2))
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.secondary)).child(a.label()))
+                    .when_some(a.progress(), |d, p| d.child(div().flex_none().text_color(c(t.fg.muted)).child(p)))
+            });
             th::text(div(), t.text.xs)
                 .flex_none()
                 .flex()
@@ -1289,7 +1336,18 @@ impl Render for WorkspaceView {
                 .border_t(px_(t.borders.hairline))
                 .border_color(c(t.border.subtle))
                 .text_color(c(t.fg.secondary))
-                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(crate::fonts::terminal_family()).child(tab.origin_or_cwd().to_string()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px_(t.space.s4))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(mono).child(tab.origin_or_cwd().to_string()))
+                        .when_some(git_el, |d, e| d.child(e))
+                        .when_some(agf_el, |d, e| d.child(e)),
+                )
                 .child(div().flex_none().ml(px_(t.space.s4)).child(if n == 1 { "1 sesión".to_string() } else { format!("{n} sesiones") }))
         });
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));

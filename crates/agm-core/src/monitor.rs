@@ -16,12 +16,19 @@ use std::time::{Duration, Instant};
 pub const DEBOUNCE: Duration = Duration::from_millis(500);
 /// Tope de espera si los eventos no paran (un `cargo build` continuo no deja git sin refrescar indefinidamente).
 pub const MAX_WAIT: Duration = Duration::from_secs(3);
+/// Espera antes de repetir una consulta que falló por algo pasajero (git ocupado o colgado; QA 27, obs. 5).
+pub const RETRY_AFTER: Duration = Duration::from_secs(2);
+/// Reintentos seguidos como máximo: «n/d» definitivo hasta el siguiente evento.
+pub const MAX_RETRIES: u32 = 2;
 
 /// Eventos core -> UI/modelo de esta story.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// Estado de git de `root`; solo se emite cuando cambia respecto al anterior.
     Git { root: String, state: GitState },
+    /// `PROJECT-STATE.md` de `root` (story 32): `None` = sin archivo o formato no reconocido (sin insignia). Solo se
+    /// emite cuando cambia respecto a lo anterior; un proyecto que nunca tuvo `agf` no emite nada.
+    Agf { root: String, state: Option<crate::agf::AgfState> },
     /// Resultado de `claude agents --json`; `Err` = degradación (comando ausente, helper antiguo…), sin error visible.
     Agents(Result<Vec<AgentSession>, String>),
     /// Estado del panel (story 28): instantánea incremental de `panel::SessionBook::take_changed`; la UI no interpreta hooks.
@@ -61,10 +68,28 @@ impl GitMonitor {
             if !run(&mut last) {
                 return;
             }
+            let mut retries = 0u32;
             loop {
-                match rx.recv() {
-                    Ok(Cmd::Touch) => {}
-                    _ => return,
+                // Con la última consulta fallida por algo pasajero, el reposo tiene tope: se reintenta solo (sin que
+                // llegue un evento) hasta `MAX_RETRIES` veces.
+                let wait = match &last {
+                    Some(st) if transient(st) && retries < MAX_RETRIES => Some(RETRY_AFTER),
+                    _ => None,
+                };
+                let got = match wait {
+                    Some(d) => rx.recv_timeout(d),
+                    None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                };
+                match got {
+                    Ok(Cmd::Touch) => retries = 0,
+                    Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => {
+                        retries += 1;
+                        if !run(&mut last) {
+                            return;
+                        }
+                        continue;
+                    }
                 }
                 // Debounce con cola: espera a que cesen los eventos (o `MAX_WAIT` desde el primero).
                 let (first, mut quiet) = (Instant::now(), Instant::now());
@@ -119,11 +144,20 @@ impl Drop for GitMonitor {
     }
 }
 
+/// Prefijo del texto de `Unavailable` cuando el fallo puede ser pasajero (git ocupado, colgado o helper caído):
+/// el monitor reintenta. «git no está instalado» y los fallos permanentes no lo llevan.
+const TRANSIENT: &str = "pasajero: ";
+
+fn transient(s: &GitState) -> bool {
+    matches!(s, GitState::Unavailable(m) if m.starts_with(TRANSIENT))
+}
+
 /// `norepo` = «sin git»; cualquier otro fallo = no disponible («n/d»).
 pub fn git_state(r: Result<agm_proto::GitInfo, GitFail>) -> GitState {
     match r {
         Ok(i) => GitState::Repo(i),
         Err(GitFail::NoRepo) => GitState::NoRepo,
+        Err(e @ (GitFail::Timeout | GitFail::Failed(_))) => GitState::Unavailable(format!("{TRANSIENT}{}", e.message())),
         Err(e) => GitState::Unavailable(e.message()),
     }
 }
@@ -220,5 +254,33 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let st = git_state(agm_git::status(d.path()));
         assert!(matches!(st, GitState::NoRepo | GitState::Unavailable(_)), "{st:?}");
+    }
+
+    #[test]
+    fn fallo_pasajero_se_reintenta_solo_y_git_ausente_no() {
+        assert!(transient(&git_state(Err(GitFail::Timeout))));
+        assert!(!transient(&git_state(Err(GitFail::NoGit))));
+        assert!(!transient(&GitState::NoRepo));
+        // Dos consultas fallidas seguidas y luego éxito: el monitor reintenta sin que llegue ningún evento.
+        let n = Arc::new(AtomicUsize::new(0));
+        let n2 = n.clone();
+        let (tx, rx) = channel();
+        let _m = GitMonitor::spawn_with("/r".into(), Arc::new(move || {
+            if n2.fetch_add(1, Ordering::SeqCst) < 1 { git_state(Err(GitFail::Timeout)) } else { GitState::NoRepo }
+        }), tx, Arc::new(|| {}));
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), Event::Git { state: GitState::Unavailable(_), .. }));
+        let t = Instant::now();
+        assert!(matches!(rx.recv_timeout(RETRY_AFTER + Duration::from_secs(2)).unwrap(), Event::Git { state: GitState::NoRepo, .. }));
+        assert!(t.elapsed() >= RETRY_AFTER - Duration::from_millis(100));
+        // Un fallo permanente (git ausente) no genera reintentos.
+        let m = Arc::new(AtomicUsize::new(0));
+        let m2 = m.clone();
+        let (tx, _rx) = channel();
+        let _g = GitMonitor::spawn_with("/r".into(), Arc::new(move || {
+            m2.fetch_add(1, Ordering::SeqCst);
+            git_state(Err(GitFail::NoGit))
+        }), tx, Arc::new(|| {}));
+        std::thread::sleep(RETRY_AFTER + Duration::from_millis(800));
+        assert_eq!(m.load(Ordering::SeqCst), 1);
     }
 }

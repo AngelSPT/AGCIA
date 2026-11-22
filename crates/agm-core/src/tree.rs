@@ -538,11 +538,20 @@ pub fn spawn_tree(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send
 /// Como [`spawn_tree`], y `on_fs` se llama (desde otro hilo, barato: un envío por canal) por cada evento de cambio
 /// del sistema de ficheros, también los `modify` que no cambian el árbol: es la señal del monitor de git (story 27).
 pub fn spawn_tree_with(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send + Sync>, on_fs: Option<Arc<dyn Fn() + Send + Sync>>) -> TreeHandle {
+    spawn_tree_full(root, pool, notify, on_fs, None)
+}
+
+/// Rutas de un evento del sistema de ficheros (las del `FsEvent`/`WatchEvent`; en el modo degradado de Windows,
+/// la raíz con `kind = full`). Barato y sin bloquear: la story 32 lo usa para releer `PROJECT-STATE.md` (S39).
+pub type OnPaths = Arc<dyn Fn(&[String]) + Send + Sync>;
+
+/// Como [`spawn_tree_with`] y además `on_paths` recibe las rutas de cada evento (sin tramas nuevas ni watches nuevos).
+pub fn spawn_tree_full(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send + Sync>, on_fs: Option<Arc<dyn Fn() + Send + Sync>>, on_paths: Option<OnPaths>) -> TreeHandle {
     let (out_tx, out_rx) = channel();
     let (tx, rx) = channel::<Msg>();
     let tx2 = tx.clone();
     std::thread::spawn(move || {
-        let sink = Sink { tx: out_tx, notify, on_fs };
+        let sink = Sink { tx: out_tx, notify, on_fs, on_paths };
         match root {
             Root::Local { path } => run_local(&path, tx2, rx, &sink),
             Root::Wsl { distro, path } => run_wsl(&pool, &distro, &path, tx2, rx, &sink),
@@ -555,6 +564,7 @@ struct Sink {
     tx: Sender<TreeMsg>,
     notify: Arc<dyn Fn() + Send + Sync>,
     on_fs: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_paths: Option<OnPaths>,
 }
 impl Sink {
     /// `false` si la UI ya no escucha.
@@ -627,11 +637,15 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     }
     // Vigilancia por directorio no ignorado (story 35): ver `agm_tree::watch`.
     let start_watch = |sink: &Sink| -> Option<TreeWatcher> {
-        let (tx3, on_fs) = (tx.clone(), sink.on_fs.clone());
+        let (tx3, on_fs, on_paths) = (tx.clone(), sink.on_fs.clone(), sink.on_paths.clone());
         let on_event = Arc::new(move |e: WatchEvent| {
             // Señal para git: cualquier cambio real (no `access`) fuera de lo ignorado, o en `.git/HEAD|index`.
             if let Some(f) = &on_fs {
                 f();
+            }
+            if let Some(f) = &on_paths {
+                let ps: Vec<String> = e.paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                f(&ps);
             }
             // Cualquier evento sobre un fichero de reglas cambia qué se ve (relistado completo); `modify`/`access`
             // de un fichero no cambian el árbol.
@@ -863,6 +877,9 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                 Msg::FsEvent { id, event } if id == watch_id => {
                     if let Some(f) = &sink.on_fs {
                         f();
+                    }
+                    if let Some(f) = &sink.on_paths {
+                        f(&event.paths);
                     }
                     if changes_tree(&event.kind, &event.paths) {
                         first_event.get_or_insert_with(Instant::now);
@@ -1410,5 +1427,57 @@ mod tests {
     fn local_monitor_de_git_sigue_los_cambios() {
         let d = tmp();
         monitor_sigue_cambios(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path());
+    }
+
+    /// Story 32: editar `PROJECT-STATE.md` (copia en carpeta temporal) llega como `Event::Agf` por el `FsEvent` del árbol
+    /// (sin trama nueva) en menos de 2 s, y leer un archivo ajeno no dispara nada.
+    fn agf_sigue_el_archivo(root: Root, pool: Arc<HelperPool>, dir: &Path) {
+        use crate::agf::{AgfMonitor, STATE_FILE};
+        use crate::monitor::Event;
+        let f = dir.join(STATE_FILE);
+        fs::write(&f, "**Feature activa:** a\n**Fase:** prd\n").unwrap();
+        let (tx, rx) = channel();
+        let m = AgfMonitor::spawn(&root, pool.clone(), tx, Arc::new(|| {}));
+        let h = spawn_tree_full(root, pool, Arc::new(|| {}), None, Some(m.on_paths()));
+        let phase = |secs: u64| -> Option<String> {
+            match rx.recv_timeout(Duration::from_secs(secs)) {
+                Ok(Event::Agf { state, .. }) => Some(state.and_then(|s| s.phase).unwrap_or_default()),
+                _ => None,
+            }
+        };
+        assert_eq!(phase(8).as_deref(), Some("prd"));
+        std::thread::sleep(Duration::from_millis(500)); // el vigilante ya está activo
+        let t = Instant::now();
+        fs::write(&f, "**Feature activa:** a\n**Fase:** qa\n").unwrap();
+        assert_eq!(phase(2).as_deref(), Some("qa"), "la insignia no se actualizó en 2 s");
+        println!("agf: edicion -> insignia en {} ms", t.elapsed().as_millis());
+        // Edición que no cambia el estado: nada. Otro archivo: nada.
+        fs::write(dir.join("otro.txt"), "x").unwrap();
+        assert_eq!(phase(1), None);
+        // Reescritura atómica (rename sobre el archivo), como hacen muchos editores.
+        fs::write(dir.join("tmp.agf"), "**Fase:** completado\n").unwrap();
+        let t = Instant::now();
+        fs::rename(dir.join("tmp.agf"), &f).unwrap();
+        assert_eq!(phase(2).as_deref(), Some("completado"), "rename atómico no releído");
+        println!("agf: rename atomico -> insignia en {} ms", t.elapsed().as_millis());
+        // Formato raro: la insignia desaparece sin error.
+        fs::write(&f, "# nada\n").unwrap();
+        assert_eq!(phase(2).as_deref(), Some(""));
+        drop(h);
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local")]
+    fn wsl_agf_sigue_el_archivo() {
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        agf_sigue_el_archivo(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool, d.path());
+    }
+
+    #[test]
+    fn local_agf_sigue_el_archivo() {
+        let d = tmp();
+        agf_sigue_el_archivo(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path());
     }
 }
