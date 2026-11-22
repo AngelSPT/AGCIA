@@ -4,6 +4,16 @@
 /// Acción que se indica cuando falta el helper en WSL.
 pub const INSTALL_HELPER: &str = "scripts/install-helper.sh";
 
+/// Etiquetas de la banda de «sesión terminada» (QA 24 D5): en un panel `claude` la primera (primaria, con foco) continúa la
+/// conversación (`claude --continue`) y la segunda abre `claude` limpio; en bash hay una sola.
+pub const CONTINUE: &str = "Continuar conversación";
+pub const NEW_CHAT: &str = "Nueva conversación";
+pub const START: &str = "Iniciar sesión";
+
+pub fn session_actions(bash: bool) -> Vec<&'static str> {
+    if bash { vec![START] } else { vec![CONTINUE, NEW_CHAT] }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeState {
     /// Listado correcto y sin entradas.
@@ -40,6 +50,12 @@ pub fn tree_state(error: Option<&str>, loaded: bool, entries: usize) -> Option<T
 mod tests {
     use super::*;
     use crate::helper_client::HelperError;
+
+    #[test]
+    fn la_banda_ofrece_continuar_primero_en_claude_y_una_accion_en_bash() {
+        assert_eq!(session_actions(false), vec![CONTINUE, NEW_CHAT]);
+        assert_eq!(session_actions(true), vec![START]);
+    }
 
     #[test]
     fn el_error_de_helper_ausente_se_reconoce() {

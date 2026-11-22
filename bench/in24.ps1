@@ -68,7 +68,7 @@ switch ($Cmd) {
     Set-Content "$Dir\state\config.toml" "cmd = `"bash`"`ncwd = `"/tmp/dev24a`"`nsocket = `"$Sock`"`n" -Encoding ASCII
     $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'
     # sin argumentos de CLI la app PERSISTE su estado (con --cwd/--session no lo hace): `start <exe> persist` usa solo config.toml
-    $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd','bash','--cwd','/tmp/dev24a','--socket',$Sock,'--session','dev24t-0') }
+    $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd',$(if ($env:AGM24_CMD) { $env:AGM24_CMD } else { 'bash' }),'--cwd','/tmp/dev24a','--socket',$Sock,'--session','dev24t-0') }
     $p = if ($argl.Count) { Start-Process -FilePath $A[0] -ArgumentList $argl -PassThru } else { Start-Process -FilePath $A[0] -PassThru }
     $p.Id | Set-Content $PidFile
     $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h

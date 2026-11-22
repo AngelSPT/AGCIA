@@ -19,6 +19,7 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use futures::StreamExt;
+use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -221,9 +222,7 @@ pub struct TermView {
     /// Story 24: el panel no tiene sesión (el proceso terminó o la apertura falló); motivo para el estado vacío.
     ended: Option<String>,
     /// Acción «Iniciar sesión» del estado vacío (la pone quien aloja el panel).
-    restart: Option<crate::empty_state::Action>,
-    /// «Claude» o «bash»: de qué es la sesión (título del estado vacío).
-    who: String,
+    actions: Vec<crate::empty_state::BandAction>,
     #[cfg(feature = "test-hooks")]
     remote: Option<std::path::PathBuf>,
 }
@@ -288,17 +287,15 @@ impl TermView {
             sync_timer: None,
             throughput: None,
             ended: None,
-            restart: None,
-            who: "Claude".into(),
+            actions: Vec::new(),
             #[cfg(feature = "test-hooks")]
             remote: None,
         }
     }
 
     /// Acción del estado vacío «Sin sesión»: recrear el panel (la pone `WorkspaceView`).
-    pub(crate) fn set_restart(&mut self, who: &str, f: crate::empty_state::Action) {
-        self.who = who.to_string();
-        self.restart = Some(f);
+    pub(crate) fn set_actions(&mut self, actions: Vec<crate::empty_state::BandAction>) {
+        self.actions = actions;
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
@@ -442,7 +439,10 @@ impl TermView {
         while let Ok(ev) = s.events.try_recv() {
             if let Event::Exit(code) = ev {
                 *self.status.lock().unwrap() = format!("[proceso terminado con código {code}]");
-                self.ended = Some(format!("La sesión terminó (código {code})."));
+                // El código de `Event::Exit` es el del cliente `tmux attach` (siempre 0): no es fiable y no se muestra (QA 24 D3).
+                let _ = code;
+                self.ended = Some("Sesión terminada".to_string());
+                self.status.lock().unwrap().clear();
             }
         }
         s.ack_wakeup();
@@ -1088,12 +1088,6 @@ fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
 
 impl Render for TermView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(why) = self.ended.clone() {
-            let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
-            let bg = crate::theme::color(agm_theme::dark().bg.base);
-            let e = crate::empty_state::Empty::NoSession { who: self.who.clone(), detail: why };
-            return div().size_full().bg(bg).child(crate::empty_state::render(&e, &id, self.restart.clone(), window, cx)).into_any_element();
-        }
         let fam = crate::fonts::terminal_family();
         if fam != self.font_family {
             // La fuente del terminal cambió (Nerd Font registrada tras el primer frame): se remide y se repinta todo.
@@ -1119,7 +1113,7 @@ impl Render for TermView {
         let font = self.font.clone();
         let focus_in = self.focus.clone();
         let ent = cx.entity();
-        div()
+        let term = div()
             .id("term")
             .size_full()
             .bg(rgb_h(def_bg()))
@@ -1220,7 +1214,18 @@ impl Render for TermView {
                     },
                 )
                 .size_full(),
-            )
+            );
+        // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
+        let Some(why) = self.ended.clone() else { return term.into_any_element() };
+        let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
+        let t = cx.theme();
+        let band = crate::empty_state::ended_band(&why, &id, self.actions.clone(), window, cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().relative().flex_1().min_h_0().child(term).child(div().absolute().top_0().left_0().size_full().bg(th::alpha(t.scrim))))
+            .child(band)
             .into_any_element()
     }
 }

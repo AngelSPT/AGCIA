@@ -12,13 +12,24 @@ use gpui::*;
 use std::rc::Rc;
 use std::time::Instant;
 
+/// Acción de la banda de «sesión terminada» (la primera es la primaria y lleva el foco).
+#[derive(Clone)]
+pub struct BandAction {
+    label: &'static str,
+    run: Action,
+}
+
+impl BandAction {
+    pub fn new(label: &'static str, run: Action) -> Self {
+        BandAction { label, run }
+    }
+}
+
 /// Qué estado vacío pintar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Empty {
     /// Sin pestañas: «Abre tu primer proyecto».
     NoProjects,
-    /// El panel no tiene sesión (terminó o no se pudo abrir). `who`: «Claude» o «bash»; `detail`: motivo, si se conoce.
-    NoSession { who: String, detail: String },
     /// Falta el helper en WSL.
     HelperMissing,
     /// El árbol no tiene entradas.
@@ -59,6 +70,8 @@ pub struct ActionButton {
     hover: Motion,
     ring: Motion,
     focus: FocusHandle,
+    /// Los botones de la misma banda, en orden: Tab/Shift+Tab ciclan entre ellos.
+    peers: Vec<FocusHandle>,
 }
 
 impl ActionButton {
@@ -83,7 +96,7 @@ impl ActionButton {
         if kind == Kind::Primary {
             window.focus(&focus, cx);
         }
-        ActionButton { label: label.to_string().into(), kind, copy: copy.map(|c| c.to_string().into()), copied: false, on_click: None, hover: Motion::new(0.0, curve), ring: Motion::new(0.0, curve), focus }
+        ActionButton { label: label.to_string().into(), kind, copy: copy.map(|c| c.to_string().into()), copied: false, on_click: None, hover: Motion::new(0.0, curve), ring: Motion::new(0.0, curve), focus, peers: Vec::new() }
     }
 
     fn fire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -131,7 +144,7 @@ impl Render for ActionButton {
             .text_color(text)
             .cursor_pointer()
             .track_focus(&self.focus)
-            .tab_stop(true)
+            .tab_index(0)
             .when(r > 0.0, |d| d.shadow(vec![th::ring(c(t.focus).opacity(r), t.borders.marker)]))
             .on_hover(cx.listener(|this, hovered: &bool, _w, cx| {
                 this.hover.retarget(if *hovered { 1.0 } else { 0.0 }, Instant::now(), cx.theme().motion.fast_ms);
@@ -139,9 +152,21 @@ impl Render for ActionButton {
             }))
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.fire(w, cx)))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| {
-                if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
-                    this.fire(w, cx);
-                    cx.stop_propagation();
+                match ev.keystroke.key.as_str() {
+                    "enter" | "space" => {
+                        this.fire(w, cx);
+                        cx.stop_propagation();
+                    }
+                    // GPUI no mueve el foco con Tab por sí solo: entre las acciones de la banda, a mano (Shift+Tab hacia atrás).
+                    "tab" => {
+                        let n = this.peers.len();
+                        if let Some(i) = this.peers.iter().position(|h| *h == this.focus).filter(|_| n > 1) {
+                            let next = if ev.keystroke.modifiers.shift { (i + n - 1) % n } else { (i + 1) % n };
+                            w.focus(&this.peers[next], cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                    _ => {}
                 }
             }))
             .child(label)
@@ -188,11 +213,6 @@ pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &
                             ),
                         )
                 }
-                Empty::NoSession { who, detail } => {
-                    let go = button(id, "Iniciar sesión", Kind::Primary, None, action, window, cx);
-                    let why = if detail.is_empty() { "La sesión de este panel terminó o no se pudo abrir.".to_string() } else { detail.clone() };
-                    column.child(title(&format!("Sin sesión de {who}"))).child(sentence(&why)).child(go)
-                }
                 Empty::HelperMissing => {
                     let copy = button(id, "Copiar", Kind::Secondary, Some(INSTALL_HELPER), None, window, cx);
                     column
@@ -238,4 +258,36 @@ fn mark(t: &agm_theme::Theme) -> Div {
         .child(div().text_color(c(t.fg.muted)).child("<"))
         .child(div().text_color(c(t.accent.base)).child("A"))
         .child(div().text_color(c(t.fg.muted)).child(">"))
+}
+
+/// Banda inferior de un panel sin sesión (QA 24 D3/D5): el terminal con su última salida queda arriba; aquí van el
+/// mensaje y las acciones. Sin acciones solo muestra el mensaje.
+pub fn ended_band<T: 'static>(why: &str, id: &str, actions: Vec<BandAction>, window: &mut Window, cx: &mut Context<T>) -> AnyElement {
+    let t = cx.theme();
+    let c = th::color;
+    let buttons: Vec<Entity<ActionButton>> = actions
+        .into_iter()
+        .enumerate()
+        .map(|(i, a)| button(&format!("{id}-{}", a.label), a.label, if i == 0 { Kind::Primary } else { Kind::Secondary }, None, Some(a.run), window, cx))
+        .collect();
+    let handles: Vec<FocusHandle> = buttons.iter().map(|b| b.read(cx).focus.clone()).collect();
+    for b in &buttons {
+        b.update(cx, |b, _| b.peers = handles.clone());
+    }
+    th::text(div(), t.text.sm)
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(t.space.s3))
+        .px(px(t.space.s3))
+        .py(px(t.space.s2))
+        .bg(c(t.bg.surface))
+        .border_t(px(t.borders.hairline))
+        .border_color(c(t.border.subtle))
+        .text_color(c(t.fg.secondary))
+        .child(div().min_w_0().overflow_hidden().child(why.to_string()))
+        .child(div().flex().flex_row().flex_none().gap(px(t.space.s2)).children(buttons))
+        .into_any_element()
 }

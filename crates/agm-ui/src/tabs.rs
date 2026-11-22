@@ -1229,12 +1229,16 @@ impl Render for WorkspaceView {
 impl WorkspaceView {
     /// Story 24: recrea el panel `id` de la pestaña activa (su sesión terminó o no se pudo abrir); la sesión tmux se
     /// reengancha o se crea con el mismo nombre.
-    pub(crate) fn restart_pane(&mut self, id: agm_core::layout::PaneId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn restart_pane(&mut self, id: agm_core::layout::PaneId, resume: bool, window: &mut Window, cx: &mut Context<Self>) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
         let Some(p) = self.views.get(a).and_then(|tp| tp.panes.get(&id)) else { return };
         let pane_tab = Tab { session: p.session.clone(), cmd: panes::cmd_for(p.kind, &tab.cmd), layout: None, file: None, ..tab };
-        (self.cfg.log)(format!("panel {id}: reiniciar sesion={}", pane_tab.session));
+        (self.cfg.log)(format!("panel {id}: reiniciar sesion={} continuar={resume}", pane_tab.session));
+        // «Continuar»: la sesión se recrea con `claude --continue` (como tras reiniciar WSL, story 11); «Nueva»: `claude` limpio.
+        if resume {
+            (self.cfg.mark_restored)(std::slice::from_ref(&pane_tab.session));
+        }
         let view = cx.new(|cx| TermView::new((self.cfg.make_term)(&pane_tab), self.gate.clone(), window, cx));
         if let Some(p) = self.views[a].panes.get_mut(&id) {
             p.view = view;
