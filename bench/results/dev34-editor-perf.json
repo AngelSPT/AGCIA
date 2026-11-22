@@ -1,0 +1,13 @@
+{
+  "story": 34,
+  "fecha": "2026-11-22",
+  "archivo": "big.rs, 1 MiB, 11760 lineas de ~89 caracteres, Rust, WSL (helper del worktree)",
+  "entorno": "escritorio bloqueado; QA 24 con una instancia agcia.exe abierta pero sin medir durante las rondas; CPU idle",
+  "teclas": "300 WM_CHAR por PostMessage cada 30 ms con el cursor en la linea 7000 (invalida y re-resalta desde su punto de reanudacion)",
+  "rondas": [
+    {"visor_listo_ms": 14.2, "editor_listo_ms": 8.0,  "fotograma_n": 286, "fotograma_p50_ms": 4.10, "fotograma_p99_ms": 5.37, "fotograma_max_ms": 9.83, "tecla_a_pintado_p50_ms": 8.36, "tecla_a_pintado_p99_ms": 12.42},
+    {"visor_listo_ms": 15.8, "editor_listo_ms": 14.7, "fotograma_n": 289, "fotograma_p50_ms": 4.18, "fotograma_p99_ms": 5.93, "fotograma_max_ms": 9.27, "tecla_a_pintado_p50_ms": 8.47, "tecla_a_pintado_p99_ms": 12.11},
+    {"visor_listo_ms": 11.4, "editor_listo_ms": 7.1,  "fotograma_n": 288, "fotograma_p50_ms": 4.05, "fotograma_p99_ms": 5.39, "fotograma_max_ms": 9.77, "tecla_a_pintado_p50_ms": 8.22, "tecla_a_pintado_p99_ms": 12.05}
+  ],
+  "nota": "fotograma = CPU de render() a fin del pintado del lienzo en fotogramas causados por una tecla; tecla_a_pintado incluye la espera al siguiente vsync"
+}

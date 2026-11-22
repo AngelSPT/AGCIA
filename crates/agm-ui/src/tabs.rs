@@ -11,7 +11,7 @@
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
 //! comando de la pestaña, `claude`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
-use crate::code_view::{CodeEvent, CodeView};
+use crate::code_view::{CodeEvent, CodeView, Next};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panes::{self, TabPanes};
@@ -181,8 +181,12 @@ impl WorkspaceView {
         // Al cerrar la ventana se guarda el estado (además del guardado en cada cambio).
         let me = cx.weak_entity();
         window.on_window_should_close(cx, move |_w, cx| {
-            let _ = me.update(cx, |this, _| this.save_now());
-            true
+            // Story 34: con cambios sin guardar en el editor, cerrar la ventana pide confirmación (no se cierra aún).
+            let blocked = me.update(cx, |this, cx| {
+                this.save_now();
+                this.guard_window(cx)
+            });
+            !blocked.unwrap_or(false)
         });
         // Mover/redimensionar la ventana: guardado con retardo.
         cx.observe_window_bounds(window, |this, window, cx| {
@@ -313,11 +317,20 @@ impl WorkspaceView {
         let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
         let Some(root) = (tc.root_for)(tab) else { return };
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
-        let v = cx.new(|cx| CodeView::new(full, root, pool, log, cx));
+        let gate = self.gate.clone();
+        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, cx));
         cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
             CodeEvent::ReturnFocus => {
                 this.focus_pending = true;
+                cx.notify();
+            }
+            CodeEvent::Proceed(next) => this.proceed_editor(next.clone(), cx),
+            CodeEvent::DialogChanged => {
+                // D1 (QA 34): al cerrar el diálogo el foco vuelve al editor/visor, nunca al terminal (lo tecleado iría a la shell)
+                this.restore = Restore::Viewer;
+                this.focus_pending = true;
+                this.focus_now(Restore::Viewer, cx); // D5 (QA 34): además del foco pendiente del render, se pide ya (teclado real)
                 cx.notify();
             }
         })
@@ -325,10 +338,63 @@ impl WorkspaceView {
         self.viewers.insert(session, v);
     }
 
+    /// Story 34: ¿el visor de `session` tiene cambios sin guardar? Si los tiene, abre su diálogo «¿Guardar?» (activando
+    /// su pestaña) y devuelve `true`: quien llama NO continúa; al resolverse, el visor emite `Proceed(next)`.
+    fn guard_viewer(&mut self, session: &str, next: Next, cx: &mut Context<Self>) -> bool {
+        let Some(v) = self.viewers.get(session).cloned() else { return false };
+        let blocked = v.update(cx, |v, cx| v.guard(next, cx));
+        if blocked {
+            if let Some(i) = self.ws.tabs.iter().position(|t| t.session == session) {
+                if i != self.ws.active {
+                    self.activate(i, cx);
+                }
+            }
+        }
+        blocked
+    }
+
+    /// Cerrar la ventana con cambios sin guardar en algún editor: `true` = bloqueado (hay diálogo abierto).
+    fn guard_window(&mut self, cx: &mut Context<Self>) -> bool {
+        let dirty = self.ws.tabs.iter().find(|t| self.viewers.get(&t.session).is_some_and(|v| v.read(cx).is_dirty() || v.read(cx).has_dialog())).map(|t| t.session.clone());
+        match dirty {
+            Some(s) => self.guard_viewer(&s, Next::CloseWindow, cx),
+            None => false,
+        }
+    }
+
+    /// El editor ya no tiene cambios pendientes: continúa lo que los motivó.
+    fn proceed_editor(&mut self, next: Next, cx: &mut Context<Self>) {
+        match next {
+            Next::Open(p) => self.open_file(p, cx),
+            Next::CloseTab(s) => {
+                if let Some(i) = self.ws.tabs.iter().position(|t| t.session == s) {
+                    self.request_close(i, cx);
+                }
+            }
+            Next::DetachTab(s) => {
+                if let Some(i) = self.ws.tabs.iter().position(|t| t.session == s) {
+                    self.detach_at(i, cx);
+                }
+            }
+            Next::CloseWindow => {
+                if let Some(h) = cx.windows().into_iter().next() {
+                    cx.defer(move |cx| {
+                        let _ = h.update(cx, |_, w, _| w.remove_window());
+                    });
+                }
+            }
+            Next::Close | Next::ExitEdit => {}
+        }
+    }
+
     /// Abre `full` en el visor de la pestaña activa y lo persiste (FR-9).
     fn open_file(&mut self, full: String, cx: &mut Context<Self>) {
         let a = self.ws.active;
         if self.ws.tabs.get(a).is_none() {
+            return;
+        }
+        let session = self.ws.tabs[a].session.clone();
+        if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
             return;
         }
         self.ws.tabs[a].file = Some(full.clone());
@@ -395,6 +461,7 @@ impl WorkspaceView {
             this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
             this.restore = this.prev_focus;
             this.focus_pending = true;
+            this.focus_now(this.prev_focus, cx); // O5 (QA 34): devuelve el foco a quien lo tenía antes de abrir la paleta
             if let (PaletteEvent::Pick(rel), Some(s)) = (ev, session) {
                 if let Some(tree) = this.trees.get(&s).cloned() {
                     tree.update(cx, |t, cx| t.open_path(rel, cx));
@@ -406,6 +473,28 @@ impl WorkspaceView {
         self.palette = Some(PaletteSlot { view, session, _guard, _sub });
         self.focus_pending = true;
         cx.notify();
+    }
+
+    /// Pide el foco de teclado para el árbol o el visor de la pestaña activa en cuanto acaben los efectos pendientes
+    /// (con entrada real, el `focus()` hecho solo durante el render no dejaba el teclado en el visor). El terminal sigue
+    /// el camino de `focus_pending`.
+    fn focus_now(&mut self, who: Restore, cx: &mut Context<Self>) {
+        let Some(s) = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()) else { return };
+        let h = match who {
+            Restore::Tree => self.trees.get(&s).map(|v| v.read(cx).focus_handle()),
+            Restore::Viewer => self.viewers.get(&s).map(|v| v.read(cx).focus_handle()),
+            Restore::Terminal => None,
+        };
+        let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else { return };
+        cx.spawn(async move |_this, cx| {
+            // varios intentos: algo desenfoca la ventana justo tras mostrarse/ocultarse el diálogo
+            for ms in [10u64, 60, 200] {
+                cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+                let h = h.clone();
+                let _ = cx.update(|cx| w.update(cx, |_, window, cx| h.focus(window, cx)));
+            }
+        })
+        .detach();
     }
 
     /// Cierra la paleta por un clic fuera de su caja (D1): el clic sigue su curso y el foco lo decide él.
@@ -513,15 +602,18 @@ impl WorkspaceView {
     /// del shell (p. ej. `claude`) abre el diálogo de confirmación; si todos están en el shell, cierra sin preguntar. La
     /// consulta a tmux (`wsl.exe`) corre en un hilo de fondo. Con «No volver a preguntar» activado cierra directamente.
     fn request_close(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(t) = self.ws.tabs.get(i) else { return };
+        let Some(session) = self.ws.tabs.get(i).map(|t| t.session.clone()) else { return };
         if self.confirm.is_some() || self.checking {
+            return;
+        }
+        if self.guard_viewer(&session, Next::CloseTab(session.clone()), cx) {
             return;
         }
         if self.ws.skip_close_confirm {
             self.close_at(i, cx);
             return;
         }
-        let key = t.session.clone();
+        let key = session.clone();
         let mut sessions = self.views.get(i).map(|tp| tp.sessions()).unwrap_or_default();
         if !sessions.contains(&key) {
             sessions.push(key.clone());
@@ -887,6 +979,19 @@ impl WorkspaceView {
                 (self.cfg.log)(format!("gate: bloqueado={} paleta={} consulta={:?} receptor={}", self.gate.blocked(), self.palette.is_some(), q.unwrap_or_default(), self.gate.has_sink()))
             }
             "closefile" => self.close_file(cx),
+            // Story 34: pasos del editor (ver `CodeView::test_step`) sobre el visor de la pestaña activa.
+            "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave" | "edlg" | "edlgkey" | "estate" | "elat" => {
+                if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
+                    if op == "edit" {
+                        v.read(cx).focus_handle().focus(window, cx); // como un clic en «Editar»: el visor recibe el teclado
+                    }
+                    if op == "estate" {
+                        let f = v.read(cx).focus_handle().is_focused(window);
+                        (self.cfg.log)(format!("editor-foco: visor_enfocado={f}"));
+                    }
+                    v.update(cx, |v, cx| v.test_step(op, arg, cx));
+                }
+            }
             "expand" | "treeopen" => {
                 let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
                 t.update(cx, |t, cx| if op == "expand" { t.toggle(arg, cx) } else { t.open(arg, cx) });
@@ -907,6 +1012,14 @@ impl WorkspaceView {
             self.confirm_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx);
             cx.stop_propagation();
             return;
+        }
+        // Story 34: diálogo del editor abierto (conflicto, salir sin guardar...): recibe todas las teclas.
+        if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
+            if v.read(cx).has_dialog() {
+                v.update(cx, |v, cx| v.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx));
+                cx.stop_propagation();
+                return;
+            }
         }
         if let Some(p) = &self.palette {
             // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
@@ -980,7 +1093,10 @@ impl WorkspaceView {
                 true
             }
             ("k", true) if n > 0 => {
-                self.detach_at(a, cx);
+                let session = self.ws.tabs[a].session.clone();
+                if !self.guard_viewer(&session, Next::DetachTab(session.clone()), cx) {
+                    self.detach_at(a, cx);
+                }
                 true
             }
             ("left", true) if n > 1 => {
@@ -1024,7 +1140,8 @@ impl Render for WorkspaceView {
                     }
                     Restore::Viewer => {
                         if let Some(v) = self.viewers.get(s) {
-                            v.read(cx).focus_handle().focus(window, cx);
+                            let fh = v.read(cx).focus_handle();
+                            fh.focus(window, cx);
                             done = true;
                         }
                     }
@@ -1176,6 +1293,7 @@ impl Render for WorkspaceView {
                 .child(div().flex_none().ml(px_(t.space.s4)).child(if n == 1 { "1 sesión".to_string() } else { format!("{n} sesiones") }))
         });
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
+        let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
         div()
             .size_full()
             .relative()
@@ -1202,6 +1320,7 @@ impl Render for WorkspaceView {
             .when_some(status, |d, s| d.child(s))
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| d.child(v))
             .when_some(dialog, |d, v| d.child(v))
+            .when_some(editor_dialog, |d, v| d.child(v))
     }
 }
 

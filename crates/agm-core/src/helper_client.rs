@@ -177,7 +177,27 @@ impl HelperClient<std::process::ChildStdin> {
             args.extend(["-d", d]);
         }
         // `--exec`: sin shell intermedio; la cadena es fija (sin datos de usuario)
-        args.extend(["--exec", "bash", "-c", WSL_HELPER_CMD]);
+        // Verificación (story 34): `AGM_HELPER_BIN=/ruta/agm-helper` (ruta absoluta de WSL) lanza OTRO helper (p. ej. el
+        // compilado del worktree) AISLADO: `XDG_RUNTIME_DIR` temporal y `AGM_NO_CLAUDE_VERSION=1`, de modo que nunca toca
+        // el `hook.sock` real ni el helper instalado del usuario.
+        // Solo con `test-hooks` (D4, QA 34): el binario de producción ignora la variable. Una ruta inválida se anota y se
+        // IGNORA (cae al helper instalado: se avisa por stderr/log). El directorio temporal se borra al terminar (`trap`).
+        #[cfg(feature = "test-hooks")]
+        let alt = std::env::var("AGM_HELPER_BIN").ok().and_then(|p| {
+            if p.starts_with('/') && p.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)) {
+                Some(p)
+            } else {
+                eprintln!("AGM_HELPER_BIN descartada (ruta no válida): {p:?}; se usa el helper instalado");
+                None
+            }
+        });
+        #[cfg(not(feature = "test-hooks"))]
+        let alt: Option<String> = None;
+        let cmd = match &alt {
+            Some(p) => format!("d=$(mktemp -d /tmp/agm-iso-XXXXXX); trap 'rm -rf \"$d\"' EXIT; XDG_RUNTIME_DIR=$d AGM_NO_CLAUDE_VERSION=1 {p} --stdio"),
+            None => WSL_HELPER_CMD.to_string(),
+        };
+        args.extend(["--exec", "bash", "-c", &cmd]);
         Self::spawn_with("wsl.exe", &args, app)
     }
     /// Lanza `<bin> --stdio` AISLADO: `XDG_RUNTIME_DIR` propio (carpeta temporal) y `AGM_NO_CLAUDE_VERSION=1`, de modo que

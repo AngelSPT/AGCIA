@@ -11,7 +11,7 @@
 //! compara con `base_sha256` (cambió => [`SaveError::Conflict`], no se escribe nada). El documento NUNCA se marca limpio
 //! hasta recibir `WriteOk` (y solo si ese `WriteOk` describe exactamente los bytes enviados).
 use crate::tree::{HelperPool, Root, WriteFail};
-use agm_proto::WriteOk;
+pub use agm_proto::WriteOk;
 use encoding_rs::WINDOWS_1252;
 use ropey::Rope;
 use sha2::{Digest, Sha256};
@@ -171,7 +171,20 @@ pub struct Document {
     pub read_only: Option<ReadOnly>,
     pub warnings: Vec<Warning>,
     revision: u64,
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
 }
+
+/// Una edición deshacible: en `at` había `removed` y ahora hay `inserted` (posiciones en caracteres).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Edit {
+    at: usize,
+    removed: String,
+    inserted: String,
+}
+
+/// Tope de la pila de deshacer (por número de ediciones agrupadas).
+const UNDO_MAX: usize = 5000;
 
 fn sha_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
@@ -210,7 +223,9 @@ fn normalize_eols(s: &str) -> (String, usize, usize, usize) {
 impl Document {
     /// Documento vacío para un fichero nuevo (UTF-8, LF, con salto final al guardar si tiene texto).
     pub fn new_file() -> Self {
-        Document { buffer: Rope::new(), encoding: Encoding::Utf8, eol: Eol::Lf, final_newline: false, base_sha256: None, dirty: false, mixed_eol: false, read_only: None, warnings: vec![], revision: 0 }
+        // O7 (QA 33): un fichero nuevo termina con salto de línea (convención POSIX); un documento nuevo VACÍO sigue
+        // guardándose como 0 bytes (ver `to_bytes`). Un fichero existente conserva el suyo (se detecta al abrirlo).
+        Document { buffer: Rope::new(), encoding: Encoding::Utf8, eol: Eol::Lf, final_newline: true, base_sha256: None, dirty: false, mixed_eol: false, read_only: None, warnings: vec![], revision: 0, undo: vec![], redo: vec![] }
     }
 
     /// Interpreta bytes leídos del disco. `truncated` = la lectura no abarca todo el fichero; `total` = tamaño real.
@@ -335,17 +350,122 @@ impl Document {
         let n = self.buffer.len_chars();
         let (s, e) = (range.start.min(n), range.end.min(n));
         let (text, ..) = normalize_eols(text);
+        let removed = if s < e { self.buffer.slice(s..e).to_string() } else { String::new() };
+        self.apply(s, e, &text);
+        if s < e || !text.is_empty() {
+            self.record(Edit { at: s, removed, inserted: text });
+        }
+        Ok(())
+    }
+
+    /// Aplica el cambio al `Rope` (sin historia) y marca el documento como modificado.
+    fn apply(&mut self, s: usize, e: usize, text: &str) {
         if s < e {
             self.buffer.remove(s..e);
         }
         if !text.is_empty() {
-            self.buffer.insert(s, &text);
+            self.buffer.insert(s, text);
         }
         if s < e || !text.is_empty() {
             self.touched();
         }
-        Ok(())
     }
+
+    /// Anota una edición agrupando las que se encadenan: teclear seguido (sin pasar por un salto de línea) y borrar con
+    /// retroceso/suprimir seguidos forman un solo paso de deshacer.
+    fn record(&mut self, ed: Edit) {
+        self.redo.clear();
+        if let Some(last) = self.undo.last_mut() {
+            let typing = last.removed.is_empty() && ed.removed.is_empty() && !last.inserted.ends_with('\n') && !ed.inserted.contains('\n') && ed.at == last.at + last.inserted.chars().count();
+            let back = last.inserted.is_empty() && ed.inserted.is_empty() && !ed.removed.contains('\n') && !last.removed.contains('\n') && ed.at + ed.removed.chars().count() == last.at;
+            let fwd = last.inserted.is_empty() && ed.inserted.is_empty() && !ed.removed.contains('\n') && !last.removed.contains('\n') && ed.at == last.at;
+            if typing {
+                last.inserted.push_str(&ed.inserted);
+                return;
+            } else if back {
+                last.removed.insert_str(0, &ed.removed);
+                last.at = ed.at;
+                return;
+            } else if fwd {
+                last.removed.push_str(&ed.removed);
+                return;
+            }
+        }
+        self.undo.push(ed);
+        if self.undo.len() > UNDO_MAX {
+            self.undo.remove(0);
+        }
+    }
+
+    /// Deshace la última edición. Devuelve `(inicio de lo cambiado, posición del cursor)` en caracteres. El documento sigue SUCIO
+    /// aunque el texto vuelva al guardado: solo un `WriteOk` válido limpia (R11).
+    pub fn undo(&mut self) -> Option<(usize, usize)> {
+        if self.read_only.is_some() {
+            return None;
+        }
+        let ed = self.undo.pop()?;
+        let end = ed.at + ed.inserted.chars().count();
+        self.apply(ed.at, end, &ed.removed);
+        let (at, cur) = (ed.at, ed.at + ed.removed.chars().count());
+        self.redo.push(ed);
+        Some((at, cur))
+    }
+
+    /// Rehace la última edición deshecha; devuelve `(inicio de lo cambiado, posición del cursor)`.
+    pub fn redo(&mut self) -> Option<(usize, usize)> {
+        if self.read_only.is_some() {
+            return None;
+        }
+        let ed = self.redo.pop()?;
+        let end = ed.at + ed.removed.chars().count();
+        self.apply(ed.at, end, &ed.inserted);
+        let (at, cur) = (ed.at, ed.at + ed.inserted.chars().count());
+        self.undo.push(ed);
+        Some((at, cur))
+    }
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Carácter en la posición `i` (en caracteres).
+    pub fn char_at(&self, i: usize) -> Option<char> {
+        (i < self.buffer.len_chars()).then(|| self.buffer.char(i))
+    }
+    /// Texto del rango (en caracteres).
+    pub fn slice(&self, r: Range<usize>) -> String {
+        let n = self.buffer.len_chars();
+        self.buffer.slice(r.start.min(n)..r.end.min(n)).to_string()
+    }
+    pub fn line_to_char(&self, line: usize) -> usize {
+        self.buffer.line_to_char(line.min(self.buffer.len_lines().saturating_sub(1)))
+    }
+    pub fn char_to_line(&self, ch: usize) -> usize {
+        self.buffer.char_to_line(ch.min(self.buffer.len_chars()))
+    }
+    /// Longitud en caracteres de la línea `i` (sin su salto).
+    pub fn line_len(&self, i: usize) -> usize {
+        if i >= self.buffer.len_lines() {
+            return 0;
+        }
+        let l = self.buffer.line(i);
+        let n = l.len_chars();
+        if n > 0 && l.char(n - 1) == '\n' { n - 1 } else { n }
+    }
+    pub fn char_to_utf16(&self, ch: usize) -> usize {
+        self.buffer.char_to_utf16_cu(ch.min(self.buffer.len_chars()))
+    }
+    pub fn utf16_to_char(&self, u: usize) -> usize {
+        self.buffer.utf16_cu_to_char(u.min(self.buffer.len_utf16_cu()))
+    }
+    pub fn len_utf16(&self) -> usize {
+        self.buffer.len_utf16_cu()
+    }
+}
+
+impl Document {
     pub fn insert(&mut self, at: usize, text: &str) -> Result<(), SaveError> {
         self.replace(at..at, text)
     }
@@ -401,7 +521,8 @@ impl Document {
                 }
             }
         }
-        if self.final_newline {
+        // `final_newline` por defecto de un fichero nuevo (O7) no convierte «nada» en un fichero de 1 byte.
+        if self.final_newline && !(self.base_sha256.is_none() && self.buffer.len_chars() == 0) {
             text.push_str(eol);
         }
         Ok(match self.encoding {
@@ -445,13 +566,36 @@ impl Document {
     /// Guarda en `full` (ruta en el sistema de `root`). Bloqueante: hilo de fondo. Solo `Ok` deja el documento limpio.
     pub fn save(&mut self, root: &Root, full: &str, pool: &HelperPool, opts: SaveOpts) -> Result<(), SaveError> {
         let p = self.prepare_save(opts)?;
-        let expect = if opts.overwrite { disk_sha(root, full, pool)? } else { self.base_sha256.clone() };
-        let create = expect.is_none();
-        let ok = match root {
-            Root::Wsl { distro, .. } => pool.write_file(distro, full, expect.as_deref(), create, &p.bytes)?,
-            Root::Local { .. } => save_local(Path::new(full), &p.bytes, expect.as_deref(), create)?,
-        };
+        let ok = commit(root, full, pool, &p, self.base_sha256.as_deref(), opts.overwrite)?;
         self.mark_saved(&p, &ok)
+    }
+
+    /// Hash que el documento cree que hay en disco (para escribir en un hilo de fondo con [`commit`]).
+    pub fn base(&self) -> Option<String> {
+        self.base_sha256.clone()
+    }
+}
+
+/// Escribe los bytes ya preparados (sin tocar el documento): para hilos de fondo. `base` = hash esperado en disco;
+/// `overwrite` = usar el hash ACTUAL del disco (el usuario eligió sobrescribir). El llamador aplica el resultado con
+/// [`Document::mark_saved`] en el hilo del documento.
+pub fn commit(root: &Root, full: &str, pool: &HelperPool, p: &Prepared, base: Option<&str>, overwrite: bool) -> Result<WriteOk, SaveError> {
+    let expect = if overwrite { disk_sha(root, full, pool)? } else { base.map(str::to_string) };
+    let create = expect.is_none();
+    let r = match root {
+        Root::Wsl { distro, .. } => pool.write_file(distro, full, expect.as_deref(), create, &p.bytes).map_err(SaveError::from),
+        Root::Local { .. } => save_local(Path::new(full), &p.bytes, expect.as_deref(), create),
+    };
+    match r {
+        Ok(ok) => Ok(ok),
+        // O8 (QA 33): tras un timeout/caída del helper a mitad de guardado el fichero pudo escribirse igualmente; el
+        // siguiente guardado vería «cambió en disco». Si el disco ya contiene EXACTAMENTE los bytes que íbamos a
+        // escribir, ese guardado anterior terminó bien: se acepta con el hash real leído (no se inventa un WriteOk).
+        Err(SaveError::Conflict(m)) => match disk_sha(root, full, pool) {
+            Ok(Some(h)) if h == sha_hex(&p.bytes) => Ok(WriteOk { size: p.bytes.len() as u64, sha256: h }),
+            _ => Err(SaveError::Conflict(m)),
+        },
+        Err(e) => Err(e),
     }
 }
 
@@ -459,7 +603,14 @@ impl Document {
 fn disk_sha(root: &Root, full: &str, pool: &HelperPool) -> Result<Option<String>, SaveError> {
     const CAP: u64 = 16 * 1024 * 1024;
     let r = match root {
-        Root::Wsl { distro, .. } => pool.read_file(distro, full, CAP),
+        Root::Wsl { distro, .. } => match pool.read_file_code(distro, full, CAP) {
+            // O5 (QA 33): «no existe» se reconoce por el `code` del helper, no por el texto del error
+            Err((Some(c), _)) if c == agm_proto::CODE_NOENT => return Ok(None),
+            // D3 (QA 34): un helper anterior no envía `code`; respaldo por el texto del error (ENOENT)
+            Err((None, m)) if m.contains("No such file") || m.contains("os error 2") => return Ok(None),
+            Err((_, m)) => Err(m),
+            Ok(v) => Ok(v),
+        },
         Root::Local { .. } => match std::fs::symlink_metadata(full) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             _ => read_local(Path::new(full), CAP),
@@ -468,8 +619,6 @@ fn disk_sha(root: &Root, full: &str, pool: &HelperPool) -> Result<Option<String>
     match r {
         Ok((data, false, _)) => Ok(Some(sha_hex(&data))),
         Ok(_) => Err(SaveError::Io("el fichero en disco es demasiado grande para sobrescribirlo".into())),
-        // WSL: el helper responde error si no existe; se distingue por el mensaje (ENOENT)
-        Err(m) if m.contains("No such file") || m.contains("os error 2") => Ok(None),
         Err(m) => Err(SaveError::Io(m)),
     }
 }
@@ -582,7 +731,26 @@ fn create_local(path: &Path, data: &[u8], before_replace: &dyn Fn() -> io::Resul
 
 fn finish_local(r: Result<(), SaveError>, tmp_path: &Path, data: &[u8]) -> Result<WriteOk, SaveError> {
     let _ = std::fs::remove_file(tmp_path); // tras el reemplazo ya no existe; si falló, no debe quedar
+    if r.is_ok() {
+        sweep_orphans(tmp_path);
+    }
     r.map(|()| WriteOk { size: data.len() as u64, sha256: sha_hex(data) })
+}
+
+/// O6 (QA 33): barre los temporales `.<nombre>.agm-<pid>-<n>.tmp` del MISMO nombre que dejó una caída real (el
+/// temporal vive hasta el reemplazo). Sin comprobar procesos (Windows): solo los de más de 1 h, que ningún guardado
+/// en vuelo puede ser.
+fn sweep_orphans(keep: &Path) {
+    let (Some(dir), Some(name)) = (keep.parent(), keep.file_name().map(|n| n.to_string_lossy().into_owned())) else { return };
+    let Some(i) = name.rfind(".agm-") else { return };
+    let prefix = &name[..i + 5];
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n != name && n.starts_with(prefix) && n.ends_with(".tmp") && e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() >= 3600) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Temporal `.<nombre>.agm-<pid>-<n>.tmp` junto al destino (mismo directorio => mismo volumen), con `create_new`.

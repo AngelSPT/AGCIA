@@ -208,6 +208,136 @@ impl Highlighter {
     }
 }
 
+/// Cada cuántas líneas se guarda un punto de reanudación del análisis (story 34, architecture §8.3).
+pub const CHECKPOINT_EVERY: usize = 64;
+
+/// Resaltador INCREMENTAL para el editor (story 34): guarda un punto de reanudación (`ParseState` + `HighlightState`)
+/// cada [`CHECKPOINT_EVERY`] líneas. Tras una edición en la línea `L` solo se invalida desde el punto anterior a `L`;
+/// el resto se recalcula bajo demanda (hasta donde se mira) y con presupuesto de tiempo por llamada.
+pub struct IncHighlighter {
+    syntax: Option<&'static SyntaxReference>,
+    hl: syntect::highlighting::Highlighter<'static>,
+    /// Nombre del lenguaje (`Rust`, `Texto`...).
+    pub language: String,
+    spans: Vec<Vec<Span>>,
+    /// `ck[k]` = estado al empezar la línea `k * CHECKPOINT_EVERY`.
+    ck: Vec<(syntect::parsing::ParseState, syntect::highlighting::HighlightState)>,
+    /// Estado al empezar la línea `spans.len()`.
+    cur: Option<(syntect::parsing::ParseState, syntect::highlighting::HighlightState)>,
+}
+
+impl IncHighlighter {
+    /// Mismo criterio de lenguaje que [`Highlighter::new`].
+    pub fn new(path: &str, first_line: &str) -> Self {
+        let a = assets();
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("");
+        let syntax = a
+            .ss
+            .find_syntax_by_extension(ext)
+            .or_else(|| a.ss.find_syntax_by_extension(name))
+            .or_else(|| a.ss.find_syntax_by_first_line(first_line))
+            .filter(|s| s.name != "Plain Text");
+        let hl = syntect::highlighting::Highlighter::new(&a.theme);
+        let language = syntax.map_or_else(|| "Texto".to_string(), |s| s.name.clone());
+        let mut h = IncHighlighter { syntax, hl, language, spans: Vec::new(), ck: Vec::new(), cur: None };
+        h.reset();
+        h
+    }
+
+    fn fresh(&self) -> Option<(syntect::parsing::ParseState, syntect::highlighting::HighlightState)> {
+        self.syntax.map(|s| (syntect::parsing::ParseState::new(s), syntect::highlighting::HighlightState::new(&self.hl, syntect::parsing::ScopeStack::new())))
+    }
+
+    fn reset(&mut self) {
+        self.spans.clear();
+        self.ck.clear();
+        self.cur = self.fresh();
+        if let Some(c) = self.cur.clone() {
+            self.ck.push(c);
+        }
+    }
+
+    /// Líneas `0..valid()` tienen resaltado calculado. Un texto plano no tiene nada que calcular.
+    pub fn valid(&self) -> usize {
+        self.spans.len()
+    }
+
+    /// `true` si el lenguaje no tiene sintaxis (nada que resaltar).
+    pub fn is_plain(&self) -> bool {
+        self.syntax.is_none()
+    }
+
+    /// Spans de la línea `i` si ya están calculados.
+    pub fn spans(&self, i: usize) -> Option<&Vec<Span>> {
+        self.spans.get(i)
+    }
+
+    /// Una edición tocó la línea `line` (o insertó/borró líneas a partir de ella): se descarta desde el punto de
+    /// reanudación que la precede; lo anterior sigue siendo válido.
+    pub fn invalidate_from(&mut self, line: usize) {
+        if self.syntax.is_none() || line >= self.spans.len() {
+            return; // nada calculado a partir de ahí
+        }
+        let k = (line / CHECKPOINT_EVERY).min(self.ck.len().saturating_sub(1));
+        let keep = k * CHECKPOINT_EVERY;
+        if keep >= self.spans.len() {
+            return; // ya estaba invalidado por debajo
+        }
+        self.spans.truncate(keep);
+        self.ck.truncate(k + 1);
+        self.cur = self.ck.last().cloned();
+    }
+
+    /// Calcula líneas desde `valid()` hasta `until` (exclusiva) mientras quede `budget`. Devuelve `true` si llegó a
+    /// `until` o se acabó el texto (`line_of` devuelve `None`). Las líneas se piden por número (sin copiar el texto entero).
+    pub fn advance(&mut self, line_of: &mut dyn FnMut(usize) -> Option<String>, until: usize, budget: std::time::Duration) -> bool {
+        if self.syntax.is_none() {
+            return true;
+        }
+        let t0 = std::time::Instant::now();
+        let a = assets();
+        while self.spans.len() < until {
+            let i = self.spans.len();
+            let Some(text) = line_of(i) else { return true };
+            let Some((ps, hs)) = self.cur.as_mut() else { return true };
+            let sp = if text.chars().count() > MAX_LINE_CHARS {
+                Vec::new() // minificados: ni se analizan (el estado sigue por la línea siguiente)
+            } else {
+                let mut with_nl = String::with_capacity(text.len() + 1);
+                with_nl.push_str(&text);
+                with_nl.push('\n');
+                match ps.parse_line(&with_nl, &a.ss) {
+                    Ok(ops) => {
+                        let mut out = Vec::new();
+                        let mut pos = 0;
+                        for (st, s) in syntect::highlighting::HighlightIterator::new(hs, &ops, &with_nl, &self.hl) {
+                            let end = (pos + s.len()).min(text.len());
+                            if end > pos {
+                                let c = st.foreground;
+                                out.push((pos..end, (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32));
+                            }
+                            pos += s.len();
+                        }
+                        out
+                    }
+                    Err(_) => Vec::new(),
+                }
+            };
+            self.spans.push(sp);
+            if self.spans.len() % CHECKPOINT_EVERY == 0 {
+                if let Some(c) = self.cur.clone() {
+                    self.ck.push(c);
+                }
+            }
+            if t0.elapsed() >= budget && self.spans.len() < until {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Búsqueda por nombre (Ctrl+P)
 // ---------------------------------------------------------------------------------------------
@@ -388,6 +518,43 @@ impl FuzzyIndex {
 
 #[cfg(test)]
 mod tests {
+    /// Story 34: el resaltado incremental tras una edición coincide con el resaltado completo desde cero, y solo se
+    /// recalcula desde el punto de reanudación anterior a la edición.
+    #[test]
+    fn el_resaltado_incremental_coincide_con_el_completo() {
+        let mut lines: Vec<String> = (0..300).map(|i| if i % 50 == 7 { format!("let s = \"cadena {i}\"; // fin") } else { format!("fn f{i}(x: u32) -> u32 {{ x + {i} }}") }).collect();
+        let full = |ls: &Vec<String>| {
+            let mut h = IncHighlighter::new("a.rs", &ls[0]);
+            h.advance(&mut |i| ls.get(i).cloned(), usize::MAX, std::time::Duration::from_secs(60));
+            (0..ls.len()).map(|i| h.spans(i).unwrap().clone()).collect::<Vec<_>>()
+        };
+        let mut h = IncHighlighter::new("a.rs", &lines[0]);
+        h.advance(&mut |i| lines.get(i).cloned(), usize::MAX, std::time::Duration::from_secs(60));
+        assert_eq!(h.valid(), 300);
+        // abre un comentario de bloque en la línea 100: afecta a todo lo de debajo
+        lines[100] = "/* abierto".to_string();
+        h.invalidate_from(100);
+        assert_eq!(h.valid(), 64, "se conserva todo lo anterior al punto de reanudación (línea 64)");
+        h.advance(&mut |i| lines.get(i).cloned(), usize::MAX, std::time::Duration::from_secs(60));
+        let want = full(&lines);
+        for i in 0..300 {
+            assert_eq!(h.spans(i).unwrap(), &want[i], "línea {i}");
+        }
+        // insertar una línea arriba desplaza todo: se invalida desde ahí
+        lines.insert(3, "let a = 1;".to_string());
+        h.invalidate_from(3);
+        assert_eq!(h.valid(), 0);
+        h.advance(&mut |i| lines.get(i).cloned(), 200, std::time::Duration::from_secs(60));
+        let want = full(&lines);
+        for i in 0..200 {
+            assert_eq!(h.spans(i).unwrap(), &want[i], "línea {i} tras insertar");
+        }
+        // presupuesto: con 0 s avanza una línea por llamada y dice que no llegó
+        h.invalidate_from(0);
+        assert!(!h.advance(&mut |i| lines.get(i).cloned(), 50, std::time::Duration::ZERO));
+        assert_eq!(h.valid(), 1);
+    }
+
     use super::*;
 
     fn hl_all(path: &str, src: &str) -> (String, Vec<Vec<Span>>) {

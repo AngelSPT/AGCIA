@@ -1,0 +1,776 @@
+//! Modo edición del visor (story 34): entrada y salida, teclado, ratón, `EntityInputHandler`, guardado y diálogos.
+//! Es un submódulo de `code_view` para compartir el estado privado de [`CodeView`]. La lógica de texto (cursor,
+//! selección, columnas) vive en `crate::edit` y es comprobable sin GPUI.
+use super::*;
+use agm_core::editor::{Warning, WriteOk};
+
+/// Líneas de salto de AvPág/RePág en edición.
+const PAGE: isize = 30;
+
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+fn eol_label(e: Eol) -> &'static str {
+    match e {
+        Eol::Lf => "LF",
+        Eol::CrLf => "CRLF",
+        Eol::Cr => "CR",
+    }
+}
+
+impl CodeView {
+    // ------------------------------------------------------------------ estado consultable
+    /// Hay cambios sin guardar (el documento solo queda limpio tras un `WriteOk` válido).
+    pub fn is_dirty(&self) -> bool {
+        self.edit.as_ref().is_some_and(|e| e.doc.dirty)
+    }
+    pub fn has_dialog(&self) -> bool {
+        self.dialog.is_some()
+    }
+    /// Vista del diálogo abierto, para que el espacio de trabajo la pinte sobre toda la ventana.
+    pub fn dialog_view(&self) -> Option<Entity<DialogView>> {
+        self.dialog.as_ref().map(|d| d.view.clone())
+    }
+    /// Entrega una tecla al diálogo abierto. `true` si lo había.
+    pub fn dialog_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
+        let Some(d) = &self.dialog else { return false };
+        d.view.update(cx, |v, cx| v.key(key, shift, cx));
+        true
+    }
+
+    fn name(&self) -> String {
+        self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string()
+    }
+
+    fn set_notice(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
+        (self.log)(format!("editor: {}{text}", if error { "error: " } else { "" }));
+        self.notice = Some(Notice { text, error });
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------ entrar y salir
+    /// Pasa al modo edición: relee el fichero con el núcleo del editor (hilo de fondo).
+    pub fn begin_edit(&mut self, cx: &mut Context<Self>) {
+        if self.edit.is_some() || self.busy != Busy::No || !matches!(self.status, Status::Ready) || self.binary {
+            return;
+        }
+        self.busy = Busy::Loading;
+        self.notice = None;
+        let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
+        let t0 = Instant::now();
+        cx.spawn(async move |this, cx| {
+            let r = cx.background_executor().spawn(async move { Document::load(&root, &path, &pool) }).await;
+            let _ = this.update(cx, |v, cx| v.edit_loaded(r, t0, cx));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn edit_loaded(&mut self, r: Result<Document, String>, t0: Instant, cx: &mut Context<Self>) {
+        self.busy = Busy::No;
+        let doc = match r {
+            Ok(d) => d,
+            Err(e) => return self.set_notice(format!("no se pudo abrir para editar: {e}"), true, cx),
+        };
+        let ms = t0.elapsed().as_secs_f64() * 1000.;
+        let win1252 = doc.warnings.iter().any(|w| matches!(w, Warning::AssumedWindows1252));
+        let mut st = match EditState::new(doc, &self.path) {
+            Ok(s) => Box::new(s),
+            Err(m) => return self.set_notice(format!("solo lectura: {m}"), true, cx),
+        };
+        // el cursor parte de la línea que el visor tenía como referencia
+        let line = self.cursor.min(st.doc.len_lines().saturating_sub(1));
+        let at = st.doc.line_to_char(line);
+        st.set_cursor(at, false);
+        (self.log)(format!("editor: {} listo para editar en {ms:.1} ms (lectura+decodificación; {} líneas, {}, {})", self.path, st.doc.len_lines(), st.doc.encoding.label(), eol_label(st.doc.eol)));
+        if win1252 {
+            self.staged = Some(st);
+            let body = format!(
+                "«{}» no es UTF-8 válido. Se abrirá como Windows-1252 y se guardará con la misma codificación y los mismos finales de línea. Los caracteres que Windows-1252 no tiene no se podrán guardar sin convertir el archivo a UTF-8.",
+                self.name()
+            );
+            return self.open_dialog(DialogKind::Windows1252, "Codificación Windows-1252".into(), body, vec![Choice::new("Volver al visor", Tone::Normal), Choice::new("Editar como Windows-1252", Tone::Normal)], 1, 0, cx);
+        }
+        self.install(st, cx);
+    }
+
+    fn install(&mut self, st: Box<EditState>, cx: &mut Context<Self>) {
+        self.edit = Some(st);
+        self.hscroll = 0.;
+        self.reveal_cursor(cx);
+        cx.notify();
+    }
+
+    /// Sale del modo edición (sin cambios pendientes) y relee el visor de solo lectura.
+    fn leave_edit(&mut self, cx: &mut Context<Self>) {
+        self.edit = None;
+        self.staged = None;
+        self.notice = None;
+        self.after_save = None;
+        self.dragging = false;
+        self.restart_viewer(cx);
+        cx.notify();
+    }
+
+    /// Continúa con `next` ahora que no quedan cambios pendientes.
+    fn proceed(&mut self, next: Next, cx: &mut Context<Self>) {
+        match next {
+            Next::ExitEdit => self.leave_edit(cx),
+            Next::Close => {
+                self.edit = None;
+                cx.emit(CodeEvent::Close);
+            }
+            other => {
+                self.edit = None;
+                cx.emit(CodeEvent::Proceed(other));
+            }
+        }
+    }
+
+    /// Antes de cerrar/sustituir el visor o salir del modo edición: si hay cambios, abre «¿Guardar?» y devuelve `true`
+    /// (quien llama NO continúa; el visor emite `Proceed(next)` al resolverse). Sin cambios, `false`: continúa.
+    pub fn guard(&mut self, next: Next, cx: &mut Context<Self>) -> bool {
+        if self.dialog.is_some() {
+            return true;
+        }
+        if !self.is_dirty() {
+            return false;
+        }
+        (self.log)(format!("editor: cambios sin guardar en {}: se pide confirmación ({next:?})", self.path));
+        let body = "Si no los guardas, se perderán.".to_string();
+        let title = format!("¿Guardar los cambios de «{}»?", self.name());
+        self.open_dialog(DialogKind::Discard(next), title, body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Descartar", Tone::Danger), Choice::new("Guardar", Tone::Normal)], 2, 0, cx);
+        true
+    }
+
+    /// × del visor y salida del modo edición: piden confirmación si hay cambios.
+    pub(super) fn request(&mut self, next: Next, cx: &mut Context<Self>) {
+        if self.guard(next.clone(), cx) {
+            return;
+        }
+        self.proceed(next, cx);
+    }
+
+    // ------------------------------------------------------------------ diálogos
+    fn open_dialog(&mut self, kind: DialogKind, title: String, body: String, choices: Vec<Choice>, focus: usize, cancel: usize, cx: &mut Context<Self>) {
+        (self.log)(format!("editor: diálogo {kind:?}"));
+        let guard: ModalGuard = self.gate.block();
+        let view = cx.new(|_| DialogView::new(title, body, choices, focus, cancel, Some(guard)));
+        let sub = cx.subscribe(&view, |this, _v, ev: &DialogEvent, cx| {
+            let DialogEvent::Choose(i) = ev;
+            this.dialog_chosen(*i, cx);
+        });
+        self.dialog = Some(ActiveDialog { view, kind, _sub: sub });
+        cx.emit(CodeEvent::DialogChanged);
+        cx.notify();
+    }
+
+    fn dialog_chosen(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(d) = self.dialog.take() else { return };
+        cx.emit(CodeEvent::DialogChanged);
+        (self.log)(format!("editor: diálogo {:?} -> botón {i}", d.kind));
+        match d.kind {
+            DialogKind::Windows1252 => {
+                let st = self.staged.take();
+                if i == 1 {
+                    if let Some(st) = st {
+                        self.install(st, cx);
+                    }
+                }
+            }
+            DialogKind::Conflict => match i {
+                1 => self.reload(cx),
+                2 => {
+                    let then = self.after_save.take();
+                    self.save(SaveOpts { overwrite: true, ..Default::default() }, then, cx);
+                }
+                _ => self.after_save = None,
+            },
+            DialogKind::MixedEol => {
+                if i == 1 {
+                    self.confirm_eol = true;
+                    let then = self.after_save.take();
+                    self.save(SaveOpts::default(), then, cx);
+                } else {
+                    self.after_save = None;
+                }
+            }
+            DialogKind::Unmappable(_) => {
+                if i == 1 {
+                    if let Some(st) = self.edit.as_mut() {
+                        let _ = st.doc.set_encoding(Encoding::Utf8);
+                    }
+                    let then = self.after_save.take();
+                    self.save(SaveOpts::default(), then, cx);
+                } else {
+                    self.after_save = None;
+                }
+            }
+            DialogKind::Discard(next) => match i {
+                1 => {
+                    (self.log)(format!("editor: cambios descartados en {}", self.path));
+                    if let Some(st) = self.edit.as_mut() {
+                        st.doc.dirty = false;
+                    }
+                    self.proceed(next, cx);
+                }
+                2 => self.save(SaveOpts::default(), Some(next), cx),
+                _ => {}
+            },
+        }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------ guardar y recargar
+    /// `Ctrl+S`: serializa en el hilo de la UI (con la codificación y los finales de línea del original) y escribe por
+    /// el camino atómico del núcleo en un hilo de fondo. `then` = acción a continuar si el guardado termina bien.
+    pub fn save(&mut self, opts: SaveOpts, then: Option<Next>, cx: &mut Context<Self>) {
+        if self.busy != Busy::No || self.dialog.is_some() {
+            return;
+        }
+        let mut opts = opts;
+        opts.normalize_eol |= self.confirm_eol;
+        let name = self.name();
+        let Some(st) = self.edit.as_mut() else { return };
+        let (overwrite, base) = (opts.overwrite, st.doc.base());
+        match st.doc.prepare_save(opts) {
+            Err(SaveError::MixedEol) => {
+                self.after_save = then;
+                let (crlf, lf, cr) = st.doc.warnings.iter().find_map(|w| if let Warning::MixedEol { crlf, lf, cr } = w { Some((*crlf, *lf, *cr)) } else { None }).unwrap_or((0, 0, 0));
+                let body = format!("«{}» mezcla finales de línea ({crlf} CRLF, {lf} LF, {cr} CR). Guardar los normaliza todos a {}; el resto del contenido no cambia.", name, eol_label(st.doc.eol));
+                self.open_dialog(DialogKind::MixedEol, "Finales de línea mezclados".into(), body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Normalizar y guardar", Tone::Normal)], 0, 0, cx);
+            }
+            Err(SaveError::Unmappable(c)) => {
+                self.after_save = then;
+                let body = format!("El carácter «{c}» (U+{:04X}) no existe en Windows-1252. Puedes convertir el archivo a UTF-8 (cambia sus bytes) o cancelar y quitar ese carácter.", c as u32);
+                self.open_dialog(DialogKind::Unmappable(c), "No cabe en Windows-1252".into(), body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Convertir a UTF-8 y guardar", Tone::Normal)], 0, 0, cx);
+            }
+            Err(e) => self.set_notice(format!("no se guardó: {e}"), true, cx),
+            Ok(p) => {
+                self.busy = Busy::Saving;
+                self.after_save = then;
+                let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
+                let (p2, t0) = (p.clone(), Instant::now());
+                (self.log)(format!("editor: guardando {} ({} B{})", self.path, p.bytes.len(), if overwrite { ", sobrescribiendo" } else { "" }));
+                cx.spawn(async move |this, cx| {
+                    let r = cx.background_executor().spawn(async move { editor::commit(&root, &path, &pool, &p2, base.as_deref(), overwrite) }).await;
+                    let _ = this.update(cx, |v, cx| v.save_done(p, r, t0, cx));
+                })
+                .detach();
+                cx.notify();
+            }
+        }
+    }
+
+    fn save_done(&mut self, p: Prepared, r: Result<WriteOk, SaveError>, t0: Instant, cx: &mut Context<Self>) {
+        self.busy = Busy::No;
+        let then = self.after_save.clone();
+        match r {
+            Ok(ok) => {
+                let Some(st) = self.edit.as_mut() else { return };
+                match st.doc.mark_saved(&p, &ok) {
+                    Ok(()) => {
+                        (self.log)(format!("editor: guardado {} WriteOk {} B sha256={} en {:.1} ms; limpio={}", self.path, ok.size, ok.sha256, t0.elapsed().as_secs_f64() * 1000., !st.doc.dirty));
+                        self.confirm_eol = false;
+                        self.notice = None;
+                        if st.doc.dirty {
+                            // se editó mientras se guardaba: sigue sucio; lo pendiente se vuelve a preguntar
+                            self.after_save = None;
+                            if let Some(n) = then {
+                                self.guard(n, cx);
+                            }
+                        } else {
+                            self.after_save = None;
+                            if let Some(n) = then {
+                                self.proceed(n, cx);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.after_save = None;
+                        self.set_notice(format!("no se guardó: {e}"), true, cx)
+                    }
+                }
+            }
+            Err(SaveError::Conflict(m)) => {
+                (self.log)(format!("editor: conflicto al guardar {}: {m}", self.path));
+                let body = format!("«{}» cambió en disco desde que lo abriste. Sobrescribir guarda tu versión y descarta el cambio externo; Recargar descarta tus cambios y abre la versión del disco. No se ha escrito nada.", self.name());
+                self.open_dialog(DialogKind::Conflict, "El archivo cambió en disco".into(), body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Recargar", Tone::Danger), Choice::new("Sobrescribir", Tone::Danger)], 0, 0, cx);
+            }
+            Err(e) => {
+                // O8: un fallo de E/S (p. ej. el helper cayó a mitad) deja el documento SUCIO; el siguiente guardado
+                // comprueba el disco (si ya tiene nuestros bytes, lo da por guardado; si no, ofrece sobrescribir/recargar).
+                self.after_save = None;
+                self.set_notice(format!("no se guardó: {e}. Los cambios siguen sin guardar; vuelve a intentarlo con Ctrl+S"), true, cx);
+            }
+        }
+    }
+
+    /// «Recargar»: descarta los cambios y abre la versión del disco (hilo de fondo).
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.busy != Busy::No {
+            return;
+        }
+        self.busy = Busy::Loading;
+        self.after_save = None;
+        let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
+        let line = self.edit.as_ref().map_or(0, |e| e.cursor_line());
+        cx.spawn(async move |this, cx| {
+            let r = cx.background_executor().spawn(async move { Document::load(&root, &path, &pool) }).await;
+            let _ = this.update(cx, |v, cx| {
+                v.busy = Busy::No;
+                match r.map_err(|e| e.to_string()).and_then(|d| EditState::new(d, &v.path)) {
+                    Ok(mut st) => {
+                        let l = line.min(st.doc.len_lines().saturating_sub(1));
+                        let at = st.doc.line_to_char(l);
+                        st.set_cursor(at, false);
+                        v.confirm_eol = false;
+                        v.edit = Some(Box::new(st));
+                        v.set_notice("recargado desde disco".into(), false, cx);
+                    }
+                    Err(e) => v.set_notice(format!("no se pudo recargar: {e}"), true, cx),
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------ cursor visible
+    fn metrics(&self) -> (f32, f32) {
+        let t = agm_theme::dark();
+        let digits = self.edit.as_ref().map_or(3, |e| e.doc.len_lines().max(1).to_string().len().max(3));
+        (digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4, t.text.base.line)
+    }
+
+    /// Desplaza lo justo para que el cursor se vea (vertical por la lista; horizontal por `hscroll`).
+    fn reveal_cursor(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.edit.as_ref() else { return };
+        let (line, col) = st.line_col(st.cursor);
+        self.scroll.scroll_to_item(line, ScrollStrategy::Nearest);
+        let raw = st.doc.line(line).unwrap_or_default();
+        let (cw, (gutter, _)) = (if self.cw > 0. { self.cw } else { col_w() }, self.metrics());
+        let x = edit::display_col(&raw, col) as f32 * cw;
+        let t = agm_theme::dark();
+        let view_w = f32::from(self.body_bounds.get().size.width) - t.space.s3 - gutter;
+        if view_w > cw * 4. {
+            if x < self.hscroll {
+                self.hscroll = (x - cw * 2.).max(0.);
+            } else if x + cw * 2. > self.hscroll + view_w {
+                self.hscroll = x + cw * 3. - view_w;
+            }
+        }
+        cx.notify();
+    }
+
+    fn touched(&mut self, cx: &mut Context<Self>) {
+        self.notice = self.notice.take().filter(|n| !n.error || self.busy == Busy::Saving);
+        self.reveal_cursor(cx);
+    }
+
+    // ------------------------------------------------------------------ teclado
+    /// Teclado del modo edición. Las teclas de TEXTO no se atienden aquí: llegan por `EntityInputHandler`
+    /// (`replace_text_in_range`; teclas muertas, AltGr, IME) para que no salgan duplicadas ni lleguen a tmux.
+    /// `true` = tecla atendida (el visor detiene la propagación).
+    pub(super) fn edit_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        if self.dialog.is_some() {
+            return true; // con un diálogo abierto, el espacio de trabajo reparte las teclas; aquí nada
+        }
+        let Some(st) = self.edit.as_mut() else { return false };
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        if m.platform || m.alt || m.function {
+            return false; // AltGr (Ctrl+Alt) y Alt: texto por WM_CHAR / WM_SYSCHAR
+        }
+        self.last_input.set(Some(Instant::now()));
+        let (ctrl, shift) = (m.control, m.shift);
+        let key = ks.key.as_str();
+        let mut changed = false; // cambió el texto
+        match (key, ctrl) {
+            ("left", _) => st.left(ctrl, shift),
+            ("right", _) => st.right(ctrl, shift),
+            ("up", false) => st.vertical(-1, shift),
+            ("down", false) => st.vertical(1, shift),
+            ("pageup", false) => st.vertical(-PAGE, shift),
+            ("pagedown", false) => st.vertical(PAGE, shift),
+            ("home", _) => st.home(ctrl, shift),
+            ("end", _) => st.end(ctrl, shift),
+            ("backspace", _) => changed = st.backspace(ctrl).is_ok(),
+            ("delete", _) => changed = st.delete(ctrl).is_ok(),
+            ("enter", false) => changed = st.insert("\n").is_ok(),
+            ("tab", false) if !shift => changed = st.insert("\t").is_ok(),
+            ("escape", false) => {
+                if st.has_sel() {
+                    let c = st.cursor;
+                    st.set_cursor(c, false);
+                } else {
+                    cx.emit(CodeEvent::ReturnFocus);
+                }
+            }
+            ("a", true) => st.select_all(),
+            ("z", true) if !shift => changed = st.undo(),
+            ("y", true) => changed = st.redo(),
+            ("z", true) => changed = st.redo(),
+            ("c", true) | ("x", true) => {
+                if st.has_sel() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(st.selected_text()));
+                    if key == "x" {
+                        changed = st.insert("").is_ok();
+                    }
+                }
+            }
+            ("v", true) => {
+                if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    changed = st.insert(&t).is_ok();
+                }
+            }
+            ("s", true) => {
+                self.save(SaveOpts::default(), None, cx);
+                return true;
+            }
+            ("e", true) => {
+                self.request(Next::ExitEdit, cx);
+                return true;
+            }
+            // texto (WM_CHAR/IME) y Ctrl+<otra> (p. ej. Ctrl+P de la paleta): no son nuestras
+            _ => return false,
+        }
+        if changed {
+            self.after_input(cx);
+        }
+        self.touched(cx);
+        true
+    }
+
+    /// Anota que hubo una edición de texto (marca de latencia y notificación al IME).
+    fn after_input(&mut self, _cx: &mut Context<Self>) {
+        self.last_input.set(Some(Instant::now()));
+    }
+
+    /// Texto confirmado por el sistema (WM_CHAR, tecla muerta ya compuesta, AltGr, IME, pegado del IME).
+    fn commit_text(&mut self, range: Option<std::ops::Range<usize>>, text: &str, cx: &mut Context<Self>) {
+        if self.dialog.is_some() || text.is_empty() {
+            return;
+        }
+        let Some(st) = self.edit.as_mut() else { return };
+        // Las teclas de control (Enter, Tab, Retroceso) las atiende `edit_key`: aquí no deben duplicarse.
+        if text.chars().all(|c| c.is_control()) {
+            return;
+        }
+        let r = match range {
+            Some(r) if st.preedit.is_empty() => st.doc.utf16_to_char(r.start)..st.doc.utf16_to_char(r.end),
+            _ => st.sel(),
+        };
+        self.last_input.set(Some(Instant::now()));
+        let _ = st.replace(r, text);
+        self.touched(cx);
+    }
+
+    // ------------------------------------------------------------------ ratón
+    /// Posición del texto bajo el puntero (línea `line` de la lista).
+    fn pos_at(&self, line: usize, x: Pixels) -> Option<usize> {
+        let st = self.edit.as_ref()?;
+        let (gutter, _) = self.metrics();
+        let t = agm_theme::dark();
+        let cw = if self.cw > 0. { self.cw } else { col_w() };
+        let dx = f32::from(x - self.body_bounds.get().origin.x) - t.space.s3 - gutter + self.hscroll;
+        let raw = st.doc.line(line)?;
+        Some(st.doc.line_to_char(line) + edit::char_at_col(&raw, dx / cw))
+    }
+
+    fn click(&mut self, line: usize, e: &MouseDownEvent, cx: &mut Context<Self>) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let Some(at) = self.pos_at(line, e.position.x) else { return };
+        let Some(st) = self.edit.as_mut() else { return };
+        match e.click_count {
+            2 => st.select_word_at(at),
+            3.. => st.select_line_at(at),
+            _ => st.set_cursor(at, e.modifiers.shift),
+        }
+        self.dragging = true;
+        cx.notify();
+    }
+
+    fn drag(&mut self, line: usize, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self.dragging || e.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let Some(at) = self.pos_at(line, e.position.x) else { return };
+        if let Some(st) = self.edit.as_mut() {
+            if st.cursor != at {
+                st.set_cursor(at, true);
+                cx.notify();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ pintado
+    /// Mide el avance de una columna del tipo de letra del visor (solo cuando cambia la familia).
+    pub(super) fn measure(&mut self, window: &mut Window) {
+        let fam = crate::fonts::terminal_family();
+        if self.cw > 0. && fam == self.cw_family {
+            return;
+        }
+        let t = agm_theme::dark();
+        let ts = window.text_system();
+        let fid = ts.resolve_font(&font(fam));
+        if let Ok(s) = ts.advance(fid, px(t.text.base.size), 'M') {
+            self.cw = f32::from(s.width);
+            self.cw_family = fam;
+        }
+    }
+
+    /// Cuerpo del modo edición: lista de líneas con selección, cursor y texto resaltado, más el registro del
+    /// `EntityInputHandler` en cada pintado.
+    pub(super) fn render_edit_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let (gutter, line_h) = self.metrics();
+        let hscroll = self.hscroll;
+        let cw = if self.cw > 0. { self.cw } else { col_w() };
+        let n = self.edit.as_ref().map_or(0, |e| e.doc.len_lines());
+        let ent = cx.entity();
+        let (focus, bb) = (self.focus.clone(), self.body_bounds.clone());
+        let (li, lat) = (self.last_input.clone(), self.lat_ms.clone());
+        let (r0, frames) = (self.render_t0.clone(), self.frame_ms.clone());
+        r0.set(Some(Instant::now()));
+        let list = uniform_list(
+            "editor-lineas",
+            n,
+            cx.processor(move |this: &mut CodeView, range: std::ops::Range<usize>, _w: &mut Window, cx: &mut Context<CodeView>| {
+                let Some(st) = this.edit.as_mut() else { return Vec::new() };
+                // resaltado incremental: hasta la última línea visible + margen, con presupuesto de tiempo por fotograma
+                if !st.highlight(range.end + edit::HL_MARGIN, edit::HL_BUDGET) {
+                    cx.notify(); // sigue pendiente: otro fotograma
+                }
+                let sel = st.sel();
+                let preedit = st.preedit.clone();
+                let cur = st.cursor;
+                range
+                    .map(|i| {
+                        let (text, spans) = st.display_line(i);
+                        let raw = st.doc.line(i).unwrap_or_default();
+                        let ls = st.doc.line_to_char(i);
+                        let ll = st.doc.line_len(i);
+                        let hl: Vec<(std::ops::Range<usize>, HighlightStyle)> = spans.iter().map(|(r, col)| (r.clone(), HighlightStyle { color: Some(rgb(*col).into()), ..Default::default() })).collect();
+                        let mut content = div().relative().left(px(-hscroll)).h(px(line_h)).w_full();
+                        // selección (detrás del texto)
+                        if sel.start < ls + ll + 1 && sel.end > ls && sel.start != sel.end {
+                            let a = edit::display_col(&raw, sel.start.saturating_sub(ls).min(ll));
+                            let mut b = edit::display_col(&raw, sel.end.saturating_sub(ls).min(ll));
+                            if sel.end > ls + ll {
+                                b += 1; // el salto de línea seleccionado se ve como una celda más
+                            }
+                            content = content.child(div().absolute().top_0().left(px(a as f32 * cw)).w(px((b - a) as f32 * cw)).h(px(line_h)).bg(c(t.terminal.selection)));
+                        }
+                        content = content.child(StyledText::new(SharedString::from(text)).with_highlights(hl));
+                        if cur >= ls && cur <= ls + ll {
+                            let x = edit::display_col(&raw, cur - ls) as f32 * cw;
+                            if !preedit.is_empty() {
+                                content = content.child(div().absolute().top_0().left(px(x)).h(px(line_h)).whitespace_nowrap().bg(c(t.bg.raised)).text_color(c(t.fg.primary)).child(preedit.clone()));
+                            } else {
+                                content = content.child(div().absolute().top_0().left(px(x)).w(px(t.borders.marker)).h(px(line_h)).bg(c(t.terminal.cursor)));
+                            }
+                        }
+                        div()
+                            .id(("l", i))
+                            .h(px(line_h))
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .pl(px(t.space.s3))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _w, cx| this.click(i, e, cx)))
+                            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _w, cx| this.drag(i, e, cx)))
+                            .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child((i + 1).to_string()))
+                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(content))
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .flex_1()
+        .min_h_0();
+        div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .flex()
+            .flex_col()
+            .pt(px(t.space.s3))
+            .child(list)
+            .child(
+                // registra la caja y el `EntityInputHandler` en cada pintado; mide la latencia tecla→pintado
+                canvas(
+                    {
+                        let bb = bb.clone();
+                        move |b, _w, _cx| {
+                            bb.set(b);
+                            b
+                        }
+                    },
+                    move |b, _s, w, cx| {
+                        w.handle_input(&focus, ElementInputHandler::new(b, ent.clone()), cx);
+                        if let Some(t0) = li.take() {
+                            lat.borrow_mut().push(t0.elapsed().as_secs_f64() * 1000.);
+                            if let Some(r) = r0.take() {
+                                frames.borrow_mut().push(r.elapsed().as_secs_f64() * 1000.);
+                            }
+                        }
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .into_any_element()
+    }
+
+    /// Texto de estado de la cabecera en modo edición.
+    pub(super) fn edit_info(&self) -> Option<String> {
+        let st = self.edit.as_ref()?;
+        Some(format!("{} · {} · {} · {} líneas", st.hl.language, st.doc.encoding.label(), eol_label(st.doc.eol), st.doc.len_lines()))
+    }
+
+    // ------------------------------------------------------------------ ganchos de prueba
+    /// Pasos de `AGM_TEST_SCRIPT` que el espacio de trabajo reenvía al visor activo (feature `test-hooks`).
+    #[cfg(feature = "test-hooks")]
+    pub fn test_step(&mut self, op: &str, arg: &str, cx: &mut Context<Self>) {
+        let log = self.log.clone();
+        match op {
+            "edit" => self.begin_edit(cx),
+            "eexit" => self.request(Next::ExitEdit, cx),
+            "eclose" => self.request(Next::Close, cx),
+            // texto por el camino de WM_CHAR/IME (teclas muertas, AltGr): `etype:texto` (sin escapes)
+            "etype" => self.commit_text(None, &arg.replace("\\n", "\n"), cx),
+            // composición del IME: `epreedit:texto` (vacío = limpiar)
+            "epreedit" => {
+                if let Some(st) = self.edit.as_mut() {
+                    st.preedit = arg.to_string();
+                }
+                cx.notify();
+            }
+            // tecla especial/atajo: `ekey:ctrl+s`, `ekey:shift+left`, `ekey:enter`
+            "ekey" => {
+                let mut m = Modifiers::default();
+                let mut key = "";
+                for p in arg.split('+') {
+                    match p {
+                        "ctrl" => m.control = true,
+                        "shift" => m.shift = true,
+                        "alt" => m.alt = true,
+                        k => key = k,
+                    }
+                }
+                let ev = KeyDownEvent { keystroke: Keystroke { modifiers: m, key: key.to_string(), key_char: None }, is_held: false, prefer_character_input: false };
+                self.edit_key(&ev, cx);
+            }
+            // `ecursor:<línea>:<columna>` (base 1 como en pantalla)
+            "ecursor" => {
+                let (l, col) = arg.split_once(':').unwrap_or(("1", "1"));
+                if let Some(st) = self.edit.as_mut() {
+                    let l = l.parse::<usize>().unwrap_or(1).saturating_sub(1).min(st.doc.len_lines().saturating_sub(1));
+                    let at = st.doc.line_to_char(l) + col.parse::<usize>().unwrap_or(1).saturating_sub(1).min(st.doc.line_len(l));
+                    st.set_cursor(at, false);
+                }
+                self.reveal_cursor(cx);
+            }
+            "esave" => self.save(SaveOpts::default(), None, cx),
+            // elige un botón del diálogo abierto por su índice
+            "edlg" => {
+                let i = arg.parse().unwrap_or(0);
+                if let Some(d) = &self.dialog {
+                    d.view.update(cx, |v, cx| v.choose(i, cx));
+                }
+            }
+            "edlgkey" => {
+                self.dialog_key(arg, false, cx);
+            }
+            // estado del editor al log
+            "estate" => {
+                let s = match &self.edit {
+                    Some(st) => format!("edicion=si sucio={} cursor={:?} lineas={} enc={} eol={} diálogo={} ocupado={}", st.doc.dirty, st.line_col(st.cursor), st.doc.len_lines(), st.doc.encoding.label(), eol_label(st.doc.eol), self.dialog.is_some(), self.busy != Busy::No),
+                    None => format!("edicion=no diálogo={} ocupado={}", self.dialog.is_some(), self.busy != Busy::No),
+                };
+                (log)(format!("editor-estado: {s}"));
+            }
+            // latencias tecla→pintado acumuladas (ms): n, p50, p99, max
+            "elat" => {
+                for (name, cell) in [("tecla-a-pintado", &self.lat_ms), ("fotograma-editor", &self.frame_ms)] {
+                    let mut v = cell.borrow().clone();
+                    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                    let q = |p: f64| v.get(((v.len() as f64 - 1.) * p).round().max(0.) as usize).copied().unwrap_or(0.);
+                    (log)(format!("editor-latencia {name}: n={} p50={:.2} p99={:.2} max={:.2} ms", v.len(), q(0.5), q(0.99), v.last().copied().unwrap_or(0.)));
+                    cell.borrow_mut().clear();
+                }
+            }
+            _ => (log)(format!("script: paso del editor desconocido {op}")),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------- entrada de texto (WM_CHAR / IME)
+impl EntityInputHandler for CodeView {
+    fn text_for_range(&mut self, r: std::ops::Range<usize>, adj: &mut Option<std::ops::Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
+        let st = self.edit.as_ref()?;
+        let (a, b) = (st.doc.utf16_to_char(r.start), st.doc.utf16_to_char(r.end));
+        *adj = Some(st.doc.char_to_utf16(a)..st.doc.char_to_utf16(b));
+        Some(st.doc.slice(a..b))
+    }
+
+    fn selected_text_range(&mut self, _ignore: bool, _w: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
+        let st = self.edit.as_ref()?;
+        let s = st.sel();
+        Some(UTF16Selection { range: st.doc.char_to_utf16(s.start)..st.doc.char_to_utf16(s.end), reversed: st.anchor > st.cursor })
+    }
+
+    fn marked_text_range(&self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<std::ops::Range<usize>> {
+        let st = self.edit.as_ref()?;
+        if st.preedit.is_empty() {
+            return None;
+        }
+        let a = st.doc.char_to_utf16(st.cursor);
+        Some(a..a + utf16_len(&st.preedit))
+    }
+
+    fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(st) = self.edit.as_mut() {
+            st.preedit.clear();
+        }
+        cx.notify();
+    }
+
+    fn replace_text_in_range(&mut self, r: Option<std::ops::Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+        self.commit_text(r, text, cx);
+    }
+
+    fn replace_and_mark_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, new_text: &str, _sel: Option<std::ops::Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog.is_some() {
+            return;
+        }
+        if let Some(st) = self.edit.as_mut() {
+            st.preedit = new_text.to_string();
+        }
+        cx.notify();
+    }
+
+    fn bounds_for_range(&mut self, _r: std::ops::Range<usize>, _eb: Bounds<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        let st = self.edit.as_ref()?;
+        let (line, col) = st.line_col(st.cursor);
+        let raw = st.doc.line(line).unwrap_or_default();
+        let (gutter, line_h) = self.metrics();
+        let t = agm_theme::dark();
+        let cw = if self.cw > 0. { self.cw } else { col_w() };
+        let b = self.body_bounds.get();
+        let top = (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / line_h).max(0.) as usize;
+        let x = f32::from(b.origin.x) + t.space.s3 + gutter + edit::display_col(&raw, col) as f32 * cw - self.hscroll;
+        let y = f32::from(b.origin.y) + t.space.s3 + line.saturating_sub(top) as f32 * line_h;
+        Some(Bounds::new(point(px(x), px(y)), size(px(cw), px(line_h))))
+    }
+
+    fn character_index_for_point(&mut self, _p: Point<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+        None
+    }
+}

@@ -17,3 +17,5 @@ pub use input_gate::{InputGate, ModalGuard};
 pub use term_view::{pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec};
 pub use tree_view::{TreeEvent, TreeView};
 pub use window::{run, Marks, UiOptions};
+mod dialog;
+mod edit;

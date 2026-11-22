@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 # Ganchos de verificación automática (AGM_TEST_SCRIPT, --remote-file). No se compilan en el release normal.
-test-hooks = []
+test-hooks = ["agm-core/test-hooks"]
 
 [dependencies]
 agm-core.workspace = true
