@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 const BLOCKING: bool = true;
 /// Directorios o ficheros. `agm-core/src/term.rs` define la paleta ANSI y `DEF_FG`/`DEF_BG` (colores de UI).
 const ROOTS: [&str; 3] = ["crates/agm-ui/src", "crates/agm-app/src", "crates/agm-core/src/term.rs"];
-const KINDS: [&str; 8] = ["hex", "tupla", "rgb", "px", "rems", "tamaño", "escalón", "const"];
+const KINDS: [&str; 11] = ["hex", "tupla", "rgb", "px", "rems", "tamaño", "escalón", "const", "nombre", "estructura", "let"];
 
 #[derive(Debug, Clone)]
 struct Hit {
@@ -294,7 +294,7 @@ fn scan_code(code: &str) -> Vec<(usize, &'static str, String)> {
         }
     }
     // Llamadas `nombre(` cuyo primer argumento es numérico.
-    for (name, kind) in [("px", "px"), ("rems", "rems"), ("rgb", "rgb"), ("rgba", "rgb"), ("hsla", "rgb"), ("rgb_h", "tupla")] {
+    for (name, kind) in [("px", "px"), ("relative", "px"), ("rems", "rems"), ("rgb", "rgb"), ("rgba", "rgb"), ("hsla", "rgb"), ("rgb_h", "tupla")] {
         let pat = format!("{name}(");
         let mut i = 0;
         while let Some(p) = code[i..].find(&pat) {
@@ -309,6 +309,47 @@ fn scan_code(code: &str) -> Vec<(usize, &'static str, String)> {
                 out.push((s, kind, call_text(code, s)));
             }
             i = s + pat.len();
+        }
+    }
+    // Colores con nombre de GPUI (`white()`, `red()`, `opaque_grey(..)`, `transparent_black()`…): colores fuera del tema.
+    for name in ["white", "black", "red", "green", "blue", "yellow", "transparent_black", "transparent_white", "opaque_grey"] {
+        let pat = format!("{name}(");
+        for (s, _) in code.match_indices(&pat) {
+            let prev = code[..s].chars().next_back();
+            if prev.is_none_or(|c| !is_ident(c) && c != '.') {
+                out.push((s, "nombre", call_text(code, s)));
+            }
+        }
+    }
+    // Literales de estructura `Hsla { h: 0.1, .. }` / `Rgba { r: .., .. }`.
+    for ty in ["Hsla", "Rgba"] {
+        let pat = format!("{ty} {{");
+        for (s, _) in code.match_indices(&pat) {
+            if s > 0 && is_ident(code[..s].chars().next_back().unwrap()) {
+                continue;
+            }
+            let body_start = s + pat.len();
+            let body = &code[body_start..body_start + code[body_start..].find('}').unwrap_or(code.len() - body_start)];
+            let numeric_field = body.split(',').any(|f| f.split_once(':').is_some_and(|(k, v)| matches!(k.trim(), "h" | "s" | "l" | "a" | "r" | "g" | "b") && starts_numeric(v)));
+            if numeric_field {
+                out.push((s, "estructura", format!("{ty} {{{}", norm(body))));
+            }
+        }
+    }
+    // `let [mut] x [: f32] = <decimal>;` (medida o color suelto que luego entra en `px(x)`): solo con parte decimal.
+    for (s, _) in code.match_indices("let ") {
+        if s > 0 && is_ident(code[..s].chars().next_back().unwrap()) {
+            continue;
+        }
+        let rest = code[s + 4..].trim_start().trim_start_matches("mut ").trim_start();
+        let name: String = rest.chars().take_while(|c| is_ident(*c)).collect();
+        let tail = rest[name.len()..].trim_start();
+        let tail = tail.strip_prefix(':').map(|t| t.trim_start().trim_start_matches("f32").trim_start().trim_start_matches("f64").trim_start()).unwrap_or(tail);
+        let Some(val) = tail.strip_prefix('=') else { continue };
+        let num: String = val.trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        let end = val.trim_start()[num.len()..].trim_start().chars().next();
+        if num.contains('.') && num.chars().any(|c| c.is_ascii_digit()) && matches!(end, Some(';')) {
+            out.push((s, "let", norm(&code[s..s + code[s..].find(';').unwrap_or(code.len() - s)])));
         }
     }
     // Métodos de tamaño/espaciado/borde: argumento numérico directo o escalón fijo de GPUI.
@@ -441,6 +482,17 @@ fn el_detector_reconoce_cada_clase_de_literal() {
     // No son literales.
     assert!(k("rgb(ACCENT) px(cw) px(gutter) .text_size(sz) 0xFF 0x1234567 0xdead_beef .gap_full() .w_1_2() .w_full() .min_w_0() .size_0()").is_empty());
     assert!(k("const N: usize = 4; const C: f32 = ROW_H * 2.; let x = (1, 2, 3); .rounded_full() .rounded_none()").is_empty());
+}
+
+#[test]
+fn el_detector_ve_nombres_estructuras_relative_y_let() {
+    assert_eq!(kinds("d.bg(gpui::white()).text_color(red()).bg(opaque_grey(0.5, 1.))"), ["nombre"; 3]);
+    assert_eq!(kinds("Hsla { h: 0.1, s: 0.2, l: 0.3, a: 1.0 }"), ["estructura"]);
+    assert_eq!(kinds("Rgba { r: 0.1, g: 0., b: 0., a: 1. }"), ["estructura"]);
+    assert_eq!(kinds("d.top(relative(0.25))"), ["px"]);
+    assert_eq!(kinds("let w = 7.0; let mut h: f32 = 3.5;"), ["let", "let"]);
+    // No: tipos de retorno, funciones, enteros, expresiones.
+    assert!(kinds("fn c(x: u32) -> Hsla { x } fn px(v: f32) -> Pixels { v } let n = 7; let a = b * 2.0; let r = relative(f); .white() blacklist(1.)").is_empty());
 }
 
 #[test]

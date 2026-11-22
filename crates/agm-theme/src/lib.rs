@@ -153,6 +153,8 @@ pub struct Heights {
     pub session_row: f32,
     pub button: f32,
     pub viewer_header: f32,
+    /// Cabecera de cada panel de terminal (maqueta `Workspace`).
+    pub pane_header: f32,
     /// Botón de icono (× de pestaña, «+»): cuadrado.
     pub icon_button: f32,
     /// Casilla de verificación (lado).
@@ -167,6 +169,8 @@ pub struct Widths {
     pub tree: f32,
     pub palette: f32,
     pub dialog: f32,
+    /// Posición vertical de la paleta como fracción del alto de la ventana (UX §5: 15 %).
+    pub palette_top: f32,
 }
 
 #[derive(Debug, Clone, Copy)]

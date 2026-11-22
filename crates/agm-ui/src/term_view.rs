@@ -23,9 +23,10 @@ use gpui::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Tamaño de fuente del terminal en px. Se mantiene el 14 medido en la puerta A10 (S45) mientras el token
-/// `text.terminal.size` (13) no se aplique: cambiarlo altera columnas/filas (excepción documentada en `theme-allow.txt`).
-pub const FONT_SIZE: f32 = 14.0;
+/// Tamaño de fuente del terminal en px: el token `text.terminal.size` (13; la celda mide `text.terminal.line` = 18).
+fn font_size() -> f32 {
+    agm_theme::dark().text.terminal.size
+}
 
 /// Relleno interior del terminal: `space.s1`.
 fn pad() -> f32 {
@@ -1060,7 +1061,7 @@ fn unescape(s: &str) -> Vec<u8> {
 fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
     let ts = window.text_system();
     let fid = ts.resolve_font(font);
-    let fsize = px(FONT_SIZE);
+    let fsize = px(font_size());
     let w = ts.advance(fid, fsize, 'M').map(|s| f32::from(s.width)).unwrap_or(8.4);
     // Alto de celda = `text.terminal.line` (S45: 18 px aprobado en `ux-direccion-visual.md`), no el natural de la
     // fuente (la Nerd Font mide 19 px a 14 px de cuerpo).
@@ -1225,7 +1226,7 @@ fn paint(
     }
     let origin = bounds.origin + point(px(pad()), px(pad()));
     window.paint_quad(fill(bounds, rgb_h(def_bg())));
-    let fsize = px(FONT_SIZE);
+    let fsize = px(font_size());
     let guard = slot.lock().unwrap();
     let Some(sess) = guard.as_ref() else {
         if !status.is_empty() {
@@ -1518,7 +1519,7 @@ fn dim(c: Rgb3) -> Rgb3 {
     (f(c.0), f(c.1), f(c.2))
 }
 pub fn rgb_h(c: Rgb3) -> Hsla {
-    Rgba { r: c.0 as f32 / 255., g: c.1 as f32 / 255., b: c.2 as f32 / 255., a: 1.0 }.into()
+    rgb((c.0 as u32) << 16 | (c.1 as u32) << 8 | c.2 as u32).into()
 }
 
 // ------------------------------------------------------------------ entrada de texto (WM_CHAR / IME)

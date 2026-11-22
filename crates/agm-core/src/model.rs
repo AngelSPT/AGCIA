@@ -26,6 +26,9 @@ pub struct Tab {
     pub file: Option<String>,
 }
 
+/// Tope de pestañas desacopladas recordadas.
+pub const MAX_DETACHED: usize = 20;
+
 impl Tab {
     pub fn to_state(&self) -> TabState {
         TabState { project: self.project.clone(), cwd: self.cwd.clone(), origin: self.origin.clone(), session: self.session.clone(), cmd: self.cmd.clone(), layout: self.layout.clone(), file: self.file.clone() }
@@ -45,6 +48,8 @@ pub struct Workspace {
     pub window: Option<WindowState>,
     /// «No volver a preguntar» al cerrar una pestaña con un proceso en primer plano (story 23, S42).
     pub skip_close_confirm: bool,
+    /// Pestañas cerradas con `Ctrl+Shift+K` (sus sesiones siguen vivas) con su layout: se restauran al reabrir la carpeta.
+    pub detached: Vec<TabState>,
 }
 
 /// `C:\a\b` / `\\?\C:\a\b` -> `/mnt/c/a/b`; `\\wsl$\Ubuntu\home\u` o `\\wsl.localhost\Ubuntu\home\u` -> `/home/u`.
@@ -258,8 +263,23 @@ impl Workspace {
         }
     }
 
+    /// `Ctrl+Shift+K`: recuerda la pestaña (con su layout) para restaurarla al reabrir su carpeta. Una entrada previa de la
+    /// misma carpeta se sustituye; se guardan como mucho [`MAX_DETACHED`].
+    pub fn remember_detached(&mut self, tab: &Tab) {
+        self.detached.retain(|d| d.cwd != tab.cwd);
+        self.detached.push(tab.to_state());
+        let n = self.detached.len().saturating_sub(MAX_DETACHED);
+        self.detached.drain(..n);
+    }
+
+    /// Saca (y devuelve) la pestaña desacoplada de `cwd`, si la hay.
+    pub fn take_detached(&mut self, cwd: &str) -> Option<Tab> {
+        let i = self.detached.iter().position(|d| d.cwd == cwd)?;
+        Some(Tab::from_state(&self.detached.remove(i)))
+    }
+
     pub fn to_state(&self, socket: &str) -> State {
-        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, term: None }
+        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, detached: self.detached.clone(), term: None }
     }
 
     pub fn from_state(s: &State) -> Workspace {
@@ -283,7 +303,7 @@ impl Workspace {
         sanitize_layouts(&mut tabs, &mut warns);
         let active = if s.active < tabs.len() { s.active } else { 0 };
         let window = s.window.filter(|w| (100..=20_000).contains(&w.w) && (100..=20_000).contains(&w.h) && w.x.abs() < 100_000 && w.y.abs() < 100_000);
-        (Workspace { tabs, active, tree_hidden: s.tree_hidden, window, skip_close_confirm: s.skip_close_confirm }, warns)
+        (Workspace { tabs, active, tree_hidden: s.tree_hidden, window, skip_close_confirm: s.skip_close_confirm, detached: s.detached.iter().take(MAX_DETACHED).filter(|t| valid_session(&t.session) && !t.cwd.is_empty()).cloned().collect() }, warns)
     }
 }
 
@@ -536,6 +556,39 @@ mod tests {
         let s2: State = serde_json::from_str(&json).unwrap();
         assert_eq!(Workspace::from_state(&s2), w);
         assert_eq!(s2.socket, "agm");
+    }
+
+    /// Story 23 / S43: la pestaña cerrada con Ctrl+Shift+K vuelve con su layout y sus sesiones al reabrir la carpeta.
+    #[test]
+    fn pestana_desacoplada_se_restaura_con_su_layout() {
+        use crate::state::{LayoutState, NodeState, PaneState};
+        let mut w = Workspace::default();
+        w.open_folder("/home/u/p", "claude", &[]).unwrap();
+        let mut t = w.tabs[0].clone();
+        t.layout = Some(LayoutState {
+            root: NodeState::Split { axis: "h".into(), ratio: 500_000, a: Box::new(NodeState::Leaf { id: 0 }), b: Box::new(NodeState::Leaf { id: 1 }) },
+            focus: 1,
+            next: 2,
+            panes: vec![PaneState { id: 0, session: "p-0".into(), kind: "claude".into() }, PaneState { id: 1, session: "p-1".into(), kind: "bash".into() }],
+        });
+        w.remember_detached(&t);
+        w.remember_detached(&t); // misma carpeta: sustituye
+        assert_eq!(w.detached.len(), 1);
+        // sobrevive a state.json
+        let w2 = Workspace::from_state(&w.to_state("agm"));
+        assert_eq!(w2.detached.len(), 1);
+        let mut w2 = w2;
+        let back = w2.take_detached("/home/u/p").expect("restaura");
+        assert_eq!(back.layout.as_ref().unwrap().panes.len(), 2);
+        assert!(w2.take_detached("/home/u/p").is_none() && w2.detached.is_empty());
+        // tope
+        for i in 0..MAX_DETACHED + 5 {
+            let mut x = t.clone();
+            x.cwd = format!("/c/{i}");
+            w.remember_detached(&x);
+        }
+        assert_eq!(w.detached.len(), MAX_DETACHED);
+        assert!(w.take_detached("/c/0").is_none() && w.take_detached(&format!("/c/{}", MAX_DETACHED + 4)).is_some());
     }
 
     #[test]

@@ -123,6 +123,10 @@ pub struct State {
     /// `true`: un `state.json` del MVP se lee y se vuelve a guardar igual, sin campos nuevos.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub skip_close_confirm: bool,
+    /// Story 23 (S43): pestañas cerradas con `Ctrl+Shift+K` (sin terminar sus sesiones), con su layout completo, para
+    /// restaurarlas al reabrir la misma carpeta. Solo se escribe si no está vacía.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub detached: Vec<TabState>,
     /// Solo v1: se migra a `tabs` al cargar y no se vuelve a escribir.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<TermState>,
@@ -130,7 +134,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, term: None }
+        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, detached: Vec::new(), term: None }
     }
 }
 
@@ -259,6 +263,7 @@ mod tests {
             tree_hidden: false,
             window: None,
             skip_close_confirm: false,
+            detached: Vec::new(),
             term: None,
         }
     }

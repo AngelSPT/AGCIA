@@ -215,7 +215,7 @@ impl Render for PaletteView {
                 .child("▏")
         };
         // Overlay de nivel 2: `bg.overlay` + borde `default` + sombra; sin velo (UX §5).
-        div().absolute().top(relative(0.15)).left_0().right_0().flex().justify_center().child(
+        div().absolute().top(relative(t.widths.palette_top)).left_0().right_0().flex().justify_center().child(
             div()
                 .w(px(t.widths.palette))
                 .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())

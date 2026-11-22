@@ -57,6 +57,9 @@ pub struct WorkspaceConfig {
     /// Procesos en primer plano de las sesiones dadas (tmux `pane_current_command`); corre en un hilo de fondo. `Err` =
     /// no se pudo comprobar. Lo usa la confirmación al cerrar una pestaña (story 23, S42).
     pub fg: Arc<dyn Fn(&[String]) -> Result<Vec<PaneProc>, String> + Send + Sync>,
+    /// Marca sesiones como «restauradas» (si ya no existen en tmux se recuperan con `--continue`, story 11): lo usa la
+    /// reapertura de una pestaña cerrada con `Ctrl+Shift+K` (story 23, S43).
+    pub mark_restored: Arc<dyn Fn(&[String])>,
 }
 
 pub struct WorkspaceView {
@@ -102,6 +105,8 @@ pub struct WorkspaceView {
     checking: bool,
     /// Escala de la ventana: si cambia (otro monitor) se recargan los iconos (QA 17 obs. 3).
     scale: f32,
+    /// Separador que se está arrastrando (ruta en el árbol): se pinta en acento hasta soltar (QA 23 D4).
+    sep_drag: Option<Vec<bool>>,
 }
 
 /// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
@@ -194,7 +199,7 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor() }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -441,6 +446,17 @@ impl WorkspaceView {
         match self.ws.open_folder_excluding(path, &self.cfg.cmd, &live, &extra) {
             Ok(i) => {
                 (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={} reservadas={:?}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session, self.cfg.tracker.reserved()));
+                if let Some(tab) = self.reattach_detached(i, &extra) {
+                    // S43: pestaña cerrada con Ctrl+Shift+K: vuelve con todos sus paneles y divisiones, reenganchados.
+                    let gate = self.gate.clone();
+                    let make = &self.cfg.make_term;
+                    let tp = TabPanes::restore(&tab, |pt| cx.new(|cx| TermView::new(make(pt), gate.clone(), window, cx)));
+                    self.views.push(tp);
+                    self.ws.tabs[i].layout = None;
+                    self.notice = None;
+                    self.changed(cx);
+                    return;
+                }
                 let tc = (self.cfg.make_term)(&self.ws.tabs[i]);
                 let t = &self.ws.tabs[i];
                 self.views.push(TabPanes::new(cx.new(|cx| TermView::new(tc, self.gate.clone(), window, cx)), &t.session, &t.cmd));
@@ -452,6 +468,25 @@ impl WorkspaceView {
                 cx.notify();
             }
         }
+    }
+
+    /// Si la pestaña recién abierta (`i`) es de una carpeta cerrada antes con `Ctrl+Shift+K`, la sustituye por la guardada
+    /// (sesión y layout) y marca todas sus sesiones como restauradas. Si alguna sesión choca con otra pestaña, no se usa.
+    fn reattach_detached(&mut self, i: usize, used: &[String]) -> Option<Tab> {
+        let cwd = self.ws.tabs[i].cwd.clone();
+        let d = self.ws.take_detached(&cwd)?;
+        let mut sess: Vec<String> = d.layout.iter().flat_map(|l| l.panes.iter().map(|p| p.session.clone())).collect();
+        if !sess.contains(&d.session) {
+            sess.push(d.session.clone());
+        }
+        if sess.iter().any(|s| !model::valid_session(s) || used.contains(s)) {
+            (self.cfg.log)(format!("pestaña desacoplada de {cwd}: sesiones en conflicto {sess:?}; se abre limpia"));
+            return None;
+        }
+        (self.cfg.log)(format!("pestaña desacoplada de {cwd}: se restaura con sesiones {sess:?}"));
+        (self.cfg.mark_restored)(&sess);
+        self.ws.tabs[i] = d.clone();
+        Some(d)
     }
 
     /// Selector nativo de carpeta (admite varias a la vez); cada una abre una pestaña.
@@ -573,9 +608,11 @@ impl WorkspaceView {
     /// `Ctrl+Shift+K` (S43): cierra la pestaña SIN terminar sus sesiones y sin confirmación. Al soltar las vistas se cierran
     /// las ConPTY (clientes de tmux); las sesiones siguen vivas y se reenganchan al reabrir la carpeta (como al cerrar la ventana).
     fn detach_at(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(t) = self.ws.close(i) else { return };
+        let Some(mut t) = self.ws.close(i) else { return };
         let tp = self.views.remove(i);
         let sessions = tp.sessions();
+        t.layout = Some(tp.export());
+        self.ws.remember_detached(&t); // layout completo: se restaura al reabrir la carpeta
         drop(tp);
         (self.cfg.log)(format!("pestaña cerrada sin terminar sesiones: sesion={} paneles={} siguen vivas={sessions:?}", t.session, sessions.len()));
         self.changed(cx);
@@ -725,6 +762,10 @@ impl WorkspaceView {
 
     /// Arrastre de un separador: `pos` y `size` en píxeles dentro del contenedor de la división.
     pub(crate) fn drag_sep(&mut self, path: &[bool], pos: f32, size: f32, cx: &mut Context<Self>) {
+        if self.sep_drag.as_deref() != Some(path) {
+            self.sep_drag = Some(path.to_vec());
+            cx.notify();
+        }
         if let Some(tp) = self.views.get_mut(self.ws.active) {
             if tp.layout.drag_in(path, pos, size) {
                 self.save_soon(cx);
@@ -1085,7 +1126,7 @@ impl Render for WorkspaceView {
             .w_full()
             .flex_none()
             .px(px_(t.space.s2))
-            .bg(c(t.bg.surface))
+            .bg(c(t.bg.base))
             .border_b(px_(t.borders.hairline))
             .border_color(c(t.border.subtle))
             .child(tabs_bar)
@@ -1111,7 +1152,7 @@ impl Render for WorkspaceView {
             Some(tp) => {
                 let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
-                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, cx)))
+                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), cx)))
             }
             None => th::text(div(), t.text.base).flex_1().w_full().flex().items_center().justify_center().text_color(c(t.fg.muted)).child("Ctrl+Shift+T: abrir una carpeta de proyecto"),
         };
@@ -1127,7 +1168,7 @@ impl Render for WorkspaceView {
                 .h(px_(t.heights.status_bar))
                 .w_full()
                 .px(px_(t.space.s3))
-                .bg(c(t.bg.surface))
+                .bg(c(t.bg.base))
                 .border_t(px_(t.borders.hairline))
                 .border_color(c(t.border.subtle))
                 .text_color(c(t.fg.secondary))
@@ -1145,6 +1186,16 @@ impl Render for WorkspaceView {
             .bg(c(t.bg.base))
             .track_focus(&self.focus)
             .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| this.dismiss_palette(cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
+                if this.sep_drag.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
+                if this.sep_drag.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(bar)
             .child(body)

@@ -7,7 +7,7 @@ Estado: propuesta para aprobación del usuario (puerta estética, S32c). Aliment
 2. **Menos elementos.** Cada pieza debe justificar su sitio: sin etiquetas redundantes, sin contenedores dentro de contenedores, sin separadores donde basta el espacio.
 3. **Espacio generoso.** Relleno interior mínimo `s3` (12 px) en tarjetas/diálogos, `s4`–`s5` entre grupos. Densidad solo en listas (árbol, paleta).
 4. **Línea, no volumen.** Bordes de 1 px; sin degradados, sin sombras decorativas, sin transparencias para «efecto». La sombra existe solo bajo overlays para separarlos del fondo.
-5. **El beige `#D9A07A` es escaso y significa «aquí y ahora»:** foco, selección, pestaña activa, letra/palabra coincidente y «esperando permiso». Nunca rellena superficies grandes ni se usa en texto sobre claro.
+5. **El beige `#D9A07A` es escaso y significa «aquí y ahora»:** foco de controles, selección, pestaña activa, letra/palabra coincidente y «esperando permiso». Nunca rellena superficies grandes ni se usa en texto sobre claro.
 6. **El color nunca va solo.** Todo estado = glifo + texto + color (también para daltonismo); el estado «trabajando» es estático (S35).
 7. **Sobrio y técnico.** Sin emojis; iconos de trazo fino (1,5 px, extremos redondeados, rejilla 16 px), monocromos en gris; esquinas pequeñas (4/6/10); microcopy corto, en español, sin exclamaciones.
 
@@ -16,8 +16,8 @@ Estado: propuesta para aprobación del usuario (puerta estética, S32c). Aliment
 ### Fondos (de más hondo a más alto; subir un nivel = más cerca del usuario)
 | Token | Hex | Uso |
 |---|---|---|
-| `bg.base` | `#111111` | Ventana, terminal, visor, lienzo del panel (= negro de marca) |
-| `bg.surface` | `#171717` | Barra de pestañas, árbol, barra de estado, cabecera del visor, tarjetas |
+| `bg.base` | `#111111` | Ventana, barra de pestañas, barra de estado, terminal, visor, lienzo del panel (= negro de marca) |
+| `bg.surface` | `#171717` | Árbol, cabecera del visor y de cada panel, tarjetas |
 | `bg.raised` | `#1E1E1E` | Pestaña activa, hover sobre surface, bloque de comando en bandeja |
 | `bg.overlay` | `#262626` | Paleta, menús, diálogos, hover sobre tarjetas |
 Regla de hover: sube un nivel (surface→raised, raised→overlay). Scrim de diálogo: `#000000` al 55 %.
@@ -100,11 +100,11 @@ Terminal: mono 13 / 18 de celda (geometría en `theme-allow.txt`). Negrita solo 
 
 **Ventana y barra de título.** v1 usa la barra de título nativa de Windows en modo oscuro (ver decisión 2); sin marco propio. Fondo de ventana `bg.base` (sin destello al abrir). Icono de la marca (versión pequeña) en la barra de tareas.
 
-**Barra de pestañas** (36 px, `bg.surface`, borde inferior `subtle`). Pestaña 28 px, `px s3`, radio 4, `base 13`, ancho 120–200, texto truncado con elipsis. Inactiva: transparente, `fg.secondary`. Hover: `bg.raised`, `fg.primary` (90 ms). Activa: `bg.raised`, `fg.primary` 500, barra inferior de 2 px `accent`. Cerrar «×» (trazo 1,5, 12 px) visible solo en hover/activa, `muted`→`primary`. Botón «+» 28×28 igual que cerrar. **Estado de sesión** (solo si es el estado del proyecto, S8): glifo 10 px a la derecha del título: Working (`working`), WaitingPermission/WaitingInput/Error (su color) y nada en Done/Ended/Unknown. Aviso transitorio (`notice`): texto `sm` `status.warn` a la derecha de la barra, sin caja.
+**Barra de pestañas** (36 px, `bg.base`, borde inferior `subtle`). Pestaña 28 px, `px s3`, radio 4, `base 13`, ancho 120–200, texto truncado con elipsis. Inactiva: transparente, `fg.secondary`. Hover: `bg.raised`, `fg.primary` (90 ms). Activa: `bg.raised`, `fg.primary` 500, barra inferior de 2 px `accent`. Cerrar «×» (trazo 1,5, 12 px) visible solo en hover/activa, `muted`→`primary`. Botón «+» 28×28 igual que cerrar. **Estado de sesión** (solo si es el estado del proyecto, S8): glifo 10 px a la derecha del título: Working (`working`), WaitingPermission/WaitingInput/Error (su color) y nada en Done/Ended/Unknown. Aviso transitorio (`notice`): texto `sm` `status.warn` a la derecha de la barra, sin caja.
 
-**Paneles y foco.** Panel con el foco: borde 1 px `focus`; sin foco: 1 px `bg.base` (sin línea). Separadores: 1 px `border.default`, zona de captura 5 px; hover: `border.strong`; arrastrando: `accent`. Sin radio. Contenido de terminal con padding `s2` (8) a la izquierda/derecha.
+**Paneles y foco.** Cada panel lleva una **cabecera** de 28 px (`bg.surface`, borde inferior `subtle`, `sm`): glifo de estado + nombre (`claude`/`bash`); el estado de sesión llega con el panel global (story 29). Panel con el foco: borde 1 px `border.strong` (gris `#6E6E6E`, como la maqueta aprobada; el acento no marca paneles); sin foco: 1 px `bg.base` (sin línea). Separadores: 1 px `border.default`, zona de captura 5 px; hover: `border.strong`; arrastrando: `accent`. Sin radio. Contenido de terminal con padding `s2` (8) a la izquierda/derecha.
 
-**Barra de estado** (24 px, `bg.surface`, borde superior `subtle`, `xs 11`, `secondary`, `px s3`). Izquierda: ruta del proyecto (mono) y rama git (`· main`, M/A/? en `muted`). Derecha: resumen de sesiones («2 en espera» en el color del estado) y, con visor, línea:columna y codificación. Separación `s4`, sin iconos ni separadores. Sin barra de estado en estados vacíos.
+**Barra de estado** (24 px, `bg.base`, borde superior `subtle`, `xs 11`, `secondary`, `px s3`). Izquierda: ruta del proyecto (mono) y rama git (`· main`, M/A/? en `muted`). Derecha: resumen de sesiones («2 en espera» en el color del estado) y, con visor, línea:columna y codificación. Separación `s4`, sin iconos ni separadores. Sin barra de estado en estados vacíos.
 
 **Árbol** (240 px, `bg.surface`, borde derecho `default`). Fila 24 px, `px s2`, `base 13`. Sangría 12 px por nivel con guía vertical 1 px `border.subtle`. Chevron 10 px `muted` (gira sin animar); icono de tipo 14 px, **monocromo `fg.secondary`** (carpeta, carpeta abierta, archivo, y glifos Nerd Font para rs/py/xml/md/json/toml/sh; nada de colores por lenguaje). Carpetas `fg.primary`, archivos `fg.secondary`. Hover `bg.raised`. Seleccionada con foco: `selection` + barra 2 px acento a la izquierda, texto `primary`; sin foco: `bg.raised` sin barra. Vacío: ver más abajo.
 

@@ -66,10 +66,11 @@ pub static DARK: Theme = Theme {
         session_row: 28.0,
         button: 28.0,
         viewer_header: 32.0,
+        pane_header: 28.0,
         icon_button: 20.0,
         checkbox: 14.0,
     },
-    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0 },
+    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15 },
     borders: Borders { hairline: 1.0, marker: 2.0 },
     elevation: Elevation {
         level1: Shadow { y: 8.0, blur: 24.0, color: Alpha { rgb: 0x000000, a: 0.45 } },

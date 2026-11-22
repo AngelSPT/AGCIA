@@ -96,26 +96,46 @@ fn path_id(prefix: &str, path: &[bool]) -> SharedString {
 }
 
 /// Pinta el árbol de la pestaña activa.
-pub fn render_panes(tp: &TabPanes, cx: &mut Context<WorkspaceView>) -> AnyElement {
+pub fn render_panes(tp: &TabPanes, dragging: Option<&[bool]>, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let multi = tp.layout.len() > 1;
-    node(tp, tp.layout.root(), &mut vec![], multi, cx)
+    node(tp, tp.layout.root(), &mut vec![], multi, dragging, cx)
 }
 
-fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, cx: &mut Context<WorkspaceView>) -> AnyElement {
+fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Option<&[bool]>, cx: &mut Context<WorkspaceView>) -> AnyElement {
     match n {
         Node::Leaf(id) => {
             let id = *id;
             let focused = multi && tp.layout.focus() == id;
             let view = tp.panes.get(&id).map(|p| p.view.clone());
+            let kind = tp.panes.get(&id).map(|p| p.kind);
             let t = cx.theme();
-            // Panel con foco: borde de 1 px `focus` (el acento solo marca el foco); sin foco: 1 px `bg.base` (sin línea).
+            let name = if kind == Some(PaneKind::Bash) { "bash" } else { "claude" };
+            // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo + nombre. El estado de la
+            // sesión llega con el panel global (story 29). Panel con foco: borde de 1 px `border.strong` (gris, no acento).
+            let header = th::text(div(), t.text.sm)
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(t.space.s2))
+                .h(px(t.heights.pane_header))
+                .px(px(t.space.s3))
+                .bg(th::color(t.bg.surface))
+                .border_b(px(t.borders.hairline))
+                .border_color(th::color(t.border.subtle))
+                .text_color(th::color(if focused { t.fg.primary } else { t.fg.secondary }))
+                .child(div().text_color(th::color(t.fg.muted)).child("–"))
+                .child(div().font_weight(th::weight(t.text.md.weight)).child(name));
             div()
                 .id(("pane", id as usize))
                 .size_full()
+                .flex()
+                .flex_col()
                 .border(px(t.borders.hairline))
-                .border_color(th::color(if focused { t.focus } else { t.bg.base }))
+                .border_color(th::color(if focused { t.border.strong } else { t.bg.base }))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)))
-                .when_some(view, |d, v| d.child(v))
+                .child(header)
+                .child(div().flex_1().min_h_0().when_some(view, |d, v| d.child(v)))
                 .into_any_element()
         }
         Node::Split { axis, ratio, a, b } => {
@@ -125,10 +145,10 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, cx: &mut Con
                 div().flex_grow(grow).flex_basis(Pixels::ZERO).min_w_0().min_h_0().overflow_hidden()
             };
             path.push(false);
-            let ea = node(tp, a, path, multi, cx);
+            let ea = node(tp, a, path, multi, dragging, cx);
             path.pop();
             path.push(true);
-            let eb = node(tp, b, path, multi, cx);
+            let eb = node(tp, b, path, multi, dragging, cx);
             path.pop();
             let p_drag = here.clone();
             // Separador: zona de captura de `SEP` px con una línea de 1 px centrada: `border.default`; `border.strong` al
@@ -137,9 +157,8 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, cx: &mut Con
             let group: SharedString = path_id("sepg", &here);
             let line = div()
                 .id(path_id("sepl", &here))
-                .bg(th::color(t.border.default))
+                .bg(th::color(if dragging == Some(here.as_slice()) { t.accent.base } else { t.border.default }))
                 .group_hover(group.clone(), |s| s.bg(th::color(t.border.strong)))
-                .group_active(group.clone(), |s| s.bg(th::color(t.accent.base)))
                 .when(horiz, |d| d.w(px(t.borders.hairline)).h_full())
                 .when(!horiz, |d| d.h(px(t.borders.hairline)).w_full());
             let sep = div()

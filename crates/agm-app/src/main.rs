@@ -449,7 +449,8 @@ fn term_config(
     let fg_sock = socket.clone();
     let fg: Arc<dyn Fn(&[String]) -> Result<Vec<agm_core::sessions::PaneProc>, String> + Send + Sync> =
         Arc::new(move |sessions: &[String]| agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}")));
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg }
+    let mark_restored: Arc<dyn Fn(&[String])> = Arc::new(|s: &[String]| RESTORED.lock().unwrap().extend(s.iter().cloned()));
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored }
 }
 
 #[cfg(not(windows))]
