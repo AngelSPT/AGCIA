@@ -95,6 +95,11 @@ fn desired_dirs(root: &Path, max: usize) -> (Vec<PathBuf>, bool) {
     (v, over)
 }
 
+/// `<raíz>/PROJECT-STATE.md` (story 32, QA 32 D2): su evento llega aunque esté en `.gitignore`.
+pub fn is_state_file(root: &Path, p: &Path) -> bool {
+    p.file_name().is_some_and(|n| n == "PROJECT-STATE.md") && p.parent() == Some(root)
+}
+
 fn git_dirs(root: &Path) -> impl Iterator<Item = PathBuf> {
     [root.join(".git"), root.join(".git/info")].into_iter().filter(|d| d.is_dir())
 }
@@ -207,7 +212,7 @@ impl TreeWatcher {
             let rules = ev.paths.iter().any(|p| is_rules_file(p));
             // Descarte previo barato (sin stat): eventos de carpetas ignoradas (con el watch recursivo de Windows
             // llegan todos los de `node_modules`/`target`).
-            if !rules && ev.paths.iter().all(|p| f2.parent_ignored(p) && !is_git_meta(p)) {
+            if !rules && ev.paths.iter().all(|p| f2.parent_ignored(p) && !is_git_meta(p) && !is_state_file(&sh.root, p)) {
                 if cfg!(windows) && !sh.perdir_req.load(Ordering::Relaxed) {
                     let mut b = sh.burst.lock().unwrap();
                     if b.0.elapsed() > BURST_WINDOW {
@@ -225,7 +230,7 @@ impl TreeWatcher {
                 let _ = tx2.send(Cmd::Rebuild);
             }
             let removed = matches!(ev.kind, EventKind::Remove(_));
-            let kept: Vec<PathBuf> = ev.paths.iter().filter(|p| is_rules_file(p) || is_git_meta(p) || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))).cloned().collect();
+            let kept: Vec<PathBuf> = ev.paths.iter().filter(|p| is_rules_file(p) || is_git_meta(p) || is_state_file(&sh.root, p) || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))).cloned().collect();
             if kept.is_empty() {
                 return;
             }
@@ -247,7 +252,8 @@ impl TreeWatcher {
                 }
                 _ => {}
             }
-            let git_only = !rules && kept.iter().all(|p| is_git_meta(p));
+            // El `PROJECT-STATE.md` ignorado solo es señal (para el agf), como `.git/HEAD`: no cambia el árbol.
+            let git_only = !rules && kept.iter().all(|p| is_git_meta(p) || (is_state_file(&sh.root, p) && f2.is_ignored(p, false)));
             sh.emit(WatchEvent { kind: kind_name(&ev.kind), paths: kept, rules, git_only });
         })
         .map_err(|e| e.to_string())?;

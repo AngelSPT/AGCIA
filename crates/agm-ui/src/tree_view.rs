@@ -5,7 +5,11 @@
 //! Ratón: clic en carpeta = expandir/colapsar; clic en fichero = seleccionar y emitir `OpenFile`.
 //! Teclado (con el árbol enfocado): ↑/↓ mover, →/← expandir/colapsar, Enter abrir/alternar, Esc devuelve el foco al
 //! terminal (un clic en el terminal también lo recupera).
-use agm_core::tree::{spawn_tree, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
+use agm_core::agf::{AgfMonitor, AgfState};
+use agm_core::claude::GitState;
+use agm_core::gitmarks::{Counts, GitMarks, Mark};
+use agm_core::monitor::{Event, GitMonitor};
+use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
 use futures::StreamExt;
 use crate::icons;
 use crate::theme::{self as th, ActiveTheme};
@@ -21,6 +25,8 @@ pub enum TreeEvent {
     OpenFile(String),
     /// El usuario pulsó Esc en el árbol: quien lo aloja devuelve el foco al terminal.
     ReturnFocus,
+    /// Cambió el estado de git o de `PROJECT-STATE.md` (story 32): quien aloja el árbol repinta la barra de estado.
+    Info,
 }
 
 pub struct TreeView {
@@ -34,6 +40,14 @@ pub struct TreeView {
     loaded: bool,
     created: Instant,
     log: Arc<dyn Fn(String)>,
+    /// Story 32: git (rama, recuentos, marcas) y `PROJECT-STATE.md` de la raíz. Los monitores viven con el árbol.
+    info_rx: std::sync::mpsc::Receiver<Event>,
+    _git: GitMonitor,
+    _agf: AgfMonitor,
+    git: Option<GitState>,
+    marks: GitMarks,
+    counts: Counts,
+    agf: Option<AgfState>,
 }
 
 impl EventEmitter<TreeEvent> for TreeView {}
@@ -48,7 +62,10 @@ impl TreeView {
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = tx.unbounded_send(());
         });
-        let handle = spawn_tree(root.clone(), pool, notify);
+        let (info_tx, info_rx) = std::sync::mpsc::channel::<Event>();
+        let git = GitMonitor::spawn(&root, pool.clone(), info_tx.clone(), notify.clone());
+        let agf = AgfMonitor::spawn(&root, pool.clone(), info_tx, notify.clone());
+        let handle = spawn_tree_full(root.clone(), pool, notify, Some(git.toucher()), Some(agf.on_paths()));
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 if this.update(cx, |v, cx| v.drain(cx)).is_err() {
@@ -69,6 +86,13 @@ impl TreeView {
             loaded: false,
             created: Instant::now(),
             log,
+            info_rx,
+            _git: git,
+            _agf: agf,
+            git: None,
+            marks: GitMarks::default(),
+            counts: Counts::default(),
+            agf: None,
         }
     }
 
@@ -76,7 +100,65 @@ impl TreeView {
         &self.root
     }
 
+    /// Estado de git de la raíz; `None` mientras no hay primera respuesta.
+    pub fn git(&self) -> Option<&GitState> {
+        self.git.as_ref()
+    }
+
+    pub fn git_counts(&self) -> Counts {
+        self.counts
+    }
+
+    /// Fase/feature de `PROJECT-STATE.md`; `None` = sin archivo o formato no reconocido (sin insignia).
+    pub fn agf(&self) -> Option<&AgfState> {
+        self.agf.as_ref()
+    }
+
+    /// Marca de git de una ruta relativa del árbol.
+    pub fn mark(&self, rel: &str) -> Option<Mark> {
+        self.marks.get(rel)
+    }
+
+    fn drain_info(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for ev in self.info_rx.try_iter().collect::<Vec<_>>() {
+            match ev {
+                Event::Git { state, .. } => {
+                    match &state {
+                        GitState::Repo(i) => {
+                            let t = Instant::now();
+                            self.marks = GitMarks::from_info(i);
+                            self.counts = Counts::from_info(i);
+                            (self.log)(format!("git: {} M{} A{} ?{}; {} marcas en {:.2} ms", i.branch, self.counts.modified, self.counts.added, self.counts.untracked, self.marks.len(), t.elapsed().as_secs_f64() * 1000.));
+                        }
+                        other => {
+                            self.marks = GitMarks::default();
+                            self.counts = Counts::default();
+                            (self.log)(format!("git: {other:?}"));
+                        }
+                    }
+                    self.git = Some(state);
+                    changed = true;
+                }
+                Event::Agf { state, .. } => {
+                    (self.log)(match &state {
+                        Some(s) => format!("agf: {}", s.label()),
+                        None => "agf: sin insignia".to_string(),
+                    });
+                    self.agf = state;
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        if changed {
+            cx.emit(TreeEvent::Info);
+            cx.notify();
+        }
+    }
+
     fn drain(&mut self, cx: &mut Context<Self>) {
+        self.drain_info(cx);
         let Some(h) = &self.handle else { return };
         let msgs: Vec<TreeMsg> = h.rx.try_iter().collect();
         // Con varios snapshots en cola basta el último: solo ese reconstruye el modelo (backlog 13).
@@ -237,6 +319,7 @@ impl Render for TreeView {
                     .map(|(i, r)| {
                         let sel = this.selected.as_deref() == Some(r.path.as_str());
                         let rr = r.clone();
+                        let git_mark = this.marks.get(&r.path);
                         let marked = sel && has_focus;
                         let nerd = crate::fonts::nerd_active();
                         let glyph_color = c(if sel { t.fg.secondary } else { t.fg.muted });
@@ -276,7 +359,16 @@ impl Render for TreeView {
                             .children(guides)
                             .child(chevron)
                             .child(icon)
-                            .child(div().ml(px(t.space.s2)).min_w_0().overflow_hidden().child(r.name.clone()))
+                            .child(div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().child(r.name.clone()))
+                            .when_some(git_mark, |d, m| {
+                                // Marca de git (M/A/?; un punto en carpetas con cambios): `warn`/`ok`/`muted`, mono `xs`, a la derecha.
+                                let col = match m {
+                                    Mark::Modified => t.status.warn.fg,
+                                    Mark::Added => t.status.ok.fg,
+                                    Mark::Untracked | Mark::Inside => t.fg.muted,
+                                };
+                                d.child(div().flex_none().px(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(col)).child(m.glyph().to_string()))
+                            })
                     })
                     .collect()
             }),
