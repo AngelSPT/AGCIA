@@ -17,3 +17,4 @@
 **Notas de arquitectura:** §8.4 (latencia/vsync), A11, R8.
 
 **Observaciones de QA 35 (docs/qa/35.md):** en Windows cada handle abierto sobre un directorio bloquea el rename de su padre: no añadir watches por directorio ni nuevos consumidores de `full` sin tope. Modo degradado (> 8000 dirs) no ve profundidad ≥ 2 y emite `full` cada ≤ 3 s; aviso solo en log (valorar marca discreta en UI). Con ráfaga sostenida, cada vuelta al recursivo hace un recorrido completo (O8). Rename inmediato tras `Cmd::New` puede dar Acceso denegado < 0,5 s (O9).
+- **De QA 23 (docs/qa/23.md, ronda 2):** NFR-2 app p50 13,9 ms (base 13,2 hoy; +0,7 ms por la 23) y 2 de 10 rondas del binario nuevo cayeron a ~38 ms (modo lento): investigarlo junto con el parche vsync.
