@@ -1,0 +1,46 @@
+﻿{
+    "candidate":  "qa23new5",
+    "route":  "a",
+    "scenario":  "startup",
+    "unit":  "ms",
+    "samples":  [
+                    1223.9031,
+                    616.68410000000006,
+                    723.52230000000009,
+                    677.85980000000006,
+                    417.43510000000003,
+                    322.9671,
+                    379.35970000000003,
+                    329.9716,
+                    278.3517,
+                    309.51840000000004
+                ],
+    "p50":  398.39740000000006,
+    "p95":  998.73173999999949,
+    "notes":  "samples = 10 arranques templados, tiempo externo CreateProcess -\u003e ventana visible que responde (Stopwatch). Frio = 1 arranque aparte tras 5 s sin el candidato, sin vaciar la cache de ficheros (sin admin ni reinicio). ",
+    "variant":  "",
+    "cold":  {
+                 "window_ms":  771.467,
+                 "ready_ms":  null,
+                 "internal_ms":  {
+
+                                 }
+             },
+    "warm_ready_ms":  [
+
+                      ],
+    "warm_ready_p50":  null,
+    "warm_ready_p95":  null,
+    "internal_first_frame_ms":  [
+
+                                ],
+    "internal_first_frame_p50":  null,
+    "internal_first_frame_p95":  null,
+    "internal_first_term_data_ms":  [
+
+                                    ],
+    "internal_first_term_data_p50":  null,
+    "internal_tree_ready_p50":  null,
+    "internal_tree_walk_p50":  null,
+    "internal_js_main_start_p50":  null
+}
