@@ -240,9 +240,8 @@ impl Render for TreeView {
                         let marked = sel && has_focus;
                         let nerd = crate::fonts::nerd_active();
                         let glyph_color = c(if sel { t.fg.secondary } else { t.fg.muted });
-                        // Cada nivel de sangría es una columna de `s3` con una guía fina (`border.subtle`) centrada: coincide con el
-                        // centro del chevron del nivel superior (UX §5).
-                        let guides = (0..r.depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none().flex().justify_center().child(div().w(px(t.borders.hairline)).h_full().bg(c(t.border.subtle))));
+                        // Sangría: una columna de `s3` por nivel, sin guías (la maqueta aprobada no las dibuja, S46).
+                        let guides = (0..r.depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none());
                         // Caja del chevron (solo carpetas; en ficheros queda vacía para alinear los iconos) y del icono de tipo.
                         let chevron = div().w(px(t.space.s3)).flex_none().flex().justify_center().font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(t.fg.muted)).when(r.is_dir, |d| d.child(icons::chevron(r.expanded, nerd).to_string()));
                         let icon = div()
@@ -251,7 +250,7 @@ impl Render for TreeView {
                             .flex()
                             .justify_center()
                             .font_family(crate::fonts::terminal_family())
-                            .text_size(px(t.widths.icon))
+                            .text_size(px(t.widths.icon_glyph))
                             .text_color(glyph_color)
                             .when(nerd, |d| d.child(icons::glyph(icons::kind(&r.name, r.is_dir, r.expanded)).to_string()));
                         // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que

@@ -198,13 +198,16 @@ impl Render for PaletteView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         let c = th::color;
-        let on_style = HighlightStyle { color: Some(c(t.accent.text)), font_weight: Some(th::weight(t.text.md.weight)), ..Default::default() };
+        // Coincidencias: `accent.text` solo en la fila activa; en las demás `fg.primary` (maqueta, S46); ambas en peso 500.
+        let style_with = |col: u32| HighlightStyle { color: Some(c(col)), font_weight: Some(th::weight(t.text.md.weight)), ..Default::default() };
+        let (on_style, off_style) = (style_with(t.accent.text), style_with(t.fg.primary));
         let query = self.query.clone();
         let mut list = div().py(px(t.space.s1)).flex().flex_col();
         for (k, i) in self.results.iter().enumerate() {
             let path = self.files.get(*i).cloned().unwrap_or_default();
             let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (d, n));
             let on = k == self.sel;
+            let hl = if on { on_style } else { off_style };
             let pos = agm_core::viewer::fuzzy_positions(&path, &query);
             let name_off = path.chars().count() - name.chars().count();
             // Fila activa: `selection` + barra de 2 px de acento a la izquierda (UX §5); el relleno compensa la barra.
@@ -218,8 +221,8 @@ impl Render for PaletteView {
                     .items_center()
                     .gap(px(t.space.s3))
                     .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
-                    .child(div().flex_none().whitespace_nowrap().text_color(c(if on { t.fg.primary } else { t.fg.secondary })).child(highlighted(name, name_off, &pos, on_style)))
-                    .child(div().flex_1().min_w_0().flex().justify_end().child(th::text(div(), t.text.xs).min_w_0().overflow_hidden().whitespace_nowrap().font_family(crate::fonts::terminal_family()).text_color(c(t.fg.muted)).child(highlighted(dir, 0, &pos, on_style)))),
+                    .child(div().flex_none().whitespace_nowrap().text_color(c(if on { t.fg.primary } else { t.fg.secondary })).child(highlighted(name, name_off, &pos, hl)))
+                    .child(div().flex_1().min_w_0().flex().justify_end().child(th::text(div(), t.text.xs).min_w_0().overflow_hidden().whitespace_nowrap().font_family(crate::fonts::terminal_family()).text_color(c(t.fg.muted)).child(highlighted(dir, 0, &pos, hl)))),
             );
         }
         if self.results.is_empty() {
