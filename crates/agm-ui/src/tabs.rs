@@ -956,6 +956,9 @@ impl WorkspaceView {
             // Story 34: pasos del editor (ver `CodeView::test_step`) sobre el visor de la pestaña activa.
             "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave" | "edlg" | "edlgkey" | "estate" | "elat" => {
                 if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
+                    if op == "edit" {
+                        v.read(cx).focus_handle().focus(window, cx); // como un clic en «Editar»: el visor recibe el teclado
+                    }
                     v.update(cx, |v, cx| v.test_step(op, arg, cx));
                 }
             }

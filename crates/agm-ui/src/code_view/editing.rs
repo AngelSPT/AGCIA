@@ -295,7 +295,7 @@ impl CodeView {
             }
             Err(SaveError::Conflict(m)) => {
                 (self.log)(format!("editor: conflicto al guardar {}: {m}", self.path));
-                let body = format!("«{}» cambió en disco desde que lo abriste ({m}). Sobrescribir guarda tu versión y descarta el cambio externo; Recargar descarta tus cambios y abre la versión del disco. No se ha escrito nada.", self.name());
+                let body = format!("«{}» cambió en disco desde que lo abriste. Sobrescribir guarda tu versión y descarta el cambio externo; Recargar descarta tus cambios y abre la versión del disco. No se ha escrito nada.", self.name());
                 self.open_dialog(DialogKind::Conflict, "El archivo cambió en disco".into(), body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Recargar", Tone::Danger), Choice::new("Sobrescribir", Tone::Danger)], 0, 0, cx);
             }
             Err(e) => {
@@ -535,6 +535,8 @@ impl CodeView {
         let ent = cx.entity();
         let (focus, bb) = (self.focus.clone(), self.body_bounds.clone());
         let (li, lat) = (self.last_input.clone(), self.lat_ms.clone());
+        let (r0, frames) = (self.render_t0.clone(), self.frame_ms.clone());
+        r0.set(Some(Instant::now()));
         let list = uniform_list(
             "editor-lineas",
             n,
@@ -614,6 +616,9 @@ impl CodeView {
                         w.handle_input(&focus, ElementInputHandler::new(b, ent.clone()), cx);
                         if let Some(t0) = li.take() {
                             lat.borrow_mut().push(t0.elapsed().as_secs_f64() * 1000.);
+                            if let Some(r) = r0.take() {
+                                frames.borrow_mut().push(r.elapsed().as_secs_f64() * 1000.);
+                            }
                         }
                     },
                 )
@@ -693,11 +698,13 @@ impl CodeView {
             }
             // latencias tecla→pintado acumuladas (ms): n, p50, p99, max
             "elat" => {
-                let mut v = self.lat_ms.borrow().clone();
-                v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let q = |p: f64| v.get(((v.len() as f64 - 1.) * p).round().max(0.) as usize).copied().unwrap_or(0.);
-                (log)(format!("editor-latencia: n={} p50={:.2} p99={:.2} max={:.2} ms", v.len(), q(0.5), q(0.99), v.last().copied().unwrap_or(0.)));
-                self.lat_ms.borrow_mut().clear();
+                for (name, cell) in [("tecla-a-pintado", &self.lat_ms), ("fotograma-editor", &self.frame_ms)] {
+                    let mut v = cell.borrow().clone();
+                    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                    let q = |p: f64| v.get(((v.len() as f64 - 1.) * p).round().max(0.) as usize).copied().unwrap_or(0.);
+                    (log)(format!("editor-latencia {name}: n={} p50={:.2} p99={:.2} max={:.2} ms", v.len(), q(0.5), q(0.99), v.last().copied().unwrap_or(0.)));
+                    cell.borrow_mut().clear();
+                }
             }
             _ => (log)(format!("script: paso del editor desconocido {op}")),
         }

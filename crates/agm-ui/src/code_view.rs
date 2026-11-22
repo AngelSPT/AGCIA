@@ -151,6 +151,9 @@ pub struct CodeView {
     /// Instante de la última entrada de teclado/texto y latencias hasta el pintado (medida de NFR, `ebench`).
     last_input: Rc<Cell<Option<Instant>>>,
     lat_ms: Rc<RefCell<Vec<f64>>>,
+    /// Coste de CPU del fotograma del editor (de `render` al final del pintado del lienzo) en los fotogramas causados por una tecla.
+    frame_ms: Rc<RefCell<Vec<f64>>>,
+    render_t0: Rc<Cell<Option<Instant>>>,
     /// El usuario ya confirmó normalizar los finales de línea mezclados (vale hasta guardar).
     confirm_eol: bool,
 }
@@ -201,6 +204,8 @@ impl CodeView {
             dragging: false,
             last_input: Rc::new(Cell::new(None)),
             lat_ms: Rc::new(RefCell::new(Vec::new())),
+            frame_ms: Rc::new(RefCell::new(Vec::new())),
+            render_t0: Rc::new(Cell::new(None)),
             confirm_eol: false,
         }
     }

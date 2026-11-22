@@ -177,7 +177,15 @@ impl HelperClient<std::process::ChildStdin> {
             args.extend(["-d", d]);
         }
         // `--exec`: sin shell intermedio; la cadena es fija (sin datos de usuario)
-        args.extend(["--exec", "bash", "-c", WSL_HELPER_CMD]);
+        // Verificación (story 34): `AGM_HELPER_BIN=/ruta/agm-helper` (ruta absoluta de WSL) lanza OTRO helper (p. ej. el
+        // compilado del worktree) AISLADO: `XDG_RUNTIME_DIR` temporal y `AGM_NO_CLAUDE_VERSION=1`, de modo que nunca toca
+        // el `hook.sock` real ni el helper instalado del usuario.
+        let alt = std::env::var("AGM_HELPER_BIN").ok().filter(|p| p.starts_with('/') && p.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)));
+        let cmd = match &alt {
+            Some(p) => format!("XDG_RUNTIME_DIR=$(mktemp -d /tmp/agm-iso-XXXXXX) AGM_NO_CLAUDE_VERSION=1 exec {p} --stdio"),
+            None => WSL_HELPER_CMD.to_string(),
+        };
+        args.extend(["--exec", "bash", "-c", &cmd]);
         Self::spawn_with("wsl.exe", &args, app)
     }
     /// Lanza `<bin> --stdio` AISLADO: `XDG_RUNTIME_DIR` propio (carpeta temporal) y `AGM_NO_CLAUDE_VERSION=1`, de modo que
