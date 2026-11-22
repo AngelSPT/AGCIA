@@ -316,7 +316,7 @@ impl WorkspaceView {
         for ev in rx.try_iter().collect::<Vec<_>>() {
             match ev {
                 Event::Sessions(s) => {
-                    (self.cfg.log)(format!("panel: rev {} · {} sesiones vivas", s.rev, s.live_count()));
+                    (self.cfg.log)(format!("panel: rev {} · {} sesiones vivas · {} esperando permiso", s.rev, s.live_count(), s.count(SessionState::WaitingPermission)));
                     self.snapshot = Some(s);
                     any = true;
                 }

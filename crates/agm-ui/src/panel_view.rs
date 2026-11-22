@@ -366,24 +366,23 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
                         .flex()
                         .flex_row()
                         .items_center()
-                        .child(div().text_color(c(t.fg.secondary)).child(format!("Pedido a las {} · responde en el terminal", hhmmss(p.requested_ms))))
-                        .child(div().ml_auto().text_color(c(t.fg.secondary)).child("Ir al terminal ›")),
+                        .gap(px(t.space.s2))
+                        .child(div().flex_1().min_w_0().text_color(c(t.fg.secondary)).child(format!("Pedido a las {} · responde en el terminal", hhmmss(p.requested_ms))))
+                        .child(div().flex_none().text_color(c(t.fg.secondary)).child("Ir al terminal ›")),
                 ),
         );
     }
     if s.state == SessionState::Error {
-        let why = s.detail.clone().filter(|d| !d.trim().is_empty());
+        let why = s.detail.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| "La sesión terminó con un fallo.".into());
         col = col.child(
-            th::text(div(), t.text.sm)
+            div()
                 .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(t.space.s1))
+                .flex_col()
+                .min_w_0()
                 .pl(px(t.space.s1))
                 .text_color(c(t.fg.secondary))
-                .child(why.unwrap_or_else(|| "La sesión terminó con un fallo.".into()))
-                .child("Reanudar con")
-                .child(div().font_family(crate::fonts::terminal_family()).child("claude --continue")),
+                .child(th::text(div(), t.text.sm).min_w_0().max_h(px(t.text.sm.line * 2.0)).overflow_hidden().child(why))
+                .child(th::text(div(), t.text.sm).flex().flex_row().gap(px(t.space.s1)).child("Reanudar con").child(div().font_family(crate::fonts::terminal_family()).child("claude --continue"))),
         );
     }
     col.into_any_element()
