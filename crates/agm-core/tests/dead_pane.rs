@@ -43,7 +43,7 @@ fn el_panel_muerto_conserva_la_salida_y_el_codigo_real_y_se_relanza() {
     let screen = tmux(&sock, &["capture-pane", "-p", "-t", &format!("={s}:")]);
     assert!(screen.contains("ERROR-FINAL"), "la salida final se conserva:\n{screen}");
     let mut t = TermState::new(100, 12, Listener::default());
-    t.advance(screen.replace('\n', "\r\n").as_bytes());
+    t.advance(screen.trim_end_matches('\n').replace('\n', "\r\n").as_bytes());
     assert_eq!(parse_dead(&t.bottom_text(2)), Some(Some(3)), "la app reconoce la muerte y el código 3");
 
     // «Continuar»/«Nueva»: `respawn-pane -k` en el mismo panel.
@@ -54,7 +54,44 @@ fn el_panel_muerto_conserva_la_salida_y_el_codigo_real_y_se_relanza() {
     assert!(wait_for(|| tmux(&sock, &["capture-pane", "-p", "-t", &format!("={s}:")]).contains("VIVO")));
     let screen = tmux(&sock, &["capture-pane", "-p", "-t", &format!("={s}:")]);
     let mut t = TermState::new(100, 12, Listener::default());
-    t.advance(screen.replace('\n', "\r\n").as_bytes());
+    t.advance(screen.trim_end_matches('\n').replace('\n', "\r\n").as_bytes());
     assert_eq!(parse_dead(&t.bottom_text(2)), None, "tras relanzar desaparece la línea de proceso terminado");
+    let _ = tmux(&sock, &["kill-server"]);
+}
+
+/// QA 24 D6: un proceso VIVO que imprime la línea de «proceso terminado» NO es un panel muerto: tmux dice `pane_dead=0`
+/// (la app confirma con `#{pane_dead}` antes de mostrar la banda) y `respawn-pane` sin `-k` no lo mata.
+#[test]
+fn un_proceso_vivo_que_imprime_la_linea_no_es_un_panel_muerto_ni_muere() {
+    if Command::new("tmux").arg("-V").output().is_err() {
+        eprintln!("sin tmux: se omite");
+        return;
+    }
+    let sock = format!("agmlive{}", std::process::id());
+    let s = "live-0";
+    let ok = Command::new("tmux")
+        .args(["-L", &sock, "-f", "/dev/null", "new-session", "-d", "-x", "100", "-y", "12", "-s", s])
+        .arg("bash -c 'echo \"[agm] proceso terminado (codigo 3)\"; sleep 30'")
+        .args([";", "set-option", "-q", "-p", "remain-on-exit", "on"])
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    assert!(wait_for(|| tmux(&sock, &["capture-pane", "-p", "-t", &format!("={s}:")]).contains("proceso terminado")));
+    // La rejilla de la app vería la línea...
+    let screen = tmux(&sock, &["capture-pane", "-p", "-t", &format!("={s}:")]);
+    let mut t = TermState::new(100, 12, Listener::default());
+    t.advance(screen.trim_end_matches('\n').replace('\n', "\r\n").as_bytes());
+    assert_eq!(parse_dead(&t.bottom_text(12)), Some(Some(3)), "el texto engaña: {screen:?}");
+    // ...pero tmux sabe que el panel está vivo (la consulta de confirmación).
+    assert_eq!(tmux(&sock, &["display-message", "-p", "-t", &format!("={s}:"), "#{pane_dead}"]).trim(), "0");
+    // Y un respawn sin `-k` no lo relanza ni lo mata.
+    let argv = agm_core::sessions::respawn_argv(&sock, s, "echo NO; sleep 20").unwrap();
+    assert!(!argv.contains(&"-k".to_string()));
+    let st = Command::new("tmux").args(["-L", &sock, "-f", "/dev/null"]).args(&argv[3..]).status().unwrap();
+    assert!(!st.success(), "tmux rechaza respawnear un panel vivo");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(tmux(&sock, &["list-panes", "-a", "-F", "#{pane_dead}"]).trim(), "0", "el proceso vivo sigue vivo");
+    assert!(!tmux(&sock, &["capture-pane", "-p", "-t", &format!("={s}:")]).contains("NO"));
     let _ = tmux(&sock, &["kill-server"]);
 }

@@ -61,6 +61,10 @@ pub struct TermConfig {
     /// Story 19 (FR-25 a): se llama (en un hilo de fondo) cuando un arrastre iniciado en este terminal acaba FUERA de él:
     /// el core cancela el modo copia de tmux de su sesión (`send-keys -X cancel` por `wsl.rs`) si `#{pane_in_mode}`=1.
     pub cancel_copy: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// S47: consulta puntual a tmux `#{pane_dead}` de la sesión del panel (`None` = no se pudo saber; sin tmux, `None` en la
+    /// config y nunca se muestra la banda por texto). Corre en un hilo de fondo; solo se llama cuando la rejilla muestra la línea
+    /// de «proceso terminado», nunca de forma periódica.
+    pub is_dead: Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
 }
 
 /// Benchmark de throughput (NFR-5): ejecuta cada comando `reps` veces y mide tiempo total, fps y p99 de frame.
@@ -189,6 +193,12 @@ pub struct TermView {
     gate: InputGate,
     /// Cancelación del modo copia de tmux por el core (story 19); ver `TermConfig::cancel_copy`.
     cancel_copy: Option<Arc<dyn Fn() + Send + Sync>>,
+    is_dead: Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
+    /// Hay una consulta `pane_dead` en vuelo / el texto estaba pero tmux dijo «vivo» (no se repite hasta que desaparezca) / instante
+    /// de la última consulta (mínimo 1 s entre consultas mientras se desplaza el panel muerto).
+    dead_pending: bool,
+    alive_seen: bool,
+    dead_last_query: Option<Instant>,
     slot: Arc<Mutex<Option<TermSession>>>,
     layout: Arc<Mutex<Layout>>,
     cache: Arc<Mutex<RowCache>>,
@@ -267,6 +277,10 @@ impl TermView {
         TermView {
             gate,
             cancel_copy: cfg.cancel_copy.clone(),
+            is_dead: cfg.is_dead.clone(),
+            dead_pending: false,
+            alive_seen: false,
+            dead_last_query: None,
             slot: Arc::new(Mutex::new(None)),
             layout: Arc::new(Mutex::new(Layout { cell_w: 8., cell_h: 16., ..Default::default() })),
             cache: Arc::new(Mutex::new(RowCache { force_full: true, ..Default::default() })),
@@ -320,18 +334,46 @@ impl TermView {
     /// Mira la línea que tmux dibuja al pie de un panel muerto (solo 2 filas; sin sondeo: se llama al llegar salida).
     fn check_dead(&mut self, cx: &mut Context<Self>) {
         let found = self.with_session(|s| agm_core::empty::parse_dead(&s.term.lock().unwrap().bottom_text(2))).flatten();
+        if found.is_none() {
+            self.alive_seen = false;
+        }
         if self.respawn_wait {
             if found.is_none() {
                 self.respawn_wait = false;
             }
-        } else if !self.dead {
-            if let Some(code) = found {
+            return;
+        }
+        // La línea es solo una pista (un proceso vivo puede imprimirla, QA 24 D6): se confirma con tmux (`#{pane_dead}`) antes
+        // de mostrar la banda, y con el panel ya muerto se confirma de nuevo si la línea sale de la pantalla (¿revivió?).
+        let want = (found.is_some() && !self.dead && !self.alive_seen) || (self.dead && found.is_none());
+        let throttled = self.dead_last_query.is_some_and(|t| t.elapsed() < Duration::from_secs(1));
+        let Some(f) = self.is_dead.clone().filter(|_| want && !self.dead_pending && !throttled) else { return };
+        self.dead_pending = true;
+        self.dead_last_query = Some(Instant::now());
+        cx.spawn(async move |this, cx| {
+            let alive_or_dead = cx.background_executor().spawn(async move { f() }).await;
+            let _ = this.update(cx, |v, cx| v.dead_result(alive_or_dead, found, cx));
+        })
+        .detach();
+    }
+
+    fn dead_result(&mut self, dead: Option<bool>, found: Option<Option<i32>>, cx: &mut Context<Self>) {
+        self.dead_pending = false;
+        match (dead, found) {
+            (Some(true), Some(code)) if !self.dead => {
                 self.dead = true;
                 self.ended = Some(agm_core::empty::dead_message(code));
                 self.log(format!("pty: proceso del panel terminado (código {code:?}); tmux conserva la salida"));
-                cx.notify();
             }
+            (Some(false), _) if self.dead => {
+                self.dead = false;
+                self.ended = None;
+                self.log("pty: el panel vuelve a estar vivo; se oculta la banda".into());
+            }
+            (Some(false), Some(_)) => self.alive_seen = true,
+            _ => {}
         }
+        cx.notify();
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
@@ -1261,7 +1303,7 @@ impl Render for TermView {
             .size_full()
             .flex()
             .flex_col()
-            .child(div().relative().flex_1().min_h_0().child(term).child(div().absolute().top_0().left_0().size_full().bg(th::alpha(t.scrim))))
+            .child(div().relative().flex_1().min_h_0().child(term).child(div().absolute().top_0().left_0().size_full().bg(th::alpha(t.empty.dim))))
             .child(band)
             .into_any_element()
     }

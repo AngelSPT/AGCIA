@@ -28,12 +28,22 @@ pub fn kill_argv(socket: &str, session: &str) -> Option<Vec<String>> {
     valid_session(session).then(|| ["tmux", "-L", socket, "kill-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
 }
 
-/// `respawn-pane -k` del panel activo de la sesión con `bash -lc <línea>` (S47: «Continuar»/«Nueva» sobre un panel muerto).
+/// `respawn-pane` (SIN `-k`: tmux rechaza relanzar un panel vivo, así que un falso «muerto» no mata nada) del panel activo de la sesión con `bash -lc <línea>` (S47: «Continuar»/«Nueva» sobre un panel muerto).
 /// `None` si el nombre no es válido. La línea es texto fijo más el `cmd` del usuario (`recover::launch_line`).
 pub fn respawn_argv(socket: &str, session: &str, line: &str) -> Option<Vec<String>> {
     valid_session(session).then(|| {
-        ["tmux", "-L", socket, "respawn-pane", "-k", "-t", &tmux_arg(&format!("={session}:")), "bash", "-lc", &tmux_arg(line)].map(String::from).to_vec()
+        ["tmux", "-L", socket, "respawn-pane", "-t", &tmux_arg(&format!("={session}:")), "bash", "-lc", &tmux_arg(line)].map(String::from).to_vec()
     })
+}
+
+/// Consulta puntual `#{pane_dead}` del panel activo de la sesión: `Some(true)` = muerto. `None` si no se pudo saber.
+pub fn pane_is_dead(distro: &str, socket: &str, session: &str) -> Option<bool> {
+    if !valid_session(session) {
+        return None;
+    }
+    let argv: Vec<String> = ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), "#{pane_dead}"].map(String::from).to_vec();
+    let (st, out) = run_wsl_out(distro, &argv, FG_TIMEOUT).ok()?;
+    st.success().then(|| out.trim() == "1")
 }
 
 /// Relanza el proceso de un panel muerto. `true` si tmux lo aceptó. Bloqueante: llamar desde un hilo de fondo.

@@ -70,6 +70,8 @@ pub struct ActionButton {
     hover: Motion,
     ring: Motion,
     focus: FocusHandle,
+    /// El foco llegó con un clic del ratón: no se dibuja el anillo (solo para el foco de teclado o programático).
+    mouse_focus: bool,
     /// Los botones de la misma banda, en orden: Tab/Shift+Tab ciclan entre ellos.
     peers: Vec<FocusHandle>,
 }
@@ -78,16 +80,11 @@ impl ActionButton {
     fn new(label: &str, kind: Kind, copy: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let curve = cx.theme().motion.ease_out;
         let focus = cx.focus_handle();
-        // Foco de teclado: el anillo aparece animado; con el ratón no se dibuja (el clic no es «navegar por teclado»).
-        cx.on_focus_in(&focus, window, |this, window, cx| {
-            if window.last_input_was_keyboard() {
-                this.ring.retarget(1.0, Instant::now(), cx.theme().motion.fast_ms);
-            }
-            cx.notify();
-        })
-        .detach();
+        // El anillo se decide al pintar con el foco REAL (QA 24 D7: los callbacks de foco llegan un paso tarde y la modalidad
+        // de entrada aún es la anterior); aquí solo se pide repintar al ganar o perder el foco.
+        cx.on_focus_in(&focus, window, |_this, _w, cx| cx.notify()).detach();
         cx.on_focus_out(&focus, window, |this, _e, _w, cx| {
-            this.ring.retarget(0.0, Instant::now(), cx.theme().motion.fast_ms);
+            this.mouse_focus = false;
             cx.notify();
         })
         .detach();
@@ -96,7 +93,7 @@ impl ActionButton {
         if kind == Kind::Primary {
             window.focus(&focus, cx);
         }
-        ActionButton { label: label.to_string().into(), kind, copy: copy.map(|c| c.to_string().into()), copied: false, on_click: None, hover: Motion::new(0.0, curve), ring: Motion::new(0.0, curve), focus, peers: Vec::new() }
+        ActionButton { label: label.to_string().into(), kind, copy: copy.map(|c| c.to_string().into()), copied: false, on_click: None, hover: Motion::new(0.0, curve), ring: Motion::new(0.0, curve), focus, mouse_focus: false, peers: Vec::new() }
     }
 
     fn fire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -121,6 +118,11 @@ impl Render for ActionButton {
         let now = Instant::now();
         let t = cx.theme();
         let c = th::color;
+        // Anillo: el botón enfocado, salvo que el foco viniera de un clic. Animado (≤ `fast_ms`) y sin retraso: se evalúa aquí.
+        let want = if self.focus.is_focused(window) && !self.mouse_focus { 1.0 } else { 0.0 };
+        if (self.ring.target() - want).abs() > f32::EPSILON {
+            self.ring.retarget(want, now, t.motion.fast_ms);
+        }
         let (h, r) = (self.hover.value(now), self.ring.value(now));
         if self.animating(now) {
             motion::next_frame(window);
@@ -146,6 +148,7 @@ impl Render for ActionButton {
             .track_focus(&self.focus)
             .tab_index(0)
             .when(r > 0.0, |d| d.shadow(vec![th::ring(c(t.focus).opacity(r), t.borders.marker)]))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e: &MouseDownEvent, _w, _cx| this.mouse_focus = true))
             .on_hover(cx.listener(|this, hovered: &bool, _w, cx| {
                 this.hover.retarget(if *hovered { 1.0 } else { 0.0 }, Instant::now(), cx.theme().motion.fast_ms);
                 cx.notify();

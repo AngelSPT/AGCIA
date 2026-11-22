@@ -325,6 +325,10 @@ fn term_config(
         let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
         // Story 19: un arrastre iniciado en este terminal que acaba fuera lo deja en modo copia de tmux; el core lo cancela
         // (`send-keys -X cancel` por wsl.rs, solo si `#{pane_in_mode}`=1). Sin tmux no hay nada que cancelar.
+        let is_dead: Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>> = (!no_tmux).then(|| {
+            let (sock, sess) = (socket.clone(), session.clone());
+            Arc::new(move || agm_core::sessions::pane_is_dead(distro(), &sock, &sess)) as Arc<dyn Fn() -> Option<bool> + Send + Sync>
+        });
         let cancel_copy: Option<Arc<dyn Fn() + Send + Sync>> = (!no_tmux).then(|| {
             let (sock, sess) = (sock.clone(), session.clone());
             Arc::new(move || {
@@ -364,7 +368,7 @@ fn term_config(
             TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy };
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead };
         };
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
@@ -414,7 +418,7 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead }
     });
     let live_sock = socket.clone();
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));

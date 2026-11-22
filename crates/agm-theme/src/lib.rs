@@ -207,6 +207,8 @@ pub struct Elevation {
 pub struct EmptyState {
     pub column: f32,
     pub mark: f32,
+    /// Velo sobre la salida conservada de un panel sin proceso (S47): ≤ 45 % para que el texto atenuado cumpla 4,5:1.
+    pub dim: Alpha,
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -177,20 +177,21 @@ fn escalas_y_movimiento_respetan_la_direccion_visual() {
     }
 }
 
-/// Story 24 (S47): el terminal de un panel sin proceso se atenúa con `scrim` encima; su texto sigue legible (≥ 3:1, texto
-/// atenuado de la salida conservada) y la banda de acción usa pares ya declarados (`fg.secondary`/`bg.surface`,
+/// Story 24 (S47): el terminal de un panel sin proceso se atenúa con `empty.dim` encima; su texto sigue legible (≥ 4,5:1,
+/// NFR-8) y la banda de acción usa pares ya declarados (`fg.secondary`/`bg.surface`,
 /// `accent.text`/`bg.base` y `bg.raised`, `fg.primary`/`bg.raised`).
 #[test]
 fn el_terminal_atenuado_por_el_scrim_sigue_legible() {
     let th = dark();
     let blend = |c: u32| -> u32 {
-        let a = th.scrim.a as f64;
+        let a = th.empty.dim.a as f64;
+        assert!(a <= 0.45 + 1e-6, "velo del panel muerto ≤ 45 %");
         let k = |sh: u32| ((((c >> sh) & 0xFF) as f64) * (1.0 - a)).round() as u32;
         (k(16) << 16) | (k(8) << 8) | k(0)
     };
     let (fg, bg) = (blend(th.terminal.fg), blend(th.terminal.bg));
     let r = contrast(fg, bg);
-    assert!(r >= Min::Component.ratio(), "terminal atenuado {r:.2}:1");
+    assert!(r >= Min::Text.ratio(), "terminal atenuado {r:.2}:1 (NFR-8: texto 4,5:1)");
     for (f, b) in [(th.fg.secondary, th.bg.surface), (th.accent.text, th.bg.base), (th.accent.text, th.bg.raised), (th.fg.primary, th.bg.raised)] {
         assert!(contrast(f, b) >= Min::Text.ratio());
     }
