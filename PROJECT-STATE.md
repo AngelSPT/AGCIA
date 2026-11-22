@@ -34,7 +34,7 @@
 | 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | completada | 42de7c6 + efd1a21; QA aprobada a la 1.ª con D1/D2 (docs/qa/21.md) corregidos: detector ampliado (130 literales, 120 pendientes para la 23), excepciones por línea, matriz UX de pares, tokens! macro. Selección terminal #3D3028→#322721 y ANSI 8 #6E6E6E→#737373 por contraste |
 | 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | completada | 2e0fd1c + 86561e0; QA 1 APROBADA (docs/qa/22.md, c7cbddf). Fix S45: variante NL sin ligaduras, celda 18 px (141×42), THIRD-PARTY-LICENSES + `agcia --licenses` (D2), JSON de la puerta versionados (D1). Re-pasada A10: Δ app p50 NL−Cascadia +0,02 ms, NFR-1 +5,1 ms, RAM +5,0 MB. NFR-2 ~11,5 ms = deriva del host (Marginal) |
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | completada | 3fee36a…2ebf1c2 + b755826 + c79ff2d + 68fe8b9; aprobada en ronda 2 tras 1 rechazo (docs/qa/23.md, 1e30c96). no_literals bloqueante (solo ventana 1200×800 exceptuada); marco según maqueta (S46); terminal 13 px; diálogo de cierre S42; K guarda/restaura layout completo. NFR-1 +1 ms, RAM +0,21 MB, NFR-2 +0,7 ms (13,9; Marginal; 2/10 rondas ~38 ms → vigilar en 36). Obs: >20 desacopladas → sesiones vivas sin entrada |
-| 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | en-progreso | v1-02. 4a88582 + 8b9fee9 (rama worktree-agent-a6d6677f60093bee0, sin merge); en QA ronda 1. 4 estados vacíos (empty_state.rs), Motion bajo demanda (agm-core/agm-ui motion.rs), SPI_GETCLIENTAREAANIMATION. NFR-6 ≤0,036 %, wakeups=0 en reposo. Riesgo: panel terminado pasa a «Sin sesión» y oculta su última salida |
+| 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | en-progreso | v1-02. 4a88582 + 8b9fee9 (rama worktree-agent-a6d6677f60093bee0, sin merge); QA ronda 1 RECHAZADA (rama qa24, 3043b47): D1 foco teclado, D2 error pasajero borra árbol, D3 oculta salida, D4 foco tras reiniciar, D5 reinicio sin --continue. Fix 4cf8517 + f5068cf (D1/D2/D4, radio md) + 4eb5b6e (D5 elegir continuar/nueva; D3 incompleto: tmux deja solo «[exited]») + 8dff8fe (D3 real: remain-on-exit por panel, salida conservada y desplazable, código real, respawn-pane -k) → en QA ronda 2. 4 estados vacíos (empty_state.rs), Motion bajo demanda (agm-core/agm-ui motion.rs), SPI_GETCLIENTAREAANIMATION. NFR-6 ≤0,036 %, wakeups=0 en reposo. Riesgo: panel terminado pasa a «Sin sesión» y oculta su última salida |
 | 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | completada | 6705001 + df2a09f, merge en master; QA aprobada a la 1.ª con 2 BAJA corregidas (docs/qa/25.md, f1c0dd3). Iconos por tipo (glifo 18 px en caja 14), sin guías (maqueta), cabecera visor, paleta 8 filas con lupa/contador/pie; resaltado fg.primary/acento solo activa. Visor 1 MB <27 ms, árbol 42 ms, NFR-1 +3 ms, NFR-6 ≤0,057 %. Pendiente: capturas despues2-arbol/paleta (escritorio bloqueado; bench/shot25.ps1) |
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | completada | e7947a9 + 3bbe9f7; aprobada en ronda 2 tras 1 rechazo (docs/qa/27.md, af2afb3). Ráfagas 12/50/200 sin wrap; árbol de procesos muerto en Linux y Windows (taskkill /T); .git/HEAD e index sin bucle. Para la 32: untracked cuenta entradas, n/d sin reintento, Job Object en Windows |
@@ -44,7 +44,7 @@
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
 | 33 | editor-core (docs/stories/33-editor-core.md) | completada | v1-08 (adelantada). 3131650; QA aprobada a la 1.ª (docs/qa/33.md, 5350684), sin defectos. Riesgo aceptado: xattr/ACL y enlaces duros no se conservan en WSL. O1/O3–O8 añadidas a la 34 |
-| 34 | editor-ui (docs/stories/34-editor-ui.md) | en-progreso | v1-08 |
+| 34 | editor-ui (docs/stories/34-editor-ui.md) | en-progreso | 6ece119 + 56e169f + 94106b9 + 22799d9 (rama worktree-agent-ac99b3a3c39c4caa5); en QA ronda 1. gate34 58/58 (escritorio bloqueado, entrada por PostMessage); W-1252/CRLF byte a byte; conflicto C/R/S; 1 MiB frame p99 ≤5,9 ms; O1/O3/O5–O8 resueltas, O4 no (R11) | v1-08 |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | completada | a6e76a0 + afd0057, merge ef19123; aprobada en ronda 2 tras 1 rechazo (docs/qa/35.md, b9d4535). CPU ráfaga 20k node_modules ~60 % → ~1 % núcleo; reflejo p50 ~43 ms; Windows: recursivo en raíz con filtro, ráfaga → por directorio 60 s (rename con hijos bloqueado en esa ventana: aceptado); .git solo señal git; 0 eventos perdidos en transiciones |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
 | 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | pendiente | v1-09 |
@@ -80,6 +80,7 @@
 - S44 (orquestador, 2026-11-20): `Notification idle_prompt` tras un Stop NO pasa la sesión a WaitingInput (seguiría Done): evitaría un aviso de Windows por cada turno terminado (FR-15). WaitingInput solo por notificaciones de input/elicitation. Reversible si el usuario prefiere lo contrario.
 - S45 (orquestador, 2026-11-20, tras QA 22): terminal y visor SIN ligaduras (variante oficial JetBrainsMono NL Nerd Font Mono); alto de celda del terminal ajustado al aprobado en docs/ux-direccion-visual.md (13/18) para no perder filas. Reversible si el usuario prefiere ligaduras.
 - S46 (usuario, 2026-11-21, tras QA 23): Ctrl+Shift+K guarda y restaura el layout completo de la pestaña al reabrir la carpeta (S43 literal); terminal a 13 px (token y maqueta; revierte el 14 de S45); la maqueta aprobada manda sobre el doc UX (barras en #111111, foco de panel gris #6E6E6E, cabecera por panel); «No volver a preguntar» sin revertir en UI y ANSI 2/4 aceptados para v1.
+- S47 (usuario, 2026-11-22, tras QA 24): al terminar el proceso de un panel se CONSERVA la última salida (atenuada, con banda de acción); en paneles claude el usuario elige «Continuar conversación» (--continue, primaria) o «Nueva conversación». Por S46: atajo Ctrl+Shift+T (la maqueta se corrige), radio md en todos los botones, marca «<A>» en texto por ahora.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -91,11 +92,11 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 13 (23×1, 35×1, 12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1, 28×1)
+- Stories rechazadas por QA: 14 (24×1, 23×1, 35×1, 12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1, 28×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35, 23 y 25 completadas. 24 en QA ronda 1 (rama worktree; conflictos esperados en tabs.rs/tree_view.rs al fusionar). 34 en Dev.
-- Siguiente paso: QA 24 → merge; Dev 34 → QA 34; luego 36 y 32; 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-21/22: 22, 33, 35, 23 y 25 completadas. 24: fix completo (8dff8fe) en QA ronda 2. 34: en QA ronda 1. url 2.5.9 en master (c427372, RUSTSEC-2026-0592).
+- Siguiente paso: QA 24 ronda 2 → merge (conflictos con 34 en tabs.rs); QA 34 → merge; luego 36 y 32; 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
