@@ -330,6 +330,7 @@ impl WorkspaceView {
                 // D1 (QA 34): al cerrar el diálogo el foco vuelve al editor/visor, nunca al terminal (lo tecleado iría a la shell)
                 this.restore = Restore::Viewer;
                 this.focus_pending = true;
+                this.focus_now(Restore::Viewer, cx); // D5 (QA 34): además del foco pendiente del render, se pide ya (teclado real)
                 cx.notify();
             }
         })
@@ -460,6 +461,7 @@ impl WorkspaceView {
             this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
             this.restore = this.prev_focus;
             this.focus_pending = true;
+            this.focus_now(this.prev_focus, cx); // O5 (QA 34): devuelve el foco a quien lo tenía antes de abrir la paleta
             if let (PaletteEvent::Pick(rel), Some(s)) = (ev, session) {
                 if let Some(tree) = this.trees.get(&s).cloned() {
                     tree.update(cx, |t, cx| t.open_path(rel, cx));
@@ -471,6 +473,28 @@ impl WorkspaceView {
         self.palette = Some(PaletteSlot { view, session, _guard, _sub });
         self.focus_pending = true;
         cx.notify();
+    }
+
+    /// Pide el foco de teclado para el árbol o el visor de la pestaña activa en cuanto acaben los efectos pendientes
+    /// (con entrada real, el `focus()` hecho solo durante el render no dejaba el teclado en el visor). El terminal sigue
+    /// el camino de `focus_pending`.
+    fn focus_now(&mut self, who: Restore, cx: &mut Context<Self>) {
+        let Some(s) = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()) else { return };
+        let h = match who {
+            Restore::Tree => self.trees.get(&s).map(|v| v.read(cx).focus_handle()),
+            Restore::Viewer => self.viewers.get(&s).map(|v| v.read(cx).focus_handle()),
+            Restore::Terminal => None,
+        };
+        let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else { return };
+        cx.spawn(async move |_this, cx| {
+            // varios intentos: algo desenfoca la ventana justo tras mostrarse/ocultarse el diálogo
+            for ms in [10u64, 60, 200] {
+                cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+                let h = h.clone();
+                let _ = cx.update(|cx| w.update(cx, |_, window, cx| h.focus(window, cx)));
+            }
+        })
+        .detach();
     }
 
     /// Cierra la paleta por un clic fuera de su caja (D1): el clic sigue su curso y el foco lo decide él.
@@ -961,6 +985,10 @@ impl WorkspaceView {
                     if op == "edit" {
                         v.read(cx).focus_handle().focus(window, cx); // como un clic en «Editar»: el visor recibe el teclado
                     }
+                    if op == "estate" {
+                        let f = v.read(cx).focus_handle().is_focused(window);
+                        (self.cfg.log)(format!("editor-foco: visor_enfocado={f}"));
+                    }
                     v.update(cx, |v, cx| v.test_step(op, arg, cx));
                 }
             }
@@ -1112,7 +1140,8 @@ impl Render for WorkspaceView {
                     }
                     Restore::Viewer => {
                         if let Some(v) = self.viewers.get(s) {
-                            v.read(cx).focus_handle().focus(window, cx);
+                            let fh = v.read(cx).focus_handle();
+                            fh.focus(window, cx);
                             done = true;
                         }
                     }

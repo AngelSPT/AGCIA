@@ -7,7 +7,7 @@
  Los pasos usan AGM_TEST_SCRIPT (ver CodeView::test_step): treeopen, edit, etype (texto por el camino de WM_CHAR/IME), ekey, ecursor, esave,
  edlg:<n> (botón del diálogo), eclose/eexit/closereq, estate, elat. Con el escritorio BLOQUEADO no se usa teclado ni ratón: el texto de prueba se
  entrega con PostMessage(WM_CHAR) a la ventana (el mismo camino que una tecla muerta ya compuesta, AltGr o IME) y se comprueba que no llega a tmux.
- Escenarios: crlf | noedit | conflict | dirty | exit | focus | eol | ime | keys | perf | all (+ shot con -Out <carpeta>: capturas PNG)     (-Where wsl|win para crlf/noedit/conflict)
+ Escenarios: crlf | noedit | conflict | dirty | exit | focus | focusreal | eol | ime | keys | perf | all (+ shot con -Out <carpeta>: capturas PNG)     (-Where wsl|win para crlf/noedit/conflict)
    .\gate34.ps1 -Exe C:\Users\angel\dev\dev34-run\agcia.exe -Scenario all
 #>
 param([Parameter(Mandatory)][string]$Exe, [string]$Scenario = 'all', [string]$Root = 'C:\Users\angel\dev\dev34-e2e', [int]$StepMs = 1200, [string]$Out = '')
@@ -18,6 +18,14 @@ Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class G34 {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
+  [StructLayout(LayoutKind.Sequential)] public struct KI { public ushort vk; public ushort sc; public uint fl; public uint t; public IntPtr ex; }
+  [StructLayout(LayoutKind.Explicit, Size=40)] public struct IN { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KI ki; }
+  [DllImport("user32.dll")] public static extern uint SendInput(uint n, IN[] i, int sz);
+  public static void Sc(ushort sc, bool up) { var i = new IN[1]; i[0].type = 1; i[0].ki.sc = sc; i[0].ki.fl = 8u | (up ? 2u : 0u); SendInput(1, i, Marshal.SizeOf(typeof(IN))); }
+  [StructLayout(LayoutKind.Sequential)] public struct LII { public uint cb; public uint t; }
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII p);
+  [DllImport("kernel32.dll")] public static extern uint GetTickCount();
+  public static double IdleSec() { var l = new LII(); l.cb = 8; GetLastInputInfo(ref l); return (GetTickCount() - l.t) / 1000.0; }
   [DllImport("user32.dll", EntryPoint="PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint t, uint m, IntPtr w, IntPtr l);
 }
@@ -301,6 +309,46 @@ function Test-Focus {
   }
 }
 
+
+# ------------------------------------------------------------------------------------------------ D5/O5: teclado REAL tras cerrar un diálogo, SIN clic
+function Test-FocusReal {
+  Write-Host "== focusreal: teclado real (SendInput) tras cerrar el diálogo, sin clic: el texto y Ctrl+S llegan al editor =="
+  if (Get-Process LogonUI -ErrorAction SilentlyContinue) { Write-Host 'SALTADO: escritorio bloqueado'; return }
+  if ([G34]::IdleSec() -lt 5) { Write-Host 'SALTADO: usuario activo'; return }
+  Prep; Put 'wsl' 'dev34r.txt' ([Text.Encoding]::UTF8.GetBytes("uno`n"))
+  $p = Start-App 'wsl' ('treeopen:dev34r.txt,edit,etype:Q,eclose,edlg:0,' + ((1..14 | ForEach-Object { 'estate' }) -join ','))
+  try {
+    $hw = Get-AppWindow $p
+    Set-AppForeground $hw   # primero la ventana activa (cambiar la activación en pleno diálogo no es el caso real); aborta sin inyectar
+    if (-not (Wait-Log 'diálogo Discard\(Close\) -> botón 0' 40)) { throw 'no llegó al diálogo' }
+    Start-Sleep -Milliseconds 800
+    [G34]::Sc(0x2C, $false); Start-Sleep -Milliseconds 40; [G34]::Sc(0x2C, $true); Start-Sleep -Milliseconds 200   # z
+    [G34]::Sc(0x1D, $false); Start-Sleep -Milliseconds 30; [G34]::Sc(0x1F, $false); Start-Sleep -Milliseconds 40; [G34]::Sc(0x1F, $true); [G34]::Sc(0x1D, $true)   # Ctrl+S
+    Wait-Log 'editor: guardado .*limpio=true' 10 | Out-Null
+    $pane = Wsl "tmux -L $Sock capture-pane -p -t $Sock-0 -S -50 2>/dev/null"
+    $now = Bytes 'wsl' 'dev34r.txt'
+    Check 'tras cerrar el diálogo, sin clic: «z» y Ctrl+S llegan al editor (archivo «Qzuno»)' (EqBytes $now ([Text.Encoding]::UTF8.GetBytes("Qzuno`n"))) ([BitConverter]::ToString($now))
+    Check 'y nada llega a tmux' ($pane -notmatch 'z')
+  } catch { Fail "focusreal: $_" }
+  Stop-App $p
+  # O5 (paleta, story 25): Ctrl+P con el editor enfocado, Esc, y teclear SIN clic
+  Prep; Put 'wsl' 'dev34r.txt' ([Text.Encoding]::UTF8.GetBytes("uno`n"))
+  $p = Start-App 'wsl' ('treeopen:dev34r.txt,edit,' + ((1..16 | ForEach-Object { 'estate' }) -join ','))
+  try {
+    $hw = Get-AppWindow $p; Set-AppForeground $hw
+    Wait-Log 'editor-foco: visor_enfocado=true' 40 | Out-Null; Start-Sleep -Milliseconds 800
+    [G34]::Sc(0x1D, $false); Start-Sleep -Milliseconds 30; [G34]::Sc(0x19, $false); Start-Sleep -Milliseconds 40; [G34]::Sc(0x19, $true); [G34]::Sc(0x1D, $true); Start-Sleep -Milliseconds 800
+    if (-not (Wait-Log 'paleta: abierta' 5)) { throw 'Ctrl+P no abrió la paleta' }
+    [G34]::Sc(0x01, $false); Start-Sleep -Milliseconds 40; [G34]::Sc(0x01, $true); Start-Sleep -Milliseconds 800
+    [G34]::Sc(0x2C, $false); Start-Sleep -Milliseconds 40; [G34]::Sc(0x2C, $true); Start-Sleep -Milliseconds 200
+    [G34]::Sc(0x1D, $false); Start-Sleep -Milliseconds 30; [G34]::Sc(0x1F, $false); Start-Sleep -Milliseconds 40; [G34]::Sc(0x1F, $true); [G34]::Sc(0x1D, $true)
+    Wait-Log 'editor: guardado .*limpio=true' 10 | Out-Null
+    $now = Bytes 'wsl' 'dev34r.txt'
+    Check 'paleta: tras Esc, sin clic, «z» y Ctrl+S llegan al editor (archivo «zuno»)' (EqBytes $now ([Text.Encoding]::UTF8.GetBytes("zuno`n"))) ([BitConverter]::ToString($now))
+  } catch { Fail "focusreal/paleta: $_" }
+  Stop-App $p
+}
+
 # ------------------------------------------------------------------------------------------------ capturas
 function Shot-App($p, $name) {
   & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out (Join-Path $Out "$name.png") 2>&1 | Write-Host
@@ -393,6 +441,7 @@ if ($all -or $Scenario -eq 'conflict') { foreach ($w in @('wsl', 'win')) { forea
 if ($all -or $Scenario -eq 'dirty') { Test-Dirty }
 if ($all -or $Scenario -eq 'exit') { Test-Exit }
 if ($all -or $Scenario -eq 'focus') { Test-Focus }
+if ($all -or $Scenario -eq 'focusreal') { Test-FocusReal }
 if ($all -or $Scenario -eq 'eol') { Test-Eol }
 if ($all -or $Scenario -eq 'ime') { Test-Ime }
 if ($all -or $Scenario -eq 'keys') { Test-Keys }
