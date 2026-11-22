@@ -15,3 +15,5 @@
 - Given cualquier script de `bench/`, Then el hash de `%LOCALAPPDATA%\agm` real no cambia.
 **Cómo verificar:** JSON en `bench/results`; `cargo deny check licenses`; hash del estado antes/después.
 **Notas de arquitectura:** §8.4 (latencia/vsync), A11, R8.
+
+**Observaciones de QA 35 (docs/qa/35.md):** en Windows cada handle abierto sobre un directorio bloquea el rename de su padre: no añadir watches por directorio ni nuevos consumidores de `full` sin tope. Modo degradado (> 8000 dirs) no ve profundidad ≥ 2 y emite `full` cada ≤ 3 s; aviso solo en log (valorar marca discreta en UI). Con ráfaga sostenida, cada vuelta al recursivo hace un recorrido completo (O8). Rename inmediato tras `Cmd::New` puede dar Acceso denegado < 0,5 s (O9).

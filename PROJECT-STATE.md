@@ -45,7 +45,7 @@
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
 | 33 | editor-core (docs/stories/33-editor-core.md) | completada | v1-08 (adelantada). 3131650; QA aprobada a la 1.ª (docs/qa/33.md, 5350684), sin defectos. Riesgo aceptado: xattr/ACL y enlaces duros no se conservan en WSL. O1/O3–O8 añadidas a la 34 |
 | 34 | editor-ui (docs/stories/34-editor-ui.md) | pendiente | v1-08 |
-| 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | en-progreso | v1-09. a6e76a0 (rama worktree-agent-ad83d0af140e3dc9e, sin merge); QA ronda 1 RECHAZADA (rama qa35, 372508a): D1 alta = en Windows no se puede renombrar un dir con subdirs (handle RDCW por dir, os error 5). Fix D1 afd0057 (Windows: watch recursivo en raíz con filtro previo; ≥100 eventos ignorados/s → por directorio 60 s; .git solo señal git; CPU 59,9 % → 0,85 %). En QA ronda 2. CPU ráfaga 20k en node_modules 64,4 % → 1,26 % núcleo; reflejo p50 44 ms; notify retirado; >8000 dirs = modo degradado (aviso solo en log) |
+| 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | completada | a6e76a0 + afd0057, merge ef19123; aprobada en ronda 2 tras 1 rechazo (docs/qa/35.md, b9d4535). CPU ráfaga 20k node_modules ~60 % → ~1 % núcleo; reflejo p50 ~43 ms; Windows: recursivo en raíz con filtro, ráfaga → por directorio 60 s (rename con hijos bloqueado en esa ventana: aceptado); .git solo señal git; 0 eventos perdidos en transiciones |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
 | 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | pendiente | v1-09 |
 
@@ -96,5 +96,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-21
-- Resumen: 2026-11-21: 22 y 33 completadas. 23: Dev terminado, QA ronda 1 en curso (reanudada tras corte de red). 35: fix D1 (afd0057) en QA ronda 2.
-- Siguiente paso: QA 23 → QA 35 ronda 2 en curso → si aprueba, merge a master (obs. QA 35 para 36/37: modo degradado no ve profundidad ≥2, `full` cada 3 s; aviso >8000 solo en log → marca discreta en UI futura). Luego 24 → 25 → 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v). WIP del Dev 23 en el árbol (p. ej. bench/shot23.ps1).
+- Resumen: 2026-11-21: 22, 33 y 35 completadas (35 mergeada en ef19123, tests WSL verdes). 23: QA ronda 1 en curso.
+- Siguiente paso: QA 23 →  Luego 24 → 25 → 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v). WIP del Dev 23 en el árbol (p. ej. bench/shot23.ps1).
