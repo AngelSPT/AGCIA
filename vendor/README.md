@@ -10,7 +10,7 @@
 - **Licencia:** Apache-2.0, texto en `gpui-pre-windows/LICENSE-APACHE` (sin tocar); `cargo deny check licenses` sigue en verde.
 - **Conexión:** `[patch.crates-io] gpui-pre-windows = { path = "vendor/gpui-pre-windows" }` en el `Cargo.toml` raíz.
   La versión (0.3.12) debe coincidir con la de `gpui-pre =0.3.12`.
-- **Diff completo contra upstream:** `gpui-pre-windows-agm.patch` (6 ficheros, ~200 líneas; todo cambio lleva el comentario `AGM PATCH (S21)`).
+- **Diff completo contra upstream:** `gpui-pre-windows-agm.patch` (7 ficheros, ~390 líneas; todo cambio lleva el comentario `AGM PATCH (S21)`).
 
 ### Qué se cambió y por qué
 
@@ -34,6 +34,23 @@
 3. **Arranque: fuentes del sistema** (`direct_write.rs`): `GetSystemFontCollection(.., checkForUpdates = false)`; con `true`
    DirectWrite hace una comprobación de cambios que costaba ~60 ms (DirectWrite pasa de ~80 a ~20 ms).
    Efecto: una fuente instalada mientras la app corre no se ve hasta reiniciarla (el catálogo se lee al arrancar de todos modos).
+
+### Parche story 36 (latencia de fotograma 1, `AGM PATCH (story 36)`) - ACEPTADO por medicion
+`directx_renderer.rs` + `vsync.rs`: la cadena de intercambio se crea con `DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT`
+(tambien en `ResizeBuffers`) y `SetMaximumFrameLatency(1)`. El hilo `VSyncProvider` (que ya espera a que GPUI pida frame, parche 1)
+deja de hacer `DwmFlush` (esperar al SIGUIENTE vblank antes de pintar = de media medio intervalo de latencia) y espera, solo si
+hay un `Present` pendiente de consumir (`PRESENT_PENDING`), al objeto de espera de la cadena (tope 50 ms; ventana oculta = nadie
+consume fotogramas). En reposo el objeto esta senalado: el frame se pinta de inmediato y se presenta; con carga continua el ritmo
+lo marca la salida real de cada fotograma y nunca hay mas de uno en cola. El vsync sigue siendo **bajo demanda** (la puerta
+`VSYNC_GATE` no cambia). **Trampa:** el objeto de espera es un semaforo, cada espera consume una cuenta y solo un `Present` la
+repone; esperar sin haber presentado lo agota y todas las esperas siguientes agotan el tiempo (primera version: 55 ms).
+- `AGM_FLWAIT=0` desactiva el parche en tiempo de ejecucion (A/B con el mismo binario; sin el, cadena y `DwmFlush` como antes).
+- Medidas (`bench/results/*dev36*`, docs/stories/36): NFR-2 app p50 12,3-12,5 ms (base) -> 0,67-1,0 ms; NFR-6 < 0,02 %; NFR-1 sin cambio.
+- La metrica `app` del `--bench latency` termina al acabar el pintado, antes de `Present`: la ganancia real hasta la pantalla es
+  quitar la espera previa al vblank (~medio intervalo, 2,8 ms a 180 Hz), no los 11,6 ms que sugiere la cifra.
+- Riesgos: la puerta y el objeto de espera son globales (la ultima ventana creada manda; con varias ventanas en monitores distintos
+  el ritmo lo marca la ultima); no se ha probado con ventana ocluida/minimizada mas alla del tope de 50 ms.
+- Regenerar el parche tras rebasar: igual que arriba (el diff incluye ahora `directx_renderer.rs`).
 
 ### Cómo rebasar sobre una versión nueva de gpui-pre-windows
 1. Copiar el crate nuevo a `vendor/gpui-pre-windows/` (desde `~/.cargo/registry/src/*/gpui-pre-windows-X.Y.Z`; borrar `Cargo.lock` y `.cargo-ok`).

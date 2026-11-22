@@ -66,6 +66,17 @@ pub(crate) static VSYNC_GATE: VsyncGate = VsyncGate {
     cv: Condvar::new(),
 };
 
+/// AGM PATCH (story 36): objeto de espera de latencia de fotograma 1 de la cadena de intercambio
+/// (0 = no hay; `AGM_FLWAIT=0` lo desactiva). Con el, el hilo vsync no espera al siguiente vblank con
+/// `DwmFlush` (media = medio intervalo de latencia antes de empezar a pintar), sino a que el fotograma
+/// anterior haya salido: en reposo se pinta de inmediato y nunca hay mas de un fotograma en cola.
+pub(crate) static FRAME_WAITABLE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// AGM PATCH (story 36): hay un `Present` cuyo permiso de la espera de latencia aun no se ha consumido.
+/// El objeto de espera es un semaforo: cada espera consume una cuenta y solo un `Present` la repone, asi que
+/// esperar sin haber presentado lo agota y todas las esperas siguientes agotan el tiempo (medido: 55 ms).
+pub(crate) static PRESENT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) struct VSyncProvider {
     interval: Duration,
     f: Box<dyn Fn() -> bool>,
@@ -82,6 +93,22 @@ impl VSyncProvider {
     }
 
     pub(crate) fn wait_for_vsync(&self) -> FrameRequestSource {
+        let h = FRAME_WAITABLE.load(std::sync::atomic::Ordering::Acquire);
+        if h != 0 {
+            if !PRESENT_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                return FrameRequestSource::NativeCallback;
+            }
+            // AGM PATCH (story 36): espera acotada (50 ms: ventana oculta/minimizada = nadie consume
+            // fotogramas); en cualquier caso se pinta, como haria el sondeo por tiempo de upstream.
+            unsafe {
+                windows::Win32::System::Threading::WaitForSingleObjectEx(
+                    windows::Win32::Foundation::HANDLE(h as *mut core::ffi::c_void),
+                    50,
+                    false,
+                );
+            }
+            return FrameRequestSource::NativeCallback;
+        }
         let vsync_start = Instant::now();
         let wait_succeeded = (self.f)();
         let elapsed = vsync_start.elapsed();
