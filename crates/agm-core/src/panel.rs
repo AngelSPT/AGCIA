@@ -88,6 +88,46 @@ impl SessionState {
     }
 }
 
+impl SessionState {
+    /// Glifo estático de 12 px (UX §5, maqueta `Panel`): el color nunca va solo (glifo + texto + color).
+    pub fn glyph(self) -> &'static str {
+        match self {
+            SessionState::Working => "◐",
+            SessionState::WaitingPermission => "◆",
+            SessionState::WaitingInput => "○",
+            SessionState::Done => "✓",
+            SessionState::Error => "✕",
+            SessionState::Ended => "–",
+            SessionState::Unknown => "?",
+        }
+    }
+    /// Etiqueta de una sesión (singular, capitalizada) de la fila de la tarjeta.
+    pub fn label(self) -> &'static str {
+        match self {
+            SessionState::Working => "Trabajando",
+            SessionState::WaitingPermission => "Permiso",
+            SessionState::WaitingInput => "Espera",
+            SessionState::Done => "Terminado",
+            SessionState::Error => "Error",
+            SessionState::Ended => "Cerrada",
+            SessionState::Unknown => "Desconocido",
+        }
+    }
+    /// Texto del contador de la cabecera del panel y de la barra de estado: «1 esperando permiso», «2 trabajando»…
+    pub fn count_label(self, n: usize) -> String {
+        let s = match self {
+            SessionState::Working => "trabajando".to_string(),
+            SessionState::WaitingPermission => "esperando permiso".to_string(),
+            SessionState::WaitingInput => "en espera".to_string(),
+            SessionState::Done => if n == 1 { "terminada" } else { "terminadas" }.to_string(),
+            SessionState::Error => if n == 1 { "error" } else { "errores" }.to_string(),
+            SessionState::Ended => if n == 1 { "cerrada" } else { "cerradas" }.to_string(),
+            SessionState::Unknown => if n == 1 { "desconocida" } else { "desconocidas" }.to_string(),
+        };
+        format!("{n} {s}")
+    }
+}
+
 /// De dónde salió la sesión.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -140,6 +180,9 @@ pub struct Session {
     pub detail: Option<String>,
     last_seq: u64,
     pending_key: Option<String>,
+    /// El estado actual (`WaitingInput`) lo fijó el listado de agentes (`waitingFor`), no un hook: solo el listado puede
+    /// sacarlo de ahí cuando el usuario lo resuelve en el TUI sin que Claude emita hook (Esc en `AskUserQuestion`).
+    from_listing: bool,
 }
 
 /// Raíz de un proyecto (pestaña) a efectos de mapeo; `path` puede ser `/mnt/c/x`, `C:\x` o `\\wsl.localhost\..`.
@@ -303,6 +346,7 @@ impl Session {
             detail: None,
             last_seq: 0,
             pending_key: None,
+            from_listing: false,
         }
     }
     fn enter(&mut self, st: SessionState, now: u64) {
@@ -428,6 +472,7 @@ impl SessionBook {
         s.last_event = p.raw.get("hook_event_name").and_then(Value::as_str).map_or_else(|| format!("{:?}", p.kind), str::to_string);
         s.last_event_ms = now;
         s.source = Source::Hooks;
+        s.from_listing = false;
         if let Some(m) = &p.input.model {
             s.model = Some(m.clone());
         }
@@ -528,6 +573,22 @@ impl SessionBook {
         live && self.last_reconcile_ms.is_none_or(|t| now.saturating_sub(t) >= every)
     }
 
+    /// Próximo instante (ms de época) en que el modelo necesita atención, o `None` si no hay nada que esperar: es lo que
+    /// permite al driver dormir SIN temporizador periódico. Solo hay un plazo mientras exista una sesión no terminada
+    /// (reconciliación: 10 s con sesiones que pueden atascarse, 30 s si no) o una `Ended` pendiente de purga (10 min). Sin
+    /// sesiones: `None`.
+    pub fn next_due(&self, now: u64) -> Option<u64> {
+        if self.want_reconcile || self.gap {
+            return Some(now);
+        }
+        let live = self.sessions.values().any(|s| s.state != SessionState::Ended);
+        let can_stick = self.sessions.values().any(|s| s.source == Source::Hooks && matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
+        let every = if can_stick { RECONCILE_FAST_MS } else { RECONCILE_EVERY_MS };
+        let reconcile = live.then(|| self.last_reconcile_ms.map_or(now, |t| t + every));
+        let purge = self.sessions.values().filter(|s| s.state == SessionState::Ended).map(|s| s.since_ms + PURGE_ENDED_MS).min();
+        reconcile.into_iter().chain(purge).min()
+    }
+
     /// Aplica el resultado de la reconciliación. `Err` (comando ausente/fallido) se omite: solo se anota el intento
     /// para no insistir antes de tiempo. Devuelve si el modelo cambió.
     pub fn apply_agents(&mut self, res: &Result<Vec<AgentSession>, String>, now: u64) -> bool {
@@ -540,8 +601,10 @@ impl SessionBook {
         for a in list {
             let Some(id) = a.session_id.as_deref().map(str::trim).filter(|i| !i.is_empty()) else { continue };
             seen.insert(id.to_string());
+            let input = a.waits_for_input();
             let declared = match a.state {
                 AgentState::Working => SessionState::Working,
+                AgentState::Blocked if input => SessionState::WaitingInput,
                 AgentState::Blocked => SessionState::WaitingPermission,
                 AgentState::Idle | AgentState::Done => SessionState::Done,
                 AgentState::Other(_) | AgentState::Unknown => SessionState::Unknown,
@@ -555,18 +618,36 @@ impl SessionBook {
                     s.started_at_ms = a.started_at_ms.or(s.started_at_ms);
                     if s.state == SessionState::Ended && s.end_cause == Some(EndCause::Reconcile) {
                         s.enter(declared, now); // reapareció: no estaba muerta
-                    } else if s.state == SessionState::Unknown && s.source == Source::Reconciled {
-                        s.enter(declared, now);
+                    } else if s.source == Source::Reconciled && s.state != SessionState::Ended {
+                        // Sin hooks (no instalados, o sesión abierta antes que la app) el listado es la única fuente: la sigue.
+                        if declared != SessionState::Unknown {
+                            s.enter(declared, now);
+                        }
                     } else if s.source == Source::Hooks {
-                        let stuck = matches!(s.state, SessionState::Working | SessionState::WaitingPermission);
+                        let stuck = matches!(s.state, SessionState::Working | SessionState::WaitingPermission) || (s.state == SessionState::WaitingInput && s.from_listing);
                         let quiet = now.saturating_sub(s.last_event_ms) >= STUCK_GRACE_MS;
                         if stuck && quiet && matches!(a.state, AgentState::Idle | AgentState::Done) {
                             // Denegar/Esc en el diálogo o Ctrl-C no emiten hook: el listado dice reposo, así que terminó.
                             s.enter(SessionState::Done, now);
                             s.clear_pending();
+                            s.from_listing = false;
                             s.detail = Some("reconciliado".into());
+                        } else if a.state == AgentState::Blocked && input {
+                            // O2 (QA 28): `waitingFor: "input needed"` (p. ej. `AskUserQuestion`) es una pregunta, no un permiso,
+                            // aunque Claude emita también un `PermissionRequest`.
+                            if matches!(s.state, SessionState::Working | SessionState::WaitingPermission) {
+                                s.enter(SessionState::WaitingInput, now);
+                                s.clear_pending();
+                                s.from_listing = true;
+                            }
                         } else if s.state == SessionState::Working && s.pending.is_none() && a.state == AgentState::Blocked {
                             s.enter(SessionState::WaitingPermission, now); // diálogo abierto del que no llegó hook (sin datos)
+                        } else if a.state == AgentState::Working && quiet && (s.state == SessionState::WaitingPermission || (s.state == SessionState::WaitingInput && s.from_listing)) {
+                            // O1 (QA 28): permiso aceptado en el TUI con una herramienta larga: ya no hay diálogo (el listado pasó de
+                            // `waiting` a `busy`) pero el siguiente hook (`PostToolUse`) tardará lo que dure la herramienta.
+                            s.enter(SessionState::Working, now);
+                            s.clear_pending();
+                            s.from_listing = false;
                         }
                     }
                 }
@@ -1232,12 +1313,93 @@ mod tests {
         // un hook posterior lo revive (el listado nunca es la última palabra frente a un evento nuevo)
         b.apply_hook(&ev(2, "PreToolUse.bash", "s"), T0 + STUCK_GRACE_MS + 1);
         assert_eq!(st(&b, "s"), St::Working);
-        // `busy`/`waiting` con permiso vivo: no limpian nada
+        // `waiting` con permiso vivo no limpia nada; `busy` < 10 s tras el evento tampoco (carrera con el siguiente hook)
         b.apply_hook(&ev(3, "PermissionRequest.bash", "s"), T0 + 20_000);
         b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 60_000);
-        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 61_000);
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 20_000 + STUCK_GRACE_MS - 1);
         let s = b.get("s").unwrap();
         assert_eq!((s.state, s.pending.is_some()), (St::WaitingPermission, true));
+    }
+
+    /// O1 (QA 28): permiso aceptado en el TUI con una herramienta larga: el listado pasa de `waiting` a `busy` y, pasado el
+    /// margen, el modelo vuelve a `Working` y limpia el pendiente sin esperar al `PostToolUse`.
+    #[test]
+    fn o1_permiso_aceptado_en_el_tui_con_herramienta_larga_vuelve_a_working() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "s")]);
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1_000);
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+        b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 3_000);
+        assert_eq!(st(&b, "s"), St::WaitingPermission, "mientras el listado diga `waiting`, permiso");
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 1_000 + STUCK_GRACE_MS);
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.pending.is_none(), s.since_ms), (St::Working, true, T0 + 1_000 + STUCK_GRACE_MS));
+        // el PostToolUse tardío no rompe nada y el Stop cierra
+        b.apply_hook(&post_same_call(3, "s"), T0 + 40_000);
+        b.apply_hook(&ev(4, "Stop", "s"), T0 + 41_000);
+        assert_eq!(st(&b, "s"), St::Done);
+    }
+
+    /// O2 (QA 28): `waitingFor: "input needed"` es una pregunta (WaitingInput), no un permiso; con Esc el listado vuelve a
+    /// `idle` y la sesión sale de ahí sin hooks.
+    #[test]
+    fn o2_input_needed_del_listado_es_espera_no_permiso() {
+        let ask = |state, wf: &str| {
+            let mut a = agent("s", "/home/a/p", state);
+            a.extra.insert("waitingFor".into(), wf.into());
+            Ok(vec![a])
+        };
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 500); // AskUserQuestion también emite PermissionRequest
+        b.apply_agents(&ask(AgentState::Blocked, "input needed"), T0 + 2_000);
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.pending.is_none()), (St::WaitingInput, true));
+        assert_eq!(b.snapshot().count(St::WaitingPermission), 0);
+        assert_eq!(b.snapshot().count(St::WaitingInput), 1);
+        // «permission prompt» sigue siendo un permiso
+        let mut b2 = book();
+        b2.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b2.apply_agents(&ask(AgentState::Blocked, "permission prompt"), T0 + 2_000);
+        assert_eq!(st(&b2, "s"), St::WaitingPermission);
+        // Esc: el listado dice `idle` (sin hooks) -> Done pasado el margen
+        b.apply_agents(&ask(AgentState::Idle, ""), T0 + 2_000 + STUCK_GRACE_MS);
+        assert_eq!(st(&b, "s"), St::Done);
+        // sesión solo del listado: `waiting`+input -> WaitingInput
+        let mut b3 = book();
+        b3.apply_agents(&ask(AgentState::Blocked, "input needed"), T0);
+        assert_eq!(st(&b3, "s"), St::WaitingInput);
+    }
+
+    /// Sin hooks (listado como única fuente) el estado SIGUE al listado, no solo al crearse.
+    #[test]
+    fn sesion_solo_del_listado_sigue_los_cambios_del_listado() {
+        let mut b = book();
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0);
+        assert_eq!(st(&b, "s"), St::Working);
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 30_000);
+        assert_eq!(st(&b, "s"), St::Done);
+        b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 60_000);
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+    }
+
+    #[test]
+    fn live_count_y_next_due_sin_temporizador_en_reposo() {
+        let mut b = book();
+        assert_eq!(b.next_due(T0), None, "sin sesiones no hay plazo alguno");
+        b.on_connect();
+        assert_eq!(b.next_due(T0), Some(T0), "al conectar: reconciliar ya");
+        b.apply_agents(&Ok(vec![]), T0);
+        assert_eq!(b.next_due(T0 + 5), None, "conectado y sin sesiones: duerme");
+        run(&mut b, &[ev(1, "SessionStart", "s"), ev(2, "UserPromptSubmit", "s")]);
+        assert_eq!(b.next_due(T0 + 5), Some(T0 + RECONCILE_FAST_MS), "Working: 10 s");
+        b.apply_hook(&ev(3, "Stop", "s"), T0 + 6);
+        assert_eq!(b.next_due(T0 + 6), Some(T0 + RECONCILE_EVERY_MS), "reposo con sesión viva: 30 s");
+        b.apply_hook(&ev(4, "SessionEnd", "s"), T0 + 7);
+        assert_eq!(b.snapshot().live_count(), 0, "Ended no cuenta");
+        assert_eq!(b.next_due(T0 + 7), Some(T0 + 7 + PURGE_ENDED_MS), "solo la purga de la Ended");
+        assert!(b.tick(T0 + 7 + PURGE_ENDED_MS) && b.is_empty());
+        assert_eq!(b.next_due(T0 + 8 + PURGE_ENDED_MS), None);
     }
 
     #[test]

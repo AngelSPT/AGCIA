@@ -8,7 +8,7 @@
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::helper_client::{HelperClient, HelperError};
 use agm_git::GitFail;
-use agm_proto::{GitInfo, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS, FEATURE_GIT, FEATURE_READ_FILE, FEATURE_WRITE_FILE};
+use agm_proto::{GitInfo, HookEvent, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS, FEATURE_GIT, FEATURE_READ_FILE, FEATURE_WRITE_FILE};
 use agm_tree::watch::{TreeWatcher, WatchEvent, MAX_DIRS};
 use agm_tree::{is_rules_file, walker};
 use std::collections::{HashMap, HashSet};
@@ -273,8 +273,22 @@ pub struct HelperPool {
     spawn: Box<Spawner>,
     conns: Mutex<HashMap<String, Arc<Conn>>>,
     /// Cuántos helpers se han lanzado (verificación de A4/S18).
-    spawned: std::sync::atomic::AtomicUsize,
+    spawned: Arc<std::sync::atomic::AtomicUsize>,
+    /// Quien recibe los hooks y los cambios de conexión (el driver del panel, story 29).
+    hook_sink: Arc<Mutex<Option<HookSink>>>,
 }
+
+/// Lo que el pool cuenta de la conexión con el helper a quien escucha los hooks (story 29).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PoolHook {
+    /// Se lanzó un helper nuevo (primera conexión o reconexión): `hooks` = es el receptor del socket; `busy` = otro helper ya lo es (S34).
+    Connected { hooks: bool, busy: bool },
+    /// Un `HookEvent` del helper.
+    Event(HookEvent),
+    /// El helper actual murió (EOF).
+    Down,
+}
+pub type HookSink = Arc<dyn Fn(PoolHook) + Send + Sync>;
 
 impl HelperPool {
     /// Pool que lanza el helper real con `wsl.exe` (`HelperClient::spawn_wsl`).
@@ -282,7 +296,18 @@ impl HelperPool {
         Self::with_spawner(Box::new(|d| HelperClient::spawn_wsl(Some(d), "agm")))
     }
     pub fn with_spawner(spawn: Box<Spawner>) -> Arc<Self> {
-        Arc::new(Self { spawn, conns: Mutex::new(HashMap::new()), spawned: 0.into() })
+        Arc::new(Self { spawn, conns: Mutex::new(HashMap::new()), spawned: Arc::new(0.into()), hook_sink: Arc::new(Mutex::new(None)) })
+    }
+    /// Registra quien recibe los hooks (un solo suscriptor: el driver del panel). Los hooks que lleguen antes se pierden: la
+    /// reconciliación (`on_connect`) cubre ese hueco.
+    pub fn subscribe_hooks(&self, sink: HookSink) {
+        *self.hook_sink.lock().unwrap() = Some(sink);
+    }
+    /// Asegura el helper de `distro` (lo lanza si hace falta) y dice si es el receptor de hooks. Bloqueante: hilo de fondo.
+    pub fn ensure(&self, distro: &str) -> Result<(bool, bool), String> {
+        let c = self.conn(distro).map_err(|e| e.to_string())?;
+        let g = c.client.lock().unwrap();
+        Ok((g.has_hooks(), g.hooks_busy()))
     }
     pub fn spawned(&self) -> usize {
         self.spawned.load(std::sync::atomic::Ordering::SeqCst)
@@ -295,12 +320,22 @@ impl HelperPool {
             }
         }
         let mut client = (self.spawn)(distro)?;
-        self.spawned.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let gen = self.spawned.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let (hooks, busy) = (client.has_hooks(), client.hooks_busy());
         let rx = std::mem::replace(&mut client.rx, channel().1);
         let conn = Arc::new(Conn { client: Mutex::new(client), routes: Mutex::new(HashMap::new()), dead: false.into() });
         let c2 = conn.clone();
+        let sink = self.hook_sink.clone();
+        let latest = self.spawned.clone();
         std::thread::spawn(move || {
             while let Ok(msg) = rx.recv() {
+                if let Msg::HookEvent(ev) = &msg {
+                    let f = sink.lock().unwrap().clone();
+                    if let Some(f) = f {
+                        f(PoolHook::Event(ev.clone()));
+                    }
+                    continue;
+                }
                 let id = match &msg {
                     Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } => *id,
                     _ => continue,
@@ -316,8 +351,20 @@ impl HelperPool {
             for (_, tx) in c2.routes.lock().unwrap().drain() {
                 let _ = tx.send(Msg::Unknown { ty: HELPER_DIED });
             }
+            // Solo el helper VIGENTE avisa de su caída (uno desplazado por una reconexión ya no cuenta).
+            if latest.load(std::sync::atomic::Ordering::SeqCst) == gen {
+                let f = sink.lock().unwrap().clone();
+                if let Some(f) = f {
+                    f(PoolHook::Down);
+                }
+            }
         });
         m.insert(distro.to_string(), conn.clone());
+        drop(m);
+        let f = self.hook_sink.lock().unwrap().clone();
+        if let Some(f) = f {
+            f(PoolHook::Connected { hooks, busy });
+        }
         Ok(conn)
     }
 }

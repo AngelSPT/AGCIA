@@ -33,6 +33,8 @@ pub enum Event {
     Agents(Result<Vec<AgentSession>, String>),
     /// Estado del panel (story 28): instantánea incremental de `panel::SessionBook::take_changed`; la UI no interpreta hooks.
     Sessions(crate::panel::Snapshot),
+    /// Estado del enlace con el helper y de los hooks (story 29, `panel_driver`): cambia pocas veces.
+    Panel(crate::panel_driver::PanelStatus),
 }
 
 pub type Query = dyn Fn() -> GitState + Send + Sync;

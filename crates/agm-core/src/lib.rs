@@ -9,6 +9,8 @@ pub mod model;
 pub mod motion;
 pub mod monitor;
 pub mod panel;
+pub mod panel_driver;
+pub mod clock;
 pub mod pty;
 pub mod recover;
 pub mod session;
