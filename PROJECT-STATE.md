@@ -97,4 +97,4 @@
 
 - Fecha: 2026-11-21
 - Resumen: 2026-11-21: 22, 33 y 35 completadas (35 mergeada en ef19123, tests WSL verdes). 23: QA ronda 1 en curso.
-- Siguiente paso: QA 23 →  Luego 24 → 25 → 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v). WIP del Dev 23 en el árbol (p. ej. bench/shot23.ps1).
+- Siguiente paso: QA 23 → luego 24 → 25 → 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
