@@ -42,7 +42,7 @@
 | 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
-| 32 | integracion-agf (docs/stories/32-integracion-agf.md) | en-progreso | v1-07 |
+| 32 | integracion-agf (docs/stories/32-integracion-agf.md) | en-progreso | v1-07. ae4fa6e + c7d312d + 4749813 (rama worktree-agent-a96e0dfb92051d77a, sin merge); en QA ronda 1. Parser agf tolerante; insignia en barra de estado (+ tooltip de pestaña); rama y M/A/? en barra y árbol (tope 2000); «git n/d»; insignia ~150 ms tras editar; GitMonitor reintenta 2× |
 | 33 | editor-core (docs/stories/33-editor-core.md) | completada | v1-08 (adelantada). 3131650; QA aprobada a la 1.ª (docs/qa/33.md, 5350684), sin defectos. Riesgo aceptado: xattr/ACL y enlaces duros no se conservan en WSL. O1/O3–O8 añadidas a la 34 |
 | 34 | editor-ui (docs/stories/34-editor-ui.md) | completada | 6ece119…22799d9 + b6f9c18 + aab83e9, merge en master; aprobada en ronda 2 tras 1 rechazo (docs/qa/34.md, 0d620c3). Modo edición, W-1252/CRLF byte a byte, conflicto C/R/S, confirmación al cerrar, teclas muertas/AltGr reales sin fuga; frame p99 ≤5,9 ms (equipo quieto); tecla→pintado editor ~18 ms vs terminal ~12 (→36). O1/O3/O5–O8 resueltas, O4 no (R11). Deuda: focus_now re-enfoca a 10/60/200 ms (GPUI desenfoca tras cerrar diálogo/paleta) |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | completada | a6e76a0 + afd0057, merge ef19123; aprobada en ronda 2 tras 1 rechazo (docs/qa/35.md, b9d4535). CPU ráfaga 20k node_modules ~60 % → ~1 % núcleo; reflejo p50 ~43 ms; Windows: recursivo en raíz con filtro, ráfaga → por directorio 60 s (rename con hijos bloqueado en esa ventana: aceptado); .git solo señal git; 0 eventos perdidos en transiciones |
@@ -98,5 +98,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34 y 24 completadas (check.sh completo OK en master). 32 y 36 en Dev.
+- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34 y 24 completadas (check.sh completo OK en master). 32 en QA ronda 1; 36 en Dev.
 - Siguiente paso: QA 32 y QA 36; 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2) y antes de editar en WSL (el helper instalado no tiene write_file): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
