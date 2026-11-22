@@ -17,6 +17,7 @@ param(
   [switch]$KillTmux,                # mata el servidor tmux (-L agm) y agm-helper antes de cada arranque: sesiones nuevas, no reanudadas
   [int]$ColdIdleSeconds = 30, [int]$TimeoutSec = 30, [string]$OutDir = "$PSScriptRoot\results", [string]$Notes = '')
 . "$PSScriptRoot\common.ps1"
+Use-TestState   # story 36: LOCALAPPDATA/AGM_STATE_DIR de prueba (nunca el estado real)
 
 function Get-WinSet { $s = @{}; foreach ($w in [W32]::Windows()) { $f = $w.Split('|'); if (-not $WindowClass -or $f[2] -eq $WindowClass) { $s[$f[0]] = $f } }; return $s }
 function Remove-Cand($proc, $before) {

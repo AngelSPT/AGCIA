@@ -117,3 +117,14 @@ function Resolve-Roots($Proc, $RootPid, $Name) {
   if ($Name) { $p = Get-Process -Name $Name -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -Last 1; if (-not $p) { throw "no hay proceso $Name" }; return @($p.Id) }
   return @($Proc.Id)
 }
+
+# Story 36: aislamiento del estado. Ningun script de bench debe leer/escribir %LOCALAPPDATA%\agm real (estado, logs, sockets).
+# Si el llamador ya fijo un LOCALAPPDATA distinto del real (p. ej. gate22: -Root), se respeta; si no, se usa una carpeta de prueba.
+function Use-TestState([string]$Root = '') {
+  $real = Join-Path $env:USERPROFILE 'AppData\Local'
+  if (-not $Root) { $Root = if ($env:AGM_BENCH_STATE) { $env:AGM_BENCH_STATE } else { Join-Path $env:TEMP 'agm-bench-state' } }
+  if (-not $env:LOCALAPPDATA -or $env:LOCALAPPDATA -ieq $real) { $env:LOCALAPPDATA = Join-Path $Root 'local' }
+  if (-not $env:AGM_STATE_DIR) { $env:AGM_STATE_DIR = Join-Path $Root 'state' }
+  New-Item -ItemType Directory -Force $env:LOCALAPPDATA, $env:AGM_STATE_DIR | Out-Null
+  if ($env:LOCALAPPDATA -ieq $real) { throw 'LOCALAPPDATA sigue siendo el real: se aborta' }
+}

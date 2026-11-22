@@ -11,6 +11,7 @@ param(
   [string]$Candidate = 'cand', [string]$Route = 'a', [string]$Variant = '', [int]$Minutes = 5, [int]$SettleSeconds = 30,
   [string[]]$ExeNames = @(), [switch]$KeepRunning, [string]$OutDir = "$PSScriptRoot\results", [string]$Notes = '')
 . "$PSScriptRoot\common.ps1"
+Use-TestState   # story 36: LOCALAPPDATA/AGM_STATE_DIR de prueba (nunca el estado real)
 $before = @{}; Get-Process | ForEach-Object { $before[$_.Id] = 1 }
 $proc = $null; if ($Exe) { $proc = Start-Candidate $Exe $ArgList }
 Write-Host "Asentando $SettleSeconds s..."; Start-Sleep -Seconds $SettleSeconds

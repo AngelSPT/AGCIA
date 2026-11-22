@@ -12,6 +12,7 @@ wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null
 $a = @('--cmd','bash','--cwd','/tmp','--socket',$Socket,'--session',"$Socket-0",'--remote-file',$cmdf)
 if ($NoTmux) { $a += '--no-tmux' }
 $env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
+$env:LOCALAPPDATA = Join-Path $env:TEMP 'agm-test-local06'; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null  # story 36: tampoco el %LOCALAPPDATA%\agm real (logs)
 $p = Start-Process $Exe -ArgumentList $a -PassThru
 function Send($l) { for ($k = 0; $k -lt 10; $k++) { try { Add-Content $cmdf $l -Encoding UTF8 -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 40 } } }
 function Dump($n) { Send "dump $OutDir\$tag-$n.txt"; Start-Sleep -Milliseconds 700; "== $tag $n"; Get-Content "$OutDir\$tag-$n.txt" | Select-Object -First 3; $t = (Get-Content "$OutDir\$tag-$n.txt" -Raw); "MAIN_MARK visible: " + $t.Contains('MAIN_MARK') + "  less visible: " + ($t.Contains('PRETTY_NAME') -or $t.Contains('/etc/os-release')) }

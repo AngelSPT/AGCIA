@@ -39,6 +39,9 @@ Ver `bench/results/agm-none-throughput-*.json` (n = 5, `--bench throughput`, 100
 
 NFR-5 **Pasa** en los cuatro (≥ 60 fps y p99 < 16,7 ms). El tiempo con tmux lo fija tmux (como en el spike). Una primera pasada idéntica dio cifras equivalentes (fps 167–179, p99 ≤ 10,8 ms) mientras el otro Dev compilaba. Método: fps = paints del terminal / tiempo total; p99 = intervalo entre paints dentro de cada repetición; fin = primer paint tras ver `__DONE__` en la rejilla.
 
+### Re-medición story 36 (NFR-5 hoy)
+Con la ventana **activa**, `cat` 100 MB con tmux, 20 repeticiones: master 180 fps / p99 6,5 ms; con el parche vsync 365 fps / p99 3,9 ms; `max_frame_ms` ≤ 11 ms (una de 39 / 62), **sin paradas > 100 ms** (las de 300-340 ms de la story 15 no se reproducen). Con la ventana **inactiva** GPUI limita a 30 fps (33,3 ms, `inactive_frame_interval`; también el binario de la story 15 da 30 fps hoy): artefacto de medición, ver `docs/stories/36-rendimiento-vsync-frio.md` y `bench/fgkeep.ps1`.
+
 ## Fuentes del terminal (story 22, puerta A10)
 Terminal con **JetBrainsMonoNL Nerd Font Mono** (variante NL = sin ligaduras, S45; Regular+Bold, embebida, OFL 1.1; `crates/agm-app/assets/fonts/NOTICE.md`, licencias completas en `THIRD-PARTY-LICENSES.txt`, `agcia --licenses`), registrada en segundo plano tras el primer frame y antes de abrir la primera PTY. Fallo de registro o familia no resoluble = Cascadia Mono + aviso en el log (`AGM_FONT_FAIL=1` lo fuerza; `AGM_TERM_FONT=cascadia|nerd` fija la fuente solo para medir).
 
