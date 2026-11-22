@@ -62,7 +62,8 @@ pub struct WorkspaceConfig {
     pub mark_restored: Arc<dyn Fn(&[String])>,
     /// `respawn-pane -k` de la sesión dada con el comando del panel (`true` = continuar la conversación: `--continue`).
     /// Corre en un hilo de fondo (S47).
-    pub respawn: Arc<dyn Fn(&str, &str, bool) + Send + Sync>,
+    /// El último argumento es la marca única del nuevo lanzamiento (QA 24 D8).
+    pub respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync>,
 }
 
 pub struct WorkspaceView {
@@ -1242,9 +1243,11 @@ impl WorkspaceView {
         // (la vista y su rejilla siguen; la banda se oculta). El hilo de fondo evita bloquear la UI con `wsl.exe`.
         if p.view.read(cx).dead_in_tmux() {
             let view = p.view.clone();
-            view.update(cx, |v, cx| v.begin_respawn(cx));
+            let nonce = agm_core::empty::new_nonce();
+            let n2 = nonce.clone();
+            view.update(cx, |v, cx| v.begin_respawn(n2, cx));
             let (f, session, cmd) = (self.cfg.respawn.clone(), pane_tab.session.clone(), pane_tab.cmd.clone());
-            cx.background_executor().spawn(async move { f(&session, &cmd, resume) }).detach();
+            cx.background_executor().spawn(async move { f(&session, &cmd, resume, &nonce) }).detach();
             self.restore = Restore::Terminal;
             self.focus_pending = true;
             cx.notify();

@@ -36,19 +36,32 @@ pub fn respawn_argv(socket: &str, session: &str, line: &str) -> Option<Vec<Strin
     })
 }
 
-/// Consulta puntual `#{pane_dead}` del panel activo de la sesión: `Some(true)` = muerto. `None` si no se pudo saber.
-pub fn pane_is_dead(distro: &str, socket: &str, session: &str) -> Option<bool> {
+/// Como [`respawn_argv`], y en la misma invocación renueva la marca única de la línea de «proceso terminado» del panel
+/// (`set-option -p remain-on-exit-format`, QA 24 D8): cada lanzamiento tiene la suya.
+pub fn respawn_argv_nonce(socket: &str, session: &str, line: &str, nonce: &str) -> Option<Vec<String>> {
+    let mut v = respawn_argv(socket, session, line)?;
+    let head: Vec<String> = ["tmux", "-L", socket, "set-option", "-q", "-p", "-t", &tmux_arg(&format!("={session}:")), "remain-on-exit-format", &tmux_arg(&crate::empty::dead_format(nonce)), ";"]
+        .map(String::from)
+        .to_vec();
+    v.splice(3..3, head[3..].iter().cloned());
+    Some(v)
+}
+
+/// Consulta puntual `#{pane_dead} #{pane_dead_status}` del panel activo de la sesión: `Some((muerto, código))`. `None` si no
+/// se pudo saber.
+pub fn pane_is_dead(distro: &str, socket: &str, session: &str) -> Option<(bool, Option<i32>)> {
     if !valid_session(session) {
         return None;
     }
-    let argv: Vec<String> = ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), "#{pane_dead}"].map(String::from).to_vec();
+    let argv: Vec<String> = ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), "#{pane_dead} #{pane_dead_status}"].map(String::from).to_vec();
     let (st, out) = run_wsl_out(distro, &argv, FG_TIMEOUT).ok()?;
-    st.success().then(|| out.trim() == "1")
+    let mut it = out.split_whitespace();
+    st.success().then(|| (it.next() == Some("1"), it.next().and_then(|c| c.parse().ok())))
 }
 
 /// Relanza el proceso de un panel muerto. `true` si tmux lo aceptó. Bloqueante: llamar desde un hilo de fondo.
-pub fn respawn_pane(distro: &str, socket: &str, session: &str, line: &str, log: &dyn Fn(String)) -> bool {
-    let Some(argv) = respawn_argv(socket, session, line) else {
+pub fn respawn_pane(distro: &str, socket: &str, session: &str, line: &str, nonce: &str, log: &dyn Fn(String)) -> bool {
+    let Some(argv) = respawn_argv_nonce(socket, session, line, nonce) else {
         log(format!("respawn-pane: nombre no válido {session:?}; no se ejecuta nada"));
         return false;
     };

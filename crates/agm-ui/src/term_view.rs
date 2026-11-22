@@ -64,8 +64,13 @@ pub struct TermConfig {
     /// S47: consulta puntual a tmux `#{pane_dead}` de la sesión del panel (`None` = no se pudo saber; sin tmux, `None` en la
     /// config y nunca se muestra la banda por texto). Corre en un hilo de fondo; solo se llama cuando la rejilla muestra la línea
     /// de «proceso terminado», nunca de forma periódica.
-    pub is_dead: Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
+    pub is_dead: Option<DeadProbe>,
+    /// Marca única de este lanzamiento en la línea de «proceso terminado» de tmux (QA 24 D8).
+    pub nonce: String,
 }
+
+/// Consulta puntual a tmux: `Some((muerto, código))`, `None` si no se pudo saber.
+pub type DeadProbe = Arc<dyn Fn() -> Option<(bool, Option<i32>)> + Send + Sync>;
 
 /// Benchmark de throughput (NFR-5): ejecuta cada comando `reps` veces y mide tiempo total, fps y p99 de frame.
 pub struct ThroughputSpec {
@@ -193,7 +198,11 @@ pub struct TermView {
     gate: InputGate,
     /// Cancelación del modo copia de tmux por el core (story 19); ver `TermConfig::cancel_copy`.
     cancel_copy: Option<Arc<dyn Fn() + Send + Sync>>,
-    is_dead: Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
+    is_dead: Option<DeadProbe>,
+    nonce: String,
+    /// Ya se reintentó una consulta fallida / hay un re-chequeo diferido programado.
+    dead_retried: bool,
+    dead_recheck: bool,
     /// Hay una consulta `pane_dead` en vuelo / el texto estaba pero tmux dijo «vivo» (no se repite hasta que desaparezca) / instante
     /// de la última consulta (mínimo 1 s entre consultas mientras se desplaza el panel muerto).
     dead_pending: bool,
@@ -278,6 +287,9 @@ impl TermView {
             gate,
             cancel_copy: cfg.cancel_copy.clone(),
             is_dead: cfg.is_dead.clone(),
+            nonce: cfg.nonce.clone(),
+            dead_retried: false,
+            dead_recheck: false,
             dead_pending: false,
             alive_seen: false,
             dead_last_query: None,
@@ -324,16 +336,18 @@ impl TermView {
     }
 
     /// Se pidió `respawn-pane`: se oculta la banda y se espera a que tmux borre su línea.
-    pub(crate) fn begin_respawn(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn begin_respawn(&mut self, nonce: String, cx: &mut Context<Self>) {
+        self.nonce = nonce;
         self.dead = false;
         self.respawn_wait = true;
         self.ended = None;
         cx.notify();
     }
 
-    /// Mira la línea que tmux dibuja al pie de un panel muerto (solo 2 filas; sin sondeo: se llama al llegar salida).
+    /// Mira la línea con la marca única de este lanzamiento que tmux dibuja al pie de un panel muerto (solo 2 filas; sin
+    /// sondeo: se llama al llegar salida).
     fn check_dead(&mut self, cx: &mut Context<Self>) {
-        let found = self.with_session(|s| agm_core::empty::parse_dead(&s.term.lock().unwrap().bottom_text(2))).flatten();
+        let found = self.with_session(|s| agm_core::empty::parse_dead(&s.term.lock().unwrap().bottom_text(2), &self.nonce)).flatten();
         if found.is_none() {
             self.alive_seen = false;
         }
@@ -343,35 +357,88 @@ impl TermView {
             }
             return;
         }
-        // La línea es solo una pista (un proceso vivo puede imprimirla, QA 24 D6): se confirma con tmux (`#{pane_dead}`) antes
-        // de mostrar la banda, y con el panel ya muerto se confirma de nuevo si la línea sale de la pantalla (¿revivió?).
+        // La línea es solo una pista: se confirma con tmux (`#{pane_dead}`) antes de mostrar la banda, y con el panel ya
+        // muerto se confirma de nuevo si la línea sale de la pantalla (¿revivió?).
         let want = (found.is_some() && !self.dead && !self.alive_seen) || (self.dead && found.is_none());
-        let throttled = self.dead_last_query.is_some_and(|t| t.elapsed() < Duration::from_secs(1));
-        let Some(f) = self.is_dead.clone().filter(|_| want && !self.dead_pending && !throttled) else { return };
+        if want {
+            self.query_dead(found, cx);
+        }
+    }
+
+    /// Consulta puntual a tmux. Como mucho una cada segundo: si llega otra antes, se reprograma UNA vez para cuando venza (no
+    /// se pierde una muerte rápida) y un fallo de la consulta se reintenta una vez; nunca hay sondeo periódico.
+    fn query_dead(&mut self, found: Option<Option<i32>>, cx: &mut Context<Self>) {
+        let Some(f) = self.is_dead.clone() else { return };
+        if self.dead_pending {
+            return;
+        }
+        let min = Duration::from_secs(1);
+        if let Some(el) = self.dead_last_query.map(|t| t.elapsed()).filter(|e| *e < min) {
+            if !self.dead_recheck {
+                self.dead_recheck = true;
+                let wait = min - el;
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |v, cx| {
+                        v.dead_recheck = false;
+                        v.check_dead(cx);
+                    });
+                })
+                .detach();
+            }
+            return;
+        }
         self.dead_pending = true;
         self.dead_last_query = Some(Instant::now());
         cx.spawn(async move |this, cx| {
-            let alive_or_dead = cx.background_executor().spawn(async move { f() }).await;
-            let _ = this.update(cx, |v, cx| v.dead_result(alive_or_dead, found, cx));
+            let r = cx.background_executor().spawn(async move { f() }).await;
+            let _ = this.update(cx, |v, cx| v.dead_result(r, found, cx));
         })
         .detach();
     }
 
-    fn dead_result(&mut self, dead: Option<bool>, found: Option<Option<i32>>, cx: &mut Context<Self>) {
+    /// Consulta inicial al enganchar el panel: si la sesión ya tenía el panel muerto (la app se cerró antes), basta con
+    /// `#{pane_dead}`, aunque la marca del lanzamiento anterior ya no coincida.
+    fn probe_on_attach(&mut self, cx: &mut Context<Self>) {
+        self.query_dead(None, cx);
+    }
+
+    fn dead_result(&mut self, r: Option<(bool, Option<i32>)>, found: Option<Option<i32>>, cx: &mut Context<Self>) {
         self.dead_pending = false;
-        match (dead, found) {
-            (Some(true), Some(code)) if !self.dead => {
+        match r {
+            Some((true, status)) if !self.dead => {
+                self.dead_retried = false;
+                let code = status.or(found.flatten());
                 self.dead = true;
                 self.ended = Some(agm_core::empty::dead_message(code));
                 self.log(format!("pty: proceso del panel terminado (código {code:?}); tmux conserva la salida"));
             }
-            (Some(false), _) if self.dead => {
+            Some((false, _)) if self.dead => {
+                self.dead_retried = false;
                 self.dead = false;
                 self.ended = None;
                 self.log("pty: el panel vuelve a estar vivo; se oculta la banda".into());
             }
-            (Some(false), Some(_)) => self.alive_seen = true,
-            _ => {}
+            Some((false, _)) => {
+                self.dead_retried = false;
+                if found.is_some() {
+                    self.alive_seen = true;
+                }
+            }
+            Some(_) => self.dead_retried = false,
+            // Fallo de la consulta: un único reintento diferido.
+            None if !self.dead_retried => {
+                self.dead_retried = true;
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let _ = this.update(cx, |v, cx| {
+                        v.dead_last_query = None;
+                        v.query_dead(found, cx);
+                    });
+                })
+                .detach();
+            }
+            None => self.dead_retried = false,
         }
         cx.notify();
     }
@@ -499,6 +566,7 @@ impl TermView {
                     self.start_remote(r, cx);
                 }
                 self.sync_focus_now();
+                self.probe_on_attach(cx);
                 cx.notify();
             }
             Msg::Opened(Err(e)) => {

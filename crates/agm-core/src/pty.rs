@@ -52,12 +52,17 @@ pub fn tmux_argv(socket: &str, conf: Option<&str>, session: &str, cmd: &[&str]) 
 /// encadenando `\; set-option -q @agm_cwd <ruta>`: la ruta es un argumento más, nunca pasa por un shell.
 /// `cwd` vacío: se anota `#{pane_current_path}` (carpeta por defecto de WSL).
 pub fn tmux_argv_cwd(socket: &str, conf: Option<&str>, session: &str, cwd: &str, cmd: &[&str]) -> Vec<String> {
+    tmux_argv_cwd_nonce(socket, conf, session, cwd, cmd, "")
+}
+
+/// Como [`tmux_argv_cwd`], con la marca única del lanzamiento en la línea de «proceso terminado» (QA 24 D8).
+pub fn tmux_argv_cwd_nonce(socket: &str, conf: Option<&str>, session: &str, cwd: &str, cmd: &[&str], nonce: &str) -> Vec<String> {
     use crate::wsl::tmux_arg;
     let mut v = tmux_argv(socket, conf, session, cmd);
     // Story 24 (S47): el panel conserva su salida al morir el proceso (`remain-on-exit`) y tmux dibuja al pie una línea con el
-    // código REAL (`crate::empty::DEAD_FORMAT`), que la app reconoce. Por panel (no solo en `agm.conf`) para que valga también
+    // código REAL (`crate::empty::dead_format`), que la app reconoce. Por panel (no solo en `agm.conf`) para que valga también
     // en un servidor tmux ya iniciado con la configuración anterior.
-    for (opt, val) in [("remain-on-exit", "on"), ("remain-on-exit-format", crate::empty::DEAD_FORMAT)] {
+    for (opt, val) in [("remain-on-exit", "on"), ("remain-on-exit-format", crate::empty::dead_format(nonce).as_str())] {
         v.push(";".into());
         v.extend(["set-option", "-q", "-p", opt].map(String::from));
         v.push(crate::wsl::tmux_arg(val));

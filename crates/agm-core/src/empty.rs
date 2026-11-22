@@ -14,15 +14,27 @@ pub fn session_actions(bash: bool) -> Vec<&'static str> {
     if bash { vec![START] } else { vec![CONTINUE, NEW_CHAT] }
 }
 
-/// Texto que tmux dibuja al pie de un panel cuyo proceso murió (`remain-on-exit-format`, S47). ASCII a propósito (viaja por
-/// la línea de órdenes de `wsl.exe`). `pane_dead_status` va vacío si el proceso murió por señal.
-pub const DEAD_FORMAT: &str = "[agm] proceso terminado (codigo #{pane_dead_status}#{?pane_dead_signal, senal #{pane_dead_signal},})";
-const DEAD_MARK: &str = "[agm] proceso terminado (codigo ";
+/// Marca única por lanzamiento (QA 24 D8): 16 hex aleatorios, distintos en cada spawn/respawn de un panel. La app solo
+/// reacciona a la línea con SU marca, así un programa no puede falsificarla y cada muerte real dibuja una línea nueva.
+pub fn new_nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    format!("{:016x}", h.finish())
+}
 
-/// ¿La línea que dibuja tmux dice que el proceso del panel murió? `None`: no. `Some(código)`: sí; el código es el REAL del
-/// proceso (`#{pane_dead_status}`), y `None` si murió por señal.
-pub fn parse_dead(text: &str) -> Option<Option<i32>> {
-    let rest = &text[text.find(DEAD_MARK)? + DEAD_MARK.len()..];
+/// Texto que tmux dibuja al pie de un panel cuyo proceso murió (`remain-on-exit-format`, S47), con la marca `nonce`. ASCII a
+/// propósito (viaja por la línea de órdenes de `wsl.exe`). `pane_dead_status` va vacío si el proceso murió por señal.
+pub fn dead_format(nonce: &str) -> String {
+    format!("[agm:{nonce}] proceso terminado (codigo #{{pane_dead_status}}#{{?pane_dead_signal, senal #{{pane_dead_signal}},}})")
+}
+
+/// ¿La línea que dibuja tmux con la marca `nonce` dice que el proceso del panel murió? `None`: no (una línea con otra marca
+/// es de un programa o de un lanzamiento anterior y se ignora). `Some(código)`: sí; el código es el del proceso, y `None` si
+/// murió por señal.
+pub fn parse_dead(text: &str, nonce: &str) -> Option<Option<i32>> {
+    let mark = format!("[agm:{nonce}] proceso terminado (codigo ");
+    let rest = &text[text.find(&mark)? + mark.len()..];
     let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     Some(digits.parse().ok())
 }
@@ -74,10 +86,16 @@ mod tests {
 
     #[test]
     fn la_linea_de_tmux_da_el_codigo_real() {
-        assert_eq!(parse_dead("ERROR-FINAL\n[agm] proceso terminado (codigo 3)"), Some(Some(3)));
-        assert_eq!(parse_dead("[agm] proceso terminado (codigo 0)   "), Some(Some(0)));
-        assert_eq!(parse_dead("[agm] proceso terminado (codigo , senal 9)"), Some(None));
-        assert_eq!(parse_dead("linea normal"), None);
+        let n = "abc123";
+        assert_eq!(parse_dead("ERROR-FINAL\n[agm:abc123] proceso terminado (codigo 3)", n), Some(Some(3)));
+        assert_eq!(parse_dead("[agm:abc123] proceso terminado (codigo 0)   ", n), Some(Some(0)));
+        assert_eq!(parse_dead("[agm:abc123] proceso terminado (codigo , senal 9)", n), Some(None));
+        assert_eq!(parse_dead("linea normal", n), None);
+        // D8: otra marca (programa o lanzamiento anterior) no cuenta.
+        assert_eq!(parse_dead("[agm:otra] proceso terminado (codigo 3)", n), None);
+        assert_eq!(parse_dead("[agm] proceso terminado (codigo 3)", n), None);
+        assert_ne!(new_nonce(), new_nonce());
+        assert!(dead_format(n).starts_with("[agm:abc123] proceso terminado"));
         assert_eq!(dead_message(Some(3)), "Proceso terminado · código 3");
     }
 
