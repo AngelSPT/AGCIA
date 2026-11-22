@@ -34,8 +34,10 @@ pub fn launch_line(cmd: &str, recover: bool) -> String {
     if !recover {
         return format!("exec {cmd}");
     }
+    // `set -m` (control de trabajos): sin él `claude --continue` comparte el grupo de procesos del `bash -lc` y tmux informa
+    // `bash` como proceso en primer plano, con lo que la confirmación al cerrar (S42, story 23) no detectaría `claude`.
     format!(
-        "printf '\\033[2m[agm] sesion tmux recreada: claude --continue\\033[0m\\n'; sleep {NOTICE_SECS}; \
+        "set -m; printf '\\033[2m[agm] sesion tmux recreada: claude --continue\\033[0m\\n'; sleep {NOTICE_SECS}; \
          t=$SECONDS; {cmd} --continue; rc=$?; \
          if [ $rc -ne 0 ] && [ $((SECONDS-t)) -lt {FAST_FAIL_SECS} ]; then \
          printf '\\033[2m[agm] sin conversacion previa: claude limpio\\033[0m\\n'; sleep {NOTICE_SECS}; exec {cmd}; fi; exit $rc"
@@ -67,6 +69,36 @@ mod tests {
         assert_eq!(launch_line("bash", false), "exec bash");
         let l = launch_line("claude", true);
         assert!(l.contains("claude --continue;") && l.contains("exec claude;"), "{l}");
+        assert!(l.starts_with("set -m;"), "{l}");
+    }
+
+    /// QA 23 D2: en un panel recuperado, tmux debe informar el programa (no `bash`) como primer plano.
+    #[cfg(unix)]
+    #[test]
+    fn el_panel_recuperado_no_se_ve_como_shell() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        if Command::new("tmux").arg("-V").output().is_err() {
+            return;
+        }
+        let id = std::process::id();
+        let d = std::env::temp_dir().join(format!("agm-rec-fg-{id}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("claude");
+        std::fs::write(&f, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let sock = format!("agmtest{id}");
+        let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
+        let line = launch_line("claude", true).replace(&format!("sleep {NOTICE_SECS};"), "");
+        let ok = Command::new("tmux").args(["-L", &sock, "new-session", "-d", "-s", "rec-0", "bash", "-c", &line]).env("PATH", path).status().unwrap().success();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let out = Command::new("tmux").args(["-L", &sock]).args(&crate::sessions::fg_argv(&sock)[3..]).output().unwrap();
+        let _ = Command::new("tmux").args(["-L", &sock, "kill-server"]).status();
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(ok);
+        let r = crate::sessions::parse_fg(&String::from_utf8_lossy(&out.stdout), &["rec-0".to_string()]);
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(!crate::sessions::is_shell(&r[0].command), "tmux informa {:?}", r[0].command);
     }
 
     /// Ejecuta la línea con un `claude` falso en el PATH (solo Linux/WSL; en Windows lo cubre el e2e).

@@ -1428,6 +1428,7 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Optio
         // Texto seleccionado: fondo `terminal.selection` (acento al 22 % oscurecido, NFR-8 sobre todo el texto) y el texto
         // conserva su color (decisión de la story 23 con capturas: docs/qa/capturas-23); antes se invertía el vídeo.
         if sel.is_some_and(|s| s.contains(GridPoint::new(Line(r as i32 - off), Column(col)))) {
+            fg = selected_fg(fg, fl.contains(Flags::INVERSE) || bg != def_bg());
             bg = rgb3(agm_theme::dark().terminal.selection);
         }
         if fl.contains(Flags::DIM) {
@@ -1470,6 +1471,15 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Optio
 }
 
 // ------------------------------------------------------------------ colores
+/// Color del texto de una celda seleccionada (QA 23 D1): con vídeo inverso o fondo propio el `fg` suele ser oscuro
+/// (1,3:1 sobre `terminal.selection`), así que pasa a `terminal.fg`; igual si su contraste con la selección no llega a
+/// 4,5:1 (NFR-8). La selección normal conserva el color del texto.
+fn selected_fg(fg: Rgb3, own_bg: bool) -> Rgb3 {
+    let th = &agm_theme::dark().terminal;
+    let fg_u32 = (fg.0 as u32) << 16 | (fg.1 as u32) << 8 | fg.2 as u32;
+    if own_bg || agm_theme::contrast(fg_u32, th.selection) < agm_theme::Min::Text.ratio() { rgb3(th.fg) } else { fg }
+}
+
 fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool, bold: bool) -> Rgb3 {
     match c {
         Color::Spec(r) => (r.r, r.g, r.b),
@@ -1578,7 +1588,25 @@ impl EntityInputHandler for TermView {
 
 #[cfg(test)]
 mod tests {
-    use super::{dim, sep_gate, MouseEv::*};
+    use super::{dim, sep_gate, selected_fg, MouseEv::*};
+    use agm_core::term::{ansi, def_fg, rgb3};
+
+    /// QA 23 D1: texto seleccionado sobre vídeo inverso / fondo propio -> `terminal.fg`; normal conserva su color.
+    #[test]
+    fn el_texto_seleccionado_siempre_se_lee() {
+        let th = agm_theme::dark().terminal;
+        let lum = |c: (u8, u8, u8)| agm_theme::contrast(((c.0 as u32) << 16) | ((c.1 as u32) << 8) | c.2 as u32, th.selection);
+        // inverso: el fg es el fondo original (#111111)
+        assert_eq!(selected_fg(rgb3(th.bg), true), def_fg());
+        // ANSI 0 sobre fondo propio y sin fondo propio (contraste < 4,5)
+        assert_eq!(selected_fg(ansi(0), true), def_fg());
+        assert_eq!(selected_fg(ansi(0), false), def_fg());
+        // color normal con contraste suficiente: se conserva
+        assert_eq!(selected_fg(ansi(1), false), ansi(1));
+        for c in [rgb3(th.bg), ansi(0), ansi(1), ansi(4)] {
+            assert!(lum(selected_fg(c, c == rgb3(th.bg))) >= 4.5);
+        }
+    }
 
     #[test]
     fn arrastre_de_separador_no_llega_a_la_pty() {
