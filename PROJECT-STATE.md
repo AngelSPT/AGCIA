@@ -39,7 +39,7 @@
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | completada | e7947a9 + 3bbe9f7; aprobada en ronda 2 tras 1 rechazo (docs/qa/27.md, af2afb3). Ráfagas 12/50/200 sin wrap; árbol de procesos muerto en Linux y Windows (taskkill /T); .git/HEAD e index sin bucle. Para la 32: untracked cuenta entradas, n/d sin reintento, Job Object en Windows |
 | 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | completada | a101891 + 50301d7; aprobada en ronda 2 tras 1 rechazo (docs/qa/28.md, 95cc013) con claude real: peor atasco ~9 s, ningún turno vivo dado por Done. O1/O2/O4 (busy→Working, waitingFor input, driver) añadidas a la story 29 |
-| 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | pendiente | v1-04 (tras puerta estética del usuario) |
+| 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | en-progreso | v1-04 (tras puerta estética del usuario) |
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | completada | ae4fa6e + c7d312d + bab5a70, merge en master; aprobada en ronda 2 tras 1 rechazo (docs/qa/32.md, e0088c7). Insignia fase·feature en barra de estado (~150 ms), rama y M/A/? en barra y árbol (tope 2000, S48), «git n/d», funciona con árbol oculto, PROJECT-STATE.md ignorado y subdirectorio de repo. NFR-6 ≤0,036 %, RAM +0,6 MB. Obs baja: proyecto entero sin seguimiento cuenta «? 1» sin marcar filas |
@@ -82,6 +82,7 @@
 - S46 (usuario, 2026-11-21, tras QA 23): Ctrl+Shift+K guarda y restaura el layout completo de la pestaña al reabrir la carpeta (S43 literal); terminal a 13 px (token y maqueta; revierte el 14 de S45); la maqueta aprobada manda sobre el doc UX (barras en #111111, foco de panel gris #6E6E6E, cabecera por panel); «No volver a preguntar» sin revertir en UI y ANSI 2/4 aceptados para v1.
 - S47 (usuario, 2026-11-22, tras QA 24): al terminar el proceso de un panel se CONSERVA la última salida (atenuada, con banda de acción); en paneles claude el usuario elige «Continuar conversación» (--continue, primaria) o «Nueva conversación». Por S46: atajo Ctrl+Shift+T (la maqueta se corrige), radio md en todos los botones, marca «<A>» en texto por ahora.
 - S48 (usuario, 2026-11-22, tras QA 32): marcas de git del árbol tal cual (M ámbar, A verde, ? gris, punto en carpetas).
+- S49 (usuario, 2026-11-22): helper reinstalado (~/.local/bin/agm-helper, proto 1) y hooks de AGCIA instalados en ~/.claude/settings.json real (9 eventos, `# agm-managed`; copias settings.json.pre-agcia-2026-11-22 y .agm-bak). Sin AGCIA abierta el hook sale en 1–2 ms sin decidir (claude sigue con su diálogo). Revertir: `agm-helper uninstall-hooks`.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -99,5 +100,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24 y 32 completadas (check.sh completo OK en master). 36 en QA ronda 1. Quedan 29/30/31 (bloqueadas por reinstalar helper + decisión install-hooks) y 37.
-- Siguiente paso: QA 36 → merge; 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2) y antes de editar en WSL (el helper instalado no tiene write_file): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (entrada /tmp/dev36n de confianza en ~/.claude.json que dejó el Dev 36; kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24 y 32 completadas (check.sh completo OK en master). 36 en QA ronda 1. 29 en Dev (helper y hooks instalados, S49); luego 30/31 y 37.
+- Siguiente paso: QA 36 → merge; 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (entrada /tmp/dev36n de confianza en ~/.claude.json que dejó el Dev 36; kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
