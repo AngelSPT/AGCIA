@@ -25,6 +25,13 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Vueltas de TODOS los hilos de driver desde el arranque del proceso (`AGM_STATS`: en reposo no crece).
+static TOTAL_WAKEUPS: AtomicU64 = AtomicU64::new(0);
+/// Ver [`TOTAL_WAKEUPS`].
+pub fn wakeups_total() -> u64 {
+    TOTAL_WAKEUPS.load(Ordering::Relaxed)
+}
+
 /// Reintentos de reconexión tras una caída del helper.
 pub const RECONNECT: [Duration; 4] = [Duration::from_secs(1), Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(60)];
 
@@ -234,6 +241,7 @@ fn run(cfg: DriverConfig, rx: std::sync::mpsc::Receiver<Msg>, tx: Sender<Msg>, s
             None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         wakeups.fetch_add(1, Ordering::Relaxed);
+        TOTAL_WAKEUPS.fetch_add(1, Ordering::Relaxed);
         let now = (cfg.clock)();
         let mut changed_status = false;
         match got {

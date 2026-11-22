@@ -70,7 +70,7 @@ pub static DARK: Theme = Theme {
         icon_button: 20.0,
         checkbox: 14.0,
     },
-    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0 },
+    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0, card_min: 320.0, card_max: 420.0 },
     borders: Borders { hairline: 1.0, marker: 2.0 },
     elevation: Elevation {
         level1: Shadow { y: 8.0, blur: 24.0, color: Alpha { rgb: 0x000000, a: 0.45 } },

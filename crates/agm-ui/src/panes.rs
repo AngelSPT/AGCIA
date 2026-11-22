@@ -6,6 +6,7 @@ use crate::term_view::TermView;
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::layout::{Axis, Layout, Node, PaneId, PaneKind, SEP};
 use agm_core::model::Tab;
+use agm_core::panel::SessionState;
 use agm_core::state::{LayoutState, PaneState};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -96,12 +97,13 @@ fn path_id(prefix: &str, path: &[bool]) -> SharedString {
 }
 
 /// Pinta el árbol de la pestaña activa.
-pub fn render_panes(tp: &TabPanes, dragging: Option<&[bool]>, cx: &mut Context<WorkspaceView>) -> AnyElement {
+/// `pstate`: estado de la sesión de Claude del proyecto (cabecera de los paneles `claude`, story 29).
+pub fn render_panes(tp: &TabPanes, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let multi = tp.layout.len() > 1;
-    node(tp, tp.layout.root(), &mut vec![], multi, dragging, cx)
+    node(tp, tp.layout.root(), &mut vec![], multi, dragging, pstate, cx)
 }
 
-fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Option<&[bool]>, cx: &mut Context<WorkspaceView>) -> AnyElement {
+fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, cx: &mut Context<WorkspaceView>) -> AnyElement {
     match n {
         Node::Leaf(id) => {
             let id = *id;
@@ -126,8 +128,10 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
             let kind = tp.panes.get(&id).map(|p| p.kind);
             let t = cx.theme();
             let name = if kind == Some(PaneKind::Bash) { "bash" } else { "claude" };
-            // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo + nombre. El estado de la
-            // sesión llega con el panel global (story 29). Panel con foco: borde de 1 px `border.strong` (gris, no acento).
+            // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo de estado + nombre y, a la
+            // derecha del nombre, «Trabajando · desde 18:42» (story 29; solo paneles `claude`). Panel con foco: borde de 1 px
+            // `border.strong` (gris, no acento).
+            let state = pstate.filter(|_| kind == Some(PaneKind::Claude));
             let header = th::text(div(), t.text.sm)
                 .flex_none()
                 .flex()
@@ -140,8 +144,9 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .border_b(px(t.borders.hairline))
                 .border_color(th::color(t.border.subtle))
                 .text_color(th::color(if focused { t.fg.primary } else { t.fg.secondary }))
-                .child(div().text_color(th::color(t.fg.muted)).child("–"))
-                .child(div().font_weight(th::weight(t.text.md.weight)).child(name));
+                .child(div().text_color(th::color(state.map_or(t.fg.muted, |(st, _)| crate::panel_view::state_colors(t, st).0))).child(state.map_or("–", |(st, _)| st.glyph())))
+                .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
+                .when_some(state, |d, (st, since)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).child(format!("{} · {}", st.label(), crate::panel_view::since_label(st, since)))));
             div()
                 .id(("pane", id as usize))
                 .size_full()
@@ -161,10 +166,10 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 div().flex_grow(grow).flex_basis(Pixels::ZERO).min_w_0().min_h_0().overflow_hidden()
             };
             path.push(false);
-            let ea = node(tp, a, path, multi, dragging, cx);
+            let ea = node(tp, a, path, multi, dragging, pstate, cx);
             path.pop();
             path.push(true);
-            let eb = node(tp, b, path, multi, dragging, cx);
+            let eb = node(tp, b, path, multi, dragging, pstate, cx);
             path.pop();
             let p_drag = here.clone();
             // Separador: zona de captura de `SEP` px con una línea de 1 px centrada: `border.default`; `border.strong` al

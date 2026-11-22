@@ -7,6 +7,7 @@ mod input_gate;
 mod keys;
 pub mod motion;
 mod palette;
+mod panel_view;
 mod panes;
 mod tabs;
 mod term_view;
@@ -14,7 +15,7 @@ mod tree_view;
 mod window;
 pub mod theme;
 
-pub use tabs::{TreeConfig, WorkspaceConfig, WorkspaceView};
+pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
 pub use term_view::DeadProbe;
 pub use input_gate::{InputGate, ModalGuard};
 pub use term_view::{pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec};

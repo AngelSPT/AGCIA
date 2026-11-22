@@ -266,7 +266,7 @@ fn main() {
         title: "AGCIA".into(),
         fonts: Some(font_config()),
         t_main,
-        on_stats: if stats { Some(Box::new(|n| log!("stats renders={n} wakeups={} reducir_animaciones={}", agm_core::motion::wakeups(), agm_core::motion::reduce()))) } else { None },
+        on_stats: if stats { Some(Box::new(|n| log!("stats renders={n} wakeups={} driver_wakeups={} reducir_animaciones={}", agm_core::motion::wakeups(), agm_core::panel_driver::wakeups_total(), agm_core::motion::reduce()))) } else { None },
         on_first_frame: Box::new(move |m| {
             let from_cp = cp_to_main + m.first_frame_ms;
             log!("primer frame: {:.1} ms desde main, {from_cp:.1} ms desde CreateProcess", m.first_frame_ms);
@@ -463,7 +463,8 @@ fn term_config(
         let line = agm_core::recover::launch_line(cmd, resume);
         agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, nonce, &|s| log!("{s}"));
     });
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn }
+    let panel = tree.as_ref().map(|t| agm_ui::PanelConfig { pool: t.pool.clone(), distro: distro().to_string() });
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn, panel }
 }
 
 /// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»
