@@ -77,6 +77,7 @@ pub static DARK: Theme = Theme {
         level2: Shadow { y: 16.0, blur: 48.0, color: Alpha { rgb: 0x000000, a: 0.55 } },
     },
     motion: Motion { fast_ms: 90, base_ms: 150, ease_out: (0.0, 0.0, 0.2, 1.0) },
+    empty: EmptyState { column: 360.0, mark: 48.0, dim: Alpha { rgb: 0x000000, a: 0.45 } },
 };
 
 /// El único tema de v1.

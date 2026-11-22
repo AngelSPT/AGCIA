@@ -266,7 +266,7 @@ fn main() {
         title: "AGCIA".into(),
         fonts: Some(font_config()),
         t_main,
-        on_stats: if stats { Some(Box::new(|n| log!("stats renders={n}"))) } else { None },
+        on_stats: if stats { Some(Box::new(|n| log!("stats renders={n} wakeups={} reducir_animaciones={}", agm_core::motion::wakeups(), agm_core::motion::reduce()))) } else { None },
         on_first_frame: Box::new(move |m| {
             let from_cp = cp_to_main + m.first_frame_ms;
             log!("primer frame: {:.1} ms desde main, {from_cp:.1} ms desde CreateProcess", m.first_frame_ms);
@@ -303,7 +303,7 @@ fn term_config(
 ) -> agm_ui::WorkspaceConfig {
     use agm_core::conpty::{ConPty, ConptyApi};
     use agm_core::model::Tab;
-    use agm_core::pty::{tmux_argv_cwd, Spec};
+    use agm_core::pty::{tmux_argv_cwd_nonce, Spec};
     use agm_core::session::TermSession;
     use std::sync::{Arc, Mutex};
     let agm_core::model::Launch { ws, socket, cmd, .. } = launch;
@@ -320,11 +320,18 @@ fn term_config(
         let (socket, conf) = (sock.clone(), conf.clone());
         log!("terminal: cmd={cmd} cwd={cwd:?} sesion={session}");
         let cmd_name = cmd.clone();
+        // QA 24 D8: marca única de este lanzamiento para la línea de «proceso terminado» de tmux.
+        let nonce = agm_core::empty::new_nonce();
+        let nonce_cfg = nonce.clone();
         let restored = !no_tmux && take_restored(&session);
         let (live_once, sock2) = (live_once.clone(), sock.clone());
         let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
         // Story 19: un arrastre iniciado en este terminal que acaba fuera lo deja en modo copia de tmux; el core lo cancela
         // (`send-keys -X cancel` por wsl.rs, solo si `#{pane_in_mode}`=1). Sin tmux no hay nada que cancelar.
+        let is_dead: Option<agm_ui::DeadProbe> = (!no_tmux).then(|| {
+            let (sock, sess) = (socket.clone(), session.clone());
+            Arc::new(move || agm_core::sessions::pane_is_dead(distro(), &sock, &sess)) as agm_ui::DeadProbe
+        });
         let cancel_copy: Option<Arc<dyn Fn() + Send + Sync>> = (!no_tmux).then(|| {
             let (sock, sess) = (sock.clone(), session.clone());
             Arc::new(move || {
@@ -357,14 +364,14 @@ fn term_config(
             let argv = if no_tmux {
                 sh.iter().map(|s| s.to_string()).collect()
             } else {
-                tmux_argv_cwd(&socket, conf.as_deref(), &session, &cwd, &sh)
+                tmux_argv_cwd_nonce(&socket, conf.as_deref(), &session, &cwd, &sh, &nonce)
             };
             let mut spec = Spec::new(cols, rows, cwd.clone(), argv);
             spec.distro = distro().to_string();
             TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy };
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone() };
         };
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
@@ -414,7 +421,7 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg }
     });
     let live_sock = socket.clone();
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));
@@ -442,7 +449,7 @@ fn term_config(
     let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));
     let tree = Some(agm_ui::TreeConfig {
         // un único helper por distro y sesión de app (A4/S18), lanzado al abrir el primer árbol WSL
-        pool: agm_core::tree::HelperPool::wsl(),
+        pool: helper_pool(),
         root_for: Arc::new(|t: &Tab| agm_core::tree::Root::for_tab(distro(), &t.cwd, &t.origin)),
     });
     // Story 23 (S42): proceso en primer plano de cada panel, para confirmar al cerrar una pestaña con `claude` activo.
@@ -450,7 +457,24 @@ fn term_config(
     let fg: Arc<dyn Fn(&[String]) -> Result<Vec<agm_core::sessions::PaneProc>, String> + Send + Sync> =
         Arc::new(move |sessions: &[String]| agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}")));
     let mark_restored: Arc<dyn Fn(&[String])> = Arc::new(|s: &[String]| RESTORED.lock().unwrap().extend(s.iter().cloned()));
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored }
+    // S47: relanza el proceso de un panel muerto (tmux lo conserva con su salida, `remain-on-exit`).
+    let respawn_sock = socket.clone();
+    let respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync> = Arc::new(move |session: &str, cmd: &str, resume: bool, nonce: &str| {
+        let line = agm_core::recover::launch_line(cmd, resume);
+        agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, nonce, &|s| log!("{s}"));
+    });
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn }
+}
+
+/// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»
+/// (el listado recibe el mismo error que sin `~/.local/bin/agm-helper`) sin tocar el helper real (story 24).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn helper_pool() -> std::sync::Arc<agm_core::tree::HelperPool> {
+    #[cfg(feature = "test-hooks")]
+    if std::env::var("AGM_TEST_HELPER_MISSING").is_ok_and(|v| v == "1") {
+        return agm_core::tree::HelperPool::with_spawner(Box::new(|_| Err(agm_core::helper_client::HelperError::NoHello)));
+    }
+    agm_core::tree::HelperPool::wsl()
 }
 
 #[cfg(not(windows))]

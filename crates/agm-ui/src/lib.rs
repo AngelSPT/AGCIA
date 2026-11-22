@@ -1,9 +1,11 @@
 //! Único crate que importa `gpui`: ventana, paneles, TermView.
 mod code_view;
+mod empty_state;
 pub mod fonts;
 mod icons;
 mod input_gate;
 mod keys;
+pub mod motion;
 mod palette;
 mod panes;
 mod tabs;
@@ -13,6 +15,7 @@ mod window;
 pub mod theme;
 
 pub use tabs::{TreeConfig, WorkspaceConfig, WorkspaceView};
+pub use term_view::DeadProbe;
 pub use input_gate::{InputGate, ModalGuard};
 pub use term_view::{pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec};
 pub use tree_view::{TreeEvent, TreeView};
