@@ -78,6 +78,11 @@ impl ActionButton {
             cx.notify();
         })
         .detach();
+        // QA 24 D1: la acción principal toma el foco al aparecer (el terminal que lo tenía ya no se pinta); así Tab/Shift+Tab,
+        // Enter y Espacio funcionan sin tocar el ratón.
+        if kind == Kind::Primary {
+            window.focus(&focus, cx);
+        }
         ActionButton { label: label.to_string().into(), kind, copy: copy.map(|c| c.to_string().into()), copied: false, on_click: None, hover: Motion::new(0.0, curve), ring: Motion::new(0.0, curve), focus }
     }
 

@@ -7,7 +7,7 @@
    .\shot24.ps1 -Exe C:\x\agcia.exe -Scenario sinproyectos -Out C:\x\a.png
  Escenarios: sinproyectos, sinsesion, helper, arbolvacio, arbolilegible.
 #>
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][ValidateSet('sinproyectos','sinsesion','helper','arbolvacio','arbolilegible')][string]$Scenario, [Parameter(Mandatory)][string]$Out,
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][ValidateSet('sinproyectos','sinsesion','sinsesion-tab','sinsesion-enter','helper','arbolvacio','arbolilegible')][string]$Scenario, [Parameter(Mandatory)][string]$Out,
   [string]$Root = 'C:\Users\angel\dev\dev24-run', [int]$MinIdleSec = 15, [int]$StepMs = 1500)
 Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -33,6 +33,8 @@ $cwd = '/tmp/dev24b'
 switch ($Scenario) {
   'sinproyectos'  { $script = 'close:0' }
   'sinsesion'     { $script = 'type:exit\r' }
+  'sinsesion-tab' { $script = 'type:exit\r,key:tab'; $Scenario = 'sinsesion' }
+  'sinsesion-enter' { $script = 'type:exit\r,key:enter,type:echo OK24\r'; $Scenario = 'sinsesion' }
   'helper'        { $script = 'sizes'; $env:AGM_TEST_HELPER_MISSING = '1' }
   'arbolvacio'    { $script = 'sizes'; $cwd = '/tmp/dev24e' }
   'arbolilegible' { $script = 'sizes'; $cwd = '/tmp/dev24b' }   # se borra la carpeta con la app ya abierta

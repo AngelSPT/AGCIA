@@ -866,6 +866,22 @@ impl WorkspaceView {
                     p.view.update(cx, |v, cx| v.set_query(arg, cx));
                 }
             }
+            // Story 24: `key:<pulsación>` (p. ej. `key:tab`, `key:shift-tab`, `key:enter`) entra por el despacho de teclado de GPUI.
+            "key" => {
+                if let Ok(k) = Keystroke::parse(Box::leak(arg.to_string().into_boxed_str())) {
+                    // Diferido: el despacho vuelve a entrar en esta vista, que ahora está prestada.
+                    let log = self.cfg.log.clone();
+                    let name = arg.to_string();
+                    window.defer(cx, move |window, cx| {
+                        let handled = window.dispatch_keystroke(k, cx);
+                        log(format!("script: key {name} tratada={handled}"));
+                    });
+                }
+            }
+            "termfocus" => {
+                let on = self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle().is_focused(window));
+                (self.cfg.log)(format!("script: terminal con foco={on:?}"));
+            }
             "palettepick" => {
                 if let (Some(p), Ok(k)) = (self.palette.as_ref(), Keystroke::parse("enter")) {
                     p.view.update(cx, |v, cx| v.key(&KeyDownEvent { keystroke: k, is_held: false, prefer_character_input: false }, cx));
@@ -1225,6 +1241,9 @@ impl WorkspaceView {
             p.started = false;
         }
         self.ensure_started(cx);
+        // QA 24 D4: el terminal nuevo recibe el foco.
+        self.restore = Restore::Terminal;
+        self.focus_pending = true;
         cx.notify();
     }
 
@@ -1264,7 +1283,7 @@ impl WorkspaceView {
                 .items_center()
                 .h(px(t.heights.button))
                 .px(px(t.space.s3))
-                .rounded(px(t.radii.sm))
+                .rounded(px(t.radii.md))
                 .border(px(t.borders.hairline))
                 .border_color(c(border))
                 .bg(c(t.bg.raised))

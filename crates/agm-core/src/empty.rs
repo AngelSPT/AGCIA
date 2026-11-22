@@ -23,10 +23,15 @@ pub fn helper_missing(error: &str) -> bool {
 /// Estado vacío del árbol, si lo hay. `error`: último error del listado; `loaded`: ya llegó el primer listado;
 /// `entries`: entradas del modelo.
 pub fn tree_state(error: Option<&str>, loaded: bool, entries: usize) -> Option<TreeState> {
+    // Con entradas cargadas un error pasajero (helper reintentando, fallo del Watch) NO borra la lista: solo cambia la
+    // cabecera. El estado de error aplica únicamente si no hay nada que mostrar (QA 24 D2).
+    if entries > 0 {
+        return None;
+    }
     match error {
         Some(e) if helper_missing(e) => Some(TreeState::HelperMissing),
         Some(e) => Some(TreeState::Unreadable(e.to_string())),
-        None if loaded && entries == 0 => Some(TreeState::Empty),
+        None if loaded => Some(TreeState::Empty),
         None => None,
     }
 }
@@ -55,6 +60,16 @@ mod tests {
         assert_eq!(tree_state(None, false, 0), None, "cargando no es vacío");
         assert_eq!(tree_state(None, true, 0), Some(TreeState::Empty));
         assert_eq!(tree_state(None, true, 3), None);
+    }
+
+    /// QA 24 D2: un error pasajero con entradas cargadas conserva la lista.
+    #[test]
+    fn un_error_con_entradas_no_borra_la_lista() {
+        assert_eq!(tree_state(Some("el helper se desconectó; reintentando…"), true, 50), None);
+        assert_eq!(tree_state(Some("sin vigilancia de cambios: x"), true, 1), None);
+        let e = HelperError::NoHello.to_string();
+        assert_eq!(tree_state(Some(&e), true, 5), None);
+        assert!(tree_state(Some("carpeta inexistente: /x"), true, 0).is_some());
     }
 
     /// QA 24: el error REAL de un helper que no existe (binario inexistente, EOF antes del Hello) lleva al estado
