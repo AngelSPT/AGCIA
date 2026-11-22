@@ -1,0 +1,42 @@
+﻿[
+    {
+        "round":  1,
+        "host_load_start":  0,
+        "host_load_end":  0,
+        "visor_1mb_read_ms":  4.2,
+        "visor_1mb_first_hl_ms":  5.7,
+        "visor_1mb_ready_ms":  9,
+        "arbol_entradas_inicial":  "22",
+        "refrescos":  [
+                          {
+                              "entradas":  "26",
+                              "listado_ms":  0.7,
+                              "desde_evento_ms":  42.2
+                          }
+                      ]
+    },
+    {
+        "round":  2,
+        "host_load_start":  0,
+        "host_load_end":  0,
+        "visor_1mb_read_ms":  11.6,
+        "visor_1mb_first_hl_ms":  6.2,
+        "visor_1mb_ready_ms":  18.4,
+        "arbol_entradas_inicial":  "22",
+        "refrescos":  [
+
+                      ]
+    },
+    {
+        "round":  3,
+        "host_load_start":  0,
+        "host_load_end":  0,
+        "visor_1mb_read_ms":  27.8,
+        "visor_1mb_first_hl_ms":  6.1,
+        "visor_1mb_ready_ms":  33.9,
+        "arbol_entradas_inicial":  "22",
+        "refrescos":  [
+
+                      ]
+    }
+]

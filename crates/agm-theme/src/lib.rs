@@ -171,6 +171,11 @@ pub struct Widths {
     pub dialog: f32,
     /// Posición vertical de la paleta como fracción del alto de la ventana (UX §5: 15 %).
     pub palette_top: f32,
+    /// Lado de la caja del icono de tipo del árbol y de la lupa de la paleta (UX §5: 14).
+    pub icon: f32,
+    /// Tamaño de fuente del glifo del icono de tipo: la Nerd Font *Mono* encoge los glifos a una celda, así que se pinta
+    /// mayor que la caja para igualar el trazo de la maqueta (QA 25 D2).
+    pub icon_glyph: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
