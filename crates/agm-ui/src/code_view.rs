@@ -42,6 +42,8 @@ enum Status {
 
 pub struct CodeView {
     path: String,
+    /// Carpeta del fichero relativa a la raíz del árbol (cabecera, UX §5); la ruta completa si cae fuera de la raíz.
+    dir: String,
     status: Status,
     lines: Arc<Vec<String>>,
     /// Spans por línea; solo las `spans.len()` primeras líneas están resaltadas.
@@ -76,6 +78,7 @@ impl CodeView {
         });
         let (tx, rx) = channel::<CodeMsg>();
         let cancel = Arc::new(AtomicBool::new(false));
+        let root_path = root.path().to_string();
         let (p2, c2) = (path.clone(), cancel.clone());
         std::thread::spawn(move || worker(&root, &p2, &pool, &tx, &notify, &c2));
         let rx = Arc::new(std::sync::Mutex::new(rx));
@@ -89,8 +92,10 @@ impl CodeView {
         })
         .detach();
         (log)(format!("visor: abriendo {path}"));
+        let dir = header_dir(&path, root_path);
         CodeView {
             path,
+            dir,
             status: Status::Loading,
             lines: Arc::new(Vec::new()),
             spans: Vec::new(),
@@ -143,6 +148,19 @@ impl CodeView {
             }
         }
         cx.notify();
+    }
+}
+
+/// Carpeta del fichero para la cabecera: relativa a la raíz del árbol si el fichero cuelga de ella; si no, la carpeta
+/// completa. Vacía si el fichero está en la propia raíz.
+fn header_dir(path: &str, root: String) -> String {
+    let norm = |s: &str| s.replace('\\', "/");
+    let (p, r) = (norm(path), norm(&root));
+    let parent = p.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+    let r = r.trim_end_matches('/');
+    match parent.strip_prefix(r) {
+        Some(rest) if !r.is_empty() && (rest.is_empty() || rest.starts_with('/')) => rest.trim_start_matches('/').to_string(),
+        _ => parent,
     }
 }
 
@@ -256,7 +274,7 @@ impl Render for CodeView {
         let name = self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string();
         let mut info = String::new();
         if matches!(self.status, Status::Ready) && !self.binary {
-            info = format!("{} · {} líneas", self.language, self.lines.len());
+            info = format!("{} · {} líneas · solo lectura", self.language, self.lines.len());
         }
         let n = if matches!(self.status, Status::Ready) && !self.binary { self.lines.len() } else { 0 };
         let width_digits = self.lines.len().max(1).to_string().len().max(3);
@@ -278,6 +296,7 @@ impl Render for CodeView {
                             .flex()
                             .flex_row()
                             .items_center()
+                            .pl(px(t.space.s3))
                             .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child((i + 1).to_string()))
                             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(div().relative().left(px(-hscroll)).child(StyledText::new(text).with_highlights(hl))))
                     })
@@ -287,11 +306,12 @@ impl Render for CodeView {
         .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
+        // Cuerpo: `s3` de aire sobre la primera línea (maqueta); los avisos de estado van en `fg.muted/secondary` o `status.error`.
         let body = match &self.status {
-            Status::Loading => div().p(px(t.space.s3)).text_color(c(t.fg.muted)).child("abriendo…").into_any_element(),
-            Status::Error(e) => div().p(px(t.space.s3)).text_color(c(t.status.warn.fg)).child(e.clone()).into_any_element(),
-            Status::Ready if self.binary => div().p(px(t.space.s3)).text_color(c(t.status.warn.fg)).child(format!("archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
-            Status::Ready => list.into_any_element(),
+            Status::Loading => div().p(px(t.space.s3)).text_color(c(t.fg.muted)).child("Abriendo…").into_any_element(),
+            Status::Error(e) => div().p(px(t.space.s3)).text_color(c(t.status.error.fg)).child(e.clone()).into_any_element(),
+            Status::Ready if self.binary => div().p(px(t.space.s3)).text_color(c(t.fg.secondary)).child(format!("Archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
+            Status::Ready => div().flex_1().min_h_0().flex().flex_col().pt(px(t.space.s3)).child(list).into_any_element(),
         };
         div()
             .flex_1()
@@ -325,7 +345,8 @@ impl Render for CodeView {
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _e: &MouseDownEvent, w, cx| this.focus.focus(w, cx)))
             .child(
-                // Cabecera (UX §5): `bg.surface`, borde inferior `subtle`; nombre `primary` 500, resto `xs muted`.
+                // Cabecera (UX §5, maqueta): `bg.surface`, borde inferior `subtle`; nombre `primary` 500 (ui), carpeta en mono `xs`
+                // `muted`, y a la derecha lenguaje · líneas · solo lectura (`xs muted`) y «×».
                 th::text(div(), t.text.xs)
                     .h(px(t.heights.viewer_header))
                     .flex_none()
@@ -337,17 +358,29 @@ impl Render for CodeView {
                     .bg(c(t.bg.surface))
                     .border_b(px(t.borders.hairline))
                     .border_color(c(t.border.subtle))
+                    .font_family(crate::fonts::ui_family())
                     .text_color(c(t.fg.muted))
-                    .child(div().flex().flex_row().items_center().min_w_0().overflow_hidden().whitespace_nowrap().child(th::text(div(), t.text.base).flex_none().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name)).child(div().ml(px(t.space.s3)).flex_none().child(info)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(t.space.s3))
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(th::text(div(), t.text.base).flex_none().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name))
+                            .when(!self.dir.is_empty(), |d| d.child(div().min_w_0().overflow_hidden().font_family(crate::fonts::terminal_family()).child(self.dir.clone()))),
+                    )
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
                             .flex_none()
-                            .when(self.truncated, |d| {
-                                d.child(div().mr(px(t.space.s3)).text_color(c(t.status.warn.fg)).child(format!("truncado: se muestran {} de {} KB", viewer::MAX_BYTES / 1024, self.total / 1024)))
-                            })
+                            .gap(px(t.space.s3))
+                            .ml(px(t.space.s3))
+                            .child(div().whitespace_nowrap().child(info))
                             .child(
                                 div()
                                     .id("cerrar-visor")
@@ -359,6 +392,34 @@ impl Render for CodeView {
                             ),
                     ),
             )
+            // Aviso de truncado: franja bajo la cabecera, `status.warn.tint`, texto `sm` `status.warn.fg`, sin icono ni borde.
+            .when(self.truncated, |d| {
+                d.child(
+                    th::text(div(), t.text.sm)
+                        .flex_none()
+                        .px(px(t.space.s4))
+                        .py(px(t.space.s1))
+                        .bg(c(t.status.warn.tint))
+                        .font_family(crate::fonts::ui_family())
+                        .text_color(c(t.status.warn.fg))
+                        .child(format!("Archivo truncado: se muestran {} de {} KB", viewer::MAX_BYTES / 1024, self.total / 1024)),
+                )
+            })
             .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::header_dir;
+
+    #[test]
+    fn la_carpeta_de_la_cabecera_es_relativa_a_la_raiz() {
+        assert_eq!(header_dir("/home/a/p/crates/x/lib.rs", "/home/a/p".into()), "crates/x");
+        assert_eq!(header_dir("/home/a/p/lib.rs", "/home/a/p/".into()), "");
+        assert_eq!(header_dir("C:\\w\\p\\src\\a.rs", "C:\\w\\p".into()), "src");
+        // fuera de la raíz (o prefijo que no es carpeta): la carpeta completa
+        assert_eq!(header_dir("/home/a/pp/lib.rs", "/home/a/p".into()), "/home/a/pp");
+        assert_eq!(header_dir("/etc/x.conf", "/home/a/p".into()), "/etc");
     }
 }

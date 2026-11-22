@@ -7,6 +7,7 @@
 //! terminal (un clic en el terminal también lo recupera).
 use agm_core::tree::{spawn_tree, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
 use futures::StreamExt;
+use crate::icons;
 use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::Arc;
@@ -235,19 +236,37 @@ impl Render for TreeView {
                     .filter_map(|i| rows.get(i).cloned().map(|r| (i, r)))
                     .map(|(i, r)| {
                         let sel = this.selected.as_deref() == Some(r.path.as_str());
-                        let (label, rr) = (format!("{}{}", if r.is_dir { if r.expanded { "▾ " } else { "▸ " } } else { "  " }, r.name), r.clone());
-                        // Seleccionada con foco: `selection` + barra de 2 px de acento; sin foco: `bg.raised` sin barra (UX §5).
+                        let rr = r.clone();
+                        let marked = sel && has_focus;
+                        let nerd = crate::fonts::nerd_active();
+                        let glyph_color = c(if sel { t.fg.secondary } else { t.fg.muted });
+                        // Cada nivel de sangría es una columna de `s3` con una guía fina (`border.subtle`) centrada: coincide con el
+                        // centro del chevron del nivel superior (UX §5).
+                        let guides = (0..r.depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none().flex().justify_center().child(div().w(px(t.borders.hairline)).h_full().bg(c(t.border.subtle))));
+                        // Caja del chevron (solo carpetas; en ficheros queda vacía para alinear los iconos) y del icono de tipo.
+                        let chevron = div().w(px(t.space.s3)).flex_none().flex().justify_center().font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(t.fg.muted)).when(r.is_dir, |d| d.child(icons::chevron(r.expanded, nerd).to_string()));
+                        let icon = div()
+                            .w(px(t.widths.icon))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .font_family(crate::fonts::terminal_family())
+                            .text_size(px(t.widths.icon))
+                            .text_color(glyph_color)
+                            .when(nerd, |d| d.child(icons::glyph(icons::kind(&r.name, r.is_dir, r.expanded)).to_string()));
+                        // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que
+                        // el contenido no se mueva); sin foco: `bg.raised` sin barra (UX §5).
                         th::text(div().id(("fila", i)), t.text.base)
                             .h(px(t.heights.tree_row))
                             .w_full()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .pl(px(t.space.s2 + r.depth as f32 * t.space.s3))
+                            .pl(px(if marked { t.space.s2 - t.borders.marker } else { t.space.s2 }))
                             .whitespace_nowrap()
                             .overflow_hidden()
-                            .text_color(c(if sel && has_focus { t.fg.primary } else if r.is_dir { t.fg.primary } else { t.fg.secondary }))
-                            .when(sel && has_focus, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+                            .text_color(c(if sel || r.is_dir { t.fg.primary } else { t.fg.secondary }))
+                            .when(marked, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
                             .when(sel && !has_focus, |d| d.bg(c(t.bg.raised)))
                             .hover(|s| s.bg(c(t.bg.raised)))
                             .cursor_pointer()
@@ -255,7 +274,10 @@ impl Render for TreeView {
                                 this.focus.focus(w, cx);
                                 this.activate(&rr, cx)
                             }))
-                            .child(label)
+                            .children(guides)
+                            .child(chevron)
+                            .child(icon)
+                            .child(div().ml(px(t.space.s2)).min_w_0().overflow_hidden().child(r.name.clone()))
                     })
                     .collect()
             }),

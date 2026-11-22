@@ -308,6 +308,29 @@ pub fn fuzzy_score(path: &str, query: &str) -> Option<i64> {
     score_key(&p, name_start_of(&p), &q)
 }
 
+/// Posiciones (índices de `char` en `path`) de las letras que casan con `query`, para resaltarlas en la paleta (story 25).
+/// Misma regla que [`fuzzy_score`] (subsecuencia sin mayúsculas ni acentos), pero prefiere que todo case dentro del
+/// nombre de archivo; si no cabe ahí, usa la primera subsecuencia de la ruta entera.
+pub fn fuzzy_positions(path: &str, query: &str) -> Vec<usize> {
+    let q = fold_key(query, true);
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let chars: Vec<char> = path.chars().collect();
+    let keys: Vec<(usize, char)> = chars.iter().enumerate().filter(|(_, c)| !('\u{300}'..='\u{36f}').contains(c)).map(|(i, &c)| (i, fold_char(c))).collect();
+    let ns = name_start_of(&chars);
+    let from = |start: usize| -> Option<Vec<usize>> {
+        let mut out = Vec::with_capacity(q.len());
+        for &(i, c) in keys.iter().filter(|(i, _)| *i >= start) {
+            if out.len() < q.len() && c == q[out.len()] {
+                out.push(i);
+            }
+        }
+        (out.len() == q.len()).then_some(out)
+    };
+    from(ns).or_else(|| from(0)).unwrap_or_default()
+}
+
 /// Los `limit` mejores resultados (índices en `paths`), de mayor a menor puntuación.
 pub fn fuzzy_filter(paths: &[String], query: &str, limit: usize) -> Vec<usize> {
     FuzzyIndex::new(paths).filter(query, limit, &|| false).unwrap_or_default()
@@ -372,6 +395,16 @@ mod tests {
         let mut h = Highlighter::new(path, lines.first().map_or("", |s| s));
         let out = lines.iter().map(|l| h.line(l)).collect();
         (h.language.clone(), out)
+    }
+
+    #[test]
+    fn posiciones_de_coincidencia_para_resaltar() {
+        assert_eq!(fuzzy_positions("src/canción.rs", "cancion"), vec![4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(fuzzy_positions("a/b/main.rs", "mr"), vec![4, 9]);
+        // no cabe en el nombre: cae a la ruta entera
+        assert_eq!(fuzzy_positions("src/main.rs", "sm"), vec![0, 4]);
+        assert!(fuzzy_positions("a.rs", "zz").is_empty());
+        assert!(fuzzy_positions("a.rs", "").is_empty());
     }
 
     #[test]

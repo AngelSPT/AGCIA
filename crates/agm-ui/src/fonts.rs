@@ -49,6 +49,12 @@ pub fn terminal_family() -> &'static str {
     }
 }
 
+/// ¿Está activa la Nerd Font? Sin ella los glifos de icono (área de uso privado) no se pintan: el árbol y la paleta
+/// usan el respaldo sin iconos de tipo.
+pub fn nerd_active() -> bool {
+    NERD_ACTIVE.load(Ordering::Acquire)
+}
+
 /// Familia de la interfaz (Space Grotesk) si se registró; si no, `None` y la UI usa la del sistema.
 pub fn ui_family() -> &'static str {
     agm_theme::dark().fonts.ui
