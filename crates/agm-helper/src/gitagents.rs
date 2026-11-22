@@ -66,9 +66,18 @@ pub fn agents_list(out: &Out, id: u32) {
     });
 }
 
+/// `claude` en los directorios del PATH que NO son de Windows (`/mnt/..`), en orden.
+fn path_claude(path: Option<&std::ffi::OsStr>) -> Vec<std::path::PathBuf> {
+    let Some(p) = path else { return vec![] };
+    std::env::split_paths(p).filter(|d| !d.starts_with("/mnt")).map(|d| d.join("claude")).filter(|c| c.is_file()).collect()
+}
+
 fn run_claude_agents() -> Result<Vec<u8>, (&'static str, String)> {
     let local = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/claude"));
-    let mut cands = vec![std::path::PathBuf::from("claude")];
+    // Story 29: se resuelve `claude` en el PATH A MANO y se descartan las rutas de Windows (`/mnt/..`): con `wsl.exe --exec` el
+    // PATH hereda el de Windows y `claude` puede ser la envoltura npm de Windows (`/mnt/c/.../npm/claude`), que lista las
+    // sesiones de WINDOWS (`[]`): el panel creería que todas las sesiones de WSL ya no existen y las daría por terminadas.
+    let mut cands: Vec<std::path::PathBuf> = path_claude(std::env::var_os("PATH").as_deref());
     cands.extend(local);
     for c in cands {
         let mut cmd = Command::new(&c);
@@ -87,4 +96,28 @@ fn run_claude_agents() -> Result<Vec<u8>, (&'static str, String)> {
         }
     }
     Err(("noclaude", "no se encontró el comando claude".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_claude;
+    use std::ffi::OsString;
+
+    #[test]
+    fn el_claude_de_windows_en_el_path_se_descarta_y_el_resto_se_conserva_en_orden() {
+        let d = std::env::temp_dir().join(format!("agm-pc-{}", std::process::id()));
+        let (linux, win) = (d.join("linux"), d.join("otro"));
+        std::fs::create_dir_all(&linux).unwrap();
+        std::fs::create_dir_all(&win).unwrap();
+        std::fs::write(linux.join("claude"), "x").unwrap();
+        std::fs::write(win.join("claude"), "x").unwrap();
+        let p = std::env::join_paths([&linux, &win]).unwrap();
+        assert_eq!(path_claude(Some(&p)), vec![linux.join("claude"), win.join("claude")], "fuera de /mnt valen todos, en orden del PATH");
+        assert!(path_claude(None).is_empty());
+        let vacio: OsString = "".into();
+        assert!(path_claude(Some(&vacio)).is_empty());
+        // la regla es sobre el prefijo `/mnt`: una ruta como /mnt/c/... nunca se usa, exista o no
+        assert!(path_claude(Some(std::ffi::OsStr::new("/mnt/c/Users/x/npm:/mnt/d/bin"))).is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
 }

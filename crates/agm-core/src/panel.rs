@@ -1365,10 +1365,17 @@ mod tests {
         // Esc: el listado dice `idle` (sin hooks) -> Done pasado el margen
         b.apply_agents(&ask(AgentState::Idle, ""), T0 + 2_000 + STUCK_GRACE_MS);
         assert_eq!(st(&b, "s"), St::Done);
-        // sesión solo del listado: `waiting`+input -> WaitingInput
+        // sesión solo del listado: `waiting`+input -> WaitingInput; un diálogo cualquiera (`dialog open`, visto en 2.1.330) tampoco es permiso
         let mut b3 = book();
         b3.apply_agents(&ask(AgentState::Blocked, "input needed"), T0);
         assert_eq!(st(&b3, "s"), St::WaitingInput);
+        let mut b4 = book();
+        b4.apply_agents(&ask(AgentState::Blocked, "dialog open"), T0);
+        assert_eq!(st(&b4, "s"), St::WaitingInput);
+        // sin `waitingFor` (formato antiguo) sigue siendo permiso
+        let mut b5 = book();
+        b5.apply_agents(&Ok(one("s", AgentState::Blocked)), T0);
+        assert_eq!(st(&b5, "s"), St::WaitingPermission);
     }
 
     /// Sin hooks (listado como única fuente) el estado SIGUE al listado, no solo al crearse.

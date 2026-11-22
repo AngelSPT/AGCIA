@@ -28,7 +28,7 @@ switch ($Cmd) {
   'cpu' {
     # CPU media del arbol de procesos de la app durante N segundos (suma de TotalProcessorTime de la app y sus descendientes)
     $id = [int](Get-Content $PidFile); $secs = [int]$A[0]
-    function Tree($root) { $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId; $ids = @($root); $k = 0; while ($k -lt $ids.Count) { $ids += ($all | Where-Object { $_.ParentProcessId -eq $ids[$k] }).ProcessId; $k++ }; $ids | Select-Object -Unique }
+    function Tree($root) { $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId; $seen = New-Object 'System.Collections.Generic.HashSet[int]'; $q = New-Object System.Collections.Queue; $q.Enqueue([int]$root); while ($q.Count -gt 0) { $x = $q.Dequeue(); if ($seen.Add($x)) { foreach ($c in ($all | Where-Object { $_.ParentProcessId -eq $x -and $_.ProcessId -ne $x })) { $q.Enqueue([int]$c.ProcessId) } } }; $seen }
     function Cpu($ids) { ($ids | ForEach-Object { (Get-Process -Id $_ -ErrorAction SilentlyContinue).TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum }
     $ids = Tree $id; $c0 = Cpu $ids; $t0 = Get-Date; Start-Sleep -Seconds $secs; $c1 = Cpu (Tree $id); $dt = ((Get-Date) - $t0).TotalSeconds
     $nproc = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
