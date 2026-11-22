@@ -170,6 +170,60 @@ fn qa_normal_actividad_ajena_no_relee() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Ronda 2 (D2): PROJECT-STATE.md ignorado: el evento llega, NO aparece en el árbol y NO provoca relistados.
+fn ignorado_ronda2(d: &Path, root: Root, pool: Arc<HelperPool>, label: &str) {
+    use agm_core::tree::TreeMsg;
+    std::fs::write(d.join(".gitignore"), "PROJECT-STATE.md\n").unwrap();
+    edit(d, "prd");
+    let (tx, rx) = channel();
+    let m = AgfMonitor::spawn_with(root.clone(), Arc::new({ let (r, p) = (root.clone(), pool.clone()); move || agf::read(&r, &p) }), tx, Arc::new(|| {}));
+    let h = spawn_tree_full(root, pool, Arc::new(|| {}), None, Some(m.on_paths()));
+    let _ = wait_phase(&rx, 8.0);
+    std::thread::sleep(Duration::from_millis(1500));
+    let snaps = |h: &agm_core::tree::TreeHandle| -> (usize, bool) {
+        let mut n = 0;
+        let mut has = false;
+        while let Ok(m) = h.rx.try_recv() {
+            if let TreeMsg::Snapshot { entries, .. } = m {
+                n += 1;
+                has = entries.iter().any(|e| e.name == STATE_FILE);
+            }
+        }
+        (n, has)
+    };
+    let (n0, has0) = snaps(&h);
+    let mut ok = 0;
+    for i in 0..5 {
+        edit(d, &format!("f{i}"));
+        if wait_phase(&rx, 3.0).is_some() {
+            ok += 1;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    let (n1, has1) = snaps(&h);
+    println!("[{label}] ronda2 ignorado: snapshots antes={n0} (con PROJECT-STATE={has0}); 5 ediciones -> insignias={ok}/5; snapshots nuevos={n1} (con PROJECT-STATE={has1})");
+}
+
+#[test]
+fn qa_ronda2_ignorado_local() {
+    let d = tmp("r2");
+    let (root, pool) = local(&d);
+    ignorado_ronda2(&d, root, pool, if cfg!(windows) { "Local-Windows" } else { "Local-Linux" });
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requiere target/debug/agm-helper"]
+fn qa_ronda2_ignorado_wsl() {
+    let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper").to_string();
+    let d = tmp("r2w");
+    let pool = HelperPool::with_spawner(Box::new(move |_| agm_core::helper_client::HelperClient::spawn_isolated(&bin, "qa32")));
+    ignorado_ronda2(&d, Root::Wsl { distro: "X".into(), path: d.to_string_lossy().into() }, pool, "WSL-helper");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// Parser: casos adversariales extra (se imprime el resultado).
 #[test]
 fn qa_parser_extra() {
