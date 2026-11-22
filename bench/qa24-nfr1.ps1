@@ -13,7 +13,7 @@ $env:AGM_STATE_DIR=$Dir; $env:LOCALAPPDATA="$Dir\la"
 foreach($round in 1..$Rounds){ foreach($v in @(@('base',$Base),@('new',$New))){
   $cpu=(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
   "ronda $round $($v[0]) carga=$cpu%"
-  & $Startup -Exe $v[1] -Reps $Reps -Candidate "qa24$($v[0])$round" -OutDir "$Dir\out" -ColdIdleSeconds 5 2>&1 | Select-String -Pattern 'p50|window' | Select-Object -Last 2
+  & $Startup -Exe $v[1] -Reps $Reps -Candidate "qa24r2b$($v[0])$round" -OutDir "$Dir\out" -ColdIdleSeconds 5 2>&1 | Select-String -Pattern 'p50|window' | Select-Object -Last 2
 }}
 W "tmux -L $Sock kill-server 2>/dev/null; rm -rf /tmp/$Sock" | Out-Null
 Get-ChildItem "$Dir\out\*.json" | ForEach-Object { $j=Get-Content $_ -Raw | ConvertFrom-Json; "{0}: p50={1} p95={2} n={3}" -f $_.Name,$j.p50,$j.p95,$j.samples.Count }

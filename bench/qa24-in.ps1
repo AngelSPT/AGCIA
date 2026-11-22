@@ -28,6 +28,7 @@ public static class Q24 {
 '@
 [void][Q24]::SetProcessDPIAware()
 $Dir = 'C:\Users\angel\dev\qa24-in'; $Sock = 'qa24t'; $PidFile = "$Dir\pid.txt"
+$QCMD = if ($env:QA24_CMD) { $env:QA24_CMD } else { 'bash' }
 $SC = @{ ctrl=0x1D; shift=0x2A; alt=0x38; esc=0x01; tab=0x0F; space=0x39; enter=0x1C; left=0x4B; right=0x4D; up=0x48; down=0x50; '1'=2;'2'=3;'3'=4;'0'=0x0B;'-'=0x35
   q=0x10;w=0x11;e=0x12;r=0x13;t=0x14;y=0x15;u=0x16;i=0x17;o=0x18;p=0x19;a=0x1E;s=0x1F;d=0x20;f=0x21;g=0x22;h=0x23;j=0x24;k=0x25;l=0x26;z=0x2C;x=0x2D;c=0x2E;v=0x2F;b=0x30;n=0x31;m=0x32 }
 function AppProc { $id = [int](Get-Content $PidFile); Get-Process -Id $id -ErrorAction Stop }
@@ -65,20 +66,30 @@ switch ($Cmd) {
     if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }
     Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$Dir\state","$Dir\local" -Force | Out-Null
     wsl.exe -d Ubuntu -- bash -c 'tmux -L qa24t kill-server 2>/dev/null; mkdir -p /tmp/qa24a /tmp/qa24b; printf "hola\n" > /tmp/qa24a/a.txt' | Out-Null
-    Set-Content "$Dir\state\config.toml" "cmd = `"bash`"`ncwd = `"/tmp/qa24a`"`nsocket = `"$Sock`"`n" -Encoding ASCII
+    Set-Content "$Dir\state\config.toml" "cmd = `"$QCMD`"`ncwd = `"/tmp/qa24a`"`nsocket = `"$Sock`"`n" -Encoding ASCII
     $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'
     # sin argumentos de CLI la app PERSISTE su estado (con --cwd/--session no lo hace): `start <exe> persist` usa solo config.toml
-    $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd','bash','--cwd','/tmp/qa24a','--socket',$Sock,'--session','qa24t-0') }
+    $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd',$QCMD,'--cwd','/tmp/qa24a','--socket',$Sock,'--session','qa24t-0') }
     $p = if ($argl.Count) { Start-Process -FilePath $A[0] -ArgumentList $argl -PassThru } else { Start-Process -FilePath $A[0] -PassThru }
     $p.Id | Set-Content $PidFile
     $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h
     "app pid=$($p.Id) escala=$(Scale)"
   }
+  'kill' { # mata SOLO la app (no tmux): simula cerrar la ventana
+    Stop-Process -Id ([int](Get-Content $PidFile)) -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; 'app cerrada (tmux intacto)' }
+  'restart' { # reabre la app con el estado existente (sin borrar nada); A[0] = exe
+    if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }
+    $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'
+    $p = Start-Process -FilePath $A[0] -PassThru; $p.Id | Set-Content $PidFile
+    $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h; "app pid=$($p.Id)" }
   'shot' { [void](Guard); Shot $A[0] }
   'key' { KeyCombo $A[0] }
   'type' { foreach ($ch in $A[0].ToCharArray()) { $k = [string]$ch; if ($k -eq ' ') { $k = 'space' }; KeyCombo $k } }
   'move' { MoveTo ([double]$A[0]) ([double]$A[1]) }
   'click' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q24]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [Q24]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+  'wheel' { # wheel x y n : n muescas (positivo = arriba) sobre (x,y)
+    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; $n = [int]$A[2]
+    foreach ($k in 1..[math]::Abs($n)) { [Q24]::mouse_event(0x800,0,0,$(if ($n -ge 0) { [uint32]120 } else { [uint32]4294967176 }),[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 } }
   'down' { [void](Guard); [Q24]::mouse_event(2,0,0,0,[UIntPtr]::Zero) }
   'up' { [Q24]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
   'drag' { # drag x0 y0 x1 y1 [png]: pulsa, mueve en pasos, captura A[4] a mitad, suelta
