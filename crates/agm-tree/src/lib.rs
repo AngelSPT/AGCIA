@@ -1,5 +1,7 @@
 //! Criterio único del árbol de archivos (story 13): el mismo recorrido y el mismo filtro de ignore para el
 //! helper de WSL y para el árbol de Windows en proceso, de modo que no puedan divergir.
+pub mod watch;
+
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -97,6 +99,11 @@ impl Filter {
         let v = dir.parent().is_some_and(|p| self.dir_ignored(p)) || self.check_last(dir, true);
         self.dirs.lock().unwrap().insert(dir.to_path_buf(), v);
         v
+    }
+    /// ¿Está ignorado el directorio que contiene `path`? Barato (veredicto cacheado por directorio, sin tocar el disco):
+    /// descarta los eventos de carpetas ignoradas antes de cualquier otro trabajo.
+    pub fn parent_ignored(&self, path: &Path) -> bool {
+        path.starts_with(&self.root) && path.parent().is_some_and(|p| self.dir_ignored(p))
     }
     /// ¿Está `path` (o alguno de sus ancestros bajo la raíz) ignorado?
     pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {

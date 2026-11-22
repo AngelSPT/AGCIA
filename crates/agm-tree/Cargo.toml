@@ -9,6 +9,7 @@ publish.workspace = true
 # Sin UI ni E/S de red; compila en Windows y Linux.
 [dependencies]
 ignore = "0.4"
+notify = "8"
 
 [dev-dependencies]
 tempfile = "3"

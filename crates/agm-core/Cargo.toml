@@ -15,7 +15,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 toml = "1"
 ignore = "0.4"
-notify = "8"
 # Story 14 (S17): resaltado del visor. Feature `default-onig` (regex Oniguruma, C: exige MSVC al compilar; más rápida que fancy-regex) y los syntaxes/temas por defecto.
 syntect = { version = "5", default-features = false, features = ["default-onig"] }
 ropey = "1.6.1"
