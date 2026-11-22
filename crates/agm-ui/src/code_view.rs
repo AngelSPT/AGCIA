@@ -505,6 +505,9 @@ impl Render for CodeView {
                     .border_color(c(t.border.subtle))
                     .font_family(crate::fonts::ui_family())
                     .text_color(c(t.fg.muted))
+                    // D2 (QA 34): el nombre nunca se recorta; la carpeta (flex_1) y los metadatos (con elipsis) ceden.
+                    .child(th::text(div(), t.text.base).flex_none().whitespace_nowrap().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().ml(px(t.space.s3)).font_family(crate::fonts::terminal_family()).child(self.dir.clone()))
                     .child(
                         div()
                             .flex()
@@ -512,27 +515,16 @@ impl Render for CodeView {
                             .items_center()
                             .gap(px(t.space.s3))
                             .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(th::text(div(), t.text.base).flex_none().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name))
-                            .when(!self.dir.is_empty(), |d| d.child(div().min_w_0().overflow_hidden().font_family(crate::fonts::terminal_family()).child(self.dir.clone()))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .flex_none()
-                            .gap(px(t.space.s3))
                             .ml(px(t.space.s3))
-                            .child(div().whitespace_nowrap().child(info))
-                            .when(editing, |d| d.child(div().whitespace_nowrap().text_color(c(t.fg.secondary)).child("modo edición")))
-                            .when(dirty, |d| d.child(div().whitespace_nowrap().text_color(c(t.accent.text)).child("● modificado")))
-                            .when(self.busy == Busy::Saving, |d| d.child(div().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
+                            .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(info))
+                            .when(editing, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("modo edición")))
+                            .when(dirty, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.accent.text)).child("● modificado")))
+                            .when(self.busy == Busy::Saving, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
                             .when(can_edit, |d| {
                                 d.child(
                                     div()
                                         .id("editar")
+                                        .flex_none()
                                         .whitespace_nowrap()
                                         .cursor_pointer()
                                         .hover(|s| s.text_color(c(t.fg.primary)))
@@ -544,6 +536,7 @@ impl Render for CodeView {
                                 d.child(
                                     div()
                                         .id("guardar")
+                                        .flex_none()
                                         .whitespace_nowrap()
                                         .cursor_pointer()
                                         .hover(|s| s.text_color(c(t.fg.primary)))
@@ -555,6 +548,7 @@ impl Render for CodeView {
                                 d.child(
                                     div()
                                         .id("solo-lectura")
+                                        .flex_none()
                                         .whitespace_nowrap()
                                         .cursor_pointer()
                                         .hover(|s| s.text_color(c(t.fg.primary)))
@@ -565,6 +559,7 @@ impl Render for CodeView {
                             .child(
                                 div()
                                     .id("cerrar-visor")
+                                    .flex_none()
                                     .px(px(t.space.s1))
                                     .cursor_pointer()
                                     .hover(|s| s.text_color(c(t.fg.primary)))

@@ -606,6 +606,8 @@ fn disk_sha(root: &Root, full: &str, pool: &HelperPool) -> Result<Option<String>
         Root::Wsl { distro, .. } => match pool.read_file_code(distro, full, CAP) {
             // O5 (QA 33): «no existe» se reconoce por el `code` del helper, no por el texto del error
             Err((Some(c), _)) if c == agm_proto::CODE_NOENT => return Ok(None),
+            // D3 (QA 34): un helper anterior no envía `code`; respaldo por el texto del error (ENOENT)
+            Err((None, m)) if m.contains("No such file") || m.contains("os error 2") => return Ok(None),
             Err((_, m)) => Err(m),
             Ok(v) => Ok(v),
         },

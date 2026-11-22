@@ -7,7 +7,7 @@
  Los pasos usan AGM_TEST_SCRIPT (ver CodeView::test_step): treeopen, edit, etype (texto por el camino de WM_CHAR/IME), ekey, ecursor, esave,
  edlg:<n> (botón del diálogo), eclose/eexit/closereq, estate, elat. Con el escritorio BLOQUEADO no se usa teclado ni ratón: el texto de prueba se
  entrega con PostMessage(WM_CHAR) a la ventana (el mismo camino que una tecla muerta ya compuesta, AltGr o IME) y se comprueba que no llega a tmux.
- Escenarios: crlf | noedit | conflict | dirty | exit | eol | ime | keys | perf | all (+ shot con -Out <carpeta>: capturas PNG)     (-Where wsl|win para crlf/noedit/conflict)
+ Escenarios: crlf | noedit | conflict | dirty | exit | focus | eol | ime | keys | perf | all (+ shot con -Out <carpeta>: capturas PNG)     (-Where wsl|win para crlf/noedit/conflict)
    .\gate34.ps1 -Exe C:\Users\angel\dev\dev34-run\agcia.exe -Scenario all
 #>
 param([Parameter(Mandatory)][string]$Exe, [string]$Scenario = 'all', [string]$Root = 'C:\Users\angel\dev\dev34-e2e', [int]$StepMs = 1200, [string]$Out = '')
@@ -17,6 +17,7 @@ $ErrorActionPreference = 'Continue'
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class G34 {
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
   [DllImport("user32.dll", EntryPoint="PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint t, uint m, IntPtr w, IntPtr l);
 }
@@ -263,6 +264,43 @@ function Test-Keys {
 }
 
 
+
+# ------------------------------------------------------------------------------------------------ D1 (QA 34): el foco vuelve al editor
+function Test-Focus {
+  Write-Host "== focus: tras cerrar cada diálogo lo tecleado NO llega al panel de tmux (shell real) =="
+  $cases = @(
+    @{ n = 'guardar-cambios/cancelar'; file = 'u'; steps = 'treeopen:dev34f.txt,edit,etype:Q,eclose,edlg:0'; wait = 'diálogo Discard\(Close\) -> botón 0' },
+    @{ n = 'windows-1252/volver';     file = 'w'; steps = 'treeopen:dev34f.txt,edit,edlg:0'; wait = 'diálogo Windows1252 -> botón 0' },
+    @{ n = 'eol-mezclados/cancelar';  file = 'm'; steps = 'treeopen:dev34f.txt,edit,etype:Q,esave,edlg:0'; wait = 'diálogo MixedEol -> botón 0' }
+  )
+  foreach ($c in $cases) {
+    Prep
+    $b = switch ($c.file) { 'u' { [Text.Encoding]::UTF8.GetBytes("uno`n") } 'w' { Win1252Crlf 3 } 'm' { [Text.Encoding]::ASCII.GetBytes("a`r`nb`nc`r`nd`r`n") } }
+    Put 'wsl' 'dev34f.txt' $b
+    $p = Start-App 'wsl' ($c.steps + ',' + ((1..12 | ForEach-Object { 'estate' }) -join ','))
+    if (-not (Wait-Log $c.wait 40)) { Fail "$($c.n): no llegó al diálogo"; Stop-App $p; continue }
+    Start-Sleep -Milliseconds 1500
+    $hw = ([FG]::ByPid([uint32]$p.Id))[0]
+    Typ $hw 'zqxzqx'; Press $hw 0x09 0x0F; Press $hw 0x0D 0x1C; Start-Sleep -Milliseconds 800
+    $pane = Wsl "tmux -L $Sock capture-pane -p -t $Sock-0 -S -50 2>/dev/null"
+    Stop-App $p
+    Check "$($c.n): nada llega al panel de la shell tras cerrar el diálogo" ($pane -notmatch 'zqx' -and $pane -notmatch 'command not found')
+  }
+  # conflicto: cancelar y sobrescribir
+  foreach ($choice in 0, 2) {
+    Prep; Put 'wsl' 'dev34f.txt' ([Text.Encoding]::UTF8.GetBytes("uno`n"))
+    $p = Start-App 'wsl' ("treeopen:dev34f.txt,edit,etype:Q,estate,estate,estate,esave,edlg:$choice," + ((1..12 | ForEach-Object { 'estate' }) -join ','))
+    Wait-Log 'editor-estado: edicion=si sucio=true' 40 | Out-Null
+    Put 'wsl' 'dev34f.txt' ([Text.Encoding]::UTF8.GetBytes("ajeno`n"))
+    Wait-Log "diálogo Conflict -> botón $choice" 25 | Out-Null; Start-Sleep -Milliseconds 2500
+    $hw = ([FG]::ByPid([uint32]$p.Id))[0]
+    Typ $hw 'zqxzqx'; Press $hw 0x0D 0x1C; Start-Sleep -Milliseconds 800
+    $pane = Wsl "tmux -L $Sock capture-pane -p -t $Sock-0 -S -50 2>/dev/null"
+    Stop-App $p
+    Check "conflicto/botón ${choice}: nada llega al panel de la shell" ($pane -notmatch 'zqx' -and $pane -notmatch 'command not found')
+  }
+}
+
 # ------------------------------------------------------------------------------------------------ capturas
 function Shot-App($p, $name) {
   & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out (Join-Path $Out "$name.png") 2>&1 | Write-Host
@@ -293,7 +331,9 @@ fn main() {
   # 1) modo edición: visor + modificado + selección
   $p = Start-App 'wsl' ("treeopen:ejemplo.rs,estate,edit,ecursor:5:9,etype:x,ecursor:5:9,ekey:shift+right,ekey:shift+right,ekey:shift+right,ekey:shift+down,$pad")
   Wait-Log 'editor: .* listo para editar' 40 | Out-Null; Start-Sleep -Seconds 12
-  Shot-App $p 'edicion-modificado'; Stop-App $p
+  Shot-App $p 'edicion-modificado-480px'
+  $hw = ([FG]::ByPid([uint32]$p.Id))[0]; [void][G34]::MoveWindow($hw, 20, 20, 1900, 900, $true); Start-Sleep -Seconds 2
+  Shot-App $p 'edicion-modificado-ancho'; Stop-App $p
   # 2) solo lectura (antes de editar)
   $p = Start-App 'wsl' ("treeopen:ejemplo.rs,$pad,$pad")
   Start-Sleep -Seconds 6; Shot-App $p 'visor-solo-lectura'; Stop-App $p
@@ -352,6 +392,7 @@ if ($all -or $Scenario -eq 'noedit') { Test-Noedit 'wsl'; Test-Noedit 'win' }
 if ($all -or $Scenario -eq 'conflict') { foreach ($w in @('wsl', 'win')) { foreach ($c in 0, 1, 2) { Test-Conflict $w $c } } }
 if ($all -or $Scenario -eq 'dirty') { Test-Dirty }
 if ($all -or $Scenario -eq 'exit') { Test-Exit }
+if ($all -or $Scenario -eq 'focus') { Test-Focus }
 if ($all -or $Scenario -eq 'eol') { Test-Eol }
 if ($all -or $Scenario -eq 'ime') { Test-Ime }
 if ($all -or $Scenario -eq 'keys') { Test-Keys }

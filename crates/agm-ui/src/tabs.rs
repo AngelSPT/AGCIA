@@ -327,7 +327,9 @@ impl WorkspaceView {
             }
             CodeEvent::Proceed(next) => this.proceed_editor(next.clone(), cx),
             CodeEvent::DialogChanged => {
-                this.focus_pending = true; // al cerrar el diálogo, el foco vuelve al visor/terminal
+                // D1 (QA 34): al cerrar el diálogo el foco vuelve al editor/visor, nunca al terminal (lo tecleado iría a la shell)
+                this.restore = Restore::Viewer;
+                this.focus_pending = true;
                 cx.notify();
             }
         })
