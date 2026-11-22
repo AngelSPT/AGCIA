@@ -30,7 +30,7 @@ $env:LOCALAPPDATA = "$Root\local"; $env:AGM_STATE_DIR = "$Root\state"; $env:AGM_
 $A = '/home/angel/PROYECTOS/gestor-multiproyecto'; $B = '/tmp/dev23b'; $C = '/tmp/dev23c'
 wsl.exe -d Ubuntu -- bash -c "mkdir -p $B $C; printf 'hola\n' > $B/a.txt" | Out-Null
 # texto de muestra con colores ANSI para el panel
-$demo = 'printf "\\033[1;32mok\\033[0m  \\033[31mrojo\\033[0m \\033[33mamarillo\\033[0m \\033[34mazul\\033[0m \\033[35mmagenta\\033[0m \\033[36mcian\\033[0m \\033[90mgris-8\\033[0m  \\033[7minverso\\033[0m\n"; ls --color=always /home/angel/PROYECTOS/gestor-multiproyecto | head -8\r'
+$demo = 'printf "\\033[1;32mok\\033[0m  \\033[31mrojo\\033[0m \\033[33mamarillo\\033[0m \\033[34mazul\\033[0m \\033[35mmagenta\\033[0m \\033[36mcian\\033[0m \\033[90mgris-8\\033[0m  \\033[7minverso\\033[0m \\033[42;30mnegro-sobre-verde\\033[0m\n"; ls --color=always /home/angel/PROYECTOS/gestor-multiproyecto | head -8\r'
 $remote = "$Root\remote.txt"
 Set-Content -Path $remote -Value @("w $demo") -Encoding ASCII
 switch ($Scenario) {
@@ -47,7 +47,7 @@ try {
   # Línea base del primer plano tras el transitorio del arranque (la consola de PowerShell/wsl.exe lo toca un instante).
   Start-Sleep -Seconds 4; $fg0 = [G23]::FgPid(); "primer plano de referencia: pid=$fg0"
   $n = ([regex]::Matches($script, ',').Count + 2); Start-Sleep -Milliseconds ($StepMs * $n + 2500)
-  if ($Scenario -eq 'sel') { Add-Content -Path $remote -Value @('sel 0 1 38 3') -Encoding ASCII; Start-Sleep -Milliseconds 1500 }
+  if ($Scenario -eq 'sel') { Add-Content -Path $remote -Value @('sel 0 5 40 8') -Encoding ASCII; Start-Sleep -Milliseconds 1500 }
   $fg = [G23]::FgPid()
   if ([G23]::IdleSec() -lt 5) { throw 'el usuario ha empezado a usar el equipo; se para' }
   $fgn = (Get-Process -Id $fg -ErrorAction SilentlyContinue).ProcessName

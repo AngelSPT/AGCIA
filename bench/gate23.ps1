@@ -6,7 +6,7 @@
    .\gate23.ps1 -What restore -Exe C:\x\agcia.exe   # state.json del MVP (bench\mvp-state.json con bash) se restaura idéntico
  Los pasos usan AGM_TEST_SCRIPT (closereq = flujo del × / Ctrl+Shift+W; detach = Ctrl+Shift+K; confirm:<tecla> = tecla al diálogo).
 #>
-param([Parameter(Mandatory)][ValidateSet('dialog','restore')][string]$What, [Parameter(Mandatory)][string]$Exe,
+param([Parameter(Mandatory)][ValidateSet('dialog','restore','detach')][string]$What, [Parameter(Mandatory)][string]$Exe,
   [string]$Root = 'C:\Users\angel\dev\dev23-gate', [int]$StepMs = 1800)
 $ErrorActionPreference = 'Continue'
 $fail = 0
@@ -49,6 +49,24 @@ switch ($What) {
     Check 'con la preferencia guardada no hay diálogo' (($lg -notmatch 'confirmación') -and ($lg -match 'pestaña cerrada: sesion=dev23e-0'))
     $ls = Tmux $sock @('list-sessions')
     Check 'y la sesión se terminó' ($ls -notmatch 'dev23e-0:') $ls
+    Tmux $sock @('kill-server') | Out-Null
+  }
+  'detach' {
+    # D3 (S43): Ctrl+Shift+K guarda el layout completo y reabrir la carpeta lo restaura con las sesiones reenganchadas.
+    $sock = 'dev23t'
+    wsl.exe -d Ubuntu -- bash -c 'mkdir -p /tmp/dev23b /tmp/dev23c' | Out-Null
+    Tmux $sock @('kill-server') | Out-Null
+    Set-Content "$Root\state\config.toml" "cmd = `"bash`"`ncwd = `"/tmp/dev23b`"`nsocket = `"$sock`"`n" -Encoding ASCII
+    Run-App 'split:h:bash,type:sleep 777\r,sizes,detach:0,open:/tmp/dev23c,open:/tmp/dev23b,sizes' 5000
+    $lg = Get-Content $log -Raw
+    $before = Tmux $sock @('list-sessions')
+    Check 'K desacopla guardando el layout' ($lg -match 'pestaña cerrada sin terminar sesiones: sesion=dev23b-0 paneles=2')
+    Check 'al reabrir la carpeta se restaura el layout' ($lg -match 'pestaña desacoplada de /tmp/dev23b: se restaura con sesiones')
+    Check 'la carpeta otra no adopta paneles ajenos' ($lg -notmatch 'desacoplada de /tmp/dev23c')
+    Check 'la pestaña restaurada tiene 2 paneles' (([regex]::Matches($lg, 'panel \d: sesion=dev23b-\d')).Count -ge 4)
+    Check 'sin sesiones nuevas ni huérfanas (3: dev23b-0, dev23b-1, dev23c-0)' ((($before -split "`n") | Where-Object { $_ }).Count -eq 3) $before
+    $st = Get-Content "$Root\state\state.json" -Raw | ConvertFrom-Json
+    Check 'la pestaña desacoplada salió de la lista (restaurada)' (-not $st.detached)
     Tmux $sock @('kill-server') | Out-Null
   }
   'restore' {
