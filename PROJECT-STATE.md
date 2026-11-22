@@ -101,5 +101,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24, 32 y 36 completadas (check.sh completo OK en master). 29 en QA ronda 1; ajuste perf(36) en curso; luego 30/31 y 37.
-- Siguiente paso: ajuste perf(36) límite al refresco (S50) → QA corta; QA 29; investigar banda de panel muerto intermitente (QA 36); 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24, 32 y 36 completadas (check.sh completo OK en master). 29 en QA ronda 1; ajuste perf(36) límite al refresco hecho (rama fix36-cap, 12b6b84: cat 180 fps, CPU 45 % como pre-parche, NFR-2 0,7 ms) en verificación corta de QA; luego 30/31 y 37.
+- Siguiente paso: QA corta de fix36-cap → merge; QA 29; investigar banda de panel muerto intermitente (QA 36); 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
