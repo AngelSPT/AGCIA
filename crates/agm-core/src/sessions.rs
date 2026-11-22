@@ -28,6 +28,32 @@ pub fn kill_argv(socket: &str, session: &str) -> Option<Vec<String>> {
     valid_session(session).then(|| ["tmux", "-L", socket, "kill-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
 }
 
+/// `respawn-pane -k` del panel activo de la sesión con `bash -lc <línea>` (S47: «Continuar»/«Nueva» sobre un panel muerto).
+/// `None` si el nombre no es válido. La línea es texto fijo más el `cmd` del usuario (`recover::launch_line`).
+pub fn respawn_argv(socket: &str, session: &str, line: &str) -> Option<Vec<String>> {
+    valid_session(session).then(|| {
+        ["tmux", "-L", socket, "respawn-pane", "-k", "-t", &tmux_arg(&format!("={session}:")), "bash", "-lc", &tmux_arg(line)].map(String::from).to_vec()
+    })
+}
+
+/// Relanza el proceso de un panel muerto. `true` si tmux lo aceptó. Bloqueante: llamar desde un hilo de fondo.
+pub fn respawn_pane(distro: &str, socket: &str, session: &str, line: &str, log: &dyn Fn(String)) -> bool {
+    let Some(argv) = respawn_argv(socket, session, line) else {
+        log(format!("respawn-pane: nombre no válido {session:?}; no se ejecuta nada"));
+        return false;
+    };
+    match run_wsl(distro, &argv, KILL_TIMEOUT) {
+        Ok(st) => {
+            log(format!("respawn-pane ={session}: {st}"));
+            st.success()
+        }
+        Err(e) => {
+            log(format!("respawn-pane ={session}: {e}"));
+            false
+        }
+    }
+}
+
 /// `has-session` con coincidencia exacta (sale con 1 si la sesión no existe).
 pub fn has_argv(socket: &str, session: &str) -> Option<Vec<String>> {
     valid_session(session).then(|| ["tmux", "-L", socket, "has-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
@@ -100,7 +126,7 @@ pub fn is_shell(cmd: &str) -> bool {
 /// Argumentos tmux (tras `wsl.exe -d <distro> --exec`) que listan nombre de sesión y proceso en primer plano de TODOS los
 /// paneles del servidor del socket (una sola llamada para todos los paneles de una pestaña).
 pub fn fg_argv(socket: &str) -> Vec<String> {
-    ["tmux", "-L", socket, "list-panes", "-a", "-F", "#{session_name} #{pane_current_command}"].map(String::from).to_vec()
+    ["tmux", "-L", socket, "list-panes", "-a", "-F", "#{session_name} #{pane_dead} #{pane_current_command}"].map(String::from).to_vec()
 }
 
 /// Interpreta la salida de [`fg_argv`] y se queda con los paneles de `sessions`.
@@ -108,7 +134,10 @@ pub fn parse_fg(out: &str, sessions: &[String]) -> Vec<PaneProc> {
     out.lines()
         .filter_map(|l| l.split_once(' '))
         .filter(|(s, _)| sessions.iter().any(|x| x == s))
-        .map(|(s, c)| PaneProc { session: s.to_string(), command: c.trim().to_string() })
+        // `pane_dead`: un panel muerto (S47, `remain-on-exit`) ya no tiene proceso en primer plano: se cierra sin preguntar.
+        .filter_map(|(s, rest)| rest.split_once(' ').map(|(dead, c)| (s, dead, c)))
+        .filter(|(_, dead, _)| *dead != "1")
+        .map(|(s, _, c)| PaneProc { session: s.to_string(), command: c.trim().to_string() })
         .collect()
 }
 
@@ -335,9 +364,9 @@ mod tests {
         for p in ["claude", "node", "vim", "2.1.330", "python3", "sleep", "bashful"] {
             assert!(!super::is_shell(p), "{p}");
         }
-        let out = "a-0 bash\na-1 claude\nb-0 vim\nraro\nc-0 -bash\n";
-        let r = super::parse_fg(out, &["a-0".into(), "a-1".into(), "c-0".into()]);
-        assert_eq!(r.len(), 3);
+        let out = "a-0 0 bash\na-1 0 claude\nb-0 0 vim\nraro\nc-0 0 -bash\na-2 1 claude\n";
+        let r = super::parse_fg(out, &["a-0".into(), "a-1".into(), "c-0".into(), "a-2".into()]);
+        assert_eq!(r.len(), 3, "el panel muerto (a-2) no cuenta");
         assert_eq!(r[1], super::PaneProc { session: "a-1".into(), command: "claude".into() });
         assert!(super::fg_argv("agm").contains(&"-a".to_string()));
     }

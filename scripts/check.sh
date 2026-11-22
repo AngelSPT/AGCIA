@@ -19,7 +19,7 @@ echo "== cargo build -p agm-helper -p agm-proto (WSL) =="
 echo "== cargo test (WSL): helper, proto, tree y agm-core con los tests de helper real (--include-ignored) =="
 # Los tests que necesitan target/debug/agm-helper están #[ignore]: en `cargo test` normal salen como "ignored";
 # aquí el helper ya está compilado (paso anterior) y se ejecutan de verdad.
-( cd "$HERE/.." && cargo test -p agm-helper -p agm-proto -p agm-tree && cargo test -p agm-core --lib -- --include-ignored )
+( cd "$HERE/.." && cargo test -p agm-helper -p agm-proto -p agm-tree && cargo test -p agm-core --lib -- --include-ignored && cargo test -p agm-core --test dead_pane )
 
 echo "== agm-theme: contraste (NFR-8), literales (NFR-9, BLOQUEANTE desde la story 23) y sin dependencias =="
 ( cd "$HERE/.." && cargo test -p agm-theme )

@@ -14,6 +14,27 @@ pub fn session_actions(bash: bool) -> Vec<&'static str> {
     if bash { vec![START] } else { vec![CONTINUE, NEW_CHAT] }
 }
 
+/// Texto que tmux dibuja al pie de un panel cuyo proceso murió (`remain-on-exit-format`, S47). ASCII a propósito (viaja por
+/// la línea de órdenes de `wsl.exe`). `pane_dead_status` va vacío si el proceso murió por señal.
+pub const DEAD_FORMAT: &str = "[agm] proceso terminado (codigo #{pane_dead_status}#{?pane_dead_signal, senal #{pane_dead_signal},})";
+const DEAD_MARK: &str = "[agm] proceso terminado (codigo ";
+
+/// ¿La línea que dibuja tmux dice que el proceso del panel murió? `None`: no. `Some(código)`: sí; el código es el REAL del
+/// proceso (`#{pane_dead_status}`), y `None` si murió por señal.
+pub fn parse_dead(text: &str) -> Option<Option<i32>> {
+    let rest = &text[text.find(DEAD_MARK)? + DEAD_MARK.len()..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    Some(digits.parse().ok())
+}
+
+/// Mensaje de la banda de «sesión terminada».
+pub fn dead_message(code: Option<i32>) -> String {
+    match code {
+        Some(c) => format!("Proceso terminado · código {c}"),
+        None => "Proceso terminado".to_string(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeState {
     /// Listado correcto y sin entradas.
@@ -50,6 +71,15 @@ pub fn tree_state(error: Option<&str>, loaded: bool, entries: usize) -> Option<T
 mod tests {
     use super::*;
     use crate::helper_client::HelperError;
+
+    #[test]
+    fn la_linea_de_tmux_da_el_codigo_real() {
+        assert_eq!(parse_dead("ERROR-FINAL\n[agm] proceso terminado (codigo 3)"), Some(Some(3)));
+        assert_eq!(parse_dead("[agm] proceso terminado (codigo 0)   "), Some(Some(0)));
+        assert_eq!(parse_dead("[agm] proceso terminado (codigo , senal 9)"), Some(None));
+        assert_eq!(parse_dead("linea normal"), None);
+        assert_eq!(dead_message(Some(3)), "Proceso terminado · código 3");
+    }
 
     #[test]
     fn la_banda_ofrece_continuar_primero_en_claude_y_una_accion_en_bash() {

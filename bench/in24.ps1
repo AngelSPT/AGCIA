@@ -79,6 +79,7 @@ switch ($Cmd) {
   'type' { foreach ($ch in $A[0].ToCharArray()) { $k = [string]$ch; if ($k -eq ' ') { $k = 'space' }; KeyCombo $k } }
   'move' { MoveTo ([double]$A[0]) ([double]$A[1]) }
   'click' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q24]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [Q24]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+  'wheel' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 100; foreach ($k in 1..[int]$A[3]) { [Q24]::mouse_event(0x0800,0,0,[uint32][int]$A[2],[UIntPtr]::Zero); Start-Sleep -Milliseconds 40 } }
   'down' { [void](Guard); [Q24]::mouse_event(2,0,0,0,[UIntPtr]::Zero) }
   'up' { [Q24]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
   'drag' { # drag x0 y0 x1 y1 [png]: pulsa, mueve en pasos, captura A[4] a mitad, suelta

@@ -450,7 +450,13 @@ fn term_config(
     let fg: Arc<dyn Fn(&[String]) -> Result<Vec<agm_core::sessions::PaneProc>, String> + Send + Sync> =
         Arc::new(move |sessions: &[String]| agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}")));
     let mark_restored: Arc<dyn Fn(&[String])> = Arc::new(|s: &[String]| RESTORED.lock().unwrap().extend(s.iter().cloned()));
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored }
+    // S47: relanza el proceso de un panel muerto (tmux lo conserva con su salida, `remain-on-exit`).
+    let respawn_sock = socket.clone();
+    let respawn: Arc<dyn Fn(&str, &str, bool) + Send + Sync> = Arc::new(move |session: &str, cmd: &str, resume: bool| {
+        let line = agm_core::recover::launch_line(cmd, resume);
+        agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, &|s| log!("{s}"));
+    });
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn }
 }
 
 /// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»

@@ -223,6 +223,10 @@ pub struct TermView {
     ended: Option<String>,
     /// Acción «Iniciar sesión» del estado vacío (la pone quien aloja el panel).
     actions: Vec<crate::empty_state::BandAction>,
+    /// S47: tmux conserva el panel muerto (`remain-on-exit`) y dibuja su línea de «proceso terminado»; `dead` = ya se vio.
+    dead: bool,
+    /// Tras `respawn-pane`: hasta que la línea desaparezca de la rejilla no se vuelve a detectar (evita relatchear lo viejo).
+    respawn_wait: bool,
     #[cfg(feature = "test-hooks")]
     remote: Option<std::path::PathBuf>,
 }
@@ -288,6 +292,8 @@ impl TermView {
             throughput: None,
             ended: None,
             actions: Vec::new(),
+            dead: false,
+            respawn_wait: false,
             #[cfg(feature = "test-hooks")]
             remote: None,
         }
@@ -296,6 +302,36 @@ impl TermView {
     /// Acción del estado vacío «Sin sesión»: recrear el panel (la pone `WorkspaceView`).
     pub(crate) fn set_actions(&mut self, actions: Vec<crate::empty_state::BandAction>) {
         self.actions = actions;
+    }
+
+    /// El proceso del panel murió y tmux lo conserva (S47): se puede relanzar con `respawn-pane` sin recrear la vista.
+    pub(crate) fn dead_in_tmux(&self) -> bool {
+        self.dead
+    }
+
+    /// Se pidió `respawn-pane`: se oculta la banda y se espera a que tmux borre su línea.
+    pub(crate) fn begin_respawn(&mut self, cx: &mut Context<Self>) {
+        self.dead = false;
+        self.respawn_wait = true;
+        self.ended = None;
+        cx.notify();
+    }
+
+    /// Mira la línea que tmux dibuja al pie de un panel muerto (solo 2 filas; sin sondeo: se llama al llegar salida).
+    fn check_dead(&mut self, cx: &mut Context<Self>) {
+        let found = self.with_session(|s| agm_core::empty::parse_dead(&s.term.lock().unwrap().bottom_text(2))).flatten();
+        if self.respawn_wait {
+            if found.is_none() {
+                self.respawn_wait = false;
+            }
+        } else if !self.dead {
+            if let Some(code) = found {
+                self.dead = true;
+                self.ended = Some(agm_core::empty::dead_message(code));
+                self.log(format!("pty: proceso del panel terminado (código {code:?}); tmux conserva la salida"));
+                cx.notify();
+            }
+        }
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
@@ -388,6 +424,7 @@ impl TermView {
                     self.log(format!("pty: contenido visible a {:.1} ms de main", self.ms()));
                 }
                 self.after_output(cx);
+                self.check_dead(cx);
                 cx.notify();
             }
             Msg::Opened(Ok(s)) => {
