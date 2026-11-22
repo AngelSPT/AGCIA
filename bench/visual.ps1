@@ -20,6 +20,7 @@ $cmdf = "$OutDir\$tag-cmd.txt"; Set-Content $cmdf '' -Encoding ASCII
 if ($App -eq 'agm') { wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null } else { wsl.exe -d Ubuntu -- tmux -L agm kill-server 2>$null; wsl.exe -d Ubuntu -- tmux -L agm-tauri kill-server 2>$null; wsl.exe -d Ubuntu -- pkill -x agm-helper 2>$null }
 $args2 = if ($App -eq 'agm') { $x = @('--cmd','claude','--cwd',$Cwd,'--socket',$Socket,'--session',"$Socket-0",'--remote-file',$cmdf); if ($NoTmux) { $x += '--no-tmux' }; $x } elseif ($App -eq 'gpui') { @('--terminals','1','--cmd','claude','--route',$Route,'--bench','remote','--remote-file',$cmdf) } else { @('--terminals','1','--cmd','claude','--remote-file',$cmdf) }
 $env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
+$env:LOCALAPPDATA = Join-Path $env:TEMP 'agm-test-local06'; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null  # story 36: tampoco el %LOCALAPPDATA%\agm real (logs)
 $p = Start-Process -FilePath $exe -ArgumentList $args2 -PassThru
 function Send($line) { for ($k = 0; $k -lt 10; $k++) { try { Add-Content $cmdf $line -Encoding UTF8 -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 40 } } }
 function Shot($n) { & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out "$OutDir\$tag-$n.png" }

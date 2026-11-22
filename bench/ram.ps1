@@ -15,6 +15,7 @@ param(
   [int]$SettleSeconds = 60, [int]$Snapshots = 5, [int]$SnapshotGapSec = 2, [string[]]$ExeNames = @(),
   [switch]$KeepRunning, [string]$OutDir = "$PSScriptRoot\results", [string]$Notes = '')
 . "$PSScriptRoot\common.ps1"
+Use-TestState   # story 36: LOCALAPPDATA/AGM_STATE_DIR de prueba (nunca el estado real)
 $before = @{}; Get-Process | ForEach-Object { $before[$_.Id] = 1 }
 $proc = $null; if ($Exe) { $proc = Start-Candidate $Exe $ArgList }
 Write-Host "Reposo $SettleSeconds s..."; Start-Sleep -Seconds $SettleSeconds
