@@ -2,6 +2,7 @@
 mod code_view;
 mod empty_state;
 pub mod fonts;
+mod icons;
 mod input_gate;
 mod keys;
 pub mod motion;

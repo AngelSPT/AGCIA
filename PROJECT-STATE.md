@@ -34,8 +34,8 @@
 | 21 | agm-theme-tokens (docs/stories/21-agm-theme-tokens.md) | completada | 42de7c6 + efd1a21; QA aprobada a la 1.ª con D1/D2 (docs/qa/21.md) corregidos: detector ampliado (130 literales, 120 pendientes para la 23), excepciones por línea, matriz UX de pares, tokens! macro. Selección terminal #3D3028→#322721 y ANSI 8 #6E6E6E→#737373 por contraste |
 | 22 | fuentes-syntect-latencia (docs/stories/22-fuentes-syntect-latencia.md) | completada | 2e0fd1c + 86561e0; QA 1 APROBADA (docs/qa/22.md, c7cbddf). Fix S45: variante NL sin ligaduras, celda 18 px (141×42), THIRD-PARTY-LICENSES + `agcia --licenses` (D2), JSON de la puerta versionados (D1). Re-pasada A10: Δ app p50 NL−Cascadia +0,02 ms, NFR-1 +5,1 ms, RAM +5,0 MB. NFR-2 ~11,5 ms = deriva del host (Marginal) |
 | 23 | marco-rediseno-migracion (docs/stories/23-marco-rediseno-migracion.md) | completada | 3fee36a…2ebf1c2 + b755826 + c79ff2d + 68fe8b9; aprobada en ronda 2 tras 1 rechazo (docs/qa/23.md, 1e30c96). no_literals bloqueante (solo ventana 1200×800 exceptuada); marco según maqueta (S46); terminal 13 px; diálogo de cierre S42; K guarda/restaura layout completo. NFR-1 +1 ms, RAM +0,21 MB, NFR-2 +0,7 ms (13,9; Marginal; 2/10 rondas ~38 ms → vigilar en 36). Obs: >20 desacopladas → sesiones vivas sin entrada |
-| 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | en-progreso | v1-02 |
-| 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | en-progreso | v1-03 |
+| 24 | estados-vacios-movimiento (docs/stories/24-estados-vacios-movimiento.md) | en-progreso | v1-02. 4a88582 + 8b9fee9 (rama worktree-agent-a6d6677f60093bee0, sin merge); en QA ronda 1. 4 estados vacíos (empty_state.rs), Motion bajo demanda (agm-core/agm-ui motion.rs), SPI_GETCLIENTAREAANIMATION. NFR-6 ≤0,036 %, wakeups=0 en reposo. Riesgo: panel terminado pasa a «Sin sesión» y oculta su última salida |
+| 25 | arbol-visor-paleta-rediseno (docs/stories/25-arbol-visor-paleta-rediseno.md) | completada | 6705001 + df2a09f, merge en master; QA aprobada a la 1.ª con 2 BAJA corregidas (docs/qa/25.md, f1c0dd3). Iconos por tipo (glifo 18 px en caja 14), sin guías (maqueta), cabecera visor, paleta 8 filas con lupa/contador/pie; resaltado fg.primary/acento solo activa. Visor 1 MB <27 ms, árbol 42 ms, NFR-1 +3 ms, NFR-6 ≤0,057 %. Pendiente: capturas despues2-arbol/paleta (escritorio bloqueado; bench/shot25.ps1) |
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | completada | e7947a9 + 3bbe9f7; aprobada en ronda 2 tras 1 rechazo (docs/qa/27.md, af2afb3). Ráfagas 12/50/200 sin wrap; árbol de procesos muerto en Linux y Windows (taskkill /T); .git/HEAD e index sin bucle. Para la 32: untracked cuenta entradas, n/d sin reintento, Job Object en Windows |
 | 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | completada | a101891 + 50301d7; aprobada en ronda 2 tras 1 rechazo (docs/qa/28.md, 95cc013) con claude real: peor atasco ~9 s, ningún turno vivo dado por Done. O1/O2/O4 (busy→Working, waitingFor input, driver) añadidas a la story 29 |
@@ -44,7 +44,7 @@
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
 | 33 | editor-core (docs/stories/33-editor-core.md) | completada | v1-08 (adelantada). 3131650; QA aprobada a la 1.ª (docs/qa/33.md, 5350684), sin defectos. Riesgo aceptado: xattr/ACL y enlaces duros no se conservan en WSL. O1/O3–O8 añadidas a la 34 |
-| 34 | editor-ui (docs/stories/34-editor-ui.md) | pendiente | v1-08 |
+| 34 | editor-ui (docs/stories/34-editor-ui.md) | en-progreso | v1-08 |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | completada | a6e76a0 + afd0057, merge ef19123; aprobada en ronda 2 tras 1 rechazo (docs/qa/35.md, b9d4535). CPU ráfaga 20k node_modules ~60 % → ~1 % núcleo; reflejo p50 ~43 ms; Windows: recursivo en raíz con filtro, ráfaga → por directorio 60 s (rename con hijos bloqueado en esa ventana: aceptado); .git solo señal git; 0 eventos perdidos en transiciones |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
 | 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | pendiente | v1-09 |
@@ -97,5 +97,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35 y 23 completadas. 24 y 25 en Dev (worktrees, en paralelo).
-- Siguiente paso: QA 24 y 25 → 36 y 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-21/22: 22, 33, 35, 23 y 25 completadas. 24 en QA ronda 1 (rama worktree; conflictos esperados en tabs.rs/tree_view.rs al fusionar). 34 en Dev.
+- Siguiente paso: QA 24 → merge; Dev 34 → QA 34; luego 36 y 32; 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
