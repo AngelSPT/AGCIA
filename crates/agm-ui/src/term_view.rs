@@ -92,6 +92,8 @@ pub struct ThroughputCase {
     pub max_frame_ms: Vec<f64>,
     pub mb_per_s: Vec<f64>,
     pub bytes: Vec<f64>,
+    /// Story 36: paradas > 100 ms entre paints: filas `[rep, desplazamiento desde el inicio ms, intervalo ms, paint previo ms, paint siguiente ms]`.
+    pub stalls: Vec<[f64; 5]>,
     pub failed: usize,
 }
 pub fn pct(v: &[f64], p: f64) -> f64 {
@@ -109,9 +111,11 @@ impl ThroughputCase {
     pub fn json(&self, variant: &str, notes: &str) -> String {
         let arr = |v: &[f64]| format!("[{}]", v.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(","));
         format!(
-            "{{\"candidate\":\"agm\",\"route\":\"none\",\"scenario\":\"throughput\",\"variant\":\"{variant}\",\"unit\":\"ms\",\"n\":{},\"failed\":{},\"samples\":{},\"p50\":{:.3},\"p95\":{:.3},\"frames\":{},\"fps\":{},\"fps_p50\":{:.2},\"p99_frame_ms\":{},\"p99_frame_ms_p50\":{:.3},\"p99_frame_ms_p95\":{:.3},\"max_frame_ms\":{},\"mb_per_s\":{},\"mb_per_s_p50\":{:.2},\"bytes\":{},\"notes\":\"{}\"}}",
+            "{{\"candidate\":\"agm\",\"route\":\"none\",\"scenario\":\"throughput\",\"variant\":\"{variant}\",\"unit\":\"ms\",\"n\":{},\"failed\":{},\"samples\":{},\"p50\":{:.3},\"p95\":{:.3},\"frames\":{},\"fps\":{},\"fps_p50\":{:.2},\"p99_frame_ms\":{},\"p99_frame_ms_p50\":{:.3},\"p99_frame_ms_p95\":{:.3},\"max_frame_ms\":{},\"mb_per_s\":{},\"mb_per_s_p50\":{:.2},\"bytes\":{},\"stalls\":{},\"notes\":\"{}\"}}",
             self.total_ms.len(), self.failed, arr(&self.total_ms), pct(&self.total_ms, 50.), pct(&self.total_ms, 95.), arr(&self.frames), arr(&self.fps), pct(&self.fps, 50.),
-            arr(&self.p99_frame_ms), pct(&self.p99_frame_ms, 50.), pct(&self.p99_frame_ms, 95.), arr(&self.max_frame_ms), arr(&self.mb_per_s), pct(&self.mb_per_s, 50.), arr(&self.bytes), notes.replace('"', "'"),
+            arr(&self.p99_frame_ms), pct(&self.p99_frame_ms, 50.), pct(&self.p99_frame_ms, 95.), arr(&self.max_frame_ms), arr(&self.mb_per_s), pct(&self.mb_per_s, 50.), arr(&self.bytes),
+            format!("[{}]", self.stalls.iter().map(|r| format!("[{:.0},{:.1},{:.1},{:.2},{:.2}]", r[0], r[1], r[2], r[3], r[4])).collect::<Vec<_>>().join(",")),
+            notes.replace('"', "'"),
         )
     }
 }
@@ -121,6 +125,21 @@ impl ThroughputCase {
 struct Tput {
     active: bool,
     frames: Vec<Instant>,
+    /// Story 36 (NFR-5): duración de cada paint (alineada con `frames`), para atribuir las paradas.
+    durs: Vec<f64>,
+}
+
+/// Story 36: anota la duración del paint al salir (con cualquier `return`).
+struct TputGuard<'a> {
+    tput: &'a Mutex<Tput>,
+    t0: Option<Instant>,
+}
+impl Drop for TputGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(t0) = self.t0 {
+            self.tput.lock().unwrap().durs.push(t0.elapsed().as_secs_f64() * 1000.);
+        }
+    }
 }
 
 /// Benchmark de latencia (NFR-2/3) con QPC interno (S22): inyecta `n` teclas y mide tecla → eco en pantalla.
@@ -1011,6 +1030,7 @@ impl TermView {
                     {
                         let mut t = tput.lock().unwrap();
                         t.frames.clear();
+                        t.durs.clear();
                         t.active = true;
                     }
                     let _ = this.update(cx, |v, _| v.write(cmd.as_bytes()));
@@ -1035,15 +1055,23 @@ impl TermView {
                             }
                         }
                     }
-                    let frames: Vec<Instant> = {
+                    let (frames, durs): (Vec<Instant>, Vec<f64>) = {
                         let mut t = tput.lock().unwrap();
                         t.active = false;
-                        std::mem::take(&mut t.frames)
+                        (std::mem::take(&mut t.frames), std::mem::take(&mut t.durs))
                     };
                     let b1 = this.update(cx, |v, _| v.with_session(|s| s.bytes_total()).unwrap_or(0)).unwrap_or(0);
                     match t_end.or(t_mark) {
                         Some(end) => {
                             let total = end.duration_since(t0).as_secs_f64();
+                            // paradas > 100 ms (story 36): cuándo ocurren y cuánto duró el paint de cada lado
+                            for (i, w) in frames.windows(2).enumerate() {
+                                let dt = w[1].duration_since(w[0]).as_secs_f64() * 1000.;
+                                if w[0] >= t0 && w[1] <= end && dt > 100. {
+                                    let d = |k: usize| durs.get(k).copied().unwrap_or(f64::NAN);
+                                    case.stalls.push([_rep as f64, w[0].duration_since(t0).as_secs_f64() * 1000., dt, d(i), d(i + 1)]);
+                                }
+                            }
                             let fr: Vec<Instant> = frames.into_iter().filter(|f| *f >= t0 && *f <= end).collect();
                             let mut dts: Vec<f64> = fr.windows(2).map(|w| w[1].duration_since(w[0]).as_secs_f64() * 1000.).collect();
                             if dts.is_empty() {
@@ -1394,10 +1422,12 @@ fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let mut _tput_guard = TputGuard { tput, t0: None };
     {
         let mut t = tput.lock().unwrap();
         if t.active {
             t.frames.push(Instant::now());
+            _tput_guard.t0 = Some(Instant::now());
         }
     }
     let origin = bounds.origin + point(px(pad()), px(pad()));

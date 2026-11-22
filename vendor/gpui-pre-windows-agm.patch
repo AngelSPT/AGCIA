@@ -1,6 +1,6 @@
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
---- a/gpui-pre-windows/src/direct_write.rs	2006-07-23 21:21:28.000000000 -0400
-+++ b/gpui-pre-windows/src/direct_write.rs	2026-11-19 11:25:40.591187773 -0400
+diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
+--- a/gpui-pre-windows/src/direct_write.rs	2026-11-22 12:18:38.284539600 -0400
++++ gpui-pre-windows/src/direct_write.rs	2026-11-22 12:18:38.288460182 -0400
 @@ -97,7 +97,9 @@
              let mut result = None;
              components
@@ -12,9 +12,9 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/dir
              result.context("Failed to get system font collection")?
          };
          let custom_font_set = unsafe { components.builder.CreateFontSet()? };
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
---- a/gpui-pre-windows/src/directx_devices.rs	2006-07-23 21:21:28.000000000 -0400
-+++ b/gpui-pre-windows/src/directx_devices.rs	2026-11-19 11:25:30.848628807 -0400
+diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
+--- a/gpui-pre-windows/src/directx_devices.rs	2026-11-22 12:18:38.284539600 -0400
++++ gpui-pre-windows/src/directx_devices.rs	2026-11-22 12:18:38.288460182 -0400
 @@ -15,7 +15,8 @@
          },
          Dxgi::{
@@ -49,9 +49,133 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/dir
          if let Ok(desc) = unsafe { adapter.GetDesc1() } {
              let gpu_name = String::from_utf16_lossy(&desc.Description)
                  .trim_matches(char::from(0))
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
---- a/gpui-pre-windows/src/events.rs	2006-07-23 21:21:28.000000000 -0400
-+++ b/gpui-pre-windows/src/events.rs	2026-11-19 11:09:13.762393696 -0400
+diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_renderer.rs gpui-pre-windows/src/directx_renderer.rs
+--- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-22 12:18:38.284539600 -0400
++++ gpui-pre-windows/src/directx_renderer.rs	2026-11-22 12:18:38.288460182 -0400
+@@ -67,9 +67,47 @@
+     annotation: Option<ID3DUserDefinedAnnotation>,
+ }
+ 
++/// AGM PATCH (story 36): objeto de espera de latencia de fotograma 1 de la cadena de intercambio.
++struct FrameLatencyWaitable(windows::Win32::Foundation::HANDLE);
++
++impl Drop for FrameLatencyWaitable {
++    fn drop(&mut self) {
++        // El hilo vsync espera en este objeto: se retira de la puerta antes de cerrarlo.
++        crate::vsync::FRAME_WAITABLE
++            .compare_exchange(
++                self.0.0 as isize,
++                0,
++                std::sync::atomic::Ordering::AcqRel,
++                std::sync::atomic::Ordering::Acquire,
++            )
++            .ok();
++        unsafe {
++            windows::Win32::Foundation::CloseHandle(self.0).ok();
++        }
++    }
++}
++
++/// AGM PATCH (story 36): `AGM_FLWAIT=0` desactiva el parche (A/B con el mismo binario).
++fn frame_latency_enabled() -> bool {
++    static ON: std::sync::LazyLock<bool> =
++        std::sync::LazyLock::new(|| std::env::var("AGM_FLWAIT").map_or(true, |v| v != "0"));
++    *ON
++}
++
++fn swap_chain_flags() -> u32 {
++    if frame_latency_enabled() {
++        DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32
++    } else {
++        0
++    }
++}
++
+ struct DirectXResources {
+     // Direct3D rendering objects
+     swap_chain: IDXGISwapChain1,
++    /// AGM PATCH (story 36): solo se guarda para cerrar el handle al soltar la cadena.
++    #[allow(dead_code)]
++    frame_latency: Option<FrameLatencyWaitable>,
+     render_target: Option<ID3D11Texture2D>,
+     render_target_view: Option<ID3D11RenderTargetView>,
+ 
+@@ -250,6 +288,9 @@
+                 .swap_chain
+                 .Present(0, DXGI_PRESENT(0))
+         };
++        if result.is_ok() {
++            crate::vsync::PRESENT_PENDING.store(true, std::sync::atomic::Ordering::Release);
++        }
+         result.ok().context("Presenting swap chain failed")
+     }
+ 
+@@ -510,7 +551,7 @@
+                     width,
+                     height,
+                     RENDER_TARGET_FORMAT,
+-                    DXGI_SWAP_CHAIN_FLAG(0),
++                    DXGI_SWAP_CHAIN_FLAG(swap_chain_flags() as i32),
+                 )
+                 .context("Failed to resize swap chain")?;
+         }
+@@ -900,8 +941,10 @@
+         ) = create_resources(devices, &swap_chain, width, height)?;
+         set_rasterizer_state(&devices.device, &devices.device_context)?;
+ 
++        let frame_latency = frame_latency_waitable(&swap_chain);
+         Ok(Self {
+             swap_chain,
++            frame_latency,
+             render_target: Some(render_target),
+             render_target_view,
+             path_intermediate_texture,
+@@ -1295,6 +1338,24 @@
+     Ok(unsafe { DCompositionCreateDevice(dxgi_device)? })
+ }
+ 
++/// AGM PATCH (story 36): latencia maxima de fotograma 1 y objeto de espera (solo si el flag esta activo).
++fn frame_latency_waitable(swap_chain: &IDXGISwapChain1) -> Option<FrameLatencyWaitable> {
++    if !frame_latency_enabled() {
++        return None;
++    }
++    let sc2: IDXGISwapChain2 = swap_chain.cast().ok()?;
++    unsafe {
++        sc2.SetMaximumFrameLatency(1).ok()?;
++        let handle = sc2.GetFrameLatencyWaitableObject();
++        if handle.is_invalid() {
++            None
++        } else {
++            crate::vsync::FRAME_WAITABLE.store(handle.0 as isize, std::sync::atomic::Ordering::Release);
++            Some(FrameLatencyWaitable(handle))
++        }
++    }
++}
++
+ fn create_swap_chain_for_composition(
+     dxgi_factory: &IDXGIFactory6,
+     device: &ID3D11Device,
+@@ -1316,7 +1377,7 @@
+         Scaling: DXGI_SCALING_STRETCH,
+         SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+         AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+-        Flags: 0,
++        Flags: swap_chain_flags(),
+     };
+     Ok(unsafe { dxgi_factory.CreateSwapChainForComposition(device, &desc, None)? })
+ }
+@@ -1344,7 +1405,7 @@
+         Scaling: DXGI_SCALING_NONE,
+         SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+         AlphaMode: DXGI_ALPHA_MODE_IGNORE,
+-        Flags: 0,
++        Flags: swap_chain_flags(),
+     };
+     let swap_chain =
+         unsafe { dxgi_factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None) }?;
+diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
+--- a/gpui-pre-windows/src/events.rs	2026-11-22 12:18:38.284539600 -0400
++++ gpui-pre-windows/src/events.rs	2026-11-22 12:18:38.288460182 -0400
 @@ -1346,6 +1346,9 @@
  
      fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
@@ -80,9 +204,9 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/eve
              if let Some(mut func) = self.state.callbacks.input.take() {
                  for event in events {
                      func(event);
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
---- a/gpui-pre-windows/src/platform.rs	2006-07-23 21:21:28.000000000 -0400
-+++ b/gpui-pre-windows/src/platform.rs	2026-11-19 11:25:30.848628807 -0400
+diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
+--- a/gpui-pre-windows/src/platform.rs	2026-11-22 12:18:38.284539600 -0400
++++ gpui-pre-windows/src/platform.rs	2026-11-22 12:18:38.288460182 -0400
 @@ -443,7 +443,18 @@
              .spawn(move || {
                  let vsync_provider = VSyncProvider::new();
@@ -119,9 +243,9 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/pla
                      for hwnd in all_windows.read().iter() {
                          unsafe {
                              if let Some(signal_at) = signal_at {
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
---- a/gpui-pre-windows/src/vsync.rs	2006-07-23 21:21:28.000000000 -0400
-+++ b/gpui-pre-windows/src/vsync.rs	2026-11-19 11:25:30.852295472 -0400
+diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
+--- a/gpui-pre-windows/src/vsync.rs	2026-11-22 12:18:38.284539600 -0400
++++ gpui-pre-windows/src/vsync.rs	2026-11-22 12:18:38.288460182 -0400
 @@ -1,5 +1,5 @@
  use std::{
 -    sync::LazyLock,
@@ -129,7 +253,7 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/vsy
      time::{Duration, Instant},
  };
  
-@@ -23,6 +23,49 @@
+@@ -23,6 +23,60 @@
  const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
  const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
  
@@ -176,13 +300,77 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/vsy
 +    cv: Condvar::new(),
 +};
 +
++/// AGM PATCH (story 36): objeto de espera de latencia de fotograma 1 de la cadena de intercambio
++/// (0 = no hay; `AGM_FLWAIT=0` lo desactiva). Con el, el hilo vsync no espera al siguiente vblank con
++/// `DwmFlush` (media = medio intervalo de latencia antes de empezar a pintar), sino a que el fotograma
++/// anterior haya salido: en reposo se pinta de inmediato y nunca hay mas de un fotograma en cola.
++pub(crate) static FRAME_WAITABLE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
++
++/// AGM PATCH (story 36): hay un `Present` cuyo permiso de la espera de latencia aun no se ha consumido.
++/// El objeto de espera es un semaforo: cada espera consume una cuenta y solo un `Present` la repone, asi que
++/// esperar sin haber presentado lo agota y todas las esperas siguientes agotan el tiempo (medido: 55 ms).
++pub(crate) static PRESENT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
  pub(crate) struct VSyncProvider {
      interval: Duration,
      f: Box<dyn Fn() -> bool>,
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
---- a/gpui-pre-windows/src/window.rs	2006-07-23 21:21:28.000000000 -0400
-+++ b/gpui-pre-windows/src/window.rs	2026-11-19 11:25:30.848628807 -0400
-@@ -1035,6 +1035,16 @@
+@@ -39,6 +93,22 @@
+     }
+ 
+     pub(crate) fn wait_for_vsync(&self) -> FrameRequestSource {
++        let h = FRAME_WAITABLE.load(std::sync::atomic::Ordering::Acquire);
++        if h != 0 {
++            if !PRESENT_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) {
++                return FrameRequestSource::NativeCallback;
++            }
++            // AGM PATCH (story 36): espera acotada (50 ms: ventana oculta/minimizada = nadie consume
++            // fotogramas); en cualquier caso se pinta, como haria el sondeo por tiempo de upstream.
++            unsafe {
++                windows::Win32::System::Threading::WaitForSingleObjectEx(
++                    windows::Win32::Foundation::HANDLE(h as *mut core::ffi::c_void),
++                    50,
++                    false,
++                );
++            }
++            return FrameRequestSource::NativeCallback;
++        }
+         let vsync_start = Instant::now();
+         let wait_succeeded = (self.f)();
+         let elapsed = vsync_start.elapsed();
+diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
+--- a/gpui-pre-windows/src/window.rs	2026-11-22 12:18:38.284539600 -0400
++++ gpui-pre-windows/src/window.rs	2026-11-22 12:18:38.288460182 -0400
+@@ -548,16 +548,25 @@
+             draw_coordinator,
+             parent_hwnd,
+         };
++        let (create_x, create_y, create_cx, create_cy) = if params.display_id.is_some() {
++            let pb = context.display.physical_bounds();
++            (pb.origin.x.0 + 64, pb.origin.y.0 + 64, 640, 480)
++        } else {
++            (CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT)
++        };
+         let creation_result = unsafe {
+             CreateWindowExW(
+                 dwexstyle,
+                 WINDOW_CLASS_NAME,
+                 &window_name,
+                 dwstyle,
+-                CW_USEDEFAULT,
+-                CW_USEDEFAULT,
+-                CW_USEDEFAULT,
+-                CW_USEDEFAULT,
++                // AGM PATCH (story 10): la ventana nace DENTRO del monitor de destino (con su DPI). Con CW_USEDEFAULT nace
++                // en el principal y `SetWindowPlacement` hacia un monitor con otro DPI dispara WM_DPICHANGED, que reescala
++                // el tamaño por el cociente de DPI (+25 % de 96 a 120 dpi) y la reapertura crece en cada ciclo.
++                create_x,
++                create_y,
++                create_cx,
++                create_cy,
+                 parent_hwnd,
+                 None,
+                 Some(hinstance.into()),
+@@ -1035,6 +1044,16 @@
              .set(Some(callback));
      }
  

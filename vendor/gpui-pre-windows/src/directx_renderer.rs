@@ -67,9 +67,47 @@ pub(crate) struct DirectXRendererDevices {
     annotation: Option<ID3DUserDefinedAnnotation>,
 }
 
+/// AGM PATCH (story 36): objeto de espera de latencia de fotograma 1 de la cadena de intercambio.
+struct FrameLatencyWaitable(windows::Win32::Foundation::HANDLE);
+
+impl Drop for FrameLatencyWaitable {
+    fn drop(&mut self) {
+        // El hilo vsync espera en este objeto: se retira de la puerta antes de cerrarlo.
+        crate::vsync::FRAME_WAITABLE
+            .compare_exchange(
+                self.0.0 as isize,
+                0,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .ok();
+        unsafe {
+            windows::Win32::Foundation::CloseHandle(self.0).ok();
+        }
+    }
+}
+
+/// AGM PATCH (story 36): `AGM_FLWAIT=0` desactiva el parche (A/B con el mismo binario).
+fn frame_latency_enabled() -> bool {
+    static ON: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("AGM_FLWAIT").map_or(true, |v| v != "0"));
+    *ON
+}
+
+fn swap_chain_flags() -> u32 {
+    if frame_latency_enabled() {
+        DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32
+    } else {
+        0
+    }
+}
+
 struct DirectXResources {
     // Direct3D rendering objects
     swap_chain: IDXGISwapChain1,
+    /// AGM PATCH (story 36): solo se guarda para cerrar el handle al soltar la cadena.
+    #[allow(dead_code)]
+    frame_latency: Option<FrameLatencyWaitable>,
     render_target: Option<ID3D11Texture2D>,
     render_target_view: Option<ID3D11RenderTargetView>,
 
@@ -250,6 +288,9 @@ impl DirectXRenderer {
                 .swap_chain
                 .Present(0, DXGI_PRESENT(0))
         };
+        if result.is_ok() {
+            crate::vsync::PRESENT_PENDING.store(true, std::sync::atomic::Ordering::Release);
+        }
         result.ok().context("Presenting swap chain failed")
     }
 
@@ -510,7 +551,7 @@ impl DirectXRenderer {
                     width,
                     height,
                     RENDER_TARGET_FORMAT,
-                    DXGI_SWAP_CHAIN_FLAG(0),
+                    DXGI_SWAP_CHAIN_FLAG(swap_chain_flags() as i32),
                 )
                 .context("Failed to resize swap chain")?;
         }
@@ -900,8 +941,10 @@ impl DirectXResources {
         ) = create_resources(devices, &swap_chain, width, height)?;
         set_rasterizer_state(&devices.device, &devices.device_context)?;
 
+        let frame_latency = frame_latency_waitable(&swap_chain);
         Ok(Self {
             swap_chain,
+            frame_latency,
             render_target: Some(render_target),
             render_target_view,
             path_intermediate_texture,
@@ -1295,6 +1338,24 @@ fn get_comp_device(dxgi_device: &IDXGIDevice) -> Result<IDCompositionDevice> {
     Ok(unsafe { DCompositionCreateDevice(dxgi_device)? })
 }
 
+/// AGM PATCH (story 36): latencia maxima de fotograma 1 y objeto de espera (solo si el flag esta activo).
+fn frame_latency_waitable(swap_chain: &IDXGISwapChain1) -> Option<FrameLatencyWaitable> {
+    if !frame_latency_enabled() {
+        return None;
+    }
+    let sc2: IDXGISwapChain2 = swap_chain.cast().ok()?;
+    unsafe {
+        sc2.SetMaximumFrameLatency(1).ok()?;
+        let handle = sc2.GetFrameLatencyWaitableObject();
+        if handle.is_invalid() {
+            None
+        } else {
+            crate::vsync::FRAME_WAITABLE.store(handle.0 as isize, std::sync::atomic::Ordering::Release);
+            Some(FrameLatencyWaitable(handle))
+        }
+    }
+}
+
 fn create_swap_chain_for_composition(
     dxgi_factory: &IDXGIFactory6,
     device: &ID3D11Device,
@@ -1316,7 +1377,7 @@ fn create_swap_chain_for_composition(
         Scaling: DXGI_SCALING_STRETCH,
         SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
         AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-        Flags: 0,
+        Flags: swap_chain_flags(),
     };
     Ok(unsafe { dxgi_factory.CreateSwapChainForComposition(device, &desc, None)? })
 }
@@ -1344,7 +1405,7 @@ fn create_swap_chain(
         Scaling: DXGI_SCALING_NONE,
         SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
         AlphaMode: DXGI_ALPHA_MODE_IGNORE,
-        Flags: 0,
+        Flags: swap_chain_flags(),
     };
     let swap_chain =
         unsafe { dxgi_factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None) }?;

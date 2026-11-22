@@ -16,6 +16,7 @@ foreach ($mode in @('notmux', 'tmux')) {
   if ($mode -eq 'notmux') { $a += '--no-tmux' }
   $t = Get-Date
   $env:AGM_STATE_DIR = Join-Path $env:TEMP 'agm-test-state06'  # no tocar %APPDATA%\agm real
+$env:LOCALAPPDATA = Join-Path $env:TEMP 'agm-test-local06'; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null  # story 36: tampoco el %LOCALAPPDATA%\agm real (logs)
   $p = Start-Process $Exe -ArgumentList $a -PassThru
   if (-not $p.WaitForExit(900000)) { "TIMEOUT ${mode}: se mata la app"; Stop-Process -Id $p.Id -Force }
   "[$mode] terminado en $([int]((Get-Date) - $t).TotalSeconds) s, salida=$($p.ExitCode)"

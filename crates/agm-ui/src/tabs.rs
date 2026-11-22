@@ -623,12 +623,25 @@ impl WorkspaceView {
             Restore::Terminal => None,
         };
         let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else { return };
+        let log = self.cfg.log.clone();
         cx.spawn(async move |_this, cx| {
             // varios intentos: algo desenfoca la ventana justo tras mostrarse/ocultarse el diálogo
             for ms in [10u64, 60, 200] {
                 cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
                 let h = h.clone();
-                let _ = cx.update(|cx| w.update(cx, |_, window, cx| h.focus(window, cx)));
+                let log = log.clone();
+                // Story 36 (telemetría): solo se anota cuando el intento realmente tuvo que enfocar. Medido (focusreal, 5 casos):
+                // el de 10 ms enfoca siempre (visor desenfocado con la ventana activa) y los de 60/200 ms ya no hacían nada; sin
+                // `focus_now` el teclado real se pierde (gate34 focusreal: 2 de 2 FALLOS). El desenfoque ocurre tras el render de
+                // restauración (`focus_pending`), con la ventana activa y otro elemento enfocado; causa no hallada en el lado app.
+                let _ = cx.update(|cx| {
+                    w.update(cx, |_, window, cx| {
+                        if !h.is_focused(window) {
+                            log(format!("foco-ahora: tras esperar {ms} ms el destino no tenía el foco (ventana_activa={}); se reenfoca", window.is_window_active()));
+                        }
+                        h.focus(window, cx)
+                    })
+                });
             }
         })
         .detach();

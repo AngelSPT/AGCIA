@@ -1,0 +1,88 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "nfr7-ready",
+    "unit":  "ms",
+    "samples":  [
+                    3112,
+                    3076,
+                    2276,
+                    3802,
+                    3230
+                ],
+    "p50":  3112,
+    "p95":  3687.6,
+    "notes":  "NFR-7 hasta que claude --continue esta listo: 10 paneles simultaneos en tmux propio (dev36n), ms hasta que el ULTIMO muestra la caja de entrada. No incluye la app (mvp.ps1). Story 36.",
+    "variant":  "dev36-10p",
+    "panes":  10,
+    "ready_regex":  "shift\\+tab to cycle|\\? for shortcuts",
+    "per_pane_ms":  [
+                        [
+                            3112,
+                            1437,
+                            2092,
+                            1678,
+                            1980,
+                            2875,
+                            2894,
+                            2910,
+                            1762,
+                            1486
+                        ],
+                        [
+                            2935,
+                            1859,
+                            1447,
+                            3076,
+                            1994,
+                            1747,
+                            1481,
+                            2394,
+                            3011,
+                            2325
+                        ],
+                        [
+                            1725,
+                            1920,
+                            1739,
+                            1752,
+                            1764,
+                            2000,
+                            1596,
+                            2026,
+                            2276,
+                            2129
+                        ],
+                        [
+                            2162,
+                            1359,
+                            3633,
+                            3802,
+                            2652,
+                            2904,
+                            3729,
+                            2388,
+                            2242,
+                            3649
+                        ],
+                        [
+                            1351,
+                            1662,
+                            2646,
+                            2810,
+                            2916,
+                            3230,
+                            1712,
+                            1719,
+                            3167,
+                            2137
+                        ]
+                    ],
+    "first_ready_ms":  [
+                           1437,
+                           1447,
+                           1596,
+                           1359,
+                           1351
+                       ]
+}

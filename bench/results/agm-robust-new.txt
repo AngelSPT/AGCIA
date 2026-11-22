@@ -1,0 +1,9 @@
+﻿base (ventana normal): n=12 perdidas=0 primera=17.0 p50=17.1 max=17.5 ms
+tras minimizar 3 s y restaurar: n=12 perdidas=0 primera=17.2 p50=11.7 max=17.3 ms
+tras minimizar 20 s y restaurar: n=12 perdidas=0 primera=17.2 p50=16.7 max=17.3 ms
+tras ocultar 3 s y mostrar: n=12 perdidas=0 primera=17.0 p50=11.5 max=17.0 ms
+tras redimensionar en rafaga: n=12 perdidas=0 primera=16.8 p50=17.0 max=17.2 ms
+segunda instancia delante (la primera detras): n=12 perdidas=0 primera=17.5 p50=17.5 max=22.0 ms
+primera de nuevo delante tras estar ocluida/detras: n=12 perdidas=0 primera=17.5 p50=17.4 max=18.4 ms
+segunda de nuevo delante (la primera sigue viva detras): n=12 perdidas=0 primera=20.1 p50=17.5 max=20.1 ms
+procesos: primera responde=True segunda responde=True

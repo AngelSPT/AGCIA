@@ -1,0 +1,33 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "nfr7-ready",
+    "unit":  "ms",
+    "samples":  [
+                    973,
+                    845,
+                    842
+                ],
+    "p50":  845,
+    "p95":  960.2,
+    "notes":  "NFR-7 hasta que claude --continue esta listo: 1 paneles simultaneos en tmux propio (dev36n), ms hasta que el ULTIMO muestra la caja de entrada. No incluye la app (mvp.ps1). Story 36.",
+    "variant":  "dev36-1p",
+    "panes":  1,
+    "ready_regex":  "shift\\+tab to cycle|\\? for shortcuts",
+    "per_pane_ms":  [
+                        [
+                            973
+                        ],
+                        [
+                            845
+                        ],
+                        [
+                            842
+                        ]
+                    ],
+    "first_ready_ms":  [
+                           973,
+                           845,
+                           842
+                       ]
+}
