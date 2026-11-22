@@ -1,30 +1,98 @@
-//! Visor de código de solo lectura (story 14, FR-6). La lectura, el troceado y el resaltado viven en
-//! `agm_core::viewer`; aquí solo se pinta (lista uniforme: solo se materializan las líneas visibles).
+//! Visor de código (story 14, FR-6) con modo edición ligera (story 34, FR-17). La lectura, el troceado y el resaltado
+//! viven en `agm_core::viewer`; aquí solo se pinta (lista uniforme: solo se materializan las líneas visibles).
+//! El visor es de SOLO LECTURA por defecto; «Editar» (botón o `Ctrl+E`) lee el fichero con el núcleo del editor
+//! (`agm_core::editor::Document`) y pasa al modo edición: cursor, selección, `EntityInputHandler` propio (teclas muertas,
+//! AltGr, IME), deshacer/rehacer, `Ctrl+S` por el camino atómico del núcleo y diálogos de conflicto, finales de línea
+//! mezclados, codificación y salir sin guardar. El estado «limpio» solo cambia tras un `WriteOk` válido (`mark_saved`).
 //!
 //! Apertura: un hilo lee el fichero (helper de WSL o disco), lo trocea y resalta las primeras líneas, y publica
 //! `Loaded` (el visor ya se puede pintar); el resto se resalta en segundo plano por tandas y se va incorporando
 //! (mientras tanto esas líneas se ven sin color). Ratón: rueda para desplazar; `Esc` devuelve el foco al terminal.
+use crate::dialog::{Choice, DialogEvent, DialogView, Tone};
+use crate::edit::{self, EditState};
+use crate::input_gate::{InputGate, ModalGuard};
+use agm_core::editor::{self, Document, Encoding, Eol, Prepared, SaveError, SaveOpts};
 use agm_core::tree::{HelperPool, Root};
 use agm_core::viewer::{self, Span};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
 use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod editing;
+
 /// Líneas resaltadas antes de publicar el primer pintado (una pantalla larga) y tamaño de las tandas siguientes.
 const FIRST_CHUNK: usize = 120;
 const CHUNK: usize = 1500;
 
+/// Qué hacer cuando el documento ya no tiene cambios pendientes (guardados o descartados).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Cerrar el visor (×).
+    Close,
+    /// Salir del modo edición y volver al visor de solo lectura.
+    ExitEdit,
+    /// Abrir otro archivo en el visor.
+    Open(String),
+    /// Cerrar la pestaña (por su sesión), terminando sus sesiones (con la confirmación habitual).
+    CloseTab(String),
+    /// Cerrar la pestaña sin terminar sus sesiones (`Ctrl+Shift+K`).
+    DetachTab(String),
+    /// Cerrar la ventana.
+    CloseWindow,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CodeEvent {
-    /// El usuario cerró el visor (×).
+    /// El usuario cerró el visor (×), ya sin cambios pendientes.
     Close,
     /// Esc: devolver el foco al terminal.
     ReturnFocus,
+    /// Sin cambios pendientes: el espacio de trabajo continúa con la acción que los motivó.
+    Proceed(Next),
+    /// Se abrió o cerró un diálogo del editor (el espacio de trabajo lo pinta sobre toda la ventana).
+    DialogChanged,
+}
+
+/// Qué diálogo del editor está abierto.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DialogKind {
+    /// El fichero cambió en disco: sobrescribir o recargar.
+    Conflict,
+    /// Finales de línea mezclados: guardar normaliza al dominante.
+    MixedEol,
+    /// Un carácter no cabe en Windows-1252.
+    Unmappable(char),
+    /// El fichero no era UTF-8: se editará como Windows-1252.
+    Windows1252,
+    /// Cambios sin guardar al salir/cerrar.
+    Discard(Next),
+}
+
+struct ActiveDialog {
+    view: Entity<DialogView>,
+    kind: DialogKind,
+    _sub: Subscription,
+}
+
+/// Operación de fondo del editor en curso.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Busy {
+    No,
+    Loading,
+    Saving,
+}
+
+/// Aviso bajo la cabecera.
+struct Notice {
+    text: String,
+    error: bool,
 }
 
 enum CodeMsg {
@@ -62,6 +130,29 @@ pub struct CodeView {
     cancel: Arc<AtomicBool>,
     opened: Instant,
     log: Arc<dyn Fn(String)>,
+    // ----- edición (story 34) -----
+    root: Root,
+    pool: Arc<HelperPool>,
+    gate: InputGate,
+    /// Modo edición: el documento vivo (`None` = visor de solo lectura).
+    edit: Option<Box<EditState>>,
+    /// Documento leído que espera la confirmación de Windows-1252 antes de entrar en edición.
+    staged: Option<Box<EditState>>,
+    busy: Busy,
+    notice: Option<Notice>,
+    dialog: Option<ActiveDialog>,
+    /// Acción a continuar cuando un guardado termine bien (diálogo «¿Guardar cambios?»).
+    after_save: Option<Next>,
+    /// Caja del cuerpo (la fija un `canvas` en cada pintado) y ancho de columna medido (0 = sin medir).
+    body_bounds: Rc<Cell<Bounds<Pixels>>>,
+    cw: f32,
+    cw_family: &'static str,
+    dragging: bool,
+    /// Instante de la última entrada de teclado/texto y latencias hasta el pintado (medida de NFR, `ebench`).
+    last_input: Rc<Cell<Option<Instant>>>,
+    lat_ms: Rc<RefCell<Vec<f64>>>,
+    /// El usuario ya confirmó normalizar los finales de línea mezclados (vale hasta guardar).
+    confirm_eol: bool,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
@@ -71,26 +162,10 @@ impl CodeView {
         self.focus.clone()
     }
 
-    pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, cx: &mut Context<Self>) -> Self {
-        let (ntx, mut nrx) = futures::channel::mpsc::unbounded::<()>();
-        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-            let _ = ntx.unbounded_send(());
-        });
-        let (tx, rx) = channel::<CodeMsg>();
-        let cancel = Arc::new(AtomicBool::new(false));
+    pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, gate: InputGate, cx: &mut Context<Self>) -> Self {
         let root_path = root.path().to_string();
-        let (p2, c2) = (path.clone(), cancel.clone());
-        std::thread::spawn(move || worker(&root, &p2, &pool, &tx, &notify, &c2));
-        let rx = Arc::new(std::sync::Mutex::new(rx));
-        cx.spawn(async move |this, cx| {
-            while nrx.next().await.is_some() {
-                let rx = rx.clone();
-                if this.update(cx, |v, cx| v.drain(&rx.lock().unwrap(), cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        let cancel = Arc::new(AtomicBool::new(false));
+        Self::start_worker(&path, &root, &pool, &cancel, cx);
         (log)(format!("visor: abriendo {path}"));
         let dir = header_dir(&path, root_path);
         CodeView {
@@ -111,7 +186,52 @@ impl CodeView {
             cancel,
             opened: Instant::now(),
             log,
+            root,
+            pool,
+            gate,
+            edit: None,
+            staged: None,
+            busy: Busy::No,
+            notice: None,
+            dialog: None,
+            after_save: None,
+            body_bounds: Rc::new(Cell::new(Bounds::default())),
+            cw: 0.,
+            cw_family: "",
+            dragging: false,
+            last_input: Rc::new(Cell::new(None)),
+            lat_ms: Rc::new(RefCell::new(Vec::new())),
+            confirm_eol: false,
         }
+    }
+
+    /// Lanza el hilo de lectura/resaltado del visor y la tarea que recoge sus mensajes.
+    fn start_worker(path: &str, root: &Root, pool: &Arc<HelperPool>, cancel: &Arc<AtomicBool>, cx: &mut Context<Self>) {
+        let (ntx, mut nrx) = futures::channel::mpsc::unbounded::<()>();
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = ntx.unbounded_send(());
+        });
+        let (tx, rx) = channel::<CodeMsg>();
+        let (p2, c2, root, pool) = (path.to_string(), cancel.clone(), root.clone(), pool.clone());
+        std::thread::spawn(move || worker(&root, &p2, &pool, &tx, &notify, &c2));
+        let rx = Arc::new(std::sync::Mutex::new(rx));
+        cx.spawn(async move |this, cx| {
+            while nrx.next().await.is_some() {
+                let rx = rx.clone();
+                if this.update(cx, |v, cx| v.drain(&rx.lock().unwrap(), cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Relee el visor de solo lectura (tras salir de edición o recargar): el texto en pantalla debe ser el del disco.
+    fn restart_viewer(&mut self, cx: &mut Context<Self>) {
+        self.cancel.store(true, Ordering::SeqCst);
+        self.cancel = Arc::new(AtomicBool::new(false));
+        self.opened = Instant::now();
+        Self::start_worker(&self.path, &self.root, &self.pool, &self.cancel, cx);
     }
 
     fn drain(&mut self, rx: &Receiver<CodeMsg>, cx: &mut Context<Self>) {
@@ -268,15 +388,22 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
 
 impl Render for CodeView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // (el visor de solo lectura sigue intacto; el modo edición pinta su propio cuerpo)
         let t = cx.theme();
         let c = th::color;
         let line_h = t.text.base.line;
         let name = self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string();
+        let editing = self.edit.is_some();
+        let dirty = self.is_dirty();
+        let can_edit = matches!(self.status, Status::Ready) && !self.binary && !editing && self.busy == Busy::No;
         let mut info = String::new();
-        if matches!(self.status, Status::Ready) && !self.binary {
+        if let Some(e) = self.edit_info() {
+            info = e;
+        } else if matches!(self.status, Status::Ready) && !self.binary {
             info = format!("{} · {} líneas · solo lectura", self.language, self.lines.len());
         }
         let n = if matches!(self.status, Status::Ready) && !self.binary { self.lines.len() } else { 0 };
+        self.measure(_w);
         let width_digits = self.lines.len().max(1).to_string().len().max(3);
         // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
         let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
@@ -311,6 +438,7 @@ impl Render for CodeView {
             Status::Loading => div().p(px(t.space.s3)).text_color(c(t.fg.muted)).child("Abriendo…").into_any_element(),
             Status::Error(e) => div().p(px(t.space.s3)).text_color(c(t.status.error.fg)).child(e.clone()).into_any_element(),
             Status::Ready if self.binary => div().p(px(t.space.s3)).text_color(c(t.fg.secondary)).child(format!("Archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
+            Status::Ready if editing => self.render_edit_body(cx),
             Status::Ready => div().flex_1().min_h_0().flex().flex_col().pt(px(t.space.s3)).child(list).into_any_element(),
         };
         div()
@@ -327,7 +455,17 @@ impl Render for CodeView {
             .text_color(c(t.fg.primary))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
-                if ev.keystroke.key == "escape" {
+                if this.edit.is_some() {
+                    if this.edit_key(ev, cx) {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                let m = &ev.keystroke.modifiers;
+                if ev.keystroke.key == "e" && m.control && !m.shift && !m.alt && !m.platform {
+                    this.begin_edit(cx); // modo edición explícito (Ctrl+E con el foco en el visor)
+                    cx.stop_propagation();
+                } else if ev.keystroke.key == "escape" {
                     cx.emit(CodeEvent::ReturnFocus);
                     cx.stop_propagation();
                 } else if this.nav_key(ev, cx) {
@@ -344,6 +482,8 @@ impl Render for CodeView {
                 }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _e: &MouseDownEvent, w, cx| this.focus.focus(w, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false))
             .child(
                 // Cabecera (UX §5, maqueta): `bg.surface`, borde inferior `subtle`; nombre `primary` 500 (ui), carpeta en mono `xs`
                 // `muted`, y a la derecha lenguaje · líneas · solo lectura (`xs muted`) y «×».
@@ -381,13 +521,49 @@ impl Render for CodeView {
                             .gap(px(t.space.s3))
                             .ml(px(t.space.s3))
                             .child(div().whitespace_nowrap().child(info))
+                            .when(editing, |d| d.child(div().whitespace_nowrap().text_color(c(t.fg.secondary)).child("modo edición")))
+                            .when(dirty, |d| d.child(div().whitespace_nowrap().text_color(c(t.accent.text)).child("● modificado")))
+                            .when(self.busy == Busy::Saving, |d| d.child(div().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
+                            .when(can_edit, |d| {
+                                d.child(
+                                    div()
+                                        .id("editar")
+                                        .whitespace_nowrap()
+                                        .cursor_pointer()
+                                        .hover(|s| s.text_color(c(t.fg.primary)))
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.begin_edit(cx)))
+                                        .child("Editar"),
+                                )
+                            })
+                            .when(editing && dirty, |d| {
+                                d.child(
+                                    div()
+                                        .id("guardar")
+                                        .whitespace_nowrap()
+                                        .cursor_pointer()
+                                        .hover(|s| s.text_color(c(t.fg.primary)))
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.save(SaveOpts::default(), None, cx)))
+                                        .child("Guardar"),
+                                )
+                            })
+                            .when(editing, |d| {
+                                d.child(
+                                    div()
+                                        .id("solo-lectura")
+                                        .whitespace_nowrap()
+                                        .cursor_pointer()
+                                        .hover(|s| s.text_color(c(t.fg.primary)))
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.request(Next::ExitEdit, cx)))
+                                        .child("Solo lectura"),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("cerrar-visor")
                                     .px(px(t.space.s1))
                                     .cursor_pointer()
                                     .hover(|s| s.text_color(c(t.fg.primary)))
-                                    .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(CodeEvent::Close)))
+                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.request(Next::Close, cx)))
                                     .child("×"),
                             ),
                     ),
@@ -404,6 +580,10 @@ impl Render for CodeView {
                         .text_color(c(t.status.warn.fg))
                         .child(format!("Archivo truncado: se muestran {} de {} KB", viewer::MAX_BYTES / 1024, self.total / 1024)),
                 )
+            })
+            .when_some(self.notice.as_ref(), |d, n| {
+                let (bg, fg) = if n.error { (t.status.error.tint, t.status.error.fg) } else { (t.status.info.tint, t.status.info.fg) };
+                d.child(th::text(div(), t.text.sm).flex_none().px(px(t.space.s4)).py(px(t.space.s1)).bg(c(bg)).font_family(crate::fonts::ui_family()).text_color(c(fg)).child(n.text.clone()))
             })
             .child(body)
     }

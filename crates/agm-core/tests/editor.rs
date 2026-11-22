@@ -411,18 +411,18 @@ fn deshacer_y_rehacer() {
     d.insert(5, "\n").unwrap();
     d.insert(6, "x").unwrap();
     assert_eq!(d.text(), "abcde\nx");
-    assert_eq!(d.undo(), Some(6)); // «x»
-    assert_eq!(d.undo(), Some(5)); // el salto (la tecla Enter no se agrupa con lo anterior)
+    assert_eq!(d.undo().map(|x| x.1), Some(6)); // «x»
+    assert_eq!(d.undo().map(|x| x.1), Some(5)); // el salto (la tecla Enter no se agrupa con lo anterior)
     assert_eq!(d.text(), "abcde");
-    assert_eq!(d.undo(), Some(3)); // «de» juntos
+    assert_eq!(d.undo().map(|x| x.1), Some(3)); // «de» juntos
     assert_eq!(d.text(), "abc");
     assert!(d.dirty, "deshacer hasta el texto guardado NO limpia: solo un WriteOk");
-    assert_eq!(d.redo(), Some(5));
+    assert_eq!(d.redo().map(|x| x.1), Some(5));
     assert_eq!(d.text(), "abcde");
     d.remove(4..5).unwrap();
     d.remove(3..4).unwrap();
     assert_eq!(d.text(), "abc");
-    assert_eq!(d.undo(), Some(5));
+    assert_eq!(d.undo().map(|x| x.1), Some(5));
     assert_eq!(d.text(), "abcde");
     d.insert(0, "z").unwrap();
     assert!(!d.can_redo(), "una edición nueva descarta lo rehacible");

@@ -11,7 +11,7 @@
 //! compara con `base_sha256` (cambió => [`SaveError::Conflict`], no se escribe nada). El documento NUNCA se marca limpio
 //! hasta recibir `WriteOk` (y solo si ese `WriteOk` describe exactamente los bytes enviados).
 use crate::tree::{HelperPool, Root, WriteFail};
-use agm_proto::WriteOk;
+pub use agm_proto::WriteOk;
 use encoding_rs::WINDOWS_1252;
 use ropey::Rope;
 use sha2::{Digest, Sha256};
@@ -397,31 +397,31 @@ impl Document {
         }
     }
 
-    /// Deshace la última edición. Devuelve la posición (en caracteres) donde dejar el cursor. El documento sigue SUCIO
+    /// Deshace la última edición. Devuelve `(inicio de lo cambiado, posición del cursor)` en caracteres. El documento sigue SUCIO
     /// aunque el texto vuelva al guardado: solo un `WriteOk` válido limpia (R11).
-    pub fn undo(&mut self) -> Option<usize> {
+    pub fn undo(&mut self) -> Option<(usize, usize)> {
         if self.read_only.is_some() {
             return None;
         }
         let ed = self.undo.pop()?;
         let end = ed.at + ed.inserted.chars().count();
         self.apply(ed.at, end, &ed.removed);
-        let cur = ed.at + ed.removed.chars().count();
+        let (at, cur) = (ed.at, ed.at + ed.removed.chars().count());
         self.redo.push(ed);
-        Some(cur)
+        Some((at, cur))
     }
 
-    /// Rehace la última edición deshecha; devuelve la posición del cursor.
-    pub fn redo(&mut self) -> Option<usize> {
+    /// Rehace la última edición deshecha; devuelve `(inicio de lo cambiado, posición del cursor)`.
+    pub fn redo(&mut self) -> Option<(usize, usize)> {
         if self.read_only.is_some() {
             return None;
         }
         let ed = self.redo.pop()?;
         let end = ed.at + ed.removed.chars().count();
         self.apply(ed.at, end, &ed.inserted);
-        let cur = ed.at + ed.inserted.chars().count();
+        let (at, cur) = (ed.at, ed.at + ed.inserted.chars().count());
         self.undo.push(ed);
-        Some(cur)
+        Some((at, cur))
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
@@ -566,24 +566,36 @@ impl Document {
     /// Guarda en `full` (ruta en el sistema de `root`). Bloqueante: hilo de fondo. Solo `Ok` deja el documento limpio.
     pub fn save(&mut self, root: &Root, full: &str, pool: &HelperPool, opts: SaveOpts) -> Result<(), SaveError> {
         let p = self.prepare_save(opts)?;
-        let expect = if opts.overwrite { disk_sha(root, full, pool)? } else { self.base_sha256.clone() };
-        let create = expect.is_none();
-        let r = match root {
-            Root::Wsl { distro, .. } => pool.write_file(distro, full, expect.as_deref(), create, &p.bytes).map_err(SaveError::from),
-            Root::Local { .. } => save_local(Path::new(full), &p.bytes, expect.as_deref(), create),
-        };
-        let ok = match r {
-            Ok(ok) => ok,
-            // O8 (QA 33): tras un timeout/caída del helper a mitad de guardado el fichero pudo escribirse igualmente; el
-            // siguiente guardado vería «cambió en disco». Si el disco ya contiene EXACTAMENTE los bytes que íbamos a
-            // escribir, ese guardado anterior terminó bien: se acepta con el hash real leído (no se inventa un WriteOk).
-            Err(SaveError::Conflict(m)) => match disk_sha(root, full, pool) {
-                Ok(Some(h)) if h == sha_hex(&p.bytes) => WriteOk { size: p.bytes.len() as u64, sha256: h },
-                _ => return Err(SaveError::Conflict(m)),
-            },
-            Err(e) => return Err(e),
-        };
+        let ok = commit(root, full, pool, &p, self.base_sha256.as_deref(), opts.overwrite)?;
         self.mark_saved(&p, &ok)
+    }
+
+    /// Hash que el documento cree que hay en disco (para escribir en un hilo de fondo con [`commit`]).
+    pub fn base(&self) -> Option<String> {
+        self.base_sha256.clone()
+    }
+}
+
+/// Escribe los bytes ya preparados (sin tocar el documento): para hilos de fondo. `base` = hash esperado en disco;
+/// `overwrite` = usar el hash ACTUAL del disco (el usuario eligió sobrescribir). El llamador aplica el resultado con
+/// [`Document::mark_saved`] en el hilo del documento.
+pub fn commit(root: &Root, full: &str, pool: &HelperPool, p: &Prepared, base: Option<&str>, overwrite: bool) -> Result<WriteOk, SaveError> {
+    let expect = if overwrite { disk_sha(root, full, pool)? } else { base.map(str::to_string) };
+    let create = expect.is_none();
+    let r = match root {
+        Root::Wsl { distro, .. } => pool.write_file(distro, full, expect.as_deref(), create, &p.bytes).map_err(SaveError::from),
+        Root::Local { .. } => save_local(Path::new(full), &p.bytes, expect.as_deref(), create),
+    };
+    match r {
+        Ok(ok) => Ok(ok),
+        // O8 (QA 33): tras un timeout/caída del helper a mitad de guardado el fichero pudo escribirse igualmente; el
+        // siguiente guardado vería «cambió en disco». Si el disco ya contiene EXACTAMENTE los bytes que íbamos a
+        // escribir, ese guardado anterior terminó bien: se acepta con el hash real leído (no se inventa un WriteOk).
+        Err(SaveError::Conflict(m)) => match disk_sha(root, full, pool) {
+            Ok(Some(h)) if h == sha_hex(&p.bytes) => Ok(WriteOk { size: p.bytes.len() as u64, sha256: h }),
+            _ => Err(SaveError::Conflict(m)),
+        },
+        Err(e) => Err(e),
     }
 }
 
