@@ -1,0 +1,4 @@
+-rw-r--r-- 1 angel angel 99964914 Nov 22 11:53 /tmp/agm100m.txt
+[tmux] terminado en 82 s, salida=0
+[tmux] cat: n=6 fallos=0 total p50=5,774 ms p95=6,510 | fps p50=28.9 | p99 frame p50=45.43 ms p95=50.91 | 12.2 MB/s
+[tmux] seq: n=6 fallos=0 total p50=2,810 ms p95=3,088 | fps p50=30.3 | p99 frame p50=35.38 ms p95=38.79 | 1.8 MB/s
