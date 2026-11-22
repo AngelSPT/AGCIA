@@ -17,7 +17,7 @@ pub enum TreeState {
 /// ¿El error del listado indica que falta el helper? Los mensajes de `helper_client`/`tree` que remiten a
 /// `scripts/install-helper.sh` son exactamente los de «falta», «antiguo» y «protocolo distinto».
 pub fn helper_missing(error: &str) -> bool {
-    error.contains(INSTALL_HELPER)
+    error.contains(INSTALL_HELPER) || error.starts_with("E/S del helper")
 }
 
 /// Estado vacío del árbol, si lo hay. `error`: último error del listado; `loaded`: ya llegó el primer listado;
