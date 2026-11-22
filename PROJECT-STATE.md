@@ -44,7 +44,7 @@
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | pendiente | v1-07 |
 | 33 | editor-core (docs/stories/33-editor-core.md) | completada | v1-08 (adelantada). 3131650; QA aprobada a la 1.ª (docs/qa/33.md, 5350684), sin defectos. Riesgo aceptado: xattr/ACL y enlaces duros no se conservan en WSL. O1/O3–O8 añadidas a la 34 |
-| 34 | editor-ui (docs/stories/34-editor-ui.md) | en-progreso | 6ece119 + 56e169f + 94106b9 + 22799d9 (rama worktree-agent-ac99b3a3c39c4caa5); en QA ronda 1. gate34 58/58 (escritorio bloqueado, entrada por PostMessage); W-1252/CRLF byte a byte; conflicto C/R/S; 1 MiB frame p99 ≤5,9 ms; O1/O3/O5–O8 resueltas, O4 no (R11) | v1-08 |
+| 34 | editor-ui (docs/stories/34-editor-ui.md) | en-progreso | 6ece119 + 56e169f + 94106b9 + 22799d9 (rama worktree-agent-ac99b3a3c39c4caa5); QA ronda 1 RECHAZADA (rama qa34, e6e37aa): D1 foco al terminal tras cerrar diálogo (teclas a la shell), D2 cabecera pierde nombre/× con cambios, D3 helper antiguo sin code, D4 AGM_HELPER_BIN en release + /tmp/agm-iso sin limpiar; latencia 1 MiB al límite (p99 16,2–17,4 ms con escritorio libre). Dev corrigiendo. gate34 58/58 (escritorio bloqueado, entrada por PostMessage); W-1252/CRLF byte a byte; conflicto C/R/S; 1 MiB frame p99 ≤5,9 ms; O1/O3/O5–O8 resueltas, O4 no (R11) | v1-08 |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | completada | a6e76a0 + afd0057, merge ef19123; aprobada en ronda 2 tras 1 rechazo (docs/qa/35.md, b9d4535). CPU ráfaga 20k node_modules ~60 % → ~1 % núcleo; reflejo p50 ~43 ms; Windows: recursivo en raíz con filtro, ráfaga → por directorio 60 s (rename con hijos bloqueado en esa ventana: aceptado); .git solo señal git; 0 eventos perdidos en transiciones |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | pendiente | v1-09 |
 | 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | pendiente | v1-09 |
@@ -92,11 +92,11 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 14 (24×1, 23×1, 35×1, 12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1, 28×1)
+- Stories rechazadas por QA: 15 (34×1, 24×1, 23×1, 35×1, 12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1, 28×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35, 23 y 25 completadas. 24: fix completo (8dff8fe) en QA ronda 2. 34: en QA ronda 1. url 2.5.9 en master (c427372, RUSTSEC-2026-0592).
-- Siguiente paso: QA 24 ronda 2 → merge (conflictos con 34 en tabs.rs); QA 34 → merge; luego 36 y 32; 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-21/22: 22, 33, 35, 23 y 25 completadas. 24: fix completo (8dff8fe) en QA ronda 2. 34: QA 1 rechazada, Dev corrigiendo. url 2.5.9 en master (c427372, RUSTSEC-2026-0592).
+- Siguiente paso: QA 24 ronda 2 → merge (conflictos con 34 en tabs.rs); Dev 34 (D1–D4 + rendimiento) → QA 34 ronda 2 → merge; luego 36 y 32; 34 (con O1/O7/O8 de QA 33) y 36. Antes de la 29 (driver del modelo + O1/O2) y antes de editar en WSL (el helper instalado no tiene write_file): usuario reinstala helper y decide install-hooks real. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
