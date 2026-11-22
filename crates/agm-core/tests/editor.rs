@@ -357,6 +357,77 @@ fn conflicto_si_el_disco_cambio_y_no_se_sobrescribe() {
     assert_eq!(std::fs::read(&o).unwrap(), b"ajeno");
 }
 
+/// Story 34, O1: solo `\n` (y `\r\n`) separan líneas; VT/FF/NEL/LS/PS son texto (ropey sin `unicode_lines`).
+#[test]
+fn o1_solo_el_salto_de_linea_cuenta_como_linea() {
+    let d = doc("uno\u{0B}dos\u{0C}tres\u{85}cuatro\u{2028}cinco\u{2029}seis\nsiete".as_bytes());
+    assert_eq!(d.len_lines(), 2);
+    assert_eq!(d.line(0).unwrap(), "uno\u{0B}dos\u{0C}tres\u{85}cuatro\u{2028}cinco\u{2029}seis");
+    assert_eq!(d.line(1).unwrap(), "siete");
+    assert_eq!(d.line_len(0), 30);
+    // guardar sin editar devuelve los mismos bytes
+    assert_eq!(d.to_bytes(SaveOpts::default()).unwrap(), "uno\u{0B}dos\u{0C}tres\u{85}cuatro\u{2028}cinco\u{2029}seis\nsiete".as_bytes());
+}
+
+/// Story 34, O7: un documento nuevo termina con salto de línea por defecto; vacío se queda en 0 bytes.
+#[test]
+fn o7_fichero_nuevo_termina_en_salto_y_vacio_no_crece() {
+    let mut d = Document::new_file();
+    assert_eq!(d.to_bytes(SaveOpts::default()).unwrap(), b"");
+    d.insert(0, "hola").unwrap();
+    assert_eq!(d.to_bytes(SaveOpts::default()).unwrap(), b"hola\n");
+    // un fichero existente que consiste solo en «\n» conserva su salto
+    assert_eq!(doc(b"\n").to_bytes(SaveOpts::default()).unwrap(), b"\n");
+    assert_eq!(doc(b"").to_bytes(SaveOpts::default()).unwrap(), b"");
+}
+
+/// Story 34, O8: un guardado que sí llegó a disco pero cuya respuesta se perdió no deja un «conflicto» falso.
+#[test]
+fn o8_si_el_disco_ya_tiene_nuestros_bytes_el_guardado_se_da_por_hecho() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("a.txt");
+    std::fs::write(&f, "uno\n").unwrap();
+    let (root, pool) = (local(dir.path()), no_pool());
+    let mut d = doc(b"uno\n");
+    d.insert(3, "X").unwrap();
+    // el guardado «anterior» escribió el fichero pero la app no vio el WriteOk
+    std::fs::write(&f, "unoX\n").unwrap();
+    d.save(&root, f.to_str().unwrap(), &pool, SaveOpts::default()).unwrap();
+    assert!(!d.dirty);
+    assert_eq!(std::fs::read(&f).unwrap(), b"unoX\n");
+    // si el disco tiene OTRA cosa, sigue siendo conflicto y el documento sigue sucio
+    d.insert(0, "Y").unwrap();
+    std::fs::write(&f, "ajeno\n").unwrap();
+    assert!(matches!(d.save(&root, f.to_str().unwrap(), &pool, SaveOpts::default()), Err(SaveError::Conflict(_))));
+    assert!(d.dirty);
+}
+
+/// Story 34: deshacer/rehacer agrupa el tecleo y no limpia el documento.
+#[test]
+fn deshacer_y_rehacer() {
+    let mut d = doc(b"abc\n");
+    d.insert(3, "d").unwrap();
+    d.insert(4, "e").unwrap();
+    d.insert(5, "\n").unwrap();
+    d.insert(6, "x").unwrap();
+    assert_eq!(d.text(), "abcde\nx");
+    assert_eq!(d.undo(), Some(6)); // «x»
+    assert_eq!(d.undo(), Some(5)); // el salto (la tecla Enter no se agrupa con lo anterior)
+    assert_eq!(d.text(), "abcde");
+    assert_eq!(d.undo(), Some(3)); // «de» juntos
+    assert_eq!(d.text(), "abc");
+    assert!(d.dirty, "deshacer hasta el texto guardado NO limpia: solo un WriteOk");
+    assert_eq!(d.redo(), Some(5));
+    assert_eq!(d.text(), "abcde");
+    d.remove(4..5).unwrap();
+    d.remove(3..4).unwrap();
+    assert_eq!(d.text(), "abc");
+    assert_eq!(d.undo(), Some(5));
+    assert_eq!(d.text(), "abcde");
+    d.insert(0, "z").unwrap();
+    assert!(!d.can_redo(), "una edición nueva descarta lo rehacible");
+}
+
 /// R11: nunca limpio sin `WriteOk` válido, y solo si no se editó mientras se guardaba.
 #[test]
 fn nunca_limpio_sin_writeok_valido() {
@@ -551,11 +622,11 @@ mod wsl_helper {
         let mut nd = Document::new_file();
         nd.insert(0, "hola").unwrap();
         nd.save(&root, n.to_str().unwrap(), &pool, SaveOpts::default()).unwrap();
-        assert_eq!(std::fs::read(&n).unwrap(), b"hola");
+        assert_eq!(std::fs::read(&n).unwrap(), b"hola\n"); // O7: un fichero nuevo termina en salto de línea
         let mut nd2 = Document::new_file();
         nd2.insert(0, "mio").unwrap();
         assert!(matches!(nd2.save(&root, n.to_str().unwrap(), &pool, SaveOpts::default()), Err(SaveError::Conflict(_))));
-        assert_eq!(std::fs::read(&n).unwrap(), b"hola");
+        assert_eq!(std::fs::read(&n).unwrap(), b"hola\n");
         // permisos: solo lectura => Perm; el modo se conserva en una escritura normal
         let r = dir.path().join("ro.sh");
         std::fs::write(&r, "uno\n").unwrap();

@@ -326,24 +326,29 @@ impl HelperPool {
     /// Lee un fichero de la distro con el helper compartido (story 14; sin `wsl.exe` por lectura: ~ms en vez de
     /// ~190 ms). Bloqueante: llamar desde un hilo de fondo. Devuelve `(datos, truncado, tamaño total)`.
     pub fn read_file(&self, distro: &str, path: &str, max: u64) -> Result<(Vec<u8>, bool, u64), String> {
-        let conn = self.conn(distro).map_err(|e| e.to_string())?;
+        self.read_file_code(distro, path, max).map_err(|(_, m)| m)
+    }
+
+    /// Como [`read_file`](Self::read_file) pero conserva el `code` del helper (`noent` = la ruta no existe; story 34, O5).
+    pub fn read_file_code(&self, distro: &str, path: &str, max: u64) -> Result<(Vec<u8>, bool, u64), (Option<String>, String)> {
+        let conn = self.conn(distro).map_err(|e| (None, e.to_string()))?;
         // Un helper anterior a la story 14 no declara `read_file` en su Hello: aviso inmediato, sin esperar.
         {
             let c = conn.client.lock().unwrap();
             if !c.features.iter().any(|f| f == FEATURE_READ_FILE) {
-                return Err(format!("el helper instalado ({}) es anterior a la story 14 y no lee ficheros: reinstálalo con scripts/install-helper.sh", c.helper_version));
+                return Err((None, format!("el helper instalado ({}) es anterior a la story 14 y no lee ficheros: reinstálalo con scripts/install-helper.sh", c.helper_version)));
             }
         }
         let (tx, rx) = channel();
-        let id = conn.request(&tx, |c| c.read_file(path, max)).map_err(|e| e.to_string())?;
+        let id = conn.request(&tx, |c| c.read_file(path, max)).map_err(|e| (None, e.to_string()))?;
         // Un helper anterior a la 14 descarta el tipo sin responder: tope de espera y aviso claro.
         let r = loop {
             match rx.recv_timeout(Duration::from_secs(10)) {
                 Ok(Msg::FileData { truncated, total, data, .. }) => break Ok((data, truncated, total)),
-                Ok(Msg::Error { message, .. }) => break Err(message),
-                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err("el helper se desconectó".into()),
+                Ok(Msg::Error { message, code, .. }) => break Err((code, message)),
+                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err((None, "el helper se desconectó".into())),
                 Ok(_) => {}
-                Err(_) => break Err("el helper no respondió en 10 s (si persiste, reinstálalo con scripts/install-helper.sh)".into()),
+                Err(_) => break Err((None, "el helper no respondió en 10 s (si persiste, reinstálalo con scripts/install-helper.sh)".into())),
             }
         };
         conn.forget(id);

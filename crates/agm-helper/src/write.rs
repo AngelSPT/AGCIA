@@ -186,7 +186,10 @@ fn create_new(path: &Path, _req: &WriteFileReq, data: &[u8], fault: &dyn Fn(Stag
                 Ok(())
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(Fail::Conflict("el fichero apareció en disco mientras se guardaba".into())),
-            Err(e) => Err(ioerr("no se pudo crear el fichero", e)),
+            // O3 (QA 33): sistema de ficheros sin enlaces duros (EPERM/ENOTSUP/EOPNOTSUPP/EXDEV...): se comprueba que el
+            // destino siga sin existir y se renombra (ventana de carrera de microsegundos que `link` no tiene).
+            Err(_) if std::fs::symlink_metadata(path).is_ok() => Err(Fail::Conflict("el fichero apareció en disco mientras se guardaba".into())),
+            Err(_) => std::fs::rename(&tmp_path, path).map_err(|e| ioerr("no se pudo crear el fichero", e)),
         }
     })();
     finish(r, &tmp_path, dir, data)
@@ -196,6 +199,7 @@ fn finish(r: Result<(), Fail>, tmp_path: &Path, dir: &Path, data: &[u8]) -> Resu
     match r {
         Ok(()) => {
             let _ = std::fs::remove_file(tmp_path); // ya no existe tras el rename; no-op
+            sweep_orphans(dir, tmp_path);
             if let Ok(d) = File::open(dir) {
                 let _ = d.sync_all();
             }
@@ -204,6 +208,32 @@ fn finish(r: Result<(), Fail>, tmp_path: &Path, dir: &Path, data: &[u8]) -> Resu
         Err(e) => {
             let _ = std::fs::remove_file(tmp_path);
             Err(e)
+        }
+    }
+}
+
+/// O6 (QA 33): barre los temporales `.<nombre>.agm-<pid>-<n>.tmp` que dejó un helper que murió de verdad a mitad de
+/// guardado (el temporal vive hasta el `rename`). Solo toca los del MISMO nombre base que `keep`, con el `pid` de un
+/// proceso que ya no existe (`/proc/<pid>`) y de más de 60 s; con `WRITE_LOCK` tomado no hay otro guardado propio en vuelo.
+fn sweep_orphans(dir: &Path, keep: &Path) {
+    let Some(name) = keep.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
+    // `.<base>.agm-<pid>-<n>.tmp` -> prefijo `.<base>.agm-`
+    let Some(i) = name.rfind(".agm-") else { return };
+    let prefix = &name[..i + 5];
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n == name || !n.starts_with(prefix) || !n.ends_with(".tmp") {
+            continue;
+        }
+        let mid = &n[prefix.len()..n.len() - 4];
+        let Some(pid) = mid.split('-').next().and_then(|p| p.parse::<u32>().ok()) else { continue };
+        if pid == std::process::id() || Path::new(&format!("/proc/{pid}")).exists() {
+            continue;
+        }
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() >= 60);
+        if old {
+            let _ = std::fs::remove_file(e.path());
         }
     }
 }
@@ -244,6 +274,29 @@ mod tests {
     }
     fn leftovers(dir: &Path) -> Vec<String> {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains(".agm-")).collect()
+    }
+
+    /// O6: un guardado correcto barre los temporales huérfanos (pid muerto, > 60 s) del mismo fichero y solo esos.
+    #[test]
+    fn barre_los_temporales_huerfanos_del_mismo_fichero() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.txt");
+        std::fs::write(&f, b"uno").unwrap();
+        let viejo = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        let mk = |n: &str, mtime: std::time::SystemTime| {
+            let p = d.path().join(n);
+            std::fs::write(&p, b"basura").unwrap();
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(mtime).unwrap();
+            p
+        };
+        let huerfano = mk(".a.txt.agm-4194303-1.tmp", viejo); // pid inexistente
+        let reciente = mk(".a.txt.agm-4194303-2.tmp", std::time::SystemTime::now()); // podría estar en vuelo
+        let vivo = mk(&format!(".a.txt.agm-{}-9.tmp", std::process::id()), viejo); // pid propio
+        let ajeno = mk(".b.txt.agm-4194303-1.tmp", viejo); // de otro fichero
+        write_file(&req(&f, Some(b"uno"), false), b"dos").unwrap();
+        assert!(!huerfano.exists());
+        assert!(reciente.exists() && ajeno.exists());
+        assert!(vivo.exists(), "el pid propio no se barre");
     }
 
     #[test]

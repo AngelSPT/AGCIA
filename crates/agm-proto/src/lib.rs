@@ -109,6 +109,8 @@ pub const FEATURE_WRITE_FILE: &str = "write_file";
 pub const CODE_CONFLICT: &str = "conflict";
 /// `ErrorMsg::code` de `WRITE_FILE`: sin permiso (solo lectura, directorio no escribible, propietario no conservable).
 pub const CODE_PERM: &str = "perm";
+/// `ErrorMsg::code` de `READ_FILE` (story 34, O5): la ruta no existe (`ENOENT`). Aditivo: un helper antiguo no lo envía.
+pub const CODE_NOENT: &str = "noent";
 /// `ErrorMsg::code` de `WRITE_FILE`: otro fallo de E/S o ruta/petición no válida; el original queda intacto.
 pub const CODE_IO: &str = "io";
 /// Capacidad: el helper recibe hooks (`HOOK_EVENT`/`HOOK_DECISION`). Solo la declara el helper que es dueño del socket.

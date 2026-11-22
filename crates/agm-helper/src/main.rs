@@ -86,7 +86,8 @@ fn read_file(out: &Out, id: u32, req: ReadFileReq) {
         Ok((trunc, total, data)) => send(out, FILE_DATA, id, &encode_file_data(trunc, total, &data)),
         Err(e) => {
             let p: String = req.path.chars().take(200).collect();
-            send_error(out, id, format!("no se pudo leer {p}: {e}"))
+            let code = if e.kind() == std::io::ErrorKind::NotFound { CODE_NOENT } else { CODE_IO };
+            send_error_code(out, id, format!("no se pudo leer {p}: {e}"), code)
         }
     }
 }
