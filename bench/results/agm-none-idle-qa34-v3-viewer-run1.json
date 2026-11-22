@@ -1,0 +1,38 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "idle",
+    "unit":  "% core",
+    "samples":  [
+                    0,
+                    0.151,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0.151,
+                    0,
+                    0.15,
+                    0.15,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+    "p50":  0,
+    "p95":  0.151,
+    "notes":  "samples = % de un nucleo logico (100 = 1 nucleo) por ventana de 10 s sobre el arbol del candidato, 3 min tras 45 s de asentamiento. mean_pct_system = media sobre los 20 nucleos logicos (como el Administrador de tareas). No mide GPU ni wakeups. QA 34: 6 claude, viewer, 3 min, run 1",
+    "variant":  "qa34-v3-viewer-run1",
+    "minutes":  3,
+    "mean_pct_core":  0.0347,
+    "mean_pct_system":  0.0017,
+    "cpu_seconds_total":  0.062,
+    "logical_cores":  20,
+    "max_process_count":  36,
+    "vmmem_pct_core_informativo":  {
+                                       "vmmemWSL#72444":  0
+                                   }
+}

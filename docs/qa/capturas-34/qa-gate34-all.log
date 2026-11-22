@@ -1,0 +1,222 @@
+== crlf (wsl): archivo Windows-1252 + CRLF; edito una línea y guardo ==
+  [1795352944735] editor: /tmp/qa34w/qa34crlf.txt listo para editar en 0.6 ms (lectura+decodificación; 30 líneas, Windows-1252, CRLF)
+  [1795352944737] editor: diálogo Windows1252
+  [1795352945937] editor: diálogo Windows1252 -> botón 1
+  [1795352947142] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795352950753] editor-estado: edicion=si sucio=true cursor=(9, 9) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795352951958] editor: guardando /tmp/qa34w/qa34crlf.txt (692 B)
+  [1795352951963] editor: guardado /tmp/qa34w/qa34crlf.txt WriteOk 692 B sha256=883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51 en 4.6 ms; limpio=true
+  sha original 4110fa97d9af6e17630779c344d6e84e282f1da8af4a4966ef10b1019db2ba0a
+  sha guardado 883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51; bytes 690 -> 692; diferentes=478
+ok:   wsl: aparece el diálogo de Windows-1252 y se edita
+ok:   wsl: el guardado llegó a disco con WriteOk y quedó limpio
+ok:   wsl: solo cambian los 2 bytes insertados (+2 B), el resto idéntico
+ok:   wsl: conserva CRLF (30/30) y Windows-1252 (0xED/0xF3/0xF1 intactos, sin BOM ni UTF-8)
+ok:   wsl: sin temporales huérfanos .agm-*.tmp
+== crlf (win): archivo Windows-1252 + CRLF; edito una línea y guardo ==
+  [1795352956572] editor: C:\Users\angel\dev\qa34-e2e\win\qa34crlf.txt listo para editar en 0.3 ms (lectura+decodificación; 30 líneas, Windows-1252, CRLF)
+  [1795352956574] editor: diálogo Windows1252
+  [1795352957777] editor: diálogo Windows1252 -> botón 1
+  [1795352958981] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795352962590] editor-estado: edicion=si sucio=true cursor=(9, 9) lineas=30 enc=Windows-1252 eol=CRLF diálogo=false ocupado=false
+  [1795352963796] editor: guardando C:\Users\angel\dev\qa34-e2e\win\qa34crlf.txt (692 B)
+  [1795352963809] editor: guardado C:\Users\angel\dev\qa34-e2e\win\qa34crlf.txt WriteOk 692 B sha256=883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51 en 12.7 ms; limpio=true
+  sha original 4110fa97d9af6e17630779c344d6e84e282f1da8af4a4966ef10b1019db2ba0a
+  sha guardado 883df4dce66466d2e8f3a012049c5039cc353309b40acf8580762b7c40286d51; bytes 690 -> 692; diferentes=478
+ok:   win: aparece el diálogo de Windows-1252 y se edita
+ok:   win: el guardado llegó a disco con WriteOk y quedó limpio
+ok:   win: solo cambian los 2 bytes insertados (+2 B), el resto idéntico
+ok:   win: conserva CRLF (30/30) y Windows-1252 (0xED/0xF3/0xF1 intactos, sin BOM ni UTF-8)
+ok:   win: sin temporales huérfanos .agm-*.tmp
+== noedit (wsl): abrir en edición y guardar sin cambios devuelve el mismo hash ==
+ok:   wsl: hash idéntico tras abrir y guardar sin editar
+== noedit (win): abrir en edición y guardar sin cambios devuelve el mismo hash ==
+ok:   win: hash idéntico tras abrir y guardar sin editar
+== conflict (wsl): cambio externo; guardo y elijo «cancelar» ==
+ok:   wsl/cancelar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795352984692] editor: /tmp/qa34w/qa34c.txt listo para editar en 0.5 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795352988299] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795352989506] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795352990712] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795352991917] editor: guardando /tmp/qa34w/qa34c.txt (84 B)
+  [1795352991920] editor: conflicto al guardar /tmp/qa34w/qa34c.txt: no se pudo escribir /tmp/qa34w/qa34c.txt: el fichero cambió en disco desde que se abrió
+  [1795352991923] editor: diálogo Conflict
+  [1795352993123] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795352994328] editor: diálogo Conflict -> botón 0
+  [1795352995534] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795352996741] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   wsl/cancelar: no se escribió nada (queda la versión externa) y el documento sigue sucio
+== conflict (wsl): cambio externo; guardo y elijo «recargar» ==
+ok:   wsl/recargar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795353000596] editor: /tmp/qa34w/qa34c.txt listo para editar en 0.6 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795353004204] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353005410] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353006615] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353007821] editor: guardando /tmp/qa34w/qa34c.txt (84 B)
+  [1795353007824] editor: conflicto al guardar /tmp/qa34w/qa34c.txt: no se pudo escribir /tmp/qa34w/qa34c.txt: el fichero cambió en disco desde que se abrió
+  [1795353007826] editor: diálogo Conflict
+  [1795353009026] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795353010232] editor: diálogo Conflict -> botón 1
+  [1795353010236] editor: recargado desde disco
+  [1795353011437] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353012642] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   wsl/recargar: el disco no cambia y el documento queda limpio con el texto externo
+== conflict (wsl): cambio externo; guardo y elijo «sobrescribir» ==
+ok:   wsl/sobrescribir: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795353016516] editor: /tmp/qa34w/qa34c.txt listo para editar en 0.7 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795353020123] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353021329] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353022535] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353023740] editor: guardando /tmp/qa34w/qa34c.txt (84 B)
+  [1795353023744] editor: conflicto al guardar /tmp/qa34w/qa34c.txt: no se pudo escribir /tmp/qa34w/qa34c.txt: el fichero cambió en disco desde que se abrió
+  [1795353023746] editor: diálogo Conflict
+  [1795353024945] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795353026150] editor: diálogo Conflict -> botón 2
+  [1795353026152] editor: guardando /tmp/qa34w/qa34c.txt (84 B, sobrescribiendo)
+  [1795353026157] editor: guardado /tmp/qa34w/qa34c.txt WriteOk 84 B sha256=eddd6dc9e3677aa46290631b157494b01c308b9d7ef15b16a3278f42831e3362 en 4.5 ms; limpio=true
+  [1795353027357] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353028563] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   wsl/sobrescribir: queda MI versión en disco, limpia solo tras WriteOk
+== conflict (win): cambio externo; guardo y elijo «cancelar» ==
+ok:   win/cancelar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795353032423] editor: C:\Users\angel\dev\qa34-e2e\win\qa34c.txt listo para editar en 0.3 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795353036030] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353037237] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353038444] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353039649] editor: guardando C:\Users\angel\dev\qa34-e2e\win\qa34c.txt (84 B)
+  [1795353039652] editor: conflicto al guardar C:\Users\angel\dev\qa34-e2e\win\qa34c.txt: el fichero cambió en disco desde que se abrió
+  [1795353039655] editor: diálogo Conflict
+  [1795353040854] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795353042061] editor: diálogo Conflict -> botón 0
+  [1795353043267] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353044472] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   win/cancelar: no se escribió nada (queda la versión externa) y el documento sigue sucio
+== conflict (win): cambio externo; guardo y elijo «recargar» ==
+ok:   win/recargar: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795353048329] editor: C:\Users\angel\dev\qa34-e2e\win\qa34c.txt listo para editar en 0.5 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795353051940] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353053147] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353054354] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353055561] editor: guardando C:\Users\angel\dev\qa34-e2e\win\qa34c.txt (84 B)
+  [1795353055565] editor: conflicto al guardar C:\Users\angel\dev\qa34-e2e\win\qa34c.txt: el fichero cambió en disco desde que se abrió
+  [1795353055569] editor: diálogo Conflict
+  [1795353056768] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795353057973] editor: diálogo Conflict -> botón 1
+  [1795353057976] editor: recargado desde disco
+  [1795353059178] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353060384] editor-estado: edicion=si sucio=false cursor=(0, 0) lineas=11 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   win/recargar: el disco no cambia y el documento queda limpio con el texto externo
+== conflict (win): cambio externo; guardo y elijo «sobrescribir» ==
+ok:   win/sobrescribir: el conflicto externo abre el diálogo (sobrescribir/recargar)
+  [1795353064271] editor: C:\Users\angel\dev\qa34-e2e\win\qa34c.txt listo para editar en 0.5 ms (lectura+decodificación; 10 líneas, UTF-8, LF)
+  [1795353067880] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353069087] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353070292] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353071498] editor: guardando C:\Users\angel\dev\qa34-e2e\win\qa34c.txt (84 B)
+  [1795353071501] editor: conflicto al guardar C:\Users\angel\dev\qa34-e2e\win\qa34c.txt: el fichero cambió en disco desde que se abrió
+  [1795353071504] editor: diálogo Conflict
+  [1795353072704] editor-estado: edicion=si sucio=true cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=true ocupado=false
+  [1795353073910] editor: diálogo Conflict -> botón 2
+  [1795353073912] editor: guardando C:\Users\angel\dev\qa34-e2e\win\qa34c.txt (84 B, sobrescribiendo)
+  [1795353073922] editor: guardado C:\Users\angel\dev\qa34-e2e\win\qa34c.txt WriteOk 84 B sha256=eddd6dc9e3677aa46290631b157494b01c308b9d7ef15b16a3278f42831e3362 en 9.9 ms; limpio=true
+  [1795353075118] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353076325] editor-estado: edicion=si sucio=false cursor=(0, 3) lineas=10 enc=UTF-8 eol=LF diálogo=false ocupado=false
+ok:   win/sobrescribir: queda MI versión en disco, limpia solo tras WriteOk
+== dirty: cerrar/salir/cambiar de archivo con cambios pide confirmación ==
+  [1795353080187] editor: /tmp/qa34w/qa34d.txt listo para editar en 0.5 ms (lectura+decodificación; 3 líneas, UTF-8, LF)
+  [1795353082593] editor: cambios sin guardar en /tmp/qa34w/qa34d.txt: se pide confirmación (Close)
+  [1795353082595] editor: diálogo Discard(Close)
+  [1795353083801] editor: diálogo Discard(Close) -> botón 0
+  [1795353085007] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353086213] editor: cambios sin guardar en /tmp/qa34w/qa34d.txt: se pide confirmación (CloseTab("qa34s-0"))
+  [1795353086215] editor: diálogo Discard(CloseTab("qa34s-0"))
+  [1795353087421] editor: diálogo Discard(CloseTab("qa34s-0")) -> botón 0
+  [1795353088628] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353089839] editor: cambios sin guardar en /tmp/qa34w/qa34d.txt: se pide confirmación (Open("/tmp/qa34w/qa34e.txt"))
+  [1795353089841] editor: diálogo Discard(Open("/tmp/qa34w/qa34e.txt"))
+  [1795353091046] editor: diálogo Discard(Open("/tmp/qa34w/qa34e.txt")) -> botón 0
+  [1795353092250] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353093455] editor: cambios sin guardar en /tmp/qa34w/qa34d.txt: se pide confirmación (Close)
+  [1795353093458] editor: diálogo Discard(Close)
+  [1795353094664] editor: diálogo Discard(Close) -> botón 1
+  [1795353094667] editor: cambios descartados en /tmp/qa34w/qa34d.txt
+ok:   wsl: × con cambios abre «¿Guardar?»
+ok:   wsl: cerrar la pestaña con cambios abre «¿Guardar?»
+ok:   wsl: abrir otro archivo con cambios abre «¿Guardar?»
+ok:   wsl: Cancelar deja el editor abierto y sucio
+ok:   wsl: Descartar cierra sin escribir (hash intacto)
+ok:   wsl: Guardar escribe y cierra (solo +1 B)
+  [1795353108618] editor: C:\Users\angel\dev\qa34-e2e\win\qa34d.txt listo para editar en 0.3 ms (lectura+decodificación; 3 líneas, UTF-8, LF)
+  [1795353111024] editor: cambios sin guardar en C:\Users\angel\dev\qa34-e2e\win\qa34d.txt: se pide confirmación (Close)
+  [1795353111027] editor: diálogo Discard(Close)
+  [1795353112232] editor: diálogo Discard(Close) -> botón 0
+  [1795353113438] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353114643] editor: cambios sin guardar en C:\Users\angel\dev\qa34-e2e\win\qa34d.txt: se pide confirmación (CloseTab("qa34s-0"))
+  [1795353114646] editor: diálogo Discard(CloseTab("qa34s-0"))
+  [1795353115852] editor: diálogo Discard(CloseTab("qa34s-0")) -> botón 0
+  [1795353117058] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353118270] editor: cambios sin guardar en C:\Users\angel\dev\qa34-e2e\win\qa34d.txt: se pide confirmación (Open("C:\\Users\\angel\\dev\\qa34-e2e\\win\\qa34e.txt"))
+  [1795353118272] editor: diálogo Discard(Open("C:\\Users\\angel\\dev\\qa34-e2e\\win\\qa34e.txt"))
+  [1795353119478] editor: diálogo Discard(Open("C:\\Users\\angel\\dev\\qa34-e2e\\win\\qa34e.txt")) -> botón 0
+  [1795353120689] editor-estado: edicion=si sucio=true cursor=(0, 1) lineas=3 enc=UTF-8 eol=LF diálogo=false ocupado=false
+  [1795353121895] editor: cambios sin guardar en C:\Users\angel\dev\qa34-e2e\win\qa34d.txt: se pide confirmación (Close)
+  [1795353121898] editor: diálogo Discard(Close)
+  [1795353123108] editor: diálogo Discard(Close) -> botón 1
+  [1795353123112] editor: cambios descartados en C:\Users\angel\dev\qa34-e2e\win\qa34d.txt
+ok:   win: × con cambios abre «¿Guardar?»
+ok:   win: cerrar la pestaña con cambios abre «¿Guardar?»
+ok:   win: abrir otro archivo con cambios abre «¿Guardar?»
+ok:   win: Cancelar deja el editor abierto y sucio
+ok:   win: Descartar cierra sin escribir (hash intacto)
+ok:   win: Guardar escribe y cierra (solo +1 B)
+-- cerrar la VENTANA con cambios --
+ok:   hay ventana principal
+ok:   cerrar la ventana con cambios abre el diálogo y NO cierra la app
+== exit: «Solo lectura» con cambios pregunta; Guardar vuelve al visor con el texto nuevo ==
+  [1795353142107] visor: abriendo /tmp/qa34w/qa34x.txt
+  [1795353142112] visor: /tmp/qa34w/qa34x.txt Texto (2 lineas, 0 KB); lectura 0.4 ms, primer resaltado 0.0 ms; listo para pintar a los 2.1 ms de abrir
+  [1795353142115] visor: resaltado completo en 0 ms (2 lineas)
+  [1795353143313] editor: /tmp/qa34w/qa34x.txt listo para editar en 0.6 ms (lectura+decodificación; 2 líneas, UTF-8, LF)
+  [1795353146924] editor: cambios sin guardar en /tmp/qa34w/qa34x.txt: se pide confirmación (ExitEdit)
+  [1795353146927] editor: diálogo Discard(ExitEdit)
+  [1795353148133] editor: diálogo Discard(ExitEdit) -> botón 2
+  [1795353148136] editor: guardando /tmp/qa34w/qa34x.txt (9 B)
+  [1795353148142] editor: guardado /tmp/qa34w/qa34x.txt WriteOk 9 B sha256=7db65f878a49c684f1b1a749158b8b13411a35014f77e380a031b2c2e536bdb2 en 6.1 ms; limpio=true
+  [1795353148146] visor: /tmp/qa34w/qa34x.txt Texto (2 lineas, 0 KB); lectura 0.3 ms, primer resaltado 0.0 ms; listo para pintar a los 0.5 ms de abrir
+  [1795353148149] visor: resaltado completo en 0 ms (2 lineas)
+  [1795353149343] editor-estado: edicion=no diálogo=false ocupado=false
+ok:   eexit con cambios abre «¿Guardar?» (ExitEdit)
+ok:   Guardar escribe, sale de edición y el visor se relee (2.ª apertura)
+ok:   el archivo tiene el cambio
+== eol: finales mezclados (normaliza tras confirmar) y carácter no representable ==
+ok:   wsl: guardar con finales mezclados pide confirmar la normalización
+ok:   wsl: tras confirmar, todo CRLF (dominante) y solo cambió lo editado
+ok:   wsl: carácter fuera de Windows-1252 abre el diálogo de conversión
+ok:   wsl: convertido a UTF-8 (0xC3 0xAD de í; flecha E2 86 92) y guardado
+ok:   win: guardar con finales mezclados pide confirmar la normalización
+ok:   win: tras confirmar, todo CRLF (dominante) y solo cambió lo editado
+ok:   win: carácter fuera de Windows-1252 abre el diálogo de conversión
+ok:   win: convertido a UTF-8 (0xC3 0xAD de í; flecha E2 86 92) y guardado
+== ime: WM_CHAR real a la ventana (tecla muerta compuesta, AltGr, IME): llega al editor y NO a tmux ==
+  disco: C3-A1-C3-B1-7B-7D-C3-91-F0-9F-98-80-66-69-6E-0A
+ok:   el texto compuesto (á ñ { } Ñ 😀) quedó en el archivo, UTF-8 correcto
+ok:   nada de ese texto llegó al terminal (tmux capture-pane)
+ok:   sin duplicados (cada carácter una sola vez)
+== keys: WM_KEYDOWN/WM_CHAR a la ventana: Enter, Tab, Retroceso, Supr, flechas, Fin (sin duplicados ni fuga) ==
+  disco: 61-62-0A-63-65-66-69-6E-7A-0A
+ok:   Enter/Tab/Retroceso/Supr/flechas/Fin editan el texto una sola vez (esperado «ab\ncefinz\n»)
+ok:   ninguna tecla llegó al terminal (el panel no contiene lo tecleado)
+== perf: archivo de 1 MB: apertura y fotograma al teclear ==
+  big.rs: 1048590 B
+  300 caracteres en 9.4 s
+  [1795353227065] visor: /tmp/qa34w/big.rs Rust (11760 lineas, 1024 KB); lectura 5.3 ms, primer resaltado 9.8 ms; listo para pintar a los 14.0 ms de abrir
+  [1795353227644] visor: resaltado completo en 590 ms (11760 lineas)
+  [1795353230673] editor: /tmp/qa34w/big.rs listo para editar en 7.5 ms (lectura+decodificación; 11760 líneas, UTF-8, LF)
+  [1795353249984] editor-latencia tecla-a-pintado: n=277 p50=21.11 p99=35.19 max=43.72 ms
+  [1795353249988] editor-latencia fotograma-editor: n=277 p50=5.08 p99=8.94 max=15.44 ms
+  [1795353251235] editor: guardado /tmp/qa34w/big.rs WriteOk 1048890 B sha256=bb6720e186713f724a4682899d3dd709bcdb8a78c37c37d54cbbe3f2e19fb710 en 39.9 ms; limpio=true
+ok:   apertura del visor (1 MB) < 100 ms
+ok:   apertura del editor (lectura+decodificación) < 100 ms
+ok:   fotograma del editor al teclear: p99 < 16,7 ms
+ok:   guardado de 1 MB por el helper con WriteOk
+FALLOS: 0
