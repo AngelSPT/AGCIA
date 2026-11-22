@@ -83,6 +83,7 @@
 - S47 (usuario, 2026-11-22, tras QA 24): al terminar el proceso de un panel se CONSERVA la última salida (atenuada, con banda de acción); en paneles claude el usuario elige «Continuar conversación» (--continue, primaria) o «Nueva conversación». Por S46: atajo Ctrl+Shift+T (la maqueta se corrige), radio md en todos los botones, marca «<A>» en texto por ahora.
 - S48 (usuario, 2026-11-22, tras QA 32): marcas de git del árbol tal cual (M ámbar, A verde, ? gris, punto en carpetas).
 - S49 (usuario, 2026-11-22): helper reinstalado (~/.local/bin/agm-helper, proto 1) y hooks de AGCIA instalados en ~/.claude/settings.json real (9 eventos, `# agm-managed`; copias settings.json.pre-agcia-2026-11-22 y .agm-bak). Sin AGCIA abierta el hook sale en 1–2 ms sin decidir (claude sigue con su diálogo). Revertir: `agm-helper uninstall-hooks`.
+- S50 (usuario, 2026-11-22, tras QA 36): limitar el pintado del terminal a un fotograma por refresco durante ráfagas (D1 de QA 36), sin empeorar la latencia de tecla aislada; ajuste perf(36) en curso. Entrada /tmp/dev36n quitada de ~/.claude.json (copia .pre-dev36n-2026-11-22).
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -101,4 +102,4 @@
 
 - Fecha: 2026-11-22
 - Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24, 32 y 36 completadas (check.sh completo OK en master). 29 en Dev; luego 30/31 y 37.
-- Siguiente paso: QA 29; investigar banda de panel muerto intermitente (QA 36); 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (entrada /tmp/dev36n de confianza en ~/.claude.json que dejó el Dev 36; kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Siguiente paso: ajuste perf(36) límite al refresco (S50) → QA corta; QA 29; investigar banda de panel muerto intermitente (QA 36); 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
