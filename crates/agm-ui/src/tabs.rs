@@ -1317,7 +1317,6 @@ impl Render for WorkspaceView {
                     .id("barra-agf")
                     .flex()
                     .flex_row()
-                    .flex_shrink()
                     .min_w_0()
                     .gap(px_(t.space.s2))
                     .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.secondary)).child(a.label()))

@@ -1480,4 +1480,35 @@ mod tests {
         let d = tmp();
         agf_sigue_el_archivo(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path());
     }
+
+    /// Story 32: coste de git y de las marcas con más de 2000 rutas modificadas (tope de `files`, contadores completos).
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local")]
+    fn wsl_git_con_2500_rutas_respeta_el_tope_y_mide() {
+        use crate::gitmarks::{Counts, GitMarks};
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let dir = d.path();
+        for i in 0..2500 {
+            fs::create_dir_all(dir.join(format!("d{}", i % 50))).unwrap();
+            fs::write(dir.join(format!("d{}/f{i}.txt", i % 50)), "a").unwrap();
+        }
+        git_cmd(dir, &["init", "-q"]);
+        git_cmd(dir, &["add", "."]);
+        git_cmd(dir, &["commit", "-q", "-m", "x"]);
+        for i in 0..2500 {
+            fs::write(dir.join(format!("d{}/f{i}.txt", i % 50)), "bb").unwrap();
+        }
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        let t = Instant::now();
+        let info = pool.git_status("X", dir.to_str().unwrap()).unwrap();
+        let q = t.elapsed();
+        let t = Instant::now();
+        let (m, c) = (GitMarks::from_info(&info), Counts::from_info(&info));
+        let b = t.elapsed();
+        println!("git 2500 modificados: consulta por el helper {q:?}; marcas+recuentos {b:?}; files={} truncated={} total={} marcas={}", info.files.len(), info.truncated, info.total, m.len());
+        assert_eq!((info.files.len(), info.truncated, info.total), (2000, true, 2500));
+        assert_eq!(c.modified, 2500, "los recuentos son completos aunque `files` se trunque");
+        assert!(m.len() <= 2000 + 50 + 1);
+    }
 }
