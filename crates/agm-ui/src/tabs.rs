@@ -1072,6 +1072,17 @@ impl WorkspaceView {
         (self.cfg.log)(format!("script: {step}"));
         match op {
             "activate" => self.activate(idx(arg), cx),
+            // Story 29: `panel` muestra la pestaña fija «Panel»; `panelkey:<tecla>` entrega una tecla al panel (`down`, `up`,
+            // `enter`); `focus_session:<n>` = clic en el proyecto `n` (Command::Focus).
+            "panel" => self.show_panel(cx),
+            "panelkey" => {
+                self.panel_key(arg, cx);
+            }
+            "focus_session" => {
+                if let Some(t) = self.ws.tabs.get(idx(arg)).map(|t| t.session.clone()) {
+                    self.focus_session(&t, None, cx)
+                }
+            }
             "move" => {
                 let (f, t) = arg.split_once(':').unwrap_or(("", ""));
                 self.move_tab(idx(f), idx(t), cx)
