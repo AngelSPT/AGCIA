@@ -15,3 +15,7 @@
 - Given el panel abierto y 6 `claude` inactivos 5 min, Then NFR-6 < 1 % (sin temporizadores).
 **Cómo verificar:** capturas de cada estado revisadas por QA; `idle.ps1`; manual con 2 sesiones reales.
 **Notas de arquitectura:** §8.2 (Panel y puerta estética), §8.1.
+
+## Implementación (Dev, rama del worktree agent-aaa4df2dccae6ea78)
+- Core: `panel_driver` (driver + `HelperPool::subscribe_hooks/ensure`), `clock` (hora local), O1/O2 y `next_due` en `panel`, `Event::Panel`. UI: `panel_view`, pestaña fija «Panel» en `tabs`, estado en la cabecera de panel (`panes`) y en la barra de estado. Detalle y cadencia en `docs/architecture.md` §8.2.
+- Verificación: `crates/agm-core/tests/panel_driver.rs` (helper real aislado: permiso en ms, ciclo completo, 0 vueltas en reposo), `bench/dev29.ps1` + `bench/run29.sh` + `bench/hook29.sh` + `bench/real29.py` (app real con helper aislado, hooks de prueba y `claude` real con config temporal), capturas en `docs/qa/capturas-29/`.

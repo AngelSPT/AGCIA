@@ -33,6 +33,8 @@ pub enum Event {
     Agents(Result<Vec<AgentSession>, String>),
     /// Estado del panel (story 28): instantánea incremental de `panel::SessionBook::take_changed`; la UI no interpreta hooks.
     Sessions(crate::panel::Snapshot),
+    /// Estado del enlace con el helper y de los hooks (story 29, `panel_driver`): cambia pocas veces.
+    Panel(crate::panel_driver::PanelStatus),
 }
 
 pub type Query = dyn Fn() -> GitState + Send + Sync;
@@ -160,6 +162,11 @@ pub fn git_state(r: Result<agm_proto::GitInfo, GitFail>) -> GitState {
         Err(e @ (GitFail::Timeout | GitFail::Failed(_))) => GitState::Unavailable(format!("{TRANSIENT}{}", e.message())),
         Err(e) => GitState::Unavailable(e.message()),
     }
+}
+
+/// Estado de git de una carpeta de Windows con `git` local (lectura puntual; story 29).
+pub fn local_git_state(path: &str) -> GitState {
+    git_state(agm_git::status(std::path::Path::new(path)))
 }
 
 /// `AgentsList` al helper de `distro` y parseo tolerante. Bloqueante (hasta ~15 s): llamar desde un hilo de fondo.

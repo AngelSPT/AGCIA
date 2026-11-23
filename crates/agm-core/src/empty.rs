@@ -3,6 +3,8 @@
 
 /// Acción que se indica cuando falta el helper en WSL.
 pub const INSTALL_HELPER: &str = "scripts/install-helper.sh";
+/// Acción que se indica cuando faltan los hooks de AGCIA en `~/.claude/settings.json` (story 29).
+pub const INSTALL_HOOKS: &str = "~/.local/bin/agm-helper install-hooks";
 
 /// Etiquetas de la banda de «sesión terminada» (QA 24 D5): en un panel `claude` la primera (primaria, con foco) continúa la
 /// conversación (`claude --continue`) y la segunda abre `claude` limpio; en bash hay una sola.

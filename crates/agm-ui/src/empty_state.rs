@@ -6,7 +6,7 @@
 //! animaciones»); mientras no hay animación en curso no pide ningún frame.
 use crate::motion::{self, Motion};
 use crate::theme::{self as th, ActiveTheme};
-use agm_core::empty::{TreeState, INSTALL_HELPER};
+use agm_core::empty::{TreeState, INSTALL_HELPER, INSTALL_HOOKS};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::rc::Rc;
@@ -36,6 +36,12 @@ pub enum Empty {
     TreeEmpty,
     /// El árbol no se puede leer.
     TreeUnreadable(String),
+    /// Panel global sin ninguna sesión de Claude (story 29).
+    NoSessions,
+    /// Panel global: los hooks de AGCIA no están en `~/.claude/settings.json` (acción `install-hooks`, story 29).
+    HooksMissing,
+    /// Panel global: sin enlace con el helper (mensaje del origen).
+    PanelUnavailable(String),
 }
 
 impl From<TreeState> for Empty {
@@ -235,6 +241,34 @@ pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &
                         )
                         .child(copy)
                 }
+                Empty::NoSessions => {
+                    let again = button(id, "Actualizar", Kind::Secondary, None, action, window, cx);
+                    column
+                        .child(title("Sin sesiones activas"))
+                        .child(sentence("Cuando una sesión de Claude empiece en uno de los proyectos abiertos, aparecerá aquí con su estado."))
+                        .child(again)
+                }
+                Empty::HooksMissing => {
+                    let copy = button(id, "Copiar", Kind::Secondary, Some(INSTALL_HOOKS), None, window, cx);
+                    let again = button(&format!("{id}-de-nuevo"), "Volver a comprobar", Kind::Primary, None, action, window, cx);
+                    column
+                        .child(title("Faltan los hooks de AGCIA"))
+                        .child(sentence("Sin ellos el panel no sabe qué hace cada sesión de Claude. Instálalos con este comando y vuelve a comprobar:"))
+                        .child(
+                            th::text(div(), t.text.sm)
+                                .font_family(crate::fonts::terminal_family())
+                                .text_color(c(t.fg.primary))
+                                .px(px(t.space.s3))
+                                .py(px(t.space.s2))
+                                .rounded(px(t.radii.md))
+                                .border(px(t.borders.hairline))
+                                .border_color(c(t.border.default))
+                                .bg(c(t.bg.raised))
+                                .child(INSTALL_HOOKS),
+                        )
+                        .child(div().flex().flex_row().items_center().gap(px(t.space.s2)).child(again).child(copy))
+                }
+                Empty::PanelUnavailable(why) => column.child(title("El panel no puede ver las sesiones")).child(sentence(why)),
                 Empty::TreeEmpty | Empty::TreeUnreadable(_) => column,
             };
             div().size_full().flex().items_center().justify_center().child(body).into_any_element()

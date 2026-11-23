@@ -40,8 +40,8 @@
 //! | `Working` sin `pending` | `waiting` | -> `WaitingPermission` sin `pending` (no hay datos; el siguiente `PreToolUse`/`PostToolUse`/`Stop` lo resuelve) |
 //! | cualquiera | `busy` | = |
 //!
-//! Con `WaitingPermission`/`Working` sin eventos la reconciliación se pide cada [`RECONCILE_FAST_MS`] (10 s) en vez de
-//! cada 30 s, para que un atasco dure segundos.
+//! Política de sondeo «por eventos» (S51): ver [`SessionBook::reconcile_due`]. Con el Panel visible y una sesión `Working`/`WaitingPermission`
+//! la reconciliación se pide cada 30 s; con el Panel oculto y en reposo, nunca.
 use crate::claude::{AgentSession, AgentState, Kind, NotificationKind, Parsed};
 use crate::model::to_wsl;
 use serde_json::Value;
@@ -53,7 +53,7 @@ pub const PURGE_ENDED_MS: u64 = 10 * 60_000;
 pub const RECONCILE_EVERY_MS: u64 = 30_000;
 /// Cadencia de la reconciliación mientras haya una sesión con hooks en `WaitingPermission` o `Working` (las únicas que
 /// pueden quedar atascadas si Claude no emite hook al cerrar el diálogo/interrumpir).
-pub const RECONCILE_FAST_MS: u64 = 10_000;
+pub const RECONCILE_FAST_MS: u64 = 30_000;
 /// Margen desde el último evento antes de dar por atascada una sesión que el listado declara `idle`.
 pub const STUCK_GRACE_MS: u64 = 10_000;
 /// Una sesión ausente del listado y sin eventos durante este tiempo pasa a `Ended`.
@@ -85,6 +85,46 @@ impl SessionState {
             SessionState::Done => 1,
             SessionState::Ended => 0,
         }
+    }
+}
+
+impl SessionState {
+    /// Glifo estático de 12 px (UX §5, maqueta `Panel`): el color nunca va solo (glifo + texto + color).
+    pub fn glyph(self) -> &'static str {
+        match self {
+            SessionState::Working => "◐",
+            SessionState::WaitingPermission => "◆",
+            SessionState::WaitingInput => "○",
+            SessionState::Done => "✓",
+            SessionState::Error => "✕",
+            SessionState::Ended => "–",
+            SessionState::Unknown => "?",
+        }
+    }
+    /// Etiqueta de una sesión (singular, capitalizada) de la fila de la tarjeta.
+    pub fn label(self) -> &'static str {
+        match self {
+            SessionState::Working => "Trabajando",
+            SessionState::WaitingPermission => "Permiso",
+            SessionState::WaitingInput => "Espera",
+            SessionState::Done => "Terminado",
+            SessionState::Error => "Error",
+            SessionState::Ended => "Cerrada",
+            SessionState::Unknown => "Desconocido",
+        }
+    }
+    /// Texto del contador de la cabecera del panel y de la barra de estado: «1 esperando permiso», «2 trabajando»…
+    pub fn count_label(self, n: usize) -> String {
+        let s = match self {
+            SessionState::Working => "trabajando".to_string(),
+            SessionState::WaitingPermission => "esperando permiso".to_string(),
+            SessionState::WaitingInput => "en espera".to_string(),
+            SessionState::Done => if n == 1 { "terminada" } else { "terminadas" }.to_string(),
+            SessionState::Error => if n == 1 { "error" } else { "errores" }.to_string(),
+            SessionState::Ended => if n == 1 { "cerrada" } else { "cerradas" }.to_string(),
+            SessionState::Unknown => if n == 1 { "desconocida" } else { "desconocidas" }.to_string(),
+        };
+        format!("{n} {s}")
     }
 }
 
@@ -140,6 +180,9 @@ pub struct Session {
     pub detail: Option<String>,
     last_seq: u64,
     pending_key: Option<String>,
+    /// El estado actual (`WaitingInput`) lo fijó el listado de agentes (`waitingFor`), no un hook: solo el listado puede
+    /// sacarlo de ahí cuando el usuario lo resuelve en el TUI sin que Claude emita hook (Esc en `AskUserQuestion`).
+    from_listing: bool,
 }
 
 /// Raíz de un proyecto (pestaña) a efectos de mapeo; `path` puede ser `/mnt/c/x`, `C:\x` o `\\wsl.localhost\..`.
@@ -220,6 +263,8 @@ pub struct SessionBook {
     gap: bool,
     want_reconcile: bool,
     last_reconcile_ms: Option<u64>,
+    /// La pestaña «Panel» está visible (S51): solo entonces hay sondeo periódico.
+    panel_visible: bool,
     rev: u64,
     emitted: Option<(Vec<ProjectView>, Vec<SessionView>)>,
     dropped: u64,
@@ -303,6 +348,7 @@ impl Session {
             detail: None,
             last_seq: 0,
             pending_key: None,
+            from_listing: false,
         }
     }
     fn enter(&mut self, st: SessionState, now: u64) {
@@ -428,6 +474,7 @@ impl SessionBook {
         s.last_event = p.raw.get("hook_event_name").and_then(Value::as_str).map_or_else(|| format!("{:?}", p.kind), str::to_string);
         s.last_event_ms = now;
         s.source = Source::Hooks;
+        let prev_state = s.state;
         if let Some(m) = &p.input.model {
             s.model = Some(m.clone());
         }
@@ -502,6 +549,9 @@ impl SessionBook {
             }
             Kind::Unknown(_) => {}
         }
+        if s.state != prev_state {
+            s.from_listing = false; // D1 (QA 29): un hook que no cambia el estado (p. ej. `permission_prompt` tardío) no lo toca
+        }
         self.sessions.insert(id, s);
         true
     }
@@ -516,16 +566,38 @@ impl SessionBook {
         }
     }
 
-    /// ¿Toca pedir `claude agents --json`? Al conectar, tras un hueco de eventos, cada 10 s mientras haya una sesión con
-    /// hooks en `WaitingPermission`/`Working` (puede atascarse) y cada 30 s si solo hay otras sesiones no terminadas.
+    /// Política de sondeo «por eventos» (S51, decidida por el usuario). Las sesiones se descubren y actualizan con los hooks (un hook
+    /// de una sesión desconocida la crea). `claude agents --json` solo se pide:
+    /// - al conectar o reconectar el helper ([`on_connect`](Self::on_connect));
+    /// - al mostrar la pestaña «Panel» ([`set_panel_visible`](Self::set_panel_visible)) o al pulsar «Actualizar» ([`request_refresh`](Self::request_refresh));
+    /// - cada [`RECONCILE_EVERY_MS`] (30 s) y SOLO mientras el Panel esté visible Y haya una sesión activa (`Working`/`WaitingPermission`).
+    /// Con el Panel oculto y en reposo: cero consultas y cero plazos.
     pub fn reconcile_due(&self, now: u64) -> bool {
-        if self.want_reconcile || self.gap {
-            return true;
+        self.next_due(now).is_some_and(|d| d <= now)
+    }
+
+    /// Fija si la pestaña «Panel» está visible; al pasar a visible pide una reconciliación (abrir/enfocar el Panel).
+    pub fn set_panel_visible(&mut self, visible: bool) {
+        if visible && !self.panel_visible {
+            self.want_reconcile = true;
         }
-        let live = self.sessions.values().any(|s| s.state != SessionState::Ended);
-        let can_stick = self.sessions.values().any(|s| s.source == Source::Hooks && matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
-        let every = if can_stick { RECONCILE_FAST_MS } else { RECONCILE_EVERY_MS };
-        live && self.last_reconcile_ms.is_none_or(|t| now.saturating_sub(t) >= every)
+        self.panel_visible = visible;
+    }
+
+    /// Botón «Actualizar»: pide una reconciliación inmediata.
+    pub fn request_refresh(&mut self) {
+        self.want_reconcile = true;
+    }
+
+    /// Próximo instante (ms de época) en que hay que consultar el listado, o `None` si no hay nada que esperar: es lo que permite
+    /// al driver dormir SIN temporizador periódico. Ver [`reconcile_due`](Self::reconcile_due) para la política. Las sesiones `Ended`
+    /// se purgan con [`tick`](Self::tick) en el siguiente mensaje, sin plazo propio.
+    pub fn next_due(&self, now: u64) -> Option<u64> {
+        if self.want_reconcile {
+            return Some(now);
+        }
+        let active = self.sessions.values().any(|s| matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
+        (self.panel_visible && active).then(|| self.last_reconcile_ms.map_or(now, |t| t + RECONCILE_EVERY_MS))
     }
 
     /// Aplica el resultado de la reconciliación. `Err` (comando ausente/fallido) se omite: solo se anota el intento
@@ -540,8 +612,10 @@ impl SessionBook {
         for a in list {
             let Some(id) = a.session_id.as_deref().map(str::trim).filter(|i| !i.is_empty()) else { continue };
             seen.insert(id.to_string());
+            let input = a.waits_for_input();
             let declared = match a.state {
                 AgentState::Working => SessionState::Working,
+                AgentState::Blocked if input => SessionState::WaitingInput,
                 AgentState::Blocked => SessionState::WaitingPermission,
                 AgentState::Idle | AgentState::Done => SessionState::Done,
                 AgentState::Other(_) | AgentState::Unknown => SessionState::Unknown,
@@ -555,18 +629,36 @@ impl SessionBook {
                     s.started_at_ms = a.started_at_ms.or(s.started_at_ms);
                     if s.state == SessionState::Ended && s.end_cause == Some(EndCause::Reconcile) {
                         s.enter(declared, now); // reapareció: no estaba muerta
-                    } else if s.state == SessionState::Unknown && s.source == Source::Reconciled {
-                        s.enter(declared, now);
+                    } else if s.source == Source::Reconciled && s.state != SessionState::Ended {
+                        // Sin hooks (no instalados, o sesión abierta antes que la app) el listado es la única fuente: la sigue.
+                        if declared != SessionState::Unknown {
+                            s.enter(declared, now);
+                        }
                     } else if s.source == Source::Hooks {
-                        let stuck = matches!(s.state, SessionState::Working | SessionState::WaitingPermission);
+                        let stuck = matches!(s.state, SessionState::Working | SessionState::WaitingPermission) || (s.state == SessionState::WaitingInput && s.from_listing);
                         let quiet = now.saturating_sub(s.last_event_ms) >= STUCK_GRACE_MS;
                         if stuck && quiet && matches!(a.state, AgentState::Idle | AgentState::Done) {
                             // Denegar/Esc en el diálogo o Ctrl-C no emiten hook: el listado dice reposo, así que terminó.
                             s.enter(SessionState::Done, now);
                             s.clear_pending();
+                            s.from_listing = false;
                             s.detail = Some("reconciliado".into());
+                        } else if a.state == AgentState::Blocked && input {
+                            // O2 (QA 28): `waitingFor: "input needed"` (p. ej. `AskUserQuestion`) es una pregunta, no un permiso,
+                            // aunque Claude emita también un `PermissionRequest`.
+                            if matches!(s.state, SessionState::Working | SessionState::WaitingPermission) {
+                                s.enter(SessionState::WaitingInput, now);
+                                s.clear_pending();
+                                s.from_listing = true;
+                            }
                         } else if s.state == SessionState::Working && s.pending.is_none() && a.state == AgentState::Blocked {
                             s.enter(SessionState::WaitingPermission, now); // diálogo abierto del que no llegó hook (sin datos)
+                        } else if a.state == AgentState::Working && quiet && (s.state == SessionState::WaitingPermission || (s.state == SessionState::WaitingInput && s.from_listing)) {
+                            // O1 (QA 28): permiso aceptado en el TUI con una herramienta larga: ya no hay diálogo (el listado pasó de
+                            // `waiting` a `busy`) pero el siguiente hook (`PostToolUse`) tardará lo que dure la herramienta.
+                            s.enter(SessionState::Working, now);
+                            s.clear_pending();
+                            s.from_listing = false;
                         }
                     }
                 }
@@ -681,6 +773,7 @@ mod tests {
     fn book() -> SessionBook {
         let mut b = SessionBook::new();
         b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }]);
+        b.panel_visible = true; // los escenarios de sondeo suponen el Panel visible; la política oculto/visible se prueba aparte
         b
     }
     fn st(b: &SessionBook, sid: &str) -> St {
@@ -1066,19 +1159,14 @@ mod tests {
         assert!(b.reconcile_due(T0), "al conectar");
         b.apply_agents(&Ok(vec![]), T0);
         assert!(!b.reconcile_due(T0 + 1000));
-        b.apply_hook(&ev(1, "Stop", "s"), T0 + 1000);
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 1000);
         assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS - 1));
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con sesiones vivas en reposo");
+        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con el Panel visible y una sesión trabajando");
         b.apply_agents(&Err("x".into()), T0 + RECONCILE_EVERY_MS);
         assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 1), "un fallo no provoca insistencia inmediata");
-        // hueco de eventos (seq 1 -> 5)
+        // un hueco de eventos ya no provoca consulta (S51: por eventos)
         b.apply_hook(&ev(5, "Stop", "s"), T0 + RECONCILE_EVERY_MS + 2);
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS + 3));
-        b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Idle)]), T0 + RECONCILE_EVERY_MS + 4);
-        assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 5));
-        // sin sesiones vivas (todas Ended) tampoco se sondea
-        b.apply_hook(&ev(6, "SessionEnd", "s"), T0 + 70_000);
-        assert!(!b.reconcile_due(T0 + 10_000_000));
+        assert!(!b.reconcile_due(T0 + 10 * RECONCILE_EVERY_MS), "en reposo (Done) no hay sondeo");
     }
 
     #[test]
@@ -1232,12 +1320,91 @@ mod tests {
         // un hook posterior lo revive (el listado nunca es la última palabra frente a un evento nuevo)
         b.apply_hook(&ev(2, "PreToolUse.bash", "s"), T0 + STUCK_GRACE_MS + 1);
         assert_eq!(st(&b, "s"), St::Working);
-        // `busy`/`waiting` con permiso vivo: no limpian nada
+        // `waiting` con permiso vivo no limpia nada; `busy` < 10 s tras el evento tampoco (carrera con el siguiente hook)
         b.apply_hook(&ev(3, "PermissionRequest.bash", "s"), T0 + 20_000);
         b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 60_000);
-        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 61_000);
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 20_000 + STUCK_GRACE_MS - 1);
         let s = b.get("s").unwrap();
         assert_eq!((s.state, s.pending.is_some()), (St::WaitingPermission, true));
+    }
+
+    /// O1 (QA 28): permiso aceptado en el TUI con una herramienta larga: el listado pasa de `waiting` a `busy` y, pasado el
+    /// margen, el modelo vuelve a `Working` y limpia el pendiente sin esperar al `PostToolUse`.
+    #[test]
+    fn o1_permiso_aceptado_en_el_tui_con_herramienta_larga_vuelve_a_working() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "UserPromptSubmit", "s")]);
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1_000);
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+        b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 3_000);
+        assert_eq!(st(&b, "s"), St::WaitingPermission, "mientras el listado diga `waiting`, permiso");
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 1_000 + STUCK_GRACE_MS);
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.pending.is_none(), s.since_ms), (St::Working, true, T0 + 1_000 + STUCK_GRACE_MS));
+        // el PostToolUse tardío no rompe nada y el Stop cierra
+        b.apply_hook(&post_same_call(3, "s"), T0 + 40_000);
+        b.apply_hook(&ev(4, "Stop", "s"), T0 + 41_000);
+        assert_eq!(st(&b, "s"), St::Done);
+    }
+
+    /// O2 (QA 28): `waitingFor: "input needed"` es una pregunta (WaitingInput), no un permiso; con Esc el listado vuelve a
+    /// `idle` y la sesión sale de ahí sin hooks.
+    #[test]
+    fn o2_input_needed_del_listado_es_espera_no_permiso() {
+        let ask = |state, wf: &str| {
+            let mut a = agent("s", "/home/a/p", state);
+            a.extra.insert("waitingFor".into(), wf.into());
+            Ok(vec![a])
+        };
+        let mut b = book();
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 500); // AskUserQuestion también emite PermissionRequest
+        b.apply_agents(&ask(AgentState::Blocked, "input needed"), T0 + 2_000);
+        let s = b.get("s").unwrap();
+        assert_eq!((s.state, s.pending.is_none()), (St::WaitingInput, true));
+        assert_eq!(b.snapshot().count(St::WaitingPermission), 0);
+        assert_eq!(b.snapshot().count(St::WaitingInput), 1);
+        // «permission prompt» sigue siendo un permiso
+        let mut b2 = book();
+        b2.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
+        b2.apply_agents(&ask(AgentState::Blocked, "permission prompt"), T0 + 2_000);
+        assert_eq!(st(&b2, "s"), St::WaitingPermission);
+        // Esc: el listado dice `idle` (sin hooks) -> Done pasado el margen
+        b.apply_agents(&ask(AgentState::Idle, ""), T0 + 2_000 + STUCK_GRACE_MS);
+        assert_eq!(st(&b, "s"), St::Done);
+        // sesión solo del listado: `waiting`+input -> WaitingInput; un diálogo cualquiera (`dialog open`, visto en 2.1.330) tampoco es permiso
+        let mut b3 = book();
+        b3.apply_agents(&ask(AgentState::Blocked, "input needed"), T0);
+        assert_eq!(st(&b3, "s"), St::WaitingInput);
+        let mut b4 = book();
+        b4.apply_agents(&ask(AgentState::Blocked, "dialog open"), T0);
+        assert_eq!(st(&b4, "s"), St::WaitingInput);
+        // sin `waitingFor` (formato antiguo) sigue siendo permiso
+        let mut b5 = book();
+        b5.apply_agents(&Ok(one("s", AgentState::Blocked)), T0);
+        assert_eq!(st(&b5, "s"), St::WaitingPermission);
+    }
+
+    /// Sin hooks (listado como única fuente) el estado SIGUE al listado, no solo al crearse.
+    #[test]
+    fn sesion_solo_del_listado_sigue_los_cambios_del_listado() {
+        let mut b = book();
+        b.apply_agents(&Ok(one("s", AgentState::Working)), T0);
+        assert_eq!(st(&b, "s"), St::Working);
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 30_000);
+        assert_eq!(st(&b, "s"), St::Done);
+        b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 60_000);
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+    }
+
+    #[test]
+    fn live_count_excluye_ended_y_la_purga_no_tiene_plazo() {
+        let mut b = book();
+        run(&mut b, &[ev(1, "SessionStart", "s"), ev(2, "UserPromptSubmit", "s")]);
+        b.apply_hook(&ev(4, "SessionEnd", "s"), T0 + 7);
+        assert_eq!(b.snapshot().live_count(), 0, "Ended no cuenta");
+        assert_eq!(b.next_due(T0 + 7), None, "la purga no programa plazos: se hace con tick en el siguiente mensaje");
+        assert!(b.tick(T0 + 7 + PURGE_ENDED_MS) && b.is_empty());
     }
 
     #[test]
@@ -1264,17 +1431,72 @@ mod tests {
     }
 
     #[test]
-    fn la_reconciliacion_va_a_10_s_con_permiso_o_trabajo_y_a_30_s_sin_ellos() {
+    fn politica_s51_plazos_con_panel_visible_u_oculto_y_con_o_sin_sesiones_activas() {
+        let every = RECONCILE_EVERY_MS;
+        let mut b = book();
+        b.apply_agents(&Ok(vec![]), T0); // consulta de conexión ya hecha
+        // visible + sin sesiones: nada
+        assert_eq!(b.next_due(T0 + 1), None);
+        // visible + sesión trabajando: 30 s después de la última consulta
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 2);
+        assert_eq!(b.next_due(T0 + 2), Some(T0 + every));
+        assert!(!b.reconcile_due(T0 + every - 1) && b.reconcile_due(T0 + every));
+        // visible + permiso: igual
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 3);
+        assert_eq!(b.next_due(T0 + 3), Some(T0 + every));
+        // visible + solo sesiones en reposo (Done/WaitingInput/Error): nada
+        b.apply_hook(&ev(3, "Stop", "s"), T0 + 4);
+        assert_eq!(b.next_due(T0 + 4), None);
+        // Panel oculto con una sesión trabajando: cero plazos
+        b.apply_hook(&ev(4, "UserPromptSubmit", "s"), T0 + 5);
+        b.set_panel_visible(false);
+        assert_eq!(b.next_due(T0 + 6), None);
+        assert!(!b.reconcile_due(T0 + 100 * every));
+        // mostrar el Panel pide una consulta inmediata (y solo al pasar de oculto a visible)
+        b.set_panel_visible(true);
+        assert_eq!(b.next_due(T0 + 7), Some(T0 + 7));
+        b.apply_agents(&Ok(vec![]), T0 + 7);
+        b.set_panel_visible(true);
+        assert!(!b.reconcile_due(T0 + 8), "enfocar un Panel ya visible no repite la consulta");
+        // «Actualizar»
+        b.request_refresh();
+        assert!(b.reconcile_due(T0 + 9));
+        // al reconectar el helper, aunque el Panel esté oculto
+        b.apply_agents(&Ok(vec![]), T0 + 9);
+        b.set_panel_visible(false);
+        assert!(!b.reconcile_due(T0 + 10));
+        b.on_connect();
+        assert!(b.reconcile_due(T0 + 10));
+    }
+
+    /// D2 (QA 29, S51): una sesión nacida DESPUÉS de conectar aparece por su hook, sin consulta al listado.
+    #[test]
+    fn una_sesion_nacida_tras_conectar_aparece_por_su_hook() {
+        let mut b = book();
+        b.on_connect();
+        b.apply_agents(&Ok(vec![]), T0);
+        assert_eq!(b.snapshot().live_count(), 0);
+        b.apply_hook(&ev(1, "SessionStart", "nueva"), T0 + 60_000);
+        assert_eq!(b.snapshot().live_count(), 1);
+        // cualquier hook de una sesión desconocida la crea
+        b.apply_hook(&ev_cwd(2, "PostToolUse.write", "otra", "/home/a/p"), T0 + 61_000);
+        b.apply_hook(&ev(3, "Stop", "tercera"), T0 + 62_000);
+        assert_eq!(b.snapshot().live_count(), 3);
+    }
+
+    /// D1 (QA 29): la `permission_prompt` tardía no borra el origen «listado» de `WaitingInput`.
+    #[test]
+    fn d1_notificacion_que_no_cambia_el_estado_no_borra_from_listing() {
         let mut b = book();
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
-        b.apply_agents(&Ok(one("s", AgentState::Working)), T0);
-        assert!(!b.reconcile_due(T0 + FAST - 1));
-        assert!(b.reconcile_due(T0 + FAST), "Working: cada 10 s");
-        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1);
-        assert!(b.reconcile_due(T0 + FAST), "WaitingPermission: cada 10 s");
-        b.apply_hook(&ev(3, "Stop", "s"), T0 + 2);
-        assert!(!b.reconcile_due(T0 + FAST), "Done: vuelve a 30 s");
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS));
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1_800);
+        let mut a = agent("s", "/home/a/p", AgentState::Blocked);
+        a.extra.insert("waitingFor".into(), "input needed".into());
+        b.apply_agents(&Ok(vec![a]), T0 + 3_200);
+        b.apply_hook(&ev(3, "Notification", "s"), T0 + 7_000);
+        assert_eq!(st(&b, "s"), St::WaitingInput);
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 60_000);
+        assert_eq!(st(&b, "s"), St::Done);
     }
 
     #[test]

@@ -14,17 +14,22 @@
 use crate::code_view::{CodeEvent, CodeView, Next};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
 use crate::palette::{PaletteEvent, PaletteView};
+use crate::panel_view::{self, Badge, CardData, PanelData};
 use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
 use crate::theme::{self as th, ActiveTheme};
 use crate::tree_view::{TreeEvent, TreeView};
 use agm_core::claude::GitState;
 use agm_core::layout::{Axis, Dir, PaneKind};
+use agm_core::monitor::Event;
+use agm_core::panel::{ProjectRoot, SessionState, Snapshot};
+use agm_core::panel_driver::{DriverConfig, HooksState, Link, PanelDriver, PanelStatus};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::tree::{HelperPool, Root};
 use agm_core::sessions::{self, Killer, KillTracker, PaneProc};
 use agm_core::state::WindowState;
 use std::collections::HashMap;
+use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::sync::Arc;
@@ -34,6 +39,12 @@ pub struct TreeConfig {
     pub pool: Arc<HelperPool>,
     /// Raíz del árbol de una pestaña (`None` = sin carpeta, sin árbol).
     pub root_for: Arc<dyn Fn(&Tab) -> Option<Root>>,
+}
+
+/// Panel global (story 29): el helper compartido y la distro cuyos hooks y agentes alimentan el modelo de sesiones.
+pub struct PanelConfig {
+    pub pool: Arc<HelperPool>,
+    pub distro: String,
 }
 
 /// Lo que aporta la app (el crate de UI no conoce wsl/tmux ni el disco).
@@ -65,6 +76,8 @@ pub struct WorkspaceConfig {
     /// Corre en un hilo de fondo (S47).
     /// El último argumento es la marca única del nuevo lanzamiento (QA 24 D8).
     pub respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync>,
+    /// Panel global (story 29); `None` = sin driver (pruebas).
+    pub panel: Option<PanelConfig>,
 }
 
 pub struct WorkspaceView {
@@ -112,6 +125,21 @@ pub struct WorkspaceView {
     scale: f32,
     /// Separador que se está arrastrando (ruta en el árbol): se pinta en acento hasta soltar (QA 23 D4).
     sep_drag: Option<Vec<bool>>,
+    /// La pestaña fija «Panel» (S43) es la activa: el cuerpo es el panel global y no un proyecto.
+    panel_active: bool,
+    /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
+    panel_driver: Option<PanelDriver>,
+    panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
+    snapshot: Option<Snapshot>,
+    panel_status: PanelStatus,
+    /// Fila del panel seleccionada con el teclado (índice en `panel_view::targets`).
+    panel_sel: Option<usize>,
+    /// Rama y fase `agf` de los proyectos SIN árbol creado (D4, QA 29): lectura puntual al arrancar y al mostrar el Panel, sin
+    /// vigilantes ni temporizadores; los proyectos con árbol usan lo vivo de su vigilante.
+    proj_info: HashMap<String, (Option<String>, Option<agm_core::agf::AgfState>)>,
+    info_tx: std::sync::mpsc::Sender<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
+    info_rx: std::sync::mpsc::Receiver<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
+    panel_notify: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
@@ -208,7 +236,8 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None }
+        let (info_tx, info_rx) = std::sync::mpsc::channel();
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -257,7 +286,171 @@ impl WorkspaceView {
         }
         self.ensure_started(cx);
         self.ensure_tree(cx);
+        self.start_panel(cx);
         cx.notify();
+    }
+
+    /// Arranca el driver del panel global (tras el primer frame: NFR-1). El hilo del driver avisa por un canal futuro y la
+    /// vista solo se repinta cuando cambia el estado de las sesiones (sin temporizadores, NFR-6).
+    fn start_panel(&mut self, cx: &mut Context<Self>) {
+        let Some(pc) = &self.cfg.panel else { return };
+        if self.panel_driver.is_some() {
+            return;
+        }
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = tx.unbounded_send(());
+        });
+        let (ev_tx, ev_rx) = std::sync::mpsc::channel::<Event>();
+        self.panel_notify = Some(notify.clone());
+        let driver = PanelDriver::spawn(DriverConfig::real(pc.pool.clone(), &pc.distro), ev_tx, notify);
+        self.panel_driver = Some(driver);
+        self.panel_rx = Some(ev_rx);
+        self.sync_projects();
+        self.refresh_project_info();
+        cx.spawn(async move |this, cx| {
+            while rx.next().await.is_some() {
+                if this.update(cx, |v, cx| v.drain_panel(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Recoge lo que emitió el driver (`Event::Sessions` y `Event::Panel`).
+    fn drain_panel(&mut self, cx: &mut Context<Self>) {
+        let mut any = false;
+        for (k, branch, agf) in self.info_rx.try_iter().collect::<Vec<_>>() {
+            self.proj_info.insert(k, (branch, agf));
+            any = true;
+        }
+        let Some(rx) = &self.panel_rx else {
+            if any {
+                cx.notify();
+            }
+            return;
+        };
+        for ev in rx.try_iter().collect::<Vec<_>>() {
+            match ev {
+                Event::Sessions(s) => {
+                    (self.cfg.log)(format!("panel: rev {} · {} sesiones vivas · {} esperando permiso", s.rev, s.live_count(), s.count(SessionState::WaitingPermission)));
+                    self.snapshot = Some(s);
+                    any = true;
+                }
+                Event::Panel(st) => {
+                    (self.cfg.log)(format!("panel: enlace {:?} · hooks {:?}", st.link, st.hooks));
+                    self.panel_status = st;
+                    any = true;
+                }
+                _ => {}
+            }
+        }
+        if any {
+            cx.notify();
+        }
+    }
+
+    /// Lectura PUNTUAL de rama y fase `agf` de los proyectos sin árbol (D4, QA 29): un hilo por proyecto, una sola vez (al arrancar y
+    /// al mostrar el Panel). Sin vigilantes, sin watches y sin temporizadores.
+    fn refresh_project_info(&self) {
+        let (Some(tc), Some(notify)) = (&self.cfg.tree, &self.panel_notify) else { return };
+        for t in self.ws.tabs.iter().filter(|t| !self.trees.contains_key(&t.session)) {
+            let Some(root) = (tc.root_for)(t) else { continue };
+            let (pool, tx, notify, key) = (tc.pool.clone(), self.info_tx.clone(), notify.clone(), t.session.clone());
+            std::thread::spawn(move || {
+                let git = match &root {
+                    Root::Wsl { distro, path } => agm_core::monitor::git_state(pool.git_status(distro, path)),
+                    Root::Local { path } => agm_core::monitor::local_git_state(path),
+                };
+                let branch = match git {
+                    GitState::Repo(i) => Some(i.branch),
+                    _ => None,
+                };
+                let agf = agm_core::agf::read(&root, &pool);
+                if tx.send((key, branch, agf)).is_ok() {
+                    notify();
+                }
+            });
+        }
+    }
+
+    /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
+    fn set_panel_active(&mut self, on: bool) {
+        if self.panel_active == on {
+            return;
+        }
+        self.panel_active = on;
+        if let Some(d) = &self.panel_driver {
+            d.set_panel_visible(on);
+        }
+        if on {
+            self.refresh_project_info();
+        }
+    }
+
+    /// Las pestañas abiertas son las raíces de proyecto del modelo (mapeo de sesiones por `cwd`).
+    fn sync_projects(&self) {
+        if let Some(d) = &self.panel_driver {
+            d.set_projects(self.ws.tabs.iter().map(|t| ProjectRoot { id: t.session.clone(), path: if t.cwd.is_empty() { t.origin.clone() } else { t.cwd.clone() } }).collect());
+        }
+    }
+
+    /// `Command::Focus{project, session}` (clic en una tarjeta o fila del panel): activa la pestaña del proyecto y enfoca su
+    /// panel `claude`. La sesión de Claude no se puede casar con un panel concreto (el listado no trae el panel), así que se
+    /// enfoca el primer panel `claude` del proyecto.
+    pub(crate) fn focus_session(&mut self, project: &str, _session: Option<&str>, cx: &mut Context<Self>) {
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
+        self.set_panel_active(false);
+        self.ws.activate(i);
+        if let Some(tp) = self.views.get_mut(i) {
+            let mut ids = tp.layout.panes();
+            ids.sort_unstable();
+            if let Some(id) = ids.into_iter().find(|id| tp.panes.get(id).is_some_and(|p| p.kind == PaneKind::Claude)) {
+                tp.layout.set_focus(id);
+            }
+        }
+        self.changed(cx);
+    }
+
+    /// Estado de sesión que lleva la cabecera de los paneles `claude` de la pestaña `i`: solo si la pestaña tiene UN panel
+    /// `claude` (con varios no se puede saber qué sesión es de cuál: el listado no trae el panel). Es el estado más urgente de
+    /// las sesiones vivas del proyecto.
+    fn pane_state(&self, i: usize) -> Option<(SessionState, u64)> {
+        let (tab, tp) = (self.ws.tabs.get(i)?, self.views.get(i)?);
+        if tp.panes.values().filter(|p| p.kind == PaneKind::Claude).count() != 1 {
+            return None;
+        }
+        let p = self.snapshot.as_ref()?.projects.iter().find(|p| p.id == tab.session)?;
+        p.state.zip(p.since_ms)
+    }
+
+    /// Datos del panel: una tarjeta por pestaña (con rama y fase de `agf` si su árbol ya existe) y las sesiones externas.
+    fn panel_data(&self, cx: &App) -> PanelData {
+        let mut cards: Vec<CardData> = self
+            .ws
+            .tabs
+            .iter()
+            .map(|t| {
+                let tree = self.trees.get(&t.session).map(|v| v.read(cx));
+                let known = self.proj_info.get(&t.session);
+                let branch = match tree {
+                    Some(v) => match v.git() {
+                        Some(GitState::Repo(i)) => Some(i.branch.clone()),
+                        _ => None,
+                    },
+                    None => known.and_then(|k| k.0.clone()),
+                };
+                let badge = match (tree, known) {
+                    (Some(v), _) => v.agf().map_or(Badge::None, |a| Badge::Label(a.label())),
+                    (None, Some(k)) => k.1.as_ref().map_or(Badge::None, |a| Badge::Label(a.label())),
+                    (None, None) => Badge::Unknown,
+                };
+                CardData { project: t.session.clone(), name: title(t), path: t.origin_or_cwd().to_string(), branch, badge, view: self.snapshot.as_ref().and_then(|s| s.projects.iter().find(|p| p.id == t.session).cloned()) }
+            })
+            .collect();
+        panel_view::order_cards(&mut cards);
+        PanelData { cards, external: self.snapshot.as_ref().map(|s| s.external.clone()).unwrap_or_default(), status: self.panel_status.clone(), selected: self.panel_sel }
     }
 
     fn ensure_started(&mut self, cx: &mut Context<Self>) {
@@ -536,6 +729,7 @@ impl WorkspaceView {
         }
         self.save_now();
         self.ensure_started(cx);
+        self.sync_projects();
         self.focus_pending = true;
         cx.notify();
     }
@@ -547,6 +741,7 @@ impl WorkspaceView {
             cx.notify();
             return;
         }
+        self.set_panel_active(false);
         let live = (self.cfg.live)();
         // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
         let extra = self.used_sessions();
@@ -759,9 +954,54 @@ impl WorkspaceView {
 
     fn activate(&mut self, i: usize, cx: &mut Context<Self>) {
         if i < self.views.len() {
+            self.set_panel_active(false);
             self.ws.activate(i);
             self.changed(cx);
         }
+    }
+
+    /// Muestra la pestaña fija «Panel» (S43).
+    fn show_panel(&mut self, cx: &mut Context<Self>) {
+        self.set_panel_active(true);
+        self.panel_sel = None;
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Ctrl+PgUp/PgDn y Ctrl+(Shift+)Tab: la pestaña «Panel» es la primera de la rueda.
+    fn cycle_tab(&mut self, back: bool, cx: &mut Context<Self>) {
+        let n = self.ws.tabs.len();
+        let pos = if self.panel_active { 0 } else { self.ws.active + 1 }; // 0 = Panel
+        let next = if back { (pos + n) % (n + 1) } else { (pos + 1) % (n + 1) };
+        if next == 0 {
+            self.show_panel(cx);
+        } else {
+            self.activate(next - 1, cx);
+        }
+    }
+
+    /// Teclado del panel: Arriba/Abajo mueven la selección, Intro va a la sesión seleccionada.
+    fn panel_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let d = self.panel_data(cx);
+        let t = panel_view::targets(&d.cards);
+        if t.is_empty() {
+            return false;
+        }
+        match key {
+            "down" => self.panel_sel = Some(self.panel_sel.map_or(0, |i| (i + 1).min(t.len() - 1))),
+            "up" => self.panel_sel = Some(self.panel_sel.map_or(t.len() - 1, |i| i.saturating_sub(1))),
+            "enter" => match self.panel_sel.and_then(|i| t.get(i)) {
+                Some((p, s)) => {
+                    let (p, s) = (p.clone(), s.clone());
+                    self.focus_session(&p, s.as_deref(), cx);
+                    return true;
+                }
+                None => return false,
+            },
+            _ => return false,
+        }
+        cx.notify();
+        true
     }
 
     // ------------------------------------------------------------ paneles (story 09)
@@ -906,6 +1146,17 @@ impl WorkspaceView {
         (self.cfg.log)(format!("script: {step}"));
         match op {
             "activate" => self.activate(idx(arg), cx),
+            // Story 29: `panel` muestra la pestaña fija «Panel»; `panelkey:<tecla>` entrega una tecla al panel (`down`, `up`,
+            // `enter`); `focus_session:<n>` = clic en el proyecto `n` (Command::Focus).
+            "panel" => self.show_panel(cx),
+            "panelkey" => {
+                self.panel_key(arg, cx);
+            }
+            "focus_session" => {
+                if let Some(t) = self.ws.tabs.get(idx(arg)).map(|t| t.session.clone()) {
+                    self.focus_session(&t, None, cx)
+                }
+            }
             "move" => {
                 let (f, t) = arg.split_once(':').unwrap_or(("", ""));
                 self.move_tab(idx(f), idx(t), cx)
@@ -1066,6 +1317,18 @@ impl WorkspaceView {
         }
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        // Pestaña «Panel» activa: Arriba/Abajo/Intro navegan por las sesiones; con Ctrl solo se admiten abrir carpeta y cambiar
+        // de pestaña (los atajos de panel/árbol/cierre actúan sobre un proyecto que no se está viendo).
+        if self.panel_active {
+            if !m.control && !m.alt && !m.platform && self.panel_key(ks.key.as_str(), cx) {
+                cx.stop_propagation();
+                return;
+            }
+            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
         // Alt+Shift+flechas: foco entre paneles (sin Ctrl: AltGr llega como Ctrl+Alt y no debe interceptarse).
         if m.alt && m.shift && !m.control && !m.platform {
             let d = match ks.key.as_str() {
@@ -1141,12 +1404,12 @@ impl WorkspaceView {
                 self.move_tab(a, (a + 1) % n, cx);
                 true
             }
-            ("pageup", false) | ("tab", true) if n > 1 => {
-                self.activate(if a == 0 { n - 1 } else { a - 1 }, cx);
+            ("pageup", false) | ("tab", true) if n >= 1 => {
+                self.cycle_tab(true, cx);
                 true
             }
-            ("pagedown", false) | ("tab", false) if n > 1 => {
-                self.activate((a + 1) % n, cx);
+            ("pagedown", false) | ("tab", false) if n >= 1 => {
+                self.cycle_tab(false, cx);
                 true
             }
             _ => false,
@@ -1182,7 +1445,7 @@ impl Render for WorkspaceView {
                     Restore::Terminal => {}
                 }
             }
-            match self.views.get(self.ws.active).filter(|_| !done) {
+            match self.views.get(self.ws.active).filter(|_| !done && !self.panel_active) {
                 Some(tp) => {
                 if let Some(p) = tp.focused() {
                     p.view.read(cx).focus_handle().focus(window, cx)
@@ -1214,10 +1477,49 @@ impl Render for WorkspaceView {
         let (c, px_) = (th::color, px);
         // Las pestañas se desplazan dentro de su propio contenedor; el `+` y el aviso quedan siempre visibles.
         let mut tabs_bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_end().flex_1().min_w_0().h_full().gap(px_(t.space.s1));
+        let attn = self.snapshot.as_ref().map_or(0, panel_view::attention);
+        let panel_on = self.panel_active;
+        let panel_tab = {
+            let mut el = div()
+                .id("tab-panel")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .px(px_(t.space.s3))
+                .rounded_t(px_(t.radii.sm))
+                .cursor_pointer()
+                .text_color(c(if panel_on { t.fg.primary } else { t.fg.secondary }))
+                .font_weight(th::weight(if panel_on { t.text.md.weight } else { t.text.base.weight }));
+            el = if panel_on {
+                el.bg(c(t.bg.raised)).border_b(px_(t.borders.marker)).border_color(c(t.accent.base))
+            } else {
+                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+            };
+            el.on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.show_panel(cx)))
+                .child("Panel")
+                .when(attn > 0, |d| {
+                    d.child(
+                        th::text(div(), t.text.xs)
+                            .px(px_(t.space.s2))
+                            .rounded(px_(t.radii.sm))
+                            .bg(c(t.status.waiting.tint))
+                            .text_color(c(t.status.waiting.fg))
+                            .child(attn.to_string()),
+                    )
+                })
+        };
+        tabs_bar = tabs_bar.child(panel_tab).child(div().flex_none().w(px_(t.borders.hairline)).h(px_(t.space.s4)).mx(px_(t.space.s2)).mb(px_(t.space.s2)).bg(c(t.border.default)));
         for (i, tab) in self.ws.tabs.iter().enumerate() {
             let label = title(tab);
-            let on = i == active;
+            let on = i == active && !panel_on;
+            let pstate = self.snapshot.as_ref().and_then(|sn| sn.projects.iter().find(|p| p.id == tab.session)).and_then(|p| p.state);
             let mut tip = format!("{}  ·  {}", tab.origin_or_cwd(), tab.session);
+            if let Some(st) = pstate {
+                tip.push_str(&format!("  ·  {}", st.label()));
+            }
             if let Some(a) = self.trees.get(&tab.session).and_then(|t| t.read(cx).agf().cloned()) {
                 tip.push_str(&format!("  ·  {}", a.label()));
             }
@@ -1250,6 +1552,7 @@ impl Render for WorkspaceView {
                     .on_drag(DragTab(i, label.clone()), |d, _pos, _w, cx| cx.new(|_| DragGhost(d.1.clone())))
                     .drag_over::<DragTab>(move |s, _, _, _| s.bg(c(t.bg.overlay)))
                     .on_drop(cx.listener(move |this, d: &DragTab, _w, cx| this.move_tab(d.0, i, cx)))
+                    .when_some(pstate, |d, st| d.child(th::text(div(), t.text.sm).flex_none().text_color(c(panel_view::state_colors(t, st).0)).child(st.glyph())))
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
                     .child({
                         // «×»: visible en la activa y al pasar por la pestaña; `muted` -> `primary` al pasar por encima.
@@ -1302,12 +1605,28 @@ impl Render for WorkspaceView {
         if let Some(n) = &self.notice {
             bar = bar.child(th::text(div(), t.text.sm).flex_none().h(px_(t.heights.tab)).flex().items_center().ml(px_(t.space.s3)).text_color(c(t.status.warn.fg)).child(n.clone()));
         }
-        let body = match self.views.get(active) {
+        let panel_body = self.panel_active.then(|| {
+            let data = self.panel_data(cx);
+            let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| this.focus_session(&t.0, t.1.as_deref(), cx));
+            let go: panel_view::Go = std::rc::Rc::new(move |p, s, w, app| go(&(p.to_string(), s.map(str::to_string)), w, app));
+            let again = cx.listener(|this, _: &(), _w, _cx| {
+                if let Some(d) = &this.panel_driver {
+                    d.recheck_hooks();
+                    d.refresh();
+                }
+                this.refresh_project_info();
+            });
+            let again: crate::empty_state::Action = std::rc::Rc::new(move |w, app| again(&(), w, app));
+            panel_view::render(&data, go, again, window, cx)
+        });
+        let body = match self.views.get(active).filter(|_| panel_body.is_none()) {
             Some(tp) => {
                 let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
-                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), cx)))
+                let pstate = self.pane_state(active);
+                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), pstate, cx)))
             }
+            None if panel_body.is_some() => div().flex_1().min_h_0().w_full().child(panel_body.unwrap()),
             None => {
                 // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
                 let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(w, cx));
@@ -1317,7 +1636,19 @@ impl Render for WorkspaceView {
         };
         // Barra de estado (UX §5, maqueta `Workspace`): ruta del proyecto (mono), rama y recuentos de git, fase/feature de
         // `agf` y, a la derecha, el nº de sesiones; ninguna sin pestañas.
-        let status = self.ws.tabs.get(active).map(|tab| {
+        let summary = self.snapshot.as_ref().map(panel_view::summary_counts).filter(|v| !v.is_empty());
+        let summary_el = |t: &'static agm_theme::Theme, v: Vec<(SessionState, usize)>| {
+            let n = v.len();
+            div().flex_none().ml(px_(t.space.s4)).flex().flex_row().gap(px_(t.space.s2)).children(v.into_iter().enumerate().map(|(i, (st, k))| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px_(t.space.s2))
+                    .child(div().text_color(c(panel_view::state_colors(t, st).0)).child(format!("{} {}", st.glyph(), st.count_label(k))))
+                    .when(i + 1 < n, |d| d.child(div().text_color(c(t.fg.muted)).child("·")))
+            }))
+        };
+        let status = self.ws.tabs.get(active).filter(|_| !self.panel_active).map(|tab| {
             let n = self.views.get(active).map(|tp| tp.layout.len()).unwrap_or(1);
             let tree = self.trees.get(&tab.session).map(|t| t.read(cx));
             let mono = crate::fonts::terminal_family();
@@ -1384,7 +1715,32 @@ impl Render for WorkspaceView {
                         .when_some(git_el, |d, e| d.child(e))
                         .when_some(agf_el, |d, e| d.child(e)),
                 )
-                .child(div().flex_none().ml(px_(t.space.s4)).child(if n == 1 { "1 sesión".to_string() } else { format!("{n} sesiones") }))
+                .child(match summary.clone() {
+                    Some(v) => summary_el(t, v).into_any_element(),
+                    None => div().flex_none().ml(px_(t.space.s4)).child(if n == 1 { "1 sesión".to_string() } else { format!("{n} sesiones") }).into_any_element(),
+                })
+        });
+        // Con «Panel» activo la barra de estado solo lleva el resumen de sesiones.
+        let status = status.or_else(|| {
+            self.panel_active.then(|| {
+                th::text(div(), t.text.xs)
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_end()
+                    .h(px_(t.heights.status_bar))
+                    .w_full()
+                    .px(px_(t.space.s3))
+                    .bg(c(t.bg.base))
+                    .border_t(px_(t.borders.hairline))
+                    .border_color(c(t.border.subtle))
+                    .text_color(c(t.fg.secondary))
+                    .child(match summary.clone() {
+                        Some(v) => summary_el(t, v).into_any_element(),
+                        None => div().child("Sin sesiones de Claude").into_any_element(),
+                    })
+            })
         });
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());

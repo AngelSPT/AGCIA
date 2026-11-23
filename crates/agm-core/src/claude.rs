@@ -223,6 +223,19 @@ pub struct AgentSession {
     pub extra: Map<String, Value>,
 }
 
+impl AgentSession {
+    /// `waitingFor` del listado (`"permission prompt"`, `"input needed"`…), si lo trae (QA 28, O2).
+    pub fn waiting_for(&self) -> Option<&str> {
+        self.extra.get("waitingFor").and_then(Value::as_str)
+    }
+    /// El listado dice que la sesión espera algo del usuario que NO es un permiso: `"input needed"` (QA 28, O2) o cualquier otro
+    /// `waitingFor` que no sea `"permission prompt"` (p. ej. `"dialog open"`, observado con 2.1.330 en un diálogo del TUI). Sin
+    /// `waitingFor`, `blocked`/`waiting` sigue siendo un permiso (formato antiguo).
+    pub fn waits_for_input(&self) -> bool {
+        self.state == AgentState::Blocked && self.waiting_for().is_some_and(|w| !w.to_ascii_lowercase().contains("permission"))
+    }
+}
+
 const AGENT_KNOWN: [&str; 8] = ["id", "sessionId", "pid", "cwd", "kind", "name", "state", "status"];
 
 /// Interpreta el stdout crudo de `claude agents --json`. Tolerante: acepta un array (lo observado) o un objeto con un

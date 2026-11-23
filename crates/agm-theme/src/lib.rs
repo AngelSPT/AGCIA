@@ -176,6 +176,9 @@ pub struct Widths {
     /// Tamaño de fuente del glifo del icono de tipo: la Nerd Font *Mono* encoge los glifos a una celda, así que se pinta
     /// mayor que la caja para igualar el trazo de la maqueta (QA 25 D2).
     pub icon_glyph: f32,
+    /// Ancho mínimo y máximo de una tarjeta del panel global (UX §5: 320–420).
+    pub card_min: f32,
+    pub card_max: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
