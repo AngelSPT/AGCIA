@@ -1,0 +1,18 @@
+t_dialogo=1795447888772
+LOG  [1795447889208] toast: ba5ac15b-9632-446f-b447-526756398fe3 · WaitingPermission · qa31-p2: Claude pide permiso   (+436 ms desde el dialogo)
+HIST 1795447883118 n=2   (+-5654 ms desde el dialogo)
+HIST 1795447889228 n=3   (+456 ms desde el dialogo)
+toasts nuevos en el log: 1  historial inicial/final: ['1795447883118 n=2'] ['1795447889228 n=3']
+--- panel TUI ---
+para preguntarme si prefiero A o B, con esas dos opciones. No hagas nada mas.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ A o B
+¿Prefieres A o B?
+❯ 1. A
+     Elegir la opción A
+  2. B
+     Elegir la opción B
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+Enter to select · ↑/↓ to navigate · Esc to cancel

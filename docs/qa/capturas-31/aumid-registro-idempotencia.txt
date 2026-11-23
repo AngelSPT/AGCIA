@@ -1,0 +1,29 @@
+== 1er registro
+rc=
+HKCU\Software\Classes\AppUserModelId\AGCIA: DisplayName=AGCIA, IconUri=C:\Users\angel\AppData\Local\AGCIA\agcia-128.png
+
+HKEY_CURRENT_USER\Software\Classes\AppUserModelId\AGCIA
+    DisplayName    REG_SZ    AGCIA
+    IconUri    REG_SZ    C:\Users\angel\AppData\Local\AGCIA\agcia-128.png
+
+total 8
+drwxrwxrwx 1 angel angel  512 Nov 23  2026 .
+drwxrwxrwx 1 angel angel  512 Nov 23  2026 ..
+-rwxrwxrwx 1 angel angel 7476 Nov 23  2026 agcia-128.png
+90fcc91ac8eb525482529d5af225d5d1  -
+8b8f8d4bbe13f770a8aea8938a69f2775b5cbaca2aedde2d9f9c429fbc2b5fa6  /mnt/c/Users/angel/AppData/Local/AGCIA/agcia-128.png
+== 2.o registro
+rc=
+HKCU\Software\Classes\AppUserModelId\AGCIA: DisplayName=AGCIA, IconUri=C:\Users\angel\AppData\Local\AGCIA\agcia-128.png
+90fcc91ac8eb525482529d5af225d5d1  -
+8b8f8d4bbe13f770a8aea8938a69f2775b5cbaca2aedde2d9f9c429fbc2b5fa6  /mnt/c/Users/angel/AppData/Local/AGCIA/agcia-128.png
+8b8f8d4bbe13f770a8aea8938a69f2775b5cbaca2aedde2d9f9c429fbc2b5fa6  /mnt/c/../../home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/qa31/brand/icons/agcia-128.png
+== desinstalar
+rc=
+clave HKCU\Software\Classes\AppUserModelId\AGCIA y %LOCALAPPDATA%\AGCIA retirados
+ERROR: El sistema no ha podido encontrar la clave o el valor del Registro
+especificados.
+ls: cannot access '/mnt/c/Users/angel/AppData/Local/AGCIA': No such file or directory
+== desinstalar otra vez (idempotente)
+rc=
+clave HKCU\Software\Classes\AppUserModelId\AGCIA y %LOCALAPPDATA%\AGCIA retirados
