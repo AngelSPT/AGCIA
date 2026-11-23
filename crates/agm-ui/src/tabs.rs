@@ -1193,6 +1193,19 @@ impl WorkspaceView {
         .detach();
     }
 
+    /// Verificación: decide la primera petición vigente del modelo (equivale al clic). `true` si había una.
+    #[cfg(feature = "test-hooks")]
+    fn test_decide(&mut self, d: agm_core::panel_driver::Decision) -> bool {
+        let first = self.snapshot.as_ref().and_then(|s| s.projects.iter().flat_map(|p| p.sessions.iter()).chain(s.external.iter()).find_map(|x| x.pending.as_ref().filter(|p| !p.expired && p.seq != 0).map(|p| (x.session_id.clone(), p.seq))));
+        match first {
+            Some((sid, seq)) => {
+                self.decide_pending(&sid, seq, d);
+                true
+            }
+            None => false,
+        }
+    }
+
     #[cfg(feature = "test-hooks")]
     fn run_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (op, arg) = step.split_once(':').unwrap_or((step, ""));
@@ -1209,11 +1222,17 @@ impl WorkspaceView {
             // Story 30 (solo verificación): `decide:allow|deny` hace lo mismo que el clic en Permitir/Denegar sobre la primera petición
             // vigente del modelo. Con la feature `test-hooks` ausente (producción) este camino no existe.
             "decide" => {
+                // Reintenta cada 300 ms hasta 90 s: la petición llega cuando `claude` la pide, no cuando toca el paso del guion.
                 let d = if arg == "allow" { agm_core::panel_driver::Decision::Allow } else { agm_core::panel_driver::Decision::Deny };
-                let first = self.snapshot.as_ref().and_then(|s| s.projects.iter().flat_map(|p| p.sessions.iter()).chain(s.external.iter()).find_map(|x| x.pending.as_ref().filter(|p| !p.expired).map(|p| (x.session_id.clone(), p.seq))));
-                if let Some((sid, seq)) = first {
-                    self.decide_pending(&sid, seq, d);
-                }
+                cx.spawn(async move |this, cx| {
+                    for _ in 0..300 {
+                        if this.update(cx, |v, _| v.test_decide(d)).unwrap_or(true) {
+                            break;
+                        }
+                        cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+                    }
+                })
+                .detach();
             }
             "focus_session" => {
                 if let Some(t) = self.ws.tabs.get(idx(arg)).map(|t| t.session.clone()) {
