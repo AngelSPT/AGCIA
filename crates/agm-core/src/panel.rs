@@ -49,11 +49,8 @@ use std::collections::BTreeMap;
 
 /// Una sesión `Ended` se purga a los 10 minutos de terminar.
 pub const PURGE_ENDED_MS: u64 = 10 * 60_000;
-/// Cadencia de la reconciliación mientras haya sesiones no terminadas.
+/// Cadencia de la reconciliación con el Panel visible y alguna sesión activa (`Working`/`WaitingPermission`/`WaitingInput`).
 pub const RECONCILE_EVERY_MS: u64 = 30_000;
-/// Cadencia de la reconciliación mientras haya una sesión con hooks en `WaitingPermission` o `Working` (las únicas que
-/// pueden quedar atascadas si Claude no emite hook al cerrar el diálogo/interrumpir).
-pub const RECONCILE_FAST_MS: u64 = 30_000;
 /// Margen desde el último evento antes de dar por atascada una sesión que el listado declara `idle`.
 pub const STUCK_GRACE_MS: u64 = 10_000;
 /// Una sesión ausente del listado y sin eventos durante este tiempo pasa a `Ended`.
@@ -570,7 +567,7 @@ impl SessionBook {
     /// de una sesión desconocida la crea). `claude agents --json` solo se pide:
     /// - al conectar o reconectar el helper ([`on_connect`](Self::on_connect));
     /// - al mostrar la pestaña «Panel» ([`set_panel_visible`](Self::set_panel_visible)) o al pulsar «Actualizar» ([`request_refresh`](Self::request_refresh));
-    /// - cada [`RECONCILE_EVERY_MS`] (30 s) y SOLO mientras el Panel esté visible Y haya una sesión activa (`Working`/`WaitingPermission`).
+    /// - cada [`RECONCILE_EVERY_MS`] (30 s) y SOLO mientras el Panel esté visible Y haya una sesión activa (`Working`/`WaitingPermission`/`WaitingInput`, S52: «Espera» puede quedar pegada tras Esc).
     /// Con el Panel oculto y en reposo: cero consultas y cero plazos.
     pub fn reconcile_due(&self, now: u64) -> bool {
         self.next_due(now).is_some_and(|d| d <= now)
@@ -596,7 +593,7 @@ impl SessionBook {
         if self.want_reconcile {
             return Some(now);
         }
-        let active = self.sessions.values().any(|s| matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
+        let active = self.sessions.values().any(|s| matches!(s.state, SessionState::Working | SessionState::WaitingPermission | SessionState::WaitingInput));
         (self.panel_visible && active).then(|| self.last_reconcile_ms.map_or(now, |t| t + RECONCILE_EVERY_MS))
     }
 
@@ -1223,7 +1220,7 @@ mod tests {
 
     // ---- Ronda 2 (QA 28): secuencias REALES de claude 2.1.330 con reconciliación simulada y reloj inyectado ----
 
-    const FAST: u64 = RECONCILE_FAST_MS;
+    const FAST: u64 = RECONCILE_EVERY_MS;
     /// Margen máximo de atasco desde que el listado dice `idle`: espera del sondeo (10 s) + gracia (10 s) + holgura.
     const MAX_STUCK: u64 = FAST + STUCK_GRACE_MS + 1_000;
 
@@ -1431,6 +1428,30 @@ mod tests {
     }
 
     #[test]
+    fn d6_s52_waiting_input_se_sondea_con_panel_visible_y_se_cura_con_idle() {
+        let every = RECONCILE_EVERY_MS;
+        let mut b = book();
+        b.apply_agents(&Ok(vec![]), T0);
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 1);
+        let mut a = agent("s", "/home/a/p", AgentState::Blocked);
+        a.extra.insert("waitingFor".into(), "input needed".into());
+        b.apply_agents(&Ok(vec![a]), T0 + 2_000);
+        assert_eq!(st(&b, "s"), St::WaitingInput);
+        assert_eq!(b.next_due(T0 + 2_500), Some(T0 + 2_000 + every), "Panel visible + Espera: se programa la reconciliación");
+        // Esc en «Espera» no emite hook: el listado `idle` la cura
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 2_000 + every);
+        assert_eq!(st(&b, "s"), St::Done);
+        assert_eq!(b.next_due(T0 + every + 2_001), None);
+        // con el Panel oculto, Espera no programa nada
+        b.apply_hook(&ev(3, "UserPromptSubmit", "s"), T0 + every + 2_002);
+        b.apply_hook(&notif_input(4, "s"), T0 + every + 2_003);
+        assert_eq!(st(&b, "s"), St::WaitingInput);
+        b.set_panel_visible(false);
+        assert_eq!(b.next_due(T0 + every + 4), None);
+        assert!(!b.reconcile_due(T0 + 100 * every));
+    }
+
+    #[test]
     fn politica_s51_plazos_con_panel_visible_u_oculto_y_con_o_sin_sesiones_activas() {
         let every = RECONCILE_EVERY_MS;
         let mut b = book();
@@ -1444,7 +1465,7 @@ mod tests {
         // visible + permiso: igual
         b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 3);
         assert_eq!(b.next_due(T0 + 3), Some(T0 + every));
-        // visible + solo sesiones en reposo (Done/WaitingInput/Error): nada
+        // visible + solo sesiones en reposo (Done/Error): nada
         b.apply_hook(&ev(3, "Stop", "s"), T0 + 4);
         assert_eq!(b.next_due(T0 + 4), None);
         // Panel oculto con una sesión trabajando: cero plazos
