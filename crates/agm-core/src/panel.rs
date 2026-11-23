@@ -581,6 +581,7 @@ impl SessionBook {
     /// - al conectar o reconectar el helper ([`on_connect`](Self::on_connect));
     /// - al mostrar la pestaña «Panel» ([`set_panel_visible`](Self::set_panel_visible)) o al pulsar «Actualizar» ([`request_refresh`](Self::request_refresh));
     /// - cada [`RECONCILE_EVERY_MS`] (30 s) y SOLO mientras el Panel esté visible Y haya una sesión activa (`Working`/`WaitingPermission`/`WaitingInput`, S52: «Espera» puede quedar pegada tras Esc).
+    ///
     /// Con el Panel oculto y en reposo: cero consultas y cero plazos.
     pub fn reconcile_due(&self, now: u64) -> bool {
         self.next_due(now).is_some_and(|d| d <= now)

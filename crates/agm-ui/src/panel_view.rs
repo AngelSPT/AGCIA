@@ -272,6 +272,7 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, recheck: Action, window: &m
         .into_any_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Option<usize>, go: &Go, decide: &Decide, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let _ = cx;
     let c = th::color;
@@ -332,6 +333,7 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
     el.into_any_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize, selected: bool, go: &Go, decide: &Decide) -> AnyElement {
     let c = th::color;
     let (project, sid) = (project.to_string(), s.session_id.clone());

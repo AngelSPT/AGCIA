@@ -59,6 +59,9 @@ pub struct PanelStatus {
     pub hooks: HooksState,
 }
 
+/// Entrega de una decisión de permiso al helper `(gen, seq, decisión, motivo)`; `Ok(true)` = la trama salió.
+pub type DecideFn = Arc<dyn Fn(usize, u64, Decision, Option<&str>) -> Result<bool, String> + Send + Sync>;
+
 /// Cómo obtiene el driver lo que no es el modelo (sustituible en pruebas).
 pub struct DriverConfig {
     pub pool: Arc<HelperPool>,
@@ -71,7 +74,7 @@ pub struct DriverConfig {
     pub check_hooks: Arc<dyn Fn() -> HooksState + Send + Sync>,
     /// Entrega una decisión de permiso al helper `(gen, seq, decisión, motivo)` (story 30; bloqueante: corre en un hilo de trabajo).
     /// `Ok(true)` = la trama salió; todo lo demás = no se envió nada.
-    pub decide: Arc<dyn Fn(usize, u64, Decision, Option<&str>) -> Result<bool, String> + Send + Sync>,
+    pub decide: DecideFn,
 }
 
 impl DriverConfig {
