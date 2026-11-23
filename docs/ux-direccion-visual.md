@@ -98,7 +98,7 @@ Terminal: mono 13 / 18 de celda (geometría en `theme-allow.txt`). Negrita solo 
 
 ## 5. Especificación por pantalla
 
-**Ventana y barra de título.** v1 usa la barra de título nativa de Windows en modo oscuro (ver decisión 2); sin marco propio. Fondo de ventana `bg.base` (sin destello al abrir). Icono de la marca (versión pequeña) en la barra de tareas.
+**Ventana y barra de título.** *(Sustituido por S54: barra propia de ~32 px, FR-26, story 38; lo que sigue es el texto original.)* v1 usa la barra de título nativa de Windows en modo oscuro (ver decisión 2); sin marco propio. Fondo de ventana `bg.base` (sin destello al abrir). Icono de la marca (versión pequeña) en la barra de tareas.
 
 **Barra de pestañas** (36 px, `bg.base`, borde inferior `subtle`). Pestaña 28 px, `px s3`, radio 4, `base 13`, ancho 120–200, texto truncado con elipsis. Inactiva: transparente, `fg.secondary`. Hover: `bg.raised`, `fg.primary` (90 ms). Activa: `bg.raised`, `fg.primary` 500, barra inferior de 2 px `accent`. Cerrar «×» (trazo 1,5, 12 px) visible solo en hover/activa, `muted`→`primary`. Botón «+» 28×28 igual que cerrar. **Estado de sesión** (solo si es el estado del proyecto, S8): glifo 10 px a la derecha del título: Working (`working`), WaitingPermission/WaitingInput/Error (su color) y nada en Done/Ended/Unknown. Aviso transitorio (`notice`): texto `sm` `status.warn` a la derecha de la barra, sin caja.
 
@@ -129,7 +129,7 @@ Terminal: mono 13 / 18 de celda (geometría en `theme-allow.txt`). Negrita solo 
 
 ## 6. Decisiones abiertas (para el usuario)
 1. **¿«Esperando permiso» usa el beige de marca (recomendado) o un ámbar propio?** Beige: coherente con «aquí y ahora» y con una paleta más corta; riesgo: se parece al foco. Mitigación: foco = anillo, permiso = glifo ◆ + barra + etiqueta. Alternativa: ámbar `#E0A458`, más distinto pero más ajeno a la marca y cercano a `warn`. **Recomiendo beige.**
-2. **Barra de título: nativa en oscuro (recomendado) o propia.** Nativa: menos riesgo (arrastre, Snap, accesibilidad ya resueltos) y cero mantenimiento; se fija modo oscuro y color de rótulo `#111111` (Windows 11). La propia añadiría una zona más de rediseño y de bugs en GPUI. Se revisa en v2. **Recomiendo nativa.**
+2. **Barra de título: nativa en oscuro (recomendado) o propia.** Nativa: menos riesgo (arrastre, Snap, accesibilidad ya resueltos) y cero mantenimiento; se fija modo oscuro y color de rótulo `#111111` (Windows 11). La propia añadiría una zona más de rediseño y de bugs en GPUI. Se revisa en v2. **Recomiendo nativa.** *(Superada: el usuario eligió propia, S54.)*
 3. **Dónde vive el panel global: pestaña fija «Panel» a la izquierda de las pestañas (recomendado) o columna lateral siempre visible.** La pestaña da espacio para las tarjetas y la bandeja sin robar ancho al terminal; el contador de atención se ve igualmente en la barra de estado y en la propia pestaña (glifo). La columna fija quita ~320 px al terminal. **Recomiendo pestaña fija** (atajo por definir en la story 29).
 
 ## 7. Notas para el implementador
