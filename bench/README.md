@@ -33,6 +33,7 @@ Las ventanas aparecen en el escritorio: los scripts cierran lo que lanzan (matan
 | `fgkeep.ps1` | mantiene la ventana de agcia en primer plano durante una medición (solo si el usuario lleva ≥ 8 s sin tocar nada). Sin ella una ventana inactiva queda limitada por GPUI a 30 fps / ~33 ms («modo lento») |
 | `cold.ps1` | NFR-1 en FRÍO REAL: ejecutar tras reiniciar Windows (instrucciones en la cabecera); 1 frío + 10 templados, estado de prueba |
 | `nfr7.ps1` | NFR-7 hasta que `claude --continue` está listo (N paneles tmux propios, socket `dev36n`) |
+| `qa31-app.ps1` / `qa31-e2e.py` / `qa31-histwatch.ps1` / `qa31-shot.ps1` / `qa31-idle.ps1` | QA story 31 (toasts): instancia AISLADA (build `--features test-hooks`, tmux `qa31t`, helper `/tmp/qa31/helper-wrap.sh`, `CLAUDE_CONFIG_DIR` temporal), `claude` real que pide permiso/AskUserQuestion, historial de toasts de Windows (`ToastNotificationManager.History`) sondeado cada 40 ms, captura solo de la esquina del aviso y NFR-6 con `idle.ps1`. Sin entrada de usuario; `fg` solo si el usuario lleva ≥ 8 s sin tocar nada |
 
 ## Selección del candidato (ram.ps1 / idle.ps1)
 - `-Exe <ruta> -ArgList a,b,c`: lanza el exe, mide, lo cierra (salvo `-KeepRunning`).

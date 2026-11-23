@@ -240,3 +240,34 @@ fn monitors() -> Vec<agm_core::winplace::Monitor> {
 fn monitors() -> Vec<agm_core::winplace::Monitor> {
     vec![]
 }
+
+/// Trae la ventana principal al frente (clic en un toast, story 31): la restaura si está minimizada y le da el foco.
+/// Debe llamarse desde el hilo de UI. Fuera de Windows no hace nada.
+pub(crate) fn raise_main_window() {
+    #[cfg(windows)]
+    {
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{EnumThreadWindows, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE};
+        unsafe extern "system" fn cb(hwnd: HWND, found: LPARAM) -> BOOL {
+            unsafe {
+                if IsWindowVisible(hwnd).as_bool() {
+                    *(found.0 as *mut HWND) = hwnd;
+                    return BOOL(0);
+                }
+            }
+            BOOL(1)
+        }
+        unsafe {
+            let mut h = HWND::default();
+            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(cb), LPARAM(&mut h as *mut HWND as isize));
+            if !h.0.is_null() {
+                if IsIconic(h).as_bool() {
+                    let _ = ShowWindow(h, SW_RESTORE);
+                }
+                let _ = SetForegroundWindow(h);
+            }
+        }
+    }
+}

@@ -57,7 +57,7 @@ fn font_config() -> agm_ui::fonts::FontConfig {
 /// story 22 en `bench/results/` (ver `docs/compat-tui.md`). `AGM_TERM_FONT=cascadia|nerd` la anula solo para medir.
 const TERMINAL_NERD_FONT: bool = true;
 
-const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--licenses] [--help]\n";
+const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--licenses] [--register-notifications] [--uninstall-notifications] [--help]\n";
 
 /// Avisos y licencias de las fuentes embebidas (OFL 1.1, MIT, Apache 2.0, CC BY 4.0); `agcia --licenses` los imprime.
 const THIRD_PARTY_LICENSES: &str = include_str!("../assets/fonts/THIRD-PARTY-LICENSES.txt");
@@ -234,6 +234,9 @@ fn main() {
             "--version" | "-V" => return print_info(&format!("AGCIA {}\n", env!("CARGO_PKG_VERSION"))),
             "--help" | "-h" => return print_info(HELP),
             "--licenses" => return print_info(THIRD_PARTY_LICENSES),
+            // Story 31: registro/retirada del AUMID `AGCIA` de las notificaciones (HKCU; idempotentes).
+            "--register-notifications" => return print_info(&format!("{}\n", agm_ui::register_notifications().unwrap_or_else(|e| format!("error: {e}")))),
+            "--uninstall-notifications" => return print_info(&format!("{}\n", agm_ui::unregister_notifications().unwrap_or_else(|e| format!("error: {e}")))),
             "--ready-file" => ready_file = it.next().map(PathBuf::from),
             "--cmd" => cmd = it.next().or(cmd),
             "--cwd" => cwd = it.next().or(cwd),

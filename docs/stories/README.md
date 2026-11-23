@@ -41,7 +41,7 @@ Partición del Architect con 4 divisiones del PM (ver abajo). Máximo 2 stories 
 | — | **Puerta estética (no es código)** | v1-04 | S32c, S40 | 21–24 | — | pendiente |
 | 29 | [panel-global-ui](29-panel-global-ui.md) | v1-04 | FR-12 UI, FR-24 | 28, 24, puerta | — | pendiente |
 | 30 | [bandeja-permisos](30-bandeja-permisos.md) | v1-05 | FR-13 | 29, 18 | — | pendiente |
-| 31 | [notificaciones-windows](31-notificaciones-windows.md) | v1-06 | FR-15, A12 | 29 | 30 solo si no comparten ficheros | pendiente |
+| 31 | [notificaciones-windows](31-notificaciones-windows.md) | v1-06 | FR-15, A12 | 29 | 30 solo si no comparten ficheros | implementada (Dev); pendiente QA y verificación manual del toast |
 | 32 | [integracion-agf](32-integracion-agf.md) | v1-07 | FR-16, git en UI | 27, 23, 25 | 33 | pendiente |
 | 33 | [editor-core](33-editor-core.md) | v1-08 | FR-17 núcleo, R11 | 12, 14 | cualquiera (backend) | pendiente |
 | 34 | [editor-ui](34-editor-ui.md) | v1-08 | FR-17 UI | 33, 25, 20 | — | pendiente |
