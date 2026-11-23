@@ -45,6 +45,8 @@ pub struct TreeConfig {
 pub struct PanelConfig {
     pub pool: Arc<HelperPool>,
     pub distro: String,
+    /// Socket tmux de la app (`-L`): casa cada sesión de Claude con su panel por pid (story 30, QA 29 D5).
+    pub socket: String,
 }
 
 /// Lo que aporta la app (el crate de UI no conoce wsl/tmux ni el disco).
@@ -140,6 +142,9 @@ pub struct WorkspaceView {
     info_tx: std::sync::mpsc::Sender<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
     info_rx: std::sync::mpsc::Receiver<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
     panel_notify: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Resultado de casar una sesión de Claude con su panel (`(proyecto, sesión tmux del panel)`; `None` = no se pudo casar).
+    focus_tx: std::sync::mpsc::Sender<(String, Option<String>)>,
+    focus_rx: std::sync::mpsc::Receiver<(String, Option<String>)>,
 }
 
 /// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
@@ -237,7 +242,8 @@ impl WorkspaceView {
         })
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None }
+        let (focus_tx, focus_rx) = std::sync::mpsc::channel();
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -321,6 +327,9 @@ impl WorkspaceView {
     /// Recoge lo que emitió el driver (`Event::Sessions` y `Event::Panel`).
     fn drain_panel(&mut self, cx: &mut Context<Self>) {
         let mut any = false;
+        for (project, pane) in self.focus_rx.try_iter().collect::<Vec<_>>() {
+            self.apply_pane_focus(&project, pane.as_deref(), cx);
+        }
         for (k, branch, agf) in self.info_rx.try_iter().collect::<Vec<_>>() {
             self.proj_info.insert(k, (branch, agf));
             any = true;
@@ -396,21 +405,66 @@ impl WorkspaceView {
         }
     }
 
-    /// `Command::Focus{project, session}` (clic en una tarjeta o fila del panel): activa la pestaña del proyecto y enfoca su
-    /// panel `claude`. La sesión de Claude no se puede casar con un panel concreto (el listado no trae el panel), así que se
-    /// enfoca el primer panel `claude` del proyecto.
-    pub(crate) fn focus_session(&mut self, project: &str, _session: Option<&str>, cx: &mut Context<Self>) {
+    /// `Command::Focus{project, session}` (clic en una tarjeta o fila del panel, «Ir al terminal ›»): activa la pestaña del proyecto
+    /// y enfoca el panel `claude` de ESA sesión. Con un solo panel `claude` es inmediato. Con varios (QA 29 D5) la sesión se casa con su
+    /// panel por el `pid` del listado de agentes frente a los procesos de los paneles de tmux, en un hilo de fondo; si no se puede casar
+    /// (sin `pid`, `claude` fuera de la app) se enfoca el primer panel `claude`, como antes.
+    pub(crate) fn focus_session(&mut self, project: &str, session: Option<&str>, cx: &mut Context<Self>) {
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
         self.set_panel_active(false);
         self.ws.activate(i);
-        if let Some(tp) = self.views.get_mut(i) {
-            let mut ids = tp.layout.panes();
-            ids.sort_unstable();
-            if let Some(id) = ids.into_iter().find(|id| tp.panes.get(id).is_some_and(|p| p.kind == PaneKind::Claude)) {
-                tp.layout.set_focus(id);
-            }
+        let claude = self.views.get(i).map_or(0, |tp| tp.panes.values().filter(|p| p.kind == PaneKind::Claude).count());
+        match session.filter(|_| claude > 1) {
+            Some(sid) => self.locate_session_pane(project, sid),
+            None => self.apply_pane_focus(project, None, cx),
         }
         self.changed(cx);
+    }
+
+    /// Da el foco al panel `claude` cuya sesión tmux es `pane` (o, sin ella, al primero) de la pestaña `project`, si el usuario sigue
+    /// en esa pestaña (el casado va en segundo plano y puede llegar tarde).
+    fn apply_pane_focus(&mut self, project: &str, pane: Option<&str>, cx: &mut Context<Self>) {
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
+        if self.panel_active || self.ws.active != i {
+            return;
+        }
+        let Some(tp) = self.views.get_mut(i) else { return };
+        let mut ids = tp.layout.panes();
+        ids.sort_unstable();
+        let claude = |id: &agm_core::layout::PaneId| tp.panes.get(id).is_some_and(|p| p.kind == PaneKind::Claude);
+        let target = pane.and_then(|s| ids.iter().copied().find(|id| claude(id) && tp.panes.get(id).is_some_and(|p| p.session == s))).or_else(|| ids.iter().copied().find(|id| claude(id)));
+        if let Some(id) = target {
+            tp.layout.set_focus(id);
+        }
+        self.changed(cx);
+    }
+
+    /// Casa la sesión de Claude `sid` con su panel (hilo de fondo): `pid` del modelo o, si falta, del listado de agentes; luego los
+    /// procesos de los paneles de tmux. El resultado vuelve por `focus_rx`.
+    fn locate_session_pane(&self, project: &str, sid: &str) {
+        let (Some(pc), Some(notify)) = (&self.cfg.panel, &self.panel_notify) else { return };
+        let known = self.snapshot.as_ref().and_then(|s| s.projects.iter().flat_map(|p| p.sessions.iter()).chain(s.external.iter()).find(|x| x.session_id == sid)).and_then(|x| x.pid);
+        let (pool, distro, socket, tx, notify) = (pc.pool.clone(), pc.distro.clone(), pc.socket.clone(), self.focus_tx.clone(), notify.clone());
+        let (project, sid) = (project.to_string(), sid.to_string());
+        std::thread::spawn(move || {
+            let pid = known.or_else(|| match agm_core::monitor::fetch_agents(&pool, &distro) {
+                Event::Agents(Ok(list)) => list.into_iter().find(|a| a.session_id.as_deref() == Some(sid.as_str())).and_then(|a| a.pid),
+                _ => None,
+            });
+            let pane = pid.and_then(|p| agm_core::sessions::locate_pane(&distro, &socket, p));
+            if tx.send((project, pane)).is_ok() {
+                notify();
+            }
+        });
+    }
+
+    /// Permitir/Denegar desde la bandeja: el ÚNICO camino por el que sale una decisión de permiso (clic explícito en el botón). El
+    /// driver la descarta si la petición ya no es la vigente, caducó o cambió el helper.
+    pub(crate) fn decide_pending(&mut self, session: &str, seq: u64, decision: agm_core::panel_driver::Decision) {
+        (self.cfg.log)(format!("bandeja: {decision:?} sesión {session} seq {seq}"));
+        if let Some(d) = &self.panel_driver {
+            d.decide(session, seq, decision);
+        }
     }
 
     /// Estado de sesión que lleva la cabecera de los paneles `claude` de la pestaña `i`: solo si la pestaña tiene UN panel
@@ -1152,6 +1206,15 @@ impl WorkspaceView {
             "panelkey" => {
                 self.panel_key(arg, cx);
             }
+            // Story 30 (solo verificación): `decide:allow|deny` hace lo mismo que el clic en Permitir/Denegar sobre la primera petición
+            // vigente del modelo. Con la feature `test-hooks` ausente (producción) este camino no existe.
+            "decide" => {
+                let d = if arg == "allow" { agm_core::panel_driver::Decision::Allow } else { agm_core::panel_driver::Decision::Deny };
+                let first = self.snapshot.as_ref().and_then(|s| s.projects.iter().flat_map(|p| p.sessions.iter()).chain(s.external.iter()).find_map(|x| x.pending.as_ref().filter(|p| !p.expired).map(|p| (x.session_id.clone(), p.seq))));
+                if let Some((sid, seq)) = first {
+                    self.decide_pending(&sid, seq, d);
+                }
+            }
             "focus_session" => {
                 if let Some(t) = self.ws.tabs.get(idx(arg)).map(|t| t.session.clone()) {
                     self.focus_session(&t, None, cx)
@@ -1609,6 +1672,8 @@ impl Render for WorkspaceView {
             let data = self.panel_data(cx);
             let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| this.focus_session(&t.0, t.1.as_deref(), cx));
             let go: panel_view::Go = std::rc::Rc::new(move |p, s, w, app| go(&(p.to_string(), s.map(str::to_string)), w, app));
+            let dec = cx.listener(|this, t: &(String, u64, agm_core::panel_driver::Decision), _w, _cx| this.decide_pending(&t.0, t.1, t.2));
+            let decide: panel_view::Decide = std::rc::Rc::new(move |sid, seq, d, w, app| dec(&(sid.to_string(), seq, d), w, app));
             let again = cx.listener(|this, _: &(), _w, _cx| {
                 if let Some(d) = &this.panel_driver {
                     d.recheck_hooks();
@@ -1617,7 +1682,7 @@ impl Render for WorkspaceView {
                 this.refresh_project_info();
             });
             let again: crate::empty_state::Action = std::rc::Rc::new(move |w, app| again(&(), w, app));
-            panel_view::render(&data, go, again, window, cx)
+            panel_view::render(&data, go, decide, again, window, cx)
         });
         let body = match self.views.get(active).filter(|_| panel_body.is_none()) {
             Some(tp) => {

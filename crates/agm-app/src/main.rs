@@ -463,7 +463,7 @@ fn term_config(
         let line = agm_core::recover::launch_line(cmd, resume);
         agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, nonce, &|s| log!("{s}"));
     });
-    let panel = tree.as_ref().map(|t| agm_ui::PanelConfig { pool: t.pool.clone(), distro: distro().to_string() });
+    let panel = tree.as_ref().map(|t| agm_ui::PanelConfig { pool: t.pool.clone(), distro: distro().to_string(), socket: socket.clone() });
     agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn, panel }
 }
 
