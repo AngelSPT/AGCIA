@@ -44,6 +44,7 @@ consume fotogramas). En reposo el objeto esta senalado: el frame se pinta de inm
 lo marca la salida real de cada fotograma y nunca hay mas de uno en cola. El vsync sigue siendo **bajo demanda** (la puerta
 `VSYNC_GATE` no cambia). **Trampa:** el objeto de espera es un semaforo, cada espera consume una cuenta y solo un `Present` la
 repone; esperar sin haber presentado lo agota y todas las esperas siguientes agotan el tiempo (primera version: 55 ms).
+- **Limite al refresco (D1 de QA 36):** con carga continua (>= 3 liberaciones seguidas separadas < 2 intervalos) el hilo vuelve a `DwmFlush`: un fotograma por vblank (sin esto el terminal pintaba a ~370 fps con 180 Hz: +43 puntos de CPU). La tecla aislada y el primer frame tras reposo no esperan. Una primera version con umbral de 4 intervalos dejaba la latencia en 6,4 ms (los repintes que siguen a una tecla contaban como carga continua).
 - `AGM_FLWAIT=0` desactiva el parche en tiempo de ejecucion (A/B con el mismo binario; sin el, cadena y `DwmFlush` como antes).
 - Medidas (`bench/results/*dev36*`, docs/stories/36): NFR-2 app p50 12,3-12,5 ms (base) -> 0,67-1,0 ms; NFR-6 < 0,02 %; NFR-1 sin cambio.
 - La metrica `app` del `--bench latency` termina al acabar el pintado, antes de `Present`: la ganancia real hasta la pantalla es

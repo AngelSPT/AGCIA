@@ -56,3 +56,18 @@ No reproducidas: `cat` de 100 MB con tmux, 20 repeticiones, ventana activa: max_
 ### Aislamiento del estado y arranque en frío
 - `startup/idle/ram.ps1` llaman a `Use-TestState` (common.ps1: LOCALAPPDATA y AGM_STATE_DIR de prueba, aborta si LOCALAPPDATA sigue siendo el real); `altscreen/visual/throughput.ps1` fijan LOCALAPPDATA de prueba. Hash de `%LOCALAPPDATA%\agm` real (sha256 de los sha256 de todos sus ficheros, ordenados): `c90ff7ec…bef92b` al empezar y al terminar (sin cambios; tras `idle` y antes de `startup` también).
 - **Pendiente del usuario: frío real tras reinicio de Windows** (no se reinició el equipo). Preparado `bench/cold.ps1`: reiniciar, no abrir nada, y en los 2 primeros minutos ejecutar `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\angel\dev\agm\bench\cold.ps1 -Exe <agcia.exe>`; mide 1 frío + 10 templados con estado de prueba, avisa si pasaron > 10 min desde el arranque y deja `agm-none-startup-cold-*.json`. Templado hoy: 155 ms (ventana) / 163 ms (primer frame).
+
+## Seguimiento D1 de QA 36 (límite al refresco en ráfagas)
+`vsync.rs`: con carga continua (≥ 3 liberaciones seguidas separadas < 2 intervalos) el hilo vuelve a `DwmFlush` (un fotograma por vblank); tras reposo o con una tecla aislada no espera. Primera versión (umbral «último frame < 4 intervalos») dejó el p50 en 6,4 ms porque los repintes que siguen a una tecla contaban como carga continua; corregida con el contador de racha. Medido con ventana en primer plano (`fgkeep`/`cap36.ps1`), host con 5-19 % de carga, alternando master-pre-parche/nuevo (2 bloques × 10 reps):
+
+| | base (pre-parche) | nuevo con límite | sin límite (ronda anterior) |
+|---|---|---|---|
+| NFR-5 `cat` 100 MB tmux, fps p50 | 180 | 180 | 365 |
+| CPU del proceso en la prueba (% de un núcleo, `cpumon.ps1`) | 44,6 / 45,4 | 44,7 / 45,6 | ~94 (QA) |
+| tiempo total p50 | 5,7 s | 5,7-5,8 s | |
+| paradas > 100 ms | 0 | 0 (max_frame ≤ 12 ms salvo 1 de 11-40 ms) | |
+| NFR-2 app p50, 5 × n=200 | 11,87 ms | 0,68-0,73 ms (p95 1-6,5) | 0,72 |
+| NFR-6 idle (3 × 5 min, % de un núcleo) | 0,016 / 0 / 0,016 | 0 / 0,005 / 0,005 | |
+| editor tecla→pintado (`gate34 perf`) | 8,5 ms (parche apagado) | 4,4 ms (p99 5,5) | |
+
+Una primera pasada (con el host cargado por otros Dev) dio repeticiones lentas de 27-40 s en el binario nuevo; repetida con el host tranquilo no se reproduce (totales idénticos a la base). Los JSON de idle de esta ronda se borraron por error al limpiar intermedios (cifras copiadas de la consola; no hay JSON). GPU no medida.

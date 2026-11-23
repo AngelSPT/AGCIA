@@ -77,6 +77,9 @@ pub(crate) static FRAME_WAITABLE: std::sync::atomic::AtomicIsize = std::sync::at
 /// esperar sin haber presentado lo agota y todas las esperas siguientes agotan el tiempo (medido: 55 ms).
 pub(crate) static PRESENT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// AGM PATCH (story 36): instante en que el hilo vsync libero el ultimo frame (detecta carga continua).
+static LAST_RELEASE: Mutex<(Option<Instant>, u32)> = Mutex::new((None, 0));
+
 pub(crate) struct VSyncProvider {
     interval: Duration,
     f: Box<dyn Fn() -> bool>,
@@ -94,7 +97,19 @@ impl VSyncProvider {
 
     pub(crate) fn wait_for_vsync(&self) -> FrameRequestSource {
         let h = FRAME_WAITABLE.load(std::sync::atomic::Ordering::Acquire);
-        if h != 0 {
+        // AGM PATCH (story 36, D1 de QA): con carga continua (>= 3 liberaciones seguidas separadas < 2 intervalos)
+        // el ritmo lo marca `DwmFlush`: un fotograma por vblank, no mas (sin esto la espera del objeto de la
+        // cadena dejaba pintar a ~2x el refresco). Una tecla aislada (y los 1-2 fotogramas de repinte que la
+        // siguen) y el primer frame tras reposo no esperan: salen de inmediato.
+        let now = Instant::now();
+        let continuous = {
+            let mut st = LAST_RELEASE.lock().unwrap_or_else(|e| e.into_inner());
+            let close = st.0.is_some_and(|t| now.saturating_duration_since(t) < self.interval * 2);
+            st.1 = if close { st.1 + 1 } else { 0 };
+            st.0 = Some(now);
+            st.1 >= 3
+        };
+        if h != 0 && !continuous {
             if !PRESENT_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) {
                 return FrameRequestSource::NativeCallback;
             }
@@ -112,6 +127,7 @@ impl VSyncProvider {
         let vsync_start = Instant::now();
         let wait_succeeded = (self.f)();
         let elapsed = vsync_start.elapsed();
+        LAST_RELEASE.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Instant::now());
         // DwmFlush and DCompositionWaitForCompositorClock returns very early
         // instead of waiting until vblank when the monitor goes to sleep or is
         // unplugged (nothing to present due to desktop occlusion). We use 1ms as
