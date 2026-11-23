@@ -163,6 +163,8 @@ pub struct BenchResult {
 
 enum Msg {
     Wake,
+    /// Se envió una orden (Enter) al panel: arma la comprobación diferida de «¿murió?» aunque no llegue salida (D9).
+    Input,
     Opened(std::io::Result<TermSession>),
 }
 
@@ -222,7 +224,7 @@ pub struct TermView {
     /// Detección del panel muerto (máquina pura de `agm-core`: consultas puntuales, sin sondeo).
     watch: agm_core::empty::DeadWatch,
     /// Se envió una orden (Enter) y aún no se programó la comprobación diferida; ver `arm_probe`.
-    input_armed: std::cell::Cell<bool>,
+    input_tx: Option<futures::channel::mpsc::UnboundedSender<Msg>>,
     probe_active: bool,
     last_wake: Instant,
     slot: Arc<Mutex<Option<TermSession>>>,
@@ -303,7 +305,7 @@ impl TermView {
             is_dead: cfg.is_dead.clone(),
             nonce: cfg.nonce.clone(),
             watch: Default::default(),
-            input_armed: std::cell::Cell::new(false),
+            input_tx: None,
             probe_active: false,
             last_wake: Instant::now(),
             slot: Arc::new(Mutex::new(None)),
@@ -503,6 +505,7 @@ impl TermView {
         *self.status.lock().unwrap() = "Iniciando…".into();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
         let tx2 = tx.clone();
+        self.input_tx = Some(tx.clone());
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = tx2.unbounded_send(Msg::Wake);
         });
@@ -541,10 +544,14 @@ impl TermView {
                 self.after_output(cx);
                 self.last_wake = Instant::now();
                 self.check_dead(cx);
-                if self.input_armed.take() && self.is_dead.is_some() && !self.watch.dead && !self.probe_active {
+                cx.notify();
+            }
+            // Una sola comprobación por ráfaga de Enter (`probe_active`); un panel muerto sin línea de tmux no emite salida,
+            // así que no se espera a ninguna: el temporizador sale de la propia orden.
+            Msg::Input => {
+                if self.is_dead.is_some() && !self.watch.dead && !self.probe_active {
                     self.arm_probe(Duration::from_millis(1500), cx);
                 }
-                cx.notify();
             }
             Msg::Opened(Ok(s)) => {
                 self.log(format!("pty: abierta a {:.1} ms de main", self.ms()));
@@ -644,7 +651,9 @@ impl TermView {
     fn write(&self, d: &[u8]) {
         // Una orden enviada (Enter) arma una única comprobación diferida de «¿murió el panel?» (ver `arm_probe`).
         if d.iter().any(|b| matches!(b, b'\r' | b'\n')) {
-            self.input_armed.set(true);
+            if let Some(tx) = &self.input_tx {
+                let _ = tx.unbounded_send(Msg::Input);
+            }
         }
         self.with_session(|s| s.write(d));
     }

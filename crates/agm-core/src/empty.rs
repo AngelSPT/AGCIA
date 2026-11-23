@@ -298,6 +298,26 @@ mod tests {
         assert!(w.dead);
     }
 
+    /// D9: panel muerto SIN línea de tmux (no hay salida que avise). La consulta que programa la orden (Enter) lo rescata:
+    /// `query` sin rejilla -> consulta -> `pane_dead=1` -> banda, sin código; con el panel vivo no pasa nada.
+    #[test]
+    fn un_panel_muerto_sin_linea_se_rescata_con_la_consulta_de_la_orden() {
+        let t0 = Instant::now();
+        let mut w = DeadWatch::default();
+        assert_eq!(w.query(t0), Step::Query);
+        let r = w.result(Some((true, None)), None);
+        assert_eq!(r.outcome, Outcome::Died(None));
+        assert!(w.dead);
+        // Con el panel vivo: nada.
+        let mut v = DeadWatch::default();
+        assert_eq!(v.query(t0), Step::Query);
+        assert_eq!(v.result(Some((false, None)), None).outcome, Outcome::None);
+        assert!(!v.dead);
+        // Una ráfaga de Enter no acumula consultas: con una en vuelo, las demás se pliegan en una re-evaluación.
+        assert_eq!(v.query(t0 + Duration::from_secs(5)), Step::Query);
+        assert_eq!(v.query(t0 + Duration::from_secs(5)), Step::Idle);
+    }
+
     #[test]
     fn un_fallo_de_la_consulta_se_reintenta_una_vez() {
         let t0 = Instant::now();
