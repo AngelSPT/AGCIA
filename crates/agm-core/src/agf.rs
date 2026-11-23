@@ -288,7 +288,8 @@ mod tests {
         assert!(s.feature.as_deref().unwrap().starts_with("v1"), "{:?}", s.feature);
         let c = &s.stories;
         assert!(c.total() >= 30, "{c:?}");
-        assert!(c.completada > 20 && c.pendiente >= 1 && c.en_progreso >= 1, "{c:?}");
+        // Sin exigir pendientes/en progreso: al cerrar v1 todas las stories pueden estar completadas.
+        assert!(c.completada > 20, "{c:?}");
         assert_eq!(c.otras, 0, "{c:?}");
         // El recuento coincide con un conteo independiente de las filas `| NN |`.
         let filas = REAL.lines().filter(|l| l.starts_with("| ") && l.chars().nth(2).is_some_and(|c| c.is_ascii_digit())).count() as u32;

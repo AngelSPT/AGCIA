@@ -119,7 +119,20 @@ fn clear(t: &Theme) -> Hsla {
 
 /// Glifo de trazo (`borders.glyph`) dentro de una caja de `widths.window_glyph`, con el color de texto heredado del
 /// botón (así hover/pulsado cambian el color sin repetir lógica). Sin fuentes de iconos del sistema.
-fn glyph(button: Button, maximized: bool, t: &'static Theme) -> Canvas<()> {
+fn glyph(button: Button, maximized: bool, t: &'static Theme) -> AnyElement {
+    // Cerrar es la «×» de la fuente de la interfaz, NO un trazo (`paint_path`): el primer trazo de la ventana hace que el
+    // renderizador toque sus texturas MSAA de rutas (del tamaño de la ventana) y el Private WS sube ~21 MB (NFR-10, story 37).
+    // Con quads y texto la ventana nunca usa esa tubería.
+    if button == Button::Close {
+        return th::text(div(), t.text.xl)
+            .font_weight(th::weight(t.text.base.weight))
+            .size(px(t.widths.window_glyph))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child("×")
+            .into_any_element();
+    }
     canvas(
         |_, _, _| (),
         move |b, (), window, _| {
@@ -143,20 +156,12 @@ fn glyph(button: Button, maximized: bool, t: &'static Theme) -> Canvas<()> {
                     window.paint_quad(fill(rect(off, Pixels::ZERO, front, stroke), color));
                     window.paint_quad(fill(rect(side - stroke, Pixels::ZERO, stroke, front), color));
                 }
-                Button::Close => {
-                    let mut p = PathBuilder::stroke(stroke);
-                    p.move_to(o);
-                    p.line_to(point(o.x + side, o.y + side));
-                    p.move_to(point(o.x + side, o.y));
-                    p.line_to(point(o.x, o.y + side));
-                    if let Ok(path) = p.build() {
-                        window.paint_path(path, color);
-                    }
-                }
+                Button::Close => {}
             }
         },
     )
     .size(px(t.widths.window_glyph))
+    .into_any_element()
 }
 
 /// Un botón de 46×32 (`widths.window_button` × `heights.title_bar`). Estados: reposo `fg.muted`; minimizar/maximizar
