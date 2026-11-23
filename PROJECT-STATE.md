@@ -101,5 +101,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24, 32 y 36 completadas (check.sh completo OK en master). 29 en QA ronda 1; límite al refresco en master; fix de la banda intermitente del panel muerto (24) en Dev; luego 30/31 y 37.
+- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24, 32 y 36 completadas (check.sh completo OK en master). 29 en QA ronda 1; límite al refresco en master; fix banda intermitente (fix24-banda 91f28d0: carrera de la consulta + fallo de tmux 3.4 sin línea; consulta única tras Enter; 0/40) en verificación corta de QA; luego 30/31 y 37.
 - Siguiente paso: QA 29; fix banda intermitente (rama fix24-banda) → QA corta; 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
