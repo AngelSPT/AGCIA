@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1 (MVP completado 2026-11-20). En curso: story 17 (marca en la app) + PRD v1 con rediseño visual (elegancia como eje)
-**Fase:** implementacion
+**Feature activa:** v1 — todas las stories completadas (2026-11-23), cierre condicionado a la verificación manual del usuario (docs/v1-resultados.md §4)
+**Fase:** qa
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -48,7 +48,7 @@
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | completada | a6e76a0 + afd0057, merge ef19123; aprobada en ronda 2 tras 1 rechazo (docs/qa/35.md, b9d4535). CPU ráfaga 20k node_modules ~60 % → ~1 % núcleo; reflejo p50 ~43 ms; Windows: recursivo en raíz con filtro, ráfaga → por directorio 60 s (rename con hijos bloqueado en esa ventana: aceptado); .git solo señal git; 0 eventos perdidos en transiciones |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | completada | f6ca976 + eeba57a + 1dda288, merge en master; QA aprobada a la 1.ª con D1 baja (docs/qa/36.md, 1887dda). Parche vsync: NFR-2 app p50 11,87 → 0,71 ms, NFR-3 total 12,3 → 1,14 ms, cerca de pantalla 22,6 → 11,4 ms; NFR-6 ≤0,021 %; NFR-1 sin cambio; NFR-5 373 fps 0 paradas; editor 4,3 ms. NFR-7 cumple por «prompt visible» 1,47 s (3,1 s = «claude listo», otra métrica). D1: ráfagas a ~370 fps (+43 pts CPU). Seguimiento S50 (límite al refresco en ráfagas) 12b6b84 aprobado (qa36b 485e3b9) y en master: cat 180 fps, CPU 92 → 51 %, GPU 53 → 37 %, NFR-2 0,70 ms. Pendiente usuario: bench/cold.ps1 tras reinicio y Win+L con el parche. Obs: banda de panel muerto falla a ratos (3/8 en master, previo a la 36) |
 | 38 | barra-titulo-personalizada (docs/stories/38-barra-titulo-personalizada.md) | completada | v1-08b (FR-26, S54). 16f8d57 + dd83127, merge en master (3ac0655); QA aprobada a la 1.ª CONDICIONADA (docs/qa/38.md, 54a8528). D1 AC9 (S42 es de pestaña, no de ventana: corregir texto), D2 hit-test-100.txt desfasado (bueno en qa/38.md), D3 check.sh sin clippy (clippy -D warnings falla en agm-core/agm-tree, ajeno), D4 test PAIRS laxo, D5 8 px superiores redimensionan sobre botones. Pendiente usuario: arrastre/doble clic, Snap/Win+Flechas, Alt+Espacio físico, cursores de bordes, barra de tareas oculta, DPI 125–200 %/mixto, NFR-2 absoluto en primer plano, NFR-6 con 6 claude, borde 1 px/Narrador |
-| 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | en-progreso | v1-09. Dev HECHO en rama worktree-agent-a8d0e2d25601851bd (be5a759; docs/qa/37/dev-37.md, docs/v1-resultados.md). NFR-1 p50 178 ms, NFR-6 ≤0,12 %, NFR-7 p50 1290 ms: Pasa. NFR-4 145,2 → 125,6 MB tras arreglo (× de la barra de título con paint_path costaba ~21 MB → glifo de texto): +6,1 MB vs MVP misma sesión, +13,8 vs JSON 20-11 (salvedad: deriva del host). Siguiente: QA 37 (juzgar RAM y aspecto de la ×) |
+| 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | completada | v1-09. f64e8f7…be5a759, merge en master; QA aprobada a la 1.ª CONDICIONADA (docs/qa/37.md, be83f66). NFR-1 p50 170 ms (MVP 178 misma sesión), NFR-6 ≤0,12 %, NFR-7 p50 1423 ms, NFR-10 RAM 10 paneles 125 MB = +7,0 MB vs MVP misma sesión (alternados; +13,8 vs JSON 20-11 = deriva del host en wsl/conhost): Pasa. Arreglo: × de la barra de título como texto (paint_path costaba ~21 MB). D1 doc §8.7/story 38 aún dicen trazo; D2 × más fina (decide usuario); D3 sin puerta de RAM en check.sh; D4 v1-resultados sin la reproducción QA; D5 checklist incompleto (IME/compat.ps1, Ctrl+Shift+K, capturas despues2 de la 25, checklist WT del MVP, NFR-2/6 en primer plano); D6 test agf acoplado a PROJECT-STATE. Pendiente usuario: aprobar × y 15 capturas, checklist manual docs/v1-resultados.md §4 + huecos D5, decidir Ctrl+Shift+K |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -107,6 +107,6 @@
 ## Última sesión
 
 - Fecha: 2026-11-23
-- Resumen: interop WSL→Windows restablecido. QA 30 aprobada condicionada y fusionada (36/37 + 38). Siguiente: story 37.
+- Resumen: interop restablecido. QA 30 y QA 37 aprobadas condicionadas y fusionadas: v1 completa a falta de la verificación manual del usuario.
 - Nota: C:\Users\angel\dev\agm fue resincronizada con qa38 por error de QA 38 (sin AGM_WIN_DST); ahora ≈ master, inofensivo.
-- Siguiente paso: QA 37 (cierre-v1-nfr). Pendiente usuario: claude real/clic físico de la 30, clic de toast (si falla: A12), bench/cold.ps1 tras reinicio, Win+L con el parche. Restos /tmp/agm-iso-* de QA 30 (helpers aislados) y residuos viejos pequeños en C:\Users\angel\dev: limpieza opcional.
+- Siguiente paso: usuario — aprobar × y capturas (docs/qa/37/), checklist manual docs/v1-resultados.md §4 + huecos D5 de QA 37, decidir Ctrl+Shift+K, clic de toast (si falla: A12). Después: story menor de deuda (D1/D4/D5 docs, D3 puerta RAM en check.sh, clippy -D warnings) o fase completado. Limpieza opcional: /tmp/agm-iso-* ajenos, residuos pequeños en C:\Users\angel\dev.
