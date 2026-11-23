@@ -625,3 +625,97 @@ fn write_file_con_rutas_hostiles_no_ejecuta_nada() {
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
 }
+
+/// Story 30 (QA 29 D5): casar sesión y panel por `pid` con un socket hostil no ejecuta nada, y con el socket real casa con la sesión
+/// de tmux del panel (por el `pid` del proceso del panel).
+#[test]
+fn casar_sesion_con_panel_por_pid_no_ejecuta_nada_con_sockets_hostiles() {
+    use agm_core::sessions::locate_pane;
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/dev30-hostile-{pid}-l"), sock: format!("dev30-{pid}-l") };
+    let sent = format!("{}/sentinelas", base.dir);
+    assert!(run(&["mkdir", "-p", &sent]).0);
+    let api = ConptyApi::load().expect("conpty.dll");
+    let _keep = open_sleeper(&api, &base.sock, "loc-0", &base.dir, &format!("7{pid}"));
+    let pane_pid: u32 = run(&["tmux", "-L", &base.sock, "display", "-p", "-t", "=loc-0:", "#{pane_pid}"]).1.trim().parse().expect("pane_pid");
+    assert_eq!(locate_pane(DISTRO, &base.sock, pane_pid).as_deref(), Some("loc-0"));
+    // un pid ajeno a los paneles no casa con nada
+    assert_eq!(locate_pane(DISTRO, &base.sock, 1), None);
+    for h in [format!("x;touch {sent}/pwn1"), format!("$(touch {sent}/pwn2)"), format!("`touch {sent}/pwn3`"), "a b".into(), "".into(), "-L".into()] {
+        assert_eq!(locate_pane(DISTRO, &h, pane_pid), None, "{h:?}");
+    }
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+}
+
+/// Story 30: el texto de una petición de permiso (comando con `$(…)`, comillas, saltos de línea) llega LITERAL al modelo, y permitirla
+/// devuelve la decisión al hook sin ejecutar nada de lo que parezca un comando (helper real por `wsl.exe`, como lo lanza la app).
+#[test]
+fn peticion_de_permiso_hostil_llega_literal_y_la_decision_no_ejecuta_nada() {
+    use agm_proto::*;
+    use std::io::Write;
+    use std::process::Stdio;
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+        let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con hooks; requiere WSLENV=AGM_HELPER_TEST_BIN)";
+        if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
+            panic!("{why}");
+        }
+        return eprintln!("\n*** {why} ***");
+    };
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-perm"), sock: String::new() };
+    let sent = format!("{}/sentinelas", base.dir);
+    let xdg = format!("{}/xdg", base.dir);
+    assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
+    let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
+    let mut child = exec_command(DISTRO, &["env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("wsl.exe");
+    let mut w = child.stdin.take().unwrap();
+    let mut r = child.stdout.take().unwrap();
+    Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: "hostile".into() }).write_to(&mut w).unwrap();
+    assert!(matches!(Msg::from_frame(&Frame::read_from(&mut r).unwrap().expect("HelloOk")), Msg::HelloOk(_)));
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok(Some(f)) = Frame::read_from(&mut r) {
+            if let Msg::HookEvent(e) = Msg::from_frame(&f) {
+                if tx.send(e).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    let cmds = [
+        format!("echo $(touch {sent}/pwn1)"),
+        format!("`touch {sent}/pwn2`; rm -rf /"),
+        format!("a\"b'c\n$(touch {sent}/pwn3)\\"),
+        "ñandú 日本\u{1F600} #(id) %s".to_string(),
+    ];
+    for (i, cmd) in cmds.iter().enumerate() {
+        let raw = serde_json::json!({
+            "session_id": "hostil", "cwd": base.dir, "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+            "tool_input": {"command": cmd, "description": cmd}
+        });
+        let argv: Vec<String> = ["env".to_string(), env_xdg.clone(), bin.clone(), "hook".into(), "PermissionRequest".into()].to_vec();
+        let mut c = std::process::Command::new("wsl.exe");
+        c.args(agm_core::wsl::exec_args(DISTRO, &base.dir, &argv)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut hook = c.spawn().expect("wsl.exe hook");
+        hook.stdin.take().unwrap().write_all(raw.to_string().as_bytes()).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| panic!("sin HookEvent para {cmd:?}"));
+        assert_eq!(ev.raw, raw, "raw alterado para {cmd:?}");
+        // lo que ve el modelo (texto plano de la bandeja) es exactamente el comando, aplanado en una línea
+        let parsed = agm_core::claude::parse(&ev);
+        let mut book = agm_core::panel::SessionBook::new();
+        book.apply_hook(&parsed, 1_000);
+        let shown = book.pending_of("hostil").expect("pendiente").summary.clone();
+        assert_eq!(shown, cmd.split_whitespace().collect::<Vec<_>>().join(" "), "el resumen debe ser el comando literal");
+        // el usuario pulsa Permitir (o Denegar, alternando): la decisión llega al hook por su `seq`
+        let dec = if i % 2 == 0 { Decision::Allow } else { Decision::Deny };
+        Frame::json(HOOK_DECISION, 0, &HookDecision { seq: ev.seq, decision: dec, reason: Some("Denegado desde AGCIA".into()) }).write_to(&mut w).unwrap();
+        let o = hook.wait_with_output().unwrap();
+        let out: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", String::from_utf8_lossy(&o.stdout)));
+        assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], if dec == Decision::Allow { "allow" } else { "deny" });
+    }
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+    drop(w);
+    let _ = child.wait();
+}
