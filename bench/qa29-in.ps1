@@ -93,7 +93,7 @@ switch ($Cmd) {
     wsl.exe -d Ubuntu -- bash -c "tmux -L $Sock kill-server 2>/dev/null; true" | Out-Null
     $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_HELPER_BIN = $(if ($env:QA29_HELPER) { $env:QA29_HELPER } else { '/tmp/qa29/helper-wrap.sh' }); $env:AGM_STATS = '1'
     $env:CLAUDE_CONFIG_DIR = $(if ($env:QA29_CFG) { $env:QA29_CFG } else { '/tmp/qa29cfg' }); $env:WSLENV = 'CLAUDE_CONFIG_DIR'
-    if ($A.Count -gt 2 -and $A[2]) { $env:AGM_TEST_SCRIPT = $A[2]; $env:AGM_TEST_STEP_MS = '1200' }
+    if ($A.Count -gt 2 -and $A[2]) { $env:AGM_TEST_SCRIPT = (($A[2..($A.Count-1)]) -join ','); $env:AGM_TEST_STEP_MS = '1200' }   # ronda 2: los pasos del script llegan separados por la coma del -split de arriba
     $p = Start-Process -FilePath $A[0] -PassThru
     $p.Id | Set-Content $PidFile
     $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h

@@ -10,7 +10,7 @@
 #>
 param([int]$Runs = 3, [ValidateSet('app', 'base')][string]$Mode = 'app', [string]$Tag = 'qa29-app', [int]$Minutes = 5,
   [string]$Exe = 'C:\Users\angel\dev\qa29-run\agcia.exe', [string]$Root = 'C:\Users\angel\dev\qa29-idle',
-  [string]$Idle = 'C:\Users\angel\dev\agm-qa29\bench\idle.ps1', [string]$Out = 'C:\Users\angel\dev\agm-qa29\bench\results', [int]$Settle = 60, [string]$Script = 'panel')
+  [string]$Idle = 'C:\Users\angel\dev\agm-qa29\bench\idle.ps1', [string]$Out = 'C:\Users\angel\dev\agm-qa29\bench\results', [int]$Settle = 60, [string]$Script = 'panel', [switch]$Work)
 $sock = 'qa29i'
 if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }
 foreach ($r in 1..$Runs) {
@@ -22,11 +22,12 @@ foreach ($r in 1..$Runs) {
   $w = Start-Process -FilePath wsl.exe -ArgumentList @('-d', 'Ubuntu', '--', 'python3', '/tmp/qa29/wslcpu.py', "$Settle", "$secs", "$Tag-run$r") -RedirectStandardOutput "$Root-wsl-$Tag-$r.json" -PassThru -WindowStyle Hidden
   if ($Mode -eq 'app') {
     $pr = Start-Process -FilePath wsl.exe -ArgumentList @('-d','Ubuntu','--','bash','/tmp/qa29/prompts.sh','25') -PassThru -WindowStyle Hidden
+    if ($Work) { $wk = Start-Process -FilePath wsl.exe -ArgumentList @('-d','Ubuntu','--','bash','-c','sleep 40; python3 /tmp/qa29/work.py qa29i idle1-0 345') -PassThru -WindowStyle Hidden }
     Remove-Item $Root -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$Root\state", "$Root\local" -Force | Out-Null
     $env:LOCALAPPDATA = "$Root\local"; $env:AGM_STATE_DIR = "$Root\state"; $env:AGM_STATS = '1'
     $env:AGM_HELPER_BIN = '/tmp/qa29/helper-wrap.sh'; $env:CLAUDE_CONFIG_DIR = '/tmp/qa29cfg'; $env:WSLENV = 'CLAUDE_CONFIG_DIR'
-    if ($Script) { $env:AGM_TEST_SCRIPT = $Script; $env:AGM_TEST_STEP_MS = '3000' }
-    $tabs = (1..6 | ForEach-Object { "{`"project`":`"idle$_`",`"cwd`":`"/tmp/qa29/idle$_`",`"origin`":`"/tmp/qa29/idle$_`",`"session`":`"idle$_-0`",`"cmd`":`"claude --model haiku`"}" }) -join ','
+    if ($Script -and $Script -ne 'none') { $env:AGM_TEST_SCRIPT = $Script; $env:AGM_TEST_STEP_MS = '3000' }
+    $tabs = (1..6 | ForEach-Object { "{`"project`":`"idle$_`",`"cwd`":`"/tmp/qa29/idle$_`",`"origin`":`"/tmp/qa29/idle$_`",`"session`":`"idle$_-0`",`"cmd`":`"claude --model haiku --permission-mode default`"}" }) -join ','
     Set-Content "$Root\state\state.json" "{`"version`":3,`"socket`":`"$sock`",`"tabs`":[$tabs],`"active`":0,`"tree_hidden`":false}" -Encoding ASCII
     & $Idle -Exe $Exe -Candidate agm -Route none -Variant "$Tag-run$r" -Minutes $Minutes -SettleSeconds $Settle -OutDir $Out -Notes "QA 29: 6 claude reales (haiku, config temporal), pestana Panel, $Minutes min, run $r ($Tag)"
     $log = "$Root\local\agm\logs\agm.log"

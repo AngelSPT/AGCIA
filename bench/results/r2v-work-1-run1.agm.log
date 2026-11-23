@@ -1,0 +1,105 @@
+[1795444007237] --- AGCIA 0.1.0 ---
+[1795444007240] estado: dir=Some("C:\\Users\\angel\\dev\\qa29-idle\\state") pestañas=6 activa=0 socket=qa29i persistir=true
+[1795444007251] arranque: main() a 33.4 ms de CreateProcess
+[1795444007254] terminal: 6 pestaña(s) tmux=true conf=None
+[1795444007327] fuentes: Space Grotesk 400/500 registradas en 0.73 ms (antes del primer frame)
+[1795444007361] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa29/idle1" sesion=idle1-0
+[1795444007368] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa29/idle2" sesion=idle2-0
+[1795444007376] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa29/idle3" sesion=idle3-0
+[1795444007383] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa29/idle4" sesion=idle4-0
+[1795444007391] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa29/idle5" sesion=idle5-0
+[1795444007399] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa29/idle6" sesion=idle6-0
+[1795444007413] primer frame: 176.3 ms desde main, 209.8 ms desde CreateProcess
+[1795444007421] stats {"samples":[209.78],"first_frame_ms":[176.34],"first_frame_from_cp_ms":[209.78],"window_created_ms":[174.85],"first_render_ms":[169.63],"cp_to_main_ms":[33.43]}
+[1795444007434] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795444007473] fuentes: registro tras el primer frame en 42.4 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795444007482] pty: apertura asincrona lanzada a 244.7 ms de main (156x39), tras el primer frame
+[1795444007489] pty: apertura asincrona lanzada a 252.2 ms de main (120x30), tras el primer frame
+[1795444007497] pty: apertura asincrona lanzada a 260.4 ms de main (120x30), tras el primer frame
+[1795444007505] pty: apertura asincrona lanzada a 268.3 ms de main (120x30), tras el primer frame
+[1795444007513] pty: apertura asincrona lanzada a 276.6 ms de main (120x30), tras el primer frame
+[1795444007521] pty: apertura asincrona lanzada a 284.4 ms de main (120x30), tras el primer frame
+[1795444007529] arbol: abierto Wsl { distro: "Ubuntu", path: "/tmp/qa29/idle1" }
+[1795444007545] panel: enlace Connecting · hooks Unknown
+[1795444007554] panel: rev 1 · 0 sesiones vivas · 0 esperando permiso
+[1795444007672] recuperacion: sesion idle1-0 inexistente en tmux; se recrea en "/tmp/qa29/idle1" con `claude --model haiku --permission-mode default --continue`
+[1795444007672] recuperacion: sesion idle2-0 inexistente en tmux; se recrea en "/tmp/qa29/idle2" con `claude --model haiku --permission-mode default --continue`
+[1795444007672] recuperacion: sesion idle6-0 inexistente en tmux; se recrea en "/tmp/qa29/idle6" con `claude --model haiku --permission-mode default --continue`
+[1795444007672] recuperacion: sesion idle4-0 inexistente en tmux; se recrea en "/tmp/qa29/idle4" con `claude --model haiku --permission-mode default --continue`
+[1795444007672] recuperacion: sesion idle5-0 inexistente en tmux; se recrea en "/tmp/qa29/idle5" con `claude --model haiku --permission-mode default --continue`
+[1795444007672] recuperacion: sesion idle3-0 inexistente en tmux; se recrea en "/tmp/qa29/idle3" con `claude --model haiku --permission-mode default --continue`
+[1795444007738] panel: enlace Connecting · hooks Installed
+[1795444007945] pty: abierta a 708.1 ms de main
+[1795444007980] pty: abierta a 743.1 ms de main
+[1795444008093] pty: abierta a 856.0 ms de main
+[1795444008111] pty: abierta a 874.5 ms de main
+[1795444008124] pty: abierta a 886.7 ms de main
+[1795444008137] pty: abierta a 900.0 ms de main
+[1795444008149] pty: contenido visible a 911.6 ms de main
+[1795444008163] pty: contenido visible a 926.4 ms de main
+[1795444008233] panel: enlace Up { hooks: true, busy: false } · hooks Installed
+[1795444008259] panel: enlace Up { hooks: true, busy: false } · hooks Installed
+[1795444008281] git: NoRepo
+[1795444008299] arbol: 0 entradas; listado 2.6 ms; 758.2 ms desde que se abrio el panel
+[1795444008318] pty: contenido visible a 1081.4 ms de main
+[1795444008338] pty: contenido visible a 1101.1 ms de main
+[1795444008358] pty: contenido visible a 1121.6 ms de main
+[1795444008375] pty: contenido visible a 1137.8 ms de main
+[1795444010440] panel: rev 2 · 1 sesiones vivas · 0 esperando permiso
+[1795444010452] panel: rev 3 · 2 sesiones vivas · 0 esperando permiso
+[1795444010546] script: panel
+[1795444010673] panel: rev 4 · 3 sesiones vivas · 0 esperando permiso
+[1795444010686] panel: rev 5 · 4 sesiones vivas · 0 esperando permiso
+[1795444010697] panel: rev 6 · 5 sesiones vivas · 0 esperando permiso
+[1795444010739] panel: rev 7 · 6 sesiones vivas · 0 esperando permiso
+[1795444011224] panel: rev 8 · 6 sesiones vivas · 0 esperando permiso
+[1795444017258] stats renders=21 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795444027266] stats renders=21 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795444033373] panel: rev 9 · 6 sesiones vivas · 0 esperando permiso
+[1795444034429] panel: rev 10 · 6 sesiones vivas · 0 esperando permiso
+[1795444034495] panel: rev 11 · 6 sesiones vivas · 0 esperando permiso
+[1795444035485] panel: rev 12 · 6 sesiones vivas · 0 esperando permiso
+[1795444035612] panel: rev 13 · 6 sesiones vivas · 0 esperando permiso
+[1795444036525] panel: rev 14 · 6 sesiones vivas · 0 esperando permiso
+[1795444036602] panel: rev 15 · 6 sesiones vivas · 0 esperando permiso
+[1795444037274] stats renders=28 wakeups=0 driver_wakeups=20 reducir_animaciones=false
+[1795444037583] panel: rev 16 · 6 sesiones vivas · 0 esperando permiso
+[1795444037864] panel: rev 17 · 6 sesiones vivas · 0 esperando permiso
+[1795444038641] panel: rev 18 · 6 sesiones vivas · 0 esperando permiso
+[1795444038774] panel: rev 19 · 6 sesiones vivas · 0 esperando permiso
+[1795444039885] panel: rev 20 · 6 sesiones vivas · 0 esperando permiso
+[1795444047284] stats renders=33 wakeups=0 driver_wakeups=25 reducir_animaciones=false
+[1795444057293] stats renders=33 wakeups=0 driver_wakeups=25 reducir_animaciones=false
+[1795444067302] stats renders=33 wakeups=0 driver_wakeups=25 reducir_animaciones=false
+[1795444077310] stats renders=33 wakeups=0 driver_wakeups=25 reducir_animaciones=false
+[1795444087319] stats renders=33 wakeups=0 driver_wakeups=25 reducir_animaciones=false
+[1795444097327] stats renders=33 wakeups=0 driver_wakeups=25 reducir_animaciones=false
+[1795444107338] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444117346] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444127355] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444137363] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444147372] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444157380] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444167389] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444177398] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444187406] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444197415] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444207424] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444217432] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444227441] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444237449] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444247460] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444257468] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444267476] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444277485] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444287493] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444297503] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444307511] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444317520] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444327529] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444337538] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444347547] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444357556] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444367564] stats renders=33 wakeups=0 driver_wakeups=31 reducir_animaciones=false
+[1795444368599] panel: enlace Down("el helper se desconectó") · hooks Installed
+[1795444368611] arbol: error: el helper se desconectó; reintentando…
