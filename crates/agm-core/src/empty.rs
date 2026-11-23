@@ -79,6 +79,135 @@ pub fn tree_state(error: Option<&str>, loaded: bool, entries: usize) -> Option<T
     }
 }
 
+/// Máquina de estados de la detección de «panel muerto» (S47/D8), pura y sin temporizadores: decide cuándo consultar a tmux
+/// `#{pane_dead}` y qué reprogramar. Un evento que llega con una consulta en vuelo NO se pierde (`again` -> `regrid`).
+#[derive(Debug, Default)]
+pub struct DeadWatch {
+    pub dead: bool,
+    pending: bool,
+    again: bool,
+    alive_seen: bool,
+    last: Option<std::time::Instant>,
+    retried: bool,
+    recheck: bool,
+    respawn_wait: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    Idle,
+    /// Lanzar la consulta a tmux (en un hilo de fondo) y devolver su resultado a [`DeadWatch::result`].
+    Query,
+    /// Reprogramar UNA vez: pasado el tiempo, llamar a [`DeadWatch::recheck_fired`] y volver a mirar la rejilla.
+    RecheckAfter(std::time::Duration),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    None,
+    /// El panel murió (código real si se conoce): mostrar la banda.
+    Died(Option<i32>),
+    /// El panel está vivo otra vez: ocultar la banda.
+    Revived,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub outcome: Outcome,
+    /// Reintento único tras un fallo de la consulta: pasado el tiempo, llamar a [`DeadWatch::retry_fired`] y volver a mirar.
+    pub retry_after: Option<std::time::Duration>,
+    /// Llegó algo mientras la consulta estaba en vuelo: volver a mirar la rejilla ya.
+    pub regrid: bool,
+}
+
+const MIN_GAP: std::time::Duration = std::time::Duration::from_secs(1);
+
+impl DeadWatch {
+    /// Tras `respawn-pane`: se espera a que desaparezca la línea vieja antes de volver a detectar.
+    pub fn begin_respawn(&mut self) {
+        self.dead = false;
+        self.respawn_wait = true;
+    }
+
+    /// Se vio la rejilla: `found` = línea con la marca de este lanzamiento (y su código).
+    pub fn grid(&mut self, found: Option<Option<i32>>, now: std::time::Instant) -> Step {
+        if found.is_none() {
+            self.alive_seen = false;
+        }
+        if self.respawn_wait {
+            if found.is_none() {
+                self.respawn_wait = false;
+            }
+            return Step::Idle;
+        }
+        // La línea es solo una pista: se confirma con tmux; con el panel ya muerto se confirma de nuevo si la línea sale de la
+        // pantalla (¿revivió?).
+        if (found.is_some() && !self.dead && !self.alive_seen) || (self.dead && found.is_none()) {
+            self.query(now)
+        } else {
+            Step::Idle
+        }
+    }
+
+    /// Consulta pedida sin mirar la rejilla (al enganchar el panel: ya podía estar muerto de una ejecución anterior).
+    pub fn query(&mut self, now: std::time::Instant) -> Step {
+        if self.pending {
+            self.again = true;
+            return Step::Idle;
+        }
+        if let Some(el) = self.last.map(|t| now.saturating_duration_since(t)).filter(|e| *e < MIN_GAP) {
+            if self.recheck {
+                return Step::Idle;
+            }
+            self.recheck = true;
+            return Step::RecheckAfter(MIN_GAP - el);
+        }
+        self.pending = true;
+        self.last = Some(now);
+        Step::Query
+    }
+
+    pub fn recheck_fired(&mut self) {
+        self.recheck = false;
+    }
+
+    pub fn retry_fired(&mut self) {
+        self.last = None;
+    }
+
+    /// Resultado de la consulta (`Some((muerto, código))`, `None` si falló).
+    pub fn result(&mut self, r: Option<(bool, Option<i32>)>, found: Option<Option<i32>>) -> Resolved {
+        self.pending = false;
+        let regrid = std::mem::take(&mut self.again);
+        let mut out = Resolved { outcome: Outcome::None, retry_after: None, regrid };
+        match r {
+            Some((true, status)) if !self.dead => {
+                self.retried = false;
+                self.dead = true;
+                out.outcome = Outcome::Died(status.or(found.flatten()));
+            }
+            Some((false, _)) if self.dead => {
+                self.retried = false;
+                self.dead = false;
+                out.outcome = Outcome::Revived;
+            }
+            Some((false, _)) => {
+                self.retried = false;
+                if found.is_some() {
+                    self.alive_seen = true;
+                }
+            }
+            Some(_) => self.retried = false,
+            None if !self.retried => {
+                self.retried = true;
+                out.retry_after = Some(MIN_GAP);
+            }
+            None => self.retried = false,
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,5 +272,57 @@ mod tests {
         let e = crate::helper_client::HelperClient::spawn_isolated("/nonexistent/agm-helper-qa24", "qa24").err().expect("debe fallar");
         let msg = e.to_string();
         assert_eq!(tree_state(Some(&msg), false, 0), Some(TreeState::HelperMissing), "error real: {msg}");
+    }
+
+    use std::time::{Duration, Instant};
+
+    /// D8 (seguimiento QA 36): la línea de tmux llega mientras la consulta de enganche sigue en vuelo. Antes el evento se
+    /// descartaba y, como un panel muerto no vuelve a emitir salida, la banda no aparecía nunca.
+    #[test]
+    fn la_muerte_con_una_consulta_en_vuelo_no_se_pierde() {
+        let t0 = Instant::now();
+        let mut w = DeadWatch::default();
+        assert_eq!(w.query(t0), Step::Query, "consulta de enganche");
+        // La línea llega mientras la consulta (lenta: wsl.exe en frío) sigue en vuelo.
+        assert_eq!(w.grid(Some(Some(0)), t0 + Duration::from_millis(200)), Step::Idle);
+        // La consulta vuelve (antes de morir el panel -> «vivo»): hay que volver a mirar la rejilla.
+        let r = w.result(Some((false, None)), None);
+        assert!(r.regrid, "el evento pendiente se re-evalúa");
+        // Re-evaluación: la consulta anterior fue hace < 1 s -> se reprograma una vez (no se pierde).
+        let now = t0 + Duration::from_millis(400);
+        let Step::RecheckAfter(d) = w.grid(Some(Some(0)), now) else { panic!("debía reprogramar") };
+        assert_eq!(w.grid(Some(Some(0)), now), Step::Idle, "una sola reprogramación");
+        w.recheck_fired();
+        assert_eq!(w.grid(Some(Some(0)), now + d), Step::Query);
+        assert_eq!(w.result(Some((true, Some(0))), Some(Some(0))).outcome, Outcome::Died(Some(0)));
+        assert!(w.dead);
+    }
+
+    #[test]
+    fn un_fallo_de_la_consulta_se_reintenta_una_vez() {
+        let t0 = Instant::now();
+        let mut w = DeadWatch::default();
+        assert_eq!(w.grid(Some(Some(3)), t0), Step::Query);
+        let r = w.result(None, Some(Some(3)));
+        assert_eq!(r.retry_after, Some(Duration::from_secs(1)));
+        w.retry_fired();
+        assert_eq!(w.grid(Some(Some(3)), t0 + Duration::from_secs(1)), Step::Query);
+        let r = w.result(None, Some(Some(3)));
+        assert_eq!(r.retry_after, None, "solo un reintento");
+    }
+
+    #[test]
+    fn una_linea_con_el_panel_vivo_no_repite_la_consulta_y_el_panel_revive() {
+        let t0 = Instant::now();
+        let mut w = DeadWatch::default();
+        assert_eq!(w.grid(Some(None), t0), Step::Query);
+        assert_eq!(w.result(Some((false, None)), Some(None)).outcome, Outcome::None);
+        assert_eq!(w.grid(Some(None), t0 + Duration::from_secs(5)), Step::Idle, "ya se sabe que está vivo");
+        // Muerto de verdad y luego revive (respawn externo): la línea sale de pantalla.
+        w.grid(None, t0 + Duration::from_secs(6));
+        assert_eq!(w.grid(Some(Some(1)), t0 + Duration::from_secs(7)), Step::Query);
+        assert_eq!(w.result(Some((true, Some(1))), Some(Some(1))).outcome, Outcome::Died(Some(1)));
+        assert_eq!(w.grid(None, t0 + Duration::from_secs(9)), Step::Query);
+        assert_eq!(w.result(Some((false, None)), None).outcome, Outcome::Revived);
     }
 }
