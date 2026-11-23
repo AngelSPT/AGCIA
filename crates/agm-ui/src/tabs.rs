@@ -1348,6 +1348,12 @@ impl WorkspaceView {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Story 38: Alt+Espacio abre el menú del sistema (el terminal lo enviaba a tmux como ESC+espacio, nunca llegaba a Windows).
+        if crate::window_frame::is_system_menu_chord(&ev.keystroke) {
+            crate::window_frame::open_system_menu();
+            cx.stop_propagation();
+            return;
+        }
         if self.confirm.is_some() {
             // Diálogo abierto: nada llega al terminal ni a los atajos (el texto WM_CHAR/IME lo descarta el `InputGate`).
             self.confirm_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx);

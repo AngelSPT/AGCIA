@@ -281,6 +281,17 @@ enum Sys {
     KeyMenu,
 }
 
+/// Alt+Espacio (sin Ctrl ni Mays): atajo del menú del sistema.
+pub(crate) fn is_system_menu_chord(ks: &Keystroke) -> bool {
+    let m = &ks.modifiers;
+    ks.key == "space" && m.alt && !m.control && !m.shift && !m.platform
+}
+
+/// Abre el menú del sistema de la ventana (como Alt+Espacio sobre la barra nativa).
+pub(crate) fn open_system_menu() {
+    post_syscommand(Sys::KeyMenu);
+}
+
 /// Ventana principal del hilo de UI (la única visible).
 #[cfg(windows)]
 fn main_hwnd(visible_only: bool) -> Option<windows::Win32::Foundation::HWND> {

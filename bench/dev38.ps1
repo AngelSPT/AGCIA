@@ -31,6 +31,7 @@ public static class D38 {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII i);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int sz);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int sz);
   [DllImport("kernel32.dll")] public static extern uint GetTickCount();
   public static long Idle() { var i = new LII(); i.cb = 8; GetLastInputInfo(ref i); return (long)(GetTickCount() - i.t); }
   public static IntPtr L(int x, int y) { return (IntPtr)(((y & 0xFFFF) << 16) | (x & 0xFFFF)); }
@@ -79,6 +80,8 @@ switch ($Cmd) {
     $h = Hwnd; $g = Geo $h
     "ventana   : $(Rect $g.win)"; "cliente   : $($g.clientX),$($g.clientY) $($g.clientW)x$($g.clientH)"; "marco DWM : $(Rect $g.ext)"
     "area trab.: $(Rect $g.work)"; "monitor   : $(Rect $g.mon)"; "maximizada: $($g.zoomed)  dpi: $($g.dpi)"
+    $cp = 0; [void][D38]::DwmGetWindowAttribute($h, 33, [ref]$cp, 4)   # DWMWA_BORDER_COLOR (34) no admite lectura (E_INVALIDARG)
+    "DWM esquinas: $cp (2 = redondeadas; 0 = por defecto)"
     "titulo SO : $((Get-Process -Id ([int](Get-Content $PidFile))).MainWindowTitle)"
   }
   'hit' {
