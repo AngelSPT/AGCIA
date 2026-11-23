@@ -10,7 +10,7 @@
  Salida: JSON con samples (ms) y p50/p95, y las incidencias (muestras omitidas por usuario activo / sin primer plano).
 #>
 param([string]$Exe, [string]$Variant = 'x', [int]$N = 100, [string]$Out = "$PSScriptRoot\results", [string]$Root = 'C:\Users\angel\dev\qa36-run\photon',
-      [string]$Flwait = '', [int]$MinIdle = 8, [string]$Extra = '', [switch]$LibOnly)
+      [string]$Flwait = '', [int]$MinIdle = 8, [string]$Extra = '', [switch]$LibOnly, [switch]$Post, [int]$StableMs = 13, [int]$Lines = 60000)
 . "$PSScriptRoot\focus.ps1"
 if (-not ('PH36' -as [type])) {
 Add-Type -TypeDefinition @'
@@ -43,6 +43,23 @@ public static class PH36 {
     ulong hsh = 1469598103934665603UL; int n = W * H;
     for (int k = 0; k < n; k += 3) { int v = Marshal.ReadInt32(bits, k * 4); hsh = (hsh ^ (uint)v) * 1099511628211UL; }
     return hsh;
+  }
+  static void TypeStr(string t) { foreach (char c in t) { ushort vk = c == '\n' ? (ushort)0x0D : (ushort)char.ToUpper(c); Key(vk, 0, false); Key(vk, 0, true); } }
+  // Story 36 seguimiento D1: tecla justo DESPUES de una rafaga. Cada muestra: Ctrl+L, `seq 1 <lines>` (rafaga), espera a que la region
+  // este estable stableMs (fin de la rafaga), y entonces teclea X y mide hasta el cambio de pixeles. stableMs ~13 = apenas mas de 2 intervalos a 180 Hz.
+  public static double[] RunPost(int x, int y, int w, int h, int n, int timeoutMs, int stableMs, int lines) {
+    Setup(w, h); var res = new List<double>();
+    for (int i = 0; i < n; i++) {
+      Key(0x11, 0x1D, false); Key(0x4C, 0x26, false); Key(0x4C, 0x26, true); Key(0x11, 0x1D, true); System.Threading.Thread.Sleep(500);
+      TypeStr("seq 1 " + lines + "\n");
+      double t0 = Qpc(); ulong last = Grab(x, y); double lastChange = Qpc(); bool burst = false;
+      while (Qpc() - t0 < 15000) { ulong g = Grab(x, y); if (g != last) { last = g; lastChange = Qpc(); burst = true; } else if (burst && Qpc() - lastChange >= stableMs) break; }
+      ulong b0 = last; double ts = Qpc(); Key(0x58, 0x2D, false); Key(0x58, 0x2D, true);
+      double dt = -1; while (Qpc() - ts < timeoutMs) { if (Grab(x, y) != b0) { dt = Qpc() - ts; break; } }
+      res.Add(dt);
+      System.Threading.Thread.Sleep(300); Key(0x08, 0x0E, false); Key(0x08, 0x0E, true); System.Threading.Thread.Sleep(300);
+    }
+    return res.ToArray();
   }
   public static double Qpc() { return Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency; }
   // Devuelve ms de tecla->cambio visible por muestra (-1 = sin cambio en timeoutMs).
@@ -87,7 +104,7 @@ try {
   # region: esquina superior izquierda del area de contenido; la ultima ventana con X en la primera fila del terminal. Se ajusta con -Extra no; fijo:
   $x = $pt.x + $env:QA36_RX; $y = $pt.y + $env:QA36_RY
   if (-not $env:QA36_RX) { $x = $pt.x + 10; $y = $pt.y + 126 }
-  $samples = [PH36]::Run($x, $y, 220, 30, $N, 250, 7)
+  if ($Post) { $samples = [PH36]::RunPost($pt.x + 10, $pt.y + 900, 220, 80, $N, 250, $StableMs, $Lines) } else { $samples = [PH36]::Run($x, $y, 220, 30, $N, 250, 7) }
   if (@($samples | Where-Object { $_ -ge 0 }).Count -eq 0) {
     & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out "$Out\agm-photon-$Variant-ALLMISSED.png" | Out-Null
     Copy-Item "$Root\local\agm\logs\agm.log" "$Out\agm-photon-$Variant-ALLMISSED.log" -ErrorAction SilentlyContinue

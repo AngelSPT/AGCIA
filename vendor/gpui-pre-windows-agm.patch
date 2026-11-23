@@ -1,6 +1,6 @@
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
---- a/gpui-pre-windows/src/direct_write.rs	2026-11-22 12:18:38.284539600 -0400
-+++ gpui-pre-windows/src/direct_write.rs	2026-11-22 12:18:38.288460182 -0400
+--- a/gpui-pre-windows/src/direct_write.rs	2026-11-22 19:08:07.689581512 -0400
++++ gpui-pre-windows/src/direct_write.rs	2026-11-22 19:08:07.693487895 -0400
 @@ -97,7 +97,9 @@
              let mut result = None;
              components
@@ -13,8 +13,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          };
          let custom_font_set = unsafe { components.builder.CreateFontSet()? };
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
---- a/gpui-pre-windows/src/directx_devices.rs	2026-11-22 12:18:38.284539600 -0400
-+++ gpui-pre-windows/src/directx_devices.rs	2026-11-22 12:18:38.288460182 -0400
+--- a/gpui-pre-windows/src/directx_devices.rs	2026-11-22 19:08:07.689581512 -0400
++++ gpui-pre-windows/src/directx_devices.rs	2026-11-22 19:08:07.693487895 -0400
 @@ -15,7 +15,8 @@
          },
          Dxgi::{
@@ -50,8 +50,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
              let gpu_name = String::from_utf16_lossy(&desc.Description)
                  .trim_matches(char::from(0))
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_renderer.rs gpui-pre-windows/src/directx_renderer.rs
---- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-22 12:18:38.284539600 -0400
-+++ gpui-pre-windows/src/directx_renderer.rs	2026-11-22 12:18:38.288460182 -0400
+--- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-22 19:08:07.689581512 -0400
++++ gpui-pre-windows/src/directx_renderer.rs	2026-11-22 19:08:07.697394277 -0400
 @@ -67,9 +67,47 @@
      annotation: Option<ID3DUserDefinedAnnotation>,
  }
@@ -174,8 +174,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
      let swap_chain =
          unsafe { dxgi_factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None) }?;
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
---- a/gpui-pre-windows/src/events.rs	2026-11-22 12:18:38.284539600 -0400
-+++ gpui-pre-windows/src/events.rs	2026-11-22 12:18:38.288460182 -0400
+--- a/gpui-pre-windows/src/events.rs	2026-11-22 19:08:07.689581512 -0400
++++ gpui-pre-windows/src/events.rs	2026-11-22 19:08:07.693487895 -0400
 @@ -1346,6 +1346,9 @@
  
      fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
@@ -205,8 +205,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
                  for event in events {
                      func(event);
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
---- a/gpui-pre-windows/src/platform.rs	2026-11-22 12:18:38.284539600 -0400
-+++ gpui-pre-windows/src/platform.rs	2026-11-22 12:18:38.288460182 -0400
+--- a/gpui-pre-windows/src/platform.rs	2026-11-22 19:08:07.689581512 -0400
++++ gpui-pre-windows/src/platform.rs	2026-11-22 19:08:07.697394277 -0400
 @@ -443,7 +443,18 @@
              .spawn(move || {
                  let vsync_provider = VSyncProvider::new();
@@ -244,8 +244,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
                          unsafe {
                              if let Some(signal_at) = signal_at {
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
---- a/gpui-pre-windows/src/vsync.rs	2026-11-22 12:18:38.284539600 -0400
-+++ gpui-pre-windows/src/vsync.rs	2026-11-22 12:18:38.288460182 -0400
+--- a/gpui-pre-windows/src/vsync.rs	2026-11-22 19:08:07.689581512 -0400
++++ gpui-pre-windows/src/vsync.rs	2026-11-22 19:08:07.697394277 -0400
 @@ -1,5 +1,5 @@
  use std::{
 -    sync::LazyLock,
@@ -253,7 +253,7 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
      time::{Duration, Instant},
  };
  
-@@ -23,6 +23,60 @@
+@@ -23,6 +23,63 @@
  const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
  const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
  
@@ -311,15 +311,30 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
 +/// esperar sin haber presentado lo agota y todas las esperas siguientes agotan el tiempo (medido: 55 ms).
 +pub(crate) static PRESENT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 +
++/// AGM PATCH (story 36): instante en que el hilo vsync libero el ultimo frame (detecta carga continua).
++static LAST_RELEASE: Mutex<(Option<Instant>, u32)> = Mutex::new((None, 0));
++
  pub(crate) struct VSyncProvider {
      interval: Duration,
      f: Box<dyn Fn() -> bool>,
-@@ -39,6 +93,22 @@
+@@ -39,9 +96,38 @@
      }
  
      pub(crate) fn wait_for_vsync(&self) -> FrameRequestSource {
 +        let h = FRAME_WAITABLE.load(std::sync::atomic::Ordering::Acquire);
-+        if h != 0 {
++        // AGM PATCH (story 36, D1 de QA): con carga continua (>= 3 liberaciones seguidas separadas < 2 intervalos)
++        // el ritmo lo marca `DwmFlush`: un fotograma por vblank, no mas (sin esto la espera del objeto de la
++        // cadena dejaba pintar a ~2x el refresco). Una tecla aislada (y los 1-2 fotogramas de repinte que la
++        // siguen) y el primer frame tras reposo no esperan: salen de inmediato.
++        let now = Instant::now();
++        let continuous = {
++            let mut st = LAST_RELEASE.lock().unwrap_or_else(|e| e.into_inner());
++            let close = st.0.is_some_and(|t| now.saturating_duration_since(t) < self.interval * 2);
++            st.1 = if close { st.1 + 1 } else { 0 };
++            st.0 = Some(now);
++            st.1 >= 3
++        };
++        if h != 0 && !continuous {
 +            if !PRESENT_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) {
 +                return FrameRequestSource::NativeCallback;
 +            }
@@ -337,9 +352,13 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          let vsync_start = Instant::now();
          let wait_succeeded = (self.f)();
          let elapsed = vsync_start.elapsed();
++        LAST_RELEASE.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Instant::now());
+         // DwmFlush and DCompositionWaitForCompositorClock returns very early
+         // instead of waiting until vblank when the monitor goes to sleep or is
+         // unplugged (nothing to present due to desktop occlusion). We use 1ms as
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
---- a/gpui-pre-windows/src/window.rs	2026-11-22 12:18:38.284539600 -0400
-+++ gpui-pre-windows/src/window.rs	2026-11-22 12:18:38.288460182 -0400
+--- a/gpui-pre-windows/src/window.rs	2026-11-22 19:08:07.689581512 -0400
++++ gpui-pre-windows/src/window.rs	2026-11-22 19:08:07.697394277 -0400
 @@ -548,16 +548,25 @@
              draw_coordinator,
              parent_hwnd,
