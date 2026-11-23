@@ -38,6 +38,7 @@ $sc = @(
   @{ n='14-ventana-maximizada'; cwd="$R/agcia"; s='sizes'; max=$true },
   @{ n='15-panel-global-vacio'; cwd="$R/agcia"; s='panel' }
 )
+$Only = @($Only | ForEach-Object { $_ -split "," } | Where-Object { $_ })
 if ($Only.Count) { $sc = @($sc | Where-Object { $Only -contains $_.n }) }
 New-Item -ItemType Directory -Force $Out | Out-Null
 foreach ($c in $sc) {
