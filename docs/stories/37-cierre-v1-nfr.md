@@ -1,7 +1,7 @@
 # 37 — Cierre de v1: NFR y capturas
 **Objetivo:** verificar los criterios de aceptación de v1 y cerrar NFR-1/4/6/8/9/10 con evidencia.
 **Cubre:** NFR-1, 4, 6, 8, 9, 10; criterios PRD v1 (1)–(6).
-**Dependencias:** 18–36 (y que la puerta estética esté aprobada). Hito v1-09.
+**Dependencias:** 18–36 y 38 (y que la puerta estética esté aprobada). Hito v1-09.
 **Alcance — incluye:**
 - Repetir `startup.ps1`, `idle.ps1` (6 `claude`, 5 min, n = 3) y `ram.ps1` y compararlos con la línea base del MVP (NFR-10: NFR-1 y NFR-6 «Pasa»; RAM +≤ 10 MB).
 - `scripts/check.sh` completo (incluye `agm-theme` y `no_literals`); `docs/v1-resultados.md` con cifras citadas de `bench/results`.

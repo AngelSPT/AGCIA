@@ -1028,6 +1028,20 @@ impl WindowsWindowInner {
             } as _);
         }
 
+        // AGM PATCH (story 38): el area de control de ventana sale de la ULTIMA posicion del raton que vio GPUI (su
+        // hit-test no recibe el punto). Si el punto actual esta fuera del cliente (los bordes laterales e inferior de
+        // redimensionado son no cliente), un boton pegado al borde (cerrar) devolvia HTCLOSE en vez de HTRIGHT para el
+        // primer pixel del borde. Fuera del cliente manda DefWindowProc (bordes). Sin asignaciones.
+        let mut client = Default::default();
+        if unsafe { GetClientRect(handle, &mut client) }.is_ok()
+            && (cursor_point.x < 0
+                || cursor_point.y < 0
+                || cursor_point.x >= client.right
+                || cursor_point.y >= client.bottom)
+        {
+            return None;
+        }
+
         drag_area
     }
 

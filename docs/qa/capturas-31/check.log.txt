@@ -1,0 +1,40 @@
+== sync a Windows ==
+== cargo.exe build --workspace --exclude agm-helper (Windows; el helper es solo Linux) ==
+== cargo build -p agm-helper -p agm-proto (WSL) ==
+== cargo test (WSL): helper, proto, tree y agm-core con los tests de helper real (--include-ignored) ==
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.04s
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.74s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.82s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test notify::tests::con_aviso_si_ventana_inactiva_otra_pestana_o_panel ... ok
+test notify::tests::contenido_permiso_y_error ... ok
+test notify::tests::dos_eventos_iguales_seguidos_un_solo_aviso ... ok
+test notify::tests::dedup_es_por_sesion ... ok
+test notify::tests::olvida_sesiones_desaparecidas_y_etiqueta_corta ... ok
+test notify::tests::externa_avisa_con_su_carpeta_y_sin_proyecto ... ok
+test notify::tests::sin_aviso_si_la_ventana_mira_ese_proyecto ... ok
+test notify::tests::solo_estados_de_espera_y_error ... ok
+test notify::tests::vuelve_a_avisar_tras_salir_del_estado_o_cambiar_de_estado_avisable ... ok
+test result: ok. 231 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.82s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 53.58s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.61s
+== agm-theme: contraste (NFR-8), literales (NFR-9, BLOQUEANTE desde la story 23) y sin dependencias ==
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+dependencias de agm-theme: 0
+== agm-core sin gpui ==
+apariciones de gpui: 0
+== cargo deny check (licencias + avisos) ==
+advisories ok, bans ok, licenses ok, sources ok
+OK
+EXIT 0

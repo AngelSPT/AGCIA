@@ -1,6 +1,6 @@
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
---- a/gpui-pre-windows/src/direct_write.rs	2026-11-22 19:08:07.689581512 -0400
-+++ gpui-pre-windows/src/direct_write.rs	2026-11-22 19:08:07.693487895 -0400
+--- a/gpui-pre-windows/src/direct_write.rs	2026-11-23 12:13:37.612451183 -0400
++++ gpui-pre-windows/src/direct_write.rs	2026-11-23 11:59:34.898891776 -0400
 @@ -97,7 +97,9 @@
              let mut result = None;
              components
@@ -13,8 +13,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          };
          let custom_font_set = unsafe { components.builder.CreateFontSet()? };
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
---- a/gpui-pre-windows/src/directx_devices.rs	2026-11-22 19:08:07.689581512 -0400
-+++ gpui-pre-windows/src/directx_devices.rs	2026-11-22 19:08:07.693487895 -0400
+--- a/gpui-pre-windows/src/directx_devices.rs	2026-11-23 12:13:37.612451183 -0400
++++ gpui-pre-windows/src/directx_devices.rs	2026-11-23 11:59:34.898891776 -0400
 @@ -15,7 +15,8 @@
          },
          Dxgi::{
@@ -50,8 +50,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
              let gpu_name = String::from_utf16_lossy(&desc.Description)
                  .trim_matches(char::from(0))
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_renderer.rs gpui-pre-windows/src/directx_renderer.rs
---- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-22 19:08:07.689581512 -0400
-+++ gpui-pre-windows/src/directx_renderer.rs	2026-11-22 19:08:07.697394277 -0400
+--- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-23 12:13:37.612451183 -0400
++++ gpui-pre-windows/src/directx_renderer.rs	2026-11-23 11:59:34.898891776 -0400
 @@ -67,9 +67,47 @@
      annotation: Option<ID3DUserDefinedAnnotation>,
  }
@@ -174,9 +174,30 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
      let swap_chain =
          unsafe { dxgi_factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None) }?;
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
---- a/gpui-pre-windows/src/events.rs	2026-11-22 19:08:07.689581512 -0400
-+++ gpui-pre-windows/src/events.rs	2026-11-22 19:08:07.693487895 -0400
-@@ -1346,6 +1346,9 @@
+--- a/gpui-pre-windows/src/events.rs	2026-11-23 12:13:37.612451183 -0400
++++ gpui-pre-windows/src/events.rs	2026-11-23 12:11:45.850034573 -0400
+@@ -1028,6 +1028,20 @@
+             } as _);
+         }
+ 
++        // AGM PATCH (story 38): el area de control de ventana sale de la ULTIMA posicion del raton que vio GPUI (su
++        // hit-test no recibe el punto). Si el punto actual esta fuera del cliente (los bordes laterales e inferior de
++        // redimensionado son no cliente), un boton pegado al borde (cerrar) devolvia HTCLOSE en vez de HTRIGHT para el
++        // primer pixel del borde. Fuera del cliente manda DefWindowProc (bordes). Sin asignaciones.
++        let mut client = Default::default();
++        if unsafe { GetClientRect(handle, &mut client) }.is_ok()
++            && (cursor_point.x < 0
++                || cursor_point.y < 0
++                || cursor_point.x >= client.right
++                || cursor_point.y >= client.bottom)
++        {
++            return None;
++        }
++
+         drag_area
+     }
+ 
+@@ -1346,6 +1360,9 @@
  
      fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
          self.state.direct_manipulation.on_pointer_hit_test(wparam);
@@ -186,7 +207,7 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          None
      }
  
-@@ -1363,6 +1366,8 @@
+@@ -1363,6 +1380,8 @@
              // `begin_vsync_thread`), so the deferred frame still gets drawn,
              // at most one vsync late.
              unsafe { ValidateRect(Some(handle), None).ok().log_err() };
@@ -195,7 +216,7 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
              return Some(0);
          };
          let mut request_frame = self.state.callbacks.request_frame.take()?;
-@@ -1371,6 +1376,8 @@
+@@ -1371,6 +1390,8 @@
  
          let events = self.state.direct_manipulation.drain_events();
          if !events.is_empty() {
@@ -205,8 +226,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
                  for event in events {
                      func(event);
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
---- a/gpui-pre-windows/src/platform.rs	2026-11-22 19:08:07.689581512 -0400
-+++ gpui-pre-windows/src/platform.rs	2026-11-22 19:08:07.697394277 -0400
+--- a/gpui-pre-windows/src/platform.rs	2026-11-23 12:13:37.612451183 -0400
++++ gpui-pre-windows/src/platform.rs	2026-11-23 11:59:34.898891776 -0400
 @@ -443,7 +443,18 @@
              .spawn(move || {
                  let vsync_provider = VSyncProvider::new();
@@ -244,8 +265,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
                          unsafe {
                              if let Some(signal_at) = signal_at {
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
---- a/gpui-pre-windows/src/vsync.rs	2026-11-22 19:08:07.689581512 -0400
-+++ gpui-pre-windows/src/vsync.rs	2026-11-22 19:08:07.697394277 -0400
+--- a/gpui-pre-windows/src/vsync.rs	2026-11-23 12:13:37.612451183 -0400
++++ gpui-pre-windows/src/vsync.rs	2026-11-23 11:59:34.898891776 -0400
 @@ -1,5 +1,5 @@
  use std::{
 -    sync::LazyLock,
@@ -357,8 +378,8 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          // instead of waiting until vblank when the monitor goes to sleep or is
          // unplugged (nothing to present due to desktop occlusion). We use 1ms as
 diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
---- a/gpui-pre-windows/src/window.rs	2026-11-22 19:08:07.689581512 -0400
-+++ gpui-pre-windows/src/window.rs	2026-11-22 19:08:07.697394277 -0400
+--- a/gpui-pre-windows/src/window.rs	2026-11-23 12:13:37.612451183 -0400
++++ gpui-pre-windows/src/window.rs	2026-11-23 11:59:34.898891776 -0400
 @@ -548,16 +548,25 @@
              draw_coordinator,
              parent_hwnd,

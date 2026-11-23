@@ -22,6 +22,8 @@ use crate::tree_view::{TreeEvent, TreeView};
 use agm_core::claude::GitState;
 use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::monitor::Event;
+use agm_core::notify::{Notifier, WindowCtx};
+use crate::toast::ToastHost;
 use agm_core::panel::{ProjectRoot, SessionState, Snapshot};
 use agm_core::panel_driver::{DriverConfig, HooksState, Link, PanelDriver, PanelStatus};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
@@ -66,7 +68,7 @@ pub struct WorkspaceConfig {
     pub check: Arc<dyn Fn(&str) -> Result<(), String>>,
     /// Sesiones vivas del servidor tmux (nombre + carpeta), para no reenganchar la de otra carpeta homónima.
     pub live: Arc<dyn Fn() -> Vec<LiveSession> + Send + Sync>,
-    pub log: Arc<dyn Fn(String)>,
+    pub log: Arc<dyn Fn(String) + Send + Sync>,
     pub tree: Option<TreeConfig>,
     /// Procesos en primer plano de las sesiones dadas (tmux `pane_current_command`); corre en un hilo de fondo. `Err` =
     /// no se pudo comprobar. Lo usa la confirmación al cerrar una pestaña (story 23, S42).
@@ -145,6 +147,10 @@ pub struct WorkspaceView {
     /// Resultado de casar una sesión de Claude con su panel (`(proyecto, sesión tmux del panel)`; `None` = no se pudo casar).
     focus_tx: std::sync::mpsc::Sender<(String, Option<String>)>,
     focus_rx: std::sync::mpsc::Receiver<(String, Option<String>)>,
+    /// Avisos de Windows (story 31): deduplicación, anfitrión WinRT y si la ventana tiene el foco (evento, sin sondeo).
+    notifier: Notifier,
+    toasts: Option<ToastHost>,
+    window_active: bool,
 }
 
 /// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
@@ -234,6 +240,10 @@ impl WorkspaceView {
                 this.scale = sf;
                 crate::window::refresh_window_icons();
             }
+            // Story 38: el glifo de la barra de título alterna maximizar/restaurar.
+            if crate::window_frame::maximized_changed(window) {
+                cx.notify();
+            }
             let w = win_state(window);
             if this.win != Some(w) {
                 this.win = Some(w);
@@ -241,9 +251,16 @@ impl WorkspaceView {
             }
         })
         .detach();
+        // Story 31: el foco de la ventana decide si un aviso sobra (el usuario ya está mirando); solo cambia por eventos.
+        cx.observe_window_activation(window, |this, window, cx| {
+            this.window_active = window.is_window_active();
+            // Story 38: la barra de título propia atenúa marca y nombre con la ventana inactiva.
+            cx.notify();
+        })
+        .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active() }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -312,6 +329,19 @@ impl WorkspaceView {
         let driver = PanelDriver::spawn(DriverConfig::real(pc.pool.clone(), &pc.distro), ev_tx, notify);
         self.panel_driver = Some(driver);
         self.panel_rx = Some(ev_rx);
+        // Story 31: clic en un toast (hilo COM) -> canal futuro -> `Command::Focus` + ventana al frente en el hilo de UI.
+        let (atx, mut arx) = futures::channel::mpsc::unbounded::<(Option<String>, String)>();
+        self.toasts = Some(ToastHost::new(Arc::new(move |p, s| {
+            let _ = atx.unbounded_send((p, s));
+        }), self.cfg.log.clone()));
+        cx.spawn(async move |this, cx| {
+            while let Some((project, session)) = arx.next().await {
+                if this.update(cx, |v, cx| v.activate_from_toast(project, session, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         self.sync_projects();
         self.refresh_project_info();
         cx.spawn(async move |this, cx| {
@@ -344,6 +374,7 @@ impl WorkspaceView {
             match ev {
                 Event::Sessions(s) => {
                     (self.cfg.log)(format!("panel: rev {} · {} sesiones vivas · {} esperando permiso", s.rev, s.live_count(), s.count(SessionState::WaitingPermission)));
+                    self.toast_new(&s);
                     self.snapshot = Some(s);
                     any = true;
                 }
@@ -357,6 +388,31 @@ impl WorkspaceView {
         }
         if any {
             cx.notify();
+        }
+    }
+
+    /// Avisos de Windows de lo que cambió en esta instantánea (story 31): solo entradas a Permiso/Espera/Error, sin repetir y
+    /// sin avisar si la ventana tiene el foco en la pestaña de ese proyecto.
+    fn toast_new(&mut self, snap: &Snapshot) {
+        let Some(host) = &self.toasts else { return };
+        let visible = (!self.panel_active).then(|| self.ws.tabs.get(self.ws.active).map(|t| t.session.as_str())).flatten();
+        let names: HashMap<&str, &str> = self.ws.tabs.iter().map(|t| (t.session.as_str(), t.project.as_str())).collect();
+        let name_of = |id: &str| names.get(id).map(|s| s.to_string()).unwrap_or_else(|| id.to_string());
+        let ctx = WindowCtx { active: self.window_active, visible_project: visible, name_of: &name_of };
+        for r in self.notifier.observe(snap, &ctx) {
+            (self.cfg.log)(format!("toast: {} · {:?} · {}", r.session_id, r.state, r.title));
+            host.show(r);
+        }
+    }
+
+    /// Clic en un toast: trae la ventana al frente y va a la pestaña/panel de la sesión (`Command::Focus`); una sesión externa
+    /// (sin pestaña) lleva al Panel global.
+    fn activate_from_toast(&mut self, project: Option<String>, session: String, cx: &mut Context<Self>) {
+        (self.cfg.log)(format!("toast: activado · proyecto {project:?} · sesión {session}"));
+        crate::window::raise_main_window();
+        match project {
+            Some(p) if self.ws.tabs.iter().any(|t| t.session == p) => self.focus_session(&p, Some(&session), cx),
+            _ => self.show_panel(cx),
         }
     }
 
@@ -1374,6 +1430,12 @@ impl WorkspaceView {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Story 38: Alt+Espacio abre el menú del sistema (el terminal lo enviaba a tmux como ESC+espacio, nunca llegaba a Windows).
+        if crate::window_frame::is_system_menu_chord(&ev.keystroke) {
+            crate::window_frame::open_system_menu();
+            cx.stop_propagation();
+            return;
+        }
         if self.confirm.is_some() {
             // Diálogo abierto: nada llega al terminal ni a los atajos (el texto WM_CHAR/IME lo descarta el `InputGate`).
             self.confirm_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx);
@@ -1826,6 +1888,10 @@ impl Render for WorkspaceView {
                     })
             })
         });
+        // Story 38 (S54): título del sistema = «AGCIA — {proyecto}» y barra propia (nombre = proyecto de la pestaña activa).
+        let project = self.ws.tabs.get(active).filter(|_| !self.panel_active).map(title);
+        crate::window_frame::sync_title(window, project.as_deref());
+        let titlebar = crate::window_frame::custom().then(|| crate::window_frame::titlebar(project.as_deref(), window, cx));
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
         div()
@@ -1849,6 +1915,7 @@ impl Render for WorkspaceView {
                 }
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
+            .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
             .child(body)
             .when_some(status, |d, s| d.child(s))

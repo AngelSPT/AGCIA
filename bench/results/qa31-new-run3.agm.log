@@ -1,0 +1,50 @@
+[1795448870789] --- AGCIA 0.1.0 ---
+[1795448870793] estado: dir=Some("C:\\Users\\angel\\dev\\qa31-in\\state") pestañas=2 activa=0 socket=qa31t persistir=true
+[1795448870805] arranque: main() a 42.1 ms de CreateProcess
+[1795448870808] terminal: 2 pestaña(s) tmux=true conf=None
+[1795448870880] fuentes: Space Grotesk 400/500 registradas en 0.52 ms (antes del primer frame)
+[1795448870924] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa31/p1" sesion=q31p1-0
+[1795448870933] terminal: cmd=claude --model haiku --permission-mode default cwd="/tmp/qa31/p2" sesion=q31p2-0
+[1795448870950] primer frame: 161.1 ms desde main, 203.2 ms desde CreateProcess
+[1795448870959] stats {"samples":[203.20],"first_frame_ms":[161.08],"first_frame_from_cp_ms":[203.20],"window_created_ms":[157.52],"first_render_ms":[152.23],"cp_to_main_ms":[42.12]}
+[1795448870972] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795448870980] fuentes: registro tras el primer frame en 11.1 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795448870988] pty: apertura asincrona lanzada a 198.9 ms de main (156x39), tras el primer frame
+[1795448870996] pty: apertura asincrona lanzada a 207.1 ms de main (120x30), tras el primer frame
+[1795448871008] arbol: abierto Wsl { distro: "Ubuntu", path: "/tmp/qa31/p1" }
+[1795448871020] panel: enlace Connecting · hooks Unknown
+[1795448871030] panel: rev 1 · 0 sesiones vivas · 0 esperando permiso
+[1795448871180] recuperacion: sesion q31p1-0 inexistente en tmux; se recrea en "/tmp/qa31/p1" con `claude --model haiku --permission-mode default --continue`
+[1795448871180] recuperacion: sesion q31p2-0 inexistente en tmux; se recrea en "/tmp/qa31/p2" con `claude --model haiku --permission-mode default --continue`
+[1795448871230] panel: enlace Connecting · hooks Installed
+[1795448871450] pty: abierta a 661.4 ms de main
+[1795448871462] pty: abierta a 673.0 ms de main
+[1795448871594] pty: contenido visible a 805.1 ms de main
+[1795448871605] panel: enlace Up { hooks: true, busy: false } · hooks Installed
+[1795448871619] panel: enlace Up { hooks: true, busy: false } · hooks Installed
+[1795448871634] git: NoRepo
+[1795448871648] arbol: 0 entradas; listado 12.4 ms; 630.9 ms desde que se abrio el panel
+[1795448871663] pty: contenido visible a 874.4 ms de main
+[1795448873872] panel: rev 2 · 1 sesiones vivas · 0 esperando permiso
+[1795448873895] panel: rev 3 · 2 sesiones vivas · 0 esperando permiso
+[1795448880812] stats renders=21 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448890821] stats renders=24 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448900830] stats renders=25 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448910839] stats renders=25 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448920848] stats renders=25 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448930856] stats renders=25 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448940864] stats renders=25 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448950873] stats renders=26 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448960881] stats renders=26 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448970889] stats renders=26 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448980899] stats renders=26 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795448990925] stats renders=26 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449000955] stats renders=26 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449011059] stats renders=26 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449021085] stats renders=27 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449031095] stats renders=27 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449041104] stats renders=27 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449051113] stats renders=27 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449061122] stats renders=28 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449071138] stats renders=28 wakeups=0 driver_wakeups=7 reducir_animaciones=false
+[1795449081150] stats renders=28 wakeups=0 driver_wakeups=7 reducir_animaciones=false

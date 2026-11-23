@@ -1,0 +1,7 @@
+ventana   : -8,-8 1936x1048
+cliente   : 0,0 1920x1032
+marco DWM : 0,0 1920x1032
+area trab.: 0,0 1920x1032
+monitor   : 0,0 1920x1080
+maximizada: True  dpi: 96
+titulo SO : AGCIA - agcia

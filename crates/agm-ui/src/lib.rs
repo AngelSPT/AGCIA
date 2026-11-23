@@ -10,9 +10,11 @@ mod palette;
 mod panel_view;
 mod panes;
 mod tabs;
+mod toast;
 mod term_view;
 mod tree_view;
 mod window;
+mod window_frame;
 pub mod theme;
 
 pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
@@ -21,5 +23,6 @@ pub use input_gate::{InputGate, ModalGuard};
 pub use term_view::{pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec};
 pub use tree_view::{TreeEvent, TreeView};
 pub use window::{run, Marks, UiOptions};
+pub use toast::{register as register_notifications, unregister as unregister_notifications};
 mod dialog;
 mod edit;
