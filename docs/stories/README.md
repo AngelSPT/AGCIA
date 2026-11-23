@@ -22,7 +22,7 @@ Orden = ejecución (A3: workspace → 1 terminal con `claude` → persistencia �
 
 La 12 es independiente y puede adelantarse en paralelo a 03–11.
 
-## Stories v1 (18–37)
+## Stories v1 (18–38)
 Partición del Architect con 4 divisiones del PM (ver abajo). Máximo 2 stories a la vez. Estado: `pendiente`. Reglas comunes: toda story que pase datos a tmux/wsl añade casos a `tests/wsl_hostile.rs`; todo lo visual cumple NFR-8/9 y QA lo verifica con capturas; nada obliga a migrar el estado del usuario (`agm` interno se queda, S30); FR-14 fuera (v2); las pruebas de hooks/instalador nunca tocan el `~/.claude/settings.json` real.
 
 | # | Story | Hito | Cubre | Depende de | Paralelo con | Estado |
@@ -47,13 +47,14 @@ Partición del Architect con 4 divisiones del PM (ver abajo). Máximo 2 stories 
 | 34 | [editor-ui](34-editor-ui.md) | v1-08 | FR-17 UI | 33, 25, 20 | — | pendiente |
 | 35 | [vigilante-arbol-windows](35-vigilante-arbol-windows.md) | v1-09 | FR-19 | 12, 13 | 36 | pendiente |
 | 36 | [rendimiento-vsync-frio](36-rendimiento-vsync-frio.md) | v1-09 | FR-19 (A11) | 22, 23 | 35 | pendiente |
-| 37 | [cierre-v1-nfr](37-cierre-v1-nfr.md) | v1-09 | NFR-1/4/6/8/9/10, capturas | 18–36 | — | pendiente |
+| 38 | [barra-titulo-personalizada](38-barra-titulo-personalizada.md) | v1-08b | FR-26 (S54) | 23, 30 (31 ya integrada) | — | pendiente |
+| 37 | [cierre-v1-nfr](37-cierre-v1-nfr.md) | v1-09 | NFR-1/4/6/8/9/10, capturas | 18–36, 38 | — | pendiente |
 
 **Puerta estética (v1-04, previa a la 29):** el UX produce maqueta/capturas del panel global sobre los tokens de las 21–24; el usuario las aprueba antes de empezar la 29. La 28 (backend) no espera la puerta.
 
 **Particiones/renumeración del PM respecto a la propuesta del Architect (que iba de 18 a 33):** la 19 se parte en 19 (sesiones/gate/modo copia) y 20 (paleta/fuzzy/teclas muertas); la 20 del Architect se parte en 21 (crate de tokens + NFR-8/9) y 22 (fuentes, `syntect`, puerta de latencia); la 21 se parte en 23 (marco + migración de literales) y 24 (estados vacíos + animación); la 23 se parte en 26 (hooks) y 27 (git/agents). Las demás se desplazan: 24→28, 25→29, 26→30, 27→31, 28→32, 29→33, 30→34, 31→35, 32→36, 33→37. La presentación de git (rama, marcas) pasó a la 32 porque la 27 es sin UI.
 
-**Paralelismo sugerido (máx. 2):** (18 ∥ 19) → 20 → 21 → 22 → 23 → 24; 25 ∥ 26, luego 27 (o 27 ∥ 25); 28 puede solaparse con 24/25; puerta estética → 29 → 30 → 31; 32 ∥ 33 → 34; 35 ∥ 36 → 37. Una pareja solo es paralela si no toca los mismos ficheros (p. ej. 23 y 25 comparten `agm-ui`, no van juntas).
+**Paralelismo sugerido (máx. 2):** (18 ∥ 19) → 20 → 21 → 22 → 23 → 24; 25 ∥ 26, luego 27 (o 27 ∥ 25); 28 puede solaparse con 24/25; puerta estética → 29 → 30 → 31; 32 ∥ 33 → 34; 35 ∥ 36; la 38 (barra de título, S54) va tras la 30 y antes de la 37 (no comparte ficheros con 35/36, puede ir en paralelo con ellas); → 37. Una pareja solo es paralela si no toca los mismos ficheros (p. ej. 23 y 25 comparten `agm-ui`, no van juntas).
 
 Fuera de v1: FR-14 (coste/tokens) y FR-18 (PTYs en el helper), v2.
 

@@ -33,6 +33,7 @@ Fecha: 2026-11-18 · v1: 2026-11-20 · Autor: PM (BMAD) · Entradas: `PROMPT-INI
 | **FR-23** | v1 | Rediseño de árbol de archivos, visor y paleta Ctrl+P (iconografía por tipo, sangría, selección, tema de resaltado `syntect` coherente con la paleta de marca). |
 | **FR-24** | v1 | Diseño del panel global (FR-12/13/15) y de la bandeja: tarjetas, indicadores de estado y notificaciones construidos desde el primer día con FR-21 (los colores de estado son semánticos y accesibles, no solo el beige). |
 | **FR-25** | v1 | Deuda UX: (a) selección arrastrada que acaba fuera del terminal deja tmux en modo copia; (b) cerrar una pestaña mata las sesiones tmux de todos sus paneles; (c) teclado y acentos del visor y la paleta (Ctrl+P pisa readline, `INPUT_BLOCKED` atado al ciclo de vida del modal, fuzzy sin normalizar acentos, teclas muertas sin fuga a tmux). |
+| **FR-26** | v1 | **Barra de título personalizada (S54).** Ventana sin decoraciones nativas con barra propia de ~32 px (`bg.base`, borde inferior `subtle`): marca «<A>» en texto (S47), nombre del proyecto activo y botones propios minimizar, maximizar/restaurar y cerrar. Conserva el comportamiento de ventana de Windows 11: arrastre, doble clic, Aero Snap y Snap Layouts, menú del sistema, bordes de redimensionado y maximizado dentro del área de trabajo. Las pestañas siguen debajo (no se integran en la barra, decisión del usuario). **Sustituye** la «barra de título nativa oscura» de S43 y la decisión 2 de `docs/ux-direccion-visual.md`; el resto de S43 sigue vigente. Story 38. |
 
 
 ## 3. Requisitos no funcionales de rendimiento
@@ -84,6 +85,7 @@ Nota (cierre MVP): la referencia de NFR-4 es Private WS (el Working Set suma ~71
 | v1-04…06 | **Puerta estética previa:** el usuario aprueba capturas/maqueta del panel global (S32); después FR-12 + FR-24 → FR-13 → FR-15 (en bloque) | Panel, bandeja y notificaciones ya con el sistema visual. |
 | v1-07 | FR-16 | FR-14 pasa a v2 (S32). |
 | v1-08 | FR-17 edición ligera | |
+| v1-08b | FR-26 barra de título personalizada (S54, story 38) | Tras la story 30 y antes del cierre; toca la ventana (`agm-ui`) y el marco de la 23, no la bandeja. |
 | v1-09 | FR-19 pulido (vsync, CPU árbol, Nerd Font, frío real) y cierre de NFR-8…10 | |
 
 ## 7. Supuestos
@@ -102,6 +104,7 @@ Nota (cierre MVP): la referencia de NFR-4 es Private WS (el Working Set suma ~71
 - S30 (PM): el nombre visible es AGCIA; `agm` se mantiene en crates, binario, socket tmux (`-L agm`) y protocolo.
 - S31 (PM): FR-19 (antes v2) pasa a v1 por S23 y S25; FR-18 sigue en v2. Las observaciones de QA no listadas en FR-19/FR-25 quedan en el backlog de `docs/stories/README.md`.
 - S32 (usuario, 2026-11-20): (a) fuente del terminal = Nerd Font (propuesta: JetBrainsMono Nerd Font, OFL, embebida; unifica con la marca y resuelve los glifos Nerd/Powerline, que sale de FR-19); (b) sin tema claro en v1 (futuro, no prioritario); S28 queda en solo tema oscuro; (c) puerta estética: el usuario aprueba capturas/maqueta del panel global antes de implementar FR-12/FR-24; (d) FR-14 (coste/tokens) pasa a v2.
+- S54 (usuario, 2026-11-23): la barra de título será PERSONALIZADA al estilo AGCIA y sustituye a la «barra de título nativa oscura» de S43 (solo esa parte; el resto de S43 sigue). Barra fina propia de ~32 px con «<A>», nombre del proyecto activo y botones propios minimizar/maximizar/cerrar; pestañas debajo; integrar las pestañas en la barra queda descartado. Supuestos del PM (FR-26, story 38): (a) el nombre mostrado es el del proyecto de la pestaña activa y «AGCIA» si la activa es «Panel»; (b) el botón cerrar usa el estilo de la marca (hover/pulsado con `status.error` sobre su tinte, sin rojo de sistema `#C42B1C`) para no ampliar la paleta; (c) se exige Snap Layouts al pasar sobre maximizar (Windows 11) y, si GPUI no lo permite sin rutas inestables, se acepta Aero Snap por arrastre/teclado y se documenta; (d) el «cero mantenimiento» de la barra nativa se asume a cambio (riesgo R13); (e) la maqueta `Workspace.dc.html` (barra «nativa») se actualiza como tarea de la story; (f) sin cambios de estado persistido.
 - Resueltos por el MVP: A1 (helper con ListTree/Watch), A6 (`syntect`); A2 sigue abierto hasta el spike (S16).
 
 ## 8. Riesgos principales
@@ -113,3 +116,4 @@ Nota (cierre MVP): la referencia de NFR-4 es Private WS (el Working Set suma ~71
 | R4 | NFR de RAM/arranque no cumplibles con Tauri y GPUI inmaduro | Spike con reglas de decisión; preguntar al usuario antes de aceptar no nativo. |
 | R5 | Deriva a IDE | Alcance §6; edición ligera. |
 | R6 | Licencias (Zed terminal GPL; Runner cambió a MIT) | Verificar antes de reutilizar código. |
+| R13 | Barra de título propia en GPUI (S54): regresiones de arrastre, Snap, maximizado, DPI o menú del sistema que la nativa daba gratis | Story 38 con checklist de comportamiento en Windows y plan de reversa a la barra nativa oscura (un único punto de configuración de la ventana). |
