@@ -14,6 +14,7 @@ mod toast;
 mod term_view;
 mod tree_view;
 mod window;
+mod window_frame;
 pub mod theme;
 
 pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};

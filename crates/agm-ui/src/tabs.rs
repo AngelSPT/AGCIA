@@ -235,6 +235,10 @@ impl WorkspaceView {
                 this.scale = sf;
                 crate::window::refresh_window_icons();
             }
+            // Story 38: el glifo de la barra de título alterna maximizar/restaurar.
+            if crate::window_frame::maximized_changed(window) {
+                cx.notify();
+            }
             let w = win_state(window);
             if this.win != Some(w) {
                 this.win = Some(w);
@@ -243,7 +247,12 @@ impl WorkspaceView {
         })
         .detach();
         // Story 31: el foco de la ventana decide si un aviso sobra (el usuario ya está mirando); solo cambia por eventos.
-        cx.observe_window_activation(window, |this, window, _cx| this.window_active = window.is_window_active()).detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            this.window_active = window.is_window_active();
+            // Story 38: la barra de título propia atenúa marca y nombre con la ventana inactiva.
+            cx.notify();
+        })
+        .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active() }
     }
@@ -1789,6 +1798,10 @@ impl Render for WorkspaceView {
                     })
             })
         });
+        // Story 38 (S54): título del sistema = «AGCIA — {proyecto}» y barra propia (nombre = proyecto de la pestaña activa).
+        let project = self.ws.tabs.get(active).filter(|_| !self.panel_active).map(title);
+        crate::window_frame::sync_title(window, project.as_deref());
+        let titlebar = crate::window_frame::custom().then(|| crate::window_frame::titlebar(project.as_deref(), window, cx));
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
         div()
@@ -1812,6 +1825,7 @@ impl Render for WorkspaceView {
                 }
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
+            .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
             .child(body)
             .when_some(status, |d, s| d.child(s))

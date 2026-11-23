@@ -159,6 +159,8 @@ pub struct Heights {
     pub icon_button: f32,
     /// Casilla de verificación (lado).
     pub checkbox: f32,
+    /// Barra de título propia (S54, story 38), encima de la barra de pestañas.
+    pub title_bar: f32,
 }
 
 /// Anchuras de componentes en px lógicos (`docs/ux-direccion-visual.md` §5).
@@ -179,6 +181,10 @@ pub struct Widths {
     /// Ancho mínimo y máximo de una tarjeta del panel global (UX §5: 320–420).
     pub card_min: f32,
     pub card_max: f32,
+    /// Ancho de cada botón de ventana de la barra de título (minimizar, maximizar/restaurar, cerrar; S54).
+    pub window_button: f32,
+    /// Lado de la caja de los glifos de esos botones (S54).
+    pub window_glyph: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -187,6 +193,8 @@ pub struct Borders {
     pub hairline: f32,
     /// Foco interior en controles y marcador de selección / pestaña activa.
     pub marker: f32,
+    /// Trazo de los glifos de los botones de ventana (S54: 1,5 px lógicos).
+    pub glyph: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
