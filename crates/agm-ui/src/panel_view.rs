@@ -3,9 +3,11 @@
 //!
 //! - Cada estado es **glifo + texto + color** `status.*` (el color nunca va solo); «trabajando» es un glifo ESTÁTICO con la hora
 //!   de inicio absoluta (S35): ni contadores, ni pulsos, ni temporizadores.
-//! - «Esperando permiso» va en beige (`status.waiting`): barra izquierda de 2 px en la tarjeta y, dentro, el bloque con la
-//!   herramienta y el comando. Los botones Permitir/Denegar son de la story 30; aquí queda «Responde en el terminal» y el
-//!   enlace «Ir al terminal ›».
+//! - «Esperando permiso» va en beige (`status.waiting`): barra izquierda de 2 px en la tarjeta y, dentro, la **bandeja** (story 30,
+//!   FR-13): herramienta y comando como TEXTO PLANO (nunca se interpola en nada), hora absoluta del pedido y los botones
+//!   Denegar y Permitir. Una decisión solo sale de un clic del ratón en uno de ellos: no hay botón por defecto, ni Intro/Espacio,
+//!   ni atajo, ni tiempo agotado que decida. Pasados 55 s (o si el envío falla) la petición muestra «Responde en el terminal» y
+//!   el botón «Ir al terminal ›» (el diálogo de `claude` sigue vivo desde el primer instante).
 //! - Clic en una tarjeta o fila = `Command::Focus` (pestaña del proyecto y su panel `claude`); Arriba/Abajo/Intro lo hacen
 //!   con teclado.
 //! - Sin sesiones o sin hooks: estados vacíos (`empty_state`) con la acción `install-hooks`.
@@ -15,8 +17,9 @@ use crate::empty_state::{self, Action, Empty};
 use crate::tabs::WorkspaceView;
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::clock::{hhmm, hhmmss};
-use agm_core::panel::{ProjectView, SessionState, SessionView, Snapshot};
+use agm_core::panel::{Pending, ProjectView, SessionState, SessionView, Snapshot};
 use agm_core::panel_driver::{HooksState, Link, PanelStatus};
+use agm_core::panel_driver::Decision;
 use agm_theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -64,6 +67,9 @@ pub struct PanelData {
 
 /// Ir a un proyecto y, si se conoce, a una de sus sesiones (`Command::Focus{project, session}`).
 pub type Go = Rc<dyn Fn(&str, Option<&str>, &mut Window, &mut App)>;
+
+/// Decidir una petición pendiente `(sesión de Claude, seq, decisión)`. Solo se invoca desde el clic en Permitir/Denegar.
+pub type Decide = Rc<dyn Fn(&str, u64, Decision, &mut Window, &mut App)>;
 
 /// Orden de las tarjetas: estado más urgente primero (permiso, error, espera, trabajando, terminado), luego por nombre; los
 /// proyectos sin sesiones al final.
@@ -140,7 +146,7 @@ fn pill(t: &Theme, st: SessionState) -> Div {
 }
 
 /// Cuerpo del panel global: tarjetas, externas o el estado vacío que toque.
-pub fn render(d: &PanelData, go: Go, recheck: Action, window: &mut Window, cx: &mut Context<WorkspaceView>) -> AnyElement {
+pub fn render(d: &PanelData, go: Go, decide: Decide, recheck: Action, window: &mut Window, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let live: usize = d.cards.iter().map(|c| c.live().len()).sum::<usize>() + d.external.iter().filter(|s| s.is_live()).count();
     if live == 0 {
         let e = match (&d.status.link, d.status.hooks) {
@@ -223,7 +229,7 @@ pub fn render(d: &PanelData, go: Go, recheck: Action, window: &mut Window, cx: &
     for (i, card) in d.cards.iter().enumerate() {
         let first = flat;
         flat += card.live().len().max(1);
-        cards.push(render_card(t, card, i, first, d.selected, &go, cx));
+        cards.push(render_card(t, card, i, first, d.selected, &go, &decide, cx));
     }
     let ext: Vec<&SessionView> = d.external.iter().filter(|s| s.is_live()).collect();
     let external = (!ext.is_empty()).then(|| {
@@ -266,7 +272,8 @@ pub fn render(d: &PanelData, go: Go, recheck: Action, window: &mut Window, cx: &
         .into_any_element()
 }
 
-fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Option<usize>, go: &Go, cx: &mut Context<WorkspaceView>) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Option<usize>, go: &Go, decide: &Decide, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let _ = cx;
     let c = th::color;
     let live = card.live();
@@ -321,14 +328,16 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
         el = el.child(th::text(div(), t.text.sm).px(px(t.space.s2)).rounded(px(t.radii.sm)).when(sel, |d| d.bg(c(t.bg.overlay))).text_color(c(t.fg.muted)).child("Sin sesiones de Claude"));
     }
     for (j, s) in live.iter().enumerate() {
-        el = el.child(render_session(t, s, &card.project, i, j, selected == Some(first + j), go));
+        el = el.child(render_session(t, s, &card.project, i, j, selected == Some(first + j), go, decide));
     }
     el.into_any_element()
 }
 
-fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize, selected: bool, go: &Go) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize, selected: bool, go: &Go, decide: &Decide) -> AnyElement {
     let c = th::color;
     let (project, sid) = (project.to_string(), s.session_id.clone());
+    let project_for_tray = project.clone();
     let go_row = go.clone();
     let card_key = ci;
     let sid2 = sid.clone();
@@ -357,49 +366,7 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
         go_row(&project, Some(&sid2), w, app)
     });
     if let (SessionState::WaitingPermission, Some(p)) = (s.state, &s.pending) {
-        col = col.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(t.space.s2))
-                .p(px(t.space.s3))
-                .bg(c(t.bg.raised))
-                .border(px(t.borders.hairline))
-                .border_color(c(t.border.default))
-                .rounded(px(t.radii.md))
-                .child(
-                    th::text(div(), t.text.sm)
-                        .flex()
-                        .flex_row()
-                        .gap(px(t.space.s1))
-                        .text_color(c(t.fg.secondary))
-                        .child("Claude quiere ejecutar")
-                        .child(div().text_color(c(t.fg.primary)).font_weight(th::weight(t.text.md.weight)).child(p.tool.clone())),
-                )
-                .when(!p.summary.is_empty(), |d| {
-                    d.child(
-                        th::text(div(), t.text.sm)
-                            .font_family(crate::fonts::terminal_family())
-                            .px(px(t.space.s2))
-                            .py(px(t.space.s1))
-                            .rounded(px(t.radii.sm))
-                            .bg(c(t.bg.base))
-                            .text_color(c(t.fg.primary))
-                            .max_h(px(t.text.sm.line * 2.0 + t.space.s2))
-                            .overflow_hidden()
-                            .child(p.summary.clone()),
-                    )
-                })
-                .child(
-                    th::text(div(), t.text.sm)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(t.space.s2))
-                        .child(div().flex_1().min_w_0().text_color(c(t.fg.secondary)).child(format!("Pedido a las {} · responde en el terminal", hhmmss(p.requested_ms))))
-                        .child(div().flex_none().text_color(c(t.fg.secondary)).child("Ir al terminal ›")),
-                ),
-        );
+        col = col.child(tray(t, s, p, &project_for_tray, ci, j, go, decide));
     }
     if s.state == SessionState::Error {
         let why = s.detail.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| "La sesión terminó con un fallo.".into());
@@ -417,6 +384,120 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
     col.into_any_element()
 }
 
+/// ¿Puede la bandeja decidir esta petición? Solo si es una petición real (`seq` ≠ 0) y no caducó (55 s, helper cambiado, envío fallido).
+pub fn decidable(p: &Pending) -> bool {
+    !p.expired && p.seq != 0
+}
+
+/// Botón de la bandeja (stateless, solo ratón): `Denegar` secundario con borde `strong` (3:1, NFR-8) y `Permitir` con borde y texto de
+/// acento SIN relleno (maqueta/UX §«Esperando permiso»: no es la acción por defecto, para no aprobar por inercia).
+fn tray_button(t: &Theme, id: String, label: &'static str, accent: bool) -> Stateful<Div> {
+    let c = th::color;
+    let (border, text) = if accent { (c(t.accent.base), c(t.accent.text)) } else { (c(t.border.strong), c(t.fg.primary)) };
+    th::text(div().id(SharedString::from(id)), t.text.sm)
+        .font_weight(th::weight(t.text.md.weight))
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(t.heights.button))
+        .px(px(t.space.s3))
+        .rounded(px(t.radii.md))
+        .border(px(t.borders.hairline))
+        .border_color(border)
+        .bg(c(t.bg.surface))
+        .text_color(text)
+        .cursor_pointer()
+        .hover(|d| d.bg(c(t.bg.overlay)))
+        .child(label)
+}
+
+/// Bandeja de una petición de permiso (story 30). Todo el texto de la petición es plano: GPUI lo pinta tal cual.
+#[allow(clippy::too_many_arguments)]
+fn tray(t: &Theme, s: &SessionView, p: &Pending, project: &str, ci: usize, j: usize, go: &Go, decide: &Decide) -> AnyElement {
+    let c = th::color;
+    let key = format!("{ci}-{j}");
+    let (project, sid) = (project.to_string(), s.session_id.clone());
+    let go_t = go.clone();
+    let ir = th::text(div().id(SharedString::from(format!("ir-terminal-{key}"))), t.text.sm)
+        .flex_none()
+        .flex()
+        .items_center()
+        .h(px(t.heights.button))
+        .px(px(t.space.s2))
+        .rounded(px(t.radii.md))
+        .text_color(c(t.fg.secondary))
+        .cursor_pointer()
+        .hover(|d| d.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
+        .on_click(move |_e, w, app| {
+            app.stop_propagation();
+            go_t(&project, Some(&sid), w, app)
+        })
+        .child("Ir al terminal ›");
+    let actions = if !decidable(p) {
+        // Plazo vencido (55 s), helper cambiado o envío fallido: la bandeja ya no puede decidir.
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s2))
+            .child(th::text(div(), t.text.sm).flex_1().min_w_0().text_color(c(t.fg.secondary)).child("Responde en el terminal"))
+            .child(ir)
+    } else {
+        let (sid_a, sid_d, seq) = (s.session_id.clone(), s.session_id.clone(), p.seq);
+        let (dec_a, dec_d) = (decide.clone(), decide.clone());
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s2))
+            .child(tray_button(t, format!("denegar-{key}"), "Denegar", false).on_click(move |_e, w, app| {
+                app.stop_propagation();
+                dec_d(&sid_d, seq, Decision::Deny, w, app)
+            }))
+            .child(tray_button(t, format!("permitir-{key}"), "Permitir", true).on_click(move |_e, w, app| {
+                app.stop_propagation();
+                dec_a(&sid_a, seq, Decision::Allow, w, app)
+            }))
+            .child(div().ml_auto().child(ir))
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(t.space.s2))
+        .p(px(t.space.s3))
+        .bg(c(t.bg.raised))
+        .border(px(t.borders.hairline))
+        .border_color(c(t.border.default))
+        .rounded(px(t.radii.md))
+        .child(
+            th::text(div(), t.text.sm)
+                .flex()
+                .flex_row()
+                .gap(px(t.space.s1))
+                .min_w_0()
+                .text_color(c(t.fg.secondary))
+                .child("Claude quiere ejecutar")
+                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.primary)).font_weight(th::weight(t.text.md.weight)).child(p.tool.clone())),
+        )
+        .when(!p.summary.is_empty(), |d| {
+            d.child(
+                th::text(div(), t.text.sm)
+                    .font_family(crate::fonts::terminal_family())
+                    .px(px(t.space.s2))
+                    .py(px(t.space.s1))
+                    .rounded(px(t.radii.sm))
+                    .bg(c(t.bg.base))
+                    .text_color(c(t.fg.primary))
+                    .max_h(px(t.text.sm.line * 2.0 + t.space.s2))
+                    .overflow_hidden()
+                    .child(p.summary.clone()),
+            )
+        })
+        .child(th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child(format!("Pedido a las {}", hhmmss(p.requested_ms))))
+        .child(actions)
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     // Sin `use super::*`: traería `gpui::test` y chocaría con `#[test]` (límite de recursión de macros).
@@ -425,7 +506,7 @@ mod tests {
     use agm_core::panel::{Pending, ProjectView, SessionState, SessionView, Snapshot, Source};
 
     fn sv(id: &str, st: SessionState) -> SessionView {
-        SessionView { session_id: id.into(), cwd: "/x".into(), name: None, state: st, since_ms: 0, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None }
+        SessionView { session_id: id.into(), cwd: "/x".into(), name: None, state: st, since_ms: 0, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None, pid: None }
     }
     fn card(name: &str, sess: Vec<SessionView>) -> CardData {
         let top = sess.iter().map(|s| s.state).max_by_key(|s| s.rank());
@@ -495,7 +576,7 @@ mod tests {
         assert_eq!(snap.live_count(), 5);
         assert_eq!(SessionState::WaitingPermission.count_label(1), "1 esperando permiso");
         assert_eq!(SessionState::Done.count_label(2), "2 terminadas");
-        let _ = Pending { tool: String::new(), summary: String::new(), requested_ms: 0, seq: 0 };
+        let _ = Pending { tool: String::new(), summary: String::new(), requested_ms: 0, seq: 0, gen: 0, expired: false };
     }
 
     #[test]
@@ -505,6 +586,32 @@ mod tests {
             let r = agm_theme::contrast(t.border.strong, bg);
             assert!(r >= 3.0, "border.strong sobre {bg:06X} = {r:.2}");
         }
+    }
+
+    #[test]
+    fn la_bandeja_solo_decide_peticiones_reales_y_vigentes() {
+        let mut p = Pending { tool: "Bash".into(), summary: "ls".into(), requested_ms: 1, seq: 7, gen: 1, expired: false };
+        assert!(super::decidable(&p));
+        p.expired = true;
+        assert!(!super::decidable(&p), "caducada: «Responde en el terminal»");
+        p.expired = false;
+        p.seq = 0;
+        assert!(!super::decidable(&p), "sin seq (reconciliada sin hook): no hay a quién responder");
+    }
+
+    #[test]
+    fn los_botones_de_la_bandeja_cumplen_nfr8() {
+        // Denegar: borde `strong` sobre `surface` (fondo del botón) y sobre `raised` (bloque); Permitir: borde y texto de acento.
+        let t = agm_theme::dark();
+        for bg in [t.bg.surface, t.bg.raised] {
+            assert!(agm_theme::contrast(t.border.strong, bg) >= 3.0, "borde Denegar sobre {bg:06X}");
+            assert!(agm_theme::contrast(t.accent.base, bg) >= 3.0, "borde Permitir sobre {bg:06X}");
+            assert!(agm_theme::contrast(t.accent.text, t.bg.surface) >= 4.5, "texto Permitir");
+            assert!(agm_theme::contrast(t.fg.primary, t.bg.surface) >= 4.5, "texto Denegar");
+            assert!(agm_theme::contrast(t.fg.secondary, bg) >= 4.5, "«Ir al terminal» / «Responde en el terminal» sobre {bg:06X}");
+            assert!(agm_theme::contrast(t.fg.muted, bg) >= 3.0, "hora del pedido sobre {bg:06X}");
+        }
+        assert!(agm_theme::contrast(t.fg.primary, t.bg.base) >= 4.5, "comando sobre el bloque de código");
     }
 
     #[test]

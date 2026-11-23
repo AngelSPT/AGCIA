@@ -243,6 +243,53 @@ pub fn cancel_copy_mode(distro: &str, socket: &str, session: &str, log: &dyn Fn(
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Story 30 (QA 29 D5): casar una sesión de Claude con el panel de tmux donde corre.
+// ---------------------------------------------------------------------------------------------
+
+/// Script FIJO (el socket va como argumento posicional, nunca en la línea): pares `<sesión> <pid del proceso del panel>` de todos los
+/// paneles del servidor, `---` y la tabla de procesos `<pid> <ppid>`.
+const LOCATE_SCRIPT: &str = "tmux -L \"$1\" list-panes -a -F '#{session_name} #{pane_pid}' 2>/dev/null; echo ---; ps -eo pid=,ppid=";
+
+/// Argumentos (tras `wsl.exe -d <distro> --exec`) de la consulta de [`pane_of_pid`]; `None` si el socket no es un nombre válido.
+pub fn locate_argv(socket: &str) -> Option<Vec<String>> {
+    valid_session(socket).then(|| ["sh", "-c", LOCATE_SCRIPT, "sh", socket].map(String::from).to_vec())
+}
+
+/// Con la salida de [`locate_argv`], la sesión tmux cuyo panel es ancestro (o el propio proceso) de `pid`. El `pid` del listado de
+/// `claude agents` es el de `claude` (o un descendiente del shell del panel); se sube por `ppid` hasta dar con el `pane_pid` de un panel.
+/// `None` si no pertenece a ningún panel de ese servidor (p. ej. una sesión de `claude` en otro terminal).
+pub fn pane_of_pid(out: &str, pid: u32) -> Option<String> {
+    let (panes, procs) = out.split_once("---")?;
+    let panes: Vec<(&str, u32)> = panes.lines().filter_map(|l| l.rsplit_once(' ')).filter_map(|(s, p)| Some((s, p.trim().parse().ok()?))).collect();
+    let ppid: std::collections::HashMap<u32, u32> = procs
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+        })
+        .collect();
+    let mut cur = pid;
+    for _ in 0..64 {
+        if let Some((s, _)) = panes.iter().find(|(_, p)| *p == cur) {
+            return Some((*s).to_string());
+        }
+        match ppid.get(&cur) {
+            Some(&up) if up != cur && up > 1 => cur = up,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Sesión tmux del panel donde corre el proceso `pid` (una consulta `wsl.exe`, con tope). Bloqueante: llamar desde un hilo de fondo.
+pub fn locate_pane(distro: &str, socket: &str, pid: u32) -> Option<String> {
+    let argv = locate_argv(socket)?;
+    let (st, out) = run_wsl_out(distro, &argv, FG_TIMEOUT).ok()?;
+    st.success().then(|| pane_of_pid(&out, pid)).flatten()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct PendingEntry {
     socket: String,
@@ -396,6 +443,31 @@ mod tests {
 
     use super::*;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn sesion_de_claude_casada_con_su_panel_por_pid() {
+        // dos paneles `claude` de una pestaña: `p-0` (shell 100 -> claude 101) y `p-1` (shell 200 -> node 201 -> claude 202)
+        let out = "p-0 100\np-1 200\notro-0 300\n---\n    1     0\n  100     1\n  101   100\n  200     1\n  201   200\n  202   201\n  300     1\n  999     1\n";
+        assert_eq!(pane_of_pid(out, 101).as_deref(), Some("p-0"));
+        assert_eq!(pane_of_pid(out, 202).as_deref(), Some("p-1"));
+        assert_eq!(pane_of_pid(out, 100).as_deref(), Some("p-0"), "el propio proceso del panel (claude lanzado con exec)");
+        assert_eq!(pane_of_pid(out, 999), None, "claude en otro terminal: no es de ningún panel");
+        assert_eq!(pane_of_pid(out, 12345), None);
+        assert_eq!(pane_of_pid("sin separador", 101), None);
+        // ciclo defensivo en la tabla de procesos
+        assert_eq!(pane_of_pid("p-0 5\n---\n7 8\n8 7\n", 7), None);
+    }
+
+    #[test]
+    fn consulta_de_paneles_solo_con_socket_valido_y_script_fijo() {
+        let a = locate_argv("agm").unwrap();
+        assert_eq!(&a[..2], ["sh", "-c"]);
+        assert_eq!(a.last().unwrap(), "agm");
+        assert!(!a[2].contains("agm"), "el socket va como argumento posicional, nunca dentro del script");
+        for h in HOSTILE {
+            assert!(locate_argv(h).is_none(), "{h:?}");
+        }
+    }
 
     const HOSTILE: &[&str] = &["a;b", "$(touch /tmp/X)", "x y", "`id`", "a\"b", "#(id)-1", "p;", "", "a:b", "a.b", "ñ"];
 

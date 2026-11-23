@@ -146,7 +146,7 @@ mod tests {
     use crate::panel::{Pending, ProjectView, Source};
 
     fn sv(id: &str, st: SessionState) -> SessionView {
-        SessionView { session_id: id.into(), cwd: "/mnt/c/x/demo".into(), name: None, state: st, since_ms: 1, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None }
+        SessionView { session_id: id.into(), cwd: "/mnt/c/x/demo".into(), name: None, state: st, since_ms: 1, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None, pid: None }
     }
     fn snap(sessions: Vec<SessionView>, external: Vec<SessionView>) -> Snapshot {
         Snapshot { rev: 1, projects: vec![ProjectView { id: "p1".into(), state: None, since_ms: None, sessions }], external }
@@ -233,7 +233,7 @@ mod tests {
     fn contenido_permiso_y_error() {
         let mut n = Notifier::new();
         let mut a = sv("a", SessionState::WaitingPermission);
-        a.pending = Some(Pending { tool: "Bash".into(), summary: "rm -rf <x> & \"y\"".into(), requested_ms: 1, seq: 1 });
+        a.pending = Some(Pending { tool: "Bash".into(), summary: "rm -rf <x> & \"y\"".into(), requested_ms: 1, seq: 1, gen: 0, expired: false });
         let r = n.observe(&snap(vec![a], vec![]), &ctx(false, None));
         assert_eq!(r[0].title, "Proy-p1: Claude pide permiso");
         assert_eq!(r[0].body, "Bash: rm -rf <x> & \"y\"");

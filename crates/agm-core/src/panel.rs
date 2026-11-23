@@ -57,6 +57,9 @@ pub const STUCK_GRACE_MS: u64 = 10_000;
 pub const ABSENT_GRACE_MS: u64 = 120_000;
 /// Longitud máxima del resumen de la herramienta/comando pendiente.
 pub const SUMMARY_MAX: usize = 200;
+/// Story 30: tiempo que el hook `PermissionRequest` espera una decisión (55 s, `agm-helper::hook::WAIT_MS`). Pasado ese plazo la
+/// petición ya no se puede decidir desde la bandeja («responde en el terminal»).
+pub const PERMISSION_WAIT_MS: u64 = 55_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionState {
@@ -149,6 +152,12 @@ pub struct Pending {
     pub requested_ms: u64,
     /// `seq` del `HookEvent` (para `hook_decide`); 0 si se desconoce.
     pub seq: u64,
+    /// Generación del helper que emitió el evento (`HelperPool`): un `seq` solo vale en el helper que lo asignó; tras una reconexión
+    /// el `seq` vuelve a empezar y decidir con él respondería OTRA petición (story 30).
+    pub gen: usize,
+    /// La bandeja ya no puede decidirla: pasaron [`PERMISSION_WAIT_MS`], el helper cambió o el envío falló. Se muestra «Responde en el
+    /// terminal»; el diálogo de `claude` sigue vivo. Nunca se decide por defecto ni por tiempo agotado.
+    pub expired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -202,6 +211,8 @@ pub struct SessionView {
     pub source: Source,
     pub permission_mode: Option<String>,
     pub detail: Option<String>,
+    /// Pid del proceso `claude` según el listado de agentes (casa la sesión con su panel de tmux, story 30 / QA 29 D5).
+    pub pid: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -373,6 +384,7 @@ impl Session {
             source: self.source,
             permission_mode: self.permission_mode.clone(),
             detail: self.detail.clone(),
+            pid: self.pid,
         }
     }
 }
@@ -430,6 +442,7 @@ impl SessionBook {
         for s in self.sessions.values_mut() {
             s.last_seq = 0;
         }
+        self.invalidate_pending();
     }
 
     /// Alimenta el modelo con un evento de hook. Devuelve `false` si se descartó (sin `session_id`, duplicado, fuera de
@@ -514,7 +527,7 @@ impl SessionBook {
             }
             Kind::PermissionRequest => {
                 let tool = p.input.tool_name.clone().unwrap_or_default();
-                s.pending = Some(Pending { summary: summarize(&tool, p.input.tool_input.as_ref()), tool, requested_ms: now, seq: p.seq });
+                s.pending = Some(Pending { summary: summarize(&tool, p.input.tool_input.as_ref()), tool, requested_ms: now, seq: p.seq, gen: 0, expired: false });
                 s.pending_key = p.call_key();
                 s.enter(St::WaitingPermission, now);
             }
@@ -568,6 +581,7 @@ impl SessionBook {
     /// - al conectar o reconectar el helper ([`on_connect`](Self::on_connect));
     /// - al mostrar la pestaña «Panel» ([`set_panel_visible`](Self::set_panel_visible)) o al pulsar «Actualizar» ([`request_refresh`](Self::request_refresh));
     /// - cada [`RECONCILE_EVERY_MS`] (30 s) y SOLO mientras el Panel esté visible Y haya una sesión activa (`Working`/`WaitingPermission`/`WaitingInput`, S52: «Espera» puede quedar pegada tras Esc).
+    ///
     /// Con el Panel oculto y en reposo: cero consultas y cero plazos.
     pub fn reconcile_due(&self, now: u64) -> bool {
         self.next_due(now).is_some_and(|d| d <= now)
@@ -595,6 +609,64 @@ impl SessionBook {
         }
         let active = self.sessions.values().any(|s| matches!(s.state, SessionState::Working | SessionState::WaitingPermission | SessionState::WaitingInput));
         (self.panel_visible && active).then(|| self.last_reconcile_ms.map_or(now, |t| t + RECONCILE_EVERY_MS))
+    }
+
+    /// Próximo despertar del driver: el plazo de la reconciliación ([`next_due`](Self::next_due)) o, con el Panel visible, el instante en
+    /// que caduca la primera petición de permiso decidible (story 30: la tarjeta pasa a «responde en el terminal»). UN plazo puntual,
+    /// sin periodicidad; con el Panel oculto no hay plazo de caducidad (se aplica con [`tick`](Self::tick) al siguiente mensaje y al
+    /// mostrar el Panel).
+    pub fn next_wake(&self, now: u64) -> Option<u64> {
+        let expiry = if self.panel_visible { self.sessions.values().filter_map(|s| s.pending.as_ref()).filter(|p| !p.expired).map(|p| p.requested_ms + PERMISSION_WAIT_MS).min() } else { None };
+        match (self.next_due(now), expiry) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Petición pendiente de una sesión.
+    pub fn pending_of(&self, session_id: &str) -> Option<&Pending> {
+        self.sessions.get(session_id).and_then(|s| s.pending.as_ref())
+    }
+
+    /// Anota la generación del helper en la petición `seq` de la sesión (el driver la conoce, el modelo no).
+    pub fn tag_pending(&mut self, session_id: &str, seq: u64, gen: usize) {
+        if let Some(p) = self.sessions.get_mut(session_id).and_then(|s| s.pending.as_mut()).filter(|p| p.seq == seq) {
+            p.gen = gen;
+        }
+    }
+
+    /// El helper cambió (conexión nueva o caída): ninguna petición actual se puede decidir ya (sus hooks murieron con el helper y el
+    /// `seq` de uno nuevo empezaría de cero). `claude` conserva su diálogo.
+    pub fn invalidate_pending(&mut self) {
+        for p in self.sessions.values_mut().filter_map(|s| s.pending.as_mut()) {
+            p.expired = true;
+        }
+    }
+
+    /// Marca la petición `seq` de la sesión como no decidible (envío fallido). `true` si cambió algo.
+    pub fn mark_expired(&mut self, session_id: &str, seq: u64) -> bool {
+        match self.sessions.get_mut(session_id).and_then(|s| s.pending.as_mut()).filter(|p| p.seq == seq && !p.expired) {
+            Some(p) => {
+                p.expired = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// La decisión de la petición `seq` salió hacia el helper: se retira de la bandeja y la sesión vuelve a `Working` (denegar o permitir,
+    /// `claude` sigue el turno). Si la petición ya no es esa (el usuario respondió en el terminal y llegó un hook), no hace nada.
+    pub fn decision_applied(&mut self, session_id: &str, seq: u64, now: u64) -> bool {
+        let Some(s) = self.sessions.get_mut(session_id) else { return false };
+        if s.pending.as_ref().is_none_or(|p| p.seq != seq) {
+            return false;
+        }
+        s.clear_pending();
+        if s.state == SessionState::WaitingPermission {
+            s.enter(SessionState::Working, now);
+        }
+        s.from_listing = false;
+        true
     }
 
     /// Aplica el resultado de la reconciliación. `Err` (comando ausente/fallido) se omite: solo se anota el intento
@@ -682,11 +754,17 @@ impl SessionBook {
         before != self.views()
     }
 
-    /// Mantenimiento periódico: purga las sesiones `Ended` de hace ≥ 10 min. Devuelve si quitó alguna.
+    /// Mantenimiento: purga las sesiones `Ended` de hace ≥ 10 min. Devuelve si cambió algo.
+    /// También caduca las peticiones de permiso con [`PERMISSION_WAIT_MS`] cumplidos (story 30).
     pub fn tick(&mut self, now: u64) -> bool {
         let n = self.sessions.len();
         self.sessions.retain(|_, s| !(s.state == SessionState::Ended && now.saturating_sub(s.since_ms) >= PURGE_ENDED_MS));
-        n != self.sessions.len()
+        let mut changed = n != self.sessions.len();
+        for p in self.sessions.values_mut().filter_map(|s| s.pending.as_mut()).filter(|p| !p.expired && now.saturating_sub(p.requested_ms) >= PERMISSION_WAIT_MS) {
+            p.expired = true;
+            changed = true;
+        }
+        changed
     }
 
     fn views(&self) -> (Vec<ProjectView>, Vec<SessionView>) {
@@ -1608,6 +1686,100 @@ mod tests {
         assert_eq!(p(21_000).1, Some(St::Done));
         assert_eq!((p(21_000).2, p(30_000).2), (2, 0), "Ended no cuenta");
         assert_eq!(b.snapshot().projects[0].state, None);
+    }
+
+    // ---- story 30: bandeja de permisos ----
+    fn pedir(b: &mut SessionBook, seq: u64, sid: &str, gen: usize) {
+        b.apply_hook(&ev(seq, "PermissionRequest.bash", sid), T0);
+        b.tag_pending(sid, seq, gen);
+    }
+
+    #[test]
+    fn decision_enviada_retira_la_peticion_y_la_sesion_vuelve_a_working() {
+        let mut b = book();
+        pedir(&mut b, 5, "s", 1);
+        let p = b.pending_of("s").unwrap().clone();
+        assert_eq!((p.seq, p.gen, p.expired), (5, 1, false));
+        assert!(!b.decision_applied("s", 4, T0 + 1), "otro seq: nada");
+        assert!(!b.decision_applied("otra", 5, T0 + 1), "otra sesión: nada");
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+        assert!(b.decision_applied("s", 5, T0 + 1));
+        assert_eq!(st(&b, "s"), St::Working);
+        assert!(b.pending_of("s").is_none());
+        assert!(!b.decision_applied("s", 5, T0 + 2), "una segunda aplicación no hace nada");
+    }
+
+    #[test]
+    fn la_peticion_caduca_a_los_55_s_sin_decidir_por_defecto() {
+        let mut b = book();
+        pedir(&mut b, 1, "s", 1);
+        assert!(!b.tick(T0 + PERMISSION_WAIT_MS - 1));
+        assert!(!b.pending_of("s").unwrap().expired);
+        assert!(b.tick(T0 + PERMISSION_WAIT_MS), "a los 55 s la petición caduca");
+        assert!(b.pending_of("s").unwrap().expired);
+        assert_eq!(st(&b, "s"), St::WaitingPermission, "caducar no cambia el estado: el diálogo de claude sigue vivo");
+        assert!(!b.tick(T0 + PERMISSION_WAIT_MS + 1), "ya caducada: sin más cambios");
+        // la caducidad no es una decisión: `decision_applied` con la petición caducada solo la retiraría si el driver la enviara,
+        // y el driver descarta las caducadas (ver tests/panel_driver.rs)
+        assert!(b.snapshot().projects[0].sessions[0].pending.as_ref().unwrap().expired);
+    }
+
+    #[test]
+    fn el_plazo_de_caducidad_solo_existe_con_el_panel_visible() {
+        let mut b = book();
+        pedir(&mut b, 1, "s", 1);
+        b.last_reconcile_ms = Some(T0);
+        b.want_reconcile = false;
+        let sondeo = T0 + RECONCILE_EVERY_MS;
+        assert_eq!(b.next_wake(T0), Some(sondeo), "30 s de sondeo < 55 s de caducidad");
+        b.last_reconcile_ms = Some(T0 + 40_000);
+        assert_eq!(b.next_wake(T0 + 40_000), Some(T0 + PERMISSION_WAIT_MS), "la caducidad llega antes que el siguiente sondeo");
+        b.set_panel_visible(false);
+        b.want_reconcile = false;
+        assert_eq!(b.next_wake(T0 + 40_000), None, "Panel oculto: ni sondeo ni plazo (NFR-6)");
+        assert!(b.tick(T0 + PERMISSION_WAIT_MS + 5), "con el Panel oculto se aplica al siguiente mensaje o al mostrarlo");
+        // una vez caducada ya no hay plazo
+        b.set_panel_visible(true);
+        b.want_reconcile = false;
+        b.last_reconcile_ms = Some(T0 + 60_000);
+        assert_eq!(b.next_wake(T0 + 60_000), Some(T0 + 90_000));
+    }
+
+    #[test]
+    fn cambio_de_helper_invalida_las_peticiones_pero_no_borra_la_tarjeta() {
+        let mut b = book();
+        pedir(&mut b, 1, "s", 1);
+        b.on_connect();
+        let p = b.pending_of("s").unwrap();
+        assert!(p.expired, "el seq de un helper nuevo empezaría de cero: decidir respondería otra petición");
+        assert_eq!(st(&b, "s"), St::WaitingPermission);
+        // una petición NUEVA del helper nuevo sí es decidible
+        pedir(&mut b, 1, "s", 2);
+        assert!(!b.pending_of("s").unwrap().expired);
+        assert!(b.mark_expired("s", 1));
+        assert!(!b.mark_expired("s", 1), "ya caducada");
+        assert!(!b.mark_expired("s", 9), "otro seq");
+    }
+
+    #[test]
+    fn respondiendo_en_el_terminal_los_hooks_posteriores_retiran_la_peticion() {
+        // allow/deny en el TUI: el hook sigue vivo (QA 18); PostToolUse/PreToolUse de la misma llamada, o Stop, limpian el pendiente
+        for fin in ["Stop", "PostToolUse"] {
+            let mut b = book();
+            pedir(&mut b, 1, "s", 1);
+            let e = if fin == "Stop" { ev(2, "Stop", "s") } else { post_same_call(2, "s") };
+            let e = if fin == "PostToolUse" {
+                // el PermissionRequest.bash y el PostToolUse.write son de capturas distintas: misma llamada = misma entrada
+                let mut raw = e.raw.clone();
+                raw["tool_name"] = fixture("PermissionRequest.bash")["tool_name"].clone();
+                raw["tool_input"] = fixture("PermissionRequest.bash")["tool_input"].clone();
+                parse(&HookEvent { seq: 2, event: "PostToolUse".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw })
+            } else {
+                e
+            };
+            b.apply_hook(&e, T0 + 100);
+            assert!(b.pending_of("s").is_none(), "{fin}");
+        }
     }
 
     #[test]
