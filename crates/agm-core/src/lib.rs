@@ -8,6 +8,7 @@ pub mod layout;
 pub mod model;
 pub mod motion;
 pub mod monitor;
+pub mod notify;
 pub mod panel;
 pub mod panel_driver;
 pub mod clock;
