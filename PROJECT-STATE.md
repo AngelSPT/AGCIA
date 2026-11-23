@@ -106,4 +106,4 @@
 
 - Fecha: 2026-11-23
 - Resumen: QA 29 ronda 2 relanzada y APROBADA CONDICIONADA (cb49ff5); merge en master. 34/37 completadas.
-- Siguiente paso: fix D6+D7 ∥ story 31 → 30 → story nueva barra de título (S54) → 37 → 37. Pendiente usuario: bench/cold.ps1 tras reinicio, Win+L con el parche, limpiar entradas /tmp/qa*,/tmp/dev23i de ~/.claude.json (opcional). Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Siguiente paso: fix D6+D7 ∥ story 31 → 30 → story nueva barra de título (S54) → 37. Pendiente usuario: bench/cold.ps1 tras reinicio, Win+L con el parche, limpiar entradas /tmp/qa*,/tmp/dev23i de ~/.claude.json (opcional). Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
