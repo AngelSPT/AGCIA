@@ -241,9 +241,13 @@ pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &
                         )
                         .child(copy)
                 }
-                Empty::NoSessions => column
-                    .child(title("Sin sesiones activas"))
-                    .child(sentence("Cuando una sesión de Claude empiece en uno de los proyectos abiertos, aparecerá aquí con su estado.")),
+                Empty::NoSessions => {
+                    let again = button(id, "Actualizar", Kind::Secondary, None, action, window, cx);
+                    column
+                        .child(title("Sin sesiones activas"))
+                        .child(sentence("Cuando una sesión de Claude empiece en uno de los proyectos abiertos, aparecerá aquí con su estado."))
+                        .child(again)
+                }
                 Empty::HooksMissing => {
                     let copy = button(id, "Copiar", Kind::Secondary, Some(INSTALL_HOOKS), None, window, cx);
                     let again = button(&format!("{id}-de-nuevo"), "Volver a comprobar", Kind::Primary, None, action, window, cx);

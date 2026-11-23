@@ -151,6 +151,7 @@ pub fn render(d: &PanelData, go: Go, recheck: Action, window: &mut Window, cx: &
         };
         return empty_state::render(&e, "panel-vacio", Some(recheck), window, cx);
     }
+    let refresh = recheck.clone();
     let t = cx.theme();
     let c = th::color;
     let projects = d.cards.len();
@@ -186,9 +187,36 @@ pub fn render(d: &PanelData, go: Go, recheck: Action, window: &mut Window, cx: &
                 .child(th::text(div(), t.text.xl).text_color(c(t.fg.primary)).child("Panel"))
                 .child(th::text(div(), t.text.base).text_color(c(t.fg.secondary)).child(format!("{} · {} de Claude", plural(projects, "proyecto", "proyectos"), plural(live, "sesión", "sesiones")))),
         )
-        .child(div().flex().flex_row().flex_wrap().justify_end().gap(px(t.space.s2)).ml_auto().children(chips));
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(t.space.s2))
+                .ml_auto()
+                .children(chips)
+                .child(
+                    th::text(div().id("actualizar"), t.text.sm)
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .h(px(t.heights.button))
+                        .px(px(t.space.s3))
+                        .rounded(px(t.radii.md))
+                        .border(px(t.borders.hairline))
+                        .border_color(c(t.border.strong))
+                        .bg(c(t.bg.raised))
+                        .text_color(c(t.fg.primary))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(c(t.bg.overlay)))
+                        .on_click(move |_e, w, app| refresh(w, app))
+                        .child("Actualizar"),
+                ),
+        );
     let banner = (d.status.hooks == HooksState::Missing).then(|| {
-        th::text(div(), t.text.sm).text_color(c(t.status.warn.fg)).child(format!("Hooks sin instalar: el estado llega solo por el listado de agentes y puede tardar hasta 30 s. Instálalos con {}.", agm_core::empty::INSTALL_HOOKS))
+        th::text(div(), t.text.sm).text_color(c(t.status.warn.fg)).child(format!("Hooks sin instalar: el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.", agm_core::empty::INSTALL_HOOKS))
     });
     let mut flat = 0usize;
     let mut cards = vec![];
@@ -319,7 +347,8 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
         .gap(px(t.space.s2))
         .p(px(t.space.s1))
         .rounded(px(t.radii.sm))
-        .when(selected, |d| d.bg(c(t.bg.overlay)))
+        // D3 (QA 29): la fila seleccionada con el teclado lleva anillo `border.strong` (3:1 sobre la tarjeta, NFR-8) además del relleno
+        .when(selected, |d| d.bg(c(t.bg.overlay)).shadow(vec![th::ring(c(t.border.strong), t.borders.marker)]))
         .hover(|d| d.bg(c(t.bg.overlay)))
         .child(row);
     // clic en la fila: ir a ESA sesión (no a la tarjeta entera)
@@ -467,6 +496,15 @@ mod tests {
         assert_eq!(SessionState::WaitingPermission.count_label(1), "1 esperando permiso");
         assert_eq!(SessionState::Done.count_label(2), "2 terminadas");
         let _ = Pending { tool: String::new(), summary: String::new(), requested_ms: 0, seq: 0 };
+    }
+
+    #[test]
+    fn el_anillo_de_seleccion_cumple_nfr8_sobre_la_tarjeta_d3() {
+        let t = agm_theme::dark();
+        for bg in [t.bg.surface, t.bg.base, t.bg.raised] {
+            let r = agm_theme::contrast(t.border.strong, bg);
+            assert!(r >= 3.0, "border.strong sobre {bg:06X} = {r:.2}");
+        }
     }
 
     #[test]

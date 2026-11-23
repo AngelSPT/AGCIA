@@ -178,3 +178,35 @@ fn en_reposo_el_driver_no_da_vueltas() {
     let _ = r.agents.lock().unwrap().len();
     let _ = AgentState::Idle;
 }
+
+/// S51: consultas al listado solo al conectar, al mostrar el Panel y con «Actualizar»; con el Panel oculto y una sesión trabajando,
+/// cero consultas y cero vueltas.
+#[test]
+#[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+fn politica_por_eventos_consultas_solo_en_conexion_panel_y_actualizar() {
+    let r = rig("s51", HooksState::Installed);
+    r.up();
+    std::thread::sleep(Duration::from_millis(800));
+    let c_conn = r.agents_calls.load(Ordering::SeqCst);
+    assert_eq!(c_conn, 1, "una consulta al conectar");
+    // sesión trabajando con el Panel OCULTO: ni consultas ni vueltas
+    r.hook("UserPromptSubmit", "UserPromptSubmit", "s1", "/tmp/x").wait().unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    let w = r.driver.wakeups();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!((r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)), (w, c_conn));
+    // mostrar el Panel: una consulta inmediata
+    r.driver.set_panel_visible(true);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(r.agents_calls.load(Ordering::SeqCst), c_conn + 1);
+    // «Actualizar»: otra
+    r.driver.refresh();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(r.agents_calls.load(Ordering::SeqCst), c_conn + 2);
+    // ocultar: vuelve el silencio
+    r.driver.set_panel_visible(false);
+    std::thread::sleep(Duration::from_millis(300));
+    let w = r.driver.wakeups();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(r.driver.wakeups(), w);
+}

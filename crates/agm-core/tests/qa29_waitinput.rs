@@ -25,7 +25,6 @@ fn listing(state: AgentState, waiting_for: &str) -> Result<Vec<AgentSession>, St
 }
 
 #[test]
-#[ignore = "QA 29 D1: falla hasta corregir la carrera (ejecutar con --ignored)"]
 fn ask_user_question_con_la_notificacion_tardia_y_esc_no_debe_quedar_en_espera_para_siempre() {
     let mut b = SessionBook::new();
     b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }]);

@@ -164,6 +164,11 @@ pub fn git_state(r: Result<agm_proto::GitInfo, GitFail>) -> GitState {
     }
 }
 
+/// Estado de git de una carpeta de Windows con `git` local (lectura puntual; story 29).
+pub fn local_git_state(path: &str) -> GitState {
+    git_state(agm_git::status(std::path::Path::new(path)))
+}
+
 /// `AgentsList` al helper de `distro` y parseo tolerante. Bloqueante (hasta ~15 s): llamar desde un hilo de fondo.
 /// Cualquier fallo es `Event::Agents(Err(..))`: la reconciliación se omite y se degrada a lo que dicen los hooks.
 pub fn fetch_agents(pool: &HelperPool, distro: &str) -> Event {

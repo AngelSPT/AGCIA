@@ -134,6 +134,12 @@ pub struct WorkspaceView {
     panel_status: PanelStatus,
     /// Fila del panel seleccionada con el teclado (índice en `panel_view::targets`).
     panel_sel: Option<usize>,
+    /// Rama y fase `agf` de los proyectos SIN árbol creado (D4, QA 29): lectura puntual al arrancar y al mostrar el Panel, sin
+    /// vigilantes ni temporizadores; los proyectos con árbol usan lo vivo de su vigilante.
+    proj_info: HashMap<String, (Option<String>, Option<agm_core::agf::AgfState>)>,
+    info_tx: std::sync::mpsc::Sender<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
+    info_rx: std::sync::mpsc::Receiver<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
+    panel_notify: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
@@ -230,7 +236,8 @@ impl WorkspaceView {
             }
         })
         .detach();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None }
+        let (info_tx, info_rx) = std::sync::mpsc::channel();
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -295,10 +302,12 @@ impl WorkspaceView {
             let _ = tx.unbounded_send(());
         });
         let (ev_tx, ev_rx) = std::sync::mpsc::channel::<Event>();
+        self.panel_notify = Some(notify.clone());
         let driver = PanelDriver::spawn(DriverConfig::real(pc.pool.clone(), &pc.distro), ev_tx, notify);
         self.panel_driver = Some(driver);
         self.panel_rx = Some(ev_rx);
         self.sync_projects();
+        self.refresh_project_info();
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 if this.update(cx, |v, cx| v.drain_panel(cx)).is_err() {
@@ -311,8 +320,17 @@ impl WorkspaceView {
 
     /// Recoge lo que emitió el driver (`Event::Sessions` y `Event::Panel`).
     fn drain_panel(&mut self, cx: &mut Context<Self>) {
-        let Some(rx) = &self.panel_rx else { return };
         let mut any = false;
+        for (k, branch, agf) in self.info_rx.try_iter().collect::<Vec<_>>() {
+            self.proj_info.insert(k, (branch, agf));
+            any = true;
+        }
+        let Some(rx) = &self.panel_rx else {
+            if any {
+                cx.notify();
+            }
+            return;
+        };
         for ev in rx.try_iter().collect::<Vec<_>>() {
             match ev {
                 Event::Sessions(s) => {
@@ -333,6 +351,44 @@ impl WorkspaceView {
         }
     }
 
+    /// Lectura PUNTUAL de rama y fase `agf` de los proyectos sin árbol (D4, QA 29): un hilo por proyecto, una sola vez (al arrancar y
+    /// al mostrar el Panel). Sin vigilantes, sin watches y sin temporizadores.
+    fn refresh_project_info(&self) {
+        let (Some(tc), Some(notify)) = (&self.cfg.tree, &self.panel_notify) else { return };
+        for t in self.ws.tabs.iter().filter(|t| !self.trees.contains_key(&t.session)) {
+            let Some(root) = (tc.root_for)(t) else { continue };
+            let (pool, tx, notify, key) = (tc.pool.clone(), self.info_tx.clone(), notify.clone(), t.session.clone());
+            std::thread::spawn(move || {
+                let git = match &root {
+                    Root::Wsl { distro, path } => agm_core::monitor::git_state(pool.git_status(distro, path)),
+                    Root::Local { path } => agm_core::monitor::local_git_state(path),
+                };
+                let branch = match git {
+                    GitState::Repo(i) => Some(i.branch),
+                    _ => None,
+                };
+                let agf = agm_core::agf::read(&root, &pool);
+                if tx.send((key, branch, agf)).is_ok() {
+                    notify();
+                }
+            });
+        }
+    }
+
+    /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
+    fn set_panel_active(&mut self, on: bool) {
+        if self.panel_active == on {
+            return;
+        }
+        self.panel_active = on;
+        if let Some(d) = &self.panel_driver {
+            d.set_panel_visible(on);
+        }
+        if on {
+            self.refresh_project_info();
+        }
+    }
+
     /// Las pestañas abiertas son las raíces de proyecto del modelo (mapeo de sesiones por `cwd`).
     fn sync_projects(&self) {
         if let Some(d) = &self.panel_driver {
@@ -345,7 +401,7 @@ impl WorkspaceView {
     /// enfoca el primer panel `claude` del proyecto.
     pub(crate) fn focus_session(&mut self, project: &str, _session: Option<&str>, cx: &mut Context<Self>) {
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
-        self.panel_active = false;
+        self.set_panel_active(false);
         self.ws.activate(i);
         if let Some(tp) = self.views.get_mut(i) {
             let mut ids = tp.layout.panes();
@@ -377,13 +433,18 @@ impl WorkspaceView {
             .iter()
             .map(|t| {
                 let tree = self.trees.get(&t.session).map(|v| v.read(cx));
-                let branch = tree.and_then(|v| match v.git() {
-                    Some(GitState::Repo(i)) => Some(i.branch.clone()),
-                    _ => None,
-                });
-                let badge = match tree {
-                    None => Badge::Unknown,
-                    Some(v) => v.agf().map_or(Badge::None, |a| Badge::Label(a.label())),
+                let known = self.proj_info.get(&t.session);
+                let branch = match tree {
+                    Some(v) => match v.git() {
+                        Some(GitState::Repo(i)) => Some(i.branch.clone()),
+                        _ => None,
+                    },
+                    None => known.and_then(|k| k.0.clone()),
+                };
+                let badge = match (tree, known) {
+                    (Some(v), _) => v.agf().map_or(Badge::None, |a| Badge::Label(a.label())),
+                    (None, Some(k)) => k.1.as_ref().map_or(Badge::None, |a| Badge::Label(a.label())),
+                    (None, None) => Badge::Unknown,
                 };
                 CardData { project: t.session.clone(), name: title(t), path: t.origin_or_cwd().to_string(), branch, badge, view: self.snapshot.as_ref().and_then(|s| s.projects.iter().find(|p| p.id == t.session).cloned()) }
             })
@@ -680,7 +741,7 @@ impl WorkspaceView {
             cx.notify();
             return;
         }
-        self.panel_active = false;
+        self.set_panel_active(false);
         let live = (self.cfg.live)();
         // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
         let extra = self.used_sessions();
@@ -893,7 +954,7 @@ impl WorkspaceView {
 
     fn activate(&mut self, i: usize, cx: &mut Context<Self>) {
         if i < self.views.len() {
-            self.panel_active = false;
+            self.set_panel_active(false);
             self.ws.activate(i);
             self.changed(cx);
         }
@@ -901,7 +962,7 @@ impl WorkspaceView {
 
     /// Muestra la pestaña fija «Panel» (S43).
     fn show_panel(&mut self, cx: &mut Context<Self>) {
-        self.panel_active = true;
+        self.set_panel_active(true);
         self.panel_sel = None;
         self.focus_pending = true;
         cx.notify();
@@ -1551,7 +1612,9 @@ impl Render for WorkspaceView {
             let again = cx.listener(|this, _: &(), _w, _cx| {
                 if let Some(d) = &this.panel_driver {
                     d.recheck_hooks();
+                    d.refresh();
                 }
+                this.refresh_project_info();
             });
             let again: crate::empty_state::Action = std::rc::Rc::new(move |w, app| again(&(), w, app));
             panel_view::render(&data, go, again, window, cx)

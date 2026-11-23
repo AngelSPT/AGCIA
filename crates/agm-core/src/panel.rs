@@ -40,8 +40,8 @@
 //! | `Working` sin `pending` | `waiting` | -> `WaitingPermission` sin `pending` (no hay datos; el siguiente `PreToolUse`/`PostToolUse`/`Stop` lo resuelve) |
 //! | cualquiera | `busy` | = |
 //!
-//! Con `WaitingPermission`/`Working` sin eventos la reconciliación se pide cada [`RECONCILE_FAST_MS`] (10 s) en vez de
-//! cada 30 s, para que un atasco dure segundos.
+//! Política de sondeo «por eventos» (S51): ver [`SessionBook::reconcile_due`]. Con el Panel visible y una sesión `Working`/`WaitingPermission`
+//! la reconciliación se pide cada 30 s; con el Panel oculto y en reposo, nunca.
 use crate::claude::{AgentSession, AgentState, Kind, NotificationKind, Parsed};
 use crate::model::to_wsl;
 use serde_json::Value;
@@ -53,7 +53,7 @@ pub const PURGE_ENDED_MS: u64 = 10 * 60_000;
 pub const RECONCILE_EVERY_MS: u64 = 30_000;
 /// Cadencia de la reconciliación mientras haya una sesión con hooks en `WaitingPermission` o `Working` (las únicas que
 /// pueden quedar atascadas si Claude no emite hook al cerrar el diálogo/interrumpir).
-pub const RECONCILE_FAST_MS: u64 = 10_000;
+pub const RECONCILE_FAST_MS: u64 = 30_000;
 /// Margen desde el último evento antes de dar por atascada una sesión que el listado declara `idle`.
 pub const STUCK_GRACE_MS: u64 = 10_000;
 /// Una sesión ausente del listado y sin eventos durante este tiempo pasa a `Ended`.
@@ -263,6 +263,8 @@ pub struct SessionBook {
     gap: bool,
     want_reconcile: bool,
     last_reconcile_ms: Option<u64>,
+    /// La pestaña «Panel» está visible (S51): solo entonces hay sondeo periódico.
+    panel_visible: bool,
     rev: u64,
     emitted: Option<(Vec<ProjectView>, Vec<SessionView>)>,
     dropped: u64,
@@ -472,7 +474,7 @@ impl SessionBook {
         s.last_event = p.raw.get("hook_event_name").and_then(Value::as_str).map_or_else(|| format!("{:?}", p.kind), str::to_string);
         s.last_event_ms = now;
         s.source = Source::Hooks;
-        s.from_listing = false;
+        let prev_state = s.state;
         if let Some(m) = &p.input.model {
             s.model = Some(m.clone());
         }
@@ -547,6 +549,9 @@ impl SessionBook {
             }
             Kind::Unknown(_) => {}
         }
+        if s.state != prev_state {
+            s.from_listing = false; // D1 (QA 29): un hook que no cambia el estado (p. ej. `permission_prompt` tardío) no lo toca
+        }
         self.sessions.insert(id, s);
         true
     }
@@ -561,32 +566,38 @@ impl SessionBook {
         }
     }
 
-    /// ¿Toca pedir `claude agents --json`? Al conectar, tras un hueco de eventos, cada 10 s mientras haya una sesión con
-    /// hooks en `WaitingPermission`/`Working` (puede atascarse) y cada 30 s si solo hay otras sesiones no terminadas.
+    /// Política de sondeo «por eventos» (S51, decidida por el usuario). Las sesiones se descubren y actualizan con los hooks (un hook
+    /// de una sesión desconocida la crea). `claude agents --json` solo se pide:
+    /// - al conectar o reconectar el helper ([`on_connect`](Self::on_connect));
+    /// - al mostrar la pestaña «Panel» ([`set_panel_visible`](Self::set_panel_visible)) o al pulsar «Actualizar» ([`request_refresh`](Self::request_refresh));
+    /// - cada [`RECONCILE_EVERY_MS`] (30 s) y SOLO mientras el Panel esté visible Y haya una sesión activa (`Working`/`WaitingPermission`).
+    /// Con el Panel oculto y en reposo: cero consultas y cero plazos.
     pub fn reconcile_due(&self, now: u64) -> bool {
-        if self.want_reconcile || self.gap {
-            return true;
-        }
-        let live = self.sessions.values().any(|s| s.state != SessionState::Ended);
-        let can_stick = self.sessions.values().any(|s| s.source == Source::Hooks && matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
-        let every = if can_stick { RECONCILE_FAST_MS } else { RECONCILE_EVERY_MS };
-        live && self.last_reconcile_ms.is_none_or(|t| now.saturating_sub(t) >= every)
+        self.next_due(now).is_some_and(|d| d <= now)
     }
 
-    /// Próximo instante (ms de época) en que el modelo necesita atención, o `None` si no hay nada que esperar: es lo que
-    /// permite al driver dormir SIN temporizador periódico. Solo hay un plazo mientras exista una sesión no terminada
-    /// (reconciliación: 10 s con sesiones que pueden atascarse, 30 s si no) o una `Ended` pendiente de purga (10 min). Sin
-    /// sesiones: `None`.
+    /// Fija si la pestaña «Panel» está visible; al pasar a visible pide una reconciliación (abrir/enfocar el Panel).
+    pub fn set_panel_visible(&mut self, visible: bool) {
+        if visible && !self.panel_visible {
+            self.want_reconcile = true;
+        }
+        self.panel_visible = visible;
+    }
+
+    /// Botón «Actualizar»: pide una reconciliación inmediata.
+    pub fn request_refresh(&mut self) {
+        self.want_reconcile = true;
+    }
+
+    /// Próximo instante (ms de época) en que hay que consultar el listado, o `None` si no hay nada que esperar: es lo que permite
+    /// al driver dormir SIN temporizador periódico. Ver [`reconcile_due`](Self::reconcile_due) para la política. Las sesiones `Ended`
+    /// se purgan con [`tick`](Self::tick) en el siguiente mensaje, sin plazo propio.
     pub fn next_due(&self, now: u64) -> Option<u64> {
-        if self.want_reconcile || self.gap {
+        if self.want_reconcile {
             return Some(now);
         }
-        let live = self.sessions.values().any(|s| s.state != SessionState::Ended);
-        let can_stick = self.sessions.values().any(|s| s.source == Source::Hooks && matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
-        let every = if can_stick { RECONCILE_FAST_MS } else { RECONCILE_EVERY_MS };
-        let reconcile = live.then(|| self.last_reconcile_ms.map_or(now, |t| t + every));
-        let purge = self.sessions.values().filter(|s| s.state == SessionState::Ended).map(|s| s.since_ms + PURGE_ENDED_MS).min();
-        reconcile.into_iter().chain(purge).min()
+        let active = self.sessions.values().any(|s| matches!(s.state, SessionState::Working | SessionState::WaitingPermission));
+        (self.panel_visible && active).then(|| self.last_reconcile_ms.map_or(now, |t| t + RECONCILE_EVERY_MS))
     }
 
     /// Aplica el resultado de la reconciliación. `Err` (comando ausente/fallido) se omite: solo se anota el intento
@@ -762,6 +773,7 @@ mod tests {
     fn book() -> SessionBook {
         let mut b = SessionBook::new();
         b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }]);
+        b.panel_visible = true; // los escenarios de sondeo suponen el Panel visible; la política oculto/visible se prueba aparte
         b
     }
     fn st(b: &SessionBook, sid: &str) -> St {
@@ -1147,19 +1159,14 @@ mod tests {
         assert!(b.reconcile_due(T0), "al conectar");
         b.apply_agents(&Ok(vec![]), T0);
         assert!(!b.reconcile_due(T0 + 1000));
-        b.apply_hook(&ev(1, "Stop", "s"), T0 + 1000);
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 1000);
         assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS - 1));
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con sesiones vivas en reposo");
+        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con el Panel visible y una sesión trabajando");
         b.apply_agents(&Err("x".into()), T0 + RECONCILE_EVERY_MS);
         assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 1), "un fallo no provoca insistencia inmediata");
-        // hueco de eventos (seq 1 -> 5)
+        // un hueco de eventos ya no provoca consulta (S51: por eventos)
         b.apply_hook(&ev(5, "Stop", "s"), T0 + RECONCILE_EVERY_MS + 2);
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS + 3));
-        b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Idle)]), T0 + RECONCILE_EVERY_MS + 4);
-        assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 5));
-        // sin sesiones vivas (todas Ended) tampoco se sondea
-        b.apply_hook(&ev(6, "SessionEnd", "s"), T0 + 70_000);
-        assert!(!b.reconcile_due(T0 + 10_000_000));
+        assert!(!b.reconcile_due(T0 + 10 * RECONCILE_EVERY_MS), "en reposo (Done) no hay sondeo");
     }
 
     #[test]
@@ -1391,22 +1398,13 @@ mod tests {
     }
 
     #[test]
-    fn live_count_y_next_due_sin_temporizador_en_reposo() {
+    fn live_count_excluye_ended_y_la_purga_no_tiene_plazo() {
         let mut b = book();
-        assert_eq!(b.next_due(T0), None, "sin sesiones no hay plazo alguno");
-        b.on_connect();
-        assert_eq!(b.next_due(T0), Some(T0), "al conectar: reconciliar ya");
-        b.apply_agents(&Ok(vec![]), T0);
-        assert_eq!(b.next_due(T0 + 5), None, "conectado y sin sesiones: duerme");
         run(&mut b, &[ev(1, "SessionStart", "s"), ev(2, "UserPromptSubmit", "s")]);
-        assert_eq!(b.next_due(T0 + 5), Some(T0 + RECONCILE_FAST_MS), "Working: 10 s");
-        b.apply_hook(&ev(3, "Stop", "s"), T0 + 6);
-        assert_eq!(b.next_due(T0 + 6), Some(T0 + RECONCILE_EVERY_MS), "reposo con sesión viva: 30 s");
         b.apply_hook(&ev(4, "SessionEnd", "s"), T0 + 7);
         assert_eq!(b.snapshot().live_count(), 0, "Ended no cuenta");
-        assert_eq!(b.next_due(T0 + 7), Some(T0 + 7 + PURGE_ENDED_MS), "solo la purga de la Ended");
+        assert_eq!(b.next_due(T0 + 7), None, "la purga no programa plazos: se hace con tick en el siguiente mensaje");
         assert!(b.tick(T0 + 7 + PURGE_ENDED_MS) && b.is_empty());
-        assert_eq!(b.next_due(T0 + 8 + PURGE_ENDED_MS), None);
     }
 
     #[test]
@@ -1433,17 +1431,72 @@ mod tests {
     }
 
     #[test]
-    fn la_reconciliacion_va_a_10_s_con_permiso_o_trabajo_y_a_30_s_sin_ellos() {
+    fn politica_s51_plazos_con_panel_visible_u_oculto_y_con_o_sin_sesiones_activas() {
+        let every = RECONCILE_EVERY_MS;
+        let mut b = book();
+        b.apply_agents(&Ok(vec![]), T0); // consulta de conexión ya hecha
+        // visible + sin sesiones: nada
+        assert_eq!(b.next_due(T0 + 1), None);
+        // visible + sesión trabajando: 30 s después de la última consulta
+        b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 2);
+        assert_eq!(b.next_due(T0 + 2), Some(T0 + every));
+        assert!(!b.reconcile_due(T0 + every - 1) && b.reconcile_due(T0 + every));
+        // visible + permiso: igual
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 3);
+        assert_eq!(b.next_due(T0 + 3), Some(T0 + every));
+        // visible + solo sesiones en reposo (Done/WaitingInput/Error): nada
+        b.apply_hook(&ev(3, "Stop", "s"), T0 + 4);
+        assert_eq!(b.next_due(T0 + 4), None);
+        // Panel oculto con una sesión trabajando: cero plazos
+        b.apply_hook(&ev(4, "UserPromptSubmit", "s"), T0 + 5);
+        b.set_panel_visible(false);
+        assert_eq!(b.next_due(T0 + 6), None);
+        assert!(!b.reconcile_due(T0 + 100 * every));
+        // mostrar el Panel pide una consulta inmediata (y solo al pasar de oculto a visible)
+        b.set_panel_visible(true);
+        assert_eq!(b.next_due(T0 + 7), Some(T0 + 7));
+        b.apply_agents(&Ok(vec![]), T0 + 7);
+        b.set_panel_visible(true);
+        assert!(!b.reconcile_due(T0 + 8), "enfocar un Panel ya visible no repite la consulta");
+        // «Actualizar»
+        b.request_refresh();
+        assert!(b.reconcile_due(T0 + 9));
+        // al reconectar el helper, aunque el Panel esté oculto
+        b.apply_agents(&Ok(vec![]), T0 + 9);
+        b.set_panel_visible(false);
+        assert!(!b.reconcile_due(T0 + 10));
+        b.on_connect();
+        assert!(b.reconcile_due(T0 + 10));
+    }
+
+    /// D2 (QA 29, S51): una sesión nacida DESPUÉS de conectar aparece por su hook, sin consulta al listado.
+    #[test]
+    fn una_sesion_nacida_tras_conectar_aparece_por_su_hook() {
+        let mut b = book();
+        b.on_connect();
+        b.apply_agents(&Ok(vec![]), T0);
+        assert_eq!(b.snapshot().live_count(), 0);
+        b.apply_hook(&ev(1, "SessionStart", "nueva"), T0 + 60_000);
+        assert_eq!(b.snapshot().live_count(), 1);
+        // cualquier hook de una sesión desconocida la crea
+        b.apply_hook(&ev_cwd(2, "PostToolUse.write", "otra", "/home/a/p"), T0 + 61_000);
+        b.apply_hook(&ev(3, "Stop", "tercera"), T0 + 62_000);
+        assert_eq!(b.snapshot().live_count(), 3);
+    }
+
+    /// D1 (QA 29): la `permission_prompt` tardía no borra el origen «listado» de `WaitingInput`.
+    #[test]
+    fn d1_notificacion_que_no_cambia_el_estado_no_borra_from_listing() {
         let mut b = book();
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
-        b.apply_agents(&Ok(one("s", AgentState::Working)), T0);
-        assert!(!b.reconcile_due(T0 + FAST - 1));
-        assert!(b.reconcile_due(T0 + FAST), "Working: cada 10 s");
-        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1);
-        assert!(b.reconcile_due(T0 + FAST), "WaitingPermission: cada 10 s");
-        b.apply_hook(&ev(3, "Stop", "s"), T0 + 2);
-        assert!(!b.reconcile_due(T0 + FAST), "Done: vuelve a 30 s");
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS));
+        b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1_800);
+        let mut a = agent("s", "/home/a/p", AgentState::Blocked);
+        a.extra.insert("waitingFor".into(), "input needed".into());
+        b.apply_agents(&Ok(vec![a]), T0 + 3_200);
+        b.apply_hook(&ev(3, "Notification", "s"), T0 + 7_000);
+        assert_eq!(st(&b, "s"), St::WaitingInput);
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 60_000);
+        assert_eq!(st(&b, "s"), St::Done);
     }
 
     #[test]

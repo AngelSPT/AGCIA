@@ -1,16 +1,13 @@
 //! Story 29: driver del modelo del panel (FR-12, architecture §8.2). Conecta el helper con [`SessionBook`] (story 28) en un
 //! hilo propio y emite [`Event::Sessions`] (solo cuando algo visible cambió) y [`Event::Panel`] (estado del enlace).
 //!
-//! ## Cadencia y NFR-6 (sin temporizadores periódicos)
-//! El hilo duerme en `recv_timeout` con UN plazo puntual que calcula [`SessionBook::next_due`] tras cada mensaje; no hay
-//! `tick` periódico ni bucle de sondeo:
-//! - **Sin sesiones vivas no hay plazo alguno**: el hilo bloquea en `recv()` (0 wakeups).
-//! - **Con sesiones no terminadas** hay UNA reconciliación (`claude agents --json`) cada 30 s si todas están en reposo, y
-//!   cada 10 s mientras alguna sesión con hooks esté `Working`/`WaitingPermission` (las únicas que pueden quedar atascadas
-//!   porque Claude no emite hook al denegar/Esc/Ctrl-C). Son reprogramaciones puntuales: tras cada resultado se recalcula.
-//! - Una sesión `Ended` programa su purga a los 10 min (un único plazo).
-//! - La reconexión del helper tras una caída reintenta 1 s, 5 s, 15 s y 60 s (cuatro intentos; después espera a que otra
-//!   parte del pool lo vuelva a lanzar y avise con `Connected`).
+//! ## Política de sondeo «por eventos» (S51) y NFR-6 (sin temporizadores periódicos)
+//! Las sesiones se descubren y actualizan con los hooks (un hook de una sesión desconocida la crea). `claude agents --json` solo se pide:
+//! al conectar/reconectar el helper; al mostrar la pestaña «Panel» ([`PanelDriver::set_panel_visible`]); con el botón «Actualizar»
+//! ([`PanelDriver::refresh`]); y cada 30 s SOLO con el Panel visible Y alguna sesión `Working`/`WaitingPermission`. Con el Panel oculto y
+//! en reposo: cero consultas y cero plazos. El hilo duerme en `recv_timeout` con UN plazo puntual ([`SessionBook::next_due`]) o, sin plazo,
+//! bloquea en `recv()` (0 vueltas). Las `Ended` se purgan en el siguiente mensaje (sin plazo propio). La reconexión del helper tras una
+//! caída reintenta a 1, 5, 15 y 60 s; después espera a que otra parte del pool lo vuelva a lanzar y avise con `Connected`.
 //!
 //! La reconciliación se hace en un hilo de trabajo aparte (`claude agents --json` puede tardar segundos): el hilo del driver
 //! nunca bloquea y un `PermissionRequest` se aplica en cuanto llega (latencia: helper -> pool -> driver -> UI, < 1 s).
@@ -138,6 +135,8 @@ enum Msg {
     HooksChecked(HooksState),
     Projects(Vec<ProjectRoot>),
     Recheck,
+    Visible(bool),
+    Refresh,
     Stop,
 }
 
@@ -175,6 +174,16 @@ impl PanelDriver {
     /// Entrega un evento de hook directamente (puentes y pruebas; el camino normal es el pool).
     pub fn send_hook(&self, ev: HookEvent) {
         let _ = self.tx.send(Msg::Hook(Box::new(ev)));
+    }
+
+    /// La pestaña «Panel» pasó a visible/oculta (visible = una consulta inmediata y sondeo de 30 s con sesiones activas).
+    pub fn set_panel_visible(&self, visible: bool) {
+        let _ = self.tx.send(Msg::Visible(visible));
+    }
+
+    /// Botón «Actualizar»: reconcilia ya.
+    pub fn refresh(&self) {
+        let _ = self.tx.send(Msg::Refresh);
     }
 
     /// Vuelve a comprobar si los hooks están instalados (tras ejecutar `install-hooks`).
@@ -261,6 +270,8 @@ fn run(cfg: DriverConfig, rx: std::sync::mpsc::Receiver<Msg>, tx: Sender<Msg>, s
                 }
             }
             Ok(Msg::Projects(p)) => book.set_projects(p),
+            Ok(Msg::Visible(v)) => book.set_panel_visible(v),
+            Ok(Msg::Refresh) => book.request_refresh(),
             Ok(Msg::Connected { hooks, busy }) => {
                 status.link = Link::Up { hooks, busy };
                 reconnect = None;
