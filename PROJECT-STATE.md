@@ -109,4 +109,4 @@
 - Fecha: 2026-11-23
 - Resumen: limpieza de residuos (S55). Story 38 aprobada condicionada y fusionada (35/37). Dev 30 retomado (en curso).
 - Nota: C:\Users\angel\dev\agm fue resincronizada con qa38 por error de QA 38 (sin AGM_WIN_DST); ahora ≈ master, inofensivo.
-- Siguiente paso: reparar interop WSL→Windows (wsl --shutdown, lo decide el usuario) → QA 30 → 37; usuario verifica clic de toast (si falla: A12). Pendiente usuario: bench/cold.ps1 tras reinicio, Win+L con el parche, limpiar entradas /tmp/qa*,/tmp/dev23i de ~/.claude.json (opcional). Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Siguiente paso: interop WSL→Windows OK de nuevo (2026-11-23). QA 30 ronda 1 lanzada (worktree qa30) → fusionar si aprueba → 37. Pendiente usuario: clic de toast (si falla: A12), bench/cold.ps1 tras reinicio, Win+L con el parche. Residuos viejos pequeños en C:\Users\angel\dev (qa29*/qa32*/qa36-run, dev24-*.png): sin target\, limpieza opcional.
