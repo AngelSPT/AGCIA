@@ -105,3 +105,33 @@ fn un_proceso_vivo_que_falsifica_la_linea_no_muestra_banda_y_al_morir_de_verdad_
     assert!(tmux(&sock, &["capture-pane", "-p", "-t", &format!("={s}:")]).contains("ULTIMO"));
     let _ = tmux(&sock, &["kill-server"]);
 }
+
+/// Seguimiento QA 36 (banda intermitente): con tmux 3.4 un `exit` deja a veces (~3 %) el panel `pane_dead=1` SIN estado de
+/// salida, sin dibujar la línea y sin lanzar hooks; la detección solo por la línea falla en esos casos. La consulta puntual
+/// `#{pane_dead}` (la que la app lanza tras enviar una orden, cuando el panel calla) los cubre siempre: 30/30.
+#[test]
+fn la_consulta_pane_dead_cubre_las_muertes_sin_linea() {
+    if !have_tmux() {
+        return;
+    }
+    let sock = format!("agmbad{}", std::process::id());
+    let (mut sin_linea, mut sin_consulta) = (0, 0);
+    for i in 0..30 {
+        let _ = tmux(&sock, &["kill-server"]);
+        let s = format!("bad-{i}");
+        start(&sock, &s, "bash -lc 'exec bash'", N);
+        std::thread::sleep(Duration::from_millis(400));
+        tmux(&sock, &["send-keys", "-t", &format!("={s}:"), "exit", "Enter"]);
+        let dead = wait_for(|| tmux(&sock, &["display-message", "-p", "-t", &format!("={s}:"), "#{pane_dead}"]).trim() == "1");
+        if !dead {
+            sin_consulta += 1;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        if parse_dead(&grid(&sock, &s).bottom_text(2), N).is_none() {
+            sin_linea += 1;
+        }
+    }
+    let _ = tmux(&sock, &["kill-server"]);
+    eprintln!("muertes sin línea de tmux: {sin_linea}/30 (fallos de la consulta: {sin_consulta})");
+    assert_eq!(sin_consulta, 0, "la consulta #{{pane_dead}} detecta todas las muertes");
+}
