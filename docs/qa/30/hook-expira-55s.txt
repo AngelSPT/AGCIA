@@ -1,0 +1,2 @@
+(salida del hook tras 58890 ms; rc=0)
+(el hook sale sin decision a los 55 s de reloj monotono; el reloj de pared de WSL2 mide ~6 % mas: 20 s -> 21,4 s con 'timeout 20 tail -f /dev/null')
