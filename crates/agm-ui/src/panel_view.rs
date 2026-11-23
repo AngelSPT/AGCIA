@@ -425,7 +425,7 @@ mod tests {
     use agm_core::panel::{Pending, ProjectView, SessionState, SessionView, Snapshot, Source};
 
     fn sv(id: &str, st: SessionState) -> SessionView {
-        SessionView { session_id: id.into(), cwd: "/x".into(), name: None, state: st, since_ms: 0, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None }
+        SessionView { session_id: id.into(), cwd: "/x".into(), name: None, state: st, since_ms: 0, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None, pid: None }
     }
     fn card(name: &str, sess: Vec<SessionView>) -> CardData {
         let top = sess.iter().map(|s| s.state).max_by_key(|s| s.rank());
@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(snap.live_count(), 5);
         assert_eq!(SessionState::WaitingPermission.count_label(1), "1 esperando permiso");
         assert_eq!(SessionState::Done.count_label(2), "2 terminadas");
-        let _ = Pending { tool: String::new(), summary: String::new(), requested_ms: 0, seq: 0 };
+        let _ = Pending { tool: String::new(), summary: String::new(), requested_ms: 0, seq: 0, gen: 0, expired: false };
     }
 
     #[test]

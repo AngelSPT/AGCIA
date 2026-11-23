@@ -262,6 +262,8 @@ const HELPER_DIED: u8 = 1;
 type Spawner = dyn Fn(&str) -> Result<HelperClient<ChildStdin>, HelperError> + Send + Sync;
 
 struct Conn {
+    /// Generación (nº de helpers lanzados hasta este, 1-based): identifica al helper que asignó los `seq` de los hooks.
+    gen: usize,
     client: Mutex<HelperClient<ChildStdin>>,
     routes: Mutex<HashMap<u32, Sender<Msg>>>,
     dead: std::sync::atomic::AtomicBool,
@@ -283,8 +285,8 @@ pub struct HelperPool {
 pub enum PoolHook {
     /// Se lanzó un helper nuevo (primera conexión o reconexión): `hooks` = es el receptor del socket; `busy` = otro helper ya lo es (S34).
     Connected { hooks: bool, busy: bool },
-    /// Un `HookEvent` del helper.
-    Event(HookEvent),
+    /// Un `HookEvent` del helper y la generación del helper que lo emitió (story 30: un `seq` solo vale en su helper).
+    Event(HookEvent, usize),
     /// El helper actual murió (EOF).
     Down,
 }
@@ -309,6 +311,20 @@ impl HelperPool {
         let g = c.client.lock().unwrap();
         Ok((g.has_hooks(), g.hooks_busy()))
     }
+    /// Story 30: entrega la decisión de un `PermissionRequest` SOLO al helper de la generación `gen` (el que asignó ese `seq`). Nunca lanza
+    /// un helper nuevo ni usa otro: con un `seq` de otro helper se respondería otra petición. `Ok(true)` = la trama salió hacia el helper
+    /// (el helper no confirma: una decisión tardía no tiene efecto); `Ok(false)`/`Err` = no se envió nada.
+    pub fn decide(&self, distro: &str, gen: usize, seq: u64, decision: agm_proto::Decision, reason: Option<&str>) -> Result<bool, String> {
+        let c = {
+            let m = self.conns.lock().unwrap();
+            m.get(distro).cloned().ok_or_else(|| "sin helper".to_string())?
+        };
+        if c.gen != gen || c.dead.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("el helper que pidió el permiso ya no está".into());
+        }
+        let r = c.client.lock().unwrap().hook_decide(seq, decision, reason);
+        r.map_err(|e| e.to_string())
+    }
     pub fn spawned(&self) -> usize {
         self.spawned.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -323,7 +339,7 @@ impl HelperPool {
         let gen = self.spawned.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let (hooks, busy) = (client.has_hooks(), client.hooks_busy());
         let rx = std::mem::replace(&mut client.rx, channel().1);
-        let conn = Arc::new(Conn { client: Mutex::new(client), routes: Mutex::new(HashMap::new()), dead: false.into() });
+        let conn = Arc::new(Conn { gen, client: Mutex::new(client), routes: Mutex::new(HashMap::new()), dead: false.into() });
         let c2 = conn.clone();
         let sink = self.hook_sink.clone();
         let latest = self.spawned.clone();
@@ -332,7 +348,7 @@ impl HelperPool {
                 if let Msg::HookEvent(ev) = &msg {
                     let f = sink.lock().unwrap().clone();
                     if let Some(f) = f {
-                        f(PoolHook::Event(ev.clone()));
+                        f(PoolHook::Event(ev.clone(), gen));
                     }
                     continue;
                 }
