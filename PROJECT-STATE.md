@@ -39,7 +39,7 @@
 | 26 | helper-hooks-receptor (docs/stories/26-helper-hooks-receptor.md) | completada | 00525be + a2bb352; aprobada en ronda 2 tras 1 rechazo (docs/qa/26.md, c3107ca). inotify 0 eventos sobre hook.sock real; ataque de fallback bloqueado; PermissionRequest→allow real con claude 2.1.330. settings.json real intacto. Pendiente usuario (antes de la 29): reinstalar helper y decidir install-hooks real |
 | 27 | helper-git-agents (docs/stories/27-helper-git-agents.md) | completada | e7947a9 + 3bbe9f7; aprobada en ronda 2 tras 1 rechazo (docs/qa/27.md, af2afb3). Ráfagas 12/50/200 sin wrap; árbol de procesos muerto en Linux y Windows (taskkill /T); .git/HEAD e index sin bucle. Para la 32: untracked cuenta entradas, n/d sin reintento, Job Object en Windows |
 | 28 | estado-sesiones-panel-modelo (docs/stories/28-estado-sesiones-panel-modelo.md) | completada | a101891 + 50301d7; aprobada en ronda 2 tras 1 rechazo (docs/qa/28.md, 95cc013) con claude real: peor atasco ~9 s, ningún turno vivo dado por Done. O1/O2/O4 (busy→Working, waitingFor input, driver) añadidas a la story 29 |
-| 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | en-progreso | v1-04. 4d2208f…3b04507 (rama worktree-agent-aaa4df2dccae6ea78); en QA ronda 1. PanelDriver (sin temporizador: un plazo next_due; reconcilia cada 30/10 s solo con sesiones vivas), pestaña fija «Panel», tarjetas, estados vacíos, estado en cabecera/barra. Hook→panel 1–2 ms; NFR-6 0,114 % con 6 claude reales. Fix helper: PATH sin /mnt/* para `claude agents` (requiere reinstalar helper). Pendiente: aprobación del usuario de las capturas |
+| 29 | panel-global-ui (docs/stories/29-panel-global-ui.md) | en-progreso | v1-04. 4d2208f…3b04507 (rama worktree-agent-aaa4df2dccae6ea78); QA ronda 1 RECHAZADA (qa29, 1aa878f): D1 «Espera» pegada; D2 no descubre sesiones nuevas; D3 selección 1,18:1; D4 tarjetas no visitadas sin rama/agf; D5 baja (varios paneles claude). Dev corrigiendo con política S51. PanelDriver (sin temporizador: un plazo next_due; reconcilia cada 30/10 s solo con sesiones vivas), pestaña fija «Panel», tarjetas, estados vacíos, estado en cabecera/barra. Hook→panel 1–2 ms; NFR-6 0,114 % con 6 claude reales. Fix helper: PATH sin /mnt/* para `claude agents` (requiere reinstalar helper). Pendiente: aprobación del usuario de las capturas |
 | 30 | bandeja-permisos (docs/stories/30-bandeja-permisos.md) | pendiente | v1-05 |
 | 31 | notificaciones-windows (docs/stories/31-notificaciones-windows.md) | pendiente | v1-06 |
 | 32 | integracion-agf (docs/stories/32-integracion-agf.md) | completada | ae4fa6e + c7d312d + bab5a70, merge en master; aprobada en ronda 2 tras 1 rechazo (docs/qa/32.md, e0088c7). Insignia fase·feature en barra de estado (~150 ms), rama y M/A/? en barra y árbol (tope 2000, S48), «git n/d», funciona con árbol oculto, PROJECT-STATE.md ignorado y subdirectorio de repo. NFR-6 ≤0,036 %, RAM +0,6 MB. Obs baja: proyecto entero sin seguimiento cuenta «? 1» sin marcar filas |
@@ -84,6 +84,7 @@
 - S48 (usuario, 2026-11-22, tras QA 32): marcas de git del árbol tal cual (M ámbar, A verde, ? gris, punto en carpetas).
 - S49 (usuario, 2026-11-22): helper reinstalado (~/.local/bin/agm-helper, proto 1) y hooks de AGCIA instalados en ~/.claude/settings.json real (9 eventos, `# agm-managed`; copias settings.json.pre-agcia-2026-11-22 y .agm-bak). Sin AGCIA abierta el hook sale en 1–2 ms sin decidir (claude sigue con su diálogo). Revertir: `agm-helper uninstall-hooks`.
 - S50 (usuario, 2026-11-22, tras QA 36): limitar el pintado del terminal a un fotograma por refresco durante ráfagas (D1 de QA 36), sin empeorar la latencia de tecla aislada; ajuste perf(36) en curso. Entrada /tmp/dev36n quitada de ~/.claude.json (copia .pre-dev36n-2026-11-22).
+- S51 (usuario, 2026-11-22, tras QA 29): sondeo del panel «por eventos»: sesiones por hooks (SessionStart o cualquier hook crea la sesión); `claude agents` solo al conectar, al abrir/enfocar Panel, con botón «Actualizar» y cada 30 s SOLO con Panel visible y sesiones activas; Panel oculto en reposo = cero consultas.
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -95,11 +96,11 @@
 ## Métricas del ciclo
 
 - Ciclos completados sin intervención: 0
-- Stories rechazadas por QA: 17 (32×1, 34×1, 24×2, 23×1, 35×1, 12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1, 28×1)
+- Stories rechazadas por QA: 18 (29×1, 32×1, 34×1, 24×2, 23×1, 35×1, 12×1, 08×3, 09×1, 13×1, 10×1, 14×1, 26×1, 27×1, 28×1)
 - Notas de consumo de cuota: —
 
 ## Última sesión
 
 - Fecha: 2026-11-22
-- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24, 32 y 36 completadas (check.sh completo OK en master). 29 en QA ronda 1; límite al refresco en master; fix banda intermitente (fix24-banda 91f28d0: carrera de la consulta + fallo de tmux 3.4 sin línea; consulta única tras Enter; 0/40) en verificación corta de QA; luego 30/31 y 37.
-- Siguiente paso: QA 29; fix banda intermitente (rama fix24-banda) → QA corta; 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
+- Resumen: 2026-11-21/22: 22, 33, 35, 23, 25, 34, 24, 32 y 36 completadas (check.sh completo OK en master). 29: QA 1 rechazada, Dev corrigiendo (S51); límite al refresco en master; fix banda intermitente en master (91f28d0 + 44a7b61; 30/30, D9 resuelto); luego 30/31 y 37.
+- Siguiente paso: Dev 29 (D1–D4 + S51) → QA 29 ronda 2 → merge + reinstalar helper (fix PATH /mnt) → aprobación de capturas por el usuario; 34 (con O1/O7/O8 de QA 33) y 36. Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).
