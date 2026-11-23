@@ -47,7 +47,7 @@
 | 34 | editor-ui (docs/stories/34-editor-ui.md) | completada | 6ece119…22799d9 + b6f9c18 + aab83e9, merge en master; aprobada en ronda 2 tras 1 rechazo (docs/qa/34.md, 0d620c3). Modo edición, W-1252/CRLF byte a byte, conflicto C/R/S, confirmación al cerrar, teclas muertas/AltGr reales sin fuga; frame p99 ≤5,9 ms (equipo quieto); tecla→pintado editor ~18 ms vs terminal ~12 (→36). O1/O3/O5–O8 resueltas, O4 no (R11). Deuda: focus_now re-enfoca a 10/60/200 ms (GPUI desenfoca tras cerrar diálogo/paleta) |
 | 35 | vigilante-arbol-windows (docs/stories/35-vigilante-arbol-windows.md) | completada | a6e76a0 + afd0057, merge ef19123; aprobada en ronda 2 tras 1 rechazo (docs/qa/35.md, b9d4535). CPU ráfaga 20k node_modules ~60 % → ~1 % núcleo; reflejo p50 ~43 ms; Windows: recursivo en raíz con filtro, ráfaga → por directorio 60 s (rename con hijos bloqueado en esa ventana: aceptado); .git solo señal git; 0 eventos perdidos en transiciones |
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | completada | f6ca976 + eeba57a + 1dda288, merge en master; QA aprobada a la 1.ª con D1 baja (docs/qa/36.md, 1887dda). Parche vsync: NFR-2 app p50 11,87 → 0,71 ms, NFR-3 total 12,3 → 1,14 ms, cerca de pantalla 22,6 → 11,4 ms; NFR-6 ≤0,021 %; NFR-1 sin cambio; NFR-5 373 fps 0 paradas; editor 4,3 ms. NFR-7 cumple por «prompt visible» 1,47 s (3,1 s = «claude listo», otra métrica). D1: ráfagas a ~370 fps (+43 pts CPU). Seguimiento S50 (límite al refresco en ráfagas) 12b6b84 aprobado (qa36b 485e3b9) y en master: cat 180 fps, CPU 92 → 51 %, GPU 53 → 37 %, NFR-2 0,70 ms. Pendiente usuario: bench/cold.ps1 tras reinicio y Win+L con el parche. Obs: banda de panel muerto falla a ratos (3/8 en master, previo a la 36) |
-| 38 | barra-titulo-personalizada (docs/stories/38-barra-titulo-personalizada.md) | en-progreso | v1-08b (FR-26, S54; PM 402599a). Dev en curso (worktree). Supuestos PM: nombre del proyecto activo («AGCIA» en Panel); cerrar en estilo marca (tint error, sin rojo de sistema); Snap Layouts exigible salvo parche inestable; reversa a barra nativa con un único punto |
+| 38 | barra-titulo-personalizada (docs/stories/38-barra-titulo-personalizada.md) | en-progreso | v1-08b (FR-26, S54; PM 402599a). Dev hecho (16f8d57 + dd83127, docs/qa/38/dev-38.md; pendiente físico: arrastre, Snap, Alt+Espacio, DPI≠100 %, NFR-2 absoluto). QA 38 en curso (rama qa38). Supuestos PM: nombre del proyecto activo («AGCIA» en Panel); cerrar en estilo marca (tint error, sin rojo de sistema); Snap Layouts exigible salvo parche inestable; reversa a barra nativa con un único punto |
 | 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | pendiente | v1-09 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
@@ -89,6 +89,7 @@
 - S52 (usuario, 2026-11-23, tras QA 29 r2): D6 → las sesiones en «Espera» (WaitingInput) también cuentan como activas para el sondeo de 30 s con Panel visible (Panel oculto sigue en 0 consultas).
 - S53 (usuario, 2026-11-23): capturas de la 29 APROBADAS (incluido el botón «Actualizar», que no estaba en la maqueta).
 - S54 (usuario, 2026-11-23): barra de título PERSONALIZADA al estilo AGCIA (sustituye la «barra de título nativa oscura» de S43): barra fina propia (~32 px) con marca «<A>», nombre del proyecto activo y botones minimizar/maximizar/cerrar propios; las pestañas siguen debajo. Pendiente: story nueva (PM) antes de la 37.
+- S55 (usuario, 2026-11-23): las pruebas en Windows dejaron ~200 GB de residuos (copias de sync-win + target\). Regla nueva en CLAUDE.md «Limpieza de residuos»: borrar todo lo generado en Windows al terminar cada prueba y el target/ de worktrees fusionados (hecho: −41 GB en WSL).
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -106,5 +107,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-23
-- Resumen: QA 29 ronda 2 relanzada y APROBADA CONDICIONADA (cb49ff5); merge en master. 34/37 completadas.
+- Resumen: Dev 38 completado; limpieza de residuos (S55). Lanzados QA 38 y continuación de Dev 30.
 - Siguiente paso: Dev 30 ∥ Dev 38 → QA → 37; usuario verifica clic de toast (si falla: A12). Pendiente usuario: bench/cold.ps1 tras reinicio, Win+L con el parche, limpiar entradas /tmp/qa*,/tmp/dev23i de ~/.claude.json (opcional). Limpieza manual pendiente (kill 1230227, carpetas agm-dev17b/agm-qa17, pestaña agm06v).

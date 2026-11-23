@@ -150,7 +150,7 @@ pub fn run(opts: UiOptions) {
             WindowOptions {
                 window_bounds: Some(wb),
                 display_id,
-                titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
+                titlebar: Some(crate::window_frame::titlebar_options(title)),
                 ..Default::default()
             },
             move |window, cx| {
@@ -164,6 +164,8 @@ pub fn run(opts: UiOptions) {
         shared.marks.lock().unwrap().window_created_ms = shared.ms();
         #[cfg(windows)]
         set_window_icons();
+        // Story 38 (S54): esquinas y borde DWM de la ventana sin marco nativo.
+        crate::window_frame::configure_window();
         // Salir al cerrar la última ventana (sin procesos huérfanos).
         cx.on_window_closed(|cx, _id| {
             if cx.windows().is_empty() {

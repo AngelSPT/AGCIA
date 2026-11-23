@@ -53,6 +53,13 @@ repone; esperar sin haber presentado lo agota y todas las esperas siguientes ago
   el ritmo lo marca la ultima); no se ha probado con ventana ocluida/minimizada mas alla del tope de 50 ms.
 - Regenerar el parche tras rebasar: igual que arriba (el diff incluye ahora `directx_renderer.rs`).
 
+### Parche story 38 (barra de título propia, `AGM PATCH (story 38)`) - un guardia
+`events.rs::handle_hit_test_msg`: con `hide_title_bar` (barra propia), si el punto de `WM_NCHITTEST` queda fuera del cliente se devuelve `None`
+(manda `DefWindowProc`: `HTLEFT`/`HTRIGHT`/`HTBOTTOM*`). Sin él, el área de control de ventana se calcula con la ÚLTIMA posición del ratón
+que vio GPUI y el botón cerrar (pegado al borde derecho) devolvía `HTCLOSE` en el primer píxel del borde de redimensionado. El resto de
+la barra usa la API ya existente (`appears_transparent`, `window_control_area`): ver `docs/architecture.md` §8.7. No toca vsync ni el
+parche de la story 36. El `.patch` incluye ya este cambio.
+
 ### Cómo rebasar sobre una versión nueva de gpui-pre-windows
 1. Copiar el crate nuevo a `vendor/gpui-pre-windows/` (desde `~/.cargo/registry/src/*/gpui-pre-windows-X.Y.Z`; borrar `Cargo.lock` y `.cargo-ok`).
 2. Reaplicar: `cd vendor && patch -p1 < gpui-pre-windows-agm.patch` (si falla, aplicar a mano buscando `AGM PATCH`).
