@@ -32,6 +32,18 @@ impl CodeView {
     pub fn dialog_view(&self) -> Option<Entity<DialogView>> {
         self.dialog.as_ref().map(|d| d.view.clone())
     }
+    /// Story 52 (FR-37, §10.1 hipótesis 3a): cancela el diálogo abierto SIN ejecutar ninguna de sus opciones (equivale a «Cancelar»:
+    /// el texto editado se conserva) y suelta su `ModalGuard`. Se usa al dejar de verse el visor (otra pestaña) y en «Recuperar
+    /// terminal»: su diálogo se pinta y recibe teclas solo en la pestaña activa, pero cierra el `InputGate` de toda la ventana.
+    pub fn dismiss_dialog(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(d) = self.dialog.take() else { return false };
+        (self.log)(format!("editor: diálogo {:?} cancelado ({} dejó de verse o se recuperó el teclado)", d.kind, self.path));
+        self.staged = None;
+        self.after_save = None;
+        cx.emit(CodeEvent::DialogChanged);
+        cx.notify();
+        true
+    }
     /// Entrega una tecla al diálogo abierto. `true` si lo había.
     pub fn dialog_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
         let Some(d) = &self.dialog else { return false };

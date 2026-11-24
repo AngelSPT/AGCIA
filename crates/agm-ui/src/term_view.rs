@@ -21,6 +21,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use futures::StreamExt;
 use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
+use gpui::prelude::FluentBuilder;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -67,6 +68,29 @@ pub struct TermConfig {
     pub is_dead: Option<DeadProbe>,
     /// Marca única de este lanzamiento en la línea de «proceso terminado» de tmux (QA 24 D8).
     pub nonce: String,
+    /// Story 52 (FR-37): operaciones puntuales de tmux para el indicador de modo copia y «Recuperar terminal» (`None` sin tmux).
+    pub tmux: Option<TmuxOps>,
+}
+
+/// Reabre el cliente tmux de ESTE panel (`new -A` a la misma sesión): nunca crea otra sesión ni toca el proceso del panel.
+pub type Reopen = Arc<dyn Fn(u16, u16, Arc<dyn Fn() + Send + Sync>) -> std::io::Result<TermSession> + Send + Sync>;
+
+/// Operaciones de tmux del panel (story 52). Todas corren en hilos de fondo y SOLO a petición (nunca periódicas).
+#[derive(Clone)]
+pub struct TmuxOps {
+    /// `#{pane_in_mode}` del panel: `Some(true)` = modo copia; `None` = no se pudo saber.
+    pub probe_copy: Arc<dyn Fn() -> Option<bool> + Send + Sync>,
+    /// Cancela el modo copia y comprueba el cliente (`agm_core::sessions::recover_session`).
+    pub recover: Arc<dyn Fn() -> agm_core::sessions::RecoverReport + Send + Sync>,
+    pub reopen: Reopen,
+}
+
+/// Espera sin eventos de ratón/teclas antes de consultar `#{pane_in_mode}` (S95: una consulta única diferida, 150 ms).
+pub(crate) const MODE_PROBE_WAIT: Duration = Duration::from_millis(150);
+
+/// Cuánto falta para consultar el modo copia: `None` = ya pasó la espera (consultar ahora); `Some(d)` = siguen llegando eventos.
+pub(crate) fn mode_probe_remaining(since_last_event: Duration) -> Option<Duration> {
+    MODE_PROBE_WAIT.checked_sub(since_last_event).filter(|d| !d.is_zero())
 }
 
 /// Consulta puntual a tmux: `Some((muerto, código))`, `None` si no se pudo saber.
@@ -252,6 +276,20 @@ pub struct TermView {
     selecting: bool,
     /// El botón izquierdo se pulsó dentro de este terminal (ver `sep_gate`, story 09).
     down_here: bool,
+    /// Story 52: operaciones de tmux (indicador + recuperar) y el aviso de salida de la PTY para reabrir el cliente.
+    tmux: Option<TmuxOps>,
+    /// «Recuperar terminal» del espacio de trabajo (banda de modo copia); la pone quien aloja el panel.
+    recover_action: Option<crate::empty_state::Action>,
+    notify_fn: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// tmux tiene el panel en modo copia (última consulta): las teclas no llegan al shell hasta salir. Pinta la banda.
+    copy_mode: bool,
+    /// Hay una consulta de `#{pane_in_mode}` armada (coalesce la rueda/ratón en UNA).
+    mode_armed: bool,
+    mode_last: Option<Instant>,
+    /// «Recuperar terminal» en curso (paso 2, en hilo de fondo).
+    recovering: bool,
+    /// El cliente (ConPTY) terminó: `Event::Exit` visto. Distinto de «el proceso del panel murió» (eso lo conserva tmux).
+    client_exited: bool,
     /// Ya se registró el primer contenido visible (cronómetro de restauración, NFR-7).
     content_logged: bool,
     /// vencimiento DEC 2026 para el que ya hay un temporizador de repintado
@@ -299,6 +337,7 @@ impl TermView {
         cx.observe_window_activation(window, |this, window, cx| this.sync_focus(window, cx)).detach();
         cx.on_focus_in(&focus, window, |this, window, cx| this.sync_focus(window, cx)).detach();
         cx.on_focus_out(&focus, window, |this, _e, window, cx| this.sync_focus(window, cx)).detach();
+        let tmux = cfg.tmux.clone();
         TermView {
             gate,
             cancel_copy: cfg.cancel_copy.clone(),
@@ -328,6 +367,14 @@ impl TermView {
             tput: Arc::new(Mutex::new(Tput::default())),
             selecting: false,
             down_here: false,
+            tmux,
+            recover_action: None,
+            notify_fn: None,
+            copy_mode: false,
+            mode_armed: false,
+            mode_last: None,
+            recovering: false,
+            client_exited: false,
             content_logged: false,
             sync_timer: None,
             throughput: None,
@@ -336,6 +383,11 @@ impl TermView {
             #[cfg(feature = "test-hooks")]
             remote: None,
         }
+    }
+
+    /// Acción «Recuperar» de la banda de modo copia (la pone `WorkspaceView`).
+    pub(crate) fn set_recover_action(&mut self, a: crate::empty_state::Action) {
+        self.recover_action = Some(a);
     }
 
     /// Acción del estado vacío «Sin sesión»: recrear el panel (la pone `WorkspaceView`).
@@ -451,6 +503,112 @@ impl TermView {
         cx.notify();
     }
 
+    // ------------------------------------------------------------ story 52 (FR-37): modo copia y «Recuperar terminal»
+    /// Tras rueda / soltar el ratón / arrastre (o una tecla con la banda visible) se arma UNA consulta diferida de
+    /// `#{pane_in_mode}` (S95, patrón de `arm_probe`): los eventos seguidos se coalescen y se consulta cuando llevan 150 ms
+    /// callados. Ningún temporizador periódico: sin eventos no hay nada armado (NFR-6).
+    fn arm_mode_probe(&mut self, cx: &mut Context<Self>) {
+        if self.tmux.is_none() || self.ended.is_some() {
+            return;
+        }
+        self.mode_last = Some(Instant::now());
+        if self.mode_armed {
+            return;
+        }
+        self.mode_armed = true;
+        cx.spawn(async move |this, cx| {
+            let mut wait = MODE_PROBE_WAIT;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let Ok(rem) = this.update(cx, |v, _| mode_probe_remaining(v.mode_last.map_or(MODE_PROBE_WAIT, |t| t.elapsed()))) else { return };
+                match rem {
+                    Some(d) => wait = d,
+                    None => break,
+                }
+            }
+            let t0 = Instant::now();
+            let Ok(Some(probe)) = this.update(cx, |v, _| v.tmux.as_ref().map(|o| o.probe_copy.clone())) else { return };
+            let res = cx.background_executor().spawn(async move { probe() }).await;
+            let _ = this.update(cx, |v, cx| {
+                v.mode_armed = false;
+                if let Some(m) = res {
+                    if v.copy_mode != m {
+                        v.log(format!("modo copia de tmux: {m}"));
+                        v.copy_mode = m;
+                        cx.notify();
+                    }
+                }
+                // llegaron eventos durante la consulta: una más (acotada por el propio coalescido)
+                if v.mode_last.is_some_and(|t| t > t0) {
+                    v.arm_mode_probe(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn test_arm_mode_probe(&mut self, cx: &mut Context<Self>) {
+        self.arm_mode_probe(cx);
+    }
+
+    /// «Recuperar terminal», paso 1 (hilo de UI, µs): limpia el estado local que pudo quedar colgado (selección/arrastre,
+    /// Ctrl+Espacio, preedit IME), reenfoca el terminal y marca el foco; y lanza el paso 2 en un hilo de fondo: sacar a tmux del
+    /// modo copia (sin teclas al panel) y, si el cliente murió, reenganchar a la MISMA sesión (mismo PID del proceso).
+    pub(crate) fn recover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.selecting = false;
+        self.down_here = false;
+        self.swallow_space = false;
+        self.preedit.clear();
+        self.clear_selection();
+        self.scroll_bottom();
+        self.focus.focus(window, cx);
+        self.set_focused(true);
+        self.log("recuperar terminal: estado local limpio y foco devuelto".into());
+        cx.notify();
+        let Some(ops) = self.tmux.clone() else { return };
+        if self.recovering {
+            return;
+        }
+        self.recovering = true;
+        cx.spawn(async move |this, cx| {
+            let rec = ops.recover.clone();
+            let rep = cx.background_executor().spawn(async move { rec() }).await;
+            let _ = this.update(cx, |v, cx| {
+                v.recovering = false;
+                if rep.copy_mode_clear {
+                    if v.copy_mode {
+                        v.log("modo copia de tmux: false (recuperado)".into());
+                    }
+                    v.copy_mode = false;
+                }
+                if agm_core::sessions::needs_reattach(v.client_exited, rep.client) {
+                    v.reattach(cx);
+                } else if matches!(rep.client, agm_core::sessions::ClientState::SessionGone) {
+                    v.log("recuperar terminal: la sesión ya no existe en tmux; no se crea otra (usa «Iniciar sesión»)".into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Reabre el cliente tmux de este panel (`new -A` a la misma sesión) y sustituye la sesión de ConPTY al llegar.
+    fn reattach(&mut self, cx: &mut Context<Self>) {
+        let (Some(ops), Some(notify), Some(tx)) = (self.tmux.clone(), self.notify_fn.clone(), self.input_tx.clone()) else { return };
+        let (cols, rows) = {
+            let l = self.layout.lock().unwrap();
+            if l.cols == 0 { self.start_dims } else { (l.cols, l.rows) }
+        };
+        self.start_dims = (cols, rows);
+        self.log(format!("recuperar terminal: se reengancha el cliente a la misma sesión ({cols}x{rows})"));
+        std::thread::spawn(move || {
+            let r = (ops.reopen)(cols, rows, notify);
+            let _ = tx.unbounded_send(Msg::Opened(r));
+        });
+        cx.notify();
+    }
+
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
     }
@@ -483,6 +641,9 @@ impl TermView {
             return;
         }
         self.input_text(text);
+        if self.copy_mode {
+            self.arm_mode_probe(cx); // `q` sale del modo copia: la banda se retira tras la consulta
+        }
     }
 
     fn log(&self, s: String) {
@@ -509,6 +670,7 @@ impl TermView {
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = tx2.unbounded_send(Msg::Wake);
         });
+        self.notify_fn = Some(notify.clone());
         self.log(format!("pty: apertura asincrona lanzada a {:.1} ms de main ({cols}x{rows}), tras el primer frame", self.ms()));
         let TermConfig { open, bench, throughput, .. } = cfg;
         #[cfg(feature = "test-hooks")]
@@ -557,6 +719,11 @@ impl TermView {
                 self.log(format!("pty: abierta a {:.1} ms de main", self.ms()));
                 *self.slot.lock().unwrap() = Some(s);
                 self.status.lock().unwrap().clear();
+                // Story 52: reenganche tras morir el cliente: la banda de «Sesión terminada» ya no vale.
+                if std::mem::take(&mut self.client_exited) {
+                    self.ended = None;
+                    self.copy_mode = false;
+                }
                 // el tamaño pudo cambiar mientras se abría
                 let (cols, rows) = {
                     let l = self.layout.lock().unwrap();
@@ -606,6 +773,7 @@ impl TermView {
                 // El código de `Event::Exit` es el del cliente `tmux attach` (siempre 0): no es fiable y no se muestra (QA 24 D3).
                 let _ = code;
                 self.ended = Some("Sesión terminada".to_string());
+                self.client_exited = true;
                 self.status.lock().unwrap().clear();
             }
         }
@@ -715,6 +883,9 @@ impl TermView {
             self.with_session(|s| s.term.lock().unwrap().term.scroll_display(sc));
             cx.notify();
             return;
+        }
+        if self.copy_mode {
+            self.arm_mode_probe(cx); // Esc/q sacan a tmux del modo copia: la banda se retira tras la consulta
         }
         if is_text_key(ks) {
             return; // llega por replace_text_in_range (WM_CHAR / IME)
@@ -864,6 +1035,7 @@ impl TermView {
         if let Some(c) = self.cancel_copy.clone() {
             std::thread::spawn(move || c());
         }
+        self.arm_mode_probe(cx);
     }
 
     /// true si hay contenido visible (alguna celda no vacía): marca de la restauración (NFR-7).
@@ -1331,6 +1503,14 @@ impl Render for TermView {
                     } else {
                         this.mouse_report(1, Some(MouseButton::Left), ev.position, &ev.modifiers, false);
                     }
+                    this.arm_mode_probe(cx);
+                }),
+            )
+            // Story 52: el clic derecho enviaba el «down» sin su «up»; con el menú de tmux desvinculado (agm.conf) el par queda completo.
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseUpEvent, _w, _cx| {
+                    this.mouse_report(1, Some(MouseButton::Right), ev.position, &ev.modifiers, false);
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, cx| {
@@ -1352,6 +1532,9 @@ impl Render for TermView {
                 let lines = (f32::from(d.y) / ch).round() as i32;
                 let lines = if lines == 0 && f32::from(d.y).abs() > 0.5 { f32::from(d.y).signum() as i32 } else { lines };
                 this.scroll_wheel(lines, ev.position, &ev.modifiers);
+                if lines != 0 {
+                    this.arm_mode_probe(cx);
+                }
                 cx.notify();
             }))
             .child(
@@ -1395,7 +1578,52 @@ impl Render for TermView {
                 .size_full(),
             );
         // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
-        let Some(why) = self.ended.clone() else { return term.into_any_element() };
+        let Some(why) = self.ended.clone() else {
+            if !self.copy_mode {
+                return term.into_any_element();
+            }
+            // Story 52 (S95): tmux tiene el panel en modo copia: las letras no llegan al shell. Banda al pie con la salida.
+            let t = cx.theme();
+            let c = th::color;
+            let run = self.recover_action.clone();
+            let band = th::text(div(), t.text.xs)
+                .id("modo-copia")
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(t.space.s3))
+                .px(px(t.space.s3))
+                .py(px(t.space.s1))
+                .bg(c(t.bg.raised))
+                .border_t(px(t.borders.hairline))
+                .border_color(c(t.border.default))
+                .text_color(c(t.fg.primary))
+                .child("Modo copia · Esc para salir · Ctrl+Shift+R")
+                .when_some(run, |d, run| {
+                    d.child(
+                        th::text(div(), t.text.xs)
+                            .id("modo-copia-recuperar")
+                            .flex_none()
+                            .px(px(t.space.s2))
+                            .py(px(t.space.s1))
+                            .rounded(px(t.radii.md))
+                            .border(px(t.borders.hairline))
+                            .border_color(c(t.border.strong))
+                            .cursor_pointer()
+                            .child("Recuperar")
+                            .on_mouse_down(MouseButton::Left, move |_e, w, app| {
+                                run(w, app);
+                                app.stop_propagation();
+                            }),
+                    )
+                });
+            return div().relative().size_full().child(term).child(band).into_any_element();
+        };
         let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
         let t = cx.theme();
         let band = crate::empty_state::ended_band(&why, &id, self.actions.clone(), window, cx);
@@ -1799,7 +2027,19 @@ impl EntityInputHandler for TermView {
 
 #[cfg(test)]
 mod tests {
-    use super::{dim, sep_gate, selected_fg, MouseEv::*};
+    use super::{dim, mode_probe_remaining, sep_gate, selected_fg, MouseEv::*, MODE_PROBE_WAIT};
+    use std::time::Duration;
+
+    /// Story 52 (S95): la consulta de modo copia espera a que cese la actividad de ratón/teclas y es UNA sola (sin sondeo).
+    #[test]
+    fn la_consulta_de_modo_copia_se_difiere_hasta_que_cese_la_actividad() {
+        assert_eq!(MODE_PROBE_WAIT, Duration::from_millis(150));
+        assert_eq!(mode_probe_remaining(Duration::ZERO), Some(MODE_PROBE_WAIT), "evento justo ahora: espera la ventana entera");
+        assert_eq!(mode_probe_remaining(Duration::from_millis(100)), Some(Duration::from_millis(50)));
+        assert_eq!(mode_probe_remaining(MODE_PROBE_WAIT), None, "150 ms callado: consultar");
+        assert_eq!(mode_probe_remaining(Duration::from_secs(5)), None);
+    }
+
     use agm_core::term::{ansi, def_fg, rgb3};
 
     /// QA 23 D1: texto seleccionado sobre vídeo inverso / fondo propio -> `terminal.fg`; normal conserva su color.

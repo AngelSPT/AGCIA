@@ -22,7 +22,7 @@ pub mod theme;
 
 pub use panes::SHELL_CMD;
 pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
-pub use term_view::DeadProbe;
+pub use term_view::{DeadProbe, Reopen, TmuxOps};
 pub use input_gate::{InputGate, ModalGuard};
 pub use term_view::{pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec};
 pub use tree_view::{TreeEvent, TreeView};

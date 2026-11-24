@@ -23,6 +23,8 @@ pub type ModalSink = Rc<dyn Fn(ModalText<'_>, &mut gpui::App)>;
 pub struct InputGate {
     count: Rc<Cell<u32>>,
     sink: Rc<RefCell<Option<ModalSink>>>,
+    /// Generación del gate (story 52): `reset` la sube y los guards anteriores dejan de contar al soltarse.
+    epoch: Rc<Cell<u32>>,
 }
 
 /// Mientras exista, el gate está cerrado. Liberar = soltarlo.
@@ -31,6 +33,9 @@ pub struct ModalGuard {
     count: Rc<Cell<u32>>,
     /// Si este guard registró el receptor de texto, lo retira al soltarse.
     sink: Option<Rc<RefCell<Option<ModalSink>>>>,
+    epoch: Rc<Cell<u32>>,
+    /// Generación en la que nació: si `reset` ya la cambió, soltarlo no resta (el contador ya se puso a 0).
+    born: u32,
 }
 
 impl InputGate {
@@ -41,7 +46,7 @@ impl InputGate {
     /// Cierra el gate hasta que se suelte el guard devuelto (admite varios modales a la vez: es un contador).
     pub fn block(&self) -> ModalGuard {
         self.count.set(self.count.get().saturating_add(1));
-        ModalGuard { count: self.count.clone(), sink: None }
+        ModalGuard { count: self.count.clone(), sink: None, epoch: self.epoch.clone(), born: self.epoch.get() }
     }
 
     /// Como [`block`](Self::block), y además el texto WM_CHAR/IME que el terminal descartaría se entrega a `sink`
@@ -51,6 +56,27 @@ impl InputGate {
         *self.sink.borrow_mut() = Some(sink);
         g.sink = Some(self.sink.clone());
         g
+    }
+
+    /// «Recuperar terminal» (story 52, FR-37): abre el gate por la fuerza (contador a 0, receptor de texto retirado) y sube la
+    /// `epoch` para que el `Drop` de los guards que aún vivan no reste de más. Devuelve cuántos guards seguían contando: si el
+    /// llamante ya canceló por sus dueños a todos los modales (ver [`RESET_OWNERS`]) y aun así es > 0, es una FUGA (guard sin
+    /// dueño vivo) y debe registrarse.
+    pub fn reset(&self) -> u32 {
+        let leaked = self.count.replace(0);
+        self.sink.borrow_mut().take();
+        self.epoch.set(self.epoch.get().wrapping_add(1));
+        leaked
+    }
+
+    /// Generación actual (sube con cada [`reset`](Self::reset)).
+    pub fn epoch(&self) -> u32 {
+        self.epoch.get()
+    }
+
+    /// Guards vivos que cierran el gate ahora mismo.
+    pub fn holders(&self) -> u32 {
+        self.count.get()
     }
 
     /// `true` si algún modal de esta ventana tiene el gate cerrado.
@@ -78,12 +104,26 @@ impl InputGate {
 
 impl Drop for ModalGuard {
     fn drop(&mut self) {
+        if self.epoch.get() != self.born {
+            return; // un `reset` ya liberó el gate (y retiró el receptor): no restar de más ni quitar el de otro modal
+        }
         self.count.set(self.count.get().saturating_sub(1));
         if let Some(s) = self.sink.take() {
             s.borrow_mut().take();
         }
     }
 }
+
+/// Dueños de cada sitio que construye un [`ModalGuard`] (`.block()`/`.block_with(`), por archivo de `src/`: `(archivo, nº de
+/// sitios, quién lo cancela en «Recuperar terminal»)`. El test `todo_constructor_de_guard_tiene_dueno_de_recuperacion` falla
+/// si aparece un constructor nuevo sin registrar aquí (story 52, AC4: ningún camino de bloqueo sin salida).
+#[allow(dead_code)] // documentación ejecutable: la lee el test de AC4
+pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
+    ("code_view/editing.rs", 1, "CodeView::dismiss_dialog (recuperar y al ocultarse el visor)"),
+    ("tree_view/ops.rs", 1, "TreeView::dismiss_modals (recuperar y al ocultarse el árbol)"),
+    ("tree_view/menu.rs", 1, "TreeView::dismiss_modals (cierra el menú contextual)"),
+    ("tabs.rs", 6, "WorkspaceView::recover_overlays: paleta, selector de carpeta (pick_guard, con tope), 2 confirmaciones y menú Archivo; el 6.º es el hook de test `orphan` (AC2), que libera `InputGate::reset`"),
+];
 
 #[cfg(test)]
 mod tests {
@@ -140,6 +180,53 @@ mod tests {
         }));
         assert!(r.is_err());
         assert!(!g.blocked(), "el panic no deja el terminal mudo");
+    }
+
+    #[test]
+    fn reset_abre_el_gate_y_los_guards_viejos_no_restan_de_mas() {
+        let g = InputGate::new();
+        let (e0, old) = (g.epoch(), g.block_with(Rc::new(|_t, _cx| {})));
+        assert_eq!(g.holders(), 1);
+        assert_eq!(g.reset(), 1, "había una fuga sin dueño");
+        assert!(!g.blocked() && !g.has_sink() && g.epoch() != e0);
+        // un modal nuevo tras el reset cierra el gate; soltar el guard VIEJO no lo abre ni le quita su receptor
+        let new = g.block_with(Rc::new(|_t, _cx| {}));
+        drop(old);
+        assert!(g.blocked() && g.has_sink(), "el guard anterior al reset no afecta al nuevo");
+        drop(new);
+        assert!(!g.blocked() && !g.has_sink());
+        assert_eq!(g.reset(), 0, "sin fugas");
+    }
+
+    #[test]
+    fn todo_constructor_de_guard_tiene_dueno_de_recuperacion() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&src, &mut files);
+        let mut found = 0;
+        for f in files {
+            let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+            if rel == "input_gate.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&f).unwrap();
+            // solo código (se ignoran líneas de comentario)
+            let n: usize = text.lines().filter(|l| !l.trim_start().starts_with("//")).map(|l| l.matches(".block()").count() + l.matches(".block_with(").count()).sum();
+            let reg = RESET_OWNERS.iter().find(|(f, _, _)| *f == rel).map_or(0, |(_, n, _)| *n);
+            assert_eq!(n, reg, "{rel}: {n} constructores de ModalGuard y {reg} registrados en RESET_OWNERS (cada uno necesita un dueño que lo cancele en «Recuperar terminal»)");
+            found += n;
+        }
+        assert_eq!(found, RESET_OWNERS.iter().map(|(_, n, _)| n).sum::<usize>());
     }
 
     #[test]

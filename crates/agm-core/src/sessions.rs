@@ -95,6 +95,13 @@ pub fn cancel_argv(socket: &str, pane_id: &str) -> Option<Vec<String>> {
     ok.then(|| ["tmux", "-L", socket, "send-keys", "-X", "-t", pane_id, "cancel"].map(String::from).to_vec())
 }
 
+/// `send-keys -X cancel` dirigido al panel activo de la sesión exacta (`=<nombre>:`), SIN consulta previa: es la vía rápida de
+/// «Recuperar terminal» (una sola invocación de `wsl.exe`). `-X` envía un comando del modo, nunca teclas al programa del panel;
+/// con el panel fuera de un modo tmux responde «not in a mode» (código 1) y no hace nada.
+pub fn cancel_session_argv(socket: &str, session: &str) -> Option<Vec<String>> {
+    valid_session(session).then(|| ["tmux", "-L", socket, "send-keys", "-X", "-t", &tmux_arg(&format!("={session}:")), "cancel"].map(String::from).to_vec())
+}
+
 /// Interpreta la salida de [`probe_mode_argv`]: `Some(pane_id)` si el panel está en modo copia (`#{pane_in_mode}` = 1).
 pub fn parse_probe(out: &str) -> Option<String> {
     let (m, id) = out.trim().split_once(' ')?;
@@ -241,6 +248,107 @@ pub fn cancel_copy_mode(distro: &str, socket: &str, session: &str, log: &dyn Fn(
             false
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Story 52 (FR-37): «Recuperar terminal» e indicador de modo copia.
+// ---------------------------------------------------------------------------------------------
+
+/// `list-clients` de la sesión exacta: un `#{client_pid}` por línea (sale con error si la sesión no existe).
+pub fn clients_argv(socket: &str, session: &str) -> Option<Vec<String>> {
+    valid_session(session).then(|| ["tmux", "-L", socket, "list-clients", "-t", &tmux_arg(&format!("={session}")), "-F", "#{client_pid}"].map(String::from).to_vec())
+}
+
+/// Número de clientes de la salida de [`clients_argv`] (líneas no vacías).
+pub fn parse_clients(out: &str) -> usize {
+    out.lines().filter(|l| !l.trim().is_empty()).count()
+}
+
+/// Estado del cliente tmux de un panel tras [`recover_session`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientState {
+    /// Hay `n` clientes adjuntos a la sesión (≥ 1).
+    Attached(usize),
+    /// La sesión existe y ningún cliente está adjunto (el de la app murió): hay que reenganchar.
+    Detached,
+    /// La sesión ya no existe en tmux: reenganchar crearía OTRA sesión, así que no se hace.
+    SessionGone,
+    /// No se pudo saber (`wsl.exe` falló o expiró).
+    Unknown,
+}
+
+/// Resultado del paso en hilo de fondo de «Recuperar terminal».
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecoverReport {
+    /// La sesión no está en modo copia al terminar (ya no lo estaba, o se canceló).
+    pub copy_mode_clear: bool,
+    pub client: ClientState,
+}
+
+/// ¿Debe la app reenganchar el panel (`new -A` a la MISMA sesión)? Sí si su cliente murió (`exited`: evento de salida de la
+/// ConPTY) o tmux no ve ningún cliente en la sesión, y la sesión existe. Con la sesión desaparecida o sin saberlo, no.
+pub fn needs_reattach(exited: bool, client: ClientState) -> bool {
+    match client {
+        ClientState::Detached => true,
+        ClientState::Attached(_) => exited,
+        ClientState::SessionGone | ClientState::Unknown => false,
+    }
+}
+
+/// `Some(true)` si el panel activo de la sesión está en modo copia (`#{pane_in_mode}`=1); `None` si no se pudo consultar.
+/// Consulta puntual para el indicador (nunca periódica).
+pub fn probe_copy_mode(distro: &str, socket: &str, session: &str) -> Option<bool> {
+    let argv = probe_mode_argv(socket, session)?;
+    match run_wsl_out(distro, &argv, KILL_TIMEOUT) {
+        Ok((st, out)) if st.success() => Some(parse_probe(&out).is_some()),
+        _ => None,
+    }
+}
+
+/// Cliente(s) tmux de la sesión: `Attached(n)`, `Detached` (existe sin clientes), `SessionGone` o `Unknown`.
+pub fn client_state(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> ClientState {
+    let Some(argv) = clients_argv(socket, session) else { return ClientState::Unknown };
+    match run_wsl_out(distro, &argv, KILL_TIMEOUT) {
+        Ok((st, out)) if st.success() => match parse_clients(&out) {
+            0 => ClientState::Detached,
+            n => ClientState::Attached(n),
+        },
+        Ok(_) => {
+            // `list-clients` falla si la sesión no existe (o no hay servidor): se distingue con `has-session`.
+            let Some(has) = has_argv(socket, session) else { return ClientState::Unknown };
+            match run_wsl(distro, &has, KILL_TIMEOUT) {
+                Ok(st) if st.success() => ClientState::Unknown,
+                Ok(_) => ClientState::SessionGone,
+                Err(e) => {
+                    log(format!("recuperar ={session}: has-session: {e}"));
+                    ClientState::Unknown
+                }
+            }
+        }
+        Err(e) => {
+            log(format!("recuperar ={session}: list-clients: {e}"));
+            ClientState::Unknown
+        }
+    }
+}
+
+/// Paso en hilo de fondo de «Recuperar terminal» (FR-37, §10.1 c): saca la sesión del modo copia ([`cancel_copy_mode`]:
+/// consulta + `send-keys -X cancel`, nunca teclas al panel) y comprueba su cliente. NUNCA `kill-session`.
+pub fn recover_session(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> RecoverReport {
+    // Dos invocaciones de `wsl.exe` en paralelo (cada una tarda ~0,5 s en algunos equipos): la cancelación directa y la
+    // comprobación del cliente. Solo si la cancelación directa falla (no estaba en modo copia, o la sesión no existe) se
+    // consulta `#{pane_in_mode}` para saber si el panel quedó libre.
+    let (client, copy_mode_clear) = std::thread::scope(|sc| {
+        let c = sc.spawn(|| client_state(distro, socket, session, &|_| {}));
+        let copy = match cancel_session_argv(socket, session).map(|a| run_wsl(distro, &a, KILL_TIMEOUT)) {
+            Some(Ok(st)) if st.success() => true,
+            Some(_) => cancel_copy_mode(distro, socket, session, log),
+            None => false,
+        };
+        (c.join().unwrap_or(ClientState::Unknown), copy)
+    });
+    log(format!("recuperar ={session}: modo copia libre={copy_mode_clear}, cliente={client:?}"));
+    RecoverReport { copy_mode_clear, client }
 }
 
 
@@ -470,6 +578,23 @@ mod tests {
     }
 
     const HOSTILE: &[&str] = &["a;b", "$(touch /tmp/X)", "x y", "`id`", "a\"b", "#(id)-1", "p;", "", "a:b", "a.b", "ñ"];
+
+    #[test]
+    fn recuperar_argv_y_decision_de_reenganche() {
+        let c = clients_argv("agm", "p3-1").unwrap();
+        assert_eq!(&c[3..], ["list-clients", "-t", "=p3-1", "-F", "#{client_pid}"]);
+        assert!(clients_argv("agm", "x;kill-server").is_none() && clients_argv("agm", "").is_none());
+        let c = cancel_session_argv("agm", "p3-1").unwrap();
+        assert_eq!(&c[3..], ["send-keys", "-X", "-t", "=p3-1:", "cancel"]);
+        assert!(cancel_session_argv("agm", "x;kill-server").is_none() && cancel_session_argv("agm", "").is_none());
+        assert_eq!((parse_clients(""), parse_clients("12\n"), parse_clients("12\n34\n\n")), (0, 1, 2));
+        use ClientState::*;
+        assert!(needs_reattach(false, Detached) && needs_reattach(true, Detached));
+        assert!(needs_reattach(true, Attached(1)), "salida de la ConPTY aunque tmux aún vea un cliente");
+        assert!(!needs_reattach(false, Attached(1)));
+        assert!(!needs_reattach(true, SessionGone), "no se crea otra sesión");
+        assert!(!needs_reattach(true, Unknown) && !needs_reattach(false, Unknown));
+    }
 
     #[test]
     fn argv_de_kill_y_cancel_solo_con_nombres_validos() {
