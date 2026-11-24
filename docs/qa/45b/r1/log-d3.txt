@@ -1,0 +1,60 @@
+[1795529495215] terminal: cmd=bash cwd="/tmp/qa45b/agcia" sesion=qa45bt-0
+[1795529495225] primer frame: 266.4 ms desde main, 302.0 ms desde CreateProcess
+[1795529495230] stats {"samples":[301.98],"first_frame_ms":[266.38],"first_frame_from_cp_ms":[301.98],"window_created_ms":[265.07],"first_render_ms":[259.77],"cp_to_main_ms":[35.60]}
+[1795529495238] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795529495240] fuentes: registro tras el primer frame en 5.3 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795529495242] pty: apertura asincrona lanzada a 283.5 ms de main (156x37), tras el primer frame
+[1795529495244] arbol: abierto Wsl { distro: "Ubuntu", path: "/tmp/qa45b/agcia" }
+[1795529495250] panel: enlace Connecting ¶ú hooks Unknown
+[1795529495253] panel: rev 1 ¶ú 0 sesiones vivas ¶ú 0 esperando permiso
+[1795529495388] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795529495392] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795529495395] git: NoRepo
+[1795529495398] arbol: 0 entradas; listado 1.2 ms; 151.4 ms desde que se abrio el panel
+[1795529495512] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Installed
+[1795529495517] pty: abierta a 558.6 ms de main
+[1795529496032] panel: rev 2 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795529496315] pty: contenido visible a 1356.9 ms de main
+[1795529501298] panel: rev 3 ¶ú 3 sesiones vivas ¶ú 1 esperando permiso
+[1795529501300] toast: sess-d3 ¶ú WaitingPermission ¶ú alicia-agent: Claude pide permiso
+[1795529504971] stats renders=18 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795529514973] stats renders=18 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795529524977] stats renders=18 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795529534981] stats renders=18 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795529544984] stats renders=18 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795529554987] stats renders=18 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795529564990] stats renders=18 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795529565250] script: panel
+[1795529565268] panel: rev 4 ¶ú 3 sesiones vivas ¶ú 1 esperando permiso
+[1795529574993] stats renders=20 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795529584996] stats renders=20 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795529594999] stats renders=20 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795529605002] stats renders=20 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795529615005] stats renders=20 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795529621299] panel: rev 5 ¶ú 3 sesiones vivas ¶ú 0 esperando permiso
+[1795529625008] stats renders=21 wakeups=0 driver_wakeups=11 reducir_animaciones=false
+[1795529626331] panel: rev 6 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795529635011] stats renders=22 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795529635253] script: openext:alicia-agent
+[1795529635257] panel: abrir sesiÇün externa cwd=/home/angel/PROYECTOS/alicia-agent -> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\alicia-agent
+[1795529635462] pestaÇña abierta: \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\alicia-agent cwd=/home/angel/PROYECTOS/alicia-agent sesion=alicia-agent-0 reservadas=[]
+[1795529635467] terminal: cmd=bash cwd="/home/angel/PROYECTOS/alicia-agent" sesion=alicia-agent-0
+[1795529635470] pty: apertura asincrona lanzada a 140511.7 ms de main (120x30), tras el primer frame
+[1795529635472] arbol: abierto Wsl { distro: "Ubuntu", path: "/home/angel/PROYECTOS/alicia-agent" }
+[1795529635479] panel: rev 7 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795529635483] agf: qa (instalada; aceptaciÇün v3.12 pendiente del usuario) (planificaciÇün v3.12 completa: PRD ¶õ24, ADR ¶õ23, stories 139-151; v3.11 sigue con aceptaciÇün manual pendiente del usuario) ¶ú Alicia v3.12 ƒ?" Rendimiento: Alicia mÇ­s rÇ­pida (ƒ?Ý
+[1795529635486] git: master M0 A0 ?0; 0 marcas en 0.00 ms
+[1795529635500] arbol: 1357 entradas; listado 27.3 ms; 23.8 ms desde que se abrio el panel
+[1795529635685] pty: abierta a 140726.7 ms de main
+[1795529636306] pty: contenido visible a 141348.1 ms de main
+[1795529645014] stats renders=33 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795529655019] stats renders=33 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795529665023] stats renders=33 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795529675027] stats renders=33 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795529685030] stats renders=33 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795529695032] stats renders=33 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795529705036] stats renders=33 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795529705472] script: panel
+[1795529715039] stats renders=34 wakeups=0 driver_wakeups=17 reducir_animaciones=false
+[1795529725043] stats renders=34 wakeups=0 driver_wakeups=17 reducir_animaciones=false
+[1795529735046] stats renders=34 wakeups=0 driver_wakeups=17 reducir_animaciones=false
