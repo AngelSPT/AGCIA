@@ -1,0 +1,71 @@
+== R1: v1 carga; Ctrl+Shift+L en tab v1; tab bash nueva; Ctrl+Shift+L; Ctrl+Shift+K; reabrir ==
+qa40b-0 pid=650359 dead=0 cmd=bash cwd=/tmp/qa40b
+qa40b-1 pid=650763 dead=0 cmd=claude cwd=/tmp/qa40b
+v1a-0 pid=650176 dead=0 cmd=claude cwd=/tmp/qa40v1
+v1a-1 pid=650284 dead=0 cmd=claude cwd=/tmp/qa40v1
+[1795493153494] estado: dir=Some("C:\\Users\\angel\\dev\\qa40\\run2\\state") pestaÇñas=1 activa=0 socket=qa40r persistir=true
+[1795493153499] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa40/tmux/agm.conf")
+[1795493154176] terminal: cmd=claude cwd="/tmp/qa40v1" sesion=v1a-0
+[1795493154400] recuperacion: sesion v1a-0 inexistente en tmux; se recrea en "/tmp/qa40v1" con `claude --continue`
+[1795493157708] script: key:ctrl-shift-l
+[1795493157711] script: key ctrl-shift-l tratada=true
+[1795493157881] terminal: cmd=claude cwd="/tmp/qa40v1" sesion=v1a-1
+[1795493157885] panel 1 abierto: sesion=v1a-1 tipo=Claude paneles=2
+[1795493161214] script: open:/tmp/qa40b
+[1795493161642] pestaÇña abierta: /tmp/qa40b cwd=/tmp/qa40b sesion=qa40b-0 reservadas=[]
+[1795493161648] terminal: cmd=bash cwd="/tmp/qa40b" sesion=qa40b-0
+[1795493165160] script: key:ctrl-shift-l
+[1795493165162] script: key ctrl-shift-l tratada=true
+[1795493165346] terminal: cmd=claude cwd="/tmp/qa40b" sesion=qa40b-1
+[1795493165352] panel 1 abierto: sesion=qa40b-1 tipo=Claude paneles=2
+[1795493168664] script: key:ctrl-shift-k
+[1795493168667] pestaÇña cerrada sin terminar sesiones: sesion=qa40b-0 paneles=2 siguen vivas=["qa40b-0", "qa40b-1"]
+[1795493168674] script: key ctrl-shift-k tratada=true
+[1795493172179] script: open:/tmp/qa40b
+[1795493172562] pestaÇña abierta: /tmp/qa40b cwd=/tmp/qa40b sesion=qa40b-0 reservadas=[]
+[1795493172566] pestaÇña desacoplada de /tmp/qa40b: se restaura con sesiones ["qa40b-0", "qa40b-1"]
+[1795493172570] terminal: cmd=bash cwd="/tmp/qa40b" sesion=qa40b-0
+[1795493172573] terminal: cmd=claude cwd="/tmp/qa40b" sesion=qa40b-1
+[1795493172586] recuperacion: sesion qa40b-0 inexistente en tmux; se crea de nuevo (`bash`, sin --continue)
+[1795493172589] recuperacion: sesion qa40b-1 inexistente en tmux; se recrea en "/tmp/qa40b" con `claude --continue`
+== R2: matar el shell de qa40b-0 (panel muerto) y reiniciar app ==
+qa40b-0 pid=650359 dead=1 cmd=bash cwd=
+qa40b-1 pid=650763 dead=0 cmd=claude cwd=/tmp/qa40b
+v1a-0 pid=650176 dead=0 cmd=claude cwd=/tmp/qa40v1
+v1a-1 pid=650284 dead=0 cmd=claude cwd=/tmp/qa40v1
+qa40b-0 pid=650359 dead=1 cmd=bash cwd=
+qa40b-1 pid=650763 dead=0 cmd=claude cwd=/tmp/qa40b
+v1a-0 pid=650176 dead=0 cmd=claude cwd=/tmp/qa40v1
+v1a-1 pid=650284 dead=0 cmd=claude cwd=/tmp/qa40v1
+[1795493157711] script: key ctrl-shift-l tratada=true
+[1795493157881] terminal: cmd=claude cwd="/tmp/qa40v1" sesion=v1a-1
+[1795493157885] panel 1 abierto: sesion=v1a-1 tipo=Claude paneles=2
+[1795493161214] script: open:/tmp/qa40b
+[1795493161642] pestaÇña abierta: /tmp/qa40b cwd=/tmp/qa40b sesion=qa40b-0 reservadas=[]
+[1795493161648] terminal: cmd=bash cwd="/tmp/qa40b" sesion=qa40b-0
+[1795493165160] script: key:ctrl-shift-l
+[1795493165162] script: key ctrl-shift-l tratada=true
+[1795493165346] terminal: cmd=claude cwd="/tmp/qa40b" sesion=qa40b-1
+[1795493165352] panel 1 abierto: sesion=qa40b-1 tipo=Claude paneles=2
+[1795493168664] script: key:ctrl-shift-k
+[1795493168667] pestaÇña cerrada sin terminar sesiones: sesion=qa40b-0 paneles=2 siguen vivas=["qa40b-0", "qa40b-1"]
+[1795493168674] script: key ctrl-shift-k tratada=true
+[1795493172179] script: open:/tmp/qa40b
+[1795493172562] pestaÇña abierta: /tmp/qa40b cwd=/tmp/qa40b sesion=qa40b-0 reservadas=[]
+[1795493172566] pestaÇña desacoplada de /tmp/qa40b: se restaura con sesiones ["qa40b-0", "qa40b-1"]
+[1795493172570] terminal: cmd=bash cwd="/tmp/qa40b" sesion=qa40b-0
+[1795493172573] terminal: cmd=claude cwd="/tmp/qa40b" sesion=qa40b-1
+[1795493172586] recuperacion: sesion qa40b-0 inexistente en tmux; se crea de nuevo (`bash`, sin --continue)
+[1795493172589] recuperacion: sesion qa40b-1 inexistente en tmux; se recrea en "/tmp/qa40b" con `claude --continue`
+[1795493183328] estado: dir=Some("C:\\Users\\angel\\dev\\qa40\\run2\\state") pestaÇñas=2 activa=1 socket=qa40r persistir=true
+[1795493183335] terminal: 2 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa40/tmux/agm.conf")
+[1795493183581] terminal: cmd=claude cwd="/tmp/qa40v1" sesion=v1a-0
+[1795493183584] terminal: cmd=claude cwd="/tmp/qa40v1" sesion=v1a-1
+[1795493183587] terminal: cmd=bash cwd="/tmp/qa40b" sesion=qa40b-0
+[1795493183589] terminal: cmd=claude cwd="/tmp/qa40b" sesion=qa40b-1
+[1795493184276] recuperacion: sesion v1a-1 viva; se reengancha
+[1795493184276] recuperacion: sesion qa40b-1 viva; se reengancha
+[1795493184276] recuperacion: sesion v1a-0 viva; se reengancha
+[1795493184276] recuperacion: sesion qa40b-0 viva; se reengancha
+== limpieza ==
+fin

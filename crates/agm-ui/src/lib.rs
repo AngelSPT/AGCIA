@@ -17,6 +17,7 @@ mod window;
 mod window_frame;
 pub mod theme;
 
+pub use panes::SHELL_CMD;
 pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
 pub use term_view::DeadProbe;
 pub use input_gate::{InputGate, ModalGuard};

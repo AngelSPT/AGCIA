@@ -189,7 +189,7 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
             log!("--open {f}: {e}");
             continue;
         }
-        if let Err(e) = l.ws.open_folder(f, &l.cmd, &live) {
+        if let Err(e) = l.ws.open_folder(f, agm_ui::SHELL_CMD, &live) {
             log!("--open {f}: {e}");
         }
     }

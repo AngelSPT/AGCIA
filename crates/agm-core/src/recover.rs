@@ -60,6 +60,8 @@ mod tests {
         assert!(!needs_recovery(true, "claude", "a-1", &l), "viva: no se recupera");
         assert!(!needs_recovery(false, "claude", "a-2", &l), "panel nuevo: claude limpio");
         assert!(!needs_recovery(true, "bash", "a-2", &l), "bash muerto: shell vacio");
+        assert!(!needs_recovery(true, "bash", "a-2", &[]), "shell muerto: nunca --continue (story 40, R15)");
+        assert!(!launch_line("bash", false).contains("--continue"));
         assert!(!needs_recovery(true, "claudex", "a-2", &l));
     }
 

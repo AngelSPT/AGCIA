@@ -34,12 +34,12 @@ impl TabPanes {
 
     /// Reconstruye los paneles de una pestaña desde su layout guardado (ya validado por `Workspace::from_state_checked`);
     /// sin layout, o si `Layout::import` lo rechaza, un único panel con la sesión de la pestaña.
-    pub fn restore(tab: &Tab, mut make: impl FnMut(&Tab) -> Entity<TermView>) -> TabPanes {
+    pub fn restore(tab: &Tab, claude_cmd: &str, mut make: impl FnMut(&Tab) -> Entity<TermView>) -> TabPanes {
         if let Some((l, layout)) = tab.layout.as_ref().and_then(|l| Layout::import(l).map(|x| (l, x))) {
             let mut panes = HashMap::new();
             for p in &l.panes {
                 let kind = if p.kind == "bash" { PaneKind::Bash } else { PaneKind::Claude };
-                let pane_tab = Tab { session: p.session.clone(), cmd: cmd_for(kind, &tab.cmd), layout: None, file: None, ..tab.clone() };
+                let pane_tab = Tab { session: p.session.clone(), cmd: cmd_for(kind, claude_cmd), layout: None, file: None, ..tab.clone() };
                 panes.insert(p.id, Pane { view: make(&pane_tab), started: false, session: p.session.clone(), kind });
             }
             return TabPanes { layout, panes };
@@ -69,16 +69,19 @@ impl TabPanes {
     }
 }
 
+/// Comando de la pestaña nueva (story 40, FR-27): un shell; `claude` solo con «Abrir Claude aquí».
+pub const SHELL_CMD: &str = "bash";
+
 /// `bash` -> panel de bash; cualquier otra cosa (`claude`…) -> panel de claude.
 pub fn kind_of(cmd: &str) -> PaneKind {
     if matches!(cmd.trim(), "bash" | "sh" | "zsh") { PaneKind::Bash } else { PaneKind::Claude }
 }
 
-/// Comando de un panel nuevo: bash, o el comando configurado de la pestaña (`claude` por defecto).
-pub fn cmd_for(kind: PaneKind, tab_cmd: &str) -> String {
+/// Comando de un panel: `bash`, o el comando de Claude de `WorkspaceConfig.cmd` (`claude` por defecto; story 40, S62).
+pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
     match kind {
         PaneKind::Bash => "bash".into(),
-        PaneKind::Claude => if kind_of(tab_cmd) == PaneKind::Bash { "claude".into() } else { tab_cmd.to_string() },
+        PaneKind::Claude => if kind_of(claude_cmd) == PaneKind::Bash { "claude".into() } else { claude_cmd.to_string() },
     }
 }
 
@@ -115,8 +118,12 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 let fresh = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
                 let bash = tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash);
                 // Panel de claude: «Continuar conversación» (`claude --continue`, primaria) y «Nueva conversación»; bash: una sola acción.
+                let claude_here = cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
                 let acts = if bash {
-                    vec![crate::empty_state::BandAction::new(agm_core::empty::START, std::rc::Rc::new(move |w, app| fresh(&(), w, app)))]
+                    vec![
+                        crate::empty_state::BandAction::new(agm_core::empty::START, std::rc::Rc::new(move |w, app| fresh(&(), w, app))),
+                        crate::empty_state::BandAction::new(agm_core::empty::CLAUDE_HERE, std::rc::Rc::new(move |w, app| claude_here(&(), w, app))),
+                    ]
                 } else {
                     vec![
                         crate::empty_state::BandAction::new(agm_core::empty::CONTINUE, std::rc::Rc::new(move |w, app| resume(&(), w, app))),
@@ -146,7 +153,21 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .text_color(th::color(if focused { t.fg.primary } else { t.fg.secondary }))
                 .child(div().text_color(th::color(state.map_or(t.fg.muted, |(st, _)| crate::panel_view::state_colors(t, st).0))).child(state.map_or("–", |(st, _)| st.glyph())))
                 .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
-                .when_some(state, |d, (st, since)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).child(format!("{} · {}", st.label(), crate::panel_view::since_label(st, since)))));
+                .when_some(state, |d, (st, since)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).child(format!("{} · {}", st.label(), crate::panel_view::since_label(st, since)))))
+                .when(kind == Some(PaneKind::Bash), |d| {
+                    // Story 40 (S60): acción explícita; abre un panel nuevo, nunca escribe en este shell.
+                    d.child(div().flex_1()).child(
+                        th::text(div(), t.text.xs)
+                            .id(("claude-aqui", id as usize))
+                            .px(px(t.space.s2))
+                            .rounded(px(t.radii.sm))
+                            .text_color(th::color(t.fg.muted))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(th::color(t.bg.raised)).text_color(th::color(t.fg.primary)))
+                            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx)))
+                            .child(agm_core::empty::CLAUDE_HERE),
+                    )
+                });
             div()
                 .id(("pane", id as usize))
                 .size_full()
@@ -216,5 +237,28 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .child(side(((1. - ratio) * 1000.).max(1.)).child(div().size_full().child(eb)))
                 .into_any_element()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cmd_for, kind_of, PaneKind, SHELL_CMD};
+
+    #[test]
+    fn comando_por_tipo_de_panel() {
+        // story 40: el de Claude sale de WorkspaceConfig.cmd, nunca de Tab.cmd (que en pestañas nuevas es `bash`)
+        assert_eq!(cmd_for(PaneKind::Bash, "claude"), "bash");
+        assert_eq!(cmd_for(PaneKind::Claude, "claude"), "claude");
+        assert_eq!(cmd_for(PaneKind::Claude, "claude --model x"), "claude --model x");
+        assert_eq!(cmd_for(PaneKind::Claude, "bash"), "claude", "config absurda: no un shell como claude");
+        assert_eq!(kind_of(SHELL_CMD), PaneKind::Bash);
+        assert_eq!(kind_of("claude"), PaneKind::Claude);
+    }
+
+    #[test]
+    fn un_shell_nunca_se_recupera_con_continue() {
+        let sh = cmd_for(PaneKind::Bash, "claude");
+        assert!(!agm_core::recover::needs_recovery(true, &sh, "p-1", &[]), "{sh}");
+        assert!(agm_core::recover::needs_recovery(true, &cmd_for(PaneKind::Claude, "claude"), "p-1", &[]));
     }
 }

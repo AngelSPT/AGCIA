@@ -1,0 +1,62 @@
+== A) carpeta nueva ==
+qa40proj-0 id=%0 pid=648355 cmd=bash cwd=/tmp/qa40proj
+-- procesos
+    PID    PPID COMMAND
+ 648355  648351 bash
+== B) Abrir Claude aqui (script: claude) ==
+qa40proj-0 id=%0 pid=648355 cmd=bash cwd=/tmp/qa40proj
+qa40proj-1 id=%1 pid=648912 cmd=claude cwd=/tmp/qa40proj
+-- procesos
+    PID    PPID COMMAND
+ 648355  648351 bash
+ 648912  648351 claude
+[1795493055721] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa40/tmux/agm.conf")
+[1795493055976] terminal: cmd=bash cwd="/tmp/qa40proj" sesion=qa40proj-0
+[1795493055995] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795493055999] fuentes: registro tras el primer frame en 6.0 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795493066976] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa40/tmux/agm.conf")
+[1795493067608] terminal: cmd=bash cwd="/tmp/qa40proj" sesion=qa40proj-0
+[1795493067633] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795493067637] fuentes: registro tras el primer frame en 7.1 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795493067871] recuperacion: sesion qa40proj-0 viva; se reengancha
+[1795493070179] script: claude
+[1795493070385] terminal: cmd=claude cwd="/tmp/qa40proj" sesion=qa40proj-1
+[1795493070388] panel 1 abierto: sesion=qa40proj-1 tipo=Claude paneles=2
+== C) reinicio con sesiones vivas ==
+qa40proj-0 id=%0 pid=648355 cmd=bash cwd=/tmp/qa40proj
+qa40proj-1 id=%1 pid=648912 cmd=claude cwd=/tmp/qa40proj
+[1795493067637] fuentes: registro tras el primer frame en 7.1 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795493067871] recuperacion: sesion qa40proj-0 viva; se reengancha
+[1795493070179] script: claude
+[1795493070385] terminal: cmd=claude cwd="/tmp/qa40proj" sesion=qa40proj-1
+[1795493070388] panel 1 abierto: sesion=qa40proj-1 tipo=Claude paneles=2
+[1795493083739] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa40/tmux/agm.conf")
+[1795493083986] terminal: cmd=bash cwd="/tmp/qa40proj" sesion=qa40proj-0
+[1795493083989] terminal: cmd=claude cwd="/tmp/qa40proj" sesion=qa40proj-1
+[1795493084486] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795493084491] fuentes: registro tras el primer frame en 8.0 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795493084690] recuperacion: sesion qa40proj-0 viva; se reengancha
+[1795493084690] recuperacion: sesion qa40proj-1 viva; se reengancha
+mismos PID (B vs C): True
+== D) kill-server + reinicio (tmux perdido) ==
+qa40proj-0 id=%1 pid=649266 cmd=bash cwd=/tmp/qa40proj
+qa40proj-1 id=%0 pid=649259 cmd=claude cwd=/tmp/qa40proj
+-- procesos
+    PID    PPID COMMAND
+ 649259  649253 bash -lc set -m; printf '\033[2m[agm] sesion tmux recreada: claude --continue\033[0m\n'; sleep 1.5; t=$SECONDS; claude --continue; rc=$?; if [ $rc -ne 0 ] && [ $((SECONDS-t)) -lt 15 ]; then printf '\033[2m[agm] sin conversacion previa: claude limpio\033[0m\n'; sleep 1.5; exec claude; fi; exit $rc
+ 649266  649253 bash
+ 649626  649259 claude --continue
+[1795493083989] terminal: cmd=claude cwd="/tmp/qa40proj" sesion=qa40proj-1
+[1795493084486] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795493084491] fuentes: registro tras el primer frame en 8.0 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795493084690] recuperacion: sesion qa40proj-0 viva; se reengancha
+[1795493084690] recuperacion: sesion qa40proj-1 viva; se reengancha
+[1795493096134] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa40/tmux/agm.conf")
+[1795493096370] terminal: cmd=bash cwd="/tmp/qa40proj" sesion=qa40proj-0
+[1795493096372] terminal: cmd=claude cwd="/tmp/qa40proj" sesion=qa40proj-1
+[1795493096389] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795493096394] fuentes: registro tras el primer frame en 7.2 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795493096642] recuperacion: sesion qa40proj-0 inexistente en tmux; se crea de nuevo (`bash`, sin --continue)
+[1795493096642] recuperacion: sesion qa40proj-1 inexistente en tmux; se recrea en "/tmp/qa40proj" con `claude --continue`
+== limpieza ==
+fin
