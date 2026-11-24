@@ -1527,13 +1527,13 @@ impl WorkspaceView {
                 }
             }
             "claude" => self.open_claude_here(window, cx),
-<<<<<<< HEAD
             // `closereq[:id]` = «×» de la fila (con la confirmación S42); `closepane` cierra directo (sin confirmar).
             "closepanereq" => {
                 let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
                 if let Some(id) = id {
                     self.request_close_pane(id, cx)
-=======
+                }
+            }
             // Story 44: `menu` alterna «Archivo»; `menustate` vuelca al log filas/selección/inexistentes y el foco del terminal;
             // `pin:<ruta>`/`unpin:<ruta>` fijan o quitan una favorita (sin pasar por el menú).
             "menu" => self.toggle_file_menu(window, cx),
@@ -1547,7 +1547,6 @@ impl WorkspaceView {
             "pin" | "unpin" => {
                 if let Some(f) = &self.cfg.folders {
                     if op == "pin" { f.pin(arg) } else { f.unpin(arg) };
->>>>>>> qa44
                 }
             }
             "closepane" => {
