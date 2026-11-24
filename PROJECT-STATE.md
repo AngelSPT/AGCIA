@@ -149,6 +149,6 @@
 ## Última sesión
 
 - Fecha: 2026-11-24
-- Resumen: v1.1 completa (stories 39–50 y 45b fusionadas). S84: QA focalizado por story y rendimiento solo al cierre. Helper reinstalado en ~/.local/bin (fsops). Instalación de Windows (C:\Users\angel\AppData\Local\Programs\AGCIA) actualizándose con el release de master.
+- Resumen: v1.1 completa (stories 39–50 y 45b fusionadas). S84: QA focalizado por story y rendimiento solo al cierre. Helper reinstalado en ~/.local/bin (fsops). Instalación de Windows actualizada: C:\\Users\\angel\\AppData\\Local\\Programs\\AGCIA\\agcia.exe = release de master (afc7b96); la anterior queda como agcia.old.exe; conpty/OpenConsole/tmux sin cambios; copia de compilación borrada.
 - Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-1-resultados.md §4; decidir D1 de QA 42 (renumerar etiquetas) y QA 50 D1 (pegar tras drop/cancelación). Backlog: nombre truncado en tarjeta degradada (45b), remember_detached en memoria (41), test dead_pane intermitente (43 D3).
 - Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar, en .git/info/exclude) son capturas del usuario.
