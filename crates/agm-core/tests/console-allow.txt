@@ -1,0 +1,2 @@
+# Excepciones por línea al test no_console_window (FR-32). Formato: ruta relativa a crates/ | texto exacto de la línea (sin sangría) | motivo
+# Vacío a propósito: todo spawn de producción pasa por agm_git::proc::command.

@@ -62,13 +62,8 @@ pub fn exec_cmdline(distro: &str, cwd: &str, argv: &[String]) -> String {
 /// En Windows se le añade `CREATE_NO_WINDOW`.
 pub fn exec_command(distro: &str, argv: &[&str]) -> Command {
     let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
-    let mut c = Command::new("wsl.exe");
+    let mut c = agm_git::proc::command("wsl.exe");
     c.args(exec_args(distro, "", &argv));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000);
-    }
     c
 }
 

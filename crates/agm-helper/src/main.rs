@@ -149,7 +149,7 @@ fn log_claude_version() {
             let mut cands = vec![std::path::PathBuf::from("claude")];
             cands.extend(local);
             for c in cands {
-                if let Ok(o) = std::process::Command::new(&c).arg("--version").stdin(std::process::Stdio::null()).output() {
+                if let Ok(o) = agm_git::proc::command(&c).arg("--version").stdin(std::process::Stdio::null()).output() {
                     if o.status.success() {
                         let _ = tx.send(String::from_utf8_lossy(&o.stdout).trim().chars().take(80).collect::<String>());
                         return;
