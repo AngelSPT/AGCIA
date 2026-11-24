@@ -1,0 +1,22 @@
+﻿== RAM 10 terminales ===
+sesiones: qa41ramproj-0: 1 windows (created Tue Nov 24 03:27:38 2026) | qa41ramproj-1: 1 windows (created Tue Nov 24 03:27:41 2026) | qa41ramproj-2: 1 windows (created Tue Nov 24 03:27:43 2026) | qa41ramproj-3: 1 windows (created Tue Nov 24 03:27:46 2026) | qa41ramproj-4: 1 windows (created Tue Nov 24 03:27:49 2026) | qa41ramproj-5: 1 windows (created Tue Nov 24 03:27:52 2026) | qa41ramproj-6: 1 windows (created Tue Nov 24 03:27:54 2026) | qa41ramproj-7: 1 windows (created Tue Nov 24 03:27:57 2026) | qa41ramproj-8: 1 windows (created Tue Nov 24 03:27:59 2026) | qa41ramproj-9: 1 windows (created Tue Nov 24 03:28:01 2026)
+new: procesos=51 WS=852.3 MB PrivateWS=204.7 MB paneles(tmux)=10
+base: procesos=51 WS=854.8 MB PrivateWS=204.5 MB paneles(tmux)=10
+new: procesos=51 WS=854.5 MB PrivateWS=204.6 MB paneles(tmux)=10
+base: procesos=51 WS=854.9 MB PrivateWS=204.1 MB paneles(tmux)=10
+== latency ==
+carga CPU host antes: 27.3 %
+base r1: n=200 app p50=1.277 p95=5.766 otra-ventana-delante carga=17%
+new r1: n=200 app p50=0.917 p95=14.738 otra-ventana-delante carga=10%
+base r2: n=200 app p50=0.974 p95=7.528 otra-ventana-delante carga=12%
+new r2: n=200 app p50=1.082 p95=39.721 otra-ventana-delante carga=1%
+base r3: n=200 app p50=2.093 p95=5.608 otra-ventana-delante carga=8%
+new r3: n=200 app p50=0.922 p95=11.047 otra-ventana-delante carga=17%
+carga CPU host despues: 16.3 %
+== startup ==
+carga CPU host antes: 6.0 %
+carga CPU host despues: 6.3 %
+== idle ==
+carga CPU host antes: 16.3 %
+carga CPU host despues: 8.3 %
+FIN
