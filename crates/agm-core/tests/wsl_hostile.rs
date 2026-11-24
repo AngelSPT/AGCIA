@@ -217,7 +217,7 @@ fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
         root = NodeState::Split { axis: "h".into(), ratio: 500_000, a: Box::new(root), b: Box::new(NodeState::Leaf { id: i }) };
     }
     let layout = LayoutState { root, focus: 0, next: n, panes: hostiles.iter().enumerate().map(|(i, s)| PaneState { id: i as u32, session: s.clone(), kind: "bash".into() }).collect() };
-    let st = State { tabs: vec![TabState { project: "proy".into(), cwd: dir.clone(), origin: dir.clone(), session: "proy-1".into(), cmd: "bash".into(), layout: Some(layout), file: None }], ..State::default() };
+    let st = State { tabs: vec![TabState { project: "proy".into(), cwd: dir.clone(), origin: dir.clone(), session: "proy-1".into(), cmd: "bash".into(), layout: Some(layout), file: None, split: None }], ..State::default() };
     let (ws, warns) = agm_core::model::Workspace::from_state_checked(&st);
     assert!(warns.len() >= 6, "deben avisar las sesiones no válidas o repetidas: {warns:?}");
     let panes = &ws.tabs[0].layout.as_ref().expect("el layout es coherente y se conserva").panes;

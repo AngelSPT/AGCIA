@@ -10,7 +10,7 @@ pub const DEFAULT_PROJECT: &str = "AGCIA";
 /// Nombre INTERNO equivalente para sesiones de tmux (`agm-0`): no se renombra (S30, compatibilidad con `state.json`).
 const DEFAULT_SLUG: &str = "agm";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tab {
     pub project: String,
     /// Directorio de trabajo en WSL (`/mnt/c/x`, `/home/u/p`); vacío = home por defecto.
@@ -24,6 +24,8 @@ pub struct Tab {
     pub layout: Option<LayoutState>,
     /// Archivo abierto en el visor (hueco de la story 14).
     pub file: Option<String>,
+    /// Proporción visor↔terminal (story 57, S90): fracción del ancho para el visor; `None` = por defecto.
+    pub split: Option<f32>,
 }
 
 /// Tope de pestañas desacopladas recordadas.
@@ -31,19 +33,21 @@ pub const MAX_DETACHED: usize = 20;
 
 impl Tab {
     pub fn to_state(&self) -> TabState {
-        TabState { project: self.project.clone(), cwd: self.cwd.clone(), origin: self.origin.clone(), session: self.session.clone(), cmd: self.cmd.clone(), layout: self.layout.clone(), file: self.file.clone() }
+        TabState { project: self.project.clone(), cwd: self.cwd.clone(), origin: self.origin.clone(), session: self.session.clone(), cmd: self.cmd.clone(), layout: self.layout.clone(), file: self.file.clone(), split: self.split }
     }
     pub fn from_state(t: &TabState) -> Tab {
-        Tab { project: t.project.clone(), cwd: t.cwd.clone(), origin: t.origin.clone(), session: t.session.clone(), cmd: t.cmd.clone(), layout: t.layout.clone(), file: t.file.clone() }
+        Tab { project: t.project.clone(), cwd: t.cwd.clone(), origin: t.origin.clone(), session: t.session.clone(), cmd: t.cmd.clone(), layout: t.layout.clone(), file: t.file.clone(), split: t.split }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Workspace {
     pub tabs: Vec<Tab>,
     pub active: usize,
     /// El árbol de archivos está oculto (story 10).
     pub tree_hidden: bool,
+    /// Ancho del árbol en px lógicos (story 57, S93); `None` = el del tema.
+    pub tree_w: Option<f32>,
     /// Tamaño y posición de la ventana (story 10).
     pub window: Option<WindowState>,
     /// «No volver a preguntar» al cerrar una pestaña con un proceso en primer plano (story 23, S42).
@@ -309,7 +313,7 @@ impl Workspace {
     }
 
     pub fn to_state(&self, socket: &str) -> State {
-        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, detached: self.detached.clone(), term: None }
+        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, detached: self.detached.clone(), tree_w: self.tree_w, term: None }
     }
 
     pub fn from_state(s: &State) -> Workspace {
@@ -333,7 +337,7 @@ impl Workspace {
         sanitize_layouts(&mut tabs, &mut warns);
         let active = if s.active < tabs.len() { s.active } else { 0 };
         let window = s.window.filter(|w| (100..=20_000).contains(&w.w) && (100..=20_000).contains(&w.h) && w.x.abs() < 100_000 && w.y.abs() < 100_000);
-        (Workspace { tabs, active, tree_hidden: s.tree_hidden, window, skip_close_confirm: s.skip_close_confirm, detached: s.detached.iter().take(MAX_DETACHED).filter(|t| valid_session(&t.session) && !t.cwd.is_empty()).cloned().collect() }, warns)
+        (Workspace { tabs, active, tree_hidden: s.tree_hidden, tree_w: s.tree_w, window, skip_close_confirm: s.skip_close_confirm, detached: s.detached.iter().take(MAX_DETACHED).filter(|t| valid_session(&t.session) && !t.cwd.is_empty()).cloned().collect() }, warns)
     }
 }
 
@@ -383,7 +387,7 @@ pub struct Cli {
 }
 
 /// Plan de arranque: el espacio de trabajo, el socket tmux y si debe persistirse.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Launch {
     pub ws: Workspace,
     pub socket: String,
@@ -760,7 +764,7 @@ mod tests {
     fn st_con(tabs: Vec<(&str, &str, Option<LayoutState>)>) -> State {
         let mut st = State::default();
         for (p, s, l) in tabs {
-            st.tabs.push(crate::state::TabState { project: p.into(), cwd: format!("/{p}"), origin: format!("/{p}"), session: s.into(), cmd: "claude".into(), layout: l, file: None });
+            st.tabs.push(crate::state::TabState { project: p.into(), cwd: format!("/{p}"), origin: format!("/{p}"), session: s.into(), cmd: "claude".into(), layout: l, file: None, split: None });
         }
         st
     }
@@ -770,6 +774,8 @@ mod tests {
         let mut st = st_con(vec![("p", "p-0", Some(lay2("p-0", "p-1"))), ("q", "q-0", None)]);
         st.tree_hidden = true;
         st.active = 1;
+        st.tree_w = Some(300.);
+        st.tabs[0].split = Some(0.4);
         st.window = Some(WindowState { x: 10, y: 20, w: 1000, h: 700, maximized: false, phys: false });
         let (ws, warns) = Workspace::from_state_checked(&st);
         assert!(warns.is_empty(), "{warns:?}");

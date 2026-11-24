@@ -56,6 +56,18 @@ fn lenient_file<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>
     Ok(v.as_str().map(String::from).filter(|s| !s.is_empty()))
 }
 
+/// `split` tolerante (story 57): solo se acepta un número finito dentro de (0, 1); otra cosa se descarta.
+fn lenient_frac<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_f64().filter(|x| x.is_finite() && *x > 0. && *x < 1.).map(|x| x as f32))
+}
+
+/// `tree_w` tolerante (story 57): número finito y positivo (px lógicos); la UI lo acota a [160, 50 % de la ventana].
+fn lenient_px<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_f64().filter(|x| x.is_finite() && *x > 0. && *x < 100_000.).map(|x| x as f32))
+}
+
 /// Layout de una pestaña (v3): árbol, panel con foco, contador de ids y los paneles.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutState {
@@ -80,7 +92,7 @@ pub struct WindowState {
 }
 
 /// Pestaña de proyecto (v2+): lo necesario para reabrirla y reengancharse a su sesión tmux.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabState {
     pub project: String,
@@ -94,6 +106,10 @@ pub struct TabState {
     /// v3: archivo abierto en el visor (hueco que usa la story 14), ruta en el sistema de la pestaña.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_file")]
     pub file: Option<String>,
+    /// Story 57 (S90): proporción visor↔terminal de la pestaña (fracción del ancho para el visor, 0..1). Aditivo:
+    /// ausente = proporción por defecto; un valor no numérico o fuera de rango se descarta.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_frac")]
+    pub split: Option<f32>,
 }
 
 /// Terminal único del formato v1 (story 07); solo se lee, para migrar a `tabs` (v2).
@@ -106,7 +122,7 @@ pub struct TermState {
     pub cmd: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
     pub version: u32,
@@ -127,6 +143,10 @@ pub struct State {
     /// restaurarlas al reabrir la misma carpeta. Solo se escribe si no está vacía.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub detached: Vec<TabState>,
+    /// Story 57 (S93): ancho del árbol de archivos en px lógicos, global por ventana. Solo se escribe si se ha
+    /// cambiado: un `state.json` anterior se lee y se vuelve a guardar igual.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_px")]
+    pub tree_w: Option<f32>,
     /// Solo v1: se migra a `tabs` al cargar y no se vuelve a escribir.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<TermState>,
@@ -134,7 +154,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, detached: Vec::new(), term: None }
+        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, detached: Vec::new(), tree_w: None, term: None }
     }
 }
 
@@ -287,7 +307,33 @@ mod tests {
             window: None,
             skip_close_confirm: false,
             detached: Vec::new(),
+            tree_w: None,
             term: None,
+        }
+    }
+
+    #[test]
+    fn story57_split_y_tree_w_son_aditivos_y_tolerantes() {
+        // estado v1.1 sin los campos: valores por defecto, y no se escriben al volver a guardar
+        let old = r#"{"version":3,"socket":"agm","tabs":[{"project":"p","cwd":"/x","origin":"/x","session":"p-0","cmd":"claude"}],"active":0}"#;
+        let s: State = serde_json::from_str(old).unwrap();
+        assert_eq!((s.tree_w, s.tabs[0].split), (None, None));
+        let out = serde_json::to_string(&s).unwrap();
+        assert!(!out.contains("tree_w") && !out.contains("split"), "{out}");
+        // ida y vuelta con valores
+        let mut s = sample();
+        s.tree_w = Some(300.);
+        s.tabs[0].split = Some(0.35);
+        let back: State = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!((back.tree_w, back.tabs[0].split), (Some(300.), Some(0.35)));
+        // valores hostiles: se descartan sin invalidar el fichero
+        for bad in [r#""ancho""#, "-5", "0", "1.5", "null", "[1]"] {
+            let j = format!(r#"{{"version":3,"tree_w":{bad},"tabs":[{{"session":"p-0","split":{bad}}}]}}"#);
+            let s: State = serde_json::from_str(&j).unwrap();
+            assert!(s.tabs[0].split.is_none(), "split {bad}");
+            if bad != "1.5" {
+                assert!(s.tree_w.is_none(), "tree_w {bad}");
+            }
         }
     }
 

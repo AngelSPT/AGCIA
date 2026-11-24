@@ -156,6 +156,8 @@ pub struct CodeView {
     after_save: Option<Next>,
     /// Caja del cuerpo (la fija un `canvas` en cada pintado) y ancho de columna medido (0 = sin medir).
     body_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Ancho (px) que le da `tabs.rs` al visor (story 57); 0 = sin dato. Decide cómo se compacta la cabecera (D2 de QA 55).
+    avail_w: f32,
     cw: f32,
     cw_family: &'static str,
     dragging: bool,
@@ -227,6 +229,7 @@ impl CodeView {
             dialog: None,
             after_save: None,
             body_bounds: Rc::new(Cell::new(Bounds::default())),
+            avail_w: 0.,
             cw: 0.,
             cw_family: "",
             dragging: false,
@@ -422,6 +425,23 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
     send(CodeMsg::Done { ms: t1.elapsed().as_secs_f64() * 1000. });
 }
 
+impl CodeView {
+    /// Ancho que ocupa el visor (lo fija `tabs.rs` al componer el cuerpo, antes de pintar).
+    pub fn set_avail_w(&mut self, w: f32) {
+        self.avail_w = w;
+    }
+}
+
+/// Qué cabe en la cabecera según el ancho del visor (story 57, D2 de QA 55): al ancho mínimo (240 px, S90) «Guardar» y
+/// «×» siguen visibles y clicables. Se abrevia «● modificado» a «●», se oculta «Solo lectura» y, por debajo de 360 px,
+/// el resumen de metadatos; el nombre y la carpeta ceden antes que los botones. `(info, modificado largo, solo lectura)`.
+fn header_fit(width: f32, dirty: bool) -> (bool, bool, bool) {
+    if width <= 0. {
+        return (true, true, true);
+    }
+    (width >= 360., width >= 640., width >= 520. || (!dirty && width >= 440.))
+}
+
 impl Render for CodeView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // (el visor de solo lectura sigue intacto; el modo edición pinta su propio cuerpo)
@@ -446,6 +466,7 @@ impl Render for CodeView {
         // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
         let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
         let hscroll = self.hscroll;
+        let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty);
         let list = uniform_list(
             "codigo-lineas",
             n,
@@ -486,8 +507,7 @@ impl Render for CodeView {
             .flex()
             .flex_col()
             .bg(c(t.bg.base))
-            .border_r(px(t.borders.hairline))
-            .border_color(c(t.border.subtle))
+            .overflow_hidden() // el borde derecho lo pinta el asa del divisor (story 57)
             .font_family(crate::fonts::terminal_family())
             .text_size(px(t.text.base.size))
             .text_color(c(t.fg.primary))
@@ -554,7 +574,7 @@ impl Render for CodeView {
                                 .child(crate::icons::glyph(kind).to_string()),
                         )
                     })
-                    .child(th::text(div(), t.text.base).flex_none().whitespace_nowrap().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name))
+                    .child(th::text(div(), t.text.base).flex_shrink(1.).min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name))
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().ml(px(t.space.s3)).font_family(crate::fonts::terminal_family()).child(self.dir.clone()))
                     .child(
                         div()
@@ -564,8 +584,8 @@ impl Render for CodeView {
                             .gap(px(t.space.s3))
                             .flex_none() // O2 (QA 51): los metadatos no ceden; la carpeta (flex_1) es la que se recorta
                             .ml(px(t.space.s3))
-                            .child(div().flex_none().whitespace_nowrap().child(info))
-                            .when(dirty, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.accent.text)).child("● modificado")))
+                            .when(show_info, |d| d.child(div().flex_none().whitespace_nowrap().child(info)))
+                            .when(dirty, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.accent.text)).child(if long_dirty { "● modificado" } else { "●" })))
                             .when(self.busy == Busy::Saving, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
                             .when(can_edit, |d| {
                                 d.child(
@@ -581,7 +601,7 @@ impl Render for CodeView {
                                         .child("Guardar"),
                                 )
                             })
-                            .when(editing, |d| {
+                            .when(editing && show_ro, |d| {
                                 d.child(
                                     th::control_button("solo-lectura", t).whitespace_nowrap().px(px(t.space.s2))
                                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.request(Next::ExitEdit, cx)))

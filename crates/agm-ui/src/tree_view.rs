@@ -438,7 +438,7 @@ impl TreeView {
         };
         let name_el: AnyElement = match renaming {
             Some(input) => div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input).into_any_element(),
-            None => div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().child(r.name.clone()).into_any_element(),
+            None => div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(r.name.clone()).into_any_element(),
         };
         let (drag_rel, drag_root, drag_name) = (r.path.clone(), self.root.clone(), r.name.clone());
         let (drop_rel, drop_ext_rel, ctx_rel, over_dir) = (r.path.clone(), r.path.clone(), r.path.clone(), r.is_dir);
@@ -583,15 +583,15 @@ impl Render for TreeView {
         let menu = self.render_menu(cx);
         let t = cx.theme();
         let c = th::color;
+        // Story 57: el ancho lo da el contenedor de `tabs.rs` (divisor arrastrable); el borde derecho lo pinta el asa.
         div()
-            .w(px(t.widths.tree))
+            .w_full()
             .h_full()
-            .flex_none()
+            .min_w_0()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .bg(c(t.bg.surface))
-            .border_r(px(t.borders.hairline))
-            .border_color(c(t.border.default))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(
