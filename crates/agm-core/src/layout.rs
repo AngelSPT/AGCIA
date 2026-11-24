@@ -213,6 +213,11 @@ impl Layout {
 
     /// Divide el panel con foco en `axis`: el nuevo panel queda a la derecha/abajo, mitad y mitad, y toma el foco.
     pub fn split(&mut self, axis: Axis) -> PaneId {
+        self.split_at(self.focus, axis)
+    }
+
+    /// Como `split`, pero divide la hoja `at` (debe existir); el nuevo panel toma el foco.
+    fn split_at(&mut self, at: PaneId, axis: Axis) -> PaneId {
         let new = self.next;
         self.next += 1;
         fn go(n: &mut Node, at: PaneId, axis: Axis, new: PaneId) -> bool {
@@ -225,10 +230,29 @@ impl Layout {
                 Node::Split { a, b, .. } => go(a, at, axis, new) || go(b, at, axis, new),
             }
         }
-        let done = go(&mut self.root, self.focus, axis, new);
-        debug_assert!(done, "el foco siempre es una hoja");
+        let done = go(&mut self.root, at, axis, new);
+        debug_assert!(done, "`at` siempre es una hoja");
         self.focus = new;
         new
+    }
+
+    /// «+» (story 41, S63): añade un panel dividiendo la hoja de MAYOR ÁREA de `rects` (los rectángulos actuales, p. ej.
+    /// de `rects(w, h)`), no la enfocada, por su lado largo (ancho >= alto -> `Horizontal`, si no `Vertical`); así los
+    /// paneles quedan equilibrados y 10 terminales no degeneran. Mitad y mitad; el nuevo toma el foco. `None` (sin
+    /// cambios) si no cabe: `MAX_PANES`, `MAX_DEPTH` o algún lado quedaría bajo `MIN_PANE`.
+    pub fn add_balanced(&mut self, rects: &[(PaneId, Rect)]) -> Option<PaneId> {
+        if self.len() >= MAX_PANES {
+            return None;
+        }
+        let mut cands: Vec<&(PaneId, Rect)> = rects.iter().filter(|(i, _)| contains(&self.root, *i)).collect();
+        // estable: a igual área gana el primero (orden de recorrido)
+        cands.sort_by(|a, b| (b.1.w * b.1.h).total_cmp(&(a.1.w * a.1.h)));
+        let &(id, r) = cands.into_iter().find(|(i, _)| self.depth_of(*i) < MAX_DEPTH)?;
+        let (axis, side) = if r.w >= r.h { (Axis::Horizontal, r.w) } else { (Axis::Vertical, r.h) };
+        if (side - SEP) / 2. < MIN_PANE {
+            return None;
+        }
+        Some(self.split_at(id, axis))
     }
 
     /// Cierra `id`: su hermano ocupa todo el espacio. Si `id` tenía el foco, pasa al vecino adyacente (la hoja
@@ -661,5 +685,58 @@ mod tests {
         }
         assert!(l.len() <= MAX_PANES);
         assert!(Layout::import(&l.export(panes_de(&l))).is_some());
+    }
+
+    #[test]
+    fn add_balanced_reparte_por_el_lado_largo_y_toma_el_foco() {
+        let mut l = Layout::new();
+        let (p, _) = l.rects(W, H);
+        assert_eq!(l.add_balanced(&p), Some(1));
+        assert_eq!(l.focus(), 1);
+        let (p, _) = l.rects(W, H);
+        // 1200x768: ancho > alto -> lado a lado; la hoja mayor es la 0 (empate: la primera)
+        assert!(matches!(l.root(), Node::Split { axis: Axis::Horizontal, .. }));
+        assert_eq!(l.add_balanced(&p), Some(2));
+        // 2.ª división: 598x768 (alto > ancho) -> apilados dentro de la hoja 0
+        let Node::Split { a, .. } = l.root() else { panic!() };
+        assert!(matches!(**a, Node::Split { axis: Axis::Vertical, .. }));
+        assert_eq!(l.panes(), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn add_balanced_con_diez_terminales_no_baja_de_min_pane() {
+        let mut l = Layout::new();
+        for n in 2..=10 {
+            let (p, _) = l.rects(W, H);
+            assert!(l.add_balanced(&p).is_some(), "terminal {n}");
+        }
+        assert_eq!(l.len(), 10);
+        let (p, _) = l.rects(W, H);
+        for (i, r) in &p {
+            assert!(r.w >= MIN_PANE && r.h >= MIN_PANE, "panel {i} degenerado: {r:?}");
+        }
+        // sin pérdida de área
+        assert!((area(&l) - W * H).abs() < 1.);
+        // ids en orden de creación
+        let mut ids = l.panes();
+        ids.sort_unstable();
+        assert_eq!(ids, (0..10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn add_balanced_falla_limpio_si_no_cabe() {
+        let mut l = Layout::new();
+        let tiny = [(0u32, Rect { x: 0., y: 0., w: 100., h: 100. })];
+        assert_eq!(l.add_balanced(&tiny), None);
+        assert_eq!(l, Layout::new());
+        assert_eq!(l.add_balanced(&[]), None);
+        // tope de paneles
+        let mut l = Layout::new();
+        for _ in 1..MAX_PANES {
+            l.split(Axis::Horizontal);
+        }
+        let (p, _) = l.rects(100_000., 100_000.);
+        assert_eq!(l.add_balanced(&p), None);
+        assert_eq!(l.len(), MAX_PANES);
     }
 }

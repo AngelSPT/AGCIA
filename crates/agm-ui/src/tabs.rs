@@ -8,9 +8,9 @@
 //! fuera del terminal; en el terminal sigue a readline/claude, story 20) · `Ctrl+Shift+K` cierra la pestaña SIN terminar sus sesiones (siguen vivas en tmux; sin confirmación, S43) · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 //!
-//! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
-//! comando de Claude, `WorkspaceConfig.cmd`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
-//! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo a la derecha; las pestañas nuevas
+//! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (S82: TODA terminal
+//! nueva es un shell, también `Ctrl+Shift+B`/`N`, sus alias, y el «+» de la story 41) · `Ctrl+Shift+X` cerrar el panel
+//! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 use crate::code_view::{CodeEvent, CodeView, Next};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
@@ -534,6 +534,13 @@ impl WorkspaceView {
         }
         let p = self.snapshot.as_ref()?.projects.iter().find(|p| p.id == tab.session)?;
         p.state.zip(p.since_ms)
+    }
+
+    /// Estado agregado de la pestaña `i` (el más urgente de las sesiones vivas del proyecto) para el glifo de las filas `claude` de
+    /// la lista de terminales (story 41): no se casa cada fila con su sesión por `pid` en reposo (R-S63).
+    fn tab_state(&self, i: usize) -> Option<SessionState> {
+        let tab = self.ws.tabs.get(i)?;
+        self.snapshot.as_ref()?.projects.iter().find(|p| p.id == tab.session)?.state
     }
 
     /// Datos del panel: una tarjeta por pestaña (con rama y fase de `agf` si su árbol ya existe) y las sesiones externas.
@@ -1132,8 +1139,35 @@ impl WorkspaceView {
     /// Divide el panel con foco: el nuevo es una sesión tmux propia `<proyecto>-<n>` en la misma carpeta, toma el foco.
     /// La consulta de sesiones vivas (`wsl.exe`, ~100-200 ms) corre en segundo plano; el hilo de UI no se bloquea.
     fn split_pane(&mut self, axis: Axis, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_pane(Some(axis), kind, window, cx)
+    }
+
+    /// «+» (story 41, S63): terminal nuevo (shell) repartiendo la hoja de mayor área (`Layout::add_balanced`).
+    pub(crate) fn add_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ws.tabs.is_empty() {
+            return;
+        }
+        self.add_pane(None, PaneKind::Bash, window, cx)
+    }
+
+    /// Área aproximada de los paneles (px lógicos) para repartir con `add_balanced`: ventana menos barras, árbol y lista.
+    fn pane_area(&self, window: &Window, cx: &App) -> (f32, f32) {
+        let t = cx.theme();
+        let v = window.viewport_size();
+        let (mut w, h) = (f32::from(v.width), f32::from(v.height));
+        let a = self.ws.active;
+        if self.tree_visible && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session)) {
+            w -= t.widths.tree;
+        }
+        w -= t.widths.term_list;
+        (w.max(1.), (h - t.heights.tab_bar - t.heights.status_bar - t.heights.pane_header).max(1.))
+    }
+
+    /// `axis`: `Some` divide el panel con foco; `None` reparte equilibrado (`add_balanced`).
+    fn add_pane(&mut self, axis: Option<Axis>, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        let (aw, ah) = self.pane_area(window, cx);
         if !self.views[a].layout.can_split() {
             self.notice = Some(format!("límite de paneles: máximo {} por pestaña y {} niveles de división", agm_core::layout::MAX_PANES, agm_core::layout::MAX_DEPTH));
             cx.notify();
@@ -1156,7 +1190,20 @@ impl WorkspaceView {
                 let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), ..tab.clone() };
                 let view = cx.new(|cx| TermView::new((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx));
                 let tp = &mut this.views[a];
-                let id = tp.layout.split(axis);
+                let id = match axis {
+                    Some(axis) => tp.layout.split(axis),
+                    None => {
+                        let (rects, _) = tp.layout.rects(aw, ah);
+                        match tp.layout.add_balanced(&rects) {
+                            Some(id) => id,
+                            None => {
+                                this.notice = Some("no cabe otro terminal: los paneles quedarían demasiado pequeños".into());
+                                cx.notify();
+                                return;
+                            }
+                        }
+                    }
+                };
                 tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind });
                 (this.cfg.log)(format!("panel {id} abierto: sesion={session} tipo={kind:?} paneles={}", tp.layout.len()));
                 this.notice = None;
@@ -1167,12 +1214,12 @@ impl WorkspaceView {
     }
 
     /// «Abrir Claude aquí» (story 40, FR-27, S60): panel NUEVO de tipo `claude` en la carpeta de la pestaña activa; nunca
-    /// escribe nada en un shell existente. Va a la derecha del panel con foco.
+    /// escribe nada en un shell existente. Reparte como «+» (`add_balanced`, story 41).
     pub(crate) fn open_claude_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ws.tabs.is_empty() {
             return;
         }
-        self.split_pane(Axis::Horizontal, PaneKind::Claude, window, cx);
+        self.add_pane(None, PaneKind::Claude, window, cx);
     }
 
     /// Cierra un panel y mata su sesión tmux (un panel cerrado no deja procesos): el hermano ocupa su espacio y el
@@ -1321,7 +1368,15 @@ impl WorkspaceView {
             "split" => {
                 let (ax, kind) = arg.split_once(':').unwrap_or((arg, ""));
                 let axis = if ax == "v" { Axis::Vertical } else { Axis::Horizontal };
-                self.split_pane(axis, if kind == "bash" { PaneKind::Bash } else { PaneKind::Claude }, window, cx)
+                self.split_pane(axis, if kind == "claude" { PaneKind::Claude } else { PaneKind::Bash }, window, cx)
+            }
+            // Story 41: «+» (terminal nuevo equilibrado) y volcado de las etiquetas de la lista al log.
+            "plus" => self.add_terminal(window, cx),
+            "labels" => {
+                if let Some(tp) = self.views.get(self.ws.active) {
+                    let l: Vec<String> = crate::term_list::rows(tp).iter().map(|r| format!("{}{}", r.label, if r.active { "*" } else { "" })).collect();
+                    (self.cfg.log)(format!("script: etiquetas {}", l.join(" | ")));
+                }
             }
             "claude" => self.open_claude_here(window, cx),
             "closepane" => {
@@ -1534,8 +1589,8 @@ impl WorkspaceView {
             }
             ("d", true) | ("e", true) | ("b", true) | ("n", true) if n > 0 => {
                 let axis = if matches!(ks.key.as_str(), "d" | "b") { Axis::Horizontal } else { Axis::Vertical };
-                let kind = if matches!(ks.key.as_str(), "d" | "e") { PaneKind::Claude } else { PaneKind::Bash };
-                self.split_pane(axis, kind, window, cx);
+                // S82: toda terminal nueva es un shell (también d/e); `claude` solo con «Abrir Claude aquí» (Ctrl+Shift+L).
+                self.split_pane(axis, PaneKind::Bash, window, cx);
                 true
             }
             ("l", true) if n > 0 => {
@@ -1785,7 +1840,8 @@ impl Render for WorkspaceView {
                 let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
                 let pstate = self.pane_state(active);
-                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), pstate, cx)))
+                let agg = self.tab_state(active);
+                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx)))
             }
             None if panel_body.is_some() => div().flex_1().min_h_0().w_full().child(panel_body.unwrap()),
             None => {

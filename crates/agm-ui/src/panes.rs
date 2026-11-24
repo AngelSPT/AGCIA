@@ -101,9 +101,15 @@ fn path_id(prefix: &str, path: &[bool]) -> SharedString {
 
 /// Pinta el árbol de la pestaña activa.
 /// `pstate`: estado de la sesión de Claude del proyecto (cabecera de los paneles `claude`, story 29).
-pub fn render_panes(tp: &TabPanes, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, cx: &mut Context<WorkspaceView>) -> AnyElement {
+/// `agg`: estado agregado de la pestaña para el glifo de las filas `claude` de la lista (story 41).
+pub fn render_panes(tp: &TabPanes, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, agg: Option<SessionState>, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let multi = tp.layout.len() > 1;
-    node(tp, tp.layout.root(), &mut vec![], multi, dragging, pstate, cx)
+    let tree = node(tp, tp.layout.root(), &mut vec![], multi, dragging, pstate, cx);
+    if !multi {
+        return tree;
+    }
+    // Con ≥ 2 terminales: columna de lista fija a la derecha (story 41, S63).
+    div().size_full().flex().flex_row().child(div().flex_1().min_w_0().h_full().child(tree)).child(crate::term_list::column(tp, agg, cx)).into_any_element()
 }
 
 fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, cx: &mut Context<WorkspaceView>) -> AnyElement {
@@ -154,20 +160,8 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .child(div().text_color(th::color(state.map_or(t.fg.muted, |(st, _)| crate::panel_view::state_colors(t, st).0))).child(state.map_or("–", |(st, _)| st.glyph())))
                 .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
                 .when_some(state, |d, (st, since)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).child(format!("{} · {}", st.label(), crate::panel_view::since_label(st, since)))))
-                .when(kind == Some(PaneKind::Bash), |d| {
-                    // Story 40 (S60): acción explícita; abre un panel nuevo, nunca escribe en este shell.
-                    d.child(div().flex_1()).child(
-                        th::text(div(), t.text.xs)
-                            .id(("claude-aqui", id as usize))
-                            .px(px(t.space.s2))
-                            .rounded(px(t.radii.sm))
-                            .text_color(th::color(t.fg.muted))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(th::color(t.bg.raised)).text_color(th::color(t.fg.primary)))
-                            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx)))
-                            .child(agm_core::empty::CLAUDE_HERE),
-                    )
-                });
+                // Con un solo terminal no hay lista: «+» y «Claude» en la cabecera (story 41; QA 40 D3: con aspecto de botón).
+                .when(!multi, |d| d.child(div().flex_1()).child(crate::term_list::actions(id as usize, cx)));
             div()
                 .id(("pane", id as usize))
                 .size_full()
