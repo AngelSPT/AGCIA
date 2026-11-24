@@ -1,0 +1,23 @@
+AGCIA - AVISOS DE TERCEROS (resaltado de sintaxis, story 54 / FR-42 / S103)
+====================================================================================================
+Las fuentes embebidas tienen su propio fichero: crates/agm-app/assets/fonts/THIRD-PARTY-LICENSES.txt.
+Las licencias de los crates de Rust las comprueba `cargo deny check` (deny.toml: solo permisivas).
+
+Resaltado de sintaxis
+---------------------
+- two-face 0.5.2+bat-0.26.1 (https://codeberg.org/CosmicHarper/two-face)  -> MIT OR Apache-2.0
+  Volcado precompilado de las gramaticas .sublime-syntax que cura el proyecto `bat`
+  (https://github.com/sharkdp/bat, MIT OR Apache-2.0; Copyright (c) 2018-2021 bat-developers).
+- syntect (https://github.com/trishume/syntect)                           -> MIT
+
+Gramaticas embebidas en el volcado: cada una conserva su licencia propia (MIT, BSD-2/3-Clause, Apache-2.0,
+Unlicense, WTFPL o la licencia permisiva de Sublime Text para sus paquetes). El texto completo de cada una (con el
+aviso de copyright de su autor) se publica en
+https://codeberg.org/CosmicHarper/two-face/src/branch/main/generated/acknowledgements_full.md y esta compilado en
+el crate (`two_face::acknowledgement::listing()`). Ninguna es GPL/LGPL/AGPL: el test
+`viewer::tests::licencias_de_gramaticas_son_permisivas` falla si una version futura del volcado incluye un tipo de
+licencia no revisado (plan B: vendorizar la gramatica MIT en assets/syntaxes/ con SyntaxSetBuilder).
+Las gramaticas de PowerShell (ps1/psm1/psd1) y de TOML, TypeScript, Dockerfile, INI y SCSS proceden de ese volcado.
+
+Los avisos MIT/BSD/Apache de las gramaticas deben acompanar al binario en el empaquetado/instalador: copiar este
+fichero junto al ejecutable (igual que el de las fuentes).
