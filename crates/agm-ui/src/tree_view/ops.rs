@@ -73,6 +73,24 @@ impl TreeView {
         self.dialog.is_some() || self.menu.is_some() || self.editing.is_some()
     }
 
+    /// QA 47 D1: el diálogo y el menú solo se dibujan en la pestaña activa pero su `ModalGuard` cierra el `InputGate` de toda
+    /// la ventana: al dejar de ser visible el árbol se cancelan (nada se ejecuta sin confirmar) para no dejar el teclado
+    /// descartado con un modal invisible.
+    pub fn dismiss_modals(&mut self, cx: &mut Context<Self>) {
+        let had_dialog = self.dialog.take().is_some();
+        self.close_menu(cx);
+        if had_dialog {
+            (self.log)("arbol-ops: dialogo cancelado (el árbol dejó de ser visible)".into());
+            cx.emit(TreeEvent::DialogChanged);
+            cx.notify();
+        }
+    }
+
+    /// ¿Hay un diálogo o un menú (no la entrada de nombre) abiertos?
+    pub fn overlay_open(&self) -> bool {
+        self.dialog.is_some() || self.menu.is_some()
+    }
+
     fn open_dialog(&mut self, kind: DialogKind, title: String, body: String, choices: Vec<Choice>, cx: &mut Context<Self>) {
         (self.log)(format!("arbol-ops: dialogo: {title} | {body}"));
         let guard = self.gate.as_ref().map(|g| g.block());
@@ -126,10 +144,10 @@ impl TreeView {
     /// Filas (rutas relativas) de este proyecto que están «cortadas» en el portapapeles (se atenúan mientras siga igual).
     pub(super) fn cut_rels(&self) -> HashSet<String> {
         let mut out = HashSet::new();
-        if let Some(c) = treeops::clipboard().get().filter(|c| c.cut) {
-            for it in c.items.iter().filter(|i| i.root == self.root) {
-                if let Some(rest) = treeops::under(&it.full, self.root.path()) {
-                    out.insert(rest.trim_start_matches('/').to_string());
+        if let Some(c) = treeops::clipboard().cut_pending() {
+            for it in &c.items {
+                if let Some(rel) = treeops::item_rel_in(it, &self.root) {
+                    out.insert(rel);
                 }
             }
         }
@@ -160,6 +178,9 @@ impl TreeView {
                 let Some(rel) = target else { return self.notice("Selecciona un archivo o una carpeta", false, cx) };
                 let item = treeops::ClipItem { root: self.root.clone(), full: self.root.join(&rel) };
                 let seq = treeops::clipboard().set(vec![item], op == Op::Cut);
+                if seq == 0 {
+                    return self.notice("No se pudo acceder al portapapeles de Windows (otra aplicación lo tiene abierto)", true, cx);
+                }
                 (self.log)(format!("arbol-ops: {} {} (portapapeles {seq})", if op == Op::Cut { "cortar" } else { "copiar" }, rel));
                 cx.notify();
             }
@@ -188,6 +209,19 @@ impl TreeView {
                 let dir = self.dir_for(&target);
                 self.start_new(&dir, op == Op::NewDir, w, cx);
             }
+        }
+    }
+
+    /// Story 48: soltar desde el Explorador u otra aplicación (siempre COPIA: el vendor no expone el efecto, así que
+    /// Mayús no mueve; para mover desde fuera: Cortar en el Explorador y Ctrl+V). Destino: carpeta bajo el cursor o la raíz.
+    pub(super) fn drop_external(&mut self, d: &ExternalPaths, target: Option<String>, _w: &mut Window, cx: &mut Context<Self>) {
+        let paths: Vec<String> = d.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let dir = self.dir_for(&target);
+        (self.log)(format!("arbol-ops: soltar desde fuera {} elemento(s) en «{dir}»", paths.len()));
+        self.notice = None;
+        match treeops::plan_paste(&self.root, &dir, &treeops::clip_from_paths(&paths, false, 0)) {
+            Ok(job) => self.submit(job, cx),
+            Err(m) => self.notice(m, true, cx),
         }
     }
 
@@ -323,6 +357,11 @@ impl TreeView {
     fn on_done(&mut self, job: &Job, r: &JobResult, cx: &mut Context<Self>) {
         let Some(e) = &r.error else {
             (self.log)(format!("arbol-ops: {} OK ({} elemento(s))", job.label, r.produced.len().max(job.deletes.len())));
+            if !r.skipped.is_empty() {
+                // WSL→Windows: los enlaces simbólicos no se copian (Windows no los admite en esa unidad); se avisa.
+                let n = r.skipped.len();
+                self.notice(format!("Se omitió{} {n} enlace{} simbólico{} (Windows no {})", if n == 1 { "" } else { "ron" }, if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if n == 1 { "lo admite" } else { "los admite" }), false, cx);
+            }
             for (from, to) in &job.moves {
                 cx.emit(TreeEvent::Moved { from: from.clone(), to: to.clone() });
             }

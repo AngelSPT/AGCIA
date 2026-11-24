@@ -1,6 +1,6 @@
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
---- a/gpui-pre-windows/src/direct_write.rs	2026-11-23 12:13:37.612451183 -0400
-+++ gpui-pre-windows/src/direct_write.rs	2026-11-23 11:59:34.898891776 -0400
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
+--- a/gpui-pre-windows/src/direct_write.rs	2026-11-24 11:19:26.604077140 -0400
++++ gpui-pre-windows/src/direct_write.rs	2026-11-24 11:19:26.609526229 -0400
 @@ -97,7 +97,9 @@
              let mut result = None;
              components
@@ -12,9 +12,9 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
              result.context("Failed to get system font collection")?
          };
          let custom_font_set = unsafe { components.builder.CreateFontSet()? };
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
---- a/gpui-pre-windows/src/directx_devices.rs	2026-11-23 12:13:37.612451183 -0400
-+++ gpui-pre-windows/src/directx_devices.rs	2026-11-23 11:59:34.898891776 -0400
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
+--- a/gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:19:26.604489972 -0400
++++ gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:19:26.609874026 -0400
 @@ -15,7 +15,8 @@
          },
          Dxgi::{
@@ -49,9 +49,9 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          if let Ok(desc) = unsafe { adapter.GetDesc1() } {
              let gpu_name = String::from_utf16_lossy(&desc.Description)
                  .trim_matches(char::from(0))
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_renderer.rs gpui-pre-windows/src/directx_renderer.rs
---- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-23 12:13:37.612451183 -0400
-+++ gpui-pre-windows/src/directx_renderer.rs	2026-11-23 11:59:34.898891776 -0400
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_renderer.rs gpui-pre-windows/src/directx_renderer.rs
+--- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:19:26.604708694 -0400
++++ gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:19:26.610090832 -0400
 @@ -67,9 +67,47 @@
      annotation: Option<ID3DUserDefinedAnnotation>,
  }
@@ -173,10 +173,37 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
      };
      let swap_chain =
          unsafe { dxgi_factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None) }?;
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
---- a/gpui-pre-windows/src/events.rs	2026-11-23 12:13:37.612451183 -0400
-+++ gpui-pre-windows/src/events.rs	2026-11-23 12:11:45.850034573 -0400
-@@ -1028,6 +1028,20 @@
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
+--- a/gpui-pre-windows/src/events.rs	2026-11-24 11:19:26.605307649 -0400
++++ gpui-pre-windows/src/events.rs	2026-11-24 11:19:26.612294257 -0400
+@@ -28,6 +28,8 @@
+ pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
+ pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
+ pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
++// AGM PATCH (story 49): ver external_drag.rs.
++pub(crate) const WM_GPUI_START_EXTERNAL_DRAG: u32 = WM_USER + 11;
+ 
+ const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+ 
+@@ -157,6 +159,17 @@
+             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
+             DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
+             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
++            // AGM PATCH (story 49): DoDragDrop modal, ya fuera de cualquier manejador de eventos de GPUI.
++            WM_GPUI_START_EXTERNAL_DRAG => {
++                if let Some(paths) = crate::external_drag::take() {
++                    crate::external_drag::run(&paths);
++                }
++                if let Some(mut func) = self.state.callbacks.input.take() {
++                    func(PlatformInput::FileDrop(FileDropEvent::Ended));
++                    self.state.callbacks.input.set(Some(func));
++                }
++                Some(0)
++            }
+             WM_GPUI_CURSOR_STYLE_CHANGED
+             | WM_GPUI_FORCE_UPDATE_WINDOW
+             | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(handle, msg, wparam, lparam),
+@@ -1028,6 +1041,20 @@
              } as _);
          }
  
@@ -197,7 +224,7 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          drag_area
      }
  
-@@ -1346,6 +1360,9 @@
+@@ -1346,6 +1373,9 @@
  
      fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
          self.state.direct_manipulation.on_pointer_hit_test(wparam);
@@ -207,7 +234,7 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          None
      }
  
-@@ -1363,6 +1380,8 @@
+@@ -1363,6 +1393,8 @@
              // `begin_vsync_thread`), so the deferred frame still gets drawn,
              // at most one vsync late.
              unsafe { ValidateRect(Some(handle), None).ok().log_err() };
@@ -216,7 +243,7 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
              return Some(0);
          };
          let mut request_frame = self.state.callbacks.request_frame.take()?;
-@@ -1371,6 +1390,8 @@
+@@ -1371,6 +1403,8 @@
  
          let events = self.state.direct_manipulation.drain_events();
          if !events.is_empty() {
@@ -225,9 +252,183 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
              if let Some(mut func) = self.state.callbacks.input.take() {
                  for event in events {
                      func(event);
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
---- a/gpui-pre-windows/src/platform.rs	2026-11-23 12:13:37.612451183 -0400
-+++ gpui-pre-windows/src/platform.rs	2026-11-23 11:59:34.898891776 -0400
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/external_drag.rs gpui-pre-windows/src/external_drag.rs
+--- a/gpui-pre-windows/src/external_drag.rs	1969-12-31 20:00:00.000000000 -0400
++++ gpui-pre-windows/src/external_drag.rs	2026-11-24 11:19:26.612479749 -0400
+@@ -0,0 +1,159 @@
++// AGM PATCH (story 49): arrastre de archivos DESDE la ventana hacia otras apps (Explorador...).
++//
++// GPUI core ya trae el protocolo (`external_drag_payload`, `PlatformWindow::start_external_drag`, y los eventos
++// `FileDropEvent::*` para devolver el arrastre al origen), pero el backend de Windows no lo implementaba. `DoDragDrop` es
++// MODAL (bombea sus propios mensajes), asi que NUNCA se llama desde dentro del manejador de un evento de GPUI (el
++// callback `input` esta tomado y se rompe la reentrada): `start_external_drag` solo deja las rutas en una cola del hilo
++// y manda un mensaje a la ventana (`WM_GPUI_START_EXTERNAL_DRAG`); `DoDragDrop` corre al despachar ese mensaje, ya fuera de
++// cualquier manejador. Al volver se envia `FileDropEvent::Ended` para que el core libere el arrastre.
++use std::{cell::RefCell, path::PathBuf};
++
++use windows::{
++    Win32::{
++        Foundation::*,
++        System::{Com::*, Memory::*, Ole::*, SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS}},
++        UI::Shell::SHCreateStdEnumFmtEtc,
++    },
++    core::*,
++};
++
++thread_local! {
++    static PENDING: RefCell<Option<Vec<PathBuf>>> = const { RefCell::new(None) };
++}
++
++/// Deja las rutas para el mensaje; `false` si no hay nada que arrastrar o ya hay un arrastre pendiente.
++pub(crate) fn queue(paths: Vec<PathBuf>) -> bool {
++    if paths.is_empty() {
++        return false;
++    }
++    PENDING.with(|p| {
++        let mut p = p.borrow_mut();
++        if p.is_some() {
++            return false;
++        }
++        *p = Some(paths);
++        true
++    })
++}
++
++pub(crate) fn take() -> Option<Vec<PathBuf>> {
++    PENDING.with(|p| p.borrow_mut().take())
++}
++
++/// `DROPFILES{pFiles=20, pt, fNC=0, fWide=1}` + lista UTF-16 doble-nul.
++fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
++    let mut b = Vec::new();
++    b.extend_from_slice(&20u32.to_le_bytes());
++    b.extend_from_slice(&[0u8; 8]);
++    b.extend_from_slice(&0u32.to_le_bytes());
++    b.extend_from_slice(&1u32.to_le_bytes());
++    for p in paths {
++        for u in p.to_string_lossy().encode_utf16() {
++            b.extend_from_slice(&u.to_le_bytes());
++        }
++        b.extend_from_slice(&[0, 0]);
++    }
++    b.extend_from_slice(&[0, 0]);
++    b
++}
++
++fn hdrop_format() -> FORMATETC {
++    FORMATETC {
++        cfFormat: CF_HDROP.0,
++        ptd: std::ptr::null_mut(),
++        dwAspect: DVASPECT_CONTENT.0,
++        lindex: -1,
++        tymed: TYMED_HGLOBAL.0 as u32,
++    }
++}
++
++#[implement(IDataObject)]
++struct FileDataObject {
++    hdrop: Vec<u8>,
++}
++
++#[allow(non_snake_case)]
++impl IDataObject_Impl for FileDataObject_Impl {
++    fn GetData(&self, pformatetcin: *const FORMATETC) -> Result<STGMEDIUM> {
++        let f = unsafe { &*pformatetcin };
++        if f.cfFormat != CF_HDROP.0 || f.tymed & (TYMED_HGLOBAL.0 as u32) == 0 {
++            return Err(DV_E_FORMATETC.into());
++        }
++        unsafe {
++            let h = GlobalAlloc(GMEM_MOVEABLE, self.hdrop.len())?;
++            let p = GlobalLock(h);
++            if p.is_null() {
++                let _ = GlobalFree(Some(h));
++                return Err(E_OUTOFMEMORY.into());
++            }
++            std::ptr::copy_nonoverlapping(self.hdrop.as_ptr(), p as *mut u8, self.hdrop.len());
++            let _ = GlobalUnlock(h);
++            let mut m = STGMEDIUM::default();
++            m.tymed = TYMED_HGLOBAL.0 as u32;
++            m.u.hGlobal = h;
++            Ok(m)
++        }
++    }
++    fn GetDataHere(&self, _: *const FORMATETC, _: *mut STGMEDIUM) -> Result<()> {
++        Err(E_NOTIMPL.into())
++    }
++    fn QueryGetData(&self, pformatetc: *const FORMATETC) -> HRESULT {
++        let f = unsafe { &*pformatetc };
++        if f.cfFormat == CF_HDROP.0 && f.tymed & (TYMED_HGLOBAL.0 as u32) != 0 && f.dwAspect == DVASPECT_CONTENT.0 {
++            S_OK
++        } else {
++            DV_E_FORMATETC
++        }
++    }
++    fn GetCanonicalFormatEtc(&self, _: *const FORMATETC, pout: *mut FORMATETC) -> HRESULT {
++        unsafe { (*pout).ptd = std::ptr::null_mut() };
++        DATA_S_SAMEFORMATETC
++    }
++    fn SetData(&self, _: *const FORMATETC, _: *const STGMEDIUM, _: BOOL) -> Result<()> {
++        Err(E_NOTIMPL.into())
++    }
++    fn EnumFormatEtc(&self, dwdirection: u32) -> Result<IEnumFORMATETC> {
++        if dwdirection != DATADIR_GET.0 as u32 {
++            return Err(E_NOTIMPL.into());
++        }
++        unsafe { SHCreateStdEnumFmtEtc(&[hdrop_format()]) }
++    }
++    fn DAdvise(&self, _: *const FORMATETC, _: u32, _: Ref<'_, IAdviseSink>) -> Result<u32> {
++        Err(OLE_E_ADVISENOTSUPPORTED.into())
++    }
++    fn DUnadvise(&self, _: u32) -> Result<()> {
++        Err(OLE_E_ADVISENOTSUPPORTED.into())
++    }
++    fn EnumDAdvise(&self) -> Result<IEnumSTATDATA> {
++        Err(OLE_E_ADVISENOTSUPPORTED.into())
++    }
++}
++
++#[implement(IDropSource)]
++struct FileDropSource;
++
++#[allow(non_snake_case)]
++impl IDropSource_Impl for FileDropSource_Impl {
++    fn QueryContinueDrag(&self, fescapepressed: BOOL, grfkeystate: MODIFIERKEYS_FLAGS) -> HRESULT {
++        if fescapepressed.as_bool() {
++            DRAGDROP_S_CANCEL
++        } else if grfkeystate.0 & MK_LBUTTON.0 == 0 {
++            DRAGDROP_S_DROP
++        } else {
++            S_OK
++        }
++    }
++    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT {
++        DRAGDROP_S_USEDEFAULTCURSORS
++    }
++}
++
++/// Arrastre modal con efecto COPIAR (el origen nunca se mueve ni se borra). Devuelve cuando se suelta o se cancela.
++pub(crate) fn run(paths: &[PathBuf]) {
++    let data: IDataObject = FileDataObject { hdrop: hdrop_bytes(paths) }.into();
++    let source: IDropSource = FileDropSource.into();
++    let mut effect = DROPEFFECT_NONE;
++    unsafe {
++        let _ = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
++    }
++}
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/gpui_windows.rs gpui-pre-windows/src/gpui_windows.rs
+--- a/gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:19:26.605491754 -0400
++++ gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:19:26.612097586 -0400
+@@ -11,6 +11,7 @@
+ mod dispatcher;
+ mod display;
+ mod events;
++mod external_drag;
+ mod keyboard;
+ mod platform;
+ mod system_notifications;
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
+--- a/gpui-pre-windows/src/platform.rs	2026-11-24 11:19:26.605824672 -0400
++++ gpui-pre-windows/src/platform.rs	2026-11-24 11:19:26.611024953 -0400
 @@ -443,7 +443,18 @@
              .spawn(move || {
                  let vsync_provider = VSyncProvider::new();
@@ -264,9 +465,9 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
                      for hwnd in all_windows.read().iter() {
                          unsafe {
                              if let Some(signal_at) = signal_at {
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
---- a/gpui-pre-windows/src/vsync.rs	2026-11-23 12:13:37.612451183 -0400
-+++ gpui-pre-windows/src/vsync.rs	2026-11-23 11:59:34.898891776 -0400
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
+--- a/gpui-pre-windows/src/vsync.rs	2026-11-24 11:19:26.606695261 -0400
++++ gpui-pre-windows/src/vsync.rs	2026-11-24 11:19:26.611813221 -0400
 @@ -1,5 +1,5 @@
  use std::{
 -    sync::LazyLock,
@@ -377,9 +578,9 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
          // DwmFlush and DCompositionWaitForCompositorClock returns very early
          // instead of waiting until vblank when the monitor goes to sleep or is
          // unplugged (nothing to present due to desktop occlusion). We use 1ms as
-diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
---- a/gpui-pre-windows/src/window.rs	2026-11-23 12:13:37.612451183 -0400
-+++ gpui-pre-windows/src/window.rs	2026-11-23 11:59:34.898891776 -0400
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
+--- a/gpui-pre-windows/src/window.rs	2026-11-24 11:19:26.606933243 -0400
++++ gpui-pre-windows/src/window.rs	2026-11-24 11:19:26.610616060 -0400
 @@ -548,16 +548,25 @@
              draw_coordinator,
              parent_hwnd,
@@ -427,3 +628,24 @@ diff -ru '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig
      fn draw(&self, scene: &Scene) {
          self.state
              .renderer
+@@ -1059,6 +1078,20 @@
+         self.0.hwnd
+     }
+ 
++    // AGM PATCH (story 49): el arrastre real corre al despachar el mensaje (no aqui, dentro del manejador del evento).
++    fn can_start_external_drag(&self) -> bool {
++        true
++    }
++
++    fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
++        let ExternalDragPayload::Files(files) = payload;
++        let paths: Vec<std::path::PathBuf> = files.entries().iter().map(|(p, _)| p.clone()).collect();
++        if !crate::external_drag::queue(paths) {
++            return false;
++        }
++        unsafe { PostMessageW(Some(self.0.hwnd), WM_GPUI_START_EXTERNAL_DRAG, WPARAM(0), LPARAM(0)) }.is_ok()
++    }
++
+     fn gpu_specs(&self) -> Option<GpuSpecs> {
+         self.state.renderer.borrow().gpu_specs().log_err()
+     }

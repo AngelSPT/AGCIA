@@ -78,6 +78,9 @@ struct Cx<'a> {
     prog: FsProgress,
     last: Option<Instant>,
     opts: Opts,
+    /// Story 48: el destino es una unidad de Windows vista desde WSL: enlaces simbólicos omitidos (con aviso).
+    skip_links: bool,
+    skipped: Vec<String>,
 }
 impl Cx<'_> {
     fn check(&self) -> R<()> {
@@ -99,11 +102,11 @@ impl Cx<'_> {
 /// Ejecuta una petición completa y devuelve el resultado FINAL (`done = true`). `progress` se llama como mucho 5 veces
 /// por segundo. Bloqueante: llamar desde un hilo de fondo (ver `Queue`).
 pub fn run(req: &FsOpReq, opts: &Opts, cancel: &AtomicBool, progress: &mut dyn FnMut(FsProgress)) -> FsResult {
-    let mut cx = Cx { cancel, cb: progress, prog: FsProgress::default(), last: None, opts: *opts };
+    let mut cx = Cx { cancel, cb: progress, prog: FsProgress::default(), last: None, opts: *opts, skip_links: false, skipped: Vec::new() };
     let mut items = Vec::new();
     let r = exec(req, &mut cx, &mut items);
     let error = r.err().map(|e| FsError { code: e.code.into(), message: e.msg, conflicts: e.conflicts });
-    FsResult { done: true, progress: Some(cx.prog), items, error }
+    FsResult { done: true, progress: Some(cx.prog), items, error, skipped: cx.skipped }
 }
 
 // ---------------------------------------------------------------- validación de rutas y nombres
@@ -478,7 +481,12 @@ fn copy_tree(src: &Path, dst: &Path, cx: &mut Cx, mut rec: Option<&mut Rec>) -> 
     cx.check()?;
     let m = lstat(src).map_err(|e| E::io(e, &short(&src.to_string_lossy())))?;
     let ft = m.file_type();
-    if ft.is_symlink() {
+    if ft.is_symlink() && cx.skip_links {
+        cx.skipped.push(short(&src.to_string_lossy()));
+        cx.prog.n += 1;
+        cx.tick();
+        Ok(())
+    } else if ft.is_symlink() {
         let t = fs::read_link(src).map_err(|e| E::io(e, "no se pudo leer el enlace"))?;
         make_symlink(&t, dst, src).map_err(|e| E::io(e, &format!("no se pudo crear el enlace {}", short(&dst.to_string_lossy()))))?;
         if let Some(r) = rec.as_deref_mut() {
@@ -726,6 +734,12 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
     }
     if !cdst.starts_with(croot) {
         return Err(E::new(FS_OUTSIDE, format!("destino fuera del proyecto: {}", short(&req.dst))));
+    }
+    // Story 48 (S69): copiar desde WSL hacia una unidad de Windows (`/mnt/<unidad>/…`) exige nombres válidos en Windows
+    // (se rechaza ANTES de tocar nada) y omite los enlaces simbólicos (que Windows no admite) avisando de ello.
+    if !cx.opts.windows_names && under_mnt_drive(&cdst) {
+        cx.opts.windows_names = true;
+        cx.skip_links = true;
     }
     // Fase 1: validar TODO antes de tocar nada.
     let mut plans: Vec<Plan> = Vec::new();

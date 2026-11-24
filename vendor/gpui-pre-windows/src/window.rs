@@ -1078,6 +1078,20 @@ impl PlatformWindow for WindowsWindow {
         self.0.hwnd
     }
 
+    // AGM PATCH (story 49): el arrastre real corre al despachar el mensaje (no aqui, dentro del manejador del evento).
+    fn can_start_external_drag(&self) -> bool {
+        true
+    }
+
+    fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
+        let ExternalDragPayload::Files(files) = payload;
+        let paths: Vec<std::path::PathBuf> = files.entries().iter().map(|(p, _)| p.clone()).collect();
+        if !crate::external_drag::queue(paths) {
+            return false;
+        }
+        unsafe { PostMessageW(Some(self.0.hwnd), WM_GPUI_START_EXTERNAL_DRAG, WPARAM(0), LPARAM(0)) }.is_ok()
+    }
+
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.state.renderer.borrow().gpu_specs().log_err()
     }

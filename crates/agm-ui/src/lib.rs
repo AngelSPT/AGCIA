@@ -16,6 +16,8 @@ mod term_view;
 mod tree_view;
 mod window;
 mod window_frame;
+#[cfg(windows)]
+pub mod winclip;
 pub mod theme;
 
 pub use panes::SHELL_CMD;

@@ -382,7 +382,7 @@ mod enlaces {
         let mut items = vec![];
         let cancel = AtomicBool::new(false);
         let mut cb = |_| {};
-        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts() };
+        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts(), skip_links: false, skipped: Vec::new() };
         cross_move(&root.join("o"), &root.join("sub/o"), &mut cx, &mut items).unwrap();
         assert_eq!(tree_hash(&root.join("sub/o")), h);
         assert!(!root.join("o").exists(), "origen borrado tras verificar");
@@ -402,7 +402,7 @@ mod enlaces {
                 fs::write(&src, b"cambiado!").unwrap();
             }
         };
-        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts() };
+        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts(), skip_links: false, skipped: Vec::new() };
         let mut items = vec![];
         let e = cross_move(&root.join("o"), &root.join("sub/o"), &mut cx, &mut items).unwrap_err();
         assert_eq!(e.code, FS_IO);
@@ -670,4 +670,32 @@ fn d1_papelera_sobre_unc_de_wsl_responde_norecycle_y_no_borra_hasta_confirmar() 
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(!root.join("f.txt").exists());
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Story 48 (S69): copiar desde WSL a una unidad de Windows (`/mnt/<unidad>/…`) valida los nombres con las reglas de
+/// Windows ANTES de tocar nada y omite los enlaces simbólicos, avisando de ello. Solo corre donde existe `/mnt/c`.
+#[cfg(unix)]
+#[test]
+fn a_una_unidad_de_windows_valida_nombres_y_omite_enlaces() {
+    let base = Path::new("/mnt/c/Users/Public");
+    if !base.is_dir() {
+        return;
+    }
+    let dst_root = tempfile::Builder::new().prefix("agm-fsops48-").tempdir_in(base).unwrap();
+    let src = tempdir().unwrap();
+    write(&src.path().join("d/ok.txt"), b"hola");
+    std::os::unix::fs::symlink("ok.txt", src.path().join("d/enlace")).unwrap();
+    write(&src.path().join("d/malo:nombre.txt"), b"x");
+    let mut rq = req(FsOpKind::Copy, dst_root.path(), &[&src.path().join("d")], &s(dst_root.path()), FsConflict::Copy);
+    rq.allow_src = vec![s(src.path())];
+    let linux = Opts { windows_names: false, any_src: false, trash: false };
+    let res = run(&rq, &linux, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(res.error.expect("nombre inválido en Windows").code, FS_BADNAME);
+    assert!(names(dst_root.path()).is_empty(), "no se tocó nada antes de validar");
+    fs::remove_file(src.path().join("d/malo:nombre.txt")).unwrap();
+    let res = run(&rq, &linux, &AtomicBool::new(false), &mut |_| {});
+    assert!(res.error.is_none(), "{:?}", res.error);
+    assert_eq!(res.skipped.len(), 1, "el enlace se omite con aviso");
+    assert_eq!(names(&dst_root.path().join("d")), vec!["ok.txt"]);
+    assert_eq!(fs::read(dst_root.path().join("d/ok.txt")).unwrap(), b"hola");
 }

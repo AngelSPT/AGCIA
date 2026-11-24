@@ -389,6 +389,9 @@ pub struct FsResult {
     pub items: Vec<FsItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<FsError>,
+    /// Story 48: enlaces simbólicos omitidos al copiar hacia una unidad de Windows (`/mnt/<unidad>/…`), que no los admite.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
 }
 
 /// Cuerpo de `FS_CANCEL`.
@@ -640,7 +643,7 @@ mod tests {
         let req: FsOpReq = serde_json::from_str(r#"{"op":"move","src":["/a/b"],"dst":"/a/c","root":"/a"}"#).unwrap();
         assert_eq!(req.conflict, FsConflict::Fail);
         assert!(req.allow_src.is_empty());
-        let r = FsResult { done: true, progress: Some(FsProgress { n: 1, total: 2, bytes: 3 }), items: vec![FsItem { src: "a".into(), dst: "b".into() }], error: Some(FsError { code: FS_CONFLICT.into(), message: "x".into(), conflicts: vec!["y".into()] }) };
+        let r = FsResult { done: true, progress: Some(FsProgress { n: 1, total: 2, bytes: 3 }), items: vec![FsItem { src: "a".into(), dst: "b".into() }], error: Some(FsError { code: FS_CONFLICT.into(), message: "x".into(), conflicts: vec!["y".into()] }), skipped: vec![] };
         let f = Frame::json(FS_RESULT, 9, &r);
         assert_eq!(Msg::from_frame(&f), Msg::FsResult { id: 9, res: r });
         // campos futuros desconocidos se toleran

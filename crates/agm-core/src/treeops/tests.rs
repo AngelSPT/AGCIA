@@ -121,7 +121,7 @@ fn traduccion_entre_proyectos() {
 }
 
 fn clip(items: Vec<ClipItem>, cut: bool) -> FileClip {
-    FileClip { items, cut, seq: 1 }
+    FileClip { items, cut, seq: 1, rejected: vec![] }
 }
 fn item(root: &Root, full: &str) -> ClipItem {
     ClipItem { root: root.clone(), full: full.into() }
@@ -166,8 +166,12 @@ fn cortar_entre_proyectos_copia_y_borra_el_origen_en_su_proyecto() {
     let j = plan_paste(&w, "", &clip(vec![item(&a, "/home/u/a/ñ.txt")], true)).unwrap();
     assert_eq!(j.kind, JobKind::Paste);
     assert_eq!(j.steps.len(), 2);
-    assert_eq!((j.steps[0].root.clone(), j.steps[0].req.op), (w.clone(), FsOpKind::Copy));
-    assert_eq!(j.steps[0].req.src, vec![r"\\wsl.localhost\Ubuntu\home\u\a\ñ.txt".to_string()]);
+    // S69: WSL -> Windows va por el helper de la distro del origen, con la carpeta de Windows como /mnt/<unidad>/…
+    assert_eq!((j.steps[0].root.clone(), j.steps[0].req.op), (wsl("/mnt/c/p"), FsOpKind::Copy));
+    assert_eq!(j.steps[0].req.src, vec!["/home/u/a/ñ.txt".to_string()]);
+    assert_eq!(j.steps[0].req.dst, "/mnt/c/p");
+    assert_eq!(j.steps[0].req.root, "/mnt/c/p");
+    assert_eq!(j.steps[0].req.allow_src, vec!["/home/u/a".to_string()]);
     assert_eq!((j.steps[1].root.clone(), j.steps[1].req.op), (a.clone(), FsOpKind::Delete));
     assert_eq!(j.steps[1].req.root, "/home/u/a");
     assert_eq!(j.steps[1].req.src, vec!["/home/u/a/ñ.txt".to_string()]);
@@ -358,4 +362,124 @@ fn la_cola_ejecuta_en_orden_informa_y_cancela() {
             }
         }
     }
+}
+
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect()
+}
+
+#[test]
+fn hdrop_ida_y_vuelta_con_unicode_y_espacios() {
+    let paths = vec![r"C:\Users\ángel\Mis documentos\ñandú 😀.txt".to_string(), r"\\wsl.localhost\Ubuntu\home\u\a b.txt".to_string()];
+    let b = hdrop_encode(&paths);
+    assert_eq!(&b[..4], &20u32.to_le_bytes());
+    assert_eq!(&b[16..20], &1u32.to_le_bytes(), "fWide");
+    assert_eq!(&b[b.len() - 4..], &[0, 0, 0, 0], "NUL doble final");
+    assert_eq!(hdrop_decode(&b).unwrap(), paths);
+    assert_eq!(hdrop_decode(&hdrop_encode(&[])).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn hdrop_mal_formado_no_cuelga_ni_lee_fuera() {
+    assert!(hdrop_decode(&[]).is_err());
+    assert!(hdrop_decode(&[0u8; 19]).is_err());
+    // pFiles fuera del bloque / menor que la cabecera
+    let mut b = hdrop_encode(&[r"C:\a".to_string()]);
+    b[..4].copy_from_slice(&9999u32.to_le_bytes());
+    assert!(hdrop_decode(&b).is_err());
+    b[..4].copy_from_slice(&4u32.to_le_bytes());
+    assert!(hdrop_decode(&b).is_err());
+    // ANSI (fWide = 0)
+    let mut b = hdrop_encode(&[r"C:\a".to_string()]);
+    b[16] = 0;
+    assert!(hdrop_decode(&b).is_err());
+    // sin NUL doble final y con un byte impar de sobra: se tolera sin salirse del bloque
+    let mut b = hdrop_encode(&[]);
+    b.truncate(20);
+    b.extend(utf16(r"C:\x\y"));
+    b.push(0x41);
+    assert_eq!(hdrop_decode(&b).unwrap(), vec![r"C:\x\y".to_string()]);
+    // sustituto UTF-16 suelto
+    let mut b = hdrop_encode(&[]);
+    b.truncate(20);
+    b.extend([0x00, 0xD8, 0, 0, 0, 0]);
+    assert!(hdrop_decode(&b).is_err());
+    // enorme y con demasiados elementos
+    assert!(hdrop_decode(&vec![0u8; HDROP_MAX_BYTES + 1]).is_err());
+    let many: Vec<String> = (0..HDROP_MAX_PATHS + 1).map(|i| format!(r"C:\f{i}")).collect();
+    assert!(hdrop_decode(&hdrop_encode(&many)).is_err());
+}
+
+#[test]
+fn clasificacion_de_rutas_de_windows() {
+    let c = classify_win_path(r"C:\Users\a\x y.txt").unwrap();
+    assert_eq!((c.root.clone(), c.full.as_str()), (Root::Local { path: r"C:\Users\a".into() }, r"C:\Users\a\x y.txt"));
+    assert_eq!(classify_win_path("c:/Users/a/").unwrap().full, r"c:\Users\a");
+    assert_eq!(classify_win_path(r"C:\f.txt").unwrap().root, Root::Local { path: r"C:\".into() });
+    assert_eq!(classify_win_path(r"\\?\C:\a\b").unwrap().full, r"C:\a\b");
+    // UNC de WSL (ambos prefijos) => ruta Linux
+    for p in [r"\\wsl.localhost\Ubuntu\home\u\ñ\a.txt", r"\\WSL$\Ubuntu\home\u\ñ\a.txt"] {
+        let c = classify_win_path(p).unwrap();
+        assert_eq!((c.root, c.full.as_str()), (Root::Wsl { distro: "Ubuntu".into(), path: "/home/u/ñ".into() }, "/home/u/ñ/a.txt"));
+    }
+    assert_eq!(classify_win_path(r"\\wsl.localhost\Ubuntu\etc").unwrap().root, Root::Wsl { distro: "Ubuntu".into(), path: "/".into() });
+    // rechazos: unidad entera, otro UNC, relativas, `..`, NUL, vacío, distro sola
+    for p in [r"C:\", r"\\servidor\share\a.txt", r"\\wsl.localhost\Ubuntu", r"\\wsl.localhost", r"rel\a.txt", r"C:\a\..\b", "C:\\a\0b", "", "/home/u/a"] {
+        assert!(classify_win_path(p).is_err(), "{p:?} debía rechazarse");
+    }
+    let c = clip_from_paths(&[r"C:\a\x.txt".into(), r"\\srv\s\y".into()], false, 7);
+    assert_eq!((c.items.len(), c.rejected.len(), c.seq), (1, 1, 7));
+    assert!(plan_paste(&wsl("/home/u/a"), "", &c).is_err(), "con una ruta rechazada no se pega nada");
+}
+
+#[test]
+fn rutas_de_wsl_se_publican_como_unc_y_vuelven_iguales() {
+    let it = ClipItem { root: wsl("/home/u/a"), full: "/home/u/a/ñ b/x.txt".into() };
+    let w = to_windows_path(&it);
+    assert_eq!(w, r"\\wsl.localhost\Ubuntu\home\u\a\ñ b\x.txt");
+    assert_eq!(classify_win_path(&w).unwrap().full, it.full);
+    let l = ClipItem { root: win(r"C:\p"), full: r"C:\p\x.txt".into() };
+    assert_eq!(to_windows_path(&l), r"C:\p\x.txt");
+}
+
+#[test]
+fn pegar_lo_externo_en_windows_y_wsl() {
+    let (a, w) = (wsl("/home/u/a"), win(r"C:\p"));
+    // Explorador -> proyecto Windows: motor local (origen externo permitido)
+    let ext = clip_from_paths(&[r"D:\x\f.txt".into()], false, 1);
+    let j = plan_paste(&w, "d", &ext).unwrap();
+    assert_eq!((j.steps[0].root.clone(), j.steps[0].req.src.clone(), j.steps[0].req.dst.clone()), (w.clone(), vec![r"D:\x\f.txt".to_string()], r"C:\p\d".to_string()));
+    // Explorador -> proyecto WSL: por el helper con /mnt/d/…
+    let j = plan_paste(&a, "d", &ext).unwrap();
+    assert_eq!((j.steps[0].root.clone(), j.steps[0].req.src.clone(), j.steps[0].req.conflict), (a.clone(), vec!["/mnt/d/x/f.txt".to_string()], FsConflict::Copy));
+    assert_eq!(j.steps[0].req.allow_src, vec!["/mnt/d/x".to_string()]);
+    // UNC de WSL -> proyecto WSL de la misma distro: ruta Linux, copia en el helper
+    let unc = clip_from_paths(&[r"\\wsl.localhost\Ubuntu\home\u\b\g.txt".into()], false, 1);
+    let j = plan_paste(&a, "", &unc).unwrap();
+    assert_eq!(j.steps[0].req.src, vec!["/home/u/b/g.txt".to_string()]);
+    // UNC de WSL -> proyecto Windows: helper de la distro con /mnt/c
+    let j = plan_paste(&w, "", &unc).unwrap();
+    assert_eq!((j.steps[0].root.clone(), j.steps[0].req.dst.clone()), (wsl("/mnt/c/p"), "/mnt/c/p".to_string()));
+}
+
+#[test]
+fn cortar_desde_fuera_copia_y_borra_el_origen_solo_tras_copiar() {
+    let a = wsl("/home/u/a");
+    let ext = clip_from_paths(&[r"D:\x\f.txt".into()], true, 1);
+    let j = plan_paste(&a, "", &ext).unwrap();
+    assert_eq!(j.steps.len(), 2);
+    assert_eq!(j.steps[0].req.op, FsOpKind::Copy);
+    assert_eq!((j.steps[1].req.op, j.steps[1].req.src.clone(), j.steps[1].req.root.clone()), (FsOpKind::Delete, vec![r"D:\x\f.txt".to_string()], r"D:\x".to_string()));
+    assert_eq!(j.deletes, vec![r"D:\x\f.txt".to_string()]);
+    // un elemento del propio proyecto cortado desde el portapapeles de Windows es un MOVER, no copiar+borrar
+    let w = win(r"C:\p");
+    let own = clip_from_paths(&[r"C:\p\s\f.txt".into()], true, 1);
+    let j = plan_paste(&w, "d", &own).unwrap();
+    assert_eq!((j.steps.len(), j.steps[0].req.op, j.kind), (1, FsOpKind::Move, JobKind::CutPaste));
+    assert!(plan_paste(&w, "s", &own).is_err(), "ya está en esa carpeta");
+    // copiarlo en su misma carpeta sí vale (genera «copia»)
+    let own_copy = clip_from_paths(&[r"C:\p\s\f.txt".into()], false, 1);
+    assert_eq!(plan_paste(&w, "s", &own_copy).unwrap().steps[0].req.op, FsOpKind::Copy);
+    assert_eq!(item_rel_in(&own.items[0], &w).as_deref(), Some("s/f.txt"));
+    assert_eq!(item_rel_in(&ext.items[0], &a), None);
 }
