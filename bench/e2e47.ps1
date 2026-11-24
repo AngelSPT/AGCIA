@@ -436,7 +436,7 @@ function Scen-Dead($a) {
 try {
   Prep
   $env2 = @{}
-  $sel = if ($Only) { $Only -split ',' } else { @('A', 'B', 'C', 'D', 'E', 'F', 'G') }
+  $sel = if ($Only) { $Only -split ',' } else { @('A', 'B', 'H', 'C', 'D', 'E', 'F', 'G') }
   if ($sel | Where-Object { $_ -in 'A', 'B', 'C', 'D', 'E', 'F', 'H' }) {
     $a = Start-App @("$Root\ProyW", '/tmp/dev47/proj')
     Check 'la ventana tiene el foco de primer plano' ([FG]::GetForegroundWindow() -eq $a.h)

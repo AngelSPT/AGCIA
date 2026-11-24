@@ -41,6 +41,19 @@ pub(super) struct Active {
     pub p: FsProgress,
 }
 
+/// « · 1,5 GB» con lo copiado hasta ahora (vacío si aún no se ha copiado nada).
+fn size_text(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = KB * KB;
+    const GB: u64 = MB * KB;
+    match bytes {
+        0 => String::new(),
+        b if b < MB => format!(" · {} KB", (b / KB).max(1)),
+        b if b < GB => format!(" · {} MB", b / MB),
+        b => format!(" · {},{} GB", b / GB, (b % GB) * 10 / GB),
+    }
+}
+
 impl TreeView {
     // ------------------------------------------------------------------ diálogos (los aloja el espacio de trabajo)
     pub fn has_dialog(&self) -> bool {
@@ -395,7 +408,7 @@ impl TreeView {
             let txt = match &self.active {
                 Some(a) if a.p.total > 0 => {
                     let steps = if a.steps > 1 { format!(" ({}/{})", a.step, a.steps) } else { String::new() };
-                    format!("{} {}/{}{steps}", a.label, a.p.n, a.p.total)
+                    format!("{} {}/{}{steps}{}", a.label, a.p.n, a.p.total, size_text(a.p.bytes))
                 }
                 Some(a) => format!("{}…", a.label),
                 None => "En cola…".to_string(),
@@ -445,5 +458,19 @@ impl TreeView {
             return None;
         }
         Some(div().flex().flex_col().flex_none().children(progress).children(notice).into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::size_text;
+
+    #[test]
+    fn el_tamano_copiado_se_muestra_legible() {
+        assert_eq!(size_text(0), "");
+        assert_eq!(size_text(10), " · 1 KB");
+        assert_eq!(size_text(300 * 1024), " · 300 KB");
+        assert_eq!(size_text(5 * 1024 * 1024), " · 5 MB");
+        assert_eq!(size_text(1536 * 1024 * 1024), " · 1,5 GB");
     }
 }
