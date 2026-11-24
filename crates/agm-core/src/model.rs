@@ -423,7 +423,7 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
         let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
         let project = project_name(&cwd);
         let session = pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project);
-        ws.tabs.push(Tab { project, cwd, origin, session, cmd: cfg_cmd.clone(), ..Default::default() });
+        ws.tabs.push(Tab { project, cwd, origin, session, cmd: "bash".into(), ..Default::default() });
         ws.active = 0;
     }
     Launch { ws, socket, cmd: cfg_cmd, persist: true, warnings }
@@ -824,4 +824,46 @@ mod tests {
         assert_eq!(warns.len(), 1, "{warns:?}");
         assert!(warns[0].contains("layout incoherente"));
     }
+    /// Story 40 (FR-27, S58): un estado v1/v3 de antes (sin `kind`, sin `layout`) carga como claude; uno v1.1 mixto conserva
+    /// sus tipos y el reguardado no pierde nada (lectores v1 leen el mismo fichero).
+    #[test]
+    fn fixtures_v1_y_v11_cargan_sin_perdida() {
+        let d = std::env::temp_dir().join(format!("agm-model-fx40-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let lay = |p: &str| format!(r#"{{"root":{{"t":"split","axis":"h","ratio":500000,"a":{{"t":"leaf","id":0}},"b":{{"t":"leaf","id":1}}}},"focus":0,"next":2,"panes":[{p}]}}"#);
+        // sin layout / layout con `kind` ausente / v1.1 mixto (shell + claude) / pestaña nueva de shell
+        let json = format!(
+            r#"{{"version":3,"active":0,"tabs":[
+              {{"project":"a","session":"a-0","cwd":"/a","origin":"/a","cmd":"claude"}},
+              {{"project":"b","session":"b-0","cwd":"/b","origin":"/b","cmd":"claude","layout":{}}},
+              {{"project":"c","session":"c-0","cwd":"/c","origin":"/c","cmd":"bash","layout":{}}},
+              {{"project":"d","session":"d-0","cwd":"/d","origin":"/d","cmd":"bash"}}]}}"#,
+            lay(r#"{"id":0,"session":"b-0"},{"id":1,"session":"b-1"}"#),
+            lay(r#"{"id":0,"session":"c-0","kind":"bash"},{"id":1,"session":"c-1","kind":"claude"}"#),
+        );
+        std::fs::write(crate::state::state_path(&d), json).unwrap();
+        let l = crate::state::load(&d);
+        let (ws, warns) = Workspace::from_state_checked(&l.state);
+        assert!(warns.is_empty(), "{warns:?}");
+        assert_eq!(ws.tabs.len(), 4);
+        assert!(ws.tabs[0].layout.is_none() && ws.tabs[0].cmd == "claude");
+        let kinds = |i: usize| ws.tabs[i].layout.as_ref().unwrap().panes.iter().map(|p| p.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(1), ["claude", "claude"]);
+        assert_eq!(kinds(2), ["bash", "claude"]);
+        assert_eq!(ws.tabs[3].cmd, "bash");
+        // reguardar y recargar: idéntico
+        crate::state::save(&d, &ws.to_state("agm")).unwrap();
+        let (ws2, _) = Workspace::from_state_checked(&crate::state::load(&d).state);
+        assert_eq!(ws2.tabs.iter().map(|t| (t.cmd.clone(), t.layout.clone())).collect::<Vec<_>>(), ws.tabs.iter().map(|t| (t.cmd.clone(), t.layout.clone())).collect::<Vec<_>>());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn la_pestana_por_defecto_es_un_shell() {
+        let l = plan_launch(&Cli::default(), &State::default(), &Config::default(), false);
+        assert_eq!(l.ws.tabs[0].cmd, "bash");
+        assert_eq!(l.cmd, "claude", "WorkspaceConfig.cmd sigue siendo el comando de Claude");
+    }
+
 }

@@ -9,8 +9,9 @@
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 //!
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (ambos con el
-//! comando de la pestaña, `claude`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
-//! (mata su sesión tmux) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
+//! comando de Claude, `WorkspaceConfig.cmd`) · `Ctrl+Shift+B` / `Ctrl+Shift+N` lo mismo con bash · `Ctrl+Shift+X` cerrar el panel
+//! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo a la derecha; las pestañas nuevas
+//! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 use crate::code_view::{CodeEvent, CodeView, Next};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
 use crate::palette::{PaletteEvent, PaletteView};
@@ -218,7 +219,7 @@ impl WorkspaceView {
         let mut ws = std::mem::take(&mut cfg.ws);
         let gate = InputGate::new();
         // Story 10: cada pestaña recupera sus paneles y divisiones (las vistas se crean ya, pero ninguna PTY hasta `go_live`).
-        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, |pt| cx.new(|cx| TermView::new((cfg.make_term)(pt), gate.clone(), window, cx)))).collect();
+        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, &cfg.cmd, |pt| cx.new(|cx| TermView::new((cfg.make_term)(pt), gate.clone(), window, cx)))).collect();
         for t in ws.tabs.iter_mut() {
             t.layout = None; // el layout vivo es el de `views`
         }
@@ -857,7 +858,7 @@ impl WorkspaceView {
         let live = (self.cfg.live)();
         // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
         let extra = self.used_sessions();
-        match self.ws.open_folder_excluding(path, &self.cfg.cmd, &live, &extra) {
+        match self.ws.open_folder_excluding(path, panes::SHELL_CMD, &live, &extra) {
             Ok(i) => {
                 (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={} reservadas={:?}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session, self.cfg.tracker.reserved()));
                 if let Some(f) = &self.cfg.folders {
@@ -867,7 +868,7 @@ impl WorkspaceView {
                     // S43: pestaña cerrada con Ctrl+Shift+K: vuelve con todos sus paneles y divisiones, reenganchados.
                     let gate = self.gate.clone();
                     let make = &self.cfg.make_term;
-                    let tp = TabPanes::restore(&tab, |pt| cx.new(|cx| TermView::new(make(pt), gate.clone(), window, cx)));
+                    let tp = TabPanes::restore(&tab, &self.cfg.cmd, |pt| cx.new(|cx| TermView::new(make(pt), gate.clone(), window, cx)));
                     self.views.push(tp);
                     self.ws.tabs[i].layout = None;
                     self.notice = None;
@@ -1170,7 +1171,7 @@ impl WorkspaceView {
                 let used = this.used_sessions();
                 let used: Vec<&str> = used.iter().map(String::as_str).collect();
                 let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
-                let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &tab.cmd), ..tab.clone() };
+                let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), ..tab.clone() };
                 let view = cx.new(|cx| TermView::new((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx));
                 let tp = &mut this.views[a];
                 let id = tp.layout.split(axis);
@@ -1181,6 +1182,15 @@ impl WorkspaceView {
             });
         })
         .detach();
+    }
+
+    /// «Abrir Claude aquí» (story 40, FR-27, S60): panel NUEVO de tipo `claude` en la carpeta de la pestaña activa; nunca
+    /// escribe nada en un shell existente. Va a la derecha del panel con foco.
+    pub(crate) fn open_claude_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ws.tabs.is_empty() {
+            return;
+        }
+        self.split_pane(Axis::Horizontal, PaneKind::Claude, window, cx);
     }
 
     /// Cierra un panel y mata su sesión tmux (un panel cerrado no deja procesos): el hermano ocupa su espacio y el
@@ -1332,6 +1342,7 @@ impl WorkspaceView {
                 let axis = if ax == "v" { Axis::Vertical } else { Axis::Horizontal };
                 self.split_pane(axis, if kind == "bash" { PaneKind::Bash } else { PaneKind::Claude }, window, cx)
             }
+            "claude" => self.open_claude_here(window, cx),
             "closepane" => {
                 let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
                 if let Some(id) = id {
@@ -1544,6 +1555,10 @@ impl WorkspaceView {
                 let axis = if matches!(ks.key.as_str(), "d" | "b") { Axis::Horizontal } else { Axis::Vertical };
                 let kind = if matches!(ks.key.as_str(), "d" | "e") { PaneKind::Claude } else { PaneKind::Bash };
                 self.split_pane(axis, kind, window, cx);
+                true
+            }
+            ("l", true) if n > 0 => {
+                self.open_claude_here(window, cx);
                 true
             }
             ("x", true) if n > 0 => {
@@ -1951,7 +1966,7 @@ impl WorkspaceView {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
         let Some(p) = self.views.get(a).and_then(|tp| tp.panes.get(&id)) else { return };
-        let pane_tab = Tab { session: p.session.clone(), cmd: panes::cmd_for(p.kind, &tab.cmd), layout: None, file: None, ..tab };
+        let pane_tab = Tab { session: p.session.clone(), cmd: panes::cmd_for(p.kind, &self.cfg.cmd), layout: None, file: None, ..tab };
         (self.cfg.log)(format!("panel {id}: reiniciar sesion={} continuar={resume}", pane_tab.session));
         // S47: el panel murió pero tmux lo conserva con su salida: `respawn-pane -k` relanza el proceso en el mismo panel
         // (la vista y su rejilla siguen; la banda se oculta). El hilo de fondo evita bloquear la UI con `wsl.exe`.
