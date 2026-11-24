@@ -1,0 +1,4 @@
+new: procesos=51 WS=853.3 MB PrivateWS=204.9 MB paneles(tmux)=10
+base: procesos=51 WS=853.2 MB PrivateWS=204.4 MB paneles(tmux)=10
+new: procesos=51 WS=853.0 MB PrivateWS=204.2 MB paneles(tmux)=10
+base: procesos=51 WS=853.1 MB PrivateWS=204.3 MB paneles(tmux)=10

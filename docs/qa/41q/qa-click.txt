@@ -1,0 +1,20 @@
+QA 41 - clic fisico (bench/qa41-click.ps1; estado aislado, socket qa41t; capturas c1..c5 en esta carpeta)
+foreground ok: True
+inicio: qa41proj-0 cmd=bash
+tras clic + cabecera: qa41proj-0 cmd=bash | qa41proj-1 cmd=bash
+tras clic + columna: qa41proj-0 cmd=bash | qa41proj-1 cmd=bash | qa41proj-2 cmd=bash
+(clic fila 0, clic fila 1)
+tras clic Claude: qa41proj-0 cmd=bash | qa41proj-1 cmd=bash | qa41proj-2 cmd=bash | qa41proj-3 cmd=claude
+log:
+panel 1 abierto: sesion=qa41proj-1 tipo=Bash paneles=2
+script: etiquetas bash 0 | bash 1*
+panel 2 abierto: sesion=qa41proj-2 tipo=Bash paneles=3
+script: etiquetas bash 0 | bash 1 | bash 2*
+script: etiquetas bash 0* | bash 1 | bash 2        (tras clic en fila 0)
+script: etiquetas bash 0 | bash 1* | bash 2        (tras clic en fila 1)
+panel 3 abierto: sesion=qa41proj-3 tipo=Claude paneles=4
+script: etiquetas bash 0 | bash 1 | bash 2 | claude 3*
+
+qa41-race (bench/qa41-race.ps1): 6 "plus" a 100 ms -> qa41race-1..6, todas distintas, paneles=7.
+qa41-reg (bench/qa41-reg.ps1): plus,plus,closepane -> "panel 2 cerrado ... kill-session =qa41reg-2: ok", sesiones 0 y 1 intactas y restauradas tras reiniciar (mismos PID).
+Ctrl+Shift+D/E -> bash, Ctrl+Shift+L -> claude 5, Ctrl+Shift+K -> "pestana cerrada sin terminar sesiones ... siguen vivas" (6 sesiones).

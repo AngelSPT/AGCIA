@@ -71,7 +71,7 @@ pub static DARK: Theme = Theme {
         checkbox: 14.0,
         title_bar: 32.0,
     },
-    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0, card_min: 320.0, card_max: 420.0, badge_min: 48.0, badge_max: 200.0, window_button: 46.0, window_glyph: 10.0 },
+    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0, card_min: 320.0, card_max: 420.0, badge_min: 48.0, badge_max: 200.0, window_button: 46.0, window_glyph: 10.0, term_list: 176.0 },
     borders: Borders { hairline: 1.0, marker: 2.0, glyph: 1.5 },
     elevation: Elevation {
         level1: Shadow { y: 8.0, blur: 24.0, color: Alpha { rgb: 0x000000, a: 0.45 } },

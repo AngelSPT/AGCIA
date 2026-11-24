@@ -1,0 +1,136 @@
+//! Lista de terminales de una pestaña y botones «+» / «Claude» (story 41, FR-28, S63). Es una VISTA sobre el `Layout`:
+//! una fila por panel en orden de `PaneId` (creación, estable al mover divisiones); no guarda nada propio. Con un solo
+//! panel no hay columna (sin perder columnas, NFR-1): los botones van en la cabecera del panel.
+use crate::panes::TabPanes;
+use crate::tabs::WorkspaceView;
+use crate::theme::{self as th, ActiveTheme};
+use agm_core::layout::{PaneId, PaneKind};
+use agm_core::panel::SessionState;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+
+/// Etiqueta de una fila: tipo + sufijo `n` de la sesión `<slug>-<n>` (`bash 1`, `claude 2`); coincide con `tmux ls`.
+/// Sin sufijo reconocible se muestra el nombre de la sesión tal cual.
+pub fn label(kind: PaneKind, session: &str) -> String {
+    let name = if kind == PaneKind::Bash { "bash" } else { "claude" };
+    match agm_core::model::parse_session(session) {
+        Some((_, n)) => format!("{name} {n}"),
+        None => format!("{name} {session}"),
+    }
+}
+
+/// Una fila de la lista.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub id: PaneId,
+    pub kind: PaneKind,
+    pub label: String,
+    pub active: bool,
+}
+
+/// Filas de la pestaña: una por panel del `Layout`, ordenadas por `PaneId`.
+pub fn rows(tp: &TabPanes) -> Vec<Row> {
+    let mut ids = tp.layout.panes();
+    ids.sort_unstable();
+    let focus = tp.layout.focus();
+    ids.into_iter().filter_map(|id| tp.panes.get(&id).map(|p| Row { id, kind: p.kind, label: label(p.kind, &p.session), active: id == focus })).collect()
+}
+
+/// Botón con aspecto de botón (QA 40 D3: descubrible, no texto mudo): fondo `bg.raised`, borde `border.strong`.
+pub fn action_button(id: impl Into<ElementId>, text: &'static str, cx: &Context<WorkspaceView>) -> Stateful<Div> {
+    let t = cx.theme();
+    th::text(div(), t.text.xs)
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(t.space.s2))
+        .rounded(px(t.radii.sm))
+        .border(px(t.borders.hairline))
+        .border_color(th::color(t.border.strong))
+        .bg(th::color(t.bg.raised))
+        .text_color(th::color(t.fg.primary))
+        .cursor_pointer()
+        .hover(|s| s.bg(th::color(t.bg.overlay)))
+        .child(text)
+}
+
+/// «+» y «Claude» (acciones de la pestaña; no dependen del panel). `scope` distingue los ids de cada sitio.
+pub fn actions(scope: usize, cx: &mut Context<WorkspaceView>) -> Div {
+    let t = cx.theme();
+    div()
+        .flex()
+        .flex_row()
+        .flex_none()
+        .items_center()
+        .gap(px(t.space.s1))
+        .child(action_button(("terminal-mas", scope), "+", cx).on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.add_terminal(w, cx))))
+        .child(action_button(("claude-aqui", scope), agm_core::empty::CLAUDE_HERE, cx).on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx))))
+}
+
+/// Columna fija a la derecha (con ≥ 2 terminales). `agg`: estado agregado de la pestaña para el glifo de las filas
+/// `claude` (el listado de agentes no dice qué panel es cuál: nunca se casa por `pid` en reposo).
+pub fn column(tp: &TabPanes, agg: Option<SessionState>, cx: &mut Context<WorkspaceView>) -> AnyElement {
+    let t = cx.theme();
+    let list = rows(tp).into_iter().map(|r| {
+        let id = r.id;
+        let (glyph, gcolor) = match (r.kind, agg) {
+            (PaneKind::Claude, Some(st)) => (st.glyph(), crate::panel_view::state_colors(t, st).0),
+            (PaneKind::Claude, None) => ("–", t.fg.muted),
+            (PaneKind::Bash, _) => ("›", t.fg.muted),
+        };
+        th::text(div(), t.text.sm)
+            .id(("term-fila", id as usize))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s2))
+            .h(px(t.heights.tree_row))
+            .px(px(t.space.s3))
+            .border_l(px(t.borders.marker))
+            .border_color(th::color(if r.active { t.accent.base } else { t.bg.surface }))
+            .when(r.active, |d| d.bg(th::color(t.bg.raised)))
+            .text_color(th::color(if r.active { t.fg.primary } else { t.fg.secondary }))
+            .cursor_pointer()
+            .hover(|s| s.bg(th::color(t.bg.raised)))
+            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.focus_pane(id, cx)))
+            .child(div().flex_none().text_color(th::color(gcolor)).child(glyph))
+            .child(div().flex_1().min_w_0().overflow_hidden().child(r.label))
+    });
+    let list: Vec<_> = list.collect();
+    div()
+        .id("term-lista")
+        .flex_none()
+        .w(px(t.widths.term_list))
+        .h_full()
+        .flex()
+        .flex_col()
+        .bg(th::color(t.bg.surface))
+        .border_l(px(t.borders.hairline))
+        .border_color(th::color(t.border.subtle))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .h(px(t.heights.pane_header))
+                .px(px(t.space.s2))
+                .border_b(px(t.borders.hairline))
+                .border_color(th::color(t.border.subtle))
+                .child(actions(0, cx)),
+        )
+        .child(div().flex_1().min_h_0().overflow_hidden().children(list))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{label, PaneKind};
+
+    #[test]
+    fn etiqueta_tipo_mas_sufijo_de_la_sesion() {
+        assert_eq!(label(PaneKind::Bash, "proyecto-1"), "bash 1");
+        assert_eq!(label(PaneKind::Claude, "mi-proyecto-12"), "claude 12");
+        assert_eq!(label(PaneKind::Bash, "rara"), "bash rara");
+    }
+}

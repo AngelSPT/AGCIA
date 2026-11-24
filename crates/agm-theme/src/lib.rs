@@ -188,6 +188,8 @@ pub struct Widths {
     pub window_button: f32,
     /// Lado de la caja de los glifos de esos botones (S54).
     pub window_glyph: f32,
+    /// Ancho de la columna de lista de terminales (story 41, FR-28, S63): aparece con 2 o más terminales en la pestaña.
+    pub term_list: f32,
 }
 
 #[derive(Debug, Clone, Copy)]

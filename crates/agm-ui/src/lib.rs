@@ -9,6 +9,7 @@ pub mod motion;
 mod palette;
 mod panel_view;
 mod panes;
+mod term_list;
 mod tabs;
 mod toast;
 mod term_view;
