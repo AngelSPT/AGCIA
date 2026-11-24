@@ -33,7 +33,8 @@ tokens! {
         StatusErrorFg, StatusErrorTint, StatusInfoFg, StatusInfoTint, StatusWorkingFg, StatusWorkingTint, StatusWaitingFg, StatusWaitingTint, TerminalFg, TerminalBg, TerminalCursor, TerminalSelection
     ],
     after_ansi: [
-        SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant, SyntaxPunct, Scrollbar
+        SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant, SyntaxPunct, Scrollbar,
+        ControlBg, ControlBgHover, ControlBgPressed, ControlBgDisabled, ControlFg, ControlFgDisabled, ControlBorder
     ]
 }
 
@@ -56,15 +57,17 @@ impl Token {
                 "ANSI 0 «negro» (#3A3A3A): fondo de selección de programas, no texto; 1,66:1 documentado (§8.1)",
             ),
             BgBase | BgSurface | BgRaised | BgOverlay | Selection | TerminalBg | TerminalSelection | StatusOkTint
-            | StatusWarnTint | StatusErrorTint | StatusInfoTint | StatusWorkingTint | StatusWaitingTint => {
+            | StatusWarnTint | StatusErrorTint | StatusInfoTint | StatusWorkingTint | StatusWaitingTint | ControlBg | ControlBgHover | ControlBgPressed => {
                 Role::Background
             }
             FgPrimary | FgSecondary | FgMuted | BorderStrong | AccentBase | AccentHover | AccentOnAccent | AccentText
             | Focus | StatusOkFg | StatusWarnFg | StatusErrorFg | StatusInfoFg | StatusWorkingFg | StatusWaitingFg
             | TerminalFg | TerminalCursor | Ansi(_) | SyntaxComment | SyntaxKeyword | SyntaxString | SyntaxNumber
-            | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct => Role::Foreground,
+            | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct | ControlFg | ControlBorder => Role::Foreground,
             BorderSubtle => Role::Decorative("guías de sangría y divisor de cabecera: decoración (1,19:1 s/base)"),
             BorderDefault => Role::Decorative("separadores de paneles y bordes de tarjeta: decoración (1,39:1 s/base)"),
+            ControlBgDisabled => Role::Decorative("control desactivado: WCAG 1.4.3/1.4.11 no exige contraste a componentes inactivos"),
+            ControlFgDisabled => Role::Decorative("glifo de control desactivado: exento (componente inactivo)"),
             Scrollbar => Role::Decorative("pulgar de scroll, visible solo al hover/scroll: decoración"),
         }
     }
@@ -117,6 +120,13 @@ impl Theme {
             SyntaxConstant => self.syntax.constant,
             SyntaxPunct => self.syntax.punct,
             Scrollbar => self.scrollbar,
+            ControlBg => self.control.bg,
+            ControlBgHover => self.control.bg_hover,
+            ControlBgPressed => self.control.bg_pressed,
+            ControlBgDisabled => self.control.bg_disabled,
+            ControlFg => self.control.fg,
+            ControlFgDisabled => self.control.fg_disabled,
+            ControlBorder => self.control.border,
         }
     }
 }

@@ -2083,16 +2083,7 @@ impl Render for WorkspaceView {
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
                     .child({
                         // «×»: visible en la activa y al pasar por la pestaña; `muted` -> `primary` al pasar por encima.
-                        let x = div()
-                            .id(("close", i))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px_(t.heights.icon_button))
-                            .rounded(px_(t.radii.sm))
-                            .text_color(c(t.fg.muted))
-                            .hover(|s| s.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
+                        let x = th::control_icon(("close", i), t)
                             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                 cx.stop_propagation();
                                 this.request_close(i, cx)
@@ -2115,17 +2106,8 @@ impl Render for WorkspaceView {
             .border_color(c(t.border.subtle))
             .child(tabs_bar)
             .child(
-                div()
-                    .id("nueva")
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                th::control_button("nueva", t)
                     .size(px_(t.heights.tab))
-                    .rounded_t(px_(t.radii.sm))
-                    .text_color(c(t.fg.muted))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
                     .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(false, w, cx)))
                     .child("+"),
             );

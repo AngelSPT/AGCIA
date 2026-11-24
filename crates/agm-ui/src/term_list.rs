@@ -39,20 +39,7 @@ pub fn rows(tp: &TabPanes) -> Vec<Row> {
 /// Botón con aspecto de botón (QA 40 D3: descubrible, no texto mudo): fondo `bg.raised`, borde `border.strong`.
 pub fn action_button(id: impl Into<ElementId>, text: &'static str, cx: &Context<WorkspaceView>) -> Stateful<Div> {
     let t = cx.theme();
-    th::text(div(), t.text.xs)
-        .id(id)
-        .flex_none()
-        .flex()
-        .items_center()
-        .px(px(t.space.s2))
-        .rounded(px(t.radii.sm))
-        .border(px(t.borders.hairline))
-        .border_color(th::color(t.border.strong))
-        .bg(th::color(t.bg.raised))
-        .text_color(th::color(t.fg.primary))
-        .cursor_pointer()
-        .hover(|s| s.bg(th::color(t.bg.overlay)))
-        .child(text)
+    th::text(th::control_button(id, t), t.text.xs).px(px(t.space.s2)).child(text)
 }
 
 /// «+» y «Claude» (acciones de la pestaña; no dependen del panel). `scope` distingue los ids de cada sitio.
@@ -98,17 +85,7 @@ pub fn column(tp: &TabPanes, agg: Option<SessionState>, cx: &mut Context<Workspa
             .child(div().flex_1().min_w_0().overflow_hidden().child(r.label))
             .child(
                 // «×» por terminal (story 42): `muted` -> `primary` al pasar por encima; no activa la fila (stop_propagation).
-                div()
-                    .id(("term-cerrar", id as usize))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(t.heights.icon_button))
-                    .rounded(px(t.radii.sm))
-                    .text_color(th::color(t.fg.muted))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(th::color(t.bg.overlay)).text_color(th::color(t.fg.primary)))
+                th::control_icon(("term-cerrar", id as usize), t)
                     .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                         cx.stop_propagation();
                         this.request_close_pane(id, cx)

@@ -11,6 +11,16 @@ pub static DARK: Theme = Theme {
     border: Border { subtle: 0x222222, default: 0x2E2E2E, strong: 0x6E6E6E },
     accent: Accent { base: 0xD9A07A, hover: 0xE6B895, on_accent: 0x111111, text: 0xD9A07A },
     focus: 0xD9A07A,
+    // FR-44 (S102): superficie un escalón MÁS CLARA que overlay (#262626) y trazo ≥ 3:1 sobre todas las superficies.
+    control: Control {
+        bg: 0x3A3A3A,
+        bg_hover: 0x474747,
+        bg_pressed: 0x2B2B2B,
+        bg_disabled: 0x1E1E1E,
+        fg: 0xF2F2F2,
+        fg_disabled: 0x6E6E6E,
+        border: 0x808080,
+    },
     selection: 0x2D2520,
     status: Status {
         ok: sc(0x8DB48E, 0x252A25),
@@ -67,9 +77,10 @@ pub static DARK: Theme = Theme {
         button: 28.0,
         viewer_header: 32.0,
         pane_header: 28.0,
-        icon_button: 20.0,
+        icon_button: 24.0,
         checkbox: 14.0,
         title_bar: 32.0,
+        hit_min: 24.0,
         menu_max: 420.0,
     },
     widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0, card_min: 320.0, card_max: 420.0, badge_min: 48.0, badge_max: 200.0, window_button: 46.0, window_glyph: 10.0, term_list: 176.0, menu: 380.0, menu_name: 0.4, ctx_menu: 232.0 },
