@@ -756,3 +756,62 @@ fn lote_de_existencia_con_rutas_hostiles_no_ejecuta_nada() {
     assert_eq!(r, [true, false, true, false]);
     drop(base);
 }
+
+/// Story 46: operaciones de archivo (`HelperPool::fs_op` -> helper por `wsl.exe --exec`, sin shell) con nombres hostiles
+/// contra `wsl.exe` real: copiar, renombrar, mover y borrar tal cual, sin ficheros centinela; `..` y enlaces hacia fuera
+/// del proyecto se rechazan sin modificar nada. El helper de la rama va en `AGM_HELPER_TEST_BIN` (ruta WSL).
+#[test]
+fn fs_op_con_rutas_hostiles_no_ejecuta_nada() {
+    use agm_core::helper_client::HelperClient;
+    use agm_core::tree::HelperPool;
+    use agm_proto::{FsConflict, FsOpKind, FsOpReq};
+    use std::sync::atomic::AtomicBool;
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+        let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con fsops; requiere WSLENV=AGM_HELPER_TEST_BIN)";
+        if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
+            panic!("{why}");
+        }
+        return eprintln!("\n*** {why} ***");
+    };
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-fsops"), sock: String::new() };
+    let sent = format!("{}/sentinelas", base.dir);
+    let root = format!("{}/proyecto", base.dir);
+    let fuera = format!("{}/fuera", base.dir);
+    let xdg = format!("{}/xdg", base.dir);
+    assert!(run(&["mkdir", "-p", &sent, &xdg, &format!("{root}/d"), &fuera]).0);
+    assert!(run(&["sh", "-c", &format!("printf s > '{fuera}/secreto' && ln -s '{fuera}' '{root}/salida'")]).0);
+    let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
+    let pool = HelperPool::with_spawner(Box::new(move |d| {
+        let args = ["-d", d, "--exec", "env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"];
+        HelperClient::spawn_with("wsl.exe", &args, "hostile")
+    }));
+    let go = |op: FsOpKind, src: &[&str], dst: &str, c: FsConflict| {
+        let req = FsOpReq { op, src: src.iter().map(|s| s.to_string()).collect(), dst: dst.into(), conflict: c, root: root.clone(), allow_src: vec![] };
+        pool.fs_op(DISTRO, &req, &AtomicBool::new(false), |_| {})
+    };
+    let mut nombres = names(&sent);
+    nombres.extend(["salto\nlinea".into(), "ñandú\ttab y 日本".into(), "$(touch pwn)".into(), "-n".into(), "glob*".into()]);
+    for n in nombres {
+        let leaf = n.replace('/', "_");
+        let f = format!("{root}/{leaf}");
+        assert!(run(&["sh", "-c", "printf x > \"$1\"", "sh", &f]).0, "crear {f:?}");
+        let r = go(FsOpKind::Copy, &[&f], &format!("{root}/d"), FsConflict::Fail);
+        assert!(r.error.is_none(), "copiar {f:?}: {:?}", r.error);
+        let r = go(FsOpKind::Rename, &[&format!("{root}/d/{leaf}")], &format!("r {leaf}"), FsConflict::Fail);
+        assert!(r.error.is_none(), "renombrar {f:?}: {:?}", r.error);
+        let r = go(FsOpKind::Move, &[&f], &format!("{root}/d"), FsConflict::Fail);
+        assert!(r.error.is_none(), "mover {f:?}: {:?}", r.error);
+        let r = go(FsOpKind::Delete, &[&format!("{root}/d/r {leaf}"), &format!("{root}/d/{leaf}")], "", FsConflict::Fail);
+        assert!(r.error.is_none(), "borrar {f:?}: {:?}", r.error);
+    }
+    assert_eq!(run(&["ls", "-A", &format!("{root}/d")]).1.trim(), "", "restos en d");
+    // fuera del proyecto: rechazos sin modificar nada
+    let secreto = format!("{root}/salida/secreto");
+    assert_eq!(go(FsOpKind::Delete, &[&secreto], "", FsConflict::Fail).error.unwrap().code, "outside");
+    assert_eq!(go(FsOpKind::Touch, &[], &format!("{root}/salida/x"), FsConflict::Fail).error.unwrap().code, "outside");
+    assert_eq!(go(FsOpKind::Delete, &[&format!("{root}/d/../../fuera/secreto")], "", FsConflict::Fail).error.unwrap().code, "invalid");
+    assert_eq!(run(&["cat", "--", &format!("{fuera}/secreto")]).1, "s");
+    assert_eq!(run(&["ls", "-A", &fuera]).1.trim(), "secreto");
+    assert_eq!(run(&["ls", "-A", &sent]).1.trim(), "", "se crearon ficheros centinela");
+}

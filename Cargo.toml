@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/agm-git", "crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app", "crates/agm-theme"]
+members = ["crates/agm-git", "crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app", "crates/agm-theme", "crates/agm-fsops"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,7 @@ agm-ui = { path = "crates/agm-ui" }
 agm-tree = { path = "crates/agm-tree" }
 agm-git = { path = "crates/agm-git" }
 agm-theme = { path = "crates/agm-theme" }
+agm-fsops = { path = "crates/agm-fsops" }
 
 [profile.release]
 opt-level = 3
