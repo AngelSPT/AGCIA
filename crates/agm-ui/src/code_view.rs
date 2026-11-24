@@ -167,16 +167,33 @@ pub struct CodeView {
     render_t0: Rc<Cell<Option<Instant>>>,
     /// El usuario ya confirmó normalizar los finales de línea mezclados (vale hasta guardar).
     confirm_eol: bool,
+    /// FR-38: al terminar de leer, el visor pasa solo a edición (se apaga si el usuario elige «Solo lectura» o si no es editable).
+    auto_edit: bool,
+    /// S87: apertura hecha a propósito por el usuario (clic/Intro/paleta). Al restaurar el layout es `false`: nada roba el foco.
+    focus_on_open: bool,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
 
 impl CodeView {
+    /// FR-38: abre en edición en cuanto el visor terminó de leer; si no es editable queda en solo lectura con su motivo.
+    fn auto_edit_on_ready(&mut self, cx: &mut Context<Self>) {
+        if !self.auto_edit || self.edit.is_some() || self.binary {
+            return; // binario: el cuerpo ya explica el motivo
+        }
+        if self.truncated {
+            self.auto_edit = false;
+            self.set_notice(format!("solo lectura: el archivo supera {} MiB", viewer::MAX_BYTES / (1024 * 1024)), false, cx);
+            return;
+        }
+        self.begin_edit(cx);
+    }
+
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
     }
 
-    pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, gate: InputGate, cx: &mut Context<Self>) -> Self {
+    pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, gate: InputGate, focus_on_open: bool, cx: &mut Context<Self>) -> Self {
         let root_path = root.path().to_string();
         let cancel = Arc::new(AtomicBool::new(false));
         Self::start_worker(&path, &root, &pool, &cancel, cx);
@@ -218,6 +235,8 @@ impl CodeView {
             frame_ms: Rc::new(RefCell::new(Vec::new())),
             render_t0: Rc::new(Cell::new(None)),
             confirm_eol: false,
+            auto_edit: true,
+            focus_on_open,
         }
     }
 
@@ -272,6 +291,7 @@ impl CodeView {
                     self.total = total;
                     self.binary = binary;
                     self.status = Status::Ready;
+                    self.auto_edit_on_ready(cx);
                 }
                 CodeMsg::Chunk(c) => self.spans.extend(c),
                 CodeMsg::Done { ms } => (self.log)(format!("visor: resaltado completo en {ms:.0} ms ({} lineas)", self.lines.len())),
@@ -443,7 +463,7 @@ impl Render for CodeView {
                             .items_center()
                             .pl(px(t.space.s3))
                             .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child((i + 1).to_string()))
-                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(div().relative().left(px(-hscroll)).child(StyledText::new(text).with_highlights(hl))))
+                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().cursor_text().child(div().relative().left(px(-hscroll)).child(StyledText::new(text).with_highlights(hl))))
                     })
                     .collect()
             }),
@@ -542,10 +562,9 @@ impl Render for CodeView {
                             .flex_row()
                             .items_center()
                             .gap(px(t.space.s3))
-                            .min_w_0()
+                            .flex_none() // O2 (QA 51): los metadatos no ceden; la carpeta (flex_1) es la que se recorta
                             .ml(px(t.space.s3))
-                            .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(info))
-                            .when(editing, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("modo edición")))
+                            .child(div().flex_none().whitespace_nowrap().child(info))
                             .when(dirty, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.accent.text)).child("● modificado")))
                             .when(self.busy == Busy::Saving, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
                             .when(can_edit, |d| {

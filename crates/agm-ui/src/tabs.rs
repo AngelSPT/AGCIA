@@ -752,13 +752,13 @@ impl WorkspaceView {
     }
 
     /// Crea el visor de `full` para la pestaña activa (sin tocar `Tab::file`).
-    fn make_viewer(&mut self, full: String, cx: &mut Context<Self>) {
+    fn make_viewer(&mut self, full: String, focus_on_open: bool, cx: &mut Context<Self>) {
         let Some(tc) = &self.cfg.tree else { return };
         let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
         let Some(root) = (tc.root_for)(tab) else { return };
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let gate = self.gate.clone();
-        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, cx));
+        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, cx));
         cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
             CodeEvent::ReturnFocus => {
@@ -838,7 +838,7 @@ impl WorkspaceView {
             return;
         }
         self.ws.tabs[a].file = Some(full.clone());
-        self.make_viewer(full, cx);
+        self.make_viewer(full, true, cx);
         self.save_now();
         cx.notify();
     }
@@ -859,7 +859,7 @@ impl WorkspaceView {
         let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
         let Some(f) = tab.file.clone().filter(|f| !f.is_empty()) else { return };
         if !self.viewers.contains_key(&tab.session) {
-            self.make_viewer(f, cx);
+            self.make_viewer(f, false, cx);
         }
     }
 
