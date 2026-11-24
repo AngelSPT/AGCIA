@@ -1,0 +1,262 @@
+//! Modelo puro del menú «Archivo» y de los comandos de la paleta (story 44, FR-29/30/27, architecture §9.3).
+//! Sin UI ni disco: filas del desplegable a partir de [`FolderBook`], navegación con teclado y filtro de comandos.
+use crate::folders::FolderBook;
+use crate::viewer::fold_key;
+
+/// Filas visibles de la paleta (UX §5): los comandos también caben en ellas.
+pub const MAX_COMMANDS: usize = 8;
+
+pub const OPEN_FOLDER: &str = "Abrir carpeta…";
+pub const FAVORITES: &str = "Favoritas";
+pub const RECENTS: &str = "Recientes";
+pub const CLEAR_RECENTS: &str = "Borrar recientes";
+pub const NO_FAVORITES: &str = "Sin favoritas";
+pub const NO_RECENTS: &str = "Sin recientes";
+pub const MISSING: &str = "no existe";
+pub const NEW_TERMINAL: &str = "Nuevo terminal";
+pub const PIN_FOLDER: &str = "Fijar carpeta como favorita";
+pub const UNPIN_FOLDER: &str = "Quitar carpeta como favorita";
+
+/// Una fila del desplegable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row {
+    Open,
+    ClaudeHere,
+    Header(&'static str),
+    /// Texto de sección vacía (no seleccionable).
+    Empty(&'static str),
+    Favorite(String),
+    /// `fav` = también está fijada (se pinta ★ en vez de ☆).
+    Recent { path: String, fav: bool },
+    ClearRecents,
+}
+
+impl Row {
+    /// ¿Se puede llegar con las flechas y activar con Enter?
+    pub fn selectable(&self) -> bool {
+        !matches!(self, Row::Header(_) | Row::Empty(_))
+    }
+    /// Carpeta de la fila (favorita o reciente).
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            Row::Favorite(p) | Row::Recent { path: p, .. } => Some(p),
+            _ => None,
+        }
+    }
+}
+
+/// Filas del menú: «Abrir carpeta…», «Abrir Claude aquí» (solo con un proyecto activo), Favoritas y Recientes con
+/// «Borrar recientes» al final de esta última. `lists = false` (sesión efímera, sin almacén): solo las acciones.
+pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
+    let mut v = vec![Row::Open];
+    if claude_here {
+        v.push(Row::ClaudeHere);
+    }
+    if !lists {
+        return v;
+    }
+    v.push(Row::Header(FAVORITES));
+    if book.favorites.is_empty() {
+        v.push(Row::Empty(NO_FAVORITES));
+    }
+    v.extend(book.favorites.iter().map(|f| Row::Favorite(f.path.clone())));
+    v.push(Row::Header(RECENTS));
+    if book.recents.is_empty() {
+        v.push(Row::Empty(NO_RECENTS));
+    }
+    v.extend(book.recents.iter().map(|r| Row::Recent { path: r.path.clone(), fav: book.is_favorite(&r.path) }));
+    if !book.recents.is_empty() {
+        v.push(Row::ClearRecents);
+    }
+    v
+}
+
+/// Todas las carpetas que muestra el menú (favoritas y recientes), sin repetir la grafía: para el lote de existencia.
+pub fn paths(rows: &[Row]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for p in rows.iter().filter_map(Row::path) {
+        if !out.iter().any(|o| o == p) {
+            out.push(p.to_string());
+        }
+    }
+    out
+}
+
+/// Primera fila seleccionable (la del foco inicial: «Abrir carpeta…»).
+pub fn first(rows: &[Row]) -> usize {
+    rows.iter().position(Row::selectable).unwrap_or(0)
+}
+
+/// Fila seleccionable siguiente (`delta` = 1) o anterior (`-1`); se detiene en los extremos (como la paleta).
+pub fn step(rows: &[Row], sel: usize, delta: i32) -> usize {
+    let mut i = sel as i64;
+    loop {
+        i += i64::from(delta);
+        if i < 0 || i >= rows.len() as i64 {
+            return sel;
+        }
+        if rows[i as usize].selectable() {
+            return i as usize;
+        }
+    }
+}
+
+/// Nombre a mostrar de una carpeta: su último componente (con tildes y espacios); la raíz o el vacío, la ruta entera.
+pub fn display_name(path: &str) -> String {
+    let t = path.trim_end_matches(['/', '\\']);
+    let name = t.rsplit(['/', '\\']).next().unwrap_or("");
+    if name.is_empty() || name.ends_with(':') {
+        path.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// Comando de la paleta (fuente `Commands`, prefijo `>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cmd {
+    ClaudeHere,
+    NewTerminal,
+    ToggleFavorite,
+    ClearRecents,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CmdItem {
+    pub cmd: Cmd,
+    pub label: String,
+}
+
+/// Comandos disponibles: los de proyecto solo con una pestaña activa; «Fijar/Quitar» según su estado actual
+/// (`pinned` = la carpeta activa ya es favorita); «Borrar recientes» solo si hay.
+pub fn commands(has_project: bool, pinned: bool, has_recents: bool) -> Vec<CmdItem> {
+    let mut v = vec![];
+    if has_project {
+        v.push(CmdItem { cmd: Cmd::ClaudeHere, label: crate::empty::CLAUDE_HERE.to_string() });
+        v.push(CmdItem { cmd: Cmd::NewTerminal, label: NEW_TERMINAL.to_string() });
+        v.push(CmdItem { cmd: Cmd::ToggleFavorite, label: if pinned { UNPIN_FOLDER } else { PIN_FOLDER }.to_string() });
+    }
+    if has_recents {
+        v.push(CmdItem { cmd: Cmd::ClearRecents, label: CLEAR_RECENTS.to_string() });
+    }
+    v
+}
+
+/// ¿La consulta de la paleta pide comandos (empieza por `>`)?
+pub fn is_command_query(q: &str) -> bool {
+    q.starts_with('>')
+}
+
+/// Índices (≤ [`MAX_COMMANDS`]) de los comandos cuya etiqueta contiene las letras de la consulta (sin el `>`) en orden,
+/// sin distinguir mayúsculas ni acentos. Consulta vacía = todos. Filtro lineal (son 4).
+pub fn filter(items: &[CmdItem], query: &str) -> Vec<usize> {
+    let q = fold_key(query.trim_start_matches('>'), true);
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| {
+            let l = fold_key(&it.label, true);
+            let mut it = l.iter();
+            q.iter().all(|c| it.any(|x| x == c))
+        })
+        .map(|(i, _)| i)
+        .take(MAX_COMMANDS)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn book() -> FolderBook {
+        let mut b = FolderBook::default();
+        b.touch("/home/u/a", 1);
+        b.touch("/home/u/b", 2);
+        b.pin("/home/u/a");
+        b.pin("/home/u/fija");
+        b
+    }
+
+    #[test]
+    fn filas_del_menu_en_orden_y_con_secciones() {
+        let r = rows(&book(), true, true);
+        assert_eq!(r[0], Row::Open);
+        assert_eq!(r[1], Row::ClaudeHere);
+        assert_eq!(r[2], Row::Header(FAVORITES));
+        assert_eq!(r[3], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[4], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[5], Row::Header(RECENTS));
+        // MRU: b primero; a es favorita
+        assert_eq!(r[6], Row::Recent { path: "/home/u/b".into(), fav: false });
+        assert_eq!(r[7], Row::Recent { path: "/home/u/a".into(), fav: true });
+        assert_eq!(r[8], Row::ClearRecents);
+        assert_eq!(r.len(), 9);
+        // sin proyecto activo no hay «Abrir Claude aquí»
+        assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
+    }
+
+    #[test]
+    fn sin_almacen_solo_hay_acciones() {
+        assert_eq!(rows(&book(), true, false), vec![Row::Open, Row::ClaudeHere]);
+    }
+
+    #[test]
+    fn secciones_vacias_y_sin_borrar_recientes() {
+        let r = rows(&FolderBook::default(), false, true);
+        assert_eq!(r, vec![Row::Open, Row::Header(FAVORITES), Row::Empty(NO_FAVORITES), Row::Header(RECENTS), Row::Empty(NO_RECENTS)]);
+        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 1);
+    }
+
+    #[test]
+    fn la_navegacion_salta_cabeceras_y_se_detiene_en_los_extremos() {
+        let r = rows(&book(), true, true);
+        assert_eq!(first(&r), 0);
+        assert_eq!(step(&r, 0, 1), 1);
+        assert_eq!(step(&r, 1, 1), 3, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 4, 1), 6, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 8, 1), 8, "no da la vuelta");
+        assert_eq!(step(&r, 3, -1), 1);
+        assert_eq!(step(&r, 0, -1), 0);
+        let v = rows(&FolderBook::default(), false, true);
+        assert_eq!(step(&v, 0, 1), 0, "solo hay una fila seleccionable");
+    }
+
+    #[test]
+    fn nombre_a_mostrar_es_el_ultimo_componente() {
+        assert_eq!(display_name("/home/u/mi proyecto"), "mi proyecto");
+        assert_eq!(display_name(r"C:\Users\angel\canción\"), "canción");
+        assert_eq!(display_name(r"\\wsl.localhost\Ubuntu\home\u\p"), "p");
+        assert_eq!(display_name("/"), "/");
+        assert_eq!(display_name(r"C:\"), r"C:\");
+    }
+
+    #[test]
+    fn rutas_del_lote_sin_repetidos() {
+        let mut b = book();
+        b.touch("/home/u/a", 5);
+        let p = paths(&rows(&b, false, true));
+        assert_eq!(p, vec!["/home/u/a".to_string(), "/home/u/fija".to_string(), "/home/u/b".to_string()]);
+    }
+
+    #[test]
+    fn comandos_segun_contexto_y_estado_de_la_favorita() {
+        let l = |v: Vec<CmdItem>| v.into_iter().map(|c| c.label).collect::<Vec<_>>();
+        assert_eq!(l(commands(true, false, true)), ["Abrir Claude aquí", "Nuevo terminal", "Fijar carpeta como favorita", "Borrar recientes"]);
+        assert_eq!(l(commands(true, true, false)), ["Abrir Claude aquí", "Nuevo terminal", "Quitar carpeta como favorita"]);
+        assert!(commands(false, false, false).is_empty());
+    }
+
+    #[test]
+    fn el_filtro_de_comandos_ignora_acentos_y_mayusculas_y_respeta_el_tope() {
+        let c = commands(true, false, true);
+        assert_eq!(filter(&c, ">").len(), 4, "consulta vacía = todos");
+        assert_eq!(filter(&c, ">claude"), vec![0]);
+        assert_eq!(filter(&c, ">ABRIR CLAUDE AQUI"), vec![0]);
+        assert_eq!(filter(&c, ">fav"), vec![2]);
+        assert_eq!(filter(&c, ">borr"), vec![3]);
+        assert!(filter(&c, ">zzz").is_empty());
+        assert!(is_command_query(">x") && !is_command_query("x>"));
+        let many: Vec<CmdItem> = (0..20).map(|i| CmdItem { cmd: Cmd::NewTerminal, label: format!("c{i}") }).collect();
+        assert_eq!(filter(&many, ">").len(), MAX_COMMANDS);
+    }
+}

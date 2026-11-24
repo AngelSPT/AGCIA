@@ -21,6 +21,7 @@ use crate::term_view::{TermConfig, TermView};
 use crate::theme::{self as th, ActiveTheme};
 use crate::tree_view::{TreeEvent, TreeView};
 use agm_core::claude::GitState;
+use agm_core::file_menu::{self, Cmd, Row};
 use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::monitor::Event;
 use agm_core::notify::{Notifier, WindowCtx};
@@ -31,7 +32,7 @@ use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::tree::{HelperPool, Root};
 use agm_core::sessions::{self, Killer, KillTracker, PaneProc};
 use agm_core::state::WindowState;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -85,6 +86,9 @@ pub struct WorkspaceConfig {
     pub panel: Option<PanelConfig>,
     /// Favoritas y recientes (story 43); `None` = no se alimentan (CLI efímeras, pruebas).
     pub folders: Option<Arc<agm_core::folders::FolderStore>>,
+    /// ¿Existe cada carpeta (rutas originales, mismo orden)? Corre en un hilo de fondo al abrir el menú «Archivo»
+    /// (story 44, AC3); la app lo implementa con `ExistCache` (Windows con `fs::metadata`, WSL en un lote).
+    pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
 }
 
 pub struct WorkspaceView {
@@ -154,6 +158,27 @@ pub struct WorkspaceView {
     notifier: Notifier,
     toasts: Option<ToastHost>,
     window_active: bool,
+    /// Desplegable «Archivo» abierto (story 44, FR-29/30, S70).
+    file_menu: Option<FileMenu>,
+}
+
+/// Aspecto de una fila de carpeta del desplegable.
+struct FolderRowState {
+    favorite_row: bool,
+    fav: bool,
+    missing: bool,
+    on: bool,
+}
+
+/// Desplegable «Archivo»: filas, selección de teclado y qué carpetas no existen (llega tras el lote en segundo plano).
+/// Soltarlo suelta su `ModalGuard`: el terminal vuelve a recibir texto.
+struct FileMenu {
+    rows: Vec<Row>,
+    sel: usize,
+    missing: HashSet<String>,
+    scroll: ScrollHandle,
+    prev_focus: Restore,
+    _guard: ModalGuard,
 }
 
 /// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
@@ -231,6 +256,10 @@ impl WorkspaceView {
             // Story 34: con cambios sin guardar en el editor, cerrar la ventana pide confirmación (no se cierra aún).
             let blocked = me.update(cx, |this, cx| {
                 this.save_now();
+                // Story 44 (QA 43 D2): el hilo de guardado de `folders.json` se vacía antes de cerrar (última apertura incluida).
+                if let Some(f) = &this.cfg.folders {
+                    f.flush();
+                }
                 this.guard_window(cx)
             });
             !blocked.unwrap_or(false)
@@ -263,7 +292,7 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active() }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -762,6 +791,11 @@ impl WorkspaceView {
         let log = self.cfg.log.clone();
         (log)(format!("paleta: abierta ({} rutas)", files.len()));
         let view = cx.new(|cx| PaletteView::new(files, log, cx));
+        // Story 44: fuente `Commands` (prefijo `>`) según el estado de la pestaña activa.
+        let pinned = self.cfg.folders.as_ref().is_some_and(|f| f.snapshot().is_favorite(&t.origin_or_cwd().to_string()));
+        let has_recents = self.cfg.folders.as_ref().is_some_and(|f| !f.snapshot().recents.is_empty());
+        let cmds = file_menu::commands(!self.panel_active, pinned, has_recents);
+        view.update(cx, |v, _| v.set_commands(cmds));
         let weak = view.downgrade();
         let sink: ModalSink = std::rc::Rc::new(move |t: ModalText<'_>, cx: &mut App| {
             let _ = weak.update(cx, |p, cx| match t {
@@ -770,16 +804,20 @@ impl WorkspaceView {
             });
         });
         let _guard = self.gate.block_with(sink);
-        let _sub = cx.subscribe(&view, |this, _v, ev: &PaletteEvent, cx| {
+        let _sub = cx.subscribe_in(&view, window, |this, _v, ev: &PaletteEvent, window, cx| {
             let session = this.palette.as_ref().map(|p| p.session.clone());
             (this.cfg.log)(match ev {
                 PaletteEvent::Close => "paleta: cerrada".to_string(),
                 PaletteEvent::Pick(r) => format!("paleta: elegida {r}"),
+                PaletteEvent::Command(c) => format!("paleta: comando {c:?}"),
             });
             this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
             this.restore = this.prev_focus;
             this.focus_pending = true;
             this.focus_now(this.prev_focus, cx); // O5 (QA 34): devuelve el foco a quien lo tenía antes de abrir la paleta
+            if let PaletteEvent::Command(c) = ev {
+                this.run_command(*c, window, cx);
+            }
             if let (PaletteEvent::Pick(rel), Some(s)) = (ev, session) {
                 if let Some(tree) = this.trees.get(&s).cloned() {
                     tree.update(cx, |t, cx| t.open_path(rel, cx));
@@ -927,17 +965,31 @@ impl WorkspaceView {
         Some(d)
     }
 
-    /// Selector nativo de carpeta (admite varias a la vez); cada una abre una pestaña.
-    fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Selector nativo de carpeta (admite varias a la vez); cada una abre una pestaña. `focus_existing` (menú «Archivo»,
+    /// FR-29) enfoca la pestaña de esa carpeta si ya está abierta en vez de duplicarla; `Ctrl+Shift+T` y «+» siguen
+    /// abriendo pestaña nueva (homónimas, story 08). Story 44 (S71): `IFileOpenDialog` ya no bloquea el hilo de GPUI;
+    /// el `gate` queda cerrado mientras espera y se pide el foco al volver (GPUI desenfoca tras el diálogo, deuda 34).
+    fn pick_folder(&mut self, focus_existing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let guard = self.gate.block();
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Abrir carpeta de proyecto".into()) });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await {
-                let _ = this.update_in(cx, |this, window, cx| {
+            let res = rx.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                drop(guard);
+                if let Ok(Ok(Some(paths))) = res {
                     for p in paths {
-                        this.open_folder(&p.to_string_lossy(), window, cx);
+                        let p = p.to_string_lossy();
+                        if focus_existing {
+                            this.open_or_focus(&p, window, cx);
+                        } else {
+                            this.open_folder(&p, window, cx);
+                        }
                     }
-                });
-            }
+                }
+                (this.cfg.log)("selector de carpeta: cerrado".to_string());
+                this.focus_pending = true;
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -1398,6 +1450,21 @@ impl WorkspaceView {
                 }
             }
             "claude" => self.open_claude_here(window, cx),
+            // Story 44: `menu` alterna «Archivo»; `menustate` vuelca al log filas/selección/inexistentes y el foco del terminal;
+            // `pin:<ruta>`/`unpin:<ruta>` fijan o quitan una favorita (sin pasar por el menú).
+            "menu" => self.toggle_file_menu(window, cx),
+            "menustate" => {
+                let foco = self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle().is_focused(window));
+                match &self.file_menu {
+                    Some(m) => (self.cfg.log)(format!("script: menu abierto sel={} inexistentes={} filas={:?} terminal_con_foco={foco:?} gate={}", m.sel, m.missing.len(), m.rows, self.gate.blocked())),
+                    None => (self.cfg.log)(format!("script: menu cerrado terminal_con_foco={foco:?} gate={}", self.gate.blocked())),
+                }
+            }
+            "pin" | "unpin" => {
+                if let Some(f) = &self.cfg.folders {
+                    if op == "pin" { f.pin(arg) } else { f.unpin(arg) };
+                }
+            }
             "closepane" => {
                 let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
                 if let Some(id) = id {
@@ -1527,6 +1594,12 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        // Story 44: con el desplegable «Archivo» abierto recibe todas las teclas (nada llega al terminal ni a los atajos).
+        if self.file_menu.is_some() {
+            self.file_menu_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Story 34: diálogo del editor abierto (conflicto, salir sin guardar...): recibe todas las teclas.
         if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
             if v.read(cx).has_dialog() {
@@ -1546,6 +1619,13 @@ impl WorkspaceView {
         }
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        // Story 44 (S81): Alt+F abre «Archivo» SOLO con el foco fuera del terminal; en el terminal sigue a readline
+        // (`forward-word`) y no se consume.
+        if ks.key == "f" && m.alt && !m.control && !m.shift && !m.platform && !self.terminal_focused(window, cx) {
+            self.toggle_file_menu(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Pestaña «Panel» activa: Arriba/Abajo/Intro navegan por las sesiones; con Ctrl solo se admiten abrir carpeta y cambiar
         // de pestaña (los atajos de panel/árbol/cierre actúan sobre un proyecto que no se está viendo).
         if self.panel_active {
@@ -1553,7 +1633,7 @@ impl WorkspaceView {
                 cx.stop_propagation();
                 return;
             }
-            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
+            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
             }
@@ -1582,7 +1662,12 @@ impl WorkspaceView {
         let a = self.ws.active;
         let handled = match (ks.key.as_str(), m.shift) {
             ("t", true) => {
-                self.pick_folder(window, cx);
+                self.pick_folder(false, window, cx);
+                true
+            }
+            // Story 44 (S81): menú «Archivo» desde cualquier foco (el terminal no usa Ctrl+Shift+O).
+            ("o", true) => {
+                self.toggle_file_menu(window, cx);
                 true
             }
             ("f", true) => {
@@ -1832,7 +1917,7 @@ impl Render for WorkspaceView {
                     .text_color(c(t.fg.muted))
                     .cursor_pointer()
                     .hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
-                    .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(w, cx)))
+                    .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(false, w, cx)))
                     .child("+"),
             );
         if let Some(n) = &self.notice {
@@ -1865,7 +1950,7 @@ impl Render for WorkspaceView {
             None if panel_body.is_some() => div().flex_1().min_h_0().w_full().child(panel_body.unwrap()),
             None => {
                 // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
-                let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(w, cx));
+                let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(true, w, cx));
                 let action: crate::empty_state::Action = std::rc::Rc::new(move |w, app| open(&(), w, app));
                 div().flex_1().w_full().child(crate::empty_state::render(&crate::empty_state::Empty::NoProjects, "sin-proyectos", Some(action), window, cx))
             }
@@ -1981,7 +2066,20 @@ impl Render for WorkspaceView {
         // Story 38 (S54): título del sistema = «AGCIA — {proyecto}» y barra propia (nombre = proyecto de la pestaña activa).
         let project = self.ws.tabs.get(active).filter(|_| !self.panel_active).map(title);
         crate::window_frame::sync_title(window, project.as_deref());
-        let titlebar = crate::window_frame::custom().then(|| crate::window_frame::titlebar(project.as_deref(), window, cx));
+        // Story 44: botón «Archivo» y su desplegable (anclado bajo el botón; con barra nativa, en la esquina de la ventana).
+        let menu_el = self.file_menu.as_ref().map(|m| self.render_file_menu(m, cx));
+        let (menu_in_bar, menu_floating) = if crate::window_frame::custom() { (menu_el, None) } else { (None, menu_el) };
+        let titlebar = crate::window_frame::custom().then(|| {
+            let me = cx.weak_entity();
+            let file = crate::window_frame::FileButton {
+                open: self.file_menu.is_some(),
+                on_toggle: Box::new(move |w, cx| {
+                    let _ = me.update(cx, |this, cx| this.toggle_file_menu(w, cx));
+                }),
+                menu: menu_in_bar,
+            };
+            crate::window_frame::titlebar(project.as_deref(), file, window, cx)
+        });
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
         div()
@@ -1993,7 +2091,10 @@ impl Render for WorkspaceView {
             .text_color(c(t.fg.primary))
             .bg(c(t.bg.base))
             .track_focus(&self.focus)
-            .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| this.dismiss_palette(cx)))
+            .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                this.dismiss_palette(cx);
+                this.close_file_menu(false, cx); // clic fuera: el clic decide el foco (los del propio menú no llegan aquí)
+            }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
                 if this.sep_drag.take().is_some() {
                     cx.notify();
@@ -2010,6 +2111,7 @@ impl Render for WorkspaceView {
             .child(body)
             .when_some(status, |d, s| d.child(s))
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| d.child(v))
+            .when_some(menu_floating, |d, m| d.child(div().absolute().top_0().left_0().child(deferred(m).with_priority(1))))
             .when_some(dialog, |d, v| d.child(v))
             .when_some(editor_dialog, |d, v| d.child(v))
     }
@@ -2179,6 +2281,416 @@ impl WorkspaceView {
 
 /// Tamaño y posición actuales de la ventana en píxeles físicos (GPUI da lógicos con la escala de la ventana);
 /// maximizada guarda los de restauración.
+
+// ---------------------------------------------------------------------------------------------------------------
+// Menú «Archivo» (story 44, FR-29/30, S70/S71/S81, architecture §9.3) y comandos de la paleta (FR-27)
+// ---------------------------------------------------------------------------------------------------------------
+impl WorkspaceView {
+    /// Qué tiene el foco ahora (para devolvérselo al cerrar un modal con Esc/Enter).
+    fn focus_kind(&self, window: &Window, cx: &App) -> Restore {
+        let Some(t) = self.ws.tabs.get(self.ws.active) else { return Restore::Terminal };
+        if self.trees.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+            Restore::Tree
+        } else if self.viewers.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+            Restore::Viewer
+        } else {
+            Restore::Terminal
+        }
+    }
+
+    fn menu_rows(&self) -> Vec<Row> {
+        let claude = !self.ws.tabs.is_empty() && !self.panel_active;
+        match &self.cfg.folders {
+            Some(f) => file_menu::rows(&f.snapshot(), claude, true),
+            None => file_menu::rows(&Default::default(), claude, false), // sesión efímera: sin listas
+        }
+    }
+
+    pub(crate) fn toggle_file_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.file_menu.is_some() {
+            self.close_file_menu(true, cx);
+        } else {
+            self.open_file_menu(window, cx);
+        }
+    }
+
+    fn open_file_menu(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        self.palette = None; // un solo modal a la vez
+        let prev_focus = self.focus_kind(window, cx);
+        let rows = self.menu_rows();
+        let paths = file_menu::paths(&rows);
+        let sel = file_menu::first(&rows);
+        (self.cfg.log)(format!("menu archivo: abierto filas={} carpetas={}", rows.len(), paths.len()));
+        self.file_menu = Some(FileMenu { rows, sel, missing: HashSet::new(), scroll: ScrollHandle::new(), prev_focus, _guard: self.gate.block() });
+        // Existencia (AC3): en segundo plano (Windows `fs::metadata`; WSL en UN lote, caché 30 s); hasta que llega no se atenúa nada.
+        if !paths.is_empty() {
+            let exists = self.cfg.exists.clone();
+            cx.spawn(async move |this, cx| {
+                let p2 = paths.clone();
+                let ok = cx.background_executor().spawn(async move { exists(&p2) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(m) = &mut this.file_menu {
+                        m.missing = paths.into_iter().zip(ok).filter(|(_, e)| !e).map(|(p, _)| p).collect();
+                        (this.cfg.log)(format!("menu archivo: inexistentes={}", m.missing.len()));
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// Cierra el desplegable. `restore`: devolver el foco a quien lo tenía (Esc, Enter, alternar); un clic fuera NO lo
+    /// hace, porque el clic ya eligió el destino del foco.
+    fn close_file_menu(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if let Some(m) = self.file_menu.take() {
+            (self.cfg.log)("menu archivo: cerrado".to_string());
+            if restore {
+                self.restore = m.prev_focus;
+                self.focus_pending = true;
+                self.focus_now(m.prev_focus, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Reconstruye las filas tras fijar/quitar/borrar, conservando la fila seleccionada si sigue existiendo.
+    fn refresh_file_menu(&mut self, cx: &mut Context<Self>) {
+        let rows = self.menu_rows();
+        let Some(m) = &mut self.file_menu else { return };
+        let old = m.rows.get(m.sel).cloned();
+        m.sel = rows.iter().position(|r| Some(r) == old.as_ref()).unwrap_or_else(|| {
+            let s = m.sel.min(rows.len().saturating_sub(1));
+            if rows.get(s).is_some_and(Row::selectable) {
+                s
+            } else {
+                let up = file_menu::step(&rows, s, -1);
+                if up != s {
+                    up
+                } else {
+                    file_menu::step(&rows, s, 1)
+                }
+            }
+        });
+        m.rows = rows;
+        cx.notify();
+    }
+
+    fn file_menu_hover(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(m) = &mut self.file_menu {
+            if m.sel != i && m.rows.get(i).is_some_and(Row::selectable) {
+                m.sel = i;
+                cx.notify();
+            }
+        }
+    }
+
+    /// ★/☆ (clic o Espacio): fija o quita la favorita.
+    fn file_menu_toggle_pin(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(f) = &self.cfg.folders {
+            if f.snapshot().is_favorite(path) {
+                f.unpin(path);
+            } else {
+                f.pin(path);
+            }
+        }
+        self.refresh_file_menu(cx);
+    }
+
+    /// «×» (clic o Supr): quita una reciente; sobre una favorita, la desfija.
+    fn file_menu_remove(&mut self, path: &str, favorite_row: bool, cx: &mut Context<Self>) {
+        if let Some(f) = &self.cfg.folders {
+            if favorite_row {
+                f.unpin(path);
+            } else {
+                f.remove_recent(path);
+            }
+        }
+        self.refresh_file_menu(cx);
+    }
+
+    fn file_menu_activate(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.file_menu.as_ref().and_then(|m| m.rows.get(i)).cloned() else { return };
+        match row {
+            Row::Open => {
+                self.close_file_menu(false, cx);
+                self.pick_folder(true, window, cx);
+            }
+            Row::ClaudeHere => {
+                self.close_file_menu(true, cx);
+                self.open_claude_here(window, cx);
+            }
+            Row::Favorite(p) | Row::Recent { path: p, .. } => {
+                self.close_file_menu(false, cx);
+                self.open_or_focus(&p, window, cx);
+                self.focus_pending = true;
+            }
+            Row::ClearRecents => {
+                if let Some(f) = &self.cfg.folders {
+                    f.clear_recents();
+                }
+                self.refresh_file_menu(cx);
+            }
+            Row::Header(_) | Row::Empty(_) => {}
+        }
+    }
+
+    fn file_menu_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        let key = ks.key.as_str();
+        // Los atajos de apertura también lo cierran (alternan).
+        if (key == "o" && m.control && m.shift && !m.alt) || (key == "f" && m.alt && !m.control && !m.shift) {
+            self.close_file_menu(true, cx);
+            return;
+        }
+        let Some(menu) = &mut self.file_menu else { return };
+        let (n, sel) = (menu.rows.len(), menu.sel);
+        let go = |menu: &mut FileMenu, to: usize| {
+            menu.sel = to;
+            menu.scroll.scroll_to_item(to);
+        };
+        match key {
+            "escape" => self.close_file_menu(true, cx),
+            "down" => go(menu, file_menu::step(&menu.rows, sel, 1)),
+            "up" => go(menu, file_menu::step(&menu.rows, sel, -1)),
+            "home" => go(menu, file_menu::first(&menu.rows)),
+            "end" => {
+                let last = n.saturating_sub(1);
+                let to = if menu.rows.get(last).is_some_and(Row::selectable) { last } else { file_menu::step(&menu.rows, last, -1) };
+                go(menu, to)
+            }
+            "enter" => self.file_menu_activate(sel, window, cx),
+            "delete" | "space" => {
+                let row = menu.rows.get(sel).cloned();
+                match (key, row) {
+                    ("delete", Some(Row::Favorite(p))) => self.file_menu_remove(&p, true, cx),
+                    ("delete", Some(Row::Recent { path, .. })) => self.file_menu_remove(&path, false, cx),
+                    ("space", Some(Row::Favorite(p) | Row::Recent { path: p, .. })) => self.file_menu_toggle_pin(&p, cx),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Acción de la paleta con prefijo `>` (FR-27/29/30).
+    fn run_command(&mut self, c: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        match c {
+            Cmd::ClaudeHere => self.open_claude_here(window, cx),
+            Cmd::NewTerminal => self.add_terminal(window, cx),
+            Cmd::ToggleFavorite => {
+                if let (Some(f), Some(t)) = (&self.cfg.folders, self.ws.tabs.get(self.ws.active)) {
+                    let p = t.origin_or_cwd().to_string();
+                    if f.snapshot().is_favorite(&p) {
+                        f.unpin(&p);
+                    } else {
+                        f.pin(&p);
+                    }
+                }
+            }
+            Cmd::ClearRecents => {
+                if let Some(f) = &self.cfg.folders {
+                    f.clear_recents();
+                }
+            }
+        }
+    }
+
+    /// Una fila de acción simple («Abrir carpeta…», «Abrir Claude aquí», «Borrar recientes») con su atajo a la derecha.
+    fn menu_action_row(&self, i: usize, label: &'static str, hint: Option<&'static str>, on: bool, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        th::text(div(), t.text.base)
+            .id(("archivo-fila", i))
+            .h(px(t.heights.palette_row))
+            .flex_none()
+            .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+            .pr(px(t.space.s3))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .cursor_pointer()
+            .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+            .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+            .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
+                if *h {
+                    this.file_menu_hover(i, cx)
+                }
+            }))
+            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)))
+            .child(div().flex_1().child(label))
+            .when_some(hint, |d, h| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(h)))
+            .into_any_element()
+    }
+
+    /// Fila de carpeta (favorita o reciente): nombre, ruta atenuada, aviso si no existe, ★/☆ y (recientes) «×».
+    fn menu_folder_row(&self, i: usize, path: &str, st: FolderRowState, cx: &mut Context<Self>) -> AnyElement {
+        let FolderRowState { favorite_row, fav, missing, on } = st;
+        let t = cx.theme();
+        let c = th::color;
+        let name = file_menu::display_name(path);
+        let (p_star, p_x) = (path.to_string(), path.to_string());
+        let glyph = |id: &'static str, g: &'static str, color: u32, label: &'static str| {
+            th::text(div(), t.text.md)
+                .id((id, i))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(t.heights.icon_button))
+                .rounded(px(t.radii.sm))
+                .cursor_pointer()
+                .text_color(c(color))
+                .hover(move |s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+                .role(Role::Button)
+                .aria_label(label)
+                .child(g)
+        };
+        th::text(div(), t.text.base)
+            .id(("archivo-fila", i))
+            .h(px(t.heights.palette_row))
+            .flex_none()
+            .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+            .pr(px(t.space.s2))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .cursor_pointer()
+            .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+            .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
+                if *h {
+                    this.file_menu_hover(i, cx)
+                }
+            }))
+            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)))
+            // Inexistente: nombre en `fg.muted` y tachado (los pares de contraste ya cubren `fg.muted` sobre overlay/selection).
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(relative(t.widths.menu_name))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(c(if missing {
+                        t.fg.muted
+                    } else if on {
+                        t.fg.primary
+                    } else {
+                        t.fg.secondary
+                    }))
+                    .when(missing, |d| d.line_through())
+                    .child(name),
+            )
+            .child(
+                th::text(div(), t.text.xs)
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(crate::fonts::terminal_family())
+                    .text_color(c(t.fg.muted))
+                    .child(if missing { format!("{path}  ·  {}", file_menu::MISSING) } else { path.to_string() }),
+            )
+            .child(
+                glyph(
+                    if favorite_row { "archivo-quitar-fav" } else { "archivo-fav" },
+                    if fav { "★" } else { "☆" },
+                    if fav { t.accent.text } else { t.fg.muted },
+                    if fav { "Quitar de favoritas" } else { "Fijar como favorita" },
+                )
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    cx.stop_propagation();
+                    this.file_menu_toggle_pin(&p_star, cx)
+                })),
+            )
+            .when(!favorite_row, |d| {
+                d.child(glyph("archivo-x", "×", t.fg.muted, "Quitar de recientes").on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    cx.stop_propagation();
+                    this.file_menu_remove(&p_x, false, cx)
+                })))
+            })
+            .into_any_element()
+    }
+
+    /// Desplegable «Archivo»: overlay propio de nivel 1 (`bg.overlay`, borde `default`, sombra `level1`), sin velo.
+    fn render_file_menu(&self, m: &FileMenu, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let rows: Vec<AnyElement> = m
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let on = i == m.sel;
+                match row {
+                    Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, Some("Ctrl+Shift+O"), on, cx),
+                    Row::ClaudeHere => self.menu_action_row(i, agm_core::empty::CLAUDE_HERE, Some("Ctrl+Shift+L"), on, cx),
+                    Row::ClearRecents => self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx),
+                    Row::Header(h) => th::text(div(), t.text.xs)
+                        .flex_none()
+                        .h(px(t.heights.palette_row))
+                        .px(px(t.space.s3))
+                        .flex()
+                        .items_center()
+                        .border_t(px(t.borders.hairline))
+                        .border_color(c(t.border.subtle))
+                        .text_color(c(t.fg.muted))
+                        .child(*h)
+                        .into_any_element(),
+                    Row::Empty(e) => th::text(div(), t.text.sm).flex_none().h(px(t.heights.palette_row)).px(px(t.space.s3)).flex().items_center().text_color(c(t.fg.muted)).child(*e).into_any_element(),
+                    Row::Favorite(p) => self.menu_folder_row(i, p, FolderRowState { favorite_row: true, fav: true, missing: m.missing.contains(p), on }, cx),
+                    Row::Recent { path, fav } => self.menu_folder_row(i, path, FolderRowState { favorite_row: false, fav: *fav, missing: m.missing.contains(path), on }, cx),
+                }
+            })
+            .collect();
+        div()
+            .id("archivo-menu")
+            .absolute()
+            .top_full()
+            .left_0()
+            .w(px(t.widths.menu))
+            .occlude()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(c(t.bg.overlay))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .rounded(px(t.radii.lg))
+            .shadow(vec![th::shadow(t.elevation.level1)])
+            .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+            .child(th::text(div(), t.text.base).id("archivo-lista").max_h(px(t.heights.menu_max)).overflow_y_scroll().track_scroll(&m.scroll).flex().flex_col().children(rows))
+            .child(
+                th::text(div(), t.text.xs)
+                    .h(px(t.heights.palette_row))
+                    .flex_none()
+                    .px(px(t.space.s3))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s3))
+                    .border_t(px(t.borders.hairline))
+                    .border_color(c(t.border.default))
+                    .text_color(c(t.fg.muted))
+                    .child("↑↓ moverse")
+                    .child("Enter abrir")
+                    .child("Espacio ★")
+                    .child("Supr quitar")
+                    .child("Esc cerrar"),
+            )
+            .into_any_element()
+    }
+}
+
 fn win_state(w: &Window) -> WindowState {
     let (b, maximized) = match w.window_bounds() {
         WindowBounds::Windowed(b) => (b, false),
