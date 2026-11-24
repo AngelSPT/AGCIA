@@ -1089,7 +1089,12 @@ impl PlatformWindow for WindowsWindow {
         if !crate::external_drag::queue(paths) {
             return false;
         }
-        unsafe { PostMessageW(Some(self.0.hwnd), WM_GPUI_START_EXTERNAL_DRAG, WPARAM(0), LPARAM(0)) }.is_ok()
+        let posted = unsafe { PostMessageW(Some(self.0.hwnd), WM_GPUI_START_EXTERNAL_DRAG, WPARAM(0), LPARAM(0)) }.is_ok();
+        if !posted {
+            // Sin mensaje no habra quien consuma PENDING: se libera para que el siguiente arrastre no quede bloqueado (QA 49 D1).
+            let _ = crate::external_drag::take();
+        }
+        posted
     }
 
     fn gpu_specs(&self) -> Option<GpuSpecs> {

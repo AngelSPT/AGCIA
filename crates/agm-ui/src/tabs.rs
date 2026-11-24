@@ -2497,9 +2497,6 @@ impl WorkspaceView {
     }
 }
 
-/// Tamaño y posición actuales de la ventana en píxeles físicos (GPUI da lógicos con la escala de la ventana);
-/// maximizada guarda los de restauración.
-
 // ---------------------------------------------------------------------------------------------------------------
 // Menú «Archivo» (story 44, FR-29/30, S70/S71/S81, architecture §9.3) y comandos de la paleta (FR-27)
 // ---------------------------------------------------------------------------------------------------------------
@@ -2852,7 +2849,7 @@ impl WorkspaceView {
             .map(|(i, row)| {
                 let on = i == m.sel;
                 match row {
-                    Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, Some("Ctrl+Shift+O"), on, cx),
+                    Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, None, on, cx),
                     Row::ClaudeHere => self.menu_action_row(i, agm_core::empty::CLAUDE_HERE, Some("Ctrl+Shift+L"), on, cx),
                     Row::ClearRecents => self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx),
                     Row::Header(h) => th::text(div(), t.text.xs)
@@ -2911,6 +2908,8 @@ impl WorkspaceView {
     }
 }
 
+/// Tamaño y posición actuales de la ventana en píxeles físicos (GPUI da lógicos con la escala de la ventana);
+/// maximizada guarda los de restauración.
 fn win_state(w: &Window) -> WindowState {
     let (b, maximized) = match w.window_bounds() {
         WindowBounds::Windowed(b) => (b, false),

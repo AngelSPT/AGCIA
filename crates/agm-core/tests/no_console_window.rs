@@ -1,7 +1,7 @@
 //! FR-32 / S65 (architecture §9.4): ningún código de producción crea un proceso con `Command::new` salvo el constructor
 //! único `agm_git::proc::command` (que añade `CREATE_NO_WINDOW` en Windows). Un `Command::new(` nuevo en `crates/*/src`
 //! rompe este test, salvo excepción por línea en `console-allow.txt` (formato: `ruta | texto de la línea | motivo`).
-//! Se ignora el código de tests unitarios (desde `#[cfg(test)]` hasta el final del archivo) y `tests/`, `examples/`.
+//! Se ignora el código de tests unitarios (`#[cfg(test)]` sin sangría: hasta el final; sangrado: solo su elemento) y `tests/`, `examples/`.
 use std::path::{Path, PathBuf};
 
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -15,18 +15,45 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Alias de `Command` (`use std::process::Command as C;`): `C::new(` no se vería con la búsqueda literal.
+fn is_command_alias(t: &str) -> bool {
+    t.starts_with("use ") && t.contains("Command as ")
+}
+
 /// Líneas de producción de `src` con `Command::new(` (o `process::Command::new(`) que no son comentarios.
+/// `#[cfg(test)]` sin sangría corta el resto del archivo (módulo de tests); con sangría (p. ej. un método suelto)
+/// solo se salta el elemento que acompaña, hasta cerrar sus llaves o su `;`.
 fn offenders(src: &str) -> Vec<String> {
     let mut v = Vec::new();
+    let mut skipping = false; // dentro de un elemento de test sangrado
+    let mut depth = 0i32;
+    let mut opened = false;
     for l in src.lines() {
         let t = l.trim();
+        if skipping {
+            if t.starts_with("#[") || t.starts_with("//") {
+                continue;
+            }
+            depth += t.matches('{').count() as i32 - t.matches('}').count() as i32;
+            opened |= t.contains('{');
+            if (opened && depth <= 0) || (!opened && t.ends_with(';')) {
+                skipping = false;
+            }
+            continue;
+        }
         if t.starts_with("#[cfg(test)]") {
+            if l.starts_with(char::is_whitespace) {
+                skipping = true;
+                depth = 0;
+                opened = false;
+                continue;
+            }
             break;
         }
         if t.starts_with("//") {
             continue;
         }
-        if t.contains("Command::new(") {
+        if t.contains("Command::new(") || t.contains("Command::new (") || is_command_alias(t) {
             v.push(t.to_string());
         }
     }
@@ -39,6 +66,13 @@ fn offenders_detecta_command_new() {
     assert_eq!(offenders("let c = std::process::Command::new(p);").len(), 1);
     assert!(offenders("// Command::new(\"x\")\nlet c = proc::command(\"x\");").is_empty());
     assert!(offenders("fn a() {}\n#[cfg(test)]\nmod t { fn b() { Command::new(\"x\"); } }").is_empty());
+    // QA 39 D2: un #[cfg(test)] sangrado sobre un método no corta el archivo; el código posterior sigue vigilado.
+    let src = "impl A {\n    #[cfg(test)]\n    pub fn t(&self) -> usize {\n        Command::new(\"t\");\n        1\n    }\n    fn p() {\n        Command::new(\"x\");\n    }\n}\n";
+    assert_eq!(offenders(src), vec!["Command::new(\"x\");".to_string()]);
+    assert!(offenders("    #[cfg(test)]\n    fn t();\n").is_empty());
+    // alias de la importación y espacio antes del paréntesis
+    assert_eq!(offenders("use std::process::Command as C;\nfn a() { C::new(\"x\"); }").len(), 1);
+    assert_eq!(offenders("let c = Command::new (\"x\");").len(), 1);
 }
 
 #[test]
