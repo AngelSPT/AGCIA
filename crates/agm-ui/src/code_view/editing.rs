@@ -39,6 +39,31 @@ impl CodeView {
         true
     }
 
+    /// Story 47: el archivo (o una carpeta que lo contiene) se renombró o movió desde el árbol: la ruta de guardado pasa
+    /// a la nueva sin tocar el documento ni sus cambios. Devuelve `true` si era el archivo de este visor.
+    pub fn retarget(&mut self, from: &str, to: &str, cx: &mut Context<Self>) -> bool {
+        let Some(new) = agm_core::treeops::retarget(&self.path, from, to) else { return false };
+        (self.log)(format!("editor: {} -> {new} (renombrado o movido desde el arbol)", self.path));
+        self.dir = header_dir(&new, self.root.path().to_string());
+        self.path = new;
+        cx.notify();
+        true
+    }
+
+    /// Story 47: el archivo se eliminó desde el árbol. Limpio: se cierra. Con cambios sin guardar (o un diálogo abierto):
+    /// se conserva el texto, marcado «sin archivo»; guardar lo recrea (el flujo de conflicto ofrece «Sobrescribir»).
+    pub fn file_deleted(&mut self, path: &str, cx: &mut Context<Self>) -> Gone {
+        if agm_core::treeops::under(&self.path, path).is_none() {
+            return Gone::No;
+        }
+        if !self.is_dirty() && self.dialog.is_none() {
+            return Gone::Close;
+        }
+        let name = self.name();
+        self.set_notice(format!("Sin archivo: «{name}» se eliminó del disco. Tus cambios siguen aquí: guarda con Ctrl+S (Sobrescribir lo recrea) para no perderlos"), true, cx);
+        Gone::Kept
+    }
+
     fn name(&self) -> String {
         self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string()
     }

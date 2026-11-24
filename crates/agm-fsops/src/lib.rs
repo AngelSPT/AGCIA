@@ -564,6 +564,20 @@ fn cross_move(src: &Path, target: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) -
     Ok(())
 }
 
+/// `true` si la ruta no puede ir a la Papelera de Windows: UNC (incluye `\\wsl.localhost`), unidad que no es fija o
+/// ruta sin unidad. Fuera de Windows no aplica (la papelera devuelve `unsupported`).
+fn no_recycle(p: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        trash_win::no_recycle(p)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        false
+    }
+}
+
 fn is_exdev(e: &io::Error) -> bool {
     if cfg!(windows) {
         e.raw_os_error() == Some(17)
@@ -605,7 +619,13 @@ fn op_delete(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
     // Un origen dentro de otro ya se borra con el contenedor.
     let all = targets.clone();
     targets.retain(|t| !all.iter().any(|o| o != t && t.starts_with(o)));
-    if cx.opts.trash {
+    if cx.opts.trash && !req.permanent {
+        // D1 (QA 46): sin papelera en la ubicación (red, UNC de WSL, extraíbles) el shell borraría definitivo en silencio.
+        // Se rechaza ANTES de tocar nada con `norecycle` para que la UI avise y reenvíe con `permanent`.
+        let sin: Vec<String> = targets.iter().filter(|t| no_recycle(t)).map(|t| display_path(t)).collect();
+        if !sin.is_empty() {
+            return Err(E { code: FS_NORECYCLE, msg: "esta ubicación no tiene papelera: se eliminaría definitivamente".into(), conflicts: sin });
+        }
         cx.prog.total = targets.len() as u64;
         #[cfg(windows)]
         trash_win::trash(&targets).map_err(|e| E::new(FS_IO, format!("no se pudo mover a la papelera: {e}")))?;
@@ -711,9 +731,12 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
     let mut plans: Vec<Plan> = Vec::new();
     let mut seen: HashSet<OsString> = HashSet::new();
     let mut conflicts: Vec<String> = Vec::new();
-    for s in &req.src {
-        let p = check_abs(s)?;
-        let (cp, name) = split(&p)?;
+    // D2 (QA 46): un origen contenido en otro origen ya viaja con su contenedor (como en `op_delete`); si no, mover
+    // `[a, a/b]` movería `a` y fallaría con `noent` en `a/b` a medias.
+    let abs: Vec<PathBuf> = req.src.iter().map(|s| check_abs(s)).collect::<R<_>>()?;
+    let keep: Vec<(&String, &PathBuf)> = req.src.iter().zip(abs.iter()).filter(|(_, p)| !abs.iter().any(|o| o != *p && p.starts_with(o))).collect();
+    for (s, p) in keep {
+        let (cp, name) = split(p)?;
         let internal = cp.starts_with(croot);
         if !internal && (moving || !external_src_ok(&cp, req, &cx.opts)) {
             return Err(E::new(FS_OUTSIDE, format!("origen fuera del proyecto: {}", short(s))));

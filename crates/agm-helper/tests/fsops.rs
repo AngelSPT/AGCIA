@@ -42,7 +42,7 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 fn rq(op: FsOpKind, root: &Path, src: &[&Path], dst: &str, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![] }
+    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false }
 }
 fn names(d: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -195,7 +195,7 @@ fn rutas_hostiles_son_literales_y_no_ejecutan_nada() {
     assert_eq!(names(&root.join("d")).len(), nombres.len());
     // rutas que parecen opciones/relativas/NUL: invalid y nada creado
     for bad in ["-C", "--version", "relativa.txt", "./x", "", "~/x", "$HOME/x", "a\0b"] {
-        let c = h.code(&FsOpReq { op: FsOpKind::Touch, src: vec![], dst: bad.into(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![] });
+        let c = h.code(&FsOpReq { op: FsOpKind::Touch, src: vec![], dst: bad.into(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false });
         assert_eq!(c, FS_INVALID, "{bad:?}");
     }
 }
@@ -228,7 +228,7 @@ fn arbol_de_ataque_no_modifica_nada_fuera_ni_en_origen() {
         (rq(FsOpKind::Move, &root, &[&root], &s(&root.join("sub")), FsConflict::Fail), FS_OUTSIDE),
         (rq(FsOpKind::Move, &root, &[&root.join("sub")], &s(&root.join("sub")), FsConflict::Fail), FS_INSIDE),
         (rq(FsOpKind::Copy, &root, &[&root.join("sub")], &s(&root.join("sub")), FsConflict::Copy), FS_INSIDE),
-        (FsOpReq { op: FsOpKind::Delete, src: vec![dots], dst: String::new(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![] }, FS_INVALID),
+        (FsOpReq { op: FsOpKind::Delete, src: vec![dots], dst: String::new(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false }, FS_INVALID),
     ];
     for (req, esperado) in casos {
         assert_eq!(h.code(&req), esperado, "{req:?}");

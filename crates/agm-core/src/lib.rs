@@ -22,6 +22,7 @@ pub mod sessions;
 pub mod state;
 pub mod term;
 pub mod tree;
+pub mod treeops;
 pub mod winplace;
 pub mod wsl;
 pub mod viewer;
