@@ -180,6 +180,27 @@ impl<W: Write> HelperClient<W> {
         let n = self.id();
         Frame::json(FS_CANCEL, n, &FsCancel { id }).write_to(&mut self.w)
     }
+    /// Métricas de uso de IA (story 63): llegan `UsageProgress` (si hay que indexar) y un `UsageData` final con ese id, o
+    /// un `Error` (`cancelled`). Sin la feature `usage` no se emite NINGUNA trama: el cliente informa «reinstala el helper».
+    pub fn usage(&mut self, req: &UsageReq) -> io::Result<u32> {
+        if !self.has_usage() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper instalado no soporta el panel de uso («usage»): reinstálalo con scripts/install-helper.sh"));
+        }
+        let id = self.id();
+        Frame::json(USAGE_REQ, id, req).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    /// Cancela la petición de uso `id` (termina con `Error` `cancelled`). Sin la feature no emite nada.
+    pub fn usage_cancel(&mut self, id: u32) -> io::Result<()> {
+        if !self.has_usage() {
+            return Ok(());
+        }
+        let n = self.id();
+        Frame::json(USAGE_CANCEL, n, &UsageCancel { id }).write_to(&mut self.w)
+    }
+    pub fn has_usage(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_USAGE)
+    }
     pub fn has_fsops(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_FSOPS)
     }
@@ -341,6 +362,37 @@ pub(crate) mod tests {
         c.fs_cancel(7).unwrap(); // tampoco emite nada
         assert_eq!(w.0.lock().unwrap().len(), tras_hello, "no salió ninguna trama tras el Hello");
         assert!(!c.has_fsops());
+    }
+
+    #[test]
+    fn usage_sin_la_feature_no_envia_nada_y_pide_reinstalar() {
+        let w = Sink::default();
+        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_FSOPS])), w.clone(), "t").unwrap();
+        let tras_hello = w.0.lock().unwrap().len();
+        let e = c.usage(&UsageReq::default()).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+        assert!(e.to_string().contains("reinstálalo"), "{e}");
+        c.usage_cancel(3).unwrap();
+        assert_eq!(w.0.lock().unwrap().len(), tras_hello);
+        assert!(!c.has_usage());
+    }
+
+    #[test]
+    fn usage_con_la_feature_envia_0x10_y_0x11() {
+        let w = Sink::default();
+        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_USAGE])), w.clone(), "t").unwrap();
+        let hello = w.0.lock().unwrap().len();
+        let rq = UsageReq { range: "7d".into(), since_ms: 5, until_ms: 0 };
+        let id = c.usage(&rq).unwrap();
+        c.usage_cancel(id).unwrap();
+        let bytes = w.0.lock().unwrap()[hello..].to_vec();
+        let mut r = &bytes[..];
+        let f1 = Frame::read_from(&mut r).unwrap().unwrap();
+        assert_eq!((f1.ty, f1.id), (USAGE_REQ, id));
+        assert_eq!(serde_json::from_slice::<UsageReq>(&f1.payload).unwrap(), rq);
+        let f2 = Frame::read_from(&mut r).unwrap().unwrap();
+        assert_eq!(f2.ty, USAGE_CANCEL);
+        assert_eq!(serde_json::from_slice::<UsageCancel>(&f2.payload).unwrap(), UsageCancel { id });
     }
 
     #[test]
