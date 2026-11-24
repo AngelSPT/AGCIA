@@ -3,11 +3,12 @@
 //! entre posiciones del texto y columnas de pantalla (tabuladores expandidos). El pintado y el teclado viven en `code_view`.
 use agm_core::editor::{Document, SaveError};
 use agm_core::viewer::{IncHighlighter, Span};
+use agm_core::wrap::{self, WrapMap};
 use std::ops::Range;
 use std::time::Duration;
 
 /// Ancho del tabulador al mostrarlo (igual que el visor de solo lectura).
-pub const TAB: usize = 4;
+pub const TAB: usize = wrap::TAB;
 /// Por encima de esta longitud de línea (en columnas) el editor ligero no edita: ni se resalta ni se pinta con soltura.
 pub const MAX_EDIT_COLS: usize = 10_000;
 /// Presupuesto de resaltado por fotograma.
@@ -33,25 +34,18 @@ fn class(c: char) -> Class {
 }
 
 /// Columna de pantalla tras `k` caracteres de `line` (los tabuladores avanzan hasta el siguiente múltiplo de [`TAB`]).
+/// Los anchos son los de [`wrap::cell_w`] (CJK y emoji = 2 celdas): el mismo criterio que el ajuste de línea.
 pub fn display_col(line: &str, k: usize) -> usize {
     let mut col = 0;
     for ch in line.chars().take(k) {
-        col += if ch == '\t' { TAB - col % TAB } else { 1 };
+        col += wrap::cell_w(ch, col);
     }
     col
 }
 
 /// Caracteres de `line` que caben antes de la columna de pantalla `col` (redondeando al borde más cercano).
 pub fn char_at_col(line: &str, col: f32) -> usize {
-    let mut c = 0usize;
-    for (i, ch) in line.chars().enumerate() {
-        let w = if ch == '\t' { TAB - c % TAB } else { 1 };
-        if col < c as f32 + w as f32 / 2. {
-            return i;
-        }
-        c += w;
-    }
-    line.chars().count()
+    wrap::char_at_cells(&line.chars().collect::<Vec<_>>(), col)
 }
 
 /// Línea lista para pintar: tabuladores expandidos y los spans reubicados (los rangos son bytes).
@@ -79,6 +73,38 @@ pub fn expand_line(raw: &str, spans: &[Span]) -> (String, Vec<Span>) {
     (out, sp)
 }
 
+/// Fila visual lista para pintar con el ajuste de línea activo (story 58).
+pub struct RowView {
+    /// Línea lógica y si la fila es la primera / la última de su línea.
+    pub line: usize,
+    pub first: bool,
+    pub last: bool,
+    /// Caracteres de la línea que cubre la fila.
+    pub seg: Range<usize>,
+    /// Caracteres de la fila (para medir celdas de selección y cursor con [`wrap::cells_of`]).
+    pub chars: Vec<char>,
+    /// Texto de la fila con los tabuladores expandidos y sus spans.
+    pub text: String,
+    pub spans: Vec<Span>,
+}
+
+/// Fila de texto `seg` (en caracteres) de `raw`, con los tabuladores expandidos (relativos al inicio de la fila) y los
+/// spans de la línea recortados y reubicados.
+pub fn row_display(raw: &str, spans: &[Span], seg: Range<usize>) -> (String, Vec<Span>) {
+    let (mut b0, mut b1) = (raw.len(), raw.len());
+    for (i, (b, _)) in raw.char_indices().enumerate() {
+        if i == seg.start {
+            b0 = b;
+        }
+        if i == seg.end {
+            b1 = b;
+            break;
+        }
+    }
+    let clipped: Vec<Span> = spans.iter().map(|(r, c)| (r.start.max(b0).min(b1) - b0..r.end.max(b0).min(b1) - b0, *c)).filter(|(r, _)| r.start < r.end).collect();
+    expand_line(&raw[b0..b1], &clipped)
+}
+
 pub struct EditState {
     pub doc: Document,
     pub hl: IncHighlighter,
@@ -91,6 +117,15 @@ pub struct EditState {
     pub preedit: String,
     /// Columna más larga conocida (acota el desplazamiento horizontal).
     pub max_cols: usize,
+    /// Story 58: filas visuales con el ajuste de línea activo (`None` = sin ajuste) y primera línea editada desde la
+    /// última sincronización (para recalcular solo las líneas tocadas).
+    pub wrap: Option<WrapMap>,
+    wrap_dirty: Option<usize>,
+    /// Columna en celdas a la que intenta volver el cursor al subir/bajar por filas visuales.
+    want_x: Option<usize>,
+    /// Posición del cursor que se dibuja al final de la fila de arriba (tras `Fin` en una fila ajustada) y no al
+    /// inicio de la siguiente, que es donde cae por defecto el inicio de una fila.
+    caret_up: Option<usize>,
 }
 
 impl EditState {
@@ -108,7 +143,7 @@ impl EditState {
         }
         let first = doc.line(0).unwrap_or_default();
         let hl = IncHighlighter::new(path, &first);
-        Ok(EditState { doc, hl, cursor: 0, anchor: 0, want_col: None, preedit: String::new(), max_cols })
+        Ok(EditState { doc, hl, cursor: 0, anchor: 0, want_col: None, preedit: String::new(), max_cols, wrap: None, wrap_dirty: None, want_x: None, caret_up: None })
     }
 
     // ----- selección y posiciones -----
@@ -139,6 +174,8 @@ impl EditState {
             self.anchor = self.cursor;
         }
         self.want_col = None;
+        self.want_x = None;
+        self.caret_up = None;
     }
 
     // ----- movimiento -----
@@ -230,6 +267,7 @@ impl EditState {
         self.anchor = 0;
         self.cursor = self.len();
         self.want_col = None;
+        self.want_x = None;
     }
     pub fn select_word_at(&mut self, ch: usize) {
         let ch = ch.min(self.len());
@@ -245,6 +283,7 @@ impl EditState {
         self.anchor = s;
         self.cursor = e;
         self.want_col = None;
+        self.want_x = None;
     }
     pub fn select_line_at(&mut self, ch: usize) {
         let l = self.doc.char_to_line(ch.min(self.len()));
@@ -252,6 +291,7 @@ impl EditState {
         self.anchor = s;
         self.cursor = (s + self.doc.line_len(l) + 1).min(self.len());
         self.want_col = None;
+        self.want_x = None;
     }
 
     // ----- edición -----
@@ -259,6 +299,9 @@ impl EditState {
         let l = self.doc.char_to_line(from_char.min(self.len()));
         self.hl.invalidate_from(l);
         self.want_col = None;
+        self.want_x = None;
+        self.caret_up = None;
+        self.wrap_dirty = Some(self.wrap_dirty.map_or(l, |d| d.min(l)));
     }
     fn grow_cols(&mut self, around: usize) {
         let l = self.doc.char_to_line(around.min(self.len()));
@@ -321,6 +364,112 @@ impl EditState {
             }
             None => false,
         }
+    }
+
+    // ----- ajuste de línea (story 58) -----
+    /// Pone el ajuste a `cols` columnas (`None` = sin ajuste) y lo deja al día: reconstruye si cambió el ancho o el
+    /// número de líneas; si no, recalcula solo las líneas que la última edición pudo tocar (de la primera editada a la
+    /// del cursor/ancla).
+    pub fn sync_wrap(&mut self, cols: Option<usize>) {
+        let Some(cols) = cols else {
+            self.wrap = None;
+            self.wrap_dirty = None;
+            return;
+        };
+        let n = self.doc.len_lines();
+        let doc = &self.doc;
+        let stale = self.wrap.as_ref().is_none_or(|w| w.cols() != cols.max(1) || w.lines() != n);
+        if stale {
+            self.wrap = Some(WrapMap::new(cols, n, &|i| doc.line_len(i), &|i| doc.line(i).unwrap_or_default()));
+            self.wrap_dirty = None;
+        } else if let (Some(lo), Some(w)) = (self.wrap_dirty.take(), self.wrap.as_mut()) {
+            let hi = doc.char_to_line(self.cursor).max(doc.char_to_line(self.anchor)).max(lo).min(n.saturating_sub(1));
+            for l in lo..=hi {
+                w.update_line(l, doc.line_len(l), &|| doc.line(l).unwrap_or_default());
+            }
+        }
+    }
+
+    /// (fila visual, columna en celdas) de una posición del documento con el ajuste activo.
+    fn visual_of(&self, ch: usize, up: bool) -> Option<(usize, usize)> {
+        let w = self.wrap.as_ref()?;
+        let (l, c) = self.line_col(ch);
+        let text = self.doc.line(l)?;
+        let (row, x) = w.to_visual(l, c, &text);
+        if up && row > w.first_row(l) {
+            // al final de la fila de arriba
+            let seg = w.segment(l, row - w.first_row(l) - 1, text.chars().count());
+            let chars: Vec<char> = text.chars().skip(seg.start).take(seg.len()).collect();
+            return Some((row - 1, wrap::cells_of(&chars)));
+        }
+        Some((row, x))
+    }
+
+    /// Fila visual y celda del cursor (`None` sin ajuste).
+    pub fn cursor_visual(&self) -> Option<(usize, usize)> {
+        self.visual_of(self.cursor, self.caret_up == Some(self.cursor))
+    }
+
+    /// Fila visual `row` lista para pintar (`None` sin ajuste o fuera de rango).
+    pub fn display_row(&self, row: usize) -> Option<RowView> {
+        let w = self.wrap.as_ref()?;
+        if row >= w.rows() {
+            return None;
+        }
+        let (line, k) = w.locate(row);
+        let raw = self.doc.line(line).unwrap_or_default();
+        let seg = w.segment(line, k, raw.chars().count());
+        let spans = self.hl.spans(line).map_or(&[][..], |v| v.as_slice());
+        let (text, spans) = row_display(&raw, spans, seg.clone());
+        let chars = raw.chars().skip(seg.start).take(seg.len()).collect();
+        Some(RowView { line, first: k == 0, last: k + 1 == w.rows_of(line), seg, chars, text, spans })
+    }
+
+    /// Mueve `n` FILAS visuales (flechas, RePág) conservando la celda. `false` si no hay ajuste.
+    pub fn vertical_visual(&mut self, n: isize, extend: bool) -> bool {
+        let Some((row, x)) = self.cursor_visual() else { return false };
+        let want = *self.want_x.get_or_insert(x);
+        let Some(w) = self.wrap.as_ref() else { return false };
+        let t = (row as isize + n).clamp(0, w.rows().saturating_sub(1) as isize) as usize;
+        let (l, _) = w.locate(t);
+        let (_, col) = w.to_logical(t, want as f32, &self.doc.line(l).unwrap_or_default());
+        let to = self.doc.line_to_char(l) + col;
+        self.cursor = to;
+        self.caret_up = None;
+        if !extend {
+            self.anchor = to;
+        }
+        true
+    }
+
+    /// `Inicio` sobre filas ajustadas: inicio de la fila visual (en la primera, el Inicio inteligente de siempre).
+    pub fn home_visual(&mut self, extend: bool) -> bool {
+        let Some((row, _)) = self.cursor_visual() else { return false };
+        let Some(w) = self.wrap.as_ref() else { return false };
+        let (l, k) = w.locate(row);
+        if k == 0 {
+            self.home(false, extend);
+        } else {
+            let seg = w.segment(l, k, self.doc.line_len(l));
+            let to = self.doc.line_to_char(l) + seg.start;
+            self.set_cursor(to, extend);
+        }
+        true
+    }
+
+    /// `Fin` sobre filas ajustadas: final de la fila visual (se dibuja al final de esa fila, no al inicio de la siguiente).
+    pub fn end_visual(&mut self, extend: bool) -> bool {
+        let Some((row, _)) = self.cursor_visual() else { return false };
+        let Some(w) = self.wrap.as_ref() else { return false };
+        let (l, k) = w.locate(row);
+        let seg = w.segment(l, k, self.doc.line_len(l));
+        let to = self.doc.line_to_char(l) + seg.end;
+        let soft = k + 1 < w.rows_of(l);
+        self.set_cursor(to, extend);
+        if soft {
+            self.caret_up = Some(to);
+        }
+        true
     }
 
     // ----- resaltado -----
@@ -444,5 +593,100 @@ mod tests {
         let (txt, sp) = s.display_line(100);
         assert!(txt.starts_with("// fn"));
         assert!(!sp.is_empty());
+    }
+    // ----- ajuste de línea (story 58) -----
+    fn wrapped(t: &str, cols: usize) -> EditState {
+        let mut s = st(t);
+        s.sync_wrap(Some(cols));
+        s
+    }
+
+    #[test]
+    fn filas_visuales_y_cursor() {
+        // "uno dos tres cuatro" a 8 columnas: "uno dos ", "tres ", "cuatro"; luego una línea corta
+        let mut s = wrapped("uno dos tres cuatro\ncorta", 8);
+        assert_eq!(s.wrap.as_ref().unwrap().rows(), 4);
+        let rv = s.display_row(1).unwrap();
+        assert_eq!((rv.line, rv.first, rv.last, rv.text.as_str()), (0, false, false, "tres "));
+        assert_eq!(s.display_row(3).unwrap().text, "corta");
+        s.set_cursor(0, false);
+        s.vertical_visual(1, false); // misma celda 0 en la fila 1
+        assert_eq!(s.cursor, 8);
+        s.vertical_visual(1, false);
+        assert_eq!(s.cursor, 13);
+        s.vertical_visual(1, false);
+        assert_eq!(s.cursor_line(), 1);
+        s.vertical_visual(99, false);
+        assert_eq!(s.cursor, 20, "no pasa de la última fila (celda 0 de \"corta\")");
+        // sin ajuste no se atiende (el llamador cae a `vertical`)
+        s.sync_wrap(None);
+        assert!(!s.vertical_visual(1, false));
+    }
+
+    #[test]
+    fn inicio_y_fin_por_fila_visual() {
+        let mut s = wrapped("uno dos tres cuatro", 8);
+        s.set_cursor(10, false); // dentro de "tres "
+        s.home_visual(false);
+        assert_eq!(s.cursor, 8);
+        s.end_visual(false);
+        assert_eq!(s.cursor, 13, "fin de la fila = inicio de la siguiente...");
+        assert_eq!(s.cursor_visual(), Some((1, 5)), "...pero se dibuja al final de la fila de arriba");
+        s.right(false, false);
+        assert_eq!(s.cursor_visual().map(|v| v.0), Some(2));
+        s.end_visual(false); // última fila: fin de la línea
+        assert_eq!(s.cursor, 19);
+        assert_eq!(s.cursor_visual(), Some((2, 6)));
+        s.home_visual(true); // selecciona hasta el inicio de la fila
+        assert_eq!(s.sel(), 13..19);
+    }
+
+    #[test]
+    fn celda_deseada_al_subir_y_bajar_con_multibyte() {
+        let mut s = wrapped("日本語日本語日本語\nabcdefghijkl", 6);
+        // filas: "日本語", "日本語", "日本語", luego "abcdef", "ghijkl"
+        assert_eq!(s.wrap.as_ref().unwrap().rows(), 5);
+        s.set_cursor(2, false); // tras "日本": celda 4
+        s.vertical_visual(1, false);
+        assert_eq!(s.cursor, 5, "misma celda 4 en la fila siguiente");
+        s.vertical_visual(2, false);
+        assert_eq!(s.cursor_line(), 1);
+        assert_eq!(s.line_col(s.cursor).1, 4, "celda 4 sobre ASCII = columna 4");
+        s.vertical_visual(-2, false);
+        assert_eq!(s.cursor, 5, "de vuelta a la celda 4 de la fila 2 (sin saltarse caracteres)");
+    }
+
+    #[test]
+    fn el_ajuste_sigue_a_la_edicion_sin_reconstruir() {
+        let mut s = wrapped("a b c d e f g h i j k l m n o p\nfin", 8);
+        let rows = s.wrap.as_ref().unwrap().rows();
+        s.set_cursor(0, false);
+        s.insert("x").unwrap();
+        s.sync_wrap(Some(8));
+        let fresh = wrapped(&s.doc.slice(0..s.doc.len_chars()), 8);
+        assert_eq!(s.wrap, fresh.wrap);
+        // enter parte una línea: cambia el número de líneas y se reconstruye
+        s.set_cursor(4, false);
+        s.insert("\n").unwrap();
+        s.sync_wrap(Some(8));
+        assert_eq!(s.wrap, wrapped(&s.doc.slice(0..s.doc.len_chars()), 8).wrap);
+        assert!(s.wrap.as_ref().unwrap().rows() >= rows - 1);
+        // deshacer
+        assert!(s.undo());
+        s.sync_wrap(Some(8));
+        assert_eq!(s.wrap, wrapped(&s.doc.slice(0..s.doc.len_chars()), 8).wrap);
+        // cambiar el ancho reconstruye
+        s.sync_wrap(Some(20));
+        assert_eq!(s.wrap.as_ref().unwrap().cols(), 20);
+    }
+
+    #[test]
+    fn fila_con_tabuladores_y_spans_recortados() {
+        let (t, sp) = row_display("ab\tcd ef", &[(0..2, 1), (3..5, 2), (6..8, 3)], 3..8);
+        assert_eq!(t, "cd ef");
+        assert_eq!(sp, vec![(0..2, 2), (3..5, 3)]);
+        // el tabulador al inicio de una fila continúa desde la columna 0 de la fila
+        let (t, _) = row_display("abcd\tx", &[], 4..6);
+        assert_eq!(t, "    x");
     }
 }

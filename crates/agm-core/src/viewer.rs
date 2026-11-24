@@ -881,6 +881,26 @@ mod tests {
         }
     }
 
+    /// QA 54 O1 (story 58): en HTML/XML la etiqueta, el atributo y el texto salen con colores distintos (con tokens existentes).
+    #[test]
+    fn html_y_xml_distinguen_etiqueta_atributo_y_texto() {
+        let t = agm_theme::dark();
+        for (path, src) in [("a.html", "<div class=\"a\">texto</div>\n"), ("a.xml", "<div class=\"a\">texto</div>\n")] {
+            let (_, spans) = hl_all(path, src);
+            let line = &spans[0];
+            let at = |needle: &str| {
+                let b = src.find(needle).unwrap();
+                line.iter().find(|(r, _)| r.start <= b && b < r.end).map_or(t.terminal.fg, |x| x.1)
+            };
+            let (tag, attr, text) = (at("div"), at("class"), at("texto"));
+            assert_eq!(tag, t.syntax.keyword, "{path}: etiqueta");
+            assert_eq!(attr, t.syntax.r#type, "{path}: atributo");
+            assert_ne!(tag, attr, "{path}");
+            assert_ne!(tag, text, "{path}");
+            assert_ne!(attr, text, "{path}");
+        }
+    }
+
     #[test]
     fn nombres_y_shebang() {
         assert_eq!(hl_all("proyecto/dockerfile", "FROM a\n").0, "Dockerfile");

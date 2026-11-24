@@ -26,6 +26,7 @@ pub mod treeops;
 pub mod winplace;
 pub mod wsl;
 pub mod viewer;
+pub mod wrap;
 pub mod editor;
 #[cfg(windows)]
 pub mod conpty;

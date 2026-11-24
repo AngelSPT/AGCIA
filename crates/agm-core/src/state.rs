@@ -168,6 +168,9 @@ pub struct Config {
     pub session: Option<String>,
     /// Distro de WSL (por defecto `Ubuntu`).
     pub distro: Option<String>,
+    /// Story 58 (FR-43 b): ajuste de línea por defecto también en archivos de código. Los `.md`, `.txt` y sin extensión
+    /// siempre parten ajustados; `Alt+Z` lo conmuta por archivo. Ausente = `false`.
+    pub wrap_default_code: Option<bool>,
 }
 
 /// Directorio de estado/config.
