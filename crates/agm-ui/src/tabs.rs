@@ -82,6 +82,8 @@ pub struct WorkspaceConfig {
     pub respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync>,
     /// Panel global (story 29); `None` = sin driver (pruebas).
     pub panel: Option<PanelConfig>,
+    /// Favoritas y recientes (story 43); `None` = no se alimentan (CLI efímeras, pruebas).
+    pub folders: Option<Arc<agm_core::folders::FolderStore>>,
 }
 
 pub struct WorkspaceView {
@@ -858,6 +860,9 @@ impl WorkspaceView {
         match self.ws.open_folder_excluding(path, &self.cfg.cmd, &live, &extra) {
             Ok(i) => {
                 (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={} reservadas={:?}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session, self.cfg.tracker.reserved()));
+                if let Some(f) = &self.cfg.folders {
+                    f.touch(path); // story 43: solo apertura explícita con éxito (no al restaurar)
+                }
                 if let Some(tab) = self.reattach_detached(i, &extra) {
                     // S43: pestaña cerrada con Ctrl+Shift+K: vuelve con todos sus paneles y divisiones, reenganchados.
                     let gate = self.gate.clone();
@@ -880,6 +885,19 @@ impl WorkspaceView {
                 cx.notify();
             }
         }
+    }
+
+    /// Favoritas/recientes (story 43): activa la pestaña de esa carpeta si ya está abierta (y la sube a recientes) o la abre.
+    pub fn open_or_focus(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.ws.find_open(path) {
+            if let Some(f) = &self.cfg.folders {
+                f.touch(path);
+            }
+            self.activate(i, cx);
+            self.focus_pending = true;
+            return;
+        }
+        self.open_folder(path, window, cx);
     }
 
     /// Si la pestaña recién abierta (`i`) es de una carpeta cerrada antes con `Ctrl+Shift+K`, la sustituye por la guardada
@@ -1306,6 +1324,7 @@ impl WorkspaceView {
             "detach" => self.detach_at(idx(arg), cx),
             "confirm" => self.confirm_key(arg, false, cx),
             "open" => self.open_folder(arg, window, cx),
+            "openfocus" => self.open_or_focus(arg, window, cx),
             // Paneles: split:h|v[:bash] · closepane[:id] · focus:<id>|left|right|up|down · ratio:<ruta 0/1 o ->:<0..1>
             // · type:<texto con \r> (al panel con foco) · sizes (log de columnas x filas de cada panel)
             "split" => {

@@ -227,6 +227,23 @@ impl Workspace {
         Ok(self.active)
     }
 
+    /// Índice de la pestaña abierta de la misma carpeta que `input` (clave de [`crate::folders::key`]: `C:\x`, `c:\X` y
+    /// el UNC de WSL coinciden; en Linux se distingue mayúsculas). Story 43.
+    pub fn find_open(&self, input: &str) -> Option<usize> {
+        let k = crate::folders::key(input)?;
+        self.tabs.iter().position(|t| crate::folders::key(&t.cwd).as_deref() == Some(&k))
+    }
+
+    /// `open_or_focus` (story 43): si ya hay pestaña de esa carpeta la activa y devuelve `(índice, false)`; si no, abre
+    /// una con [`Workspace::open_folder_excluding`] y devuelve `(índice, true)`.
+    pub fn open_or_focus(&mut self, input: &str, cmd: &str, live: &[LiveSession], extra: &[String]) -> Result<(usize, bool), String> {
+        if let Some(i) = self.find_open(input) {
+            self.activate(i);
+            return Ok((i, false));
+        }
+        self.open_folder_excluding(input, cmd, live, extra).map(|i| (i, true))
+    }
+
     /// Cierra la pestaña `i` SIN matar su sesión tmux (devuelve la pestaña para que quien llame decida).
     pub fn close(&mut self, i: usize) -> Option<Tab> {
         if i >= self.tabs.len() {
@@ -415,6 +432,23 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_or_focus_activa_la_existente_sin_duplicar() {
+        let mut w = Workspace::default();
+        assert_eq!(w.open_or_focus(r"C:\Dev\Uno", "c", &[], &[]), Ok((0, true)));
+        assert_eq!(w.open_or_focus("/home/u/dos", "c", &[], &[]), Ok((1, true)));
+        assert_eq!(w.active, 1);
+        // misma carpeta de unidad con otra grafía y por UNC: enfoca, no abre
+        for p in [r"c:\dev\UNO", "/mnt/c/Dev/Uno/", r"\\wsl$\Ubuntu\mnt\c\dev\uno"] {
+            assert_eq!(w.open_or_focus(p, "c", &[], &[]), Ok((0, false)), "{p}");
+            assert_eq!((w.tabs.len(), w.active), (2, 0));
+        }
+        // en Linux se distingue mayúsculas: otra carpeta
+        assert_eq!(w.open_or_focus("/home/u/DOS", "c", &[], &[]), Ok((2, true)));
+        assert!(w.open_or_focus("relativa", "c", &[], &[]).is_err());
+        assert_eq!(w.tabs.len(), 3);
+    }
 
     #[test]
     fn sesion_libre_para_paneles() {
