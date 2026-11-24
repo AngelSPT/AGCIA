@@ -14,6 +14,9 @@ agm-fsops.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 ignore = "0.4"
 sha2 = "0.10"
+memchr = "2"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 tempfile = "3"

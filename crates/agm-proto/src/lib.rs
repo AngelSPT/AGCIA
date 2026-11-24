@@ -31,6 +31,12 @@ pub const AGENTS_LIST: u8 = 0x0D;
 pub const FS_OP: u8 = 0x0E;
 /// Story 46: cancela la operación `FsCancel::id` (JSON). Sin respuesta propia: la operación termina con `cancelled`.
 pub const FS_CANCEL: u8 = 0x0F;
+/// Story 63 (FR-46): pide las métricas de uso de IA (`UsageReq`, JSON) -> varios `USAGE_PROGRESS` (solo si hay que
+/// indexar) y un `USAGE_DATA` final con el mismo id, o `ERROR` (`code:"cancelled"`). Aditivo: la app solo lo envía si
+/// el `HelloOk` declara `usage`; un helper anterior descartaría el tipo sin responder.
+pub const USAGE_REQ: u8 = 0x10;
+/// Story 63: cancela la petición de uso `UsageCancel::id` (JSON). Sin respuesta propia: la petición termina con `ERROR cancelled`.
+pub const USAGE_CANCEL: u8 = 0x11;
 pub const TREE_BATCH: u8 = 0x84;
 pub const TREE_DONE: u8 = 0x85;
 pub const FS_EVENT: u8 = 0x86;
@@ -43,6 +49,10 @@ pub const GIT_INFO: u8 = 0x8C;
 pub const AGENTS_DATA: u8 = 0x8D;
 /// Story 46: respuesta/progreso de `FS_OP` (`FsResult`, JSON, mismo id que la petición).
 pub const FS_RESULT: u8 = 0x8E;
+/// Story 63: respuesta final a `USAGE_REQ` (`UsageData`, JSON).
+pub const USAGE_DATA: u8 = 0x90;
+/// Story 63: progreso de la indexación de `USAGE_REQ` (`UsageProgress`, JSON, ≤ 5/s).
+pub const USAGE_PROGRESS: u8 = 0x91;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -131,6 +141,10 @@ pub const FEATURE_GIT: &str = "git";
 pub const FEATURE_AGENTS: &str = "agents";
 /// Capacidad: el helper entiende `FS_OP`/`FS_CANCEL` (story 46).
 pub const FEATURE_FSOPS: &str = "fsops";
+/// Capacidad: el helper entiende `USAGE_REQ`/`USAGE_CANCEL` (story 63, FR-46).
+pub const FEATURE_USAGE: &str = "usage";
+/// `ErrorMsg::code` de `USAGE_REQ` cancelada con `USAGE_CANCEL` (o por cierre).
+pub const CODE_CANCELLED: &str = "cancelled";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
 pub const GIT_MAX_FILES: usize = 2000;
 /// `ErrorMsg::code` de `GIT_STATUS` cuando la carpeta no es un repositorio.
@@ -437,6 +451,102 @@ pub struct GitInfo {
     pub total: u32,
 }
 
+/// Cuerpo de `USAGE_REQ`: ventana `[since_ms, until_ms)` en ms UNIX (UTC). `since_ms = 0` = desde el principio;
+/// `until_ms = 0` = hasta ahora. Los agregados van por hora UTC (la UI aplica el día local); las horas que solapan la
+/// ventana se devuelven completas. `range` (`7d`, `30d`, `90d`, `all`) es informativo y se devuelve tal cual.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageReq {
+    pub range: String,
+    pub since_ms: u64,
+    pub until_ms: u64,
+}
+
+/// Cuerpo de `USAGE_CANCEL`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UsageCancel {
+    pub id: u32,
+}
+
+/// Agregado de una hora UTC (`h` = ms UNIX / 3 600 000) × agente × modelo. `turns` = mensajes `assistant` con `usage`
+/// (deduplicados por `message.id`). Entrada total (S121) = `input + cache_create + cache_read`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageBucket {
+    pub h: u32,
+    pub agent: String,
+    pub model: String,
+    pub input: u64,
+    pub output: u64,
+    pub cache_create: u64,
+    pub cache_read: u64,
+    pub turns: u64,
+}
+
+/// Tiempo activo de agente (suma de las sesiones/subagentes, S120) en una hora UTC, en ms.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageActive {
+    pub h: u32,
+    pub ms: u64,
+}
+
+/// Una sesión («tarea», S120): archivo principal, sin texto. `project` = nombre de la carpeta de `~/.claude/projects`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageSession {
+    pub project: String,
+    pub id: String,
+    pub agent: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// Tiempo activo (hueco máx. 5 min) dentro de la ventana, incluidos sus subagentes.
+    pub active_ms: u64,
+    pub turns: u64,
+}
+
+/// Cuerpo de `USAGE_DATA`. Todo con `default` (campos aditivos futuros).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageData {
+    pub range: String,
+    pub since_ms: u64,
+    pub until_ms: u64,
+    pub generated_ms: u64,
+    pub buckets: Vec<UsageBucket>,
+    pub active: Vec<UsageActive>,
+    /// Hasta `USAGE_MAX_SESSIONS`, las más recientes primero.
+    pub sessions: Vec<UsageSession>,
+    pub sessions_truncated: bool,
+    /// Sesiones principales con actividad en la ventana (completo aunque `sessions` se trunque).
+    pub tasks: u32,
+    pub turns: u64,
+    /// Suma del tiempo activo de cada sesión/subagente (S120): puede superar el tiempo real si hay concurrencia.
+    pub agent_ms: u64,
+    /// Tiempo con al menos un agente activo (unión de intervalos).
+    pub wall_ms: u64,
+    pub max_concurrency: u32,
+    /// Otros agentes cuyas carpetas existen (`codex`, `gemini`) aunque no se calculen sus cifras (R29).
+    pub detected: Vec<String>,
+    /// Archivos de transcripts conocidos / bytes que hubo que leer en ESTA petición / bytes totales de los archivos.
+    pub files: u32,
+    pub bytes_read: u64,
+    pub bytes_total: u64,
+    pub index_ms: u64,
+}
+
+/// Cuerpo de `USAGE_PROGRESS`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageProgress {
+    pub files_done: u32,
+    pub files_total: u32,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+}
+/// Tope de sesiones en `UsageData::sessions`.
+pub const USAGE_MAX_SESSIONS: usize = 2000;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ErrorMsg {
     pub message: String,
@@ -500,6 +610,10 @@ pub enum Msg {
     GitInfo { id: u32, info: GitInfo },
     /// Stdout crudo de `claude agents --json` (story 27).
     AgentsData { id: u32, raw: Vec<u8> },
+    /// Métricas de uso (story 63).
+    UsageData { id: u32, data: Box<UsageData> },
+    /// Progreso de la indexación de uso (story 63).
+    UsageProgress { id: u32, p: UsageProgress },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error { id: u32, message: String, code: Option<String> },
     /// Tipo desconocido o payload inválido: se descarta.
@@ -520,6 +634,8 @@ impl Msg {
             HOOK_EVENT => serde_json::from_slice(&f.payload).map_or(bad, Msg::HookEvent),
             GIT_INFO => serde_json::from_slice(&f.payload).map_or(bad, |info| Msg::GitInfo { id: f.id, info }),
             AGENTS_DATA => Msg::AgentsData { id: f.id, raw: f.payload.clone() },
+            USAGE_DATA => serde_json::from_slice(&f.payload).map_or(bad, |data| Msg::UsageData { id: f.id, data: Box::new(data) }),
+            USAGE_PROGRESS => serde_json::from_slice(&f.payload).map_or(bad, |p| Msg::UsageProgress { id: f.id, p }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message, code: e.code }),
             _ => bad,
         }
@@ -549,6 +665,16 @@ mod tests {
     fn tipo_desconocido_se_descarta() {
         assert_eq!(Msg::from_frame(&Frame::new(0xEE, 1, vec![9])), Msg::Unknown { ty: 0xEE });
         assert_eq!(Msg::from_frame(&Frame::new(HELLO_OK, 0, b"no json".to_vec())), Msg::Unknown { ty: HELLO_OK });
+    }
+    #[test]
+    fn usage_tramas_se_interpretan_y_toleran_campos_ausentes() {
+        let d = UsageData { tasks: 2, buckets: vec![UsageBucket { h: 5, agent: "claude".into(), model: "m".into(), input: 1, ..Default::default() }], ..Default::default() };
+        assert_eq!(Msg::from_frame(&Frame::json(USAGE_DATA, 3, &d)), Msg::UsageData { id: 3, data: Box::new(d) });
+        let p = UsageProgress { files_done: 1, files_total: 4, bytes_done: 10, bytes_total: 40 };
+        assert_eq!(Msg::from_frame(&Frame::json(USAGE_PROGRESS, 3, &p)), Msg::UsageProgress { id: 3, p });
+        // un helper futuro puede omitir campos; uno antiguo ignora los desconocidos
+        assert_eq!(serde_json::from_str::<UsageData>(r#"{"tasks":1,"nuevo":true}"#).unwrap().tasks, 1);
+        assert_eq!(serde_json::from_str::<UsageReq>("{}").unwrap(), UsageReq::default());
     }
     #[test]
     fn hello_ok_se_interpreta() {

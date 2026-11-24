@@ -6,6 +6,7 @@ mod gitagents;
 mod hook;
 mod settings;
 mod tree;
+mod usage;
 mod watch;
 mod write;
 
@@ -170,11 +171,12 @@ fn main() {
     match argv.first().map(String::as_str) {
         Some("--version") => return println!("agm-helper {} (proto {})", env!("CARGO_PKG_VERSION"), PROTO_VERSION),
         Some("--list") if argv.len() > 1 => return tree::cli_list(&argv[1..]),
+        Some("--usage") => return usage::cli(&argv[1..]),
         Some("hook") => hook::run_client(argv.get(1).map(String::as_str).unwrap_or("")),
         Some(c @ ("install-hooks" | "uninstall-hooks")) => std::process::exit(hooks_cli(c, &argv[1..])),
         Some("--stdio") => {}
         _ => {
-            eprintln!("uso: agm-helper --stdio | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --version");
+            eprintln!("uso: agm-helper --stdio | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --usage [días] | --version");
             std::process::exit(2);
         }
     }
@@ -208,6 +210,7 @@ fn main() {
             // stdin cerrado: salimos ya (sin flush, que podría bloquear con stdout lleno).
             Ok(None) => {
                 fsops::shutdown();
+                usage::shutdown();
                 if let Some(r) = &receiver {
                     r.cleanup();
                 }
@@ -221,7 +224,7 @@ fn main() {
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
-                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_FSOPS), Some(FEATURE_GIT), Some(FEATURE_AGENTS), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
+                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_FSOPS), Some(FEATURE_GIT), Some(FEATURE_AGENTS), Some(FEATURE_USAGE), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
             }
             LIST_TREE => {
@@ -261,6 +264,8 @@ fn main() {
             FS_CANCEL => fsops::fs_cancel(&f.payload),
             GIT_STATUS =>gitagents::git_status(&out, f.id, &f.payload),
             AGENTS_LIST => gitagents::agents_list(&out, f.id),
+            USAGE_REQ => usage::usage_req(&out, f.id, &f.payload),
+            USAGE_CANCEL => usage::usage_cancel(&f.payload),
             HOOK_DECISION => {
                 // Decisión tardía o de una petición ya resuelta: sin efecto.
                 if let (Some(r), Ok(d)) = (&receiver, serde_json::from_slice::<HookDecision>(&f.payload)) {
