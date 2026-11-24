@@ -14,6 +14,8 @@ pub const NO_FAVORITES: &str = "Sin favoritas";
 pub const NO_RECENTS: &str = "Sin recientes";
 pub const MISSING: &str = "no existe";
 pub const NEW_TERMINAL: &str = "Nuevo terminal";
+/// Story 52 (FR-37): acción visible para devolver la entrada a un terminal bloqueado (`Ctrl+Shift+R`).
+pub const RECOVER_TERMINAL: &str = "Recuperar terminal";
 pub const PIN_FOLDER: &str = "Fijar carpeta como favorita";
 pub const UNPIN_FOLDER: &str = "Quitar carpeta como favorita";
 
@@ -22,6 +24,8 @@ pub const UNPIN_FOLDER: &str = "Quitar carpeta como favorita";
 pub enum Row {
     Open,
     ClaudeHere,
+    /// «Recuperar terminal» (story 52): solo con un proyecto activo, como «Abrir Claude aquí».
+    Recover,
     Header(&'static str),
     /// Texto de sección vacía (no seleccionable).
     Empty(&'static str),
@@ -51,6 +55,7 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
     let mut v = vec![Row::Open];
     if claude_here {
         v.push(Row::ClaudeHere);
+        v.push(Row::Recover);
     }
     if !lists {
         return v;
@@ -126,6 +131,8 @@ pub fn display_name(path: &str) -> String {
 pub enum Cmd {
     ClaudeHere,
     NewTerminal,
+    /// Story 52: «Recuperar terminal».
+    RecoverTerminal,
     ToggleFavorite,
     ClearRecents,
 }
@@ -143,6 +150,7 @@ pub fn commands(has_project: bool, pinned: bool, has_recents: bool) -> Vec<CmdIt
     if has_project {
         v.push(CmdItem { cmd: Cmd::ClaudeHere, label: crate::empty::CLAUDE_HERE.to_string() });
         v.push(CmdItem { cmd: Cmd::NewTerminal, label: NEW_TERMINAL.to_string() });
+        v.push(CmdItem { cmd: Cmd::RecoverTerminal, label: RECOVER_TERMINAL.to_string() });
         v.push(CmdItem { cmd: Cmd::ToggleFavorite, label: if pinned { UNPIN_FOLDER } else { PIN_FOLDER }.to_string() });
     }
     if has_recents {
@@ -191,22 +199,24 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(r[0], Row::Open);
         assert_eq!(r[1], Row::ClaudeHere);
-        assert_eq!(r[2], Row::Header(FAVORITES));
-        assert_eq!(r[3], Row::Favorite("/home/u/a".into()));
-        assert_eq!(r[4], Row::Favorite("/home/u/fija".into()));
-        assert_eq!(r[5], Row::Header(RECENTS));
+        assert_eq!(r[2], Row::Recover);
+        assert_eq!(r[3], Row::Header(FAVORITES));
+        assert_eq!(r[4], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[5], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[6], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
-        assert_eq!(r[6], Row::Recent { path: "/home/u/b".into(), fav: false });
-        assert_eq!(r[7], Row::Recent { path: "/home/u/a".into(), fav: true });
-        assert_eq!(r[8], Row::ClearRecents);
-        assert_eq!(r.len(), 9);
+        assert_eq!(r[7], Row::Recent { path: "/home/u/b".into(), fav: false });
+        assert_eq!(r[8], Row::Recent { path: "/home/u/a".into(), fav: true });
+        assert_eq!(r[9], Row::ClearRecents);
+        assert_eq!(r.len(), 10);
         // sin proyecto activo no hay «Abrir Claude aquí»
         assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
+        assert!(!rows(&book(), false, true).contains(&Row::Recover));
     }
 
     #[test]
     fn sin_almacen_solo_hay_acciones() {
-        assert_eq!(rows(&book(), true, false), vec![Row::Open, Row::ClaudeHere]);
+        assert_eq!(rows(&book(), true, false), vec![Row::Open, Row::ClaudeHere, Row::Recover]);
     }
 
     #[test]
@@ -229,10 +239,10 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(first(&r), 0);
         assert_eq!(step(&r, 0, 1), 1);
-        assert_eq!(step(&r, 1, 1), 3, "salta la cabecera «Favoritas»");
-        assert_eq!(step(&r, 4, 1), 6, "salta la cabecera «Recientes»");
-        assert_eq!(step(&r, 8, 1), 8, "no da la vuelta");
-        assert_eq!(step(&r, 3, -1), 1);
+        assert_eq!(step(&r, 2, 1), 4, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 5, 1), 7, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 9, 1), 9, "no da la vuelta");
+        assert_eq!(step(&r, 4, -1), 2);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
         assert_eq!(step(&v, 0, 1), 0, "solo hay una fila seleccionable");
@@ -258,19 +268,20 @@ mod tests {
     #[test]
     fn comandos_segun_contexto_y_estado_de_la_favorita() {
         let l = |v: Vec<CmdItem>| v.into_iter().map(|c| c.label).collect::<Vec<_>>();
-        assert_eq!(l(commands(true, false, true)), ["Abrir Claude aquí", "Nuevo terminal", "Fijar carpeta como favorita", "Borrar recientes"]);
-        assert_eq!(l(commands(true, true, false)), ["Abrir Claude aquí", "Nuevo terminal", "Quitar carpeta como favorita"]);
+        assert_eq!(l(commands(true, false, true)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Fijar carpeta como favorita", "Borrar recientes"]);
+        assert_eq!(l(commands(true, true, false)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Quitar carpeta como favorita"]);
         assert!(commands(false, false, false).is_empty());
     }
 
     #[test]
     fn el_filtro_de_comandos_ignora_acentos_y_mayusculas_y_respeta_el_tope() {
         let c = commands(true, false, true);
-        assert_eq!(filter(&c, ">").len(), 4, "consulta vacía = todos");
+        assert_eq!(filter(&c, ">").len(), 5, "consulta vacía = todos");
         assert_eq!(filter(&c, ">claude"), vec![0]);
         assert_eq!(filter(&c, ">ABRIR CLAUDE AQUI"), vec![0]);
-        assert_eq!(filter(&c, ">fav"), vec![2]);
-        assert_eq!(filter(&c, ">borr"), vec![3]);
+        assert_eq!(filter(&c, ">fav"), vec![3]);
+        assert_eq!(filter(&c, ">borr"), vec![4]);
+        assert_eq!(filter(&c, ">recup"), vec![2]);
         assert!(filter(&c, ">zzz").is_empty());
         assert!(is_command_query(">x") && !is_command_query("x>"));
         let many: Vec<CmdItem> = (0..20).map(|i| CmdItem { cmd: Cmd::NewTerminal, label: format!("c{i}") }).collect();

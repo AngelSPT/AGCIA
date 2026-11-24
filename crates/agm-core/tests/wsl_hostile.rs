@@ -815,3 +815,48 @@ fn fs_op_con_rutas_hostiles_no_ejecuta_nada() {
     assert_eq!(run(&["ls", "-A", &fuera]).1.trim(), "secreto");
     assert_eq!(run(&["ls", "-A", &sent]).1.trim(), "", "se crearon ficheros centinela");
 }
+
+/// Story 52 (FR-37, AC3) con la cadena real ConPTY → wsl.exe → tmux: matar el cliente tmux del panel deja la sesión viva sin
+/// clientes; `recover_session` lo detecta (`Detached`) y reabrir el MISMO argv (`new -A`, lo que hace `TmuxOps::reopen`) vuelve a la
+/// misma sesión con el mismo PID del proceso del panel. Sin `kill-session` ni sesiones nuevas.
+#[test]
+fn recuperar_reengancha_el_cliente_muerto_a_la_misma_sesion_con_el_mismo_pid() {
+    use agm_core::sessions::{needs_reattach, recover_session, ClientState};
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/dev52-{pid}"), sock: format!("dev52-{pid}") };
+    assert!(run(&["mkdir", "-p", &base.dir]).0);
+    let api = ConptyApi::load().expect("conpty.dll");
+    let mark = format!("7{pid}");
+    let first = open_sleeper(&api, &base.sock, "rc-0", &base.dir, &mark);
+    let pane_pid = |s: &str| run(&["tmux", "-L", &base.sock, "display", "-p", "-t", &format!("={s}:"), "#{pane_pid}"]).1.trim().to_string();
+    let clients = |s: &str| run(&["tmux", "-L", &base.sock, "list-clients", "-t", &format!("={s}"), "-F", "#{client_pid}"]).1.lines().map(String::from).collect::<Vec<_>>();
+    let t = Instant::now();
+    while clients("rc-0").len() != 1 {
+        assert!(t.elapsed() < Duration::from_secs(20), "cliente adjunto");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let before = pane_pid("rc-0");
+    assert!(!before.is_empty());
+    assert_eq!(recover_session(DISTRO, &base.sock, "rc-0", &|_| {}).client, ClientState::Attached(1));
+    // matar el cliente tmux del panel
+    assert!(run(&["kill", "-9", &clients("rc-0")[0]]).0);
+    let t = Instant::now();
+    while !clients("rc-0").is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(20), "el cliente debía desaparecer");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let rep = recover_session(DISTRO, &base.sock, "rc-0", &|_| {});
+    assert_eq!(rep.client, ClientState::Detached, "{rep:?}");
+    assert!(needs_reattach(false, rep.client));
+    assert_eq!(pane_pid("rc-0"), before, "el proceso del panel sigue vivo");
+    drop(first);
+    // reenganche con el MISMO argv de la app
+    let _second = open_sleeper(&api, &base.sock, "rc-0", &base.dir, &mark);
+    let t = Instant::now();
+    while clients("rc-0").len() != 1 {
+        assert!(t.elapsed() < Duration::from_secs(20), "reenganchado");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(pane_pid("rc-0"), before, "mismo PID tras el reenganche");
+    assert_eq!(live_names(&base.sock), vec!["rc-0".to_string()], "no se creó otra sesión");
+}

@@ -160,7 +160,14 @@ pub struct WorkspaceView {
     window_active: bool,
     /// Desplegable «Archivo» abierto (story 44, FR-29/30, S70).
     file_menu: Option<FileMenu>,
+    /// Story 52 (FR-37, §10.1 3b): guard del selector nativo de carpeta, en un CAMPO (no en el futuro) para poder soltarlo
+    /// por tope de tiempo o con «Recuperar terminal» si el selector queda oculto o no responde. `pick_gen` identifica el selector vigente.
+    pick_guard: Option<ModalGuard>,
+    pick_gen: u64,
 }
+
+/// Tope del `ModalGuard` del selector nativo de carpeta (story 52).
+const PICK_GUARD_MAX: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Aspecto de una fila de carpeta del desplegable.
 struct FolderRowState {
@@ -294,7 +301,7 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -1059,12 +1066,27 @@ impl WorkspaceView {
     fn pick_folder(&mut self, focus_existing: bool, window: &mut Window, cx: &mut Context<Self>) {
         (self.cfg.log)(format!("selector de carpeta: abierto focus_existing={focus_existing}"));
         let prev = self.focus_kind(window, cx);
-        let guard = self.gate.block();
+        self.pick_gen += 1;
+        let gen = self.pick_gen;
+        self.pick_guard = Some(self.gate.block());
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Abrir carpeta de proyecto".into()) });
+        // Tope (story 52): si el selector queda oculto o no resuelve, el gate se abre a los 60 s (una sola espera, solo con el selector abierto).
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PICK_GUARD_MAX).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.pick_gen == gen && this.pick_guard.take().is_some() {
+                    (this.cfg.log)("selector de carpeta: sin respuesta tras el tope; se libera la entrada del terminal".into());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         cx.spawn_in(window, async move |this, cx| {
             let res = rx.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                drop(guard);
+                if this.pick_gen == gen {
+                    this.pick_guard = None;
+                }
                 let mut opened = false;
                 if let Ok(Ok(Some(paths))) = res {
                     opened = !paths.is_empty();
@@ -1087,6 +1109,50 @@ impl WorkspaceView {
             });
         })
         .detach();
+    }
+
+    /// Story 52 (FR-37), paso 1 de «Recuperar terminal»: cancela por sus DUEÑOS todo lo que cierra el `InputGate` (ver
+    /// `input_gate::RESET_OWNERS`): confirmaciones, menú «Archivo», paleta, selector de carpeta (guard con tope), diálogos y menús del
+    /// árbol y diálogos del visor de TODAS las pestañas. Devuelve cuántos guards quedaron sin dueño (fuga) tras cancelar.
+    fn recover_overlays(&mut self, cx: &mut Context<Self>) -> u32 {
+        self.confirm = None;
+        self.file_menu = None;
+        self.palette = None;
+        self.pick_guard = None;
+        for t in self.trees.values().cloned().collect::<Vec<_>>() {
+            t.update(cx, |t, cx| t.dismiss_modals(cx));
+        }
+        for v in self.viewers.values().cloned().collect::<Vec<_>>() {
+            v.update(cx, |v, cx| {
+                v.dismiss_dialog(cx);
+            });
+        }
+        let holders = self.gate.holders();
+        let leaked = self.gate.reset();
+        debug_assert_eq!(holders, leaked);
+        if leaked > 0 {
+            (self.cfg.log)(format!("recuperar terminal: FUGA de gate: {leaked} guard(s) sin dueño vivo (epoch {}); entrada liberada por la fuerza", self.gate.epoch()));
+        }
+        leaked
+    }
+
+    /// «Recuperar terminal» (menú «Archivo», paleta `>`, `Ctrl+Shift+R`, banda de modo copia): paso 1 en el hilo de UI (overlays,
+    /// gate, estado local del terminal, foco) y paso 2 en un hilo de fondo (modo copia de tmux y reenganche del cliente a la
+    /// MISMA sesión; ver `TermView::recover`). `target`: el panel de la banda; `None` = el panel con el foco de la pestaña activa.
+    pub(crate) fn recover_terminal(&mut self, target: Option<agm_core::layout::PaneId>, window: &mut Window, cx: &mut Context<Self>) {
+        let leaked = self.recover_overlays(cx);
+        (self.cfg.log)(format!("recuperar terminal: overlays cancelados (fugas: {leaked})"));
+        self.restore = Restore::Terminal;
+        let view = self.views.get(self.ws.active).and_then(|tp| match target {
+            Some(id) => tp.panes.get(&id),
+            None => tp.focused(),
+        });
+        if let Some(p) = view.map(|p| p.view.clone()) {
+            p.update(cx, |v, cx| v.recover(window, cx));
+        } else {
+            self.focus_pending = true;
+        }
+        cx.notify();
     }
 
     /// `Ctrl+Shift+W`: igual que el `×` de la pestaña activa.
@@ -1557,6 +1623,17 @@ impl WorkspaceView {
         (self.cfg.log)(format!("script: {step}"));
         match op {
             "activate" => self.activate(idx(arg), cx),
+            // Story 52 (solo verificación, AC2): `orphan` filtra un `ModalGuard` sin dueño (simula un diálogo huérfano que retiene el
+            // teclado), `gate52` registra guards/epoch del gate y `recover` ejecuta «Recuperar terminal» (lo mismo que Ctrl+Shift+R).
+            "orphan" => std::mem::forget(self.gate.block()),
+            "gate52" => (self.cfg.log)(format!("gate52: bloqueado={} guards={} epoch={}", self.gate.blocked(), self.gate.holders(), self.gate.epoch())),
+            "recover" => self.recover_terminal(None, window, cx),
+            // `armprobe`: lo que arma la rueda/soltar el ratón sobre el terminal con foco (consulta diferida de modo copia).
+            "armprobe" => {
+                if let Some(p) = self.views.get(self.ws.active).and_then(|tp| tp.focused()) {
+                    p.view.update(cx, |v, cx| v.test_arm_mode_probe(cx));
+                }
+            }
             // Story 29: `panel` muestra la pestaña fija «Panel»; `panelkey:<tecla>` entrega una tecla al panel (`down`, `up`,
             // `enter`); `focus_session:<n>` = clic en el proyecto `n` (Command::Focus).
             "panel" => self.show_panel(cx),
@@ -1894,6 +1971,11 @@ impl WorkspaceView {
                 self.open_claude_here(window, cx);
                 true
             }
+            // Story 52 (FR-37): «Recuperar terminal» desde cualquier foco (libre: el terminal no usa Ctrl+Shift+R).
+            ("r", true) => {
+                self.recover_terminal(None, window, cx);
+                true
+            }
             ("x", true) if n > 0 => {
                 if let Some(tp) = self.views.get(a) {
                     let id = tp.layout.focus();
@@ -1985,6 +2067,23 @@ impl Render for WorkspaceView {
                 cx.defer(move |cx| {
                     for v in views {
                         v.update(cx, |t, cx| t.dismiss_modals(cx));
+                    }
+                });
+            }
+        }
+        // Story 52 (§10.1 3a): el diálogo del visor de una pestaña que no es la activa no se pinta ni recibe teclas, pero su
+        // `ModalGuard` cierra el gate de toda la ventana: se cancela (equivale a «Cancelar»; el texto editado se conserva).
+        {
+            let shown = self.ws.tabs.get(active).map(|t| t.session.as_str());
+            let open: Vec<String> = self.viewers.iter().filter(|(_, v)| v.read(cx).has_dialog()).map(|(k, _)| k.clone()).collect();
+            let stale = stale_modal_sessions(shown, &open);
+            if !stale.is_empty() {
+                let views: Vec<Entity<CodeView>> = stale.iter().filter_map(|k| self.viewers.get(k).cloned()).collect();
+                cx.defer(move |cx| {
+                    for v in views {
+                        v.update(cx, |v, cx| {
+                            v.dismiss_dialog(cx);
+                        });
                     }
                 });
             }
@@ -2621,6 +2720,10 @@ impl WorkspaceView {
                 self.close_file_menu(true, cx);
                 self.open_claude_here(window, cx);
             }
+            Row::Recover => {
+                self.close_file_menu(false, cx);
+                self.recover_terminal(None, window, cx);
+            }
             Row::Favorite(p) | Row::Recent { path: p, .. } => {
                 self.close_file_menu(false, cx);
                 self.open_or_focus(&p, window, cx);
@@ -2681,6 +2784,7 @@ impl WorkspaceView {
         match c {
             Cmd::ClaudeHere => self.open_claude_here(window, cx),
             Cmd::NewTerminal => self.add_terminal(window, cx),
+            Cmd::RecoverTerminal => self.recover_terminal(None, window, cx),
             Cmd::ToggleFavorite => {
                 if let (Some(f), Some(t)) = (&self.cfg.folders, self.ws.tabs.get(self.ws.active)) {
                     let p = t.origin_or_cwd().to_string();
@@ -2833,6 +2937,7 @@ impl WorkspaceView {
                 match row {
                     Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, None, on, cx),
                     Row::ClaudeHere => self.menu_action_row(i, agm_core::empty::CLAUDE_HERE, Some("Ctrl+Shift+L"), on, cx),
+                    Row::Recover => self.menu_action_row(i, file_menu::RECOVER_TERMINAL, Some("Ctrl+Shift+R"), on, cx),
                     Row::ClearRecents => self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx),
                     Row::Header(h) => th::text(div(), t.text.xs)
                         .flex_none()

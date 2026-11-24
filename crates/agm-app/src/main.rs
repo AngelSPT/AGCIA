@@ -352,7 +352,10 @@ fn term_config(
                 agm_core::sessions::cancel_copy_mode(distro(), &sock, &sess, &|s| log!("{s}"));
             }) as Arc<dyn Fn() + Send + Sync>
         });
-        let open: agm_ui::Opener = Box::new(move |cols, rows, notify| {
+        // Story 52: el lanzamiento es reutilizable (`Fn`): el primer arranque (`restored` según state.json) y el REENGANCHE del cliente
+        // tmux de «Recuperar terminal» (`restored = false`: `new -A` se une a la misma sesión viva; nunca recrea ni mata nada).
+        let (sess_for_ops, sock_for_ops) = (session.clone(), sock.clone());
+        let launch = move |cols: u16, rows: u16, notify: Arc<dyn Fn() + Send + Sync>, restored: bool| {
             let api = ConptyApi::load()?;
             // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
             // Con tmux, se anota la carpeta de la sesión (`@agm_cwd`): es la identidad sesión<->carpeta que usa
@@ -383,9 +386,22 @@ fn term_config(
             let mut spec = Spec::new(cols, rows, cwd.clone(), argv);
             spec.distro = distro().to_string();
             TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
+        };
+        let launch = Arc::new(launch);
+        let open: agm_ui::Opener = {
+            let launch = launch.clone();
+            Box::new(move |cols, rows, notify| launch(cols, rows, notify, restored))
+        };
+        let tmux_ops: Option<agm_ui::TmuxOps> = (!no_tmux).then(|| {
+            let (sock_a, sess_a, sock_b, sess_b) = (sock_for_ops.clone(), sess_for_ops.clone(), sock_for_ops, sess_for_ops);
+            agm_ui::TmuxOps {
+                probe_copy: Arc::new(move || agm_core::sessions::probe_copy_mode(distro(), &sock_a, &sess_a)),
+                recover: Arc::new(move || agm_core::sessions::recover_session(distro(), &sock_b, &sess_b, &|s| log!("{s}"))),
+                reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),
+            }
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone() };
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone(), tmux: tmux_ops };
         };
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
@@ -435,7 +451,7 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg, tmux: tmux_ops }
     });
     let live_sock = socket.clone();
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));

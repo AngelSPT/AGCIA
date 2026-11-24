@@ -136,7 +136,12 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                         crate::empty_state::BandAction::new(agm_core::empty::NEW_CHAT, std::rc::Rc::new(move |w, app| fresh(&(), w, app))),
                     ]
                 };
-                v.update(cx, |v, _| v.set_actions(acts));
+                // Story 52: «Recuperar» de la banda de modo copia de este panel.
+                let recover = cx.listener(move |this, _: &(), w, cx| this.recover_terminal(Some(id), w, cx));
+                v.update(cx, |v, _| {
+                    v.set_actions(acts);
+                    v.set_recover_action(std::rc::Rc::new(move |w, app| recover(&(), w, app)));
+                });
             }
             let kind = tp.panes.get(&id).map(|p| p.kind);
             let t = cx.theme();
