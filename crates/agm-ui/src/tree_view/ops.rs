@@ -2,7 +2,7 @@
 //! progreso y sincronía con el visor. La lógica decidible vive en `agm_core::treeops` (con tests); aquí solo se conecta
 //! con GPUI. El modelo del árbol NO se muta a mano: tras cada operación se espera el listado del vigilante (el orden
 //! FR-33 sale del listado) y se selecciona la fila nueva.
-use super::name_input::{NameEvent, NameInput};
+use super::name_input::{NameEvent, NameInput, Validator};
 use super::{DragRow, TreeEvent, TreeView};
 use crate::dialog::{Choice, DialogEvent, DialogView, Tone};
 use crate::theme::{self as th, ActiveTheme};
@@ -60,9 +60,10 @@ impl TreeView {
         self.dialog.is_some() || self.menu.is_some() || self.editing.is_some()
     }
 
-    fn open_dialog(&mut self, kind: DialogKind, title: String, body: String, choices: Vec<Choice>, focus: usize, cancel: usize, cx: &mut Context<Self>) {
+    fn open_dialog(&mut self, kind: DialogKind, title: String, body: String, choices: Vec<Choice>, cx: &mut Context<Self>) {
+        (self.log)(format!("arbol-ops: dialogo: {title} | {body}"));
         let guard = self.gate.as_ref().map(|g| g.block());
-        let view = cx.new(|_| DialogView::new(title, body, choices, focus, cancel, guard));
+        let view = cx.new(|_| DialogView::new(title, body, choices, 0, 0, guard));
         let sub = cx.subscribe(&view, |this, _v, ev: &DialogEvent, cx| {
             let DialogEvent::Choose(i) = ev;
             this.dialog_chosen(*i, cx);
@@ -74,6 +75,7 @@ impl TreeView {
 
     fn dialog_chosen(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(d) = self.dialog.take() else { return };
+        (self.log)(format!("arbol-ops: dialogo: elegido {i}"));
         // Soltar `d` suelta su `ModalGuard`: el terminal vuelve a recibir texto.
         if i == 1 {
             match d.kind {
@@ -179,7 +181,7 @@ impl TreeView {
     fn ask_delete(&mut self, rel: &str, cx: &mut Context<Self>) {
         let Some(r) = self.row(rel) else { return };
         let (title, body, label, _definitive) = treeops::delete_prompt(&self.root, &r.name, r.is_dir);
-        self.open_dialog(DialogKind::Delete(treeops::plan_delete(&self.root, rel)), title, body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new(&label, Tone::Danger)], 0, 0, cx);
+        self.open_dialog(DialogKind::Delete(treeops::plan_delete(&self.root, rel)), title, body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new(&label, Tone::Danger)], cx);
     }
 
     /// Nombres de los hermanos de la carpeta `parent` (filas visibles: la carpeta está expandida).
@@ -187,7 +189,7 @@ impl TreeView {
         self.model.rows().iter().filter(|r| treeops::split_rel(&r.path).0 == parent).map(|r| r.name.clone()).collect()
     }
 
-    fn validator(&self, parent: &str, renaming: Option<String>) -> Box<dyn Fn(&str) -> Result<(), String>> {
+    fn validator(&self, parent: &str, renaming: Option<String>) -> Validator {
         let sib = self.sibling_names(parent);
         let windows = matches!(self.root, agm_core::tree::Root::Local { .. });
         Box::new(move |n| {
@@ -336,11 +338,11 @@ impl TreeView {
             // Mover sobre un nombre existente (S72): pregunta antes de reemplazar y reenvía con `replace`.
             let nombres = if e.conflicts.is_empty() { format!("«{name}»") } else { e.conflicts.iter().map(|c| format!("«{c}»")).collect::<Vec<_>>().join(", ") };
             let body = format!("Ya existe {nombres} en la carpeta de destino. Reemplazar sustituye el elemento existente por el que mueves.");
-            self.open_dialog(DialogKind::Replace(job.clone()), "Reemplazar".into(), body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Reemplazar", Tone::Danger)], 0, 0, cx);
+            self.open_dialog(DialogKind::Replace(job.clone()), "Reemplazar".into(), body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Reemplazar", Tone::Danger)], cx);
         } else if r.norecycle() {
             // D1 (QA 46): Windows no tiene papelera para esa ubicación; se avisa antes de borrar de forma definitiva.
             let (title, body, label) = treeops::norecycle_prompt(&name);
-            self.open_dialog(DialogKind::NoRecycle(job.clone()), title, body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new(&label, Tone::Danger)], 0, 0, cx);
+            self.open_dialog(DialogKind::NoRecycle(job.clone()), title, body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new(&label, Tone::Danger)], cx);
         } else if r.cancelled() {
             self.notice("Operación cancelada: lo ya copiado se queda en el destino", false, cx);
         } else {

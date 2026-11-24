@@ -9,6 +9,9 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
+/// Validador del nombre: `Err(mensaje)` si no es válido.
+pub type Validator = Box<dyn Fn(&str) -> Result<(), String>>;
+
 /// Lo que decide el usuario con la entrada.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameEvent {
@@ -97,7 +100,7 @@ impl LineEdit {
     pub fn to_utf16(&self, byte: usize) -> usize {
         utf16_len(&self.text[..byte.min(self.text.len())])
     }
-    pub fn from_utf16(&self, u: usize) -> usize {
+    pub fn byte_at_utf16(&self, u: usize) -> usize {
         let mut n = 0;
         for (b, c) in self.text.char_indices() {
             if n >= u {
@@ -110,8 +113,8 @@ impl LineEdit {
     /// Reemplaza el rango UTF-16 (o la selección si es `None`) por `s`.
     pub fn replace_utf16(&mut self, r: Option<Range<usize>>, s: &str) {
         if let Some(r) = r {
-            self.anchor = self.from_utf16(r.start);
-            self.cursor = self.from_utf16(r.end);
+            self.anchor = self.byte_at_utf16(r.start);
+            self.cursor = self.byte_at_utf16(r.end);
         }
         self.insert(s);
     }
@@ -123,7 +126,7 @@ pub struct NameInput {
     preedit: String,
     focus: FocusHandle,
     error: Option<String>,
-    validate: Box<dyn Fn(&str) -> Result<(), String>>,
+    validate: Validator,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     done: bool,
     _blur: Subscription,
@@ -133,7 +136,7 @@ impl EventEmitter<NameEvent> for NameInput {}
 
 impl NameInput {
     /// `initial` con `sel` seleccionado (renombrar: el nombre sin extensión); toma el foco al crearse.
-    pub fn new(initial: &str, sel: Range<usize>, validate: Box<dyn Fn(&str) -> Result<(), String>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(initial: &str, sel: Range<usize>, validate: Validator, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         // Perder el foco (clic fuera, otra ventana) cancela: nunca se ejecuta nada por accidente.
         let blur = cx.on_blur(&focus, window, |this, _w, cx| this.dismiss(cx));
@@ -305,7 +308,7 @@ impl Render for NameInput {
 
 impl EntityInputHandler for NameInput {
     fn text_for_range(&mut self, r: Range<usize>, adj: &mut Option<Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
-        let (a, b) = (self.ed.from_utf16(r.start), self.ed.from_utf16(r.end));
+        let (a, b) = (self.ed.byte_at_utf16(r.start), self.ed.byte_at_utf16(r.end));
         *adj = Some(self.ed.to_utf16(a)..self.ed.to_utf16(b));
         Some(self.ed.text[a..b].to_string())
     }
@@ -400,7 +403,7 @@ mod tests {
         // rango UTF-16 (un emoji ocupa 2 unidades)
         let mut e = LineEdit::new("a😀b", 5..5);
         assert_eq!(e.to_utf16(5), 3);
-        assert_eq!(e.from_utf16(3), 5);
+        assert_eq!(e.byte_at_utf16(3), 5);
         e.replace_utf16(Some(1..3), "x");
         assert_eq!(e.text, "axb");
         assert_eq!(e.cursor, 2);

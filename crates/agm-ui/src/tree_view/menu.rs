@@ -71,6 +71,7 @@ impl TreeView {
         let can_paste = treeops::clipboard().get().is_some_and(|c| !c.items.is_empty());
         let items = items(target.is_some(), can_paste);
         let sel = items.iter().position(|i| i.enabled).unwrap_or(0);
+        (self.log)(format!("arbol-ops: menu abierto sobre {:?}", target));
         self.menu = Some(CtxMenu { pos, target, items, sel, _guard: self.gate.as_ref().map(|g| g.block()) });
         self.notice = None;
         cx.notify();
@@ -78,6 +79,7 @@ impl TreeView {
 
     pub(super) fn close_menu(&mut self, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
+            (self.log)("arbol-ops: menu cerrado".into());
             cx.notify();
         }
     }
@@ -89,6 +91,7 @@ impl TreeView {
             return;
         };
         let target = m.target.clone();
+        (self.log)(format!("arbol-ops: menu: {}", it.label));
         drop(m); // suelta el `ModalGuard` antes de actuar
         self.do_op(it.op, target, w, cx);
         cx.notify();

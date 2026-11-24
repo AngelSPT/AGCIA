@@ -646,3 +646,28 @@ fn ubicaciones_sin_papelera_se_detectan() {
     assert!(no_recycle(Path::new(r"\\wsl.localhost\Ubuntu\tmp\x")));
     assert!(no_recycle(Path::new("relativa")));
 }
+
+#[cfg(windows)]
+#[test]
+fn d1_papelera_sobre_unc_de_wsl_responde_norecycle_y_no_borra_hasta_confirmar() {
+    // D1 (QA 46): `\\wsl.localhost\…` no tiene papelera. Antes el shell borraba de forma definitiva y en silencio.
+    let dir = format!(r"\\wsl.localhost\Ubuntu\tmp\agm-dev47-nr-{}", std::process::id());
+    if fs::create_dir_all(format!(r"{dir}\p")).is_err() {
+        eprintln!("SALTADO: no hay acceso a la distro de WSL por UNC");
+        return;
+    }
+    let root = std::path::PathBuf::from(format!(r"{dir}\p"));
+    write(&root.join("f.txt"), b"x");
+    let o = Opts::windows_local();
+    let mut rq = req(FsOpKind::Delete, &root, &[&root.join("f.txt")], "", FsConflict::Fail);
+    let r = run(&rq, &o, &AtomicBool::new(false), &mut |_| {});
+    let e = r.error.expect("debe rechazar sin papelera");
+    assert_eq!(e.code, FS_NORECYCLE, "{e:?}");
+    assert_eq!(e.conflicts.len(), 1);
+    assert!(root.join("f.txt").exists(), "no se tocó nada");
+    rq.permanent = true;
+    let r = run(&rq, &o, &AtomicBool::new(false), &mut |_| {});
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(!root.join("f.txt").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
