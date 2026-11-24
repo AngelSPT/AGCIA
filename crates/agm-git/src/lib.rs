@@ -377,4 +377,29 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         // La raíz del repo sigue contando todo.
         assert_eq!(status(d.path()).unwrap().total, 3);
     }
+
+    /// Story 62: `--ignored=matching` devuelve las carpetas/archivos ignorados (carpeta con `/` final, sin recorrerla) y no
+    /// los cuenta como cambios.
+    #[test]
+    fn ignorados_de_un_repo_real() {
+        let d = tempfile::tempdir().unwrap();
+        let g = |args: &[&str]| {
+            let o = Command::new("git").args(args).current_dir(d.path()).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d").output().unwrap();
+            assert!(o.status.success(), "{args:?}");
+        };
+        g(&["init", "-q"]);
+        std::fs::write(d.path().join(".gitignore"), "build/\n*.log\n").unwrap();
+        std::fs::write(d.path().join("a.rs"), "1").unwrap();
+        g(&["add", "."]);
+        g(&["commit", "-q", "-m", "x"]);
+        std::fs::create_dir_all(d.path().join("build/deep")).unwrap();
+        std::fs::write(d.path().join("build/deep/o.bin"), "1").unwrap();
+        std::fs::write(d.path().join("x.log"), "1").unwrap();
+        std::fs::write(d.path().join("nuevo.txt"), "n").unwrap();
+        let i = status(d.path()).unwrap();
+        let mut ig = i.ignored_dirs.clone();
+        ig.sort();
+        assert_eq!(ig, ["build/", "x.log"], "{i:?}");
+        assert_eq!((i.total, i.untracked), (1, 1), "los ignorados no cuentan como cambios");
+    }
 }
