@@ -60,7 +60,7 @@
 | 46 | fsops-helper-y-local (docs/stories/46-fsops-helper-y-local.md) | completada | 4607169 + 9919fce + 39d9d9b (QA); QA aprobada a la 1.ª CONDICIONADA (docs/qa/46.md). Crate agm-fsops (helper + Windows local), tramas 0x0E/0x0F/0x8E con feature fsops. Ataques de confinamiento (symlink/junction/raíz/`..`/UNC/ADS), EXDEV real, cancelación 300 MB, JSON malformado: sin escape ni pérdida. NFR-2 ≈0, NFR-1 +2,6, NFR-6 −0,014. D1 media (papelera Windows borra en silencio donde no hay papelera, p.ej. \\wsl.localhost) → 47; D2 (mover orígenes anidados) y D3 (test cancelar+replace frágil en Windows) → 47; D4/D5 bajas. Papelera del usuario limpiada de restos de pruebas. Pendiente: reinstalar helper (el instalado no declara fsops) |
 | 47 | arbol-operaciones-ui (docs/stories/47-arbol-operaciones-ui.md) | completada | 5 commits dev(47) + 00bc463 (QA); QA focalizada APROBADA CONDICIONADA (docs/qa/47.md). Atajos solo con foco en árbol, menú contextual, NameInput con teclas muertas, eliminar confirmado (norecycle sin borrado silencioso), DnD interno, pegar entre proyectos W↔L con hash, cancelación 2,5 GB sin temporales, editor conserva texto. Absorbe QA 46 D1–D3. D1 baja-media (diálogo del árbol con ModalGuard global queda invisible al cambiar de pestaña y bloquea el teclado) → story 48. Sin NFR (S84). Pendiente: reinstalar helper del usuario (fsops) |
 | 48 | portapapeles-windows-y-drop-externo (docs/stories/48-portapapeles-windows-y-drop-externo.md) | en-progreso | v1.1 — FR-35; depende de 47. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
-| 49 | spike-arrastre-hacia-explorador (docs/stories/49-spike-arrastre-hacia-explorador.md) | pendiente | v1.1 — opcional; depende de 48. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 49 | spike-arrastre-hacia-explorador (docs/stories/49-spike-arrastre-hacia-explorador.md) | en-progreso | v1.1 — opcional; depende de 48. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
 | 50 | cierre-v1-1-nfr (docs/stories/50-cierre-v1-1-nfr.md) | pendiente | v1.1 — depende de 39–48. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
@@ -150,5 +150,5 @@
 
 - Fecha: 2026-11-24
 - Resumen: Dev 39 terminado (rama worktree-agent-a39600c398833387c: 9cdc6da FR-32, dc0d41d FR-31, 90a2f03 FR-33, c32353b evidencias; noconsole base 1 ventana → nuevo 0). Dev 40 terminado (worktree-agent-a53770d64cee698af: 3a2712b + ccc026f). QA 39 y QA 40 en curso.
-- Siguiente paso: 39–47 y 45b fusionadas. Dev 48 en curso (absorbe D1 de QA 47). Después (49), 50 (mediciones de rendimiento solo ahí).
+- Siguiente paso: 39–47 y 45b fusionadas. Dev 48 terminado (worktree-agent-a070d76399abeacba; e2e48 31/31; absorbe D1 de QA 47), QA 48 focalizado en curso; spike 49 en curso. Después (49), 50 (mediciones de rendimiento solo ahí).
 - Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar) son capturas del usuario que originaron FR-31 y FR-34; no se versionan.
