@@ -399,3 +399,30 @@ fn s45_permiso_sin_hooks_se_degrada_a_los_120_s_se_descarta_y_el_reposo_no_da_vu
     let _ = h.kill();
     let _ = h.wait();
 }
+
+/// S83: con el Panel OCULTO y una sesión en «Permiso», el driver despierta UNA vez a los 120 s (reloj adelantado) sin que llegue ningún
+/// mensaje, aplica la degradación y entrega la instantánea; sin sesiones en «Permiso» las vueltas son constantes y no hay consultas.
+#[test]
+#[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+fn s83_panel_oculto_el_disparo_unico_de_120_s_degrada_el_permiso_sin_consultas() {
+    let r = rig("s83", HooksState::Installed);
+    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.up();
+    std::thread::sleep(Duration::from_millis(800));
+    let c0 = r.agents_calls.load(Ordering::SeqCst); // la consulta al conectar
+    let mut h = r.hook("PermissionRequest", "PermissionRequest.bash", "ext", EXT);
+    r.externa("ext", |x| x.state == SessionState::WaitingPermission);
+    // faltan ~0,6 s de reloj para los 120 s; un mensaje cualquiera hace que el hilo recalcule su plazo
+    r.skew.store(agm_core::panel::PERMISSION_STALE_MS - 600, Ordering::SeqCst);
+    r.driver.set_panel_visible(false);
+    // SIN más mensajes: el único disparo degrada la sesión y emite la instantánea
+    let v = r.externa("ext", |x| x.state == SessionState::Unknown);
+    assert_eq!(v.detail.as_deref(), Some(agm_core::panel::STALE_DETAIL));
+    assert_eq!(r.agents_calls.load(Ordering::SeqCst), c0, "0 consultas a claude agents");
+    std::thread::sleep(Duration::from_millis(500));
+    let w = r.driver.wakeups();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!((r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)), (w, c0), "sin sesiones en Permiso: 0 vueltas (S51)");
+    let _ = h.kill();
+    let _ = h.wait();
+}

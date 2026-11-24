@@ -636,16 +636,14 @@ impl SessionBook {
 
     /// Próximo despertar del driver: el plazo de la reconciliación ([`next_due`](Self::next_due)) o, con el Panel visible, el instante en
     /// que caduca la primera petición de permiso decidible (story 30: la tarjeta pasa a «responde en el terminal»). UN plazo puntual,
-    /// sin periodicidad; con el Panel oculto no hay plazo de caducidad (se aplica con [`tick`](Self::tick) al siguiente mensaje y al
-    /// mostrar el Panel).
+    /// sin periodicidad; con el Panel oculto no hay plazo de caducidad de 55 s (se aplica con [`tick`](Self::tick) al siguiente mensaje y
+    /// al mostrar el Panel), pero sí el disparo único de 120 s de una sesión en «Permiso» (S83).
     pub fn next_wake(&self, now: u64) -> Option<u64> {
         let expiry = if self.panel_visible { self.sessions.values().filter_map(|s| s.pending.as_ref()).filter(|p| !p.expired).map(|p| p.requested_ms + PERMISSION_WAIT_MS).min() } else { None };
-        // Story 45: plazo ÚNICO en que una sesión en «Permiso» sin hooks nuevos se degrada a `Unknown` (S77). Desaparece al aplicarse.
-        let stale = if self.panel_visible {
-            self.sessions.values().filter(|s| s.state == SessionState::WaitingPermission && !s.stale && !s.hidden()).map(|s| s.last_event_ms + PERMISSION_STALE_MS).min()
-        } else {
-            None
-        };
+        // Story 45 + S83: plazo ÚNICO en que una sesión en «Permiso» sin hooks nuevos se degrada a `Unknown` (S77). Existe también con el
+        // Panel oculto (para que la insignia y la barra no cuenten un permiso caducado), pero solo mientras haya alguna en «Permiso»;
+        // no es sondeo (0 consultas) y desaparece al aplicarse.
+        let stale = self.sessions.values().filter(|s| s.state == SessionState::WaitingPermission && !s.stale && !s.hidden()).map(|s| s.last_event_ms + PERMISSION_STALE_MS).min();
         [self.next_due(now), expiry, stale].into_iter().flatten().min()
     }
 
@@ -1792,8 +1790,8 @@ mod tests {
         assert_eq!(b.next_wake(T0 + 40_000), Some(T0 + PERMISSION_WAIT_MS), "la caducidad llega antes que el siguiente sondeo");
         b.set_panel_visible(false);
         b.want_reconcile = false;
-        assert_eq!(b.next_wake(T0 + 40_000), None, "Panel oculto: ni sondeo ni plazo (NFR-6)");
-        assert!(b.tick(T0 + PERMISSION_WAIT_MS + 5), "con el Panel oculto se aplica al siguiente mensaje o al mostrarlo");
+        assert_eq!(b.next_wake(T0 + 40_000), Some(T0 + PERMISSION_STALE_MS), "Panel oculto: ni sondeo ni plazo de 55 s; solo el disparo único de 120 s (S83)");
+        assert!(b.tick(T0 + PERMISSION_WAIT_MS + 5), "la caducidad de 55 s con el Panel oculto se aplica al siguiente mensaje o al mostrarlo");
         // una vez caducada ya no hay plazo
         b.set_panel_visible(true);
         b.want_reconcile = false;
@@ -1915,7 +1913,7 @@ mod tests {
     }
 
     #[test]
-    fn s45_el_plazo_de_120_s_es_un_disparo_unico_y_con_el_panel_oculto_no_hay_ninguno() {
+    fn s45_el_plazo_de_120_s_es_un_disparo_unico_tambien_con_el_panel_oculto() {
         let mut b = book();
         pedir_ext(&mut b, 1, "x", T0);
         b.want_reconcile = false;
@@ -1930,10 +1928,57 @@ mod tests {
         pedir_ext(&mut h, 1, "y", T0);
         h.set_panel_visible(false);
         h.want_reconcile = false;
-        assert_eq!(h.next_wake(T0), None);
+        assert_eq!(h.next_wake(T0), Some(T0 + PERMISSION_STALE_MS), "S83: un único disparo a 120 s también con el Panel oculto");
         assert!(!h.reconcile_due(T0 + 10 * PERMISSION_STALE_MS), "Panel oculto: cero consultas (S51)");
         assert!(h.tick(T0 + PERMISSION_STALE_MS), "se aplica al siguiente mensaje / al mostrar el Panel");
         assert_eq!(st(&h, "y"), St::Unknown);
+    }
+
+    #[test]
+    fn s83_panel_oculto_el_disparo_de_120_s_baja_la_cuenta_y_sin_permisos_no_hay_plazo() {
+        // reloj simulado: simula lo que hace el driver (dormir hasta `next_wake`, `tick`, instantánea)
+        let mut b = book();
+        b.set_panel_visible(false);
+        b.want_reconcile = false;
+        assert_eq!(b.next_wake(T0), None, "0 sesiones en Permiso: 0 despertares (S51)");
+        pedir_ext(&mut b, 1, "x", T0 + 10_000);
+        pedir_ext(&mut b, 2, "y", T0 + 40_000);
+        b.take_changed();
+        assert_eq!(b.snapshot().count(St::WaitingPermission), 2);
+        // 1.er disparo: la sesión en Permiso MÁS ANTIGUA
+        let due = b.next_wake(T0 + 40_000).unwrap();
+        assert_eq!(due, T0 + 10_000 + PERMISSION_STALE_MS);
+        assert!(b.tick(due));
+        let snap = b.take_changed().expect("la instantánea cambia: insignia y barra se refrescan");
+        assert_eq!(snap.count(St::WaitingPermission), 1);
+        assert!(!b.reconcile_due(due), "ninguna consulta a claude agents");
+        // 2.º disparo para la otra; luego nada
+        let due2 = b.next_wake(due).unwrap();
+        assert_eq!(due2, T0 + 40_000 + PERMISSION_STALE_MS);
+        assert!(b.tick(due2));
+        assert_eq!(b.take_changed().unwrap().count(St::WaitingPermission), 0);
+        assert_eq!(b.next_wake(due2), None, "sin sesiones en Permiso vuelve a 0 despertares");
+        assert!(!b.reconcile_due(due2 + 10 * PERMISSION_STALE_MS));
+    }
+
+    #[test]
+    fn d3_al_abrir_una_fila_externa_degradada_su_tarjeta_conserva_sin_confirmar_y_se_puede_descartar() {
+        let mut b = book();
+        pedir_ext(&mut b, 1, "x", T0);
+        b.tick(T0 + PERMISSION_STALE_MS);
+        assert_eq!(b.snapshot().external[0].detail.as_deref(), Some(STALE_DETAIL));
+        // «Abrir»: la carpeta pasa a ser un proyecto (pestaña) y la sesión a su tarjeta
+        b.set_projects(vec![ProjectRoot { id: "alicia".into(), path: EXT.into() }]);
+        let snap = b.snapshot();
+        assert!(snap.external.is_empty());
+        let s = &snap.projects[0].sessions[0];
+        assert_eq!((s.state, s.detail.as_deref()), (St::Unknown, Some(STALE_DETAIL)), "la tarjeta conserva «sin confirmar»");
+        // «Descartar» desde la tarjeta: la oculta hasta un hook posterior
+        assert!(b.dismiss("x"));
+        assert!(b.snapshot().projects[0].sessions.is_empty());
+        b.apply_hook(&ev_cwd(2, "PreToolUse.bash", "x", EXT), T0 + 200_000);
+        assert_eq!(b.snapshot().projects[0].sessions[0].state, St::Working);
+        assert_eq!(b.snapshot().projects[0].sessions[0].detail, None, "un hook nuevo borra «sin confirmar»");
     }
 
     #[test]
@@ -2025,5 +2070,56 @@ mod tests {
         // antigua (solo-listado) se degrada en el primer `tick` y nunca llega a verse como «Permiso». Se documenta, no se corrige aquí.
         assert!(c.tick(T0 + 1), "documenta el comportamiento actual");
         assert_eq!(st(&c, "r"), St::Unknown);
+    }
+
+    /// QA 45b: simula el bucle del driver (`next_wake` -> dormir -> `tick`) con N sesiones en «Permiso» (Panel oculto): como mucho N
+    /// disparos, ninguno en bucle; una descartada, una degradada y una `Working` no arman plazo.
+    #[test]
+    fn qa45b_next_wake_n_sesiones_n_disparos_como_mucho_sin_bucle_y_sin_plazo_para_descartada_degradada_o_sin_permiso() {
+        let mut b = book();
+        b.set_panel_visible(false);
+        b.want_reconcile = false;
+        let n = 6u64;
+        for i in 0..n {
+            pedir_ext(&mut b, i + 1, &format!("s{i}"), T0 + i * 7_000);
+        }
+        let mut now = T0 + 50_000;
+        let mut disparos = 0;
+        while let Some(due) = b.next_wake(now) {
+            assert!(disparos < n, "bucle: mas disparos que sesiones");
+            now = now.max(due);
+            assert!(b.tick(now), "un disparo de next_wake debe producir cambio (si no, el driver girara en bucle)");
+            disparos += 1;
+        }
+        assert_eq!(disparos, n);
+        assert_eq!(b.snapshot().count(St::WaitingPermission), 0);
+        // descartada: no arma plazo (y no hay bucle); degradada: tampoco; Working: tampoco
+        let mut c = book();
+        c.set_panel_visible(false);
+        c.want_reconcile = false;
+        pedir_ext(&mut c, 1, "d", T0);
+        assert!(c.dismiss("d"));
+        assert_eq!(c.next_wake(T0), None, "descartada: sin plazo");
+        c.apply_hook(&ev_cwd(2, "PreToolUse.bash", "w", EXT), T0);
+        assert_eq!(c.next_wake(T0 + 1_000), None, "Working: sin plazo");
+        pedir_ext(&mut c, 3, "e", T0);
+        c.tick(T0 + PERMISSION_STALE_MS);
+        assert_eq!(c.next_wake(T0 + PERMISSION_STALE_MS), None, "degradada: sin plazo");
+        // plazo vencido de hace mucho (reposo del PC): un solo tick lo resuelve, sin re-armar
+        let mut d = book();
+        d.set_panel_visible(false);
+        d.want_reconcile = false;
+        pedir_ext(&mut d, 1, "z", T0);
+        let tarde = T0 + 10 * PERMISSION_STALE_MS;
+        assert!(d.next_wake(tarde).is_some_and(|x| x <= tarde));
+        assert!(d.tick(tarde));
+        assert_eq!(d.next_wake(tarde), None);
+        // un hook nuevo renueva el plazo (una sola vez, no acumula)
+        let mut e = book();
+        e.set_panel_visible(false);
+        e.want_reconcile = false;
+        pedir_ext(&mut e, 1, "k", T0);
+        e.apply_hook(&ev_cwd(2, "PermissionRequest.bash", "k", EXT), T0 + 100_000);
+        assert_eq!(e.next_wake(T0 + 100_000), Some(T0 + 100_000 + PERMISSION_STALE_MS));
     }
 }

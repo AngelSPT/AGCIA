@@ -1,0 +1,1 @@
+(salida del hook tras 58702 ms; rc=0)

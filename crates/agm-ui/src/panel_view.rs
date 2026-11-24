@@ -243,7 +243,7 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
     for (i, card) in d.cards.iter().enumerate() {
         let first = flat;
         flat += card.live().len().max(1);
-        cards.push(render_card(t, card, i, first, d.selected, &go, &decide, cx));
+        cards.push(render_card(t, card, i, first, d.selected, &go, &decide, &dismiss, cx));
     }
     let ext: Vec<&SessionView> = d.external.iter().filter(|s| s.is_live()).collect();
     let external = (!ext.is_empty()).then(|| {
@@ -271,7 +271,7 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Option<usize>, go: &Go, decide: &Decide, cx: &mut Context<WorkspaceView>) -> AnyElement {
+fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Option<usize>, go: &Go, decide: &Decide, dismiss: &ExtAct, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let _ = cx;
     let c = th::color;
     let live = card.live();
@@ -347,13 +347,13 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
         el = el.child(th::text(div(), t.text.sm).px(px(t.space.s2)).rounded(px(t.radii.sm)).when(sel, |d| d.bg(c(t.bg.overlay))).text_color(c(t.fg.muted)).child("Sin sesiones de Claude"));
     }
     for (j, s) in live.iter().enumerate() {
-        el = el.child(render_session(t, s, &card.project, i, j, selected == Some(first + j), go, decide));
+        el = el.child(render_session(t, s, &card.project, i, j, selected == Some(first + j), go, decide, dismiss));
     }
     el.into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize, selected: bool, go: &Go, decide: &Decide) -> AnyElement {
+fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize, selected: bool, go: &Go, decide: &Decide, dismiss: &ExtAct) -> AnyElement {
     let c = th::color;
     let (project, sid) = (project.to_string(), s.session_id.clone());
     let project_for_tray = project.clone();
@@ -367,7 +367,10 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
         .gap(px(t.space.s2))
         .child(pill(t, s.state))
         .child(th::text(div(), t.text.base).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.primary)).child(session_name(s)))
-        .child(th::text(div(), t.text.xs).flex_none().ml_auto().text_color(c(t.fg.muted)).child(since_label(s.state, s.since_ms)));
+        // D3 (QA 45): una sesión degradada por caducidad conserva en su tarjeta el «sin confirmar» y el «Descartar» de la fila externa.
+        .when_some(external_hint(s).map(str::to_string), |d, h| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(format!("· {h}"))))
+        .child(th::text(div(), t.text.xs).flex_none().ml_auto().text_color(c(t.fg.muted)).child(since_label(s.state, s.since_ms)))
+        .when(external_hint(s).is_some(), |d| d.child(dismiss_button(t, format!("sesion-descartar-{ci}-{j}"), s.session_id.clone(), dismiss.clone())));
     let mut col = div()
         .id(SharedString::from(format!("sesion-{card_key}-{j}")))
         .flex()
@@ -405,10 +408,29 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
     col.into_any_element()
 }
 
-/// ¿Puede la bandeja decidir esta petición? Solo si es una petición real (`seq` ≠ 0) y no caducó (55 s, helper cambiado, envío fallido).
 /// Texto de apoyo de una fila externa degradada por caducidad (S77): sin él «Desconocido» no explica nada.
 pub fn external_hint(s: &SessionView) -> Option<&str> {
     (s.state == SessionState::Unknown).then_some(s.detail.as_deref()).flatten().filter(|d| !d.trim().is_empty())
+}
+
+/// Botón «Descartar» (local, S77): oculta la sesión hasta que llegue un hook nuevo; no propaga el clic a la fila.
+fn dismiss_button(t: &Theme, id: String, sid: String, dis: ExtAct) -> Stateful<Div> {
+    let c = th::color;
+    th::text(div().id(SharedString::from(id)), t.text.xs)
+        .flex_none()
+        .flex()
+        .items_center()
+        .h(px(t.heights.button))
+        .px(px(t.space.s2))
+        .rounded(px(t.radii.md))
+        .text_color(c(t.fg.secondary))
+        .cursor_pointer()
+        .hover(|d| d.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
+        .on_click(move |_e, w, app| {
+            app.stop_propagation();
+            dis(&sid, w, app)
+        })
+        .child("Descartar")
 }
 
 /// Fila de una sesión externa (story 45, FR-34): clic = abrir su carpeta como pestaña; con permiso vivo, la bandeja (allow/deny por
@@ -428,23 +450,7 @@ fn external_row(t: &Theme, s: &SessionView, i: usize, open: &ExtAct, dismiss: &E
         .child(th::text(div(), t.text.sm).font_family(crate::fonts::terminal_family()).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(cwd.clone()))
         .when_some(hint, |d, h| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(format!("· {h}"))))
         .child(th::text(div(), t.text.xs).flex_none().ml_auto().text_color(c(t.fg.muted)).child(format!("sesión externa · {}", since_label(s.state, s.since_ms))))
-        .child(
-            th::text(div().id(SharedString::from(format!("externa-descartar-{i}"))), t.text.xs)
-                .flex_none()
-                .flex()
-                .items_center()
-                .h(px(t.heights.button))
-                .px(px(t.space.s2))
-                .rounded(px(t.radii.md))
-                .text_color(c(t.fg.secondary))
-                .cursor_pointer()
-                .hover(|d| d.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
-                .on_click(move |_e, w, app| {
-                    app.stop_propagation();
-                    dis(&sid, w, app)
-                })
-                .child("Descartar"),
-        );
+        .child(dismiss_button(t, format!("externa-descartar-{i}"), sid, dis));
     let mut col = div()
         .id(SharedString::from(format!("externa-{i}")))
         .flex()
@@ -467,6 +473,7 @@ fn external_row(t: &Theme, s: &SessionView, i: usize, open: &ExtAct, dismiss: &E
     col.into_any_element()
 }
 
+/// ¿Puede la bandeja decidir esta petición? Solo si es una petición real (`seq` ≠ 0) y no caducó (55 s, helper cambiado, envío fallido).
 pub fn decidable(p: &Pending) -> bool {
     !p.expired && p.seq != 0
 }

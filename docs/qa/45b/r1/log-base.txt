@@ -1,0 +1,45 @@
+[1795528031287] --- AGCIA 0.1.0 ---
+[1795528031289] estado: dir=Some("C:\\Users\\angel\\dev\\qa45bs\\run\\state") pestaÇñas=1 activa=0 socket=qa45bt persistir=false
+[1795528031292] arranque: main() a 325.9 ms de CreateProcess
+[1795528031294] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa45bbin/base/tmux/agm.conf")
+[1795528031353] fuentes: Space Grotesk 400/500 registradas en 0.44 ms (antes del primer frame)
+[1795528031565] terminal: cmd=bash cwd="/tmp/qa45b/agcia" sesion=qa45bt-0
+[1795528031576] primer frame: 289.3 ms desde main, 615.2 ms desde CreateProcess
+[1795528031584] stats {"samples":[615.16],"first_frame_ms":[289.30],"first_frame_from_cp_ms":[615.16],"window_created_ms":[288.01],"first_render_ms":[282.83],"cp_to_main_ms":[325.85]}
+[1795528031592] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795528031596] fuentes: registro tras el primer frame en 6.1 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795528031599] pty: apertura asincrona lanzada a 311.9 ms de main (156x37), tras el primer frame
+[1795528031601] arbol: abierto Wsl { distro: "Ubuntu", path: "/tmp/qa45b/agcia" }
+[1795528031607] panel: enlace Connecting ¶ú hooks Unknown
+[1795528031610] panel: rev 1 ¶ú 0 sesiones vivas ¶ú 0 esperando permiso
+[1795528031731] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795528031735] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795528031739] git: NoRepo
+[1795528031742] arbol: 0 entradas; listado 1.9 ms; 138.3 ms desde que se abrio el panel
+[1795528031833] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Installed
+[1795528031846] pty: abierta a 559.5 ms de main
+[1795528032239] panel: rev 2 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795528032337] pty: contenido visible a 1050.6 ms de main
+[1795528039596] panel: rev 3 ¶ú 3 sesiones vivas ¶ú 1 esperando permiso
+[1795528039602] toast: sess-45b-base ¶ú WaitingPermission ¶ú alicia-agent: Claude pide permiso
+[1795528041298] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528051301] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528061304] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528071307] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528081310] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528091313] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528101317] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528111319] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528121324] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528131326] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528141330] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528151332] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528161335] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528171338] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528181340] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528151332] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528161335] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528171338] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528181340] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528191343] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795528201347] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false

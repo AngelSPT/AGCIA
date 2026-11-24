@@ -1,0 +1,25 @@
+[1795523998455] panel: rev 1 ¶ú 0 sesiones vivas ¶ú 0 esperando permiso
+[1795523998580] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795523998583] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795523998586] git: NoRepo
+[1795523998590] arbol: 0 entradas; listado 2.0 ms; 137.9 ms desde que se abrio el panel
+[1795523998694] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Installed
+[1795523998709] pty: abierta a 562.5 ms de main
+[1795523999183] panel: rev 2 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795523999301] pty: contenido visible a 1154.6 ms de main
+[1795523999664] script: panel
+[1795524000867] script: openext:alicia-agent
+[1795524000870] panel: abrir sesiÇün externa cwd=/home/angel/PROYECTOS/alicia-agent -> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\alicia-agent
+[1795524001058] pestaÇña abierta: \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\alicia-agent cwd=/home/angel/PROYECTOS/alicia-agent sesion=alicia-agent-0 reservadas=[]
+[1795524001061] terminal: cmd=bash cwd="/home/angel/PROYECTOS/alicia-agent" sesion=alicia-agent-0
+[1795524001064] pty: apertura asincrona lanzada a 2917.6 ms de main (120x30), tras el primer frame
+[1795524001067] arbol: abierto Wsl { distro: "Ubuntu", path: "/home/angel/PROYECTOS/alicia-agent" }
+[1795524001073] panel: rev 3 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795524001077] agf: qa (instalada; aceptaciÇün v3.12 pendiente del usuario) (planificaciÇün v3.12 completa: PRD ¶õ24, ADR ¶õ23, stories 139-151; v3.11 sigue con aceptaciÇün manual pendiente del usuario) ¶ú Alicia v3.12 ƒ?" Rendimiento: Alicia mÇ­s rÇ­pida (ƒ?Ý
+[1795524001149] arbol: 1357 entradas; listado 81.1 ms; 78.3 ms desde que se abrio el panel
+[1795524001178] git: master M0 A0 ?0; 0 marcas en 0.00 ms
+[1795524001323] pty: abierta a 3176.9 ms de main
+[1795524002268] script: panel
+[1795524002429] pty: contenido visible a 4282.5 ms de main
+[1795524008158] stats renders=28 wakeups=0 driver_wakeups=11 reducir_animaciones=false
+[1795524018161] stats renders=28 wakeups=0 driver_wakeups=11 reducir_animaciones=false
