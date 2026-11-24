@@ -60,6 +60,11 @@ pub const SUMMARY_MAX: usize = 200;
 /// Story 30: tiempo que el hook `PermissionRequest` espera una decisión (55 s, `agm-helper::hook::WAIT_MS`). Pasado ese plazo la
 /// petición ya no se puede decidir desde la bandeja («responde en el terminal»).
 pub const PERMISSION_WAIT_MS: u64 = 55_000;
+/// Story 45 (S77, FR-34): una sesión en `WaitingPermission` sin ningún hook nuevo durante este tiempo ya no se da por esperando permiso:
+/// pasa a `Unknown` («sin confirmar») y el listado de agentes no la repromueve (solo un hook nuevo). Plazo ÚNICO, no periódico.
+pub const PERMISSION_STALE_MS: u64 = 120_000;
+/// `detail` de una sesión degradada por [`PERMISSION_STALE_MS`] (la UI lo muestra junto al estado).
+pub const STALE_DETAIL: &str = "sin confirmar";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionState {
@@ -189,6 +194,12 @@ pub struct Session {
     /// El estado actual (`WaitingInput`) lo fijó el listado de agentes (`waitingFor`), no un hook: solo el listado puede
     /// sacarlo de ahí cuando el usuario lo resuelve en el TUI sin que Claude emita hook (Esc en `AskUserQuestion`).
     from_listing: bool,
+    /// Story 45: el «Permiso» caducó sin hook (`PERMISSION_STALE_MS`); mientras sea `true` el listado no vuelve a promover la sesión a
+    /// `WaitingPermission`. Un hook nuevo lo limpia.
+    stale: bool,
+    /// Story 45: hooks aceptados hasta ahora (monótono, ignora el reloj). `dismiss` guarda su valor; la fila vuelve con uno posterior.
+    events: u64,
+    dismissed_at: Option<u64>,
 }
 
 /// Raíz de un proyecto (pestaña) a efectos de mapeo; `path` puede ser `/mnt/c/x`, `C:\x` o `\\wsl.localhost\..`.
@@ -357,12 +368,22 @@ impl Session {
             last_seq: 0,
             pending_key: None,
             from_listing: false,
+            stale: false,
+            events: 0,
+            dismissed_at: None,
         }
+    }
+    /// ¿Oculta por «Descartar» (sin hooks posteriores)?
+    fn hidden(&self) -> bool {
+        self.dismissed_at.is_some_and(|d| self.events <= d)
     }
     fn enter(&mut self, st: SessionState, now: u64) {
         if self.state != st {
             self.state = st;
             self.since_ms = now;
+            if st != SessionState::Unknown && self.detail.as_deref() == Some(STALE_DETAIL) {
+                self.detail = None;
+            }
         }
         if st != SessionState::Ended {
             self.end_cause = None;
@@ -483,6 +504,8 @@ impl SessionBook {
         s.last_seen_ms = now;
         s.last_event = p.raw.get("hook_event_name").and_then(Value::as_str).map_or_else(|| format!("{:?}", p.kind), str::to_string);
         s.last_event_ms = now;
+        s.events += 1;
+        s.stale = false; // un hook nuevo es señal de vida: el «Permiso» (si lo hay) vuelve a ser fiable
         s.source = Source::Hooks;
         let prev_state = s.state;
         if let Some(m) = &p.input.model {
@@ -617,9 +640,24 @@ impl SessionBook {
     /// mostrar el Panel).
     pub fn next_wake(&self, now: u64) -> Option<u64> {
         let expiry = if self.panel_visible { self.sessions.values().filter_map(|s| s.pending.as_ref()).filter(|p| !p.expired).map(|p| p.requested_ms + PERMISSION_WAIT_MS).min() } else { None };
-        match (self.next_due(now), expiry) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
+        // Story 45: plazo ÚNICO en que una sesión en «Permiso» sin hooks nuevos se degrada a `Unknown` (S77). Desaparece al aplicarse.
+        let stale = if self.panel_visible {
+            self.sessions.values().filter(|s| s.state == SessionState::WaitingPermission && !s.stale && !s.hidden()).map(|s| s.last_event_ms + PERMISSION_STALE_MS).min()
+        } else {
+            None
+        };
+        [self.next_due(now), expiry, stale].into_iter().flatten().min()
+    }
+
+    /// «Descartar» una fila (story 45, S77): acción LOCAL de la UI; no toca la sesión de `claude`. La fila se oculta hasta que llegue un
+    /// hook posterior. `true` si había una sesión que ocultar.
+    pub fn dismiss(&mut self, session_id: &str) -> bool {
+        match self.sessions.get_mut(session_id) {
+            Some(s) if !s.hidden() => {
+                s.dismissed_at = Some(s.events);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -700,7 +738,12 @@ impl SessionBook {
                         s.enter(declared, now); // reapareció: no estaba muerta
                     } else if s.source == Source::Reconciled && s.state != SessionState::Ended {
                         // Sin hooks (no instalados, o sesión abierta antes que la app) el listado es la única fuente: la sigue.
-                        if declared != SessionState::Unknown {
+                        if declared == SessionState::WaitingPermission && s.stale {
+                            // Story 45: «Permiso» caducado sin hook: el listado por sí solo no lo repromueve.
+                        } else if declared != SessionState::Unknown {
+                            if declared != SessionState::WaitingPermission {
+                                s.stale = false;
+                            }
                             s.enter(declared, now);
                         }
                     } else if s.source == Source::Hooks {
@@ -712,6 +755,10 @@ impl SessionBook {
                             s.clear_pending();
                             s.from_listing = false;
                             s.detail = Some("reconciliado".into());
+                        } else if s.stale && s.state == SessionState::Unknown && matches!(a.state, AgentState::Idle | AgentState::Done) {
+                            // Story 45: el «Permiso» caducado y el listado dice reposo: terminó (no hay diálogo).
+                            s.stale = false;
+                            s.enter(SessionState::Done, now);
                         } else if a.state == AgentState::Blocked && input {
                             // O2 (QA 28): `waitingFor: "input needed"` (p. ej. `AskUserQuestion`) es una pregunta, no un permiso,
                             // aunque Claude emita también un `PermissionRequest`.
@@ -764,6 +811,15 @@ impl SessionBook {
             p.expired = true;
             changed = true;
         }
+        // Story 45 (S77): «Permiso» sin hooks nuevos durante `PERMISSION_STALE_MS` -> `Unknown` («sin confirmar»), sin repromoción.
+        for s in self.sessions.values_mut().filter(|s| s.state == SessionState::WaitingPermission && !s.stale && now.saturating_sub(s.last_event_ms) >= PERMISSION_STALE_MS) {
+            s.enter(SessionState::Unknown, now);
+            s.clear_pending();
+            s.stale = true;
+            s.from_listing = false;
+            s.detail = Some(STALE_DETAIL.into());
+            changed = true;
+        }
         changed
     }
 
@@ -773,7 +829,7 @@ impl SessionBook {
             .projects
             .iter()
             .map(|r| {
-                let mut ss: Vec<&Session> = self.sessions.values().filter(|s| s.project.as_deref() == Some(r.id.as_str())).collect();
+                let mut ss: Vec<&Session> = self.sessions.values().filter(|s| !s.hidden() && s.project.as_deref() == Some(r.id.as_str())).collect();
                 ss.sort_by(order);
                 let live = ss.iter().filter(|s| s.state != SessionState::Ended);
                 let top = live.clone().map(|s| s.state).max_by_key(|s| s.rank());
@@ -781,7 +837,7 @@ impl SessionBook {
                 ProjectView { id: r.id.clone(), state: top, since_ms, sessions: ss.iter().map(|s| s.view()).collect() }
             })
             .collect();
-        let mut ext: Vec<&Session> = self.sessions.values().filter(|s| s.project.is_none()).collect();
+        let mut ext: Vec<&Session> = self.sessions.values().filter(|s| !s.hidden() && s.project.is_none()).collect();
         ext.sort_by(order);
         (projects, ext.iter().map(|s| s.view()).collect())
     }
@@ -1794,5 +1850,128 @@ mod tests {
         assert_eq!(b.project_of("/mnt/c/x/proy/../../y"), None);
         assert_eq!(b.project_of("/mnt/c/x/proy/../../../../proy"), None, "`..` sobre la raíz se queda en la raíz");
         assert_eq!(b.project_of(r"C:\x\proy2\a\..\b").as_deref(), Some("p2"));
+    }
+
+    // ---- story 45 (FR-34, S77): sesiones externas sin estado obsoleto ----
+    const EXT: &str = "/home/a/alicia-agent";
+    fn pedir_ext(b: &mut SessionBook, seq: u64, sid: &str, at: u64) {
+        b.apply_hook(&ev_cwd(seq, "PermissionRequest.bash", sid, EXT), at);
+        b.tag_pending(sid, seq, 1);
+    }
+
+    #[test]
+    fn s45_permiso_sin_hooks_caduca_a_los_120_s_sin_repromocion_por_el_listado() {
+        let mut b = book();
+        pedir_ext(&mut b, 1, "x", T0);
+        assert!(b.get("x").unwrap().project.is_none(), "sesión externa");
+        assert!(!b.tick(T0 + PERMISSION_STALE_MS - 1) || b.pending_of("x").is_some_and(|p| p.expired), "antes del plazo solo cambia la caducidad de 55 s");
+        assert_eq!(st(&b, "x"), St::WaitingPermission);
+        assert!(b.tick(T0 + PERMISSION_STALE_MS));
+        let s = b.get("x").unwrap();
+        assert_eq!((s.state, s.pending.is_none(), s.detail.as_deref()), (St::Unknown, true, Some(STALE_DETAIL)));
+        // el listado dice «waiting» (diálogo que parece abierto): sin hook nuevo NO vuelve a «Permiso»
+        for k in 1..5 {
+            b.apply_agents(&Ok(vec![agent("x", EXT, AgentState::Blocked)]), T0 + PERMISSION_STALE_MS + k * 30_000);
+            b.tick(T0 + PERMISSION_STALE_MS + k * 30_000);
+            assert_eq!(st(&b, "x"), St::Unknown, "ronda {k}");
+        }
+        assert_eq!(b.snapshot().count(St::WaitingPermission), 0);
+        // reposo en el listado: terminó
+        b.apply_agents(&Ok(vec![agent("x", EXT, AgentState::Idle)]), T0 + 400_000);
+        assert_eq!(st(&b, "x"), St::Done);
+    }
+
+    #[test]
+    fn s45_un_hook_nuevo_repromueve_y_una_sesion_solo_del_listado_tambien_caduca() {
+        let mut b = book();
+        pedir_ext(&mut b, 1, "x", T0);
+        b.tick(T0 + PERMISSION_STALE_MS);
+        assert_eq!(st(&b, "x"), St::Unknown);
+        pedir_ext(&mut b, 2, "x", T0 + 200_000);
+        assert_eq!(st(&b, "x"), St::WaitingPermission, "un PermissionRequest nuevo SÍ es señal de vida");
+        assert!(b.pending_of("x").is_some());
+        b.tick(T0 + 200_000 + PERMISSION_STALE_MS);
+        assert_eq!(st(&b, "x"), St::Unknown, "y vuelve a caducar");
+        // descubierta solo por `claude agents` (sin hooks), «waiting» desde hace horas
+        let mut c = book();
+        let mut a = agent("r", EXT, AgentState::Blocked);
+        a.started_at_ms = Some(T0);
+        c.apply_agents(&Ok(vec![a.clone()]), T0 + 3 * 3_600_000);
+        assert_eq!(st(&c, "r"), St::WaitingPermission, "recién descubierta");
+        c.tick(T0 + 3 * 3_600_000);
+        assert_eq!(st(&c, "r"), St::Unknown, "«Permiso» de horas sin hook vivo");
+        c.apply_agents(&Ok(vec![a]), T0 + 3 * 3_600_000 + 30_000);
+        assert_eq!(st(&c, "r"), St::Unknown, "el listado no la repromueve");
+    }
+
+    #[test]
+    fn s45_resolver_en_el_tui_con_hook_sale_de_permiso_sin_esperar_al_plazo() {
+        let mut b = book();
+        pedir_ext(&mut b, 1, "x", T0);
+        b.apply_hook(&ev_cwd(2, "Stop", "x", EXT), T0 + 20_000);
+        assert_eq!(st(&b, "x"), St::Done);
+        b.tick(T0 + PERMISSION_STALE_MS + 1);
+        assert_eq!(st(&b, "x"), St::Done, "la caducidad solo afecta a «Permiso»");
+    }
+
+    #[test]
+    fn s45_el_plazo_de_120_s_es_un_disparo_unico_y_con_el_panel_oculto_no_hay_ninguno() {
+        let mut b = book();
+        pedir_ext(&mut b, 1, "x", T0);
+        b.want_reconcile = false;
+        b.tick(T0 + PERMISSION_WAIT_MS); // la petición ya caducó (55 s): queda solo el plazo de 120 s
+        b.last_reconcile_ms = Some(T0 + 100_000);
+        assert_eq!(b.next_wake(T0 + 100_000), Some(T0 + PERMISSION_STALE_MS), "antes que el siguiente sondeo (130 s)");
+        b.tick(T0 + PERMISSION_STALE_MS);
+        // ya degradada: ni plazo de caducidad ni sondeo (Unknown no es activa) -> el hilo del driver duerme sin plazo
+        assert_eq!(b.next_wake(T0 + PERMISSION_STALE_MS), None, "disparo único: nada periódico después");
+        // Panel oculto en reposo: cero plazos
+        let mut h = book();
+        pedir_ext(&mut h, 1, "y", T0);
+        h.set_panel_visible(false);
+        h.want_reconcile = false;
+        assert_eq!(h.next_wake(T0), None);
+        assert!(!h.reconcile_due(T0 + 10 * PERMISSION_STALE_MS), "Panel oculto: cero consultas (S51)");
+        assert!(h.tick(T0 + PERMISSION_STALE_MS), "se aplica al siguiente mensaje / al mostrar el Panel");
+        assert_eq!(st(&h, "y"), St::Unknown);
+    }
+
+    #[test]
+    fn s45_descartar_oculta_la_fila_hasta_un_hook_posterior_y_no_toca_el_estado() {
+        let mut b = book();
+        pedir_ext(&mut b, 1, "x", T0);
+        b.apply_hook(&ev_cwd(2, "UserPromptSubmit", "y", EXT), T0);
+        b.take_changed();
+        b.tick(T0 + PERMISSION_STALE_MS);
+        assert_eq!(b.snapshot().external.len(), 2);
+        assert!(b.dismiss("x"));
+        assert!(!b.dismiss("x"), "ya oculta");
+        assert!(!b.dismiss("nadie"));
+        let snap = b.take_changed().expect("la fila desaparece del Panel");
+        assert_eq!(snap.external.iter().map(|s| s.session_id.as_str()).collect::<Vec<_>>(), ["y"]);
+        assert_eq!(b.get("x").unwrap().state, St::Unknown, "el modelo conserva la sesión (acción local)");
+        // ni el listado ni el paso del tiempo la devuelven
+        b.apply_agents(&Ok(vec![agent("x", EXT, AgentState::Blocked), agent("y", EXT, AgentState::Working)]), T0 + 300_000);
+        b.tick(T0 + 900_000);
+        assert!(b.snapshot().external.iter().all(|s| s.session_id != "x"));
+        assert_eq!(b.snapshot().live_count(), 1, "los recuentos tampoco la cuentan");
+        // un evento nuevo de esa sesión la hace reaparecer
+        b.apply_hook(&ev_cwd(3, "UserPromptSubmit", "x", EXT), T0 + 1_000_000);
+        assert!(b.snapshot().external.iter().any(|s| s.session_id == "x" && s.state == St::Working));
+        // y se puede volver a descartar
+        assert!(b.dismiss("x"));
+        assert!(b.snapshot().external.iter().all(|s| s.session_id != "x"));
+    }
+
+    #[test]
+    fn s45_sesion_externa_con_permiso_vivo_conserva_pending_decidible_con_su_seq() {
+        let mut b = book();
+        pedir_ext(&mut b, 7, "x", T0);
+        let v = &b.snapshot().external[0];
+        assert!(v.external && v.pending.as_ref().is_some_and(|p| p.seq == 7 && p.gen == 1 && !p.expired), "la bandeja decide por session_id+seq aunque no haya proyecto");
+        // al abrir su carpeta como pestaña, project_of la reasigna a su tarjeta
+        b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }, ProjectRoot { id: "alicia".into(), path: EXT.into() }]);
+        assert_eq!(b.get("x").unwrap().project.as_deref(), Some("alicia"));
+        assert!(b.snapshot().external.is_empty() && b.snapshot().projects[1].sessions.len() == 1);
     }
 }

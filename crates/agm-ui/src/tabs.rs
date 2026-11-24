@@ -528,6 +528,24 @@ impl WorkspaceView {
         }
     }
 
+    /// Fila externa del Panel (story 45, FR-34): «Abrir» = `open_or_focus` de su carpeta (`to_windows(cwd)`): una pestaña con shell
+    /// (AGCIA no puede adjuntar un `claude` que corre en otro terminal, FR-27) o, si ya hay una de esa carpeta, la activa; al haber
+    /// pestaña, `project_of(cwd)` reasigna la sesión a su tarjeta. Carpeta inexistente: aviso (`cfg.check`), sin pestaña.
+    pub(crate) fn open_external(&mut self, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let distro = self.cfg.panel.as_ref().map(|p| p.distro.clone()).unwrap_or_default();
+        let path = agm_core::model::to_windows(cwd, &distro);
+        (self.cfg.log)(format!("panel: abrir sesión externa cwd={cwd} -> {path}"));
+        self.open_or_focus(&path, window, cx);
+    }
+
+    /// «Descartar» una fila externa (story 45, S77): acción local; el driver oculta la fila hasta un hook posterior de esa sesión.
+    pub(crate) fn dismiss_external(&mut self, session: &str) {
+        (self.cfg.log)(format!("panel: descartar sesión externa {session}"));
+        if let Some(d) = &self.panel_driver {
+            d.dismiss(session);
+        }
+    }
+
     /// Estado de sesión que lleva la cabecera de los paneles `claude` de la pestaña `i`: solo si la pestaña tiene UN panel
     /// `claude` (con varios no se puede saber qué sesión es de cuál: el listado no trae el panel). Es el estado más urgente de
     /// las sesiones vivas del proyecto.
@@ -1433,6 +1451,15 @@ impl WorkspaceView {
                 })
                 .detach();
             }
+            // Story 45 (solo verificación): `openext:<n>` = clic en la fila externa n-ésima (viva y visible); `dismissext:<n>` = «Descartar».
+            "openext" | "dismissext" => {
+                let ext = self.snapshot.as_ref().and_then(|s| s.external.iter().filter(|x| x.is_live()).nth(idx(arg)).map(|x| (x.cwd.clone(), x.session_id.clone())));
+                match (op, ext) {
+                    ("openext", Some((cwd, _))) => self.open_external(&cwd, window, cx),
+                    ("dismissext", Some((_, sid))) => self.dismiss_external(&sid),
+                    _ => (self.cfg.log)(format!("script: {step}: sin fila externa")),
+                }
+            }
             "focus_session" => {
                 if let Some(t) = self.ws.tabs.get(idx(arg)).map(|t| t.session.clone()) {
                     self.focus_session(&t, None, cx)
@@ -1921,6 +1948,10 @@ impl Render for WorkspaceView {
             let go: panel_view::Go = std::rc::Rc::new(move |p, s, w, app| go(&(p.to_string(), s.map(str::to_string)), w, app));
             let dec = cx.listener(|this, t: &(String, u64, agm_core::panel_driver::Decision), _w, _cx| this.decide_pending(&t.0, t.1, t.2));
             let decide: panel_view::Decide = std::rc::Rc::new(move |sid, seq, d, w, app| dec(&(sid.to_string(), seq, d), w, app));
+            let open = cx.listener(|this, cwd: &String, w, cx| this.open_external(cwd, w, cx));
+            let open: panel_view::ExtAct = std::rc::Rc::new(move |cwd, w, app| open(&cwd.to_string(), w, app));
+            let dis = cx.listener(|this, sid: &String, _w, _cx| this.dismiss_external(sid));
+            let dismiss: panel_view::ExtAct = std::rc::Rc::new(move |sid, w, app| dis(&sid.to_string(), w, app));
             let again = cx.listener(|this, _: &(), _w, _cx| {
                 if let Some(d) = &this.panel_driver {
                     d.recheck_hooks();
@@ -1929,7 +1960,7 @@ impl Render for WorkspaceView {
                 this.refresh_project_info();
             });
             let again: crate::empty_state::Action = std::rc::Rc::new(move |w, app| again(&(), w, app));
-            panel_view::render(&data, go, decide, again, window, cx)
+            panel_view::render(&data, go, decide, open, dismiss, again, window, cx)
         });
         let body = match self.views.get(active).filter(|_| panel_body.is_none()) {
             Some(tp) => {
