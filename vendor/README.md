@@ -10,7 +10,7 @@
 - **Licencia:** Apache-2.0, texto en `gpui-pre-windows/LICENSE-APACHE` (sin tocar); `cargo deny check licenses` sigue en verde.
 - **Conexión:** `[patch.crates-io] gpui-pre-windows = { path = "vendor/gpui-pre-windows" }` en el `Cargo.toml` raíz.
   La versión (0.3.12) debe coincidir con la de `gpui-pre =0.3.12`.
-- **Diff completo contra upstream:** `gpui-pre-windows-agm.patch` (7 ficheros, ~390 líneas; todo cambio lleva el comentario `AGM PATCH (S21)`).
+- **Diff completo contra upstream:** `gpui-pre-windows-agm.patch` (8 ficheros + `external_drag.rs`, ~700 líneas; todo cambio lleva el comentario `AGM PATCH (S21)`).
 
 ### Qué se cambió y por qué
 
@@ -59,6 +59,12 @@ repone; esperar sin haber presentado lo agota y todas las esperas siguientes ago
 que vio GPUI y el botón cerrar (pegado al borde derecho) devolvía `HTCLOSE` en el primer píxel del borde de redimensionado. El resto de
 la barra usa la API ya existente (`appears_transparent`, `window_control_area`): ver `docs/architecture.md` §8.7. No toca vsync ni el
 parche de la story 36. El `.patch` incluye ya este cambio.
+
+### Parche story 49 (arrastrar hacia el Explorador, `AGM PATCH (story 49)`)
+`external_drag.rs` (nuevo) + `window.rs` (`can_start_external_drag`/`start_external_drag`) + `events.rs` (`WM_GPUI_START_EXTERNAL_DRAG = WM_USER+11`)
++ `gpui_windows.rs` (`mod`). El core de GPUI ya define el protocolo de arrastre saliente; aqui se implementa el lado Windows: las rutas
+se encolan y `DoDragDrop` (modal, `IDataObject` `CF_HDROP`, efecto COPIAR) corre al despachar el mensaje, nunca dentro de un manejador de
+eventos; al volver se envia `FileDropEvent::Ended`. Al rebasar: si upstream ya implementa `start_external_drag` en Windows, quitar el parche.
 
 ### Cómo rebasar sobre una versión nueva de gpui-pre-windows
 1. Copiar el crate nuevo a `vendor/gpui-pre-windows/` (desde `~/.cargo/registry/src/*/gpui-pre-windows-X.Y.Z`; borrar `Cargo.lock` y `.cargo-ok`).

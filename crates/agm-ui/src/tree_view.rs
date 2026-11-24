@@ -470,6 +470,12 @@ impl TreeView {
             )
             // Arrastrar y soltar dentro del árbol (S75): mover; Ctrl al soltar = copiar.
             .on_drag(DragRow { root: drag_root, rel: drag_rel, name: drag_name }, |d, _off, _w, cx| cx.new(|_| crate::tabs::DragGhost(d.name.clone())))
+            // Story 49 (FR-35, S79): al salir el arrastre de la ventana se ofrece a Windows como CF_HDROP (copiar; el origen no se
+            // toca). Dentro de la ventana sigue siendo el arrastre interno de la 47. WSL viaja como `\\wsl.localhost\<distro>\…`.
+            .external_drag_payload(|d: &DragRow, _w, _cx| {
+                let item = agm_core::treeops::ClipItem { root: d.root.clone(), full: d.root.join(&d.rel) };
+                Some(ExternalDragPayload::Files(FileDragPaths::new([(std::path::PathBuf::from(agm_core::treeops::to_windows_path(&item)), false)])))
+            })
             .when(over_dir, |d| d.drag_over::<DragRow>(move |s, _d, _w, cx| s.bg(th::color(cx.theme().selection))))
             .on_drop(cx.listener(move |this, d: &DragRow, w, cx| {
                 this.drop_on(d, Some(drop_rel.clone()), w, cx);

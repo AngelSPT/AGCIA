@@ -28,6 +28,8 @@ pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_USER + 5;
 pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
 pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
 pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
+// AGM PATCH (story 49): ver external_drag.rs.
+pub(crate) const WM_GPUI_START_EXTERNAL_DRAG: u32 = WM_USER + 11;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 
@@ -157,6 +159,17 @@ impl WindowsWindowInner {
             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
             DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
+            // AGM PATCH (story 49): DoDragDrop modal, ya fuera de cualquier manejador de eventos de GPUI.
+            WM_GPUI_START_EXTERNAL_DRAG => {
+                if let Some(paths) = crate::external_drag::take() {
+                    crate::external_drag::run(&paths);
+                }
+                if let Some(mut func) = self.state.callbacks.input.take() {
+                    func(PlatformInput::FileDrop(FileDropEvent::Ended));
+                    self.state.callbacks.input.set(Some(func));
+                }
+                Some(0)
+            }
             WM_GPUI_CURSOR_STYLE_CHANGED
             | WM_GPUI_FORCE_UPDATE_WINDOW
             | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(handle, msg, wparam, lparam),
