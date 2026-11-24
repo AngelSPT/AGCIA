@@ -147,5 +147,5 @@
 
 - Fecha: 2026-11-24
 - Resumen: Dev 39 terminado (rama worktree-agent-a39600c398833387c: 9cdc6da FR-32, dc0d41d FR-31, 90a2f03 FR-33, c32353b evidencias; noconsole base 1 ventana → nuevo 0). Dev 40 terminado (worktree-agent-a53770d64cee698af: 3a2712b + ccc026f). QA 39 y QA 40 en curso.
-- Siguiente paso: 39 y 40 fusionadas. Dev 43 terminado (worktree-agent-a529d863f2875c590: ba0c636 + d366d3c), QA 43 en curso; 41 y 43 fusionadas. Dev 42 y Dev 44 en curso. Después (45 ∥ 46).
+- Siguiente paso: 39 y 40 fusionadas. Dev 43 terminado (worktree-agent-a529d863f2875c590: ba0c636 + d366d3c), QA 43 en curso; 41 y 43 fusionadas. Dev 42 terminado (worktree-agent-ab610cadf59637cbb: eb46a3f + 723db1a), QA 42 en curso; Dev 44 en curso. Después (45 ∥ 46).
 - Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar) son capturas del usuario que originaron FR-31 y FR-34; no se versionan.
