@@ -401,11 +401,13 @@ impl CodeView {
         let Some(st) = self.edit.as_ref() else { return };
         if let Some((row, _)) = st.cursor_visual() {
             // con ajuste no hay desplazamiento horizontal: solo se baja/sube hasta la fila del cursor
+            self.top_anchor = None;
             self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
             self.hscroll = 0.;
             return cx.notify();
         }
         let (line, col) = st.line_col(st.cursor);
+        self.top_anchor = None;
         self.scroll.scroll_to_item(line, ScrollStrategy::Nearest);
         let raw = st.doc.line(line).unwrap_or_default();
         let (cw, (gutter, _)) = (if self.cw > 0. { self.cw } else { col_w() }, self.metrics());
@@ -427,14 +429,15 @@ impl CodeView {
     pub(super) fn sync_edit_wrap(&mut self) {
         let cols = self.wrap_cols();
         let top = self.top_row();
+        let (pending, hint) = (self.top_anchor, self.top_hint);
         let Some(st) = self.edit.as_mut() else { return };
         let before = st.wrap.as_ref().map(|w| (w.cols(), w.locate(top).0));
         st.sync_wrap(cols);
         let after = st.wrap.as_ref().map(|w| w.cols());
         if before.map(|b| b.0) != after {
-            let line = before.map_or(top, |b| b.1);
+            let line = pending.or(before.map(|b| b.1)).unwrap_or(hint);
             let row = st.wrap.as_ref().map_or(line, |w| w.first_row(line));
-            self.scroll.scroll_to_item(row, ScrollStrategy::Top);
+            self.pin_top(line, row);
         }
     }
 
@@ -454,8 +457,10 @@ impl CodeView {
         let Some(st) = self.edit.as_mut() else { return false };
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
-        if m.alt && !m.control && !m.shift && !m.platform && ks.key == "z" {
-            self.toggle_wrap(cx); // Alt+Z: ajuste de línea (story 58)
+        if m.alt && !m.control && !m.platform && ks.key == "z" {
+            // Alt+Z (o Alt+Mayús+Z): ajuste de línea (story 58). La variante con Mayús existe porque el overlay de NVIDIA
+            // (GeForce Experience) captura Alt+Z a nivel de sistema y la tecla nunca llega a la app.
+            self.toggle_wrap(cx);
             return true;
         }
         if m.platform || m.alt || m.function {
@@ -799,7 +804,7 @@ impl CodeView {
     /// Texto de estado de la cabecera en modo edición.
     pub(super) fn edit_info(&self) -> Option<String> {
         let st = self.edit.as_ref()?;
-        Some(format!("{} · {} · {} · {} líneas", st.hl.language, st.doc.encoding.label(), eol_label(st.doc.eol), st.doc.len_lines()))
+        Some(format!("{} · {} · {} · {} líneas{}", st.hl.language, st.doc.encoding.label(), eol_label(st.doc.eol), st.doc.len_lines(), if st.wrap.is_some() { " · ajuste" } else { "" }))
     }
 
     // ------------------------------------------------------------------ ganchos de prueba
