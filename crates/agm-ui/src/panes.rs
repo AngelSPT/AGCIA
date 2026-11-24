@@ -126,13 +126,15 @@ fn zoom_controls(tp: &TabPanes, id: PaneId, cx: &mut Context<WorkspaceView>) -> 
     let t = cx.theme();
     let zoomed = tp.zoomed() == Some(id);
     let pos = tp.layout.position_of(id);
-    let row = div().flex().flex_row().flex_none().items_center().gap(px(t.space.s1));
+    // QA 56 D1: la fila puede encogerse (`min_w_0`) y solo el indicador se recorta con elipsis; los botones son `flex_none`
+    // y quedan siempre enteros, también con el terminal en su ancho mínimo (visor abierto).
+    let row = div().flex().flex_row().flex_shrink(1.).min_w_0().overflow_hidden().items_center().gap(px(t.space.s1));
     if zoomed {
         let btn = |scope: &'static str, text: &'static str, cx: &Context<WorkspaceView>| crate::term_list::action_button((scope, id as usize), text, cx);
-        row.when_some(pos, |d, (n, m)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).child(zoom_label(n, m))))
-            .child(btn("term-ant", "‹", cx).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(false, cx))))
-            .child(btn("term-sig", "›", cx).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(true, cx))))
-            .child(btn("term-restaurar", "Restaurar", cx).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_maximize(cx))))
+        row.when_some(pos, |d, (n, m)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).flex_shrink(1.).min_w_0().truncate().child(zoom_label(n, m))))
+            .child(btn("term-ant", "‹", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(false, cx))))
+            .child(btn("term-sig", "›", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(true, cx))))
+            .child(btn("term-restaurar", "Restaurar", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_maximize(cx))))
     } else {
         row.child(crate::term_list::action_button(("term-maximizar", id as usize), "Maximizar", cx).on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.focus_pane(id, cx);
