@@ -70,11 +70,11 @@
 | 56 | maximizar-y-navegar-terminales (docs/stories/56-maximizar-y-navegar-terminales.md) | pendiente | v1.2; FR-36 |
 | 57 | divisores-redimensionables (docs/stories/57-divisores-redimensionables.md) | en-progreso | v1.2; FR-43 (a, c) |
 | 58 | soft-wrap-editor (docs/stories/58-soft-wrap-editor.md) | pendiente | v1.2; FR-43 (b) |
-| 59 | pegar-imagen-nucleo-y-arbol (docs/stories/59-pegar-imagen-nucleo-y-arbol.md) | pendiente | v1.2; FR-41 (a), base de FR-47 |
+| 59 | pegar-imagen-nucleo-y-arbol (docs/stories/59-pegar-imagen-nucleo-y-arbol.md) | en-progreso | v1.2; FR-41 (a), base de FR-47 |
 | 60 | pegar-en-terminal-y-editor (docs/stories/60-pegar-en-terminal-y-editor.md) | pendiente | v1.2; FR-41 (b, c) |
 | 61 | arrastrar-archivos-a-terminal (docs/stories/61-arrastrar-archivos-a-terminal.md) | pendiente | v1.2; FR-47 |
 | 62 | decoracion-git-arbol-y-visor (docs/stories/62-decoracion-git-arbol-y-visor.md) | pendiente | v1.2; FR-48 |
-| 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | en-progreso | v1.2; FR-46 (datos) |
+| 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | completada | b927fb0 + 4abfcf5 (QA); QA focalizada APROBADA (docs/qa/63.md). Tramas USAGE 0x10/0x11/0x90/0x91, feature «usage» (proto 1), caché ~/.cache/agcia/usage-v1.bin sin texto (verificado sobre 1,2 GB reales: 1,26 s en frío, 4 ms incremental). D1 baja (temporal seguía symlinks) corregido. Codex sin verificar con datos reales (R29). Requiere reinstalar helper al cerrar v1.2 |
 | 64 | uso-ia-panel-tab-uso (docs/stories/64-uso-ia-panel-tab-uso.md) | pendiente | v1.2; FR-46 (tab Uso) |
 | 65 | uso-ia-tab-trabajo (docs/stories/65-uso-ia-tab-trabajo.md) | pendiente | v1.2; FR-46 (tab Trabajo) |
 | 67 | menu-ayuda-manual-usuario (docs/stories/67-menu-ayuda-manual-usuario.md) | pendiente | v1.2; FR-49; tras 51–65 (contenido definitivo), antes de la 66 |
