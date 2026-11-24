@@ -330,3 +330,25 @@ fn intervalos_con_hueco_mayor_de_5_minutos_no_suman() {
     let d = aggregate(&c.files, &req(), 0);
     assert_eq!(d.agent_ms, 300_000 + 60_000);
 }
+
+/// qa(63): la caché se escribe 0600/0700, sin seguir enlaces simbólicos (ni el destino ni un temporal plantado).
+#[test]
+fn guardar_la_cache_no_sigue_enlaces_y_usa_permisos_privados() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let h = Home::new();
+    let victim = h.p().join("victima");
+    std::fs::write(&victim, "INTACTO").unwrap();
+    let cache = h.cache();
+    std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    symlink(&victim, &cache).unwrap(); // la caché es un enlace
+    symlink(&victim, cache.with_extension(format!("tmp{}", std::process::id()))).unwrap(); // temporal plantado
+    save_cache(&cache, &[]).unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "INTACTO");
+    let m = std::fs::symlink_metadata(&cache).unwrap();
+    assert!(m.is_file() && !m.file_type().is_symlink());
+    assert_eq!(m.permissions().mode() & 0o777, 0o600);
+    assert!(decode_cache(&std::fs::read(&cache).unwrap()).is_some());
+    let fresh = h.p().join("otro/agcia/usage-v1.bin");
+    save_cache(&fresh, &[]).unwrap();
+    assert_eq!(std::fs::metadata(fresh.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+}

@@ -782,13 +782,23 @@ fn load_cache(p: &Path) -> Vec<FileState> {
 
 fn save_cache(p: &Path, files: &[FileState]) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d)?;
+        // qa(63): el directorio propio de la caché se crea 0700 (el resto de la ruta, si falta, también).
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d)?;
     }
     let tmp = p.with_extension(format!("tmp{}", std::process::id()));
+    let open = || std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(&tmp);
     let r = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        // qa(63): `create_new` + `O_NOFOLLOW`: nunca se escribe a través de un enlace simbólico (ni sobre un temporal ajeno);
+        // un temporal obsoleto de un cierre brusco se borra y se reintenta una vez.
+        let mut f = match open() {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                std::fs::remove_file(&tmp)?;
+                open()?
+            }
+            r => r?,
+        };
         f.write_all(&encode_cache(files))?;
         f.flush()?;
         std::fs::rename(&tmp, p)
