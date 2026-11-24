@@ -1,0 +1,6 @@
+-> C:\Users\angel\dev\dev45b\bench\results\agm-none-idle-dev45b-base-r1.json  p50=0 p95=0.24915 % core
+-> C:\Users\angel\dev\dev45b\bench\results\agm-none-idle-dev45b-new-r1.json  p50=0 p95=0.24625 % core
+-> C:\Users\angel\dev\dev45b\bench\results\agm-none-idle-dev45b-base-r2.json  p50=0 p95=0.301 % core
+-> C:\Users\angel\dev\dev45b\bench\results\agm-none-idle-dev45b-new-r2.json  p50=0 p95=0.44955 % core
+-> C:\Users\angel\dev\dev45b\bench\results\agm-none-idle-dev45b-base-r3.json  p50=0 p95=0.2459 % core
+-> C:\Users\angel\dev\dev45b\bench\results\agm-none-idle-dev45b-new-r3.json  p50=0 p95=0.151 % core
