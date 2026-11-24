@@ -114,3 +114,21 @@ Rendimiento y medición
 - `cargo deny check` necesita la base RustSec (red en la primera ejecución) y avisa `license-not-encountered`: podar permisos sin uso (15 #8).
 
 Pendiente manual del usuario (no es backlog de código; `docs/qa/15.md`): `compat.ps1` con y sin `-Tmux` en escritorio desbloqueado, `ime-test.ps1` y teclas muertas/AltGr, visor con teclado real, `wsl --shutdown` real y arranque en frío, reinstalar el helper (`scripts/install-helper.sh`).
+
+## Stories v1.1 (39–50)
+Observaciones de uso (PRD §2b, architecture §9, S56–S81). Orden: (39 ∥ 40) → (41 ∥ 43) → (42 ∥ 44) → (45 ∥ 46) → 47 → 48 → 49 → 50. Máximo 2 stories a la vez. La 39 es corta y prioritaria (consola `wsl.exe`). La 49 es opcional (spike). Reglas comunes: limpieza de residuos de Windows (CLAUDE.md) y puertas NFR-1/2/6 y RAM en cada story.
+
+| # | Story | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 39 | [bugs-consola-insignia-orden](39-bugs-consola-insignia-orden.md) | FR-31,32,33 | — | 40 | pendiente |
+| 40 | [shell-por-defecto-abrir-claude](40-shell-por-defecto-abrir-claude.md) | FR-27 | — | 39 | pendiente |
+| 41 | [terminales-lista-y-mas](41-terminales-lista-y-mas.md) | FR-28 | 40 | 43 | pendiente |
+| 42 | [terminales-cierre-confirmado](42-terminales-cierre-confirmado.md) | FR-28 | 41 | 44 | pendiente |
+| 43 | [folders-store-recientes](43-folders-store-recientes.md) | FR-29/30 (núcleo) | 39 | 41 | pendiente |
+| 44 | [menu-archivo-favoritos](44-menu-archivo-favoritos.md) | FR-29,30,27 | 40, 43 | 42 | pendiente |
+| 45 | [externas-operables-sin-obsoletas](45-externas-operables-sin-obsoletas.md) | FR-34 | — (tras 39 si tocan `panel_view.rs`) | 46 | pendiente |
+| 46 | [fsops-helper-y-local](46-fsops-helper-y-local.md) | FR-35 (núcleo) | — | 45 | pendiente |
+| 47 | [arbol-operaciones-ui](47-arbol-operaciones-ui.md) | FR-35 | 46, 39 | — | pendiente |
+| 48 | [portapapeles-windows-y-drop-externo](48-portapapeles-windows-y-drop-externo.md) | FR-35 | 47 | — | pendiente |
+| 49 | [spike-arrastre-hacia-explorador (opcional)](49-spike-arrastre-hacia-explorador.md) | FR-35 | 48 | — | pendiente |
+| 50 | [cierre-v1-1-nfr](50-cierre-v1-1-nfr.md) | FR-27…35, NFR | 39–48 | — | pendiente |

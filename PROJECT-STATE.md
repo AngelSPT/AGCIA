@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1 — todas las stories completadas (2026-11-23), cierre condicionado a la verificación manual del usuario (docs/v1-resultados.md §4)
-**Fase:** qa
+**Feature activa:** v1.1 — observaciones de uso (2026-11-23)
+**Fase:** implementacion
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -49,6 +49,18 @@
 | 36 | rendimiento-vsync-frio (docs/stories/36-rendimiento-vsync-frio.md) | completada | f6ca976 + eeba57a + 1dda288, merge en master; QA aprobada a la 1.ª con D1 baja (docs/qa/36.md, 1887dda). Parche vsync: NFR-2 app p50 11,87 → 0,71 ms, NFR-3 total 12,3 → 1,14 ms, cerca de pantalla 22,6 → 11,4 ms; NFR-6 ≤0,021 %; NFR-1 sin cambio; NFR-5 373 fps 0 paradas; editor 4,3 ms. NFR-7 cumple por «prompt visible» 1,47 s (3,1 s = «claude listo», otra métrica). D1: ráfagas a ~370 fps (+43 pts CPU). Seguimiento S50 (límite al refresco en ráfagas) 12b6b84 aprobado (qa36b 485e3b9) y en master: cat 180 fps, CPU 92 → 51 %, GPU 53 → 37 %, NFR-2 0,70 ms. Pendiente usuario: bench/cold.ps1 tras reinicio y Win+L con el parche. Obs: banda de panel muerto falla a ratos (3/8 en master, previo a la 36) |
 | 38 | barra-titulo-personalizada (docs/stories/38-barra-titulo-personalizada.md) | completada | v1-08b (FR-26, S54). 16f8d57 + dd83127, merge en master (3ac0655); QA aprobada a la 1.ª CONDICIONADA (docs/qa/38.md, 54a8528). D1 AC9 (S42 es de pestaña, no de ventana: corregir texto), D2 hit-test-100.txt desfasado (bueno en qa/38.md), D3 check.sh sin clippy (clippy -D warnings falla en agm-core/agm-tree, ajeno), D4 test PAIRS laxo, D5 8 px superiores redimensionan sobre botones. Pendiente usuario: arrastre/doble clic, Snap/Win+Flechas, Alt+Espacio físico, cursores de bordes, barra de tareas oculta, DPI 125–200 %/mixto, NFR-2 absoluto en primer plano, NFR-6 con 6 claude, borde 1 px/Narrador |
 | 37 | cierre-v1-nfr (docs/stories/37-cierre-v1-nfr.md) | completada | v1-09. f64e8f7…be5a759, merge en master; QA aprobada a la 1.ª CONDICIONADA (docs/qa/37.md, be83f66). NFR-1 p50 170 ms (MVP 178 misma sesión), NFR-6 ≤0,12 %, NFR-7 p50 1423 ms, NFR-10 RAM 10 paneles 125 MB = +7,0 MB vs MVP misma sesión (alternados; +13,8 vs JSON 20-11 = deriva del host en wsl/conhost): Pasa. Arreglo: × de la barra de título como texto (paint_path costaba ~21 MB). D1 doc §8.7/story 38 aún dicen trazo; D2 × más fina (decide usuario); D3 sin puerta de RAM en check.sh; D4 v1-resultados sin la reproducción QA; D5 checklist incompleto (IME/compat.ps1, Ctrl+Shift+K, capturas despues2 de la 25, checklist WT del MVP, NFR-2/6 en primer plano); D6 test agf acoplado a PROJECT-STATE. Pendiente usuario: aprobar × y 15 capturas, checklist manual docs/v1-resultados.md §4 + huecos D5, decidir Ctrl+Shift+K |
+| 39 | bugs-consola-insignia-orden (docs/stories/39-bugs-consola-insignia-orden.md) | pendiente | v1.1 — bugs FR-31/32/33; corta y prioritaria. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 40 | shell-por-defecto-abrir-claude (docs/stories/40-shell-por-defecto-abrir-claude.md) | pendiente | v1.1 — FR-27. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 41 | terminales-lista-y-mas (docs/stories/41-terminales-lista-y-mas.md) | pendiente | v1.1 — FR-28; depende de 40. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 42 | terminales-cierre-confirmado (docs/stories/42-terminales-cierre-confirmado.md) | pendiente | v1.1 — FR-28; depende de 41. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 43 | folders-store-recientes (docs/stories/43-folders-store-recientes.md) | pendiente | v1.1 — FR-29/30 núcleo; depende de 39. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 44 | menu-archivo-favoritos (docs/stories/44-menu-archivo-favoritos.md) | pendiente | v1.1 — FR-29/30/27; depende de 40, 43; S81. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 45 | externas-operables-sin-obsoletas (docs/stories/45-externas-operables-sin-obsoletas.md) | pendiente | v1.1 — FR-34. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 46 | fsops-helper-y-local (docs/stories/46-fsops-helper-y-local.md) | pendiente | v1.1 — FR-35 núcleo, sin UI. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 47 | arbol-operaciones-ui (docs/stories/47-arbol-operaciones-ui.md) | pendiente | v1.1 — FR-35; depende de 46, 39. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 48 | portapapeles-windows-y-drop-externo (docs/stories/48-portapapeles-windows-y-drop-externo.md) | pendiente | v1.1 — FR-35; depende de 47. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 49 | spike-arrastre-hacia-explorador (docs/stories/49-spike-arrastre-hacia-explorador.md) | pendiente | v1.1 — opcional; depende de 48. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 50 | cierre-v1-1-nfr (docs/stories/50-cierre-v1-1-nfr.md) | pendiente | v1.1 — depende de 39–48. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -90,6 +102,32 @@
 - S53 (usuario, 2026-11-23): capturas de la 29 APROBADAS (incluido el botón «Actualizar», que no estaba en la maqueta).
 - S54 (usuario, 2026-11-23): barra de título PERSONALIZADA al estilo AGCIA (sustituye la «barra de título nativa oscura» de S43): barra fina propia (~32 px) con marca «<A>», nombre del proyecto activo y botones minimizar/maximizar/cerrar propios; las pestañas siguen debajo. Pendiente: story nueva (PM) antes de la 37.
 - S55 (usuario, 2026-11-23): las pruebas en Windows dejaron ~200 GB de residuos (copias de sync-win + target\). Regla nueva en CLAUDE.md «Limpieza de residuos»: borrar todo lo generado en Windows al terminar cada prueba y el target/ de worktrees fusionados (hecho: −41 GB en WSL).
+- S56 (PM, 2026-11-23): v1.1 = feature sobre v1 cerrada (FR-27…35, docs/prd.md §2b); FR-31/32/33/34 son bugs sin decisión de producto.
+- S57 (PM, revisado por usuario): favoritos y recientes en el menú desplegable «Archivo» de la barra de título (con «Abrir carpeta…»); opcional también en estado vacío/paleta; `%APPDATA%gmolders.json`; tope de recientes 10.
+- S58 (PM): `--continue` (story 11) solo para paneles de tipo `claude`; los de shell se recuperan como shell limpio; el tipo guardado en el layout decide.
+- S59 (PM): varios terminales = UI (botón «+», lista, «×») sobre el `Layout` de paneles existente; sin modelo nuevo; cambios de `layout.json` solo aditivos y tolerantes.
+- S60 (PM): «Abrir Claude aquí» abre un panel nuevo; nunca escribe en un shell ocupado.
+- S61 (PM): orden de árbol = carpetas primero, luego archivos, insensible a mayúsculas, sin orden natural numérico, `.git` sin trato especial.
+- S62 (Architect, v1.1): tipo de panel sin cambiar `state.json` (v3): se reutiliza `PaneState.kind` (ausente = claude); pestaña nueva = `Tab.cmd="bash"`; el comando de Claude sale siempre de `config.cmd` (`cmd_for(kind,&cfg.cmd)`); shell nunca recibe `--continue`. Ver architecture §9.1.
+- S63 (Architect): varios terminales = vista sobre `Layout`: «+» con `Layout::add_balanced` (hoja de mayor área), lista a la derecha solo con ≥ 2 paneles (orden por `PaneId`, nombre = tipo + sufijo de sesión), `×` por terminal con S42 que mata solo su sesión, último = cerrar pestaña; estado de cabecera solo con un claude. §9.2.
+- S64 (Architect): `folders.json` en `state_dir` (`{version,favorites,recents}`, recientes tope 10, clave `to_wsl`), escritura atómica compartida con `state.json` (`write_atomic`), reciente solo al abrir explícito (no al restaurar); menú «Archivo» = overlay propio con botón fuera de la zona Drag de la barra; Alt+F solo con foco fuera del terminal + `Ctrl+Shift+O` (confirmar con PM). §9.3.
+- S65 (Architect): único constructor de procesos `agm_git::proc::command` (CREATE_NO_WINDOW en Windows) para todos los `Command` de producción + test de grep `no_console_window`; ConPTY/`CreateProcessW` no se toca. §9.4.
+- S66 (Architect): orden del árbol por `agm_tree::cmp_entry` + `agm_tree::order` (post-orden del listado, `walker` sin ordenar) aplicado en helper, `list_local`/`list_children` y, defensivamente, en el árbol WSL; sin inserción manual; test de propiedad incremental == completo. §9.5.
+- S67 (Architect): insignia con prioridad al nombre y tooltip nativo de GPUI (sin coste en reposo); FR-34: bandeja y «Abrir» en filas externas por `session_id`/cwd (sin pid), `PERMISSION_STALE_MS=120 s` en `tick` como disparo único, `dismiss` local que no reaparece sin evento nuevo. §9.6.
+- S68 (Architect): FR-35 en helper por feature `fsops` (tramas 0x0E/0x8E/0x0F, `PROTO_VERSION` sigue 1), confinamiento canónico al proyecto (sin `..`, sin seguir enlaces), operaciones en hilo cancelable con progreso, sin papelera en WSL, nada por `wsl.exe`/shell; Windows local en `agm-core::fsops` con papelera `SHFileOperationW`. §9.7.
+- S69 (Architect, anula S74 por decisión del usuario): portapapeles del sistema (`HDROP` + `Preferred DropEffect`, módulo `agm-ui::winclip`) como fuente de verdad en ambos sentidos; cualquier copia que implique WSL va por el helper con rutas `/mnt/<unidad>/…`; drop desde el Explorador por `ExternalPaths` de GPUI (copia); arrastre hacia el Explorador solo como spike opcional (`DoDragDrop`). §9.7.
+- S70 (PM): menú «Archivo» propio con solo «Abrir carpeta…», Favoritas y Recientes.
+- S71 (PM): «Abrir carpeta…» = selector nativo de Windows; acepta UNC `\\wsl$\` convertido a ruta WSL.
+- S72 (PM): pegar sobre nombre existente crea «copia»; mover sobre existente pide confirmar reemplazo.
+- S73 (PM): eliminar con confirmación; papelera en Windows, borrado definitivo avisado en WSL (papelera Linux a criterio del Architect).
+- S74 (PM, revisado por usuario): portapapeles de archivos integrado con el de Windows (CF_HDROP): desde/hacia Explorador y VS Code y entre proyectos (WSL↔Windows, WSL↔WSL); rutas WSL como \\wsl.localhost.
+- S75 (PM): arrastrar y soltar = mover dentro del árbol (Ctrl = copiar).
+- S76 (PM): FR-35 incluye renombrar (F2), nuevo archivo/carpeta; multiselección solo si el árbol ya la soporta.
+- S77 (PM): «Permiso» sin hook vivo > 2 min es obsoleto y se degrada; descartar fila externa es acción local de UI.
+- S78 (PM): origen de pegado puede ser externo; destino siempre dentro del proyecto de la pestaña; copias grandes asíncronas y cancelables.
+- S79 (PM): arrastrar desde fuera al árbol es requisito; del árbol hacia fuera se intenta y, si GPUI no lo permite, solo Ctrl+C → pegar en el Explorador.
+- S80 (PM): cortar entre proyectos/desde fuera = copiar y borrar origen tras verificar; «mover» vía Preferred DropEffect.
+- S81 (orquestador): el menú «Archivo» se abre con clic, `Ctrl+Shift+O` y `Alt+F` solo con el foco fuera del terminal; en el terminal Alt+F sigue yendo a readline (cierra R19).
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
 
 ## Bloqueos
@@ -107,6 +145,5 @@
 ## Última sesión
 
 - Fecha: 2026-11-23
-- Resumen: interop restablecido. QA 30 y QA 37 aprobadas condicionadas y fusionadas: v1 completa a falta de la verificación manual del usuario.
-- Nota: C:\Users\angel\dev\agm fue resincronizada con qa38 por error de QA 38 (sin AGM_WIN_DST); ahora ≈ master, inofensivo.
-- Siguiente paso: usuario — aprobar × y capturas (docs/qa/37/), checklist manual docs/v1-resultados.md §4 + huecos D5 de QA 37, decidir Ctrl+Shift+K, clic de toast (si falla: A12). Después: story menor de deuda (D1/D4/D5 docs, D3 puerta RAM en check.sh, clippy -D warnings) o fase completado. Limpieza opcional: /tmp/agm-iso-* ajenos, residuos pequeños en C:\Users\angel\dev.
+- Resumen: el usuario reporta observaciones de uso (v1.1): no lanzar claude por defecto, varias terminales por proyecto, favoritos, recientes; bugs: insignia agf desborda la tarjeta del Panel, consola wsl.exe visible que reaparece (spawn_with sin CREATE_NO_WINDOW), árbol sin carpetas primero. PRD §2b y architecture §9 listos; PM desglosó las stories 39–50 (docs/stories/) y anotó S81 (Alt+F). Fase → implementacion.
+- Siguiente paso: lanzar (39 ∥ 40) como ciclos Dev→QA fire-and-forget (gate `phase-gate.sh implementacion`).
