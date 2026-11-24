@@ -1,0 +1,132 @@
+carga CPU host antes: 14.0 %
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=324 ms ready=364 ms
+templado 1: window=323 ms ready=333 ms
+templado 2: window=317 ms ready=347 ms
+templado 3: window=312 ms ready=321 ms
+templado 4: window=310 ms ready=335 ms
+templado 5: window=291 ms ready=317 ms
+templado 6: window=300 ms ready=325 ms
+templado 7: window=289 ms ready=322 ms
+templado 8: window=309 ms ready=316 ms
+templado 9: window=359 ms ready=375 ms
+templado 10: window=303 ms ready=314 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-base-r1.json  p50=309.2941 p95=342.68068 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=311 ms ready=341 ms
+templado 1: window=296 ms ready=324 ms
+templado 2: window=282 ms ready=305 ms
+templado 3: window=284 ms ready=309 ms
+templado 4: window=324 ms ready=325 ms
+templado 5: window=293 ms ready=323 ms
+templado 6: window=312 ms ready=320 ms
+templado 7: window=345 ms ready=345 ms
+templado 8: window=350 ms ready=361 ms
+templado 9: window=309 ms ready=336 ms
+templado 10: window=300 ms ready=331 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-new-r1.json  p50=304.35075 p95=347.634215 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=305 ms ready=343 ms
+templado 1: window=292 ms ready=316 ms
+templado 2: window=285 ms ready=317 ms
+templado 3: window=308 ms ready=340 ms
+templado 4: window=796 ms ready=797 ms
+templado 5: window=284 ms ready=312 ms
+templado 6: window=299 ms ready=323 ms
+templado 7: window=291 ms ready=320 ms
+templado 8: window=305 ms ready=330 ms
+templado 9: window=292 ms ready=319 ms
+templado 10: window=309 ms ready=333 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-base-r2.json  p50=295.69745 p95=576.792555 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=306 ms ready=324 ms
+templado 1: window=285 ms ready=314 ms
+templado 2: window=300 ms ready=310 ms
+templado 3: window=293 ms ready=321 ms
+templado 4: window=677 ms ready=710 ms
+templado 5: window=306 ms ready=332 ms
+templado 6: window=291 ms ready=315 ms
+templado 7: window=316 ms ready=340 ms
+templado 8: window=330 ms ready=356 ms
+templado 9: window=283 ms ready=296 ms
+templado 10: window=314 ms ready=321 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-new-r2.json  p50=303.1745 p95=521.026825 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=306 ms ready=327 ms
+templado 1: window=318 ms ready=350 ms
+templado 2: window=299 ms ready=331 ms
+templado 3: window=791 ms ready=806 ms
+templado 4: window=346 ms ready=347 ms
+templado 5: window=649 ms ready=680 ms
+templado 6: window=314 ms ready=315 ms
+templado 7: window=308 ms ready=334 ms
+templado 8: window=345 ms ready=370 ms
+templado 9: window=284 ms ready=307 ms
+templado 10: window=288 ms ready=318 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-base-r3.json  p50=316.06625 p95=727.33114 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=734 ms ready=753 ms
+templado 1: window=305 ms ready=315 ms
+templado 2: window=347 ms ready=362 ms
+templado 3: window=281 ms ready=306 ms
+templado 4: window=292 ms ready=305 ms
+templado 5: window=310 ms ready=336 ms
+templado 6: window=289 ms ready=319 ms
+templado 7: window=316 ms ready=337 ms
+templado 8: window=309 ms ready=338 ms
+templado 9: window=308 ms ready=315 ms
+templado 10: window=358 ms ready=359 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-new-r3.json  p50=308.2246 p95=353.14722 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=345 ms ready=346 ms
+templado 1: window=297 ms ready=323 ms
+templado 2: window=281 ms ready=308 ms
+templado 3: window=322 ms ready=323 ms
+templado 4: window=281 ms ready=308 ms
+templado 5: window=309 ms ready=340 ms
+templado 6: window=327 ms ready=351 ms
+templado 7: window=301 ms ready=330 ms
+templado 8: window=299 ms ready=326 ms
+templado 9: window=278 ms ready=309 ms
+templado 10: window=302 ms ready=331 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-base-r4.json  p50=299.70385 p95=324.66596 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=314 ms ready=338 ms
+templado 1: window=326 ms ready=360 ms
+templado 2: window=317 ms ready=346 ms
+templado 3: window=316 ms ready=328 ms
+templado 4: window=314 ms ready=327 ms
+templado 5: window=312 ms ready=342 ms
+templado 6: window=878 ms ready=892 ms
+templado 7: window=282 ms ready=314 ms
+templado 8: window=293 ms ready=323 ms
+templado 9: window=295 ms ready=305 ms
+templado 10: window=306 ms ready=314 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-new-r4.json  p50=313.1843 p95=629.468819999999 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=301 ms ready=309 ms
+templado 1: window=365 ms ready=366 ms
+templado 2: window=651 ms ready=663 ms
+templado 3: window=326 ms ready=356 ms
+templado 4: window=316 ms ready=339 ms
+templado 5: window=302 ms ready=329 ms
+templado 6: window=311 ms ready=323 ms
+templado 7: window=282 ms ready=311 ms
+templado 8: window=312 ms ready=320 ms
+templado 9: window=310 ms ready=340 ms
+templado 10: window=311 ms ready=326 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-base-r5.json  p50=311.5032 p95=522.295005 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=662 ms ready=663 ms
+templado 1: window=328 ms ready=328 ms
+templado 2: window=296 ms ready=334 ms
+templado 3: window=306 ms ready=334 ms
+templado 4: window=305 ms ready=330 ms
+templado 5: window=294 ms ready=321 ms
+templado 6: window=307 ms ready=337 ms
+templado 7: window=292 ms ready=313 ms
+templado 8: window=280 ms ready=302 ms
+templado 9: window=316 ms ready=345 ms
+templado 10: window=319 ms ready=335 ms
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-startup-dev44-new-r5.json  p50=305.7013 p95=323.592575 ms
+carga CPU host despues: 0.0 %

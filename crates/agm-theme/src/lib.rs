@@ -161,6 +161,8 @@ pub struct Heights {
     pub checkbox: f32,
     /// Barra de título propia (S54, story 38), encima de la barra de pestañas.
     pub title_bar: f32,
+    /// Alto máximo del desplegable «Archivo» (story 44): más allá, la lista se desplaza.
+    pub menu_max: f32,
 }
 
 /// Anchuras de componentes en px lógicos (`docs/ux-direccion-visual.md` §5).
@@ -190,6 +192,10 @@ pub struct Widths {
     pub window_glyph: f32,
     /// Ancho de la columna de lista de terminales (story 41, FR-28, S63): aparece con 2 o más terminales en la pestaña.
     pub term_list: f32,
+    /// Ancho del desplegable «Archivo» de la barra de título (story 44, S70).
+    pub menu: f32,
+    /// Fracción del ancho de una fila del desplegable que puede ocupar el nombre de la carpeta (el resto, la ruta atenuada).
+    pub menu_name: f32,
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -65,6 +65,11 @@ pub fn to_wsl(input: &str) -> Option<String> {
             return Some(norm_linux(&format!("/{path}")));
         }
     }
+    // Story 44 (QA 43 D1): un UNC que no es de WSL (`\\servidor\recurso`) no tiene ruta Linux: se rechaza en vez de
+    // convertirlo en `/servidor/recurso` (carpeta inexistente que acabaría en recientes).
+    if s.starts_with("//") {
+        return None;
+    }
     if s.starts_with('/') {
         return Some(norm_linux(&s));
     }
@@ -87,9 +92,17 @@ pub fn to_windows(wsl: &str, distro: &str) -> String {
     format!(r"\\wsl.localhost\{}{}", distro, p.replace('/', "\\"))
 }
 
-/// Quita `//`, `.` y la barra final (salvo la raíz).
+/// Quita `//`, `.` y la barra final (salvo la raíz) y resuelve `..` de forma léxica (QA 43 D1: `C:\x\..\y` = `C:\y`;
+/// por encima de la raíz se queda en la raíz).
 fn norm_linux(p: &str) -> String {
-    let parts: Vec<&str> = p.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
+    let mut parts: Vec<&str> = Vec::new();
+    for c in p.split('/').filter(|c| !c.is_empty() && *c != ".") {
+        if c == ".." {
+            parts.pop();
+        } else {
+            parts.push(c);
+        }
+    }
     format!("/{}", parts.join("/"))
 }
 
@@ -473,6 +486,12 @@ mod tests {
         assert_eq!(to_wsl(r"\\wsl$\Ubuntu\home\u").as_deref(), Some("/home/u"));
         assert_eq!(to_wsl("/home/u//p/./").as_deref(), Some("/home/u/p"));
         assert_eq!(to_wsl("relativo/x"), None);
+        // QA 43 D1: UNC que no es de WSL ⇒ rechazado; `..` se resuelve.
+        assert_eq!(to_wsl(r"\\servidor\recurso\x"), None);
+        assert_eq!(to_wsl(r"\\?\UNC\servidor\recurso"), None);
+        assert_eq!(to_wsl(r"C:\x\..\y").as_deref(), Some("/mnt/c/y"));
+        assert_eq!(to_wsl("/a/b/../../../c").as_deref(), Some("/c"));
+        assert_eq!(to_wsl(r"\\wsl$\Ubuntu\home\u\..\v").as_deref(), Some("/home/v"));
         assert_eq!(to_wsl(r"CC:\x"), None);
         assert_eq!(to_windows("/mnt/c/Users/a", "Ubuntu"), r"C:\Users\a");
         assert_eq!(to_windows("/mnt/c", "Ubuntu"), r"C:\");
