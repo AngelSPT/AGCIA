@@ -146,4 +146,5 @@
 
 - Fecha: 2026-11-23
 - Resumen: planificación v1.1 cerrada y en master (a53b101): PRD §2b FR-27…35, arquitectura §9, stories 39–50. Dev 39 (bugs consola/insignia/orden) y Dev 40 (shell por defecto) en curso en worktrees.
-- Siguiente paso: QA 39 y QA 40 al terminar sus Dev; después (41 ∥ 43).
+- Siguiente paso: Dev 40 terminado (rama worktree-agent-a53770d64cee698af, 3a2712b+ccc026f), QA 40 en curso; Dev 39 en curso. Después (41 ∥ 43).
+- Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar) son capturas del usuario que originaron FR-31 y FR-34; no se versionan.
