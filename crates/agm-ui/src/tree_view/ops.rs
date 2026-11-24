@@ -73,6 +73,24 @@ impl TreeView {
         self.dialog.is_some() || self.menu.is_some() || self.editing.is_some()
     }
 
+    /// QA 47 D1: el diálogo y el menú solo se dibujan en la pestaña activa pero su `ModalGuard` cierra el `InputGate` de toda
+    /// la ventana: al dejar de ser visible el árbol se cancelan (nada se ejecuta sin confirmar) para no dejar el teclado
+    /// descartado con un modal invisible.
+    pub fn dismiss_modals(&mut self, cx: &mut Context<Self>) {
+        let had_dialog = self.dialog.take().is_some();
+        self.close_menu(cx);
+        if had_dialog {
+            (self.log)("arbol-ops: dialogo cancelado (el árbol dejó de ser visible)".into());
+            cx.emit(TreeEvent::DialogChanged);
+            cx.notify();
+        }
+    }
+
+    /// ¿Hay un diálogo o un menú (no la entrada de nombre) abiertos?
+    pub fn overlay_open(&self) -> bool {
+        self.dialog.is_some() || self.menu.is_some()
+    }
+
     fn open_dialog(&mut self, kind: DialogKind, title: String, body: String, choices: Vec<Choice>, cx: &mut Context<Self>) {
         (self.log)(format!("arbol-ops: dialogo: {title} | {body}"));
         let guard = self.gate.as_ref().map(|g| g.block());

@@ -1975,6 +1975,20 @@ impl Render for WorkspaceView {
         }
         self.ensure_tree(cx);
         let active = self.ws.active;
+        // QA 47 D1: los modales del árbol de una pestaña que no se ve (otra pestaña activa, Panel, árbol oculto) se cancelan.
+        {
+            let shown = (self.tree_visible && !self.panel_active).then(|| self.ws.tabs.get(active).map(|t| t.session.as_str())).flatten();
+            let open: Vec<String> = self.trees.iter().filter(|(_, v)| v.read(cx).overlay_open()).map(|(k, _)| k.clone()).collect();
+            let stale = stale_modal_sessions(shown, &open);
+            if !stale.is_empty() {
+                let views: Vec<Entity<TreeView>> = stale.iter().filter_map(|k| self.trees.get(k).cloned()).collect();
+                cx.defer(move |cx| {
+                    for v in views {
+                        v.update(cx, |t, cx| t.dismiss_modals(cx));
+                    }
+                });
+            }
+        }
         if self.shown_active != Some(active) && !self.ws.tabs.is_empty() {
             self.shown_active = Some(active);
             self.scroll_retry = 4;
@@ -2944,5 +2958,23 @@ mod tests {
         assert_eq!(title(&t), "p3");
         t.session = "p3-2".into();
         assert_eq!(title(&t), "p3");
+    }
+}
+
+/// Sesiones cuyo árbol tiene un diálogo o menú abierto sin ser el árbol visible (QA 47 D1): hay que cancelarlos.
+pub(crate) fn stale_modal_sessions(shown: Option<&str>, with_modal: &[String]) -> Vec<String> {
+    with_modal.iter().filter(|s| Some(s.as_str()) != shown).cloned().collect()
+}
+
+#[cfg(test)]
+mod modal_tests {
+    use super::stale_modal_sessions;
+    #[test]
+    fn los_modales_de_arboles_no_visibles_se_cancelan() {
+        let open = vec!["a".to_string(), "b".to_string()];
+        assert_eq!(stale_modal_sessions(Some("a"), &open), vec!["b".to_string()]);
+        assert_eq!(stale_modal_sessions(None, &open), open, "Panel u árbol oculto: todos");
+        assert!(stale_modal_sessions(Some("a"), &["a".to_string()]).is_empty());
+        assert!(stale_modal_sessions(Some("a"), &[]).is_empty());
     }
 }
