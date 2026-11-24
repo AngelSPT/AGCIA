@@ -1,0 +1,35 @@
+== A) carpeta nueva ==
+dev40proj-0 id=%0 pid=544934 cmd=bash cwd=/tmp/dev40proj
+-- procesos
+    PID    PPID COMMAND
+ 544934  544931 bash
+dev40proj-0 id=%0 pid=544934 cmd=bash cwd=/tmp/dev40proj
+dev40proj-1 id=%1 pid=545506 cmd=claude cwd=/tmp/dev40proj
+-- procesos
+    PID    PPID COMMAND
+ 544934  544931 bash
+ 545506  544931 claude
+[1795489700095] recuperacion: sesion dev40proj-0 viva; se reengancha
+[1795489702553] panel 1 abierto: sesion=dev40proj-1 tipo=Claude paneles=2
+== C) reinicio con sesiones vivas ==
+dev40proj-0 id=%0 pid=544934 cmd=bash cwd=/tmp/dev40proj
+dev40proj-1 id=%1 pid=545506 cmd=claude cwd=/tmp/dev40proj
+[1795489700095] recuperacion: sesion dev40proj-0 viva; se reengancha
+[1795489702553] panel 1 abierto: sesion=dev40proj-1 tipo=Claude paneles=2
+[1795489717887] recuperacion: sesion dev40proj-1 viva; se reengancha
+[1795489717887] recuperacion: sesion dev40proj-0 viva; se reengancha
+mismos PID (B vs C): True
+== D) kill-server + reinicio (tmux perdido) ==
+dev40proj-0 id=%0 pid=545875 cmd=bash cwd=/tmp/dev40proj
+dev40proj-1 id=%1 pid=545880 cmd=claude cwd=/tmp/dev40proj
+-- procesos
+    PID    PPID COMMAND
+ 545875  545871 bash
+ 545880  545871 bash -lc set -m; printf '\033[2m[agm] sesion tmux recreada: claude --continue\033[0m\n'; sleep 1.5; t=$SECONDS; claude --continue; rc=$?; if [ $rc -ne 0 ] && [ $((SECONDS-t)) -lt 15 ]; then printf '\033[2
+ 546253  545880 claude --continue
+[1795489717887] recuperacion: sesion dev40proj-1 viva; se reengancha
+[1795489717887] recuperacion: sesion dev40proj-0 viva; se reengancha
+[1795489730500] recuperacion: sesion dev40proj-0 inexistente en tmux; se crea de nuevo (`bash`, sin --continue)
+[1795489730500] recuperacion: sesion dev40proj-1 inexistente en tmux; se recrea en "/tmp/dev40proj" con `claude --continue`
+== limpieza ==
+fin
