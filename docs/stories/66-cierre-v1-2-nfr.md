@@ -1,13 +1,13 @@
 # 66 — Cierre de v1.2: NFR y checklist manual
 **Objetivo:** Única story con mediciones: NFR y no regresión de v1.2 y checklist manual.
-**Cubre:** FR-45 (y FR-36…48).
-**Dependencias:** 51–65.
+**Cubre:** FR-45 (y FR-36…49).
+**Dependencias:** 51–65 y 67.
 **Paralelizable con:** —.
 **Archivos a tocar:** `bench/*`, `docs/v1-2-resultados.md`, `PROJECT-STATE.md`, `docs/stories/README.md`
 **Alcance — incluye:**
 - NFR-1/2/4/6/7/10 con el harness de `bench/` frente a `docs/v1-1-resultados.md` (binarios base/nuevo alternados, ventana activa); resaltado y wrap con 1 MB; 50 ciclos maximizar/restaurar (RAM); apertura del panel de uso con ≥ 1 GB de transcripts y coste en reposo con el panel cerrado; refresco de decoración git en repo de 21 k.
 - `bench/noconsole.ps1` final.
-- `docs/v1-2-resultados.md`: tabla v1.1 vs v1.2, estado de cada AC de FR-36…48 y checklist manual del usuario (IBeam, pegar recorte, divisor, colores, arrastrar a terminal, colores git, panel de uso).
+- `docs/v1-2-resultados.md`: tabla v1.1 vs v1.2, estado de cada AC de FR-36…48 y checklist manual del usuario (IBeam, pegar recorte, divisor, colores, arrastrar a terminal, colores git, panel de uso, menú Ayuda y manual de usuario).
 - Actualizar `PROJECT-STATE.md` y deuda residual en `docs/stories/README.md`.
 **No incluye:** funcionalidad nueva (los defectos encontrados vuelven como story).
 
