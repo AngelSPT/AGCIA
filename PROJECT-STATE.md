@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.2 — mejoras de uso (2026-11-24): navegación/maximizar terminales, recuperar entrada bloqueada, editor directo + cursor I, iconos y resaltado por lenguaje, pegar imagen/recorte, divisor redimensionable + ajuste de línea, botones más visibles. (v1.1 completada e instalada; verificación manual del usuario pendiente en docs/v1-1-resultados.md)
-**Fase:** stories
+**Fase:** implementacion
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -82,6 +82,12 @@
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S120 (PM, FR-46): solo datos locales de transcripts; «tiempo de agente» = suma de intervalos entre mensajes consecutivos de una sesión con tope por hueco (~5 min); «concurrencia máx.» = máximo de sesiones/subagentes solapados; tarea = sesión (JSONL principal), turno = mensaje assistant con usage; sin coste en dinero (S32d).
+- S121 (PM, FR-46): delta % = periodo elegido vs. anterior de igual duración (sin delta en «Todo»); entrada = input + cache_creation + cache_read; % caché = cache_read/entrada; proveedor por prefijo de modelo (desconocidos → «Otros»).
+- S122 (PM, FR-46): vista especial única en el área principal, menú + Ctrl+Alt+U, Esc vuelve; tabs «Uso de IA» y «Trabajo»; tab y rango persistidos de forma aditiva.
+- S123 (PM, FR-46): tab «Trabajo» = por proyecto: sesiones claude (n.º y últimas 5 con fecha/duración, sin texto), tiempo activo, rama y commits del día (recuento y asuntos), recuento de stories por estado si hay PROJECT-STATE.md; solo lectura.
+- S124 (PM, FR-47): ruta relativa al directorio del proyecto de la pestaña si está dentro, si no absoluta WSL (Shift fuerza absoluta); comillas simples POSIX (reglas PowerShell/cmd en terminales Windows); formateo compartido con FR-41.
+- S125/S126 (PM, FR-48): prioridad conflicto > eliminado > modificado > renombrado > nuevo > ignorado; carpetas heredan el de mayor prioridad (punto atenuado, sin letra; ignoradas no propagan y no se recorren); una letra por archivo (sin staged/unstaged); tokens git.* en agm-theme; dentro del presupuesto de RAM/CPU de v1.1.
 - S94–S108 (Architect v1.2, docs/architecture.md §10.7): S94 el `static INPUT_BLOCKED` ya no existe (story 19), FR-37 se resuelve con §10.1; S95 indicador de modo copia por consulta única tras eventos de ratón; S96 maximizar = zoom de UI (cada panel es su sesión tmux); S97 modo edición directo con bandera de foco; S98 IBeam por estilo GPUI; S99 `divider.rs` común y persistencia aditiva `tree_w`/`split`; S100 soft wrap por columnas con `WrapMap`; S101 ≈ 12 familias de color de iconos como tokens; S102 tokens `control.*` + helper de botón; S103 `two-face` con `syntect-onig`; S104 PNG pegado en terminal en `%TEMP%\agm-paste` sin helper, `Ctrl+V` conserva `0x16` solo con portapapeles vacío; S105 `agm-core::pathfmt` único (FR-41/47); S106 FR-48 extiende `Mark` y `GIT_INFO` aditivamente sin sondeo; S107 uso de IA calculado en el helper con caché incremental sin texto; S108 el panel de uso abierto refresca cada 30 s solo visible, cerrado = nada.
 
 - S93: el ancho del panel de árbol es global por ventana (no por pestaña), a diferencia de la proporción editor↔terminal (S90, por pestaña); ancho por defecto = el actual de v1.1; si el árbol está oculto, el divisor no existe y al mostrarlo vuelve al último ancho.
