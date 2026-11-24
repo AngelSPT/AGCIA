@@ -1,0 +1,35 @@
+[1795509625963] --- AGCIA 0.1.0 ---
+[1795509625972] arranque: main() a 53.0 ms de CreateProcess
+[1795509626028] fuentes: Space Grotesk 400/500 registradas en 0.49 ms (antes del primer frame)
+[1795509626281] primer frame: 317.8 ms desde main, 370.8 ms desde CreateProcess
+[1795509626301] fuentes: registro tras el primer frame en 5.7 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795509626304] pty: apertura asincrona lanzada a 340.8 ms de main (31x7), tras el primer frame
+[1795509626308] pty: apertura asincrona lanzada a 345.0 ms de main (31x17), tras el primer frame
+[1795509626314] pty: apertura asincrona lanzada a 350.7 ms de main (31x17), tras el primer frame
+[1795509626318] pty: apertura asincrona lanzada a 355.0 ms de main (31x17), tras el primer frame
+[1795509626321] pty: apertura asincrona lanzada a 358.5 ms de main (31x7), tras el primer frame
+[1795509626330] pty: apertura asincrona lanzada a 366.9 ms de main (31x17), tras el primer frame
+[1795509626335] pty: apertura asincrona lanzada a 372.2 ms de main (31x17), tras el primer frame
+[1795509626340] pty: apertura asincrona lanzada a 376.9 ms de main (31x17), tras el primer frame
+[1795509626346] pty: apertura asincrona lanzada a 383.1 ms de main (31x7), tras el primer frame
+[1795509626350] pty: apertura asincrona lanzada a 387.2 ms de main (31x7), tras el primer frame
+[1795509626863] pty: abierta a 900.3 ms de main
+[1795509626894] pty: abierta a 931.5 ms de main
+[1795509626906] pty: abierta a 943.4 ms de main
+[1795509626913] pty: abierta a 949.5 ms de main
+[1795509626930] pty: abierta a 966.4 ms de main
+[1795509626980] pty: abierta a 1017.2 ms de main
+[1795509626988] pty: abierta a 1025.0 ms de main
+[1795509627003] pty: abierta a 1039.3 ms de main
+[1795509627063] pty: abierta a 1099.9 ms de main
+[1795509627071] pty: contenido visible a 1108.3 ms de main
+[1795509627087] pty: contenido visible a 1124.4 ms de main
+[1795509627101] pty: abierta a 1138.3 ms de main
+[1795509627115] pty: contenido visible a 1151.4 ms de main
+[1795509627124] pty: contenido visible a 1161.1 ms de main
+[1795509627136] pty: contenido visible a 1173.1 ms de main
+[1795509627219] pty: contenido visible a 1256.4 ms de main
+[1795509627243] pty: contenido visible a 1280.2 ms de main
+[1795509627266] pty: contenido visible a 1302.5 ms de main
+[1795509627283] pty: contenido visible a 1320.4 ms de main
+[1795509627306] pty: contenido visible a 1342.9 ms de main

@@ -1,0 +1,16 @@
+inicio: qa42cproj-0 cmd=bash | qa42cproj-1 cmd=sleep | qa42cproj-2 cmd=bash
+foreground ok: True
+C:\Users\angel\dev\qa42caps2\k1-dialogo-clic.png 1216x808
+con dialogo: qa42cproj-0 cmd=bash | qa42cproj-1 cmd=sleep | qa42cproj-2 cmd=bash
+tras Cancelar: qa42cproj-0 cmd=bash | qa42cproj-1 cmd=sleep | qa42cproj-2 cmd=bash
+C:\Users\angel\dev\qa42caps2\k2-cancelado.png 1216x808
+tras confirmar: qa42cproj-0 cmd=bash | qa42cproj-2 cmd=bash
+C:\Users\angel\dev\qa42caps2\k3-confirmado.png 1216x808
+tras cerrar fila 1 ocioso: qa42cproj-2 cmd=bash
+C:\Users\angel\dev\qa42caps2\k4-ocioso.png 1216x808
+[1795509065226] cerrar terminal 1 (qa42cproj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795509068905] cerrar: cancelado
+[1795509072706] cerrar terminal 1 (qa42cproj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795509075925] panel 1 cerrado: sesion=qa42cproj-1 foco=2 paneles=2
+[1795509080732] cerrar terminal 0 (qa42cproj-0): en el shell; sin confirmaciÇün
+[1795509080735] panel 0 cerrado: sesion=qa42cproj-0 foco=2 paneles=1

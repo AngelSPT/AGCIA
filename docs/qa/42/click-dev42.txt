@@ -1,0 +1,16 @@
+inicio: dev42cproj-0 cmd=bash | dev42cproj-1 cmd=sleep | dev42cproj-2 cmd=bash
+foreground ok: True
+C:\Users\angel\dev\dev42\capsc\k1-dialogo-clic.png 1216x808
+con dialogo: dev42cproj-0 cmd=bash | dev42cproj-1 cmd=sleep | dev42cproj-2 cmd=bash
+tras Cancelar: dev42cproj-0 cmd=bash | dev42cproj-1 cmd=sleep | dev42cproj-2 cmd=bash
+C:\Users\angel\dev\dev42\capsc\k2-cancelado.png 1216x808
+tras confirmar: dev42cproj-0 cmd=bash | dev42cproj-2 cmd=bash
+C:\Users\angel\dev\dev42\capsc\k3-confirmado.png 1216x808
+tras cerrar fila 1 ocioso: dev42cproj-2 cmd=bash
+C:\Users\angel\dev\dev42\capsc\k4-ocioso.png 1216x808
+[1795505198488] cerrar terminal 1 (dev42cproj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795505202084] cerrar: cancelado
+[1795505205876] cerrar terminal 1 (dev42cproj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795505209098] panel 1 cerrado: sesion=dev42cproj-1 foco=2 paneles=2
+[1795505213978] cerrar terminal 0 (dev42cproj-0): en el shell; sin confirmaciÇün
+[1795505213981] panel 0 cerrado: sesion=dev42cproj-0 foco=2 paneles=1

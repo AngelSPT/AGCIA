@@ -1,0 +1,43 @@
+== X1) claude REAL en primer plano: x -> dialogo con claude --continue ==
+C:\Users\angel\dev\qa42caps3\x1-claude-dialogo.png 1216x808
+paneles con dialogo: qa42xproj-0 pid=1391544 cmd=bash dead=0 | qa42xproj-1 pid=1391980 cmd=bash dead=0 | qa42xproj-2 pid=1392372 cmd=claude dead=0
+  [1795509165343] arbol: abierto Wsl { distro: "Ubuntu", path: "/tmp/qa42xproj" }
+  [1795509171550] panel 1 abierto: sesion=qa42xproj-1 tipo=Bash paneles=2
+  [1795509177546] panel 2 abierto: sesion=qa42xproj-2 tipo=Claude paneles=3
+  [1795509183357] script: etiquetas bash 1 | bash 2 | claude 3*
+  [1795509189576] cerrar terminal 2 (qa42xproj-2): confirmaci형n (en primer plano: ["claude"], no comprobado: false)
+tras timeout del script (sin confirmar): qa42xproj-0 pid=1391544 cmd=bash dead=0 | qa42xproj-1 pid=1391980 cmd=bash dead=0 | qa42xproj-2 pid=1392372 cmd=claude dead=0
+== X2) panel muerto cerrado desde la UI ==
+antes: qa42xproj-0 pid=1392751 cmd=bash dead=0 | qa42xproj-1 pid=1393139 cmd=bash dead=1 | qa42xproj-2 pid=1393527 cmd=bash dead=0
+  [1795509239913] script: etiquetas bash 1 | bash 2 | bash 3*
+  [1795509243921] script: etiquetas bash 1 | bash 2 | bash 3*
+  [1795509247927] cerrar terminal 1: panel muerto; sin confirmaci형n
+  [1795509247929] panel 1 cerrado: sesion=qa42xproj-1 foco=2 paneles=2
+  [1795509251941] script: etiquetas bash 1 | bash 3*
+despues: qa42xproj-0 pid=1392751 cmd=bash dead=0 | qa42xproj-2 pid=1393527 cmd=bash dead=0
+C:\Users\angel\dev\qa42caps3\x2-muerto.png 1216x808
+== X3) Ctrl+Shift+X con teclado fisico (keybd_event) ==
+foreground ok: True
+inicio: qa42xproj-0 pid=1394273 cmd=bash dead=0 | qa42xproj-1 pid=1394679 cmd=bash dead=0 | qa42xproj-2 pid=1395040 cmd=sleep dead=0
+C:\Users\angel\dev\qa42caps3\x3-ctrlshiftx-dialogo.png 1216x808
+dialogo: qa42xproj-0 pid=1394273 cmd=bash dead=0 | qa42xproj-1 pid=1394679 cmd=bash dead=0 | qa42xproj-2 pid=1395040 cmd=sleep dead=0
+tras Esc: qa42xproj-0 pid=1394273 cmd=bash dead=0 | qa42xproj-1 pid=1394679 cmd=bash dead=0 | qa42xproj-2 pid=1395040 cmd=sleep dead=0
+tras confirmar (solo -2 muere): qa42xproj-0 pid=1394273 cmd=bash dead=0 | qa42xproj-1 pid=1394679 cmd=bash dead=0
+C:\Users\angel\dev\qa42caps3\x3-tras-confirmar.png 1216x808
+Ctrl+Shift+X sobre shell ocioso (directo): qa42xproj-1 pid=1394679 cmd=bash dead=0
+  [1795509292791] cerrar terminal 2 (qa42xproj-2): confirmaci형n (en primer plano: ["sleep"], no comprobado: false)
+  [1795509295968] cerrar: cancelado
+  [1795509298531] cerrar terminal 2 (qa42xproj-2): confirmaci형n (en primer plano: ["sleep"], no comprobado: false)
+  [1795509302334] panel 2 cerrado: sesion=qa42xproj-2 foco=0 paneles=2
+  [1795509306954] cerrar terminal 0 (qa42xproj-0): en el shell; sin confirmaci형n
+  [1795509306960] panel 0 cerrado: sesion=qa42xproj-0 foco=1 paneles=1
+== X4) Ctrl+Shift+K (desacoplar) no mata sesiones ==
+tras Ctrl+Shift+K: qa42xproj-1 pid=1394679 cmd=bash dead=0
+iguales: True
+  [1795509292791] cerrar terminal 2 (qa42xproj-2): confirmaci형n (en primer plano: ["sleep"], no comprobado: false)
+  [1795509295968] cerrar: cancelado
+  [1795509298531] cerrar terminal 2 (qa42xproj-2): confirmaci형n (en primer plano: ["sleep"], no comprobado: false)
+  [1795509306954] cerrar terminal 0 (qa42xproj-0): en el shell; sin confirmaci형n
+== X5) cierre de ventana (Alt+F4) no mata ==
+ventana cerrada: True
+sesiones intactas: True

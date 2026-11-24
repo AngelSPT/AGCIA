@@ -1,0 +1,7 @@
+ÿþsesiones: qa42ramproj-0: 1 windows (created Tue Nov 24 04:36:35 2026) | qa42ramproj-1: 1 windows (created Tue Nov 24 04:36:38 2026) | qa42ramproj-2: 1 windows (created Tue Nov 24 04:36:40 2026) | qa42ramproj-3: 1 windows (created Tue Nov 24 04:36:44 2026) | qa42ramproj-4: 1 windows (created Tue Nov 24 04:36:47 2026) | qa42ramproj-5: 1 windows (created Tue Nov 24 04:36:49 2026) | qa42ramproj-6: 1 windows (created Tue Nov 24 04:36:51 2026) | qa42ramproj-7: 1 windows (created Tue Nov 24 04:36:54 2026) | qa42ramproj-8: 1 windows (created Tue Nov 24 04:36:56 2026) | qa42ramproj-9: 1 windows (created Tue Nov 24 04:36:58 2026)
+base: procesos=51 WS=863.0 MB PrivateWS=203.9 MB paneles(tmux)=10
+new: procesos=54 WS=934.4 MB PrivateWS=226.0 MB paneles(tmux)=10
+base: procesos=51 WS=851.8 MB PrivateWS=204.1 MB paneles(tmux)=10
+new: procesos=51 WS=852.3 MB PrivateWS=204.3 MB paneles(tmux)=10
+carga host: 13
+FIN
