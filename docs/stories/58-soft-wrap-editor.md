@@ -28,3 +28,6 @@
 
 ## 🔗 Relacionado
 [[34-edicion-ligera]] · `docs/prd.md` §2c · `docs/architecture.md` §10
+
+## Añadido por el orquestador (QA 54 O1)
+- En el tema de resaltado (`theme_from_tokens`, agm-core/src/viewer.rs) añadir reglas para `entity.name.tag` (etiquetas HTML/XML) y `entity.other.attribute-name` (atributos), con tokens existentes y contraste ≥ 4,5:1; test: un `.html` produce color distinto para etiqueta, atributo y texto.

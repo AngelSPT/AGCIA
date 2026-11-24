@@ -65,7 +65,7 @@
 | 51 | tokens-boton-y-controles (docs/stories/51-tokens-boton-y-controles.md) | completada | b2e779e + 76c3bde (QA); QA focalizada APROBADA (docs/qa/51.md, capturas reales). Tokens control.*, th::control_button, hit 24×24. Desviaciones aceptadas: Danger con borde de error; «Permitir» con relleno + borde de acento (mirar bandeja con sesión real en 66). Obs: control_disabled sin uso; rótulo de cabecera del visor truncado «Te…» en edición a 1216 px |
 | 52 | recuperar-terminal (docs/stories/52-recuperar-terminal.md) | completada | a3c1a64 + c134baf (QA); QA focalizada APROBADA (docs/qa/52.md) con ratón/teclado inyectados en Windows. Hip. 1 (rueda→modo copia) y 2 (clic dcho→menú tmux) reproducidas y corregidas (banda «Modo copia», Esc, unbind MouseDown3*); 3a/3b por código; Ctrl+Shift+R «Recuperar terminal» (gate reset con epoch, reengancha cliente muerto). Riesgo residual: ConPty::write bloqueante (hip. 5). tmux/agm.conf cambió → copiar a la instalación del usuario al cerrar v1.2 |
 | 53 | iconos-color-por-tipo (docs/stories/53-iconos-color-por-tipo.md) | completada | aacb279 + d64d1a4 (QA); QA focalizada APROBADA (docs/qa/53.md, render real: 28 glifos OK, colores estilo VS Code). 20 tokens icon.*. Obs: glifo YAML parece «!»; hover/selección solo por matriz |
-| 54 | resaltado-lenguajes (docs/stories/54-resaltado-lenguajes.md) | en-progreso | v1.2; FR-42 |
+| 54 | resaltado-lenguajes (docs/stories/54-resaltado-lenguajes.md) | completada | 7656aac + 2b40314 (QA); QA focalizada APROBADA (docs/qa/54.md, render real ps1/py/ts/tsx/yaml/toml/json/Dockerfile/html/sql/md/sh/css/scss). two-face 0.5.2 (syntect-onig), detección nombre/ext/shebang. D1 (licencias no salían en agcia --licenses) corregido por QA. Release +0,6 MB. O1: etiquetas/atributos HTML sin color (sin regla entity.name.tag) → story 58 |
 | 55 | editor-siempre-edicion-e-ibeam (docs/stories/55-editor-siempre-edicion-e-ibeam.md) | en-progreso | v1.2; FR-38, FR-39 |
 | 56 | maximizar-y-navegar-terminales (docs/stories/56-maximizar-y-navegar-terminales.md) | pendiente | v1.2; FR-36 |
 | 57 | divisores-redimensionables (docs/stories/57-divisores-redimensionables.md) | pendiente | v1.2; FR-43 (a, c) |
@@ -74,7 +74,7 @@
 | 60 | pegar-en-terminal-y-editor (docs/stories/60-pegar-en-terminal-y-editor.md) | pendiente | v1.2; FR-41 (b, c) |
 | 61 | arrastrar-archivos-a-terminal (docs/stories/61-arrastrar-archivos-a-terminal.md) | pendiente | v1.2; FR-47 |
 | 62 | decoracion-git-arbol-y-visor (docs/stories/62-decoracion-git-arbol-y-visor.md) | pendiente | v1.2; FR-48 |
-| 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | pendiente | v1.2; FR-46 (datos) |
+| 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | en-progreso | v1.2; FR-46 (datos) |
 | 64 | uso-ia-panel-tab-uso (docs/stories/64-uso-ia-panel-tab-uso.md) | pendiente | v1.2; FR-46 (tab Uso) |
 | 65 | uso-ia-tab-trabajo (docs/stories/65-uso-ia-tab-trabajo.md) | pendiente | v1.2; FR-46 (tab Trabajo) |
 | 67 | menu-ayuda-manual-usuario (docs/stories/67-menu-ayuda-manual-usuario.md) | pendiente | v1.2; FR-49; tras 51–65 (contenido definitivo), antes de la 66 |
