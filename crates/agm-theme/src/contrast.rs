@@ -119,6 +119,13 @@ pub const PAIRS: &[Pair] = &[
     p(IconGo, BgSurface, C), p(IconGo, BgRaised, C), p(IconGo, Selection, C),
     p(IconJava, BgSurface, C), p(IconJava, BgRaised, C), p(IconJava, Selection, C),
     p(IconDocker, BgSurface, C), p(IconDocker, BgRaised, C), p(IconDocker, Selection, C),
+    // Decoración git (FR-48): texto de nombre/letra en el árbol (surface, hover, selección) y en la cabecera del visor.
+    p(GitNew, BgSurface, T), p(GitNew, BgRaised, T), p(GitNew, Selection, T),
+    p(GitModified, BgSurface, T), p(GitModified, BgRaised, T), p(GitModified, Selection, T),
+    p(GitDeleted, BgSurface, T), p(GitDeleted, BgRaised, T), p(GitDeleted, Selection, T),
+    p(GitRenamed, BgSurface, T), p(GitRenamed, BgRaised, T), p(GitRenamed, Selection, T),
+    p(GitConflict, BgSurface, T), p(GitConflict, BgRaised, T), p(GitConflict, Selection, T),
+    p(GitIgnored, BgSurface, T), p(GitIgnored, BgRaised, T), p(GitIgnored, Selection, T),
     // Terminal.
     p(TerminalFg, TerminalBg, T), p(TerminalCursor, TerminalBg, C),
     p(Ansi(1), TerminalBg, C), p(Ansi(2), TerminalBg, C), p(Ansi(3), TerminalBg, C), p(Ansi(4), TerminalBg, C),

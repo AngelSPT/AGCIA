@@ -449,6 +449,9 @@ pub struct GitInfo {
     pub truncated: bool,
     /// Total de rutas con cambios (≥ `files.len()`).
     pub total: u32,
+    /// Story 62 (FR-48, aditivo): entradas ignoradas por `.gitignore` (`git status --ignored=matching`), relativas al
+    /// proyecto, con `/` final si son carpetas (no se recorre su contenido). Helper antiguo: vacío (sin atenuado).
+    pub ignored_dirs: Vec<String>,
 }
 
 /// Cuerpo de `USAGE_REQ`: ventana `[since_ms, until_ms)` en ms UNIX (UTC). `since_ms = 0` = desde el principio;
@@ -838,12 +841,13 @@ mod tests {
             files: vec![GitFile { p: "a b.rs".into(), x: "M".into(), y: ".".into() }],
             truncated: true,
             total: 6,
+            ignored_dirs: vec!["target/".into(), "x.log".into()],
         };
         let f = Frame::json(GIT_INFO, 4, &info);
         assert_eq!(Msg::from_frame(&f), Msg::GitInfo { id: 4, info });
         // tolerante: un GitInfo mínimo o con campos de un helper futuro sigue interpretándose
         let f = Frame::new(GIT_INFO, 5, br#"{"branch":"x","futuro":1}"#.to_vec());
-        assert!(matches!(Msg::from_frame(&f), Msg::GitInfo { info, .. } if info.branch == "x" && info.files.is_empty()));
+        assert!(matches!(Msg::from_frame(&f), Msg::GitInfo { info, .. } if info.branch == "x" && info.files.is_empty() && info.ignored_dirs.is_empty()));
         let f = Frame::new(AGENTS_DATA, 6, b"[]".to_vec());
         assert_eq!(Msg::from_frame(&f), Msg::AgentsData { id: 6, raw: b"[]".to_vec() });
         assert_eq!(Frame::new(AGENTS_LIST, 6, vec![]).encode().len(), HEADER_LEN);

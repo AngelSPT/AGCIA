@@ -153,6 +153,9 @@ pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured,
     Ok(Captured { status, stdout, truncated, stderr })
 }
 
+/// Tope de entradas ignoradas que se devuelven (el resto no se atenúa).
+const IGNORED_MAX: usize = 1000;
+
 /// `git status --porcelain=v2 --branch -z` en `root` (ruta absoluta de una carpeta existente).
 pub fn status(root: &Path) -> Result<GitInfo, GitFail> {
     status_with(root, "git", GIT_TIMEOUT)
@@ -164,7 +167,7 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
         return Err(GitFail::BadRoot(format!("la raíz no es una carpeta absoluta existente: {}", root.display().to_string().chars().take(200).collect::<String>())));
     }
     let mut cmd = proc::command(git);
-    cmd.args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z"])
+    cmd.args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "--ignored=matching", "-z"])
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -244,7 +247,16 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
             }
             Some(b'u') => (t.get(2..4), t.splitn(11, ' ').nth(10)),
             Some(b'?') => (Some("??"), t.get(2..)),
-            _ => continue, // `!` (ignorados) y lo desconocido
+            Some(b'!') => {
+                // Story 62: ignorados (`! ruta`); carpetas con `/` final, sin enumerar su contenido. No cuentan en `total`.
+                if let Some(p) = t.get(2..).and_then(|p| p.strip_prefix(prefix)) {
+                    if info.ignored_dirs.len() < IGNORED_MAX {
+                        info.ignored_dirs.push(p.to_string());
+                    }
+                }
+                continue;
+            }
+            _ => continue, // lo desconocido
         };
         let (Some(xy), Some(path)) = (xy, path) else { continue };
         let Some(path) = path.strip_prefix(prefix) else { continue };
@@ -293,6 +305,15 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         assert_eq!(i.files[3].p, "nuevo.rs"); // el origen del renombrado no es un registro aparte
         assert_eq!(i.files[4].p, "conflicto con espacio.rs");
         assert_eq!(i.files[5], GitFile { p: "sin seguimiento\nsalto.txt".into(), x: "?".into(), y: "?".into() });
+        assert_eq!(i.ignored_dirs, vec!["ignorado.o".to_string()], "ignorados aparte: no cuentan en `total`");
+    }
+
+    #[test]
+    fn ignorados_con_prefijo_y_carpetas() {
+        let raw = b"! proj/target/\0! proj/a.log\0! otro/x/\0? proj/n.txt\0";
+        let i = parse_porcelain_v2_in(raw, "proj/");
+        assert_eq!(i.ignored_dirs, vec!["target/".to_string(), "a.log".to_string()]);
+        assert_eq!((i.total, i.files.len()), (1, 1));
     }
 
     #[test]
