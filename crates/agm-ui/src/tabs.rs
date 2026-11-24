@@ -1609,6 +1609,9 @@ impl WorkspaceView {
                 tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind });
                 (this.cfg.log)(format!("panel {id} abierto: sesion={session} tipo={kind:?} paneles={}", tp.layout.len()));
                 this.notice = None;
+                // QA 56 O1: el terminal nuevo recibe el foco de teclado aunque la división se pidiera desde el visor o el árbol.
+                this.restore = Restore::Terminal;
+                this.focus_pending = true;
                 this.changed(cx);
             });
         })
