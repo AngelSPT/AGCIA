@@ -430,6 +430,8 @@ fn term_config(
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));
     let sock = socket.clone();
     let persist_dir_for_tracker = persist_dir.clone();
+    // Story 43: favoritas/recientes solo si la sesión persiste (no en CLI efímeras ni sin terminal).
+    let folders = persist_dir.as_deref().map(|d| Arc::new(agm_core::folders::FolderStore::open(d)));
     let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
         if let Some(d) = &persist_dir {
             if let Err(e) = agm_core::state::save(d, &w.to_state(&sock)) {
@@ -467,7 +469,7 @@ fn term_config(
         agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, nonce, &|s| log!("{s}"));
     });
     let panel = tree.as_ref().map(|t| agm_ui::PanelConfig { pool: t.pool.clone(), distro: distro().to_string(), socket: socket.clone() });
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn, panel }
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn, panel, folders }
 }
 
 /// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»
