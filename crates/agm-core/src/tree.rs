@@ -355,7 +355,7 @@ impl HelperPool {
                     continue;
                 }
                 let id = match &msg {
-                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } => *id,
+                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } | Msg::FsResult { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = c2.routes.lock().unwrap();
@@ -484,6 +484,54 @@ impl HelperPool {
         .map_err(|e| match e {
             Ask::Old(m) | Ask::Down(m) | Ask::Remote(_, m) => m,
         })
+    }
+}
+
+impl HelperPool {
+    /// Operación de archivo en WSL por el helper compartido (story 46, S68). Bloqueante: llamar desde un hilo de fondo.
+    /// `on_progress` recibe los eventos de progreso (≤ 5/s); `cancel` se vigila cada 100 ms y manda `FS_CANCEL`.
+    /// Devuelve siempre un resultado final: si el helper es antiguo (sin `fsops`), no responde o muere, `error` lo dice
+    /// (`unsupported` + «reinstala el helper», o `io`) y no se envía ninguna trama desconocida.
+    pub fn fs_op(&self, distro: &str, req: &agm_proto::FsOpReq, cancel: &std::sync::atomic::AtomicBool, mut on_progress: impl FnMut(&agm_proto::FsProgress)) -> agm_proto::FsResult {
+        use agm_proto::{FsError, FsResult, FEATURE_FSOPS, FS_IO, FS_UNSUPPORTED};
+        let fail = |code: &str, message: String| FsResult { done: true, error: Some(FsError { code: code.into(), message, conflicts: vec![] }), ..Default::default() };
+        let conn = match self.conn(distro) {
+            Ok(c) => c,
+            Err(e) => return fail(FS_IO, e.to_string()),
+        };
+        {
+            let c = conn.client.lock().unwrap();
+            if !c.features.iter().any(|f| f == FEATURE_FSOPS) {
+                return fail(FS_UNSUPPORTED, format!("el helper instalado ({}) no soporta operaciones de archivo: reinstálalo con scripts/install-helper.sh", c.helper_version));
+            }
+        }
+        let (tx, rx) = channel();
+        let id = match conn.request(&tx, |c| c.fs_op(req)) {
+            Ok(id) => id,
+            Err(e) => return fail(FS_IO, e.to_string()),
+        };
+        let mut cancel_sent = false;
+        let r = loop {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) && !cancel_sent {
+                cancel_sent = true;
+                let _ = conn.client.lock().unwrap().fs_cancel(id);
+            }
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Msg::FsResult { res, .. }) if res.done => break res,
+                Ok(Msg::FsResult { res, .. }) => {
+                    if let Some(p) = &res.progress {
+                        on_progress(p);
+                    }
+                }
+                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break fail(FS_IO, "el helper se desconectó durante la operación: el resultado en disco es desconocido".into()),
+                Ok(Msg::Error { message, .. }) => break fail(FS_IO, message),
+                Ok(_) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break fail(FS_IO, "el helper dejó de responder".into()),
+            }
+        };
+        conn.forget(id);
+        r
     }
 }
 
@@ -1245,6 +1293,35 @@ mod tests {
         std::thread::sleep(Duration::from_millis(400));
         append(&p.join(".git/info/exclude"), "dir/\n");
         wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir")).expect(".git/info/exclude modificado no se reflejó");
+    }
+
+    /// Story 46: `HelperPool::fs_op` por el helper real: copia con progreso, conflicto y cancelación.
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver wsl_hostile")]
+    fn wsl_fs_op_por_el_pool_copia_informa_conflicto_y_cancela() {
+        use agm_proto::{FsConflict, FsOpKind, FsOpReq, FS_CANCELLED, FS_CONFLICT};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let p = d.path();
+        fs::create_dir_all(p.join("d")).unwrap();
+        fs::write(p.join("a"), vec![1u8; 120_000_000]).unwrap();
+        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        let rq = |op, src: &[&str], dst: &str, conflict| FsOpReq { op, src: src.iter().map(|s| p.join(s).to_string_lossy().into()).collect(), dst: dst.into(), conflict, root: p.to_string_lossy().into(), allow_src: vec![] };
+        let dd = p.join("d").to_string_lossy().into_owned();
+        let mut n = 0;
+        let r = pool.fs_op("X", &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail), &AtomicBool::new(false), |_| n += 1);
+        assert!(r.done && r.error.is_none(), "{:?}", r.error);
+        assert_eq!(fs::metadata(p.join("d/a")).unwrap().len(), 120_000_000);
+        assert!(n >= 1, "llegó progreso");
+        let r = pool.fs_op("X", &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail), &AtomicBool::new(false), |_| {});
+        assert_eq!(r.error.unwrap().code, FS_CONFLICT);
+        // cancelar desde el primer progreso
+        fs::remove_file(p.join("d/a")).unwrap();
+        let cancel = AtomicBool::new(false);
+        let r = pool.fs_op("X", &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail), &cancel, |_| cancel.store(true, Ordering::Relaxed));
+        assert_eq!(r.error.unwrap().code, FS_CANCELLED);
+        assert!(!p.join("d/a").exists(), "ni truncado ni temporal: {:?}", fs::read_dir(p.join("d")).unwrap().count());
     }
 
     #[test]

@@ -162,6 +162,27 @@ impl<W: Write> HelperClient<W> {
         Frame::new(AGENTS_LIST, id, vec![]).write_to(&mut self.w)?;
         Ok(id)
     }
+    /// Operación de archivo (story 46): llegan `FsResult` de progreso y uno final (`done`) con ese id, o un `Error`.
+    /// Sin la feature `fsops` no se emite NINGUNA trama (`Err(Unsupported)`): el cliente informa «reinstala el helper».
+    pub fn fs_op(&mut self, req: &FsOpReq) -> io::Result<u32> {
+        if !self.has_fsops() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper instalado no soporta operaciones de archivo («fsops»): reinstálalo con scripts/install-helper.sh"));
+        }
+        let id = self.id();
+        Frame::json(FS_OP, id, req).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    /// Cancela la operación `id` (sin respuesta propia: la operación termina con `cancelled`).
+    pub fn fs_cancel(&mut self, id: u32) -> io::Result<()> {
+        if !self.has_fsops() {
+            return Ok(());
+        }
+        let n = self.id();
+        Frame::json(FS_CANCEL, n, &FsCancel { id }).write_to(&mut self.w)
+    }
+    pub fn has_fsops(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_FSOPS)
+    }
     pub fn unwatch(&mut self, id: u32) -> io::Result<()> {
         Frame::new(UNWATCH, id, vec![]).write_to(&mut self.w)
     }
@@ -287,6 +308,56 @@ pub(crate) mod tests {
     #[test]
     fn sin_respuesta_es_no_hello() {
         assert!(matches!(HelperClient::connect(std::io::Cursor::new(Vec::new()), Vec::new(), "t"), Err(HelperError::NoHello)));
+    }
+
+    /// Escritor compartido para comprobar qué bytes salieron hacia el helper.
+    #[derive(Clone, Default)]
+    struct Sink(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Sink {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    fn reply_with(features: &[&str]) -> Vec<u8> {
+        Frame::json(HELLO_OK, 0, &HelloOk { proto: 1, helper_version: "0.0.1".into(), features: features.iter().map(|s| s.to_string()).collect() }).encode()
+    }
+    fn req() -> FsOpReq {
+        FsOpReq { op: FsOpKind::Touch, src: vec![], dst: "/p/x".into(), conflict: FsConflict::Fail, root: "/p".into(), allow_src: vec![] }
+    }
+
+    /// Story 46: un helper sin `fsops` (anterior) no recibe NINGUNA trama desconocida: el cliente informa «reinstala».
+    #[test]
+    fn fs_op_sin_la_feature_no_envia_nada_y_pide_reinstalar() {
+        let w = Sink::default();
+        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_WRITE_FILE])), w.clone(), "t").unwrap();
+        let tras_hello = w.0.lock().unwrap().len();
+        let e = c.fs_op(&req()).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+        assert!(e.to_string().contains("reinstálalo"), "{e}");
+        c.fs_cancel(7).unwrap(); // tampoco emite nada
+        assert_eq!(w.0.lock().unwrap().len(), tras_hello, "no salió ninguna trama tras el Hello");
+        assert!(!c.has_fsops());
+    }
+
+    #[test]
+    fn fs_op_con_la_feature_envia_las_tramas_0e_y_0f() {
+        let w = Sink::default();
+        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_FSOPS])), w.clone(), "t").unwrap();
+        let hello = w.0.lock().unwrap().len();
+        let id = c.fs_op(&req()).unwrap();
+        c.fs_cancel(id).unwrap();
+        let bytes = w.0.lock().unwrap()[hello..].to_vec();
+        let mut r = &bytes[..];
+        let f1 = Frame::read_from(&mut r).unwrap().unwrap();
+        assert_eq!((f1.ty, f1.id), (FS_OP, id));
+        assert_eq!(serde_json::from_slice::<FsOpReq>(&f1.payload).unwrap(), req());
+        let f2 = Frame::read_from(&mut r).unwrap().unwrap();
+        assert_eq!(f2.ty, FS_CANCEL);
+        assert_eq!(serde_json::from_slice::<FsCancel>(&f2.payload).unwrap(), FsCancel { id });
     }
 
     /// Extremo a extremo con el binario real (si está compilado en target/debug).

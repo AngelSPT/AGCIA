@@ -92,6 +92,7 @@ dependencies = [
 name = "agm-core"
 version = "0.1.0"
 dependencies = [
+ "agm-fsops",
  "agm-git",
  "agm-proto",
  "agm-theme",
@@ -110,6 +111,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "agm-fsops"
+version = "0.1.0"
+dependencies = [
+ "agm-proto",
+ "sha2",
+ "tempfile",
+ "windows 0.61.3",
+]
+
+[[package]]
 name = "agm-git"
 version = "0.1.0"
 dependencies = [
@@ -122,6 +133,7 @@ dependencies = [
 name = "agm-helper"
 version = "0.1.0"
 dependencies = [
+ "agm-fsops",
  "agm-git",
  "agm-proto",
  "agm-tree",

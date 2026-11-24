@@ -1,6 +1,7 @@
 //! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile, WriteFile (story 33).
 //! Story 26: receptor de hooks de Claude dentro de `--stdio` (`hook.sock`), cliente `hook <evento>` e instalador
 //! `install-hooks`/`uninstall-hooks`. Story 27: `GitStatus` y `AgentsList`. Sin PTYs (v2). `--list RUTA [reps]` y `--version` para diagnóstico.
+mod fsops;
 mod gitagents;
 mod hook;
 mod settings;
@@ -206,6 +207,7 @@ fn main() {
             Ok(Some(f)) => f,
             // stdin cerrado: salimos ya (sin flush, que podría bloquear con stdout lleno).
             Ok(None) => {
+                fsops::shutdown();
                 if let Some(r) = &receiver {
                     r.cleanup();
                 }
@@ -219,7 +221,7 @@ fn main() {
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
-                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_GIT), Some(FEATURE_AGENTS), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
+                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_FSOPS), Some(FEATURE_GIT), Some(FEATURE_AGENTS), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
             }
             LIST_TREE => {
@@ -255,7 +257,9 @@ fn main() {
                 let (o, id) = (out.clone(), f.id);
                 std::thread::spawn(move || write_file(&o, id, f.payload));
             }
-            GIT_STATUS => gitagents::git_status(&out, f.id, &f.payload),
+            FS_OP => fsops::fs_op(&out, f.id, &f.payload),
+            FS_CANCEL => fsops::fs_cancel(&f.payload),
+            GIT_STATUS =>gitagents::git_status(&out, f.id, &f.payload),
             AGENTS_LIST => gitagents::agents_list(&out, f.id),
             HOOK_DECISION => {
                 // Decisión tardía o de una petición ya resuelta: sin efecto.

@@ -1,0 +1,22 @@
+carga CPU host antes: 7.0 %
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/dev46i (No such file or directory)
+-> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\.claude\worktrees\agent-a773562c96268af6f\bench\results\agm-none-idle-dev46-claude6-base-r1.json  p50=0 p95=0.2433 % core
+carga CPU host antes: 12.0 %
+Asentando 40 s...
+-> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\.claude\worktrees\agent-a773562c96268af6f\bench\results\agm-none-idle-dev46-claude6-new-r1.json  p50=0 p95=0.298 % core
+carga CPU host antes: 15.0 %
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/dev46i (No such file or directory)
+-> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\.claude\worktrees\agent-a773562c96268af6f\bench\results\agm-none-idle-dev46-claude6-base-r2.json  p50=0 p95=0.151 % core
+carga CPU host antes: 0.0 %
+Asentando 40 s...
+-> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\.claude\worktrees\agent-a773562c96268af6f\bench\results\agm-none-idle-dev46-claude6-new-r2.json  p50=0 p95=0.14965 % core
+carga CPU host antes: 10.0 %
+Asentando 40 s...
+no server running on /tmp/tmux-1000/dev46i
+-> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\.claude\worktrees\agent-a773562c96268af6f\bench\results\agm-none-idle-dev46-claude6-base-r3.json  p50=0 p95=0.151 % core
+carga CPU host antes: 25.0 %
+Asentando 40 s...
+-> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\gestor-multiproyecto\.claude\worktrees\agent-a773562c96268af6f\bench\results\agm-none-idle-dev46-claude6-new-r3.json  p50=0 p95=0.24655 % core
+IDLEDONE

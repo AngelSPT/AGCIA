@@ -26,6 +26,11 @@ pub const HOOK_DECISION: u8 = 0x09;
 pub const GIT_STATUS: u8 = 0x0C;
 /// Story 27: listado de agentes de Claude (vacío) -> `AGENTS_DATA` (stdout crudo de `claude agents --json`) o `ERROR`.
 pub const AGENTS_LIST: u8 = 0x0D;
+/// Story 46: operación de archivo (`FsOpReq`, JSON) -> varios `FS_RESULT` (progreso) y uno final (`done`). Aditivo: la
+/// app solo lo envía si el `HelloOk` declara `fsops`; un helper anterior descartaría el tipo sin responder.
+pub const FS_OP: u8 = 0x0E;
+/// Story 46: cancela la operación `FsCancel::id` (JSON). Sin respuesta propia: la operación termina con `cancelled`.
+pub const FS_CANCEL: u8 = 0x0F;
 pub const TREE_BATCH: u8 = 0x84;
 pub const TREE_DONE: u8 = 0x85;
 pub const FS_EVENT: u8 = 0x86;
@@ -36,6 +41,8 @@ pub const HOOK_EVENT: u8 = 0x88;
 pub const GIT_INFO: u8 = 0x8C;
 /// Story 27: respuesta a `AGENTS_LIST`: stdout crudo de `claude agents --json` (lo interpreta `agm-core::claude`).
 pub const AGENTS_DATA: u8 = 0x8D;
+/// Story 46: respuesta/progreso de `FS_OP` (`FsResult`, JSON, mismo id que la petición).
+pub const FS_RESULT: u8 = 0x8E;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -122,6 +129,8 @@ pub const FEATURE_HOOKS_BUSY: &str = "hooks_busy";
 pub const FEATURE_GIT: &str = "git";
 /// Capacidad: el helper entiende `AGENTS_LIST` (story 27).
 pub const FEATURE_AGENTS: &str = "agents";
+/// Capacidad: el helper entiende `FS_OP`/`FS_CANCEL` (story 46).
+pub const FEATURE_FSOPS: &str = "fsops";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
 pub const GIT_MAX_FILES: usize = 2000;
 /// `ErrorMsg::code` de `GIT_STATUS` cuando la carpeta no es un repositorio.
@@ -278,6 +287,110 @@ pub fn correlation_key(raw: &serde_json::Value) -> Option<String> {
     Some(format!("{s}\u{0}{n}\u{0}{i}"))
 }
 
+/// Operación de `FS_OP`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FsOpKind {
+    /// `src[]` -> dentro del directorio `dst`.
+    Copy,
+    /// `src[]` -> dentro del directorio `dst` (rename en el mismo FS; si no, copiar + verificar + borrar).
+    Move,
+    /// Borra `src[]` (Windows local: papelera; helper WSL: definitivo).
+    Delete,
+    /// Crea la carpeta `dst` (ruta completa; el padre debe existir).
+    Mkdir,
+    /// Crea el archivo vacío `dst` (ruta completa; el padre debe existir).
+    Touch,
+    /// Renombra `src[0]` al NOMBRE `dst` (un solo componente) en su misma carpeta.
+    Rename,
+}
+
+/// Qué hacer si el destino ya existe (S72).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FsConflict {
+    /// No modifica nada y responde `conflict` con la lista de nombres que chocan (la UI pregunta).
+    #[default]
+    Fail,
+    /// «nombre copia», «nombre copia 2»… (pegar).
+    Copy,
+    /// Sustituye el destino existente (mover tras confirmar).
+    Replace,
+}
+
+/// Cuerpo de `FS_OP`. Todas las rutas son absolutas, sin `..` ni NUL.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsOpReq {
+    pub op: FsOpKind,
+    #[serde(default)]
+    pub src: Vec<String>,
+    #[serde(default)]
+    pub dst: String,
+    #[serde(default)]
+    pub conflict: FsConflict,
+    /// Raíz del proyecto: todo lo que se escribe o borra queda confinado aquí.
+    pub root: String,
+    /// Raíces extra desde las que se puede COPIAR (proyectos abiertos); además de `/mnt/<unidad>/`.
+    #[serde(default)]
+    pub allow_src: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsProgress {
+    /// Entradas (archivos, enlaces, carpetas) ya procesadas.
+    pub n: u64,
+    pub total: u64,
+    pub bytes: u64,
+}
+
+/// Un elemento de primer nivel ya procesado (`dst` vacío al borrar).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsItem {
+    pub src: String,
+    pub dst: String,
+}
+
+/// Códigos estables de `FsError::code`.
+pub const FS_CONFLICT: &str = "conflict";
+pub const FS_OUTSIDE: &str = "outside";
+pub const FS_INVALID: &str = "invalid";
+pub const FS_SAME: &str = "same";
+pub const FS_INSIDE: &str = "inside";
+pub const FS_NOENT: &str = "noent";
+pub const FS_PERM: &str = "perm";
+pub const FS_IO: &str = "io";
+pub const FS_CANCELLED: &str = "cancelled";
+pub const FS_BADNAME: &str = "badname";
+pub const FS_UNSUPPORTED: &str = "unsupported";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsError {
+    pub code: String,
+    pub message: String,
+    /// `conflict`: nombres de destino que ya existen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
+}
+
+/// Cuerpo de `FS_RESULT`: `done=false` = progreso (≤ 5/s); `done=true` = final (con `error` si falló o se canceló;
+/// `items` lista lo ya hecho aunque haya error).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsResult {
+    pub done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<FsProgress>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<FsItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<FsError>,
+}
+
+/// Cuerpo de `FS_CANCEL`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsCancel {
+    pub id: u32,
+}
+
 /// Cuerpo de `GIT_STATUS`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GitStatusReq {
@@ -370,6 +483,8 @@ pub enum Msg {
     FileData { id: u32, truncated: bool, total: u64, data: Vec<u8> },
     /// El helper escribió el fichero de `WRITE_FILE` (story 33).
     WriteOk { id: u32, ok: WriteOk },
+    /// Progreso o final de una operación de archivo (story 46).
+    FsResult { id: u32, res: FsResult },
     /// Evento de hook de Claude (story 26).
     HookEvent(HookEvent),
     /// Estado de git (story 27).
@@ -392,6 +507,7 @@ impl Msg {
             FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
             FILE_DATA => decode_file_data(&f.payload).map_or(bad, |(truncated, total, d)| Msg::FileData { id: f.id, truncated, total, data: d.to_vec() }),
             WRITE_OK => serde_json::from_slice(&f.payload).map_or(bad, |ok| Msg::WriteOk { id: f.id, ok }),
+            FS_RESULT => serde_json::from_slice(&f.payload).map_or(bad, |res| Msg::FsResult { id: f.id, res }),
             HOOK_EVENT => serde_json::from_slice(&f.payload).map_or(bad, Msg::HookEvent),
             GIT_INFO => serde_json::from_slice(&f.payload).map_or(bad, |info| Msg::GitInfo { id: f.id, info }),
             AGENTS_DATA => Msg::AgentsData { id: f.id, raw: f.payload.clone() },
@@ -499,6 +615,9 @@ mod tests {
             ("AGENTS_DATA", AGENTS_DATA),
             ("FILE_DATA", FILE_DATA),
             ("WRITE_OK", WRITE_OK),
+            ("FS_OP", FS_OP),
+            ("FS_CANCEL", FS_CANCEL),
+            ("FS_RESULT", FS_RESULT),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -507,8 +626,20 @@ mod tests {
                 assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
             }
             // C->H < 0x80 <= H->C
-            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "ERROR"].contains(n), "{n}: dirección incoherente");
+            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "FS_RESULT", "ERROR"].contains(n), "{n}: dirección incoherente");
         }
+    }
+    #[test]
+    fn fsops_roundtrip_y_defaults() {
+        let req: FsOpReq = serde_json::from_str(r#"{"op":"move","src":["/a/b"],"dst":"/a/c","root":"/a"}"#).unwrap();
+        assert_eq!(req.conflict, FsConflict::Fail);
+        assert!(req.allow_src.is_empty());
+        let r = FsResult { done: true, progress: Some(FsProgress { n: 1, total: 2, bytes: 3 }), items: vec![FsItem { src: "a".into(), dst: "b".into() }], error: Some(FsError { code: FS_CONFLICT.into(), message: "x".into(), conflicts: vec!["y".into()] }) };
+        let f = Frame::json(FS_RESULT, 9, &r);
+        assert_eq!(Msg::from_frame(&f), Msg::FsResult { id: 9, res: r });
+        // campos futuros desconocidos se toleran
+        let r: FsResult = serde_json::from_str(r#"{"done":false,"futuro":1}"#).unwrap();
+        assert!(!r.done && r.items.is_empty());
     }
     #[test]
     fn hook_event_roundtrip_con_campos_desconocidos() {
