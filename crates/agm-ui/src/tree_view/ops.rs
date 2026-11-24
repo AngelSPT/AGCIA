@@ -186,7 +186,8 @@ impl TreeView {
             }
             Op::Paste => {
                 let dir = self.dir_for(&target);
-                let Some(clip) = treeops::clipboard().get() else { return self.notice("No hay archivos copiados o cortados", false, cx) };
+                // `CF_HDROP` (archivos) va primero; si no hay, una imagen (recorte de pantalla) se guarda como PNG (story 59).
+                let Some(clip) = treeops::clipboard().get() else { return self.paste_image(dir, cx) };
                 match treeops::plan_paste(&self.root, &dir, &clip) {
                     Ok(job) => {
                         if clip.cut {
@@ -210,6 +211,40 @@ impl TreeView {
                 self.start_new(&dir, op == Op::NewDir, w, cx);
             }
         }
+    }
+
+    /// Story 59 (FR-41 a): pega la IMAGEN del portapapeles como `captura-YYYY-MM-DD-HHMMSS.png` en `dir`. El hilo de UI solo
+    /// copia el bloque; convertir a PNG y escribir (fsops en Windows, `write_file` del helper en WSL) va en segundo plano.
+    fn paste_image(&mut self, dir: String, cx: &mut Context<Self>) {
+        let raw = match treeops::clipboard().image() {
+            Ok(Some(raw)) => raw,
+            Ok(None) => return self.notice("No hay archivos ni imágenes copiados: el portapapeles está vacío o tiene un formato que no se puede pegar aquí", false, cx),
+            Err(m) => return self.notice(m, true, cx),
+        };
+        (self.log)(format!("arbol-ops: pegar imagen ({:?}, {} B) en «{dir}»", raw.kind, raw.bytes.len()));
+        let (root, pool) = (self.root.clone(), self.pool.clone());
+        let dir2 = dir.clone();
+        let task = cx.background_executor().spawn(async move {
+            let png = agm_core::clipimg::to_png(&raw)?;
+            drop(raw);
+            treeops::save_capture(&root, &dir2, &png, &pool)
+        });
+        self.notice("Guardando imagen…", false, cx);
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let _ = this.update(cx, |v, cx| {
+                match r {
+                    Ok(name) => {
+                        (v.log)(format!("arbol-ops: imagen guardada «{name}»"));
+                        v.notice = None;
+                        v.select_when_listed(treeops::join_rel(&dir, &name), cx);
+                    }
+                    Err(m) => v.notice(m, true, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Story 48: soltar desde el Explorador u otra aplicación (siempre COPIA: el vendor no expone el efecto, así que

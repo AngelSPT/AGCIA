@@ -679,6 +679,16 @@ impl WorkspaceView {
         });
         let log = self.cfg.log.clone();
         cx.subscribe(&tree, move |this, _t, ev: &TreeEvent, cx| match ev {
+            TreeEvent::PreviewFile(p) => {
+                // QA 59 (S-QA59): vista previa: abre en el visor pero el foco se queda en el árbol (Ctrl+V pega en el árbol).
+                log(format!("arbol: PreviewFile {p}"));
+                this.open_file(p.clone(), cx);
+                if this.restore == Restore::Viewer {
+                    this.restore = Restore::Tree;
+                }
+                this.focus_pending = true;
+                this.focus_now(Restore::Tree, cx);
+            }
             TreeEvent::OpenFile(p) => {
                 log(format!("arbol: OpenFile {p}"));
                 this.open_file(p.clone(), cx);

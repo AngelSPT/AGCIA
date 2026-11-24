@@ -32,6 +32,9 @@ use std::time::Instant;
 pub enum TreeEvent {
     /// Ruta completa (en el sistema de la raíz: Linux o `C:\…`) del fichero que el usuario quiere abrir.
     OpenFile(String),
+    /// QA 59 (S-QA59): clic simple en un archivo = vista previa estilo VS Code: se abre (modo edición, FR-38) pero el foco SE QUEDA
+    /// en el árbol (así Ctrl+V sigue pegando en el árbol). Doble clic/Intro/Ctrl+P emiten `OpenFile` (foco al editor).
+    PreviewFile(String),
     /// El usuario pulsó Esc en el árbol: quien lo aloja devuelve el foco al terminal.
     ReturnFocus,
     /// Cambió el estado de git o de `PROJECT-STATE.md` (story 32): quien aloja el árbol repinta la barra de estado.
@@ -277,7 +280,7 @@ impl TreeView {
     /// visible) se despliegan sus carpetas, como en la paleta (`treeopen:` del arnés, backlog 14).
     pub fn open(&mut self, rel: &str, cx: &mut Context<Self>) {
         match self.model.rows().iter().find(|r| r.path == rel).cloned() {
-            Some(r) => self.activate(&r, cx),
+            Some(r) => self.activate(&r, false, cx),
             None if self.model.file_paths().iter().any(|f| f == rel) => self.open_path(rel, cx),
             None => {}
         }
@@ -312,14 +315,14 @@ impl TreeView {
         self.model.rows().len()
     }
 
-    fn activate(&mut self, r: &Row, cx: &mut Context<Self>) {
+    fn activate(&mut self, r: &Row, preview: bool, cx: &mut Context<Self>) {
         self.selected = Some(r.path.clone());
         if r.is_dir {
             self.model.toggle(&r.path);
         } else {
             let full = self.root.join(&r.path);
-            (self.log)(format!("arbol: abrir {full}"));
-            cx.emit(TreeEvent::OpenFile(full));
+            (self.log)(format!("arbol: abrir {full}{}", if preview { " (vista previa)" } else { "" }));
+            cx.emit(if preview { TreeEvent::PreviewFile(full) } else { TreeEvent::OpenFile(full) });
         }
         cx.notify();
     }
@@ -384,7 +387,7 @@ impl TreeView {
             }
             "enter" => {
                 if let Some(r) = cur {
-                    self.activate(&r, cx);
+                    self.activate(&r, false, cx);
                 }
             }
             "escape" => {
@@ -458,9 +461,10 @@ impl TreeView {
             .when(sel && !has_focus, |d| d.bg(c(t.bg.raised)))
             .hover(|s| s.bg(c(t.bg.raised)))
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 this.focus.focus(w, cx);
-                this.activate(&rr, cx)
+                // Clic simple en archivo = vista previa sin robar el foco; doble clic (o más) = abre y da el foco al editor.
+                this.activate(&rr, e.click_count() < 2, cx)
             }))
             // Clic derecho: selecciona la fila y abre el menú contextual en el cursor.
             .on_mouse_down(
