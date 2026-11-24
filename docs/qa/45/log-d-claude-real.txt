@@ -1,0 +1,15 @@
+[1795513803410] panel: rev 1 · 0 sesiones vivas · 0 esperando permiso
+[1795513804034] panel: rev 2 · 2 sesiones vivas · 0 esperando permiso
+[1795513832971] panel: rev 3 · 3 sesiones vivas · 0 esperando permiso
+[1795513836211] panel: rev 4 · 3 sesiones vivas · 0 esperando permiso
+[1795513838367] panel: rev 5 · 3 sesiones vivas · 0 esperando permiso
+[1795513839663] panel: rev 6 · 3 sesiones vivas · 0 esperando permiso
+[1795513839677] panel: rev 7 · 2 sesiones vivas · 0 esperando permiso
+[1795513857762] panel: rev 8 · 3 sesiones vivas · 0 esperando permiso
+[1795513860982] panel: rev 9 · 3 sesiones vivas · 0 esperando permiso
+[1795513863298] panel: rev 10 · 3 sesiones vivas · 1 esperando permiso
+[1795513863303] toast: 7fc15841-1bcd-4fb3-8fca-842315f785ce · WaitingPermission · alicia-agent: Claude pide permiso
+[1795513863462] bandeja: Allow sesión 7fc15841-1bcd-4fb3-8fca-842315f785ce seq 10
+[1795513863465] panel: rev 11 · 3 sesiones vivas · 0 esperando permiso
+[1795513864428] panel: rev 12 · 3 sesiones vivas · 0 esperando permiso
+[1795513864442] panel: rev 13 · 2 sesiones vivas · 0 esperando permiso

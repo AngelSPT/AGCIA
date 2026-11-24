@@ -1,0 +1,30 @@
+[1795517934205] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795517934209] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795517934212] git: NoRepo
+[1795517934215] arbol: 0 entradas; listado 1.1 ms; 135.7 ms desde que se abrio el panel
+[1795517934251] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Installed
+[1795517934254] panel: rev 2 ¶ú 1 sesiones vivas ¶ú 1 esperando permiso
+[1795517934257] toast: sess-qa45-C ¶ú WaitingPermission ¶ú alicia-agent: Claude pide permiso
+[1795517934322] pty: abierta a 617.5 ms de main
+[1795517934780] panel: rev 3 ¶ú 3 sesiones vivas ¶ú 1 esperando permiso
+[1795517934999] pty: contenido visible a 1294.5 ms de main
+[1795517943739] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795517953741] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795517963744] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795517973747] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795517983750] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795517993756] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518003759] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518013762] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518023766] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518033769] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518043774] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518053777] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518063780] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518073783] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518083785] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518093791] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518103794] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518104087] script: panel
+[1795518104090] panel: rev 4 ¶ú 3 sesiones vivas ¶ú 0 esperando permiso
+[1795518104398] panel: rev 5 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso

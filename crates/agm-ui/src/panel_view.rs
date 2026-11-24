@@ -81,6 +81,10 @@ pub type Go = Rc<dyn Fn(&str, Option<&str>, &mut Window, &mut App)>;
 /// Decidir una petición pendiente `(sesión de Claude, seq, decisión)`. Solo se invoca desde el clic en Permitir/Denegar.
 pub type Decide = Rc<dyn Fn(&str, u64, Decision, &mut Window, &mut App)>;
 
+/// Acciones de las filas externas (story 45, FR-34): `Abrir(cwd)` = `open_or_focus` de esa carpeta (pestaña con shell; al existir,
+/// el modelo reasigna la sesión a su tarjeta) y `Descartar(session_id)` = ocultar la fila (local, S77).
+pub type ExtAct = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// Orden de las tarjetas: estado más urgente primero (permiso, error, espera, trabajando, terminado), luego por nombre; los
 /// proyectos sin sesiones al final.
 pub fn order_cards(cards: &mut [CardData]) {
@@ -156,7 +160,7 @@ fn pill(t: &Theme, st: SessionState) -> Div {
 }
 
 /// Cuerpo del panel global: tarjetas, externas o el estado vacío que toque.
-pub fn render(d: &PanelData, go: Go, decide: Decide, recheck: Action, window: &mut Window, cx: &mut Context<WorkspaceView>) -> AnyElement {
+pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtAct, recheck: Action, window: &mut Window, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let live: usize = d.cards.iter().map(|c| c.live().len()).sum::<usize>() + d.external.iter().filter(|s| s.is_live()).count();
     if live == 0 {
         let e = match (&d.status.link, d.status.hooks) {
@@ -248,23 +252,7 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, recheck: Action, window: &m
             .flex_col()
             .gap(px(t.space.s2))
             .child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child("FUERA DE LOS PROYECTOS ABIERTOS"))
-            .children(ext.into_iter().enumerate().map(|(i, s)| {
-                div()
-                    .id(SharedString::from(format!("externa-{i}")))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(t.space.s2))
-                    .px(px(t.space.s4))
-                    .py(px(t.space.s2))
-                    .border(px(t.borders.hairline))
-                    .border_color(c(t.border.subtle))
-                    .rounded(px(t.radii.md))
-                    .text_color(c(t.fg.secondary))
-                    .child(pill(t, s.state))
-                    .child(th::text(div(), t.text.sm).font_family(crate::fonts::terminal_family()).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(s.cwd.clone()))
-                    .child(th::text(div(), t.text.xs).flex_none().ml_auto().text_color(c(t.fg.muted)).child(format!("sesión externa · {}", since_label(s.state, s.since_ms))))
-            }))
+            .children(ext.into_iter().enumerate().map(|(i, s)| external_row(t, s, i, &open, &dismiss, &decide)))
     });
     div()
         .id("panel-global")
@@ -397,7 +385,9 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
         go_row(&project, Some(&sid2), w, app)
     });
     if let (SessionState::WaitingPermission, Some(p)) = (s.state, &s.pending) {
-        col = col.child(tray(t, s, p, &project_for_tray, ci, j, go, decide));
+        let (go_ir, sid_ir, proj_ir) = (go.clone(), s.session_id.clone(), project_for_tray.clone());
+        let ir: IrAction = Rc::new(move |w, app| go_ir(&proj_ir, Some(&sid_ir), w, app));
+        col = col.child(tray(t, s, p, format!("{ci}-{j}"), "Ir al terminal ›", ir, decide));
     }
     if s.state == SessionState::Error {
         let why = s.detail.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| "La sesión terminó con un fallo.".into());
@@ -416,6 +406,67 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
 }
 
 /// ¿Puede la bandeja decidir esta petición? Solo si es una petición real (`seq` ≠ 0) y no caducó (55 s, helper cambiado, envío fallido).
+/// Texto de apoyo de una fila externa degradada por caducidad (S77): sin él «Desconocido» no explica nada.
+pub fn external_hint(s: &SessionView) -> Option<&str> {
+    (s.state == SessionState::Unknown).then_some(s.detail.as_deref()).flatten().filter(|d| !d.trim().is_empty())
+}
+
+/// Fila de una sesión externa (story 45, FR-34): clic = abrir su carpeta como pestaña; con permiso vivo, la bandeja (allow/deny por
+/// `session_id`+`seq`); «Descartar» la oculta hasta que llegue un hook nuevo.
+fn external_row(t: &Theme, s: &SessionView, i: usize, open: &ExtAct, dismiss: &ExtAct, decide: &Decide) -> AnyElement {
+    let c = th::color;
+    let (cwd, sid) = (s.cwd.clone(), s.session_id.clone());
+    let (open_row, open_btn, dis) = (open.clone(), open.clone(), dismiss.clone());
+    let (cwd_row, cwd_btn) = (cwd.clone(), cwd.clone());
+    let hint = external_hint(s).map(str::to_string);
+    let row = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(t.space.s2))
+        .child(pill(t, s.state))
+        .child(th::text(div(), t.text.sm).font_family(crate::fonts::terminal_family()).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(cwd.clone()))
+        .when_some(hint, |d, h| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(format!("· {h}"))))
+        .child(th::text(div(), t.text.xs).flex_none().ml_auto().text_color(c(t.fg.muted)).child(format!("sesión externa · {}", since_label(s.state, s.since_ms))))
+        .child(
+            th::text(div().id(SharedString::from(format!("externa-descartar-{i}"))), t.text.xs)
+                .flex_none()
+                .flex()
+                .items_center()
+                .h(px(t.heights.button))
+                .px(px(t.space.s2))
+                .rounded(px(t.radii.md))
+                .text_color(c(t.fg.secondary))
+                .cursor_pointer()
+                .hover(|d| d.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
+                .on_click(move |_e, w, app| {
+                    app.stop_propagation();
+                    dis(&sid, w, app)
+                })
+                .child("Descartar"),
+        );
+    let mut col = div()
+        .id(SharedString::from(format!("externa-{i}")))
+        .flex()
+        .flex_col()
+        .gap(px(t.space.s2))
+        .px(px(t.space.s4))
+        .py(px(t.space.s2))
+        .border(px(t.borders.hairline))
+        .border_color(c(t.border.subtle))
+        .rounded(px(t.radii.md))
+        .text_color(c(t.fg.secondary))
+        .cursor_pointer()
+        .hover(|d| d.bg(c(t.bg.overlay)))
+        .on_click(move |_e, w, app| open_row(&cwd_row, w, app))
+        .child(row);
+    if let (SessionState::WaitingPermission, Some(p)) = (s.state, &s.pending) {
+        let ir: IrAction = Rc::new(move |w, app| open_btn(&cwd_btn, w, app));
+        col = col.child(tray(t, s, p, format!("x{i}"), "Abrir carpeta ›", ir, decide));
+    }
+    col.into_any_element()
+}
+
 pub fn decidable(p: &Pending) -> bool {
     !p.expired && p.seq != 0
 }
@@ -443,12 +494,12 @@ fn tray_button(t: &Theme, id: String, label: &'static str, accent: bool) -> Stat
 }
 
 /// Bandeja de una petición de permiso (story 30). Todo el texto de la petición es plano: GPUI lo pinta tal cual.
-#[allow(clippy::too_many_arguments)]
-fn tray(t: &Theme, s: &SessionView, p: &Pending, project: &str, ci: usize, j: usize, go: &Go, decide: &Decide) -> AnyElement {
+type IrAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Bandeja de permiso. `key` distingue los ids de los botones; `ir_label`/`ir` es la acción secundaria («Ir al terminal ›» en las
+/// tarjetas, «Abrir carpeta ›» en las filas externas, que no tienen terminal de AGCIA al que ir).
+fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static str, ir_act: IrAction, decide: &Decide) -> AnyElement {
     let c = th::color;
-    let key = format!("{ci}-{j}");
-    let (project, sid) = (project.to_string(), s.session_id.clone());
-    let go_t = go.clone();
     let ir = th::text(div().id(SharedString::from(format!("ir-terminal-{key}"))), t.text.sm)
         .flex_none()
         .flex()
@@ -461,9 +512,9 @@ fn tray(t: &Theme, s: &SessionView, p: &Pending, project: &str, ci: usize, j: us
         .hover(|d| d.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
         .on_click(move |_e, w, app| {
             app.stop_propagation();
-            go_t(&project, Some(&sid), w, app)
+            ir_act(w, app)
         })
-        .child("Ir al terminal ›");
+        .child(ir_label);
     let actions = if !decidable(p) {
         // Plazo vencido (55 s), helper cambiado o envío fallido: la bandeja ya no puede decidir.
         div()
@@ -653,6 +704,16 @@ mod tests {
             assert!(agm_theme::contrast(t.fg.muted, bg) >= 3.0, "hora del pedido sobre {bg:06X}");
         }
         assert!(agm_theme::contrast(t.fg.primary, t.bg.base) >= 4.5, "comando sobre el bloque de código");
+    }
+
+    #[test]
+    fn la_fila_externa_explica_el_estado_degradado_solo_en_desconocido() {
+        let mut s = sv("x", SessionState::Unknown);
+        assert_eq!(super::external_hint(&s), None, "sin detalle no hay texto");
+        s.detail = Some(agm_core::panel::STALE_DETAIL.into());
+        assert_eq!(super::external_hint(&s), Some("sin confirmar"));
+        s.state = SessionState::Working;
+        assert_eq!(super::external_hint(&s), None, "solo aplica al estado degradado");
     }
 
     #[test]

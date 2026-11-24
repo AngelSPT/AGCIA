@@ -328,3 +328,74 @@ fn respondiendo_en_el_terminal_la_bandeja_retira_la_peticion_y_la_salida_tardia_
     r.driver.decide("s1", seq2, agm_proto::Decision::Allow);
     assert!(Rig::salida(&mut h2, 3000).is_some_and(|(o, _)| o.contains("allow")), "el receptor sigue sano");
 }
+
+// ---- story 45 (FR-34, S77): sesiones externas operables y sin «Permiso» obsoleto (helper REAL aislado) ----
+const EXT: &str = "/tmp/otra/alicia-agent";
+
+impl Rig {
+    fn externa(&self, sid: &str, f: impl Fn(&agm_core::panel::SessionView) -> bool) -> agm_core::panel::SessionView {
+        self.until(5, |e| match e {
+            Event::Sessions(s) => s.external.iter().find(|x| x.session_id == sid && f(x)).cloned(),
+            _ => None,
+        })
+    }
+    /// Espera una instantánea en la que la sesión externa ya no esté.
+    fn sin_externa(&self, sid: &str) {
+        self.until(5, |e| matches!(e, Event::Sessions(s) if s.external.iter().all(|x| x.session_id != sid)).then_some(()));
+    }
+}
+
+#[test]
+#[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+fn s45_la_bandeja_decide_una_sesion_externa_por_session_id_y_seq() {
+    let r = rig("s45dec", HooksState::Installed);
+    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.up();
+    let mut h = r.hook("PermissionRequest", "PermissionRequest.bash", "ext", EXT);
+    let v = r.externa("ext", |x| x.pending.is_some());
+    assert!(v.external && v.state == SessionState::WaitingPermission);
+    let seq = v.pending.unwrap().seq;
+    r.driver.decide("otra-sesion", seq, agm_proto::Decision::Allow); // otra sesión: nada
+    assert!(Rig::salida(&mut h, 500).is_none(), "decidir con otro session_id no responde");
+    r.driver.decide("ext", seq, agm_proto::Decision::Deny);
+    let (out, code) = Rig::salida(&mut h, 3000).expect("el hook recibe la decisión");
+    assert!(out.contains("deny") && out.contains(agm_core::panel_driver::DENY_REASON), "{out}");
+    assert_eq!(code, Some(0));
+    r.externa("ext", |x| x.pending.is_none() && x.state == SessionState::Working);
+}
+
+#[test]
+#[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+fn s45_permiso_sin_hooks_se_degrada_a_los_120_s_se_descarta_y_el_reposo_no_da_vueltas() {
+    let r = rig("s45stale", HooksState::Installed);
+    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.up();
+    r.driver.set_panel_visible(true);
+    std::thread::sleep(Duration::from_millis(600)); // consulta inmediata al mostrar el Panel
+    let mut h = r.hook("PermissionRequest", "PermissionRequest.bash", "ext", EXT);
+    r.externa("ext", |x| x.pending.is_some());
+    // el listado cree que el diálogo sigue abierto: da igual, el «Permiso» caduca sin hooks nuevos
+    r.agents.lock().unwrap().push(AgentSession { id: None, session_id: Some("ext".into()), pid: Some(7), cwd: EXT.into(), kind: "interactive".into(), name: None, state: AgentState::Blocked, started_at_ms: None, extra: Default::default() });
+    r.skew.store(agm_core::panel::PERMISSION_STALE_MS + 1_000, Ordering::SeqCst);
+    r.hook("UserPromptSubmit", "UserPromptSubmit", "otra", "/tmp/spike18/proj").wait().unwrap(); // cualquier mensaje despierta al hilo
+    let v = r.externa("ext", |x| x.state == SessionState::Unknown);
+    assert!(v.pending.is_none() && v.detail.as_deref() == Some(agm_core::panel::STALE_DETAIL));
+    r.driver.refresh(); // el listado sigue diciendo «waiting»: no la repromueve
+    std::thread::sleep(Duration::from_millis(500));
+    r.externa("ext", |x| x.state == SessionState::Unknown);
+    // reposo con el Panel visible y sin sesiones activas: sin vueltas ni consultas (el plazo de 120 s fue un disparo único)
+    r.hook("Stop", "Stop", "otra", "/tmp/spike18/proj").wait().unwrap();
+    std::thread::sleep(Duration::from_millis(800));
+    let (w, c) = (r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst));
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!((r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)), (w, c), "S51/NFR-6: ni vueltas ni consultas");
+    // descartar: la fila desaparece; el listado no la devuelve; un hook nuevo sí
+    r.driver.dismiss("ext");
+    r.sin_externa("ext");
+    r.driver.refresh();
+    std::thread::sleep(Duration::from_millis(500));
+    r.hook("UserPromptSubmit", "UserPromptSubmit", "ext", EXT).wait().unwrap();
+    r.externa("ext", |x| x.state == SessionState::Working);
+    let _ = h.kill();
+    let _ = h.wait();
+}

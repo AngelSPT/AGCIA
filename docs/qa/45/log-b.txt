@@ -1,0 +1,21 @@
+[1795513497869] stats {"samples":[577.24],"first_frame_ms":[285.13],"first_frame_from_cp_ms":[577.24],"window_created_ms":[283.14],"first_render_ms":[278.03],"cp_to_main_ms":[292.1
+[1795513497892] panel: rev 1 · 0 sesiones vivas · 0 esperando permiso
+[1795513498472] panel: rev 2 · 2 sesiones vivas · 0 esperando permiso
+[1795513499724] panel: rev 3 · 3 sesiones vivas · 1 esperando permiso
+[1795513499727] toast: sess-45-stale · WaitingPermission · alicia-agent: Claude pide permiso
+[1795513507593] stats renders=18 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795513517596] stats renders=18 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795513527599] stats renders=18 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795513537603] stats renders=18 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795513547606] stats renders=18 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795513554723] panel: rev 4 · 3 sesiones vivas · 1 esperando permiso
+[1795513557608] stats renders=19 wakeups=0 driver_wakeups=11 reducir_animaciones=false
+[1795513567613] stats renders=19 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795513577616] stats renders=19 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795513587619] stats renders=19 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795513597622] stats renders=19 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795513607625] stats renders=19 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795513617627] stats renders=19 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795513619724] panel: rev 5 · 3 sesiones vivas · 0 esperando permiso
+[1795513623240] panel: rev 6 · 2 sesiones vivas · 0 esperando permiso
+[1795513627631] stats renders=21 wakeups=0 driver_wakeups=18 reducir_animaciones=false

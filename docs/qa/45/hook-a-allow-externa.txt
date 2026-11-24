@@ -1,0 +1,2 @@
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}
+(salida del hook tras 24309 ms; rc=0)

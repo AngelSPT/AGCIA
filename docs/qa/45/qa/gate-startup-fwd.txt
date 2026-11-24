@@ -1,0 +1,132 @@
+carga CPU host antes: 8.7 %
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=372 ms ready=393 ms
+templado 1: window=322 ms ready=354 ms
+templado 2: window=315 ms ready=347 ms
+templado 3: window=318 ms ready=326 ms
+templado 4: window=327 ms ready=327 ms
+templado 5: window=301 ms ready=326 ms
+templado 6: window=289 ms ready=318 ms
+templado 7: window=318 ms ready=327 ms
+templado 8: window=833 ms ready=834 ms
+templado 9: window=666 ms ready=680 ms
+templado 10: window=322 ms ready=331 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-base-r4.json  p50=320.04575 p95=757.78008 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=334 ms ready=366 ms
+templado 1: window=696 ms ready=724 ms
+templado 2: window=338 ms ready=339 ms
+templado 3: window=291 ms ready=321 ms
+templado 4: window=316 ms ready=317 ms
+templado 5: window=303 ms ready=326 ms
+templado 6: window=301 ms ready=327 ms
+templado 7: window=292 ms ready=324 ms
+templado 8: window=336 ms ready=346 ms
+templado 9: window=284 ms ready=314 ms
+templado 10: window=306 ms ready=336 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-new-r4.json  p50=304.46045 p95=534.830755 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=294 ms ready=324 ms
+templado 1: window=804 ms ready=828 ms
+templado 2: window=689 ms ready=702 ms
+templado 3: window=315 ms ready=325 ms
+templado 4: window=304 ms ready=334 ms
+templado 5: window=805 ms ready=815 ms
+templado 6: window=287 ms ready=318 ms
+templado 7: window=330 ms ready=352 ms
+templado 8: window=324 ms ready=325 ms
+templado 9: window=356 ms ready=363 ms
+templado 10: window=321 ms ready=354 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-base-r5.json  p50=326.93375 p95=804.516545 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=339 ms ready=371 ms
+templado 1: window=736 ms ready=757 ms
+templado 2: window=309 ms ready=337 ms
+templado 3: window=322 ms ready=329 ms
+templado 4: window=311 ms ready=322 ms
+templado 5: window=299 ms ready=332 ms
+templado 6: window=304 ms ready=330 ms
+templado 7: window=289 ms ready=313 ms
+templado 8: window=330 ms ready=345 ms
+templado 9: window=298 ms ready=338 ms
+templado 10: window=341 ms ready=342 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-new-r5.json  p50=309.9373 p95=558.337315 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=325 ms ready=349 ms
+templado 1: window=326 ms ready=327 ms
+templado 2: window=318 ms ready=348 ms
+templado 3: window=327 ms ready=349 ms
+templado 4: window=333 ms ready=346 ms
+templado 5: window=314 ms ready=344 ms
+templado 6: window=298 ms ready=327 ms
+templado 7: window=317 ms ready=344 ms
+templado 8: window=335 ms ready=336 ms
+templado 9: window=321 ms ready=343 ms
+templado 10: window=329 ms ready=358 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-base-r6.json  p50=323.8215 p95=334.492965 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=298 ms ready=325 ms
+templado 1: window=822 ms ready=846 ms
+templado 2: window=313 ms ready=326 ms
+templado 3: window=325 ms ready=326 ms
+templado 4: window=385 ms ready=404 ms
+templado 5: window=349 ms ready=362 ms
+templado 6: window=762 ms ready=507 ms
+templado 7: window=304 ms ready=312 ms
+templado 8: window=301 ms ready=341 ms
+templado 9: window=291 ms ready=319 ms
+templado 10: window=295 ms ready=319 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-new-r6.json  p50=319.0134 p95=795.032905 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=782 ms ready=783 ms
+templado 1: window=289 ms ready=320 ms
+templado 2: window=300 ms ready=310 ms
+templado 3: window=292 ms ready=317 ms
+templado 4: window=771 ms ready=771 ms
+templado 5: window=293 ms ready=317 ms
+templado 6: window=357 ms ready=357 ms
+templado 7: window=321 ms ready=334 ms
+templado 8: window=325 ms ready=346 ms
+templado 9: window=671 ms ready=697 ms
+templado 10: window=297 ms ready=323 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-base-r7.json  p50=310.53725 p95=726.00836 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=356 ms ready=380 ms
+templado 1: window=850 ms ready=888 ms
+templado 2: window=340 ms ready=362 ms
+templado 3: window=345 ms ready=346 ms
+templado 4: window=293 ms ready=319 ms
+templado 5: window=288 ms ready=316 ms
+templado 6: window=293 ms ready=321 ms
+templado 7: window=309 ms ready=317 ms
+templado 8: window=298 ms ready=330 ms
+templado 9: window=335 ms ready=357 ms
+templado 10: window=315 ms ready=328 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-new-r7.json  p50=312.03845 p95=622.901224999999 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=328 ms ready=328 ms
+templado 1: window=285 ms ready=315 ms
+templado 2: window=300 ms ready=343 ms
+templado 3: window=345 ms ready=370 ms
+templado 4: window=309 ms ready=339 ms
+templado 5: window=293 ms ready=324 ms
+templado 6: window=348 ms ready=371 ms
+templado 7: window=732 ms ready=765 ms
+templado 8: window=312 ms ready=341 ms
+templado 9: window=292 ms ready=319 ms
+templado 10: window=317 ms ready=341 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-base-r8.json  p50=310.85195 p95=559.2615 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=319 ms ready=329 ms
+templado 1: window=322 ms ready=322 ms
+templado 2: window=312 ms ready=322 ms
+templado 3: window=628 ms ready=666 ms
+templado 4: window=302 ms ready=333 ms
+templado 5: window=293 ms ready=318 ms
+templado 6: window=300 ms ready=327 ms
+templado 7: window=316 ms ready=327 ms
+templado 8: window=299 ms ready=306 ms
+templado 9: window=327 ms ready=327 ms
+templado 10: window=327 ms ready=366 ms
+-> C:\Users\angel\dev\qa45\bench\results\agm-none-startup-qa45-new-r8.json  p50=314.0575 p95=492.253545 ms
+carga CPU host despues: 7.0 %

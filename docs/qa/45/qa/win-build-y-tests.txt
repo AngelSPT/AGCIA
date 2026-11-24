@@ -1,0 +1,478 @@
+== new tests
+cargo.exe :    Compiling proc-macro2 v1.0.107
+En l¡nea: 1 Car cter: 29
++ ... l\dev\qa45; & 'C:\Users\angel\.cargo\bin\cargo.exe' test -p agm-ui -p ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling proc-macro2 v1.0.107:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+   Compiling windows-link v0.2.1
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.3
+   Compiling smallvec v1.16.6
+   Compiling libm v0.2.16
+   Compiling stable_deref_trait v1.2.1
+   Compiling serde v1.0.229
+   Compiling equivalent v1.0.3
+   Compiling crossbeam-utils v0.8.23
+   Compiling hashbrown v0.17.1
+   Compiling simd-adler32 v0.3.10
+   Compiling version_check v0.9.5
+   Compiling pin-project-lite v0.2.17
+   Compiling find-msvc-tools v0.1.15
+   Compiling arrayvec v0.7.8
+   Compiling autocfg v1.5.1
+   Compiling shlex v2.0.1
+   Compiling adler2 v2.0.1
+   Compiling libc v0.2.191
+   Compiling itoa v1.0.19
+   Compiling writeable v0.6.4
+   Compiling crc32fast v1.5.5
+   Compiling foldhash v0.2.0
+   Compiling zmij v1.0.23
+   Compiling crossbeam-epoch v0.9.21
+   Compiling miniz_oxide v0.9.1
+   Compiling litemap v0.8.3
+   Compiling zerocopy v0.8.63
+   Compiling num-traits v0.2.19
+   Compiling cc v1.11.2
+   Compiling scopeguard v1.2.0
+   Compiling serde_json v1.0.154
+   Compiling crossbeam-deque v0.8.8
+   Compiling windows-sys v0.61.2
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling utf_types v1.0.0
+   Compiling winnow v1.0.5
+   Compiling lock_api v0.4.14
+   Compiling bytemuck v1.25.2
+   Compiling regex-syntax v0.8.12
+   Compiling futures-io v0.3.34
+   Compiling futures-core v0.3.34
+   Compiling utf8_iter v1.1.0
+   Compiling aho-corasick v1.1.5
+   Compiling flate2 v1.1.11
+   Compiling icu_normalizer_data v2.4.0
+   Compiling futures-sink v0.3.34
+   Compiling parking_lot_core v0.9.12
+   Compiling icu_properties_data v2.4.0
+   Compiling once_cell v1.21.4
+   Compiling vswhom-sys v0.1.3
+   Compiling slotmap v1.1.1
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling miniz_oxide v0.8.9
+   Compiling target-features v0.1.6
+   Compiling getrandom v0.4.3
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling getrandom v0.3.4
+   Compiling rayon-core v1.13.0
+   Compiling windows-link v0.1.3
+   Compiling log v0.4.35
+   Compiling bitflags v2.13.2
+   Compiling indexmap v2.14.2
+   Compiling regex-automata v0.4.19
+   Compiling euclid v0.22.14
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling futures-channel v0.3.34
+   Compiling core_maths v0.1.1
+   Compiling fdeflate v0.3.7
+   Compiling anyhow v1.0.104
+   Compiling slab v0.4.12
+   Compiling futures-task v0.3.34
+   Compiling float-cmp v0.9.0
+   Compiling parking_lot v0.12.5
+   Compiling lyon_geom v1.0.20
+   Compiling serde_spanned v1.1.3
+   Compiling ttf-parser v0.25.1
+   Compiling winapi-util v0.1.11
+   Compiling strict-num v0.1.1
+   Compiling concurrent-queue v2.5.0
+   Compiling generic-array v0.14.7
+   Compiling polycool v0.4.0
+   Compiling synstructure v0.14.0
+   Compiling either v1.19.0
+   Compiling base64 v0.22.1
+   Compiling zune-core v0.5.3
+   Compiling thiserror v2.0.21
+   Compiling arrayref v0.3.9
+   Compiling semver v1.0.28
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling quick-error v2.0.1
+   Compiling percent-encoding v2.3.2
+   Compiling ref-cast v1.0.27
+   Compiling sha1_smol v1.0.1
+   Compiling weezl v0.1.12
+   Compiling tiny-skia-path v0.11.4
+   Compiling vswhom v0.1.0
+   Compiling zune-jpeg v0.5.15
+   Compiling kurbo v0.13.1
+   Compiling rustc_version v0.4.1
+   Compiling form_urlencoded v1.2.3
+   Compiling lyon_path v1.0.19
+   Compiling uuid v1.29.3
+   Compiling same-file v1.0.6
+   Compiling rand_core v0.9.5
+   Compiling toml v1.2.1+spec-1.1.0
+   Compiling serde_derive_internals v0.30.0
+   Compiling windows-result v0.3.4
+   Compiling windows-strings v0.4.2
+   Compiling tracing-core v0.1.36
+   Compiling windows-threading v0.2.1
+   Compiling byteorder-lite v0.1.0
+   Compiling windows-interface v0.59.3
+   Compiling zerofrom-derive v0.1.8
+   Compiling serde_derive v1.0.229
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling windows-implement v0.60.2
+   Compiling zerocopy-derive v0.8.63
+   Compiling futures-macro v0.3.34
+   Compiling ref-cast-impl v1.0.27
+   Compiling thiserror-impl v2.0.21
+   Compiling multiversion-macros v0.8.1
+   Compiling tracing-attributes v0.1.31
+   Compiling enumn v0.1.14
+   Compiling unicode-bidi-mirroring v0.4.0
+   Compiling winreg v0.56.0
+   Compiling byteorder v1.5.0
+   Compiling unicode-script v0.5.9
+   Compiling gpui-pre-ztracing v0.3.12
+   Compiling unicode-properties v0.1.5
+   Compiling heapless v0.9.4
+   Compiling icu_segmenter_data v2.4.0
+   Compiling windows-core v0.62.2
+   Compiling bitflags v1.3.2
+   Compiling typenum v1.20.1
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling futures-util v0.3.34
+   Compiling parking v2.2.1
+   Compiling agm-theme v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-theme)
+   Compiling unicode-segmentation v1.13.3
+   Compiling siphasher v1.0.4
+   Compiling color_quant v1.1.0
+   Compiling rustversion v1.0.23
+   Compiling zerofrom v0.1.8
+   Compiling heck v0.5.0
+   Compiling unicode-ccc v0.4.0
+   Compiling memmap2 v0.9.12
+   Compiling tinyvec v1.13.3
+   Compiling pkg-config v0.3.34
+   Compiling bytes v1.12.2
+   Compiling tracing v0.1.44
+   Compiling svgtypes v0.16.2
+   Compiling gif v0.14.2
+   Compiling multiversion v0.8.1
+   Compiling yoke v0.8.4
+   Compiling convert_case v0.10.0
+   Compiling rustybuzz v0.20.1
+   Compiling event-listener v5.4.2
+   Compiling windows-numerics v0.3.1
+   Compiling windows-future v0.3.2
+   Compiling fontdb v0.23.0
+   Compiling windows-collections v0.3.2
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling onig_sys v69.9.3
+   Compiling http v1.5.0
+   Compiling png v0.17.16
+   Compiling accesskit v0.24.1
+   Compiling windows-core v0.61.2
+   Compiling hash32 v0.3.1
+   Compiling embed-resource v3.0.12
+   Compiling schemars_derive v1.2.3
+   Compiling toml_edit v0.25.19+spec-1.1.0
+   Compiling image-webp v0.2.4
+   Compiling walkdir v2.5.0
+   Compiling rayon v1.12.0
+   Compiling simplecss v0.2.2
+   Compiling spin v0.9.9
+   Compiling roxmltree v0.21.2
+   Compiling zune-inflate v0.2.54
+   Compiling futures-executor v0.3.34
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling unicode-bidi v0.3.18
+   Compiling ryu v1.0.23
+   Compiling float_next_after v1.0.0
+   Compiling dyn-clone v1.0.20
+   Compiling data-url v0.3.2
+   Compiling imagesize v0.14.0
+   Compiling unicode-vo v0.1.0
+   Compiling bit_field v0.10.4
+   Compiling icu_locale_core v2.4.0
+   Compiling futures v0.3.34
+   Compiling lebe v0.5.3
+   Compiling rustc-demangle v0.1.28
+   Compiling which v8.0.6
+   Compiling icu_collections v2.4.0
+   Compiling pico-args v0.5.0
+   Compiling xmlwriter v0.1.0
+   Compiling pxfm v0.1.30
+   Compiling fax v0.2.7
+   Compiling gpui-pre-ztracing-macro v0.3.12
+   Compiling serde_urlencoded v0.7.1
+   Compiling lyon_tessellation v1.0.23
+   Compiling proc-macro-crate v3.5.0
+   Compiling flume v0.12.0
+   Compiling chrono v0.4.45
+   Compiling schemars v1.2.3
+   Compiling backtrace v0.3.77
+   Compiling gpui-pre-util v0.3.12
+   Compiling tiny-skia v0.11.4
+   Compiling gpui-pre v0.3.12
+   Compiling usvg v0.46.0
+   Compiling http-body v1.1.0
+   Compiling icu_provider v2.4.0
+   Compiling ppv-lite86 v0.2.21
+   Compiling half v2.7.1
+   Compiling windows v0.62.2
+   Compiling event-listener-strategy v0.5.4
+   Compiling derive_more-impl v2.1.1
+   Compiling strum_macros v0.28.0
+   Compiling lyon_algorithms v1.0.22
+   Compiling pin-project-internal v1.1.13
+   Compiling profiling-procmacros v1.0.18
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling rand_chacha v0.9.0
+   Compiling moxcms v0.8.1
+   Compiling exr v1.74.3
+   Compiling tiff v0.11.3
+   Compiling icu_locale_fallback v2.4.0
+   Compiling gpui-pre-derive-refineable v0.3.12
+   Compiling png v0.18.1
+   Compiling smol_str v0.3.7
+   Compiling qoi v0.4.1
+   Compiling rand v0.9.5
+   Compiling rgb v0.8.53
+   Compiling windows-registry v0.6.1
+   Compiling hashbrown v0.16.1
+   Compiling bstr v1.14.0
+   Compiling web-time v1.1.0
+   Compiling deranged v0.5.9
+   Compiling time-core v0.1.9
+   Compiling idna_adapter v1.2.2
+   Compiling rustc-hash v2.1.3
+   Compiling num-conv v0.2.2
+   Compiling powerfmt v0.2.1
+   Compiling async-task v4.7.1
+   Compiling svg_fmt v0.4.5
+   Compiling accesskit_consumer v0.38.0
+   Compiling globset v0.4.21
+   Compiling derive_more v2.1.1
+   Compiling idna v1.1.0
+   Compiling gpui-pre-windows v0.3.12 (C:\Users\angel\dev\qa45\vendor\gpui-pre-windows)
+   Compiling resvg v0.46.0
+   Compiling strum v0.28.0
+   Compiling gpui-pre-collections v0.3.12
+   Compiling gpui-pre-refineable v0.3.12
+   Compiling etagere v0.2.15
+   Compiling gpui-pre-scheduler v0.3.12
+   Compiling gpui-pre-shared-string v0.3.12
+   Compiling time v0.3.55
+   Compiling pin-project v1.1.13
+   Compiling icu_segmenter v2.4.0
+   Compiling profiling v1.0.18
+   Compiling url v2.5.9
+   Compiling encoding_rs v0.8.44
+   Compiling lyon v1.0.19
+   Compiling async-channel v2.5.0
+   Compiling windows-targets v0.52.6
+   Compiling gpui-pre-sum-tree v0.3.12
+   Compiling image v0.25.10
+   Compiling gpui-pre-macros v0.3.12
+   Compiling agm-proto v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-proto)
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling itertools v0.14.0
+   Compiling regex v1.13.2
+   Compiling taffy v0.15.1
+   Compiling notify-types v2.3.1
+   Compiling gpui-pre-http-client v0.3.12
+   Compiling windows-threading v0.1.0
+   Compiling spin v0.10.1
+   Compiling quick-xml v0.42.0
+   Compiling cursor-icon v1.2.0
+   Compiling inventory v0.3.25
+   Compiling atomic-waker v1.1.2
+   Compiling linked-hash-map v0.5.6
+   Compiling base64 v0.23.1
+   Compiling static_assertions v1.1.0
+   Compiling raw-window-handle v0.6.2
+   Compiling waker-fn v1.2.0
+   Compiling seahash v4.1.0
+   Compiling pollster v0.4.0
+   Compiling fastrand v2.5.0
+   Compiling num_cpus v1.17.0
+   Compiling yaml-rust v0.4.5
+   Compiling onig v6.5.3
+   Compiling vte v0.15.0
+   Compiling windows-future v0.2.1
+   Compiling notify v8.2.2
+   Compiling digest v0.10.7
+   Compiling plist v1.10.4
+   Compiling windows-sys v0.59.0
+   Compiling ignore v0.4.34
+   Compiling piper v0.2.5
+   Compiling bincode v1.3.3
+   Compiling windows-numerics v0.2.0
+   Compiling windows-collections v0.2.0
+   Compiling polling v3.11.0
+   Compiling home v0.5.12
+   Compiling miow v0.6.1
+   Compiling cpufeatures v0.2.17
+   Compiling multiversion_no_op v1.0.0
+   Compiling str_indices v0.4.4
+   Compiling core_detect v1.0.0
+   Compiling unicode-width v0.2.3
+   Compiling dunce v1.0.5
+   Compiling fnv v1.0.7
+   Compiling simdutf8 v0.1.5
+   Compiling agm-tree v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-tree)
+   Compiling windows v0.61.3
+   Compiling agm-git v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-git)
+   Compiling sha2 v0.10.9
+   Compiling ropey v1.6.1
+   Compiling alacritty_terminal v0.26.0
+   Compiling syntect v5.3.0
+   Compiling agm-core v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-core)
+   Compiling accesskit_windows v0.34.0
+   Compiling gpui-pre-platform v0.3.12
+   Compiling agm-ui v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-ui)
+warning: value assigned to `p` is never read
+   --> crates\agm-ui\src\input_gate.rs:131:21
+    |
+131 |         let mut p = p;
+    |                     ^ this value is reassigned later and never used
+132 |         p = None; // `self.palette = None` por cualquier camino
+    |         - `p` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `agm-ui` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 29s
+     Running unittests src\lib.rs (target\debug\build\agm-theme/c6c736cd7124e296\out\agm_theme-c6c736cd7124e296.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contrast.rs (target\debug\build\agm-theme/8a00b915fe3084d4\out\contrast-8a00b915fe3084d4.exe)
+
+running 10 tests
+test beige_sobre_blanco_no_es_par_de_texto ... ok
+test el_terminal_atenuado_por_el_scrim_sigue_legible ... ok
+test escalas_y_movimiento_respetan_la_direccion_visual ... ok
+test la_matriz_del_ux_esta_declarada_entera ... ok
+test excepciones_documentadas_son_las_que_dice_el_ux ... ok
+test falla_si_se_anade_un_fg_sin_par ... ok
+test todo_token_tiene_par_declarado ... ok
+test todos_los_pares_cumplen_su_minimo ... ok
+test token_all_cubre_todo_el_enum ... ok
+test quitar_una_celda_de_la_matriz_se_detecta ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\no_literals.rs (target\debug\build\agm-theme/689d573ac3cf5cf4\out\no_literals-689d573ac3cf5cf4.exe)
+
+running 8 tests
+test el_detector_ignora_tests_comentarios_y_cadenas ... ok
+test el_detector_reconoce_cada_clase_de_literal ... ok
+test las_excepciones_se_anclan_a_la_linea_y_las_obsoletas_se_detectan ... ok
+test el_detector_ve_nombres_estructuras_relative_y_let ... ok
+test una_excepcion_sin_motivo_no_se_admite - should panic ... ok
+test el_detector_ve_escalones_de_gpui ... ok
+test el_detector_ve_constantes_tuplas_y_llamadas_partidas ... ok
+test informe_de_literales ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\titlebar.rs (target\debug\build\agm-theme/648f5116df4349c3\out\titlebar-648f5116df4349c3.exe)
+
+running 1 test
+test la_barra_de_titulo_declara_sus_pares_nfr8 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\agm-ui/c3863f84e7c6ec70\out\agm_ui-c3863f84e7c6ec70.exe)
+
+running 44 tests
+test code_view::tests::la_carpeta_de_la_cabecera_es_relativa_a_la_raiz ... ok
+test edit::tests::columnas_con_tabuladores ... ok
+test edit::tests::lineas_gigantes_y_solo_lectura_no_se_editan ... ok
+test fonts::tests::error_del_sistema_de_texto_o_familia_irresoluble_dan_cascadia ... ok
+test fonts::tests::fallo_forzado_arranca_con_cascadia_y_avisa ... ok
+test fonts::tests::la_puerta_en_cascadia_no_registra_la_nerd_font ... ok
+test fonts::tests::registro_correcto_activa_la_nerd_font ... ok
+test icons::tests::cada_tipo_tiene_su_icono ... ok
+test input_gate::tests::el_guard_cierra_y_al_soltarlo_libera ... ok
+test input_gate::tests::un_modal_en_una_ventana_no_enmudece_a_la_otra ... ok
+test input_gate::tests::se_libera_si_el_modal_se_destruye_sin_pasar_por_esc_o_con_panic ... ok
+test input_gate::tests::varios_modales_son_un_contador ... ok
+test keys::tests::especiales ... ok
+test keys::tests::teclas_de_texto_van_por_el_input_handler ... ok
+test icons::tests::los_glifos_son_distintos ... ok
+test input_gate::tests::el_receptor_de_texto_vive_lo_que_el_guard ... ok
+test palette::tests::la_consulta_no_admite_caracteres_de_control ... ok
+test palette::tests::los_rangos_de_resaltado_son_bytes_validos ... ok
+test panel_view::tests::destinos_de_teclado_uno_por_sesion_viva_y_uno_por_proyecto_vacio ... ok
+test panel_view::tests::cada_estado_lleva_glifo_texto_y_color_propios ... ok
+test panel_view::tests::el_anillo_de_seleccion_cumple_nfr8_sobre_la_tarjeta_d3 ... ok
+test panel_view::tests::insignia_se_corta_a_200_caracteres_en_origen ... ok
+test panel_view::tests::la_bandeja_solo_decide_peticiones_reales_y_vigentes ... ok
+test panel_view::tests::la_fila_externa_explica_el_estado_degradado_solo_en_desconocido ... ok
+test panel_view::tests::nombre_de_sesion_o_id_corto ... ok
+test panel_view::tests::orden_por_urgencia_luego_nombre_y_sin_sesiones_al_final ... ok
+test panel_view::tests::recuentos_y_atencion_excluyen_ended ... ok
+test panel_view::tests::los_botones_de_la_bandeja_cumplen_nfr8 ... ok
+test panes::tests::comando_por_tipo_de_panel ... ok
+test panes::tests::un_shell_nunca_se_recupera_con_continue ... ok
+test panel_view::tests::working_es_hora_absoluta_sin_contador ... ok
+test tabs::tests::el_titulo_no_depende_de_la_sesion ... ok
+test tabs::tests::mas_no_se_rechaza_por_la_profundidad_de_la_hoja_enfocada ... ok
+test term_list::tests::etiqueta_tipo_mas_sufijo_de_la_sesion ... ok
+test term_view::tests::arrastre_de_separador_no_llega_a_la_pty ... ok
+test term_view::tests::dim_no_desborda ... ok
+test term_view::tests::el_texto_seleccionado_siempre_se_lee ... ok
+test theme::tests::convierte_color_y_alfa ... ok
+test window_frame::tests::por_defecto_la_barra_es_propia ... ok
+test window_frame::tests::titulo_del_sistema_sigue_al_proyecto ... ok
+test edit::tests::columna_deseada_al_cruzar_lineas_cortas ... ok
+test edit::tests::mover_por_palabras_y_lineas ... ok
+test edit::tests::insertar_borrar_y_deshacer_con_cursor_y_seleccion ... ok
+test edit::tests::el_resaltado_se_invalida_desde_la_linea_editada ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests agm_theme
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests agm_ui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+== new release nohooks
+   Compiling gpui-pre-platform v0.3.12
+   Compiling agm-ui v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-ui)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2m 29s
+== base release nohooks
+   Compiling gpui-pre-platform v0.3.12
+   Compiling agm-ui v0.1.0 (C:\Users\angel\dev\qa45base\crates\agm-ui)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2m 29s
+== new release hooks
+   Compiling agm-core v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-core)
+   Compiling agm-ui v0.1.0 (C:\Users\angel\dev\qa45\crates\agm-ui)
+    Finished `release` profile [optimized + debuginfo] target(s) in 23.53s
+ALLDONE

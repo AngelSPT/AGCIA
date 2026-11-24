@@ -1,0 +1,103 @@
+carga CPU host antes: 2.0 %
+base r1: n=200 app p50=1.057 p95=5.777 otra-ventana-delante carga=14%
+new r1: n=200 app p50=1.698 p95=6.546 otra-ventana-delante carga=16%
+base r2: n=200 app p50=1.166 p95=4.761 otra-ventana-delante carga=20%
+new r2: n=200 app p50=1.543 p95=5.796 otra-ventana-delante carga=22%
+base r3: n=200 app p50=1.192 p95=4.943 otra-ventana-delante carga=17%
+new r3: n=200 app p50=1.394 p95=5.947 otra-ventana-delante carga=12%
+carga CPU host despues: 13.0 %
+carga CPU host antes: 14.7 %
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=786 ms ready=801 ms
+templado 1: window=315 ms ready=339 ms
+templado 2: window=652 ms ready=676 ms
+templado 3: window=295 ms ready=321 ms
+templado 4: window=305 ms ready=333 ms
+templado 5: window=750 ms ready=762 ms
+templado 6: window=344 ms ready=346 ms
+templado 7: window=331 ms ready=356 ms
+templado 8: window=304 ms ready=312 ms
+templado 9: window=323 ms ready=324 ms
+templado 10: window=292 ms ready=321 ms
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-startup-dev45-base-r1.json  p50=319.2538 p95=705.931135 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=302 ms ready=332 ms
+templado 1: window=313 ms ready=335 ms
+templado 2: window=288 ms ready=316 ms
+templado 3: window=321 ms ready=348 ms
+templado 4: window=328 ms ready=329 ms
+templado 5: window=297 ms ready=322 ms
+templado 6: window=335 ms ready=359 ms
+templado 7: window=773 ms ready=801 ms
+templado 8: window=288 ms ready=318 ms
+templado 9: window=316 ms ready=317 ms
+templado 10: window=716 ms ready=717 ms
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-startup-dev45-new-r1.json  p50=318.7913 p95=747.453165 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=355 ms ready=356 ms
+templado 1: window=763 ms ready=777 ms
+templado 2: window=331 ms ready=332 ms
+templado 3: window=339 ms ready=340 ms
+templado 4: window=325 ms ready=326 ms
+templado 5: window=355 ms ready=377 ms
+templado 6: window=301 ms ready=329 ms
+templado 7: window=304 ms ready=325 ms
+templado 8: window=285 ms ready=312 ms
+templado 9: window=289 ms ready=310 ms
+templado 10: window=313 ms ready=343 ms
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-startup-dev45-base-r2.json  p50=318.8658 p95=579.211285 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=311 ms ready=335 ms
+templado 1: window=290 ms ready=319 ms
+templado 2: window=286 ms ready=310 ms
+templado 3: window=307 ms ready=315 ms
+templado 4: window=330 ms ready=353 ms
+templado 5: window=721 ms ready=761 ms
+templado 6: window=309 ms ready=340 ms
+templado 7: window=301 ms ready=311 ms
+templado 8: window=304 ms ready=312 ms
+templado 9: window=307 ms ready=330 ms
+templado 10: window=317 ms ready=348 ms
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-startup-dev45-new-r2.json  p50=307.2369 p95=545.00147 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=339 ms ready=340 ms
+templado 1: window=729 ms ready=760 ms
+templado 2: window=317 ms ready=325 ms
+templado 3: window=321 ms ready=351 ms
+templado 4: window=794 ms ready=795 ms
+templado 5: window=797 ms ready=798 ms
+templado 6: window=809 ms ready=833 ms
+templado 7: window=783 ms ready=803 ms
+templado 8: window=314 ms ready=339 ms
+templado 9: window=307 ms ready=332 ms
+templado 10: window=314 ms ready=347 ms
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-startup-dev45-base-r3.json  p50=524.83775 p95=803.647915 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=848 ms ready=849 ms
+templado 1: window=744 ms ready=756 ms
+templado 2: window=318 ms ready=350 ms
+templado 3: window=374 ms ready=375 ms
+templado 4: window=351 ms ready=361 ms
+templado 5: window=315 ms ready=354 ms
+templado 6: window=332 ms ready=353 ms
+templado 7: window=315 ms ready=343 ms
+templado 8: window=354 ms ready=367 ms
+templado 9: window=331 ms ready=332 ms
+templado 10: window=331 ms ready=332 ms
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-startup-dev45-new-r3.json  p50=331.63765 p95=577.223195 ms
+carga CPU host despues: 7.7 %
+carga CPU host antes: 3.3 %
+Asentando 30 s...
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-idle-dev45-base-r1.json  p50=0 p95=0.241 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-idle-dev45-new-r1.json  p50=0 p95=0.1516 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-idle-dev45-base-r2.json  p50=0 p95=0.152 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-idle-dev45-new-r2.json  p50=0 p95=0.299 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-idle-dev45-base-r3.json  p50=0 p95=0.24685 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\dev45\bench\results\agm-none-idle-dev45-new-r3.json  p50=0 p95=0.151 % core
+carga CPU host despues: 6.7 %
+GATES-FIN

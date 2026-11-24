@@ -1,0 +1,56 @@
+[1795517622440] --- AGCIA 0.1.0 ---
+[1795517622442] estado: dir=Some("C:\\Users\\angel\\dev\\qa45\\target\\run\\state") pestaÇñas=1 activa=0 socket=qa45t persistir=false
+[1795517622444] arranque: main() a 38.1 ms de CreateProcess
+[1795517622447] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa45bin/newh/tmux/agm.conf")
+[1795517622515] fuentes: Space Grotesk 400/500 registradas en 0.43 ms (antes del primer frame)
+[1795517622733] terminal: cmd=bash cwd="/tmp/qa45/agcia" sesion=qa45t-0
+[1795517622745] primer frame: 305.8 ms desde main, 343.9 ms desde CreateProcess
+[1795517622748] stats {"samples":[343.92],"first_frame_ms":[305.84],"first_frame_from_cp_ms":[343.92],"window_created_ms":[303.43],"first_render_ms":[297.70],"cp_to_main_ms":[38.08]}
+[1795517622758] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795517622761] fuentes: registro tras el primer frame en 6.6 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795517622764] pty: apertura asincrona lanzada a 324.4 ms de main (156x37), tras el primer frame
+[1795517622767] arbol: abierto Wsl { distro: "Ubuntu", path: "/tmp/qa45/agcia" }
+[1795517622773] panel: enlace Connecting ¶ú hooks Unknown
+[1795517622776] panel: rev 1 ¶ú 0 sesiones vivas ¶ú 0 esperando permiso
+[1795517622918] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795517622921] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795517622924] git: NoRepo
+[1795517622928] arbol: 0 entradas; listado 2.3 ms; 158.3 ms desde que se abrio el panel
+[1795517623018] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Installed
+[1795517623024] pty: abierta a 584.5 ms de main
+[1795517623412] panel: rev 2 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795517623521] pty: contenido visible a 1081.9 ms de main
+[1795517628948] panel: rev 3 ¶ú 3 sesiones vivas ¶ú 1 esperando permiso
+[1795517628950] toast: sess-qa45-B ¶ú WaitingPermission ¶ú alicia-agent: Claude pide permiso
+[1795517632452] stats renders=17 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795517632773] script: panel
+[1795517642455] stats renders=18 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795517642777] script: panel
+[1795517652457] stats renders=19 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795517652780] script: panel
+[1795517662461] stats renders=20 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795517662784] script: panel
+[1795517672464] stats renders=21 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795517672788] script: panel
+[1795517682467] stats renders=22 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795517682791] script: panel
+[1795517683949] panel: rev 4 ¶ú 3 sesiones vivas ¶ú 1 esperando permiso
+[1795517692469] stats renders=24 wakeups=0 driver_wakeups=11 reducir_animaciones=false
+[1795517692793] script: panel
+[1795517702472] stats renders=25 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795517702795] script: panel
+[1795517712475] stats renders=26 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795517712798] script: panel
+[1795517722478] stats renders=27 wakeups=0 driver_wakeups=13 reducir_animaciones=false
+[1795517722800] script: panel
+[1795517732480] stats renders=28 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795517732803] script: panel
+[1795517742486] stats renders=29 wakeups=0 driver_wakeups=15 reducir_animaciones=false
+[1795517742806] script: panel
+[1795517748949] panel: rev 5 ¶ú 3 sesiones vivas ¶ú 0 esperando permiso
+[1795517752488] stats renders=31 wakeups=0 driver_wakeups=16 reducir_animaciones=false
+[1795517752808] script: panel
+[1795517755286] panel: rev 6 ¶ú 2 sesiones vivas ¶ú 0 esperando permiso
+[1795517762491] stats renders=33 wakeups=0 driver_wakeups=18 reducir_animaciones=false
+[1795517762811] script: dismissext:qa45/alicia-agent
+[1795517762813] script: dismissext:qa45/alicia-agent: sin fila externa

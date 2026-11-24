@@ -1,0 +1,2 @@
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denegado desde AGCIA"}}}
+(salida del hook tras 32694 ms; rc=0)

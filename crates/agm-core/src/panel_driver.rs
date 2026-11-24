@@ -149,6 +149,8 @@ enum Msg {
     HooksChecked(HooksState),
     Projects(Vec<ProjectRoot>),
     Recheck,
+    /// Story 45: «Descartar» una fila (acción local; no toca la sesión de `claude`).
+    Dismiss(String),
     Visible(bool),
     Refresh,
     Stop,
@@ -197,6 +199,11 @@ impl PanelDriver {
         if matches!(decision, Decision::Allow | Decision::Deny) {
             let _ = self.tx.send(Msg::Decide { session_id: session_id.to_string(), seq, decision });
         }
+    }
+
+    /// Story 45 (S77): oculta la fila de `session_id` hasta que llegue un hook posterior de esa sesión. No envía nada a `claude`.
+    pub fn dismiss(&self, session_id: &str) {
+        let _ = self.tx.send(Msg::Dismiss(session_id.to_string()));
     }
 
     /// La pestaña «Panel» pasó a visible/oculta (visible = una consulta inmediata y sondeo de 30 s con sesiones activas).
@@ -301,6 +308,9 @@ fn run(cfg: DriverConfig, rx: std::sync::mpsc::Receiver<Msg>, tx: Sender<Msg>, s
             Ok(Msg::Projects(p)) => book.set_projects(p),
             Ok(Msg::Visible(v)) => book.set_panel_visible(v),
             Ok(Msg::Refresh) => book.request_refresh(),
+            Ok(Msg::Dismiss(id)) => {
+                book.dismiss(&id);
+            }
             Ok(Msg::Connected { hooks, busy }) => {
                 status.link = Link::Up { hooks, busy };
                 reconnect = None;
