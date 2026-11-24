@@ -2,7 +2,7 @@
 //! Genérico sobre Read/Write; `spawn_wsl` lo lanza con `wsl.exe -d <distro> -- bash -c 'exec ~/.local/bin/agm-helper --stdio'`.
 use agm_proto::*;
 use std::io::{self, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 
 /// Comando que ejecuta bash dentro de WSL (la tilde la expande bash, sin comillas que escapar).
@@ -220,7 +220,7 @@ impl HelperClient<std::process::ChildStdin> {
     }
     /// Lanza un programa arbitrario que hable el protocolo por stdio (tests, otros transportes).
     pub fn spawn_with(program: &str, args: &[&str], app: &str) -> Result<Self, HelperError> {
-        let mut child = Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let mut child = agm_git::proc::command(program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
         let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
         match Self::connect(stdout, stdin, app) {
             Ok(mut c) => {

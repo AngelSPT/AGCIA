@@ -4,7 +4,6 @@
 use crate::{send, Out};
 use agm_git::{exec, status, ExecError};
 use agm_proto::*;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -80,7 +79,7 @@ fn run_claude_agents() -> Result<Vec<u8>, (&'static str, String)> {
     let mut cands: Vec<std::path::PathBuf> = path_claude(std::env::var_os("PATH").as_deref());
     cands.extend(local);
     for c in cands {
-        let mut cmd = Command::new(&c);
+        let mut cmd = agm_git::proc::command(&c);
         cmd.args(["agents", "--json"]);
         match exec(cmd, AGENTS_TIMEOUT, AGENTS_CAP) {
             Err(ExecError::NotFound) => continue,

@@ -179,6 +179,7 @@ pub fn list_local(path: &Path) -> Vec<TreeEntry> {
         }
         v.push(TreeEntry { is_dir: e.file_type().is_some_and(|t| t.is_dir()), depth: (e.depth() - 1) as u16, name: e.file_name().to_string_lossy().into_owned() });
     }
+    agm_tree::order(&mut v);
     v
 }
 
@@ -192,6 +193,7 @@ fn list_children(dir: &Path) -> Vec<TreeEntry> {
         }
         v.push(TreeEntry { is_dir: e.file_type().is_some_and(|t| t.is_dir()), depth: 0, name: e.file_name().to_string_lossy().into_owned() });
     }
+    agm_tree::order(&mut v);
     v
 }
 
@@ -924,7 +926,8 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                     conn.forget(id);
                     list_id = None;
                     backoff = BACKOFF_START; // la conexión funciona
-                    let entries = std::mem::take(&mut acc);
+                    let mut entries = std::mem::take(&mut acc);
+                    agm_tree::order(&mut entries); // FR-33: defensivo, un helper antiguo ordena distinto
                     if last.as_ref() != Some(&entries) {
                         let since = pending_since.map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
                         last = Some(entries.clone());

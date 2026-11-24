@@ -3,6 +3,7 @@
 //! - `GIT_OPTIONAL_LOCKS=0` (el `status` no escribe el índice, así no dispara a su propio vigilante), `LC_ALL=C`,
 //!   sin prompts, y `core.fsmonitor=false` (un repo ajeno no ejecuta un hook de `.git/config` al consultarlo).
 //! - Timeout duro (2 s para git) y tope de salida; un git colgado se mata y responde `Timeout`.
+pub mod proc;
 use agm_proto::{GitFile, GitInfo, GIT_MAX_FILES};
 use std::io::Read;
 use std::path::Path;
@@ -116,8 +117,7 @@ fn kill_tree(child: &mut Child) {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(0x0800_0000).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = proc::command("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
     let _ = child.kill();
 }
@@ -125,11 +125,7 @@ fn kill_tree(child: &mut Child) {
 /// Ejecuta `cmd` (exec directo) con stdin nulo, salida acotada y un timeout duro: al vencer, mata al hijo y devuelve
 /// `Timeout` sin esperar a sus nietos (los lectores quedan desacoplados).
 pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured, ExecError> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    // La ventana de consola la evita `proc::command` (FR-32): quien llama construye `cmd` con él.
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -167,7 +163,7 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
     if !root.is_absolute() || !root.is_dir() {
         return Err(GitFail::BadRoot(format!("la raíz no es una carpeta absoluta existente: {}", root.display().to_string().chars().take(200).collect::<String>())));
     }
-    let mut cmd = Command::new(git);
+    let mut cmd = proc::command(git);
     cmd.args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z"])
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -200,7 +196,7 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
 
 /// `git rev-parse --show-prefix`: ruta de `root` dentro del repo (`"proj/"`), vacía en la raíz o si falla.
 fn show_prefix(root: &Path, git: &str, timeout: Duration) -> String {
-    let mut cmd = Command::new(git);
+    let mut cmd = proc::command(git);
     cmd.args(["rev-parse", "--show-prefix"]).current_dir(root).env("GIT_OPTIONAL_LOCKS", "0").env("LC_ALL", "C").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE");
     match exec(cmd, timeout, 4096) {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim_end_matches(['\r', '\n']).to_string(),

@@ -147,6 +147,7 @@ version = "0.1.0"
 name = "agm-tree"
 version = "0.1.0"
 dependencies = [
+ "agm-proto",
  "ignore",
  "notify",
  "tempfile",

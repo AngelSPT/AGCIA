@@ -34,6 +34,16 @@ pub enum Badge {
     Label(String),
 }
 
+/// Tope de la etiqueta de la insignia en origen (FR-31): el resto lo recorta la elipsis y lo muestra el tooltip.
+pub const BADGE_MAX_CHARS: usize = 200;
+
+impl Badge {
+    /// Insignia con etiqueta, cortada a [`BADGE_MAX_CHARS`] caracteres.
+    pub fn label(l: impl Into<String>) -> Badge {
+        Badge::Label(l.into().chars().take(BADGE_MAX_CHARS).collect())
+    }
+}
+
 /// Lo que pinta una tarjeta de proyecto.
 #[derive(Clone, Debug)]
 pub struct CardData {
@@ -303,8 +313,29 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
         el = el.child(div().absolute().left(Pixels::ZERO).top(px(t.radii.lg)).bottom(px(t.radii.lg)).w(px(t.borders.marker)).bg(c(t.status.waiting.fg)));
     }
     let badge = match &card.badge {
-        Badge::Label(l) => Some(th::text(div(), t.text.xs).flex_none().px(px(t.space.s2)).border(px(t.borders.hairline)).border_color(c(t.border.default)).rounded(px(t.radii.sm)).text_color(c(t.fg.secondary)).child(l.clone())),
-        Badge::None => Some(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child("sin PROJECT-STATE")),
+        // FR-31 (S66): la insignia cede ante el nombre (flex_shrink con piso `badge_min`, tope `badge_max`), con elipsis y tooltip
+        // con el texto completo (GPUI lo arma solo con el ratón encima: sin temporizadores en reposo).
+        Badge::Label(l) => {
+            let tip = l.clone();
+            Some(
+                th::text(div().id(SharedString::from(format!("insignia-{i}"))), t.text.xs)
+                    .flex_shrink(1.)
+                    .min_w(px(t.widths.badge_min))
+                    .max_w(px(t.widths.badge_max))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .px(px(t.space.s2))
+                    .border(px(t.borders.hairline))
+                    .border_color(c(t.border.default))
+                    .rounded(px(t.radii.sm))
+                    .text_color(c(t.fg.secondary))
+                    .child(l.clone())
+                    .tooltip(move |_w, cx| cx.new(|_| crate::tabs::DragGhost(tip.clone())).into())
+                    .into_any_element(),
+            )
+        }
+        Badge::None => Some(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child("sin PROJECT-STATE").into_any_element()),
         Badge::Unknown => None,
     };
     let path = match &card.branch {
@@ -318,8 +349,8 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
                 .flex_row()
                 .items_center()
                 .gap(px(t.space.s2))
-                .child(th::text(div(), t.text.md).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.primary)).child(card.name.clone()))
-                .when_some(badge, |d, b| d.child(div().ml_auto().child(b))),
+                .child(th::text(div(), t.text.md).flex_none().max_w_full().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.primary)).child(card.name.clone()))
+                .when_some(badge, |d, b| d.child(div().flex().flex_shrink(1.).min_w_0().ml_auto().child(b))),
         )
         .child(th::text(div(), t.text.xs).font_family(crate::fonts::terminal_family()).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.muted)).child(path))
         .child(div().h(px(t.borders.hairline)).bg(c(t.border.subtle)));
@@ -504,6 +535,16 @@ mod tests {
     use super::{attention, order_cards, session_name, since_label, state_colors, state_text, summary_counts, targets, Badge, CardData};
     use agm_core::clock::hhmm;
     use agm_core::panel::{Pending, ProjectView, SessionState, SessionView, Snapshot, Source};
+
+    #[test]
+    fn insignia_se_corta_a_200_caracteres_en_origen() {
+        let largo = "é".repeat(500);
+        match Badge::label(largo) {
+            Badge::Label(l) => assert_eq!(l.chars().count(), super::BADGE_MAX_CHARS),
+            o => panic!("{o:?}"),
+        }
+        assert_eq!(Badge::label("qa (instalada)"), Badge::Label("qa (instalada)".into()));
+    }
 
     fn sv(id: &str, st: SessionState) -> SessionView {
         SessionView { session_id: id.into(), cwd: "/x".into(), name: None, state: st, since_ms: 0, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None, pid: None }
