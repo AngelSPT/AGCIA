@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.2 — mejoras de uso (2026-11-24): navegación/maximizar terminales, recuperar entrada bloqueada, editor directo + cursor I, iconos y resaltado por lenguaje, pegar imagen/recorte, divisor redimensionable + ajuste de línea, botones más visibles. (v1.1 completada e instalada; verificación manual del usuario pendiente en docs/v1-1-resultados.md)
-**Fase:** prd
+**Fase:** stories
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -62,10 +62,27 @@
 | 48 | portapapeles-windows-y-drop-externo (docs/stories/48-portapapeles-windows-y-drop-externo.md) | completada | dev(48) + 567c833 (QA) + 98ab957 (fix D1, orquestador); QA focalizada APROBADA CONDICIONADA (docs/qa/48.md). winclip CF_HDROP + Preferred DropEffect en ambos sentidos, clasificación de rutas (otra distro/servidor rechazados), W↔L por helper, drop desde Explorador (copia), absorbe D1 de QA 47. e2e Dev 31/31. D1 media (cortar WSL→Windows con symlinks borraba el origen) CORREGIDO: kept_origin, el corte se degrada a copia (sin e2e con symlinks reales → 50). D2/D3 menores. Limitación: Mayús al soltar no mueve |
 | 49 | spike-arrastre-hacia-explorador (docs/stories/49-spike-arrastre-hacia-explorador.md) | completada | b7b0746 + b0ff9c0 (QA); VIABLE. gpui-pre 0.3.12 ya traía external_drag_payload; parche vendor (AGM PATCH story 49) con IDataObject/IDropSource y DoDragDrop por mensaje en cola (sin reentrada). QA focalizada APROBADA CONDICIONADA (docs/qa/49.md): copia con hash igual, Esc, minimizar y WM_CLOSE a mitad sin cuelgues. D1 menor (PENDING queda Some si falla PostMessageW) → 50. Un elemento por arrastre; solo probado con el Explorador |
 | 50 | cierre-v1-1-nfr (docs/stories/50-cierre-v1-1-nfr.md) | completada | d5a6372…d604582 + 49bf940 (QA); QA de regresión APROBADA CONDICIONADA (docs/qa/50.md). Suites WSL/Windows verdes; humo e2e (noconsole 0, dev41, e2e44 56/0, e2e49 23/23, e2e48 S 4/4). v1→v1.1: NFR-1 ~160–195 ms, NFR-2 p50 0,85 ms (D5 no persiste), NFR-6 ≤0,03 %, NFR-7 1386 ms, NFR-10 −1,4 MB; NFR-4 195 MB Marginal (= v1). Trae qa48 + fix 98ab957 (faltaba en master). D1 media-baja: e2e47/48 fallan solo encadenados tras cancelar 2,5 GB o drop OLE (árbol cambia y Ctrl+V pega en otra carpeta; causa de producto no descartada) → backlog. docs/v1-1-resultados.md |
+| 51 | tokens-boton-y-controles (docs/stories/51-tokens-boton-y-controles.md) | pendiente | v1.2; FR-44 |
+| 52 | recuperar-terminal (docs/stories/52-recuperar-terminal.md) | pendiente | v1.2; FR-37 |
+| 53 | iconos-color-por-tipo (docs/stories/53-iconos-color-por-tipo.md) | pendiente | v1.2; FR-40 |
+| 54 | resaltado-lenguajes (docs/stories/54-resaltado-lenguajes.md) | pendiente | v1.2; FR-42 |
+| 55 | editor-siempre-edicion-e-ibeam (docs/stories/55-editor-siempre-edicion-e-ibeam.md) | pendiente | v1.2; FR-38, FR-39 |
+| 56 | maximizar-y-navegar-terminales (docs/stories/56-maximizar-y-navegar-terminales.md) | pendiente | v1.2; FR-36 |
+| 57 | divisores-redimensionables (docs/stories/57-divisores-redimensionables.md) | pendiente | v1.2; FR-43 (a, c) |
+| 58 | soft-wrap-editor (docs/stories/58-soft-wrap-editor.md) | pendiente | v1.2; FR-43 (b) |
+| 59 | pegar-imagen-nucleo-y-arbol (docs/stories/59-pegar-imagen-nucleo-y-arbol.md) | pendiente | v1.2; FR-41 (a), base de FR-47 |
+| 60 | pegar-en-terminal-y-editor (docs/stories/60-pegar-en-terminal-y-editor.md) | pendiente | v1.2; FR-41 (b, c) |
+| 61 | arrastrar-archivos-a-terminal (docs/stories/61-arrastrar-archivos-a-terminal.md) | pendiente | v1.2; FR-47 |
+| 62 | decoracion-git-arbol-y-visor (docs/stories/62-decoracion-git-arbol-y-visor.md) | pendiente | v1.2; FR-48 |
+| 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | pendiente | v1.2; FR-46 (datos) |
+| 64 | uso-ia-panel-tab-uso (docs/stories/64-uso-ia-panel-tab-uso.md) | pendiente | v1.2; FR-46 (tab Uso) |
+| 65 | uso-ia-tab-trabajo (docs/stories/65-uso-ia-tab-trabajo.md) | pendiente | v1.2; FR-46 (tab Trabajo) |
+| 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | pendiente | v1.2; FR-45 (y FR-36…48) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S94–S108 (Architect v1.2, docs/architecture.md §10.7): S94 el `static INPUT_BLOCKED` ya no existe (story 19), FR-37 se resuelve con §10.1; S95 indicador de modo copia por consulta única tras eventos de ratón; S96 maximizar = zoom de UI (cada panel es su sesión tmux); S97 modo edición directo con bandera de foco; S98 IBeam por estilo GPUI; S99 `divider.rs` común y persistencia aditiva `tree_w`/`split`; S100 soft wrap por columnas con `WrapMap`; S101 ≈ 12 familias de color de iconos como tokens; S102 tokens `control.*` + helper de botón; S103 `two-face` con `syntect-onig`; S104 PNG pegado en terminal en `%TEMP%\agm-paste` sin helper, `Ctrl+V` conserva `0x16` solo con portapapeles vacío; S105 `agm-core::pathfmt` único (FR-41/47); S106 FR-48 extiende `Mark` y `GIT_INFO` aditivamente sin sondeo; S107 uso de IA calculado en el helper con caché incremental sin texto; S108 el panel de uso abierto refresca cada 30 s solo visible, cerrado = nada.
 
 - S93: el ancho del panel de árbol es global por ventana (no por pestaña), a diferencia de la proporción editor↔terminal (S90, por pestaña); ancho por defecto = el actual de v1.1; si el árbol está oculto, el divisor no existe y al mostrarlo vuelve al último ancho.
 - S92: los colores de iconos/tokens/botones son parte del tema oscuro único (S43); no se introduce tema claro ni selector de temas.

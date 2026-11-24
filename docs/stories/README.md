@@ -132,3 +132,39 @@ Observaciones de uso (PRD §2b, architecture §9, S56–S81). Orden: (39 ∥ 40)
 | 48 | [portapapeles-windows-y-drop-externo](48-portapapeles-windows-y-drop-externo.md) | FR-35 | 47 | — | pendiente |
 | 49 | [spike-arrastre-hacia-explorador (opcional)](49-spike-arrastre-hacia-explorador.md) | FR-35 | 48 | — | pendiente |
 | 50 | [cierre-v1-1-nfr](50-cierre-v1-1-nfr.md) | FR-27…35, NFR | 39–48 | — | pendiente |
+
+## Stories v1.2 (51–66)
+Mejoras de uso (PRD §2c, architecture §10, S85–S126). Máximo 2 cadenas a la vez; QA focalizado y SIN NFR por story (S84); la 66 (cierre, FR-45) es la única que mide. Reglas comunes: limpieza de residuos de Windows (CLAUDE.md).
+
+**Cadenas paralelas (poco solape de archivos):**
+- **Cadena X (tema/editor/visor):** 51 → 53 → 55 → 57 → 58 → 62 → 64 → 65.
+- **Cadena Y (terminales/portapapeles/helper):** 52 → 54 → 63 → 56 → 59 → 60 → 61.
+- Luego 66 (cierre) con todo fusionado. FR-37 (52) arranca el primer día junto a 51.
+
+**Archivos compartidos entre cadenas (rebase del segundo en fusionar):**
+- `crates/agm-theme/src/{token,dark,contrast}.rs`: 51, 53, 62, 64 (X) — solo añaden tokens/pares al final de las listas; en Y solo 54 (sin tokens nuevos).
+- `crates/agm-ui/src/tabs.rs` (R27): 51 (botones), 52, 55, 56, 57, 60, 61, 62, 64 — regiones distintas (botones; teclas/gate; apertura; `render_panes`; composición del `body`; foco/paste; drop; vista especial). 56 y 57 tocan la composición del cuerpo: no fusionarlas a la vez.
+- `crates/agm-ui/src/term_view.rs`: 52, 60, 61 (todas en Y, en serie).
+- `crates/agm-ui/src/code_view.rs` y `code_view/editing.rs`: 52 (dismiss de diálogos), 55, 58, 62 — 52 (Y) toca solo `open_dialog`/`dismiss`; el resto en X.
+- `crates/agm-core/src/state.rs`: 56 (Y, `LayoutState.maximized`), 57 y 64 (X, `tree_w`, `split`, `usage`): campos aditivos independientes.
+- `crates/agm-proto/src/lib.rs` y `agm-helper`: 62 (X, `ignored_dirs`) y 63 (Y, `usage`): secciones distintas.
+- `crates/agm-ui/src/winclip.rs`/`agm-core::pathfmt`: 59 → 60 → 61 (Y).
+
+| Story | Título | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 51 | [tokens-boton-y-controles](51-tokens-boton-y-controles.md) | FR-44 | — | 52 (cadena Y) | pendiente |
+| 52 | [recuperar-terminal](52-recuperar-terminal.md) | FR-37 | — | 51 (tabs.rs: regiones distintas) | pendiente |
+| 53 | [iconos-color-por-tipo](53-iconos-color-por-tipo.md) | FR-40 | 51 (tokens de tema; solo regiones nuevas) | 54, 56 (cadena Y) | pendiente |
+| 54 | [resaltado-lenguajes](54-resaltado-lenguajes.md) | FR-42 | — | 53, 55 (cadena X) | pendiente |
+| 55 | [editor-siempre-edicion-e-ibeam](55-editor-siempre-edicion-e-ibeam.md) | FR-38, FR-39 | 53 | 52 (cadena Y) | pendiente |
+| 56 | [maximizar-y-navegar-terminales](56-maximizar-y-navegar-terminales.md) | FR-36 | 51 (estilo de botón), 52 (misma zona de tabs.rs) | 55 (cadena X) | pendiente |
+| 57 | [divisores-redimensionables](57-divisores-redimensionables.md) | FR-43 (a, c) | 55 (zona del visor), 56 si ya fusionada (body de tabs.rs) | 58 solo después; con cadena Y sí | pendiente |
+| 58 | [soft-wrap-editor](58-soft-wrap-editor.md) | FR-43 (b) | 57, 55 | 54 (otra cadena); no con 57 en la misma sesión | pendiente |
+| 59 | [pegar-imagen-nucleo-y-arbol](59-pegar-imagen-nucleo-y-arbol.md) | FR-41 (a), base de FR-47 | 52 | 60 no; con cadena X sí (56/57/58 no tocan winclip) | pendiente |
+| 60 | [pegar-en-terminal-y-editor](60-pegar-en-terminal-y-editor.md) | FR-41 (b, c) | 52, 59 | 61 no (mismo term_view.rs); cadena X sí | pendiente |
+| 61 | [arrastrar-archivos-a-terminal](61-arrastrar-archivos-a-terminal.md) | FR-47 | 59, 60 | 62 (cadena X) | pendiente |
+| 62 | [decoracion-git-arbol-y-visor](62-decoracion-git-arbol-y-visor.md) | FR-48 | 53 (tokens/iconos), 55 (cabecera del visor) | 61 (cadena Y) | pendiente |
+| 63 | [uso-ia-helper-y-cache](63-uso-ia-helper-y-cache.md) | FR-46 (datos) | — | cualquier story de la cadena Y (no toca UI; solo `agm-helper`/`agm-proto`) | pendiente |
+| 64 | [uso-ia-panel-tab-uso](64-uso-ia-panel-tab-uso.md) | FR-46 (tab Uso) | 63, 51, 62 (tokens y botones; tabs.rs) | 65 no; cadena Y | pendiente |
+| 65 | [uso-ia-tab-trabajo](65-uso-ia-tab-trabajo.md) | FR-46 (tab Trabajo) | 64 | — (última de la cadena X antes del cierre) | pendiente |
+| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…48) | 51–65 | — | pendiente |
