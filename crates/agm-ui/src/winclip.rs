@@ -10,9 +10,9 @@ use agm_core::treeops::{self, ClipItem, FileClip, FileClipboard, HDROP_MAX_BYTES
 use std::sync::Mutex;
 use std::time::Duration;
 use windows::core::w;
-use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalFree, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_HDROP;
 
 /// Reintentos de `OpenClipboard` (5 ms entre cada uno): como mucho ~35 ms en el peor caso.
@@ -151,4 +151,34 @@ impl FileClipboard for WinClipboard {
 /// Instala el portapapeles de Windows como el de la aplicación (idempotente; antes del primer uso).
 pub fn install() {
     let _ = treeops::install_clipboard(Box::new(WinClipboard::default()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agm_core::tree::Root;
+
+    /// Ida y vuelta por el portapapeles REAL de Windows (formato `CF_HDROP` + `Preferred DropEffect`).
+    #[test]
+    fn ida_y_vuelta_por_el_portapapeles_real() {
+        let c = WinClipboard::default();
+        let items = vec![
+            ClipItem { root: Root::Local { path: r"C:\Users\Public".into() }, full: r"C:\Users\Public\ñandú b.txt".into() },
+            ClipItem { root: Root::Wsl { distro: "Ubuntu".into(), path: "/home/u".into() }, full: "/home/u/a b/ç.txt".into() },
+        ];
+        let seq = c.set(items.clone(), true);
+        assert!(seq != 0, "no se pudo abrir el portapapeles");
+        assert!(c.has_items());
+        assert_eq!(c.cut_pending().map(|c| c.items.len()), Some(2), "cortado y vigente");
+        let g = c.get().expect("hay archivos");
+        assert!(g.cut && g.rejected.is_empty() && g.seq == seq);
+        assert_eq!(g.items[0], items[0]);
+        assert_eq!((g.items[1].full.as_str(), &g.items[1].root), ("/home/u/a b/ç.txt", &Root::Wsl { distro: "Ubuntu".into(), path: "/home/u/a b".into() }));
+        // copiar: efecto 1
+        c.set(items, false);
+        assert!(!c.get().unwrap().cut);
+        assert!(c.cut_pending().is_none());
+        c.clear();
+        assert!(c.get().is_none() && !c.has_items());
+    }
 }

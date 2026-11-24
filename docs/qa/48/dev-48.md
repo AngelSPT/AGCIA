@@ -1,0 +1,30 @@
+# Informe del Dev — story 48 (portapapeles de Windows y drop desde el Explorador, FR-35 AC 0, S69/S74/S78–S80)
+
+Rama `worktree-agent-a070d76399abeacba` (sobre la rama de la 47 + `master` con la 47 fusionada; sin conflictos). Commits `dev(48): …`. Sin mediciones de rendimiento (S84). No se tocó `PROJECT-STATE.md`.
+
+## Qué se hizo
+- **`agm-ui::winclip`** (solo Windows; features nuevas del crate `windows`: `Win32_System_DataExchange/Memory/Ole`, `Win32_UI_Shell`; sin dependencias nuevas): `WinClipboard` implementa el trait `FileClipboard` de la 47 (solo cambia `clipboard()`; los llamadores no se tocaron). `CF_HDROP` (`DROPFILES{pFiles=20,fWide=1}`) + «Preferred DropEffect» (1 copiar, 2 mover) en ambos sentidos; el portapapeles del sistema es la fuente de verdad. `OpenClipboard` con 8 reintentos de 5 ms (máx. ~35 ms) y guarda RAII. `GetClipboardSequenceNumber` solo atenúa las filas cortadas (`cut_pending`, sin abrir el portapapeles al pintar). Menú «Pegar» por `IsClipboardFormatAvailable`.
+- **Núcleo puro (`agm-core::treeops`, tests en WSL y Windows):** `hdrop_encode/decode` con límites (≥ 20 bytes, `pFiles` dentro del bloque, solo UTF-16, ≤ 8 MB, ≤ 10 000 rutas, sustitutos sueltos rechazados), `classify_win_path` (`C:\…` ⇒ Windows; `\\wsl.localhost|wsl$\<distro>\…` de nuestra distro ⇒ ruta Linux; otra distro, otro UNC, relativa, `..`, NUL, unidad entera ⇒ rechazo con mensaje y se rechaza TODO el pegado), `to_windows_path`, `clip_from_paths`, `item_rel_in`.
+- **`plan_paste`:** un elemento que cuelga del propio proyecto cuenta como suyo aunque venga del portapapeles (cortar ⇒ mover, no copiar+borrar). **Toda copia que implique WSL va por el helper con `/mnt/<unidad>/…`**: WSL→Windows se ejecuta en el helper de la distro del origen (raíz = proyecto Windows traducido; antes iba por UNC desde el motor de Windows). Cortar desde fuera = copiar + borrar origen solo tras copiar bien (S80; Windows ⇒ papelera, WSL ⇒ helper).
+- **WSL→Windows (helper):** al copiar a `/mnt/<unidad>/…` el motor valida los nombres con las reglas de Windows ANTES de tocar nada y omite los enlaces simbólicos, avisando (`FsResult.skipped`, campo aditivo con `default`; `PROTO_VERSION` sigue en 1; aviso «Se omitió N enlace(s)…» en el pie del árbol). Test en `agm-fsops`.
+- **Soltar desde el Explorador:** `.on_drop::<ExternalPaths>` + `.drag_over` en filas y en el contenedor; destino = carpeta bajo el cursor (en archivo, su carpeta) o la raíz; SIEMPRE copia (el vendor no expone el efecto: Mayús no mueve; para mover desde fuera, Cortar en el Explorador + Ctrl+V). Sin cambios en el vendor.
+- **QA 47 D1 (añadido por el coordinador):** el diálogo y el menú del árbol se cancelan cuando su árbol deja de ser el visible (otra pestaña, Panel, árbol oculto): `TreeView::dismiss_modals` + `stale_modal_sessions` en `tabs.rs` (aplicado en `render` con `cx.defer`) y test `los_modales_de_arboles_no_visibles_se_cancelan`. Un «Reemplazar» que llegue estando en otra pestaña también se cancela (no se ejecuta nada sin confirmar).
+
+## Verificaciones
+| Comprobación | Resultado |
+|---|---|
+| WSL: `treeops` 23 (HDROP ida/vuelta y mal formado, clasificación, planes externos/cortar), `agm-fsops` 32 (incluye validación de nombres Windows + enlaces omitidos a `/mnt/c`), `agm-proto`, `agm-theme` (NFR-8/9), `agm-ui` 51, `agm-helper`, `agm-tree`, `agm-core --lib` 305; clippy sin avisos nuevos; `cargo deny` | OK |
+| Windows `cargo.exe` (copia `dev48`): `agm-core treeops` 23; `agm-ui --lib` 52 incluyendo `winclip::ida_y_vuelta_por_el_portapapeles_real` (portapapeles REAL de Windows: set/get, efecto 1/2, `cut_pending`, `clear`) | OK |
+| e2e real en la app (`bench/e2e48.ps1`, build `--features test-hooks`, helper del worktree aislado, estado/socket aislados, ratón y teclado reales): X (W y L): Explorador→árbol Ctrl+V de archivo y carpeta con hash igual y origen intacto; cortar fuera (efecto 2)+Ctrl+V llega y el origen se borra tras copiar; Ctrl+C en el árbol publica CF_HDROP efecto 1 (L: `\\wsl.localhost\Ubuntu\tmp\dev48\proj\…`) y el **pegar REAL del Explorador** (verbo `paste`) deja copias idénticas (archivo y carpeta); Ctrl+X publica efecto 2 y no borra; UNC de otro servidor o de otra distro rechazados con mensaje sin crear nada. Y (W y L): **arrastre OLE real** (ventana fuente con `DoDragDrop`/CF_HDROP) de un archivo sobre la carpeta `dir1` (copia ahí, hash igual) y de una carpeta al vacío (raíz, contenido idéntico, origen intacto). Z: Windows→WSL y WSL→Windows por el helper (`/mnt/c`), hash igual y origen intacto; cortar WSL→Windows borra el origen solo tras copiar | 31/31 OK (la ejecución completa dio 28/31; los 3 fallos de Z fueron del arnés —las filas se desplazaron por carpetas expandidas tras Y—; Z repetido en sesión limpia: 3/3) |
+
+Capturas en `docs/qa/48/` (`*-X1-…`, `*-Y-arrastrando-…`, `*-Y-soltado-…`, `Z-cross`, `00-arranque`).
+
+## Limitaciones / honestidad
+- El lado «copiar del Explorador» de los e2e usa un proceso STA que publica CF_HDROP + Preferred DropEffect como lo hace el Explorador (el verbo `copy` de un proceso externo no persiste el portapapeles al salir). El pegado en el Explorador SÍ es el verbo real, y el arrastre usa OLE real. No probé VS Code ni otras apps concretas.
+- Mayús al soltar no mueve (vendor no expone el efecto); documentado arriba.
+- Los comprobantes de las capturas X4/X5 se perdieron (el arnés los escribía en un directorio temporal); las comprobaciones sí constan arriba. `$out` del escenario X sombreaba `$Out` (inocuo).
+- No ejercité con la app el aviso de enlaces omitidos ni nombres inválidos WSL→Windows (cubierto por el test de `agm-fsops` en `/mnt/c`).
+- El D1 de QA 47 está cubierto por el test de la función de decisión; no hay e2e de «cambiar de pestaña con el diálogo abierto».
+
+## Limpieza
+Borrados: `C:\Users\angel\dev\dev48` (con `target\`), `dev48-run`, `dev48-shots`, mis `%TEMP%\agm-*`, socket tmux `dev48e`, `/tmp/dev48*`, `/tmp/agm-iso-*` míos y `target/` del worktree. Papelera: solo entradas con `agm48-e2e`/`dev48-run`. No se tocó el helper ni el AGCIA del usuario (PID 99980) ni `qa47`. Sin procesos en segundo plano.
