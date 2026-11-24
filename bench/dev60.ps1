@@ -310,7 +310,7 @@ try {
   # 6a) QA 56 O1: con el foco en el editor, Ctrl+Shift+D abre un terminal y el teclado va a él
   Fg $app; Key 'ctrl+shift+d' 4000
   Uni 'echo O1OK'; Key 'enter' 1200
-  $tx = Wsl "for s in `$(tmux -L $Sock list-sessions -F '#{session_name}' | grep '^ProyW'); do tmux -L $Sock capture-pane -p -t `$s; done"
+  $tx = (Wsl "tmux -L $Sock list-sessions -F '#{session_name}'") + "`n" + (Wsl "tmux -L $Sock capture-pane -p -t ProyW-1")
   Shot $app.p 'f-o1'
   Check 'O1: tras Ctrl+Shift+D desde el editor lo tecleado llega al terminal nuevo' ($tx -match 'O1OK')
   $ed = [IO.File]::ReadAllText("$Root\ProyW\ed.txt"); Check 'O1: el editor no recibio el texto' ($ed -eq "contenido`n")
