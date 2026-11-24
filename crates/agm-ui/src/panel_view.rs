@@ -218,19 +218,10 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
                 .ml_auto()
                 .children(chips)
                 .child(
-                    th::text(div().id("actualizar"), t.text.sm)
-                        .flex_none()
-                        .flex()
-                        .items_center()
+                    th::text(th::control_button("actualizar", t), t.text.sm)
                         .h(px(t.heights.button))
                         .px(px(t.space.s3))
                         .rounded(px(t.radii.md))
-                        .border(px(t.borders.hairline))
-                        .border_color(c(t.border.strong))
-                        .bg(c(t.bg.raised))
-                        .text_color(c(t.fg.primary))
-                        .cursor_pointer()
-                        .hover(|d| d.bg(c(t.bg.overlay)))
                         .on_click(move |_e, w, app| refresh(w, app))
                         .child("Actualizar"),
                 ),
@@ -415,17 +406,10 @@ pub fn external_hint(s: &SessionView) -> Option<&str> {
 
 /// Botón «Descartar» (local, S77): oculta la sesión hasta que llegue un hook nuevo; no propaga el clic a la fila.
 fn dismiss_button(t: &Theme, id: String, sid: String, dis: ExtAct) -> Stateful<Div> {
-    let c = th::color;
-    th::text(div().id(SharedString::from(id)), t.text.xs)
-        .flex_none()
-        .flex()
-        .items_center()
+    th::text(th::control_button(SharedString::from(id), t), t.text.xs)
         .h(px(t.heights.button))
         .px(px(t.space.s2))
         .rounded(px(t.radii.md))
-        .text_color(c(t.fg.secondary))
-        .cursor_pointer()
-        .hover(|d| d.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
         .on_click(move |_e, w, app| {
             app.stop_propagation();
             dis(&sid, w, app)
@@ -482,21 +466,15 @@ pub fn decidable(p: &Pending) -> bool {
 /// acento SIN relleno (maqueta/UX §«Esperando permiso»: no es la acción por defecto, para no aprobar por inercia).
 fn tray_button(t: &Theme, id: String, label: &'static str, accent: bool) -> Stateful<Div> {
     let c = th::color;
-    let (border, text) = if accent { (c(t.accent.base), c(t.accent.text)) } else { (c(t.border.strong), c(t.fg.primary)) };
-    th::text(div().id(SharedString::from(id)), t.text.sm)
+    // FR-44: superficie `control.*` para ambos; `Permitir` se distingue por el borde de acento (el texto sigue en `control.fg`
+    // para cumplir 4,5:1 en hover/pressed).
+    let border = if accent { c(t.accent.base) } else { c(t.control.border) };
+    th::text(th::control_button(SharedString::from(id), t), t.text.sm)
         .font_weight(th::weight(t.text.md.weight))
-        .flex()
-        .flex_none()
-        .items_center()
         .h(px(t.heights.button))
         .px(px(t.space.s3))
         .rounded(px(t.radii.md))
-        .border(px(t.borders.hairline))
         .border_color(border)
-        .bg(c(t.bg.surface))
-        .text_color(text)
-        .cursor_pointer()
-        .hover(|d| d.bg(c(t.bg.overlay)))
         .child(label)
 }
 
@@ -507,16 +485,10 @@ type IrAction = Rc<dyn Fn(&mut Window, &mut App)>;
 /// tarjetas, «Abrir carpeta ›» en las filas externas, que no tienen terminal de AGCIA al que ir).
 fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static str, ir_act: IrAction, decide: &Decide) -> AnyElement {
     let c = th::color;
-    let ir = th::text(div().id(SharedString::from(format!("ir-terminal-{key}"))), t.text.sm)
-        .flex_none()
-        .flex()
-        .items_center()
+    let ir = th::text(th::control_button(SharedString::from(format!("ir-terminal-{key}")), t), t.text.sm)
         .h(px(t.heights.button))
         .px(px(t.space.s2))
         .rounded(px(t.radii.md))
-        .text_color(c(t.fg.secondary))
-        .cursor_pointer()
-        .hover(|d| d.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
         .on_click(move |_e, w, app| {
             app.stop_propagation();
             ir_act(w, app)

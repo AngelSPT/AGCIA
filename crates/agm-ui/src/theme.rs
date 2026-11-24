@@ -3,7 +3,7 @@
 //! `agm-theme` es datos puros; aquí solo se traducen colores y medidas. Cambiar de tema = llamar a
 //! `set_theme` con otro `&'static Theme` (v1 solo trae el oscuro).
 use agm_theme::{Alpha, Shadow, TextStyle, Theme};
-use gpui::{point, rgb, App, BoxShadow, FontWeight, Global, Hsla, Pixels, Styled};
+use gpui::{div, point, rgb, App, BoxShadow, Div, ElementId, FontWeight, Global, Hsla, InteractiveElement, Pixels, Stateful, StatefulInteractiveElement, Styled};
 
 struct Active(&'static Theme);
 impl Global for Active {}
@@ -38,6 +38,51 @@ pub fn shadow(s: Shadow) -> BoxShadow {
 /// Anillo de foco de 1 px alrededor de un control (sombra sin desenfoque ni desplazamiento), para no cambiar su tamaño.
 pub fn ring(color: Hsla, width: f32) -> BoxShadow {
     BoxShadow { color, offset: point(Pixels::ZERO, Pixels::ZERO), blur_radius: Pixels::ZERO, spread_radius: px(width), inset: false }
+}
+
+/// Botón accionable (FR-44, S102): superficie y trazo `control.*` (más claros que la cabecera sobre la que van), estados
+/// hover/pressed por token, área de clic ≥ `heights.hit_min` × `hit_min` y puntero de mano. Centra su contenido; el
+/// llamador añade texto/tamaño (`th::text`), `.px(..)`, `.child(..)` y `.on_click(..)`. Para el foco por teclado, el
+/// llamador que tenga `FocusHandle` aplica además `control_focus` (anillo `focus` sin cambiar el tamaño).
+pub fn control_button(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
+    let (bg, hover, pressed) = (color(t.control.bg), color(t.control.bg_hover), color(t.control.bg_pressed));
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .min_w(px(t.heights.hit_min))
+        .min_h(px(t.heights.hit_min))
+        .rounded(px(t.radii.sm))
+        .border(px(t.borders.hairline))
+        .border_color(color(t.control.border))
+        .bg(bg)
+        .text_color(color(t.control.fg))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+}
+
+/// Botón de icono (×, «+»): `control_button` cuadrado de `heights.icon_button` (≥ 24 px).
+pub fn control_icon(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
+    control_button(id, t).size(px(t.heights.icon_button))
+}
+
+/// Botón desactivado: superficie y glifo `control.*_disabled`, sin hover/pressed ni puntero de mano. Se aplica DESPUÉS de
+/// `control_button` (los estilos de hover/active del helper se anulan con los del reposo).
+pub fn control_disabled(b: Stateful<Div>, t: &Theme) -> Stateful<Div> {
+    let (bg, fg) = (color(t.control.bg_disabled), color(t.control.fg_disabled));
+    b.bg(bg).text_color(fg).cursor_default().hover(move |s| s.bg(bg)).active(move |s| s.bg(bg))
+}
+
+/// Anillo de foco de teclado de un control (`ring` con el token `focus`, ancho `borders.marker`).
+pub fn control_focus(b: Stateful<Div>, t: &Theme, on: bool) -> Stateful<Div> {
+    if on {
+        b.shadow(vec![ring(color(t.focus), t.borders.marker)])
+    } else {
+        b
+    }
 }
 
 /// Aplica una entrada de la escala tipográfica: tamaño, interlínea y peso.

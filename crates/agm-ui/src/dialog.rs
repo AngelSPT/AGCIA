@@ -79,27 +79,19 @@ impl Render for DialogView {
         let c = th::color;
         let mut buttons = div().flex().flex_row().flex_wrap().justify_end().gap(px(t.space.s2));
         for (i, ch) in self.choices.iter().enumerate() {
-            let (color, border) = match ch.tone {
-                Tone::Normal => (t.fg.primary, t.border.strong),
-                Tone::Danger => (t.status.error.fg, t.status.error.fg),
+            // FR-44: superficie `control.*`; la acción destructiva se marca con el borde de error (el texto sigue en
+            // `control.fg`: `status.error.fg` sobre `control.bg` no llega a 4,5:1).
+            let border = match ch.tone {
+                Tone::Normal => t.control.border,
+                Tone::Danger => t.status.error.fg,
             };
-            let mut b = th::text(div().id(("dlg-btn", i)), t.text.sm)
+            let b = th::text(th::control_button(("dlg-btn", i), t), t.text.sm)
                 .font_weight(th::weight(t.text.md.weight))
-                .flex()
-                .items_center()
                 .h(px(t.heights.button))
                 .px(px(t.space.s3))
-                .rounded(px(t.radii.sm))
-                .border(px(t.borders.hairline))
                 .border_color(c(border))
-                .bg(c(t.bg.raised))
-                .text_color(c(color))
-                .cursor_pointer()
-                .hover(|s| s.bg(c(t.bg.overlay)))
                 .child(ch.label.clone());
-            if self.focus == i {
-                b = b.shadow(vec![th::ring(c(t.focus), t.borders.marker)]);
-            }
+            let b = th::control_focus(b, t, self.focus == i);
             buttons = buttons.child(b.on_click(cx.listener(move |_this, _e: &ClickEvent, _w, cx| cx.emit(DialogEvent::Choose(i)))));
         }
         let card = div()
