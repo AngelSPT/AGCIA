@@ -1,0 +1,70 @@
+== A) un terminal: sin lista, bash ==
+C:\Users\angel\dev\qa50\e\o41\01-un-terminal.png 1216x808
+dev41proj-0 pid=2429412 cmd=bash cwd=/tmp/dev41proj
+== B) ¶®+¶¯ x3 ==
+C:\Users\angel\dev\qa50\e\o41\02-cuatro-terminales.png 1216x808
+dev41proj-0 pid=2429412 cmd=bash cwd=/tmp/dev41proj
+dev41proj-1 pid=2429953 cmd=bash cwd=/tmp/dev41proj
+dev41proj-2 pid=2430334 cmd=bash cwd=/tmp/dev41proj
+dev41proj-3 pid=2430699 cmd=bash cwd=/tmp/dev41proj
+[1795541368634] panel 1 abierto: sesion=dev41proj-1 tipo=Bash paneles=2
+[1795541371134] panel 2 abierto: sesion=dev41proj-2 tipo=Bash paneles=3
+[1795541373623] panel 3 abierto: sesion=dev41proj-3 tipo=Bash paneles=4
+[1795541375954] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4*
+[1795541378457] script: sizes
+== C) reinicio: mismos PID y orden ==
+C:\Users\angel\dev\qa50\e\o41\03-restaurado.png 1216x808
+dev41proj-0 pid=2429412 cmd=bash cwd=/tmp/dev41proj
+dev41proj-1 pid=2429953 cmd=bash cwd=/tmp/dev41proj
+dev41proj-2 pid=2430334 cmd=bash cwd=/tmp/dev41proj
+dev41proj-3 pid=2430699 cmd=bash cwd=/tmp/dev41proj
+mismos PID (B vs C): True
+C:\Users\angel\dev\qa50\e\o41\04-foco-fila-1.png 1216x808
+[1795541375954] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4*
+[1795541407338] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4*
+[1795541412348] script: etiquetas bash 1 | bash 2* | bash 3 | bash 4
+== D) S82: split:h, split:v y claude ==
+C:\Users\angel\dev\qa50\e\o41\05-split-y-claude.png 1216x808
+dev41proj-0 pid=2429412 cmd=bash cwd=/tmp/dev41proj
+dev41proj-1 pid=2429953 cmd=bash cwd=/tmp/dev41proj
+dev41proj-2 pid=2430334 cmd=bash cwd=/tmp/dev41proj
+dev41proj-3 pid=2430699 cmd=bash cwd=/tmp/dev41proj
+dev41proj-4 pid=2431632 cmd=bash cwd=/tmp/dev41proj
+dev41proj-5 pid=2432016 cmd=bash cwd=/tmp/dev41proj
+dev41proj-6 pid=2432376 cmd=claude cwd=/tmp/dev41proj
+[1795541368634] panel 1 abierto: sesion=dev41proj-1 tipo=Bash paneles=2
+[1795541371134] panel 2 abierto: sesion=dev41proj-2 tipo=Bash paneles=3
+[1795541373623] panel 3 abierto: sesion=dev41proj-3 tipo=Bash paneles=4
+[1795541375954] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4*
+[1795541407338] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4*
+[1795541412348] script: etiquetas bash 1 | bash 2* | bash 3 | bash 4
+[1795541428599] panel 4 abierto: sesion=dev41proj-4 tipo=Bash paneles=5
+[1795541431126] panel 5 abierto: sesion=dev41proj-5 tipo=Bash paneles=6
+[1795541433608] panel 6 abierto: sesion=dev41proj-6 tipo=Claude paneles=7
+[1795541435935] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4 | bash 5 | bash 6 | claude 7*
+== E) diez terminales ==
+C:\Users\angel\dev\qa50\e\o41\06-diez-terminales.png 1216x808
+dev41proj-0 pid=2429412 cmd=bash cwd=/tmp/dev41proj
+dev41proj-1 pid=2429953 cmd=bash cwd=/tmp/dev41proj
+dev41proj-10 pid=2433744 cmd=bash cwd=/tmp/dev41proj
+dev41proj-11 pid=2434114 cmd=bash cwd=/tmp/dev41proj
+dev41proj-12 pid=2434467 cmd=bash cwd=/tmp/dev41proj
+dev41proj-13 pid=2434842 cmd=bash cwd=/tmp/dev41proj
+dev41proj-14 pid=2435201 cmd=bash cwd=/tmp/dev41proj
+dev41proj-2 pid=2430334 cmd=bash cwd=/tmp/dev41proj
+dev41proj-3 pid=2430699 cmd=bash cwd=/tmp/dev41proj
+dev41proj-4 pid=2431632 cmd=bash cwd=/tmp/dev41proj
+dev41proj-5 pid=2432016 cmd=bash cwd=/tmp/dev41proj
+dev41proj-6 pid=2432376 cmd=claude cwd=/tmp/dev41proj
+dev41proj-7 pid=2432643 cmd=bash cwd=/tmp/dev41proj
+dev41proj-8 pid=2433008 cmd=bash cwd=/tmp/dev41proj
+dev41proj-9 pid=2433385 cmd=bash cwd=/tmp/dev41proj
+[1795541375954] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4*
+[1795541378457] script: sizes
+[1795541407338] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4*
+[1795541412348] script: etiquetas bash 1 | bash 2* | bash 3 | bash 4
+[1795541435935] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4 | bash 5 | bash 6 | claude 7*
+[1795541471790] script: etiquetas bash 1 | bash 2 | bash 3 | bash 4 | bash 5 | bash 6 | claude 7 | bash 8 | bash 9 | bash 10 | bash 11 | bash 12 | bash 13 | bash 14 | bash 15*
+[1795541474292] script: sizes
+== limpieza ==
+fin

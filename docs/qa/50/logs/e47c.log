@@ -1,0 +1,139 @@
+ok:   la ventana tiene el foco de primer plano
+C:\Users\angel\dev\qa50\e\o47\00-arranque.png 1216x808
+== W: árbol ==
+C:\Users\angel\dev\qa50\e\o47\W-00-inicio.png 1216x808
+ok:   W S1a Ctrl+C con el foco en el árbol copia
+ok:   W S1b Ctrl+V pega en la carpeta seleccionada
+ok:   W S1c la copia existe con el mismo contenido (hash)
+ok:   W S1d el origen no se tocó
+C:\Users\angel\dev\qa50\e\o47\W-01-pegado.png 1216x808
+ok:   W S2 pegar sobre un nombre existente crea «copia» sin preguntar
+C:\Users\angel\dev\qa50\e\o47\W-02-cortado.png 1216x808
+ok:   W S3a cortar y pegar mueve
+ok:   W S4a mover sobre un nombre existente pregunta
+C:\Users\angel\dev\qa50\e\o47\W-03-reemplazar.png 1216x808
+ok:   W S4b Esc cancela: nada cambia
+ok:   W S4c con el foco de vuelta en el árbol, Ctrl+V vuelve a preguntar
+ok:   W S4d Reemplazar sustituye y mueve
+C:\Users\angel\dev\qa50\e\o47\W-04-renombrar.png 1216x808
+ok:   W S5a F2 + nombre + Enter renombra (extensión conservada)
+C:\Users\angel\dev\qa50\e\o47\W-05-nombre-duplicado.png 1216x808
+ok:   W S5b un nombre duplicado no se envía
+ok:   W S5c Esc cancela sin renombrar
+ok:   W S6a Supr pide confirmación
+ok:   W S6b en Windows el texto habla de la papelera
+C:\Users\angel\dev\qa50\e\o47\W-06-eliminar.png 1216x808
+ok:   W S6c Esc no elimina
+ok:   W S6d confirmar elimina
+ok:   W S7a clic derecho abre el menú sobre la fila
+C:\Users\angel\dev\qa50\e\o47\W-07-menu-fila.png 1216x808
+ok:   W S7b Esc cierra el menú
+ok:   W S7c clic fuera cierra el menú
+ok:   W S7d teclado: ↓ Enter ejecuta «Cortar»
+C:\Users\angel\dev\qa50\e\o47\W-08-menu-raiz.png 1216x808
+ok:   W S7e «Nuevo archivo» del menú de la raíz
+C:\Users\angel\dev\qa50\e\o47\W-09-nuevo-archivo.png 1216x808
+ok:   W S7f el archivo nuevo se crea y queda ordenado
+C:\Users\angel\dev\qa50\e\o47\W-10-nuevo-creado.png 1216x808
+ok:   W S7g «Nueva carpeta»
+ok:   W S7h la carpeta nueva se crea
+C:\Users\angel\dev\qa50\e\o47\W-11-carpeta-creada.png 1216x808
+ok:   W S7i «Pegar» del menú sobre una carpeta mueve lo cortado
+ok:   W S8a arrastrar a una carpeta mueve
+ok:   W S8b Ctrl+arrastrar copia (el origen se queda)
+C:\Users\angel\dev\qa50\e\o47\W-12-tras-arrastrar.png 1216x808
+== L: árbol ==
+C:\Users\angel\dev\qa50\e\o47\L-00-inicio.png 1216x808
+ok:   L S1a Ctrl+C con el foco en el árbol copia
+ok:   L S1b Ctrl+V pega en la carpeta seleccionada
+ok:   L S1c la copia existe con el mismo contenido (hash)
+ok:   L S1d el origen no se tocó
+C:\Users\angel\dev\qa50\e\o47\L-01-pegado.png 1216x808
+ok:   L S2 pegar sobre un nombre existente crea «copia» sin preguntar
+C:\Users\angel\dev\qa50\e\o47\L-02-cortado.png 1216x808
+ok:   L S3a cortar y pegar mueve
+ok:   L S4a mover sobre un nombre existente pregunta
+C:\Users\angel\dev\qa50\e\o47\L-03-reemplazar.png 1216x808
+ok:   L S4b Esc cancela: nada cambia
+ok:   L S4c con el foco de vuelta en el árbol, Ctrl+V vuelve a preguntar
+ok:   L S4d Reemplazar sustituye y mueve
+C:\Users\angel\dev\qa50\e\o47\L-04-renombrar.png 1216x808
+ok:   L S5a F2 + nombre + Enter renombra (extensión conservada)
+C:\Users\angel\dev\qa50\e\o47\L-05-nombre-duplicado.png 1216x808
+ok:   L S5b un nombre duplicado no se envía
+ok:   L S5c Esc cancela sin renombrar
+ok:   L S6a Supr pide confirmación
+ok:   L S6b en WSL el texto avisa del borrado definitivo
+C:\Users\angel\dev\qa50\e\o47\L-06-eliminar.png 1216x808
+ok:   L S6c Esc no elimina
+ok:   L S6d confirmar elimina
+ok:   L S7a clic derecho abre el menú sobre la fila
+C:\Users\angel\dev\qa50\e\o47\L-07-menu-fila.png 1216x808
+ok:   L S7b Esc cierra el menú
+ok:   L S7c clic fuera cierra el menú
+ok:   L S7d teclado: ↓ Enter ejecuta «Cortar»
+C:\Users\angel\dev\qa50\e\o47\L-08-menu-raiz.png 1216x808
+ok:   L S7e «Nuevo archivo» del menú de la raíz
+C:\Users\angel\dev\qa50\e\o47\L-09-nuevo-archivo.png 1216x808
+ok:   L S7f el archivo nuevo se crea y queda ordenado
+C:\Users\angel\dev\qa50\e\o47\L-10-nuevo-creado.png 1216x808
+ok:   L S7g «Nueva carpeta»
+ok:   L S7h la carpeta nueva se crea
+C:\Users\angel\dev\qa50\e\o47\L-11-carpeta-creada.png 1216x808
+ok:   L S7i «Pegar» del menú sobre una carpeta mueve lo cortado
+ok:   L S8a arrastrar a una carpeta mueve
+ok:   L S8b Ctrl+arrastrar copia (el origen se queda)
+C:\Users\angel\dev\qa50\e\o47\L-12-tras-arrastrar.png 1216x808
+== W: progreso y cancelación ==
+C:\Users\angel\dev\qa50\e\o47\W-13-progreso.png 1216x808
+ok:   W S9a clic en «Cancelar» cancela la copia
+ok:   W S9b la cancelación se informa
+C:\Users\angel\dev\qa50\e\o47\W-14-cancelada.png 1216x808
+ok:   W S9c sin temporales en la raíz
+ok:   W S9d sin temporales en el destino ni archivo truncado
+== L: progreso y cancelación ==
+C:\Users\angel\dev\qa50\e\o47\L-13-progreso.png 1216x808
+ok:   L S9a clic en «Cancelar» cancela la copia
+ok:   L S9b la cancelación se informa
+C:\Users\angel\dev\qa50\e\o47\L-14-cancelada.png 1216x808
+ok:   L S9c sin temporales en la raíz
+ok:   L S9d sin temporales en el destino ni archivo truncado
+== C: copiar y mover entre proyectos (WSL <-> Windows) ==
+FAIL: fila de zeta.txt no encontrada
+FAIL: C1 WSL -> Windows: copiar y pegar entre pestañas (hash igual) 
+FAIL: fila de lzeta.txt no encontrada
+FAIL: C2 Windows -> WSL: copiar y pegar (hash igual) 
+FAIL: fila de lzeta.txt no encontrada
+FAIL: C3 Windows -> WSL cortar: llega al destino y el origen desaparece 
+C:\Users\angel\dev\qa50\e\o47\C-entre-proyectos.png 1216x808
+FAIL: fila de zeta.txt no encontrada
+FAIL: C4 WSL -> Windows cortar: llega y el origen se borra 
+== D: foco ==
+FAIL: fila de lb.md no encontrada
+ok:   D1 Ctrl+C con el foco en el terminal interrumpe el proceso (llega a la shell)
+C:\Users\angel\dev\qa50\e\o47\D-terminal.png 1216x808
+ok:   D2 Ctrl+X, F2, Supr y Ctrl+V en el terminal no activan el árbol (sin diálogos ni operaciones)
+ok:   D3 en el editor, Ctrl+A/C/V, Supr y F2 no activan el árbol
+ok:   D4 el archivo del árbol no se tocó (sigue existiendo)
+C:\Users\angel\dev\qa50\e\o47\D-foco-editor.png 1216x808
+== E: sincronía con el editor ==
+ok:   E1a renombrar el archivo abierto actualiza la ruta del editor
+ok:   E1b Ctrl+S guarda en la ruta NUEVA con el texto sin guardar (sin pérdida)
+ok:   E1c no reaparece el nombre antiguo
+C:\Users\angel\dev\qa50\e\o47\E1-renombrado.png 1216x808
+ok:   E2a eliminar con cambios sin guardar: el editor lo conserva y avisa «Sin archivo»
+C:\Users\angel\dev\qa50\e\o47\E2-sin-archivo.png 1216x808
+C:\Users\angel\dev\qa50\e\o47\E2b-guardar-recrea.png 1216x808
+ok:   E2b guardar y «Sobrescribir» recrea el archivo con el texto conservado
+C:\Users\angel\dev\qa50\e\o47\E3-visor-cerrado.png 1216x808
+ok:   E3 eliminar el archivo abierto sin cambios cierra el visor (la pestaña ya no guarda ese archivo)
+== F: teclas muertas / AltGr en el nombre (distribución 040A) ==
+C:\Users\angel\dev\qa50\e\o47\F-nombre-muertas.png 1216x808
+ok:   F1 teclas muertas y AltGr componen «áñ@ü´» en el nombre (una sola vez cada una)
+ok:   F2 nada llegó a la shell del terminal
+== G: helper instalado sin la feature fsops (mensaje de reinstalar) ==
+C:\Users\angel\dev\qa50\e\o47\G-helper-antiguo.png 1216x808
+     log: [1795540783199] arbol-ops: Copiando (1 paso(s)): Copy ["/tmp/dev47/proj/la.txt"] -> /tmp/dev47/proj/dir1 | [1795540783204] arbol-ops: error: el helper instalado (0.1.0) no soporta operaciones de archivo: reinstálalo con scripts/install-helper.sh | 
+ok:   G1 con un helper sin fsops el árbol avisa de reinstalarlo (o la operación funciona si ya está reinstalado)
+papelera: retirada la entrada de =
+FALLOS: 9

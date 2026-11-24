@@ -1,0 +1,9 @@
+ok:   la ventana tiene el foco de primer plano
+C:\Users\angel\dev\qa50\e\o48\00-arranque.png 1216x808
+== S: cortar WSL -> Windows una carpeta con enlace simbolico (QA 48 D1) ==
+ok:   S1 llega real.txt a Windows (contenido igual)
+ok:   S2 el enlace no se copia a Windows
+ok:   S3 el origen WSL se conserva entero (carpeta, real.txt y el enlace)
+ok:   S4 el aviso lo dice (omitio 1 enlace; el origen se conserva)
+C:\Users\angel\dev\qa50\e\o48\S-symlink-corte.png 1216x808
+FALLOS: 0

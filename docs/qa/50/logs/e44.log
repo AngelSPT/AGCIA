@@ -1,0 +1,79 @@
+ok:   la ventana tiene el foco de primer plano
+C:\Users\angel\dev\qa50\e\o44\00-base.png 1216x808
+ok:   D4 --open persistente: «Proy» encabeza los recientes
+== A: clic / Ctrl+Shift+O / Esc / clic fuera ==
+ok:   A1 clic en «Archivo» abre el menú
+C:\Users\angel\dev\qa50\e\o44\A1-menu-abierto.png 1216x808
+ok:   A2 Esc cierra
+ok:   A3 Ctrl+Shift+O abre
+ok:   A4 Ctrl+Shift+O otra vez cierra
+ok:   A5 segundo clic en «Archivo» cierra (alterna)
+ok:   A6 clic fuera (terminal) cierra
+ok:   A7 clic en la zona de arrastre de la barra cierra
+ok:   A8 clic en la barra de pestañas cierra
+ok:   A9 tras Esc el terminal sigue recibiendo texto
+ok:   A10 el texto escrito con el menú abierto no llegó al terminal
+== B: Alt+F ==
+ok:   B1 con foco en el terminal Alt+F NO abre el menú
+ok:   B2 con foco en el terminal Alt+F llega a readline (forward-word)
+ok:   B3 con foco fuera del terminal Alt+F abre el menú
+C:\Users\angel\dev\qa50\e\o44\B3-altf-fuera.png 1216x808
+ok:   B4 Alt+F otra vez cierra
+== C: filas del menú ==
+ok:   C1 la carpeta inexistente se detecta (inexistentes=1)
+C:\Users\angel\dev\qa50\e\o44\C1-menu-con-atenuada.png 1216x808
+ok:   C2 Enter sobre una favorita abre su pestaña
+ok:   C2b la pestaña activa es la de la favorita
+C:\Users\angel\dev\qa50\e\o44\C2-favorita-abierta.png 1216x808
+ok:   C3 abrirla otra vez enfoca (sigue habiendo 2 pestañas)
+ok:   C4 clic en ☆ de «RecB» la fija (persistido)
+ok:   C5 el menú sigue abierto tras ★
+C:\Users\angel\dev\qa50\e\o44\C4-recb-fijada.png 1216x808
+ok:   C6 clic en × de «NoExiste» la quita de recientes
+ok:   C7 el menú sigue abierto tras ×
+ok:   C8 clic en ★ de la favorita «RecB» la quita
+C:\Users\angel\dev\qa50\e\o44\C5-tras-quitar.png 1216x808
+ok:   C9 Espacio sobre una reciente la fija
+ok:   C10 Espacio otra vez la quita
+ok:   C11 Supr quita la reciente seleccionada
+ok:   C12 clic en una reciente cierra el menú
+ok:   C13 «Proy» ya estaba abierta: sin pestaña nueva
+ok:   C14 la pestaña activa es «Proy»
+ok:   C15 «Borrar recientes» vacía la lista
+ok:   C16 las favoritas se conservan
+C:\Users\angel\dev\qa50\e\o44\C6-recientes-borradas.png 1216x808
+== D: Abrir carpeta… ==
+ok:   D1 «Abrir carpeta…» abre el selector nativo
+ok:   D2 el menú se cerró al abrir el selector
+     selector: 19533192|Seleccionar carpeta
+ok:   D3 cancelar no hace nada (sin pestaña nueva)
+ok:   D4b el selector se cerró (log)
+ok:   D5 tras cancelar, el foco vuelve al terminal (el texto llega)
+ok:   D6 elegir una carpeta abre su pestaña
+ok:   D7 la carpeta elegida entra en recientes
+C:\Users\angel\dev\qa50\e\o44\D7-carpeta-elegida.png 1216x808
+ok:   D8 elegir una carpeta ya abierta la enfoca (sin pestaña nueva)
+ok:   D9 la pestaña activa es «Proy»
+== E: barra de título ==
+ok:   E1 doble clic en la zona de arrastre maximiza
+C:\Users\angel\dev\qa50\e\o44\E1-maximizada.png 1936x1048
+ok:   E2 doble clic otra vez restaura (mismo tamaño)
+ok:   E3 arrastrar la barra mueve la ventana
+ok:   E4 arrastrar desde «Archivo» no mueve la ventana
+ok:   E5 botón maximizar
+ok:   E6 botón restaurar
+ok:   E7 botón minimizar
+ok:   E8 la ventana se restaura tras minimizar
+C:\Users\angel\dev\qa50\e\o44\E8-tras-botones.png 1216x808
+== F: paleta > ==
+C:\Users\angel\dev\qa50\e\o44\F1-paleta-comandos.png 1216x808
+ok:   F1 «Fijar carpeta como favorita» desde la paleta
+ok:   F2 «Nuevo terminal» desde la paleta crea una sesión
+ok:   F3 «Quitar carpeta como favorita» desde la paleta
+== G: Abrir Claude aquí, persistencia ==
+ok:   G1 «Abrir Claude aquí» del menú crea un panel
+C:\Users\angel\dev\qa50\e\o44\G1-claude-aqui.png 1216x808
+ok:   G2 folders.json válido tras cerrar
+C:\Users\angel\dev\qa50\e\o44\G3-tras-reinicio.png 1216x808
+ok:   G3 las listas persisten tras reiniciar
+TODO OK

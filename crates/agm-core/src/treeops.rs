@@ -626,6 +626,9 @@ pub struct JobResult {
     pub removed: Vec<String>,
     /// Enlaces simbólicos omitidos al copiar a Windows (story 48): se avisa al usuario.
     pub skipped: Vec<String>,
+    /// Cortar con elementos omitidos en la copia: NO se ejecutaron los pasos de borrado y el origen se conserva entero
+    /// (QA 48 D1: borrarlo perdería lo omitido).
+    pub kept_origin: bool,
 }
 
 impl JobResult {
@@ -665,6 +668,11 @@ pub fn run_step(pool: &HelperPool, step: &Step, cancel: &AtomicBool, on_progress
     }
 }
 
+/// QA 48 D1: ¿hay que conservar el origen? Sí si la copia omitió elementos y quedan pasos de borrado (cortar).
+pub fn keep_origin(skipped: &[String], rest: &[Step]) -> bool {
+    !skipped.is_empty() && rest.iter().any(|s| s.req.op == FsOpKind::Delete)
+}
+
 /// Ejecuta un trabajo (todos sus pasos, deteniéndose en el primer error) sin cola: base del trabajador y de las pruebas.
 pub fn run_job(pool: &HelperPool, job: &Job, cancel: &AtomicBool, on_progress: &mut dyn FnMut(usize, &FsProgress)) -> JobResult {
     let mut out = JobResult::default();
@@ -685,6 +693,12 @@ pub fn run_job(pool: &HelperPool, job: &Job, cancel: &AtomicBool, on_progress: &
         }
         if st.req.op == FsOpKind::Delete {
             out.removed.extend(r.items.iter().map(|it| it.src.clone()));
+        }
+        // QA 48 D1: si la copia omitió algo (enlaces simbólicos hacia Windows), los borrados posteriores del origen no se
+        // ejecutan: cortar se convierte en copiar y nada omitido se pierde.
+        if keep_origin(&out.skipped, &job.steps[i + 1..]) {
+            out.kept_origin = true;
+            break;
         }
     }
     out

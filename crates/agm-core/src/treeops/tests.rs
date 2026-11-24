@@ -483,3 +483,21 @@ fn cortar_desde_fuera_copia_y_borra_el_origen_solo_tras_copiar() {
     assert_eq!(item_rel_in(&own.items[0], &w).as_deref(), Some("s/f.txt"));
     assert_eq!(item_rel_in(&ext.items[0], &a), None);
 }
+
+#[test]
+fn qa48_d1_cortar_con_elementos_omitidos_conserva_el_origen() {
+    let t = tempfile::tempdir().unwrap();
+    let (pa, pb) = (t.path().join("a"), t.path().join("b"));
+    std::fs::create_dir_all(&pa).unwrap();
+    std::fs::create_dir_all(&pb).unwrap();
+    let (ra, rb) = (local_root(&pa), local_root(&pb));
+    let copy = job_for(&rb, FsOpKind::Copy, &[&pa.join("d")], &pb, FsConflict::Copy);
+    let del = Step { root: ra, req: FsOpReq { op: FsOpKind::Delete, src: vec![pa.join("d").to_string_lossy().into_owned()], dst: String::new(), conflict: FsConflict::Fail, root: pa.to_string_lossy().into_owned(), allow_src: vec![], permanent: false } };
+    let skipped = vec!["d/lnk".to_string()];
+    // con omitidos y un borrado pendiente: se conserva el origen
+    assert!(keep_origin(&skipped, std::slice::from_ref(&del)));
+    // sin omitidos, o sin borrados pendientes (copiar), sigue como antes
+    assert!(!keep_origin(&[], std::slice::from_ref(&del)));
+    assert!(!keep_origin(&skipped, &copy.steps));
+    assert!(!keep_origin(&skipped, &[]));
+}

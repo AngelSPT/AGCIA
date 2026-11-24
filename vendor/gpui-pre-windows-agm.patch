@@ -1,6 +1,6 @@
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
---- a/gpui-pre-windows/src/direct_write.rs	2026-11-24 11:19:26.604077140 -0400
-+++ gpui-pre-windows/src/direct_write.rs	2026-11-24 11:19:26.609526229 -0400
+--- a/gpui-pre-windows/src/direct_write.rs	2026-11-24 11:32:03.389662875 -0400
++++ gpui-pre-windows/src/direct_write.rs	2026-11-24 11:32:03.393772062 -0400
 @@ -97,7 +97,9 @@
              let mut result = None;
              components
@@ -13,8 +13,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
          };
          let custom_font_set = unsafe { components.builder.CreateFontSet()? };
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
---- a/gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:19:26.604489972 -0400
-+++ gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:19:26.609874026 -0400
+--- a/gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:32:03.389982946 -0400
++++ gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:32:03.393804747 -0400
 @@ -15,7 +15,8 @@
          },
          Dxgi::{
@@ -50,8 +50,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
              let gpu_name = String::from_utf16_lossy(&desc.Description)
                  .trim_matches(char::from(0))
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_renderer.rs gpui-pre-windows/src/directx_renderer.rs
---- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:19:26.604708694 -0400
-+++ gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:19:26.610090832 -0400
+--- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:32:03.390174245 -0400
++++ gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:32:03.393816255 -0400
 @@ -67,9 +67,47 @@
      annotation: Option<ID3DUserDefinedAnnotation>,
  }
@@ -174,8 +174,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
      let swap_chain =
          unsafe { dxgi_factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None) }?;
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
---- a/gpui-pre-windows/src/events.rs	2026-11-24 11:19:26.605307649 -0400
-+++ gpui-pre-windows/src/events.rs	2026-11-24 11:19:26.612294257 -0400
+--- a/gpui-pre-windows/src/events.rs	2026-11-24 11:32:03.390951645 -0400
++++ gpui-pre-windows/src/events.rs	2026-11-24 11:32:03.393863509 -0400
 @@ -28,6 +28,8 @@
  pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
  pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
@@ -254,7 +254,7 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
                      func(event);
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/external_drag.rs gpui-pre-windows/src/external_drag.rs
 --- a/gpui-pre-windows/src/external_drag.rs	1969-12-31 20:00:00.000000000 -0400
-+++ gpui-pre-windows/src/external_drag.rs	2026-11-24 11:19:26.612479749 -0400
++++ gpui-pre-windows/src/external_drag.rs	2026-11-24 11:32:03.393889784 -0400
 @@ -0,0 +1,159 @@
 +// AGM PATCH (story 49): arrastre de archivos DESDE la ventana hacia otras apps (Explorador...).
 +//
@@ -416,8 +416,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
 +    }
 +}
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/gpui_windows.rs gpui-pre-windows/src/gpui_windows.rs
---- a/gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:19:26.605491754 -0400
-+++ gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:19:26.612097586 -0400
+--- a/gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:32:03.391136057 -0400
++++ gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:32:03.393900632 -0400
 @@ -11,6 +11,7 @@
  mod dispatcher;
  mod display;
@@ -427,8 +427,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
  mod platform;
  mod system_notifications;
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
---- a/gpui-pre-windows/src/platform.rs	2026-11-24 11:19:26.605824672 -0400
-+++ gpui-pre-windows/src/platform.rs	2026-11-24 11:19:26.611024953 -0400
+--- a/gpui-pre-windows/src/platform.rs	2026-11-24 11:32:03.391528088 -0400
++++ gpui-pre-windows/src/platform.rs	2026-11-24 11:32:03.393922318 -0400
 @@ -443,7 +443,18 @@
              .spawn(move || {
                  let vsync_provider = VSyncProvider::new();
@@ -466,8 +466,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
                          unsafe {
                              if let Some(signal_at) = signal_at {
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
---- a/gpui-pre-windows/src/vsync.rs	2026-11-24 11:19:26.606695261 -0400
-+++ gpui-pre-windows/src/vsync.rs	2026-11-24 11:19:26.611813221 -0400
+--- a/gpui-pre-windows/src/vsync.rs	2026-11-24 11:32:03.392269317 -0400
++++ gpui-pre-windows/src/vsync.rs	2026-11-24 11:32:03.394001828 -0400
 @@ -1,5 +1,5 @@
  use std::{
 -    sync::LazyLock,
@@ -579,8 +579,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
          // instead of waiting until vblank when the monitor goes to sleep or is
          // unplugged (nothing to present due to desktop occlusion). We use 1ms as
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
---- a/gpui-pre-windows/src/window.rs	2026-11-24 11:19:26.606933243 -0400
-+++ gpui-pre-windows/src/window.rs	2026-11-24 11:19:26.610616060 -0400
+--- a/gpui-pre-windows/src/window.rs	2026-11-24 11:32:03.392526367 -0400
++++ gpui-pre-windows/src/window.rs	2026-11-24 11:32:03.394019243 -0400
 @@ -548,16 +548,25 @@
              draw_coordinator,
              parent_hwnd,
@@ -628,7 +628,7 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
      fn draw(&self, scene: &Scene) {
          self.state
              .renderer
-@@ -1059,6 +1078,20 @@
+@@ -1059,6 +1078,25 @@
          self.0.hwnd
      }
  
@@ -643,7 +643,12 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
 +        if !crate::external_drag::queue(paths) {
 +            return false;
 +        }
-+        unsafe { PostMessageW(Some(self.0.hwnd), WM_GPUI_START_EXTERNAL_DRAG, WPARAM(0), LPARAM(0)) }.is_ok()
++        let posted = unsafe { PostMessageW(Some(self.0.hwnd), WM_GPUI_START_EXTERNAL_DRAG, WPARAM(0), LPARAM(0)) }.is_ok();
++        if !posted {
++            // Sin mensaje no habra quien consuma PENDING: se libera para que el siguiente arrastre no quede bloqueado (QA 49 D1).
++            let _ = crate::external_drag::take();
++        }
++        posted
 +    }
 +
      fn gpu_specs(&self) -> Option<GpuSpecs> {

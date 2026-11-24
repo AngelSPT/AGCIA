@@ -1,0 +1,63 @@
+ok:   la ventana tiene el foco de primer plano
+C:\Users\angel\dev\qa50\e\o48\00-arranque.png 1216x808
+== W: portapapeles del sistema ==
+ok:   W X1a Explorador -> árbol: Ctrl+V pega el archivo (hash igual)
+ok:   W X1b Explorador -> árbol: la carpeta llega con todo su contenido (hash igual)
+ok:   W X1c el origen no se tocó (copiar)
+C:\Users\angel\dev\qa50\e\o48\W-X1-explorador-a-arbol.png 1216x808
+ok:   W X2a cortar fuera + Ctrl+V: llega con el contenido
+ok:   W X2b el origen externo se borra solo tras copiar bien
+ok:   W X3a Ctrl+C publica CF_HDROP con efecto copiar (1)
+ok:   W X3c pegar en el Explorador deja una copia idéntica
+ok:   W X3d carpeta: Ctrl+C en el árbol y pegar en el Explorador (contenido idéntico)
+ok:   W X4a Ctrl+X publica efecto mover (2) y no borra nada
+C:\Users\angel\dev\qa50\e\r48\Ext\out-W\W-X4-cortado.png 1216x808
+ok:   W X5a una ruta de red de otro servidor se rechaza con mensaje
+ok:   W X5b UNC de otra distro se rechaza con mensaje
+C:\Users\angel\dev\qa50\e\r48\Ext\out-W\W-X5-rechazo.png 1216x808
+== L: portapapeles del sistema ==
+ok:   L X1a Explorador -> árbol: Ctrl+V pega el archivo (hash igual)
+ok:   L X1b Explorador -> árbol: la carpeta llega con todo su contenido (hash igual)
+ok:   L X1c el origen no se tocó (copiar)
+C:\Users\angel\dev\qa50\e\o48\L-X1-explorador-a-arbol.png 1216x808
+ok:   L X2a cortar fuera + Ctrl+V: llega con el contenido
+ok:   L X2b el origen externo se borra solo tras copiar bien
+ok:   L X3a Ctrl+C publica CF_HDROP con efecto copiar (1)
+ok:   L X3b ruta WSL publicada como \\wsl.localhost\<distro>\…
+ok:   L X3c pegar en el Explorador deja una copia idéntica
+ok:   L X3d carpeta: Ctrl+C en el árbol y pegar en el Explorador (contenido idéntico)
+ok:   L X4a Ctrl+X publica efecto mover (2) y no borra nada
+C:\Users\angel\dev\qa50\e\r48\Ext\out-L\L-X4-cortado.png 1216x808
+ok:   L X5a una ruta de red de otro servidor se rechaza con mensaje
+ok:   L X5b UNC de otra distro se rechaza con mensaje
+C:\Users\angel\dev\qa50\e\r48\Ext\out-L\L-X5-rechazo.png 1216x808
+== W: soltar desde fuera (OLE real) ==
+C:\Users\angel\dev\qa50\e\o48\W-Y-arrastrando-ext-drag.txt.png 1216x808
+ok:   W Y1 soltar un archivo del exterior sobre la carpeta dir1 lo copia ahí (hash igual)
+C:\Users\angel\dev\qa50\e\o48\W-Y-soltado-ext-drag.txt.png 1216x808
+C:\Users\angel\dev\qa50\e\o48\W-Y-arrastrando-carp-drag.png 1216x808
+ok:   W Y2 soltar una carpeta en el vacío la copia a la raíz (contenido idéntico, origen intacto)
+C:\Users\angel\dev\qa50\e\o48\W-Y-soltado-carp-drag.png 1216x808
+== L: soltar desde fuera (OLE real) ==
+C:\Users\angel\dev\qa50\e\o48\L-Y-arrastrando-ext-drag.txt.png 1216x808
+ok:   L Y1 soltar un archivo del exterior sobre la carpeta dir1 lo copia ahí (hash igual)
+C:\Users\angel\dev\qa50\e\o48\L-Y-soltado-ext-drag.txt.png 1216x808
+C:\Users\angel\dev\qa50\e\o48\L-Y-arrastrando-carp-drag.png 1216x808
+ok:   L Y2 soltar una carpeta en el vacío la copia a la raíz (contenido idéntico, origen intacto)
+C:\Users\angel\dev\qa50\e\o48\L-Y-soltado-carp-drag.png 1216x808
+== Z: entre pestañas W <-> L (portapapeles del sistema) ==
+FAIL: Z1 Windows -> WSL (hash igual, origen intacto) 
+FAIL: Z2 WSL -> Windows por el helper con /mnt/c (hash igual, origen intacto) 
+FAIL: Z3 cortar WSL -> Windows: llega y el origen se borra solo tras copiar 
+C:\Users\angel\dev\qa50\e\o48\Z-cross.png 1216x808
+== S: cortar WSL -> Windows una carpeta con enlace simbolico (QA 48 D1) ==
+FAIL: S1 llega real.txt a Windows (contenido igual) 
+ok:   S2 el enlace no se copia a Windows
+ok:   S3 el origen WSL se conserva entero (carpeta, real.txt y el enlace)
+FAIL: S4 el aviso lo dice (omitio 1 enlace; el origen se conserva) [1795540961916] arbol-ops: Moviendo (2 paso(s)): Copy ["/tmp/dev48/proj/dir1/lx.txt"] -> /mnt/c/Users/angel/dev/qa50/e/r48/ProyW; Delete ["/tmp/dev48/proj/dir1/lx.txt"] -> 
+[1795540961943] arbol-ops: Moviendo OK (1 elemento(s))
+[1795540961984] arbol: refresco 22 entradas; listado 0.8 ms; desde el evento de cambio 40.9 ms
+[1795540961988] arbol: refresco 22 entradas; listado 1.9 ms; desde el evento de cambio 55.0 ms
+
+C:\Users\angel\dev\qa50\e\o48\S-symlink-corte.png 1216x808
+FALLOS: 5

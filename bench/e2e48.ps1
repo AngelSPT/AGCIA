@@ -349,11 +349,25 @@ function Scen-Cross2($a) {
   Shot $p 'Z-cross'
 }
 
+function Scen-Sym($a) {
+  $h = $a.h; $p = $a.p
+  Write-Host '== S: cortar WSL -> Windows una carpeta con enlace simbolico (QA 48 D1) =='
+  Wsl "rm -rf /tmp/dev48/proj/symd; mkdir -p /tmp/dev48/proj/symd && printf 'real\n' > /tmp/dev48/proj/symd/real.txt && ln -s real.txt /tmp/dev48/proj/symd/lnk" | Out-Null
+  Start-Sleep -Milliseconds 1500
+  Tab $h $L; Row $h $L 'symd'; Key 'ctrl+x' 500
+  Tab $h $W; Row $h $W 'zeta.txt'; $m = Mark; Key 'ctrl+v' 1200
+  Check 'S1 llega real.txt a Windows (contenido igual)' ((PWait $W 'symd/real.txt' $true 12) -and ((PRead $W 'symd/real.txt') -eq 'real'))
+  Check 'S2 el enlace no se copia a Windows' (-not (Test-Path -LiteralPath (PPath $W 'symd\lnk')))
+  Check 'S3 el origen WSL se conserva entero (carpeta, real.txt y el enlace)' ((Wsl "test -f /tmp/dev48/proj/symd/real.txt && test -L /tmp/dev48/proj/symd/lnk && echo y || echo n") -eq 'y')
+  Check 'S4 el aviso lo dice (omitio 1 enlace; el origen se conserva)' (Wait-Log 'Se omiti.\s*1 enlace simb.lico.*el origen se conserva' 6 $m) (Since $m)
+  Shot $p 'S-symlink-corte'
+}
+
 try {
   Prep
   Write-Helpers
   Prep-Ext
-  $sel = if ($Only) { $Only -split ',' } else { @('X', 'Y', 'Z') }
+  $sel = if ($Only) { $Only -split ',' } else { @('X', 'Y', 'Z', 'S') }
   $a = Start-App @("$Root\ProyW", '/tmp/dev48/proj')
   Check 'la ventana tiene el foco de primer plano' ([FG]::GetForegroundWindow() -eq $a.h)
   Start-Sleep -Seconds 2
@@ -361,6 +375,7 @@ try {
   if ($sel -contains 'X') { Scen-Clip $W $a; Scen-Clip $L $a }
   if ($sel -contains 'Y') { Scen-Drop $W $a; Scen-Drop $L $a }
   if ($sel -contains 'Z') { Scen-Cross2 $a }
+  if ($sel -contains 'S') { Scen-Sym $a }
   Stop-App $a
 } finally {
   if ($a) { Stop-App $a }

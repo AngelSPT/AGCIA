@@ -1,0 +1,37 @@
+C:\Users\angel\dev\qa50\e\o49\00-arranque.png 1216x808
+== W: arrastrar hacia fuera ==
+C:\Users\angel\dev\qa50\e\o49\W-arrastrando-a.txt-drop.png 1216x808
+ok:   W 1 soltar el archivo a.txt en el Explorador lo copia (hash igual, origen intacto)
+C:\Users\angel\dev\qa50\e\o49\W-soltado-a.txt.png 1216x808
+ok:   W 1 la app sigue viva y sin colgarse
+C:\Users\angel\dev\qa50\e\o49\W-arrastrando-carp-drop.png 1216x808
+ok:   W 1b soltar la carpeta carp en el Explorador la copia entera (origen intacto)
+ok:   W 1b la app sigue viva y sin colgarse
+C:\Users\angel\dev\qa50\e\o49\W-arrastrando-b.md-esc.png 1216x808
+ok:   W 2 Esc durante el arrastre no copia nada y el origen sigue
+ok:   W 2 la app sigue viva y sin colgarse
+ok:   W 3 salir de la ventana y volver sobre dir1: el arrastre interno de la 47 mueve b.md
+ok:   W 3b ... y no copio nada al Explorador
+ok:   W 3 la app sigue viva y sin colgarse
+ok:   W 4 el arrastre interno (sin salir) sigue moviendo zeta.txt a dir2
+C:\Users\angel\dev\qa50\e\o49\W-interno.png 1216x808
+ok:   W 4 la app sigue viva y sin colgarse
+== L: arrastrar hacia fuera ==
+C:\Users\angel\dev\qa50\e\o49\L-arrastrando-la.txt-drop.png 1216x808
+ok:   L 1 soltar el archivo la.txt en el Explorador lo copia (hash igual, origen intacto)
+C:\Users\angel\dev\qa50\e\o49\L-soltado-la.txt.png 1216x808
+ok:   L 1 la app sigue viva y sin colgarse
+C:\Users\angel\dev\qa50\e\o49\L-arrastrando-carp-drop.png 1216x808
+ok:   L 1b soltar la carpeta carp en el Explorador la copia entera (origen intacto)
+ok:   L 1b la app sigue viva y sin colgarse
+C:\Users\angel\dev\qa50\e\o49\L-arrastrando-lb.md-esc.png 1216x808
+ok:   L 2 Esc durante el arrastre no copia nada y el origen sigue
+ok:   L 2 la app sigue viva y sin colgarse
+ok:   L 3 salir de la ventana y volver sobre dir1: el arrastre interno de la 47 mueve lb.md
+ok:   L 3b ... y no copio nada al Explorador
+ok:   L 3 la app sigue viva y sin colgarse
+ok:   L 4 el arrastre interno (sin salir) sigue moviendo lzeta.txt a dir2
+C:\Users\angel\dev\qa50\e\o49\L-interno.png 1216x808
+ok:   L 4 la app sigue viva y sin colgarse
+ok:   sin panics en el log
+FALLOS: 0

@@ -360,16 +360,20 @@ impl TreeView {
             if !r.skipped.is_empty() {
                 // WSL→Windows: los enlaces simbólicos no se copian (Windows no los admite en esa unidad); se avisa.
                 let n = r.skipped.len();
-                self.notice(format!("Se omitió{} {n} enlace{} simbólico{} (Windows no {})", if n == 1 { "" } else { "ron" }, if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if n == 1 { "lo admite" } else { "los admite" }), false, cx);
+                let keep = if r.kept_origin { "; el origen se conserva" } else { "" };
+                self.notice(format!("Se omitió{} {n} enlace{} simbólico{} (Windows no {}){keep}", if n == 1 { "" } else { "ron" }, if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if n == 1 { "lo admite" } else { "los admite" }), false, cx);
             }
-            for (from, to) in &job.moves {
+            // QA 48 D1: cortar degradado a copiar (`kept_origin`): no hay movimientos ni borrados que anunciar y el
+            // portapapeles se conserva.
+            let (moves, deletes): (&[(String, String)], &[String]) = if r.kept_origin { (&[], &[]) } else { (&job.moves, &job.deletes) };
+            for (from, to) in moves {
                 cx.emit(TreeEvent::Moved { from: from.clone(), to: to.clone() });
             }
-            for d in &job.deletes {
+            for d in deletes {
                 cx.emit(TreeEvent::Deleted(d.clone()));
             }
             // Cortar y pegar vacía el portapapeles (como VS Code), si sigue siendo el mismo.
-            if let (Some(seq), true) = (self.last_cut_seq, matches!(job.kind, JobKind::CutPaste) || !job.deletes.is_empty() && job.kind == JobKind::Paste) {
+            if let (Some(seq), true) = (self.last_cut_seq, !r.kept_origin && (matches!(job.kind, JobKind::CutPaste) || !job.deletes.is_empty() && job.kind == JobKind::Paste)) {
                 if treeops::clipboard().get().is_some_and(|c| c.seq == seq) {
                     treeops::clipboard().clear();
                 }
