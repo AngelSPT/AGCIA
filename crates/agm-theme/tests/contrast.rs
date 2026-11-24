@@ -109,11 +109,12 @@ fn token_all_cubre_todo_el_enum() {
             SyntaxType => 53, SyntaxConstant => 54, SyntaxPunct => 55, Scrollbar => 56,
             ControlBg => 57, ControlBgHover => 58, ControlBgPressed => 59, ControlBgDisabled => 60, ControlFg => 61,
             ControlFgDisabled => 62, ControlBorder => 63,
+            IconFile => 64, IconLock => 65, IconFolder => 66, IconFolderSpecial => 67, IconRust => 68, IconHtml => 69, IconCss => 70, IconJs => 71, IconTs => 72, IconPython => 73, IconJson => 74, IconMarkdown => 75, IconConfig => 76, IconShell => 77, IconImage => 78, IconSql => 79, IconNative => 80, IconGo => 81, IconJava => 82, IconDocker => 83,
         }
     }
     let mut idx: Vec<usize> = Token::all().into_iter().map(indice).collect();
     idx.sort_unstable();
-    assert_eq!(idx, (0..64).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
+    assert_eq!(idx, (0..84).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
 }
 
 #[test]
@@ -226,4 +227,30 @@ fn los_controles_se_distinguen_de_su_superficie() {
         assert!(PAIRS.iter().any(|p| p.fg == f && p.bg == b), "falta el par {f:?}/{b:?}");
     }
     assert!(th.heights.hit_min >= 24.0 && th.heights.icon_button >= th.heights.hit_min);
+}
+
+#[test]
+fn iconos_fr40_distintos_y_con_contraste() {
+    use Token::*;
+    let th = dark();
+    let ic = [
+        IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown,
+        IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker,
+    ];
+    assert!(ic.len() >= 15);
+    for t in ic {
+        for bg in [BgSurface, BgRaised, Selection] {
+            assert!(PAIRS.iter().any(|p| p.fg == t && p.bg == bg), "falta el par {t:?}/{bg:?}");
+            assert!(contrast(th.get(t), th.get(bg)) >= 3.0, "{t:?}/{bg:?}");
+        }
+    }
+    // Unicidad: ninguna pareja de familias con el mismo color ni casi el mismo (distancia RGB >= 30).
+    let rgb = |v: u32| [(v >> 16 & 255) as f64, (v >> 8 & 255) as f64, (v & 255) as f64];
+    for (i, a) in ic.iter().enumerate() {
+        for b in &ic[i + 1..] {
+            let (x, y) = (rgb(th.get(*a)), rgb(th.get(*b)));
+            let d = ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt();
+            assert!(d >= 30.0, "{a:?} y {b:?} demasiado parecidos ({d:.0})");
+        }
+    }
 }

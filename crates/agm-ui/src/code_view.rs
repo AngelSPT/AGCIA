@@ -409,6 +409,8 @@ impl Render for CodeView {
         let c = th::color;
         let line_h = t.text.base.line;
         let name = self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string();
+        let nerd = crate::fonts::nerd_active();
+        let kind = crate::icons::kind(&name, false, false);
         let editing = self.edit.is_some();
         let dirty = self.is_dirty();
         let can_edit = matches!(self.status, Status::Ready) && !self.binary && !editing && self.busy == Busy::No;
@@ -517,6 +519,21 @@ impl Render for CodeView {
                     .font_family(crate::fonts::ui_family())
                     .text_color(c(t.fg.muted))
                     // D2 (QA 34): el nombre nunca se recorta; la carpeta (flex_1) y los metadatos (con elipsis) ceden.
+                    // FR-40: icono del archivo con el color de su familia (solo con Nerd Font; sin ella no se pinta).
+                    .when(nerd, |d| {
+                        d.child(
+                            div()
+                                .w(px(t.widths.icon))
+                                .flex_none()
+                                .mr(px(t.space.s2))
+                                .flex()
+                                .justify_center()
+                                .font_family(crate::fonts::terminal_family())
+                                .text_size(px(t.widths.icon_glyph))
+                                .text_color(c(crate::icons::color(kind, t)))
+                                .child(crate::icons::glyph(kind).to_string()),
+                        )
+                    })
                     .child(th::text(div(), t.text.base).flex_none().whitespace_nowrap().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name))
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().ml(px(t.space.s3)).font_family(crate::fonts::terminal_family()).child(self.dir.clone()))
                     .child(
