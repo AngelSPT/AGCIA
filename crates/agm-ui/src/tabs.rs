@@ -679,6 +679,12 @@ impl WorkspaceView {
             TreeEvent::OpenFile(p) => {
                 log(format!("arbol: OpenFile {p}"));
                 this.open_file(p.clone(), cx);
+                // FR-38/S87 (QA 55 D1): apertura a propósito (clic/Intro en el árbol) → el foco va al editor, se puede teclear de inmediato.
+                if this.viewers.contains_key(&this.ws.tabs.get(this.ws.active).map(|t| t.session.clone()).unwrap_or_default()) && !this.viewers.values().any(|v| v.read(cx).has_dialog()) {
+                    this.restore = Restore::Viewer;
+                    this.focus_pending = true;
+                    this.focus_now(Restore::Viewer, cx);
+                }
             }
             TreeEvent::ReturnFocus => {
                 this.focus_pending = true;
