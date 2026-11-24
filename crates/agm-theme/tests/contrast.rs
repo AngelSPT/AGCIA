@@ -107,11 +107,13 @@ fn token_all_cubre_todo_el_enum() {
             Ansi(i) => 32 + i as usize, // 32..=47
             SyntaxComment => 48, SyntaxKeyword => 49, SyntaxString => 50, SyntaxNumber => 51, SyntaxFunction => 52,
             SyntaxType => 53, SyntaxConstant => 54, SyntaxPunct => 55, Scrollbar => 56,
+            ControlBg => 57, ControlBgHover => 58, ControlBgPressed => 59, ControlBgDisabled => 60, ControlFg => 61,
+            ControlFgDisabled => 62, ControlBorder => 63,
         }
     }
     let mut idx: Vec<usize> = Token::all().into_iter().map(indice).collect();
     idx.sort_unstable();
-    assert_eq!(idx, (0..57).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
+    assert_eq!(idx, (0..64).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
 }
 
 #[test]
@@ -195,4 +197,33 @@ fn el_terminal_atenuado_por_el_scrim_sigue_legible() {
     for (f, b) in [(th.fg.secondary, th.bg.surface), (th.accent.text, th.bg.base), (th.accent.text, th.bg.raised), (th.fg.primary, th.bg.raised)] {
         assert!(contrast(f, b) >= Min::Text.ratio());
     }
+}
+
+/// FR-44 (S102, S92): el botón se distingue de la cabecera/superficies sin tocar su brillo, y los pares `control.*`
+/// están declarados (quitar uno rompe el test).
+#[test]
+fn los_controles_se_distinguen_de_su_superficie() {
+    use Token::*;
+    let th = dark();
+    // Superficie del botón vs cabecera (viewer_header/pane_header = bg.surface) y demás superficies adyacentes.
+    for (nombre, bg) in [("base", th.bg.base), ("surface", th.bg.surface), ("raised", th.bg.raised), ("overlay", th.bg.overlay)] {
+        let l = contrast(th.control.bg, bg);
+        assert!(l >= 1.3, "control.bg/{nombre}: luminancia {l:.2} < 1,3");
+        // Trazo del botón: ≥ 3:1 sobre la superficie.
+        let b = contrast(th.control.border, bg);
+        assert!(b >= 3.0, "control.border/{nombre}: {b:.2} < 3");
+    }
+    // Los estados siguen distinguibles entre sí y legibles.
+    for bg in [th.control.bg, th.control.bg_hover, th.control.bg_pressed] {
+        assert!(contrast(th.control.fg, bg) >= 4.5);
+    }
+    assert!(contrast(th.control.bg, th.control.bg_hover) >= 1.1 && contrast(th.control.bg, th.control.bg_pressed) >= 1.1);
+    assert!(contrast(th.control.bg, th.control.bg_disabled) >= 1.1 && contrast(th.control.fg, th.control.fg_disabled) >= 1.5);
+    // Las superficies estáticas NO cambian de brillo (FR-44).
+    assert_eq!((th.bg.base, th.bg.surface, th.bg.raised, th.bg.overlay), (0x111111, 0x171717, 0x1E1E1E, 0x262626));
+    // Pares declarados.
+    for (f, b) in [(ControlFg, ControlBg), (ControlFg, ControlBgHover), (ControlFg, ControlBgPressed), (ControlBorder, BgSurface), (ControlBorder, BgOverlay)] {
+        assert!(PAIRS.iter().any(|p| p.fg == f && p.bg == b), "falta el par {f:?}/{b:?}");
+    }
+    assert!(th.heights.hit_min >= 24.0 && th.heights.icon_button >= th.heights.hit_min);
 }

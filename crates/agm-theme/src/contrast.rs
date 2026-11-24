@@ -92,6 +92,12 @@ pub const PAIRS: &[Pair] = &[
     p(StatusInfoFg, BgBase, T), p(StatusInfoFg, BgSurface, T), p(StatusInfoFg, BgRaised, T), p(StatusInfoFg, StatusInfoTint, T),
     p(StatusWorkingFg, BgBase, T), p(StatusWorkingFg, BgSurface, T), p(StatusWorkingFg, BgRaised, T), p(StatusWorkingFg, StatusWorkingTint, T),
     p(StatusWaitingFg, BgBase, T), p(StatusWaitingFg, BgSurface, T), p(StatusWaitingFg, BgRaised, T), p(StatusWaitingFg, StatusWaitingTint, T),
+    // Controles (FR-44, S102): glifo/texto sobre la superficie del botón en cada estado (4,5:1); trazo del botón sobre
+    // cada superficie adyacente (3:1) y sobre el propio botón; foco sobre el botón.
+    p(ControlFg, ControlBg, T), p(ControlFg, ControlBgHover, T), p(ControlFg, ControlBgPressed, T),
+    p(ControlBorder, BgBase, C), p(ControlBorder, BgSurface, C), p(ControlBorder, BgRaised, C), p(ControlBorder, BgOverlay, C),
+    p(ControlBorder, Selection, C),
+    p(Focus, ControlBg, C), p(Focus, ControlBgHover, C),
     // Terminal.
     p(TerminalFg, TerminalBg, T), p(TerminalCursor, TerminalBg, C),
     p(Ansi(1), TerminalBg, C), p(Ansi(2), TerminalBg, C), p(Ansi(3), TerminalBg, C), p(Ansi(4), TerminalBg, C),

@@ -70,6 +70,21 @@ pub struct Status {
     pub waiting: StatusColor,
 }
 
+/// Controles accionables (FR-44, S102): superficie y trazo MÁS CLAROS que las superficies estáticas para que un
+/// botón se distinga de su cabecera. Hover/pressed son tokens propios (no se mezclan en ejecución).
+#[derive(Debug, Clone, Copy)]
+pub struct Control {
+    pub bg: u32,
+    pub bg_hover: u32,
+    pub bg_pressed: u32,
+    /// Desactivado: exento de contraste (WCAG 1.4.3 no aplica a componentes inactivos), pero distinguible del reposo.
+    pub bg_disabled: u32,
+    pub fg: u32,
+    pub fg_disabled: u32,
+    /// Borde/trazo del botón: ≥ 3:1 sobre las superficies adyacentes.
+    pub border: u32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Terminal {
     pub fg: u32,
@@ -161,6 +176,8 @@ pub struct Heights {
     pub checkbox: f32,
     /// Barra de título propia (S54, story 38), encima de la barra de pestañas.
     pub title_bar: f32,
+    /// Área de clic mínima de un control accionable (FR-44: ≥ 24×24 px).
+    pub hit_min: f32,
     /// Alto máximo del desplegable «Archivo» (story 44): más allá, la lista se desplaza.
     pub menu_max: f32,
 }
@@ -252,6 +269,7 @@ pub struct Theme {
     pub border: Border,
     pub accent: Accent,
     pub focus: u32,
+    pub control: Control,
     /// Fila seleccionada (acento al 14 % sobre base).
     pub selection: u32,
     pub status: Status,

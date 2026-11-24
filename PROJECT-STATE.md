@@ -62,9 +62,9 @@
 | 48 | portapapeles-windows-y-drop-externo (docs/stories/48-portapapeles-windows-y-drop-externo.md) | completada | dev(48) + 567c833 (QA) + 98ab957 (fix D1, orquestador); QA focalizada APROBADA CONDICIONADA (docs/qa/48.md). winclip CF_HDROP + Preferred DropEffect en ambos sentidos, clasificación de rutas (otra distro/servidor rechazados), W↔L por helper, drop desde Explorador (copia), absorbe D1 de QA 47. e2e Dev 31/31. D1 media (cortar WSL→Windows con symlinks borraba el origen) CORREGIDO: kept_origin, el corte se degrada a copia (sin e2e con symlinks reales → 50). D2/D3 menores. Limitación: Mayús al soltar no mueve |
 | 49 | spike-arrastre-hacia-explorador (docs/stories/49-spike-arrastre-hacia-explorador.md) | completada | b7b0746 + b0ff9c0 (QA); VIABLE. gpui-pre 0.3.12 ya traía external_drag_payload; parche vendor (AGM PATCH story 49) con IDataObject/IDropSource y DoDragDrop por mensaje en cola (sin reentrada). QA focalizada APROBADA CONDICIONADA (docs/qa/49.md): copia con hash igual, Esc, minimizar y WM_CLOSE a mitad sin cuelgues. D1 menor (PENDING queda Some si falla PostMessageW) → 50. Un elemento por arrastre; solo probado con el Explorador |
 | 50 | cierre-v1-1-nfr (docs/stories/50-cierre-v1-1-nfr.md) | completada | d5a6372…d604582 + 49bf940 (QA); QA de regresión APROBADA CONDICIONADA (docs/qa/50.md). Suites WSL/Windows verdes; humo e2e (noconsole 0, dev41, e2e44 56/0, e2e49 23/23, e2e48 S 4/4). v1→v1.1: NFR-1 ~160–195 ms, NFR-2 p50 0,85 ms (D5 no persiste), NFR-6 ≤0,03 %, NFR-7 1386 ms, NFR-10 −1,4 MB; NFR-4 195 MB Marginal (= v1). Trae qa48 + fix 98ab957 (faltaba en master). D1 media-baja: e2e47/48 fallan solo encadenados tras cancelar 2,5 GB o drop OLE (árbol cambia y Ctrl+V pega en otra carpeta; causa de producto no descartada) → backlog. docs/v1-1-resultados.md |
-| 51 | tokens-boton-y-controles (docs/stories/51-tokens-boton-y-controles.md) | pendiente | v1.2; FR-44 |
-| 52 | recuperar-terminal (docs/stories/52-recuperar-terminal.md) | pendiente | v1.2; FR-37 |
-| 53 | iconos-color-por-tipo (docs/stories/53-iconos-color-por-tipo.md) | pendiente | v1.2; FR-40 |
+| 51 | tokens-boton-y-controles (docs/stories/51-tokens-boton-y-controles.md) | completada | b2e779e + 76c3bde (QA); QA focalizada APROBADA (docs/qa/51.md, capturas reales). Tokens control.*, th::control_button, hit 24×24. Desviaciones aceptadas: Danger con borde de error; «Permitir» con relleno + borde de acento (mirar bandeja con sesión real en 66). Obs: control_disabled sin uso; rótulo de cabecera del visor truncado «Te…» en edición a 1216 px |
+| 52 | recuperar-terminal (docs/stories/52-recuperar-terminal.md) | en curso | v1.2; FR-37 |
+| 53 | iconos-color-por-tipo (docs/stories/53-iconos-color-por-tipo.md) | en curso | v1.2; FR-40 |
 | 54 | resaltado-lenguajes (docs/stories/54-resaltado-lenguajes.md) | pendiente | v1.2; FR-42 |
 | 55 | editor-siempre-edicion-e-ibeam (docs/stories/55-editor-siempre-edicion-e-ibeam.md) | pendiente | v1.2; FR-38, FR-39 |
 | 56 | maximizar-y-navegar-terminales (docs/stories/56-maximizar-y-navegar-terminales.md) | pendiente | v1.2; FR-36 |
@@ -77,11 +77,13 @@
 | 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | pendiente | v1.2; FR-46 (datos) |
 | 64 | uso-ia-panel-tab-uso (docs/stories/64-uso-ia-panel-tab-uso.md) | pendiente | v1.2; FR-46 (tab Uso) |
 | 65 | uso-ia-tab-trabajo (docs/stories/65-uso-ia-tab-trabajo.md) | pendiente | v1.2; FR-46 (tab Trabajo) |
+| 67 | menu-ayuda-manual-usuario (docs/stories/67-menu-ayuda-manual-usuario.md) | pendiente | v1.2; FR-49; tras 51–65 (contenido definitivo), antes de la 66 |
 | 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | pendiente | v1.2; FR-45 (y FR-36…48) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S127–S131 (PM, FR-49, docs/prd.md §2c): menú «Ayuda» junto a «Archivo» (Alt+H fuera del terminal, F1 siempre); manual en vista especial de solo lectura (visor md + wrap); registro único agm-core::shortcuts del que leen paleta y manual, con test de sincronía; manual en español de v1.2 redactado tras la 65; «Manual de usuario» es la única opción por ahora.
 - S120 (PM, FR-46): solo datos locales de transcripts; «tiempo de agente» = suma de intervalos entre mensajes consecutivos de una sesión con tope por hueco (~5 min); «concurrencia máx.» = máximo de sesiones/subagentes solapados; tarea = sesión (JSONL principal), turno = mensaje assistant con usage; sin coste en dinero (S32d).
 - S121 (PM, FR-46): delta % = periodo elegido vs. anterior de igual duración (sin delta en «Todo»); entrada = input + cache_creation + cache_read; % caché = cache_read/entrada; proveedor por prefijo de modelo (desconocidos → «Otros»).
 - S122 (PM, FR-46): vista especial única en el área principal, menú + Ctrl+Alt+U, Esc vuelve; tabs «Uso de IA» y «Trabajo»; tab y rango persistidos de forma aditiva.

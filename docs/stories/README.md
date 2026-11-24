@@ -133,13 +133,13 @@ Observaciones de uso (PRD §2b, architecture §9, S56–S81). Orden: (39 ∥ 40)
 | 49 | [spike-arrastre-hacia-explorador (opcional)](49-spike-arrastre-hacia-explorador.md) | FR-35 | 48 | — | pendiente |
 | 50 | [cierre-v1-1-nfr](50-cierre-v1-1-nfr.md) | FR-27…35, NFR | 39–48 | — | pendiente |
 
-## Stories v1.2 (51–66)
-Mejoras de uso (PRD §2c, architecture §10, S85–S126). Máximo 2 cadenas a la vez; QA focalizado y SIN NFR por story (S84); la 66 (cierre, FR-45) es la única que mide. Reglas comunes: limpieza de residuos de Windows (CLAUDE.md).
+## Stories v1.2 (51–67)
+Mejoras de uso (PRD §2c, architecture §10, S85–S131). Máximo 2 cadenas a la vez; QA focalizado y SIN NFR por story (S84); la 66 (cierre, FR-45) es la única que mide. Reglas comunes: limpieza de residuos de Windows (CLAUDE.md).
 
 **Cadenas paralelas (poco solape de archivos):**
 - **Cadena X (tema/editor/visor):** 51 → 53 → 55 → 57 → 58 → 62 → 64 → 65.
 - **Cadena Y (terminales/portapapeles/helper):** 52 → 54 → 63 → 56 → 59 → 60 → 61.
-- Luego 66 (cierre) con todo fusionado. FR-37 (52) arranca el primer día junto a 51.
+- Luego 67 (menú Ayuda y manual; documenta todo lo anterior, menú y vista pueden adelantarse pero el contenido se cierra tras la 65) y después 66 (cierre) con todo fusionado. FR-37 (52) arranca el primer día junto a 51.
 
 **Archivos compartidos entre cadenas (rebase del segundo en fusionar):**
 - `crates/agm-theme/src/{token,dark,contrast}.rs`: 51, 53, 62, 64 (X) — solo añaden tokens/pares al final de las listas; en Y solo 54 (sin tokens nuevos).
@@ -167,4 +167,5 @@ Mejoras de uso (PRD §2c, architecture §10, S85–S126). Máximo 2 cadenas a la
 | 63 | [uso-ia-helper-y-cache](63-uso-ia-helper-y-cache.md) | FR-46 (datos) | — | cualquier story de la cadena Y (no toca UI; solo `agm-helper`/`agm-proto`) | pendiente |
 | 64 | [uso-ia-panel-tab-uso](64-uso-ia-panel-tab-uso.md) | FR-46 (tab Uso) | 63, 51, 62 (tokens y botones; tabs.rs) | 65 no; cadena Y | pendiente |
 | 65 | [uso-ia-tab-trabajo](65-uso-ia-tab-trabajo.md) | FR-46 (tab Trabajo) | 64 | — (última de la cadena X antes del cierre) | pendiente |
-| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…48) | 51–65 | — | pendiente |
+| 67 | [menu-ayuda-manual-usuario](67-menu-ayuda-manual-usuario.md) | FR-49 | 51–65 (contenido definitivo tras 65) | — (toca tabs.rs) | pendiente |
+| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…49) | 51–65, 67 | — | pendiente |

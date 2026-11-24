@@ -533,47 +533,27 @@ impl Render for CodeView {
                             .when(self.busy == Busy::Saving, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
                             .when(can_edit, |d| {
                                 d.child(
-                                    div()
-                                        .id("editar")
-                                        .flex_none()
-                                        .whitespace_nowrap()
-                                        .cursor_pointer()
-                                        .hover(|s| s.text_color(c(t.fg.primary)))
+                                    th::control_button("editar", t).whitespace_nowrap().px(px(t.space.s2))
                                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.begin_edit(cx)))
                                         .child("Editar"),
                                 )
                             })
                             .when(editing && dirty, |d| {
                                 d.child(
-                                    div()
-                                        .id("guardar")
-                                        .flex_none()
-                                        .whitespace_nowrap()
-                                        .cursor_pointer()
-                                        .hover(|s| s.text_color(c(t.fg.primary)))
+                                    th::control_button("guardar", t).whitespace_nowrap().px(px(t.space.s2))
                                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.save(SaveOpts::default(), None, cx)))
                                         .child("Guardar"),
                                 )
                             })
                             .when(editing, |d| {
                                 d.child(
-                                    div()
-                                        .id("solo-lectura")
-                                        .flex_none()
-                                        .whitespace_nowrap()
-                                        .cursor_pointer()
-                                        .hover(|s| s.text_color(c(t.fg.primary)))
+                                    th::control_button("solo-lectura", t).whitespace_nowrap().px(px(t.space.s2))
                                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.request(Next::ExitEdit, cx)))
                                         .child("Solo lectura"),
                                 )
                             })
                             .child(
-                                div()
-                                    .id("cerrar-visor")
-                                    .flex_none()
-                                    .px(px(t.space.s1))
-                                    .cursor_pointer()
-                                    .hover(|s| s.text_color(c(t.fg.primary)))
+                                th::control_icon("cerrar-visor", t)
                                     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.request(Next::Close, cx)))
                                     .child("×"),
                             ),
