@@ -1,0 +1,20 @@
+[1795513652177] panel: rev 1 · 0 sesiones vivas · 0 esperando permiso
+[1795513652874] panel: rev 2 · 2 sesiones vivas · 0 esperando permiso
+[1795513660177] script: dismissext:PROYECTOS/alicia
+[1795513660181] panel: descartar sesión externa 1d595b19-a7c1-4085-a498-9aca1963c829
+[1795513660186] panel: rev 3 · 1 sesiones vivas · 0 esperando permiso
+[1795513661860] stats renders=16 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795513671863] stats renders=16 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795513681865] stats renders=16 wakeups=0 driver_wakeups=8 reducir_animaciones=false
+[1795513691868] stats renders=16 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795513701872] stats renders=16 wakeups=0 driver_wakeups=10 reducir_animaciones=false
+[1795513704240] script: activate:0
+[1795513711876] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513721880] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513731884] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513741887] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513751891] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513761894] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513771898] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513781901] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
+[1795513791904] stats renders=17 wakeups=0 driver_wakeups=12 reducir_animaciones=false
