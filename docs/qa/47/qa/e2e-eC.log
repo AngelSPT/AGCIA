@@ -1,0 +1,41 @@
+FAIL: la ventana tiene el foco de primer plano 
+== W: progreso y cancelación ==
+FAIL: W S9a clic en «Cancelar» cancela la copia [1795531211386] arbol-ops: Copiando (1 paso(s)): Copy ["/tmp/qa47/proj/lzeta.txt"] -> /tmp/qa47/proj/dir2
+[1795531211390] arbol-ops: Copiando OK (1 elemento(s))
+[1795531211432] arbol: refresco 8 entradas; listado 0.9 ms; desde el evento de cambio 42.2 ms
+
+FAIL: W S9b la cancelación se informa [1795531211386] arbol-ops: Copiando (1 paso(s)): Copy ["/tmp/qa47/proj/lzeta.txt"] -> /tmp/qa47/proj/dir2
+[1795531211390] arbol-ops: Copiando OK (1 elemento(s))
+[1795531211432] arbol: refresco 8 entradas; listado 0.9 ms; desde el evento de cambio 42.2 ms
+
+ok:   W S9c sin temporales en la raíz
+ok:   W S9d sin temporales en el destino ni archivo truncado
+== L: progreso y cancelación ==
+ok:   L S9a clic en «Cancelar» cancela la copia
+ok:   L S9b la cancelación se informa
+ok:   L S9c sin temporales en la raíz
+ok:   L S9d sin temporales en el destino ni archivo truncado
+== C: copiar y mover entre proyectos (WSL <-> Windows) ==
+ok:   C1 WSL -> Windows: copiar y pegar entre pestañas (hash igual)
+ok:   C2 Windows -> WSL: copiar y pegar (hash igual)
+ok:   C3 Windows -> WSL cortar: llega al destino y el origen desaparece
+ok:   C4 WSL -> Windows cortar: llega y el origen se borra
+== D: foco ==
+ok:   D1 Ctrl+C con el foco en el terminal interrumpe el proceso (llega a la shell)
+ok:   D2 Ctrl+X, F2, Supr y Ctrl+V en el terminal no activan el árbol (sin diálogos ni operaciones)
+ok:   D3 en el editor, Ctrl+A/C/V, Supr y F2 no activan el árbol
+ok:   D4 el archivo del árbol no se tocó (sigue existiendo)
+== E: sincronía con el editor ==
+ok:   E1a renombrar el archivo abierto actualiza la ruta del editor
+ok:   E1b Ctrl+S guarda en la ruta NUEVA con el texto sin guardar (sin pérdida)
+ok:   E1c no reaparece el nombre antiguo
+ok:   E2a eliminar con cambios sin guardar: el editor lo conserva y avisa «Sin archivo»
+ok:   E2b guardar y «Sobrescribir» recrea el archivo con el texto conservado
+ok:   E3 eliminar el archivo abierto sin cambios cierra el visor (la pestaña ya no guarda ese archivo)
+== F: teclas muertas / AltGr en el nombre (distribución 040A) ==
+ok:   F1 teclas muertas y AltGr componen «áñ@ü´» en el nombre (una sola vez cada una)
+ok:   F2 nada llegó a la shell del terminal
+papelera: retirada la entrada de :
+papelera: retirada la entrada de .
+papelera: retirada la entrada de .
+FALLOS: 3
