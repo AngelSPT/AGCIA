@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.1 — observaciones de uso (2026-11-23) — stories 39–50 completadas (2026-11-24), pendiente verificación manual del usuario (docs/v1-1-resultados.md)
-**Fase:** qa
+**Feature activa:** v1.2 — mejoras de uso (2026-11-24): navegación/maximizar terminales, recuperar entrada bloqueada, editor directo + cursor I, iconos y resaltado por lenguaje, pegar imagen/recorte, divisor redimensionable + ajuste de línea, botones más visibles. (v1.1 completada e instalada; verificación manual del usuario pendiente en docs/v1-1-resultados.md)
+**Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -67,6 +67,15 @@
 
 ## Supuestos tomados por las personas
 
+- S93: el ancho del panel de árbol es global por ventana (no por pestaña), a diferencia de la proporción editor↔terminal (S90, por pestaña); ancho por defecto = el actual de v1.1; si el árbol está oculto, el divisor no existe y al mostrarlo vuelve al último ancho.
+- S92: los colores de iconos/tokens/botones son parte del tema oscuro único (S43); no se introduce tema claro ni selector de temas.
+- S91: el soft wrap por defecto solo en `.md`/`.txt`/sin extensión (prosa); en código se mantiene sin ajuste (como VS Code) pero es conmutable. Si el usuario quiere wrap en todo, se cambia la preferencia global (sin pedir otra feature).
+- S90: el divisor de FR-43 también tiene accesos por teclado (p. ej. Ctrl+Alt+←/→ con el foco fuera del terminal) para accesibilidad; mínimos de ancho: 240 px el editor, 320 px la terminal. Se persiste por pestaña, no global.
+- S89: el objetivo de 1 MB (< 50 ms) de FR-42 es más holgado que los 27 ms medidos en story 25 por añadir gramáticas; si no se cumple, se limita el resaltado por líneas visibles (+ margen), no se desactiva.
+- S88: el PNG del portapapeles pegado en terminal se guarda en un temporal del usuario (p. ej. `%TEMP%\agm-paste\` visto desde WSL como `/mnt/c/...`, o `/tmp/agm-paste/` vía helper en WSL), con limpieza al salir y a las 24 h. En el árbol, el PNG pegado es un archivo permanente del proyecto. Cuando el portapapeles tiene imagen y texto a la vez, gana el texto en terminal y la imagen en árbol.
+- S87: «siempre edición» aplica al abrir; el foco va al editor solo cuando el usuario abre el archivo a propósito (clic/Intro/paleta), no cuando se restaura un layout al arrancar.
+- S86: «maximizar» es una vista, no un cambio de estructura: el layout dividido sigue en memoria y en disco; solo se guarda además el id del panel maximizado (campo aditivo, `version` tolerante; sin él, se restaura dividido). Atajos concretos a elección del Architect evitando choques con readline/tmux (se prefiere `Ctrl+Shift`+tecla).
+- S85: v1.2 es una feature sobre v1.1 cerrada; no reabre FR-1…35. FR-37 es un bug y el Architect decide la causa; si hay varias, se corrigen todas las reproducibles y las demás quedan cubiertas por la acción de recuperación manual.
 - S1 (entorno): PC de destino = Windows 11 build 26200, Intel Core 9 270H, RTX 5070 Laptop + Intel iGPU, 32 GB RAM; WSL2 Ubuntu con tmux 3.4 y Claude Code 2.1.327 (2.1.329 el 2026-11-20).
 - S2 (toolchain, verificado 2026-11-18): Windows tiene rustc/cargo 1.100.0 (msvc), VS Build Tools 2022 17.14.37 con VC Tools + Windows SDK 10.0.26100, Node 26.13 y pnpm 11.1. cargo.exe se invoca por ruta completa (%USERPROFILE%\.cargo\bin) hasta reiniciar WSL. Compilación de prueba MSVC OK. El fallo de winget fue solo la actualización a 17.14.45 (irrelevante).
 - S9 (orquestador): el código del spike vive en el repo WSL (`spike/`) y se sincroniza a una carpeta de Windows para compilar con cargo.exe (evita rutas UNC en build scripts).
