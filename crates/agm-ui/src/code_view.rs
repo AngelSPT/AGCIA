@@ -14,6 +14,7 @@ use crate::input_gate::{InputGate, ModalGuard};
 use agm_core::editor::{self, Document, Encoding, Eol, Prepared, SaveError, SaveOpts};
 use agm_core::tree::{HelperPool, Root};
 use agm_core::viewer::{self, Span};
+use agm_core::wrap::{self, WrapMap};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
 use crate::theme::{self as th, ActiveTheme};
@@ -171,6 +172,22 @@ pub struct CodeView {
     confirm_eol: bool,
     /// FR-38: al terminar de leer, el visor pasa solo a edición (se apaga si el usuario elige «Solo lectura» o si no es editable).
     auto_edit: bool,
+    /// Story 58 (FR-43 b): ajuste de línea de este archivo (`Alt+Z` lo conmuta) y, en el visor de solo lectura, sus filas
+    /// visuales (en edición viven en `EditState::wrap`).
+    wrap_on: bool,
+    vwrap: Option<WrapMap>,
+    /// Línea lógica que se veía arriba en el último fotograma coherente y la «clave» (editando, columnas) de ese
+    /// fotograma: al cambiar de modo (visor <-> edición) o conmutar el ajuste no hay mapa anterior con el que traducir
+    /// el desplazamiento en píxeles, y se usa esta pista para conservar la línea superior.
+    top_hint: usize,
+    hint_key: (bool, Option<usize>),
+    /// Línea lógica que el usuario ve arriba, fijada por la última subida a lo alto (`pin_top`). GPUI aplica el
+    /// `scroll_to_item` pedido varios renders después, así que leer el `offset` de la lista en mitad de un arrastre del
+    /// divisor da una posición atrasada y acumula deriva: mientras haya ancla manda ella. Se suelta (`None`) cuando el
+    /// usuario desplaza (rueda, teclado, cursor) y el `offset` vuelve a ser la verdad.
+    top_anchor: Option<usize>,
+    /// Se acaba de pedir una subida a lo alto: un fotograma más para que GPUI la aplique al pintar.
+    pin_dirty: bool,
     /// S87: apertura hecha a propósito por el usuario (clic/Intro/paleta). Al restaurar el layout es `false`: nada roba el foco.
     focus_on_open: bool,
 }
@@ -201,6 +218,7 @@ impl CodeView {
         Self::start_worker(&path, &root, &pool, &cancel, cx);
         (log)(format!("visor: abriendo {path}"));
         let dir = header_dir(&path, root_path);
+        let path_for_wrap = path.clone();
         CodeView {
             path,
             dir,
@@ -240,6 +258,12 @@ impl CodeView {
             confirm_eol: false,
             auto_edit: true,
             focus_on_open,
+            wrap_on: wrap::wraps_by_default(&path_for_wrap, wrap_code_pref()),
+            vwrap: None,
+            top_hint: 0,
+            hint_key: (false, None),
+            top_anchor: None,
+            pin_dirty: false,
         }
     }
 
@@ -288,6 +312,7 @@ impl CodeView {
                     ));
                     self.max_cols = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
                     self.lines = lines;
+                    self.vwrap = None;
                     self.spans = spans;
                     self.language = language;
                     self.truncated = truncated;
@@ -326,6 +351,10 @@ fn header_dir(path: &str, root: String) -> String {
 /// Salto de las flechas/AvPág (líneas) y del desplazamiento horizontal (columnas).
 const PAGE_LINES: usize = 30;
 const H_STEP_COLS: usize = 5;
+/// Mínimo de columnas del ajuste (con ventanas minúsculas no se parte carácter a carácter).
+const MIN_WRAP_COLS: usize = 8;
+/// Tolerancia del cociente desplazamiento/alto de fila (evita que 311,0 salga 310,999 y se lea la fila de arriba).
+const TOP_EPS: f32 = 0.01;
 
 /// Ancho aproximado de una columna del texto del visor: avance de la familia mono por el tamaño `base` (13 px).
 fn col_w() -> f32 {
@@ -335,6 +364,9 @@ fn col_w() -> f32 {
 
 impl CodeView {
     fn max_hscroll(&self) -> f32 {
+        if self.wrap_on {
+            return 0.; // con ajuste de línea no hay desplazamiento horizontal
+        }
         (self.max_cols as f32 * col_w() - 200.).max(0.)
     }
 
@@ -367,9 +399,109 @@ impl CodeView {
             "right" => self.hscroll = (self.hscroll + H_STEP_COLS as f32 * col_w()).min(self.max_hscroll()),
             _ => return false,
         }
-        self.scroll.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+        self.top_anchor = None;
+        self.scroll.scroll_to_item(self.vrow_of_line(self.cursor), ScrollStrategy::Nearest);
         cx.notify();
         true
+    }
+}
+
+/// Preferencia global `wrap_default_code` de `config.toml` (se lee una vez): ajuste por defecto también en código.
+fn wrap_code_pref() -> bool {
+    static PREF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PREF.get_or_init(|| agm_core::state::state_dir().map(|d| agm_core::state::load_config(&d)).and_then(|c| c.wrap_default_code).unwrap_or(false))
+}
+
+impl CodeView {
+    /// Columnas útiles del texto con el ajuste activo (`None` = sin ajuste o aún sin ancho). Se deriva del ancho que
+    /// `tabs.rs` le da al visor (`avail_w`, exacto y anterior al pintado: se reajusta en el mismo fotograma que el
+    /// divisor) y, sin él, de la caja medida en el último pintado.
+    pub(super) fn wrap_cols(&self) -> Option<usize> {
+        if !self.wrap_on {
+            return None;
+        }
+        let t = agm_theme::dark();
+        let w = if self.avail_w > 0. { self.avail_w } else { f32::from(self.body_bounds.get().size.width) };
+        if w <= 0. {
+            return None;
+        }
+        let (gutter, _) = self.metrics();
+        let cw = if self.cw > 0. { self.cw } else { col_w() };
+        let view_w = w - t.space.s3 - gutter - t.borders.marker;
+        Some(((view_w / cw).floor().max(0.) as usize).max(MIN_WRAP_COLS))
+    }
+
+    /// Fila visual que ocupa el inicio de la línea lógica `line` (la propia línea sin ajuste).
+    fn vrow_of_line(&self, line: usize) -> usize {
+        match (&self.edit, &self.vwrap) {
+            (Some(st), _) => st.wrap.as_ref().map_or(line, |w| w.first_row(line)),
+            (None, Some(w)) => w.first_row(line),
+            _ => line,
+        }
+    }
+
+    fn active_wrap(&self) -> Option<&WrapMap> {
+        self.edit.as_ref().map_or(self.vwrap.as_ref(), |st| st.wrap.as_ref())
+    }
+
+    fn wrap_key(&self) -> (bool, Option<usize>) {
+        (self.edit.is_some(), self.active_wrap().map(|w| w.cols()))
+    }
+
+    /// Línea lógica de la fila `row` con el mapa activo (la propia fila sin ajuste).
+    pub(super) fn line_at_row(&self, row: usize) -> usize {
+        self.active_wrap().map_or(row, |w| w.locate(row).0)
+    }
+
+    /// Fila visual de la primera fila (entera o parcial) que se ve arriba.
+    fn top_row(&self) -> usize {
+        let (_, line_h) = self.metrics();
+        (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / line_h + TOP_EPS).max(0.) as usize
+    }
+
+    /// Línea lógica que debe quedar arriba al reajustar: la pedida y aún pendiente, o la que dé el mapa anterior, o la pista.
+    pub(super) fn anchor_line(&self, from_map: Option<usize>) -> usize {
+        self.top_anchor.or(from_map).unwrap_or(self.top_hint)
+    }
+
+    /// Sube la línea `line` a lo alto de la lista (fila `row`) y la recuerda hasta que el desplazamiento se aplique.
+    pub(super) fn pin_top(&mut self, line: usize, row: usize) {
+        self.scroll.scroll_to_item(row, ScrollStrategy::Top);
+        self.top_anchor = Some(line);
+        self.pin_dirty = true;
+    }
+
+    /// Deja el ajuste del visor de solo lectura al día; si cambió el ancho (divisor, ventana) o se conmutó, conserva
+    /// la línea lógica que se veía arriba.
+    fn sync_view_wrap(&mut self) {
+        let cols = self.wrap_cols();
+        let n = self.lines.len();
+        let old = self.vwrap.as_ref().map(|w| w.cols());
+        let ok = match (&self.vwrap, cols) {
+            (Some(w), Some(c)) => w.cols() == c.max(1) && w.lines() == n,
+            (None, None) => true,
+            _ => false,
+        };
+        if ok {
+            return;
+        }
+        let top_line = self.anchor_line(self.vwrap.as_ref().map(|w| w.locate(self.top_row()).0));
+        let lines = self.lines.clone();
+        self.vwrap = cols.map(|c| WrapMap::new(c, n, &|i| lines[i].chars().count(), &|i| lines[i].clone()));
+        if old != self.vwrap.as_ref().map(|w| w.cols()) {
+            self.pin_top(top_line, self.vrow_of_line(top_line));
+        }
+    }
+
+    /// `Alt+Z`: conmuta el ajuste de línea de este archivo. Cursor, selección y línea superior se conservan.
+    pub(super) fn toggle_wrap(&mut self, cx: &mut Context<Self>) {
+        self.wrap_on = !self.wrap_on;
+        self.hscroll = 0.;
+        (self.log)(format!("editor: ajuste de línea {} en {}", if self.wrap_on { "activado" } else { "desactivado" }, self.path));
+        if self.edit.is_some() {
+            self.sync_edit_wrap(); // conserva la línea lógica de arriba; cursor y selección son posiciones del documento
+        }
+        cx.notify();
     }
 }
 
@@ -458,10 +590,18 @@ impl Render for CodeView {
         if let Some(e) = self.edit_info() {
             info = e;
         } else if matches!(self.status, Status::Ready) && !self.binary {
-            info = format!("{} · {} líneas · solo lectura", self.language, self.lines.len());
+            info = format!("{} · {} líneas · solo lectura{}", self.language, self.lines.len(), if self.wrap_on { " · ajuste" } else { "" });
         }
-        let n = if matches!(self.status, Status::Ready) && !self.binary { self.lines.len() } else { 0 };
         self.measure(_w);
+        if self.wrap_key() == self.hint_key {
+            // el desplazamiento se midió con el mapa actual: la pista vale (salvo si hay ancla)
+            self.top_hint = self.top_anchor.unwrap_or_else(|| self.line_at_row(self.top_row()));
+        }
+        let viewing = matches!(self.status, Status::Ready) && !self.binary && !editing;
+        if viewing {
+            self.sync_view_wrap();
+        }
+        let n = if viewing { self.vwrap.as_ref().map_or(self.lines.len(), |w| w.rows()) } else { 0 };
         let width_digits = self.lines.len().max(1).to_string().len().max(3);
         // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
         let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
@@ -473,9 +613,23 @@ impl Render for CodeView {
             cx.processor(move |this: &mut CodeView, range: std::ops::Range<usize>, _w: &mut Window, _cx: &mut Context<CodeView>| {
                 range
                     .map(|i| {
-                        let text: SharedString = this.lines[i].clone().into();
-                        let hl: Vec<(std::ops::Range<usize>, HighlightStyle)> =
-                            this.spans.get(i).map(|v| v.iter().map(|(r, c)| (r.clone(), HighlightStyle { color: Some(rgb(*c).into()), ..Default::default() })).collect()).unwrap_or_default();
+                        // con ajuste, `i` es una fila visual: línea lógica, tramo (en caracteres) y número solo en el primer tramo
+                        let (line, seg) = match &this.vwrap {
+                            Some(w) => {
+                                let (l, k) = w.locate(i);
+                                (l, Some((k, w.segment(l, k, this.lines[l].chars().count()))))
+                            }
+                            None => (i, None),
+                        };
+                        let spans = this.spans.get(line);
+                        let (text, hl): (SharedString, Vec<(std::ops::Range<usize>, HighlightStyle)>) = match &seg {
+                            Some((_, r)) => {
+                                let (t, sp) = crate::edit::row_display(&this.lines[line], spans.map_or(&[][..], |v| v.as_slice()), r.clone());
+                                (t.into(), sp.iter().map(|(r, c)| (r.clone(), HighlightStyle { color: Some(rgb(*c).into()), ..Default::default() })).collect())
+                            }
+                            None => (this.lines[line].clone().into(), spans.map(|v| v.iter().map(|(r, c)| (r.clone(), HighlightStyle { color: Some(rgb(*c).into()), ..Default::default() })).collect()).unwrap_or_default()),
+                        };
+                        let number = if seg.as_ref().is_none_or(|(k, _)| *k == 0) { (line + 1).to_string() } else { String::new() };
                         div()
                             .h(px(line_h))
                             .w_full()
@@ -483,7 +637,7 @@ impl Render for CodeView {
                             .flex_row()
                             .items_center()
                             .pl(px(t.space.s3))
-                            .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child((i + 1).to_string()))
+                            .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child(number))
                             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().cursor_text().child(div().relative().left(px(-hscroll)).child(StyledText::new(text).with_highlights(hl))))
                     })
                     .collect()
@@ -500,6 +654,10 @@ impl Render for CodeView {
             Status::Ready if editing => self.render_edit_body(cx),
             Status::Ready => div().flex_1().min_h_0().flex().flex_col().pt(px(t.space.s3)).child(list).into_any_element(),
         };
+        self.hint_key = self.wrap_key();
+        if std::mem::take(&mut self.pin_dirty) {
+            cx.notify();
+        }
         div()
             .flex_1()
             .min_w_0()
@@ -520,7 +678,10 @@ impl Render for CodeView {
                     return;
                 }
                 let m = &ev.keystroke.modifiers;
-                if ev.keystroke.key == "e" && m.control && !m.shift && !m.alt && !m.platform {
+                if ev.keystroke.key == "z" && m.alt && !m.control && !m.platform {
+                    this.toggle_wrap(cx); // Alt+Z: ajuste de línea (story 58)
+                    cx.stop_propagation();
+                } else if ev.keystroke.key == "e" && m.control && !m.shift && !m.alt && !m.platform {
                     this.begin_edit(cx); // modo edición explícito (Ctrl+E con el foco en el visor)
                     cx.stop_propagation();
                 } else if ev.keystroke.key == "escape" {
@@ -532,6 +693,7 @@ impl Render for CodeView {
             }))
             // rueda horizontal / Shift+rueda: desplazamiento lateral (la vertical la atiende la lista)
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _w, cx| {
+                this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
                 let d = ev.delta.pixel_delta(px(agm_theme::dark().text.base.line));
                 let dx = if f32::from(d.x) != 0. { f32::from(d.x) } else if ev.modifiers.shift { f32::from(d.y) } else { 0. };
                 if dx != 0. {

@@ -27,6 +27,8 @@ two-face = { version = "0.5.2", default-features = false, features = ["syntect-o
 ropey = { version = "1.6.1", default-features = false }
 encoding_rs = "0.8.44"
 sha2 = "0.10"
+# Story 58: ancho en celdas (CJK y emoji = 2, combinantes = 0) para el ajuste de línea.
+unicode-width = "0.2"
 # Story 59 (S104, FR-41): codificar PNG del portapapeles. Ya está en Cargo.lock (0.18.1 vía gpui): sin duplicar.
 png = "0.18"
 

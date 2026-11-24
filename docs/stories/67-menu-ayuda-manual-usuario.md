@@ -31,3 +31,6 @@
 
 ## 🔗 Relacionado
 [[44-menu-archivo-favoritos]] · [[66-cierre-v1-2-nfr]] · `docs/prd.md` §2c (FR-49) · `docs/architecture.md` §10.5c
+
+## Añadido por el orquestador (QA 58 S3)
+- Registrar en `agm-core::shortcuts` y documentar en el manual ambos atajos del ajuste de línea (Alt+Z y Alt+Mayús+Z, con nota de que el overlay de NVIDIA puede capturar Alt+Z) y añadir un comando «Ajuste de línea» a la paleta.
