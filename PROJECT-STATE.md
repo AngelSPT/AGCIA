@@ -73,9 +73,9 @@
 | 59 | pegar-imagen-nucleo-y-arbol (docs/stories/59-pegar-imagen-nucleo-y-arbol.md) | completada | 206c071 + 9ca4d9b/5ae414e (QA); QA focalizada APROBADA (docs/qa/59.md). agm-core::clipimg (DIB/DIBV5/PNG → png) y ::pathfmt; pegar imagen en árbol Win/WSL (captura-…png, sin sobrescribir); revisión adversaria sin defectos. D1 UX corregido por QA (S132). Pendiente usuario: recorte real Win+Shift+S |
 | 60 | pegar-en-terminal-y-editor (docs/stories/60-pegar-en-terminal-y-editor.md) | en-progreso | v1.2; FR-41 (b, c) |
 | 61 | arrastrar-archivos-a-terminal (docs/stories/61-arrastrar-archivos-a-terminal.md) | pendiente | v1.2; FR-47 |
-| 62 | decoracion-git-arbol-y-visor (docs/stories/62-decoracion-git-arbol-y-visor.md) | en-progreso | v1.2; FR-48 |
+| 62 | decoracion-git-arbol-y-visor (docs/stories/62-decoracion-git-arbol-y-visor.md) | completada | cde79f6 + 11454e6 + 2aaab70 (QA); QA focalizada APROBADA (docs/qa/62.md, Ctrl+S real Win/WSL con helper nuevo). Mark por porcelain v2 + Deco heredada; tokens git.*; GitInfo.ignored_dirs aditivo (--ignored=matching, tope 1000 por profundidad: D1 corregido); latencia ~0,6–0,7 s; 0 procesos git en reposo. O1: el árbol no lista lo ignorado por .gitignore (atenuado solo visible en excludesFile global) |
 | 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | completada | b927fb0 + 4abfcf5 (QA); QA focalizada APROBADA (docs/qa/63.md). Tramas USAGE 0x10/0x11/0x90/0x91, feature «usage» (proto 1), caché ~/.cache/agcia/usage-v1.bin sin texto (verificado sobre 1,2 GB reales: 1,26 s en frío, 4 ms incremental). D1 baja (temporal seguía symlinks) corregido. Codex sin verificar con datos reales (R29). Requiere reinstalar helper al cerrar v1.2 |
-| 64 | uso-ia-panel-tab-uso (docs/stories/64-uso-ia-panel-tab-uso.md) | pendiente | v1.2; FR-46 (tab Uso) |
+| 64 | uso-ia-panel-tab-uso (docs/stories/64-uso-ia-panel-tab-uso.md) | en-progreso | v1.2; FR-46 (tab Uso) |
 | 65 | uso-ia-tab-trabajo (docs/stories/65-uso-ia-tab-trabajo.md) | pendiente | v1.2; FR-46 (tab Trabajo) |
 | 67 | menu-ayuda-manual-usuario (docs/stories/67-menu-ayuda-manual-usuario.md) | pendiente | v1.2; FR-49; tras 51–65 (contenido definitivo), antes de la 66 |
 | 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | pendiente | v1.2; FR-45 (y FR-36…48) |
