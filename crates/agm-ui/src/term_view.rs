@@ -1606,15 +1606,8 @@ impl Render for TermView {
                 .child("Modo copia · Esc para salir · Ctrl+Shift+R")
                 .when_some(run, |d, run| {
                     d.child(
-                        th::text(div(), t.text.xs)
-                            .id("modo-copia-recuperar")
-                            .flex_none()
+                        th::text(th::control_button("modo-copia-recuperar", t), t.text.xs)
                             .px(px(t.space.s2))
-                            .py(px(t.space.s1))
-                            .rounded(px(t.radii.md))
-                            .border(px(t.borders.hairline))
-                            .border_color(c(t.border.strong))
-                            .cursor_pointer()
                             .child("Recuperar")
                             .on_mouse_down(MouseButton::Left, move |_e, w, app| {
                                 run(w, app);
