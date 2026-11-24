@@ -2071,4 +2071,55 @@ mod tests {
         assert!(c.tick(T0 + 1), "documenta el comportamiento actual");
         assert_eq!(st(&c, "r"), St::Unknown);
     }
+
+    /// QA 45b: simula el bucle del driver (`next_wake` -> dormir -> `tick`) con N sesiones en «Permiso» (Panel oculto): como mucho N
+    /// disparos, ninguno en bucle; una descartada, una degradada y una `Working` no arman plazo.
+    #[test]
+    fn qa45b_next_wake_n_sesiones_n_disparos_como_mucho_sin_bucle_y_sin_plazo_para_descartada_degradada_o_sin_permiso() {
+        let mut b = book();
+        b.set_panel_visible(false);
+        b.want_reconcile = false;
+        let n = 6u64;
+        for i in 0..n {
+            pedir_ext(&mut b, i + 1, &format!("s{i}"), T0 + i * 7_000);
+        }
+        let mut now = T0 + 50_000;
+        let mut disparos = 0;
+        while let Some(due) = b.next_wake(now) {
+            assert!(disparos < n, "bucle: mas disparos que sesiones");
+            now = now.max(due);
+            assert!(b.tick(now), "un disparo de next_wake debe producir cambio (si no, el driver girara en bucle)");
+            disparos += 1;
+        }
+        assert_eq!(disparos, n);
+        assert_eq!(b.snapshot().count(St::WaitingPermission), 0);
+        // descartada: no arma plazo (y no hay bucle); degradada: tampoco; Working: tampoco
+        let mut c = book();
+        c.set_panel_visible(false);
+        c.want_reconcile = false;
+        pedir_ext(&mut c, 1, "d", T0);
+        assert!(c.dismiss("d"));
+        assert_eq!(c.next_wake(T0), None, "descartada: sin plazo");
+        c.apply_hook(&ev_cwd(2, "PreToolUse.bash", "w", EXT), T0);
+        assert_eq!(c.next_wake(T0 + 1_000), None, "Working: sin plazo");
+        pedir_ext(&mut c, 3, "e", T0);
+        c.tick(T0 + PERMISSION_STALE_MS);
+        assert_eq!(c.next_wake(T0 + PERMISSION_STALE_MS), None, "degradada: sin plazo");
+        // plazo vencido de hace mucho (reposo del PC): un solo tick lo resuelve, sin re-armar
+        let mut d = book();
+        d.set_panel_visible(false);
+        d.want_reconcile = false;
+        pedir_ext(&mut d, 1, "z", T0);
+        let tarde = T0 + 10 * PERMISSION_STALE_MS;
+        assert!(d.next_wake(tarde).is_some_and(|x| x <= tarde));
+        assert!(d.tick(tarde));
+        assert_eq!(d.next_wake(tarde), None);
+        // un hook nuevo renueva el plazo (una sola vez, no acumula)
+        let mut e = book();
+        e.set_panel_visible(false);
+        e.want_reconcile = false;
+        pedir_ext(&mut e, 1, "k", T0);
+        e.apply_hook(&ev_cwd(2, "PermissionRequest.bash", "k", EXT), T0 + 100_000);
+        assert_eq!(e.next_wake(T0 + 100_000), Some(T0 + 100_000 + PERMISSION_STALE_MS));
+    }
 }
