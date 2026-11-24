@@ -13,6 +13,7 @@
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 use crate::code_view::{CodeEvent, CodeView, Gone, Next};
+use crate::divider::{self, DivDrag, DividerId};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panel_view::{self, Badge, CardData, PanelData};
@@ -136,6 +137,8 @@ pub struct WorkspaceView {
     scale: f32,
     /// Separador que se está arrastrando (ruta en el árbol): se pinta en acento hasta soltar (QA 23 D4).
     sep_drag: Option<Vec<bool>>,
+    /// Divisor de la story 57 que se está arrastrando (se pinta en acento hasta soltar).
+    div_drag: Option<DividerId>,
     /// La pestaña fija «Panel» (S43) es la activa: el cuerpo es el panel global y no un proyecto.
     panel_active: bool,
     /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
@@ -301,7 +304,7 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -1398,10 +1401,148 @@ impl WorkspaceView {
         let (mut w, h) = (f32::from(v.width), f32::from(v.height));
         let a = self.ws.active;
         if self.tree_visible && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session)) {
-            w -= t.widths.tree;
+            w -= self.tree_width(w, cx);
         }
         w -= t.widths.term_list;
         (w.max(1.), (h - t.heights.tab_bar - t.heights.status_bar - t.heights.pane_header).max(1.))
+    }
+
+    /// Ancho del árbol (px lógicos) con `ws.tree_w` acotado a [160, 50 % de la ventana] (story 57, S93).
+    fn tree_width(&self, window_w: f32, cx: &App) -> f32 {
+        let def = cx.theme().widths.tree;
+        divider::clamp_tree(self.ws.tree_w.unwrap_or(def), def, window_w)
+    }
+
+    /// Ancho (px) del área principal (visor + terminales) a la derecha del árbol, y si hay árbol visible en esta pestaña.
+    fn main_width(&self, window_w: f32, cx: &App) -> f32 {
+        let a = self.ws.active;
+        let tree = self.tree_visible && !self.panel_active && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session));
+        if tree { window_w - self.tree_width(window_w, cx) - agm_core::layout::SEP } else { window_w }
+    }
+
+    fn set_divider(&mut self, id: DividerId, px_a: f32, window_w: f32, avail: f32, cx: &mut Context<Self>) {
+        match id {
+            DividerId::Tree => self.ws.tree_w = Some(divider::clamp_tree(px_a, cx.theme().widths.tree, window_w)),
+            DividerId::Viewer => {
+                let r = divider::ratio_from_px(px_a, avail, divider::VIEWER_MIN, divider::TERM_MIN);
+                if let Some(t) = self.ws.tabs.get_mut(self.ws.active) {
+                    t.split = Some(r);
+                }
+            }
+        }
+        self.div_drag = Some(id);
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// Doble clic en el asa: vuelve al ancho (árbol) o proporción (visor) por defecto.
+    fn reset_divider(&mut self, id: DividerId, cx: &mut Context<Self>) {
+        match id {
+            DividerId::Tree => self.ws.tree_w = None,
+            DividerId::Viewer => {
+                if let Some(t) = self.ws.tabs.get_mut(self.ws.active) {
+                    t.split = None;
+                }
+            }
+        }
+        self.save_soon(cx);
+        cx.notify();
+    }
+
+    /// Teclado (S90): `Ctrl+Alt+←/→` mueve el divisor del panel con foco (árbol → su divisor; visor u otro foco fuera del
+    /// terminal → visor↔terminal si hay visor, si no el del árbol). `false` si no aplica (p. ej. foco en el terminal).
+    fn divider_key(&mut self, dir: i32, big: bool, window: &Window, cx: &mut Context<Self>) -> bool {
+        let a = self.ws.active;
+        let Some(tab) = self.ws.tabs.get(a) else { return false };
+        if self.terminal_focused(window, cx) {
+            return false;
+        }
+        let has_viewer = self.viewers.contains_key(&tab.session);
+        let tree_here = self.tree_visible && self.trees.contains_key(&tab.session);
+        let tree_focus = self.trees.get(&tab.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window));
+        let vw = f32::from(window.viewport_size().width);
+        let def = cx.theme().widths.tree;
+        if tree_here && (tree_focus || !has_viewer) {
+            self.ws.tree_w = Some(divider::step_tree(self.ws.tree_w.unwrap_or(def), def, vw, dir, big));
+        } else if has_viewer {
+            let avail = self.main_width(vw, cx) - agm_core::layout::SEP;
+            let cur = self.ws.tabs[a].split.unwrap_or(divider::DEFAULT_SPLIT);
+            self.ws.tabs[a].split = Some(divider::step_key(cur, avail, dir, big, divider::VIEWER_MIN, divider::TERM_MIN));
+        } else {
+            return false;
+        }
+        self.save_soon(cx);
+        cx.notify();
+        true
+    }
+
+    /// Suelta cualquier arrastre de separador/divisor (deja de pintarse en acento).
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        let a = self.sep_drag.take().is_some();
+        let b = self.div_drag.take().is_some();
+        if a || b {
+            cx.notify();
+        }
+    }
+
+    /// Cuerpo de una pestaña de proyecto (story 57): `[árbol | divisor] [visor | divisor] terminales`. Los dos divisores
+    /// son arrastrables (`divider.rs`); el árbol mide `ws.tree_w` y el visor `split · ancho` (ambos acotados al pintar,
+    /// así que cualquier ancho de ventana respeta mínimos/máximos).
+    fn render_body_row(&mut self, tree: Option<Entity<TreeView>>, viewer: Option<Entity<CodeView>>, panes_el: AnyElement, window: &Window, cx: &mut Context<Self>) -> Div {
+        let vw = f32::from(window.viewport_size().width);
+        let dragging = self.div_drag;
+        let reset = |id: DividerId, cx: &mut Context<Self>| {
+            let me = cx.weak_entity();
+            move |_w: &mut Window, app: &mut App| {
+                let _ = me.update(app, |this, cx| this.reset_divider(id, cx));
+            }
+        };
+        let tree_w = self.tree_width(vw, cx);
+        let main_w = if tree.is_some() { vw - tree_w - agm_core::layout::SEP } else { vw };
+        let main = match viewer {
+            Some(v) => {
+                let avail = (main_w - agm_core::layout::SEP).max(1.);
+                let split = self.ws.tabs.get(self.ws.active).and_then(|t| t.split).unwrap_or(divider::DEFAULT_SPLIT);
+                let viewer_w = divider::clamp_ratio(split, avail, divider::VIEWER_MIN, divider::TERM_MIN) * avail;
+                v.update(cx, |v, _| v.set_avail_w(viewer_w));
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_row()
+                    .on_drag_move::<DivDrag>(cx.listener(move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
+                        if ev.drag(cx).0 != DividerId::Viewer {
+                            return;
+                        }
+                        let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x) - agm_core::layout::SEP / 2.;
+                        let avail = f32::from(ev.bounds.size.width) - agm_core::layout::SEP;
+                        this.set_divider(DividerId::Viewer, a_px, f32::from(w.viewport_size().width), avail, cx);
+                    }))
+                    .child(div().w(px(viewer_w)).h_full().flex_none().flex().child(v))
+                    .child(divider::handle(DividerId::Viewer, dragging == Some(DividerId::Viewer), reset(DividerId::Viewer, cx), cx))
+                    .child(div().flex_1().min_w_0().h_full().child(panes_el))
+            }
+            None => div().flex_1().min_w_0().h_full().child(panes_el),
+        };
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_row()
+            .on_drag_move::<DivDrag>(cx.listener(move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
+                if ev.drag(cx).0 != DividerId::Tree {
+                    return;
+                }
+                let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x) - agm_core::layout::SEP / 2.;
+                this.set_divider(DividerId::Tree, a_px, f32::from(w.viewport_size().width), 0., cx);
+            }))
+            .when_some(tree, |d, t| {
+                d.child(div().w(px(tree_w)).h_full().flex_none().child(t))
+                    .child(divider::handle(DividerId::Tree, dragging == Some(DividerId::Tree), reset(DividerId::Tree, cx), cx))
+            })
+            .child(main)
     }
 
     fn can_add(layout: &agm_core::layout::Layout, axis: Option<Axis>) -> bool {
@@ -1931,6 +2072,18 @@ impl WorkspaceView {
             }
             return;
         }
+        // Story 57 (S90): Ctrl+Alt+←/→ mueve el divisor con el foco FUERA del terminal (en el terminal sigue a la PTY).
+        if m.control && m.alt && !m.platform && !self.panel_active {
+            let dir = match ks.key.as_str() {
+                "left" => -1,
+                "right" => 1,
+                _ => 0,
+            };
+            if dir != 0 && self.divider_key(dir, m.shift, window, cx) {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if !m.control || m.alt || m.platform {
             return;
         }
@@ -2245,7 +2398,8 @@ impl Render for WorkspaceView {
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
                 let pstate = self.pane_state(active);
                 let agg = self.tab_state(active);
-                div().flex_1().min_h_0().w_full().flex().flex_row().when_some(tree, |d, t| d.child(t)).when_some(viewer, |d, v| d.child(v)).child(div().flex_1().min_w_0().h_full().child(panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx)))
+                let panes_el = panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx);
+                self.render_body_row(tree, viewer, panes_el, window, cx)
             }
             None if panel_body.is_some() => div().flex_1().min_h_0().w_full().child(panel_body.unwrap()),
             None => {
@@ -2396,16 +2550,8 @@ impl Render for WorkspaceView {
                 this.dismiss_palette(cx);
                 this.close_file_menu(false, cx); // clic fuera: el clic decide el foco (los del propio menú no llegan aquí)
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
-                if this.sep_drag.take().is_some() {
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
-                if this.sep_drag.take().is_some() {
-                    cx.notify();
-                }
-            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
