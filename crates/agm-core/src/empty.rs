@@ -11,9 +11,11 @@ pub const INSTALL_HOOKS: &str = "~/.local/bin/agm-helper install-hooks";
 pub const CONTINUE: &str = "Continuar conversación";
 pub const NEW_CHAT: &str = "Nueva conversación";
 pub const START: &str = "Iniciar sesión";
+/// Acción explícita para lanzar `claude` en un panel nuevo de la carpeta (story 40, FR-27).
+pub const CLAUDE_HERE: &str = "Abrir Claude aquí";
 
 pub fn session_actions(bash: bool) -> Vec<&'static str> {
-    if bash { vec![START] } else { vec![CONTINUE, NEW_CHAT] }
+    if bash { vec![START, CLAUDE_HERE] } else { vec![CONTINUE, NEW_CHAT] }
 }
 
 /// Marca única por lanzamiento (QA 24 D8): 16 hex aleatorios, distintos en cada spawn/respawn de un panel. La app solo
@@ -233,7 +235,7 @@ mod tests {
     #[test]
     fn la_banda_ofrece_continuar_primero_en_claude_y_una_accion_en_bash() {
         assert_eq!(session_actions(false), vec![CONTINUE, NEW_CHAT]);
-        assert_eq!(session_actions(true), vec![START]);
+        assert_eq!(session_actions(true), vec![START, CLAUDE_HERE]);
     }
 
     #[test]
