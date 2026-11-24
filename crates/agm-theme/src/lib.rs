@@ -181,6 +181,9 @@ pub struct Widths {
     /// Ancho mínimo y máximo de una tarjeta del panel global (UX §5: 320–420).
     pub card_min: f32,
     pub card_max: f32,
+    /// Ancho mínimo y máximo de la insignia de `agf` de la tarjeta del Panel (FR-31, S66): el nombre manda, la insignia cede.
+    pub badge_min: f32,
+    pub badge_max: f32,
     /// Ancho de cada botón de ventana de la barra de título (minimizar, maximizar/restaurar, cerrar; S54).
     pub window_button: f32,
     /// Lado de la caja de los glifos de esos botones (S54).

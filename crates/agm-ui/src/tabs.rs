@@ -190,7 +190,7 @@ struct PaletteSlot {
 
 #[derive(Clone)]
 struct DragTab(usize, String);
-struct DragGhost(String);
+pub(crate) struct DragGhost(pub(crate) String);
 impl Render for DragGhost {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
@@ -552,8 +552,8 @@ impl WorkspaceView {
                     None => known.and_then(|k| k.0.clone()),
                 };
                 let badge = match (tree, known) {
-                    (Some(v), _) => v.agf().map_or(Badge::None, |a| Badge::Label(a.label())),
-                    (None, Some(k)) => k.1.as_ref().map_or(Badge::None, |a| Badge::Label(a.label())),
+                    (Some(v), _) => v.agf().map_or(Badge::None, |a| Badge::label(a.label())),
+                    (None, Some(k)) => k.1.as_ref().map_or(Badge::None, |a| Badge::label(a.label())),
                     (None, None) => Badge::Unknown,
                 };
                 CardData { project: t.session.clone(), name: title(t), path: t.origin_or_cwd().to_string(), branch, badge, view: self.snapshot.as_ref().and_then(|s| s.projects.iter().find(|p| p.id == t.session).cloned()) }
