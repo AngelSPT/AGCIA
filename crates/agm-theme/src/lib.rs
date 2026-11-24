@@ -287,6 +287,19 @@ pub struct IconColors {
     pub docker: u32,
 }
 
+/// Decoración git de archivos y carpetas (FR-48, S125): texto ≥ 4,5:1 sobre surface, hover (raised) y fila seleccionada.
+#[derive(Debug, Clone, Copy)]
+pub struct GitColors {
+    /// Nuevo / sin seguimiento (U, A).
+    pub new: u32,
+    pub modified: u32,
+    pub deleted: u32,
+    pub renamed: u32,
+    pub conflict: u32,
+    /// Ignorado: atenuado.
+    pub ignored: u32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     pub bg: Bg,
@@ -297,6 +310,8 @@ pub struct Theme {
     pub control: Control,
     /// Iconos de archivo por familia (FR-40).
     pub icon: IconColors,
+    /// Decoración git (FR-48).
+    pub git: GitColors,
     /// Fila seleccionada (acento al 14 % sobre base).
     pub selection: u32,
     pub status: Status,

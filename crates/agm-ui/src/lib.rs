@@ -2,6 +2,7 @@
 mod code_view;
 mod divider;
 mod empty_state;
+mod git_deco;
 pub mod fonts;
 mod icons;
 mod input_gate;

@@ -44,6 +44,8 @@ pub static DARK: Theme = Theme {
         java: 0xCF5A55,
         docker: 0x1FA8F0,
     },
+    // FR-48 (S125): estado git estilo VS Code; texto >= 4,5:1 sobre surface, raised (hover) y selection.
+    git: GitColors { new: 0x73C991, modified: 0xE5A04B, deleted: 0xE5786D, renamed: 0x5FC8D0, conflict: 0xF0749E, ignored: 0x949494 },
     selection: 0x2D2520,
     status: Status {
         ok: sc(0x8DB48E, 0x252A25),

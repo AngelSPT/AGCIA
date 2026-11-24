@@ -153,6 +153,9 @@ pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured,
     Ok(Captured { status, stdout, truncated, stderr })
 }
 
+/// Tope de entradas ignoradas que se devuelven (el resto no se atenúa).
+const IGNORED_MAX: usize = 1000;
+
 /// `git status --porcelain=v2 --branch -z` en `root` (ruta absoluta de una carpeta existente).
 pub fn status(root: &Path) -> Result<GitInfo, GitFail> {
     status_with(root, "git", GIT_TIMEOUT)
@@ -164,7 +167,7 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
         return Err(GitFail::BadRoot(format!("la raíz no es una carpeta absoluta existente: {}", root.display().to_string().chars().take(200).collect::<String>())));
     }
     let mut cmd = proc::command(git);
-    cmd.args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z"])
+    cmd.args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "--ignored=matching", "-z"])
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -244,7 +247,14 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
             }
             Some(b'u') => (t.get(2..4), t.splitn(11, ' ').nth(10)),
             Some(b'?') => (Some("??"), t.get(2..)),
-            _ => continue, // `!` (ignorados) y lo desconocido
+            Some(b'!') => {
+                // Story 62: ignorados (`! ruta`); carpetas con `/` final, sin enumerar su contenido. No cuentan en `total`.
+                if let Some(p) = t.get(2..).and_then(|p| p.strip_prefix(prefix)) {
+                    info.ignored_dirs.push(p.to_string());
+                }
+                continue;
+            }
+            _ => continue, // lo desconocido
         };
         let (Some(xy), Some(path)) = (xy, path) else { continue };
         let Some(path) = path.strip_prefix(prefix) else { continue };
@@ -267,6 +277,12 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
         } else {
             info.truncated = true;
         }
+    }
+    // QA 62: el tope se aplica tras ordenar por profundidad (estable): si hay más de IGNORED_MAX, caen los más hondos y no
+    // un `target/` o `node_modules/` de la raíz que el estado lista después en orden alfabético.
+    if info.ignored_dirs.len() > IGNORED_MAX {
+        info.ignored_dirs.sort_by_key(|p| p.trim_end_matches('/').matches('/').count());
+        info.ignored_dirs.truncate(IGNORED_MAX);
     }
     info
 }
@@ -293,6 +309,27 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         assert_eq!(i.files[3].p, "nuevo.rs"); // el origen del renombrado no es un registro aparte
         assert_eq!(i.files[4].p, "conflicto con espacio.rs");
         assert_eq!(i.files[5], GitFile { p: "sin seguimiento\nsalto.txt".into(), x: "?".into(), y: "?".into() });
+        assert_eq!(i.ignored_dirs, vec!["ignorado.o".to_string()], "ignorados aparte: no cuentan en `total`");
+    }
+
+    #[test]
+    fn tope_de_ignorados_conserva_los_superficiales() {
+        let mut raw = Vec::new();
+        for i in 0..1500 {
+            raw.extend_from_slice(format!("! src/m{i}/__pycache__/\0").as_bytes());
+        }
+        raw.extend_from_slice(b"! target/\0");
+        let i = parse_porcelain_v2(&raw);
+        assert_eq!(i.ignored_dirs.len(), IGNORED_MAX);
+        assert_eq!(i.ignored_dirs[0], "target/", "la raíz no se pierde por el tope");
+    }
+
+    #[test]
+    fn ignorados_con_prefijo_y_carpetas() {
+        let raw = b"! proj/target/\0! proj/a.log\0! otro/x/\0? proj/n.txt\0";
+        let i = parse_porcelain_v2_in(raw, "proj/");
+        assert_eq!(i.ignored_dirs, vec!["target/".to_string(), "a.log".to_string()]);
+        assert_eq!((i.total, i.files.len()), (1, 1));
     }
 
     #[test]
@@ -355,5 +392,30 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         assert_eq!(p, ["nuevo.txt", "src/a.rs"]);
         // La raíz del repo sigue contando todo.
         assert_eq!(status(d.path()).unwrap().total, 3);
+    }
+
+    /// Story 62: `--ignored=matching` devuelve las carpetas/archivos ignorados (carpeta con `/` final, sin recorrerla) y no
+    /// los cuenta como cambios.
+    #[test]
+    fn ignorados_de_un_repo_real() {
+        let d = tempfile::tempdir().unwrap();
+        let g = |args: &[&str]| {
+            let o = Command::new("git").args(args).current_dir(d.path()).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d").output().unwrap();
+            assert!(o.status.success(), "{args:?}");
+        };
+        g(&["init", "-q"]);
+        std::fs::write(d.path().join(".gitignore"), "build/\n*.log\n").unwrap();
+        std::fs::write(d.path().join("a.rs"), "1").unwrap();
+        g(&["add", "."]);
+        g(&["commit", "-q", "-m", "x"]);
+        std::fs::create_dir_all(d.path().join("build/deep")).unwrap();
+        std::fs::write(d.path().join("build/deep/o.bin"), "1").unwrap();
+        std::fs::write(d.path().join("x.log"), "1").unwrap();
+        std::fs::write(d.path().join("nuevo.txt"), "n").unwrap();
+        let i = status(d.path()).unwrap();
+        let mut ig = i.ignored_dirs.clone();
+        ig.sort();
+        assert_eq!(ig, ["build/", "x.log"], "{i:?}");
+        assert_eq!((i.total, i.untracked), (1, 1), "los ignorados no cuentan como cambios");
     }
 }

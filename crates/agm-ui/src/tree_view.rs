@@ -14,7 +14,7 @@ mod name_input;
 mod ops;
 use agm_core::agf::{AgfMonitor, AgfState};
 use agm_core::claude::GitState;
-use agm_core::gitmarks::{Counts, GitMarks, Mark};
+use agm_core::gitmarks::{Counts, Deco, GitMarks};
 use agm_core::monitor::{Event, GitMonitor};
 use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
 use agm_core::treeops::{self, OpMsg, OpsRunner};
@@ -193,9 +193,16 @@ impl TreeView {
         self.agf.as_ref()
     }
 
-    /// Marca de git de una ruta relativa del árbol.
-    pub fn mark(&self, rel: &str) -> Option<Mark> {
+    /// Decoración git de una ruta relativa del árbol.
+    pub fn mark(&self, rel: &str) -> Option<Deco> {
         self.marks.get(rel)
+    }
+
+    /// Decoración git de un archivo por su ruta COMPLETA (cabecera del visor, FR-48); `None` si cae fuera de la raíz,
+    /// está limpio o el proyecto no es un repositorio.
+    pub fn deco_of(&self, full: &str) -> Option<Deco> {
+        let rel = rel_of(self.root.path(), full, matches!(self.root, Root::Local { .. }))?;
+        self.marks.get(&rel)
     }
 
     fn drain_info(&mut self, cx: &mut Context<Self>) {
@@ -416,7 +423,7 @@ impl TreeView {
         let c = th::color;
         let sel = self.selected.as_deref() == Some(r.path.as_str());
         let rr = r.clone();
-        let git_mark = self.marks.get(&r.path);
+        let git_mark: Option<Deco> = self.marks.get(&r.path);
         let marked = sel && has_focus;
         let nerd = crate::fonts::nerd_active();
         let kind = icons::kind(&r.name, r.is_dir, r.expanded);
@@ -441,7 +448,15 @@ impl TreeView {
         };
         let name_el: AnyElement = match renaming {
             Some(input) => div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input).into_any_element(),
-            None => div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(r.name.clone()).into_any_element(),
+            None => {
+                // FR-48: el nombre lleva el color git (carpetas: el heredado); el icono conserva el de FR-40.
+                let el = div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(r.name.clone());
+                match git_mark {
+                    Some(d) if !cut => el.text_color(c(crate::git_deco::color(t, d.mark))),
+                    _ => el,
+                }
+                .into_any_element()
+            }
         };
         let (drag_rel, drag_root, drag_name) = (r.path.clone(), self.root.clone(), r.name.clone());
         let (drop_rel, drop_ext_rel, ctx_rel, over_dir) = (r.path.clone(), r.path.clone(), r.path.clone(), r.is_dir);
@@ -497,14 +512,9 @@ impl TreeView {
             .child(chevron)
             .child(icon)
             .child(name_el)
-            .when_some(git_mark, |d, m| {
-                // Marca de git (M/A/?; un punto en carpetas con cambios): `warn`/`ok`/`muted`, mono `xs`, a la derecha.
-                let col = match m {
-                    Mark::Modified => t.status.warn.fg,
-                    Mark::Added => t.status.ok.fg,
-                    Mark::Untracked | Mark::Inside => t.fg.muted,
-                };
-                d.child(div().flex_none().px(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(col)).child(m.glyph().to_string()))
+            .when_some(git_mark.and_then(|d| crate::git_deco::letter(t, d)), |d, (col, g)| {
+                // FR-48: letra git (U/A/M/D/R/C) a la derecha en el color del estado; carpeta con cambios: punto atenuado.
+                d.child(div().flex_none().px(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(col)).child(g.to_string()))
             })
             .into_any_element()
     }
@@ -540,6 +550,18 @@ impl TreeView {
             .child(div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input.clone()))
             .into_any_element()
     }
+}
+
+/// Ruta de `full` relativa a `root` con `/` (sin distinguir `\`/`/`; en Windows tampoco mayúsculas). `None` si cae
+/// fuera de la raíz o es la propia raíz.
+fn rel_of(root: &str, full: &str, ci: bool) -> Option<String> {
+    let norm = |s: &str| s.replace('\\', "/");
+    let (r, f) = (norm(root), norm(full));
+    let r = r.trim_end_matches('/');
+    let head = f.get(..r.len())?;
+    let same = if ci { head.eq_ignore_ascii_case(r) } else { head == r };
+    let rest = f[r.len()..].strip_prefix('/')?;
+    (same && !rest.is_empty()).then(|| rest.to_string())
 }
 
 enum VRow {
@@ -635,3 +657,20 @@ impl Render for TreeView {
 }
 
 use gpui::prelude::FluentBuilder;
+
+#[cfg(test)]
+mod tests {
+    use super::rel_of;
+
+    #[test]
+    fn ruta_relativa_a_la_raiz() {
+        assert_eq!(rel_of("/home/a/p", "/home/a/p/src/x.rs", false).as_deref(), Some("src/x.rs"));
+        assert_eq!(rel_of("/home/a/p/", "/home/a/p/x.rs", false).as_deref(), Some("x.rs"));
+        assert_eq!(rel_of("C:\\dev\\p", "C:\\dev\\p\\src\\x.rs", true).as_deref(), Some("src/x.rs"));
+        assert_eq!(rel_of("C:\\dev\\p", "c:\\DEV\\p\\x.rs", true).as_deref(), Some("x.rs"), "Windows no distingue mayúsculas");
+        assert_eq!(rel_of("/home/a/p", "/home/a/P/x.rs", false), None, "Linux sí");
+        assert_eq!(rel_of("/home/a/p", "/home/a/pp/x.rs", false), None, "prefijo de nombre no es carpeta");
+        assert_eq!(rel_of("/home/a/p", "/otro/x.rs", false), None);
+        assert_eq!(rel_of("/home/a/p", "/home/a/p", false), None);
+    }
+}

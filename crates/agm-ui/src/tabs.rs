@@ -1518,7 +1518,12 @@ impl WorkspaceView {
                 let avail = (main_w - agm_core::layout::SEP).max(1.);
                 let split = self.ws.tabs.get(self.ws.active).and_then(|t| t.split).unwrap_or(divider::DEFAULT_SPLIT);
                 let viewer_w = divider::clamp_ratio(split, avail, divider::VIEWER_MIN, divider::TERM_MIN) * avail;
-                v.update(cx, |v, _| v.set_avail_w(viewer_w));
+                // Story 62 (FR-48): color y letra git del archivo abierto, según el estado vigente del árbol de la pestaña.
+                let deco = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).and_then(|tr| tr.read(cx).deco_of(v.read(cx).path()));
+                v.update(cx, |v, _| {
+                    v.set_avail_w(viewer_w);
+                    v.set_git(deco);
+                });
                 div()
                     .flex_1()
                     .min_w_0()

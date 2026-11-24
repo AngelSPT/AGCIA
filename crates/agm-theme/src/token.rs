@@ -35,7 +35,8 @@ tokens! {
     after_ansi: [
         SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant, SyntaxPunct, Scrollbar,
         ControlBg, ControlBgHover, ControlBgPressed, ControlBgDisabled, ControlFg, ControlFgDisabled, ControlBorder,
-        IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker
+        IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker,
+        GitNew, GitModified, GitDeleted, GitRenamed, GitConflict, GitIgnored
     ]
 }
 
@@ -65,7 +66,8 @@ impl Token {
             | Focus | StatusOkFg | StatusWarnFg | StatusErrorFg | StatusInfoFg | StatusWorkingFg | StatusWaitingFg
             | TerminalFg | TerminalCursor | Ansi(_) | SyntaxComment | SyntaxKeyword | SyntaxString | SyntaxNumber
             | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct | ControlFg | ControlBorder
-            | IconFile | IconLock | IconFolder | IconFolderSpecial | IconRust | IconHtml | IconCss | IconJs | IconTs | IconPython | IconJson | IconMarkdown | IconConfig | IconShell | IconImage | IconSql | IconNative | IconGo | IconJava | IconDocker => Role::Foreground,
+            | IconFile | IconLock | IconFolder | IconFolderSpecial | IconRust | IconHtml | IconCss | IconJs | IconTs | IconPython | IconJson | IconMarkdown | IconConfig | IconShell | IconImage | IconSql | IconNative | IconGo | IconJava | IconDocker
+            | GitNew | GitModified | GitDeleted | GitRenamed | GitConflict | GitIgnored => Role::Foreground,
             BorderSubtle => Role::Decorative("guías de sangría y divisor de cabecera: decoración (1,19:1 s/base)"),
             BorderDefault => Role::Decorative("separadores de paneles y bordes de tarjeta: decoración (1,39:1 s/base)"),
             ControlBgDisabled => Role::Decorative("control desactivado: WCAG 1.4.3/1.4.11 no exige contraste a componentes inactivos"),
@@ -149,6 +151,12 @@ impl Theme {
             IconGo => self.icon.go,
             IconJava => self.icon.java,
             IconDocker => self.icon.docker,
+            GitNew => self.git.new,
+            GitModified => self.git.modified,
+            GitDeleted => self.git.deleted,
+            GitRenamed => self.git.renamed,
+            GitConflict => self.git.conflict,
+            GitIgnored => self.git.ignored,
         }
     }
 }

@@ -122,6 +122,8 @@ enum Status {
 
 pub struct CodeView {
     path: String,
+    /// Story 62 (FR-48): decoración git del archivo (la fija `tabs.rs` al componer, desde el árbol de la pestaña).
+    git: Option<agm_core::gitmarks::Deco>,
     /// Carpeta del fichero relativa a la raíz del árbol (cabecera, UX §5); la ruta completa si cae fuera de la raíz.
     dir: String,
     status: Status,
@@ -221,6 +223,7 @@ impl CodeView {
         let path_for_wrap = path.clone();
         CodeView {
             path,
+            git: None,
             dir,
             status: Status::Loading,
             lines: Arc::new(Vec::new()),
@@ -562,6 +565,16 @@ impl CodeView {
     pub fn set_avail_w(&mut self, w: f32) {
         self.avail_w = w;
     }
+
+    /// Ruta completa del archivo abierto.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Story 62: decoración git del archivo abierto (se llama al componer; sin notificar: es parte del mismo render).
+    pub fn set_git(&mut self, d: Option<agm_core::gitmarks::Deco>) {
+        self.git = d;
+    }
 }
 
 /// Qué cabe en la cabecera según el ancho del visor (story 57, D2 de QA 55): al ancho mínimo (240 px, S90) «Guardar» y
@@ -736,7 +749,10 @@ impl Render for CodeView {
                                 .child(crate::icons::glyph(kind).to_string()),
                         )
                     })
-                    .child(th::text(div(), t.text.base).flex_shrink(1.).min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_weight(th::weight(t.text.md.weight)).text_color(c(t.fg.primary)).child(name))
+                    .child(th::text(div(), t.text.base).flex_shrink(1.).min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_weight(th::weight(t.text.md.weight)).text_color(c(self.git.map_or(t.fg.primary, |d| crate::git_deco::color(t, d.mark)))).child(name))
+                    .when_some(self.git.and_then(|d| crate::git_deco::letter(t, d)), |d, (col, g)| {
+                        d.child(div().flex_none().ml(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_color(c(col)).child(g.to_string()))
+                    })
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().ml(px(t.space.s3)).font_family(crate::fonts::terminal_family()).child(self.dir.clone()))
                     .child(
                         div()
