@@ -13,6 +13,7 @@ test-hooks = []
 agm-proto.workspace = true
 agm-tree.workspace = true
 agm-git.workspace = true
+agm-fsops.workspace = true
 agm-theme.workspace = true
 alacritty_terminal.workspace = true
 serde = { version = "1", features = ["derive"] }
