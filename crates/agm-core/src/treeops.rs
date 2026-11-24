@@ -206,6 +206,11 @@ pub trait FileClipboard: Send + Sync {
     fn has_image(&self) -> bool {
         false
     }
+    /// Story 60 (FR-41 b): ¿hay TEXTO pegable (`CF_UNICODETEXT`)? Barato: evita leer una imagen entera por el camino de texto.
+    /// Sin portapapeles del sistema (pruebas) se supone que sí y se consulta el texto de GPUI.
+    fn has_text(&self) -> bool {
+        true
+    }
     /// Story 59: copia el bloque crudo de la imagen (la conversión a PNG corre en un hilo de fondo). `Ok(None)` = no hay
     /// imagen; `Err` = hay pero no se puede leer (demasiado grande, portapapeles ocupado).
     fn image(&self) -> Result<Option<crate::clipimg::RawImage>, String> {

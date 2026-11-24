@@ -471,6 +471,10 @@ impl CodeView {
                     }
                 }
             }
+            // Story 60 (FR-41 c): con una imagen (y sin texto) el editor no pega nada y lo avisa.
+            ("v", true) if !agm_core::treeops::clipboard().has_text() && agm_core::treeops::clipboard().has_image() => {
+                self.set_notice("El editor no puede pegar imágenes: pégala en el árbol de archivos o en una terminal".into(), false, cx);
+            }
             ("v", true) => {
                 if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     changed = st.insert(&t).is_ok();

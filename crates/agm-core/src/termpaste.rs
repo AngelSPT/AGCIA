@@ -1,0 +1,138 @@
+//! Pegar en una terminal (story 60, FR-41 b/c, S88): lógica PURA (sin E/S ni UI) de qué se pega y con qué bytes.
+//!
+//! - Prioridad por contexto (S88): archivos (`CF_HDROP`) > texto > imagen. `Ctrl+V` envía `0x16` (readline/vim) SOLO si el
+//!   portapapeles no tiene nada de eso.
+//! - Texto: bracketed paste si la aplicación lo activó (DEC 2004); si no, texto plano con `\r`. Nunca se añade Intro.
+//! - Rutas (archivos o el PNG de una captura): cada una entre comillas simples POSIX (`pathfmt::quote_posix`) y unidas por un
+//!   espacio, sin Intro. Una ruta con caracteres de control (salto de línea, ESC…) se OMITE (y se cuenta): en un terminal sin
+//!   bracketed paste un `\n` dentro de las comillas ejecutaría la línea a medias.
+use crate::model::to_wsl;
+use crate::pathfmt::quote_posix;
+use crate::tree::Root;
+use crate::treeops::ClipItem;
+
+/// Qué contenido del portapapeles se pega.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Files,
+    Text,
+    Image,
+    Nothing,
+}
+
+/// Prioridad S88 para una terminal: `CF_HDROP` primero, luego texto, luego imagen.
+pub fn pick(files: bool, text: bool, image: bool) -> Source {
+    if files {
+        Source::Files
+    } else if text {
+        Source::Text
+    } else if image {
+        Source::Image
+    } else {
+        Source::Nothing
+    }
+}
+
+/// Bytes a escribir en la PTY para pegar `text`: `\r\n`/`\n` -> `\r`; con bracketed paste va entre `ESC[200~` y `ESC[201~`
+/// y se quitan los `ESC` (un `ESC[201~` embebido no puede cerrar el pegado antes de tiempo ni colar órdenes).
+pub fn text_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let t = text.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed {
+        let mut v = b"\x1b[200~".to_vec();
+        v.extend_from_slice(t.replace('\x1b', "").as_bytes());
+        v.extend_from_slice(b"\x1b[201~");
+        v
+    } else {
+        t.into_bytes()
+    }
+}
+
+/// Texto a insertar para `paths` (rutas POSIX ya traducidas): cada una entrecomillada, separadas por un espacio. Devuelve también
+/// cuántas se omitieron por llevar caracteres de control.
+pub fn paths_text(paths: &[String]) -> (String, usize) {
+    let ok: Vec<String> = paths.iter().filter(|p| !p.is_empty() && !p.chars().any(char::is_control)).map(|p| quote_posix(p)).collect();
+    (ok.join(" "), paths.len() - ok.len())
+}
+
+/// Rutas POSIX (dentro de la distro) de los elementos del portapapeles de archivos: `C:\x` -> `/mnt/c/x`, los de WSL ya son POSIX.
+/// Devuelve también cuántos no se pudieron traducir.
+pub fn posix_paths(items: &[ClipItem]) -> (Vec<String>, usize) {
+    let mut out = Vec::new();
+    let mut bad = 0;
+    for it in items {
+        let p = match &it.root {
+            Root::Local { .. } => to_wsl(&it.full),
+            Root::Wsl { .. } => Some(it.full.clone()),
+        };
+        match p {
+            Some(p) => out.push(p),
+            None => bad += 1,
+        }
+    }
+    (out, bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(root: Root, full: &str) -> ClipItem {
+        ClipItem { root, full: full.into() }
+    }
+
+    #[test]
+    fn prioridad_archivos_texto_imagen() {
+        assert_eq!(pick(true, true, true), Source::Files);
+        assert_eq!(pick(false, true, true), Source::Text);
+        assert_eq!(pick(false, false, true), Source::Image);
+        assert_eq!(pick(false, false, false), Source::Nothing);
+    }
+
+    #[test]
+    fn texto_plano_y_entre_corchetes_sin_intro_anadido() {
+        assert_eq!(text_bytes("a\r\nb\nc", false), b"a\rb\rc");
+        assert_eq!(text_bytes("hola", false), b"hola", "sin salto final no se añade Intro");
+        assert_eq!(text_bytes("hola", true), b"\x1b[200~hola\x1b[201~");
+        // un cierre embebido no puede terminar el pegado antes: se quita el ESC
+        let v = text_bytes("x\x1b[201~rm -rf ~\n", true);
+        assert_eq!(v, b"\x1b[200~x[201~rm -rf ~\r\x1b[201~");
+        assert_eq!(v.windows(6).filter(|w| *w == b"\x1b[201~").count(), 1);
+    }
+
+    #[test]
+    fn cien_kb_con_tildes_llegan_integros() {
+        let line = "áéíóú ñ ü — línea de prueba 0123456789\n";
+        let text = line.repeat(100 * 1024 / line.len() + 1);
+        assert!(text.len() >= 100 * 1024);
+        let v = text_bytes(&text, true);
+        let body = &v[6..v.len() - 6];
+        assert_eq!(String::from_utf8(body.to_vec()).unwrap(), text.replace('\n', "\r"));
+    }
+
+    #[test]
+    fn rutas_hostiles_no_inyectan() {
+        let (s, skipped) = paths_text(&["/mnt/c/a b/ñandú $(rm -rf ~) `x`; 'q'.png".into(), "/tmp/ok.png".into()]);
+        assert_eq!(skipped, 0);
+        assert_eq!(s, "'/mnt/c/a b/ñandú $(rm -rf ~) `x`; '\\''q'\\''.png' '/tmp/ok.png'");
+        assert!(!s.contains('\n') && !s.contains('\r'));
+    }
+
+    #[test]
+    fn rutas_con_saltos_de_linea_o_escape_se_omiten() {
+        let (s, skipped) = paths_text(&["/tmp/a\nrm -rf ~".into(), "/tmp/b\x1b[201~".into(), "/tmp/c\r".into(), "/tmp/ok".into(), String::new()]);
+        assert_eq!(skipped, 4);
+        assert_eq!(s, "'/tmp/ok'");
+        assert_eq!(paths_text(&[]), (String::new(), 0));
+    }
+
+    #[test]
+    fn rutas_de_windows_y_de_wsl_a_posix() {
+        let (v, bad) = posix_paths(&[
+            item(Root::Local { path: r"C:\Users\a".into() }, r"C:\Users\a\Mis fotos\ñ.png"),
+            item(Root::Wsl { distro: "Ubuntu".into(), path: "/home/u".into() }, "/home/u/x y.txt"),
+            item(Root::Local { path: "x".into() }, "relativa"),
+        ]);
+        assert_eq!(v, vec!["/mnt/c/Users/a/Mis fotos/ñ.png".to_string(), "/home/u/x y.txt".to_string()]);
+        assert_eq!(bad, 1);
+    }
+}
