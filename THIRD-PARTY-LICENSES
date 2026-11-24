@@ -1,6 +1,6 @@
 AGCIA - AVISOS DE TERCEROS (resaltado de sintaxis, story 54 / FR-42 / S103)
 ====================================================================================================
-Las fuentes embebidas tienen su propio fichero: crates/agm-app/assets/fonts/THIRD-PARTY-LICENSES.txt.
+Los avisos de las fuentes embebidas estan en crates/agm-app/assets/fonts/THIRD-PARTY-LICENSES.txt; `agcia --licenses` imprime ambos.
 Las licencias de los crates de Rust las comprueba `cargo deny check` (deny.toml: solo permisivas).
 
 Resaltado de sintaxis
@@ -19,5 +19,5 @@ el crate (`two_face::acknowledgement::listing()`). Ninguna es GPL/LGPL/AGPL: el 
 licencia no revisado (plan B: vendorizar la gramatica MIT en assets/syntaxes/ con SyntaxSetBuilder).
 Las gramaticas de PowerShell (ps1/psm1/psd1) y de TOML, TypeScript, Dockerfile, INI y SCSS proceden de ese volcado.
 
-Los avisos MIT/BSD/Apache de las gramaticas deben acompanar al binario en el empaquetado/instalador: copiar este
-fichero junto al ejecutable (igual que el de las fuentes).
+Este fichero se compila dentro del binario y `agcia --licenses` lo imprime junto con los avisos de las fuentes (QA 54):
+no hace falta copiarlo aparte; basta distribuir el ejecutable (o el texto de `agcia --licenses`) con el instalador.

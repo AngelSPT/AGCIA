@@ -60,7 +60,8 @@ const TERMINAL_NERD_FONT: bool = true;
 const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--licenses] [--register-notifications] [--uninstall-notifications] [--help]\n";
 
 /// Avisos y licencias de las fuentes embebidas (OFL 1.1, MIT, Apache 2.0, CC BY 4.0); `agcia --licenses` los imprime.
-const THIRD_PARTY_LICENSES: &str = include_str!("../assets/fonts/THIRD-PARTY-LICENSES.txt");
+/// Incluye también los avisos del resaltado de sintaxis (story 54: two-face/bat/syntect y gramáticas), del `THIRD-PARTY-LICENSES` de la raíz.
+const THIRD_PARTY_LICENSES: &str = concat!(include_str!("../assets/fonts/THIRD-PARTY-LICENSES.txt"), "\n\n", include_str!("../../../THIRD-PARTY-LICENSES"));
 
 /// Escribe `--help`/`--version` en la consola del padre: el exe es de subsistema Windows (sin consola propia).
 fn print_info(text: &str) {
@@ -548,7 +549,7 @@ mod tests {
 
     #[test]
     fn licencias_de_terceros_van_en_el_binario() {
-        for needle in ["SIL OPEN FONT LICENSE Version 1.1", "Apache License", "Version 2.0, January 2004", "https://creativecommons.org/licenses/by/4.0/", "MIT License", "Codicons", "Font Awesome", "Space Grotesk", "JetBrainsMonoNL"] {
+        for needle in ["SIL OPEN FONT LICENSE Version 1.1", "Apache License", "Version 2.0, January 2004", "https://creativecommons.org/licenses/by/4.0/", "MIT License", "Codicons", "Font Awesome", "Space Grotesk", "JetBrainsMonoNL", "two-face", "syntect", "bat-developers"] {
             assert!(THIRD_PARTY_LICENSES.contains(needle), "falta {needle}");
         }
     }
