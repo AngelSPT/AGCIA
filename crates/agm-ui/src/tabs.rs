@@ -167,6 +167,8 @@ struct CloseConfirm {
     /// No se pudo comprobar qué corre: se pregunta por precaución.
     unknown: bool,
     dont_ask: bool,
+    /// Variante «terminal» (story 42): cierra solo este panel (id y etiqueta visible) en vez de toda la pestaña.
+    pane: Option<(agm_core::layout::PaneId, String)>,
     /// Control con el foco: 0 Cancelar (inicial), 1 casilla, 2 confirmar.
     focus: usize,
     _guard: ModalGuard,
@@ -979,7 +981,7 @@ impl WorkspaceView {
         }
         (self.cfg.log)(format!("cerrar pestaña {key}: confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
         let project = self.ws.tabs[i].project.clone();
-        self.confirm = Some(CloseConfirm { session: key, project, sessions: n, procs, claude: has_claude, unknown, dont_ask: false, focus: 0, _guard: self.gate.block() });
+        self.confirm = Some(CloseConfirm { session: key, project, sessions: n, procs, claude: has_claude, unknown, dont_ask: false, pane: None, focus: 0, _guard: self.gate.block() });
         cx.notify();
     }
 
@@ -991,7 +993,11 @@ impl WorkspaceView {
             self.save_now();
         }
         if let Some(i) = self.ws.tabs.iter().position(|t| t.session == c.session) {
-            self.close_at(i, cx);
+            match c.pane {
+                // el último terminal de la pestaña (los demás se cerraron mientras tanto) = cerrar la pestaña
+                Some((id, _)) if self.views.get(i).is_some_and(|tp| tp.layout.len() > 1) => self.close_pane_at(i, id, cx),
+                _ => self.close_at(i, cx),
+            }
         }
         self.focus_pending = true;
         cx.notify();
@@ -999,7 +1005,7 @@ impl WorkspaceView {
 
     fn cancel_close(&mut self, cx: &mut Context<Self>) {
         if self.confirm.take().is_some() {
-            (self.cfg.log)("cerrar pestaña: cancelado".to_string());
+            (self.cfg.log)("cerrar: cancelado".to_string());
             self.focus_pending = true;
             cx.notify();
         }
@@ -1163,12 +1169,18 @@ impl WorkspaceView {
         (w.max(1.), (h - t.heights.tab_bar - t.heights.status_bar - t.heights.pane_header).max(1.))
     }
 
+    fn can_add(layout: &agm_core::layout::Layout, axis: Option<Axis>) -> bool {
+        if axis.is_some() { layout.can_split() } else { layout.len() < agm_core::layout::MAX_PANES }
+    }
+
     /// `axis`: `Some` divide el panel con foco; `None` reparte equilibrado (`add_balanced`).
     fn add_pane(&mut self, axis: Option<Axis>, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
         let (aw, ah) = self.pane_area(window, cx);
-        if !self.views[a].layout.can_split() {
+        // «+» (`axis == None`) elige él mismo la hoja (`add_balanced`, QA 41 D2): solo cuenta el tope de paneles; con un eje
+        // explícito se divide la hoja enfocada y también cuenta su profundidad.
+        if !Self::can_add(&self.views[a].layout, axis) {
             self.notice = Some(format!("límite de paneles: máximo {} por pestaña y {} niveles de división", agm_core::layout::MAX_PANES, agm_core::layout::MAX_DEPTH));
             cx.notify();
             return;
@@ -1181,7 +1193,7 @@ impl WorkspaceView {
                 if this.ws.tabs.get(a).map(|t| &t.session) != Some(&tab.session) {
                     return;
                 }
-                if !this.views[a].layout.can_split() {
+                if !Self::can_add(&this.views[a].layout, axis) {
                     return;
                 }
                 let used = this.used_sessions();
@@ -1226,7 +1238,63 @@ impl WorkspaceView {
     /// foco pasa al vecino. El único panel de una pestaña no se cierra aquí (para eso está `Ctrl+Shift+W`).
     /// El `kill-session` (`wsl.exe`) corre en segundo plano.
     fn close_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
+        self.close_pane_at(self.ws.active, id, cx)
+    }
+
+    /// `×` de una fila de la lista (story 42, S42, S63): con el último terminal equivale a cerrar la pestaña; un panel
+    /// muerto o con «No volver a preguntar» se cierra directo; si no, `fg(&[sesión])` en segundo plano (el hilo de UI no
+    /// espera a `wsl.exe`) y, con un proceso distinto del shell en primer plano (o sin poder saberlo), diálogo S42.
+    pub(crate) fn request_close_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
         let a = self.ws.active;
+        let Some(tab) = self.ws.tabs.get(a) else { return };
+        let Some(tp) = self.views.get(a) else { return };
+        if self.confirm.is_some() || self.checking {
+            return;
+        }
+        if tp.layout.len() <= 1 {
+            return self.request_close(a, cx);
+        }
+        let Some(p) = tp.panes.get(&id) else { return };
+        if self.ws.skip_close_confirm || p.view.read(cx).dead_in_tmux() {
+            (self.cfg.log)(format!("cerrar terminal {id}: {}; sin confirmación", if self.ws.skip_close_confirm { "sin preguntar" } else { "panel muerto" }));
+            return self.close_pane_at(a, id, cx);
+        }
+        let (key, session, kind) = (tab.session.clone(), p.session.clone(), p.kind);
+        let fg = self.cfg.fg.clone();
+        let list = vec![session.clone()];
+        self.checking = true;
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { fg(&list) }).await;
+            let _ = this.update(cx, |this, cx| this.finish_close_pane_check(key, id, session, kind, res, cx));
+        })
+        .detach();
+    }
+
+    fn finish_close_pane_check(&mut self, key: String, id: agm_core::layout::PaneId, session: String, kind: PaneKind, res: Result<Vec<PaneProc>, String>, cx: &mut Context<Self>) {
+        self.checking = false;
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else { return };
+        // el panel pudo cerrarse (o reiniciarse con otra sesión) mientras se consultaba tmux
+        if self.views.get(i).and_then(|tp| tp.panes.get(&id)).map(|p| &p.session) != Some(&session) {
+            return;
+        }
+        let (procs, unknown) = match &res {
+            Ok(v) => (v.iter().filter(|p| !sessions::is_shell(&p.command)).map(|p| if kind == PaneKind::Claude { "claude".to_string() } else { p.command.clone() }).collect::<Vec<_>>(), false),
+            Err(_) => (Vec::new(), true),
+        };
+        if procs.is_empty() && !unknown {
+            (self.cfg.log)(format!("cerrar terminal {id} ({session}): en el shell; sin confirmación"));
+            if self.views[i].layout.len() > 1 { self.close_pane_at(i, id, cx) } else { self.close_at(i, cx) }
+            return;
+        }
+        (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
+        let project = self.ws.tabs[i].project.clone();
+        let has_claude = kind == PaneKind::Claude && !procs.is_empty();
+        let label = crate::term_list::label(kind, &session);
+        self.confirm = Some(CloseConfirm { session: key, project, sessions: 1, procs, claude: has_claude, unknown, dont_ask: false, pane: Some((id, label)), focus: 0, _guard: self.gate.block() });
+        cx.notify();
+    }
+
+    fn close_pane_at(&mut self, a: usize, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
         let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
         let tp = &mut self.views[a];
         let Some(focus) = tp.layout.close(id) else {
@@ -1379,6 +1447,13 @@ impl WorkspaceView {
                 }
             }
             "claude" => self.open_claude_here(window, cx),
+            // `closereq[:id]` = «×» de la fila (con la confirmación S42); `closepane` cierra directo (sin confirmar).
+            "closepanereq" => {
+                let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
+                if let Some(id) = id {
+                    self.request_close_pane(id, cx)
+                }
+            }
             "closepane" => {
                 let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
                 if let Some(id) = id {
@@ -1598,8 +1673,10 @@ impl WorkspaceView {
                 true
             }
             ("x", true) if n > 0 => {
-                if let Some(id) = self.views.get(a).map(|tp| tp.layout.focus()) {
-                    self.close_pane(id, cx);
+                if let Some(tp) = self.views.get(a) {
+                    let id = tp.layout.focus();
+                    // varios terminales: con la confirmación S42 (como «×»); el único se queda con su aviso
+                    if tp.layout.len() > 1 { self.request_close_pane(id, cx) } else { self.close_pane(id, cx) }
                 }
                 true
             }
@@ -2128,7 +2205,10 @@ impl WorkspaceView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
-            .child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(format!("¿Cerrar «{}»?", d.project)))
+            .child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(match &d.pane {
+                Some((_, label)) => format!("¿Cerrar el terminal «{label}»?"),
+                None => format!("¿Cerrar «{}»?", d.project),
+            }))
             .child(th::text(div(), t.text.base).text_color(c(t.fg.secondary)).child(StyledText::new(body).with_highlights(hl)))
             .child(check)
             .child(
@@ -2181,8 +2261,23 @@ impl TabExt for Tab {
 
 #[cfg(test)]
 mod tests {
-    use super::title;
+    use super::{title, WorkspaceView};
+    use agm_core::layout::{Axis, Layout, MAX_DEPTH};
     use agm_core::model::Tab;
+
+    /// QA 41 D2: con el foco en una hoja a `MAX_DEPTH`, «+» (sin eje) sigue permitido si hay otra hoja divisible; la
+    /// división explícita de la hoja enfocada no.
+    #[test]
+    fn mas_no_se_rechaza_por_la_profundidad_de_la_hoja_enfocada() {
+        let mut l = Layout::new();
+        while l.can_split() {
+            l.split(Axis::Horizontal);
+        }
+        assert!(!WorkspaceView::can_add(&l, Some(Axis::Horizontal)));
+        assert!(WorkspaceView::can_add(&l, None));
+        let (rects, _) = l.rects(4000., 3000.);
+        assert!(l.add_balanced(&rects).is_some(), "otra hoja menos profunda admite la división (MAX_DEPTH={MAX_DEPTH})");
+    }
 
     /// QA 09 obs. 2 (story 19): el título no se deriva del sufijo de `session`: al cerrar el panel 0 la sesión de la
     /// pestaña pasa a ser otra (`p3-0` -> `p3-2`) y el título no cambia (`p3`, nunca `p3 #2`).

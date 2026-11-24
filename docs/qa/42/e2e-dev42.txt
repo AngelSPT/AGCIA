@@ -1,0 +1,90 @@
+== A) 3 terminales; el -1 con sleep en primer plano ==
+dev42proj-0 pid=1242484 cmd=bash
+dev42proj-1 pid=1242957 cmd=sleep
+dev42proj-2 pid=1243262 cmd=bash
+== B) ®ž¯ al ocupado: dialogo S42; Cancelar lo deja vivo ==
+C:\Users\angel\dev\dev42\caps\01-dialogo-terminal.png 1216x808
+[1795504985751] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504989496] cerrar terminal 1 (dev42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795504992759] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504996264] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504999771] cerrar: cancelado
+[1795505003276] script: etiquetas bash 1 | bash 2 | bash 3*
+tras cancelar:
+dev42proj-0 pid=1242484 cmd=bash
+dev42proj-1 pid=1242957 cmd=sleep
+dev42proj-2 pid=1243262 cmd=bash
+== C) ®ž¯ + confirmar (Tab,Tab,Enter) mata SOLO su sesion ==
+[1795504985751] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504989496] cerrar terminal 1 (dev42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795504992759] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504996264] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504999771] cerrar: cancelado
+[1795505003276] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795505011415] cerrar terminal 1 (dev42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795505014732] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795505025245] panel 1 cerrado: sesion=dev42proj-1 foco=2 paneles=2
+[1795505028756] script: etiquetas bash 1 | bash 3*
+tras confirmar:
+dev42proj-0 pid=1242484 cmd=bash
+dev42proj-2 pid=1243262 cmd=bash
+C:\Users\angel\dev\dev42\caps\02-tras-cerrar.png 1216x808
+== D) ®ž¯ a un shell ocioso: sin dialogo ==
+[1795504985751] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504989496] cerrar terminal 1 (dev42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795504992759] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504996264] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504999771] cerrar: cancelado
+[1795505003276] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795505011415] cerrar terminal 1 (dev42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795505014732] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795505025245] panel 1 cerrado: sesion=dev42proj-1 foco=2 paneles=2
+[1795505028756] script: etiquetas bash 1 | bash 3*
+[1795505043872] script: etiquetas bash 1 | bash 3*
+[1795505047676] cerrar terminal 2 (dev42proj-2): en el shell; sin confirmaciÇün
+[1795505047686] panel 2 cerrado: sesion=dev42proj-2 foco=0 paneles=1
+[1795505050896] script: etiquetas bash 1*
+tras cerrar el ocioso:
+dev42proj-0 pid=1242484 cmd=bash
+== E) ®ž¯ del ultimo (1 panel) = cerrar pestana ==
+[1795504985751] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504989496] cerrar terminal 1 (dev42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795504992759] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504996264] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795504999771] cerrar: cancelado
+[1795505003276] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795505011415] cerrar terminal 1 (dev42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795505014732] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795505028756] script: etiquetas bash 1 | bash 3*
+[1795505043872] script: etiquetas bash 1 | bash 3*
+[1795505047676] cerrar terminal 2 (dev42proj-2): en el shell; sin confirmaciÇün
+[1795505050896] script: etiquetas bash 1*
+[1795505065462] script: etiquetas bash 1*
+[1795505069156] cerrar pestaÇña dev42proj-0: todos los paneles en el shell; sin confirmaciÇün
+tras cerrar el ultimo:
+no current target
+== F) carrera: cerrar y ®+¯ enseguida (300 ms) ==
+antes:
+dev42proj-0 pid=1245424 cmd=bash
+dev42proj-1 pid=1245824 cmd=bash
+dev42proj-2 pid=1246205 cmd=bash
+dev42proj-3 pid=1246579 cmd=bash
+despues:
+dev42proj-0 pid=1245424 cmd=bash
+dev42proj-1 pid=1247139 cmd=bash
+dev42proj-2 pid=1247509 cmd=bash
+dev42proj-3 pid=1246579 cmd=bash
+[1795505025245] panel 1 cerrado: sesion=dev42proj-1 foco=2 paneles=2
+[1795505047686] panel 2 cerrado: sesion=dev42proj-2 foco=0 paneles=1
+[1795505085818] panel 1 abierto: sesion=dev42proj-1 tipo=Bash paneles=2
+[1795505088326] panel 2 abierto: sesion=dev42proj-2 tipo=Bash paneles=3
+[1795505090814] panel 3 abierto: sesion=dev42proj-3 tipo=Bash paneles=4
+[1795505104899] panel 1 cerrado: sesion=dev42proj-1 foco=3 paneles=3
+[1795505105426] panel 4 abierto: sesion=dev42proj-1 tipo=Bash paneles=4
+[1795505105522] panel 2 cerrado: sesion=dev42proj-2 foco=4 paneles=3
+[1795505106044] panel 5 abierto: sesion=dev42proj-2 tipo=Bash paneles=4
+nombres duplicados vivos: 0
+== G) reabrir restaura (mismos PID) ==
+mismos PID: True
+== limpieza ==
+fin

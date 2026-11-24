@@ -9,12 +9,12 @@ use agm_core::panel::SessionState;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
-/// Etiqueta de una fila: tipo + sufijo `n` de la sesión `<slug>-<n>` (`bash 1`, `claude 2`); coincide con `tmux ls`.
-/// Sin sufijo reconocible se muestra el nombre de la sesión tal cual.
+/// Etiqueta de una fila: tipo + (sufijo `n` de la sesión `<slug>-<n>` + 1) (`bash 1`, `claude 2`; numeración desde 1 como
+/// una lista de VS Code, QA 41 D1; el nombre de la sesión tmux no cambia). Sin sufijo reconocible se muestra el nombre tal cual.
 pub fn label(kind: PaneKind, session: &str) -> String {
     let name = if kind == PaneKind::Bash { "bash" } else { "claude" };
     match agm_core::model::parse_session(session) {
-        Some((_, n)) => format!("{name} {n}"),
+        Some((_, n)) => format!("{name} {}", n + 1),
         None => format!("{name} {session}"),
     }
 }
@@ -96,6 +96,25 @@ pub fn column(tp: &TabPanes, agg: Option<SessionState>, cx: &mut Context<Workspa
             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.focus_pane(id, cx)))
             .child(div().flex_none().text_color(th::color(gcolor)).child(glyph))
             .child(div().flex_1().min_w_0().overflow_hidden().child(r.label))
+            .child(
+                // «×» por terminal (story 42): `muted` -> `primary` al pasar por encima; no activa la fila (stop_propagation).
+                div()
+                    .id(("term-cerrar", id as usize))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(t.heights.icon_button))
+                    .rounded(px(t.radii.sm))
+                    .text_color(th::color(t.fg.muted))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(th::color(t.bg.overlay)).text_color(th::color(t.fg.primary)))
+                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                        cx.stop_propagation();
+                        this.request_close_pane(id, cx)
+                    }))
+                    .child("×"),
+            )
     });
     let list: Vec<_> = list.collect();
     div()
@@ -129,8 +148,9 @@ mod tests {
 
     #[test]
     fn etiqueta_tipo_mas_sufijo_de_la_sesion() {
-        assert_eq!(label(PaneKind::Bash, "proyecto-1"), "bash 1");
-        assert_eq!(label(PaneKind::Claude, "mi-proyecto-12"), "claude 12");
+        assert_eq!(label(PaneKind::Bash, "proyecto-0"), "bash 1");
+        assert_eq!(label(PaneKind::Bash, "proyecto-1"), "bash 2");
+        assert_eq!(label(PaneKind::Claude, "mi-proyecto-12"), "claude 13");
         assert_eq!(label(PaneKind::Bash, "rara"), "bash rara");
     }
 }
