@@ -1,0 +1,16 @@
+PASS  A: la app seguÇða viva
+PASS  A: folders.json existe
+recientes: /tmp/dev43e/w | c:\users\angel\dev\dev43-e2e\a | C:\Users\angel\dev\dev43-e2e\B
+PASS  A: 3 recientes (la inexistente no entra)
+PASS  A: orden wsl, A, B
+PASS  A: A no duplicada como pestaÇña (open_or_focus)
+PASS  A: sin .tmp residual
+PASS  B: reinicio sin script, app viva
+PASS  B: folders.json persiste intacto al reiniciar (restaurar no cuenta)
+PASS  C: arranca con folders.json corrupto
+PASS  C: copia .bad
+PASS  C: nuevo folders.json vÇ­lido con 1 reciente
+PASS  D: arranca con folders.json de versiÇün mayor
+PASS  D: el fichero de versiÇün mayor queda byte a byte igual
+PASS  D: sin .bad
+TODO OK
