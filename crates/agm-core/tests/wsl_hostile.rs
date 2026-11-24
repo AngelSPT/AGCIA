@@ -719,3 +719,40 @@ fn peticion_de_permiso_hostil_llega_literal_y_la_decision_no_ejecuta_nada() {
     drop(w);
     let _ = child.wait();
 }
+
+/// Story 43: la comprobación de existencia por lote (`folders::wsl_batch`: UN `wsl.exe --exec sh -c` con las rutas como argv)
+/// con rutas hostiles (espacios, comillas, `$()`, backticks, ñ, `;`, `\`, `-`, glob, UNC `\\wsl$\…` ya convertido por `key`)
+/// contra `wsl.exe` real: acierta existe/no existe y no ejecuta nada (ningún fichero centinela).
+#[test]
+fn lote_de_existencia_con_rutas_hostiles_no_ejecuta_nada() {
+    use agm_core::folders::{key, wsl_batch, ExistCache};
+    let pid = std::process::id();
+    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-exist"), sock: String::new() };
+    let sent = format!("{}/sentinelas", base.dir);
+    assert!(run(&["mkdir", "-p", &sent]).0);
+    let mut nombres = names(&sent);
+    nombres.extend(["ñandú x 日本".into(), "$(touch pwn)".into(), "`touch pwn`".into(), "-n".into(), "glob*".into(), "a b  c".into()]);
+    let mut keys = vec![];
+    for n in &nombres {
+        let d = format!("{}/{n}", base.dir);
+        assert!(run(&["mkdir", "-p", "--", &d]).0, "mkdir {d:?}");
+        keys.push(d);
+    }
+    keys.push(format!("{}/no existe; touch {sent}/pwn1", base.dir));
+    keys.push(format!("{}/$(touch {sent}/pwn2)", base.dir));
+    let got = wsl_batch(DISTRO, &keys).expect("el lote debe responder");
+    assert_eq!(got.len(), keys.len());
+    for (i, k) in keys.iter().enumerate() {
+        let want = i < nombres.len();
+        assert_eq!(got[i], want, "{k:?}");
+    }
+    let (_, ls) = run(&["ls", "-A", &sent]);
+    assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
+    // por la caché real (UNC \\wsl$ + unidad de Windows + inválida), un único camino
+    let unc = format!(r"\\wsl$\{DISTRO}{}", keys[0].replace('/', "\\"));
+    assert_eq!(key(&unc).as_deref(), Some(keys[0].as_str()));
+    let mut c = ExistCache::default();
+    let r = c.check_real(DISTRO, &[unc, keys.last().unwrap().clone(), r"C:\Windows".into(), "relativa".into()]);
+    assert_eq!(r, [true, false, true, false]);
+    drop(base);
+}

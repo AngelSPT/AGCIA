@@ -217,25 +217,35 @@ pub fn migrate(mut s: State) -> State {
 
 /// Primer nombre libre para apartar un `state.json` ilegible: `.bad`, `.bad.1`, `.bad.2`… (no se pisa el anterior).
 fn free_bad_path(dir: &Path) -> PathBuf {
-    let first = dir.join("state.json.bad");
+    free_bad_path_for(dir, "state.json")
+}
+
+/// Como [`free_bad_path`] para cualquier fichero de estado (`folders.json`…).
+pub fn free_bad_path_for(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(format!("{name}.bad"));
     if !first.exists() {
         return first;
     }
-    (1..).map(|i| dir.join(format!("state.json.bad.{i}"))).find(|p| !p.exists()).unwrap()
+    (1..).map(|i| dir.join(format!("{name}.bad.{i}"))).find(|p| !p.exists()).unwrap()
 }
 
-/// Guarda de forma atómica: escribe `state.json.tmp`, sincroniza a disco y renombra sobre `state.json`.
-/// Un corte antes del rename deja el `state.json` previo intacto.
-pub fn save(dir: &Path, st: &State) -> std::io::Result<()> {
+/// Escritura atómica compartida (`state.json`, `folders.json`): escribe `<nombre>.tmp`, sincroniza a disco y
+/// renombra sobre `<nombre>`. Un corte antes del rename deja el fichero previo intacto (nunca truncado).
+pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let json = serde_json::to_vec_pretty(st).map_err(std::io::Error::other)?;
-    let tmp = dir.join("state.json.tmp");
+    let tmp = dir.join(format!("{name}.tmp"));
     {
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&json)?;
+        f.write_all(bytes)?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, state_path(dir))
+    std::fs::rename(&tmp, dir.join(name))
+}
+
+/// Guarda `state.json` de forma atómica ([`write_atomic`]).
+pub fn save(dir: &Path, st: &State) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(st).map_err(std::io::Error::other)?;
+    write_atomic(dir, "state.json", &json)
 }
 
 /// Carga `config.toml`; ausente o inválido = valores por defecto (no es fatal).
@@ -252,6 +262,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn write_atomic_reemplaza_sin_dejar_temporal_y_conserva_ante_fallo() {
+        let d = tmpdir("wa");
+        write_atomic(&d, "x.json", b"uno").unwrap();
+        write_atomic(&d, "x.json", b"dos").unwrap();
+        assert_eq!(std::fs::read(d.join("x.json")).unwrap(), b"dos");
+        assert!(!d.join("x.json.tmp").exists());
+        std::fs::create_dir(d.join("x.json.tmp")).unwrap(); // el temporal no se puede crear: corte simulado
+        assert!(write_atomic(&d, "x.json", b"tres").is_err());
+        assert_eq!(std::fs::read(d.join("x.json")).unwrap(), b"dos");
+        std::fs::remove_dir_all(&d).ok();
     }
 
     fn sample() -> State {

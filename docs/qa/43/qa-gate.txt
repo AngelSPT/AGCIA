@@ -1,0 +1,76 @@
+== latency
+carga CPU host antes: 7.0 %
+base r1: n=200 app p50=1.316 p95=6.134 otra-ventana-delante carga=14%
+new r1: n=200 app p50=1.192 p95=5.997 otra-ventana-delante carga=9%
+base r2: n=200 app p50=1.270 p95=7.176 otra-ventana-delante carga=12%
+new r2: n=200 app p50=1.269 p95=7.275 otra-ventana-delante carga=4%
+base r3: n=200 app p50=1.223 p95=5.158 otra-ventana-delante carga=10%
+new r3: n=200 app p50=0.993 p95=5.709 otra-ventana-delante carga=6%
+base r4: n=200 app p50=1.240 p95=6.907 otra-ventana-delante carga=3%
+new r4: n=200 app p50=1.052 p95=5.669 otra-ventana-delante carga=0%
+base r5: n=200 app p50=1.165 p95=6.916 otra-ventana-delante carga=5%
+new r5: n=200 app p50=1.373 p95=5.633 otra-ventana-delante carga=17%
+carga CPU host despues: 12.0 %
+== startup
+Fro: reposo 3 s sin el candidato...
+frio  window=360 ms ready=382 ms
+templado 1: window=346 ms ready=393 ms
+templado 2: window=362 ms ready=363 ms
+templado 3: window=849 ms ready=850 ms
+templado 4: window=818 ms ready=856 ms
+templado 5: window=320 ms ready=341 ms
+templado 6: window=350 ms ready=351 ms
+templado 7: window=341 ms ready=342 ms
+templado 8: window=312 ms ready=342 ms
+templado 9: window=310 ms ready=336 ms
+templado 10: window=317 ms ready=339 ms
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-startup-qa43-new-r4.json  p50=343.5956 p95=835.429205 ms
+Fro: reposo 3 s sin el candidato...
+frio  window=356 ms ready=366 ms
+templado 1: window=289 ms ready=313 ms
+templado 2: window=324 ms ready=348 ms
+templado 3: window=321 ms ready=361 ms
+templado 4: window=307 ms ready=316 ms
+templado 5: window=290 ms ready=321 ms
+templado 6: window=284 ms ready=309 ms
+templado 7: window=286 ms ready=317 ms
+templado 8: window=283 ms ready=309 ms
+templado 9: window=738 ms ready=792 ms
+templado 10: window=350 ms ready=371 ms
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-startup-qa43-base-r5.json  p50=298.6918 p95=563.23883 ms
+Fro: reposo 3 s sin el candidato...
+frio  window=346 ms ready=370 ms
+templado 1: window=355 ms ready=356 ms
+templado 2: window=308 ms ready=330 ms
+templado 3: window=347 ms ready=348 ms
+templado 4: window=295 ms ready=308 ms
+templado 5: window=415 ms ready=439 ms
+templado 6: window=342 ms ready=356 ms
+templado 7: window=347 ms ready=357 ms
+templado 8: window=314 ms ready=335 ms
+templado 9: window=762 ms ready=794 ms
+templado 10: window=814 ms ready=843 ms
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-startup-qa43-new-r5.json  p50=347.30745 p95=790.869585 ms
+carga CPU host despues: 6.3 %
+== idle
+carga CPU host antes: 0.0 %
+Asentando 40 s...
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-idle-qa43-claude6-base-r1.json  p50=0 p95=0.151 % core
+carga CPU host antes: 5.0 %
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/dev43i (No such file or directory)
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-idle-qa43-claude6-new-r1.json  p50=0 p95=0.2472 % core
+carga CPU host antes: 3.0 %
+Asentando 40 s...
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-idle-qa43-claude6-base-r2.json  p50=0 p95=0.15 % core
+carga CPU host antes: 3.0 %
+Asentando 40 s...
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-idle-qa43-claude6-new-r2.json  p50=0 p95=0.29865 % core
+carga CPU host antes: 15.0 %
+Asentando 40 s...
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-idle-qa43-claude6-base-r3.json  p50=0 p95=0.151 % core
+carga CPU host antes: 7.0 %
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/dev43i (No such file or directory)
+-> C:\Users\angel\dev\qa43bin\bench\results\agm-none-idle-qa43-claude6-new-r3.json  p50=0 p95=0.30095 % core
+GATE_DONE
