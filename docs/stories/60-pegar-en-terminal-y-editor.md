@@ -29,3 +29,7 @@
 
 ## 🔗 Relacionado
 [[59-pegar-imagen-nucleo-y-arbol]] · `docs/prd.md` §2c · `docs/architecture.md` §10
+
+## Añadido por el orquestador (QA 56 D2/O1, docs/qa/56.md)
+- D2: `TERM_MIN = 320` incluye la columna de la lista de terminales (176 px), así que el panel puede quedar en ~144 px y ninguna cabecera cabe. Hacer que el mínimo cuente el área de paneles (o plegar la lista bajo cierto ancho). Criterio: con el visor al máximo, la cabecera del panel muestra sus botones.
+- O1: tras Ctrl+Shift+D/E con el foco en visor o árbol, el foco de teclado debe ir al terminal nuevo.
