@@ -1451,9 +1451,17 @@ impl WorkspaceView {
                 })
                 .detach();
             }
-            // Story 45 (solo verificación): `openext:<n>` = clic en la fila externa n-ésima (viva y visible); `dismissext:<n>` = «Descartar».
+            // Story 45 (solo verificación): `openext:<n|texto>` = clic en la fila externa n-ésima (viva y visible) o la primera cuyo cwd contiene el texto; `dismissext:<n|texto>` = «Descartar».
             "openext" | "dismissext" => {
-                let ext = self.snapshot.as_ref().and_then(|s| s.external.iter().filter(|x| x.is_live()).nth(idx(arg)).map(|x| (x.cwd.clone(), x.session_id.clone())));
+                // `<n>` = fila n-ésima; otro texto = primera fila cuyo `cwd` lo contiene.
+                let ext = self.snapshot.as_ref().and_then(|s| {
+                    let mut live = s.external.iter().filter(|x| x.is_live());
+                    match arg.parse::<usize>() {
+                        Ok(n) => live.nth(n),
+                        Err(_) => live.find(|x| x.cwd.contains(arg)),
+                    }
+                    .map(|x| (x.cwd.clone(), x.session_id.clone()))
+                });
                 match (op, ext) {
                     ("openext", Some((cwd, _))) => self.open_external(&cwd, window, cx),
                     ("dismissext", Some((_, sid))) => self.dismiss_external(&sid),
