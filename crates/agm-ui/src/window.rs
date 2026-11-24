@@ -149,6 +149,8 @@ pub fn run(opts: UiOptions) {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(wb),
+                // Tamaño mínimo (story 56, QA 57 D2): por debajo no caben las cabeceras de visor y terminal.
+                window_min_size: Some(size(px(crate::divider::WINDOW_MIN.0), px(crate::divider::WINDOW_MIN.1))),
                 display_id,
                 titlebar: Some(crate::window_frame::titlebar_options(title)),
                 ..Default::default()

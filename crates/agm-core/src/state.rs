@@ -46,7 +46,7 @@ fn lenient_ratio<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error
 /// único panel y un aviso, y el resto del estado se conserva.
 fn lenient_layout<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<LayoutState>, D::Error> {
     let raw: Option<Box<serde_json::value::RawValue>> = Option::deserialize(d)?;
-    Ok(raw.map(|r| serde_json::from_str::<LayoutState>(r.get()).unwrap_or_else(|_| LayoutState { root: NodeState::Leaf { id: 0 }, focus: 0, next: 0, panes: vec![] })))
+    Ok(raw.map(|r| serde_json::from_str::<LayoutState>(r.get()).unwrap_or_else(|_| LayoutState { root: NodeState::Leaf { id: 0 }, focus: 0, next: 0, panes: vec![], maximized: None })))
 }
 
 /// `file` tolerante (story 14): un valor que no sea cadena (a mano, de otra versión) se descarta en vez de invalidar
@@ -68,6 +68,12 @@ fn lenient_px<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::
     Ok(v.as_f64().filter(|x| x.is_finite() && *x > 0. && *x < 100_000.).map(|x| x as f32))
 }
 
+/// `maximized` tolerante (story 56): solo un entero sin signo; cualquier otra cosa se descarta (no invalida el layout).
+fn lenient_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64().and_then(|x| u32::try_from(x).ok()))
+}
+
 /// Layout de una pestaña (v3): árbol, panel con foco, contador de ids y los paneles.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutState {
@@ -75,6 +81,10 @@ pub struct LayoutState {
     pub focus: u32,
     pub next: u32,
     pub panes: Vec<PaneState>,
+    /// Story 56 (FR-36): panel maximizado (zoom de la UI; el árbol no cambia). Aditivo: ausente = ninguno; un id que no
+    /// existe o un valor no numérico se ignoran. Sin subir `SCHEMA_VERSION`.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_id")]
+    pub maximized: Option<u32>,
 }
 
 /// Tamaño y posición de la ventana (v3). Con `maximized`, `x/y/w/h` son los de restauración. Con `phys` son píxeles
@@ -455,6 +465,7 @@ mod tests {
                 PaneState { id: 1, session: "p-1".into(), kind: "bash".into() },
                 PaneState { id: 3, session: "p-2".into(), kind: "claude".into() },
             ],
+            maximized: None,
         }
     }
 

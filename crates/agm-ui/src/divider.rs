@@ -39,11 +39,15 @@ impl Render for DivGhost {
     }
 }
 
-/// Ancho del árbol acotado a `[TREE_MIN, 50 % de la ventana]` (con ventana pequeña gana el mínimo). Un valor no finito
-/// se trata como el ancho por defecto.
+/// Tamaño mínimo de la ventana (px lógicos; story 56, QA 57 D2): con 640 px el árbol (suelo 160) deja ≈ 476 px a visor
+/// y terminal y las cabeceras («Abrir Claude aquí», «+», «×») siguen enteras.
+pub const WINDOW_MIN: (f32, f32) = (640., 400.);
+
+/// Ancho del árbol acotado a `[TREE_MIN, min(50 % de la ventana, ventana − mínimos de visor y terminal − 2 separadores)]`
+/// (con ventana pequeña gana el suelo `TREE_MIN`; QA 57 D2). Un valor no finito se trata como el ancho por defecto.
 pub fn clamp_tree(w: f32, default: f32, window_w: f32) -> f32 {
     let w = if w.is_finite() { w } else { default };
-    let max = (window_w * TREE_MAX_FRAC).max(TREE_MIN);
+    let max = (window_w * TREE_MAX_FRAC).min(window_w - (VIEWER_MIN + TERM_MIN + 2. * SEP)).max(TREE_MIN);
     w.clamp(TREE_MIN, max)
 }
 
@@ -136,8 +140,12 @@ mod tests {
         // no finito -> por defecto (acotado)
         assert_eq!(clamp_tree(f32::NAN, 240., 1200.), 240.);
         assert_eq!(clamp_tree(f32::INFINITY, 240., 1200.), 240.);
-        // al reducir la ventana se vuelve a acotar
-        assert_eq!(clamp_tree(500., 240., 800.), 400.);
+        // al reducir la ventana se vuelve a acotar: 50 % (1000 px -> 500) y, más estrecha, lo que dejan visor y terminal
+        assert_eq!(clamp_tree(500., 240., 1000.), 432.);
+        assert_eq!(clamp_tree(500., 240., 800.), 232.);
+        // QA 57 D2: a 640 px (tamaño mínimo) el árbol queda en el suelo y visor + terminal tienen ≥ 640 - 160 - 4 px
+        assert_eq!(clamp_tree(438., 240., 640.), 160.);
+        assert_eq!(clamp_tree(438., 240., 400.), 160.);
     }
 
     #[test]

@@ -627,6 +627,7 @@ mod tests {
             focus: 1,
             next: 2,
             panes: vec![PaneState { id: 0, session: "p-0".into(), kind: "claude".into() }, PaneState { id: 1, session: "p-1".into(), kind: "bash".into() }],
+            maximized: None,
         });
         w.remember_detached(&t);
         w.remember_detached(&t); // misma carpeta: sustituye
@@ -758,6 +759,7 @@ mod tests {
             focus: 2,
             next: 3,
             panes: vec![PaneState { id: 0, session: a.into(), kind: "claude".into() }, PaneState { id: 2, session: b.into(), kind: "bash".into() }],
+            maximized: None,
         }
     }
 

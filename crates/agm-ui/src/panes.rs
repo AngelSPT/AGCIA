@@ -23,13 +23,16 @@ pub struct Pane {
 pub struct TabPanes {
     pub layout: Layout,
     pub panes: HashMap<PaneId, Pane>,
+    /// Story 56 (FR-36): panel maximizado (zoom propio de la UI; el `Layout` no cambia). Invariante: si es `Some`, es el
+    /// panel con foco y hay ≥ 2 paneles (`sync_zoom`).
+    pub maximized: Option<PaneId>,
 }
 
 impl TabPanes {
     pub fn new(view: Entity<TermView>, session: &str, cmd: &str) -> TabPanes {
         let mut panes = HashMap::new();
         panes.insert(0, Pane { view, started: false, session: session.to_string(), kind: kind_of(cmd) });
-        TabPanes { layout: Layout::new(), panes }
+        TabPanes { layout: Layout::new(), panes, maximized: None }
     }
 
     /// Reconstruye los paneles de una pestaña desde su layout guardado (ya validado por `Workspace::from_state_checked`);
@@ -42,7 +45,13 @@ impl TabPanes {
                 let pane_tab = Tab { session: p.session.clone(), cmd: cmd_for(kind, claude_cmd), layout: None, file: None, ..tab.clone() };
                 panes.insert(p.id, Pane { view: make(&pane_tab), started: false, session: p.session.clone(), kind });
             }
-            return TabPanes { layout, panes };
+            // Zoom persistido (aditivo): un id que no existe se ignora; uno válido pasa a ser también el foco.
+            let mut layout = layout;
+            let maximized = l.maximized.filter(|m| layout.panes().contains(m) && layout.len() > 1);
+            if let Some(m) = maximized {
+                layout.set_focus(m);
+            }
+            return TabPanes { layout, panes, maximized };
         }
         TabPanes::new(make(tab), &tab.session, &tab.cmd)
     }
@@ -55,7 +64,28 @@ impl TabPanes {
             .into_iter()
             .filter_map(|id| self.panes.get(&id).map(|p| PaneState { id, session: p.session.clone(), kind: if p.kind == PaneKind::Bash { "bash" } else { "claude" }.into() }))
             .collect();
-        self.layout.export(panes)
+        LayoutState { maximized: self.zoomed(), ..self.layout.export(panes) }
+    }
+
+    /// Panel maximizado vigente (coherente con el layout: ≥ 2 paneles y es el que tiene el foco).
+    pub fn zoomed(&self) -> Option<PaneId> {
+        self.layout.normalize_zoom(self.maximized)
+    }
+
+    /// Tras cualquier cambio de foco o de paneles (abrir, cerrar, navegar): el maximizado sigue al foco; sin ≥ 2 paneles
+    /// desaparece. Así nunca hay un panel oculto e inalcanzable ni un maximizado que ya no existe (story 56).
+    pub fn sync_zoom(&mut self) {
+        self.maximized = self.layout.normalize_zoom(self.maximized);
+    }
+
+    /// Maximiza el panel con foco, o restaura si ya hay uno. `false` con un solo panel (nada que maximizar).
+    pub fn toggle_zoom(&mut self) -> bool {
+        if self.layout.len() < 2 {
+            self.maximized = None;
+            return false;
+        }
+        self.maximized = if self.maximized.is_some() { None } else { Some(self.layout.focus()) };
+        true
     }
 
     pub fn sessions(&self) -> Vec<String> {
@@ -85,6 +115,34 @@ pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
     }
 }
 
+/// Texto del indicador de la cabecera de un panel maximizado: «maximizado (n de m)» (story 56, FR-36).
+pub fn zoom_label(n: usize, m: usize) -> String {
+    format!("maximizado ({n} de {m})")
+}
+
+/// Controles de la cabecera de un panel con ≥ 2 terminales: con uno maximizado, indicador + anterior/siguiente +
+/// «Restaurar»; si no, «Maximizar». Solo el panel con foco muestra los de navegación.
+fn zoom_controls(tp: &TabPanes, id: PaneId, cx: &mut Context<WorkspaceView>) -> Div {
+    let t = cx.theme();
+    let zoomed = tp.zoomed() == Some(id);
+    let pos = tp.layout.position_of(id);
+    // QA 56 D1: la fila puede encogerse (`min_w_0`) y solo el indicador se recorta con elipsis; los botones son `flex_none`
+    // y quedan siempre enteros, también con el terminal en su ancho mínimo (visor abierto).
+    let row = div().flex().flex_row().flex_shrink(1.).min_w_0().overflow_hidden().items_center().gap(px(t.space.s1));
+    if zoomed {
+        let btn = |scope: &'static str, text: &'static str, cx: &Context<WorkspaceView>| crate::term_list::action_button((scope, id as usize), text, cx);
+        row.when_some(pos, |d, (n, m)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).flex_shrink(1.).min_w_0().truncate().child(zoom_label(n, m))))
+            .child(btn("term-ant", "‹", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(false, cx))))
+            .child(btn("term-sig", "›", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(true, cx))))
+            .child(btn("term-restaurar", "Restaurar", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_maximize(cx))))
+    } else {
+        row.child(crate::term_list::action_button(("term-maximizar", id as usize), "Maximizar", cx).on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+            this.focus_pane(id, cx);
+            this.toggle_maximize(cx)
+        })))
+    }
+}
+
 /// Carga que viaja con el arrastre de un separador (su ruta en el árbol).
 #[derive(Clone)]
 pub struct SepDrag(pub Vec<bool>);
@@ -104,7 +162,12 @@ fn path_id(prefix: &str, path: &[bool]) -> SharedString {
 /// `agg`: estado agregado de la pestaña para el glifo de las filas `claude` de la lista (story 41).
 pub fn render_panes(tp: &TabPanes, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, agg: Option<SessionState>, cx: &mut Context<WorkspaceView>) -> AnyElement {
     let multi = tp.layout.len() > 1;
-    let tree = node(tp, tp.layout.root(), &mut vec![], multi, dragging, pstate, cx);
+    // Maximizado (story 56): solo se pinta esa hoja, a toda el área; el árbol del layout no se toca y los demás paneles
+    // (sus sesiones) siguen vivos fuera de pantalla.
+    let tree = match tp.zoomed() {
+        Some(id) => node(tp, &Node::Leaf(id), &mut vec![], multi, dragging, pstate, cx),
+        None => node(tp, tp.layout.root(), &mut vec![], multi, dragging, pstate, cx),
+    };
     if !multi {
         return tree;
     }
@@ -166,7 +229,9 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
                 .when_some(state, |d, (st, since)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).child(format!("{} · {}", st.label(), crate::panel_view::since_label(st, since)))))
                 // Con un solo terminal no hay lista: «+» y «Claude» en la cabecera (story 41; QA 40 D3: con aspecto de botón).
-                .when(!multi, |d| d.child(div().flex_1()).child(crate::term_list::actions(id as usize, cx)));
+                .when(!multi, |d| d.child(div().flex_1()).child(crate::term_list::actions(id as usize, cx)))
+                // Con ≥ 2 terminales (story 56): indicador «maximizado (n de m)» y botones ‹ › / Maximizar|Restaurar.
+                .when(multi, |d| d.child(div().flex_1()).child(zoom_controls(tp, id, cx)));
             div()
                 .id(("pane", id as usize))
                 .size_full()
