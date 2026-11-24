@@ -1,4 +1,4 @@
-<#
+﻿<#
  noconsole.ps1 - FR-32 (S65, story 39): cuenta las ventanas de consola (conhost/OpenConsole/Windows Terminal/wsl.exe) que aparecen
  mientras corre agcia. Arranca la app AISLADA (estado, socket tmux y helper propios; nunca el estado real) y muestrea cada ~25 ms
  las ventanas visibles de nivel superior durante -Seconds (30 por defecto). Cuenta como "consola" una ventana NUEVA (no presente
@@ -26,7 +26,7 @@ Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemTy
 # Los wsl.exe de ESTE script se lanzan con CreateNoWindow: si no, abrirían su propia consola (powershell sin consola) y se confundirían con las de la app.
 function Wsl-Quiet([string[]]$a) {
   $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = 'wsl.exe'; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-  $psi.Arguments = ($a | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+  $psi.Arguments = ($a | ForEach-Object { if ($_ -match '[\s"^]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '  # QA39 D1: wsl.exe NO trata como opcion un "-d" entrecomillado
   $pr = [Diagnostics.Process]::Start($psi); [void]$pr.StandardOutput.ReadToEnd(); [void]$pr.StandardError.ReadToEnd(); [void]$pr.WaitForExit(15000); $pr.ExitCode
 }
 # Mata el helper aislado: patrón anclado al INICIO de la línea de órdenes (`^ruta`), así no casa con la shell que lleva la ruta como argumento.
