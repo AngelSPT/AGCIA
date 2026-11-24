@@ -28,3 +28,7 @@
 
 ## 🔗 Relacionado
 [[41-terminales-lista-y-mas]] · `docs/prd.md` §2c · `docs/architecture.md` §10
+
+## Añadido por el orquestador (QA 57 D2/D3, docs/qa/57.md)
+- D2: con la ventana muy estrecha el árbol (hasta 50 %) aplasta visor y terminal por debajo de 240/320 y deja botones recortados. Acotar el árbol a min(50 %, ventana − mínimos de visor/terminal − SEP) con suelo 160 y/o tamaño mínimo de ventana (~640×400). Criterio: a 640 px de ancho «Abrir Claude aquí», «+» y «×» del visor siguen visibles.
+- D3: con el foco en el terminal, Ctrl+Alt+←/→ llega a bash como «^VC». Investigar la codificación de Ctrl+Alt+flecha en term_view (xterm: CSI 1;7C/D) y corregir si es de AGCIA.
