@@ -1,0 +1,106 @@
+#### latency -Rounds 3
+carga CPU host antes: 5.3 %
+base r1: n=200 app p50=1.284 p95=5.523 otra-ventana-delante carga=23%
+new r1: n=200 app p50=1.161 p95=5.697 otra-ventana-delante carga=4%
+base r2: n=200 app p50=1.040 p95=7.463 otra-ventana-delante carga=11%
+new r2: n=200 app p50=1.333 p95=6.634 otra-ventana-delante carga=14%
+base r3: n=200 app p50=1.149 p95=6.733 otra-ventana-delante carga=17%
+new r3: n=200 app p50=1.347 p95=4.713 otra-ventana-delante carga=25%
+carga CPU host despues: 9.0 %
+#### startup -Rounds 3 -Reps 10
+carga CPU host antes: 8.0 %
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=319 ms ready=342 ms
+templado 1: window=307 ms ready=333 ms
+templado 2: window=313 ms ready=314 ms
+templado 3: window=321 ms ready=349 ms
+templado 4: window=317 ms ready=326 ms
+templado 5: window=321 ms ready=352 ms
+templado 6: window=317 ms ready=328 ms
+templado 7: window=309 ms ready=341 ms
+templado 8: window=339 ms ready=350 ms
+templado 9: window=286 ms ready=313 ms
+templado 10: window=333 ms ready=334 ms
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-startup-qa40-base-r1.json  p50=317.10705 p95=336.26951 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=376 ms ready=399 ms
+templado 1: window=310 ms ready=335 ms
+templado 2: window=298 ms ready=306 ms
+templado 3: window=295 ms ready=318 ms
+templado 4: window=667 ms ready=683 ms
+templado 5: window=292 ms ready=301 ms
+templado 6: window=331 ms ready=357 ms
+templado 7: window=292 ms ready=318 ms
+templado 8: window=290 ms ready=318 ms
+templado 9: window=323 ms ready=344 ms
+templado 10: window=694 ms ready=695 ms
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-startup-qa40-new-r1.json  p50=304.22825 p95=682.025515 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=340 ms ready=341 ms
+templado 1: window=324 ms ready=353 ms
+templado 2: window=340 ms ready=340 ms
+templado 3: window=337 ms ready=338 ms
+templado 4: window=306 ms ready=333 ms
+templado 5: window=295 ms ready=320 ms
+templado 6: window=314 ms ready=342 ms
+templado 7: window=316 ms ready=347 ms
+templado 8: window=305 ms ready=337 ms
+templado 9: window=750 ms ready=759 ms
+templado 10: window=308 ms ready=334 ms
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-startup-qa40-base-r2.json  p50=314.8164 p95=565.2208 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=307 ms ready=332 ms
+templado 1: window=302 ms ready=314 ms
+templado 2: window=518 ms ready=552 ms
+templado 3: window=546 ms ready=593 ms
+templado 4: window=1,037 ms ready=1,099 ms
+templado 5: window=1,247 ms ready=1,274 ms
+templado 6: window=489 ms ready=537 ms
+templado 7: window=545 ms ready=559 ms
+templado 8: window=964 ms ready=1,021 ms
+templado 9: window=637 ms ready=664 ms
+templado 10: window=708 ms ready=735 ms
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-startup-qa40-new-r2.json  p50=591.6545 p95=1152.64193 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=563 ms ready=609 ms
+templado 1: window=710 ms ready=733 ms
+templado 2: window=754 ms ready=775 ms
+templado 3: window=331 ms ready=353 ms
+templado 4: window=357 ms ready=374 ms
+templado 5: window=663 ms ready=690 ms
+templado 6: window=650 ms ready=680 ms
+templado 7: window=321 ms ready=351 ms
+templado 8: window=729 ms ready=730 ms
+templado 9: window=341 ms ready=362 ms
+templado 10: window=439 ms ready=484 ms
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-startup-qa40-base-r3.json  p50=544.5411 p95=742.701965 ms
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=661 ms ready=693 ms
+templado 1: window=382 ms ready=405 ms
+templado 2: window=441 ms ready=478 ms
+templado 3: window=827 ms ready=828 ms
+templado 4: window=821 ms ready=846 ms
+templado 5: window=795 ms ready=827 ms
+templado 6: window=786 ms ready=818 ms
+templado 7: window=403 ms ready=447 ms
+templado 8: window=475 ms ready=503 ms
+templado 9: window=787 ms ready=825 ms
+templado 10: window=324 ms ready=360 ms
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-startup-qa40-new-r3.json  p50=630.0211 p95=824.2394 ms
+carga CPU host despues: 13.7 %
+#### idle -Rounds 3 -Minutes 5
+carga CPU host antes: 20.7 %
+Asentando 30 s...
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-idle-qa40-base-r1.json  p50=0.149 p95=0.29965 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-idle-qa40-new-r1.json  p50=0 p95=0.24885 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-idle-qa40-base-r2.json  p50=0 p95=0.299 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-idle-qa40-new-r2.json  p50=0 p95=0.3006 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-idle-qa40-base-r3.json  p50=0 p95=0.152 % core
+Asentando 30 s...
+-> C:\Users\angel\dev\qa40\bench\results\agm-none-idle-qa40-new-r3.json  p50=0 p95=0.394 % core
+carga CPU host despues: 20.7 %
+FIN
