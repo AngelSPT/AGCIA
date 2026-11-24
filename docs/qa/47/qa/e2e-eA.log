@@ -1,0 +1,32 @@
+ok:   la ventana tiene el foco de primer plano
+== W: árbol ==
+ok:   W S1a Ctrl+C con el foco en el árbol copia
+ok:   W S1b Ctrl+V pega en la carpeta seleccionada
+ok:   W S1c la copia existe con el mismo contenido (hash)
+ok:   W S1d el origen no se tocó
+ok:   W S2 pegar sobre un nombre existente crea «copia» sin preguntar
+ok:   W S3a cortar y pegar mueve
+ok:   W S4a mover sobre un nombre existente pregunta
+ok:   W S4b Esc cancela: nada cambia
+ok:   W S4c con el foco de vuelta en el árbol, Ctrl+V vuelve a preguntar
+ok:   W S4d Reemplazar sustituye y mueve
+ok:   W S5a F2 + nombre + Enter renombra (extensión conservada)
+ok:   W S5b un nombre duplicado no se envía
+ok:   W S5c Esc cancela sin renombrar
+ok:   W S6a Supr pide confirmación
+ok:   W S6b en Windows el texto habla de la papelera
+ok:   W S6c Esc no elimina
+ok:   W S6d confirmar elimina
+ok:   W S7a clic derecho abre el menú sobre la fila
+ok:   W S7b Esc cierra el menú
+ok:   W S7c clic fuera cierra el menú
+ok:   W S7d teclado: ↓ Enter ejecuta «Cortar»
+ok:   W S7e «Nuevo archivo» del menú de la raíz
+ok:   W S7f el archivo nuevo se crea y queda ordenado
+ok:   W S7g «Nueva carpeta»
+ok:   W S7h la carpeta nueva se crea
+ok:   W S7i «Pegar» del menú sobre una carpeta mueve lo cortado
+ok:   W S8a arrastrar a una carpeta mueve
+ok:   W S8b Ctrl+arrastrar copia (el origen se queda)
+papelera: retirada la entrada de :
+FALLOS: 0

@@ -1,0 +1,32 @@
+ok:   la ventana tiene el foco de primer plano
+== W: árbol ==
+FAIL: W S1a Ctrl+C con el foco en el árbol copia 
+FAIL: W S1b Ctrl+V pega en la carpeta seleccionada 
+FAIL: W S1c la copia existe con el mismo contenido (hash) 
+ok:   W S1d el origen no se tocó
+FAIL: W S2 pegar sobre un nombre existente crea «copia» sin preguntar 
+FAIL: W S3a cortar y pegar mueve 
+FAIL: W S4a mover sobre un nombre existente pregunta 
+FAIL: W S4b Esc cancela: nada cambia 
+FAIL: W S4c con el foco de vuelta en el árbol, Ctrl+V vuelve a preguntar 
+FAIL: W S4d Reemplazar sustituye y mueve 
+FAIL: W S5a F2 + nombre + Enter renombra (extensión conservada) 
+ok:   W S5b un nombre duplicado no se envía
+FAIL: W S5c Esc cancela sin renombrar 
+ok:   W S6a Supr pide confirmación
+FAIL: W S6b en Windows el texto habla de la papelera [1795531087287] arbol: abrir /tmp/qa47/proj/lzeta.txt
+[1795531087290] arbol: OpenFile /tmp/qa47/proj/lzeta.txt
+[1795531087292] visor: abriendo /tmp/qa47/proj/lzeta.txt
+[1795531087300] visor: /tmp/qa47/proj/lzeta.txt Texto (1 lineas, 0 KB); lectura 0.7 ms, primer resaltado 0.0 ms; listo para pintar a los 4.9 ms de abrir
+[1795531087303] visor: resaltado completo en 0 ms (1 lineas)
+[1795531087698] arbol-ops: dialogo: Eliminar «lzeta.txt» | Se eliminará definitivamente «lzeta.txt». WSL no tiene papelera: esta acción no se puede deshacer.
+[1795531087711] foco-ahora: tras esperar 10 ms el destino no tenía el foco (ventana_activa=true); se reenfoca
+
+ok:   W S6c Esc no elimina
+FAIL: W S6d confirmar elimina [1795531090256] arbol-ops: dialogo: elegido 1
+[1795531090259] arbol-ops: Eliminando (1 paso(s)): Delete ["/tmp/qa47/proj/lzeta.txt"] -> 
+[1795531090265] arbol-ops: Eliminando OK (1 elemento(s))
+[1795531090403] foco-ahora: tras esperar 10 ms el destino no tenía el foco (ventana_activa=true); se reenfoca
+[1795531090406] arbol: refresco 6 entradas; listado 0.6 ms; desde el evento de cambio 40.7 ms
+
+FAIL: W S7a clic derecho abre el menú sobre la fila 
