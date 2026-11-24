@@ -80,7 +80,7 @@ impl CodeView {
         self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string()
     }
 
-    fn set_notice(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_notice(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
         (self.log)(format!("editor: {}{text}", if error { "error: " } else { "" }));
         self.notice = Some(Notice { text, error });
         cx.notify();
@@ -108,19 +108,30 @@ impl CodeView {
         self.busy = Busy::No;
         let doc = match r {
             Ok(d) => d,
-            Err(e) => return self.set_notice(format!("no se pudo abrir para editar: {e}"), true, cx),
+            Err(e) => {
+                self.auto_edit = false;
+                return self.set_notice(format!("no se pudo abrir para editar: {e}"), true, cx);
+            }
         };
         let ms = t0.elapsed().as_secs_f64() * 1000.;
         let win1252 = doc.warnings.iter().any(|w| matches!(w, Warning::AssumedWindows1252));
         let mut st = match EditState::new(doc, &self.path) {
             Ok(s) => Box::new(s),
-            Err(m) => return self.set_notice(format!("solo lectura: {m}"), true, cx),
+            Err(m) => {
+                self.auto_edit = false;
+                return self.set_notice(format!("solo lectura: {m}"), true, cx);
+            }
         };
         // el cursor parte de la línea que el visor tenía como referencia
         let line = self.cursor.min(st.doc.len_lines().saturating_sub(1));
         let at = st.doc.line_to_char(line);
         st.set_cursor(at, false);
         (self.log)(format!("editor: {} listo para editar en {ms:.1} ms (lectura+decodificación; {} líneas, {}, {})", self.path, st.doc.len_lines(), st.doc.encoding.label(), eol_label(st.doc.eol)));
+        if win1252 && self.auto_edit && !self.focus_on_open {
+            // S87: al restaurar el layout no se abre un diálogo (robaría el foco): queda en solo lectura hasta «Editar».
+            self.auto_edit = false;
+            return self.set_notice("solo lectura: el archivo no es UTF-8 (Windows-1252); pulsa «Editar» para editarlo".into(), false, cx);
+        }
         if win1252 {
             self.staged = Some(st);
             let body = format!(
@@ -146,6 +157,7 @@ impl CodeView {
         self.notice = None;
         self.after_save = None;
         self.dragging = false;
+        self.auto_edit = false; // elegido a propósito: no vuelve a editar solo
         self.restart_viewer(cx);
         cx.notify();
     }
@@ -214,6 +226,8 @@ impl CodeView {
                     if let Some(st) = st {
                         self.install(st, cx);
                     }
+                } else {
+                    self.auto_edit = false; // «Volver al visor»: solo lectura elegida
                 }
             }
             DialogKind::Conflict => match i {
@@ -623,7 +637,7 @@ impl CodeView {
                             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _w, cx| this.click(i, e, cx)))
                             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _w, cx| this.drag(i, e, cx)))
                             .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child((i + 1).to_string()))
-                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(content))
+                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().cursor_text().child(content))
                     })
                     .collect()
             }),

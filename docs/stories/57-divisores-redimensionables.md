@@ -28,3 +28,6 @@
 
 ## 🔗 Relacionado
 [[38-barra-titulo-propia]] · `docs/prd.md` §2c · `docs/architecture.md` §10
+
+## Añadido por el orquestador (QA 55 D2)
+- Con el editor estrecho (~480 px, que el divisor ahora permite) y el archivo modificado, la cabecera del visor no cabe: «Solo lectura» se corta y «×» queda inalcanzable. Criterio: al ancho mínimo del editor (240 px, S90) el botón «×» y Guardar siguen visibles y clicables (abreviar «● modificado» a «●», ocultar/compactar «Solo lectura» o recortar la ruta primero).

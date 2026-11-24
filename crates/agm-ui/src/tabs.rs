@@ -679,6 +679,12 @@ impl WorkspaceView {
             TreeEvent::OpenFile(p) => {
                 log(format!("arbol: OpenFile {p}"));
                 this.open_file(p.clone(), cx);
+                // FR-38/S87 (QA 55 D1): apertura a propósito (clic/Intro en el árbol) → el foco va al editor, se puede teclear de inmediato.
+                if this.viewers.contains_key(&this.ws.tabs.get(this.ws.active).map(|t| t.session.clone()).unwrap_or_default()) && !this.viewers.values().any(|v| v.read(cx).has_dialog()) {
+                    this.restore = Restore::Viewer;
+                    this.focus_pending = true;
+                    this.focus_now(Restore::Viewer, cx);
+                }
             }
             TreeEvent::ReturnFocus => {
                 this.focus_pending = true;
@@ -752,13 +758,13 @@ impl WorkspaceView {
     }
 
     /// Crea el visor de `full` para la pestaña activa (sin tocar `Tab::file`).
-    fn make_viewer(&mut self, full: String, cx: &mut Context<Self>) {
+    fn make_viewer(&mut self, full: String, focus_on_open: bool, cx: &mut Context<Self>) {
         let Some(tc) = &self.cfg.tree else { return };
         let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
         let Some(root) = (tc.root_for)(tab) else { return };
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let gate = self.gate.clone();
-        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, cx));
+        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, cx));
         cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
             CodeEvent::ReturnFocus => {
@@ -838,7 +844,7 @@ impl WorkspaceView {
             return;
         }
         self.ws.tabs[a].file = Some(full.clone());
-        self.make_viewer(full, cx);
+        self.make_viewer(full, true, cx);
         self.save_now();
         cx.notify();
     }
@@ -859,7 +865,7 @@ impl WorkspaceView {
         let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
         let Some(f) = tab.file.clone().filter(|f| !f.is_empty()) else { return };
         if !self.viewers.contains_key(&tab.session) {
-            self.make_viewer(f, cx);
+            self.make_viewer(f, false, cx);
         }
     }
 
