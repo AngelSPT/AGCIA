@@ -183,14 +183,25 @@ pub struct FileClip {
     pub cut: bool,
     /// Se incrementa en cada `set`: la UI atenúa las filas «cortadas» mientras el portapapeles siga siendo el nuestro.
     pub seq: u64,
+    /// Story 48: rutas del portapapeles de Windows que no se pueden pegar (UNC de otra distro o de red, rutas no
+    /// absolutas…), con el motivo. Si hay alguna, pegar se rechaza entera con ese mensaje.
+    pub rejected: Vec<String>,
 }
 
-/// Portapapeles de archivos. Hoy es interno a la sesión; la story 48 implementa este mismo contrato con el
-/// portapapeles de Windows (`CF_HDROP` + `Preferred DropEffect`) sin cambiar a quien lo usa.
+/// Portapapeles de archivos. En Windows lo implementa `agm-ui::winclip` con el portapapeles del sistema (`CF_HDROP` +
+/// `Preferred DropEffect`, story 48: es la fuente de verdad); en otros sistemas (y en pruebas) es interno a la sesión.
 pub trait FileClipboard: Send + Sync {
     fn set(&self, items: Vec<ClipItem>, cut: bool) -> u64;
     fn get(&self) -> Option<FileClip>;
     fn clear(&self);
+    /// Lo que este proceso dejó «cortado» y sigue vigente (sin abrir el portapapeles: se llama al pintar).
+    fn cut_pending(&self) -> Option<FileClip> {
+        self.get().filter(|c| c.cut)
+    }
+    /// ¿Hay algo pegable? (barato: menú contextual).
+    fn has_items(&self) -> bool {
+        self.get().is_some_and(|c| !c.items.is_empty() || !c.rejected.is_empty())
+    }
 }
 
 #[derive(Default)]
@@ -202,7 +213,7 @@ pub struct InternalClipboard {
 impl FileClipboard for InternalClipboard {
     fn set(&self, items: Vec<ClipItem>, cut: bool) -> u64 {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.cur.lock().unwrap() = Some(FileClip { items, cut, seq });
+        *self.cur.lock().unwrap() = Some(FileClip { items, cut, seq, rejected: vec![] });
         seq
     }
     fn get(&self) -> Option<FileClip> {
@@ -218,6 +229,161 @@ static CLIP: OnceLock<Box<dyn FileClipboard>> = OnceLock::new();
 /// El portapapeles de archivos de la aplicación (uno por proceso: sirve entre pestañas y proyectos).
 pub fn clipboard() -> &'static dyn FileClipboard {
     CLIP.get_or_init(|| Box::new(InternalClipboard::default())).as_ref()
+}
+
+/// Instala otro portapapeles (el de Windows) antes del primer uso. `false` si ya había uno.
+pub fn install_clipboard(c: Box<dyn FileClipboard>) -> bool {
+    CLIP.set(c).is_ok()
+}
+
+static OUR_DISTRO: Mutex<Option<String>> = Mutex::new(None);
+
+/// Registra la distro con la que trabaja la aplicación (la de las pestañas WSL): las rutas UNC de OTRA distro se rechazan.
+pub fn note_distro(d: &str) {
+    *OUR_DISTRO.lock().unwrap() = Some(d.to_string());
+}
+
+fn our_distro() -> Option<String> {
+    OUR_DISTRO.lock().unwrap().clone()
+}
+
+// ---------------------------------------------------------------- portapapeles de Windows: formato y clasificación (story 48)
+
+/// Tope del bloque `HDROP` que se acepta del portapapeles (un bloque enorme o mal formado no cuelga ni se lee entero).
+pub const HDROP_MAX_BYTES: usize = 8 * 1024 * 1024;
+/// Tope de rutas por `HDROP`.
+pub const HDROP_MAX_PATHS: usize = 10_000;
+
+/// Construye el bloque `HDROP`: `DROPFILES{pFiles=20, pt=(0,0), fNC=0, fWide=1}` + rutas UTF-16 separadas por NUL y
+/// terminadas por un NUL doble.
+pub fn hdrop_encode(paths: &[String]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(20 + paths.iter().map(|p| p.len() * 2 + 2).sum::<usize>() + 2);
+    out.extend_from_slice(&20u32.to_le_bytes());
+    out.extend_from_slice(&[0u8; 12]); // pt.x, pt.y, fNC
+    out.extend_from_slice(&1u32.to_le_bytes()); // fWide
+    for p in paths {
+        for u in p.encode_utf16() {
+            out.extend_from_slice(&u.to_le_bytes());
+        }
+        out.extend_from_slice(&[0, 0]);
+    }
+    out.extend_from_slice(&[0, 0]);
+    out
+}
+
+/// Lee un bloque `HDROP` con límites: cabecera completa, `pFiles` dentro del bloque, solo UTF-16 (`fWide=1`), como
+/// mucho [`HDROP_MAX_BYTES`] y [`HDROP_MAX_PATHS`]. Nunca lee fuera del bloque; un final sin NUL doble se tolera.
+pub fn hdrop_decode(b: &[u8]) -> Result<Vec<String>, String> {
+    if b.len() < 20 {
+        return Err("El portapapeles tiene una lista de archivos mal formada".into());
+    }
+    if b.len() > HDROP_MAX_BYTES {
+        return Err("La lista de archivos del portapapeles es demasiado grande".into());
+    }
+    let u32at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let (pfiles, wide) = (u32at(0) as usize, u32at(16));
+    if pfiles < 20 || pfiles > b.len() {
+        return Err("El portapapeles tiene una lista de archivos mal formada".into());
+    }
+    if wide == 0 {
+        return Err("El portapapeles tiene una lista de archivos en formato ANSI (no admitido)".into());
+    }
+    let units: Vec<u16> = b[pfiles..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let mut out = Vec::new();
+    for part in units.split(|u| *u == 0) {
+        if part.is_empty() {
+            break; // NUL doble: fin de la lista
+        }
+        if out.len() >= HDROP_MAX_PATHS {
+            return Err("La lista de archivos del portapapeles tiene demasiados elementos".into());
+        }
+        out.push(String::from_utf16(part).map_err(|_| "El portapapeles contiene una ruta con caracteres no válidos".to_string())?);
+    }
+    Ok(out)
+}
+
+/// Clasifica una ruta de Windows del portapapeles o de un arrastre (S69): `C:\…` => elemento de Windows; UNC
+/// `\\wsl.localhost\<distro>\…` o `\\wsl$\<distro>\…` de nuestra distro => elemento WSL con ruta Linux; cualquier
+/// otro UNC, ruta relativa, con `..` o con NUL => rechazo con mensaje. La «raíz» del elemento es su carpeta contenedora.
+pub fn classify_win_path(path: &str) -> Result<ClipItem, String> {
+    let bad = |why: &str| Err(format!("{why}: {}", path.chars().take(120).collect::<String>()));
+    if path.is_empty() || path.contains('\0') {
+        return bad("Ruta vacía o no válida");
+    }
+    let p = path.replace('/', "\\");
+    let p = p.strip_prefix(r"\\?\").filter(|r| r.as_bytes().get(1) == Some(&b':')).unwrap_or(&p).to_string();
+    let p = p.trim_end_matches('\\').to_string();
+    if p.split('\\').any(|c| c == "..") {
+        return bad("Ruta con «..» no admitida");
+    }
+    let b = p.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+        if p[3..].is_empty() {
+            return bad("No se puede copiar una unidad entera");
+        }
+        let parent = match p.rsplit_once('\\') {
+            Some((d, _)) if d.len() == 2 => format!("{d}\\"),
+            Some((d, _)) => d.to_string(),
+            None => return bad("Ruta no admitida"),
+        };
+        return Ok(ClipItem { root: Root::Local { path: parent }, full: p });
+    }
+    if let Some(unc) = p.strip_prefix(r"\\") {
+        let mut it = unc.splitn(3, '\\');
+        let (server, share, rest) = (it.next().unwrap_or(""), it.next().unwrap_or(""), it.next().unwrap_or(""));
+        if !(server.eq_ignore_ascii_case("wsl.localhost") || server.eq_ignore_ascii_case("wsl$")) || share.is_empty() {
+            return bad("Ruta de red no admitida (solo se admiten unidades y la distribución WSL actual)");
+        }
+        let distro = match our_distro() {
+            Some(d) if d.eq_ignore_ascii_case(share) => d,
+            Some(_) => return bad(&format!("La distribución «{share}» no es la de AGCIA: no se puede copiar entre distribuciones")),
+            None => share.to_string(),
+        };
+        if rest.is_empty() {
+            return bad("No se puede copiar una distribución entera");
+        }
+        let full = format!("/{}", rest.replace('\\', "/"));
+        let parent = match full.rsplit_once('/') {
+            Some(("", _)) | None => "/".to_string(),
+            Some((d, _)) => d.to_string(),
+        };
+        return Ok(ClipItem { root: Root::Wsl { distro, path: parent }, full });
+    }
+    bad("Ruta no absoluta")
+}
+
+/// La ruta de un elemento tal como se publica en el portapapeles de Windows: la suya (`C:\…`) o
+/// `\\wsl.localhost\<distro>\…` para WSL.
+pub fn to_windows_path(it: &ClipItem) -> String {
+    match &it.root {
+        Root::Local { .. } => it.full.clone(),
+        Root::Wsl { distro, .. } => format!(r"\\wsl.localhost\{}\{}", distro, it.full.trim_start_matches('/').replace('/', "\\")),
+    }
+}
+
+/// Arma un [`FileClip`] a partir de rutas de Windows (portapapeles externo o arrastre desde el Explorador).
+pub fn clip_from_paths(paths: &[String], cut: bool, seq: u64) -> FileClip {
+    let (mut items, mut rejected) = (Vec::new(), Vec::new());
+    for p in paths {
+        match classify_win_path(p) {
+            Ok(i) => items.push(i),
+            Err(m) => rejected.push(m),
+        }
+    }
+    FileClip { items, cut, seq, rejected }
+}
+
+/// Ruta relativa de un elemento del portapapeles dentro del árbol `root` (si cuelga de él y es del mismo sistema).
+pub fn item_rel_in(it: &ClipItem, root: &Root) -> Option<String> {
+    let same_kind = match (&it.root, root) {
+        (Root::Local { .. }, Root::Local { .. }) => true,
+        (Root::Wsl { distro: a, .. }, Root::Wsl { distro: b, .. }) => a == b,
+        _ => false,
+    };
+    if !same_kind {
+        return None;
+    }
+    under(&it.full, root.path()).map(|r| r.trim_start_matches('/').to_string()).filter(|r| !r.is_empty())
 }
 
 // ---------------------------------------------------------------- traducción de rutas entre proyectos
@@ -317,6 +483,9 @@ fn allow_for(dst: &Root, src: &Root) -> Vec<String> {
 /// cortar en el mismo proyecto = mover (`fail` ante un duplicado: la UI pregunta y reenvía con [`Job::replacing`]);
 /// cortar entre proyectos = copiar y, solo si salió bien, borrar el origen en su propio proyecto (S80).
 pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job, String> {
+    if let Some(m) = clip.rejected.first() {
+        return Err(m.clone());
+    }
     if clip.items.is_empty() {
         return Err("No hay nada que pegar".into());
     }
@@ -326,8 +495,10 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
     let (mut moves, mut deletes) = (Vec::new(), Vec::new());
     let mut moved_same = 0;
     for it in &clip.items {
+        // Un elemento que cuelga del propio proyecto cuenta como suyo aunque venga del portapapeles de Windows.
+        let same_tree = it.root == *dst || item_rel_in(it, dst).is_some();
         let src = translate(dst, &it.root, &it.full)?;
-        if clip.cut && it.root == *dst {
+        if clip.cut && same_tree {
             if norm(&parent_of(&it.full), win) == norm(&dir, win) {
                 continue; // ya está en esa carpeta: mover no hace nada
             }
@@ -338,12 +509,32 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
             moves.push((it.full.clone(), join_full(dst, &dir, base_name(&it.full))));
             moved_same += 1;
         } else {
-            if under(&dir, &src).is_some() && it.root == *dst {
+            if under(&dir, &src).is_some() && same_tree {
                 return Err("No se puede copiar una carpeta dentro de sí misma".into());
             }
-            let mut r = req(FsOpKind::Copy, dst, vec![src], dir.clone(), FsConflict::Copy);
-            r.allow_src = allow_for(dst, &it.root);
-            steps.push(Step { root: dst.clone(), req: r });
+            // S69: cualquier copia que implique WSL va por el helper con rutas `/mnt/<unidad>/…` (copiado por el núcleo
+            // de WSL). WSL→Windows se ejecuta, pues, en el helper de la distro del origen con la carpeta de Windows traducida.
+            let mut r;
+            let step_root;
+            match (dst, &it.root) {
+                (Root::Local { .. }, Root::Wsl { distro, .. }) => {
+                    if our_distro().is_some_and(|d| !d.eq_ignore_ascii_case(distro)) {
+                        return Err(format!("La distribución «{distro}» no es la de AGCIA: no se puede copiar entre distribuciones"));
+                    }
+                    let stub = Root::Wsl { distro: distro.clone(), path: String::new() };
+                    let mnt_root = translate(&stub, dst, dst.path())?;
+                    let mnt_dir = translate(&stub, dst, &dir)?;
+                    step_root = Root::Wsl { distro: distro.clone(), path: mnt_root };
+                    r = req(FsOpKind::Copy, &step_root, vec![it.full.clone()], mnt_dir, FsConflict::Copy);
+                    r.allow_src = vec![it.root.path().to_string()];
+                }
+                _ => {
+                    step_root = dst.clone();
+                    r = req(FsOpKind::Copy, dst, vec![src], dir.clone(), FsConflict::Copy);
+                    r.allow_src = allow_for(dst, &it.root);
+                }
+            }
+            steps.push(Step { root: step_root, req: r });
             if clip.cut {
                 deletes.push(it.full.clone());
                 steps.push(Step { root: it.root.clone(), req: req(FsOpKind::Delete, &it.root, vec![it.full.clone()], String::new(), FsConflict::Fail) });
@@ -433,6 +624,8 @@ pub struct JobResult {
     pub produced: Vec<FsItem>,
     /// Orígenes borrados (rutas de los pasos de borrado).
     pub removed: Vec<String>,
+    /// Enlaces simbólicos omitidos al copiar a Windows (story 48): se avisa al usuario.
+    pub skipped: Vec<String>,
 }
 
 impl JobResult {
@@ -484,6 +677,7 @@ pub fn run_job(pool: &HelperPool, job: &Job, cancel: &AtomicBool, on_progress: &
         let r = run_step(pool, st, cancel, &mut |p| on_progress(i + 1, p));
         let produced = r.items.iter().filter(|it| !it.dst.is_empty()).cloned();
         out.produced.extend(produced);
+        out.skipped.extend(r.skipped.iter().cloned());
         if let Some(e) = r.error {
             out.error = Some(e);
             out.failed_step = i;

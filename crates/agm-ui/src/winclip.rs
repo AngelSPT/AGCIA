@@ -1,0 +1,154 @@
+//! Portapapeles de archivos de Windows (story 48, FR-35, architecture §9.7, S69): `CF_HDROP` + «Preferred DropEffect»
+//! en ambos sentidos. Implementa [`FileClipboard`] con el portapapeles del SISTEMA como fuente de verdad (cubre el
+//! Explorador, VS Code y otras apps, y entre proyectos de AGCIA). Solo se conserva el número de secuencia
+//! (`GetClipboardSequenceNumber`) para atenuar las filas «cortadas» mientras el portapapeles siga siendo el nuestro.
+//!
+//! El formato y la clasificación de rutas (puros, con tests en WSL y Windows) viven en `agm_core::treeops`; aquí solo
+//! está la fontanería Win32. `OpenClipboard` se reintenta un número ACOTADO de veces (otro proceso puede tenerlo
+//! abierto un instante) y se cierra siempre (guarda RAII): nunca se bloquea el hilo de UI más de unos milisegundos.
+use agm_core::treeops::{self, ClipItem, FileClip, FileClipboard, HDROP_MAX_BYTES};
+use std::sync::Mutex;
+use std::time::Duration;
+use windows::core::w;
+use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalFree, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Ole::CF_HDROP;
+
+/// Reintentos de `OpenClipboard` (5 ms entre cada uno): como mucho ~35 ms en el peor caso.
+const OPEN_TRIES: u32 = 8;
+const OPEN_WAIT: Duration = Duration::from_millis(5);
+
+/// `DROPEFFECT_COPY` / `DROPEFFECT_MOVE`.
+const EFFECT_COPY: u32 = 1;
+const EFFECT_MOVE: u32 = 2;
+
+/// Portapapeles abierto; se cierra al soltarlo.
+struct Open;
+impl Open {
+    fn new() -> Option<Open> {
+        for i in 0..OPEN_TRIES {
+            if unsafe { OpenClipboard(None) }.is_ok() {
+                return Some(Open);
+            }
+            if i + 1 < OPEN_TRIES {
+                std::thread::sleep(OPEN_WAIT);
+            }
+        }
+        None
+    }
+}
+impl Drop for Open {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseClipboard() };
+    }
+}
+
+fn effect_format() -> u32 {
+    unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) }
+}
+
+/// Copia `data` a un bloque global movible y lo entrega al portapapeles (que pasa a ser su dueño si sale bien).
+fn put(format: u32, data: &[u8]) -> bool {
+    unsafe {
+        let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, data.len()) else { return false };
+        let p = GlobalLock(h);
+        if p.is_null() {
+            let _ = GlobalFree(Some(h));
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(data.as_ptr(), p as *mut u8, data.len());
+        let _ = GlobalUnlock(h);
+        if SetClipboardData(format, Some(HANDLE(h.0))).is_err() {
+            let _ = GlobalFree(Some(h));
+            return false;
+        }
+        true
+    }
+}
+
+/// Lee como mucho `max` bytes del bloque del formato; `Err(tamaño)` si es mayor (no se copia).
+fn read(format: u32, max: usize) -> Result<Vec<u8>, usize> {
+    unsafe {
+        let Ok(h) = GetClipboardData(format) else { return Ok(Vec::new()) };
+        let hg = HGLOBAL(h.0);
+        let size = GlobalSize(hg);
+        if size > max {
+            return Err(size);
+        }
+        let p = GlobalLock(hg);
+        if p.is_null() {
+            return Ok(Vec::new());
+        }
+        let v = std::slice::from_raw_parts(p as *const u8, size).to_vec();
+        let _ = GlobalUnlock(hg);
+        Ok(v)
+    }
+}
+
+#[derive(Default)]
+pub struct WinClipboard {
+    /// Lo último que este proceso publicó (con su número de secuencia): solo para atenuar filas cortadas.
+    ours: Mutex<Option<FileClip>>,
+}
+
+impl FileClipboard for WinClipboard {
+    fn set(&self, items: Vec<ClipItem>, cut: bool) -> u64 {
+        let paths: Vec<String> = items.iter().map(treeops::to_windows_path).collect();
+        let data = treeops::hdrop_encode(&paths);
+        {
+            let Some(_open) = Open::new() else { return 0 };
+            if unsafe { EmptyClipboard() }.is_err() || !put(CF_HDROP.0 as u32, &data) {
+                return 0;
+            }
+            let effect = if cut { EFFECT_MOVE } else { EFFECT_COPY };
+            let _ = put(effect_format(), &effect.to_le_bytes());
+        }
+        let seq = unsafe { GetClipboardSequenceNumber() } as u64;
+        *self.ours.lock().unwrap() = Some(FileClip { items, cut, seq, rejected: vec![] });
+        seq
+    }
+
+    fn get(&self) -> Option<FileClip> {
+        if unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32) }.is_err() {
+            return None;
+        }
+        let (bytes, cut, seq) = {
+            let _open = Open::new()?;
+            let seq = unsafe { GetClipboardSequenceNumber() } as u64;
+            let bytes = match read(CF_HDROP.0 as u32, HDROP_MAX_BYTES) {
+                Ok(b) => b,
+                Err(_) => return Some(FileClip { items: vec![], cut: false, seq, rejected: vec!["La lista de archivos del portapapeles es demasiado grande".into()] }),
+            };
+            let effect = effect_format();
+            let cut = unsafe { IsClipboardFormatAvailable(effect) }.is_ok() && read(effect, 16).ok().filter(|b| b.len() >= 4).is_some_and(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) & EFFECT_MOVE != 0);
+            (bytes, cut, seq)
+        };
+        match treeops::hdrop_decode(&bytes) {
+            Ok(paths) => Some(treeops::clip_from_paths(&paths, cut, seq)),
+            Err(m) => Some(FileClip { items: vec![], cut: false, seq, rejected: vec![m] }),
+        }
+    }
+
+    fn clear(&self) {
+        if let Some(_open) = Open::new() {
+            let _ = unsafe { EmptyClipboard() };
+        }
+        *self.ours.lock().unwrap() = None;
+    }
+
+    fn cut_pending(&self) -> Option<FileClip> {
+        let g = self.ours.lock().unwrap();
+        let c = g.as_ref().filter(|c| c.cut)?;
+        (unsafe { GetClipboardSequenceNumber() } as u64 == c.seq).then(|| c.clone())
+    }
+
+    fn has_items(&self) -> bool {
+        unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32) }.is_ok()
+    }
+}
+
+/// Instala el portapapeles de Windows como el de la aplicación (idempotente; antes del primer uso).
+pub fn install() {
+    let _ = treeops::install_clipboard(Box::new(WinClipboard::default()));
+}

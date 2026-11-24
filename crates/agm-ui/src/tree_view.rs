@@ -108,6 +108,12 @@ impl TreeView {
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = tx.unbounded_send(());
         });
+        // Story 48: el portapapeles de archivos es el de Windows (CF_HDROP); y las rutas UNC de otra distro se rechazan.
+        #[cfg(windows)]
+        crate::winclip::install();
+        if let Root::Wsl { distro, .. } = &root {
+            treeops::note_distro(distro);
+        }
         let (info_tx, info_rx) = std::sync::mpsc::channel::<Event>();
         let git = GitMonitor::spawn(&root, pool.clone(), info_tx.clone(), notify.clone());
         let agf = AgfMonitor::spawn(&root, pool.clone(), info_tx, notify.clone());
@@ -433,7 +439,7 @@ impl TreeView {
             None => div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().child(r.name.clone()).into_any_element(),
         };
         let (drag_rel, drag_root, drag_name) = (r.path.clone(), self.root.clone(), r.name.clone());
-        let (drop_rel, ctx_rel, over_dir) = (r.path.clone(), r.path.clone(), r.is_dir);
+        let (drop_rel, drop_ext_rel, ctx_rel, over_dir) = (r.path.clone(), r.path.clone(), r.path.clone(), r.is_dir);
         // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que
         // el contenido no se mueva); sin foco: `bg.raised` sin barra (UX §5). Una fila «cortada» se atenúa (`fg.muted`).
         th::text(div().id(("fila", i)), t.text.base)
@@ -467,6 +473,12 @@ impl TreeView {
             .when(over_dir, |d| d.drag_over::<DragRow>(move |s, _d, _w, cx| s.bg(th::color(cx.theme().selection))))
             .on_drop(cx.listener(move |this, d: &DragRow, w, cx| {
                 this.drop_on(d, Some(drop_rel.clone()), w, cx);
+                cx.stop_propagation();
+            }))
+            // Story 48: soltar desde el Explorador (copia) en la carpeta bajo el cursor (en un archivo, su carpeta).
+            .when(over_dir, |d| d.drag_over::<ExternalPaths>(move |s, _d, _w, cx| s.bg(th::color(cx.theme().selection))))
+            .on_drop(cx.listener(move |this, d: &ExternalPaths, w, cx| {
+                this.drop_external(d, Some(drop_ext_rel.clone()), w, cx);
                 cx.stop_propagation();
             }))
             .children(guides)
@@ -602,6 +614,7 @@ impl Render for TreeView {
                         }),
                     )
                     .on_drop(cx.listener(|this, d: &DragRow, w, cx| this.drop_on(d, None, w, cx)))
+                    .on_drop(cx.listener(|this, d: &ExternalPaths, w, cx| this.drop_external(d, None, w, cx)))
                     .child(list),
             )
             .when_some(footer, |d, f| d.child(f))
