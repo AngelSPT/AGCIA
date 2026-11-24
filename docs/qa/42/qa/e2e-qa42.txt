@@ -1,0 +1,90 @@
+== A) 3 terminales; el -1 con sleep en primer plano ==
+qa42proj-0 pid=1383772 cmd=bash
+qa42proj-1 pid=1384180 cmd=sleep
+qa42proj-2 pid=1384546 cmd=bash
+== B) ®ž¯ al ocupado: dialogo S42; Cancelar lo deja vivo ==
+C:\Users\angel\dev\qa42caps\01-dialogo-terminal.png 1216x808
+[1795508874761] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508878453] cerrar terminal 1 (qa42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795508881767] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508885272] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508888778] cerrar: cancelado
+[1795508892282] script: etiquetas bash 1 | bash 2 | bash 3*
+tras cancelar:
+qa42proj-0 pid=1383772 cmd=bash
+qa42proj-1 pid=1384180 cmd=sleep
+qa42proj-2 pid=1384546 cmd=bash
+== C) ®ž¯ + confirmar (Tab,Tab,Enter) mata SOLO su sesion ==
+[1795508874761] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508878453] cerrar terminal 1 (qa42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795508881767] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508885272] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508888778] cerrar: cancelado
+[1795508892282] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508900043] cerrar terminal 1 (qa42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795508903354] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508913865] panel 1 cerrado: sesion=qa42proj-1 foco=2 paneles=2
+[1795508917381] script: etiquetas bash 1 | bash 3*
+tras confirmar:
+qa42proj-0 pid=1383772 cmd=bash
+qa42proj-2 pid=1384546 cmd=bash
+C:\Users\angel\dev\qa42caps\02-tras-cerrar.png 1216x808
+== D) ®ž¯ a un shell ocioso: sin dialogo ==
+[1795508874761] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508878453] cerrar terminal 1 (qa42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795508881767] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508885272] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508888778] cerrar: cancelado
+[1795508892282] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508900043] cerrar terminal 1 (qa42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795508903354] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508913865] panel 1 cerrado: sesion=qa42proj-1 foco=2 paneles=2
+[1795508917381] script: etiquetas bash 1 | bash 3*
+[1795508932110] script: etiquetas bash 1 | bash 3*
+[1795508935805] cerrar terminal 2 (qa42proj-2): en el shell; sin confirmaciÇün
+[1795508935809] panel 2 cerrado: sesion=qa42proj-2 foco=0 paneles=1
+[1795508939118] script: etiquetas bash 1*
+tras cerrar el ocioso:
+qa42proj-0 pid=1383772 cmd=bash
+== E) ®ž¯ del ultimo (1 panel) = cerrar pestana ==
+[1795508874761] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508878453] cerrar terminal 1 (qa42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795508881767] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508885272] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508888778] cerrar: cancelado
+[1795508892282] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508900043] cerrar terminal 1 (qa42proj-1): confirmaciÇün (en primer plano: ["sleep"], no comprobado: false)
+[1795508903354] script: etiquetas bash 1 | bash 2 | bash 3*
+[1795508917381] script: etiquetas bash 1 | bash 3*
+[1795508932110] script: etiquetas bash 1 | bash 3*
+[1795508935805] cerrar terminal 2 (qa42proj-2): en el shell; sin confirmaciÇün
+[1795508939118] script: etiquetas bash 1*
+[1795508954366] script: etiquetas bash 1*
+[1795508958065] cerrar pestaÇña qa42proj-0: todos los paneles en el shell; sin confirmaciÇün
+tras cerrar el ultimo:
+no current target
+== F) carrera: cerrar y ®+¯ enseguida (300 ms) ==
+antes:
+qa42proj-0 pid=1386133 cmd=bash
+qa42proj-1 pid=1386525 cmd=bash
+qa42proj-2 pid=1386905 cmd=bash
+qa42proj-3 pid=1387261 cmd=bash
+despues:
+qa42proj-0 pid=1386133 cmd=bash
+qa42proj-1 pid=1387775 cmd=bash
+qa42proj-2 pid=1388171 cmd=bash
+qa42proj-3 pid=1387261 cmd=bash
+[1795508913865] panel 1 cerrado: sesion=qa42proj-1 foco=2 paneles=2
+[1795508935809] panel 2 cerrado: sesion=qa42proj-2 foco=0 paneles=1
+[1795508974444] panel 1 abierto: sesion=qa42proj-1 tipo=Bash paneles=2
+[1795508976843] panel 2 abierto: sesion=qa42proj-2 tipo=Bash paneles=3
+[1795508979366] panel 3 abierto: sesion=qa42proj-3 tipo=Bash paneles=4
+[1795508994228] panel 1 cerrado: sesion=qa42proj-1 foco=3 paneles=3
+[1795508994933] panel 4 abierto: sesion=qa42proj-1 tipo=Bash paneles=4
+[1795508995004] panel 2 cerrado: sesion=qa42proj-2 foco=4 paneles=3
+[1795508995541] panel 5 abierto: sesion=qa42proj-2 tipo=Bash paneles=4
+nombres duplicados vivos: 0
+== G) reabrir restaura (mismos PID) ==
+mismos PID: True
+== limpieza ==
+fin
