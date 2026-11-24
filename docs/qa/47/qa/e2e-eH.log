@@ -1,0 +1,12 @@
+ok:   la ventana tiene el foco de primer plano
+== W: progreso y cancelación ==
+ok:   W S9a clic en «Cancelar» cancela la copia
+ok:   W S9b la cancelación se informa
+ok:   W S9c sin temporales en la raíz
+ok:   W S9d sin temporales en el destino ni archivo truncado
+== L: progreso y cancelación ==
+ok:   L S9a clic en «Cancelar» cancela la copia
+ok:   L S9b la cancelación se informa
+ok:   L S9c sin temporales en la raíz
+ok:   L S9d sin temporales en el destino ni archivo truncado
+FALLOS: 0

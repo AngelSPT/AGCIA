@@ -5,13 +5,22 @@
 //! Ratón: clic en carpeta = expandir/colapsar; clic en fichero = seleccionar y emitir `OpenFile`.
 //! Teclado (con el árbol enfocado): ↑/↓ mover, →/← expandir/colapsar, Enter abrir/alternar, Esc devuelve el foco al
 //! terminal (un clic en el terminal también lo recupera).
+//!
+//! Story 47 (FR-35): operaciones de archivo (`ops`), menú contextual (`menu`) y entrada de nombre (`name_input`), cada
+//! una en su módulo (R14). Los atajos solo actúan con el foco EN el árbol; el modelo nunca se muta a mano: tras cada
+//! operación se espera el listado del vigilante y se selecciona la fila nueva (`pending_select`).
+mod menu;
+mod name_input;
+mod ops;
 use agm_core::agf::{AgfMonitor, AgfState};
 use agm_core::claude::GitState;
 use agm_core::gitmarks::{Counts, GitMarks, Mark};
 use agm_core::monitor::{Event, GitMonitor};
 use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
+use agm_core::treeops::{self, OpMsg, OpsRunner};
 use futures::StreamExt;
 use crate::icons;
+use crate::input_gate::InputGate;
 use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::Arc;
@@ -27,6 +36,21 @@ pub enum TreeEvent {
     ReturnFocus,
     /// Cambió el estado de git o de `PROJECT-STATE.md` (story 32): quien aloja el árbol repinta la barra de estado.
     Info,
+    /// Story 47: un archivo o carpeta cambió de ruta (renombrar/mover; rutas completas con el formato del visor): el visor y
+    /// el editor abiertos pasan a la ruta nueva sin perder texto.
+    Moved { from: String, to: String },
+    /// Story 47: un archivo o carpeta dejó de existir (eliminar, o cortar a otro proyecto): el visor lo cierra si está
+    /// limpio y, con cambios sin guardar, los conserva marcados «sin archivo».
+    Deleted(String),
+    /// Story 47: se abrió o cerró un diálogo del árbol (quien aloja restaura el foco al árbol).
+    DialogChanged,
+}
+
+/// Fila arrastrada dentro del árbol (S75: mover; Ctrl al soltar = copiar).
+pub(crate) struct DragRow {
+    pub root: Root,
+    pub rel: String,
+    pub name: String,
 }
 
 pub struct TreeView {
@@ -48,6 +72,28 @@ pub struct TreeView {
     marks: GitMarks,
     counts: Counts,
     agf: Option<AgfState>,
+    /// Story 47: puerta de entrada de la ventana (la fija quien aloja el árbol) para los modales del árbol.
+    gate: Option<InputGate>,
+    pool: Arc<HelperPool>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+    /// Entrada de nombre en curso (renombrar / nuevo), menú contextual, diálogo de confirmación y trabajos.
+    editing: Option<ops::Editing>,
+    menu: Option<menu::CtxMenu>,
+    dialog: Option<ops::TreeDialog>,
+    runner: Option<OpsRunner>,
+    ops_tx: std::sync::mpsc::Sender<OpMsg>,
+    ops_rx: std::sync::mpsc::Receiver<OpMsg>,
+    active: Option<ops::Active>,
+    /// Trabajos enviados y aún sin resultado (el activo y los de la cola).
+    inflight: usize,
+    notice: Option<(String, bool)>,
+    /// Fila a seleccionar cuando llegue el listado con ella (tope 3 s) y su generación (el temporizador de un solo uso).
+    pending_select: Option<String>,
+    pending_gen: u64,
+    /// Posición de la entrada de nombre de un elemento nuevo entre las filas (se recalcula en cada pintado).
+    new_slot: Option<usize>,
+    /// Número del portapapeles que este árbol está pegando con «cortar» (al terminar bien se vacía si sigue igual).
+    last_cut_seq: Option<u64>,
 }
 
 impl EventEmitter<TreeEvent> for TreeView {}
@@ -65,7 +111,10 @@ impl TreeView {
         let (info_tx, info_rx) = std::sync::mpsc::channel::<Event>();
         let git = GitMonitor::spawn(&root, pool.clone(), info_tx.clone(), notify.clone());
         let agf = AgfMonitor::spawn(&root, pool.clone(), info_tx, notify.clone());
+        let notify2 = notify.clone();
+        let pool2 = pool.clone();
         let handle = spawn_tree_full(root.clone(), pool, notify, Some(git.toucher()), Some(agf.on_paths()));
+        let (ops_tx, ops_rx) = std::sync::mpsc::channel();
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 if this.update(cx, |v, cx| v.drain(cx)).is_err() {
@@ -93,7 +142,28 @@ impl TreeView {
             marks: GitMarks::default(),
             counts: Counts::default(),
             agf: None,
+            gate: None,
+            pool: pool2,
+            notify: notify2,
+            editing: None,
+            menu: None,
+            dialog: None,
+            runner: None,
+            ops_tx,
+            ops_rx,
+            active: None,
+            inflight: 0,
+            notice: None,
+            pending_select: None,
+            pending_gen: 0,
+            new_slot: None,
+            last_cut_seq: None,
         }
+    }
+
+    /// Story 47: puerta de entrada de la ventana; los modales del árbol (menú, diálogos) la cierran mientras existen.
+    pub fn set_gate(&mut self, gate: InputGate) {
+        self.gate = Some(gate);
     }
 
     pub fn root(&self) -> &Root {
@@ -159,6 +229,7 @@ impl TreeView {
 
     fn drain(&mut self, cx: &mut Context<Self>) {
         self.drain_info(cx);
+        self.drain_ops(cx);
         let Some(h) = &self.handle else { return };
         let msgs: Vec<TreeMsg> = h.rx.try_iter().collect();
         // Con varios snapshots en cola basta el último: solo ese reconstruye el modelo (backlog 13).
@@ -169,6 +240,7 @@ impl TreeView {
                     let n = entries.len();
                     if Some(i) == last_snap {
                         self.model.set_entries(entries);
+                        self.resolve_pending(cx);
                     }
                     self.error = None;
                     if refresh {
@@ -261,13 +333,32 @@ impl TreeView {
         cx.notify();
     }
 
-    fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+    fn on_key(&mut self, ev: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let m = &ev.keystroke.modifiers;
+        let key = ev.keystroke.key.as_str();
+        // Menú contextual abierto: recibe todas las teclas del árbol.
+        if self.menu.is_some() {
+            self.menu_key(key, w, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Diálogo abierto: lo atiende quien aloja (`dialog_key`); aquí no se hace nada.
+        // Entrada de nombre activa: consume sus propias teclas (tiene su propio foco).
+        if self.dialog.is_some() || self.editing.is_some() {
+            return;
+        }
+        // Story 47: atajos de archivo, SOLO con el foco en el árbol (función pura con test); el terminal y el editor
+        // tienen su propio foco y jamás pasan por aquí.
+        if let Some(op) = treeops::tree_key_action(key, m.control, m.shift, m.alt, m.platform, self.focus.is_focused(w), false) {
+            self.do_op(op, self.selected.clone(), w, cx);
+            cx.stop_propagation();
+            return;
+        }
         if m.control || m.alt || m.platform {
             return;
         }
         let cur = self.selected.as_ref().and_then(|s| self.model.rows().iter().find(|r| &r.path == s).cloned());
-        match ev.keystroke.key.as_str() {
+        match key {
             "down" => self.move_sel(1, cx),
             "up" => self.move_sel(-1, cx),
             "right" => {
@@ -290,11 +381,146 @@ impl TreeView {
                     self.activate(&r, cx);
                 }
             }
-            "escape" => cx.emit(TreeEvent::ReturnFocus),
+            "escape" => {
+                if self.notice.take().is_none() {
+                    cx.emit(TreeEvent::ReturnFocus);
+                }
+                cx.notify();
+            }
             _ => return,
         }
         cx.stop_propagation();
     }
+
+    /// Índice de fila → qué se pinta (fila real o la entrada de nombre de un elemento nuevo).
+    fn vrow(&self, i: usize) -> VRow {
+        match self.new_slot {
+            Some(k) if i == k => VRow::Input,
+            Some(k) if i > k => VRow::Real(self.model.rows().get(i - 1).cloned()),
+            _ => VRow::Real(self.model.rows().get(i).cloned()),
+        }
+    }
+
+    /// Una fila real del árbol.
+    fn render_row(&self, i: usize, r: &Row, has_focus: bool, cut: bool, cx: &mut Context<TreeView>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let sel = self.selected.as_deref() == Some(r.path.as_str());
+        let rr = r.clone();
+        let git_mark = self.marks.get(&r.path);
+        let marked = sel && has_focus;
+        let nerd = crate::fonts::nerd_active();
+        let glyph_color = c(if sel { t.fg.secondary } else { t.fg.muted });
+        // Sangría: una columna de `s3` por nivel, sin guías (la maqueta aprobada no las dibuja, S46).
+        let guides = (0..r.depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none());
+        // Caja del chevron (solo carpetas; en ficheros queda vacía para alinear los iconos) y del icono de tipo.
+        let chevron = div().w(px(t.space.s3)).flex_none().flex().justify_center().font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(t.fg.muted)).when(r.is_dir, |d| d.child(icons::chevron(r.expanded, nerd).to_string()));
+        let icon = div()
+            .w(px(t.widths.icon))
+            .flex_none()
+            .flex()
+            .justify_center()
+            .font_family(crate::fonts::terminal_family())
+            .text_size(px(t.widths.icon_glyph))
+            .text_color(glyph_color)
+            .when(nerd, |d| d.child(icons::glyph(icons::kind(&r.name, r.is_dir, r.expanded)).to_string()));
+        let renaming = match &self.editing {
+            Some(ops::Editing::Rename { rel, input, .. }) if *rel == r.path => Some(input.clone()),
+            _ => None,
+        };
+        let name_el: AnyElement = match renaming {
+            Some(input) => div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input).into_any_element(),
+            None => div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().child(r.name.clone()).into_any_element(),
+        };
+        let (drag_rel, drag_root, drag_name) = (r.path.clone(), self.root.clone(), r.name.clone());
+        let (drop_rel, ctx_rel, over_dir) = (r.path.clone(), r.path.clone(), r.is_dir);
+        // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que
+        // el contenido no se mueva); sin foco: `bg.raised` sin barra (UX §5). Una fila «cortada» se atenúa (`fg.muted`).
+        th::text(div().id(("fila", i)), t.text.base)
+            .h(px(t.heights.tree_row))
+            .w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .pl(px(if marked { t.space.s2 - t.borders.marker } else { t.space.s2 }))
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_color(c(if cut { t.fg.muted } else if sel || r.is_dir { t.fg.primary } else { t.fg.secondary }))
+            .when(marked, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+            .when(sel && !has_focus, |d| d.bg(c(t.bg.raised)))
+            .hover(|s| s.bg(c(t.bg.raised)))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
+                this.focus.focus(w, cx);
+                this.activate(&rr, cx)
+            }))
+            // Clic derecho: selecciona la fila y abre el menú contextual en el cursor.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, w, cx| {
+                    this.open_menu(Some(ctx_rel.clone()), e.position, w, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            // Arrastrar y soltar dentro del árbol (S75): mover; Ctrl al soltar = copiar.
+            .on_drag(DragRow { root: drag_root, rel: drag_rel, name: drag_name }, |d, _off, _w, cx| cx.new(|_| crate::tabs::DragGhost(d.name.clone())))
+            .when(over_dir, |d| d.drag_over::<DragRow>(move |s, _d, _w, cx| s.bg(th::color(cx.theme().selection))))
+            .on_drop(cx.listener(move |this, d: &DragRow, w, cx| {
+                this.drop_on(d, Some(drop_rel.clone()), w, cx);
+                cx.stop_propagation();
+            }))
+            .children(guides)
+            .child(chevron)
+            .child(icon)
+            .child(name_el)
+            .when_some(git_mark, |d, m| {
+                // Marca de git (M/A/?; un punto en carpetas con cambios): `warn`/`ok`/`muted`, mono `xs`, a la derecha.
+                let col = match m {
+                    Mark::Modified => t.status.warn.fg,
+                    Mark::Added => t.status.ok.fg,
+                    Mark::Untracked | Mark::Inside => t.fg.muted,
+                };
+                d.child(div().flex_none().px(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(col)).child(m.glyph().to_string()))
+            })
+            .into_any_element()
+    }
+
+    /// Fila de la entrada de nombre de un elemento nuevo (archivo o carpeta), con la sangría de su carpeta.
+    fn render_input_row(&self, i: usize, cx: &mut Context<TreeView>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let Some(ops::Editing::New { parent, dir, input, .. }) = &self.editing else { return div().into_any_element() };
+        let depth = if parent.is_empty() { 0 } else { parent.split('/').count() };
+        let nerd = crate::fonts::nerd_active();
+        let kind = icons::kind("", *dir, false);
+        th::text(div().id(("fila-nueva", i)), t.text.base)
+            .h(px(t.heights.tree_row))
+            .w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .pl(px(t.space.s2))
+            .children((0..depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none()))
+            .child(div().w(px(t.space.s3)).flex_none())
+            .child(
+                div()
+                    .w(px(t.widths.icon))
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .font_family(crate::fonts::terminal_family())
+                    .text_size(px(t.widths.icon_glyph))
+                    .text_color(c(t.fg.muted))
+                    .when(nerd, |d| d.child(icons::glyph(kind).to_string())),
+            )
+            .child(div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input.clone()))
+            .into_any_element()
+    }
+}
+
+enum VRow {
+    Real(Option<Row>),
+    Input,
 }
 
 impl Render for TreeView {
@@ -305,70 +531,22 @@ impl Render for TreeView {
             (None, false) => "cargando…".to_string(),
             (None, true) => format!("{} entradas", self.model.len()),
         };
-        let n = self.model.rows().len();
+        self.new_slot = self.new_slot_now();
+        let n = self.model.rows().len() + self.new_slot.is_some() as usize;
         let list = uniform_list(
             "arbol-filas",
             n,
             cx.processor(|this: &mut TreeView, range: std::ops::Range<usize>, w: &mut Window, cx: &mut Context<TreeView>| {
-                let t = cx.theme();
-                let c = th::color;
                 let has_focus = this.focus.is_focused(w);
-                let rows = this.model.rows();
+                let cut = this.cut_rels();
                 range
-                    .filter_map(|i| rows.get(i).cloned().map(|r| (i, r)))
-                    .map(|(i, r)| {
-                        let sel = this.selected.as_deref() == Some(r.path.as_str());
-                        let rr = r.clone();
-                        let git_mark = this.marks.get(&r.path);
-                        let marked = sel && has_focus;
-                        let nerd = crate::fonts::nerd_active();
-                        let glyph_color = c(if sel { t.fg.secondary } else { t.fg.muted });
-                        // Sangría: una columna de `s3` por nivel, sin guías (la maqueta aprobada no las dibuja, S46).
-                        let guides = (0..r.depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none());
-                        // Caja del chevron (solo carpetas; en ficheros queda vacía para alinear los iconos) y del icono de tipo.
-                        let chevron = div().w(px(t.space.s3)).flex_none().flex().justify_center().font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(t.fg.muted)).when(r.is_dir, |d| d.child(icons::chevron(r.expanded, nerd).to_string()));
-                        let icon = div()
-                            .w(px(t.widths.icon))
-                            .flex_none()
-                            .flex()
-                            .justify_center()
-                            .font_family(crate::fonts::terminal_family())
-                            .text_size(px(t.widths.icon_glyph))
-                            .text_color(glyph_color)
-                            .when(nerd, |d| d.child(icons::glyph(icons::kind(&r.name, r.is_dir, r.expanded)).to_string()));
-                        // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que
-                        // el contenido no se mueva); sin foco: `bg.raised` sin barra (UX §5).
-                        th::text(div().id(("fila", i)), t.text.base)
-                            .h(px(t.heights.tree_row))
-                            .w_full()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .pl(px(if marked { t.space.s2 - t.borders.marker } else { t.space.s2 }))
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_color(c(if sel || r.is_dir { t.fg.primary } else { t.fg.secondary }))
-                            .when(marked, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
-                            .when(sel && !has_focus, |d| d.bg(c(t.bg.raised)))
-                            .hover(|s| s.bg(c(t.bg.raised)))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
-                                this.focus.focus(w, cx);
-                                this.activate(&rr, cx)
-                            }))
-                            .children(guides)
-                            .child(chevron)
-                            .child(icon)
-                            .child(div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().child(r.name.clone()))
-                            .when_some(git_mark, |d, m| {
-                                // Marca de git (M/A/?; un punto en carpetas con cambios): `warn`/`ok`/`muted`, mono `xs`, a la derecha.
-                                let col = match m {
-                                    Mark::Modified => t.status.warn.fg,
-                                    Mark::Added => t.status.ok.fg,
-                                    Mark::Untracked | Mark::Inside => t.fg.muted,
-                                };
-                                d.child(div().flex_none().px(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(col)).child(m.glyph().to_string()))
-                            })
+                    .map(|i| match this.vrow(i) {
+                        VRow::Input => this.render_input_row(i, cx),
+                        VRow::Real(Some(r)) => {
+                            let is_cut = cut.contains(&r.path);
+                            this.render_row(i, &r, has_focus, is_cut, cx)
+                        }
+                        VRow::Real(None) => div().into_any_element(),
                     })
                     .collect()
             }),
@@ -381,6 +559,8 @@ impl Render for TreeView {
             Some(s) => crate::empty_state::render(&s.into(), "arbol-vacio", None, w, cx),
             None => list.into_any_element(),
         };
+        let footer = self.render_footer(cx);
+        let menu = self.render_menu(cx);
         let t = cx.theme();
         let c = th::color;
         div()
@@ -393,7 +573,7 @@ impl Render for TreeView {
             .border_r(px(t.borders.hairline))
             .border_color(c(t.border.default))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| this.on_key(ev, cx)))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .child(
                 th::text(div(), t.text.sm)
                     .h(px(t.heights.tree_row))
@@ -407,7 +587,25 @@ impl Render for TreeView {
                     .child(div().overflow_hidden().whitespace_nowrap().child(name))
                     .child(div().flex_none().ml(px(t.space.s2)).child(status)),
             )
-            .child(list)
+            // Zona de la lista: el clic derecho en el vacío abre el menú de la raíz y soltar aquí mueve a la raíz.
+            .child(
+                div()
+                    .id("arbol-zona")
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, e: &MouseDownEvent, w, cx| {
+                            this.open_menu(None, e.position, w, cx);
+                        }),
+                    )
+                    .on_drop(cx.listener(|this, d: &DragRow, w, cx| this.drop_on(d, None, w, cx)))
+                    .child(list),
+            )
+            .when_some(footer, |d, f| d.child(f))
+            .when_some(menu, |d, m| d.child(m))
     }
 }
 

@@ -90,7 +90,7 @@ mod tests {
         let root = t.path().join("p");
         std::fs::create_dir_all(root.join("d")).unwrap();
         std::fs::write(root.join("a.txt"), "hola").unwrap();
-        let r = run_local(local(), FsOpReq { op: FsOpKind::Copy, src: vec![root.join("a.txt").to_string_lossy().into()], dst: root.join("d").to_string_lossy().into(), conflict: FsConflict::Fail, root: root.to_string_lossy().into(), allow_src: vec![] });
+        let r = run_local(local(), FsOpReq { op: FsOpKind::Copy, src: vec![root.join("a.txt").to_string_lossy().into()], dst: root.join("d").to_string_lossy().into(), conflict: FsConflict::Fail, root: root.to_string_lossy().into(), allow_src: vec![], permanent: false });
         assert!(r.done && r.error.is_none(), "{:?}", r.error);
         assert_eq!(std::fs::read(root.join("d/a.txt")).unwrap(), b"hola");
     }
@@ -109,7 +109,7 @@ mod tests {
         std::fs::create_dir_all(root.join("d")).unwrap();
         let f = root.join("d").join("agm46-papelera-unica.txt");
         std::fs::write(&f, "x").unwrap();
-        let r = run_local(Opts::windows_local(), FsOpReq { op: FsOpKind::Delete, src: vec![f.to_string_lossy().into(), root.join("d").to_string_lossy().into()], dst: String::new(), conflict: FsConflict::Fail, root: root.to_string_lossy().into(), allow_src: vec![] });
+        let r = run_local(Opts::windows_local(), FsOpReq { op: FsOpKind::Delete, src: vec![f.to_string_lossy().into(), root.join("d").to_string_lossy().into()], dst: String::new(), conflict: FsConflict::Fail, root: root.to_string_lossy().into(), allow_src: vec![], permanent: false });
         assert!(r.error.is_none(), "{:?}", r.error);
         assert!(!root.join("d").exists());
     }

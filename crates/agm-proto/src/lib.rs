@@ -333,6 +333,10 @@ pub struct FsOpReq {
     /// Raíces extra desde las que se puede COPIAR (proyectos abiertos); además de `/mnt/<unidad>/`.
     #[serde(default)]
     pub allow_src: Vec<String>,
+    /// Story 47 (D1): borrar de forma definitiva aunque exista papelera (Windows local). El helper siempre borra
+    /// definitivo e ignora el campo. Sin él, un destino sin papelera responde `norecycle` y no toca nada.
+    #[serde(default)]
+    pub permanent: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -362,6 +366,8 @@ pub const FS_IO: &str = "io";
 pub const FS_CANCELLED: &str = "cancelled";
 pub const FS_BADNAME: &str = "badname";
 pub const FS_UNSUPPORTED: &str = "unsupported";
+/// Windows local: la ubicación no tiene papelera (red, UNC `\\wsl.localhost`, extraíble); reenviar con `permanent`.
+pub const FS_NORECYCLE: &str = "norecycle";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FsError {

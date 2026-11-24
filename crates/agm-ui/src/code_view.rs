@@ -60,6 +60,17 @@ pub enum CodeEvent {
     DialogChanged,
 }
 
+/// Story 47: qué le pasa al visor cuando el archivo que muestra se elimina desde el árbol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gone {
+    /// No era su archivo.
+    No,
+    /// Era su archivo y no hay nada que perder: el espacio de trabajo lo cierra.
+    Close,
+    /// Era su archivo con cambios sin guardar: sigue abierto, marcado «sin archivo»; no se pierde texto.
+    Kept,
+}
+
 /// Qué diálogo del editor está abierto.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DialogKind {
