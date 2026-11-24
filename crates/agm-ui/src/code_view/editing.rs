@@ -389,16 +389,25 @@ impl CodeView {
     }
 
     // ------------------------------------------------------------------ cursor visible
-    fn metrics(&self) -> (f32, f32) {
+    pub(super) fn metrics(&self) -> (f32, f32) {
         let t = agm_theme::dark();
-        let digits = self.edit.as_ref().map_or(3, |e| e.doc.len_lines().max(1).to_string().len().max(3));
+        let digits = self.edit.as_ref().map_or(self.lines.len(), |e| e.doc.len_lines()).max(1).to_string().len().max(3);
         (digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4, t.text.base.line)
     }
 
     /// Desplaza lo justo para que el cursor se vea (vertical por la lista; horizontal por `hscroll`).
     fn reveal_cursor(&mut self, cx: &mut Context<Self>) {
+        self.sync_edit_wrap();
         let Some(st) = self.edit.as_ref() else { return };
+        if let Some((row, _)) = st.cursor_visual() {
+            // con ajuste no hay desplazamiento horizontal: solo se baja/sube hasta la fila del cursor
+            self.top_anchor = None;
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            self.hscroll = 0.;
+            return cx.notify();
+        }
         let (line, col) = st.line_col(st.cursor);
+        self.top_anchor = None;
         self.scroll.scroll_to_item(line, ScrollStrategy::Nearest);
         let raw = st.doc.line(line).unwrap_or_default();
         let (cw, (gutter, _)) = (if self.cw > 0. { self.cw } else { col_w() }, self.metrics());
@@ -413,6 +422,23 @@ impl CodeView {
             }
         }
         cx.notify();
+    }
+
+    /// Deja al día el ajuste de línea del editor con el ancho actual; si cambió el ancho (divisor, ventana) o se conmutó,
+    /// conserva la línea lógica que se veía arriba (story 58).
+    pub(super) fn sync_edit_wrap(&mut self) {
+        let cols = self.wrap_cols();
+        let top = self.top_row();
+        let (pending, hint) = (self.top_anchor, self.top_hint);
+        let Some(st) = self.edit.as_mut() else { return };
+        let before = st.wrap.as_ref().map(|w| (w.cols(), w.locate(top).0));
+        st.sync_wrap(cols);
+        let after = st.wrap.as_ref().map(|w| w.cols());
+        if before.map(|b| b.0) != after {
+            let line = pending.or(before.map(|b| b.1)).unwrap_or(hint);
+            let row = st.wrap.as_ref().map_or(line, |w| w.first_row(line));
+            self.pin_top(line, row);
+        }
     }
 
     fn touched(&mut self, cx: &mut Context<Self>) {
@@ -431,6 +457,12 @@ impl CodeView {
         let Some(st) = self.edit.as_mut() else { return false };
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        if m.alt && !m.control && !m.platform && ks.key == "z" {
+            // Alt+Z (o Alt+Mayús+Z): ajuste de línea (story 58). La variante con Mayús existe porque el overlay de NVIDIA
+            // (GeForce Experience) captura Alt+Z a nivel de sistema y la tecla nunca llega a la app.
+            self.toggle_wrap(cx);
+            return true;
+        }
         if m.platform || m.alt || m.function {
             return false; // AltGr (Ctrl+Alt) y Alt: texto por WM_CHAR / WM_SYSCHAR
         }
@@ -441,12 +473,37 @@ impl CodeView {
         match (key, ctrl) {
             ("left", _) => st.left(ctrl, shift),
             ("right", _) => st.right(ctrl, shift),
-            ("up", false) => st.vertical(-1, shift),
-            ("down", false) => st.vertical(1, shift),
-            ("pageup", false) => st.vertical(-PAGE, shift),
-            ("pagedown", false) => st.vertical(PAGE, shift),
-            ("home", _) => st.home(ctrl, shift),
-            ("end", _) => st.end(ctrl, shift),
+            // con ajuste de línea las flechas/RePág/Inicio/Fin van por FILAS visuales (si no hay ajuste, por líneas)
+            ("up", false) => {
+                if !st.vertical_visual(-1, shift) {
+                    st.vertical(-1, shift)
+                }
+            }
+            ("down", false) => {
+                if !st.vertical_visual(1, shift) {
+                    st.vertical(1, shift)
+                }
+            }
+            ("pageup", false) => {
+                if !st.vertical_visual(-PAGE, shift) {
+                    st.vertical(-PAGE, shift)
+                }
+            }
+            ("pagedown", false) => {
+                if !st.vertical_visual(PAGE, shift) {
+                    st.vertical(PAGE, shift)
+                }
+            }
+            ("home", _) => {
+                if ctrl || !st.home_visual(shift) {
+                    st.home(ctrl, shift)
+                }
+            }
+            ("end", _) => {
+                if ctrl || !st.end_visual(shift) {
+                    st.end(ctrl, shift)
+                }
+            }
             ("backspace", _) => changed = st.backspace(ctrl).is_ok(),
             ("delete", _) => changed = st.delete(ctrl).is_ok(),
             ("enter", false) => changed = st.insert("\n").is_ok(),
@@ -519,9 +576,17 @@ impl CodeView {
     }
 
     // ------------------------------------------------------------------ ratón
-    /// Posición del texto bajo el puntero (línea `line` de la lista).
+    /// Posición del texto bajo el puntero (fila `line` de la lista: visual con ajuste, lógica sin él).
     fn pos_at(&self, line: usize, x: Pixels) -> Option<usize> {
         let st = self.edit.as_ref()?;
+        if let Some(w) = &st.wrap {
+            let (gutter, _) = self.metrics();
+            let cw = if self.cw > 0. { self.cw } else { col_w() };
+            let dx = f32::from(x - self.body_bounds.get().origin.x) - agm_theme::dark().space.s3 - gutter;
+            let (l, _) = w.locate(line);
+            let (l, col) = w.to_logical(line, dx / cw, &st.doc.line(l)?);
+            return Some(st.doc.line_to_char(l) + col);
+        }
         let (gutter, _) = self.metrics();
         let t = agm_theme::dark();
         let cw = if self.cw > 0. { self.cw } else { col_w() };
@@ -574,15 +639,67 @@ impl CodeView {
         }
     }
 
+    /// Fila visual `i` con el ajuste de línea activo: texto del tramo, selección y cursor en celdas del tramo, y número
+    /// de línea solo en el primer tramo. Clic y arrastre llegan con el índice de FILA (`pos_at` lo traduce).
+    fn wrapped_row(st: &edit::EditState, i: usize, (sel, preedit, cur_vis): (&std::ops::Range<usize>, &String, Option<(usize, usize)>), (gutter, line_h, cw): (f32, f32, f32), t: &agm_theme::Theme, cx: &mut Context<CodeView>) -> Stateful<Div> {
+        let c = th::color;
+        let rv = st.display_row(i);
+        let (number, text, spans) = match &rv {
+            Some(r) => (if r.first { (r.line + 1).to_string() } else { String::new() }, r.text.clone(), r.spans.clone()),
+            None => (String::new(), String::new(), Vec::new()),
+        };
+        let hl: Vec<(std::ops::Range<usize>, HighlightStyle)> = spans.iter().map(|(r, col)| (r.clone(), HighlightStyle { color: Some(rgb(*col).into()), ..Default::default() })).collect();
+        let mut content = div().relative().h(px(line_h)).w_full();
+        if let Some(r) = &rv {
+            let (ls, ll) = (st.doc.line_to_char(r.line), st.doc.line_len(r.line));
+            let (rs, re) = (ls + r.seg.start, ls + r.seg.end);
+            // selección (detrás del texto): la parte que cae en este tramo, y el salto de línea como una celda más en el último
+            if sel.start != sel.end {
+                let a = wrap::cells_of(&r.chars[..sel.start.clamp(rs, re) - rs]);
+                let mut b = wrap::cells_of(&r.chars[..sel.end.clamp(rs, re) - rs]);
+                if r.last && sel.end > ls + ll && sel.start <= ls + ll {
+                    b += 1;
+                }
+                if b > a {
+                    content = content.child(div().absolute().top_0().left(px(a as f32 * cw)).w(px((b - a) as f32 * cw)).h(px(line_h)).bg(c(t.terminal.selection)));
+                }
+            }
+            content = content.child(StyledText::new(SharedString::from(text)).with_highlights(hl));
+            if let Some((row, x)) = cur_vis.filter(|(row, _)| *row == i) {
+                let x = x as f32 * cw;
+                let _ = row;
+                if !preedit.is_empty() {
+                    content = content.child(div().absolute().top_0().left(px(x)).h(px(line_h)).whitespace_nowrap().bg(c(t.bg.raised)).text_color(c(t.fg.primary)).child(preedit.clone()));
+                } else {
+                    content = content.child(div().absolute().top_0().left(px(x)).w(px(t.borders.marker)).h(px(line_h)).bg(c(t.terminal.cursor)));
+                }
+            }
+        }
+        div()
+            .id(("l", i))
+            .h(px(line_h))
+            .w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .pl(px(t.space.s3))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _w, cx| this.click(i, e, cx)))
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _w, cx| this.drag(i, e, cx)))
+            .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child(number))
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().cursor_text().child(content))
+    }
+
     /// Cuerpo del modo edición: lista de líneas con selección, cursor y texto resaltado, más el registro del
     /// `EntityInputHandler` en cada pintado.
     pub(super) fn render_edit_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
         let (gutter, line_h) = self.metrics();
+        self.sync_edit_wrap();
         let hscroll = self.hscroll;
         let cw = if self.cw > 0. { self.cw } else { col_w() };
-        let n = self.edit.as_ref().map_or(0, |e| e.doc.len_lines());
+        // con ajuste de línea la lista tiene una fila por tramo visual; sin él, una por línea
+        let n = self.edit.as_ref().map_or(0, |e| e.wrap.as_ref().map_or(e.doc.len_lines(), |w| w.rows()));
         let ent = cx.entity();
         let (focus, bb) = (self.focus.clone(), self.body_bounds.clone());
         let (li, lat) = (self.last_input.clone(), self.lat_ms.clone());
@@ -594,14 +711,19 @@ impl CodeView {
             cx.processor(move |this: &mut CodeView, range: std::ops::Range<usize>, _w: &mut Window, cx: &mut Context<CodeView>| {
                 let Some(st) = this.edit.as_mut() else { return Vec::new() };
                 // resaltado incremental: hasta la última línea visible + margen, con presupuesto de tiempo por fotograma
-                if !st.highlight(range.end + edit::HL_MARGIN, edit::HL_BUDGET) {
+                let last_line = st.wrap.as_ref().map_or(range.end, |w| w.locate(range.end).0 + 1);
+                if !st.highlight(last_line + edit::HL_MARGIN, edit::HL_BUDGET) {
                     cx.notify(); // sigue pendiente: otro fotograma
                 }
                 let sel = st.sel();
                 let preedit = st.preedit.clone();
                 let cur = st.cursor;
+                let cur_vis = st.cursor_visual();
                 range
                     .map(|i| {
+                        if st.wrap.is_some() {
+                            return Self::wrapped_row(st, i, (&sel, &preedit, cur_vis), (gutter, line_h, cw), t, cx);
+                        }
                         let (text, spans) = st.display_line(i);
                         let raw = st.doc.line(i).unwrap_or_default();
                         let ls = st.doc.line_to_char(i);
@@ -682,7 +804,7 @@ impl CodeView {
     /// Texto de estado de la cabecera en modo edición.
     pub(super) fn edit_info(&self) -> Option<String> {
         let st = self.edit.as_ref()?;
-        Some(format!("{} · {} · {} · {} líneas", st.hl.language, st.doc.encoding.label(), eol_label(st.doc.eol), st.doc.len_lines()))
+        Some(format!("{} · {} · {} · {} líneas{}", st.hl.language, st.doc.encoding.label(), eol_label(st.doc.eol), st.doc.len_lines(), if st.wrap.is_some() { " · ajuste" } else { "" }))
     }
 
     // ------------------------------------------------------------------ ganchos de prueba
@@ -729,6 +851,12 @@ impl CodeView {
                 self.reveal_cursor(cx);
             }
             "esave" => self.save(SaveOpts::default(), None, cx),
+            // ajuste de línea: `ewrap` conmuta; `ewrap:on` / `ewrap:off` lo fija
+            "ewrap" => {
+                if arg.is_empty() || (arg == "on") != self.wrap_on {
+                    self.toggle_wrap(cx);
+                }
+            }
             // elige un botón del diálogo abierto por su índice
             "edlg" => {
                 let i = arg.parse().unwrap_or(0);
@@ -742,7 +870,21 @@ impl CodeView {
             // estado del editor al log
             "estate" => {
                 let s = match &self.edit {
-                    Some(st) => format!("edicion=si sucio={} cursor={:?} lineas={} enc={} eol={} diálogo={} ocupado={}", st.doc.dirty, st.line_col(st.cursor), st.doc.len_lines(), st.doc.encoding.label(), eol_label(st.doc.eol), self.dialog.is_some(), self.busy != Busy::No),
+                    Some(st) => format!(
+                        "edicion=si sucio={} cursor={:?} lineas={} enc={} eol={} diálogo={} ocupado={} ajuste={} filas={:?} cursor_visual={:?} sel={:?} fila_superior={}",
+                        st.doc.dirty,
+                        st.line_col(st.cursor),
+                        st.doc.len_lines(),
+                        st.doc.encoding.label(),
+                        eol_label(st.doc.eol),
+                        self.dialog.is_some(),
+                        self.busy != Busy::No,
+                        st.wrap.as_ref().map_or(0, |w| w.cols()),
+                        st.wrap.as_ref().map(|w| w.rows()),
+                        st.cursor_visual(),
+                        st.sel(),
+                        self.top_row()
+                    ),
                     None => format!("edicion=no diálogo={} ocupado={}", self.dialog.is_some(), self.busy != Busy::No),
                 };
                 (log)(format!("editor-estado: {s}"));
@@ -816,7 +958,12 @@ impl EntityInputHandler for CodeView {
         let cw = if self.cw > 0. { self.cw } else { col_w() };
         let b = self.body_bounds.get();
         let top = (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / line_h).max(0.) as usize;
-        let x = f32::from(b.origin.x) + t.space.s3 + gutter + edit::display_col(&raw, col) as f32 * cw - self.hscroll;
+        // con ajuste: fila y celda visuales del cursor
+        let (line, cells) = match st.cursor_visual() {
+            Some((row, x)) => (row, x),
+            None => (line, edit::display_col(&raw, col)),
+        };
+        let x = f32::from(b.origin.x) + t.space.s3 + gutter + cells as f32 * cw - self.hscroll;
         let y = f32::from(b.origin.y) + t.space.s3 + line.saturating_sub(top) as f32 * line_h;
         Some(Bounds::new(point(px(x), px(y)), size(px(cw), px(line_h))))
     }

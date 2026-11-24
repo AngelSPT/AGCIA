@@ -17,3 +17,5 @@ crates/agm-ui/src/divider.rs | const TERM_MIN: f32 = 320. | const TERM_MIN: f32 
 crates/agm-ui/src/divider.rs | const DEFAULT_SPLIT: f32 = 0.5 | const DEFAULT_SPLIT: f32 = 0.5 | proporción por defecto del visor (S90): geometría de interacción
 crates/agm-ui/src/divider.rs | const KEY_STEP: f32 = 16. | const KEY_STEP: f32 = 16. | paso del teclado en px (S90): geometría de interacción
 crates/agm-ui/src/divider.rs | const KEY_STEP_BIG: f32 = 64. | const KEY_STEP_BIG: f32 = 64. | paso grande del teclado en px (S90): geometría de interacción
+# Story 58: tolerancia numérica del cociente desplazamiento/alto de fila (aritmética de desplazamiento, no estilo).
+crates/agm-ui/src/code_view.rs | const TOP_EPS: f32 = 0.01 | const TOP_EPS: f32 = 0.01 | tolerancia de redondeo al leer la fila superior del desplazamiento: no es estilo
