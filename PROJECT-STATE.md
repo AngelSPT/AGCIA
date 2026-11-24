@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.1 — observaciones de uso (2026-11-23)
-**Fase:** implementacion
+**Feature activa:** v1.1 — observaciones de uso (2026-11-23) — stories 39–50 completadas (2026-11-24), pendiente verificación manual del usuario (docs/v1-1-resultados.md)
+**Fase:** qa
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -61,7 +61,7 @@
 | 47 | arbol-operaciones-ui (docs/stories/47-arbol-operaciones-ui.md) | completada | 5 commits dev(47) + 00bc463 (QA); QA focalizada APROBADA CONDICIONADA (docs/qa/47.md). Atajos solo con foco en árbol, menú contextual, NameInput con teclas muertas, eliminar confirmado (norecycle sin borrado silencioso), DnD interno, pegar entre proyectos W↔L con hash, cancelación 2,5 GB sin temporales, editor conserva texto. Absorbe QA 46 D1–D3. D1 baja-media (diálogo del árbol con ModalGuard global queda invisible al cambiar de pestaña y bloquea el teclado) → story 48. Sin NFR (S84). Pendiente: reinstalar helper del usuario (fsops) |
 | 48 | portapapeles-windows-y-drop-externo (docs/stories/48-portapapeles-windows-y-drop-externo.md) | completada | dev(48) + 567c833 (QA) + 98ab957 (fix D1, orquestador); QA focalizada APROBADA CONDICIONADA (docs/qa/48.md). winclip CF_HDROP + Preferred DropEffect en ambos sentidos, clasificación de rutas (otra distro/servidor rechazados), W↔L por helper, drop desde Explorador (copia), absorbe D1 de QA 47. e2e Dev 31/31. D1 media (cortar WSL→Windows con symlinks borraba el origen) CORREGIDO: kept_origin, el corte se degrada a copia (sin e2e con symlinks reales → 50). D2/D3 menores. Limitación: Mayús al soltar no mueve |
 | 49 | spike-arrastre-hacia-explorador (docs/stories/49-spike-arrastre-hacia-explorador.md) | completada | b7b0746 + b0ff9c0 (QA); VIABLE. gpui-pre 0.3.12 ya traía external_drag_payload; parche vendor (AGM PATCH story 49) con IDataObject/IDropSource y DoDragDrop por mensaje en cola (sin reentrada). QA focalizada APROBADA CONDICIONADA (docs/qa/49.md): copia con hash igual, Esc, minimizar y WM_CLOSE a mitad sin cuelgues. D1 menor (PENDING queda Some si falla PostMessageW) → 50. Un elemento por arrastre; solo probado con el Explorador |
-| 50 | cierre-v1-1-nfr (docs/stories/50-cierre-v1-1-nfr.md) | en-progreso | v1.1 — depende de 39–48. Orden: (39∥40)→(41∥43)→(42∥44)→(45∥46)→47→48→49→50 |
+| 50 | cierre-v1-1-nfr (docs/stories/50-cierre-v1-1-nfr.md) | completada | d5a6372…d604582 + 49bf940 (QA); QA de regresión APROBADA CONDICIONADA (docs/qa/50.md). Suites WSL/Windows verdes; humo e2e (noconsole 0, dev41, e2e44 56/0, e2e49 23/23, e2e48 S 4/4). v1→v1.1: NFR-1 ~160–195 ms, NFR-2 p50 0,85 ms (D5 no persiste), NFR-6 ≤0,03 %, NFR-7 1386 ms, NFR-10 −1,4 MB; NFR-4 195 MB Marginal (= v1). Trae qa48 + fix 98ab957 (faltaba en master). D1 media-baja: e2e47/48 fallan solo encadenados tras cancelar 2,5 GB o drop OLE (árbol cambia y Ctrl+V pega en otra carpeta; causa de producto no descartada) → backlog. docs/v1-1-resultados.md |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -149,6 +149,6 @@
 ## Última sesión
 
 - Fecha: 2026-11-24
-- Resumen: Dev 39 terminado (rama worktree-agent-a39600c398833387c: 9cdc6da FR-32, dc0d41d FR-31, 90a2f03 FR-33, c32353b evidencias; noconsole base 1 ventana → nuevo 0). Dev 40 terminado (worktree-agent-a53770d64cee698af: 3a2712b + ccc026f). QA 39 y QA 40 en curso.
-- Siguiente paso: Dev 50 terminado (worktree-agent-a466f97f1082a80b8, d604582): deudas QA 39/44/49, e2e symlinks 4/4, NFR v1 vs v1.1 sin regresión (D5 no persiste), docs/v1-1-resultados.md, limpieza /tmp. ATENCIÓN: el fix 98ab957 (QA 48 D1) y qa48 NO estaban en master por un error de fusión del orquestador (se fusionó la rama equivocada); entran con la 50. QA 50 de regresión en curso. Pendiente usuario: reinstalar helper; matar 3 tmux huérfanos agmlive879756/904946/942646.
-- Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar) son capturas del usuario que originaron FR-31 y FR-34; no se versionan.
+- Resumen: v1.1 completa (stories 39–50 y 45b fusionadas). S84: QA focalizado por story y rendimiento solo al cierre. Helper reinstalado en ~/.local/bin (fsops). Instalación de Windows (C:\Users\angel\AppData\Local\Programs\AGCIA) actualizándose con el release de master.
+- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-1-resultados.md §4; decidir D1 de QA 42 (renumerar etiquetas) y QA 50 D1 (pegar tras drop/cancelación). Backlog: nombre truncado en tarjeta degradada (45b), remember_detached en memoria (41), test dead_pane intermitente (43 D3).
+- Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar, en .git/info/exclude) son capturas del usuario.
