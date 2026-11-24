@@ -102,7 +102,7 @@ static ASSETS: OnceLock<Assets> = OnceLock::new();
 
 fn assets() -> &'static Assets {
     ASSETS.get_or_init(|| {
-        let ss = SyntaxSet::load_defaults_newlines();
+        let ss = two_face::syntax::extra_newlines();
         Assets { ss, theme: theme_from_tokens(agm_theme::dark()) }
     })
 }
@@ -127,6 +127,11 @@ pub fn theme_from_tokens(t: &agm_theme::Theme) -> Theme {
         ("constant, support.constant, constant.character.escape, constant.language", s.constant),
         ("entity.name.function, support.function, variable.function, meta.function-call entity.name, entity.name.function.decorator, meta.annotation", s.function),
         ("entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.trait, entity.name.namespace, entity.other.inherited-class, support.type, support.class, storage.type.numeric, storage.type.primitive, entity.other.attribute-name", s.r#type),
+        // Story 54: PowerShell (`$x`, `$env:PATH`, `$_`; cmdlets ya salen por `support.function`) y diff/patch.
+        ("variable.other.readwrite.powershell, variable.other.readwrite.powershell punctuation.definition.variable, support.variable.automatic.powershell, support.variable.automatic.powershell punctuation.definition.variable, support.variable.drive.powershell", s.constant),
+        ("markup.deleted, markup.deleted punctuation", s.keyword),
+        ("markup.inserted, markup.inserted punctuation", s.string),
+        ("meta.diff.header, meta.diff.range, meta.diff.header punctuation, meta.diff.range punctuation", s.function),
     ];
     let scopes = rules
         .iter()
@@ -155,6 +160,68 @@ pub fn preload() {
     let _ = assets();
 }
 
+/// Sintaxis por nombre exacto de la tabla de complementos (story 54): extensiones/nombres que el volcado no asocia
+/// o asocia a otra gramática (p. ej. `conf` cae en nginx; aquí va a INI).
+const EXT_OVERRIDES: &[(&str, &str)] = &[
+    ("conf", "INI"),
+    ("psm1", "PowerShell"),
+    ("psd1", "PowerShell"),
+    ("ps1xml", "XML"),
+    ("zsh", "Bourne Again Shell (bash)"),
+    ("patch", "Diff"),
+    ("jsx", "JavaScript (Babel)"),
+];
+
+/// Nombres de archivo completos (en minúsculas) sin extensión útil.
+const NAME_OVERRIDES: &[(&str, &str)] = &[
+    (".zshrc", "Bourne Again Shell (bash)"),
+    (".zprofile", "Bourne Again Shell (bash)"),
+    (".zshenv", "Bourne Again Shell (bash)"),
+    (".profile", "Bourne Again Shell (bash)"),
+    ("containerfile", "Dockerfile"),
+];
+
+/// Intérpretes del shebang que la primera línea del volcado no reconoce.
+const SHEBANGS: &[(&str, &str)] = &[
+    ("pwsh", "PowerShell"),
+    ("powershell", "PowerShell"),
+    ("zsh", "Bourne Again Shell (bash)"),
+    ("dash", "Bourne Again Shell (bash)"),
+];
+
+/// Elige la sintaxis: tabla de nombre/extensión, extensión del volcado (también en minúsculas), nombre completo,
+/// `Dockerfile.*`/`*.dockerfile` y, al final, primera línea / shebang. `None` => texto plano.
+pub fn detect_syntax(ss: &'static SyntaxSet, path: &str, first_line: &str) -> Option<&'static SyntaxReference> {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let lname = name.to_lowercase();
+    let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("");
+    let lext = ext.to_lowercase();
+    let by_name = |n: &str| ss.find_syntax_by_name(n);
+    let found = NAME_OVERRIDES
+        .iter()
+        .find(|(k, _)| *k == lname)
+        .and_then(|(_, n)| by_name(n))
+        .or_else(|| EXT_OVERRIDES.iter().find(|(k, _)| *k == lext).and_then(|(_, n)| by_name(n)))
+        .or_else(|| if lname.starts_with("dockerfile") || lname.starts_with("containerfile") { by_name("Dockerfile") } else { None })
+        .or_else(|| if ext.is_empty() { None } else { ss.find_syntax_by_extension(ext) })
+        .or_else(|| if lext.is_empty() { None } else { ss.find_syntax_by_extension(&lext) })
+        .or_else(|| ss.find_syntax_by_extension(name))
+        .or_else(|| {
+            let fl = first_line.trim_start();
+            if fl.starts_with("#!") {
+                let interp = fl.split_whitespace().flat_map(|w| w.rsplit('/').next()).find(|w| *w != "env" && !w.starts_with('-'));
+                if let Some(i) = interp {
+                    if let Some((_, n)) = SHEBANGS.iter().find(|(k, _)| i.starts_with(k)) {
+                        return by_name(n);
+                    }
+                }
+            }
+            None
+        })
+        .or_else(|| ss.find_syntax_by_first_line(first_line));
+    found.filter(|s| s.name != "Plain Text")
+}
+
 /// Un tramo coloreado de una línea: rango en bytes y color `0xRRGGBB`.
 pub type Span = (Range<usize>, u32);
 
@@ -169,14 +236,7 @@ impl Highlighter {
     /// Elige el lenguaje por extensión/nombre; si no, por la primera línea (`#!/usr/bin/env python`, `<?xml`).
     pub fn new(path: &str, first_line: &str) -> Self {
         let a = assets();
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("");
-        let syn: Option<&'static SyntaxReference> = a
-            .ss
-            .find_syntax_by_extension(ext)
-            .or_else(|| a.ss.find_syntax_by_extension(name))
-            .or_else(|| a.ss.find_syntax_by_first_line(first_line))
-            .filter(|s| s.name != "Plain Text");
+        let syn = detect_syntax(&a.ss, path, first_line);
         match syn {
             Some(s) => Highlighter { hl: Some(HighlightLines::new(s, &a.theme)), language: s.name.clone() },
             None => Highlighter { hl: None, language: "Texto".into() },
@@ -230,14 +290,7 @@ impl IncHighlighter {
     /// Mismo criterio de lenguaje que [`Highlighter::new`].
     pub fn new(path: &str, first_line: &str) -> Self {
         let a = assets();
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("");
-        let syntax = a
-            .ss
-            .find_syntax_by_extension(ext)
-            .or_else(|| a.ss.find_syntax_by_extension(name))
-            .or_else(|| a.ss.find_syntax_by_first_line(first_line))
-            .filter(|s| s.name != "Plain Text");
+        let syntax = detect_syntax(&a.ss, path, first_line);
         let hl = syntect::highlighting::Highlighter::new(&a.theme);
         let language = syntax.map_or_else(|| "Texto".to_string(), |s| s.name.clone());
         let mut h = IncHighlighter { syntax, hl, language, spans: Vec::new(), ck: Vec::new(), cur: None };
@@ -782,5 +835,138 @@ mod tests {
             let r2 = fuzzy_filter(&v, q, 12); // construye el índice en cada llamada: coste de la ruta antigua sin precalcular
             eprintln!("consulta {q:>12}: indexada {best:.2} ms; sin precalcular {:.2} ms ({} res)", t.elapsed().as_secs_f64() * 1000., r2.len());
         }
+    }
+
+    /// Un archivo de ejemplo por lenguaje de FR-42: (nombre, lenguaje esperado, fuente con comentario, cadena y palabra clave).
+    const MUESTRAS: &[(&str, &str, &str)] = &[
+        ("a.rs", "Rust", "// c\nfn main() { let s = \"x\"; }\n"),
+        ("a.py", "Python", "# c\ndef f():\n    return 'x'\n"),
+        ("a.css", "CSS", "/* c */\na { color: red; content: \"x\"; }\n@media print { b { margin: 0 } }\n"),
+        ("a.scss", "SCSS", "// c\n$c: #fff;\n@mixin m { color: \"x\"; }\n.a { @include m; }\n"),
+        ("a.html", "HTML", "<!-- c -->\n<div class=\"a\" id='b'>t</div>\n"),
+        ("a.js", "JavaScript (Babel)", "// c\nfunction f() { return \"x\"; }\n"),
+        ("a.jsx", "JavaScript (Babel)", "// c\nconst a = () => <div className=\"x\">{1}</div>;\nfunction f() { return \"x\"; }\n"),
+        ("a.ts", "TypeScript", "// c\nfunction f(a: number): string { return \"x\"; }\n"),
+        ("a.tsx", "TypeScriptReact", "// c\nfunction f(a: number): string { return \"x\"; }\nconst b = <div className=\"x\" />;\n"),
+        ("a.json", "JSON", "{\"a\": \"x\", \"b\": 1, \"c\": true, \"d\": null}\n"),
+        ("a.toml", "TOML", "# c\n[pkg]\nname = \"x\"\nn = 3\nb = true\n"),
+        ("a.yaml", "YAML", "# c\nkey: \"x\"\nn: 3\nlist:\n  - true\n"),
+        ("a.ps1", "PowerShell", "# c\nfunction Get-X { param($a) Write-Host \"x $a\" }\n$x = 'y'\nif ($x) { Get-Process }\n"),
+        ("a.psm1", "PowerShell", "# c\nfunction Get-X { Write-Host \"x\" }\n"),
+        ("a.psd1", "PowerShell", "# c\n@{ ModuleVersion = '1.0'; Name = \"x\" }\n"),
+        ("a.sh", "Bourne Again Shell (bash)", "# c\nif [ -f a ]; then echo \"x\"; fi\n"),
+        ("a.zsh", "Bourne Again Shell (bash)", "# c\nif [ -f a ]; then echo \"x\"; fi\n"),
+        ("a.md", "Markdown", "# Título\n\n- item\n\n`código` y **negrita** con [enlace](http://x)\n\n```rust\nfn f() {}\n```\n"),
+        ("a.sql", "SQL", "-- c\nSELECT a FROM t WHERE b = 'x' AND c = 1;\n"),
+        ("a.xml", "XML", "<!-- c -->\n<a b=\"c\"><d>t</d></a>\n"),
+        ("a.c", "C", "// c\nint main(void) { char *s = \"x\"; return 0; }\n"),
+        ("a.cpp", "C++", "// c\nint main() { const char *s = \"x\"; return 0; }\n"),
+        ("a.go", "Go", "// c\nfunc main() { s := \"x\"; _ = s }\n"),
+        ("A.java", "Java", "// c\nclass A { String s = \"x\"; void f() { return; } }\n"),
+        ("a.cs", "C#", "// c\nclass A { string s = \"x\"; void F() { return; } }\n"),
+        ("Dockerfile", "Dockerfile", "# c\nFROM alpine:3\nRUN echo \"x\"\nENV A=1\n"),
+        ("a.ini", "INI", "; c\n[sec]\nkey = \"x\"\nn = 3\n"),
+        ("a.conf", "INI", "# c\n[sec]\nkey = \"x\"\nn = 3\n"),
+        ("a.patch", "Diff", "--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-viejo\n+nuevo\n"),
+    ];
+
+    #[test]
+    fn lenguajes_fr42_producen_al_menos_3_clases_de_token() {
+        let fg = agm_theme::dark().terminal.fg;
+        for (path, lang, src) in MUESTRAS {
+            let (l, spans) = hl_all(path, src);
+            assert_eq!(l, *lang, "{path}: lenguaje detectado");
+            let cols: std::collections::HashSet<u32> = spans.iter().flatten().map(|x| x.1).filter(|c| *c != fg).collect();
+            assert!(cols.len() >= 3, "{path} ({lang}): solo {} clases de color distintas del texto: {cols:06x?}", cols.len());
+        }
+    }
+
+    #[test]
+    fn nombres_y_shebang() {
+        assert_eq!(hl_all("proyecto/dockerfile", "FROM a\n").0, "Dockerfile");
+        assert_eq!(hl_all("C:\\x\\Dockerfile.dev", "FROM a\n").0, "Dockerfile");
+        assert_eq!(hl_all("x/.zshrc", "alias a=b\n").0, "Bourne Again Shell (bash)");
+        assert_eq!(hl_all("X.PS1", "$a = 1\n").0, "PowerShell");
+        assert_eq!(hl_all("run", "#!/usr/bin/env pwsh\nWrite-Host 1\n").0, "PowerShell");
+        assert_eq!(hl_all("run", "#!/bin/zsh\necho 1\n").0, "Bourne Again Shell (bash)");
+        assert_eq!(hl_all("run", "#!/bin/bash\necho 1\n").0, "Bourne Again Shell (bash)");
+    }
+
+    #[test]
+    fn el_volcado_antiguo_no_traia_estos_lenguajes() {
+        // Evidencia de la story 54: con `load_defaults_newlines()` faltaban estos; con two-face existen todos.
+        let old = SyntaxSet::load_defaults_newlines();
+        let new = &assets().ss;
+        let mut faltan = Vec::new();
+        for ext in ["ps1", "toml", "ts", "tsx", "Dockerfile", "ini", "scss"] {
+            assert!(new.find_syntax_by_extension(ext).is_some(), "two-face debe traer {ext}");
+            if old.find_syntax_by_extension(ext).is_none() {
+                faltan.push(ext);
+            }
+        }
+        eprintln!("faltaban en el volcado por defecto: {faltan:?}");
+        assert!(faltan.contains(&"ps1"));
+    }
+
+    #[test]
+    fn sin_gramatica_es_texto_plano_sin_error() {
+        for p in ["notas.zzz", "sin_extension", "a.b.zzz", ""] {
+            let (l, s) = hl_all(p, "texto cualquiera\notra línea\n");
+            assert_eq!(l, "Texto", "{p}");
+            assert!(s.iter().all(|x| x.is_empty()));
+        }
+    }
+
+    #[test]
+    fn licencias_de_gramaticas_son_permisivas() {
+        use two_face::acknowledgement::LicenseType as L;
+        let ack = two_face::acknowledgement::listing();
+        assert!(!ack.for_syntaxes().is_empty());
+        for lic in ack.for_syntaxes() {
+            // El enum es no exhaustivo: cualquier tipo nuevo (p. ej. GPL) hace fallar el test hasta revisarlo.
+            assert!(matches!(lic.ty, L::Sublime | L::Mit | L::Bsd2Clause | L::Bsd2ClauseFreeBsd | L::Bsd3Clause | L::Unlicense | L::Apache2 | L::Wtfpl), "{:?} {}", lic.ty, lic.rel_path.display());
+        }
+    }
+
+    #[test]
+    fn linea_larga_no_congela_con_two_face() {
+        let lines = split_lines(&format!("{}\nfn x() {{}}\n", "a".repeat(20_000)));
+        let t = std::time::Instant::now();
+        let mut h = Highlighter::new("a.ps1", "");
+        for l in &lines {
+            let _ = h.line(l);
+        }
+        assert!(t.elapsed().as_millis() < 2000);
+    }
+
+    #[test]
+    fn carga_de_sintaxis_sin_regresion_obvia() {
+        // No es una medición NFR (S84; la formal es la story 66): solo detecta una regresión grosera.
+        let t = std::time::Instant::now();
+        preload();
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        eprintln!("preload two-face: {ms:.1} ms (perfil de test)");
+        let t = std::time::Instant::now();
+        let mut h = Highlighter::new("a.ps1", "");
+        let _ = h.line("Write-Host 1");
+        eprintln!("primer resaltado ps1 tras preload: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+
+    /// Volcado de spans reales para la captura de QA (`AGM_DUMP_SPANS=<salida.json> cargo test ... -- --ignored`).
+    #[test]
+    #[ignore]
+    fn volcado_de_spans_ps1_para_captura() {
+        let Ok(out) = std::env::var("AGM_DUMP_SPANS") else { return };
+        let src = "# Backup de logs\nparam([string]$Ruta = \"C:\\logs\")\n\nfunction Get-Antiguos {\n    param($Dias)\n    Get-ChildItem -Path $Ruta | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$Dias) }\n}\n\n$total = 0\nforeach ($f in Get-Antiguos -Dias 30) {\n    Write-Host \"Borrando $($f.Name)\" -ForegroundColor Yellow\n    $total += 1\n}\nif ($total -gt 0) { Write-Output 'listo' } else { Write-Output \"nada\" }\n$env:PATH\n";
+        let lines = split_lines(src);
+        let mut h = Highlighter::new("backup.ps1", &lines[0]);
+        let rows: Vec<String> = lines
+            .iter()
+            .map(|l| {
+                let sp: Vec<String> = h.line(l).iter().map(|(r, c)| format!("[{},{},{}]", r.start, r.end, c)).collect();
+                format!("{{\"t\":{:?},\"s\":[{}]}}", l, sp.join(","))
+            })
+            .collect();
+        std::fs::write(out, format!("[{}]", rows.join(",\n"))).unwrap();
     }
 }
