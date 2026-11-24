@@ -1,0 +1,21 @@
+carga CPU host antes: 6.0 %
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/dev44i (No such file or directory)
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-idle-dev44-claude6-base-r1.json  p50=0 p95=0.15065 % core
+carga CPU host antes: 27.0 %
+Asentando 40 s...
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-idle-dev44-claude6-new-r1.json  p50=0 p95=0.2993 % core
+carga CPU host antes: 16.0 %
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/dev44i (No such file or directory)
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-idle-dev44-claude6-base-r2.json  p50=0.1465 p95=0.38775 % core
+carga CPU host antes: 0.0 %
+Asentando 40 s...
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-idle-dev44-claude6-new-r2.json  p50=0 p95=0.2983 % core
+carga CPU host antes: 14.0 %
+Asentando 40 s...
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-idle-dev44-claude6-base-r3.json  p50=0.0745 p95=0.3949 % core
+carga CPU host antes: 4.0 %
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/dev44i (No such file or directory)
+-> C:\Users\angel\dev\dev44\bench\results\agm-none-idle-dev44-claude6-new-r3.json  p50=0 p95=0.29965 % core

@@ -184,13 +184,15 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
         l.ws.tabs.clear(); // la pestaña por defecto sobra si el usuario pide carpetas concretas
     }
     let live = if open.is_empty() || !l.persist { Vec::new() } else { list_live(&l.socket) };
+    let mut opened: Vec<&String> = Vec::new();
     for f in open {
         if let Err(e) = check_dir(f.trim()) {
             log!("--open {f}: {e}");
             continue;
         }
-        if let Err(e) = l.ws.open_folder(f, agm_ui::SHELL_CMD, &live) {
-            log!("--open {f}: {e}");
+        match l.ws.open_folder(f, agm_ui::SHELL_CMD, &live) {
+            Ok(_) => opened.push(f),
+            Err(e) => log!("--open {f}: {e}"),
         }
     }
     log!("estado: dir={dir:?} pestañas={} activa={} socket={} persistir={}", l.ws.tabs.len(), l.ws.active, l.socket, l.persist);
@@ -198,6 +200,15 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
     if let Some(d) = &persist_dir {
         if let Err(e) = state::save(d, &l.ws.to_state(&l.socket)) {
             log!("no se pudo guardar state.json: {e}");
+        }
+        // Story 44 (QA 43 D4): una carpeta abierta por la CLI en una sesión persistente es una apertura explícita y
+        // alimenta «Recientes» (una CLI efímera no tiene almacén). Se vacía el hilo de guardado antes de seguir.
+        if !opened.is_empty() {
+            let store = agm_core::folders::FolderStore::open(d);
+            for f in &opened {
+                store.touch(f.trim());
+            }
+            store.flush();
         }
     }
     (l, persist_dir)
@@ -432,6 +443,9 @@ fn term_config(
     let persist_dir_for_tracker = persist_dir.clone();
     // Story 43: favoritas/recientes solo si la sesión persiste (no en CLI efímeras ni sin terminal).
     let folders = persist_dir.as_deref().map(|d| Arc::new(agm_core::folders::FolderStore::open(d)));
+    // Story 44: existencia de las carpetas del menú «Archivo» (caché 30 s; el lote de WSL corre en un hilo de fondo).
+    let exist_cache = Arc::new(std::sync::Mutex::new(agm_core::folders::ExistCache::default()));
+    let exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync> = Arc::new(move |paths: &[String]| exist_cache.lock().unwrap().check_real(distro(), paths));
     let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
         if let Some(d) = &persist_dir {
             if let Err(e) = agm_core::state::save(d, &w.to_state(&sock)) {
@@ -469,7 +483,7 @@ fn term_config(
         agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, nonce, &|s| log!("{s}"));
     });
     let panel = tree.as_ref().map(|t| agm_ui::PanelConfig { pool: t.pool.clone(), distro: distro().to_string(), socket: socket.clone() });
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn, panel, folders }
+    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn, panel, folders, exists }
 }
 
 /// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»

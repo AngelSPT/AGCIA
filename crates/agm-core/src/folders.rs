@@ -392,6 +392,33 @@ mod tests {
     }
 
     #[test]
+    fn clave_rechaza_unc_que_no_es_wsl_y_resuelve_puntos_puntos() {
+        // QA 43 D1
+        assert_eq!(key(r"\\servidor\recurso\x"), None);
+        assert_eq!(key(r"\\?\UNC\servidor\recurso\x"), None);
+        assert_eq!(key(r"C:\x\..\y"), key(r"c:\y"));
+        assert_eq!(key("/home/u/a/../b/./c").as_deref(), Some("/home/u/b/c"));
+        assert_eq!(key("/../../x").as_deref(), Some("/x"));
+        let mut b = FolderBook::default();
+        assert!(!b.touch(r"\\servidor\recurso\x", 1), "el UNC no entra en recientes");
+        assert!(b.recents.is_empty());
+    }
+
+    #[test]
+    fn el_flush_deja_lo_ultimo_en_disco() {
+        // QA 43 D2: tras `flush()` el fichero ya contiene el último toque (cierre ordenado de la app).
+        let d = tmp("flush");
+        let s = FolderStore::open(&d);
+        for i in 0..50 {
+            s.touch(&format!("/home/u/p{i}"));
+        }
+        s.flush();
+        let on_disk = FolderStore::open(&d).snapshot();
+        assert_eq!(on_disk.recents.first().map(|r| r.path.as_str()), Some("/home/u/p49"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn clave_normaliza_unidad_y_unc_sin_tocar_linux() {
         let a = key(r"C:\Users\Angel\Proy").unwrap();
         assert_eq!(a, "/mnt/c/users/angel/proy");

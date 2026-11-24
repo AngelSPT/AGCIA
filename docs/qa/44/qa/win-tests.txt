@@ -1,0 +1,34 @@
+   Compiling thiserror v2.0.21
+   Compiling quick-error v2.0.1
+   Compiling thiserror-impl v2.0.21
+test empty::tests::el_error_de_helper_ausente_se_reconoce ... ok
+test empty::tests::otros_errores_son_carpeta_ilegible ... ok
+test empty::tests::un_error_con_entradas_no_borra_la_lista ... ok
+test notify::tests::contenido_permiso_y_error ... ok
+test notify::tests::solo_estados_de_espera_y_error ... ok
+test panel::tests::prioridad_permiso_error_espera_trabajando_terminado ... ok
+test panel::tests::stopfailure_es_error_y_se_recupera ... ok
+test tree::tests::wsl_ruta_inexistente_da_error ... ignored, helper Linux local: en Windows ver windows_wsl_*
+test result: ok. 254 passed; 0 failed; 14 ignored; 0 measured; 0 filtered out; finished in 14.78s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test fonts::tests::error_del_sistema_de_texto_o_familia_irresoluble_dan_cascadia ... ok
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+   Compiling thiserror-impl v2.0.21
+   Compiling thiserror v2.0.21
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.91s
+      1 warning: `agm-core` (lib) generated 11 warnings (run `cargo clippy --fix --lib -p agm-core -- ` to apply 2 suggestions)
+      1 warning: `agm-ui` (lib) generated 14 warnings (run `cargo clippy --fix --lib -p agm-ui -- ` to apply 4 suggestions)
+      1 warning: `format!` in `format!` args
+      3 warning: doc list item without indentation
+      1 warning: empty line after doc comment
+      1 warning: field assignment outside of initializer for an instance created with Default::default()
+      1 warning: manual implementation of `.is_multiple_of()`
+      1 warning: stripping a suffix manually
+      1 warning: this `if` statement can be collapsed
+      1 warning: this function has too many arguments (8/7)
+      3 warning: this let-binding has unit value
+      3 warning: transmute used without annotations
+      1 warning: unnecessary use of `to_string`
+      1 warning: variant name ends with the enum's name
+      7 warning: very complex type used. Consider factoring parts into `type` definitions
