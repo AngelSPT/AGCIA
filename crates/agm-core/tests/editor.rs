@@ -696,3 +696,12 @@ mod wsl_helper {
     }
 
 }
+
+/// FR-38 (AC3): abrir sin tocar no marca el documento como modificado, con BOM y finales de línea mezclados.
+#[test]
+fn abrir_sin_modificar_no_marca_sucio() {
+    for data in [&b"\xEF\xBB\xBFhola\r\nmundo\n"[..], b"a\nb\r\nc", b"", b"fn main() {}\n"] {
+        let d = Document::from_bytes(data, false, data.len() as u64);
+        assert!(!d.dirty, "{data:?}");
+    }
+}
