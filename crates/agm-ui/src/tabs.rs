@@ -839,6 +839,7 @@ impl WorkspaceView {
         let h = match who {
             Restore::Tree => self.trees.get(&s).map(|v| v.read(cx).focus_handle()),
             Restore::Viewer => self.viewers.get(&s).map(|v| v.read(cx).focus_handle()),
+            Restore::Terminal if !self.panel_active => self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle()),
             Restore::Terminal => None,
         };
         let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else { return };
@@ -970,13 +971,17 @@ impl WorkspaceView {
     /// abriendo pestaña nueva (homónimas, story 08). Story 44 (S71): `IFileOpenDialog` ya no bloquea el hilo de GPUI;
     /// el `gate` queda cerrado mientras espera y se pide el foco al volver (GPUI desenfoca tras el diálogo, deuda 34).
     fn pick_folder(&mut self, focus_existing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        (self.cfg.log)(format!("selector de carpeta: abierto focus_existing={focus_existing}"));
+        let prev = self.focus_kind(window, cx);
         let guard = self.gate.block();
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Abrir carpeta de proyecto".into()) });
         cx.spawn_in(window, async move |this, cx| {
             let res = rx.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 drop(guard);
+                let mut opened = false;
                 if let Ok(Ok(Some(paths))) = res {
+                    opened = !paths.is_empty();
                     for p in paths {
                         let p = p.to_string_lossy();
                         if focus_existing {
@@ -987,7 +992,11 @@ impl WorkspaceView {
                     }
                 }
                 (this.cfg.log)("selector de carpeta: cerrado".to_string());
+                // GPUI desenfoca tras el diálogo (deuda 34): el foco vuelve a quien lo tenía (o al terminal nuevo) con reintentos.
+                let back = if opened { Restore::Terminal } else { prev };
+                this.restore = back;
                 this.focus_pending = true;
+                this.focus_now(back, cx);
                 cx.notify();
             });
         })
@@ -2363,7 +2372,7 @@ impl WorkspaceView {
         let rows = self.menu_rows();
         let Some(m) = &mut self.file_menu else { return };
         let old = m.rows.get(m.sel).cloned();
-        m.sel = rows.iter().position(|r| Some(r) == old.as_ref()).unwrap_or_else(|| {
+        m.sel = rows.iter().position(|r| old.as_ref().is_some_and(|o| file_menu::same_row(o, r))).unwrap_or_else(|| {
             let s = m.sel.min(rows.len().saturating_sub(1));
             if rows.get(s).is_some_and(Row::selectable) {
                 s
@@ -2598,8 +2607,10 @@ impl WorkspaceView {
                     .text_ellipsis()
                     .font_family(crate::fonts::terminal_family())
                     .text_color(c(t.fg.muted))
-                    .child(if missing { format!("{path}  ·  {}", file_menu::MISSING) } else { path.to_string() }),
+                    .child(path.to_string()),
             )
+            // Aviso de carpeta inexistente: etiqueta propia (no se corta con la ruta larga).
+            .when(missing, |d| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(file_menu::MISSING)))
             .child(
                 glyph(
                     if favorite_row { "archivo-quitar-fav" } else { "archivo-fav" },

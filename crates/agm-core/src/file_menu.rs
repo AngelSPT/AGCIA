@@ -82,6 +82,15 @@ pub fn paths(rows: &[Row]) -> Vec<String> {
     out
 }
 
+/// ¿Es «la misma fila» tras reconstruir el menú? Una reciente sigue siéndolo aunque cambie su ★ (así la selección
+/// no salta al fijar/quitar con Espacio).
+pub fn same_row(a: &Row, b: &Row) -> bool {
+    match (a, b) {
+        (Row::Recent { path: x, .. }, Row::Recent { path: y, .. }) => x == y,
+        _ => a == b,
+    }
+}
+
 /// Primera fila seleccionable (la del foco inicial: «Abrir carpeta…»).
 pub fn first(rows: &[Row]) -> usize {
     rows.iter().position(Row::selectable).unwrap_or(0)
@@ -198,6 +207,14 @@ mod tests {
     #[test]
     fn sin_almacen_solo_hay_acciones() {
         assert_eq!(rows(&book(), true, false), vec![Row::Open, Row::ClaudeHere]);
+    }
+
+    #[test]
+    fn una_reciente_sigue_siendo_la_misma_fila_al_cambiar_su_estrella() {
+        let a = Row::Recent { path: "/x".into(), fav: false };
+        assert!(same_row(&a, &Row::Recent { path: "/x".into(), fav: true }));
+        assert!(!same_row(&a, &Row::Recent { path: "/y".into(), fav: false }));
+        assert!(!same_row(&Row::Favorite("/x".into()), &a));
     }
 
     #[test]
