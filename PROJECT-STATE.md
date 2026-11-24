@@ -150,5 +150,5 @@
 
 - Fecha: 2026-11-24
 - Resumen: Dev 39 terminado (rama worktree-agent-a39600c398833387c: 9cdc6da FR-32, dc0d41d FR-31, 90a2f03 FR-33, c32353b evidencias; noconsole base 1 ventana → nuevo 0). Dev 40 terminado (worktree-agent-a53770d64cee698af: 3a2712b + ccc026f). QA 39 y QA 40 en curso.
-- Siguiente paso: 39–49 y 45b fusionadas. Dev 50 (cierre v1.1: mediciones de rendimiento S84, deudas menores, e2e symlinks) en curso; luego QA 50 de regresión. Pendiente usuario: reinstalar helper (scripts/install-helper.sh) para fsops en WSL.
+- Siguiente paso: Dev 50 terminado (worktree-agent-a466f97f1082a80b8, d604582): deudas QA 39/44/49, e2e symlinks 4/4, NFR v1 vs v1.1 sin regresión (D5 no persiste), docs/v1-1-resultados.md, limpieza /tmp. ATENCIÓN: el fix 98ab957 (QA 48 D1) y qa48 NO estaban en master por un error de fusión del orquestador (se fusionó la rama equivocada); entran con la 50. QA 50 de regresión en curso. Pendiente usuario: reinstalar helper; matar 3 tmux huérfanos agmlive879756/904946/942646.
 - Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar) son capturas del usuario que originaron FR-31 y FR-34; no se versionan.
