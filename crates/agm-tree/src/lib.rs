@@ -1,13 +1,16 @@
 //! Criterio único del árbol de archivos (story 13): el mismo recorrido y el mismo filtro de ignore para el
 //! helper de WSL y para el árbol de Windows en proceso, de modo que no puedan divergir.
+pub mod order;
 pub mod watch;
+
+pub use order::{cmp_entry, order};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Recorrido DFS ordenado por nombre que respeta `.gitignore` (aunque la raíz no sea un repo), excluye `.git`
+/// Recorrido DFS (sin ordenar: el orden lo da [`order`], FR-33) que respeta `.gitignore` (aunque la raíz no sea un repo), excluye `.git`
 /// y no sigue symlinks. `max_depth = Some(1)` lista solo los hijos directos.
 pub fn walker(path: impl AsRef<Path>, hidden: bool, max_depth: Option<usize>) -> ignore::Walk {
     ignore::WalkBuilder::new(path)
@@ -16,7 +19,6 @@ pub fn walker(path: impl AsRef<Path>, hidden: bool, max_depth: Option<usize>) ->
         .git_global(false)
         .require_git(false)
         .max_depth(max_depth)
-        .sort_by_file_name(|a, b| a.cmp(b))
         .filter_entry(|e| e.file_name() != ".git")
         .build()
 }

@@ -8,6 +8,7 @@ publish.workspace = true
 # Criterio de listado e ignore compartido por agm-core (árbol de Windows en proceso) y agm-helper (WSL).
 # Sin UI ni E/S de red; compila en Windows y Linux.
 [dependencies]
+agm-proto.workspace = true
 ignore = "0.4"
 notify = "8"
 
