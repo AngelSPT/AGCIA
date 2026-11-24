@@ -1,0 +1,12 @@
+carga CPU host antes: 8.7 %
+base r1: n=200 app p50=1.090 p95=5.181 otra-ventana-delante carga=14%
+new r1: n=200 app p50=2.033 p95=5.698 otra-ventana-delante carga=14%
+base r2: n=200 app p50=1.281 p95=4.604 otra-ventana-delante carga=7%
+new r2: n=200 app p50=1.593 p95=5.351 otra-ventana-delante carga=5%
+base r3: n=200 app p50=1.225 p95=7.538 otra-ventana-delante carga=5%
+new r3: n=200 app p50=1.637 p95=5.147 otra-ventana-delante carga=11%
+base r4: n=200 app p50=1.313 p95=5.219 otra-ventana-delante carga=11%
+new r4: n=200 app p50=1.313 p95=6.482 otra-ventana-delante carga=16%
+base r5: n=200 app p50=1.251 p95=4.476 otra-ventana-delante carga=37%
+new r5: n=200 app p50=2.012 p95=6.507 otra-ventana-delante carga=12%
+carga CPU host despues: 7.0 %

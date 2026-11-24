@@ -1974,4 +1974,56 @@ mod tests {
         assert_eq!(b.get("x").unwrap().project.as_deref(), Some("alicia"));
         assert!(b.snapshot().external.is_empty() && b.snapshot().projects[1].sessions.len() == 1);
     }
+
+    // ---- QA 45: ronda 1 (tarjetas de proyecto con la caducidad de 120 s; decisión del orquestador: aplica a TODA sesión en Permiso) ----
+    #[test]
+    fn qa45_en_una_tarjeta_de_proyecto_cualquier_hook_nuevo_saca_de_desconocido_de_inmediato() {
+        for (nombre, fx) in [("PreToolUse", "PreToolUse.bash"), ("Stop", "Stop"), ("PermissionRequest", "PermissionRequest.bash"), ("UserPromptSubmit", "UserPromptSubmit"), ("SessionStart", "SessionStart")] {
+            let mut b = book();
+            b.apply_hook(&ev(1, "PermissionRequest.bash", "s"), T0);
+            b.tag_pending("s", 1, 1);
+            assert_eq!(st(&b, "s"), St::WaitingPermission);
+            assert!(!b.tick(T0 + PERMISSION_STALE_MS - 1) || b.pending_of("s").is_some_and(|p| p.expired), "{nombre}: antes de 120 s solo caduca la bandeja");
+            assert!(b.tick(T0 + PERMISSION_STALE_MS));
+            assert_eq!(st(&b, "s"), St::Unknown, "{nombre}: degradada");
+            assert_eq!(b.snapshot().projects[0].state, Some(St::Unknown), "{nombre}: la tarjeta lo refleja");
+            b.apply_hook(&ev(2, fx, "s"), T0 + PERMISSION_STALE_MS + 1_000);
+            let s = b.get("s").unwrap();
+            assert_ne!(s.state, St::Unknown, "{nombre}: un hook nuevo la saca de Desconocido en el mismo mensaje");
+            assert_ne!(s.detail.as_deref(), Some(STALE_DETAIL), "{nombre}: sin el texto «sin confirmar»");
+        }
+        // PostToolUse de la MISMA llamada (el usuario aceptó en el TUI a los 3 min)
+        let mut b = book();
+        b.apply_hook(&ev(1, "PermissionRequest.write", "s"), T0);
+        b.tag_pending("s", 1, 1);
+        b.tick(T0 + PERMISSION_STALE_MS);
+        assert_eq!(st(&b, "s"), St::Unknown);
+        b.apply_hook(&post_same_call(2, "s"), T0 + 180_000);
+        assert_eq!(st(&b, "s"), St::Working);
+        assert_eq!(b.get("s").unwrap().detail, None);
+    }
+
+    #[test]
+    fn qa45_tarjeta_con_listado_no_repromueve_y_fila_solo_listado_reciente_caduca_desde_su_arranque() {
+        // sesión con hooks degradada en una tarjeta: el listado `waiting` no la vuelve a «Permiso»
+        let mut b = book();
+        b.apply_hook(&ev(1, "PermissionRequest.bash", "s"), T0);
+        b.tag_pending("s", 1, 1);
+        b.tick(T0 + PERMISSION_STALE_MS);
+        for k in 1..4 {
+            b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Blocked)]), T0 + PERMISSION_STALE_MS + k * 30_000);
+            b.tick(T0 + PERMISSION_STALE_MS + k * 30_000);
+            assert_eq!(st(&b, "s"), St::Unknown);
+        }
+        // sesión SOLO del listado, bloqueada AHORA pero arrancada hace horas (agent() usa started_at = T0-5 s; aquí 3 h): ¿cuándo caduca?
+        let mut c = book();
+        let mut a = agent("r", "/home/a/p", AgentState::Blocked);
+        a.started_at_ms = Some(T0 - 3 * 3_600_000);
+        c.apply_agents(&Ok(vec![a]), T0);
+        assert_eq!(st(&c, "r"), St::WaitingPermission);
+        // Hallazgo QA 45 D2: sin hook, `last_event_ms` = arranque de la sesión, así que un diálogo REAL recién abierto en una sesión
+        // antigua (solo-listado) se degrada en el primer `tick` y nunca llega a verse como «Permiso». Se documenta, no se corrige aquí.
+        assert!(c.tick(T0 + 1), "documenta el comportamiento actual");
+        assert_eq!(st(&c, "r"), St::Unknown);
+    }
 }

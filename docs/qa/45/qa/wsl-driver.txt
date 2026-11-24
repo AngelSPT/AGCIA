@@ -1,0 +1,17 @@
+   Compiling agm-core v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a80d71f083f108d57/crates/agm-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.64s
+     Running tests/panel_driver.rs (target/debug/deps/panel_driver-2ff3ea7e4f7e0b18)
+
+running 9 tests
+test ciclo_completo_sesion_externa_y_fin ... ok
+test respondiendo_en_el_terminal_la_bandeja_retira_la_peticion_y_la_salida_tardia_no_tiene_efecto ... ok
+test permission_request_llega_a_la_tarjeta_en_menos_de_1s_por_el_driver ... ok
+test s45_la_bandeja_decide_una_sesion_externa_por_session_id_y_seq ... ok
+test permitir_y_denegar_desde_la_bandeja_llegan_al_hook_correcto ... ok
+test sin_accion_del_usuario_nunca_se_decide_y_caducada_tampoco ... ok
+test s45_permiso_sin_hooks_se_degrada_a_los_120_s_se_descarta_y_el_reposo_no_da_vueltas ... ok
+test politica_por_eventos_consultas_solo_en_conexion_panel_y_actualizar ... ok
+test en_reposo_el_driver_no_da_vueltas ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.61s
+

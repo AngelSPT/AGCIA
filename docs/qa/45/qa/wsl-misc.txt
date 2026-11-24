@@ -1,0 +1,31 @@
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test json_invalido_en_git_status_es_error_no_cuelgue ... ok
+test agents_devuelve_el_stdout_crudo_y_degrada_con_error ... ok
+test git_colgado_responde_error_a_los_2s_y_el_helper_sigue_atendiendo ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.06s
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.74s
+test ruta_inexistente_devuelve_error ... ok
+test read_file_json_invalido_da_error_y_no_mata_la_conexion ... ok
+test read_file_fifo_responde_error_sin_colgar ... ok
+test trama_invalida_sale_con_error ... ok
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.31s
+test tramas_mal_formadas_dan_error_io_y_el_helper_sigue_vivo ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.82s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.49s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+advisories ok, bans ok, licenses ok, sources ok
+gpui=0
+      1 warning: `agm-core` (lib) generated 8 warnings (run `cargo clippy --fix --lib -p agm-core -- ` to apply 2 suggestions)
+      3 warning: doc list item without indentation
+      1 warning: field assignment outside of initializer for an instance created with Default::default()
+      1 warning: manual implementation of `.is_multiple_of()`
+      1 warning: stripping a suffix manually
+      1 warning: this `if` statement can be collapsed
+      1 warning: very complex type used. Consider factoring parts into `type` definitions

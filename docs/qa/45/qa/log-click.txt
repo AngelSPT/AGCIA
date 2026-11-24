@@ -1,0 +1,64 @@
+[1795518150647] --- AGCIA 0.1.0 ---
+[1795518150649] estado: dir=Some("C:\\Users\\angel\\dev\\qa45\\target\\run\\state") pestaÇñas=1 activa=0 socket=qa45t persistir=false
+[1795518150651] arranque: main() a 39.3 ms de CreateProcess
+[1795518150653] terminal: 1 pestaÇña(s) tmux=true conf=Some("/mnt/c/Users/angel/dev/qa45bin/newh/tmux/agm.conf")
+[1795518150709] fuentes: Space Grotesk 400/500 registradas en 0.42 ms (antes del primer frame)
+[1795518150923] terminal: cmd=bash cwd="/tmp/qa45/agcia" sesion=qa45t-0
+[1795518150934] primer frame: 287.9 ms desde main, 327.2 ms desde CreateProcess
+[1795518150937] stats {"samples":[327.20],"first_frame_ms":[287.94],"first_frame_from_cp_ms":[327.20],"window_created_ms":[285.62],"first_render_ms":[280.50],"cp_to_main_ms":[39.26]}
+[1795518150945] fuente del terminal: JetBrainsMonoNL Nerd Font Mono
+[1795518150948] fuentes: registro tras el primer frame en 5.7 ms (terminal: JetBrainsMonoNL Nerd Font Mono)
+[1795518150950] pty: apertura asincrona lanzada a 304.3 ms de main (156x37), tras el primer frame
+[1795518150953] arbol: abierto Wsl { distro: "Ubuntu", path: "/tmp/qa45/agcia" }
+[1795518150956] panel: enlace Connecting ¶ú hooks Unknown
+[1795518150958] panel: rev 1 ¶ú 0 sesiones vivas ¶ú 0 esperando permiso
+[1795518151083] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795518151087] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Unknown
+[1795518151090] git: NoRepo
+[1795518151093] arbol: 0 entradas; listado 0.9 ms; 137.7 ms desde que se abrio el panel
+[1795518151187] panel: enlace Up { hooks: true, busy: false } ¶ú hooks Installed
+[1795518151192] panel: rev 2 ¶ú 1 sesiones vivas ¶ú 1 esperando permiso
+[1795518151195] toast: sess-qa45-D ¶ú WaitingPermission ¶ú alicia-agent: Claude pide permiso
+[1795518151198] pty: abierta a 552.3 ms de main
+[1795518151538] panel: rev 3 ¶ú 3 sesiones vivas ¶ú 1 esperando permiso
+[1795518151643] pty: contenido visible a 997.1 ms de main
+[1795518160657] stats renders=14 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518170660] stats renders=15 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518180663] stats renders=16 wakeups=0 driver_wakeups=6 reducir_animaciones=false
+[1795518180948] panel: rev 4 ¶ú 4 sesiones vivas ¶ú 2 esperando permiso
+[1795518180951] toast: sess-qa45-D2 ¶ú WaitingPermission ¶ú alicia-agent: Claude pide permiso
+[1795518190668] stats renders=19 wakeups=0 driver_wakeups=9 reducir_animaciones=false
+[1795518200671] stats renders=19 wakeups=0 driver_wakeups=9 reducir_animaciones=false
+[1795518202427] bandeja: Allow sesiÇün sess-qa45-D seq 1
+[1795518202435] panel: rev 5 ¶ú 4 sesiones vivas ¶ú 1 esperando permiso
+[1795518210674] stats renders=23 wakeups=0 driver_wakeups=11 reducir_animaciones=false
+[1795518213568] bandeja: Deny sesiÇün sess-qa45-D2 seq 2
+[1795518213574] panel: rev 6 ¶ú 4 sesiones vivas ¶ú 0 esperando permiso
+[1795518216108] panel: rev 7 ¶ú 5 sesiones vivas ¶ú 1 esperando permiso
+[1795518216111] toast: sess-qa45-E ¶ú WaitingPermission ¶ú noexiste: Claude pide permiso
+[1795518220677] stats renders=28 wakeups=0 driver_wakeups=16 reducir_animaciones=false
+[1795518230680] stats renders=28 wakeups=0 driver_wakeups=16 reducir_animaciones=false
+[1795518233863] panel: abrir sesiÇün externa cwd=/tmp/qa45/noexiste -> \\wsl.localhost\Ubuntu\tmp\qa45\noexiste
+[1795518240683] stats renders=31 wakeups=0 driver_wakeups=16 reducir_animaciones=false
+[1795518245878] panel: abrir sesiÇün externa cwd=/home/angel/PROYECTOS/alicia-agent -> \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\alicia-agent
+[1795518246084] pestaÇña abierta: \\wsl.localhost\Ubuntu\home\angel\PROYECTOS\alicia-agent cwd=/home/angel/PROYECTOS/alicia-agent sesion=alicia-agent-0 reservadas=[]
+[1795518246088] terminal: cmd=bash cwd="/home/angel/PROYECTOS/alicia-agent" sesion=alicia-agent-0
+[1795518246091] pty: apertura asincrona lanzada a 95444.8 ms de main (120x30), tras el primer frame
+[1795518246093] panel: rev 8 ¶ú 5 sesiones vivas ¶ú 1 esperando permiso
+[1795518246095] arbol: abierto Wsl { distro: "Ubuntu", path: "/home/angel/PROYECTOS/alicia-agent" }
+[1795518246101] agf: qa (instalada; aceptaciÇün v3.12 pendiente del usuario) (planificaciÇün v3.12 completa: PRD ¶õ24, ADR ¶õ23, stories 139-151; v3.11 sigue con aceptaciÇün manual pendiente del usuario) ¶ú Alicia v3.12 ƒ?" Rendimiento: Alicia mÇ­s rÇ­pida (ƒ?Ý
+[1795518246217] git: master M0 A0 ?0; 0 marcas en 0.00 ms
+[1795518246220] arbol: 1357 entradas; listado 78.6 ms; 122.6 ms desde que se abrio el panel
+[1795518246296] pty: abierta a 95649.5 ms de main
+[1795518246787] pty: contenido visible a 96140.7 ms de main
+[1795518250685] stats renders=43 wakeups=0 driver_wakeups=20 reducir_animaciones=false
+[1795518260688] stats renders=45 wakeups=0 driver_wakeups=22 reducir_animaciones=false
+[1795518270691] stats renders=45 wakeups=0 driver_wakeups=22 reducir_animaciones=false
+[1795518271108] panel: rev 9 ¶ú 5 sesiones vivas ¶ú 1 esperando permiso
+[1795518272115] panel: descartar sesiÇün externa sess-qa45-D
+[1795518272119] panel: rev 10 ¶ú 4 sesiones vivas ¶ú 1 esperando permiso
+[1795518280695] stats renders=50 wakeups=0 driver_wakeups=24 reducir_animaciones=false
+[1795518283065] panel: rev 11 ¶ú 5 sesiones vivas ¶ú 2 esperando permiso
+[1795518283068] toast: sess-qa45-D ¶ú WaitingPermission ¶ú alicia-agent: Claude pide permiso
+[1795518290699] stats renders=51 wakeups=0 driver_wakeups=27 reducir_animaciones=false
+[1795518300701] stats renders=51 wakeups=0 driver_wakeups=27 reducir_animaciones=false
