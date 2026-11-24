@@ -680,6 +680,80 @@ mod tests {
         assert_eq!(s.wrap.as_ref().unwrap().cols(), 20);
     }
 
+    /// QA 58 (punto 3): edición aleatoria (insertar con saltos y multibyte, Retroceso/Supr cruzando cortes, deshacer/rehacer)
+    /// sobre filas ajustadas: el texto coincide con un modelo `String` (lo que Ctrl+S escribe) y el mapa incremental con uno nuevo.
+    #[test]
+    fn fuzz_edicion_sobre_filas_ajustadas() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let frags = ["x", "palabra larga de prueba ", "\n", "日本語", "a\nb\nc", "  ", "é ñ", "una linea sin espacios ni cortes....................."];
+        for cols in [5usize, 8, 13] {
+            let mut s = wrapped("uno dos tres cuatro cinco\n\nseis siete ocho nueve diez once\nfin", cols);
+            let mut model: Vec<char> = s.doc.slice(0..s.doc.len_chars()).chars().collect();
+            let mut hist: Vec<Vec<char>> = vec![model.clone()];
+            let mut pos = 0usize;
+            for step in 0..400 {
+                let len = model.len();
+                s.set_cursor(rnd(len + 1), false);
+                match rnd(5) {
+                    0 | 1 => {
+                        let f = frags[rnd(frags.len())];
+                        let a = s.cursor;
+                        let b = if rnd(4) == 0 { (a + rnd(6)).min(len) } else { a };
+                        s.set_cursor(a, false);
+                        s.set_cursor(b, true);
+                        let (lo, hi) = (a.min(b), a.max(b));
+                        s.insert(f).unwrap();
+                        model.splice(lo..hi, f.chars());
+                        hist.truncate(pos + 1);
+                        hist.push(model.clone());
+                        pos += 1;
+                    }
+                    2 => {
+                        let c = s.cursor;
+                        s.backspace(false).unwrap();
+                        if c > 0 {
+                            model.remove(c - 1);
+                            hist.truncate(pos + 1);
+                            hist.push(model.clone());
+                            pos += 1;
+                        }
+                    }
+                    3 => {
+                        let c = s.cursor;
+                        s.delete(false).unwrap();
+                        if c < len {
+                            model.remove(c);
+                            hist.truncate(pos + 1);
+                            hist.push(model.clone());
+                            pos += 1;
+                        }
+                    }
+                    _ => {
+                        if rnd(2) == 0 {
+                            if s.undo() {
+                                pos -= 1;
+                                model = hist[pos].clone();
+                            }
+                        } else if s.redo() {
+                            pos += 1;
+                            model = hist[pos].clone();
+                        }
+                    }
+                }
+                s.sync_wrap(Some(cols));
+                let text = s.doc.slice(0..s.doc.len_chars());
+                assert_eq!(text, model.iter().collect::<String>(), "texto (cols {cols}, paso {step})");
+                assert_eq!(s.wrap, wrapped(&text, cols).wrap, "mapa (cols {cols}, paso {step})");
+            }
+        }
+    }
+
     #[test]
     fn fila_con_tabuladores_y_spans_recortados() {
         let (t, sp) = row_display("ab\tcd ef", &[(0..2, 1), (3..5, 2), (6..8, 3)], 3..8);
