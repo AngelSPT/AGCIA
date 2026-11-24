@@ -1,0 +1,19 @@
+﻿{
+    "scenario":  "cold",
+    "seconds":  30,
+    "app_window_seen":  true,
+    "helper_killed":  false,
+    "helper_vivo_antes":  false,
+    "helper_vivo_tras_reenganche":  null,
+    "wsl_exe_hijos_de_la_app":  3,
+    "wsl_hijos_cmd":  [
+                          "\"wsl.exe\" -d Ubuntu --exec bash -c \"d=$(mktemp -d /tmp/agm-iso-XXXXXX); trap \u0027rm -rf \\\"$d\\\"\u0027 EXIT; XDG_RUNTIME_DIR=$d AGM_NO_CLAUDE_VERSION=1 /tmp/dev39/agm-helper --stdio\"",
+                          "\"wsl.exe\" -d Ubuntu --exec tmux -L dev39t display-message -p -t =dev39t-0: \"#{pane_dead} #{pane_dead_status}\"",
+                          "wsl.exe -d Ubuntu --exec bash -c \"cd -- \\\"$1\\\" \u0026\u0026 shift \u0026\u0026 exec \\\"$@\\\"\" agm-cd /tmp tmux -L dev39t new -A -s dev39t-0 bash -lc \"exec bash\" ; set-option -q -p remain-on-exit on ; set-option -q -p remain-on-exit-format \"[agm:cf481485fce181ee] proceso terminado (codigo #{pane_dead_status}#{?pane_dead_signal, senal #{pane_dead_signal},})\" ; set-option -q @agm_cwd /tmp"
+                      ],
+    "console_windows":  0,
+    "ajenas_a_la_app":  0,
+    "windows":  [
+
+                ]
+}
