@@ -120,6 +120,12 @@ pub fn dir_full(root: &Root, rel: &str) -> String {
     }
 }
 
+/// Ruta completa de `name` dentro de la carpeta completa `dir`, con el separador de la raíz.
+pub fn join_full(root: &Root, dir: &str, name: &str) -> String {
+    let sep = if is_windows(root) { '\\' } else { '/' };
+    format!("{}{}{}", dir.trim_end_matches(['/', '\\']), sep, name)
+}
+
 /// Último componente de una ruta (Linux o Windows).
 pub fn base_name(p: &str) -> &str {
     p.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(p)
@@ -270,6 +276,11 @@ pub struct Job {
     pub steps: Vec<Step>,
     /// Carpeta (relativa a la raíz del árbol que lanza el trabajo) donde aparece lo nuevo; para seleccionarlo al terminar.
     pub target_dir: String,
+    /// Rutas completas (con el formato de `Root::join`, el que usa el visor) que cambian de sitio si todo sale bien:
+    /// (antes, después). Sirven para actualizar el visor/editor abierto.
+    pub moves: Vec<(String, String)>,
+    /// Rutas completas que dejan de existir si todo sale bien (eliminar y el borrado del origen al cortar entre proyectos).
+    pub deletes: Vec<String>,
 }
 
 impl Job {
@@ -312,6 +323,7 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
     let dir = dir_full(dst, dst_dir_rel);
     let win = is_windows(dst);
     let mut steps = Vec::new();
+    let (mut moves, mut deletes) = (Vec::new(), Vec::new());
     let mut moved_same = 0;
     for it in &clip.items {
         let src = translate(dst, &it.root, &it.full)?;
@@ -323,6 +335,7 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
                 return Err("No se puede mover una carpeta dentro de sí misma".into());
             }
             steps.push(Step { root: dst.clone(), req: req(FsOpKind::Move, dst, vec![src], dir.clone(), FsConflict::Fail) });
+            moves.push((it.full.clone(), join_full(dst, &dir, base_name(&it.full))));
             moved_same += 1;
         } else {
             if under(&dir, &src).is_some() && it.root == *dst {
@@ -332,6 +345,7 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
             r.allow_src = allow_for(dst, &it.root);
             steps.push(Step { root: dst.clone(), req: r });
             if clip.cut {
+                deletes.push(it.full.clone());
                 steps.push(Step { root: it.root.clone(), req: req(FsOpKind::Delete, &it.root, vec![it.full.clone()], String::new(), FsConflict::Fail) });
             }
         }
@@ -341,7 +355,7 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
     }
     let kind = if clip.cut && moved_same > 0 { JobKind::CutPaste } else { JobKind::Paste };
     let label = if clip.cut { "Moviendo" } else { "Copiando" };
-    Ok(Job { kind, label: label.into(), steps, target_dir: dst_dir_rel.to_string() })
+    Ok(Job { kind, label: label.into(), steps, target_dir: dst_dir_rel.to_string(), moves, deletes })
 }
 
 fn parent_of(full: &str) -> String {
@@ -361,24 +375,26 @@ pub fn plan_drop(root: &Root, src_rel: &str, dst_dir_rel: &str, copy: bool) -> R
     let (src, dir) = (root.join(src_rel), dir_full(root, dst_dir_rel));
     let (op, conflict, label) = if copy { (FsOpKind::Copy, FsConflict::Copy, "Copiando") } else { (FsOpKind::Move, FsConflict::Fail, "Moviendo") };
     let step = Step { root: root.clone(), req: req(op, root, vec![src], dir, conflict) };
-    Ok(Some(Job { kind: if copy { JobKind::Paste } else { JobKind::Move }, label: label.into(), steps: vec![step], target_dir: dst_dir_rel.to_string() }))
+    let moves = if copy { vec![] } else { vec![(root.join(src_rel), join_full(root, &dir_full(root, dst_dir_rel), split_rel(src_rel).1))] };
+    Ok(Some(Job { kind: if copy { JobKind::Paste } else { JobKind::Move }, label: label.into(), steps: vec![step], target_dir: dst_dir_rel.to_string(), moves, deletes: vec![] }))
 }
 
 pub fn plan_delete(root: &Root, rel: &str) -> Job {
     let step = Step { root: root.clone(), req: req(FsOpKind::Delete, root, vec![root.join(rel)], String::new(), FsConflict::Fail) };
-    Job { kind: JobKind::Delete, label: "Eliminando".into(), steps: vec![step], target_dir: split_rel(rel).0.to_string() }
+    Job { kind: JobKind::Delete, label: "Eliminando".into(), steps: vec![step], target_dir: split_rel(rel).0.to_string(), moves: vec![], deletes: vec![root.join(rel)] }
 }
 
 pub fn plan_rename(root: &Root, rel: &str, new_name: &str) -> Job {
     let step = Step { root: root.clone(), req: req(FsOpKind::Rename, root, vec![root.join(rel)], new_name.to_string(), FsConflict::Fail) };
-    Job { kind: JobKind::Rename, label: "Renombrando".into(), steps: vec![step], target_dir: split_rel(rel).0.to_string() }
+    let to = root.join(&join_rel(split_rel(rel).0, new_name));
+    Job { kind: JobKind::Rename, label: "Renombrando".into(), steps: vec![step], target_dir: split_rel(rel).0.to_string(), moves: vec![(root.join(rel), to)], deletes: vec![] }
 }
 
 pub fn plan_create(root: &Root, parent_rel: &str, name: &str, dir: bool) -> Job {
     let full = root.join(&join_rel(parent_rel, name));
     let op = if dir { FsOpKind::Mkdir } else { FsOpKind::Touch };
     let step = Step { root: root.clone(), req: req(op, root, vec![], full, FsConflict::Fail) };
-    Job { kind: JobKind::Create, label: if dir { "Creando carpeta" } else { "Creando archivo" }.into(), steps: vec![step], target_dir: parent_rel.to_string() }
+    Job { kind: JobKind::Create, label: if dir { "Creando carpeta" } else { "Creando archivo" }.into(), steps: vec![step], target_dir: parent_rel.to_string(), moves: vec![], deletes: vec![] }
 }
 
 /// Textos de la confirmación de eliminar: (título, cuerpo, etiqueta del botón, `true` si es definitivo).
@@ -439,7 +455,7 @@ impl JobResult {
 pub enum OpMsg {
     /// `step` de `steps` (empezando en 1) y el progreso del paso.
     Progress { id: u32, step: usize, steps: usize, p: FsProgress },
-    Done { id: u32, job: Job, result: JobResult },
+    Done { id: u32, job: Box<Job>, result: Box<JobResult> },
 }
 
 /// Ejecuta un paso y espera su resultado final (bloqueante: hilo de fondo). WSL por el helper; Windows con el motor local.
@@ -506,7 +522,7 @@ impl OpsRunner {
                     }))
                     .unwrap_or_else(|_| JobResult { error: Some(FsError { code: FS_IO.into(), message: "Fallo interno al operar con archivos".into(), conflicts: vec![] }), ..Default::default() });
                     map.lock().unwrap().remove(&id);
-                    let _ = sink.send(OpMsg::Done { id, job, result });
+                    let _ = sink.send(OpMsg::Done { id, job: Box::new(job), result: Box::new(result) });
                     notify();
                 }
             })

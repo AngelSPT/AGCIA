@@ -196,6 +196,8 @@ pub struct Widths {
     pub menu: f32,
     /// Fracción del ancho de una fila del desplegable que puede ocupar el nombre de la carpeta (el resto, la ruta atenuada).
     pub menu_name: f32,
+    /// Ancho del menú contextual del árbol (story 47, FR-35).
+    pub ctx_menu: f32,
 }
 
 #[derive(Debug, Clone, Copy)]

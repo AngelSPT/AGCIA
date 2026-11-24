@@ -76,7 +76,7 @@ fn insercion_respeta_carpetas_primero_y_orden_sin_mayusculas() {
     let rows = vec![row("d", true, true), row("d/x", true, false), row("d/y.txt", false, false), row("e.txt", false, false)];
     assert_eq!(insertion_index(&rows, "d", "a.txt", false), 2);
     assert_eq!(insertion_index(&rows, "d", "z.txt", false), 3, "al final de los hijos de d, antes de e.txt");
-    assert_eq!(insertion_index(&rows, "d", "w", true), 2);
+    assert_eq!(insertion_index(&rows, "d", "w", true), 1);
     let colapsada = vec![row("d", true, false), row("e.txt", false, false)];
     assert_eq!(insertion_index(&colapsada, "d", "a", false), 2);
 }
@@ -149,6 +149,7 @@ fn cortar_en_el_mismo_proyecto_mueve_con_fail() {
     let j = plan_paste(&a, "d", &clip(vec![item(&a, "/home/u/a/x.txt")], true)).unwrap();
     assert_eq!(j.kind, JobKind::CutPaste);
     assert_eq!((j.steps[0].req.op, j.steps[0].req.conflict), (FsOpKind::Move, FsConflict::Fail));
+    assert_eq!(j.moves, vec![("/home/u/a/x.txt".to_string(), "/home/u/a/d/x.txt".to_string())]);
     let r = j.replacing();
     assert_eq!(r.steps[0].req.conflict, FsConflict::Replace);
     assert_eq!(j.steps[0].req.conflict, FsConflict::Fail, "el original no cambia");
@@ -170,6 +171,7 @@ fn cortar_entre_proyectos_copia_y_borra_el_origen_en_su_proyecto() {
     assert_eq!((j.steps[1].root.clone(), j.steps[1].req.op), (a.clone(), FsOpKind::Delete));
     assert_eq!(j.steps[1].req.root, "/home/u/a");
     assert_eq!(j.steps[1].req.src, vec!["/home/u/a/ñ.txt".to_string()]);
+    assert_eq!(j.deletes, vec!["/home/u/a/ñ.txt".to_string()]);
     // Windows -> WSL
     let j = plan_paste(&a, "d", &clip(vec![item(&w, r"C:\p\x.txt")], true)).unwrap();
     assert_eq!(j.steps[0].req.src, vec!["/mnt/c/p/x.txt".to_string()]);
@@ -187,6 +189,7 @@ fn arrastrar_mueve_o_copia_y_rechaza_dentro_de_si_misma() {
     let c = plan_drop(&a, "x/f.txt", "y", true).unwrap().unwrap();
     assert_eq!((c.steps[0].req.op, c.steps[0].req.conflict), (FsOpKind::Copy, FsConflict::Copy));
     assert_eq!(plan_drop(&a, "x/f.txt", "x", false).unwrap(), None, "soltar donde ya está");
+    assert_eq!(j.moves, vec![("/home/u/a/x/f.txt".to_string(), "/home/u/a/y/f.txt".to_string())]);
     assert!(plan_drop(&a, "x", "x/y", false).is_err());
     assert!(plan_drop(&a, "x", "x", true).is_err());
     assert!(plan_drop(&a, "xy", "x", false).unwrap().is_some(), "xy no es descendiente de x");
@@ -200,8 +203,10 @@ fn eliminar_renombrar_y_crear() {
     let d = plan_delete(&w, "s/x.txt");
     assert_eq!((d.steps[0].req.op, d.steps[0].req.src.clone(), d.steps[0].req.permanent), (FsOpKind::Delete, vec![r"C:\p\s\x.txt".to_string()], false));
     assert!(d.permanent().steps[0].req.permanent);
+    assert_eq!(d.deletes, vec![r"C:\p\s\x.txt".to_string()]);
     let r = plan_rename(&a, "s/x.txt", "y.txt");
     assert_eq!((r.steps[0].req.op, r.steps[0].req.dst.as_str(), r.target_dir.as_str()), (FsOpKind::Rename, "y.txt", "s"));
+    assert_eq!(r.moves, vec![("/home/u/a/s/x.txt".to_string(), "/home/u/a/s/y.txt".to_string())]);
     let c = plan_create(&a, "s", "n.txt", false);
     assert_eq!((c.steps[0].req.op, c.steps[0].req.dst.as_str()), (FsOpKind::Touch, "/home/u/a/s/n.txt"));
     let c = plan_create(&a, "", "carp", true);
@@ -249,7 +254,7 @@ fn w(p: &std::path::Path, d: &[u8]) {
 
 fn job_for(root: &Root, op: FsOpKind, src: &[&std::path::Path], dst: &std::path::Path, conflict: FsConflict) -> Job {
     let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
-    Job { kind: JobKind::Paste, label: "x".into(), target_dir: String::new(), steps: vec![Step { root: root.clone(), req: FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: s(dst), conflict, root: root.path().into(), allow_src: vec![], permanent: false } }] }
+    Job { kind: JobKind::Paste, label: "x".into(), target_dir: String::new(), moves: vec![], deletes: vec![], steps: vec![Step { root: root.clone(), req: FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: s(dst), conflict, root: root.path().into(), allow_src: vec![], permanent: false } }] }
 }
 
 #[test]

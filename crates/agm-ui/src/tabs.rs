@@ -12,7 +12,7 @@
 //! nueva es un shell, también `Ctrl+Shift+B`/`N`, sus alias, y el «+» de la story 41) · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
-use crate::code_view::{CodeEvent, CodeView, Next};
+use crate::code_view::{CodeEvent, CodeView, Gone, Next};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panel_view::{self, Badge, CardData, PanelData};
@@ -661,7 +661,12 @@ impl WorkspaceView {
         let Some(tc) = &self.cfg.tree else { return };
         let Some(root) = (tc.root_for)(tab) else { return };
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
-        let tree = cx.new(|cx| TreeView::new(root, pool, log, cx));
+        let gate = self.gate.clone();
+        let tree = cx.new(|cx| {
+            let mut t = TreeView::new(root, pool, log, cx);
+            t.set_gate(gate); // story 47: menú contextual y diálogos del árbol cierran el gate de la ventana
+            t
+        });
         let log = self.cfg.log.clone();
         cx.subscribe(&tree, move |this, _t, ev: &TreeEvent, cx| match ev {
             TreeEvent::OpenFile(p) => {
@@ -673,9 +678,70 @@ impl WorkspaceView {
                 cx.notify();
             }
             TreeEvent::Info => cx.notify(),
+            // Story 47 (AC6): renombrar/mover/eliminar actualiza el visor y el editor abiertos sin perder texto.
+            TreeEvent::Moved { from, to } => this.file_moved(from, to, cx),
+            TreeEvent::Deleted(p) => this.file_deleted(p, cx),
+            // Al cerrarse un diálogo del árbol el foco vuelve al árbol, nunca al terminal (lo tecleado iría a la shell).
+            TreeEvent::DialogChanged => {
+                this.restore = Restore::Tree;
+                this.focus_pending = true;
+                this.focus_now(Restore::Tree, cx);
+                cx.notify();
+            }
         })
         .detach();
         self.trees.insert(session, tree);
+    }
+
+    /// Story 47: `from` pasó a ser `to` (renombrar o mover desde el árbol): los visores/editores abiertos de CUALQUIER
+    /// pestaña y las rutas persistidas (`Tab::file`) siguen al archivo; el texto sin guardar no se toca.
+    fn file_moved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        for v in self.viewers.values().cloned().collect::<Vec<_>>() {
+            v.update(cx, |v, cx| v.retarget(from, to, cx));
+        }
+        let mut changed = false;
+        for t in self.ws.tabs.iter_mut() {
+            if let Some(n) = t.file.as_deref().and_then(|f| agm_core::treeops::retarget(f, from, to)) {
+                t.file = Some(n);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_now();
+        }
+        cx.notify();
+    }
+
+    /// Story 47: `path` (archivo o carpeta) se eliminó. Un visor limpio se cierra; con cambios sin guardar se queda
+    /// abierto marcado «sin archivo» (el texto es lo único que queda).
+    fn file_deleted(&mut self, path: &str, cx: &mut Context<Self>) {
+        let mut close: Vec<String> = Vec::new();
+        for (s, v) in self.viewers.iter() {
+            let (s, v) = (s.clone(), v.clone());
+            if v.update(cx, |v, cx| v.file_deleted(path, cx)) == Gone::Close {
+                close.push(s);
+            }
+        }
+        let mut changed = false;
+        for t in self.ws.tabs.iter_mut() {
+            let Some(f) = t.file.clone() else { continue };
+            // Sin visor creado (pestaña aún no mostrada) no hay texto que perder: la ruta persistida se limpia.
+            let gone = agm_core::treeops::under(&f, path).is_some();
+            if gone && (close.contains(&t.session) || !self.viewers.contains_key(&t.session)) {
+                t.file = None;
+                changed = true;
+            }
+        }
+        for s in &close {
+            self.viewers.remove(s);
+        }
+        if !close.is_empty() {
+            self.focus_pending = true;
+        }
+        if changed {
+            self.save_now();
+        }
+        cx.notify();
     }
 
     /// Crea el visor de `full` para la pestaña activa (sin tocar `Tab::file`).
@@ -1719,6 +1785,14 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        // Story 47: diálogo del árbol abierto (eliminar, reemplazar...): recibe todas las teclas.
+        if let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() {
+            if t.read(cx).has_dialog() {
+                t.update(cx, |t, cx| t.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx));
+                cx.stop_propagation();
+                return;
+            }
+        }
         // Story 34: diálogo del editor abierto (conflicto, salir sin guardar...): recibe todas las teclas.
         if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
             if v.read(cx).has_dialog() {
@@ -2207,6 +2281,7 @@ impl Render for WorkspaceView {
         });
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
+        let tree_dialog = self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
         div()
             .size_full()
             .relative()
@@ -2239,6 +2314,7 @@ impl Render for WorkspaceView {
             .when_some(menu_floating, |d, m| d.child(div().absolute().top_0().left_0().child(deferred(m).with_priority(1))))
             .when_some(dialog, |d, v| d.child(v))
             .when_some(editor_dialog, |d, v| d.child(v))
+            .when_some(tree_dialog, |d, v| d.child(v))
     }
 }
 
