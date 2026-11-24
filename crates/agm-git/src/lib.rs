@@ -250,9 +250,7 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
             Some(b'!') => {
                 // Story 62: ignorados (`! ruta`); carpetas con `/` final, sin enumerar su contenido. No cuentan en `total`.
                 if let Some(p) = t.get(2..).and_then(|p| p.strip_prefix(prefix)) {
-                    if info.ignored_dirs.len() < IGNORED_MAX {
-                        info.ignored_dirs.push(p.to_string());
-                    }
+                    info.ignored_dirs.push(p.to_string());
                 }
                 continue;
             }
@@ -280,6 +278,12 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
             info.truncated = true;
         }
     }
+    // QA 62: el tope se aplica tras ordenar por profundidad (estable): si hay más de IGNORED_MAX, caen los más hondos y no
+    // un `target/` o `node_modules/` de la raíz que el estado lista después en orden alfabético.
+    if info.ignored_dirs.len() > IGNORED_MAX {
+        info.ignored_dirs.sort_by_key(|p| p.trim_end_matches('/').matches('/').count());
+        info.ignored_dirs.truncate(IGNORED_MAX);
+    }
     info
 }
 
@@ -306,6 +310,18 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         assert_eq!(i.files[4].p, "conflicto con espacio.rs");
         assert_eq!(i.files[5], GitFile { p: "sin seguimiento\nsalto.txt".into(), x: "?".into(), y: "?".into() });
         assert_eq!(i.ignored_dirs, vec!["ignorado.o".to_string()], "ignorados aparte: no cuentan en `total`");
+    }
+
+    #[test]
+    fn tope_de_ignorados_conserva_los_superficiales() {
+        let mut raw = Vec::new();
+        for i in 0..1500 {
+            raw.extend_from_slice(format!("! src/m{i}/__pycache__/\0").as_bytes());
+        }
+        raw.extend_from_slice(b"! target/\0");
+        let i = parse_porcelain_v2(&raw);
+        assert_eq!(i.ignored_dirs.len(), IGNORED_MAX);
+        assert_eq!(i.ignored_dirs[0], "target/", "la raíz no se pierde por el tope");
     }
 
     #[test]
