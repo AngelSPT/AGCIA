@@ -10,7 +10,7 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 fn req(op: FsOpKind, root: &Path, src: &[&Path], dst: &str, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![] }
+    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false }
 }
 fn go(r: &FsOpReq) -> FsResult {
     run(r, &opts(), &AtomicBool::new(false), &mut |_| {})
@@ -225,7 +225,7 @@ fn rutas_con_punto_punto_nul_o_relativas_se_rechazan() {
         (FsOpKind::Mkdir, String::new(), format!("{r}{0}a{0}..{0}nueva", std::path::MAIN_SEPARATOR)),
         (FsOpKind::Rename, dots.clone(), "z".into()),
     ] {
-        let rq = FsOpReq { op, src: if src.is_empty() { vec![] } else { vec![src] }, dst, conflict: FsConflict::Fail, root: r.clone(), allow_src: vec![] };
+        let rq = FsOpReq { op, src: if src.is_empty() { vec![] } else { vec![src] }, dst, conflict: FsConflict::Fail, root: r.clone(), allow_src: vec![], permanent: false };
         assert_eq!(code(&rq), FS_INVALID, "{op:?}");
     }
     assert_eq!(fs::read(t.path().join("fuera")).unwrap(), b"secreto");
@@ -541,7 +541,9 @@ fn cancelar_con_replace_restaura_el_original() {
     write(&root.join("b/x"), b"original");
     let cancel = AtomicBool::new(false);
     let r = run(&req(FsOpKind::Copy, &root, &[&root.join("a/x")], &s(&root.join("b")), FsConflict::Replace), &opts(), &cancel, &mut |p| {
-        if p.bytes > 500_000 {
+        // D3 (QA 46): el primer evento llega tras el primer trozo; el progreso se limita a 1 evento/200 ms, así que en un
+        // disco rápido no habría un segundo evento antes de terminar la copia.
+        if p.bytes > 0 {
             cancel.store(true, Ordering::Relaxed);
         }
     });
@@ -620,4 +622,27 @@ fn la_cola_es_fifo_y_cancela_en_cola_y_en_curso() {
         }
     }
     assert_eq!(names(&root.join("d2")), ["a"], "sin truncados ni temporales");
+}
+
+#[test]
+fn mover_y_copiar_deduplican_origenes_anidados() {
+    // D2 (QA 46): `[a, a/b]` mueve/copia `a` una sola vez y sin error a medias.
+    for op in [FsOpKind::Move, FsOpKind::Copy] {
+        let t = tempdir().unwrap();
+        let root = t.path().join("p");
+        write(&root.join("a/b/f"), b"x");
+        write(&root.join("a/g"), b"y");
+        fs::create_dir_all(root.join("d")).unwrap();
+        let r = ok(&req(op, &root, &[&root.join("a"), &root.join("a/b")], &s(&root.join("d")), FsConflict::Fail));
+        assert_eq!(r.items.len(), 1, "{op:?}");
+        assert_eq!(fs::read(root.join("d/a/b/f")).unwrap(), b"x");
+        assert_eq!(fs::read(root.join("d/a/g")).unwrap(), b"y");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn ubicaciones_sin_papelera_se_detectan() {
+    assert!(no_recycle(Path::new(r"\\wsl.localhost\Ubuntu\tmp\x")));
+    assert!(no_recycle(Path::new("relativa")));
 }

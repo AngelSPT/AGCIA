@@ -5,6 +5,7 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use windows::core::PCWSTR;
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
 
 /// `\\?\C:\x` -> `C:\x` (la API de shell no admite el prefijo verbatim).
@@ -35,4 +36,16 @@ pub fn trash(paths: &[PathBuf]) -> Result<(), String> {
         return Err("operación abortada por el shell".into());
     }
     Ok(())
+}
+
+/// `true` si la ubicación no tiene Papelera: ruta UNC, sin letra de unidad o unidad que no es fija (red, extraíble…).
+pub fn no_recycle(p: &Path) -> bool {
+    let s = plain(p).to_string_lossy().into_owned();
+    let b = s.as_bytes();
+    if s.starts_with("\\\\") || b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' {
+        return true;
+    }
+    let root: Vec<u16> = format!("{}:\\", b[0] as char).encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `root` termina en NUL y vive durante la llamada.
+    unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) != 3 }
 }
