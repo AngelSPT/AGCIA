@@ -27,3 +27,9 @@
 
 ## 🔗 Relacionado
 [[63-uso-ia-helper-y-cache]] · `docs/prd.md` §2c · `docs/architecture.md` §10
+
+## Añadido por el orquestador (recomendaciones de QA 63, docs/qa/63.md)
+- «Tiempo de agente»: cifra grande = `agent_ms`; subtítulo siempre «<wall_ms> reales · máx. N en paralelo» (no se lee como reloj).
+- No podar transcripts borrados (la caché es el único historial para «Todo»/90 días).
+- Tarjeta de tareas con `tasks`; `sessions` (máx. 2000, `sessions_truncated`) solo para listas. Delta = segunda petición con la ventana anterior.
+- Errores: `cancelled` = cierre normal; `Unsupported` = estado «helper antiguo» con acción/indicación de reinstalar (`scripts/install-helper.sh`).
