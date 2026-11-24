@@ -105,7 +105,7 @@ impl Layout {
                 },
             }
         }
-        LayoutState { root: go(&self.root), focus: self.focus, next: self.next, panes }
+        LayoutState { root: go(&self.root), focus: self.focus, next: self.next, panes, maximized: None }
     }
 
     /// Reconstruye el layout de un `state.json`. `None` si es incoherente: eje desconocido, ids repetidos, más de
@@ -185,6 +185,38 @@ impl Layout {
 
     pub fn len(&self) -> usize {
         self.panes().len()
+    }
+
+    /// Paneles en el orden de la lista de terminales (por `PaneId`: creación, estable al mover divisiones).
+    pub fn order(&self) -> Vec<PaneId> {
+        let mut v = self.panes();
+        v.sort_unstable();
+        v
+    }
+
+    /// Siguiente (`forward`) o anterior panel en el orden de la lista, con vuelta (story 56, FR-36). Da el foco y lo
+    /// devuelve; `None` con un solo panel (nada que cambiar).
+    pub fn cycle_focus(&mut self, forward: bool) -> Option<PaneId> {
+        let o = self.order();
+        if o.len() < 2 {
+            return None;
+        }
+        let i = o.iter().position(|p| *p == self.focus).unwrap_or(0);
+        let n = if forward { (i + 1) % o.len() } else { (i + o.len() - 1) % o.len() };
+        self.focus = o[n];
+        Some(self.focus)
+    }
+
+    /// Coherencia del zoom (story 56): el maximizado es siempre el panel con foco y solo existe con ≥ 2 paneles; un id que
+    /// no existe se ignora. Pura para poder probarla sin GUI.
+    pub fn normalize_zoom(&self, zoom: Option<PaneId>) -> Option<PaneId> {
+        zoom.filter(|_| self.len() > 1).map(|_| self.focus)
+    }
+
+    /// «n de m» del panel `id` en el orden de la lista (n desde 1).
+    pub fn position_of(&self, id: PaneId) -> Option<(usize, usize)> {
+        let o = self.order();
+        o.iter().position(|p| *p == id).map(|i| (i + 1, o.len()))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -623,7 +655,7 @@ mod tests {
         for i in 1..5000u32 {
             deep = NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(deep), b: Box::new(NodeState::Leaf { id: i }) };
         }
-        let st = LayoutState { root: deep, focus: 0, next: 5000, panes: vec![] };
+        let st = LayoutState { root: deep, focus: 0, next: 5000, panes: vec![], maximized: None };
         assert!(Layout::import(&st).is_none());
         std::mem::forget(st); // soltar 5000 niveles recursivamente es innecesario aquí
     }
@@ -634,7 +666,7 @@ mod tests {
         for i in 1..=n {
             t = NodeState::Split { axis: if i % 2 == 0 { "h" } else { "v" }.into(), ratio: 5e5 as u32, a: Box::new(t), b: Box::new(NodeState::Leaf { id: i }) };
         }
-        LayoutState { root: t, focus: 0, next: n + 1, panes: (0..=n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect() }
+        LayoutState { root: t, focus: 0, next: n + 1, panes: (0..=n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect(), maximized: None }
     }
 
     #[test]
@@ -650,7 +682,7 @@ mod tests {
             NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(bal(lo, m)), b: Box::new(bal(m, hi)) }
         }
         for (n, ok) in [(MAX_PANES as u32, true), (MAX_PANES as u32 + 1, false), (65, false)] {
-            let st = LayoutState { root: bal(0, n), focus: 0, next: n, panes: (0..n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect() };
+            let st = LayoutState { root: bal(0, n), focus: 0, next: n, panes: (0..n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect(), maximized: None };
             assert_eq!(Layout::import(&st).is_some(), ok, "{n} paneles");
         }
     }
@@ -721,6 +753,62 @@ mod tests {
         let mut ids = l.panes();
         ids.sort_unstable();
         assert_eq!(ids, (0..10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn story56_ciclo_con_vuelta_en_orden_de_lista_y_zoom_coherente() {
+        let mut l = Layout::new();
+        assert_eq!(l.cycle_focus(true), None, "con un solo panel no hay a dónde ir");
+        assert_eq!(l.normalize_zoom(Some(0)), None, "sin ≥ 2 paneles no hay zoom");
+        let (p, _) = l.rects(W, H);
+        l.add_balanced(&p);
+        let (p, _) = l.rects(W, H);
+        l.add_balanced(&p);
+        // ids 0, 1, 2; el orden de recorrido es [0, 2, 1] pero el ciclo sigue el de la lista (por id)
+        assert_eq!(l.panes(), vec![0, 2, 1]);
+        assert_eq!(l.order(), vec![0, 1, 2]);
+        assert_eq!(l.focus(), 2);
+        assert_eq!(l.cycle_focus(true), Some(0), "vuelta del último al primero");
+        assert_eq!(l.cycle_focus(true), Some(1));
+        assert_eq!(l.cycle_focus(false), Some(0));
+        assert_eq!(l.cycle_focus(false), Some(2), "vuelta del primero al último");
+        assert_eq!(l.position_of(2), Some((3, 3)));
+        assert_eq!(l.position_of(9), None);
+        // el zoom sigue al foco
+        assert_eq!(l.normalize_zoom(Some(0)), Some(2));
+        assert_eq!(l.normalize_zoom(None), None);
+        // maximizar no toca el árbol: restaurar devuelve exactamente las mismas proporciones
+        let before = l.clone();
+        let _ = l.normalize_zoom(Some(1));
+        assert_eq!(l, before);
+        // cerrar hasta quedar uno: el zoom desaparece
+        l.close(2);
+        l.close(1);
+        assert_eq!(l.normalize_zoom(Some(0)), None);
+    }
+
+    #[test]
+    fn story56_maximized_es_aditivo_y_tolerante() {
+        let mut l = Layout::new();
+        l.split(Axis::Horizontal);
+        let base = l.export(panes_de(&l));
+        let txt = serde_json::to_string(&base).unwrap();
+        assert!(!txt.contains("maximized"), "sin zoom no se escribe el campo: {txt}");
+        // v1.1 sin el campo carga
+        let back: LayoutState = serde_json::from_str(&txt).unwrap();
+        assert_eq!(back.maximized, None);
+        // con el campo, ida y vuelta
+        let with = LayoutState { maximized: Some(1), ..base.clone() };
+        let back: LayoutState = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back.maximized, Some(1));
+        // valores hostiles no invalidan el layout
+        for bad in ["\"x\"", "-3", "1.5", "null", "[1]", "99999999999"] {
+            let mut v: serde_json::Value = serde_json::from_str(&txt).unwrap();
+            v["maximized"] = serde_json::from_str(bad).unwrap();
+            let got: LayoutState = serde_json::from_value(v).unwrap();
+            assert_eq!(got.maximized, None, "{bad}");
+            assert!(Layout::import(&got).is_some());
+        }
     }
 
     #[test]

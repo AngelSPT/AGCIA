@@ -998,6 +998,10 @@ impl WorkspaceView {
         if self.palette.as_ref().is_some_and(|p| self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&p.session)) {
             self.palette = None;
         }
+        // Story 56: el maximizado sigue al foco y desaparece con < 2 paneles (cerrar/crear con uno maximizado).
+        for tp in &mut self.views {
+            tp.sync_zoom();
+        }
         self.save_now();
         self.ensure_started(cx);
         self.sync_projects();
@@ -1711,6 +1715,7 @@ impl WorkspaceView {
     pub(crate) fn focus_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
         if let Some(tp) = self.views.get_mut(self.ws.active) {
             if tp.layout.focus() != id && tp.layout.set_focus(id) {
+                tp.sync_zoom(); // maximizado: el nuevo activo pasa a ser el maximizado (story 56)
                 self.save_soon(cx);
                 cx.notify();
             }
@@ -1720,10 +1725,37 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    /// Maximiza el panel activo o restaura (story 56, FR-36; botón de la cabecera y `Ctrl+Shift+M`). Es solo estado de la
+    /// UI: el `Layout` y las sesiones tmux no cambian; el cambio de tamaño de cada vista llega por su pintado (una sola
+    /// resize de ConPTY por transición).
+    pub(crate) fn toggle_maximize(&mut self, cx: &mut Context<Self>) {
+        let Some(tp) = self.views.get_mut(self.ws.active) else { return };
+        if tp.toggle_zoom() {
+            let m = tp.zoomed();
+            (self.cfg.log)(format!("terminal {}: {}", tp.layout.focus(), if m.is_some() { "maximizado" } else { "restaurado" }));
+            self.focus_pending = true;
+            self.save_now();
+            cx.notify();
+        }
+    }
+
+    /// Siguiente/anterior terminal del proyecto en el orden de la lista, con vuelta (story 56; `Ctrl+Shift+AvPág/RePág`).
+    /// Con uno maximizado el nuevo activo pasa a ser el maximizado. Con uno solo no hace nada.
+    pub(crate) fn cycle_terminal(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(tp) = self.views.get_mut(self.ws.active) else { return };
+        if tp.layout.cycle_focus(forward).is_some() {
+            tp.sync_zoom();
+            self.save_soon(cx);
+            self.focus_pending = true;
+            cx.notify();
+        }
+    }
+
     fn focus_dir(&mut self, dir: Dir, cx: &mut Context<Self>) -> bool {
         let Some(tp) = self.views.get_mut(self.ws.active) else { return false };
         let ok = tp.layout.focus_dir(dir, 1000., 1000.);
         if ok {
+            tp.sync_zoom();
             self.save_soon(cx);
             self.focus_pending = true;
             cx.notify();
@@ -1903,6 +1935,9 @@ impl WorkspaceView {
                     }
                 }
             },
+            // Story 56: maximizar/restaurar y navegar sin teclado (los atajos reales se prueban con SendInput).
+            "max" => self.toggle_maximize(cx),
+            "next" | "prev" => self.cycle_terminal(op == "next", cx),
             "ratio" => {
                 let (p, r) = arg.split_once(':').unwrap_or(("-", "0.5"));
                 let path: Vec<bool> = p.chars().filter(|c| *c == '0' || *c == '1').map(|c| c == '1').collect();
@@ -1924,7 +1959,7 @@ impl WorkspaceView {
                     for id in ids {
                         if let Some(p) = tp.panes.get(&id) {
                             let (c, r) = p.view.read(cx).grid_size();
-                            (self.cfg.log)(format!("panel {id}: sesion={} tipo={:?} {c}x{r}{}", p.session, p.kind, if tp.layout.focus() == id { " (foco)" } else { "" }));
+                            (self.cfg.log)(format!("panel {id}: sesion={} tipo={:?} {c}x{r}{}{}", p.session, p.kind, if tp.layout.focus() == id { " (foco)" } else { "" }, if tp.zoomed() == Some(id) { " (maximizado)" } else { "" }));
                         }
                     }
                 }
@@ -2138,6 +2173,17 @@ impl WorkspaceView {
             }
             ("l", true) if n > 0 => {
                 self.open_claude_here(window, cx);
+                true
+            }
+            // Story 56 (FR-36): maximizar/restaurar el panel activo y navegar entre terminales. Libres: el terminal no usa
+            // Ctrl+Shift+M ni Ctrl+Shift+RePág/AvPág (Shift+RePág sin Ctrl es el historial local). Con un solo panel no se
+            // consumen y siguen a la PTY.
+            ("m", true) if n > 0 && self.views.get(a).is_some_and(|tp| tp.layout.len() > 1) => {
+                self.toggle_maximize(cx);
+                true
+            }
+            ("pageup", true) | ("pagedown", true) if n > 0 && self.views.get(a).is_some_and(|tp| tp.layout.len() > 1) => {
+                self.cycle_terminal(ks.key == "pagedown", cx);
                 true
             }
             // Story 52 (FR-37): «Recuperar terminal» desde cualquier foco (libre: el terminal no usa Ctrl+Shift+R).

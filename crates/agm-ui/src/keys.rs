@@ -156,6 +156,17 @@ mod tests {
         assert_eq!(encode_key(&ks("up", None, n), TermMode::APP_CURSOR).unwrap(), b"\x1bOA");
     }
 
+    /// Story 56 / QA 57 D3: Ctrl+Alt+flecha se codifica como xterm (`CSI 1;7 C/D`, modificador 1+2+4); no es de AGCIA que el
+    /// readline por defecto de bash no lo tenga enlazado (muestra «C»/«D» sueltas): se enlaza en `~/.inputrc`.
+    #[test]
+    fn ctrl_alt_flecha_es_xterm_1_7() {
+        let ca = Modifiers { control: true, alt: true, ..Default::default() };
+        let all = TermMode::empty();
+        assert_eq!(encode_key(&ks("right", None, ca), all).unwrap(), b"\x1b[1;7C");
+        assert_eq!(encode_key(&ks("left", None, ca), all).unwrap(), b"\x1b[1;7D");
+        assert!(!is_text_key(&ks("right", None, ca)), "una flecha no produce texto: no hay WM_CHAR");
+    }
+
     #[test]
     fn teclas_de_texto_van_por_el_input_handler() {
         let n = Modifiers::default();
