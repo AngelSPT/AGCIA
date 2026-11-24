@@ -68,7 +68,7 @@ impl TreeView {
         if let Some(rel) = &target {
             self.selected = Some(rel.clone());
         }
-        let can_paste = treeops::clipboard().has_items();
+        let can_paste = treeops::clipboard().has_items() || treeops::clipboard().has_image();
         let items = items(target.is_some(), can_paste);
         let sel = items.iter().position(|i| i.enabled).unwrap_or(0);
         (self.log)(format!("arbol-ops: menu abierto sobre {:?}", target));

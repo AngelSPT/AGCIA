@@ -14,6 +14,8 @@ pub mod monitor;
 pub mod notify;
 pub mod panel;
 pub mod panel_driver;
+pub mod pathfmt;
+pub mod clipimg;
 pub mod clock;
 pub mod pty;
 pub mod recover;

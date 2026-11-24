@@ -6,6 +6,7 @@
 //! El formato y la clasificación de rutas (puros, con tests en WSL y Windows) viven en `agm_core::treeops`; aquí solo
 //! está la fontanería Win32. `OpenClipboard` se reintenta un número ACOTADO de veces (otro proceso puede tenerlo
 //! abierto un instante) y se cierra siempre (guarda RAII): nunca se bloquea el hilo de UI más de unos milisegundos.
+use agm_core::clipimg::{RawImage, RawKind, MAX_RAW_BYTES};
 use agm_core::treeops::{self, ClipItem, FileClip, FileClipboard, HDROP_MAX_BYTES};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -13,7 +14,7 @@ use windows::core::w;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Ole::CF_HDROP;
+use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP};
 
 /// Reintentos de `OpenClipboard` (5 ms entre cada uno): como mucho ~35 ms en el peor caso.
 const OPEN_TRIES: u32 = 8;
@@ -42,6 +43,16 @@ impl Drop for Open {
     fn drop(&mut self) {
         let _ = unsafe { CloseClipboard() };
     }
+}
+
+/// Formato registrado «PNG» (Recortes, navegadores, GIMP…): bytes de un PNG completo.
+fn png_format() -> u32 {
+    unsafe { RegisterClipboardFormatW(w!("PNG")) }
+}
+
+/// Formatos de imagen por prioridad (story 59, S104): «PNG» > `CF_DIBV5` > `CF_DIB`.
+fn image_formats() -> [(u32, RawKind); 3] {
+    [(png_format(), RawKind::Png), (CF_DIBV5.0 as u32, RawKind::Dib), (CF_DIB.0 as u32, RawKind::Dib)]
 }
 
 fn effect_format() -> u32 {
@@ -145,6 +156,29 @@ impl FileClipboard for WinClipboard {
 
     fn has_items(&self) -> bool {
         unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32) }.is_ok()
+    }
+
+    fn has_image(&self) -> bool {
+        image_formats().iter().any(|(f, _)| unsafe { IsClipboardFormatAvailable(*f) }.is_ok())
+    }
+
+    /// Solo COPIA el bloque (con `OpenClipboard` acotado); parsear y codificar PNG es cosa del hilo de fondo.
+    fn image(&self) -> Result<Option<RawImage>, String> {
+        if !self.has_image() {
+            return Ok(None);
+        }
+        let Some(_open) = Open::new() else { return Err("No se pudo acceder al portapapeles de Windows (otra aplicación lo tiene abierto)".into()) };
+        for (fmt, kind) in image_formats() {
+            if unsafe { IsClipboardFormatAvailable(fmt) }.is_err() {
+                continue;
+            }
+            match read(fmt, MAX_RAW_BYTES) {
+                Ok(bytes) if !bytes.is_empty() => return Ok(Some(RawImage { kind, bytes })),
+                Ok(_) => continue,
+                Err(size) => return Err(format!("La imagen del portapapeles es demasiado grande ({} MB)", size >> 20)),
+            }
+        }
+        Ok(None)
     }
 }
 

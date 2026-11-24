@@ -202,6 +202,15 @@ pub trait FileClipboard: Send + Sync {
     fn has_items(&self) -> bool {
         self.get().is_some_and(|c| !c.items.is_empty() || !c.rejected.is_empty())
     }
+    /// Story 59 (FR-41): ¿hay una IMAGEN pegable (recorte de pantalla: `"PNG"`, `CF_DIBV5`, `CF_DIB`)? Barato (menú).
+    fn has_image(&self) -> bool {
+        false
+    }
+    /// Story 59: copia el bloque crudo de la imagen (la conversión a PNG corre en un hilo de fondo). `Ok(None)` = no hay
+    /// imagen; `Err` = hay pero no se puede leer (demasiado grande, portapapeles ocupado).
+    fn image(&self) -> Result<Option<crate::clipimg::RawImage>, String> {
+        Ok(None)
+    }
 }
 
 #[derive(Default)]
@@ -221,6 +230,44 @@ impl FileClipboard for InternalClipboard {
     }
     fn clear(&self) {
         *self.cur.lock().unwrap() = None;
+    }
+}
+
+/// Tope de `write_file` del helper (16 MiB; `agm-helper::write::WRITE_FILE_CAP`).
+const HELPER_WRITE_CAP: usize = 16 * 1024 * 1024;
+
+/// Guarda `png` como archivo NUEVO en la carpeta `dir_rel` del árbol con el nombre `captura-…png` (si existe, sufijo
+/// ` copia`, S72: nunca se sobrescribe). Windows: `create_new` exclusivo; WSL: `write_file{create}` del helper. Devuelve
+/// el nombre creado. Bloqueante: llamar desde un hilo de fondo.
+pub fn save_capture(root: &Root, dir_rel: &str, png: &[u8], pool: &HelperPool) -> Result<String, String> {
+    use crate::clipimg::{save_unique, Create};
+    let base = crate::clipimg::capture_name();
+    match root {
+        Root::Local { .. } => save_unique(&base, |name| {
+            let path = root.join(&join_rel(dir_rel, name));
+            let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(Create::Exists),
+                Err(e) => return Err(Create::Fail(format!("No se pudo crear «{name}»: {e}"))),
+            };
+            std::io::Write::write_all(&mut f, png).map_err(|e| {
+                drop(f);
+                let _ = std::fs::remove_file(&path);
+                Create::Fail(format!("No se pudo escribir «{name}»: {e}"))
+            })
+        }),
+        Root::Wsl { distro, .. } => {
+            if png.len() > HELPER_WRITE_CAP {
+                return Err(format!("La imagen codificada pesa {} MB: el helper de WSL admite hasta 16 MB", png.len() >> 20));
+            }
+            save_unique(&base, |name| match pool.write_file(distro, &root.join(&join_rel(dir_rel, name)), None, true, png) {
+                Ok(_) => Ok(()),
+                Err(crate::tree::WriteFail::Conflict(_)) => Err(Create::Exists),
+                Err(crate::tree::WriteFail::Perm(m)) => Err(Create::Fail(format!("Sin permiso para crear «{name}»: {m}"))),
+                Err(crate::tree::WriteFail::Io(m)) if m.contains("write_file") => Err(Create::Fail("El helper de WSL es antiguo y no sabe escribir archivos: reinstálalo".into())),
+                Err(crate::tree::WriteFail::Io(m)) => Err(Create::Fail(format!("No se pudo crear «{name}»: {m}"))),
+            })
+        }
     }
 }
 
