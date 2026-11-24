@@ -262,6 +262,31 @@ pub struct Motion {
     pub ease_out: (f32, f32, f32, f32),
 }
 
+/// Colores de icono de archivo por familia (FR-40, S101): glifo ≥ 3:1 sobre superficie, hover y fila seleccionada.
+#[derive(Debug, Clone, Copy)]
+pub struct IconColors {
+    pub file: u32,
+    pub lock: u32,
+    pub folder: u32,
+    pub folder_special: u32,
+    pub rust: u32,
+    pub html: u32,
+    pub css: u32,
+    pub js: u32,
+    pub ts: u32,
+    pub python: u32,
+    pub json: u32,
+    pub markdown: u32,
+    pub config: u32,
+    pub shell: u32,
+    pub image: u32,
+    pub sql: u32,
+    pub native: u32,
+    pub go: u32,
+    pub java: u32,
+    pub docker: u32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     pub bg: Bg,
@@ -270,6 +295,8 @@ pub struct Theme {
     pub accent: Accent,
     pub focus: u32,
     pub control: Control,
+    /// Iconos de archivo por familia (FR-40).
+    pub icon: IconColors,
     /// Fila seleccionada (acento al 14 % sobre base).
     pub selection: u32,
     pub status: Status,

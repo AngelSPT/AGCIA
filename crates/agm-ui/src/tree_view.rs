@@ -416,7 +416,9 @@ impl TreeView {
         let git_mark = self.marks.get(&r.path);
         let marked = sel && has_focus;
         let nerd = crate::fonts::nerd_active();
-        let glyph_color = c(if sel { t.fg.secondary } else { t.fg.muted });
+        let kind = icons::kind(&r.name, r.is_dir, r.expanded);
+        // FR-40: el icono lleva el color de su familia (tokens `icon.*`); una fila «cortada» lo atenúa a `fg.muted`.
+        let glyph_color = c(if cut { t.fg.muted } else { icons::color(kind, t) });
         // Sangría: una columna de `s3` por nivel, sin guías (la maqueta aprobada no las dibuja, S46).
         let guides = (0..r.depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none());
         // Caja del chevron (solo carpetas; en ficheros queda vacía para alinear los iconos) y del icono de tipo.
@@ -429,7 +431,7 @@ impl TreeView {
             .font_family(crate::fonts::terminal_family())
             .text_size(px(t.widths.icon_glyph))
             .text_color(glyph_color)
-            .when(nerd, |d| d.child(icons::glyph(icons::kind(&r.name, r.is_dir, r.expanded)).to_string()));
+            .when(nerd, |d| d.child(icons::glyph(kind).to_string()));
         let renaming = match &self.editing {
             Some(ops::Editing::Rename { rel, input, .. }) if *rel == r.path => Some(input.clone()),
             _ => None,
@@ -528,7 +530,7 @@ impl TreeView {
                     .justify_center()
                     .font_family(crate::fonts::terminal_family())
                     .text_size(px(t.widths.icon_glyph))
-                    .text_color(c(t.fg.muted))
+                    .text_color(c(icons::color(kind, t)))
                     .when(nerd, |d| d.child(icons::glyph(kind).to_string())),
             )
             .child(div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input.clone()))

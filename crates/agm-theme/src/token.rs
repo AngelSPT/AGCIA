@@ -34,7 +34,8 @@ tokens! {
     ],
     after_ansi: [
         SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant, SyntaxPunct, Scrollbar,
-        ControlBg, ControlBgHover, ControlBgPressed, ControlBgDisabled, ControlFg, ControlFgDisabled, ControlBorder
+        ControlBg, ControlBgHover, ControlBgPressed, ControlBgDisabled, ControlFg, ControlFgDisabled, ControlBorder,
+        IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker
     ]
 }
 
@@ -63,7 +64,8 @@ impl Token {
             FgPrimary | FgSecondary | FgMuted | BorderStrong | AccentBase | AccentHover | AccentOnAccent | AccentText
             | Focus | StatusOkFg | StatusWarnFg | StatusErrorFg | StatusInfoFg | StatusWorkingFg | StatusWaitingFg
             | TerminalFg | TerminalCursor | Ansi(_) | SyntaxComment | SyntaxKeyword | SyntaxString | SyntaxNumber
-            | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct | ControlFg | ControlBorder => Role::Foreground,
+            | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct | ControlFg | ControlBorder
+            | IconFile | IconLock | IconFolder | IconFolderSpecial | IconRust | IconHtml | IconCss | IconJs | IconTs | IconPython | IconJson | IconMarkdown | IconConfig | IconShell | IconImage | IconSql | IconNative | IconGo | IconJava | IconDocker => Role::Foreground,
             BorderSubtle => Role::Decorative("guías de sangría y divisor de cabecera: decoración (1,19:1 s/base)"),
             BorderDefault => Role::Decorative("separadores de paneles y bordes de tarjeta: decoración (1,39:1 s/base)"),
             ControlBgDisabled => Role::Decorative("control desactivado: WCAG 1.4.3/1.4.11 no exige contraste a componentes inactivos"),
@@ -127,6 +129,26 @@ impl Theme {
             ControlFg => self.control.fg,
             ControlFgDisabled => self.control.fg_disabled,
             ControlBorder => self.control.border,
+            IconFile => self.icon.file,
+            IconLock => self.icon.lock,
+            IconFolder => self.icon.folder,
+            IconFolderSpecial => self.icon.folder_special,
+            IconRust => self.icon.rust,
+            IconHtml => self.icon.html,
+            IconCss => self.icon.css,
+            IconJs => self.icon.js,
+            IconTs => self.icon.ts,
+            IconPython => self.icon.python,
+            IconJson => self.icon.json,
+            IconMarkdown => self.icon.markdown,
+            IconConfig => self.icon.config,
+            IconShell => self.icon.shell,
+            IconImage => self.icon.image,
+            IconSql => self.icon.sql,
+            IconNative => self.icon.native,
+            IconGo => self.icon.go,
+            IconJava => self.icon.java,
+            IconDocker => self.icon.docker,
         }
     }
 }
