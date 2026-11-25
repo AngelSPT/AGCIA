@@ -379,6 +379,7 @@ impl CodeView {
             static_title: Some(title),
             // Story 68: el manual no se vigila ni se recarga (sin hub, sin sello de disco).
             owner: 0,
+            disk_gen: 0,
             hub: None,
             disk: None,
             disk_cap: viewer::MAX_BYTES,
