@@ -77,12 +77,14 @@
 | 63 | uso-ia-helper-y-cache (docs/stories/63-uso-ia-helper-y-cache.md) | completada | b927fb0 + 4abfcf5 (QA); QA focalizada APROBADA (docs/qa/63.md). Tramas USAGE 0x10/0x11/0x90/0x91, feature «usage» (proto 1), caché ~/.cache/agcia/usage-v1.bin sin texto (verificado sobre 1,2 GB reales: 1,26 s en frío, 4 ms incremental). D1 baja (temporal seguía symlinks) corregido. Codex sin verificar con datos reales (R29). Requiere reinstalar helper al cerrar v1.2 |
 | 64 | uso-ia-panel-tab-uso (docs/stories/64-uso-ia-panel-tab-uso.md) | en-progreso | v1.2; FR-46 (tab Uso) |
 | 65 | uso-ia-tab-trabajo (docs/stories/65-uso-ia-tab-trabajo.md) | pendiente | v1.2; FR-46 (tab Trabajo) |
+| 68 | recarga-externa-editor (docs/stories/68-recarga-externa-editor.md) | pendiente | v1.2; FR-50 (aprobado por el usuario 2026-11-24); depende de 55, 58, 62; antes de 67 y 66 |
 | 67 | menu-ayuda-manual-usuario (docs/stories/67-menu-ayuda-manual-usuario.md) | pendiente | v1.2; FR-49; tras 51–65 (contenido definitivo), antes de la 66 |
 | 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | pendiente | v1.2; FR-45 (y FR-36…48) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S135–S140 (PM, FR-50, docs/prd.md §2c) y S114–S117 (Architect, §10.5d): recarga del archivo abierto si cambia en disco; fuente = eventos del árbol (on_paths, helper watch / watcher Windows) + stat único al enfocar; limpio → recarga silenciosa conservando línea; con cambios → banda «Recargar / Mantener los míos» y confirmación al guardar (expect_sha256); borrado/renombrado externo = aviso y Guardar recrea; eco del guardado descartado por mtime/tamaño/SHA-256.
 - S134 (QA 60): Ctrl+V en terminal pega si hay algo pegable (como Windows Terminal/VS Code); con el portapapeles vacío envía ^V; Ctrl+Q da el bloque visual de vim y Ctrl+Shift+V pega siempre. Texto multilínea sin bracketed paste se envía tal cual (como xterm); confirmación de pegado multilínea y detección de alt-screen (#{alternate_on}) quedan como mejora futura (backlog).
 - S133 (QA 56): el ancho máximo del árbol es min(50 %, ventana − 240 − 320 − 2·SEP) con suelo 160 (matiza FR-43 c «máx. 50 %») y la ventana tiene tamaño mínimo 640×400.
 - S132 (QA 59, orquestador): estilo VS Code en el árbol: clic simple en archivo = lo abre en edición (FR-38) pero el foco queda en el árbol (Ctrl+V pega en su carpeta); doble clic / Intro / Ctrl+P = abre y pasa el foco al editor. Matiza S87 y el fix D1 de QA 55.

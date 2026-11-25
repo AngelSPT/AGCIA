@@ -1,7 +1,7 @@
 # 67 — Menú «Ayuda» y manual de usuario
 **Objetivo:** Dropdown «Ayuda» junto a «Archivo» con la opción «Manual de usuario», que abre dentro de AGCIA un manual completo con guía de atajos, sincronizada por test con el registro de atajos.
 **Cubre:** FR-49.
-**Dependencias:** 51–65 (el manual documenta todas sus funciones y atajos; el contenido definitivo se redacta tras la 65). El menú y la vista pueden implementarse antes con un manual provisional, pero la story no se cierra hasta que el contenido esté completo.
+**Dependencias:** 51–65 y 68 (el manual documenta todas sus funciones y atajos; el contenido definitivo se redacta tras la 65). El menú y la vista pueden implementarse antes con un manual provisional, pero la story no se cierra hasta que el contenido esté completo.
 **Paralelizable con:** —. (Última antes del cierre; toca `tabs.rs`, no fusionar a la vez que otra story de esa zona.)
 **Archivos a tocar:** `docs/manual-usuario.md`, `crates/agm-core/src/{shortcuts,file_menu}.rs`, `crates/agm-ui/src/{tabs,window_frame,code_view}.rs`, `crates/agm-ui/src/manual_view.rs` (nuevo), `crates/agm-ui/src/palette.rs`
 **Alcance — incluye:**
@@ -34,3 +34,4 @@
 
 ## Añadido por el orquestador (QA 58 S3)
 - Registrar en `agm-core::shortcuts` y documentar en el manual ambos atajos del ajuste de línea (Alt+Z y Alt+Mayús+Z, con nota de que el overlay de NVIDIA puede capturar Alt+Z) y añadir un comando «Ajuste de línea» a la paleta.
+- (Orquestador, FR-50) El manual documenta también la recarga de archivos cambiados en disco (story 68): recarga automática sin cambios, banda «Recargar / Mantener los míos», aviso de borrado.
