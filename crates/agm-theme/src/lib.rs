@@ -312,6 +312,8 @@ pub struct GitColors {
 pub struct ImageColors {
     pub checker_a: u32,
     pub checker_b: u32,
+    /// Lado de una casilla del ajedrezado (px lógicos).
+    pub checker: f32,
 }
 
 /// Panel «Uso de IA» (FR-46, S92): colores de series y medidas de los gráficos. Las barras y celdas son componentes gráficos

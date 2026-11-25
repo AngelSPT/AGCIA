@@ -56,32 +56,54 @@ impl fmt::Display for ImgFail {
 }
 
 /// Lee y decodifica `path` en dos fases. `scale` = escala del monitor (rasterizado del SVG). Bloqueante: hilo de fondo.
-pub fn load(root: &Root, path: &str, pool: &HelperPool, ext_kind: ImgKind, scale: f32) -> Result<ImgLoaded, ImgFail> {
-    load_with(&|max| crate::viewer::read_bytes(root, path, pool, max), ext_kind, scale)
+pub fn load(root: &Root, path: &str, pool: &HelperPool, ext_kind: ImgKind, scale: f32) -> (Result<ImgLoaded, ImgFail>, Option<(String, u64)>) {
+    load_stamped(&|max| crate::viewer::read_bytes(root, path, pool, max), ext_kind, scale)
 }
 
 /// [`load`] con el lector inyectado (`max` ⇒ `(datos, truncado, total)`), para probarlo sin disco ni helper.
 pub fn load_with(read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>, ext_kind: ImgKind, scale: f32) -> Result<ImgLoaded, ImgFail> {
+    load_stamped(read, ext_kind, scale).0
+}
+
+/// Como [`load_with`], y además el sello `(sha256, tamaño)` del archivo completo cuando se llegó a leer entero, también
+/// si no es una imagen válida (la recarga de la story 68 lo compara: sin él, cada comprobación lo releería). `None` si
+/// no se leyó entero (demasiado grande, error de E/S).
+pub fn load_stamped(read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>, ext_kind: ImgKind, scale: f32) -> (Result<ImgLoaded, ImgFail>, Option<(String, u64)>) {
     // Fase 1: firma, tamaño y dimensiones de cabecera.
-    let (head, truncated, total) = read(imgview::HEAD_BYTES as u64).map_err(ImgFail::Io)?;
-    let hdr = imgview::header(ext_kind, &head, total).map_err(ImgFail::Img)?;
+    let (head, truncated, total) = match read(imgview::HEAD_BYTES as u64) {
+        Ok(r) => r,
+        Err(e) => return (Err(ImgFail::Io(e)), None),
+    };
+    let whole = !truncated && head.len() as u64 == total;
+    let stamp_of = |b: &[u8]| Some((crate::filewatch::sha_hex(b), b.len() as u64));
+    let hdr = match imgview::header(ext_kind, &head, total) {
+        Ok(h) => h,
+        Err(e) => return (Err(ImgFail::Img(e)), if whole { stamp_of(&head) } else { None }),
+    };
     // Fase 2: el archivo completo (si la cabecera no lo era ya).
-    let bytes = if !truncated && head.len() as u64 == total {
+    let bytes = if whole {
         head
     } else {
         drop(head);
-        let (data, _, total2) = read(READ_CAP).map_err(ImgFail::Io)?;
+        let (data, _, total2) = match read(READ_CAP) {
+            Ok(r) => r,
+            Err(e) => return (Err(ImgFail::Io(e)), None),
+        };
         if (data.len() as u64) < total2.min(READ_CAP) {
-            return Err(ImgFail::ShortRead { got: data.len() as u64, total: total2 });
+            return (Err(ImgFail::ShortRead { got: data.len() as u64, total: total2 }), None);
         }
         // El archivo creció más allá del tope entre las dos lecturas.
-        imgview::check_limits(total2, 0, 0).map_err(ImgFail::Img)?;
+        if let Err(e) = imgview::check_limits(total2, 0, 0) {
+            return (Err(ImgFail::Img(e)), None);
+        }
         data
     };
     let total = bytes.len() as u64;
     let sha256 = crate::filewatch::sha_hex(&bytes);
-    let decoded = if hdr.kind == ImgKind::Svg { imgview::decode_svg(&bytes, scale) } else { imgview::decode(hdr.kind, &bytes) }.map_err(ImgFail::Img)?;
-    Ok(ImgLoaded { decoded, total, sha256 })
+    let stamp = Some((sha256.clone(), total));
+    let decoded = if hdr.kind == ImgKind::Svg { imgview::decode_svg(&bytes, scale) } else { imgview::decode(hdr.kind, &bytes) };
+    drop(bytes);
+    (decoded.map(|decoded| ImgLoaded { decoded, total, sha256 }).map_err(ImgFail::Img), stamp)
 }
 
 /// Fotograma para `gpui::RenderImage::new` (BGRA con alfa recto, como lo espera gpui). Consume los píxeles: no queda
@@ -292,6 +314,10 @@ mod tests {
         let e = load_with(&reader(b"hola, esto es texto\n".to_vec(), None), ImgKind::Png, 1.0).unwrap_err();
         assert_eq!(e.to_string(), "No se puede mostrar esta imagen: el contenido no es PNG");
         assert!(!e.too_large());
+        // aunque no sea imagen, si se leyó entero queda su sello (la recarga no lo relee en cada foco)
+        let (r, st) = load_stamped(&reader(b"hola".to_vec(), None), ImgKind::Png, 1.0);
+        assert!(r.is_err());
+        assert_eq!(st, Some((crate::filewatch::sha_hex(b"hola"), 4)));
         // PNG truncado
         let mut p = png(64, 64);
         p.truncate(p.len() / 2);
@@ -303,9 +329,10 @@ mod tests {
             calls.set(calls.get() + 1);
             Ok((png(4, 4), true, 60 * 1024 * 1024))
         };
-        let e = load_with(&read, ImgKind::Png, 1.0).unwrap_err();
+        let (r, st) = load_stamped(&read, ImgKind::Png, 1.0);
+        let e = r.unwrap_err();
         assert!(e.too_large() && e.to_string().contains("demasiado grande"), "{e}");
-        assert_eq!(calls.get(), 1);
+        assert_eq!((calls.get(), st), (1, None));
         // archivo vacío y error de E/S
         assert_eq!(load_with(&reader(Vec::new(), None), ImgKind::Png, 1.0).unwrap_err(), ImgFail::Img(ImgError::Empty));
         let e = load_with(&|_| Err("no se pudo abrir x: denegado".into()), ImgKind::Png, 1.0).unwrap_err();

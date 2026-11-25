@@ -15,8 +15,6 @@ use super::*;
 use agm_core::imgload::{self, ImgFail, View};
 use agm_core::imgview::{self, ImgKind};
 
-/// Lado de una casilla del ajedrezado (px lógicos).
-const CHECKER: f32 = 16.;
 /// Píxeles de rueda por paso de zoom con Ctrl+rueda en un panel táctil (una muesca de rueda = un paso).
 const WHEEL_PX_PER_STEP: f32 = 50.;
 
@@ -122,7 +120,8 @@ pub(super) enum ImgCmd {
 }
 
 /// Lo que el hilo de carga devuelve.
-type Done = Result<(Arc<RenderImage>, ImgKind, (u32, u32), Option<String>, u64, String), ImgFail>;
+/// Resultado de la carga y sello `(sha256, tamaño)` de lo leído (también si no es una imagen válida).
+type Done = (Result<(Arc<RenderImage>, ImgKind, (u32, u32), Option<String>, u64), ImgFail>, Option<(String, u64)>);
 
 impl CodeView {
     /// ¿El visor está en modo imagen?
@@ -135,24 +134,25 @@ impl CodeView {
         let Some(p) = self.img.as_mut() else { return };
         p.gen += 1;
         p.sf = sf;
-        if p.shown.is_none() {
-            p.state = ImgState::Loading;
+        if matches!(p.state, ImgState::Pending) {
+            p.state = ImgState::Loading; // en una recarga sigue lo que se veía (imagen o mensaje) hasta que llegue la nueva
         }
         let (gen, kind) = (p.gen, p.ext);
         let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
         let t0 = Instant::now();
         let (tx, rx) = futures::channel::oneshot::channel::<Done>();
         let spawned = std::thread::Builder::new().name("agm-imagen".into()).spawn(move || {
-            let r = imgload::load(&root, &path, &pool, kind, sf).map(|l| {
+            let (r, stamp) = imgload::load(&root, &path, &pool, kind, sf);
+            let r = r.map(|l| {
                 let (kind, orig, note) = (l.decoded.kind, (l.decoded.orig_w, l.decoded.orig_h), l.decoded.shown_note());
                 // la textura se prepara aquí: el hilo de la UI solo la instala
                 let render = Arc::new(RenderImage::new(vec![imgload::into_frame(l.decoded)]));
-                (render, kind, orig, note, l.total, l.sha256)
+                (render, kind, orig, note, l.total)
             });
-            let _ = tx.send(r);
+            let _ = tx.send((r, stamp));
         });
         if let Err(e) = spawned {
-            self.image_done(gen, Err(ImgFail::Io(e.to_string())), t0, cx);
+            self.image_done(gen, (Err(ImgFail::Io(e.to_string())), None), t0, cx);
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -171,22 +171,20 @@ impl CodeView {
             return; // carga obsoleta (hubo otra más nueva)
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.;
+        let (r, stamp) = r;
+        // Story 68: sello de lo leído (la recarga compara con él; mismo contenido ⇒ nada). Sin sello (demasiado grande,
+        // error de E/S) no se vigila: cada comprobación releería hasta 50 MB.
+        self.disk = stamp.map(|(sha, n)| DiskStamp::of_sha(&sha, n));
+        self.disk_cap = imgload::READ_CAP;
         let old = match r {
-            Ok((render, kind, orig, note, total, sha)) => {
+            Ok((render, kind, orig, note, total)) => {
                 (self.log)(format!("visor: imagen {} {}x{} ({} B{}) lista en {ms:.0} ms", self.path, orig.0, orig.1, total, note.as_deref().map_or(String::new(), |n| format!(", {n}"))));
                 p.total = total;
                 p.state = ImgState::Ready;
-                // Story 68: sello de lo que se ve (la recarga compara con él y conserva la vista)
-                self.disk = Some(DiskStamp::of_sha(&sha, total));
-                self.disk_cap = imgload::READ_CAP;
                 p.shown.replace(Shown { render, kind, orig, note })
             }
             Err(e) => {
                 (self.log)(format!("visor: {} no se muestra como imagen: {e}", self.path));
-                // demasiado grande: no se vigila (cada comprobación releería hasta 50 MB); si no, un sello que nunca
-                // coincide hace que el próximo cambio en disco lo vuelva a intentar
-                self.disk = if e.too_large() { None } else { Some(DiskStamp::of_sha("", 0)) };
-                self.disk_cap = imgload::READ_CAP;
                 p.state = ImgState::Failed(e);
                 p.shown.take()
             }
@@ -372,7 +370,7 @@ impl CodeView {
         let sf = window.scale_factor();
         p.geo.borrow_mut().base = imgload::base_size(s.kind, s.orig, sf);
         let (geo, render, drag) = (p.geo.clone(), s.render.clone(), p.drag.clone());
-        let (ca, cb) = (c(t.image.checker_a), c(t.image.checker_b));
+        let (ca, cb, checker) = (c(t.image.checker_a), c(t.image.checker_b), t.image.checker);
         let painted = geo.borrow().vp;
         let lienzo = canvas(
             move |bounds, window, _cx| {
@@ -405,12 +403,12 @@ impl CodeView {
                         window.paint_quad(fill(vis, ca));
                         let (ox, oy) = (f32::from(origin.x), f32::from(origin.y));
                         let (vl, vt, vr, vb) = (f32::from(vis.left()), f32::from(vis.top()), f32::from(vis.right()), f32::from(vis.bottom()));
-                        let (c0, c1) = (((vl - ox) / CHECKER).floor() as i64, ((vr - ox) / CHECKER).ceil() as i64);
-                        let (r0, r1) = (((vt - oy) / CHECKER).floor() as i64, ((vb - oy) / CHECKER).ceil() as i64);
+                        let (c0, c1) = (((vl - ox) / checker).floor() as i64, ((vr - ox) / checker).ceil() as i64);
+                        let (r0, r1) = (((vt - oy) / checker).floor() as i64, ((vb - oy) / checker).ceil() as i64);
                         for r in r0..r1 {
                             for col in c0..c1 {
                                 if (r + col).rem_euclid(2) == 1 {
-                                    let cell = Bounds::new(point(px(ox + col as f32 * CHECKER), px(oy + r as f32 * CHECKER)), size(px(CHECKER), px(CHECKER)));
+                                    let cell = Bounds::new(point(px(ox + col as f32 * checker), px(oy + r as f32 * checker)), size(px(checker), px(checker)));
                                     let cell = cell.intersect(&vis);
                                     if cell.size.width > Pixels::ZERO && cell.size.height > Pixels::ZERO {
                                         window.paint_quad(fill(cell, cb));
@@ -481,7 +479,8 @@ impl CodeView {
                         let before = g.view;
                         if ev.modifiers.control {
                             let steps = match ev.delta {
-                                ScrollDelta::Lines(l) => l.y,
+                                // una muesca = un paso ×1,25 (Windows entrega «líneas» ya multiplicadas por la preferencia del sistema)
+                                ScrollDelta::Lines(l) => l.y.signum() * (l.y != 0.) as i32 as f32,
                                 ScrollDelta::Pixels(p) => f32::from(p.y) / WHEEL_PX_PER_STEP,
                             };
                             let s = g.view.scale(base, vp);

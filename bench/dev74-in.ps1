@@ -26,6 +26,10 @@ public static class Q74 {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
   public static void Sc(ushort sc, bool up) { var i = new IN[1]; i[0].type = 1; i[0].ki.sc = sc; i[0].ki.fl = 8u | (up ? 2u : 0u); SendInput(1, i, Marshal.SizeOf(typeof(IN))); }
 }
@@ -43,9 +47,14 @@ function Guard { $h = Win; if ([FG]::GetForegroundWindow() -ne $h) { try { Set-A
 function Scale { $h = Win; [Q74]::GetDpiForWindow($h) / 96.0 }
 function ClientOrigin { $h = Win; $pt = New-Object Q74+POINT; [void][Q74]::ClientToScreen($h, [ref]$pt); $pt }
 function MoveTo([double]$x, [double]$y) { $h = Guard; $s = Scale; $o = ClientOrigin; [void][Q74]::SetCursorPos([int]($o.X + $x * $s), [int]($o.Y + $y * $s)) }
+# Story 74: hay otras instancias de prueba en la máquina; justo antes de CADA pulsación/rueda se exige que el primer plano
+# sea la app y que la ventana bajo el puntero sea de su proceso (si no, se aborta sin pulsar).
+function Chk { $h = Win; $p = New-Object Q74+POINT; [void][Q74]::GetCursorPos([ref]$p); $w = [Q74]::GetAncestor([Q74]::WindowFromPoint($p), 2); $pp = 0; [void][Q74]::GetWindowThreadProcessId($w, [ref]$pp)
+  if ([FG]::GetForegroundWindow() -ne $h -or $pp -ne (AppProc).Id) { throw "ABORTA: primer plano/ventana bajo el puntero no es la app (pid $pp)" } }
+function ME([uint32]$f, [uint32]$d = 0) { if ($f -ne 4 -and $f -ne 16) { Chk }; [Q74]::mouse_event($f,0,0,$d,[UIntPtr]::Zero) }
 function KeyCombo([string]$combo) {
   $keys = $combo.ToLower().Split('+'); $codes = $keys | ForEach-Object { if (-not $SC.ContainsKey($_)) { throw "tecla desconocida $_" }; [uint16]$SC[$_] }
-  [void](Guard)
+  [void](Guard); if ([FG]::GetForegroundWindow() -ne (Win)) { throw 'ABORTA: primer plano' }
   foreach ($c in $codes) { [Q74]::Sc($c, $false); Start-Sleep -Milliseconds 25 }
   Start-Sleep -Milliseconds 40
   [array]::Reverse($codes); foreach ($c in $codes) { [Q74]::Sc($c, $true); Start-Sleep -Milliseconds 25 }
@@ -116,22 +125,30 @@ switch ($Cmd) {
   'key' { KeyCombo $A[0] }
   'type' { foreach ($ch in $A[0].ToCharArray()) { $k = [string]$ch; if ($k -eq ' ') { $k = 'space' }; KeyCombo $k } }
   'move' { MoveTo ([double]$A[0]) ([double]$A[1]) }
-  'click' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q74]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [Q74]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+  'click' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; ME 2; Start-Sleep -Milliseconds 80; ME 4 }
   'wheel' { # wheel x y n : n muescas (positivo = arriba) sobre (x,y)
     MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; $n = [int]$A[2]
-    foreach ($k in 1..[math]::Abs($n)) { [Q74]::mouse_event(0x800,0,0,$(if ($n -ge 0) { [uint32]120 } else { [uint32]4294967176 }),[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 } }
-  'dclick' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; foreach ($k in 1..2) { [Q74]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [Q74]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 } }
-  'rclick' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q74]::mouse_event(8,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [Q74]::mouse_event(16,0,0,0,[UIntPtr]::Zero) }
-  'down' { [void](Guard); [Q74]::mouse_event(2,0,0,0,[UIntPtr]::Zero) }
-  'up' { [Q74]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+    foreach ($k in 1..[math]::Abs($n)) { ME 0x800 $(if ($n -ge 0) { [uint32]120 } else { [uint32]4294967176 }); Start-Sleep -Milliseconds 60 } }
+  'cwheel' { # cwheel x y n : Ctrl+rueda (n muescas, positivo = arriba)
+    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; $n = [int]$A[2]; [Q74]::Sc(0x1D, $false); Start-Sleep -Milliseconds 60
+    foreach ($k in 1..[math]::Abs($n)) { ME 0x800 $(if ($n -ge 0) { [uint32]120 } else { [uint32]4294967176 }); Start-Sleep -Milliseconds 60 }
+    [Q74]::Sc(0x1D, $true) }
+  'hwheel' { # hwheel x y n : rueda con Mayus
+    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; $n = [int]$A[2]; [Q74]::Sc(0x2A, $false); Start-Sleep -Milliseconds 60
+    foreach ($k in 1..[math]::Abs($n)) { ME 0x800 $(if ($n -ge 0) { [uint32]120 } else { [uint32]4294967176 }); Start-Sleep -Milliseconds 60 }
+    [Q74]::Sc(0x2A, $true) }
+  'dclick' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; foreach ($k in 1..2) { ME 2; Start-Sleep -Milliseconds 40; ME 4; Start-Sleep -Milliseconds 60 } }
+  'rclick' { MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; ME 8; Start-Sleep -Milliseconds 80; ME 16 }
+  'down' { [void](Guard); ME 2 }
+  'up' { ME 4 }
   'drag' { # drag x0 y0 x1 y1 [png]: pulsa, mueve en pasos, captura A[4] a mitad, suelta
-    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 200; [Q74]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 100
+    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 200; ME 2; Start-Sleep -Milliseconds 100
     $n = 12; foreach ($k in 1..$n) { MoveTo ([double]$A[0] + ([double]$A[2]-[double]$A[0])*$k/$n) ([double]$A[1] + ([double]$A[3]-[double]$A[1])*$k/$n); Start-Sleep -Milliseconds 40 }
-    Start-Sleep -Milliseconds 300; if ($A.Count -gt 4) { Shot $A[4] }; [Q74]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+    Start-Sleep -Milliseconds 300; if ($A.Count -gt 4) { Shot $A[4] }; ME 4 }
   'sdrag' { # igual que drag pero con Mayus mantenida al soltar (S124: rutas absolutas)
-    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 200; [Q74]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 100
+    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 200; ME 2; Start-Sleep -Milliseconds 100
     $n = 12; foreach ($k in 1..$n) { MoveTo ([double]$A[0] + ([double]$A[2]-[double]$A[0])*$k/$n) ([double]$A[1] + ([double]$A[3]-[double]$A[1])*$k/$n); Start-Sleep -Milliseconds 40 }
-    Start-Sleep -Milliseconds 300; [Q74]::Sc(0x2A, $false); Start-Sleep -Milliseconds 150; if ($A.Count -gt 4) { Shot $A[4] }; [Q74]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 200; [Q74]::Sc(0x2A, $true) }
+    Start-Sleep -Milliseconds 300; [Q74]::Sc(0x2A, $false); Start-Sleep -Milliseconds 150; if ($A.Count -gt 4) { Shot $A[4] }; ME 4; Start-Sleep -Milliseconds 200; [Q74]::Sc(0x2A, $true) }
   'extdrag' { # extdrag <rutas Windows separadas por ;> <srcX> <srcY> <x> <y> [shift] [png] : fuente OLE REAL (ventana propia naranja, DoDragDrop con CF_HDROP) -> (x,y) cliente de la app
     $src = "$env:TEMP\agm-d74-dragsrc.ps1"
     Set-Content $src -Encoding UTF8 -Value @'
@@ -154,17 +171,17 @@ $f.Controls.Add($l)
     Start-Sleep -Milliseconds 2500
     try {
       [void](Guard)  # la fuente (TopMost) debe cubrir SOLO la propia app: sx,sy dentro de la ventana de prueba
-      [void][Q74]::SetCursorPos($sx + 110, $sy + 35); Start-Sleep -Milliseconds 300; [Q74]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 250
+      [void][Q74]::SetCursorPos($sx + 110, $sy + 35); Start-Sleep -Milliseconds 300; ME 2; Start-Sleep -Milliseconds 250
       $h = Win; $s = Scale; $o = ClientOrigin; $tx = $o.X + [double]$A[3]*$s; $ty = $o.Y + [double]$A[4]*$s
       foreach ($k in 1..14) { [void][Q74]::SetCursorPos([int](($sx+110) + ($tx-($sx+110))*$k/14), [int](($sy+35) + ($ty-($sy+35))*$k/14)); Start-Sleep -Milliseconds 70 }
       Start-Sleep -Milliseconds 400
       if ($shift) { [Q74]::Sc(0x2A, $false); Start-Sleep -Milliseconds 150 }
       if ($A.Count -gt 6) { Shot $A[6] }
-      [Q74]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 400
+      ME 4; Start-Sleep -Milliseconds 400
       if ($shift) { [Q74]::Sc(0x2A, $true) }
     } finally { Start-Sleep -Milliseconds 800; Stop-Process -Id $dp.Id -Force -ErrorAction SilentlyContinue; Remove-Item $src -ErrorAction SilentlyContinue } }
   'srclick' { # clic derecho con Mayus mantenida
-    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q74]::Sc(0x2A, $false); Start-Sleep -Milliseconds 60; [Q74]::mouse_event(8,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [Q74]::mouse_event(16,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [Q74]::Sc(0x2A, $true) }
+    MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q74]::Sc(0x2A, $false); Start-Sleep -Milliseconds 60; ME 8; Start-Sleep -Milliseconds 80; ME 16; Start-Sleep -Milliseconds 60; [Q74]::Sc(0x2A, $true) }
   'mkimg' { $root = 'C:\Users\angel\dev\agm-d74-files'; Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $root -Force | Out-Null
     wsl.exe -d Ubuntu -- bash -c 'cp /tmp/agm-d74/files/* /mnt/c/Users/angel/dev/agm-d74-files/' | Out-Null; (Get-ChildItem $root | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ' ' }
   'mem' { $p = AppProc; $p.Refresh(); "ws={0:N1} MB privado={1:N1} MB" -f ($p.WorkingSet64/1MB), ($p.PrivateMemorySize64/1MB) }
