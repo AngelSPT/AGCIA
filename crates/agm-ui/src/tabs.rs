@@ -21,6 +21,7 @@ use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermView};
 use crate::theme::{self as th, ActiveTheme};
 use crate::tree_view::{TreeEvent, TreeView};
+use crate::usage_view::{UsageEvent, UsageView};
 use agm_core::claude::GitState;
 use agm_core::file_menu::{self, Cmd, Row};
 use agm_core::layout::{Axis, Dir, PaneKind};
@@ -141,6 +142,11 @@ pub struct WorkspaceView {
     div_drag: Option<DividerId>,
     /// La pestaña fija «Panel» (S43) es la activa: el cuerpo es el panel global y no un proyecto.
     panel_active: bool,
+    /// Story 64 (S122): la vista especial «Uso de IA y trabajo» está abierta sobre el área principal (tiene prioridad sobre el
+    /// Panel y los proyectos; Esc o cualquier cambio de pestaña vuelve). La entidad se crea al abrir por primera vez.
+    usage_active: bool,
+    usage: Option<Entity<UsageView>>,
+    _usage_sub: Option<Subscription>,
     /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
     panel_driver: Option<PanelDriver>,
     panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
@@ -298,13 +304,18 @@ impl WorkspaceView {
         // Story 31: el foco de la ventana decide si un aviso sobra (el usuario ya está mirando); solo cambia por eventos.
         cx.observe_window_activation(window, |this, window, cx| {
             this.window_active = window.is_window_active();
+            // Story 64 (S108): la vista de uso solo refresca con la ventana activa; al volver se recarga si sus datos ya son viejos.
+            if let Some(u) = this.usage.clone().filter(|_| this.usage_active) {
+                let on = this.window_active;
+                u.update(cx, |u, cx| u.set_visible(on, cx));
+            }
             // Story 38: la barra de título propia atenúa marca y nombre con la ventana inactiva.
             cx.notify();
         })
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -439,7 +450,7 @@ impl WorkspaceView {
     /// sin avisar si la ventana tiene el foco en la pestaña de ese proyecto.
     fn toast_new(&mut self, snap: &Snapshot) {
         let Some(host) = &self.toasts else { return };
-        let visible = (!self.panel_active).then(|| self.ws.tabs.get(self.ws.active).map(|t| t.session.as_str())).flatten();
+        let visible = (!self.special()).then(|| self.ws.tabs.get(self.ws.active).map(|t| t.session.as_str())).flatten();
         let names: HashMap<&str, &str> = self.ws.tabs.iter().map(|t| (t.session.as_str(), t.project.as_str())).collect();
         let name_of = |id: &str| names.get(id).map(|s| s.to_string()).unwrap_or_else(|| id.to_string());
         let ctx = WindowCtx { active: self.window_active, visible_project: visible, name_of: &name_of };
@@ -484,18 +495,90 @@ impl WorkspaceView {
         }
     }
 
+    /// El área principal no muestra un proyecto: Panel o «Uso de IA y trabajo» (story 64).
+    fn special(&self) -> bool {
+        self.panel_active || self.usage_active
+    }
+
     /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
-    fn set_panel_active(&mut self, on: bool) {
+    /// Cualquier cambio de pestaña (Panel o proyecto) cierra la vista de uso que estuviera encima (story 64).
+    fn set_panel_active(&mut self, on: bool, cx: &mut Context<Self>) {
+        let was_usage = self.usage_active;
+        if was_usage {
+            self.close_usage(cx);
+        }
         if self.panel_active == on {
+            if was_usage && on {
+                self.sync_panel_visible(); // el Panel vuelve a verse tras cerrar la vista de uso
+            }
             return;
         }
         self.panel_active = on;
-        if let Some(d) = &self.panel_driver {
-            d.set_panel_visible(on);
-        }
+        self.sync_panel_visible();
         if on {
             self.refresh_project_info();
         }
+    }
+
+    /// El driver del Panel solo sondea mientras el Panel es visible (y no está tapado por la vista de uso).
+    fn sync_panel_visible(&self) {
+        if let Some(d) = &self.panel_driver {
+            d.set_panel_visible(self.panel_active && !self.usage_active);
+        }
+    }
+
+    /// Abre la vista «Uso de IA y trabajo» (menú «Archivo» o `Ctrl+Alt+U`); si ya está abierta, la cierra.
+    fn toggle_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.usage_active {
+            self.close_usage(cx);
+        } else {
+            self.open_usage(window, cx);
+        }
+    }
+
+    fn open_usage(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        let Some(pc) = &self.cfg.panel else {
+            self.notice = Some("Sin helper de WSL: no hay datos de uso de IA".into());
+            cx.notify();
+            return;
+        };
+        self.palette = None; // un solo modal a la vez
+        if self.usage.is_none() {
+            let view = cx.new(|_| UsageView::new(pc.pool.clone(), pc.distro.clone(), self.cfg.log.clone(), self.ws.usage.as_ref()));
+            self._usage_sub = Some(cx.subscribe(&view, |this, v, ev: &UsageEvent, cx| match ev {
+                UsageEvent::Close => this.close_usage(cx),
+                UsageEvent::Prefs => {
+                    this.ws.usage = Some(v.read(cx).prefs());
+                    this.save_soon(cx);
+                }
+            }));
+            self.usage = Some(view);
+        }
+        self.usage_active = true;
+        self.sync_panel_visible();
+        let on = window.is_window_active();
+        if let Some(v) = self.usage.clone() {
+            v.update(cx, |v, cx| v.open(on, cx));
+        }
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Cierra la vista de uso: cancela su petición y suelta su temporizador (cerrada = 0 wakeups, S108) y vuelve al área anterior.
+    fn close_usage(&mut self, cx: &mut Context<Self>) {
+        if !self.usage_active {
+            return;
+        }
+        self.usage_active = false;
+        if let Some(v) = self.usage.clone() {
+            v.update(cx, |v, cx| v.close(cx));
+        }
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        cx.notify();
     }
 
     /// Las pestañas abiertas son las raíces de proyecto del modelo (mapeo de sesiones por `cwd`).
@@ -511,7 +594,7 @@ impl WorkspaceView {
     /// (sin `pid`, `claude` fuera de la app) se enfoca el primer panel `claude`, como antes.
     pub(crate) fn focus_session(&mut self, project: &str, session: Option<&str>, cx: &mut Context<Self>) {
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
-        self.set_panel_active(false);
+        self.set_panel_active(false, cx);
         self.ws.activate(i);
         let claude = self.views.get(i).map_or(0, |tp| tp.panes.values().filter(|p| p.kind == PaneKind::Claude).count());
         match session.filter(|_| claude > 1) {
@@ -525,7 +608,7 @@ impl WorkspaceView {
     /// en esa pestaña (el casado va en segundo plano y puede llegar tarde).
     fn apply_pane_focus(&mut self, project: &str, pane: Option<&str>, cx: &mut Context<Self>) {
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
-        if self.panel_active || self.ws.active != i {
+        if self.special() || self.ws.active != i {
             return;
         }
         let Some(tp) = self.views.get_mut(i) else { return };
@@ -906,7 +989,7 @@ impl WorkspaceView {
         // Story 44: fuente `Commands` (prefijo `>`) según el estado de la pestaña activa.
         let pinned = self.cfg.folders.as_ref().is_some_and(|f| f.snapshot().is_favorite(&t.origin_or_cwd().to_string()));
         let has_recents = self.cfg.folders.as_ref().is_some_and(|f| !f.snapshot().recents.is_empty());
-        let cmds = file_menu::commands(!self.panel_active, pinned, has_recents);
+        let cmds = file_menu::commands(!self.special(), pinned, has_recents);
         view.update(cx, |v, _| v.set_commands(cmds));
         let weak = view.downgrade();
         let sink: ModalSink = std::rc::Rc::new(move |t: ModalText<'_>, cx: &mut App| {
@@ -951,7 +1034,7 @@ impl WorkspaceView {
         let h = match who {
             Restore::Tree => self.trees.get(&s).map(|v| v.read(cx).focus_handle()),
             Restore::Viewer => self.viewers.get(&s).map(|v| v.read(cx).focus_handle()),
-            Restore::Terminal if !self.panel_active => self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle()),
+            Restore::Terminal if !self.special() => self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle()),
             Restore::Terminal => None,
         };
         let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else { return };
@@ -1016,7 +1099,7 @@ impl WorkspaceView {
             cx.notify();
             return;
         }
-        self.set_panel_active(false);
+        self.set_panel_active(false, cx);
         let live = (self.cfg.live)();
         // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
         let extra = self.used_sessions();
@@ -1330,7 +1413,7 @@ impl WorkspaceView {
 
     fn activate(&mut self, i: usize, cx: &mut Context<Self>) {
         if i < self.views.len() {
-            self.set_panel_active(false);
+            self.set_panel_active(false, cx);
             self.ws.activate(i);
             self.changed(cx);
         }
@@ -1338,7 +1421,7 @@ impl WorkspaceView {
 
     /// Muestra la pestaña fija «Panel» (S43).
     fn show_panel(&mut self, cx: &mut Context<Self>) {
-        self.set_panel_active(true);
+        self.set_panel_active(true, cx);
         self.panel_sel = None;
         self.focus_pending = true;
         cx.notify();
@@ -1430,7 +1513,7 @@ impl WorkspaceView {
     /// Ancho (px) del área principal (visor + terminales) a la derecha del árbol, y si hay árbol visible en esta pestaña.
     fn main_width(&self, window_w: f32, cx: &App) -> f32 {
         let a = self.ws.active;
-        let tree = self.tree_visible && !self.panel_active && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session));
+        let tree = self.tree_visible && !self.special() && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session));
         if tree { window_w - self.tree_width(window_w, cx) - agm_core::layout::SEP } else { window_w }
     }
 
@@ -2096,6 +2179,41 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        // Story 64 (S122): Ctrl+Alt+U abre/cierra «Uso de IA y trabajo» desde cualquier foco (libre: no hay otro atajo con esa
+        // combinación; en el terminal no se reenvía). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro, vuelve;
+        // ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
+        // QA 64: si la combinación produce un carácter (AltGr+U en US-Internacional = «ú») es texto y no se intercepta.
+        if ks.key == "u" && m.control && m.alt && !m.shift && !m.platform && ks.key_char.as_deref().is_none_or(str::is_empty) {
+            self.toggle_usage(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.usage_active {
+            if !m.control && !m.alt && !m.platform {
+                match ks.key.as_str() {
+                    "escape" => {
+                        let cleared = self.usage.clone().is_some_and(|u| u.update(cx, |u, cx| u.escape(cx)));
+                        if !cleared {
+                            self.close_usage(cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    k @ ("left" | "right") if !m.shift => {
+                        if let Some(u) = self.usage.clone() {
+                            u.update(cx, |u, cx| u.step_tab(if k == "left" { -1 } else { 1 }, cx));
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
         // Pestaña «Panel» activa: Arriba/Abajo/Intro navegan por las sesiones; con Ctrl solo se admiten abrir carpeta y cambiar
         // de pestaña (los atajos de panel/árbol/cierre actúan sobre un proyecto que no se está viendo).
         if self.panel_active {
@@ -2126,7 +2244,7 @@ impl WorkspaceView {
             return;
         }
         // Story 57 (S90): Ctrl+Alt+←/→ mueve el divisor con el foco FUERA del terminal (en el terminal sigue a la PTY).
-        if m.control && m.alt && !m.platform && !self.panel_active {
+        if m.control && m.alt && !m.platform && !self.special() {
             let dir = match ks.key.as_str() {
                 "left" => -1,
                 "right" => 1,
@@ -2263,7 +2381,7 @@ impl Render for WorkspaceView {
                     Restore::Terminal => {}
                 }
             }
-            match self.views.get(self.ws.active).filter(|_| !done && !self.panel_active) {
+            match self.views.get(self.ws.active).filter(|_| !done && !self.special()) {
                 Some(tp) => {
                 if let Some(p) = tp.focused() {
                     p.view.read(cx).focus_handle().focus(window, cx)
@@ -2282,7 +2400,7 @@ impl Render for WorkspaceView {
         let active = self.ws.active;
         // QA 47 D1: los modales del árbol de una pestaña que no se ve (otra pestaña activa, Panel, árbol oculto) se cancelan.
         {
-            let shown = (self.tree_visible && !self.panel_active).then(|| self.ws.tabs.get(active).map(|t| t.session.as_str())).flatten();
+            let shown = (self.tree_visible && !self.special()).then(|| self.ws.tabs.get(active).map(|t| t.session.as_str())).flatten();
             let open: Vec<String> = self.trees.iter().filter(|(_, v)| v.read(cx).overlay_open()).map(|(k, _)| k.clone()).collect();
             let stale = stale_modal_sessions(shown, &open);
             if !stale.is_empty() {
@@ -2327,7 +2445,8 @@ impl Render for WorkspaceView {
         // Las pestañas se desplazan dentro de su propio contenedor; el `+` y el aviso quedan siempre visibles.
         let mut tabs_bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_end().flex_1().min_w_0().h_full().gap(px_(t.space.s1));
         let attn = self.snapshot.as_ref().map_or(0, panel_view::attention);
-        let panel_on = self.panel_active;
+        let panel_on = self.panel_active && !self.usage_active;
+        let usage_on = self.usage_active;
         let panel_tab = {
             let mut el = div()
                 .id("tab-panel")
@@ -2360,10 +2479,31 @@ impl Render for WorkspaceView {
                     )
                 })
         };
-        tabs_bar = tabs_bar.child(panel_tab).child(div().flex_none().w(px_(t.borders.hairline)).h(px_(t.space.s4)).mx(px_(t.space.s2)).mb(px_(t.space.s2)).bg(c(t.border.default)));
+        // Story 64: mientras la vista de uso está abierta aparece su pestaña junto a «Panel» (×/Esc la cierran).
+        let usage_tab = usage_on.then(|| {
+            th::text(div(), t.text.base)
+                .id("tab-uso")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .pl(px_(t.space.s3))
+                .pr(px_(t.space.s2))
+                .rounded_t(px_(t.radii.sm))
+                .bg(c(t.bg.raised))
+                .border_b(px_(t.borders.marker))
+                .border_color(c(t.accent.base))
+                .text_color(c(t.fg.primary))
+                .font_weight(th::weight(t.text.md.weight))
+                .child("Uso de IA")
+                .child(th::control_icon("uso-cerrar", t).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_usage(cx))).child("×"))
+        });
+        tabs_bar = tabs_bar.child(panel_tab).children(usage_tab).child(div().flex_none().w(px_(t.borders.hairline)).h(px_(t.space.s4)).mx(px_(t.space.s2)).mb(px_(t.space.s2)).bg(c(t.border.default)));
         for (i, tab) in self.ws.tabs.iter().enumerate() {
             let label = title(tab);
-            let on = i == active && !panel_on;
+            let on = i == active && !panel_on && !usage_on;
             let pstate = self.snapshot.as_ref().and_then(|sn| sn.projects.iter().find(|p| p.id == tab.session)).and_then(|p| p.state);
             let mut tip = format!("{}  ·  {}", tab.origin_or_cwd(), tab.session);
             if let Some(st) = pstate {
@@ -2436,7 +2576,7 @@ impl Render for WorkspaceView {
         if let Some(n) = &self.notice {
             bar = bar.child(th::text(div(), t.text.sm).flex_none().h(px_(t.heights.tab)).flex().items_center().ml(px_(t.space.s3)).text_color(c(t.status.warn.fg)).child(n.clone()));
         }
-        let panel_body = self.panel_active.then(|| {
+        let panel_body = (self.panel_active && !self.usage_active).then(|| {
             let data = self.panel_data(cx);
             let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| this.focus_session(&t.0, t.1.as_deref(), cx));
             let go: panel_view::Go = std::rc::Rc::new(move |p, s, w, app| go(&(p.to_string(), s.map(str::to_string)), w, app));
@@ -2456,7 +2596,9 @@ impl Render for WorkspaceView {
             let again: crate::empty_state::Action = std::rc::Rc::new(move |w, app| again(&(), w, app));
             panel_view::render(&data, go, decide, open, dismiss, again, window, cx)
         });
-        let body = match self.views.get(active).filter(|_| panel_body.is_none()) {
+        // Story 64: la vista de uso ocupa el área principal con prioridad sobre el Panel y los proyectos.
+        let usage_body = self.usage.clone().filter(|_| self.usage_active);
+        let body = match self.views.get(active).filter(|_| panel_body.is_none() && usage_body.is_none()) {
             Some(tp) => {
                 let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
@@ -2465,6 +2607,7 @@ impl Render for WorkspaceView {
                 let panes_el = panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx);
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
+            None if usage_body.is_some() => div().flex_1().min_h_0().w_full().child(usage_body.unwrap()),
             None if panel_body.is_some() => div().flex_1().min_h_0().w_full().child(panel_body.unwrap()),
             None => {
                 // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
@@ -2487,7 +2630,7 @@ impl Render for WorkspaceView {
                     .when(i + 1 < n, |d| d.child(div().text_color(c(t.fg.muted)).child("·")))
             }))
         };
-        let status = self.ws.tabs.get(active).filter(|_| !self.panel_active).map(|tab| {
+        let status = self.ws.tabs.get(active).filter(|_| !self.special()).map(|tab| {
             let n = self.views.get(active).map(|tp| tp.layout.len()).unwrap_or(1);
             let tree = self.trees.get(&tab.session).map(|t| t.read(cx));
             let mono = crate::fonts::terminal_family();
@@ -2582,7 +2725,7 @@ impl Render for WorkspaceView {
             })
         });
         // Story 38 (S54): título del sistema = «AGCIA — {proyecto}» y barra propia (nombre = proyecto de la pestaña activa).
-        let project = self.ws.tabs.get(active).filter(|_| !self.panel_active).map(title);
+        let project = self.ws.tabs.get(active).filter(|_| !self.special()).map(title);
         crate::window_frame::sync_title(window, project.as_deref());
         // Story 44: botón «Archivo» y su desplegable (anclado bajo el botón; con barra nativa, en la esquina de la ventana).
         let menu_el = self.file_menu.as_ref().map(|m| self.render_file_menu(m, cx));
@@ -2811,7 +2954,7 @@ impl WorkspaceView {
     }
 
     fn menu_rows(&self) -> Vec<Row> {
-        let claude = !self.ws.tabs.is_empty() && !self.panel_active;
+        let claude = !self.ws.tabs.is_empty() && !self.special();
         match &self.cfg.folders {
             Some(f) => file_menu::rows(&f.snapshot(), claude, true),
             None => file_menu::rows(&Default::default(), claude, false), // sesión efímera: sin listas
@@ -2939,6 +3082,10 @@ impl WorkspaceView {
             Row::Recover => {
                 self.close_file_menu(false, cx);
                 self.recover_terminal(None, window, cx);
+            }
+            Row::Usage => {
+                self.close_file_menu(false, cx);
+                self.open_usage(window, cx);
             }
             Row::Favorite(p) | Row::Recent { path: p, .. } => {
                 self.close_file_menu(false, cx);
@@ -3154,6 +3301,7 @@ impl WorkspaceView {
                     Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, None, on, cx),
                     Row::ClaudeHere => self.menu_action_row(i, agm_core::empty::CLAUDE_HERE, Some("Ctrl+Shift+L"), on, cx),
                     Row::Recover => self.menu_action_row(i, file_menu::RECOVER_TERMINAL, Some("Ctrl+Shift+R"), on, cx),
+                    Row::Usage => self.menu_action_row(i, file_menu::USAGE, Some("Ctrl+Alt+U"), on, cx),
                     Row::ClearRecents => self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx),
                     Row::Header(h) => th::text(div(), t.text.xs)
                         .flex_none()

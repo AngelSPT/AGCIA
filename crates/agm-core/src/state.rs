@@ -122,6 +122,21 @@ pub struct TabState {
     pub split: Option<f32>,
 }
 
+/// Preferencias de la vista «Uso de IA y trabajo» (story 64, S122): tab y rango. Aditivas y tolerantes: un valor no
+/// reconocido se descarta (la UI usa el valor por defecto) en lugar de invalidar el `state.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsagePrefs {
+    pub tab: String,
+    pub range: String,
+}
+
+fn lenient_usage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<UsagePrefs>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let get = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").chars().take(16).collect::<String>();
+    Ok(v.is_object().then(|| UsagePrefs { tab: get("tab"), range: get("range") }))
+}
+
 /// Terminal único del formato v1 (story 07); solo se lee, para migrar a `tabs` (v2).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -157,6 +172,9 @@ pub struct State {
     /// cambiado: un `state.json` anterior se lee y se vuelve a guardar igual.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_px")]
     pub tree_w: Option<f32>,
+    /// Story 64 (S122): tab y rango de la vista «Uso de IA y trabajo». Solo se escribe si el usuario la ha usado.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_usage")]
+    pub usage: Option<UsagePrefs>,
     /// Solo v1: se migra a `tabs` al cargar y no se vuelve a escribir.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<TermState>,
@@ -164,7 +182,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, detached: Vec::new(), tree_w: None, term: None }
+        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, detached: Vec::new(), tree_w: None, usage: None, term: None }
     }
 }
 
@@ -321,7 +339,28 @@ mod tests {
             skip_close_confirm: false,
             detached: Vec::new(),
             tree_w: None,
+            usage: None,
             term: None,
+        }
+    }
+
+    #[test]
+    fn story64_usage_es_aditivo_y_tolerante() {
+        let s: State = serde_json::from_str(r#"{"version":3}"#).unwrap();
+        assert!(s.usage.is_none());
+        assert!(!serde_json::to_string(&s).unwrap().contains("usage"), "un estado sin uso no escribe el campo");
+        let s: State = serde_json::from_str(r#"{"version":3,"usage":{"tab":"work","range":"90d","futuro":1}}"#).unwrap();
+        assert_eq!(s.usage, Some(UsagePrefs { tab: "work".into(), range: "90d".into() }));
+        let back: State = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.usage, s.usage);
+        // basura: no invalida el estado
+        for bad in ["5", "\"x\"", "null", "[1]", r#"{"tab":3,"range":[]}"#] {
+            let j = format!(r#"{{"version":3,"tabs":[{{"session":"p-0"}}],"usage":{bad}}}"#);
+            let s: State = serde_json::from_str(&j).unwrap_or_else(|e| panic!("{bad}: {e}"));
+            assert_eq!(s.tabs.len(), 1, "{bad}");
+            if let Some(u) = s.usage {
+                assert_eq!((u.tab.as_str(), u.range.as_str()), ("", ""), "{bad}");
+            }
         }
     }
 

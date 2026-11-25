@@ -16,6 +16,7 @@ mod tabs;
 mod toast;
 mod term_view;
 mod tree_view;
+mod usage_view;
 mod window;
 mod window_frame;
 #[cfg(windows)]

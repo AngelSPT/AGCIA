@@ -48,6 +48,8 @@ pub struct Workspace {
     pub tree_hidden: bool,
     /// Ancho del árbol en px lógicos (story 57, S93); `None` = el del tema.
     pub tree_w: Option<f32>,
+    /// Tab y rango de la vista «Uso de IA y trabajo» (story 64); `None` = nunca usada.
+    pub usage: Option<crate::state::UsagePrefs>,
     /// Tamaño y posición de la ventana (story 10).
     pub window: Option<WindowState>,
     /// «No volver a preguntar» al cerrar una pestaña con un proceso en primer plano (story 23, S42).
@@ -313,7 +315,7 @@ impl Workspace {
     }
 
     pub fn to_state(&self, socket: &str) -> State {
-        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, detached: self.detached.clone(), tree_w: self.tree_w, term: None }
+        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, detached: self.detached.clone(), tree_w: self.tree_w, usage: self.usage.clone(), term: None }
     }
 
     pub fn from_state(s: &State) -> Workspace {
@@ -337,7 +339,7 @@ impl Workspace {
         sanitize_layouts(&mut tabs, &mut warns);
         let active = if s.active < tabs.len() { s.active } else { 0 };
         let window = s.window.filter(|w| (100..=20_000).contains(&w.w) && (100..=20_000).contains(&w.h) && w.x.abs() < 100_000 && w.y.abs() < 100_000);
-        (Workspace { tabs, active, tree_hidden: s.tree_hidden, tree_w: s.tree_w, window, skip_close_confirm: s.skip_close_confirm, detached: s.detached.iter().take(MAX_DETACHED).filter(|t| valid_session(&t.session) && !t.cwd.is_empty()).cloned().collect() }, warns)
+        (Workspace { tabs, active, tree_hidden: s.tree_hidden, tree_w: s.tree_w, usage: s.usage.clone(), window, skip_close_confirm: s.skip_close_confirm, detached: s.detached.iter().take(MAX_DETACHED).filter(|t| valid_session(&t.session) && !t.cwd.is_empty()).cloned().collect() }, warns)
     }
 }
 

@@ -36,7 +36,8 @@ tokens! {
         SyntaxComment, SyntaxKeyword, SyntaxString, SyntaxNumber, SyntaxFunction, SyntaxType, SyntaxConstant, SyntaxPunct, Scrollbar,
         ControlBg, ControlBgHover, ControlBgPressed, ControlBgDisabled, ControlFg, ControlFgDisabled, ControlBorder,
         IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker,
-        GitNew, GitModified, GitDeleted, GitRenamed, GitConflict, GitIgnored
+        GitNew, GitModified, GitDeleted, GitRenamed, GitConflict, GitIgnored,
+        UsageInput, UsageOutput, UsageAnthropic, UsageGoogle, UsageOpenai, UsageOther, UsageHeat0, UsageHeat1, UsageHeat2, UsageHeat3, UsageHeat4
     ]
 }
 
@@ -67,7 +68,10 @@ impl Token {
             | TerminalFg | TerminalCursor | Ansi(_) | SyntaxComment | SyntaxKeyword | SyntaxString | SyntaxNumber
             | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct | ControlFg | ControlBorder
             | IconFile | IconLock | IconFolder | IconFolderSpecial | IconRust | IconHtml | IconCss | IconJs | IconTs | IconPython | IconJson | IconMarkdown | IconConfig | IconShell | IconImage | IconSql | IconNative | IconGo | IconJava | IconDocker
-            | GitNew | GitModified | GitDeleted | GitRenamed | GitConflict | GitIgnored => Role::Foreground,
+            | GitNew | GitModified | GitDeleted | GitRenamed | GitConflict | GitIgnored
+            | UsageInput | UsageOutput | UsageAnthropic | UsageGoogle | UsageOpenai | UsageOther | UsageHeat2 | UsageHeat3 | UsageHeat4 => Role::Foreground,
+            UsageHeat0 => Role::Decorative("mapa de calor: celda sin actividad (ausencia de dato; el tooltip dice «sin actividad»)"),
+            UsageHeat1 => Role::Decorative("mapa de calor: nivel bajo; la intensidad exacta va en el tooltip y en «más activo»; los niveles 2-4 sí cumplen 3:1"),
             BorderSubtle => Role::Decorative("guías de sangría y divisor de cabecera: decoración (1,19:1 s/base)"),
             BorderDefault => Role::Decorative("separadores de paneles y bordes de tarjeta: decoración (1,39:1 s/base)"),
             ControlBgDisabled => Role::Decorative("control desactivado: WCAG 1.4.3/1.4.11 no exige contraste a componentes inactivos"),
@@ -157,6 +161,17 @@ impl Theme {
             GitRenamed => self.git.renamed,
             GitConflict => self.git.conflict,
             GitIgnored => self.git.ignored,
+            UsageInput => self.usage.input,
+            UsageOutput => self.usage.output,
+            UsageAnthropic => self.usage.anthropic,
+            UsageGoogle => self.usage.google,
+            UsageOpenai => self.usage.openai,
+            UsageOther => self.usage.other,
+            UsageHeat0 => self.usage.heat[0],
+            UsageHeat1 => self.usage.heat[1],
+            UsageHeat2 => self.usage.heat[2],
+            UsageHeat3 => self.usage.heat[3],
+            UsageHeat4 => self.usage.heat[4],
         }
     }
 }

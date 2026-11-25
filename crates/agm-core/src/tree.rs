@@ -535,6 +535,52 @@ impl HelperPool {
     }
 }
 
+/// Fallo de una petición de uso (story 64).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UsageFail {
+    /// `cancelled`: el panel se cerró o cambió de rango (cierre normal, no es un error).
+    Cancelled,
+    /// El helper instalado no declara `usage`: «reinstálalo con scripts/install-helper.sh».
+    Old(String),
+    /// Sin helper, helper muerto, sin respuesta o error del helper.
+    Failed(String),
+}
+
+impl HelperPool {
+    /// Métricas de uso de IA de la distro (story 63/64). Bloqueante: llamar desde un hilo de fondo. `on_progress` recibe el
+    /// avance de la indexación (≤ 5/s); `cancel` se vigila cada 100 ms y manda `USAGE_CANCEL` (la petición termina con
+    /// `UsageFail::Cancelled`). Un helper sin la feature `usage` no recibe ninguna trama (`Old`).
+    pub fn usage(&self, distro: &str, req: &agm_proto::UsageReq, cancel: &std::sync::atomic::AtomicBool, mut on_progress: impl FnMut(&agm_proto::UsageProgress)) -> Result<agm_proto::UsageData, UsageFail> {
+        let conn = self.conn(distro).map_err(|e| UsageFail::Failed(e.to_string()))?;
+        {
+            let c = conn.client.lock().unwrap();
+            if !c.has_usage() {
+                return Err(UsageFail::Old(format!("el helper instalado ({}) es antiguo y no calcula el uso de IA: reinstálalo con scripts/install-helper.sh", c.helper_version)));
+            }
+        }
+        let (tx, rx) = channel();
+        let id = conn.request(&tx, |c| c.usage(req)).map_err(|e| UsageFail::Failed(e.to_string()))?;
+        let mut cancel_sent = false;
+        let r = loop {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) && !cancel_sent {
+                cancel_sent = true;
+                let _ = conn.client.lock().unwrap().usage_cancel(id);
+            }
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Msg::UsageData { data, .. }) => break Ok(*data),
+                Ok(Msg::UsageProgress { p, .. }) => on_progress(&p),
+                Ok(Msg::Error { code, message, .. }) => break Err(if code.as_deref() == Some("cancelled") { UsageFail::Cancelled } else { UsageFail::Failed(message) }),
+                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err(UsageFail::Failed("el helper se desconectó".into())),
+                Ok(_) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break Err(UsageFail::Failed("el helper dejó de responder".into())),
+            }
+        };
+        conn.forget(id);
+        r
+    }
+}
+
 /// Fallo de `WRITE_FILE` (story 33).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WriteFail {
