@@ -950,6 +950,14 @@ pub fn usage_req(out: &Out, id: u32, payload: &[u8]) {
                 } else {
                     let mut d = aggregate(&cache.files, &req, now_ms());
                     d.detected = detected(&home);
+                    // Story 65: git de las raíces pedidas (tab «Trabajo»); lo mismo para helpers sin esto: `work_ok = false`.
+                    d.work_ok = true;
+                    for r in req.work_roots.iter().take(agm_proto::WORK_MAX_ROOTS) {
+                        if flag.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        d.work.push(agm_git::work_repo(Path::new(r), req.day_start_ms / 1000));
+                    }
                     (d.files, d.bytes_read, d.bytes_total, d.index_ms) = (stats.files_total, stats.bytes_read, stats.bytes_total, t0.elapsed().as_millis() as u64);
                     send(&o, USAGE_DATA, id, &serde_json::to_vec(&d).expect("serializar UsageData"));
                 }
@@ -989,7 +997,7 @@ pub fn cli(args: &[String]) {
     let cancel = AtomicBool::new(false);
     let (cache, st) = refresh(&home, &cache_path(&home), &cancel, &|_| {});
     let idx = t0.elapsed();
-    let d = aggregate(&cache.files, &UsageReq { range: if days == 0 { "all".into() } else { format!("{days}d") }, since_ms: since, until_ms: 0 }, now);
+    let d = aggregate(&cache.files, &UsageReq { range: if days == 0 { "all".into() } else { format!("{days}d") }, since_ms: since, until_ms: 0, ..Default::default() }, now);
     let sum = |f: fn(&UsageBucket) -> u64| d.buckets.iter().map(f).sum::<u64>();
     println!("archivos: {} ({} leídos), bytes totales: {}, bytes leídos: {}, indexación: {:?}, agregación: {:?}", st.files_total, st.files_read, st.bytes_total, st.bytes_read, idx, t0.elapsed() - idx);
     println!("caché: {}", cache_path(&home).display());

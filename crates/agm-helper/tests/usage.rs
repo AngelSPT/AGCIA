@@ -74,7 +74,7 @@ fn usage_req_devuelve_datos_y_la_segunda_vez_no_relee() {
     std::fs::create_dir_all(d.parent().unwrap()).unwrap();
     std::fs::write(&d, format!("{}\n{}\n", line("2026-01-01T10:00:00Z", "a", 3, 4), line("2026-01-01T10:01:00Z", "b", 1, 1))).unwrap();
     let size = std::fs::metadata(&d).unwrap().len();
-    let req = UsageReq { range: "all".into(), since_ms: 0, until_ms: 1_800_000_000_000 };
+    let req = UsageReq { range: "all".into(), since_ms: 0, until_ms: 1_800_000_000_000, ..Default::default() };
     let ask = |h: &mut H, id: u32| {
         h.send(Frame::json(USAGE_REQ, id, &req));
         loop {
@@ -123,6 +123,53 @@ fn usage_cancel_termina_sin_colgarse_y_peticion_invalida_responde_io() {
     loop {
         if let Msg::Error { id: 11, code, .. } = h.next() {
             assert_eq!(code.as_deref(), Some(CODE_IO));
+            break;
+        }
+    }
+}
+
+/// Story 65: `work_roots` + `day_start_ms` devuelven rama y commits del día (solo recuento y asuntos) de cada raíz, en su orden,
+/// y degradan (`norepo`/`noroot`) sin romper la respuesta; el texto de los mensajes de los transcripts no aparece en ella.
+#[test]
+fn usage_req_con_work_roots_da_rama_y_commits_del_dia() {
+    let mut h = spawn();
+    let d = h.home.join(".claude/projects/-p/s.jsonl");
+    std::fs::create_dir_all(d.parent().unwrap()).unwrap();
+    let secret = r#"{"type":"user","timestamp":"2026-01-01T09:59:00Z","message":{"content":"TEXTO-SECRETO-DEL-USUARIO"}}"#;
+    std::fs::write(&d, format!("{secret}\n{}\n", line("2026-01-01T10:00:00Z", "a", 3, 4))).unwrap();
+    let repo = h.home.join("-r 'x\"y");
+    let plain = h.home.join("sin repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(&plain).unwrap();
+    let g = |args: &[&str], date: &str| {
+        let o = Command::new("git").args(args).current_dir(&repo).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d").env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date).output().unwrap();
+        assert!(o.status.success(), "{args:?}");
+    };
+    g(&["init", "-q", "-b", "dev"], "2026-03-10T00:00:00Z");
+    g(&["commit", "-q", "--allow-empty", "-m", "viejo"], "2026-03-09T10:00:00Z");
+    g(&["commit", "-q", "--allow-empty", "-m", "nuevo uno"], "2026-03-10T11:00:00Z");
+    g(&["commit", "-q", "--allow-empty", "-m", "nuevo dos"], "2026-03-10T12:00:00Z");
+    let roots: Vec<String> = [repo.clone(), plain.clone(), h.home.join("no existe")].iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let req = UsageReq { range: "all".into(), until_ms: 1_800_000_000_000, work_roots: roots.clone(), day_start_ms: 1_773_118_800_000, ..Default::default() };
+    h.send(Frame::json(USAGE_REQ, 3, &req));
+    let data = loop {
+        match h.next() {
+            Msg::UsageData { id: 3, data } => break *data,
+            Msg::Error { message, .. } => panic!("{message}"),
+            _ => {}
+        }
+    };
+    assert!(data.work_ok);
+    assert_eq!(data.work.iter().map(|w| (w.root.as_str(), w.state.as_str())).collect::<Vec<_>>(), [(roots[0].as_str(), "ok"), (roots[1].as_str(), "norepo"), (roots[2].as_str(), "noroot")]);
+    let w = &data.work[0];
+    assert_eq!((w.branch.as_str(), w.commits), ("dev", 2));
+    assert_eq!(w.subjects, ["nuevo dos", "nuevo uno"]);
+    assert!(!serde_json::to_string(&data).unwrap().contains("TEXTO-SECRETO"), "la respuesta no lleva texto de mensajes");
+    // sin raíces no se consulta git
+    h.send(Frame::json(USAGE_REQ, 4, &UsageReq { until_ms: 1_800_000_000_000, ..Default::default() }));
+    loop {
+        if let Msg::UsageData { id: 4, data } = h.next() {
+            assert!(data.work.is_empty());
             break;
         }
     }

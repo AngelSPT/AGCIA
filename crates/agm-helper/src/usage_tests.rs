@@ -37,7 +37,7 @@ fn append(f: &Path, s: &str) {
     std::fs::OpenOptions::new().append(true).open(f).unwrap().write_all(s.as_bytes()).unwrap();
 }
 fn req() -> UsageReq {
-    UsageReq { range: "all".into(), since_ms: 0, until_ms: T10 + 48 * HOUR_MS }
+    UsageReq { range: "all".into(), since_ms: 0, until_ms: T10 + 48 * HOUR_MS, ..Default::default() }
 }
 
 /// Sesión principal + subagente con totales conocidos.
@@ -117,7 +117,7 @@ fn ventana_alineada_a_horas_y_filtra() {
     let h = Home::new();
     fixture(&h);
     let (c, _) = h.refresh();
-    let d = aggregate(&c.files, &UsageReq { range: "7d".into(), since_ms: T10 + HOUR_MS + 5, until_ms: T10 + 5 * HOUR_MS }, 0);
+    let d = aggregate(&c.files, &UsageReq { range: "7d".into(), since_ms: T10 + HOUR_MS + 5, until_ms: T10 + 5 * HOUR_MS, ..Default::default() }, 0);
     assert_eq!((d.since_ms, d.until_ms), (T10 + HOUR_MS, T10 + 5 * HOUR_MS));
     assert_eq!((d.turns, d.tasks, d.agent_ms), (1, 1, 0));
     assert_eq!(d.max_concurrency, 1);

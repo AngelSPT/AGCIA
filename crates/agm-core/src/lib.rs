@@ -29,6 +29,7 @@ pub mod tree;
 pub mod usage;
 pub mod treeops;
 pub mod winplace;
+pub mod work;
 pub mod wsl;
 pub mod viewer;
 pub mod wrap;

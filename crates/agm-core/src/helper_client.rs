@@ -382,7 +382,7 @@ pub(crate) mod tests {
         let w = Sink::default();
         let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_USAGE])), w.clone(), "t").unwrap();
         let hello = w.0.lock().unwrap().len();
-        let rq = UsageReq { range: "7d".into(), since_ms: 5, until_ms: 0 };
+        let rq = UsageReq { range: "7d".into(), since_ms: 5, until_ms: 0, ..Default::default() };
         let id = c.usage(&rq).unwrap();
         c.usage_cancel(id).unwrap();
         let bytes = w.0.lock().unwrap()[hello..].to_vec();
