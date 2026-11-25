@@ -38,7 +38,7 @@ tokens! {
         IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker,
         GitNew, GitModified, GitDeleted, GitRenamed, GitConflict, GitIgnored,
         UsageInput, UsageOutput, UsageAnthropic, UsageGoogle, UsageOpenai, UsageOther, UsageHeat0, UsageHeat1, UsageHeat2, UsageHeat3, UsageHeat4,
-        ScrollbarHover, ScrollbarActive, ScrollbarTrack
+        ScrollbarHover, ScrollbarActive, ScrollbarTrack, ImageCheckerA, ImageCheckerB
     ]
 }
 
@@ -80,6 +80,7 @@ impl Token {
             ControlFgDisabled => Role::Decorative("glifo de control desactivado: exento (componente inactivo)"),
             Scrollbar => Role::Decorative("pulgar de scroll atenuado (reposo): decoración; con hover/arrastre usa scrollbar_hover/active (≥ 3:1)"),
             ScrollbarTrack => Role::Decorative("canal de la barra, visible solo con el ratón encima: decoración (el pulgar es el control)"),
+            ImageCheckerA | ImageCheckerB => Role::Decorative("ajedrezado bajo las transparencias del visor de imágenes: fondo decorativo (el contenido es la imagen)"),
         }
     }
 }
@@ -178,6 +179,8 @@ impl Theme {
             ScrollbarHover => self.scrollbar_hover,
             ScrollbarActive => self.scrollbar_active,
             ScrollbarTrack => self.scrollbar_track,
+            ImageCheckerA => self.image.checker_a,
+            ImageCheckerB => self.image.checker_b,
         }
     }
 }

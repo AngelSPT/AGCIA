@@ -78,11 +78,12 @@ fn write_file(out: &Out, id: u32, payload: Vec<u8>) {
     }
 }
 
-/// Techo de `ReadFileReq::max` en el helper.
-const READ_FILE_CAP: u64 = 16 * 1024 * 1024;
+/// Techo de `ReadFileReq::max` en el helper. Story 74: 50 MiB, el tope de archivo del visor de imágenes (S146/S160); el
+/// texto sigue pidiendo 2 MiB y el editor 5 MiB.
+const READ_FILE_CAP: u64 = 50 * 1024 * 1024;
 
 fn read_file(out: &Out, id: u32, req: ReadFileReq) {
-    // `max` acotado: techo prudente de 16 MiB (la app pide 2 MiB; QA 14), y siempre menor que MAX_PAYLOAD para que
+    // `max` acotado: techo de 50 MiB (el texto pide 2 MiB, QA 14; las imágenes hasta 50 MiB, story 74), y siempre menor que MAX_PAYLOAD para que
     // FILE_DATA (9 B de cabecera propia) quepa en una trama.
     let max = req.max.min(READ_FILE_CAP).min((MAX_PAYLOAD - 16) as u64);
     match read_file_inner(&req.path, max) {

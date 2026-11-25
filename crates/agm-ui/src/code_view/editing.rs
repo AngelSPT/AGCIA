@@ -93,7 +93,8 @@ impl CodeView {
     // ------------------------------------------------------------------ entrar y salir
     /// Pasa al modo edición: relee el fichero con el núcleo del editor (hilo de fondo).
     pub fn begin_edit(&mut self, cx: &mut Context<Self>) {
-        if self.edit.is_some() || self.busy != Busy::No || !matches!(self.status, Status::Ready) || self.binary || self.static_title.is_some() {
+        // Story 74 (S147): una imagen nunca entra en edición (ni `Ctrl+E`, ni la edición automática, ni el gancho de pruebas)
+        if self.edit.is_some() || self.busy != Busy::No || !matches!(self.status, Status::Ready) || self.binary || self.static_title.is_some() || self.is_image() {
             return;
         }
         self.busy = Busy::Loading;
@@ -934,6 +935,18 @@ impl CodeView {
                     cell.borrow_mut().clear();
                 }
             }
+            // Story 74: zoom del modo imagen (`iz:in|out|fit|actual`), «Abrir como texto» y estado al log
+            "iz" => {
+                let cmd = match arg {
+                    "in" => super::image::ImgCmd::In,
+                    "out" => super::image::ImgCmd::Out,
+                    "actual" => super::image::ImgCmd::Actual,
+                    _ => super::image::ImgCmd::Fit,
+                };
+                self.image_cmd(cmd, None, cx);
+            }
+            "itext" => self.force_text(cx),
+            "istate" => (log)(format!("imagen-estado: {}", self.image_state_line())),
             _ => (log)(format!("script: paso del editor desconocido {op}")),
         }
     }

@@ -324,6 +324,22 @@ impl TreeView {
 
     /// Abre un fichero por ruta relativa (Ctrl+P): despliega sus carpetas, lo selecciona y emite `OpenFile`.
     pub fn open_path(&mut self, rel: &str, cx: &mut Context<Self>) {
+        self.select_rel(rel);
+        let full = self.root.join(rel);
+        (self.log)(format!("arbol: abrir {full}"));
+        cx.emit(TreeEvent::OpenFile(full));
+        cx.notify();
+    }
+
+    /// Story 74: «Mostrar en el árbol» (imagen demasiado grande): despliega sus carpetas y selecciona `full` SIN abrirlo.
+    pub fn reveal(&mut self, full: &str, cx: &mut Context<Self>) -> bool {
+        let Some(rel) = rel_of(self.root.path(), full, matches!(self.root, Root::Local { .. })) else { return false };
+        self.select_rel(&rel);
+        cx.notify();
+        true
+    }
+
+    fn select_rel(&mut self, rel: &str) {
         let mut dir = String::new();
         for part in rel.split('/').take(rel.split('/').count().saturating_sub(1)) {
             if !dir.is_empty() {
@@ -336,10 +352,6 @@ impl TreeView {
         if let Some(i) = self.model.rows().iter().position(|r| r.path == rel) {
             self.scroll.scroll_to_item(i, ScrollStrategy::Center);
         }
-        let full = self.root.join(rel);
-        (self.log)(format!("arbol: abrir {full}"));
-        cx.emit(TreeEvent::OpenFile(full));
-        cx.notify();
     }
 
     pub fn row_count(&self) -> usize {

@@ -29,6 +29,7 @@ use std::time::Instant;
 
 mod editing;
 mod extwatch;
+mod image;
 
 /// Líneas resaltadas antes de publicar el primer pintado (una pantalla larga) y tamaño de las tandas siguientes.
 const FIRST_CHUNK: usize = 120;
@@ -61,6 +62,8 @@ pub enum CodeEvent {
     Proceed(Next),
     /// Se abrió o cerró un diálogo del editor (el espacio de trabajo lo pinta sobre toda la ventana).
     DialogChanged,
+    /// Story 74: «Mostrar en el árbol» (imagen que no se muestra por su tamaño): seleccionar el archivo sin abrirlo.
+    Reveal(String),
 }
 
 /// Story 47: qué le pasa al visor cuando el archivo que muestra se elimina desde el árbol.
@@ -227,6 +230,8 @@ pub struct CodeView {
     reload_memo: Option<(usize, usize, usize, usize, usize)>,
     /// El visor tenía el foco (con la ventana activa) en el último pintado: la comprobación única va al ganarlo.
     focus_seen: Cell<bool>,
+    /// Story 74 (FR-55/56): modo imagen (`Some`) o texto (`None`): el cuerpo es la imagen y nunca hay edición.
+    img: Option<image::ImagePane>,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
@@ -253,7 +258,13 @@ impl CodeView {
     pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, gate: InputGate, focus_on_open: bool, hub: Option<FileWatchHub>, cx: &mut Context<Self>) -> Self {
         let root_path = root.path().to_string();
         let cancel = Arc::new(AtomicBool::new(false));
-        Self::start_worker(&path, &root, &pool, &cancel, cx);
+        // Story 74: png/jpg/gif/webp/bmp/ico/svg ⇒ modo imagen (la carga arranca en el primer pintado); el resto, texto.
+        let img = agm_core::imgview::kind_of(&path).map(|k| image::ImagePane::new(k, cx));
+        if img.is_none() {
+            Self::start_worker(&path, &root, &pool, &cancel, cx);
+        }
+        // La textura de la imagen sale del atlas al soltarse el visor (cerrar, vista previa sustituida).
+        cx.on_release(|this: &mut CodeView, cx: &mut App| this.image_release(cx)).detach();
         (log)(format!("visor: abriendo {path}"));
         let dir = header_dir(&path, root_path);
         let path_for_wrap = path.clone();
@@ -301,7 +312,7 @@ impl CodeView {
             frame_ms: Rc::new(RefCell::new(Vec::new())),
             render_t0: Rc::new(Cell::new(None)),
             confirm_eol: false,
-            auto_edit: true,
+            auto_edit: img.is_none(), // una imagen nunca entra en edición (story 55, S147)
             focus_on_open,
             wrap_on: wrap::wraps_by_default(&path_for_wrap, wrap_code_pref()),
             vwrap: None,
@@ -326,6 +337,7 @@ impl CodeView {
             keep_top: None,
             reload_memo: None,
             focus_seen: Cell::new(false),
+            img,
         }
     }
 
@@ -402,6 +414,7 @@ impl CodeView {
             keep_top: None,
             reload_memo: None,
             focus_seen: Cell::new(false),
+            img: None,
         }
     }
 
@@ -787,11 +800,14 @@ impl Render for CodeView {
         let editing = self.edit.is_some();
         let dirty = self.is_dirty();
         let gone = self.is_gone();
-        let can_edit = matches!(self.status, Status::Ready) && !self.binary && !editing && self.busy == Busy::No && self.static_title.is_none();
+        let image = self.is_image();
+        let can_edit = matches!(self.status, Status::Ready) && !self.binary && !image && !editing && self.busy == Busy::No && self.static_title.is_none();
         let mut info = String::new();
         if let Some(e) = self.edit_info() {
             info = e;
-        } else if matches!(self.status, Status::Ready) && !self.binary {
+        } else if let Some(i) = self.image_info() {
+            info = i;
+        } else if matches!(self.status, Status::Ready) && !self.binary && !image {
             info = format!("{} · {} líneas · solo lectura{}", if self.static_title.is_some() { "Markdown" } else { &self.language }, self.lines.len(), if self.wrap_on { " · ajuste" } else { "" });
         }
         self.measure(_w);
@@ -799,7 +815,7 @@ impl Render for CodeView {
             // el desplazamiento se midió con el mapa actual: la pista vale (salvo si hay ancla)
             self.top_hint = self.top_anchor.unwrap_or_else(|| self.line_at_row(self.top_row()));
         }
-        let viewing = matches!(self.status, Status::Ready) && !self.binary && !editing;
+        let viewing = matches!(self.status, Status::Ready) && !self.binary && !editing && !image;
         if viewing {
             self.sync_view_wrap();
         }
@@ -809,6 +825,8 @@ impl Render for CodeView {
         let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
         let hscroll = self.hscroll;
         let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty || gone);
+        // Story 74: botones de zoom de la imagen con sitio para ellos (al ancho mínimo, «×» sigue visible)
+        let img_buttons = self.image_shown() && (self.avail_w <= 0. || self.avail_w >= 440.);
         let list = uniform_list(
             "codigo-lineas",
             n,
@@ -850,6 +868,7 @@ impl Render for CodeView {
         .min_h_0();
         // Cuerpo: `s3` de aire sobre la primera línea (maqueta); los avisos de estado van en `fg.muted/secondary` o `status.error`.
         let body = match &self.status {
+            _ if image => self.render_image_body(_w, cx),
             Status::Loading => div().p(px(t.space.s3)).text_color(c(t.fg.muted)).child("Abriendo…").into_any_element(),
             Status::Error(e) => div().p(px(t.space.s3)).text_color(c(t.status.error.fg)).child(e.clone()).into_any_element(),
             Status::Ready if self.binary => div().p(px(t.space.s3)).text_color(c(t.fg.secondary)).child(format!("Archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
@@ -874,6 +893,13 @@ impl Render for CodeView {
             .text_color(c(t.fg.primary))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
+                if this.is_image() {
+                    // Story 74: `+ - 0 1` y Esc; nada de edición (Ctrl+E), ajuste (Alt+Z) ni guardado
+                    if this.image_key(ev, cx) {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 if this.edit.is_some() {
                     if this.edit_key(ev, cx) {
                         cx.stop_propagation();
@@ -896,6 +922,9 @@ impl Render for CodeView {
             }))
             // rueda horizontal / Shift+rueda: desplazamiento lateral (la vertical la atiende la lista)
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _w, cx| {
+                if this.is_image() {
+                    return; // la rueda de la imagen la atiende su lienzo
+                }
                 this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
                 let d = ev.delta.pixel_delta(px(agm_theme::dark().text.base.line));
                 let dx = if f32::from(d.x) != 0. { f32::from(d.x) } else if ev.modifiers.shift { f32::from(d.y) } else { 0. };
@@ -955,6 +984,7 @@ impl Render for CodeView {
                             .when(show_info, |d| d.child(div().flex_none().whitespace_nowrap().child(info)))
                             .when(dirty, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.accent.text)).child(if long_dirty { "● modificado" } else { "●" })))
                             .when(self.busy == Busy::Saving, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
+                            .when(img_buttons, |d| d.child(self.image_buttons(cx)))
                             .when(can_edit, |d| {
                                 d.child(
                                     th::control_button("editar", t).whitespace_nowrap().px(px(t.space.s2))

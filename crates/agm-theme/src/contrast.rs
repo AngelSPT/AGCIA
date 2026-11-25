@@ -62,7 +62,7 @@ const fn p(fg: Token, bg: Token, min: Min) -> Pair {
 /// Pares de contraste declarados (NFR-8). Excepciones documentadas, que NO son pares:
 /// - `border.strong` sobre `bg.overlay`: 2,97:1 (controles dentro de overlay llevan además texto/fondo propio).
 /// - ANSI 0 («negro», `#3A3A3A`): fondo de selección de programas, no texto (1,66:1).
-/// - `border.subtle`, `border.default`, `scrollbar`, `scrollbar_track`: decorativos (ver `Token::role`).
+/// - `border.subtle`, `border.default`, `scrollbar`, `scrollbar_track`, `image.checker_a/b`: decorativos (ver `Token::role`).
 /// - `accent.*` / `focus` / `status.waiting` NUNCA sobre blanco: no hay fondo claro en el tema.
 pub const PAIRS: &[Pair] = &[
     // Texto sobre los 4 fondos.
