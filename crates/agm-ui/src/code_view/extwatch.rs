@@ -87,7 +87,7 @@ impl CodeView {
             return;
         }
         self.probing = true;
-        let (root, pool, path, cap, edit_mode, gen) = (self.root.clone(), self.pool.clone(), self.path.clone(), self.disk_cap, self.edit.is_some(), self.reload_gen);
+        let (root, pool, path, cap, edit_mode, gen, dgen) = (self.root.clone(), self.pool.clone(), self.path.clone(), self.disk_cap, self.edit.is_some(), self.reload_gen, self.disk_gen);
         cx.spawn(async move |this, cx| {
             let r: Probe = cx
                 .background_executor()
@@ -102,16 +102,23 @@ impl CodeView {
                     })
                 })
                 .await;
-            let _ = this.update(cx, |v, cx| v.probed(r, gen, cap, cx));
+            let _ = this.update(cx, |v, cx| v.probed(r, gen, dgen, cap, cx));
         })
         .detach();
     }
 
-    fn probed(&mut self, r: Probe, gen: u64, cap: u64, cx: &mut Context<Self>) {
+    fn probed(&mut self, r: Probe, gen: u64, dgen: u64, cap: u64, cx: &mut Context<Self>) {
         self.probing = false;
         if gen != self.reload_gen {
             // el visor cambió de archivo mientras se leía: lectura obsoleta
             self.again = false;
+            return;
+        }
+        if dgen != self.disk_gen {
+            // QA 68: hubo un guardado (o una recarga) propio mientras se leía: lo leído puede ser anterior a él y
+            // recargarlo revertiría lo recién guardado. Se descarta y se vuelve a comprobar.
+            self.again = true;
+            self.ext_resume(cx);
             return;
         }
         let again = std::mem::take(&mut self.again);
@@ -143,7 +150,9 @@ impl CodeView {
     /// Decide con el estado de la UI de ESTE instante (R33) y aplica.
     fn apply_observed(&mut self, obs: Observed, doc: Option<Document>, cx: &mut Context<Self>) {
         let Some(known) = self.disk.clone() else { return };
-        let dirty = self.is_dirty();
+        // QA 68 (R33): una composición IME en curso (preedit) aún no está en el documento pero es trabajo del usuario: se
+        // trata como búfer con cambios (banda, nunca recarga) para que el texto confirmado no caiga en un documento nuevo.
+        let dirty = self.is_dirty() || self.edit.as_ref().is_some_and(|e| !e.preedit.is_empty());
         let o = match &obs {
             Observed::Gone => Obs::Gone,
             Observed::Present { stamp, .. } => Obs::Present(stamp),

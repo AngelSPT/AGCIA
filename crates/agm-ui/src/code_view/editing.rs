@@ -321,6 +321,7 @@ impl CodeView {
             Err(e) => self.set_notice(format!("no se guardó: {e}"), true, cx),
             Ok(p) => {
                 self.busy = Busy::Saving;
+                self.disk_gen += 1;
                 self.after_save = then;
                 let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
                 let (p2, t0) = (p.clone(), Instant::now());
@@ -341,6 +342,7 @@ impl CodeView {
     }
 
     fn save_done_inner(&mut self, p: Prepared, r: Result<WriteOk, SaveError>, t0: Instant, cx: &mut Context<Self>) {
+        self.disk_gen += 1;
         self.busy = Busy::No;
         let then = self.after_save.clone();
         match r {

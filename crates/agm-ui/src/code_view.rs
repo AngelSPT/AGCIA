@@ -215,6 +215,8 @@ pub struct CodeView {
     ext_errs: u8,
     /// Se descartan las lecturas de otra ruta (renombrado).
     reload_gen: u64,
+    /// QA 68: se incrementa con cada guardado propio; invalida las comprobaciones de fondo en vuelo.
+    disk_gen: u64,
     /// Línea superior a recuperar cuando el visor de solo lectura termine de releer.
     keep_top: Option<usize>,
     /// Posición ANTES de la última recarga automática: (línea, columna, línea superior, cursor y línea superior resultantes).
@@ -314,6 +316,7 @@ impl CodeView {
             again: false,
             ext_errs: 0,
             reload_gen: 0,
+            disk_gen: 0,
             keep_top: None,
             reload_memo: None,
             focus_seen: Cell::new(false),
