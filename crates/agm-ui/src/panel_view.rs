@@ -73,6 +73,21 @@ pub struct PanelData {
     pub status: PanelStatus,
     /// Índice (en [`targets`]) de la fila seleccionada con el teclado.
     pub selected: Option<usize>,
+    /// Story 70 (S141/S153): desplazamiento del cuerpo y su barra (los guarda el espacio de trabajo entre fotogramas).
+    pub scroll: PanelScroll,
+}
+
+/// Desplazamiento del Panel y estado de su barra; clonar es barato (comparten estado).
+#[derive(Clone)]
+pub struct PanelScroll {
+    handle: ScrollHandle,
+    bar: crate::scrollbar::ScrollbarState,
+}
+
+impl PanelScroll {
+    pub fn new(cx: &App) -> Self {
+        PanelScroll { handle: ScrollHandle::new(), bar: crate::scrollbar::ScrollbarState::new(cx) }
+    }
 }
 
 /// Ir a un proyecto y, si se conoce, a una de sus sesiones (`Command::Focus{project, session}`).
@@ -245,10 +260,11 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
             .child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child("FUERA DE LOS PROYECTOS ABIERTOS"))
             .children(ext.into_iter().enumerate().map(|(i, s)| external_row(t, s, i, &open, &dismiss, &decide)))
     });
-    div()
+    let list = div()
         .id("panel-global")
         .size_full()
         .overflow_y_scroll()
+        .track_scroll(&d.scroll.handle)
         .px(px(t.space.s6 + t.space.s2))
         .py(px(t.space.s6))
         .flex()
@@ -257,8 +273,9 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
         .child(header)
         .when_some(banner, |d, b| d.child(b))
         .child(div().flex().flex_row().flex_wrap().items_start().gap(px(t.space.s4)).children(cards))
-        .when_some(external, |d, e| d.child(e))
-        .into_any_element()
+        .when_some(external, |d, e| d.child(e));
+    // Story 70 (S141): barra superpuesta como último hijo (sin reservar ancho).
+    div().relative().size_full().child(list).child(crate::scrollbar::scrollbar(&d.scroll.bar, d.scroll.handle.clone(), Axis::Vertical)).into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]

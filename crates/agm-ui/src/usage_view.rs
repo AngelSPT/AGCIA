@@ -133,6 +133,8 @@ pub struct UsageView {
     last_ok: Option<Instant>,
     poll: Option<Task<()>>,
     scroll: ScrollHandle,
+    /// Story 70 (S141/S153): barra superpuesta sobre `scroll`; se crea en el primer `render` (necesita el tema).
+    scrollbar: Option<crate::scrollbar::ScrollbarState>,
     /// Proyectos abiertos en AGCIA al abrir la vista (cambiar de pestaña la cierra).
     projects: Vec<WorkProject>,
     work: WorkState,
@@ -160,6 +162,7 @@ impl UsageView {
             last_ok: None,
             poll: None,
             scroll: ScrollHandle::new(),
+            scrollbar: None,
             projects: vec![],
             work: WorkState::new(),
         }
@@ -683,10 +686,25 @@ impl Render for UsageView {
         let t = cx.theme();
         let c = th::color;
         let progress = self.progress(cx);
+        let bar = self.scrollbar.get_or_insert_with(|| crate::scrollbar::ScrollbarState::new(cx)).clone();
         let body = match self.tab {
             Tab::Usage => self.usage_tab(cx),
             Tab::Work => self.work_tab(cx),
         };
+        let scroll = div().id("uso-scroll").flex_1().min_h(Pixels::ZERO).overflow_y_scroll().track_scroll(&self.scroll).child(
+            div()
+                .w_full()
+                .max_w(px(t.usage.max_w))
+                .mx_auto()
+                .flex()
+                .flex_col()
+                .gap(px(t.space.s4))
+                .p(px(t.space.s4))
+                .when(self.tab == Tab::Usage, |d| d.child(self.subhead(cx)))
+                .when(self.tab == Tab::Work, |d| d.child(self.work_subhead(cx)))
+                .children(progress)
+                .child(body),
+        );
         div()
             .id("uso-vista")
             .size_full()
@@ -697,20 +715,8 @@ impl Render for UsageView {
             .font_family(crate::fonts::ui_family())
             .child(self.header(cx))
             .child(
-                div().id("uso-scroll").flex_1().min_h(Pixels::ZERO).overflow_y_scroll().track_scroll(&self.scroll).child(
-                    div()
-                        .w_full()
-                        .max_w(px(t.usage.max_w))
-                        .mx_auto()
-                        .flex()
-                        .flex_col()
-                        .gap(px(t.space.s4))
-                        .p(px(t.space.s4))
-                        .when(self.tab == Tab::Usage, |d| d.child(self.subhead(cx)))
-                        .when(self.tab == Tab::Work, |d| d.child(self.work_subhead(cx)))
-                        .children(progress)
-                        .child(body),
-                ),
+                // Story 70 (S141): barra superpuesta como último hijo de la zona desplazable (sin reservar ancho).
+                div().relative().flex_1().min_h(Pixels::ZERO).flex().flex_col().child(scroll).child(crate::scrollbar::scrollbar(&bar, self.scroll.clone(), Axis::Vertical)),
             )
     }
 }

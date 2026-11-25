@@ -10,8 +10,9 @@
 //!   al punto y seguir arrastrando). `stop_propagation` + `prevent_default`: ni selección, ni `DragRow`, ni foco.
 //! - Durante el arrastre, `MouseMove`/`MouseUp` en fase Capture (sigue fuera de la vista y de la ventana: gpui hace
 //!   `SetCapture` al pulsar). No usa `on_drag` de GPUI (no crea `active_drag`). Nunca llama a `focus`.
-//! - Mientras hay un arrastre de GPUI en curso (archivo del árbol, archivos del Explorador), la franja no bloquea: el
-//!   soltar y el resalte llegan a la fila de debajo.
+//! - Mientras hay un arrastre de GPUI en curso (archivo del árbol, archivos del Explorador) o una pulsación que empezó
+//!   fuera de la franja dentro de la vista (selección de texto del editor, story 70), la franja no bloquea: el soltar,
+//!   el resalte y la selección llegan a la fila de debajo, sin ensanchar la barra ni cambiar el cursor.
 //! - Fundido: `Full` con el ratón en la vista, al cambiar el desplazamiento o al arrastrar; una única espera coalescida
 //!   (`motion.fade_delay_ms`) lo devuelve a `Dim`, con transición `Motion` (≤ 150 ms; 0 con «reducir animaciones»). En
 //!   reposo: ni temporizadores, ni fotogramas pedidos.
@@ -100,6 +101,9 @@ struct Inner {
     bar_hover: bool,
     /// Último desplazamiento visto en `prepaint` (detecta rueda, teclado, revelar…).
     last_offset: Option<f32>,
+    /// Botón izquierdo pulsado fuera de la franja pero dentro de la vista (p. ej. seleccionando texto): hasta soltar,
+    /// la franja deja pasar el ratón a lo de debajo (story 70, FR-53 AC3).
+    foreign_press: bool,
 }
 
 impl ScrollbarState {
@@ -111,6 +115,7 @@ impl ScrollbarState {
             grab: None,
             bar_hover: false,
             last_offset: None,
+            foreign_press: false,
         })))
     }
 }
@@ -229,7 +234,7 @@ impl Element for ScrollbarElement {
         let now = Instant::now();
         let m = self.source.metrics(self.axis).filter(|m| m.overflows());
         let view = window.current_view();
-        let (vis, animating, wide) = {
+        let (vis, animating, wide, foreign) = {
             let mut s = self.state.0.borrow_mut();
             if s.see_offset(m.map(|m| m.offset), now) {
                 drop(s);
@@ -237,7 +242,7 @@ impl Element for ScrollbarElement {
                 s = self.state.0.borrow_mut();
             }
             let (vis, animating) = s.settle(now, m.is_some(), ms);
-            (vis, animating, s.bar_hover || s.grab.is_some())
+            (vis, animating, s.bar_hover || s.grab.is_some(), s.foreign_press)
         };
         let m = m?;
         let strip = self.strip(bounds, if wide { w_hover } else { w_rest });
@@ -247,9 +252,9 @@ impl Element for ScrollbarElement {
             Axis::Vertical => Bounds::new(point(strip.left(), strip.top() + px(th_.start)), size(strip.size.width, px(th_.len))),
             Axis::Horizontal => Bounds::new(point(strip.left() + px(th_.start), strip.top()), size(px(th_.len), strip.size.height)),
         };
-        // Con un arrastre de GPUI en curso (archivo) la franja no tapa a la fila de debajo; si no, bloquea hover y clics
-        // de lo que hay detrás pero deja pasar la rueda a la lista.
-        let behavior = if cx.has_active_drag() { HitboxBehavior::Normal } else { HitboxBehavior::BlockMouseExceptScroll };
+        // Con un arrastre de GPUI en curso (archivo) o una selección que empezó fuera de la franja, la franja no tapa a la
+        // fila de debajo; si no, bloquea hover y clics de lo que hay detrás pero deja pasar la rueda a la lista.
+        let behavior = if cx.has_active_drag() || foreign { HitboxBehavior::Normal } else { HitboxBehavior::BlockMouseExceptScroll };
         let hitbox = window.insert_hitbox(strip, behavior);
         Some(Frame { hitbox, strip, thumb, track, min_thumb, animating, vis })
     }
@@ -268,9 +273,9 @@ impl Element for ScrollbarElement {
         let t = cx.theme();
         let view = window.current_view();
         let (axis, state, source) = (self.axis, self.state.clone(), self.source.clone());
-        let (level, grab, bar_hover) = {
+        let (level, grab, bar_hover, foreign) = {
             let s = state.0.borrow();
-            (s.level.value(Instant::now()), s.grab, s.bar_hover)
+            (s.level.value(Instant::now()), s.grab, s.bar_hover, s.foreign_press)
         };
         if f.animating {
             motion::next_frame(window);
@@ -287,7 +292,10 @@ impl Element for ScrollbarElement {
             th::color(t.scrollbar)
         };
         window.paint_quad(fill(f.thumb, color).corner_radii(px(t.radii.thumb)));
-        window.set_cursor_style(CursorStyle::Arrow, &f.hitbox);
+        if !foreign {
+            // durante una selección que pasa por la franja se conserva el cursor de lo de debajo (IBeam del editor)
+            window.set_cursor_style(CursorStyle::Arrow, &f.hitbox);
+        }
 
         // Hover del contenedor y de la franja: solo actúa en las transiciones (moverse dentro no repinta).
         let hover_zone = self.strip(bounds, t.widths.scrollbar_hover);
@@ -300,8 +308,15 @@ impl Element for ScrollbarElement {
                 let now = Instant::now();
                 let inside = bounds.contains(&ev.position);
                 let mut s = state.0.borrow_mut();
-                // Histéresis: entra por la franja estrecha y sale por la ancha.
-                let on_bar = inside && if s.bar_hover { hover_zone.contains(&ev.position) } else { f.strip.contains(&ev.position) };
+                if s.foreign_press && ev.pressed_button != Some(MouseButton::Left) {
+                    // se perdió el soltar de la selección (fuera de la ventana): la franja vuelve a capturar
+                    s.foreign_press = false;
+                    drop(s);
+                    cx.notify(view);
+                    s = state.0.borrow_mut();
+                }
+                // Histéresis: entra por la franja estrecha y sale por la ancha (nunca mientras se selecciona por debajo).
+                let on_bar = inside && !s.foreign_press && if s.bar_hover { hover_zone.contains(&ev.position) } else { f.strip.contains(&ev.position) };
                 let changed = s.fade.hover() != inside || s.bar_hover != on_bar;
                 if !changed {
                     return;
@@ -327,12 +342,39 @@ impl Element for ScrollbarElement {
             });
         }
 
+        // Pulsación que empieza en la vista FUERA de la franja (selección de texto): hasta soltar, la franja no tapa. Se
+        // anota en Capture (antes de que nadie pare la propagación) y se repinta solo en el cambio.
+        {
+            let (state, hitbox) = (state.clone(), f.hitbox.clone());
+            window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || ev.button != MouseButton::Left || !bounds.contains(&ev.position) || hitbox.is_hovered(window) {
+                    return;
+                }
+                let mut s = state.0.borrow_mut();
+                if !s.foreign_press {
+                    s.foreign_press = true;
+                    s.bar_hover = false;
+                    drop(s);
+                    cx.notify(view);
+                }
+            });
+        }
+        if foreign {
+            let state = state.clone();
+            window.on_mouse_event(move |ev: &MouseUpEvent, phase, _w, cx| {
+                if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
+                    state.0.borrow_mut().foreign_press = false;
+                    cx.notify(view);
+                }
+            });
+        }
+
         // Pulsar en la franja: arrastre del pulgar o paginado del canal. Nada llega a lo que hay debajo (ni foco).
         {
             let (state, source, hitbox) = (state.clone(), source.clone(), f.hitbox.clone());
             let (origin, track, min_thumb) = (along(f.strip.origin, axis), f.track, f.min_thumb);
             window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
-                if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left || !hitbox.is_hovered(window) {
+                if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left || !hitbox.is_hovered(window) || state.0.borrow().foreign_press {
                     return;
                 }
                 cx.stop_propagation();
@@ -419,7 +461,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn inner() -> Inner {
-        Inner { fade: Fade::new(Duration::from_millis(1000)), level: Motion::new(0.0, (0.0, 0.0, 0.2, 1.0)), grab: None, bar_hover: false, last_offset: None }
+        Inner { fade: Fade::new(Duration::from_millis(1000)), level: Motion::new(0.0, (0.0, 0.0, 0.2, 1.0)), grab: None, bar_hover: false, last_offset: None, foreign_press: false }
     }
 
     /// S148/R41: en reposo (tenue u oculta) no se pide ningún fotograma ni queda espera viva; tras un desplazamiento hay

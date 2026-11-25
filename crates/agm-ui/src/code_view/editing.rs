@@ -808,7 +808,8 @@ impl CodeView {
             .flex()
             .flex_col()
             .pt(px(t.space.s3))
-            .child(list)
+            // Story 70: barra superpuesta solo sobre la lista; arrastrarla no toca cursor, selección ni foco.
+            .child(div().relative().flex_1().min_h_0().flex().flex_col().child(list).child(self.scrollbar()))
             .child(
                 // registra la caja y el `EntityInputHandler` en cada pintado; mide la latencia tecla→pintado
                 canvas(
