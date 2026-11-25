@@ -14,7 +14,7 @@ use windows::core::w;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP};
+use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 
 /// Reintentos de `OpenClipboard` (5 ms entre cada uno): como mucho ~35 ms en el peor caso.
 const OPEN_TRIES: u32 = 8;
@@ -160,6 +160,10 @@ impl FileClipboard for WinClipboard {
 
     fn has_image(&self) -> bool {
         image_formats().iter().any(|(f, _)| unsafe { IsClipboardFormatAvailable(*f) }.is_ok())
+    }
+
+    fn has_text(&self) -> bool {
+        unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32) }.is_ok()
     }
 
     /// Solo COPIA el bloque (con `OpenClipboard` acotado); parsear y codificar PNG es cosa del hilo de fondo.

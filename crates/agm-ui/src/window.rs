@@ -128,7 +128,16 @@ pub fn run(opts: UiOptions) {
     crate::motion::read_system_setting();
     let saved_win = opts.term.as_ref().and_then(|t| t.ws.window);
     let term_cfg = Mutex::new(opts.term);
+    // Story 60 (FR-41 c): capturas pegadas de más de 24 h en `%TEMP%\agm-paste`, borradas en un hilo de fondo al arrancar.
+    std::thread::spawn(|| {
+        agm_core::pastedir::remove_older();
+    });
     gpui_platform::application().run(move |cx: &mut App| {
+        // …y al salir, las de esta instancia.
+        cx.on_app_quit(|_| async {
+            agm_core::pastedir::remove_mine();
+        })
+        .detach();
         // Story 10: tamaño y posición guardados (píxeles físicos). Se abre en el monitor que contiene la barra de título
         // y se convierte con la escala de ESE monitor; si ya no existe, ventana centrada en el principal.
         let restored = saved_win.and_then(|w| agm_core::winplace::place(&w, &monitors()));
