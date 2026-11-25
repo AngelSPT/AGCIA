@@ -25,3 +25,6 @@
 
 ## 🔗 Relacionado
 [[64-uso-ia-panel-tab-uso]] · `docs/prd.md` §2c · `docs/architecture.md` §10
+
+## Añadido por el orquestador (QA 64 D3)
+- En el mensaje de «helper antiguo», `scripts/install-helper.sh` aparece dos veces: dejarlo una sola vez.
