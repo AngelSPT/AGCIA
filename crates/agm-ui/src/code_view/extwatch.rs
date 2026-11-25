@@ -64,6 +64,27 @@ impl CodeView {
     /// Comprobación única al enfocar el visor (S135): cubre los archivos sin cobertura del watch (carpetas ignoradas,
     /// fuera de raíz, modo degradado). Sin temporizador.
     pub(super) fn focus_check(&mut self, cx: &mut Context<Self>) {
+        // QA 74 (R39): una imagen en WSL se releería entera (hasta 50 MB por el canal compartido del helper) en CADA
+        // foco, porque el protocolo no tiene `stat`. Primero se pide solo el tamaño (`READ_FILE` con `max = 0`); la
+        // comprobación completa solo si cambió o si no se pudo saber (borrado, error). Un cambio del mismo tamaño en un
+        // archivo sin cobertura del watch se ve en el siguiente evento del hub, no al enfocar (asumido; ver docs/qa/74.md).
+        if let (true, Root::Wsl { distro, .. }, Some(known)) = (self.is_image(), &self.root, self.disk.as_ref()) {
+            if self.probing {
+                self.again = true;
+                return;
+            }
+            let (distro, path, pool, size, gen) = (distro.clone(), self.path.clone(), self.pool.clone(), known.size, self.reload_gen);
+            cx.spawn(async move |this, cx| {
+                let same = cx.background_executor().spawn(async move { matches!(pool.read_file(&distro, &path, 0), Ok((_, _, total)) if total == size) }).await;
+                let _ = this.update(cx, |v, cx| {
+                    if !same && gen == v.reload_gen && v.is_image() {
+                        v.launch_probe(cx);
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         self.launch_probe(cx);
     }
 

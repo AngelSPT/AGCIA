@@ -123,6 +123,13 @@ pub(super) enum ImgCmd {
 /// Resultado de la carga y sello `(sha256, tamaño)` de lo leído (también si no es una imagen válida).
 type Done = (Result<(Arc<RenderImage>, ImgKind, (u32, u32), Option<String>, u64), ImgFail>, Option<(String, u64)>);
 
+/// QA 74: `drop_image(_, None)` solo alcanza las ventanas que NO están en préstamo; dentro de un manejador de la ventana
+/// (clic en «Abrir como texto») la propia ventana está prestada y la textura se quedaría en su atlas. Se aplaza al vaciado
+/// de efectos, cuando todas las ventanas han vuelto a su sitio.
+fn drop_texture(render: Arc<RenderImage>, cx: &mut App) {
+    cx.defer(move |cx| cx.drop_image(render, None));
+}
+
 impl CodeView {
     /// ¿El visor está en modo imagen?
     pub fn is_image(&self) -> bool {
@@ -190,7 +197,7 @@ impl CodeView {
             }
         };
         if let Some(old) = old {
-            cx.drop_image(old.render, None); // la textura anterior sale del atlas ya
+            drop_texture(old.render, cx); // la textura anterior sale del atlas ya
         }
         self.status = Status::Ready;
         self.ext_resume(cx);
@@ -206,7 +213,7 @@ impl CodeView {
     /// Suelta la textura (al soltarse el visor o al pasar a texto).
     pub(super) fn image_release(&mut self, cx: &mut App) {
         if let Some(s) = self.img.as_mut().and_then(|p| p.shown.take()) {
-            cx.drop_image(s.render, None);
+            drop_texture(s.render, cx);
         }
     }
 
