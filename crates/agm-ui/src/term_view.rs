@@ -1109,11 +1109,23 @@ impl TermView {
         self.insert_paths(&rel, skipped, true, cx);
     }
 
+    /// ¿Mayús pulsada al soltar? Durante un arrastre OLE del Explorador la ventana no recibe las teclas (el bucle modal del origen
+    /// las retiene) y el `MouseUp` sintético de GPUI no lleva modificadores: `Window::modifiers` no ve Mayús. Se consulta el estado
+    /// físico del teclado (QA 61, D2).
+    fn shift_down(w: &Window) -> bool {
+        #[cfg(windows)]
+        // SAFETY: llamada sin punteros; solo lee el estado del teclado.
+        let key = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) } < 0;
+        #[cfg(not(windows))]
+        let key = false;
+        w.modifiers().shift || key
+    }
+
     /// Fila(s) arrastrada(s) desde el árbol de archivos (`DragRow`).
     fn drop_rows(&mut self, d: &crate::tree_view::DragRow, w: &mut Window, cx: &mut Context<Self>) {
         let item = agm_core::treeops::ClipItem { root: d.root.clone(), full: d.root.join(&d.rel) };
         let (paths, bad) = agm_core::termpaste::posix_paths(&[item]);
-        self.drop_insert(paths, bad, w.modifiers().shift, w, cx);
+        self.drop_insert(paths, bad, Self::shift_down(w), w, cx);
     }
 
     /// Archivos soltados desde el Explorador de Windows (`ExternalPaths`): `C:\x` -> `/mnt/c/x`; UNC de otra distro o de red, rechazadas.
@@ -1121,7 +1133,7 @@ impl TermView {
         let raw: Vec<String> = d.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
         let clip = agm_core::treeops::clip_from_paths(&raw, false, 0);
         let (paths, bad) = agm_core::termpaste::posix_paths(&clip.items);
-        self.drop_insert(paths, bad + clip.rejected.len(), w.modifiers().shift, w, cx);
+        self.drop_insert(paths, bad + clip.rejected.len(), Self::shift_down(w), w, cx);
     }
 
     /// Pega el portapapeles: archivos (`CF_HDROP`) > texto > imagen (S88). `true` = había algo que pegar (y se atendió, aunque la
