@@ -70,6 +70,9 @@ pub struct TermConfig {
     pub nonce: String,
     /// Story 52 (FR-37): operaciones puntuales de tmux para el indicador de modo copia y «Recuperar terminal» (`None` sin tmux).
     pub tmux: Option<TmuxOps>,
+    /// Story 61 (FR-47, S124): carpeta de la pestaña en WSL (`/mnt/c/x`, `/home/u/p`; vacía = sin carpeta). Las rutas soltadas dentro
+    /// de ella se insertan relativas a ESTA ruta (no al cwd vivo del shell).
+    pub drop_dir: String,
 }
 
 /// Reabre el cliente tmux de ESTE panel (`new -A` a la misma sesión): nunca crea otra sesión ni toca el proceso del panel.
@@ -295,6 +298,8 @@ pub struct TermView {
     paste_note: Option<String>,
     paste_note_seq: u64,
     pasting_image: bool,
+    /// Story 61: carpeta del proyecto (WSL) para relativizar las rutas soltadas.
+    drop_dir: String,
     /// El cliente (ConPTY) terminó: `Event::Exit` visto. Distinto de «el proceso del panel murió» (eso lo conserva tmux).
     client_exited: bool,
     /// Ya se registró el primer contenido visible (cronómetro de restauración, NFR-7).
@@ -360,6 +365,7 @@ impl TermView {
         cx.observe_window_activation(window, |this, window, cx| this.sync_focus(window, cx)).detach();
         cx.on_focus_in(&focus, window, |this, window, cx| this.sync_focus(window, cx)).detach();
         cx.on_focus_out(&focus, window, |this, _e, window, cx| this.sync_focus(window, cx)).detach();
+        let drop_dir = cfg.drop_dir.clone();
         let tmux = cfg.tmux.clone();
         TermView {
             gate,
@@ -396,6 +402,7 @@ impl TermView {
             ctx_menu: None,
             paste_note: None,
             paste_note_seq: 0,
+            drop_dir,
             pasting_image: false,
             notify_fn: None,
             copy_mode: false,
@@ -1066,9 +1073,13 @@ impl TermView {
     }
 
     /// Inserta rutas POSIX entrecomilladas (sin Intro; por bracketed paste si está activo). Avisa de las omitidas.
-    fn insert_paths(&mut self, paths: &[String], skipped: usize, cx: &mut Context<Self>) {
-        let (txt, bad) = agm_core::termpaste::paths_text(paths);
+    /// `trailing`: un espacio final (soltar, story 61), para que otra ruta soltada a continuación no quede pegada a la anterior.
+    fn insert_paths(&mut self, paths: &[String], skipped: usize, trailing: bool, cx: &mut Context<Self>) {
+        let (mut txt, bad) = agm_core::termpaste::paths_text(paths);
         if !txt.is_empty() {
+            if trailing {
+                txt.push(' ');
+            }
             self.clear_selection();
             self.scroll_bottom();
             self.paste_text(&txt);
@@ -1077,6 +1088,40 @@ impl TermView {
         if omitted > 0 {
             self.paste_notice(format!("{omitted} ruta(s) omitida(s): nombre con caracteres no admitidos o ruta no accesible desde WSL"), cx);
         }
+    }
+
+    // ------------------------------------------------------------ soltar archivos (story 61, FR-47)
+    /// Hay una sesión viva donde escribir (ni terminada, ni panel muerto en tmux, ni cliente salido).
+    fn session_alive(&self) -> bool {
+        self.ended.is_none() && !self.dead_in_tmux() && !self.client_exited && self.with_session(|_| ()).is_some()
+    }
+
+    /// Inserta las rutas soltadas (POSIX absolutas): relativas al proyecto si están dentro, absolutas si están fuera o con Mayús;
+    /// entrecomilladas, sin Intro, por bracketed paste si la app lo activó (`insert_paths`). Sin sesión viva: aviso y nada se escribe.
+    fn drop_insert(&mut self, paths: Vec<String>, skipped: usize, shift: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.log(format!("soltar: {} ruta(s), {skipped} descartada(s), mayus={shift}", paths.len()));
+        if !self.session_alive() {
+            self.paste_notice("No hay sesión viva en este panel: no se insertó nada", cx);
+            return;
+        }
+        self.focus.focus(w, cx);
+        let rel = agm_core::termpaste::drop_paths(&self.drop_dir, &paths, shift);
+        self.insert_paths(&rel, skipped, true, cx);
+    }
+
+    /// Fila(s) arrastrada(s) desde el árbol de archivos (`DragRow`).
+    fn drop_rows(&mut self, d: &crate::tree_view::DragRow, w: &mut Window, cx: &mut Context<Self>) {
+        let item = agm_core::treeops::ClipItem { root: d.root.clone(), full: d.root.join(&d.rel) };
+        let (paths, bad) = agm_core::termpaste::posix_paths(&[item]);
+        self.drop_insert(paths, bad, w.modifiers().shift, w, cx);
+    }
+
+    /// Archivos soltados desde el Explorador de Windows (`ExternalPaths`): `C:\x` -> `/mnt/c/x`; UNC de otra distro o de red, rechazadas.
+    fn drop_external(&mut self, d: &ExternalPaths, w: &mut Window, cx: &mut Context<Self>) {
+        let raw: Vec<String> = d.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let clip = agm_core::treeops::clip_from_paths(&raw, false, 0);
+        let (paths, bad) = agm_core::termpaste::posix_paths(&clip.items);
+        self.drop_insert(paths, bad + clip.rejected.len(), w.modifiers().shift, w, cx);
     }
 
     /// Pega el portapapeles: archivos (`CF_HDROP`) > texto > imagen (S88). `true` = había algo que pegar (y se atendió, aunque la
@@ -1093,7 +1138,7 @@ impl TermView {
                 match clip.get() {
                     Some(fc) if !fc.items.is_empty() => {
                         let (paths, bad) = agm_core::termpaste::posix_paths(&fc.items);
-                        self.insert_paths(&paths, bad + fc.rejected.len(), cx);
+                        self.insert_paths(&paths, bad + fc.rejected.len(), false, cx);
                     }
                     Some(fc) => {
                         let why = fc.rejected.first().cloned().unwrap_or_else(|| "No hay archivos en el portapapeles".into());
@@ -1158,7 +1203,7 @@ impl TermView {
                 match r {
                     Ok(path) => {
                         v.paste_note = None;
-                        v.insert_paths(&[path], 0, cx);
+                        v.insert_paths(&[path], 0, false, cx);
                     }
                     Err(m) => v.paste_notice(m, cx),
                 }
@@ -1774,10 +1819,20 @@ impl Render for TermView {
         let ent = cx.entity();
         let term = div()
             .id("term")
+            .relative()
             .size_full()
             .bg(rgb_h(def_bg()))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| this.on_key(ev, cx)))
+            // Story 61 (FR-47): soltar filas del árbol o archivos del Explorador inserta sus rutas (sin Intro).
+            .on_drop(cx.listener(|this, d: &crate::tree_view::DragRow, w, cx| {
+                this.drop_rows(d, w, cx);
+                cx.stop_propagation();
+            }))
+            .on_drop(cx.listener(|this, d: &ExternalPaths, w, cx| {
+                this.drop_external(d, w, cx);
+                cx.stop_propagation();
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, w, cx| {
@@ -1892,7 +1947,21 @@ impl Render for TermView {
                     },
                 )
                 .size_full(),
-            );
+            )
+            // Story 61: resalte mientras se arrastra algo soltable sobre el panel (no recibe ratón: el arrastre lo decide el cursor).
+            .child({
+                let t = cx.theme();
+                let hl = move |s: StyleRefinement, accent: Hsla, fill: Hsla| s.bg(fill).border(px(t.borders.marker)).border_color(accent);
+                let (accent, fill) = (th::color(t.accent.base), th::color(t.selection).opacity(0.35));
+                div()
+                    .id("term-drop")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .drag_over::<crate::tree_view::DragRow>(move |s, _d, _w, _cx| hl(s, accent, fill))
+                    .drag_over::<ExternalPaths>(move |s, _d, _w, _cx| hl(s, accent, fill))
+            });
         // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
         let Some(why) = self.ended.clone() else {
             let (menu, note) = (self.render_menu(cx), self.render_paste_note(cx));
@@ -1938,13 +2007,14 @@ impl Render for TermView {
             return div().relative().size_full().child(term).child(band).children(note).children(menu).into_any_element();
         };
         let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
+        let note = self.render_paste_note(cx);
         let t = cx.theme();
         let band = crate::empty_state::ended_band(&why, &id, self.actions.clone(), window, cx);
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(div().relative().flex_1().min_h_0().child(term).child(div().absolute().top_0().left_0().size_full().bg(th::alpha(t.empty.dim))))
+            .child(div().relative().flex_1().min_h_0().child(term).child(div().absolute().top_0().left_0().size_full().bg(th::alpha(t.empty.dim))).children(note))
             .child(band)
             .into_any_element()
     }
