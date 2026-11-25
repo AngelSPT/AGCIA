@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.2 — mejoras de uso (2026-11-24): navegación/maximizar terminales, recuperar entrada bloqueada, editor directo + cursor I, iconos y resaltado por lenguaje, pegar imagen/recorte, divisor redimensionable + ajuste de línea, botones más visibles. (v1.2 COMPLETADA 2026-11-25; verificación manual del usuario pendiente en docs/v1-2-resultados.md)
-**Fase:** completado
+**Feature activa:** v1.3 — barras de desplazamiento y visor de imágenes (2026-11-25): barra vertical dinámica estilo VS Code en árbol, visor/editor y terminales; abrir imágenes en el visor. (v1.2 completada e instalada 2026-11-25; checklist manual en docs/v1-2-resultados.md)
+**Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
