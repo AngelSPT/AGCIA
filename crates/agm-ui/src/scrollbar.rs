@@ -359,10 +359,16 @@ impl Element for ScrollbarElement {
             let (origin, track, min_thumb) = (along(f.strip.origin, axis), f.track, f.min_thumb);
             let end = {
                 let state = state.clone();
-                move |cx: &mut App| {
+                // Al soltar se recalcula el hover desde ese punto: durante el arrastre la fase Capture se comió los
+                // movimientos y, si se suelta fuera de la ventana, no llegará otro que lo corrija.
+                move |cx: &mut App, pos: Point<Pixels>| {
+                    let now = Instant::now();
                     let mut s = state.0.borrow_mut();
                     s.grab = None;
-                    s.fade.set_drag(false, Instant::now());
+                    s.fade.set_drag(false, now);
+                    let inside = bounds.contains(&pos);
+                    s.fade.set_hover(inside, now);
+                    s.bar_hover = inside && hover_zone.contains(&pos);
                     drop(s);
                     schedule(&state, view, cx);
                     cx.notify(view);
@@ -377,7 +383,7 @@ impl Element for ScrollbarElement {
                 cx.stop_propagation();
                 if ev.pressed_button != Some(MouseButton::Left) {
                     // Se perdió el soltar (otra ventana se llevó el ratón): el arrastre termina aquí.
-                    end(cx);
+                    end(cx, ev.position);
                     return;
                 }
                 let Some(m) = src.metrics(axis).filter(|m| m.overflows()) else { return };
@@ -390,7 +396,7 @@ impl Element for ScrollbarElement {
             window.on_mouse_event(move |ev: &MouseUpEvent, phase, _w, cx| {
                 if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
                     cx.stop_propagation();
-                    end2(cx);
+                    end2(cx, ev.position);
                 }
             });
         }
