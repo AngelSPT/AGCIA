@@ -133,19 +133,19 @@ Observaciones de uso (PRD §2b, architecture §9, S56–S81). Orden: (39 ∥ 40)
 | 49 | [spike-arrastre-hacia-explorador (opcional)](49-spike-arrastre-hacia-explorador.md) | FR-35 | 48 | — | pendiente |
 | 50 | [cierre-v1-1-nfr](50-cierre-v1-1-nfr.md) | FR-27…35, NFR | 39–48 | — | pendiente |
 
-## Stories v1.2 (51–67)
-Mejoras de uso (PRD §2c, architecture §10, S85–S131). Máximo 2 cadenas a la vez; QA focalizado y SIN NFR por story (S84); la 66 (cierre, FR-45) es la única que mide. Reglas comunes: limpieza de residuos de Windows (CLAUDE.md).
+## Stories v1.2 (51–68)
+Mejoras de uso (PRD §2c, architecture §10, S85–S140). Máximo 2 cadenas a la vez; QA focalizado y SIN NFR por story (S84); la 66 (cierre, FR-45) es la única que mide. Reglas comunes: limpieza de residuos de Windows (CLAUDE.md).
 
 **Cadenas paralelas (poco solape de archivos):**
 - **Cadena X (tema/editor/visor):** 51 → 53 → 55 → 57 → 58 → 62 → 64 → 65.
 - **Cadena Y (terminales/portapapeles/helper):** 52 → 54 → 63 → 56 → 59 → 60 → 61.
-- Luego 67 (menú Ayuda y manual; documenta todo lo anterior, menú y vista pueden adelantarse pero el contenido se cierra tras la 65) y después 66 (cierre) con todo fusionado. FR-37 (52) arranca el primer día junto a 51.
+- Luego 68 (recarga de archivos cambiados en disco, FR-50; tras 62, toca `code_view`; puede ir al final de la cadena X o en paralelo con la Y) y después 67 (menú Ayuda y manual; documenta todo lo anterior, menú y vista pueden adelantarse pero el contenido se cierra tras la 65 y debe documentar la 68) y después 66 (cierre) con todo fusionado. FR-37 (52) arranca el primer día junto a 51.
 
 **Archivos compartidos entre cadenas (rebase del segundo en fusionar):**
 - `crates/agm-theme/src/{token,dark,contrast}.rs`: 51, 53, 62, 64 (X) — solo añaden tokens/pares al final de las listas; en Y solo 54 (sin tokens nuevos).
 - `crates/agm-ui/src/tabs.rs` (R27): 51 (botones), 52, 55, 56, 57, 60, 61, 62, 64 — regiones distintas (botones; teclas/gate; apertura; `render_panes`; composición del `body`; foco/paste; drop; vista especial). 56 y 57 tocan la composición del cuerpo: no fusionarlas a la vez.
 - `crates/agm-ui/src/term_view.rs`: 52, 60, 61 (todas en Y, en serie).
-- `crates/agm-ui/src/code_view.rs` y `code_view/editing.rs`: 52 (dismiss de diálogos), 55, 58, 62 — 52 (Y) toca solo `open_dialog`/`dismiss`; el resto en X.
+- `crates/agm-ui/src/code_view.rs` y `code_view/editing.rs`: 52 (dismiss de diálogos), 55, 58, 62, 68 (banda y `extwatch.rs`; después de 62) — 52 (Y) toca solo `open_dialog`/`dismiss`; el resto en X.
 - `crates/agm-core/src/state.rs`: 56 (Y, `LayoutState.maximized`), 57 y 64 (X, `tree_w`, `split`, `usage`): campos aditivos independientes.
 - `crates/agm-proto/src/lib.rs` y `agm-helper`: 62 (X, `ignored_dirs`) y 63 (Y, `usage`): secciones distintas.
 - `crates/agm-ui/src/winclip.rs`/`agm-core::pathfmt`: 59 → 60 → 61 (Y).
@@ -167,5 +167,6 @@ Mejoras de uso (PRD §2c, architecture §10, S85–S131). Máximo 2 cadenas a la
 | 63 | [uso-ia-helper-y-cache](63-uso-ia-helper-y-cache.md) | FR-46 (datos) | — | cualquier story de la cadena Y (no toca UI; solo `agm-helper`/`agm-proto`) | pendiente |
 | 64 | [uso-ia-panel-tab-uso](64-uso-ia-panel-tab-uso.md) | FR-46 (tab Uso) | 63, 51, 62 (tokens y botones; tabs.rs) | 65 no; cadena Y | pendiente |
 | 65 | [uso-ia-tab-trabajo](65-uso-ia-tab-trabajo.md) | FR-46 (tab Trabajo) | 64 | — (última de la cadena X antes del cierre) | pendiente |
-| 67 | [menu-ayuda-manual-usuario](67-menu-ayuda-manual-usuario.md) | FR-49 | 51–65 (contenido definitivo tras 65) | — (toca tabs.rs) | pendiente |
-| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…49) | 51–65, 67 | — | pendiente |
+| 68 | [recarga-externa-editor](68-recarga-externa-editor.md) | FR-50 | 55, 58, 62 | cadena Y (no toca term_view/winclip); no con otra story de code_view | pendiente |
+| 67 | [menu-ayuda-manual-usuario](67-menu-ayuda-manual-usuario.md) | FR-49 | 51–65, 68 (contenido definitivo tras 65 y 68) | — (toca tabs.rs) | pendiente |
+| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…50) | 51–65, 67, 68 | — | pendiente |
