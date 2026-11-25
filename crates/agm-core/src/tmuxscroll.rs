@@ -210,7 +210,8 @@ pub const HOLD_MAX: Duration = Duration::from_secs(5);
 #[derive(Debug, Default)]
 pub struct BarCtl {
     known: Option<TmuxScroll>,
-    /// Desplazamiento optimista (desde arriba) mientras se arrastra o hasta que tmux confirma.
+    /// Posición optimista mientras se arrastra o hasta que tmux confirma, en líneas DESDE EL FONDO (el `N` de `goto-line`):
+    /// si el historial crece durante el gesto (Claude escribiendo), el fondo sigue siendo el fondo (0) y soltar ahí cancela.
     view: Option<u32>,
     drag: bool,
     /// En este gesto se envió algo que entra en modo copia.
@@ -233,8 +234,8 @@ impl BarCtl {
     pub fn metrics(&self) -> Option<Metrics> {
         let k = self.known.as_ref().filter(|k| k.has_bar())?;
         let mut m = k.metrics();
-        if let Some(v) = self.view {
-            m.offset = v.min(m.max_offset());
+        if let Some(n) = self.view {
+            m.offset = m.max_offset().saturating_sub(n);
         }
         Some(m)
     }
@@ -356,16 +357,17 @@ impl BarCtl {
     fn in_mode(&self) -> bool {
         self.sent || self.known.as_ref().is_some_and(|k| k.in_mode)
     }
-    fn goto(&self, offset: u32) -> TmuxOp {
-        TmuxOp::Goto { n: goto_line_for(self.known.as_ref().map_or(0, |k| k.history), offset) }
+    /// Líneas desde el fondo para un desplazamiento desde arriba (acotado al historial actual).
+    fn lines_from_bottom(&self, offset: u32) -> Option<u32> {
+        self.max().map(|max| max.saturating_sub(offset))
     }
 
     /// Rueda reenviada a tmux (`lines` > 0 = arriba): el pulgar se mueve ya; la consulta diferida lo corrige.
     pub fn wheel(&mut self, lines: i32) {
         let (Some(m), false) = (self.metrics(), self.drag) else { return };
         let d = lines.unsigned_abs().saturating_mul(WHEEL_LINES);
-        let o = if lines > 0 { m.offset.saturating_sub(d) } else { m.offset.saturating_add(d).min(m.max_offset()) };
-        self.view = Some(o);
+        let n = m.max_offset() - m.offset;
+        self.view = Some(if lines > 0 { n.saturating_add(d).min(m.max_offset()) } else { n.saturating_sub(d) });
     }
 
     /// Pulsar el pulgar (o Mayús+clic en el canal): empieza un arrastre. No se envía nada todavía.
@@ -377,14 +379,13 @@ impl BarCtl {
     }
     /// Movimiento del arrastre: el pulgar sigue al ratón y, con helper, se pide `goto-line` (la última posición gana).
     pub fn drag_to(&mut self, offset: u32, degraded: bool) {
-        let Some(max) = self.max().filter(|_| self.drag) else { return };
-        let o = offset.min(max);
-        if self.view == Some(o) {
+        let Some(n) = self.lines_from_bottom(offset).filter(|_| self.drag) else { return };
+        if self.view == Some(n) {
             return;
         }
-        self.view = Some(o);
-        if !degraded && (o < max || self.in_mode()) {
-            self.pending = Some(self.goto(o));
+        self.view = Some(n);
+        if !degraded && (n > 0 || self.in_mode()) {
+            self.pending = Some(TmuxOp::Goto { n });
             self.sent = true;
         }
     }
@@ -395,19 +396,19 @@ impl BarCtl {
             return;
         }
         self.drag = false;
-        let (Some(max), Some(o)) = (self.max(), self.view) else {
+        let (Some(_), Some(n)) = (self.metrics(), self.view) else {
             self.view = None;
             self.sent = false;
             return;
         };
-        if o >= max {
+        if n == 0 {
             if self.in_mode() {
                 self.pending = Some(TmuxOp::Cancel);
             } else {
                 self.pending = None;
             }
         } else if degraded {
-            self.pending = Some(self.goto(o));
+            self.pending = Some(TmuxOp::Goto { n });
             self.sent = true;
         }
         if self.pending.is_none() && self.inflight.is_none() {
@@ -417,16 +418,15 @@ impl BarCtl {
     }
     /// Clic en el canal (paginar o saltar sin arrastre): una sola orden.
     pub fn jump(&mut self, offset: u32) {
-        let Some(max) = self.max().filter(|_| !self.drag) else { return };
-        let o = offset.min(max);
-        if o >= max {
+        let Some(n) = self.lines_from_bottom(offset).filter(|_| !self.drag) else { return };
+        if n == 0 {
             if self.in_mode() {
-                self.view = Some(o);
+                self.view = Some(0);
                 self.pending = Some(TmuxOp::Cancel);
             }
         } else {
-            self.view = Some(o);
-            self.pending = Some(self.goto(o));
+            self.view = Some(n);
+            self.pending = Some(TmuxOp::Goto { n });
         }
     }
 }
@@ -649,6 +649,38 @@ mod tests {
         assert_eq!(op, TmuxOp::Cancel);
         c.done(None);
         assert!(!c.holding(t) && c.stale());
+    }
+
+    /// Defecto visto en Windows real: con salida continua el historial crece durante el arrastre; soltar con el pulgar al
+    /// fondo debe cancelar igual (la posición se guarda desde el fondo) y nunca dejar el modo copia «en el fondo».
+    #[test]
+    fn barctl_soltar_en_el_fondo_con_historial_creciendo_cancela() {
+        let t = Instant::now();
+        let mut tm = st(false, 800, 0, false, 37);
+        let mut c = ctl_con(&tm);
+        c.press();
+        c.drag_to(300, false);
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Goto { n: 500 }]);
+        // llega salida: tmux conserva el contenido a la vista (pos crece) y el historial también
+        c.drag_to(10_000, false);
+        let op = c.next(t).unwrap();
+        assert_eq!(op, TmuxOp::Goto { n: 0 });
+        tm.history += 40;
+        c.done(Some(apply(&mut tm, op)));
+        assert_eq!(c.metrics().unwrap().offset, 840, "el pulgar sigue en el fondo aunque crezca el historial");
+        tm.history += 25;
+        c.release(false);
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Cancel], "soltar en el fondo = vista viva");
+        assert!(!tm.in_mode);
+        // también en degradado (sin órdenes durante el arrastre)
+        let mut c = ctl_con(&tm);
+        c.press();
+        c.drag_to(100, true);
+        c.drag_to(5000, true);
+        tm.history += 300;
+        c.adopt(tm.clone()); // no pisa (arrastre en curso)
+        c.release(true);
+        assert_eq!(c.next(t), None, "sin modo copia y al fondo: nada");
     }
 
     #[test]

@@ -246,3 +246,38 @@ fn arrastre_degradado_aplica_al_soltar_y_deja_teclear() {
     drag_rounds(&mut s, &r, true);
     assert_eq!(*n.lock().unwrap(), 1, "aviso único");
 }
+
+/// Defecto visto en Windows real (corregido): con salida continua el historial crece durante el arrastre; soltar con el
+/// pulgar al fondo debe dejar la vista viva (y no el modo copia «en el fondo»).
+#[test]
+fn arrastre_al_fondo_con_salida_continua_vuelve_a_la_vista_viva() {
+    if !have_all() {
+        return;
+    }
+    let mut s = Srv::new("salida");
+    let n = Arc::new(Mutex::new(0));
+    let n2 = n.clone();
+    let r = ScrollRoute::new(&s.sock, None, s.slow(), Box::new(move |_| *n2.lock().unwrap() += 1));
+    let session = "o-0";
+    let (mut w, mut c) = prepare(&mut s, session, &r);
+    send(&mut w, b"for i in $(seq 400); do echo linea-$i; sleep 0.01; done\r");
+    for round in 0..3 {
+        // con helper (no degradado): órdenes durante el arrastre mientras el historial crece
+        c.press();
+        for frac in [0.5, 0.2, 0.7] {
+            let max = c.metrics().unwrap().max_offset();
+            c.drag_to((max as f64 * frac) as u32, false);
+            pump(&mut c, &r, session);
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        let max = c.metrics().unwrap().max_offset();
+        c.drag_to(max, false);
+        pump(&mut c, &r, session);
+        std::thread::sleep(Duration::from_millis(80)); // más salida antes de soltar
+        c.release(false);
+        assert_eq!(pump(&mut c, &r, session), vec![TmuxOp::Cancel], "ronda {round}");
+        assert_eq!(s.fmt(session, "#{pane_in_mode}"), "0", "ronda {round}: vista viva");
+    }
+    s.wait("fin de la salida", || s.tmux(&["capture-pane", "-p", "-t", &format!("={session}:")]).contains("linea-400"));
+    can_type(&s, &mut w, session, "trassalida");
+}
