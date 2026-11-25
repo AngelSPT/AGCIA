@@ -83,7 +83,7 @@ fn sessions(t: &Theme, p: &ProjectWork, off_min: i64) -> Div {
                 .gap(px(t.space.s3))
                 .child(th::text(div(), t.text.sm).flex_none().text_color(c(t.fg.primary)).child(fmt_time(s.start_ms, off_min)))
                 .child(th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).child(format!("{} activos", um::fmt_dur(s.active_ms))))
-                .child(muted(t, t.text.sm, format!("{} turnos", um::fmt_int(s.turns))))
+                .child(muted(t, t.text.sm, format!("{} {}", um::fmt_int(s.turns), if s.turns == 1 { "turno" } else { "turnos" })))
         }))
 }
 
