@@ -1,0 +1,6 @@
+intento 1: 13 -> 14
+intento 2: 14 -> 14
+intento 3: 14 -> 14
+intento 4: 14 -> 14
+intento 5: 14 -> 15
+exitos 2 / 5

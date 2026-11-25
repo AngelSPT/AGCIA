@@ -1,0 +1,11 @@
+intento 1: 0 -> 1
+intento 2: 1 -> 2
+intento 3: 2 -> 3
+intento 4: 3 -> 4
+intento 5: 4 -> 5
+intento 6: 5 -> 6
+intento 7: 6 -> 7
+intento 8: 7 -> 8
+intento 9: 8 -> 9
+intento 10: 9 -> 10
+exitos 10 / 10

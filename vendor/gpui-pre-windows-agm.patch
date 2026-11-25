@@ -654,3 +654,31 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
      fn gpu_specs(&self) -> Option<GpuSpecs> {
          self.state.renderer.borrow().gpu_specs().log_err()
      }
+@@ -1195,12 +1233,22 @@
+                     .ok()
+                     .log_err();
+                 let scale_factor = self.0.state.scale_factor.get();
++                let position = logical_point(
++                    cursor_position.x as f32,
++                    cursor_position.y as f32,
++                    scale_factor,
++                );
++                // AGM PATCH (QA story 61): GPUI fija la modalidad de entrada (teclado/ratón) mirando el evento ANTES de traducir
++                // `FileDrop` a `MouseMove`. Tras cualquier tecla pulsada en la app la modalidad queda en «teclado» y, como durante un
++                // arrastre OLE la ventana no recibe `WM_MOUSEMOVE`, `is_hovered` es siempre falso: ni resalte ni `on_drop`
++                // (soltados del Explorador ignorados en silencio). Un `MouseMove` real previo devuelve la modalidad a «ratón».
++                self.handle_drag_drop(PlatformInput::MouseMove(MouseMoveEvent {
++                    position,
++                    pressed_button: None,
++                    modifiers: Modifiers::default(),
++                }));
+                 let input = PlatformInput::FileDrop(FileDropEvent::Entered {
+-                    position: logical_point(
+-                        cursor_position.x as f32,
+-                        cursor_position.y as f32,
+-                        scale_factor,
+-                    ),
++                    position,
+                     paths: ExternalPaths(paths),
+                 });
+                 self.handle_drag_drop(input);
