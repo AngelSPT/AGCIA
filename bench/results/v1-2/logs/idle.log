@@ -1,0 +1,44 @@
+=== idle ronda 1 base 22:55:16
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/s66i (No such file or directory)
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-idle-s66-base-r1-claude6-run1.json  p50=0 p95=0.14865 % core
+run 1 : [1795575637540] stats renders=19 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795575647544] stats renders=19 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795575657548] stats renders=19 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 1 new 23:01:02
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/s66i (No such file or directory)
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-idle-s66-new-r1-claude6-run1.json  p50=0 p95=0.14865 % core
+run 1 : [1795575983359] stats renders=22 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795575993362] stats renders=22 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795576003366] stats renders=27 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 base 23:06:48
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-idle-s66-base-r2-claude6-run1.json  p50=0 p95=0.149 % core
+run 1 : [1795576328948] stats renders=18 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795576338951] stats renders=18 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795576348955] stats renders=18 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 new 23:12:33
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-idle-s66-new-r2-claude6-run1.json  p50=0 p95=0.15 % core
+run 1 : [1795576674040] stats renders=17 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795576684044] stats renders=17 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795576694047] stats renders=17 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 base 23:18:19
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-idle-s66-base-r3-claude6-run1.json  p50=0 p95=0.149 % core
+run 1 : [1795577019681] stats renders=20 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795577029685] stats renders=20 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795577039688] stats renders=20 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 new 23:24:04
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-idle-s66-new-r3-claude6-run1.json  p50=0 p95=0.43725 % core
+run 1 : [1795577365493] stats renders=43 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795577375496] stats renders=43 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795577385499] stats renders=43 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6

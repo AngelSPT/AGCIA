@@ -169,4 +169,10 @@ Mejoras de uso (PRD §2c, architecture §10, S85–S140). Máximo 2 cadenas a la
 | 65 | [uso-ia-tab-trabajo](65-uso-ia-tab-trabajo.md) | FR-46 (tab Trabajo) | 64 | — (última de la cadena X antes del cierre) | pendiente |
 | 68 | [recarga-externa-editor](68-recarga-externa-editor.md) | FR-50 | 55, 58, 62 | cadena Y (no toca term_view/winclip); no con otra story de code_view | pendiente |
 | 67 | [menu-ayuda-manual-usuario](67-menu-ayuda-manual-usuario.md) | FR-49 | 51–65, 68 (contenido definitivo tras 65 y 68) | — (toca tabs.rs) | pendiente |
-| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…50) | 51–65, 67, 68 | — | pendiente |
+| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…50) | 51–65, 67, 68 | — | dev hecho (QA pendiente) |
+
+## Deuda residual de v1.2 (story 66)
+Detalle, causas y fuentes (`docs/qa/51…68.md`) en `docs/v1-2-resultados.md` §4; checklist manual del usuario en §6. Sin trocear:
+- **B1** NFR-1 «ventana visible» +35 ms (+20 %) frente a v1.1 sin cambio en primer fotograma ni «ready»: bisecar (stories 51/53/54/GPUI). **B2** CPU en reposo con repo de 20 k (n ≥ 3). **B3** repetir NFR-6/7 con el helper de v1.2 instalado.
+- Multiselección en el árbol (FR-47 AC1) · UNC de otra distro WSL (61 D3) · confirmación de pegado multilínea (60 O1) · Ctrl+V con alt-screen (`#{alternate_on}`, 60 O2) · tablas del manual sin alinear (67 D5/D6) · banda de recarga recortada con visor < 250 px (68 D3) · `ConPty::write` bloqueante (52 O4) · banda de modo copia sobre la última fila (52 O3) · rutas relativas al proyecto y no al cwd (61 O2) · ajuste de línea sin paleta ni `Alt+Mayús+Z` documentado (58) · «Trabajo»: rango, carga secuencial, helper antiguo (64/65) · glifo YAML (53 O1) · ventana estrecha: árbol 50 % vs mínimos (56/57/60) · docs: FR-43(c) `min(50 %, ventana − mínimos)` y PRD sobre ignorados (62 O1).
+- Estado: la 66 está **hecha** a falta de QA; las mediciones no detectaron regresión de RAM/CPU/latencia/restauración (NFR-1 con la salvedad B1).

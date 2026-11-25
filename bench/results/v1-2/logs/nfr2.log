@@ -1,0 +1,240 @@
+=== ronda 2 base 22:40:53
+inicial: visibles=10 ms=1220
+reapertura 1: visibles=10 nfr7_ms=1288 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=1250 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=1142 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=1180 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=1183 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=1191 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-restore-s66-base-r2.json  p50=1183 p95=1280.4 ms
+RESUMEN: OK
+host: carga CPU 21.0 %, sin entrada 365 s, LogonUI=False
+host: carga CPU 1.0 %, sin entrada 393 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=214 ms ready=226 ms
+templado 1: window=157 ms ready=221 ms
+templado 2: window=163 ms ready=211 ms
+templado 3: window=209 ms ready=224 ms
+templado 4: window=171 ms ready=238 ms
+templado 5: window=170 ms ready=245 ms
+templado 6: window=200 ms ready=209 ms
+templado 7: window=157 ms ready=220 ms
+templado 8: window=225 ms ready=237 ms
+templado 9: window=223 ms ready=249 ms
+templado 10: window=187 ms ready=256 ms
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-startup-s66-base-r2-mvp10.json  p50=178.7554 p95=224.288755 ms
+host: carga CPU 19.0 %, sin entrada 393 s, LogonUI=False
+host: carga CPU 6.0 %, sin entrada 440 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 1: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 2: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 3: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 4: procs=56 WS=880 MB  PrivateWS=196 MB
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-ram-10-s66-base-r2-mvp10.json  p50=195.6796875 p95=195.9078125 MB
+host: carga CPU 7.0 %, sin entrada 440 s, LogonUI=False
+host: carga CPU 19.0 %, sin entrada 48 s, LogonUI=False
+host: carga CPU 11.0 %, sin entrada 48 s, LogonUI=False
+limpio
+host: carga CPU 17.0 %, sin entrada 49 s, LogonUI=False
+=== ronda 2 new 22:43:21
+inicial: visibles=10 ms=1250
+reapertura 1: visibles=10 nfr7_ms=1319 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=1249 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=1257 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=1362 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=1213 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=1191 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-restore-s66-new-r2.json  p50=1257 p95=1353.4 ms
+RESUMEN: OK
+host: carga CPU 15.0 %, sin entrada 49 s, LogonUI=False
+host: carga CPU 9.0 %, sin entrada 76 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=185 ms ready=206 ms
+templado 1: window=161 ms ready=237 ms
+templado 2: window=243 ms ready=257 ms
+templado 3: window=233 ms ready=255 ms
+templado 4: window=273 ms ready=286 ms
+templado 5: window=229 ms ready=247 ms
+templado 6: window=225 ms ready=238 ms
+templado 7: window=214 ms ready=234 ms
+templado 8: window=151 ms ready=233 ms
+templado 9: window=222 ms ready=233 ms
+templado 10: window=231 ms ready=253 ms
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-startup-s66-new-r2-mvp10.json  p50=226.9202 p95=259.94451 ms
+host: carga CPU 9.0 %, sin entrada 77 s, LogonUI=False
+host: carga CPU 14.0 %, sin entrada 117 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=882 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-ram-10-s66-new-r2-mvp10.json  p50=196.9765625 p95=197.2078125 MB
+host: carga CPU 18.0 %, sin entrada 117 s, LogonUI=False
+host: carga CPU 11.0 %, sin entrada 190 s, LogonUI=False
+host: carga CPU 10.0 %, sin entrada 190 s, LogonUI=False
+limpio
+host: carga CPU 3.0 %, sin entrada 191 s, LogonUI=False
+=== ronda 3 base 22:45:43
+inicial: visibles=10 ms=1181
+reapertura 1: visibles=10 nfr7_ms=1329 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=1183 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=1269 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=1230 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=1136 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=1184 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-restore-s66-base-r3.json  p50=1230 p95=1317 ms
+RESUMEN: OK
+host: carga CPU 12.0 %, sin entrada 191 s, LogonUI=False
+host: carga CPU 11.0 %, sin entrada 218 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=154 ms ready=230 ms
+templado 1: window=212 ms ready=236 ms
+templado 2: window=208 ms ready=230 ms
+templado 3: window=184 ms ready=255 ms
+templado 4: window=166 ms ready=250 ms
+templado 5: window=158 ms ready=231 ms
+templado 6: window=163 ms ready=241 ms
+templado 7: window=225 ms ready=246 ms
+templado 8: window=155 ms ready=235 ms
+templado 9: window=160 ms ready=235 ms
+templado 10: window=225 ms ready=248 ms
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-startup-s66-base-r3-mvp10.json  p50=174.8147 p95=224.768855 ms
+host: carga CPU 10.0 %, sin entrada 218 s, LogonUI=False
+host: carga CPU 4.0 %, sin entrada 258 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 1: procs=56 WS=880 MB  PrivateWS=195 MB
+snap 2: procs=56 WS=880 MB  PrivateWS=195 MB
+snap 3: procs=56 WS=879 MB  PrivateWS=195 MB
+snap 4: procs=56 WS=879 MB  PrivateWS=195 MB
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-ram-10-s66-base-r3-mvp10.json  p50=195.43359375 p95=195.66953125 MB
+host: carga CPU 5.0 %, sin entrada 259 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 0 s, LogonUI=False
+host: carga CPU 2.0 %, sin entrada 0 s, LogonUI=False
+limpio
+host: carga CPU 2.0 %, sin entrada 0 s, LogonUI=False
+=== ronda 3 new 22:48:04
+inicial: visibles=10 ms=1284
+reapertura 1: visibles=10 nfr7_ms=1252 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=1355 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=1339 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=1374 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=1275 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=1310 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-restore-s66-new-r3.json  p50=1339 p95=1370.2 ms
+RESUMEN: OK
+host: carga CPU 22.0 %, sin entrada 0 s, LogonUI=False
+host: carga CPU 18.0 %, sin entrada 3 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=150 ms ready=208 ms
+templado 1: window=214 ms ready=238 ms
+templado 2: window=204 ms ready=227 ms
+templado 3: window=218 ms ready=241 ms
+templado 4: window=166 ms ready=242 ms
+templado 5: window=226 ms ready=238 ms
+templado 6: window=224 ms ready=245 ms
+templado 7: window=175 ms ready=253 ms
+templado 8: window=176 ms ready=264 ms
+templado 9: window=226 ms ready=251 ms
+templado 10: window=153 ms ready=219 ms
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-startup-s66-new-r3-mvp10.json  p50=208.9475 p95=226.112755 ms
+host: carga CPU 6.0 %, sin entrada 3 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 9 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=883 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=882 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-ram-10-s66-new-r3-mvp10.json  p50=197.03515625 p95=197.26953125 MB
+host: carga CPU 16.0 %, sin entrada 10 s, LogonUI=False
+host: carga CPU 4.0 %, sin entrada 82 s, LogonUI=False
+host: carga CPU 27.0 %, sin entrada 82 s, LogonUI=False
+limpio
+host: carga CPU 15.0 %, sin entrada 82 s, LogonUI=False
+=== ronda 4 base 22:50:26
+inicial: visibles=10 ms=1183
+reapertura 1: visibles=10 nfr7_ms=1208 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=1203 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=1244 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=1165 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=1231 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=1213 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-restore-s66-base-r4.json  p50=1208 p95=1241.4 ms
+RESUMEN: OK
+host: carga CPU 11.0 %, sin entrada 83 s, LogonUI=False
+host: carga CPU 9.0 %, sin entrada 110 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=154 ms ready=220 ms
+templado 1: window=154 ms ready=224 ms
+templado 2: window=208 ms ready=226 ms
+templado 3: window=156 ms ready=263 ms
+templado 4: window=144 ms ready=206 ms
+templado 5: window=174 ms ready=249 ms
+templado 6: window=164 ms ready=242 ms
+templado 7: window=148 ms ready=239 ms
+templado 8: window=210 ms ready=224 ms
+templado 9: window=238 ms ready=253 ms
+templado 10: window=227 ms ready=249 ms
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-startup-s66-base-r4-mvp10.json  p50=169.1708 p95=232.93649 ms
+host: carga CPU 3.0 %, sin entrada 110 s, LogonUI=False
+host: carga CPU 5.0 %, sin entrada 150 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=881 MB  PrivateWS=196 MB
+snap 1: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 2: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 3: procs=56 WS=880 MB  PrivateWS=196 MB
+snap 4: procs=56 WS=880 MB  PrivateWS=196 MB
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-ram-10-s66-base-r4-mvp10.json  p50=195.94921875 p95=196.18046875 MB
+host: carga CPU 2.0 %, sin entrada 150 s, LogonUI=False
+host: carga CPU 10.0 %, sin entrada 224 s, LogonUI=False
+host: carga CPU 8.0 %, sin entrada 224 s, LogonUI=False
+limpio
+host: carga CPU 9.0 %, sin entrada 224 s, LogonUI=False
+=== ronda 4 new 22:52:48
+inicial: visibles=10 ms=1166
+reapertura 1: visibles=10 nfr7_ms=1224 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=1271 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=1178 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=1213 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=1160 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=1152 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-restore-s66-new-r4.json  p50=1213 p95=1261.6 ms
+RESUMEN: OK
+host: carga CPU 6.0 %, sin entrada 225 s, LogonUI=False
+host: carga CPU 11.0 %, sin entrada 252 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=178 ms ready=196 ms
+templado 1: window=185 ms ready=208 ms
+templado 2: window=195 ms ready=213 ms
+templado 3: window=224 ms ready=247 ms
+templado 4: window=177 ms ready=237 ms
+templado 5: window=231 ms ready=256 ms
+templado 6: window=247 ms ready=267 ms
+templado 7: window=224 ms ready=245 ms
+templado 8: window=156 ms ready=224 ms
+templado 9: window=171 ms ready=253 ms
+templado 10: window=157 ms ready=224 ms
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-startup-s66-new-r4-mvp10.json  p50=190.1057 p95=239.762975 ms
+host: carga CPU 9.0 %, sin entrada 252 s, LogonUI=False
+host: carga CPU 8.0 %, sin entrada 292 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=882 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=882 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-s66\bench\results\agm-none-ram-10-s66-new-r4-mvp10.json  p50=196.765625 p95=196.990625 MB
+host: carga CPU 4.0 %, sin entrada 292 s, LogonUI=False
+host: carga CPU 9.0 %, sin entrada 364 s, LogonUI=False
+host: carga CPU 6.0 %, sin entrada 364 s, LogonUI=False
+limpio
+host: carga CPU 4.0 %, sin entrada 365 s, LogonUI=False
