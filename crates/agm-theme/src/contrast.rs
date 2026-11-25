@@ -126,6 +126,17 @@ pub const PAIRS: &[Pair] = &[
     p(GitRenamed, BgSurface, T), p(GitRenamed, BgRaised, T), p(GitRenamed, Selection, T),
     p(GitConflict, BgSurface, T), p(GitConflict, BgRaised, T), p(GitConflict, Selection, T),
     p(GitIgnored, BgSurface, T), p(GitIgnored, BgRaised, T), p(GitIgnored, Selection, T),
+    // Panel de uso (FR-46): barras, series y celdas del mapa de calor (componente, 3:1) sobre la base de la vista, la superficie de las
+    // tarjetas y la fila hover.
+    p(UsageInput, BgBase, C), p(UsageInput, BgSurface, C), p(UsageInput, BgRaised, C),
+    p(UsageOutput, BgBase, C), p(UsageOutput, BgSurface, C), p(UsageOutput, BgRaised, C),
+    p(UsageAnthropic, BgBase, C), p(UsageAnthropic, BgSurface, C), p(UsageAnthropic, BgRaised, C),
+    p(UsageGoogle, BgBase, C), p(UsageGoogle, BgSurface, C), p(UsageGoogle, BgRaised, C),
+    p(UsageOpenai, BgBase, C), p(UsageOpenai, BgSurface, C), p(UsageOpenai, BgRaised, C),
+    p(UsageOther, BgBase, C), p(UsageOther, BgSurface, C), p(UsageOther, BgRaised, C),
+    p(UsageHeat2, BgBase, C), p(UsageHeat2, BgSurface, C), p(UsageHeat2, BgRaised, C),
+    p(UsageHeat3, BgBase, C), p(UsageHeat3, BgSurface, C), p(UsageHeat3, BgRaised, C),
+    p(UsageHeat4, BgBase, C), p(UsageHeat4, BgSurface, C), p(UsageHeat4, BgRaised, C),
     // Terminal.
     p(TerminalFg, TerminalBg, T), p(TerminalCursor, TerminalBg, C),
     p(Ansi(1), TerminalBg, C), p(Ansi(2), TerminalBg, C), p(Ansi(3), TerminalBg, C), p(Ansi(4), TerminalBg, C),

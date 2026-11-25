@@ -300,6 +300,44 @@ pub struct GitColors {
     pub ignored: u32,
 }
 
+/// Panel «Uso de IA» (FR-46, S92): colores de series y medidas de los gráficos. Las barras y celdas son componentes gráficos
+/// (≥ 3:1 sobre surface y base); los niveles bajos del mapa de calor son decorativos (el valor exacto va en el tooltip).
+#[derive(Debug, Clone, Copy)]
+pub struct UsageColors {
+    /// Barras de entrada (arriba del eje) y de los mini-gráficos.
+    pub input: u32,
+    /// Barras de salida (abajo del eje).
+    pub output: u32,
+    pub anthropic: u32,
+    pub google: u32,
+    pub openai: u32,
+    pub other: u32,
+    /// Mapa de calor: 0 = sin actividad … 4 = máxima.
+    pub heat: [u32; 5],
+    /// Alto del gráfico «Tokens por día» (px lógicos).
+    pub chart_h: f32,
+    /// Alto de las mini-barras de las tarjetas.
+    pub spark_h: f32,
+    /// Alto de una fila del mapa de calor.
+    pub heat_row_h: f32,
+    /// Ancho de la columna de etiquetas de días del mapa de calor.
+    pub heat_label_w: f32,
+    /// Grosor de las barras de proporción (proveedor/modelo/agente).
+    pub bar_h: f32,
+    /// Ancho de la columna de barra de las tablas.
+    pub bar_w: f32,
+    /// Ancho de las columnas numéricas de las tablas.
+    pub num_w: f32,
+    /// Ancho mínimo de una tarjeta KPI.
+    pub card_min: f32,
+    /// Ancho mínimo de una sección de gráfico.
+    pub section_min: f32,
+    /// Diámetro del punto de proveedor.
+    pub dot: f32,
+    /// Ancho máximo del contenido de la vista.
+    pub max_w: f32,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     pub bg: Bg,
@@ -312,6 +350,8 @@ pub struct Theme {
     pub icon: IconColors,
     /// Decoración git (FR-48).
     pub git: GitColors,
+    /// Panel «Uso de IA» (FR-46).
+    pub usage: UsageColors,
     /// Fila seleccionada (acento al 14 % sobre base).
     pub selection: u32,
     pub status: Status,

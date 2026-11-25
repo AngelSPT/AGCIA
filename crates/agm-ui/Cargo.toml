@@ -12,6 +12,7 @@ test-hooks = ["agm-core/test-hooks"]
 [dependencies]
 agm-core.workspace = true
 agm-theme.workspace = true
+agm-proto.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 alacritty_terminal.workspace = true

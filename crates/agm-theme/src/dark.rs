@@ -46,6 +46,27 @@ pub static DARK: Theme = Theme {
     },
     // FR-48 (S125): estado git estilo VS Code; texto >= 4,5:1 sobre surface, raised (hover) y selection.
     git: GitColors { new: 0x73C991, modified: 0xE5A04B, deleted: 0xE5786D, renamed: 0x5FC8D0, conflict: 0xF0749E, ignored: 0x949494 },
+    // FR-46 (S92): series y mapa de calor del panel de uso; barras >= 3:1 sobre surface y base (heat 0 y 1: decorativos).
+    usage: UsageColors {
+        input: 0x7A7A7A,
+        output: 0x5B9BF0,
+        anthropic: 0xD9A07A,
+        google: 0x7FA6CC,
+        openai: 0x8DB48E,
+        other: 0x909090,
+        heat: [0x1F1F1F, 0x3A3A3A, 0x6E6E6E, 0xA8A8A8, 0xE6E6E6],
+        chart_h: 132.0,
+        spark_h: 28.0,
+        heat_row_h: 14.0,
+        heat_label_w: 16.0,
+        bar_h: 6.0,
+        bar_w: 160.0,
+        num_w: 72.0,
+        card_min: 200.0,
+        section_min: 320.0,
+        dot: 8.0,
+        max_w: 1280.0,
+    },
     selection: 0x2D2520,
     status: Status {
         ok: sc(0x8DB48E, 0x252A25),

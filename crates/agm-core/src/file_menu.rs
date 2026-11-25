@@ -16,6 +16,8 @@ pub const MISSING: &str = "no existe";
 pub const NEW_TERMINAL: &str = "Nuevo terminal";
 /// Story 52 (FR-37): acción visible para devolver la entrada a un terminal bloqueado (`Ctrl+Shift+R`).
 pub const RECOVER_TERMINAL: &str = "Recuperar terminal";
+/// Story 64 (FR-46, S122): abre la vista «Uso de IA y trabajo» (`Ctrl+Alt+U`).
+pub const USAGE: &str = "Uso de IA y trabajo";
 pub const PIN_FOLDER: &str = "Fijar carpeta como favorita";
 pub const UNPIN_FOLDER: &str = "Quitar carpeta como favorita";
 
@@ -26,6 +28,8 @@ pub enum Row {
     ClaudeHere,
     /// «Recuperar terminal» (story 52): solo con un proyecto activo, como «Abrir Claude aquí».
     Recover,
+    /// «Uso de IA y trabajo» (story 64): siempre visible, haya o no proyecto.
+    Usage,
     Header(&'static str),
     /// Texto de sección vacía (no seleccionable).
     Empty(&'static str),
@@ -57,6 +61,7 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
         v.push(Row::ClaudeHere);
         v.push(Row::Recover);
     }
+    v.push(Row::Usage);
     if !lists {
         return v;
     }
@@ -200,23 +205,26 @@ mod tests {
         assert_eq!(r[0], Row::Open);
         assert_eq!(r[1], Row::ClaudeHere);
         assert_eq!(r[2], Row::Recover);
-        assert_eq!(r[3], Row::Header(FAVORITES));
-        assert_eq!(r[4], Row::Favorite("/home/u/a".into()));
-        assert_eq!(r[5], Row::Favorite("/home/u/fija".into()));
-        assert_eq!(r[6], Row::Header(RECENTS));
+        assert_eq!(r[3], Row::Usage);
+        assert_eq!(r[4], Row::Header(FAVORITES));
+        assert_eq!(r[5], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[6], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[7], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
-        assert_eq!(r[7], Row::Recent { path: "/home/u/b".into(), fav: false });
-        assert_eq!(r[8], Row::Recent { path: "/home/u/a".into(), fav: true });
-        assert_eq!(r[9], Row::ClearRecents);
-        assert_eq!(r.len(), 10);
+        assert_eq!(r[8], Row::Recent { path: "/home/u/b".into(), fav: false });
+        assert_eq!(r[9], Row::Recent { path: "/home/u/a".into(), fav: true });
+        assert_eq!(r[10], Row::ClearRecents);
+        assert_eq!(r.len(), 11);
         // sin proyecto activo no hay «Abrir Claude aquí»
         assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
         assert!(!rows(&book(), false, true).contains(&Row::Recover));
+        // «Uso de IA y trabajo» (story 64) no depende de ningún proyecto
+        assert!(rows(&book(), false, true).contains(&Row::Usage));
     }
 
     #[test]
     fn sin_almacen_solo_hay_acciones() {
-        assert_eq!(rows(&book(), true, false), vec![Row::Open, Row::ClaudeHere, Row::Recover]);
+        assert_eq!(rows(&book(), true, false), vec![Row::Open, Row::ClaudeHere, Row::Recover, Row::Usage]);
     }
 
     #[test]
@@ -230,8 +238,8 @@ mod tests {
     #[test]
     fn secciones_vacias_y_sin_borrar_recientes() {
         let r = rows(&FolderBook::default(), false, true);
-        assert_eq!(r, vec![Row::Open, Row::Header(FAVORITES), Row::Empty(NO_FAVORITES), Row::Header(RECENTS), Row::Empty(NO_RECENTS)]);
-        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 1);
+        assert_eq!(r, vec![Row::Open, Row::Usage, Row::Header(FAVORITES), Row::Empty(NO_FAVORITES), Row::Header(RECENTS), Row::Empty(NO_RECENTS)]);
+        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 2);
     }
 
     #[test]
@@ -239,13 +247,13 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(first(&r), 0);
         assert_eq!(step(&r, 0, 1), 1);
-        assert_eq!(step(&r, 2, 1), 4, "salta la cabecera «Favoritas»");
-        assert_eq!(step(&r, 5, 1), 7, "salta la cabecera «Recientes»");
-        assert_eq!(step(&r, 9, 1), 9, "no da la vuelta");
-        assert_eq!(step(&r, 4, -1), 2);
+        assert_eq!(step(&r, 3, 1), 5, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 6, 1), 8, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 10, 1), 10, "no da la vuelta");
+        assert_eq!(step(&r, 5, -1), 3);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
-        assert_eq!(step(&v, 0, 1), 0, "solo hay una fila seleccionable");
+        assert_eq!(step(&v, 1, 1), 1, "«Abrir carpeta…» y «Uso de IA»: no da la vuelta");
     }
 
     #[test]

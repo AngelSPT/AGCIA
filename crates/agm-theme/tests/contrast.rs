@@ -111,11 +111,13 @@ fn token_all_cubre_todo_el_enum() {
             ControlFgDisabled => 62, ControlBorder => 63,
             IconFile => 64, IconLock => 65, IconFolder => 66, IconFolderSpecial => 67, IconRust => 68, IconHtml => 69, IconCss => 70, IconJs => 71, IconTs => 72, IconPython => 73, IconJson => 74, IconMarkdown => 75, IconConfig => 76, IconShell => 77, IconImage => 78, IconSql => 79, IconNative => 80, IconGo => 81, IconJava => 82, IconDocker => 83,
             GitNew => 84, GitModified => 85, GitDeleted => 86, GitRenamed => 87, GitConflict => 88, GitIgnored => 89,
+            UsageInput => 90, UsageOutput => 91, UsageAnthropic => 92, UsageGoogle => 93, UsageOpenai => 94, UsageOther => 95,
+            UsageHeat0 => 96, UsageHeat1 => 97, UsageHeat2 => 98, UsageHeat3 => 99, UsageHeat4 => 100,
         }
     }
     let mut idx: Vec<usize> = Token::all().into_iter().map(indice).collect();
     idx.sort_unstable();
-    assert_eq!(idx, (0..90).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
+    assert_eq!(idx, (0..101).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
 }
 
 #[test]
