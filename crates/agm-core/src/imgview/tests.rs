@@ -661,6 +661,72 @@ fn svg_hostil_profundidad_entidades_y_filtros_acotados() {
     assert!(d.bgra.pixels().any(|p| p.0[3] > 0));
 }
 
+/// QA 73: SVG legítimos típicos no deben rechazarse por el presupuesto de filtros (R40).
+#[test]
+fn svg_legitimos_con_filtros_no_se_rechazan() {
+    let ns = r#"xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink""#;
+    let cases: Vec<(&str, String)> = vec![
+        (
+            "icono 24px con feGaussianBlur pequeño",
+            format!(
+                r##"<svg {ns} width="24" height="24" viewBox="0 0 24 24"><defs><filter id="b"><feGaussianBlur stdDeviation="0.5"/></filter></defs><circle cx="12" cy="12" r="8" fill="#36c" filter="url(#b)"/></svg>"##
+            ),
+        ),
+        (
+            "icono 512px con blur y mezcla",
+            format!(
+                r##"<svg {ns} width="512" height="512"><defs><filter id="b"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dx="2" dy="2"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#b)"><rect x="64" y="64" width="384" height="384" rx="40" fill="#c33"/><path d="M128 256h256" stroke="#fff" stroke-width="24"/></g></svg>"##
+            ),
+        ),
+        (
+            "logo 1024px con degradados y texto",
+            format!(
+                r##"<svg {ns} width="1024" height="512"><defs><linearGradient id="g"><stop offset="0" stop-color="#f90"/><stop offset="1" stop-color="#c06"/></linearGradient></defs><rect width="1024" height="512" fill="url(#g)"/><circle cx="256" cy="256" r="160" fill="#fff" opacity=".8"/><text x="480" y="290" font-size="120">Logo</text></svg>"##
+            ),
+        ),
+        (
+            "sombra feDropShadow 800x600",
+            format!(
+                r##"<svg {ns} width="800" height="600"><defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="6" dy="6" stdDeviation="8" flood-opacity=".5"/></filter></defs><rect x="100" y="100" width="600" height="400" rx="24" fill="#fff" stroke="#999" filter="url(#s)"/></svg>"##
+            ),
+        ),
+        (
+            "2000x2000 con desenfoque moderado sobre todo el lienzo",
+            format!(
+                r##"<svg {ns} width="2000" height="2000"><defs><filter id="b" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="20"/></filter></defs><rect width="2000" height="2000" fill="#369"/><circle cx="1000" cy="1000" r="700" fill="#fc0" filter="url(#b)"/></svg>"##
+            ),
+        ),
+        (
+            "2000x2000 con sombra de grupo grande (blur+offset+flood+composite+merge)",
+            format!(
+                r##"<svg {ns} width="2000" height="2000"><defs><filter id="s" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="30"/><feOffset dx="20" dy="20" result="o"/><feFlood flood-color="#000" flood-opacity=".4"/><feComposite in2="o" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#s)"><rect x="200" y="200" width="1600" height="1600" fill="#eee"/></g></svg>"##
+            ),
+        ),
+        (
+            "iconos repetidos (40 usos de blur en 1024px)",
+            {
+                let mut b = String::new();
+                for i in 0..40 {
+                    b.push_str(&format!(
+                        r##"<circle cx="{}" cy="{}" r="20" fill="#36c" filter="url(#b)"/>"##,
+                        40 + (i % 8) * 120,
+                        40 + (i / 8) * 120
+                    ));
+                }
+                format!(
+                    r##"<svg {ns} width="1024" height="1024"><defs><filter id="b"><feGaussianBlur stdDeviation="3"/></filter></defs>{b}</svg>"##
+                )
+            },
+        ),
+    ];
+    for (name, src) in cases {
+        let t = Instant::now();
+        let r = svg(&src);
+        eprintln!("QA73 {name}: {:?} en {:?}", r.as_ref().map(|d| (d.width(), d.height())), t.elapsed());
+        assert!(r.is_ok(), "{name}: {:?}", r.err());
+    }
+}
+
 #[test]
 fn mensajes_legibles() {
     assert_eq!(human_bytes(512), "512 B");
