@@ -33,13 +33,20 @@ pub fn pick(files: bool, text: bool, image: bool) -> Source {
     }
 }
 
-/// Bytes a escribir en la PTY para pegar `text`: `\r\n`/`\n` -> `\r`; con bracketed paste va entre `ESC[200~` y `ESC[201~`
-/// y se quitan los `ESC` (un `ESC[201~` embebido no puede cerrar el pegado antes de tiempo ni colar órdenes).
+/// Bytes a escribir en la PTY para pegar `text`: `\r\n`/`\n` -> `\r`; con bracketed paste va entre `ESC[200~` y `ESC[201~`.
+/// QA 60 D1: en AMBOS modos se quitan los caracteres de control (salvo Tab y el CR de los saltos de línea), DEL y los C1
+/// (U+0080..U+009F): un `ESC[201~` embebido no puede cerrar el pegado antes de tiempo ni colar órdenes, y sin bracketed paste un
+/// `^C`, `ESC`, `^D`… del portapapeles no llega como tecla a la aplicación (xterm hace lo mismo con los controles).
 pub fn text_bytes(text: &str, bracketed: bool) -> Vec<u8> {
-    let t = text.replace("\r\n", "\r").replace('\n', "\r");
+    let t: String = text
+        .replace("\r\n", "\r")
+        .replace('\n', "\r")
+        .chars()
+        .filter(|c| *c == '\t' || *c == '\r' || !(c.is_control()))
+        .collect();
     if bracketed {
         let mut v = b"\x1b[200~".to_vec();
-        v.extend_from_slice(t.replace('\x1b', "").as_bytes());
+        v.extend_from_slice(t.as_bytes());
         v.extend_from_slice(b"\x1b[201~");
         v
     } else {
@@ -97,6 +104,17 @@ mod tests {
         let v = text_bytes("x\x1b[201~rm -rf ~\n", true);
         assert_eq!(v, b"\x1b[200~x[201~rm -rf ~\r\x1b[201~");
         assert_eq!(v.windows(6).filter(|w| *w == b"\x1b[201~").count(), 1);
+    }
+
+    #[test]
+    fn controles_se_quitan_en_ambos_modos() {
+        // QA 60 D1: sin bracketed paste tampoco llegan ESC, ^C, ^D, DEL ni C1 como teclas
+        let hostil = "a\x1b[201~b\x03c\x04d\x7fe\u{9b}f\tg\r\nh\0";
+        for br in [false, true] {
+            let v = text_bytes(hostil, br);
+            let body: &[u8] = if br { &v[6..v.len() - 6] } else { &v };
+            assert_eq!(std::str::from_utf8(body).unwrap(), "a[201~bcdef\tg\rh", "bracketed={br}");
+        }
     }
 
     #[test]

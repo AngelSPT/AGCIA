@@ -67,6 +67,11 @@ pub fn remove_mine() -> usize {
 /// Borra de `dir` los archivos regulares `*.png` con más de `max_age` (por fecha de modificación; los enlaces simbólicos y las
 /// subcarpetas no se tocan). `now` se inyecta para las pruebas. Devuelve cuántos.
 pub fn remove_older_in(dir: &Path, max_age: Duration, now: SystemTime) -> usize {
+    // QA 60: si la propia carpeta es un enlace/junction (otro programa la sustituyó), no se recorre ni se borra nada.
+    match std::fs::symlink_metadata(dir) {
+        Ok(md) if md.is_dir() && !md.file_type().is_symlink() => {}
+        _ => return 0,
+    }
     let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     let mut n = 0;
     for e in rd.flatten() {

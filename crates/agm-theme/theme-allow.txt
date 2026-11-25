@@ -13,7 +13,8 @@ crates/agm-ui/src/window.rs | px(800.) | size(px(1200.), px(800.)) | tamaño ini
 crates/agm-ui/src/divider.rs | const TREE_MIN: f32 = 160. | const TREE_MIN: f32 = 160. | límite mínimo del árbol (S93): geometría de interacción, no del tema
 crates/agm-ui/src/divider.rs | const TREE_MAX_FRAC: f32 = 0.5 | const TREE_MAX_FRAC: f32 = 0.5 | fracción máxima del árbol (S93): geometría de interacción
 crates/agm-ui/src/divider.rs | const VIEWER_MIN: f32 = 240. | const VIEWER_MIN: f32 = 240. | ancho mínimo del visor (S90): geometría de interacción
-crates/agm-ui/src/divider.rs | const TERM_MIN: f32 = 320. | const TERM_MIN: f32 = 320. | ancho mínimo de terminales (S90): geometría de interacción
+crates/agm-ui/src/divider.rs | const PANE_MIN: f32 = 320. | const PANE_MIN: f32 = 320. | ancho mínimo de los paneles de terminal (S90): geometría de interacción
+crates/agm-ui/src/divider.rs | const TERM_LIST_W: f32 = 176. | const TERM_LIST_W: f32 = 176. | ancho de la lista de terminales (= widths.term_list; un test lo verifica): geometría de interacción
 crates/agm-ui/src/divider.rs | const DEFAULT_SPLIT: f32 = 0.5 | const DEFAULT_SPLIT: f32 = 0.5 | proporción por defecto del visor (S90): geometría de interacción
 crates/agm-ui/src/divider.rs | const KEY_STEP: f32 = 16. | const KEY_STEP: f32 = 16. | paso del teclado en px (S90): geometría de interacción
 crates/agm-ui/src/divider.rs | const KEY_STEP_BIG: f32 = 64. | const KEY_STEP_BIG: f32 = 64. | paso grande del teclado en px (S90): geometría de interacción
