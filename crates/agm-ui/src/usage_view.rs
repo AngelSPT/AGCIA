@@ -12,7 +12,7 @@ use crate::theme::{self as th, ActiveTheme};
 use agm_core::clock;
 use agm_core::state::UsagePrefs;
 use agm_core::tree::{HelperPool, UsageFail};
-use agm_core::usage::{self as um, Deltas, Range, Span, Summary, Tab, Totals};
+use agm_core::usage::{self as um, Deltas, Range, Span, Summary, Tab};
 use agm_proto::{UsageData, UsageProgress};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
@@ -65,8 +65,8 @@ impl Loaded {
         self.summary = um::summarize(&self.cur, agent, Span::current(self.range, today), self.off_min);
         self.deltas = match (&self.prev, Span::previous(self.range, today)) {
             (Some(p), Some(span)) => {
-                let prev: Totals = um::summarize(p, agent, span, self.off_min).totals;
-                um::deltas(&self.summary.totals, &prev)
+                let prev = um::summarize(p, agent, span, self.off_min);
+                um::deltas_for(&self.summary.totals, &prev)
             }
             _ => Deltas::default(),
         };

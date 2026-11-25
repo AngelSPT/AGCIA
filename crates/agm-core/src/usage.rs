@@ -589,6 +589,26 @@ pub struct Deltas {
     pub output: Option<i32>,
     pub tasks: Option<i32>,
     pub agent: Option<i32>,
+    /// El periodo anterior no está cubierto por los datos (Claude Code borra transcripts antiguos): sin porcentaje.
+    pub unavailable: bool,
+}
+
+/// Fracción mínima de días con actividad del periodo anterior para que su comparación tenga sentido.
+const PREV_MIN_COVERAGE: f64 = 0.2;
+
+/// ¿El periodo anterior `prev` (ya resumido sobre su ventana) tiene datos suficientes (≥ 20 % de días con actividad)?
+pub fn prev_covered(prev: &Summary) -> bool {
+    let n = prev.days.len().max(1) as f64;
+    f64::from(prev.active_days) / n >= PREV_MIN_COVERAGE
+}
+
+/// Deltas frente a un periodo anterior resumido: sin cobertura → `unavailable` y ningún porcentaje.
+pub fn deltas_for(cur: &Totals, prev: &Summary) -> Deltas {
+    if prev_covered(prev) {
+        deltas(cur, &prev.totals)
+    } else {
+        Deltas { unavailable: true, ..Deltas::default() }
+    }
 }
 
 pub fn deltas(cur: &Totals, prev: &Totals) -> Deltas {
@@ -597,6 +617,7 @@ pub fn deltas(cur: &Totals, prev: &Totals) -> Deltas {
         output: delta_pct(cur.output, prev.output),
         tasks: delta_pct(u64::from(cur.tasks), u64::from(prev.tasks)),
         agent: delta_pct(cur.agent_ms, prev.agent_ms),
+        unavailable: false,
     }
 }
 
@@ -901,6 +922,27 @@ mod tests {
         assert!(Span::previous(Range::All, today).is_none());
         // periodo anterior vacío: sin delta
         assert_eq!(deltas(&cur, &Totals::default()), Deltas::default());
+    }
+
+    #[test]
+    fn periodo_anterior_sin_cobertura_no_muestra_porcentaje() {
+        let today = local_day_of(2026, 11, 20);
+        let cur = summarize(&fixture(), None, Span::current(Range::D30, today), 0).totals;
+        let span = Span::previous(Range::D30, today).unwrap();
+        // un solo día con actividad de 30 (3 %): +999 % engañoso -> sin porcentaje
+        let one = UsageData { buckets: vec![bucket(h(span.hi, 5), "claude", "claude-opus-5-5", 1, 1, 0, 0, 1)], tasks: 1, ..Default::default() };
+        let p = summarize(&one, None, span, 0);
+        assert!(!prev_covered(&p));
+        let d = deltas_for(&cur, &p);
+        assert!(d.unavailable && d.input.is_none() && d.output.is_none() && d.tasks.is_none() && d.agent.is_none());
+        // sin ningún dato: igual
+        assert!(deltas_for(&cur, &summarize(&UsageData::default(), None, span, 0)).unavailable);
+        // 6 de 30 días con actividad (20 %): se compara
+        let six = UsageData { buckets: (0..6).map(|i| bucket(h(span.hi - i, 5), "claude", "claude-opus-5-5", 100, 10, 0, 0, 1)).collect(), tasks: 6, agent_ms: 60_000, ..Default::default() };
+        let p = summarize(&six, None, span, 0);
+        assert!(prev_covered(&p));
+        let d = deltas_for(&cur, &p);
+        assert!(!d.unavailable && d.input.is_some());
     }
 
     #[test]

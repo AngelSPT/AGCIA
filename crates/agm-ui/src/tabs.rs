@@ -2182,7 +2182,8 @@ impl WorkspaceView {
         // Story 64 (S122): Ctrl+Alt+U abre/cierra «Uso de IA y trabajo» desde cualquier foco (libre: no hay otro atajo con esa
         // combinación; en el terminal no se reenvía). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro, vuelve;
         // ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
-        if ks.key == "u" && m.control && m.alt && !m.shift && !m.platform {
+        // QA 64: si la combinación produce un carácter (AltGr+U en US-Internacional = «ú») es texto y no se intercepta.
+        if ks.key == "u" && m.control && m.alt && !m.shift && !m.platform && ks.key_char.as_deref().is_none_or(str::is_empty) {
             self.toggle_usage(window, cx);
             cx.stop_propagation();
             return;

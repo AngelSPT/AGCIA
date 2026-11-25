@@ -57,7 +57,20 @@ fn sparkline(t: &Theme, series: &[u64], color: u32) -> Div {
         }))
 }
 
-fn delta_chip(t: &Theme, d: Option<i32>) -> Option<AnyElement> {
+/// Chip de variación. Con el periodo anterior sin cobertura (`unavailable`) no hay porcentaje: «—» atenuado.
+fn delta_chip(t: &Theme, d: Option<i32>, unavailable: bool) -> Option<AnyElement> {
+    if unavailable {
+        return Some(
+            th::text(div(), t.text.xs)
+                .id("delta-sin-datos")
+                .flex_none()
+                .px(px(t.space.s2))
+                .text_color(th::color(t.fg.muted))
+                .tooltip(tip("sin datos del periodo anterior (los transcripts antiguos ya no existen)".into()))
+                .child("—")
+                .into_any_element(),
+        );
+    }
     let d = d?;
     let st = if d >= 0 { t.status.ok } else { t.status.error };
     Some(
@@ -73,7 +86,7 @@ fn delta_chip(t: &Theme, d: Option<i32>) -> Option<AnyElement> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn card(t: &Theme, id: &'static str, label: &'static str, value: String, sub: String, delta: Option<i32>, series: Vec<u64>, color: u32, hint: Option<String>) -> AnyElement {
+fn card(t: &Theme, id: &'static str, label: &'static str, value: String, sub: String, chip: Option<AnyElement>, series: Vec<u64>, color: u32, hint: Option<String>) -> AnyElement {
     let c = th::color;
     div()
         .id(id)
@@ -95,7 +108,7 @@ fn card(t: &Theme, id: &'static str, label: &'static str, value: String, sub: St
                 .items_center()
                 .justify_between()
                 .child(th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child(label))
-                .children(delta_chip(t, delta)),
+                .children(chip),
         )
         .child(th::text(div(), t.text.xl).text_color(c(t.fg.primary)).child(value))
         .child(th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).min_h(px(t.text.sm.line)).child(sub))
@@ -120,10 +133,10 @@ pub fn kpi_cards(t: &Theme, s: &Summary, d: &Deltas) -> AnyElement {
         .flex_row()
         .flex_wrap()
         .gap(px(t.space.s3))
-        .child(card(t, "kpi-in", "TOKENS DE ENTRADA", um::fmt_tokens(tot.input), input_sub, d.input, ser(|x| x.input), t.usage.input, Some("entrada + caché creada + caché leída".into())))
-        .child(card(t, "kpi-out", "TOKENS DE SALIDA", um::fmt_tokens(tot.output), out_sub, d.output, ser(|x| x.output), t.usage.output, None))
-        .child(card(t, "kpi-tasks", "TAREAS", format!("{approx}{}", um::fmt_int(u64::from(tot.tasks))), format!("{} turnos", um::fmt_int(tot.turns)), d.tasks, ser(|x| x.turns), t.usage.input, Some("tarea = sesión; turno = respuesta del asistente".into())))
-        .child(card(t, "kpi-time", "TIEMPO DE AGENTE", format!("{approx}{}", um::fmt_dur(tot.agent_ms)), time_sub, d.agent, ser(|x| x.agent_ms), t.usage.input, Some("Estimado: suma del tiempo activo de cada sesión y subagente (huecos de hasta 5 min); con agentes en paralelo supera al reloj".into())))
+        .child(card(t, "kpi-in", "TOKENS DE ENTRADA", um::fmt_tokens(tot.input), input_sub, delta_chip(t, d.input, d.unavailable), ser(|x| x.input), t.usage.input, Some("entrada + caché creada + caché leída".into())))
+        .child(card(t, "kpi-out", "TOKENS DE SALIDA", um::fmt_tokens(tot.output), out_sub, delta_chip(t, d.output, d.unavailable), ser(|x| x.output), t.usage.output, None))
+        .child(card(t, "kpi-tasks", "TAREAS", format!("{approx}{}", um::fmt_int(u64::from(tot.tasks))), format!("{} turnos", um::fmt_int(tot.turns)), delta_chip(t, d.tasks, d.unavailable), ser(|x| x.turns), t.usage.input, Some("tarea = sesión; turno = respuesta del asistente".into())))
+        .child(card(t, "kpi-time", "TIEMPO DE AGENTE", format!("{approx}{}", um::fmt_dur(tot.agent_ms)), time_sub, delta_chip(t, d.agent, d.unavailable), ser(|x| x.agent_ms), t.usage.input, Some("Estimado: suma del tiempo activo de cada sesión y subagente (huecos de hasta 5 min); con agentes en paralelo supera al reloj".into())))
         .into_any_element()
 }
 
