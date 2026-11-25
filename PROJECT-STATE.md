@@ -80,6 +80,13 @@
 | 68 | recarga-externa-editor (docs/stories/68-recarga-externa-editor.md) | completada | b826a79 + 50737f6 + a025cbf/3e967b7 (QA); QA focalizada APROBADA (docs/qa/68.md, Windows real WSL + claude real Edit/Write). agm-core::filewatch (FileWatchHub, DiskStamp, ExtState, Debounce), code_view/extwatch.rs; recarga silenciosa limpio, banda «El archivo cambió en disco» con cambios, «Borrado en disco · Guardar lo recrea», eco del guardado descartado, ráfagas 1–2 relecturas, 0 wakeups. QA corrigió D1 (IME preedit cuenta como cambios) y D2 (lectura obsoleta tras guardado: disk_gen). D3 banda recortada <250 px, D4 log repetido |
 | 67 | menu-ayuda-manual-usuario (docs/stories/67-menu-ayuda-manual-usuario.md) | completada | f24aed8 + c52c2b8 + 193d9ae…5f0c2dc (QA); QA focalizada APROBADA con correcciones al manual (docs/qa/67.md). Menú «Ayuda» (clic, F1, Alt+H fuera del terminal), vista Manual de solo lectura con ajuste, docs/manual-usuario.md embebido (14 apartados), registro agm-core::shortcuts (86 atajos) con test de sincronía en ambos sentidos; paleta con atajos y «Ajuste de línea». QA alineó textos de la 68, install-helper, teclas de diálogos. D5: tablas md sin alinear (mejora futura) |
 | 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | completada | 85a27ba + 393e23a (QA); QA focalizada APROBADA (docs/qa/66.md). docs/v1-2-resultados.md: NFR v1.1 vs v1.2 sin regresiones de RAM (+1,1 MB)/CPU/latencia/restauración; NFR-1 ventana visible +20 % (175→210 ms, <300) sin causa (B1); B0 NFR-4 196,9 MB como v1.1; B2 CPU repo 20 k una muestra; B3 repetir con helper v1.2. QA corrigió D1 (marcas sleep en wsl_hostile) y D2 (NFR-4 en deuda) |
+| 69 | barra-nucleo-y-arbol (docs/stories/69-barra-nucleo-y-arbol.md) | pendiente | v1.3; FR-51, FR-52 |
+| 70 | barra-editor-manual-uso (docs/stories/70-barra-editor-manual-uso.md) | pendiente | v1.3; FR-53 |
+| 71 | tmux-scroll-helper-y-core (docs/stories/71-tmux-scroll-helper-y-core.md) | pendiente | v1.3; FR-54 (base) |
+| 72 | barra-terminal (docs/stories/72-barra-terminal.md) | pendiente | v1.3; FR-54 |
+| 73 | imagen-nucleo-decodificacion (docs/stories/73-imagen-nucleo-decodificacion.md) | pendiente | v1.3; FR-55, FR-56 (base) |
+| 74 | visor-imagenes-ui (docs/stories/74-visor-imagenes-ui.md) | pendiente | v1.3; FR-55, FR-56 |
+| 75 | cierre-v1-3-nfr (docs/stories/75-cierre-v1-3-nfr.md) | pendiente | v1.3; FR-57 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 

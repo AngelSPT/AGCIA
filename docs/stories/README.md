@@ -176,3 +176,16 @@ Detalle, causas y fuentes (`docs/qa/51…68.md`) en `docs/v1-2-resultados.md` §
 - **B1** NFR-1 «ventana visible» +35 ms (+20 %) frente a v1.1 sin cambio en primer fotograma ni «ready»: bisecar (stories 51/53/54/GPUI). **B2** CPU en reposo con repo de 20 k (n ≥ 3). **B3** repetir NFR-6/7 con el helper de v1.2 instalado.
 - Multiselección en el árbol (FR-47 AC1) · UNC de otra distro WSL (61 D3) · confirmación de pegado multilínea (60 O1) · Ctrl+V con alt-screen (`#{alternate_on}`, 60 O2) · tablas del manual sin alinear (67 D5/D6) · banda de recarga recortada con visor < 250 px (68 D3) · `ConPty::write` bloqueante (52 O4) · banda de modo copia sobre la última fila (52 O3) · rutas relativas al proyecto y no al cwd (61 O2) · ajuste de línea sin paleta ni `Alt+Mayús+Z` documentado (58) · «Trabajo»: rango, carga secuencial, helper antiguo (64/65) · glifo YAML (53 O1) · ventana estrecha: árbol 50 % vs mínimos (56/57/60) · docs: FR-43(c) `min(50 %, ventana − mínimos)` y PRD sobre ignorados (62 O1).
 - Estado: la 66 está **hecha** a falta de QA; las mediciones no detectaron regresión de RAM/CPU/latencia/restauración (NFR-1 con la salvedad B1).
+
+## v1.3 — barras de desplazamiento e imágenes (FR-51…57; `docs/prd.md` §2d, `docs/architecture.md` §11)
+Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 69 ∥ 71; ola 2 = 70 ∥ 73; ola 3 = 72 ∥ 74; ola 4 = 75. La 70 va antes que la 74 porque ambas tocan `code_view.rs`; la 72 y la 74 no solapan (`term_view.rs`/`main.rs` frente a `code_view/`). Rendimiento solo en la 75 (S84).
+
+| Story | Título | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 69 | [barra-nucleo-y-arbol](69-barra-nucleo-y-arbol.md) | FR-51, FR-52 | — | 71 | pendiente |
+| 70 | [barra-editor-manual-uso](70-barra-editor-manual-uso.md) | FR-53 | 69 | 73 | pendiente |
+| 71 | [tmux-scroll-helper-y-core](71-tmux-scroll-helper-y-core.md) | FR-54 (base) | — | 69 | pendiente |
+| 72 | [barra-terminal](72-barra-terminal.md) | FR-54 | 69, 71 | 74 | pendiente |
+| 73 | [imagen-nucleo-decodificacion](73-imagen-nucleo-decodificacion.md) | FR-55/56 (base) | — | 70 | pendiente |
+| 74 | [visor-imagenes-ui](74-visor-imagenes-ui.md) | FR-55, FR-56 | 69, 70, 73 | 72 | pendiente |
+| 75 | [cierre-v1-3-nfr](75-cierre-v1-3-nfr.md) | FR-57 (y FR-51…56) | 69–74 | — | pendiente |
