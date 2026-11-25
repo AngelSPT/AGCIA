@@ -561,10 +561,17 @@ impl WorkspaceView {
         self.sync_panel_visible();
         let on = window.is_window_active();
         if let Some(v) = self.usage.clone() {
-            v.update(cx, |v, cx| v.open(on, cx));
+            let projects = self.work_projects();
+            v.update(cx, |v, cx| v.open(on, projects, cx));
         }
         self.focus_pending = true;
         cx.notify();
+    }
+
+    /// Proyectos abiertos en AGCIA para el tab «Trabajo» (story 65): su raíz (WSL o Windows) y su nombre visible.
+    fn work_projects(&self) -> Vec<agm_core::work::WorkProject> {
+        let Some(tc) = &self.cfg.tree else { return vec![] };
+        self.ws.tabs.iter().filter_map(|t| (tc.root_for)(t).map(|root| agm_core::work::WorkProject { name: t.project.clone(), root })).collect()
     }
 
     /// Cierra la vista de uso: cancela su petición y suelta su temporizador (cerrada = 0 wakeups, S108) y vuelve al área anterior.

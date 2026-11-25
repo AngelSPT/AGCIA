@@ -197,6 +197,89 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
     Ok(info)
 }
 
+/// Comando `git` de solo lectura sobre `root` (exec directo, sin shell; el entorno es el de `status`).
+fn read_cmd(root: &Path, git: &str, args: &[&str]) -> Command {
+    let mut cmd = proc::command(git);
+    cmd.args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"])
+        .args(args)
+        .current_dir(root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+    cmd
+}
+
+fn run_ok(cmd: Command, timeout: Duration) -> Result<Captured, GitFail> {
+    exec(cmd, timeout, OUTPUT_CAP).map_err(|e| match e {
+        ExecError::NotFound => GitFail::NoGit,
+        ExecError::Timeout => GitFail::Timeout,
+        ExecError::Io(m) => GitFail::Failed(m),
+    })
+}
+
+/// Story 65 (FR-46, S123): rama y commits de HEAD posteriores a `since_secs` (segundos UNIX; la UI pasa la medianoche de su
+/// zona horaria, así que «del día» no depende de la zona del proceso). Solo recuento y asuntos. Nunca falla: el motivo va en
+/// `WorkRepo::state` (`norepo`, `nogit`, `timeout`, `noroot`, `failed`). `root` es una ruta absoluta que no se interpola en
+/// ningún comando (solo `current_dir`), así que un nombre con espacios, comillas o `-` inicial es inocuo.
+pub fn work_repo(root: &Path, since_secs: u64) -> agm_proto::WorkRepo {
+    work_repo_with(root, "git", GIT_TIMEOUT, since_secs)
+}
+
+pub fn work_repo_with(root: &Path, git: &str, timeout: Duration, since_secs: u64) -> agm_proto::WorkRepo {
+    let mut w = agm_proto::WorkRepo { root: root.to_string_lossy().into_owned(), ..Default::default() };
+    match day_log(root, git, timeout, since_secs, &mut w) {
+        Ok(()) => w.state = "ok".into(),
+        Err(f) => w.state = f.code().into(),
+    }
+    w
+}
+
+fn day_log(root: &Path, git: &str, timeout: Duration, since_secs: u64, w: &mut agm_proto::WorkRepo) -> Result<(), GitFail> {
+    if !root.is_absolute() || !root.is_dir() {
+        return Err(GitFail::BadRoot("la raíz no es una carpeta absoluta existente".into()));
+    }
+    let fail = |o: &Captured| {
+        let msg = String::from_utf8_lossy(&o.stderr);
+        if msg.contains("not a git repository") {
+            GitFail::NoRepo
+        } else {
+            GitFail::Failed(msg.lines().next().unwrap_or("git falló").chars().take(300).collect())
+        }
+    };
+    // Rama: `symbolic-ref` funciona también en un repo sin commits; HEAD desacoplado => hash corto.
+    let o = run_ok(read_cmd(root, git, &["symbolic-ref", "--short", "-q", "HEAD"]), timeout)?;
+    if o.status.success() {
+        w.branch = String::from_utf8_lossy(&o.stdout).trim_end_matches(['\r', '\n']).to_string();
+    } else if o.stderr.is_empty() && o.status.code() == Some(1) {
+        let o = run_ok(read_cmd(root, git, &["rev-parse", "--short", "HEAD"]), timeout)?;
+        if o.status.success() {
+            w.branch = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            w.detached = true;
+        }
+    } else {
+        return Err(fail(&o));
+    }
+    let since = format!("--since={since_secs}");
+    let o = run_ok(read_cmd(root, git, &["log", "-z", "--format=%s", "-n", "1000", &since, "HEAD"]), timeout)?;
+    if !o.status.success() {
+        let msg = String::from_utf8_lossy(&o.stderr);
+        if msg.contains("does not have any commits") || msg.contains("unknown revision") {
+            return Ok(()); // repo recién creado
+        }
+        return Err(fail(&o));
+    }
+    for sub in o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+        w.commits += 1;
+        if w.subjects.len() < agm_proto::WORK_MAX_SUBJECTS {
+            w.subjects.push(String::from_utf8_lossy(sub).trim().chars().take(agm_proto::WORK_SUBJECT_CHARS).collect());
+        }
+    }
+    Ok(())
+}
+
 /// `git rev-parse --show-prefix`: ruta de `root` dentro del repo (`"proj/"`), vacía en la raíz o si falla.
 fn show_prefix(root: &Path, git: &str, timeout: Duration) -> String {
     let mut cmd = proc::command(git);
@@ -417,5 +500,61 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         ig.sort();
         assert_eq!(ig, ["build/", "x.log"], "{i:?}");
         assert_eq!((i.total, i.untracked), (1, 1), "los ignorados no cuentan como cambios");
+    }
+
+    fn g_in(dir: &Path, args: &[&str], date: Option<&str>) {
+        let mut c = Command::new("git");
+        c.args(args).current_dir(dir).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d");
+        if let Some(d) = date {
+            c.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);
+        }
+        let o = c.output().unwrap();
+        assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    /// Story 65: commits del día = posteriores a la medianoche que pasa la UI (zona local de la UI, no la del proceso).
+    #[test]
+    fn commits_del_dia_respetan_el_limite_dado_y_solo_dan_recuento_y_asuntos() {
+        let d = tempfile::tempdir().unwrap();
+        g_in(d.path(), &["init", "-q", "-b", "main"], None);
+        // medianoche local ficticia UTC-5 del 2026-03-10 = 2026-03-10T05:00:00Z = 1773118800
+        let midnight: u64 = 1_773_118_800;
+        std::fs::write(d.path().join("a"), "1").unwrap();
+        g_in(d.path(), &["add", "."], None);
+        g_in(d.path(), &["commit", "-q", "-m", "ayer 23:59 local"], Some("2026-03-10T04:59:00+00:00"));
+        g_in(d.path(), &["commit", "-q", "--allow-empty", "-m", "hoy 00:01 local"], Some("2026-03-10T05:01:00+00:00"));
+        g_in(d.path(), &["commit", "-q", "--allow-empty", "-m", "fix: \"comillas\" y `tildes` $(no)"], Some("2026-03-10T15:00:00+00:00"));
+        let w = work_repo(d.path(), midnight);
+        assert_eq!((w.state.as_str(), w.branch.as_str(), w.detached, w.commits), ("ok", "main", false, 2), "{w:?}");
+        assert_eq!(w.subjects, ["fix: \"comillas\" y `tildes` $(no)", "hoy 00:01 local"]);
+        // un limite una hora mas tarde deja solo el ultimo; uno anterior los incluye a los tres
+        assert_eq!(work_repo(d.path(), midnight + 3600 * 2).commits, 1);
+        assert_eq!(work_repo(d.path(), midnight - 3600).commits, 3);
+        // HEAD desacoplado: el hash corto va como rama
+        g_in(d.path(), &["checkout", "-q", "--detach"], None);
+        let w = work_repo(d.path(), midnight);
+        assert!(w.detached && w.branch.len() >= 7 && w.state == "ok", "{w:?}");
+    }
+
+    #[test]
+    fn commits_del_dia_degradan_sin_repo_sin_commits_y_con_rutas_hostiles() {
+        let d = tempfile::tempdir().unwrap();
+        // carpeta sin .git (tempdir bajo /tmp: no hay repo padre)
+        let plain = d.path().join("sin git");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(work_repo(&plain, 0).state, "norepo");
+        assert_eq!(work_repo(&d.path().join("no existe"), 0).state, "noroot");
+        assert_eq!(work_repo(Path::new("relativa"), 0).state, "noroot");
+        assert_eq!(work_repo_with(&plain, "git-que-no-existe-agm", GIT_TIMEOUT, 0).state, "nogit");
+        // repo sin commits: rama conocida, 0 commits, sin error
+        let hostile = d.path().join("-x 'y\"z;$(id)\n");
+        std::fs::create_dir_all(&hostile).unwrap();
+        g_in(&hostile, &["init", "-q", "-b", "main"], None);
+        let w = work_repo(&hostile, 0);
+        assert_eq!((w.state.as_str(), w.branch.as_str(), w.commits), ("ok", "main", 0), "{w:?}");
+        g_in(&hostile, &["commit", "-q", "--allow-empty", "-m", "uno"], None);
+        let w = work_repo(&hostile, 0);
+        assert_eq!((w.state.as_str(), w.commits), ("ok", 1), "{w:?}");
+        assert!(!d.path().join("pwned").exists());
     }
 }

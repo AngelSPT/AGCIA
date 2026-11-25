@@ -302,13 +302,13 @@ pub fn day_start_ms(day: i64, off_min: i64) -> i64 {
 pub fn requests(range: Range, now_ms: u64, off_min: i64) -> (UsageReq, Option<UsageReq>) {
     let today = local_day(now_ms as i64, off_min);
     match range.days() {
-        None => (UsageReq { range: range.id().into(), since_ms: 0, until_ms: 0 }, None),
+        None => (UsageReq { range: range.id().into(), since_ms: 0, until_ms: 0, ..Default::default() }, None),
         Some(n) => {
             let cur_start = day_start_ms(today - (n - 1), off_min).max(0) as u64;
             let prev_start = day_start_ms(today - (2 * n - 1), off_min).max(0) as u64;
             (
-                UsageReq { range: range.id().into(), since_ms: cur_start, until_ms: 0 },
-                Some(UsageReq { range: range.id().into(), since_ms: prev_start, until_ms: cur_start }),
+                UsageReq { range: range.id().into(), since_ms: cur_start, until_ms: 0, ..Default::default() },
+                Some(UsageReq { range: range.id().into(), since_ms: prev_start, until_ms: cur_start, ..Default::default() }),
             )
         }
     }

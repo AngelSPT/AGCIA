@@ -463,6 +463,12 @@ pub struct UsageReq {
     pub range: String,
     pub since_ms: u64,
     pub until_ms: u64,
+    /// Story 65 (tab «Trabajo», aditivo): raíces Linux absolutas de las que se quiere rama y commits del día. Vacío = no se
+    /// consulta git. Un helper anterior ignora el campo y devuelve `work_ok = false`.
+    pub work_roots: Vec<String>,
+    /// Inicio (ms UNIX, UTC) del día local de la UI: los commits «del día» son los posteriores (zona horaria de la UI,
+    /// no la del helper).
+    pub day_start_ms: u64,
 }
 
 /// Cuerpo de `USAGE_CANCEL`.
@@ -508,6 +514,25 @@ pub struct UsageSession {
     pub turns: u64,
 }
 
+/// Rama y commits del día de una raíz (story 65, S123): solo recuento y asuntos (son del usuario), nunca contenido.
+/// `state`: `ok`, `norepo`, `nogit`, `timeout`, `noroot` o `failed` (los de `ErrorMsg::code`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct WorkRepo {
+    pub root: String,
+    pub state: String,
+    pub branch: String,
+    /// HEAD desacoplado (`branch` lleva el hash corto).
+    pub detached: bool,
+    pub commits: u32,
+    /// Asuntos más recientes primero, hasta `WORK_MAX_SUBJECTS`, truncados a `WORK_SUBJECT_CHARS` caracteres.
+    pub subjects: Vec<String>,
+}
+pub const WORK_MAX_SUBJECTS: usize = 50;
+pub const WORK_SUBJECT_CHARS: usize = 200;
+/// Tope de raíces por petición.
+pub const WORK_MAX_ROOTS: usize = 64;
+
 /// Cuerpo de `USAGE_DATA`. Todo con `default` (campos aditivos futuros).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -536,6 +561,9 @@ pub struct UsageData {
     pub bytes_read: u64,
     pub bytes_total: u64,
     pub index_ms: u64,
+    /// Story 65: git de cada raíz de `UsageReq::work_roots` (mismo orden). `work_ok` = el helper entiende `work_roots`.
+    pub work: Vec<WorkRepo>,
+    pub work_ok: bool,
 }
 
 /// Cuerpo de `USAGE_PROGRESS`.

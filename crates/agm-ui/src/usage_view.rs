@@ -1,18 +1,24 @@
 //! Vista especial «Uso de IA y trabajo» (story 64, FR-46; S107, S108, S120–S123; architecture §10.5b): ocupa el área principal
-//! (como «Panel»), con tabs internos. Esta story pinta el tab «Uso de IA»; «Trabajo» es la story 65 (marcador).
+//! (como «Panel»), con tabs internos: «Uso de IA» (story 64) y «Trabajo» (story 65).
 //!
 //! - Datos: `HelperPool::usage` (helper de la distro; story 63) en un hilo de fondo con progreso y cancelación. Una segunda
 //!   petición con la ventana anterior da el delta (S121); «Todo» no tiene delta.
 //! - Cerrada no existe NADA programado: [`UsageView::close`] cancela la petición en vuelo y suelta el temporizador. Abierta
 //!   y visible refresca cada [`agm_core::usage::POLL_SECS`] s (S108), solo con la ventana activa.
+//! - Tab «Trabajo»: [`agm_core::work::fetch`] en un hilo de fondo (sesiones + rama y commits del día + stories por proyecto
+//!   abierto). SIN sondeo: la rama, los commits y las sesiones cambian despacio y consultarlos cuesta un `git` por proyecto;
+//!   se cargan al abrir el tab, al volver a él con los datos viejos (> `POLL_SECS`), al recuperar el foco de la ventana con
+//!   datos viejos y con el botón «Actualizar». Cerrar la vista cancela la petición (0 wakeups, 0 lecturas).
 //! - El cálculo (día local, mapa de calor, filtro por agente, delta, formato) es puro y vive en `agm_core::usage`.
 mod charts;
+mod work;
 
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::clock;
 use agm_core::state::UsagePrefs;
 use agm_core::tree::{HelperPool, UsageFail};
 use agm_core::usage::{self as um, Deltas, Range, Span, Summary, Tab};
+use agm_core::work::{self as wk, Work, WorkProject};
 use agm_proto::{UsageData, UsageProgress};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
@@ -73,6 +79,32 @@ impl Loaded {
     }
 }
 
+/// Mensajes del hilo de carga del tab «Trabajo».
+enum WorkFetch {
+    Progress(UsageProgress),
+    Done(Box<Work>),
+    Err(UsageFail),
+}
+
+/// Estado del tab «Trabajo» (independiente del de «Uso de IA»: cada tab carga lo suyo).
+struct WorkState {
+    data: Option<Arc<Work>>,
+    load: Load,
+    stale_err: Option<String>,
+    gen: u64,
+    cancel: Arc<AtomicBool>,
+    last_ok: Option<Instant>,
+}
+
+impl WorkState {
+    fn new() -> Self {
+        WorkState { data: None, load: Load::Idle, stale_err: None, gen: 0, cancel: Arc::new(AtomicBool::new(false)), last_ok: None }
+    }
+    fn stale(&self) -> bool {
+        self.last_ok.is_none_or(|t| t.elapsed() >= Duration::from_secs(um::POLL_SECS))
+    }
+}
+
 enum Load {
     Idle,
     /// Hay una petición en vuelo; con progreso si el helper está indexando archivos nuevos.
@@ -101,6 +133,9 @@ pub struct UsageView {
     last_ok: Option<Instant>,
     poll: Option<Task<()>>,
     scroll: ScrollHandle,
+    /// Proyectos abiertos en AGCIA al abrir la vista (cambiar de pestaña la cierra).
+    projects: Vec<WorkProject>,
+    work: WorkState,
 }
 
 impl EventEmitter<UsageEvent> for UsageView {}
@@ -125,6 +160,8 @@ impl UsageView {
             last_ok: None,
             poll: None,
             scroll: ScrollHandle::new(),
+            projects: vec![],
+            work: WorkState::new(),
         }
     }
 
@@ -132,12 +169,14 @@ impl UsageView {
         UsagePrefs { tab: self.tab.id().into(), range: self.range.id().into() }
     }
 
-    /// Abre la vista: pide los datos y arranca el refresco de 30 s.
-    pub fn open(&mut self, visible: bool, cx: &mut Context<Self>) {
+    /// Abre la vista con los proyectos abiertos en AGCIA: pide los datos del tab visible y arranca el refresco de 30 s (solo
+    /// «Uso de IA»; «Trabajo» no tiene sondeo).
+    pub fn open(&mut self, visible: bool, projects: Vec<WorkProject>, cx: &mut Context<Self>) {
         self.open = true;
         self.visible = visible;
         self.agent = None;
-        self.fetch(cx);
+        self.projects = projects;
+        self.fetch_tab(cx);
         self.start_poll(cx);
         cx.notify();
     }
@@ -149,14 +188,30 @@ impl UsageView {
         self.gen += 1;
         self.poll = None;
         self.load = Load::Idle;
+        self.work.cancel.store(true, Ordering::SeqCst);
+        self.work.gen += 1;
+        self.work.load = Load::Idle;
         cx.notify();
+    }
+
+    /// Carga el tab visible.
+    fn fetch_tab(&mut self, cx: &mut Context<Self>) {
+        match self.tab {
+            Tab::Usage => self.fetch(cx),
+            Tab::Work => self.fetch_work(cx),
+        }
     }
 
     /// La ventana gana o pierde el foco: sin ella no hay refresco; al volver se recarga si los datos ya son viejos.
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.visible = visible;
-        if visible && self.open && self.stale() && !matches!(self.load, Load::Busy(_)) {
-            self.fetch(cx);
+        if !(visible && self.open) {
+            return;
+        }
+        match self.tab {
+            Tab::Usage if self.stale() && !matches!(self.load, Load::Busy(_)) => self.fetch(cx),
+            Tab::Work if self.work.stale() && !matches!(self.work.load, Load::Busy(_)) => self.fetch_work(cx),
+            _ => {}
         }
     }
 
@@ -191,6 +246,12 @@ impl UsageView {
         if self.tab != tab {
             self.tab = tab;
             cx.emit(UsageEvent::Prefs);
+            // el tab al que se llega carga lo suyo si aún no lo tiene (o está viejo) y no hay ya una carga en vuelo
+            match tab {
+                Tab::Usage if self.open && self.stale() && !matches!(self.load, Load::Busy(_)) => self.fetch(cx),
+                Tab::Work if self.open && self.work.stale() && !matches!(self.work.load, Load::Busy(_)) => self.fetch_work(cx),
+                _ => {}
+            }
             cx.notify();
         }
     }
@@ -268,6 +329,75 @@ impl UsageView {
             }
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Pide el tab «Trabajo» en un hilo de fondo; cancela la petición previa. Solo lectura.
+    fn fetch_work(&mut self, cx: &mut Context<Self>) {
+        self.work.cancel.store(true, Ordering::SeqCst);
+        self.work.cancel = Arc::new(AtomicBool::new(false));
+        self.work.gen += 1;
+        let gen = self.work.gen;
+        self.work.load = Load::Busy(None);
+        let now_ms = clock::now_ms();
+        let (pool, distro, cancel, log, projects) = (self.pool.clone(), self.distro.clone(), self.work.cancel.clone(), self.log.clone(), self.projects.clone());
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<WorkFetch>();
+        std::thread::spawn(move || {
+            let t0 = Instant::now();
+            let txp = tx.clone();
+            match wk::fetch(&pool, &distro, &projects, now_ms, &cancel, |p| {
+                let _ = txp.unbounded_send(WorkFetch::Progress(p.clone()));
+            }) {
+                Ok(w) => {
+                    log(format!("trabajo: {} proyectos en {} ms", w.rows.len(), t0.elapsed().as_millis()));
+                    let _ = tx.unbounded_send(WorkFetch::Done(Box::new(w)));
+                }
+                Err(e) => {
+                    let _ = tx.unbounded_send(WorkFetch::Err(e));
+                }
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            while let Some(m) = rx.next().await {
+                if this.update(cx, |v, cx| v.on_work_fetch(gen, m, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn on_work_fetch(&mut self, gen: u64, m: WorkFetch, cx: &mut Context<Self>) {
+        if gen != self.work.gen || !self.open {
+            return;
+        }
+        match m {
+            WorkFetch::Progress(p) => self.work.load = Load::Busy(Some(p)),
+            WorkFetch::Done(w) => {
+                self.work.data = Some(Arc::new(*w));
+                self.work.stale_err = None;
+                self.work.last_ok = Some(Instant::now());
+                self.work.load = Load::Idle;
+            }
+            WorkFetch::Err(UsageFail::Cancelled) => {}
+            WorkFetch::Err(e) => {
+                let p = match e {
+                    UsageFail::Old(m) => Problem::OldHelper(m),
+                    UsageFail::Failed(m) => Problem::Failed(m),
+                    UsageFail::Cancelled => unreachable!(),
+                };
+                (self.log)(format!("trabajo: {p:?}"));
+                if self.work.data.is_some() {
+                    self.work.stale_err = Some(match p {
+                        Problem::OldHelper(m) | Problem::Failed(m) => m,
+                    });
+                    self.work.load = Load::Idle;
+                } else {
+                    self.work.load = Load::Failed(p);
+                }
+            }
+        }
         cx.notify();
     }
 
@@ -359,6 +489,12 @@ impl UsageView {
             .px(px(t.space.s2))
             .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(UsageEvent::Close)))
             .child(th::text(div(), t.text.xs).font_family(crate::fonts::terminal_family()).child("esc"));
+        let busy = matches!(self.work.load, Load::Busy(_));
+        let refresh = th::control_button("trabajo-actualizar", t).px(px(t.space.s3)).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+            if !matches!(this.work.load, Load::Busy(_)) {
+                this.fetch_work(cx);
+            }
+        })).child(th::text(div(), t.text.sm).child(if busy { "Actualizando…" } else { "Actualizar" }));
         div()
             .flex()
             .flex_row()
@@ -370,7 +506,7 @@ impl UsageView {
             .border_b(px(t.borders.hairline))
             .border_color(c(t.border.subtle))
             .child(div().flex().flex_row().gap(px(t.space.s1)).children(tabs))
-            .child(div().flex().flex_row().items_center().gap(px(t.space.s3)).h(px(t.heights.tab_bar)).when(self.tab == Tab::Usage, |d| d.child(ranges)).child(esc))
+            .child(div().flex().flex_row().items_center().gap(px(t.space.s3)).h(px(t.heights.tab_bar)).when(self.tab == Tab::Usage, |d| d.child(ranges)).when(self.tab == Tab::Work, |d| d.child(refresh)).child(esc))
             .into_any_element()
     }
 
@@ -406,8 +542,9 @@ impl UsageView {
     fn progress(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = cx.theme();
         let c = th::color;
-        let Load::Busy(p) = &self.load else { return None };
-        if self.loaded.is_some() {
+        let (load, has_data) = if self.tab == Tab::Work { (&self.work.load, self.work.data.is_some()) } else { (&self.load, self.loaded.is_some()) };
+        let Load::Busy(p) = load else { return None };
+        if has_data {
             return None;
         }
         let (txt, frac) = match p {
@@ -489,7 +626,7 @@ impl UsageView {
         let t = cx.theme();
         let Some(l) = &self.loaded else {
             return match &self.load {
-                Load::Failed(Problem::OldHelper(m)) => self.message("Helper antiguo", m, Some("scripts/install-helper.sh"), true, cx),
+                Load::Failed(Problem::OldHelper(m)) => self.message("Helper antiguo", m, None, true, cx),
                 Load::Failed(Problem::Failed(m)) => self.message("No se pudo leer el uso de IA", m, None, true, cx),
                 _ => div().into_any_element(), // la barra de progreso va arriba
             };
@@ -508,7 +645,36 @@ impl UsageView {
     }
 
     fn work_tab(&self, cx: &mut Context<Self>) -> AnyElement {
-        self.message("Trabajo", "Seguimiento por proyecto: sesiones de Claude, tiempo activo, últimas sesiones, estado de stories y commits del día. Disponible en la siguiente versión del panel.", None, false, cx)
+        let t = cx.theme();
+        let Some(w) = &self.work.data else {
+            return match &self.work.load {
+                Load::Failed(Problem::OldHelper(m)) => self.message("Helper antiguo", m, None, true, cx),
+                Load::Failed(Problem::Failed(m)) => self.message("No se pudo leer el trabajo por proyecto", m, None, true, cx),
+                _ => div().into_any_element(), // la barra de progreso va arriba
+            };
+        };
+        work::list(t, w)
+    }
+
+    /// Título del tab «Trabajo»: día, hora de la última carga y estado (actualizando o error al refrescar).
+    fn work_subhead(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let sub = self.work.data.as_ref().map(|w| format!("Hoy, {} · actualizado {}", um::fmt_day(um::local_day(w.generated_ms as i64, w.off_min)), wk::fmt_time(w.generated_ms, w.off_min).rsplit(' ').next().unwrap_or_default())).unwrap_or_default();
+        let note: Option<(String, u32)> = match (&self.work.load, &self.work.stale_err) {
+            (_, Some(e)) => Some((format!("No se pudo actualizar: {e}"), t.status.warn.fg)),
+            (Load::Busy(None), _) if self.work.data.is_some() => Some(("Actualizando…".into(), t.fg.muted)),
+            _ => None,
+        };
+        div()
+            .flex()
+            .flex_row()
+            .items_end()
+            .justify_between()
+            .gap(px(t.space.s3))
+            .child(div().flex().flex_col().child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(self.tab.label())).child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child(sub)))
+            .children(note.map(|(txt, col)| th::text(div(), t.text.sm).min_w(Pixels::ZERO).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(col)).child(txt)))
+            .into_any_element()
     }
 }
 
@@ -516,7 +682,7 @@ impl Render for UsageView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         let c = th::color;
-        let progress = if self.tab == Tab::Usage { self.progress(cx) } else { None };
+        let progress = self.progress(cx);
         let body = match self.tab {
             Tab::Usage => self.usage_tab(cx),
             Tab::Work => self.work_tab(cx),
@@ -541,6 +707,7 @@ impl Render for UsageView {
                         .gap(px(t.space.s4))
                         .p(px(t.space.s4))
                         .when(self.tab == Tab::Usage, |d| d.child(self.subhead(cx)))
+                        .when(self.tab == Tab::Work, |d| d.child(self.work_subhead(cx)))
                         .children(progress)
                         .child(body),
                 ),
