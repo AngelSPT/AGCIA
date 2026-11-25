@@ -1027,6 +1027,19 @@ impl TermView {
         if !matches!(op, TmuxOp::Goto { .. }) {
             self.log(format!("barra: {op:?}"));
         }
+        if op == TmuxOp::Cancel {
+            // QA 72: el tope de la retención se cumple aunque no se teclee más y la respuesta tarde (helper colgado 3 s +
+            // `wsl.exe` 4 s): un disparo único al vencer `HOLD_MAX` entrega lo retenido.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(agm_core::tmuxscroll::HOLD_MAX).await;
+                let _ = this.update(cx, |v, _| {
+                    if !v.bar.borrow().holding(Instant::now()) {
+                        v.flush_held();
+                    }
+                });
+            })
+            .detach();
+        }
         let f = ops.scroll.clone();
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { f(op) }).await;
