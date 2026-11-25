@@ -114,11 +114,12 @@ fn token_all_cubre_todo_el_enum() {
             UsageInput => 90, UsageOutput => 91, UsageAnthropic => 92, UsageGoogle => 93, UsageOpenai => 94, UsageOther => 95,
             UsageHeat0 => 96, UsageHeat1 => 97, UsageHeat2 => 98, UsageHeat3 => 99, UsageHeat4 => 100,
             ScrollbarHover => 101, ScrollbarActive => 102, ScrollbarTrack => 103,
+            ImageCheckerA => 104, ImageCheckerB => 105,
         }
     }
     let mut idx: Vec<usize> = Token::all().into_iter().map(indice).collect();
     idx.sort_unstable();
-    assert_eq!(idx, (0..104).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
+    assert_eq!(idx, (0..106).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
 }
 
 #[test]

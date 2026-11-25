@@ -209,6 +209,15 @@ impl CodeView {
     /// Recarga silenciosa (búfer limpio): cursor por (línea, columna acotada), scroll por línea superior, selección solo
     /// si sigue siendo válida, historial de deshacer reiniciado (el documento es nuevo).
     fn reload_in_place(&mut self, doc: Option<Document>, stamp: DiskStamp, cx: &mut Context<Self>) {
+        if self.is_image() {
+            // Story 74: en modo imagen no hay cambios propios que proteger: se relee en segundo plano, sin banda, y se
+            // conservan el modo de escala y el desplazamiento (acotado a la imagen nueva al pintar)
+            self.ext = ExtState::Clean;
+            self.ignored = None;
+            let _ = stamp;
+            self.image_reload(cx);
+            return;
+        }
         let top = self.top_line_now();
         self.notice = None; // un aviso viejo («solo lectura: supera 2 MiB»...) puede dejar de valer con el contenido nuevo
         if self.edit.is_some() {

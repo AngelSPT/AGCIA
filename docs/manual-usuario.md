@@ -128,6 +128,19 @@ Si otro programa (por ejemplo, `claude` en una terminal) modifica en disco un ar
 - Guardar desde AGCIA nunca dispara una recarga ni la banda. Los archivos de más de 2 MiB abiertos en solo lectura también se recargan.
 - **Limitación**: los archivos dentro de carpetas ignoradas por `.gitignore` (como `target/` o `node_modules/`), los abiertos fuera de la raíz del proyecto y los de proyectos con más de 8000 carpetas no generan avisos; para ellos AGCIA comprueba una sola vez al volver a enfocar el visor.
 
+### Imágenes
+
+Los archivos **png, jpg/jpeg, gif, webp, bmp, ico y svg** se abren en el visor como **imagen** (con doble clic, `Enter`, la paleta, `Ctrl+P` o la vista previa del clic simple), tanto en proyectos de WSL como de Windows. Una imagen nunca entra en modo edición: no hay cursor de texto ni nada que guardar.
+
+- **Cabecera**: nombre, icono y color de git del archivo, dimensiones en píxeles y tamaño (por ejemplo «1920×1080 · 1,2 MB»), el porcentaje de zoom y los botones **Ajustar**, **100 %**, **−** y **+**. Si la imagen es mayor de lo que admite la tarjeta gráfica se muestra reducida y la cabecera lo dice («mostrada a 8192×4096»).
+- **Zoom**: por defecto la imagen se **ajusta** a la vista (sin ampliarla por encima de su tamaño). Con el foco en la imagen (haz clic en ella), `+` y `-` amplían o reducen (entre el 10 % y el 800 %), `0` vuelve a ajustar y `1` la muestra al 100 % (un píxel de la imagen por píxel de la pantalla). `Ctrl+rueda` amplía o reduce alrededor del puntero.
+- **Desplazamiento**: si la imagen no cabe, arrástrala con el ratón, usa la rueda (con `Shift`, a los lados) o las barras de desplazamiento, que aquí aparecen en los dos ejes. Si cabe, se ve centrada.
+- **Transparencias**: se ven sobre un fondo ajedrezado.
+- **Animaciones**: de los GIF y WebP animados se muestra el primer fotograma. Los SVG se dibujan sin ejecutar scripts ni cargar nada externo. tif, tiff y avif se tratan como archivos binarios.
+- **Carga**: las imágenes grandes se leen y decodifican en segundo plano («Cargando…») sin bloquear la ventana. No se muestran las de más de 50 MB o de más de 100 megapíxeles; en su lugar aparece un aviso con el tamaño y los botones **Abrir como texto** y **Mostrar en el árbol**.
+- **Errores**: un archivo dañado, incompleto o que no es realmente una imagen muestra «No se puede mostrar esta imagen: …» con el motivo y el botón **Abrir como texto**.
+- **Cambios desde fuera**: si otro programa sobrescribe la imagen, se recarga sola (sin banda) y conserva el zoom; si la borra, aparece la banda «Borrado en disco».
+
 ## Panel de sesiones y permisos
 
 La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto abierto con el estado de sus sesiones de Claude: trabajando, esperando un permiso, esperando respuesta, terminado o con error. Se alimenta de los *hooks* oficiales de Claude Code, que instala el ayudante de AGCIA en WSL, y no lee la pantalla de la terminal.
@@ -340,6 +353,19 @@ Con el foco en el editor, en modo edición.
 | `Inicio/Fin` | Editor | Ir al principio o al final de la línea | Lleva el cursor al principio o al final de la línea (con el ajuste de línea, de la fila visual). |
 | `Ctrl+Retroceso` | Editor | Borrar la palabra anterior | Borra la palabra que queda a la izquierda del cursor. |
 | `Esc` | Editor | Quitar la selección o devolver el foco | Con una selección, la quita; sin ella, devuelve el foco al terminal sin cerrar el editor. |
+
+### Visor de imágenes
+
+Con el foco en una imagen abierta en el visor (haz clic en ella). Son teclas sin modificadores: no chocan con nada porque una imagen no admite escritura.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `+` | Visor de imágenes | Ampliar la imagen | Amplía la imagen un 25 % (hasta el 800 %); también vale el `+` del teclado numérico. |
+| `-` | Visor de imágenes | Reducir la imagen | Reduce la imagen un 25 % (hasta el 10 %); también vale el `-` del teclado numérico. |
+| `0` | Visor de imágenes | Ajustar la imagen a la vista | Vuelve al modo «Ajustar»: la imagen entera en la vista, sin ampliarla por encima del 100 %. |
+| `1` | Visor de imágenes | Ver la imagen al 100 % | Muestra la imagen a tamaño real, un píxel de la imagen por píxel de pantalla. |
+| `Ctrl+rueda` | Visor de imágenes | Ampliar o reducir alrededor del puntero | Con el ratón sobre la imagen, amplía o reduce dejando quieto el punto que hay bajo el puntero. |
+| `Esc` | Visor de imágenes | Devolver el foco al terminal | Devuelve el foco al terminal sin cerrar la imagen. |
 
 ### Paleta
 

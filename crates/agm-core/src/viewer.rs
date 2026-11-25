@@ -47,11 +47,15 @@ pub fn decode(mut data: Vec<u8>, truncated: bool, total: u64) -> Loaded {
 
 /// Lee `full` (ruta en el sistema de `root`). Bloqueante: llamar desde un hilo de fondo.
 pub fn load(root: &Root, full: &str, pool: &HelperPool) -> Result<Loaded, String> {
+    let (data, truncated, total) = read_bytes(root, full, pool, MAX_BYTES)?;
+    Ok(decode(data, truncated, total))
+}
+
+/// Lee hasta `max` bytes de `full`: WSL con el helper compartido (`READ_FILE`), Windows con `std::fs`. Devuelve
+/// `(datos, truncado, tamaño total)`. Story 74: también la usa el visor de imágenes (64 KiB y luego completo).
+pub fn read_bytes(root: &Root, full: &str, pool: &HelperPool, max: u64) -> Result<(Vec<u8>, bool, u64), String> {
     match root {
-        Root::Wsl { distro, .. } => {
-            let (data, truncated, total) = pool.read_file(distro, full, MAX_BYTES)?;
-            Ok(decode(data, truncated, total))
-        }
+        Root::Wsl { distro, .. } => pool.read_file(distro, full, max),
         Root::Local { .. } => {
             use std::io::Read;
             let f = std::fs::File::open(full).map_err(|e| format!("no se pudo abrir {full}: {e}"))?;
@@ -59,10 +63,10 @@ pub fn load(root: &Root, full: &str, pool: &HelperPool) -> Result<Loaded, String
             if !meta.is_file() {
                 return Err("no es un fichero regular".into());
             }
-            let mut buf = Vec::with_capacity(meta.len().min(MAX_BYTES) as usize);
-            f.take(MAX_BYTES).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+            let mut buf = Vec::with_capacity(meta.len().min(max) as usize);
+            f.take(max).read_to_end(&mut buf).map_err(|e| e.to_string())?;
             let truncated = meta.len() > buf.len() as u64;
-            Ok(decode(buf, truncated, meta.len()))
+            Ok((buf, truncated, meta.len()))
         }
     }
 }

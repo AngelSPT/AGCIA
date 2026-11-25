@@ -610,7 +610,7 @@ impl WorkspaceView {
             self._manual_sub = Some(cx.subscribe(&view, |this, _v, ev: &CodeEvent, cx| match ev {
                 // Esc, × (y cualquier salida): cierra la vista y devuelve el foco
                 CodeEvent::Close | CodeEvent::ReturnFocus | CodeEvent::Proceed(_) => this.close_manual(true, cx),
-                CodeEvent::DialogChanged => {}
+                CodeEvent::DialogChanged | CodeEvent::Reveal(_) => {}
             }));
             self.manual = Some(view);
         }
@@ -953,6 +953,21 @@ impl WorkspaceView {
                 cx.notify();
             }
             CodeEvent::Proceed(next) => this.proceed_editor(next.clone(), cx),
+            CodeEvent::Reveal(full) => {
+                // Story 74: «Mostrar en el árbol» de una imagen que no se muestra (árbol visible, archivo seleccionado y foco)
+                let s = this.ws.tabs.get(this.ws.active).map(|t| t.session.clone()).unwrap_or_default();
+                if let Some(tree) = this.trees.get(&s).cloned() {
+                    if tree.update(cx, |t, cx| t.reveal(full, cx)) {
+                        if !this.tree_visible {
+                            this.toggle_tree(cx);
+                        }
+                        this.restore = Restore::Tree;
+                        this.focus_pending = true;
+                        this.focus_now(Restore::Tree, cx);
+                    }
+                }
+                cx.notify();
+            }
             CodeEvent::DialogChanged => {
                 // D1 (QA 34): al cerrar el diálogo el foco vuelve al editor/visor, nunca al terminal (lo tecleado iría a la shell)
                 this.restore = Restore::Viewer;
