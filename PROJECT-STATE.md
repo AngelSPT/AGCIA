@@ -82,9 +82,9 @@
 | 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | completada | 85a27ba + 393e23a (QA); QA focalizada APROBADA (docs/qa/66.md). docs/v1-2-resultados.md: NFR v1.1 vs v1.2 sin regresiones de RAM (+1,1 MB)/CPU/latencia/restauración; NFR-1 ventana visible +20 % (175→210 ms, <300) sin causa (B1); B0 NFR-4 196,9 MB como v1.1; B2 CPU repo 20 k una muestra; B3 repetir con helper v1.2. QA corrigió D1 (marcas sleep en wsl_hostile) y D2 (NFR-4 en deuda) |
 | 69 | barra-nucleo-y-arbol (docs/stories/69-barra-nucleo-y-arbol.md) | en-progreso | v1.3; FR-51, FR-52 |
 | 70 | barra-editor-manual-uso (docs/stories/70-barra-editor-manual-uso.md) | pendiente | v1.3; FR-53 |
-| 71 | tmux-scroll-helper-y-core (docs/stories/71-tmux-scroll-helper-y-core.md) | en-progreso | v1.3; FR-54 (base) |
+| 71 | tmux-scroll-helper-y-core (docs/stories/71-tmux-scroll-helper-y-core.md) | completada | df23429 + b42e403 + a7cbf99 (QA); QA focalizada APROBADA (docs/qa/71.md). agm-proto feature «tmux» tramas 0x12/0x92 (PROTO_VERSION 1), helper tmux.rs (tope 2 s, 4 en vuelo, nombres validados), agm-core::tmuxscroll (offset = history − pos desde arriba), ScrollRoute helper→wsl.exe degradado con aviso único, HelperPool compartido en agm-app. Latencia Windows real p50 5,7 ms (helper) / ~850 ms (wsl.exe). Requiere reinstalar helper al cerrar v1.3 |
 | 72 | barra-terminal (docs/stories/72-barra-terminal.md) | pendiente | v1.3; FR-54 |
-| 73 | imagen-nucleo-decodificacion (docs/stories/73-imagen-nucleo-decodificacion.md) | pendiente | v1.3; FR-55, FR-56 (base) |
+| 73 | imagen-nucleo-decodificacion (docs/stories/73-imagen-nucleo-decodificacion.md) | en-progreso | v1.3; FR-55, FR-56 (base) |
 | 74 | visor-imagenes-ui (docs/stories/74-visor-imagenes-ui.md) | pendiente | v1.3; FR-55, FR-56 |
 | 75 | cierre-v1-3-nfr (docs/stories/75-cierre-v1-3-nfr.md) | pendiente | v1.3; FR-57 |
 
