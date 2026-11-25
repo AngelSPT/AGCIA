@@ -172,6 +172,7 @@
 - S82 (orquestador, 2026-11-24, tras QA 40 D1): toda terminal nueva es shell, también las divisiones Ctrl+Shift+D/E y el «+»; claude solo con «Abrir Claude aquí» (Ctrl+Shift+L). Coherente con la petición del usuario («yo decido si abro claude»).
 - S81 (orquestador): el menú «Archivo» se abre con clic, `Ctrl+Shift+O` y `Alt+F` solo con el foco fuera del terminal; en el terminal Alt+F sigue yendo a readline (cierra R19).
 - S20 (PM): Fase cero = script+conf en `tmux/` (story 02). S21 (PM): NFR-6 aceptado en MVP; si falla n≥3, el parche vsync sube como story 16. S22 (PM): latencia por QPC interno (S11). Detalle: docs/stories/README.md.
+- S141–S149 (PM, FR-51…57, docs/prd.md §2d y §7): barras en árbol/visor/terminales (manual e IA solo si es barato); barra horizontal fuera; sin marcas en el canal; scrollback vía tmux sin sondeo y respetando story 52; imágenes png/jpg/gif(1.er fotograma)/webp/bmp/ico/svg, solo lectura, límites 50 MB/100 MP; fundido por evento con temporizador de un disparo (0 wakeups en reposo); el divisor tiene prioridad sobre la barra.
 
 ## Bloqueos
 
