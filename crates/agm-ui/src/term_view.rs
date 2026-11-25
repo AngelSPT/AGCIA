@@ -265,6 +265,8 @@ pub struct TermView {
     preedit: String,
     /// Ctrl+Espacio: el WM_CHAR ' ' posterior se descarta (ya se envió NUL en keydown)
     swallow_space: bool,
+    /// QA 60 D2: la tecla que cierra el menú contextual no debe escribirse en el shell (su WM_CHAR llega ya con el menú cerrado).
+    swallow_menu_char: bool,
     focused: bool,
     cfg: Option<TermConfig>,
     bench: Option<BenchSpec>,
@@ -288,6 +290,11 @@ pub struct TermView {
     mode_last: Option<Instant>,
     /// «Recuperar terminal» en curso (paso 2, en hilo de fondo).
     recovering: bool,
+    /// Story 60 (FR-41 b/c): menú contextual propio (Copiar/Pegar), aviso discreto de pegado y captura en curso.
+    ctx_menu: Option<CtxMenu>,
+    paste_note: Option<String>,
+    paste_note_seq: u64,
+    pasting_image: bool,
     /// El cliente (ConPTY) terminó: `Event::Exit` visto. Distinto de «el proceso del panel murió» (eso lo conserva tmux).
     client_exited: bool,
     /// Ya se registró el primer contenido visible (cronómetro de restauración, NFR-7).
@@ -302,6 +309,22 @@ pub struct TermView {
     /// S47: tmux conserva el panel muerto (`remain-on-exit`) y dibuja su línea de «proceso terminado»; `dead` = ya se vio.
     #[cfg(feature = "test-hooks")]
     remote: Option<std::path::PathBuf>,
+}
+
+/// Acciones del menú contextual del terminal (story 60).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuAct {
+    Copy,
+    Paste,
+}
+
+/// Menú contextual del terminal (story 60). Mientras existe, el `ModalGuard` cierra el `InputGate` (nada de texto a la PTY).
+struct CtxMenu {
+    pos: Point<Pixels>,
+    /// `(etiqueta, atajo, acción, habilitada)`
+    items: Vec<(&'static str, &'static str, MenuAct, bool)>,
+    sel: usize,
+    _guard: crate::input_gate::ModalGuard,
 }
 
 /// Evento de ratón que llega al terminal (`pressed`: botón izquierdo pulsado).
@@ -358,6 +381,7 @@ impl TermView {
             metrics: None,
             preedit: String::new(),
             swallow_space: false,
+            swallow_menu_char: false,
             focused: false,
             t_main: cfg.t_main,
             log: Some(cfg.log.clone()),
@@ -369,6 +393,10 @@ impl TermView {
             down_here: false,
             tmux,
             recover_action: None,
+            ctx_menu: None,
+            paste_note: None,
+            paste_note_seq: 0,
+            pasting_image: false,
             notify_fn: None,
             copy_mode: false,
             mode_armed: false,
@@ -561,6 +589,7 @@ impl TermView {
         self.swallow_space = false;
         self.preedit.clear();
         self.clear_selection();
+        self.ctx_menu = None;
         self.scroll_bottom();
         self.focus.focus(window, cx);
         self.set_focused(true);
@@ -826,8 +855,11 @@ impl TermView {
         self.with_session(|s| s.write(d));
     }
 
-    fn sync_focus(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+    fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let f = window.is_window_active() && self.focus.is_focused(window);
+        if !f && self.ctx_menu.take().is_some() {
+            cx.notify(); // el menú contextual se cierra al perder el foco la terminal o la ventana
+        }
         self.set_focused(f);
     }
     fn sync_focus_now(&mut self) {
@@ -860,11 +892,20 @@ impl TermView {
     fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        self.swallow_menu_char = false;
+        if self.ctx_menu.is_some() {
+            self.menu_key(ks.key.as_str(), cx);
+            self.swallow_menu_char = self.ctx_menu.is_none() && is_text_key(ks);
+            return;
+        }
+        // Story 60 (FR-41 b): Ctrl+Shift+V / Shift+Insert pegan siempre (archivos, texto o imagen) y avisan si no hay nada.
         if (m.control && m.shift && ks.key == "v") || (m.shift && !m.control && !m.alt && ks.key == "insert") {
-            if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                self.clear_selection();
-                self.paste_text(&t);
-            }
+            self.paste_clipboard(true, cx);
+            cx.notify();
+            return;
+        }
+        // Ctrl+V pega lo mismo; solo con el portapapeles sin archivos, texto ni imagen envía 0x16 (readline/vim) como siempre.
+        if m.control && !m.shift && !m.alt && !m.platform && ks.key == "v" && self.paste_clipboard(false, cx) {
             cx.notify();
             return;
         }
@@ -986,6 +1027,9 @@ impl TermView {
         if text.is_empty() {
             return;
         }
+        if std::mem::take(&mut self.swallow_menu_char) {
+            return;
+        }
         if text == " " && std::mem::take(&mut self.swallow_space) {
             return;
         }
@@ -995,17 +1039,272 @@ impl TermView {
         self.write(text.as_bytes());
     }
 
-    /// Pegado entre corchetes (DEC 2004) si la app lo pidió; si no, texto plano con CR.
+    /// Pegado entre corchetes (DEC 2004) si la app lo pidió; si no, texto plano con CR (`agm_core::termpaste::text_bytes`).
     fn paste_text(&self, text: &str) {
-        let t = text.replace("\r\n", "\r").replace('\n', "\r");
-        if self.mode().contains(TermMode::BRACKETED_PASTE) {
-            let mut v = b"\x1b[200~".to_vec();
-            v.extend_from_slice(t.replace('\x1b', "").as_bytes());
-            v.extend_from_slice(b"\x1b[201~");
-            self.write(&v);
-        } else {
-            self.write(t.as_bytes());
+        let v = agm_core::termpaste::text_bytes(text, self.mode().contains(TermMode::BRACKETED_PASTE));
+        self.write(&v);
+    }
+
+    // ------------------------------------------------------------ pegar (story 60, FR-41 b/c)
+    /// Aviso discreto (se retira solo a los 4 s; un único temporizador de una sola vez por aviso).
+    fn paste_notice(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
+        let msg = msg.into();
+        self.log(format!("pegar: {msg}"));
+        self.paste_note = Some(msg);
+        self.paste_note_seq += 1;
+        let seq = self.paste_note_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(4)).await;
+            let _ = this.update(cx, |v, cx| {
+                if v.paste_note_seq == seq && v.paste_note.take().is_some() {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Inserta rutas POSIX entrecomilladas (sin Intro; por bracketed paste si está activo). Avisa de las omitidas.
+    fn insert_paths(&mut self, paths: &[String], skipped: usize, cx: &mut Context<Self>) {
+        let (txt, bad) = agm_core::termpaste::paths_text(paths);
+        if !txt.is_empty() {
+            self.clear_selection();
+            self.scroll_bottom();
+            self.paste_text(&txt);
         }
+        let omitted = skipped + bad;
+        if omitted > 0 {
+            self.paste_notice(format!("{omitted} ruta(s) omitida(s): nombre con caracteres no admitidos o ruta no accesible desde WSL"), cx);
+        }
+    }
+
+    /// Pega el portapapeles: archivos (`CF_HDROP`) > texto > imagen (S88). `true` = había algo que pegar (y se atendió, aunque la
+    /// imagen termine en segundo plano). `false` = nada pegable: con `notify` avisa; sin él (Ctrl+V) el llamante envía `0x16`.
+    fn paste_clipboard(&mut self, notify: bool, cx: &mut Context<Self>) -> bool {
+        use agm_core::termpaste::{pick, Source};
+        if self.gate.blocked() {
+            return true;
+        }
+        let clip = agm_core::treeops::clipboard();
+        let (files, text, image) = (clip.has_items(), clip.has_text(), clip.has_image());
+        match pick(files, text, image) {
+            Source::Files => {
+                match clip.get() {
+                    Some(fc) if !fc.items.is_empty() => {
+                        let (paths, bad) = agm_core::termpaste::posix_paths(&fc.items);
+                        self.insert_paths(&paths, bad + fc.rejected.len(), cx);
+                    }
+                    Some(fc) => {
+                        let why = fc.rejected.first().cloned().unwrap_or_else(|| "No hay archivos en el portapapeles".into());
+                        self.paste_notice(why, cx);
+                    }
+                    None => self.paste_notice("No se pudo leer la lista de archivos del portapapeles", cx),
+                }
+                true
+            }
+            Source::Text | Source::Image => {
+                if text {
+                    if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()).filter(|t| !t.is_empty()) {
+                        self.clear_selection();
+                        self.scroll_bottom();
+                        self.paste_text(&t);
+                        return true;
+                    }
+                }
+                if image {
+                    self.paste_image(cx);
+                    return true;
+                }
+                if notify {
+                    self.paste_notice("El portapapeles está vacío o tiene un formato que no se puede pegar", cx);
+                }
+                false
+            }
+            Source::Nothing => {
+                if notify {
+                    self.paste_notice("El portapapeles está vacío o tiene un formato que no se puede pegar", cx);
+                }
+                false
+            }
+        }
+    }
+
+    /// Imagen del portapapeles: el hilo de UI solo copia el bloque; PNG + `%TEMP%\agm-paste` en segundo plano y luego se inserta la
+    /// ruta (traducida a `/mnt/c/…`) entrecomillada.
+    fn paste_image(&mut self, cx: &mut Context<Self>) {
+        if self.pasting_image {
+            return;
+        }
+        let raw = match agm_core::treeops::clipboard().image() {
+            Ok(Some(r)) => r,
+            Ok(None) => return self.paste_notice("El portapapeles no tiene una imagen que se pueda pegar", cx),
+            Err(m) => return self.paste_notice(m, cx),
+        };
+        self.log(format!("pegar imagen ({:?}, {} B)", raw.kind, raw.bytes.len()));
+        self.pasting_image = true;
+        self.paste_notice("Guardando imagen…", cx);
+        let task = cx.background_executor().spawn(async move {
+            let png = agm_core::clipimg::to_png(&raw)?;
+            drop(raw);
+            let p = agm_core::pastedir::save_png(&png)?;
+            let canon = agm_core::pastedir::canonical(&p);
+            agm_core::model::to_wsl(&canon.to_string_lossy()).ok_or_else(|| format!("La ruta temporal «{}» no es accesible desde WSL", canon.display()))
+        });
+        cx.spawn(async move |this, cx| {
+            let r: Result<String, String> = task.await;
+            let _ = this.update(cx, |v, cx| {
+                v.pasting_image = false;
+                match r {
+                    Ok(path) => {
+                        v.paste_note = None;
+                        v.insert_paths(&[path], 0, cx);
+                    }
+                    Err(m) => v.paste_notice(m, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // ------------------------------------------------------------ menú contextual (story 60)
+    fn open_menu(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.gate.blocked() || self.ctx_menu.is_some() {
+            return;
+        }
+        let clip = agm_core::treeops::clipboard();
+        let can_paste = clip.has_items() || clip.has_text() || clip.has_image();
+        let items = vec![("Copiar", "Ctrl+Shift+C", MenuAct::Copy, self.selected_text().is_some()), ("Pegar", "Ctrl+V", MenuAct::Paste, can_paste)];
+        let sel = items.iter().position(|i| i.3).unwrap_or(0);
+        self.ctx_menu = Some(CtxMenu { pos, items, sel, _guard: self.gate.block() });
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.ctx_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn run_menu(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(item) = self.ctx_menu.as_ref().and_then(|m| m.items.get(i).copied()) else { return };
+        if !item.3 {
+            return;
+        }
+        self.ctx_menu = None; // suelta el guard antes de actuar
+        match item.2 {
+            MenuAct::Copy => self.copy_selection(cx),
+            MenuAct::Paste => {
+                self.paste_clipboard(true, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.ctx_menu else { return };
+        match key {
+            "up" | "down" => {
+                let dir: isize = if key == "down" { 1 } else { -1 };
+                let mut i = m.sel as isize + dir;
+                while i >= 0 && (i as usize) < m.items.len() {
+                    if m.items[i as usize].3 {
+                        m.sel = i as usize;
+                        break;
+                    }
+                    i += dir;
+                }
+                cx.notify();
+            }
+            "enter" | "space" => {
+                let i = m.sel;
+                self.run_menu(i, cx);
+            }
+            _ => self.close_menu(cx), // Esc o cualquier otra tecla: cierra
+        }
+    }
+
+    fn render_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let m = self.ctx_menu.as_ref()?;
+        let t = cx.theme();
+        let c = th::color;
+        let rows: Vec<AnyElement> = m
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| {
+                let (label, hint, _, enabled) = *it;
+                let on = i == m.sel && enabled;
+                th::text(div().id(("term-ctx-fila", i)), t.text.base)
+                    .h(px(t.heights.palette_row))
+                    .flex_none()
+                    .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+                    .pr(px(t.space.s3))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s3))
+                    .when(enabled, |d| d.cursor_pointer())
+                    .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+                    .text_color(c(if !enabled { t.fg.muted } else if on { t.fg.primary } else { t.fg.secondary }))
+                    .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
+                        if *h {
+                            if let Some(m) = &mut this.ctx_menu {
+                                if m.items.get(i).is_some_and(|x| x.3) {
+                                    m.sel = i;
+                                    cx.notify();
+                                }
+                            }
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.run_menu(i, cx)))
+                    .child(div().flex_1().child(label))
+                    .child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(hint))
+                    .into_any_element()
+            })
+            .collect();
+        let card = div()
+            .id("term-ctx-menu")
+            .w(px(t.widths.ctx_menu))
+            .occlude()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(c(t.bg.overlay))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .rounded(px(t.radii.lg))
+            .shadow(vec![th::shadow(t.elevation.level2)])
+            .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+            // Clic fuera: cierra (el clic sigue a lo que haya debajo y decide el foco).
+            .on_mouse_down_out(cx.listener(|this, _e: &MouseDownEvent, _w, cx| this.close_menu(cx)))
+            .children(rows);
+        Some(deferred(anchored().position(m.pos).snap_to_window().child(card)).with_priority(3).into_any_element())
+    }
+
+    /// Aviso discreto de pegado: franja al pie (misma familia visual que la banda de modo copia), sin capturar el ratón.
+    fn render_paste_note(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let msg = self.paste_note.clone()?;
+        let t = cx.theme();
+        let c = th::color;
+        Some(
+            th::text(div(), t.text.xs)
+                .id("aviso-pegar")
+                .absolute()
+                .bottom_0()
+                .right_0()
+                .max_w_full()
+                .px(px(t.space.s3))
+                .py(px(t.space.s1))
+                .bg(c(t.bg.raised))
+                .border_t(px(t.borders.hairline))
+                .border_l(px(t.borders.hairline))
+                .border_color(c(t.border.default))
+                .text_color(c(t.fg.primary))
+                .child(msg)
+                .into_any_element(),
+        )
     }
 
     fn cell_at(&self, pos: Point<Pixels>) -> (usize, usize) {
@@ -1352,10 +1651,19 @@ impl TermView {
                 cx.notify();
             }
         } else if l == "paste" {
-            if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                self.clear_selection();
-                self.paste_text(&t);
+            self.paste_clipboard(true, cx);
+        } else if l == "ctrlv" {
+            if !self.paste_clipboard(false, cx) {
+                self.write(&[0x16]);
             }
+        } else if let Some(p) = l.strip_prefix("menu ") {
+            // `menu <x> <y>` abre el menú contextual en esa posición de ventana; `menu-run <n>` ejecuta la fila n.
+            let n: Vec<f32> = p.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            if n.len() == 2 {
+                self.open_menu(point(px(n[0]), px(n[1])), cx);
+            }
+        } else if let Some(p) = l.strip_prefix("menu-run ") {
+            self.run_menu(p.trim().parse().unwrap_or(0), cx);
         } else if l == "copy" {
             self.copy_selection(cx);
         } else if let Some(p) = l.strip_prefix("clip ") {
@@ -1484,8 +1792,14 @@ impl Render for TermView {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, ev: &MouseDownEvent, _w, _cx| {
-                    this.mouse_report(0, Some(MouseButton::Right), ev.position, &ev.modifiers, false);
+                cx.listener(|this, ev: &MouseDownEvent, w, cx| {
+                    // Story 60 (FR-41 b): el clic derecho abre el menú propio (Copiar/Pegar). Con Mayús se entrega a la aplicación
+                    // (convención de xterm). tmux ya no muestra su menú (agm.conf, story 52).
+                    if ev.modifiers.shift && this.mouse_report(0, Some(MouseButton::Right), ev.position, &ev.modifiers, false) {
+                        return;
+                    }
+                    this.focus.focus(w, cx);
+                    this.open_menu(ev.position, cx);
                 }),
             )
             .on_mouse_up(
@@ -1510,7 +1824,9 @@ impl Render for TermView {
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|this, ev: &MouseUpEvent, _w, _cx| {
-                    this.mouse_report(1, Some(MouseButton::Right), ev.position, &ev.modifiers, false);
+                    if ev.modifiers.shift {
+                        this.mouse_report(1, Some(MouseButton::Right), ev.position, &ev.modifiers, false);
+                    }
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, cx| {
@@ -1579,8 +1895,12 @@ impl Render for TermView {
             );
         // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
         let Some(why) = self.ended.clone() else {
+            let (menu, note) = (self.render_menu(cx), self.render_paste_note(cx));
             if !self.copy_mode {
-                return term.into_any_element();
+                if menu.is_none() && note.is_none() {
+                    return term.into_any_element();
+                }
+                return div().relative().size_full().child(term).children(note).children(menu).into_any_element();
             }
             // Story 52 (S95): tmux tiene el panel en modo copia: las letras no llegan al shell. Banda al pie con la salida.
             let t = cx.theme();
@@ -1615,7 +1935,7 @@ impl Render for TermView {
                             }),
                     )
                 });
-            return div().relative().size_full().child(term).child(band).into_any_element();
+            return div().relative().size_full().child(term).child(band).children(note).children(menu).into_any_element();
         };
         let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
         let t = cx.theme();
