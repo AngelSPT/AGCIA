@@ -7,6 +7,7 @@ pub mod fonts;
 mod icons;
 mod input_gate;
 mod keys;
+mod manual_view;
 pub mod motion;
 mod palette;
 mod panel_view;

@@ -18,6 +18,11 @@ pub const NEW_TERMINAL: &str = "Nuevo terminal";
 pub const RECOVER_TERMINAL: &str = "Recuperar terminal";
 /// Story 64 (FR-46, S122): abre la vista «Uso de IA y trabajo» (`Ctrl+Alt+U`).
 pub const USAGE: &str = "Uso de IA y trabajo";
+/// Story 67 (FR-49): menú «Ayuda» (una sola fila por ahora, S131), rótulos de la barra y comando de ajuste de línea.
+pub const FILE_LABEL: &str = "Archivo";
+pub const HELP_LABEL: &str = "Ayuda";
+pub const MANUAL: &str = "Manual de usuario";
+pub const WRAP: &str = "Ajuste de línea";
 pub const PIN_FOLDER: &str = "Fijar carpeta como favorita";
 pub const UNPIN_FOLDER: &str = "Quitar carpeta como favorita";
 
@@ -138,6 +143,8 @@ pub enum Cmd {
     NewTerminal,
     /// Story 52: «Recuperar terminal».
     RecoverTerminal,
+    /// Story 67 (QA 58 S3): «Ajuste de línea» del archivo abierto en el visor (`Alt+Z`).
+    ToggleWrap,
     ToggleFavorite,
     ClearRecents,
 }
@@ -146,20 +153,27 @@ pub enum Cmd {
 pub struct CmdItem {
     pub cmd: Cmd,
     pub label: String,
+    /// Atajo del comando (del registro `shortcuts`; vacío si no tiene).
+    pub hint: &'static str,
 }
 
 /// Comandos disponibles: los de proyecto solo con una pestaña activa; «Fijar/Quitar» según su estado actual
 /// (`pinned` = la carpeta activa ya es favorita); «Borrar recientes» solo si hay.
-pub fn commands(has_project: bool, pinned: bool, has_recents: bool) -> Vec<CmdItem> {
+pub fn commands(has_project: bool, pinned: bool, has_recents: bool, has_viewer: bool) -> Vec<CmdItem> {
+    use crate::shortcuts as sc;
+    let item = |cmd, label: &str, hint| CmdItem { cmd, label: label.to_string(), hint };
     let mut v = vec![];
     if has_project {
-        v.push(CmdItem { cmd: Cmd::ClaudeHere, label: crate::empty::CLAUDE_HERE.to_string() });
-        v.push(CmdItem { cmd: Cmd::NewTerminal, label: NEW_TERMINAL.to_string() });
-        v.push(CmdItem { cmd: Cmd::RecoverTerminal, label: RECOVER_TERMINAL.to_string() });
-        v.push(CmdItem { cmd: Cmd::ToggleFavorite, label: if pinned { UNPIN_FOLDER } else { PIN_FOLDER }.to_string() });
+        v.push(item(Cmd::ClaudeHere, crate::empty::CLAUDE_HERE, sc::keys(sc::CLAUDE_HERE)));
+        v.push(item(Cmd::NewTerminal, NEW_TERMINAL, ""));
+        v.push(item(Cmd::RecoverTerminal, RECOVER_TERMINAL, sc::keys(sc::RECOVER)));
+        if has_viewer {
+            v.push(item(Cmd::ToggleWrap, WRAP, sc::keys(sc::TOGGLE_WRAP)));
+        }
+        v.push(item(Cmd::ToggleFavorite, if pinned { UNPIN_FOLDER } else { PIN_FOLDER }, ""));
     }
     if has_recents {
-        v.push(CmdItem { cmd: Cmd::ClearRecents, label: CLEAR_RECENTS.to_string() });
+        v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
     }
     v
 }
@@ -276,14 +290,29 @@ mod tests {
     #[test]
     fn comandos_segun_contexto_y_estado_de_la_favorita() {
         let l = |v: Vec<CmdItem>| v.into_iter().map(|c| c.label).collect::<Vec<_>>();
-        assert_eq!(l(commands(true, false, true)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Fijar carpeta como favorita", "Borrar recientes"]);
-        assert_eq!(l(commands(true, true, false)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Quitar carpeta como favorita"]);
-        assert!(commands(false, false, false).is_empty());
+        assert_eq!(l(commands(true, false, true, false)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Fijar carpeta como favorita", "Borrar recientes"]);
+        assert_eq!(l(commands(true, true, false, false)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Quitar carpeta como favorita"]);
+        assert!(commands(false, false, false, true).is_empty());
+        // QA 58 S3: «Ajuste de línea» solo con un visor abierto, con su atajo del registro
+        let w = commands(true, false, false, true);
+        let wrap = w.iter().find(|c| c.cmd == Cmd::ToggleWrap).expect("comando de ajuste");
+        assert_eq!((wrap.label.as_str(), wrap.hint), ("Ajuste de línea", "Alt+Z"));
+        assert!(!commands(true, false, false, false).iter().any(|c| c.cmd == Cmd::ToggleWrap));
+    }
+
+    #[test]
+    fn el_menu_ayuda_tiene_su_rotulo_su_unica_fila_y_sus_atajos_registrados() {
+        use crate::shortcuts::{self as sc, Scope};
+        assert_eq!((FILE_LABEL, HELP_LABEL, MANUAL), ("Archivo", "Ayuda", "Manual de usuario"));
+        // F1 desde cualquier foco; Alt+H solo fuera del terminal (S127)
+        assert_eq!(sc::get(sc::HELP_MENU).map(|s| (s.keys, s.scope)), Some(("F1", Scope::Global)));
+        assert_eq!(sc::get("outside.help_menu").map(|s| (s.keys, s.scope)), Some(("Alt+H", Scope::OutsideTerminal)));
+        assert_eq!(sc::get("outside.file_menu").map(|s| (s.keys, s.scope)), Some(("Alt+F", Scope::OutsideTerminal)));
     }
 
     #[test]
     fn el_filtro_de_comandos_ignora_acentos_y_mayusculas_y_respeta_el_tope() {
-        let c = commands(true, false, true);
+        let c = commands(true, false, true, false);
         assert_eq!(filter(&c, ">").len(), 5, "consulta vacía = todos");
         assert_eq!(filter(&c, ">claude"), vec![0]);
         assert_eq!(filter(&c, ">ABRIR CLAUDE AQUI"), vec![0]);
@@ -292,7 +321,7 @@ mod tests {
         assert_eq!(filter(&c, ">recup"), vec![2]);
         assert!(filter(&c, ">zzz").is_empty());
         assert!(is_command_query(">x") && !is_command_query("x>"));
-        let many: Vec<CmdItem> = (0..20).map(|i| CmdItem { cmd: Cmd::NewTerminal, label: format!("c{i}") }).collect();
+        let many: Vec<CmdItem> = (0..20).map(|i| CmdItem { cmd: Cmd::NewTerminal, label: format!("c{i}"), hint: "" }).collect();
         assert_eq!(filter(&many, ">").len(), MAX_COMMANDS);
     }
 }

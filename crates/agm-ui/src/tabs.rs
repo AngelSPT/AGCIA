@@ -15,6 +15,7 @@
 use crate::code_view::{CodeEvent, CodeView, Gone, Next};
 use crate::divider::{self, DivDrag, DividerId};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
+use crate::manual_view;
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panel_view::{self, Badge, CardData, PanelData};
 use crate::panes::{self, TabPanes};
@@ -147,6 +148,15 @@ pub struct WorkspaceView {
     usage_active: bool,
     usage: Option<Entity<UsageView>>,
     _usage_sub: Option<Subscription>,
+    /// Story 67 (FR-49, S128): la vista especial del manual de usuario está abierta sobre el área principal (prioridad sobre el
+    /// Panel, la vista de uso y los proyectos; Esc, × o cualquier cambio de pestaña vuelven). La entidad se crea al abrir por primera
+    /// vez y se reutiliza (reabrir no duplica). `manual_prev` = quién tenía el foco al abrirla. No se persiste.
+    manual_active: bool,
+    manual: Option<Entity<CodeView>>,
+    _manual_sub: Option<Subscription>,
+    manual_prev: Restore,
+    /// Desplegable «Ayuda» abierto (story 67); nunca a la vez que el de «Archivo».
+    help_menu: Option<HelpMenu>,
     /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
     panel_driver: Option<PanelDriver>,
     panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
@@ -193,6 +203,12 @@ struct FileMenu {
     sel: usize,
     missing: HashSet<String>,
     scroll: ScrollHandle,
+    prev_focus: Restore,
+    _guard: ModalGuard,
+}
+
+/// Desplegable «Ayuda» (story 67): una sola fila («Manual de usuario»); soltarlo suelta su `ModalGuard`.
+struct HelpMenu {
     prev_focus: Restore,
     _guard: ModalGuard,
 }
@@ -315,7 +331,7 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, manual_active: false, manual: None, _manual_sub: None, manual_prev: Restore::Terminal, help_menu: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -497,7 +513,12 @@ impl WorkspaceView {
 
     /// El área principal no muestra un proyecto: Panel o «Uso de IA y trabajo» (story 64).
     fn special(&self) -> bool {
-        self.panel_active || self.usage_active
+        self.panel_active || self.usage_active || self.manual_active
+    }
+
+    /// Una vista especial (uso de IA o manual) tapa al Panel y a los proyectos.
+    fn overlay_view(&self) -> bool {
+        self.usage_active || self.manual_active
     }
 
     /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
@@ -507,6 +528,7 @@ impl WorkspaceView {
         if was_usage {
             self.close_usage(cx);
         }
+        self.close_manual(false, cx);
         if self.panel_active == on {
             if was_usage && on {
                 self.sync_panel_visible(); // el Panel vuelve a verse tras cerrar la vista de uso
@@ -523,7 +545,7 @@ impl WorkspaceView {
     /// El driver del Panel solo sondea mientras el Panel es visible (y no está tapado por la vista de uso).
     fn sync_panel_visible(&self) {
         if let Some(d) = &self.panel_driver {
-            d.set_panel_visible(self.panel_active && !self.usage_active);
+            d.set_panel_visible(self.panel_active && !self.overlay_view());
         }
     }
 
@@ -557,6 +579,7 @@ impl WorkspaceView {
             }));
             self.usage = Some(view);
         }
+        self.close_manual(false, cx); // Story 67: una sola vista especial a la vez
         self.usage_active = true;
         self.sync_panel_visible();
         let on = window.is_window_active();
@@ -565,6 +588,51 @@ impl WorkspaceView {
             v.update(cx, |v, cx| v.open(on, projects, cx));
         }
         self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Story 67 (FR-49): abre el manual de usuario en su vista especial. Con la vista ya abierta no se duplica: solo se enfoca.
+    /// `prev` = quién tenía el foco antes (Esc/× lo devuelven ahí).
+    fn open_manual(&mut self, prev: Restore, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        self.palette = None; // un solo modal a la vez
+        if !self.manual_active {
+            self.manual_prev = prev;
+            self.close_usage(cx);
+        }
+        if self.manual.is_none() {
+            let (log, gate) = (self.cfg.log.clone(), self.gate.clone());
+            let view = cx.new(|cx| CodeView::new_static(manual_view::TITLE, manual_view::SYNTAX_NAME, manual_view::TEXT, log, gate, cx));
+            self._manual_sub = Some(cx.subscribe(&view, |this, _v, ev: &CodeEvent, cx| match ev {
+                // Esc, × (y cualquier salida): cierra la vista y devuelve el foco
+                CodeEvent::Close | CodeEvent::ReturnFocus | CodeEvent::Proceed(_) => this.close_manual(true, cx),
+                CodeEvent::DialogChanged => {}
+            }));
+            self.manual = Some(view);
+        }
+        (self.cfg.log)("manual: abierto".to_string());
+        self.manual_active = true;
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Cierra el manual. `restore`: devolver el foco a quien lo tenía (Esc, ×); un cambio de pestaña lo decide por sí mismo.
+    fn close_manual(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if !self.manual_active {
+            return;
+        }
+        self.manual_active = false;
+        (self.cfg.log)("manual: cerrado".to_string());
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        if restore {
+            let to = self.manual_prev;
+            self.restore = to;
+            self.focus_now(to, cx);
+        }
         cx.notify();
     }
 
@@ -1004,7 +1072,8 @@ impl WorkspaceView {
         // Story 44: fuente `Commands` (prefijo `>`) según el estado de la pestaña activa.
         let pinned = self.cfg.folders.as_ref().is_some_and(|f| f.snapshot().is_favorite(&t.origin_or_cwd().to_string()));
         let has_recents = self.cfg.folders.as_ref().is_some_and(|f| !f.snapshot().recents.is_empty());
-        let cmds = file_menu::commands(!self.special(), pinned, has_recents);
+        let has_viewer = self.viewers.contains_key(&t.session);
+        let cmds = file_menu::commands(!self.special(), pinned, has_recents, has_viewer);
         view.update(cx, |v, _| v.set_commands(cmds));
         let weak = view.downgrade();
         let sink: ModalSink = std::rc::Rc::new(move |t: ModalText<'_>, cx: &mut App| {
@@ -1238,6 +1307,7 @@ impl WorkspaceView {
     fn recover_overlays(&mut self, cx: &mut Context<Self>) -> u32 {
         self.confirm = None;
         self.file_menu = None;
+        self.help_menu = None;
         self.palette = None;
         self.pick_guard = None;
         for t in self.trees.values().cloned().collect::<Vec<_>>() {
@@ -2010,6 +2080,16 @@ impl WorkspaceView {
             // Story 44: `menu` alterna «Archivo»; `menustate` vuelca al log filas/selección/inexistentes y el foco del terminal;
             // `pin:<ruta>`/`unpin:<ruta>` fijan o quitan una favorita (sin pasar por el menú).
             "menu" => self.toggle_file_menu(window, cx),
+            // Story 67: `help` alterna «Ayuda»; `manual` abre el manual; `manualstate` vuelca el estado al log.
+            "help" => self.toggle_help_menu(window, cx),
+            "manual" => {
+                let prev = self.focus_kind(window, cx);
+                self.open_manual(prev, cx)
+            }
+            "manualstate" => {
+                let fh = self.manual.as_ref().map(|m| m.read(cx).focus_handle().is_focused(window));
+                (self.cfg.log)(format!("script: manual activo={} ayuda={} archivo={} foco_visor={fh:?} gate={}", self.manual_active, self.help_menu.is_some(), self.file_menu.is_some(), self.gate.blocked()));
+            }
             "menustate" => {
                 let foco = self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle().is_focused(window));
                 match &self.file_menu {
@@ -2154,6 +2234,12 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        // Story 67: con el desplegable «Ayuda» abierto recibe todas las teclas.
+        if self.help_menu.is_some() {
+            self.help_menu_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Story 44: con el desplegable «Archivo» abierto recibe todas las teclas (nada llega al terminal ni a los atajos).
         if self.file_menu.is_some() {
             self.file_menu_key(ev, window, cx);
@@ -2194,6 +2280,13 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        // Story 67 (S127): Alt+H abre «Ayuda» SOLO con el foco fuera del terminal (en el terminal sigue a readline) y F1 desde
+        // cualquier foco (el terminal no lo usa; capturarlo aquí evita que llegue como ESC O P al TUI).
+        if (ks.key == "h" && m.alt && !m.control && !m.shift && !m.platform && !self.terminal_focused(window, cx)) || (ks.key == "f1" && !m.control && !m.alt && !m.shift && !m.platform) {
+            self.toggle_help_menu(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Story 64 (S122): Ctrl+Alt+U abre/cierra «Uso de IA y trabajo» desde cualquier foco (libre: no hay otro atajo con esa
         // combinación; en el terminal no se reenvía). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro, vuelve;
         // ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
@@ -2224,6 +2317,14 @@ impl WorkspaceView {
                     _ => {}
                 }
             }
+            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
+        // Story 67: con el manual abierto las teclas llegan a su visor (flechas, RePág/AvPág, Alt+Z, Esc); solo se admiten abrir
+        // carpeta, el menú «Archivo» y cambiar de pestaña, como en la vista de uso.
+        if self.manual_active {
             let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
@@ -2405,6 +2506,15 @@ impl Render for WorkspaceView {
                 None => self.focus.focus(window, cx),
             }
         }
+        // Story 67: con el manual abierto el foco de teclado va a su visor (flechas, RePág/AvPág, Alt+Z, Esc).
+        if self.manual_active {
+            if let Some(m) = self.manual.clone() {
+                let fh = m.read(cx).focus_handle();
+                if !fh.is_focused(window) {
+                    fh.focus(window, cx);
+                }
+            }
+        }
         #[cfg(feature = "test-hooks")]
         if self.live {
             if let Some(sc) = self.script.take() {
@@ -2460,8 +2570,9 @@ impl Render for WorkspaceView {
         // Las pestañas se desplazan dentro de su propio contenedor; el `+` y el aviso quedan siempre visibles.
         let mut tabs_bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_end().flex_1().min_w_0().h_full().gap(px_(t.space.s1));
         let attn = self.snapshot.as_ref().map_or(0, panel_view::attention);
-        let panel_on = self.panel_active && !self.usage_active;
-        let usage_on = self.usage_active;
+        let panel_on = self.panel_active && !self.overlay_view();
+        let usage_on = self.usage_active && !self.manual_active;
+        let manual_on = self.manual_active;
         let panel_tab = {
             let mut el = div()
                 .id("tab-panel")
@@ -2515,10 +2626,31 @@ impl Render for WorkspaceView {
                 .child("Uso de IA")
                 .child(th::control_icon("uso-cerrar", t).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_usage(cx))).child("×"))
         });
-        tabs_bar = tabs_bar.child(panel_tab).children(usage_tab).child(div().flex_none().w(px_(t.borders.hairline)).h(px_(t.space.s4)).mx(px_(t.space.s2)).mb(px_(t.space.s2)).bg(c(t.border.default)));
+        // Story 67: mientras el manual está abierto aparece su pestaña junto a «Panel» (×/Esc la cierran).
+        let manual_tab = manual_on.then(|| {
+            th::text(div(), t.text.base)
+                .id("tab-manual")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .pl(px_(t.space.s3))
+                .pr(px_(t.space.s2))
+                .rounded_t(px_(t.radii.sm))
+                .bg(c(t.bg.raised))
+                .border_b(px_(t.borders.marker))
+                .border_color(c(t.accent.base))
+                .text_color(c(t.fg.primary))
+                .font_weight(th::weight(t.text.md.weight))
+                .child(manual_view::TITLE)
+                .child(th::control_icon("manual-cerrar", t).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_manual(true, cx))).child("×"))
+        });
+        tabs_bar = tabs_bar.child(panel_tab).children(usage_tab).children(manual_tab).child(div().flex_none().w(px_(t.borders.hairline)).h(px_(t.space.s4)).mx(px_(t.space.s2)).mb(px_(t.space.s2)).bg(c(t.border.default)));
         for (i, tab) in self.ws.tabs.iter().enumerate() {
             let label = title(tab);
-            let on = i == active && !panel_on && !usage_on;
+            let on = i == active && !panel_on && !usage_on && !manual_on;
             let pstate = self.snapshot.as_ref().and_then(|sn| sn.projects.iter().find(|p| p.id == tab.session)).and_then(|p| p.state);
             let mut tip = format!("{}  ·  {}", tab.origin_or_cwd(), tab.session);
             if let Some(st) = pstate {
@@ -2591,7 +2723,7 @@ impl Render for WorkspaceView {
         if let Some(n) = &self.notice {
             bar = bar.child(th::text(div(), t.text.sm).flex_none().h(px_(t.heights.tab)).flex().items_center().ml(px_(t.space.s3)).text_color(c(t.status.warn.fg)).child(n.clone()));
         }
-        let panel_body = (self.panel_active && !self.usage_active).then(|| {
+        let panel_body = (self.panel_active && !self.overlay_view()).then(|| {
             let data = self.panel_data(cx);
             let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| this.focus_session(&t.0, t.1.as_deref(), cx));
             let go: panel_view::Go = std::rc::Rc::new(move |p, s, w, app| go(&(p.to_string(), s.map(str::to_string)), w, app));
@@ -2612,8 +2744,15 @@ impl Render for WorkspaceView {
             panel_view::render(&data, go, decide, open, dismiss, again, window, cx)
         });
         // Story 64: la vista de uso ocupa el área principal con prioridad sobre el Panel y los proyectos.
-        let usage_body = self.usage.clone().filter(|_| self.usage_active);
-        let body = match self.views.get(active).filter(|_| panel_body.is_none() && usage_body.is_none()) {
+        let usage_body = self.usage.clone().filter(|_| self.usage_active && !self.manual_active);
+        // Story 67: el manual tiene prioridad sobre todo lo demás.
+        let manual_body = self.manual.clone().filter(|_| self.manual_active);
+        if let Some(m) = &manual_body {
+            // el ajuste de línea necesita el ancho exacto (todo el área principal) antes de pintar
+            let vw = f32::from(window.viewport_size().width);
+            m.update(cx, |m, _| m.set_avail_w(vw));
+        }
+        let body = match self.views.get(active).filter(|_| panel_body.is_none() && usage_body.is_none() && manual_body.is_none()) {
             Some(tp) => {
                 let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
                 let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
@@ -2622,6 +2761,7 @@ impl Render for WorkspaceView {
                 let panes_el = panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx);
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
+            None if manual_body.is_some() => div().flex_1().min_h_0().w_full().flex().child(manual_body.unwrap()),
             None if usage_body.is_some() => div().flex_1().min_h_0().w_full().child(usage_body.unwrap()),
             None if panel_body.is_some() => div().flex_1().min_h_0().w_full().child(panel_body.unwrap()),
             None => {
@@ -2744,17 +2884,31 @@ impl Render for WorkspaceView {
         crate::window_frame::sync_title(window, project.as_deref());
         // Story 44: botón «Archivo» y su desplegable (anclado bajo el botón; con barra nativa, en la esquina de la ventana).
         let menu_el = self.file_menu.as_ref().map(|m| self.render_file_menu(m, cx));
+        let help_el = self.help_menu.is_some().then(|| self.render_help_menu(cx));
         let (menu_in_bar, menu_floating) = if crate::window_frame::custom() { (menu_el, None) } else { (None, menu_el) };
+        let (help_in_bar, help_floating) = if crate::window_frame::custom() { (help_el, None) } else { (None, help_el) };
         let titlebar = crate::window_frame::custom().then(|| {
             let me = cx.weak_entity();
-            let file = crate::window_frame::FileButton {
+            let me2 = me.clone();
+            let file = crate::window_frame::BarMenu {
+                id: "titlebar-archivo",
+                label: file_menu::FILE_LABEL,
                 open: self.file_menu.is_some(),
                 on_toggle: Box::new(move |w, cx| {
                     let _ = me.update(cx, |this, cx| this.toggle_file_menu(w, cx));
                 }),
                 menu: menu_in_bar,
             };
-            crate::window_frame::titlebar(project.as_deref(), file, window, cx)
+            let help = crate::window_frame::BarMenu {
+                id: "titlebar-ayuda",
+                label: file_menu::HELP_LABEL,
+                open: self.help_menu.is_some(),
+                on_toggle: Box::new(move |w, cx| {
+                    let _ = me2.update(cx, |this, cx| this.toggle_help_menu(w, cx));
+                }),
+                menu: help_in_bar,
+            };
+            crate::window_frame::titlebar(project.as_deref(), file, help, window, cx)
         });
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
@@ -2770,6 +2924,7 @@ impl Render for WorkspaceView {
             .track_focus(&self.focus)
             .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
                 this.dismiss_palette(cx);
+                this.close_help_menu(false, cx);
                 this.close_file_menu(false, cx); // clic fuera: el clic decide el foco (los del propio menú no llegan aquí)
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)))
@@ -2781,6 +2936,7 @@ impl Render for WorkspaceView {
             .when_some(status, |d, s| d.child(s))
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| d.child(v))
             .when_some(menu_floating, |d, m| d.child(div().absolute().top_0().left_0().child(deferred(m).with_priority(1))))
+            .when_some(help_floating, |d, m| d.child(div().absolute().top_0().left_0().child(deferred(m).with_priority(1))))
             .when_some(dialog, |d, v| d.child(v))
             .when_some(editor_dialog, |d, v| d.child(v))
             .when_some(tree_dialog, |d, v| d.child(v))
@@ -2989,7 +3145,8 @@ impl WorkspaceView {
             return;
         }
         self.palette = None; // un solo modal a la vez
-        let prev_focus = self.focus_kind(window, cx);
+        // Story 67: solo un menú a la vez; si «Ayuda» estaba abierto se cierra y se hereda su foco previo.
+        let prev_focus = self.help_menu.take().map(|m| m.prev_focus).unwrap_or_else(|| self.focus_kind(window, cx));
         let rows = self.menu_rows();
         let paths = file_menu::paths(&rows);
         let sel = file_menu::first(&rows);
@@ -3126,6 +3283,11 @@ impl WorkspaceView {
             self.close_file_menu(true, cx);
             return;
         }
+        // Story 67: Alt+H / F1 con «Archivo» abierto lo sustituyen por «Ayuda» (solo un menú abierto a la vez).
+        if (key == "h" && m.alt && !m.control && !m.shift) || (key == "f1" && !m.control && !m.alt && !m.shift) {
+            self.open_help_menu(window, cx);
+            return;
+        }
         let Some(menu) = &mut self.file_menu else { return };
         let (n, sel) = (menu.rows.len(), menu.sel);
         let go = |menu: &mut FileMenu, to: usize| {
@@ -3157,12 +3319,128 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    // ------------------------------------------------------------ menú «Ayuda» (story 67, FR-49)
+    pub(crate) fn toggle_help_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.help_menu.is_some() {
+            self.close_help_menu(true, cx);
+        } else {
+            self.open_help_menu(window, cx);
+        }
+    }
+
+    fn open_help_menu(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        self.palette = None; // un solo modal a la vez
+        // solo un menú a la vez: si «Archivo» estaba abierto se cierra y se hereda su foco previo
+        let prev_focus = self.file_menu.take().map(|m| m.prev_focus).or(self.help_menu.take().map(|m| m.prev_focus)).unwrap_or_else(|| self.focus_kind(window, cx));
+        (self.cfg.log)("menu ayuda: abierto".to_string());
+        self.help_menu = Some(HelpMenu { prev_focus, _guard: self.gate.block() });
+        cx.notify();
+    }
+
+    fn close_help_menu(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if let Some(m) = self.help_menu.take() {
+            (self.cfg.log)("menu ayuda: cerrado".to_string());
+            if restore {
+                self.restore = m.prev_focus;
+                self.focus_pending = true;
+                self.focus_now(m.prev_focus, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// «Manual de usuario»: cierra el menú (el foco previo pasa a la vista, que lo devuelve con Esc) y abre el manual.
+    fn help_menu_manual(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.help_menu.take() else { return };
+        self.open_manual(m.prev_focus, cx);
+    }
+
+    fn help_menu_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        match ks.key.as_str() {
+            "escape" => self.close_help_menu(true, cx),
+            "enter" | "space" => self.help_menu_manual(cx),
+            // los atajos de apertura también lo cierran (alternan); los de «Archivo» lo sustituyen
+            "f1" if !m.control && !m.alt => self.close_help_menu(true, cx),
+            "h" if m.alt && !m.control && !m.shift => self.close_help_menu(true, cx),
+            "f" if m.alt && !m.control && !m.shift => self.open_file_menu(window, cx),
+            "o" if m.control && m.shift && !m.alt => self.open_file_menu(window, cx),
+            _ => {} // una sola fila: ↑/↓/Inicio/Fin no tienen a dónde ir
+        }
+        cx.notify();
+    }
+
+    /// Desplegable «Ayuda»: mismo estilo que «Archivo» (`bg.overlay`, borde `default`, sombra `level1`), una fila.
+    fn render_help_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let row = th::text(div(), t.text.base)
+            .id("ayuda-fila-manual")
+            .h(px(t.heights.palette_row))
+            .flex_none()
+            .pl(px(t.space.s3 - t.borders.marker))
+            .pr(px(t.space.s3))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .cursor_pointer()
+            .bg(c(t.selection))
+            .border_l(px(t.borders.marker))
+            .border_color(c(t.accent.base))
+            .text_color(c(t.fg.primary))
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.help_menu_manual(cx)))
+            .child(div().flex_1().child(file_menu::MANUAL));
+        div()
+            .id("ayuda-menu")
+            .absolute()
+            .top_full()
+            .left_0()
+            .w(px(t.widths.menu))
+            .occlude()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(c(t.bg.overlay))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .rounded(px(t.radii.lg))
+            .shadow(vec![th::shadow(t.elevation.level1)])
+            .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+            .child(row)
+            .child(
+                th::text(div(), t.text.xs)
+                    .h(px(t.heights.palette_row))
+                    .flex_none()
+                    .px(px(t.space.s3))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s3))
+                    .border_t(px(t.borders.hairline))
+                    .border_color(c(t.border.default))
+                    .text_color(c(t.fg.muted))
+                    .child("Enter abrir")
+                    .child("Esc cerrar"),
+            )
+            .into_any_element()
+    }
+
     /// Acción de la paleta con prefijo `>` (FR-27/29/30).
     fn run_command(&mut self, c: Cmd, window: &mut Window, cx: &mut Context<Self>) {
         match c {
             Cmd::ClaudeHere => self.open_claude_here(window, cx),
             Cmd::NewTerminal => self.add_terminal(window, cx),
             Cmd::RecoverTerminal => self.recover_terminal(None, window, cx),
+            Cmd::ToggleWrap => {
+                if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
+                    v.update(cx, |v, cx| v.toggle_wrap(cx));
+                }
+            }
             Cmd::ToggleFavorite => {
                 if let (Some(f), Some(t)) = (&self.cfg.folders, self.ws.tabs.get(self.ws.active)) {
                     let p = t.origin_or_cwd().to_string();
@@ -3314,9 +3592,9 @@ impl WorkspaceView {
                 let on = i == m.sel;
                 match row {
                     Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, None, on, cx),
-                    Row::ClaudeHere => self.menu_action_row(i, agm_core::empty::CLAUDE_HERE, Some("Ctrl+Shift+L"), on, cx),
-                    Row::Recover => self.menu_action_row(i, file_menu::RECOVER_TERMINAL, Some("Ctrl+Shift+R"), on, cx),
-                    Row::Usage => self.menu_action_row(i, file_menu::USAGE, Some("Ctrl+Alt+U"), on, cx),
+                    Row::ClaudeHere => self.menu_action_row(i, agm_core::empty::CLAUDE_HERE, Some(agm_core::shortcuts::keys(agm_core::shortcuts::CLAUDE_HERE)), on, cx),
+                    Row::Recover => self.menu_action_row(i, file_menu::RECOVER_TERMINAL, Some(agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)), on, cx),
+                    Row::Usage => self.menu_action_row(i, file_menu::USAGE, Some(agm_core::shortcuts::keys(agm_core::shortcuts::USAGE)), on, cx),
                     Row::ClearRecents => self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx),
                     Row::Header(h) => th::text(div(), t.text.xs)
                         .flex_none()

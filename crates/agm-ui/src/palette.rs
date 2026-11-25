@@ -257,7 +257,7 @@ impl Render for PaletteView {
         }
         // Fuente `Commands` (prefijo `>`): una fila por comando, con el mismo aspecto que las de archivos.
         for (k, i) in self.results.iter().enumerate().filter(|_| cmd_mode) {
-            let label = self.commands.get(*i).map(|c| c.label.clone()).unwrap_or_default();
+            let (label, hint) = self.commands.get(*i).map(|c| (c.label.clone(), c.hint)).unwrap_or_default();
             let on = k == self.sel;
             list = list.child(
                 th::text(div(), t.text.base)
@@ -269,7 +269,9 @@ impl Render for PaletteView {
                     .items_center()
                     .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
                     .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
-                    .child(label),
+                    .child(div().flex_1().child(label))
+                    // atajo del comando, del registro único `agm_core::shortcuts` (story 67)
+                    .when(!hint.is_empty(), |d| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(hint))),
             );
         }
         if self.results.is_empty() {

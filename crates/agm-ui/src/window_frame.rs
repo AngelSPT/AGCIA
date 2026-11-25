@@ -209,11 +209,14 @@ fn button(b: Button, maximized: bool, label: &'static str, t: &'static Theme) ->
         .child(glyph(b, maximized, t))
 }
 
-/// Botón «Archivo» (story 44, FR-29, S70): el estado y el desplegable los pone `WorkspaceView`; aquí solo se pinta y
-/// se ancla. Va ENTRE la marca y la zona `Drag`, fuera de ella (un hijo de una zona `HTCAPTION` no recibe ratón).
+/// Botón de menú de la barra («Archivo», «Ayuda»; story 44 y 67): el estado y el desplegable los pone `WorkspaceView`; aquí
+/// solo se pinta y se ancla. Va ENTRE la marca y la zona `Drag`, fuera de ella (un hijo de una zona `HTCAPTION` no recibe ratón).
 pub(crate) type Toggle = Box<dyn Fn(&mut Window, &mut App)>;
 
-pub(crate) struct FileButton {
+pub(crate) struct BarMenu {
+    /// Identificador del elemento (`titlebar-archivo`, `titlebar-ayuda`) y rótulo visible.
+    pub id: &'static str,
+    pub label: &'static str,
     pub open: bool,
     /// Clic de ratón (se resuelve en `mouse_down`, como la marca, porque abrir/cerrar no espera al `mouse_up`).
     pub on_toggle: Toggle,
@@ -222,7 +225,7 @@ pub(crate) struct FileButton {
 }
 
 /// La barra de 32 px: marca «<A>», botón «Archivo», nombre del proyecto (zona arrastrable) y tres botones. `project` = `None` en «Panel».
-pub(crate) fn titlebar(project: Option<&str>, file: FileButton, window: &Window, cx: &App) -> impl IntoElement {
+pub(crate) fn titlebar(project: Option<&str>, file: BarMenu, help: BarMenu, window: &Window, cx: &App) -> impl IntoElement {
     let t = cx.theme();
     let c = th::color;
     let active = window.is_window_active();
@@ -251,33 +254,37 @@ pub(crate) fn titlebar(project: Option<&str>, file: FileButton, window: &Window,
         .child(div().text_color(c(bracket)).child("<"))
         .child(div().text_color(c(letter)).child("A"))
         .child(div().text_color(c(bracket)).child(">"));
-    let FileButton { open, on_toggle, menu } = file;
-    let (file_fg, file_bg) = if open { (t.fg.primary, t.bg.surface) } else if active { (t.fg.secondary, t.bg.base) } else { (t.fg.muted, t.bg.base) };
-    let archivo = div()
-        .id("titlebar-archivo-anchor")
-        .relative()
-        .flex_none()
-        .h_full()
-        .child(
-            th::text(div(), t.text.base)
-                .id("titlebar-archivo")
-                .flex()
-                .items_center()
-                .h_full()
-                .px(px(t.space.s3))
-                .bg(c(file_bg))
-                .text_color(c(file_fg))
-                .hover(move |s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
-                .active(move |s| s.bg(c(t.bg.surface)).text_color(c(t.fg.primary)))
-                .role(Role::Button)
-                .aria_label("Archivo")
-                .on_mouse_down(MouseButton::Left, move |_e, w, cx| {
-                    on_toggle(w, cx);
-                    cx.stop_propagation();
-                })
-                .child("Archivo"),
-        )
-        .when_some(menu, |d, m| d.child(deferred(m).with_priority(1)));
+    let menu_button = |m: BarMenu| {
+        let BarMenu { id, label, open, on_toggle, menu } = m;
+        let (fg, bg) = if open { (t.fg.primary, t.bg.surface) } else if active { (t.fg.secondary, t.bg.base) } else { (t.fg.muted, t.bg.base) };
+        div()
+            .id(SharedString::from(format!("{id}-anchor")))
+            .relative()
+            .flex_none()
+            .h_full()
+            .child(
+                th::text(div(), t.text.base)
+                    .id(id)
+                    .flex()
+                    .items_center()
+                    .h_full()
+                    .px(px(t.space.s3))
+                    .bg(c(bg))
+                    .text_color(c(fg))
+                    .hover(move |s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+                    .active(move |s| s.bg(c(t.bg.surface)).text_color(c(t.fg.primary)))
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .on_mouse_down(MouseButton::Left, move |_e, w, cx| {
+                        on_toggle(w, cx);
+                        cx.stop_propagation();
+                    })
+                    .child(label),
+            )
+            .when_some(menu, |d, m| d.child(deferred(m).with_priority(1)))
+    };
+    let archivo = menu_button(file);
+    let ayuda = menu_button(help);
     let drag = th::text(div(), t.text.base)
         .id("titlebar-drag")
         .window_control_area(WindowControlArea::Drag)
@@ -303,6 +310,7 @@ pub(crate) fn titlebar(project: Option<&str>, file: FileButton, window: &Window,
         .font_family(crate::fonts::ui_family())
         .child(logo)
         .child(archivo)
+        .child(ayuda)
         .child(drag)
         .child(div().flex_none().flex().flex_row().h_full().child(button(Button::Minimize, maximized, "Minimizar", t)).child(button(
             Button::Maximize,

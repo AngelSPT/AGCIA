@@ -93,7 +93,7 @@ impl CodeView {
     // ------------------------------------------------------------------ entrar y salir
     /// Pasa al modo edición: relee el fichero con el núcleo del editor (hilo de fondo).
     pub fn begin_edit(&mut self, cx: &mut Context<Self>) {
-        if self.edit.is_some() || self.busy != Busy::No || !matches!(self.status, Status::Ready) || self.binary {
+        if self.edit.is_some() || self.busy != Busy::No || !matches!(self.status, Status::Ready) || self.binary || self.static_title.is_some() {
             return;
         }
         self.busy = Busy::Loading;

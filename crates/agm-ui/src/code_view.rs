@@ -194,6 +194,9 @@ pub struct CodeView {
     pin_dirty: bool,
     /// S87: apertura hecha a propósito por el usuario (clic/Intro/paleta). Al restaurar el layout es `false`: nada roba el foco.
     focus_on_open: bool,
+    /// Story 67 (FR-49): vista de documento embebido de solo lectura (el manual de usuario): no es un archivo del disco, no se
+    /// edita ni se relee; el valor es el título que se pinta en la cabecera.
+    static_title: Option<&'static str>,
     // ----- story 68 (FR-50): recarga cuando otro programa cambia el archivo -----
     /// Identificador en el hub de archivos abiertos de la pestaña y el hub (`None` en pruebas sin árbol).
     owner: u64,
@@ -300,6 +303,7 @@ impl CodeView {
             hint_key: (false, None),
             top_anchor: None,
             pin_dirty: false,
+            static_title: None,
             owner,
             hub,
             disk: None,
@@ -317,6 +321,85 @@ impl CodeView {
             reload_memo: None,
             focus_seen: Cell::new(false),
         }
+    }
+
+    /// Story 67 (FR-49, S128): visor de solo lectura de un texto embebido (el manual): resaltado de Markdown y ajuste de línea
+    /// activos, sin lectura de disco, sin edición (`Ctrl+E` y «Editar» no existen) y sin ruta que guardar.
+    pub fn new_static(title: &'static str, syntax_name: &str, text: &str, log: Arc<dyn Fn(String)>, gate: InputGate, cx: &mut Context<Self>) -> Self {
+        let lines = Arc::new(viewer::split_lines(text));
+        let mut hl = viewer::Highlighter::new(syntax_name, lines.first().map_or("", |l| l.as_str()));
+        let spans: Vec<Vec<Span>> = lines.iter().map(|l| hl.line(l)).collect();
+        let pool = HelperPool::with_spawner(Box::new(|_| Err(agm_core::helper_client::HelperError::NoHello)));
+        CodeView {
+            path: syntax_name.to_string(),
+            git: None,
+            dir: String::new(),
+            status: Status::Ready,
+            max_cols: lines.iter().map(|l| l.chars().count()).max().unwrap_or(0),
+            lines,
+            spans,
+            language: hl.language,
+            truncated: false,
+            total: text.len() as u64,
+            binary: false,
+            scroll: UniformListScrollHandle::new(),
+            cursor: 0,
+            hscroll: 0.,
+            focus: cx.focus_handle(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            opened: Instant::now(),
+            log,
+            root: Root::Local { path: String::new() },
+            pool,
+            gate,
+            edit: None,
+            staged: None,
+            busy: Busy::No,
+            notice: None,
+            dialog: None,
+            after_save: None,
+            body_bounds: Rc::new(Cell::new(Bounds::default())),
+            avail_w: 0.,
+            cw: 0.,
+            cw_family: "",
+            dragging: false,
+            last_input: Rc::new(Cell::new(None)),
+            lat_ms: Rc::new(RefCell::new(Vec::new())),
+            frame_ms: Rc::new(RefCell::new(Vec::new())),
+            render_t0: Rc::new(Cell::new(None)),
+            confirm_eol: false,
+            auto_edit: false,
+            focus_on_open: true,
+            wrap_on: true,
+            vwrap: None,
+            top_hint: 0,
+            hint_key: (false, None),
+            top_anchor: None,
+            pin_dirty: false,
+            static_title: Some(title),
+            // Story 68: el manual no se vigila ni se recarga (sin hub, sin sello de disco).
+            owner: 0,
+            disk_gen: 0,
+            hub: None,
+            disk: None,
+            disk_cap: viewer::MAX_BYTES,
+            ext: ExtState::Clean,
+            ignored: None,
+            deb: Debounce::default(),
+            timer_armed: false,
+            probing: false,
+            again: false,
+            ext_errs: 0,
+            reload_gen: 0,
+            keep_top: None,
+            reload_memo: None,
+            focus_seen: Cell::new(false),
+        }
+    }
+
+    /// ¿Es un documento embebido de solo lectura (el manual)?
+    pub fn is_static(&self) -> bool {
+        self.static_title.is_some()
     }
 
     /// Lanza el hilo de lectura/resaltado del visor y la tarea que recoge sus mensajes.
@@ -661,18 +744,18 @@ impl Render for CodeView {
         let t = cx.theme();
         let c = th::color;
         let line_h = t.text.base.line;
-        let name = self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string();
+        let name = self.static_title.map_or_else(|| self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string(), str::to_string);
         let nerd = crate::fonts::nerd_active();
         let kind = crate::icons::kind(&name, false, false);
         let editing = self.edit.is_some();
         let dirty = self.is_dirty();
         let gone = self.is_gone();
-        let can_edit = matches!(self.status, Status::Ready) && !self.binary && !editing && self.busy == Busy::No;
+        let can_edit = matches!(self.status, Status::Ready) && !self.binary && !editing && self.busy == Busy::No && self.static_title.is_none();
         let mut info = String::new();
         if let Some(e) = self.edit_info() {
             info = e;
         } else if matches!(self.status, Status::Ready) && !self.binary {
-            info = format!("{} · {} líneas · solo lectura{}", self.language, self.lines.len(), if self.wrap_on { " · ajuste" } else { "" });
+            info = format!("{} · {} líneas · solo lectura{}", if self.static_title.is_some() { "Markdown" } else { &self.language }, self.lines.len(), if self.wrap_on { " · ajuste" } else { "" });
         }
         self.measure(_w);
         if self.wrap_key() == self.hint_key {
