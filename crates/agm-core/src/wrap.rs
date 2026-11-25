@@ -333,4 +333,28 @@ mod tests {
         // clic sobre la segunda mitad de una celda elige el borde derecho
         assert_eq!(m.to_logical(1, 1.6, "abc def ghi"), (0, 6));
     }
+
+    /// Medida (story 66, FR-43 b con 1 MB): `cargo test --release -p agm-core -- --ignored --nocapture bench_wrap_1mb`.
+    /// Construye el `WrapMap` de ~1 MB de prosa (líneas de ~120 y ~4000 caracteres) y re-ajusta una línea.
+    #[test]
+    #[ignore = "medida, no regresion"]
+    fn bench_wrap_1mb() {
+        let prosa = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore. ";
+        let mut lines: Vec<String> = Vec::new();
+        let mut total = 0usize;
+        while total < 1_048_576 {
+            let l = if lines.len() % 50 == 49 { prosa.repeat(40) } else { format!("{prosa}ñandú {}", lines.len()) };
+            total += l.len() + 1;
+            lines.push(l);
+        }
+        for cols in [100usize, 60] {
+            let t = std::time::Instant::now();
+            let m = WrapMap::new(cols, lines.len(), &|i| lines[i].chars().count(), &|i| lines[i].clone());
+            let t_all = t.elapsed();
+            let t2 = std::time::Instant::now();
+            let mut m2 = m;
+            m2.update_line(10, lines[10].chars().count(), &|| lines[10].clone());
+            eprintln!("wrap 1 MB ({} líneas, {} filas) a {cols} cols: construir {:.1} ms; actualizar 1 línea {:.3} ms", lines.len(), m2.rows(), t_all.as_secs_f64() * 1e3, t2.elapsed().as_secs_f64() * 1e3);
+        }
+    }
 }

@@ -1,0 +1,13 @@
+warning: `agm-core` (lib) generated 15 warnings (run `cargo clippy --fix --lib -p agm-core -- ` to apply 6 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.91s
+
+preload syntect: 1.6 ms
+m.rs: 874 KB, 36000 lineas; trocear 2.8 ms; primeras 200 lineas 7.0 ms; todo 897.7 ms (36000)
+m.py: 593 KB, 40000 lineas; trocear 2.4 ms; primeras 200 lineas 6.8 ms; todo 1026.3 ms (40000)
+m.xml: 878 KB, 25000 lineas; trocear 2.8 ms; primeras 200 lineas 3.5 ms; todo 349.6 ms (25000)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 402 filtered out; finished in 2.29s
+wrap 1 MB (5453 líneas, 10797 filas) a 100 cols: construir 2.2 ms; actualizar 1 línea 0.001 ms
+wrap 1 MB (5453 líneas, 10797 filas) a 60 cols: construir 2.2 ms; actualizar 1 línea 0.001 ms
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 402 filtered out; finished in 0.01s
+
+

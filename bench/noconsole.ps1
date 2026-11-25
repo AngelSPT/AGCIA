@@ -14,9 +14,10 @@
 param(
   [Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$HelperBin,
   [int]$Seconds = 30, [ValidateSet('cold', 'killhelper')][string]$Scenario = 'cold',
-  [string]$Cwd = '/tmp', [string]$Out = '', [string]$Distro = 'Ubuntu')
+  [string]$Cwd = '/tmp', [string]$Out = '', [string]$Distro = 'Ubuntu',
+  [string]$Root = (Join-Path $env:USERPROFILE 'dev\dev39-in'), [string]$SockName = 'dev39t')  # S66: -Root/-SockName para no chocar con otras copias
 . "$PSScriptRoot\common.ps1"
-$Dir = Join-Path $env:USERPROFILE 'dev\dev39-in'; $Sock = 'dev39t'
+$Dir = $Root; $Sock = $SockName
 $bad = 'wsl|wslhost|conhost|OpenConsole|cmd|git|taskkill|WindowsTerminal'
 $badClass = 'ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS'
 
@@ -37,7 +38,7 @@ $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_HE
 
 function Snap { $s = @{}; foreach ($w in [W32]::Windows()) { $f = $w.Split('|'); $s[$f[0]] = $f }; $s }
 $before = Snap
-$p = Start-Process -FilePath $Exe -ArgumentList @('--cmd', 'bash', '--cwd', $Cwd, '--socket', $Sock, '--session', 'dev39t-0') -PassThru
+$p = Start-Process -FilePath $Exe -ArgumentList @('--cmd', 'bash', '--cwd', $Cwd, '--socket', $Sock, '--session', "$SockName-0") -PassThru
 $procs = @{}; $seen = @{}; $sw = [Diagnostics.Stopwatch]::StartNew(); $killed = $false; $appWin = $null
 try {
   while ($sw.Elapsed.TotalSeconds -lt $Seconds) {

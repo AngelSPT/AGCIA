@@ -1,0 +1,14 @@
+# Mediciones con la app real (build release, entrada real, estado/socket/cache propios). 2026-11-24, story 66.
+## 50 ciclos maximizar/restaurar (Ctrl+Shift+M x2; 3 terminales; s66-run4.ps1)
+ciclo 0 pws=117.8 MB | 10: 118.6 | 20: 118.7 | 30: 118.7 | 40: 118.4 | 50: 118.6   (Private WS del arbol de procesos)  => +0,8 MB
+## Panel de uso (s66-run5.ps1; exe release con test-hooks para poder usar AGM_HELPER_BIN con el helper nuevo; cache XDG_CACHE_HOME=/tmp/agm-s66-cache, lectura de ~/.claude)
+uso: 30d - 36750 turnos, 103 tareas; 786 archivos, leidos 1282747561 B en 1524 ms (total 1525 ms)   [cache fria, 1,28 GB]
+uso: 30d - ... leidos 0 B en 4 ms (total 5 ms)    [reabrir con el helper vivo]
+uso: 30d - ... leidos 0 B en 4 ms (total 6 ms)    [app y helper nuevos, cache de disco caliente (usage-v1.bin 285 KB)]
+Panel cerrado, 45 s: stats renders=30,31,31,31,31,31 wakeups=0 driver_wakeups=8..9 (sin cambios entre muestras)
+## Decoracion de estado de archivos en repo WSL de 20 200 nodos (20 000 archivos, 200 carpetas; s66-run6.ps1)
+nuevo: arbol 20200 entradas; listado 34,9 ms; 152,4 ms desde que se abrio el panel | base v1.1: 37,4 ms; 160,7 ms
+refresco tras cambio (incluye ~50-100 ms del wsl.exe del script): 517, 515, 525, 527, 520, 539 ms
+CPU en 10 s de reposo con el repo abierto: nuevo 62 ms (0,6 %), base 0 ms (una sola muestra)
+## Resaltado y wrap de 1 MB (cargo test --release en Windows; ver resaltado-wrap-1mb.txt)
+primeras 200 lineas: 7,0 / 6,8 / 3,5 ms (rs/py/xml); todo en hilo de fondo: 898 / 1026 / 350 ms; wrap 1 MB (5453 lineas, 10797 filas): 2,2 ms; actualizar 1 linea 0,001 ms
