@@ -281,7 +281,7 @@ impl CodeView {
         let mut hl = viewer::Highlighter::new(syntax_name, lines.first().map_or("", |l| l.as_str()));
         let spans: Vec<Vec<Span>> = lines.iter().map(|l| hl.line(l)).collect();
         let pool = HelperPool::with_spawner(Box::new(|_| Err(agm_core::helper_client::HelperError::NoHello)));
-        let mut v = CodeView {
+        CodeView {
             path: syntax_name.to_string(),
             git: None,
             dir: String::new(),
@@ -328,9 +328,7 @@ impl CodeView {
             top_anchor: None,
             pin_dirty: false,
             static_title: Some(title),
-        };
-        v.top_hint = 0;
-        v
+        }
     }
 
     /// ¿Es un documento embebido de solo lectura (el manual)?

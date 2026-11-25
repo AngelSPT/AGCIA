@@ -2739,6 +2739,11 @@ impl Render for WorkspaceView {
         let usage_body = self.usage.clone().filter(|_| self.usage_active && !self.manual_active);
         // Story 67: el manual tiene prioridad sobre todo lo demás.
         let manual_body = self.manual.clone().filter(|_| self.manual_active);
+        if let Some(m) = &manual_body {
+            // el ajuste de línea necesita el ancho exacto (todo el área principal) antes de pintar
+            let vw = f32::from(window.viewport_size().width);
+            m.update(cx, |m, _| m.set_avail_w(vw));
+        }
         let body = match self.views.get(active).filter(|_| panel_body.is_none() && usage_body.is_none() && manual_body.is_none()) {
             Some(tp) => {
                 let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
