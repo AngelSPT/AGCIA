@@ -1232,7 +1232,7 @@ impl TermView {
         }
         let clip = agm_core::treeops::clipboard();
         let can_paste = clip.has_items() || clip.has_text() || clip.has_image();
-        let items = vec![("Copiar", "Ctrl+Shift+C", MenuAct::Copy, self.selected_text().is_some()), ("Pegar", "Ctrl+V", MenuAct::Paste, can_paste)];
+        let items = vec![("Copiar", agm_core::shortcuts::keys("terminal.copy"), MenuAct::Copy, self.selected_text().is_some()), ("Pegar", agm_core::shortcuts::keys("terminal.paste"), MenuAct::Paste, can_paste)];
         let sel = items.iter().position(|i| i.3).unwrap_or(0);
         self.ctx_menu = Some(CtxMenu { pos, items, sel, _guard: self.gate.block() });
         cx.notify();
@@ -2004,7 +2004,7 @@ impl Render for TermView {
                 .border_t(px(t.borders.hairline))
                 .border_color(c(t.border.default))
                 .text_color(c(t.fg.primary))
-                .child("Modo copia · Esc para salir · Ctrl+Shift+R")
+                .child(format!("Modo copia · Esc para salir · {}", agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)))
                 .when_some(run, |d, run| {
                     d.child(
                         th::text(th::control_button("modo-copia-recuperar", t), t.text.xs)

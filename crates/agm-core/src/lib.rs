@@ -22,6 +22,7 @@ pub mod clock;
 pub mod pty;
 pub mod recover;
 pub mod session;
+pub mod shortcuts;
 pub mod sessions;
 pub mod state;
 pub mod term;

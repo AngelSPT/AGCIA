@@ -1,0 +1,405 @@
+# Manual de usuario de AGCIA
+
+Este manual describe la versión 1.2 de AGCIA. Está dentro de la propia aplicación: no necesita red ni archivos externos. Para abrirlo, elige **Ayuda → Manual de usuario** en la barra de título, o pulsa `F1` (abre el menú Ayuda desde cualquier sitio) o `Alt+H` (solo cuando el foco no está en un terminal) y luego `Enter`. Se lee como cualquier texto: desplázate con la rueda o con las flechas, `RePág` y `AvPág`; `Alt+Z` activa o desactiva el ajuste de línea. Con `Esc` (o con la «×» de su pestaña) vuelves a lo que estabas haciendo. El manual es de solo lectura: no se puede editar.
+
+## Qué es AGCIA
+
+AGCIA es un gestor de proyectos para trabajar con Claude Code. En una sola ventana reúne, por cada carpeta de proyecto, tres cosas: un **árbol de archivos**, un **visor/editor de código** y una o varias **terminales** donde corre el shell o el propio `claude`. Además tiene un **Panel** que muestra de un vistazo qué sesiones de Claude están trabajando, esperando un permiso o terminadas, y una vista de **Uso de IA y trabajo** con tus cifras de consumo.
+
+Las terminales viven dentro de tmux en WSL (Linux en Windows). Eso significa que **cerrar la ventana no mata lo que estaba corriendo**: al volver a abrir AGCIA se reconectan a sus sesiones. Los proyectos pueden estar en una carpeta de Windows (`C:\...`) o de WSL (`/home/...`).
+
+Partes de la ventana, de arriba abajo:
+
+- **Barra de título**: la marca `<A>`, los menús **Archivo** y **Ayuda**, el nombre del proyecto activo (zona para arrastrar la ventana) y los botones de minimizar, maximizar y cerrar.
+- **Barra de pestañas**: «Panel», una pestaña por proyecto y el botón «+» para abrir otra carpeta.
+- **Área de trabajo** del proyecto activo: árbol a la izquierda, visor/editor en el centro (cuando hay un archivo abierto) y terminales a la derecha.
+- **Barra de estado**: ruta del proyecto, rama de git y recuentos, fase/feature del framework `agf` si existe, y el número de sesiones.
+
+## Proyectos y pestañas
+
+Cada proyecto es una carpeta y ocupa una pestaña. Para abrir uno: menú **Archivo → Abrir carpeta…** (o `Ctrl+Shift+T`, o el botón «+»). Se abre el selector de carpetas de Windows; sirve una carpeta de Windows o una ruta de WSL (`\\wsl$\...`). Si la carpeta ya está abierta, AGCIA te lleva a su pestaña en lugar de duplicarla. Si cancelas el selector no pasa nada.
+
+### El menú Archivo
+
+Se abre con un clic en «Archivo», con `Ctrl+Shift+O` (desde cualquier foco) o con `Alt+F` (solo cuando el foco no está en un terminal; en el terminal `Alt+F` sigue siendo «avanzar una palabra» de readline). Contiene:
+
+- **Abrir carpeta…**: el selector de carpetas.
+- **Abrir Claude aquí** y **Recuperar terminal**: acciones del proyecto activo (ver más abajo).
+- **Uso de IA y trabajo**: abre la vista de uso (`Ctrl+Alt+U`).
+- **Favoritas**: carpetas que fijaste. Un clic abre (o enfoca) su pestaña.
+- **Recientes**: las últimas carpetas abiertas, la más reciente primero (hasta 10, sin repetir). **Borrar recientes** vacía la lista.
+
+Dentro del menú puedes moverte con `↑` y `↓`, activar con `Enter`, cerrar con `Esc` o con un clic fuera. Con `Espacio` sobre una carpeta la fijas o la quitas de favoritas (la estrella ★); con `Supr` la quitas de la lista. Una carpeta que ya no existe aparece atenuada con el aviso «no existe» y puedes quitarla. Las listas se guardan entre sesiones. También puedes fijar o quitar la carpeta activa desde la paleta (`Ctrl+Shift+P` y escribir `>`).
+
+### Pestañas
+
+- Clic en una pestaña para activarla; **×** (o `Ctrl+Shift+W`) la cierra. Cerrar una pestaña **termina las terminales de ese proyecto**. Si hay un programa corriendo en alguna de ellas, AGCIA pide confirmación.
+- `Ctrl+Shift+K` cierra la pestaña **sin terminar sus terminales**: siguen vivas en tmux y, al volver a abrir esa carpeta, se reenganchan con sus divisiones.
+- Arrastra una pestaña, o usa `Ctrl+Shift+←` y `Ctrl+Shift+→`, para reordenarla.
+- `Ctrl+Tab` / `Ctrl+AvPág` pasan a la pestaña siguiente y `Ctrl+Shift+Tab` / `Ctrl+RePág` a la anterior. La rueda empieza en «Panel».
+- La ventana no se puede hacer más pequeña que 640×400 píxeles.
+
+### Barra de título
+
+La barra se comporta como la de Windows 11: arrastra para mover la ventana, doble clic para maximizar o restaurar, y Aero Snap y Snap Layouts funcionan. Un clic en la marca `<A>` (o `Alt+Espacio`) abre el menú del sistema de la ventana.
+
+## Terminales y paneles
+
+Cada proyecto tiene una o varias terminales. Cada una es un panel con su propia sesión de tmux (`<proyecto>-<n>`) abierta en la carpeta del proyecto.
+
+- **Nueva terminal**: el botón «+» de la lista de terminales (o «Nuevo terminal» en la paleta, `Ctrl+Shift+P` y luego `>`). Siempre es un shell; para `claude` usa «Abrir Claude aquí».
+- **Lista de terminales**: muestra cada terminal con su nombre (por ejemplo «bash 1» o «claude 2»); la activa aparece resaltada y un clic enfoca esa terminal. La «×» de cada una la cierra (con confirmación si hay un programa corriendo).
+- **Dividir**: `Ctrl+Shift+D` o `Ctrl+Shift+B` dividen en **columnas** (la nueva a un lado); `Ctrl+Shift+E` o `Ctrl+Shift+N` dividen en **filas** (la nueva debajo). La nueva terminal es un shell.
+- **Mover el foco** entre terminales vecinas: `Alt+Shift` más una flecha. Con una sola terminal estas teclas siguen yendo a ella.
+- **Cerrar la terminal enfocada**: `Ctrl+Shift+X`. Si es la única, el aviso te recuerda que `Ctrl+Shift+W` cierra la pestaña.
+- **Redimensionar**: arrastra el separador entre dos terminales.
+- **Maximizar**: con dos o más terminales, `Ctrl+Shift+M` (o el botón «Maximizar» de la cabecera) hace que la activa ocupe todo el área; la cabecera muestra «maximizado (n de m)» con las flechas ‹ › para ir a la anterior o siguiente y el botón «Restaurar». No se pierde nada: las demás terminales siguen vivas y la división vuelve exactamente como estaba. `Ctrl+Shift+AvPág` y `Ctrl+Shift+RePág` pasan a la terminal siguiente o anterior (con vuelta); si había una maximizada, la nueva pasa a ocupar la pantalla.
+- **Seleccionar y copiar**: al soltar el ratón tras arrastrar, el texto seleccionado se copia solo. También `Ctrl+Shift+C` o `Ctrl+Insert`. El clic derecho abre un menú con «Copiar» y «Pegar»; con `Mayús` pulsada el clic derecho se envía al programa de la terminal (por ejemplo, un TUI con ratón).
+- **Historial**: `Shift+RePág` / `Shift+AvPág` recorren lo que ya salió de pantalla; `Shift+Inicio` / `Shift+Fin` van al principio o al final. En programas de pantalla completa (vim, el TUI de claude) estas teclas van al programa.
+- **Salto de línea sin enviar**: `Shift+Enter` (o `Alt+Enter`) escribe un salto de línea en el prompt de `claude` sin enviar el mensaje.
+
+## Shell o Claude
+
+Abrir una carpeta crea una terminal con el **shell** en esa carpeta: AGCIA no ejecuta `claude` por su cuenta. Para lanzar Claude Code usa **Abrir Claude aquí** (menú Archivo, paleta con `>`, el estado vacío o `Ctrl+Shift+L`): abre un panel nuevo con `claude` ejecutándose en la carpeta del proyecto. Nunca escribe `claude` dentro de un shell que estés usando.
+
+La diferencia importa al recuperar: si una terminal `claude` se pierde (por ejemplo, tras reiniciar Windows y morir tmux), AGCIA la relanza con `claude --continue` para retomar la conversación. Una terminal de shell nunca se relanza con `--continue`: vuelve como un shell limpio en la carpeta del proyecto.
+
+## Recuperar un terminal
+
+A veces no se puede escribir en una terminal: tmux se quedó en **modo copia** (por ejemplo, tras girar la rueda o seleccionar arrastrando), quedó un diálogo oculto reteniendo el teclado, o el cliente de tmux se desconectó. No hace falta reiniciar AGCIA:
+
+- Pulsa `Ctrl+Shift+R` desde cualquier sitio, o elige **Recuperar terminal** (menú Archivo, paleta con `>`, o el botón «Recuperar» de la banda).
+- Cuando tmux está en modo copia, el panel muestra una banda «Modo copia · Esc para salir · Ctrl+Shift+R». `Esc` sale del modo copia.
+- «Recuperar» sale del modo copia, libera cualquier bloqueo de teclado obsoleto, devuelve el foco al terminal y, si el cliente de tmux murió, se reengancha a la **misma sesión**. No mata la sesión, no pierde el historial ni el programa que estaba corriendo.
+
+## Árbol de archivos
+
+El árbol de la izquierda muestra la carpeta del proyecto, con las carpetas primero y luego los archivos, ordenados sin distinguir mayúsculas. Respeta `.gitignore` y se actualiza solo cuando cambian los archivos en disco. Cada tipo de archivo tiene su icono con color propio (Rust, Python, JavaScript, HTML, JSON, Markdown, imágenes, etc.; las carpetas especiales como `.git` o `node_modules` también). `Ctrl+Shift+F` muestra u oculta el árbol.
+
+- **Abrir un archivo**: un **clic** lo abre como vista previa, y el foco se queda en el árbol (así puedes seguir con `↑`/`↓` o pegar en esa carpeta). **Doble clic** o `Enter` lo abre y pasa el foco al editor. `Ctrl+P` o `Ctrl+Shift+P` abren la paleta de búsqueda por nombre. En carpetas, clic o `Enter` las expande o colapsan; `→` expande y `←` colapsa o sube a la carpeta padre.
+- **Copiar, cortar y pegar**: `Ctrl+C`, `Ctrl+X`, `Ctrl+V` con el foco en el árbol. Pegar sobre un nombre que ya existe crea «nombre copia» (y «copia 2», etc.) sin preguntar; mover sobre uno existente pide confirmar el reemplazo. Una carpeta no se puede copiar ni mover dentro de sí misma.
+- **Renombrar**: `F2`. **Nuevo archivo**: `Ctrl+N`. **Nueva carpeta**: desde el menú del clic derecho. **Eliminar**: `Supr`, siempre con confirmación. En carpetas de Windows el elemento va a la papelera; en carpetas de WSL se borra definitivamente (el aviso lo dice).
+- **Clic derecho**: abre un menú con Copiar, Cortar, Pegar, Renombrar, Eliminar, Nuevo archivo y Nueva carpeta. Sobre el espacio vacío solo ofrece lo que actúa sobre la raíz (Pegar, Nuevo archivo y Nueva carpeta). «Pegar» aparece desactivado si no hay nada copiado.
+- **Arrastrar y soltar**: dentro del árbol, arrastrar un elemento a una carpeta lo **mueve**; con `Ctrl` pulsada al soltar, lo copia. Soltar fuera del árbol no hace nada. Desde el Explorador de Windows puedes arrastrar archivos al árbol: se **copian** a la carpeta bajo el cursor (o a la raíz si sueltas en vacío); con `Mayús` pulsada se mueven.
+- **Con el Explorador y otras aplicaciones**: Copiar y Cortar en el árbol publican los archivos en el portapapeles de Windows, así que puedes pegarlos en el Explorador o en VS Code; y lo copiado en el Explorador se pega en el árbol con `Ctrl+V`, también entre proyectos de AGCIA y entre carpetas de Windows y de WSL.
+- **Pegar una captura de pantalla**: con una imagen en el portapapeles (por ejemplo, un recorte con `Win+Shift+S`), `Ctrl+V` en el árbol crea un archivo `captura-AAAA-MM-DD-HHMMSS.png` en la carpeta seleccionada. Nunca sobrescribe otro archivo.
+- **Si renombras, mueves o eliminas el archivo abierto en el editor**, el editor se actualiza o se cierra; si tenía cambios sin guardar, te avisa y no los pierde.
+
+Las teclas `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Supr` y `F2` actúan **solo con el foco en el árbol**: en el terminal y en el editor siguen siendo de ese componente.
+
+El ancho del árbol se cambia arrastrando el borde entre el árbol y la zona principal (mínimo 160 px, máximo la mitad de la ventana); un doble clic en el borde lo devuelve al ancho por defecto. Con el foco fuera del terminal, `Ctrl+Alt+←` y `Ctrl+Alt+→` mueven ese borde con el teclado (con `Shift` a pasos grandes). El ancho se recuerda entre sesiones.
+
+## Portapapeles y arrastrar archivos a la terminal
+
+**Pegar en una terminal** (`Ctrl+V`, `Ctrl+Shift+V`, `Shift+Insert` o «Pegar» del clic derecho) hace lo que corresponde según lo que haya en el portapapeles, con este orden de prioridad:
+
+1. **Archivos** (copiados en el Explorador o en el árbol): se insertan sus rutas, entrecomilladas de forma segura.
+2. **Texto**: se pega tal cual, con saltos de línea y caracteres no ASCII intactos. Si el programa de la terminal activó el pegado «entre corchetes» (como hace `claude`), el texto llega marcado como pegado y no se ejecuta solo.
+3. **Imagen** (por ejemplo, un recorte de pantalla): AGCIA guarda un PNG temporal y escribe su ruta en la entrada **sin pulsar Enter**, para que `claude` lo adjunte (verás algo como `[Image #1]`). El PNG temporal vive en la carpeta temporal del usuario (`%TEMP%\agm-paste`) y se borra al cerrar AGCIA o pasadas 24 horas.
+
+`Ctrl+V` pega si hay algo pegable y, solo con el portapapeles vacío, envía el `Ctrl+V` normal a la terminal (el de readline o vim). `Ctrl+Shift+V` pega siempre y avisa si no hay nada. Si necesitas el bloque visual de vim, `Ctrl+Q` hace de `Ctrl+V` dentro de vim.
+
+**Arrastrar archivos a la terminal**: suelta uno o varios archivos del árbol sobre un panel de terminal (shell, `claude` u otro programa) y se escriben sus rutas en una sola línea, separadas por espacios, **sin Enter** y sin ejecutar nada. Las rutas son relativas a la carpeta del proyecto si el archivo está dentro; si está fuera, o si sueltas con `Mayús` pulsada, son absolutas. También puedes soltar archivos desde el Explorador de Windows: `C:\Users\yo\a b.txt` se convierte en `/mnt/c/Users/yo/'a b.txt'` en terminales de WSL. Los nombres con espacios, comillas u otros caracteres raros se entrecomillan de forma segura. Si la terminal no tiene sesión viva, no se inserta nada y AGCIA lo avisa.
+
+## Visor y editor
+
+Un archivo abierto desde el árbol o la paleta se muestra **directamente en modo edición**, con el cursor listo para escribir. No hay paso previo de «solo lectura». Se abre en **solo lectura**, con un aviso claro, cuando no se puede editar: archivos binarios, archivos de más de 2 MiB, archivos de solo lectura en disco o con una codificación no soportada.
+
+- **Guardar**: `Ctrl+S`. Si el archivo cambió en disco desde que lo abriste, el guardado te pregunta antes de sobrescribirlo. Los archivos que no son UTF-8 se editan como Windows-1252 (con aviso), y si los finales de línea están mezclados el guardado te avisa de que los normalizará.
+- **Cerrar el visor**: la «×» de su cabecera. Si hay cambios sin guardar, AGCIA pregunta si guardar, descartar o cancelar. Abrir un archivo sin tocarlo no lo marca como modificado.
+- **Edición**: flechas, `Inicio`/`Fin`, `Ctrl` más flechas para ir por palabras, `Shift` para seleccionar, `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Z` (deshacer), `Ctrl+Y` o `Ctrl+Shift+Z` (rehacer). `Esc` quita la selección y, sin selección, devuelve el foco al terminal. Con una imagen en el portapapeles el editor no pega nada y te avisa (pégala en el árbol o en una terminal).
+- **Solo lectura y `Ctrl+E`**: con el foco en el visor de solo lectura, `Ctrl+E` pasa a edición; en el editor, `Ctrl+E` vuelve a solo lectura. En el visor de solo lectura las flechas y `RePág`/`AvPág` desplazan el texto.
+- **Resaltado de sintaxis** para los lenguajes habituales: Rust, Python, CSS/SCSS, HTML, JavaScript/TypeScript, JSON, TOML, YAML, PowerShell, Bash, Markdown, SQL, XML, C/C++, Go, Java, C#, Dockerfile, INI y diff, detectados por extensión, nombre o la primera línea (`#!`). Sin gramática el texto se ve plano.
+- **Ajuste de línea**: parte las líneas largas al ancho del editor, sin barra de desplazamiento horizontal. Viene activado por defecto en `.md`, `.txt` y archivos sin extensión, y desactivado en código. Se conmuta **por archivo** con `Alt+Z` o con `Alt+Shift+Z`, o con el comando **«Ajuste de línea»** de la paleta (`Ctrl+Shift+P`, escribir `>`; solo aparece con un archivo abierto). Si quieres el ajuste por defecto también en código, pon `wrap_default_code = true` en `config.toml`, dentro de la carpeta de datos de AGCIA. Conmutar el ajuste conserva el cursor, la selección y la línea que estás leyendo. Con el ajuste, el número de línea solo aparece en la primera fila de cada línea.
+  - *Nota sobre NVIDIA:* el overlay de NVIDIA (GeForce Experience) captura `Alt+Z` en todo el sistema y la tecla nunca llega a AGCIA. Por eso existe `Alt+Shift+Z`; también puedes desactivar el overlay o su atajo.
+  - Con el foco en el árbol (por ejemplo, tras un clic simple que abre la vista previa), `Alt+Z` y `Alt+Shift+Z` no hacen nada: dale foco al editor primero.
+- **Divisores**: el borde entre el visor/editor y la terminal se arrastra con el ratón (cada lado tiene un ancho mínimo; doble clic restablece la proporción) y se mueve con `Ctrl+Alt+←` / `Ctrl+Alt+→` cuando el foco no está en un terminal (con `Shift`, a pasos grandes). La proporción se recuerda por pestaña.
+- **Cursor del ratón**: sobre el texto es la «I» de texto; sobre la cabecera, los bordes y los botones es una flecha.
+- **Botones**: los controles (×, +, Guardar, Editar…) usan una superficie algo más clara que el resto, para que se distingan de un vistazo.
+- **Color de git en la cabecera**: si el archivo tiene cambios, su nombre y una letra (M, U, A…) llevan el color de git (ver «Decoración de git»).
+
+### Cambios hechos fuera de AGCIA
+
+Si otro programa (por ejemplo, `claude` en una terminal) modifica en disco un archivo que tienes abierto, AGCIA lo detecta sin sondeo, aprovechando los avisos que ya recibe el árbol:
+
+- **Sin cambios tuyos sin guardar**: el contenido se **recarga solo** en menos de un segundo, sin perder el foco y conservando el cursor y la posición de lectura (la misma línea; si el archivo se acortó, la última). La recarga es silenciosa. El historial de deshacer se reinicia: tras una recarga, `Ctrl+Z` no recupera el texto anterior.
+- **Con cambios tuyos sin guardar**: **no se pisan**. Aparece una banda «El archivo cambió en disco» con dos acciones: **Recargar (descartar mis cambios)**, que carga lo de disco, y **Mantener los míos**, que oculta la banda y no vuelve a avisar por ese mismo cambio (sí por uno posterior). La banda no roba el teclado: puedes seguir escribiendo. Si tras «Mantener los míos» guardas, AGCIA te avisa de que vas a sobrescribir lo que escribió el otro programa y te pide confirmación.
+- **Archivo borrado o renombrado desde fuera**: aparece el aviso «El archivo fue borrado en disco». El texto se conserva y `Ctrl+S` vuelve a crear el archivo. Si el archivo reaparece enseguida (como hacen los programas que guardan escribiendo un temporal y renombrándolo), se trata como un cambio y no como un borrado. Lo que borras o renombras desde el propio árbol de AGCIA sigue su lógica normal y no muestra este aviso.
+- Guardar desde AGCIA nunca dispara una recarga ni la banda. Los archivos de más de 2 MiB abiertos en solo lectura también se recargan.
+- **Limitación**: los archivos dentro de carpetas ignoradas por `.gitignore` (como `target/` o `node_modules/`), los abiertos fuera de la raíz del proyecto y los de proyectos con más de 8000 carpetas no generan avisos; para ellos AGCIA comprueba una sola vez al volver a enfocar el visor.
+
+## Panel de sesiones y permisos
+
+La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto abierto con el estado de sus sesiones de Claude: trabajando, esperando un permiso, esperando respuesta, terminado o con error. Se alimenta de los *hooks* oficiales de Claude Code, que instala el ayudante de AGCIA en WSL, y no lee la pantalla de la terminal.
+
+- Con `↑` y `↓` eliges una sesión y con `Enter` (o «Ir al terminal ›») vas a su terminal.
+- Cuando una sesión pide un permiso, la tarjeta muestra qué quiere ejecutar con los botones **Permitir** y **Denegar**; puedes responder desde el Panel sin cambiar de pestaña. Si el permiso no se puede responder desde aquí, la tarjeta dice «Responde en el terminal».
+- Las sesiones de Claude que corren **fuera de los proyectos abiertos** aparecen en la sección «Fuera de los proyectos abiertos». Puedes abrir su carpeta con «Abrir carpeta ›» o descartar la fila con «Descartar» (descartar solo oculta la fila en AGCIA; no toca la sesión de `claude`).
+- Un permiso que expiró o se resolvió en el TUI deja de aparecer como pendiente en menos de un minuto; uno antiguo sin respuesta posible se degrada solo.
+- Cuando una sesión pasa a esperar, Windows muestra una notificación; un clic en ella te lleva al Panel o a su terminal.
+- Si el ayudante de WSL no está instalado, o faltan los hooks, el Panel lo explica con la acción a seguir (ver «Solución de problemas»). «Actualizar» fuerza una nueva consulta.
+
+## Uso de IA y trabajo
+
+Menú **Archivo → Uso de IA y trabajo** o `Ctrl+Alt+U` (otra vez para cerrar). Es una vista que ocupa el área principal, con dos pestañas internas que cambias con un clic o con `←` y `→`. `Esc` vuelve (si hay un agente filtrado, el primer `Esc` quita el filtro). Los datos son **locales**: AGCIA lee los registros (transcripts) de Claude Code en `~/.claude/projects/` de WSL y calcula solo cifras; **nunca lee ni guarda el texto de tus mensajes** y no usa la red. Si existen registros de Codex o Gemini, aparecen también como agentes; si no, no se muestran.
+
+### Pestaña «Uso de IA»
+
+- **Selector de periodo**: 7 días, 30 días, 90 días o Todo.
+- **Cuatro tarjetas**: *tokens de entrada* (con el porcentaje que viene de la caché), *tokens de salida por turno*, *tareas y turnos* y *tiempo de agente* (con la concurrencia máxima). Cada una muestra el cambio porcentual frente al periodo anterior de igual duración y unas mini-barras por día. Con «Todo» no hay comparación.
+- **Tokens por día**: la entrada hacia arriba y la salida hacia abajo.
+- **Cuándo trabajas**: mapa de calor de día de la semana por hora.
+- **Modelos** (con barra de proporción por proveedor) y **Agentes**: un clic en un agente filtra todo; otro clic, o `Esc`, quita el filtro.
+
+Cómo se calculan las cifras:
+
+- **Tokens de entrada** = entrada directa + creación de caché + lectura de caché. El «% desde caché» es la lectura de caché dividida por la entrada total.
+- **Turno** = una respuesta del asistente con consumo registrado. **Tarea** = una sesión (el archivo principal de conversación). Los subagentes cuentan. El modelo interno `<synthetic>` se ignora.
+- **Tiempo de agente**: suma de los intervalos entre mensajes consecutivos de una sesión, con un tope de 5 minutos por hueco (un hueco mayor se considera inactividad). La **concurrencia máxima** es el mayor número de sesiones o subagentes con actividad solapada.
+- El proveedor de cada modelo se deduce por su nombre (claude → Anthropic, gemini → Google, gpt/o → OpenAI); los desconocidos van a «Otros».
+- No se calcula coste en dinero: las cifras son tokens y tiempo.
+- La primera vez AGCIA indexa todos los registros (con progreso visible, sin bloquear la ventana); después guarda una caché y solo lee lo añadido. Con la vista cerrada no consume nada.
+
+### Pestaña «Trabajo»
+
+Una tarjeta por cada proyecto abierto en AGCIA con: cuántas sesiones de Claude tiene y las últimas cinco (fecha y duración, sin texto), el **tiempo activo** (misma regla que arriba), la rama de git y los **commits del día** (recuento y asuntos), y el **estado de las stories** si el proyecto tiene un `PROJECT-STATE.md` (solo cuántas hay en cada estado). Los proyectos de Windows sin registros en WSL aparecen sin sesiones. Es de solo lectura: no edita nada.
+
+## Decoración de git
+
+En un proyecto con repositorio git, el árbol colorea el **nombre** de cada archivo según su estado, como en VS Code, y añade una letra a la derecha:
+
+| Letra | Estado | Color |
+|---|---|---|
+| U / A | nuevo o sin seguimiento | verde |
+| M | modificado | ámbar |
+| D | eliminado | rojo |
+| R | renombrado | azul |
+| C | conflicto | rojo de aviso |
+| (atenuado) | ignorado | gris |
+
+Las carpetas que contienen cambios heredan el color del estado más importante de su contenido (conflicto, eliminado, modificado, renombrado, nuevo, en ese orden), con un punto en lugar de letra. Las carpetas ignoradas se atenúan. La cabecera del visor muestra el mismo color y letra del archivo abierto, y se actualiza al guardar o al cambiar de estado (por ejemplo, con `git checkout`) sin recargar. El icono conserva su color por tipo: el color de git afecta solo al nombre y a la letra. Sin repositorio no hay colores ni letras. No hay sondeo: la decoración se refresca por los avisos de cambios de archivos y de `.git`.
+
+## Persistencia y reenganche
+
+AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `layout.json` guarda el espacio de trabajo y `folders.json` las favoritas y recientes.
+
+Las terminales son sesiones de tmux en WSL con un socket propio (`agm`), separado del tmux que uses a mano, así que **sobreviven al cierre de la ventana**: al abrir AGCIA se reconectan al mismo proceso y al mismo historial. Una terminal que ya estaba abierta no se duplica al reconectar. Si tmux murió (por ejemplo, tras reiniciar Windows o ejecutar `wsl --shutdown`), las terminales `claude` se relanzan con `claude --continue` y las de shell vuelven como un shell limpio en la carpeta del proyecto. Las sesiones que no son de AGCIA (por ejemplo, las de `agf start`) no se tocan.
+
+AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arrancar ni mientras funciona.
+
+## Solución de problemas
+
+- **No puedo escribir en una terminal**: pulsa `Ctrl+Shift+R` (Recuperar terminal). Sale del modo copia de tmux, libera el teclado y reengancha el cliente si hace falta, sin perder nada. Ver «Recuperar un terminal».
+- **«Helper antiguo» o «Falta el helper en WSL»** (en el Panel, el árbol o la vista de uso): el ayudante de WSL no está instalado o es de otra versión. Desde WSL, en la carpeta del repositorio de AGCIA, ejecuta `scripts/install-helper.sh` y pulsa «Volver a comprobar» (o «Actualizar»).
+- **«Faltan los hooks de AGCIA»**: ejecuta en WSL `~/.local/bin/agm-helper install-hooks` y pulsa «Volver a comprobar». Sin hooks el Panel no sabe en qué estado están tus sesiones.
+- **`Alt+Z` no ajusta las líneas**: el overlay de NVIDIA (GeForce Experience) suele capturar `Alt+Z` en todo el sistema. Usa `Alt+Shift+Z`, el comando «Ajuste de línea» de la paleta, o desactiva ese atajo en el overlay de NVIDIA. Recuerda que hace falta el foco en el editor, no en el árbol.
+- **`Ctrl+Alt+←` / `Ctrl+Alt+→` no mueven nada en bash**: en una terminal con el foco, esas teclas se envían al shell, y bash no las asocia a ninguna acción. Para mover el divisor, pon el foco fuera del terminal (en el árbol o el visor). Si quieres que bash las use para saltar por palabras, añade a `~/.inputrc`:
+
+  ```
+  "\e[1;7D": backward-word
+  "\e[1;7C": forward-word
+  ```
+
+  y abre una terminal nueva (o ejecuta `bind -f ~/.inputrc`).
+- **`Ctrl+P` o `Alt+F` no abren lo que esperaba en el terminal**: en un terminal esas teclas son de readline (historial anterior, avanzar palabra). Usa `Ctrl+Shift+P` y `Ctrl+Shift+O`, que funcionan desde cualquier foco.
+- **`Ctrl+Alt+U` no hace nada (o escribe «ú»)**: con algunos teclados (por ejemplo, US-Internacional) `Ctrl+Alt` es AltGr y esa combinación produce un carácter; en ese caso es texto y AGCIA no la intercepta. Abre la vista desde el menú Archivo.
+- **`F1` no hace nada en un programa**: AGCIA consume `F1` para abrir el menú Ayuda; es una tecla que los programas de terminal casi no usan.
+- **No se pegó la imagen del portapapeles**: el portapapeles debe contener una imagen (recorte de pantalla, no un archivo). En el árbol, `Ctrl+V` crea el PNG; en una terminal, inserta su ruta; en el editor, no pega imágenes. Si no hay nada pegable, AGCIA lo avisa discretamente.
+- **El árbol o el visor no ven un cambio**: las carpetas ignoradas por `.gitignore` no se vigilan; reabre el archivo o enfoca el visor para que se compruebe.
+- **El ayudante no responde tras `wsl --shutdown`**: AGCIA reengancha el ayudante y las terminales solas; si algo no vuelve, usa «Recuperar terminal».
+- **La vista de uso dice «No se pudo leer el trabajo por proyecto»** o no muestra datos: comprueba que el ayudante de WSL esté instalado y que existan registros en `~/.claude/projects/`.
+
+## Guía de atajos
+
+Cada tabla agrupa los atajos según **dónde actúan**. «Cualquier foco» significa que funcionan estés donde estés; «Fuera del terminal» significa que en una terminal esa tecla sigue siendo de readline (el editor de la línea de comandos de bash) y AGCIA no la intercepta. Las teclas se escriben como se pulsan: `Ctrl+Shift+R` es Ctrl y Mayús y R a la vez. En un teclado sin tecla `Supr` o `RePág`, usa la equivalente de tu teclado.
+
+### Atajos globales
+
+Funcionan desde cualquier foco, también con una terminal enfocada (no chocan con readline ni con claude).
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `Ctrl+Shift+O` | Cualquier foco | Abrir el menú Archivo | Abre (o cierra) el menú Archivo: abrir carpeta, favoritas y recientes. No choca con ningún programa de la terminal. |
+| `F1` | Cualquier foco | Abrir el menú Ayuda | Abre (o cierra) el menú Ayuda, que da acceso a este manual. Con el foco en una terminal, AGCIA consume F1 y no se lo envía al programa. |
+| `Ctrl+Shift+T` | Cualquier foco | Abrir una carpeta como pestaña | Abre el selector de carpetas de Windows y crea una pestaña con la carpeta elegida (o enfoca la que ya esté abierta). |
+| `Ctrl+Shift+P` | Cualquier foco | Buscar archivo por nombre | Abre la paleta para buscar un archivo del proyecto por su nombre; si empiezas con `>`, muestra los comandos en lugar de archivos. |
+| `Ctrl+Shift+F` | Cualquier foco | Mostrar u ocultar el árbol | Oculta o muestra el árbol de archivos del proyecto para ganar espacio. |
+| `Ctrl+Shift+W` | Cualquier foco | Cerrar la pestaña y sus terminales | Cierra la pestaña activa y termina sus sesiones de tmux; pide confirmación si hay un programa corriendo. |
+| `Ctrl+Shift+K` | Cualquier foco | Cerrar la pestaña sin terminar sus terminales | Cierra la pestaña pero deja vivas sus terminales en tmux; al reabrir la carpeta se reenganchan con sus divisiones. |
+| `Ctrl+AvPág` | Cualquier foco | Pestaña siguiente | Activa la pestaña de la derecha; la rueda empieza en «Panel» y da la vuelta al llegar al final. |
+| `Ctrl+RePág` | Cualquier foco | Pestaña anterior | Activa la pestaña de la izquierda; la rueda empieza en «Panel» y da la vuelta. |
+| `Ctrl+Tab` | Cualquier foco | Pestaña siguiente (alternativa) | Igual que Ctrl+AvPág: pasa a la pestaña siguiente. |
+| `Ctrl+Shift+Tab` | Cualquier foco | Pestaña anterior (alternativa) | Igual que Ctrl+RePág: vuelve a la pestaña anterior. |
+| `Ctrl+Shift+←/→` | Cualquier foco | Mover la pestaña a la izquierda o a la derecha | Cambia de sitio la pestaña activa: con la flecha izquierda la adelanta y con la derecha la retrasa (da la vuelta en los extremos). |
+| `Ctrl+Alt+U` | Cualquier foco | Abrir o cerrar Uso de IA y trabajo | Abre la vista de uso de IA y trabajo; si ya está abierta, la cierra. Con teclados donde Ctrl+Alt es AltGr puede no funcionar. |
+| `Alt+Espacio` | Cualquier foco | Abrir el menú del sistema de la ventana | Abre el menú del sistema de la ventana (mover, tamaño, minimizar, cerrar), como en cualquier ventana de Windows. |
+
+### Solo fuera del terminal
+
+Estas teclas son de readline cuando el foco está en una terminal, así que AGCIA solo las usa con el foco en el árbol o en el visor/editor. Para lo mismo desde una terminal, usa el atajo global equivalente.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `Alt+F` | Fuera del terminal | Abrir el menú Archivo | Igual que Ctrl+Shift+O, pero solo con el foco en el árbol o en el visor; en el terminal Alt+F es de readline (avanzar una palabra). |
+| `Alt+H` | Fuera del terminal | Abrir el menú Ayuda | Abre el menú Ayuda solo con el foco fuera del terminal; en el terminal Alt+H sigue siendo de readline. Usa F1 desde una terminal. |
+| `Ctrl+P` | Fuera del terminal | Buscar archivo por nombre | Abre la paleta de búsqueda solo con el foco en el árbol o el visor; en el terminal Ctrl+P es el historial de readline y de claude. |
+| `Ctrl+Alt+←/→` | Fuera del terminal | Mover el divisor del árbol o del visor | Mueve con el teclado el divisor entre árbol y zona principal, o entre visor y terminal, a pasos pequeños. |
+| `Ctrl+Alt+Shift+←/→` | Fuera del terminal | Mover el divisor a pasos grandes | Igual que Ctrl+Alt+←/→ pero a pasos grandes, para llegar rápido al ancho deseado. |
+
+### Terminales y paneles
+
+Gestionan las terminales del proyecto activo y funcionan desde cualquier foco. Las de maximizar y navegar solo actúan con dos o más terminales (con una sola siguen a la terminal).
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `Ctrl+Shift+L` | Varios terminales | Abrir Claude aquí | Abre un panel nuevo con claude ejecutándose en la carpeta del proyecto; nunca escribe claude en un shell que estés usando. |
+| `Ctrl+Shift+D` | Varios terminales | Dividir en columnas con un shell nuevo | Divide el área de terminales en columnas y abre un shell nuevo en la carpeta del proyecto. |
+| `Ctrl+Shift+B` | Varios terminales | Dividir en columnas (alternativa) | Igual que Ctrl+Shift+D: nuevo shell en una columna al lado. |
+| `Ctrl+Shift+E` | Varios terminales | Dividir en filas con un shell nuevo | Divide el área de terminales en filas y abre un shell nuevo debajo, en la carpeta del proyecto. |
+| `Ctrl+Shift+N` | Varios terminales | Dividir en filas (alternativa) | Igual que Ctrl+Shift+E: nuevo shell en una fila debajo. |
+| `Ctrl+Shift+X` | Varios terminales | Cerrar el terminal enfocado | Cierra la terminal con foco y termina su sesión de tmux, con confirmación si hay varias; la única terminal no se cierra con esto. |
+| `Ctrl+Shift+M` | Varios terminales | Maximizar o restaurar el terminal | Hace que la terminal activa ocupe toda el área o la devuelve a su división; solo actúa con dos o más terminales. |
+| `Ctrl+Shift+AvPág` | Varios terminales | Terminal siguiente | Pasa a la terminal siguiente de la lista (con vuelta); si hay una maximizada, la nueva pasa a ocupar la pantalla. |
+| `Ctrl+Shift+RePág` | Varios terminales | Terminal anterior | Pasa a la terminal anterior de la lista (con vuelta); si hay una maximizada, la nueva pasa a ocupar la pantalla. |
+| `Alt+Shift+←/↑/→/↓` | Varios terminales | Mover el foco al terminal vecino | Mueve el foco a la terminal vecina en esa dirección. Solo actúa cuando hay varias terminales. |
+| `Ctrl+Shift+R` | Varios terminales | Recuperar el terminal bloqueado | Sale del modo copia, libera guardas de teclado obsoletas, devuelve el foco y reengancha el cliente de tmux si murió, sin perder nada. |
+
+### Dentro de una terminal
+
+Actúan con el foco en una terminal. Todo lo demás que escribes va directo al shell o al programa.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `Ctrl+V` | Terminal | Pegar texto, imagen o archivos | Pega según el contenido del portapapeles: archivos (sus rutas), texto o imagen (ruta de un PNG temporal); vacío, envía Ctrl+V al programa. |
+| `Ctrl+Shift+V` | Terminal | Pegar siempre | Pega siempre (archivos, texto o imagen) y avisa si no hay nada pegable; nunca envía Ctrl+V al programa. |
+| `Shift+Insert` | Terminal | Pegar siempre (alternativa) | Alternativa clásica de Ctrl+Shift+V. |
+| `Ctrl+Shift+C` | Terminal | Copiar la selección | Copia al portapapeles el texto seleccionado en la terminal (al soltar el ratón tras seleccionar también se copia solo). |
+| `Ctrl+Insert` | Terminal | Copiar la selección (alternativa) | Alternativa clásica de Ctrl+Shift+C. |
+| `Shift+RePág/AvPág` | Terminal | Recorrer el historial del terminal | Sube o baja una página por el historial que ya salió de la pantalla; en programas de pantalla completa va al programa. |
+| `Shift+Inicio/Fin` | Terminal | Ir al principio o al final del historial | Salta al principio o al final del historial de la terminal; en programas de pantalla completa va al programa. |
+| `Shift+Enter` | Terminal | Salto de línea sin enviar | Escribe un salto de línea en el prompt de claude sin enviar el mensaje (Alt+Enter hace lo mismo). |
+| `Esc` | Terminal | Salir del modo copia de tmux | Con la banda «Modo copia» visible, sale del modo copia de tmux y devuelve la escritura normal. |
+
+### Árbol de archivos
+
+Actúan solo con el foco en el árbol; en la terminal y en el editor esas mismas teclas son de ese componente.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `↑/↓` | Árbol | Mover la selección | Sube o baja la fila seleccionada del árbol. |
+| `→` | Árbol | Expandir la carpeta | Expande la carpeta seleccionada para ver su contenido. |
+| `←` | Árbol | Colapsar la carpeta o ir a la carpeta padre | Colapsa la carpeta seleccionada; si ya está colapsada o es un archivo, sube a la carpeta que la contiene. |
+| `Enter` | Árbol | Abrir el archivo o expandir la carpeta | Abre el archivo seleccionado en el editor y pasa el foco a él; en una carpeta, la expande o la colapsa. |
+| `Esc` | Árbol | Devolver el foco al terminal o al visor | Quita el aviso del árbol, si lo hay, y devuelve el foco al terminal (o al visor). |
+| `Ctrl+C` | Árbol | Copiar el elemento | Copia el archivo o carpeta seleccionado al portapapeles de Windows; se puede pegar en el Explorador, en VS Code o en otro proyecto. |
+| `Ctrl+X` | Árbol | Cortar el elemento | Corta el elemento seleccionado; al pegarlo se mueve y el origen se borra solo tras copiarse bien. |
+| `Ctrl+V` | Árbol | Pegar archivos o una captura | Pega en la carpeta seleccionada los archivos copiados o, si hay una captura en el portapapeles, crea un PNG con fecha y hora. |
+| `Ctrl+N` | Árbol | Crear un archivo nuevo | Crea un archivo nuevo en la carpeta seleccionada y te deja escribir su nombre. |
+| `F2` | Árbol | Renombrar | Convierte el nombre del elemento seleccionado en un campo editable. |
+| `Supr` | Árbol | Eliminar con confirmación | Elimina el elemento seleccionado tras confirmar: va a la papelera en Windows y se borra definitivamente en WSL. |
+
+### Visor y editor
+
+Actúan con el foco en el visor o en el editor, no en el árbol.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `Alt+Z` | Visor y editor | Activar o desactivar el ajuste de línea | Alterna el ajuste de línea del archivo abierto; si el overlay de NVIDIA captura Alt+Z, usa Alt+Shift+Z o el comando de la paleta. |
+| `Alt+Shift+Z` | Visor y editor | Ajuste de línea (alternativa) | Mismo efecto que Alt+Z; existe porque el overlay de NVIDIA (GeForce Experience) suele capturar Alt+Z en todo el sistema. |
+
+### Visor de solo lectura
+
+Con el foco en el visor de un archivo en solo lectura.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `↑/↓/RePág/AvPág` | Visor | Desplazarse por el archivo | Desplaza el contenido del visor de solo lectura línea a línea o por páginas. |
+| `Ctrl+Inicio/Fin` | Visor | Ir al principio o al final del archivo | Salta al principio o al final del archivo en el visor de solo lectura. |
+| `←/→` | Visor | Desplazar a los lados | Desplaza el texto a los lados en el visor de solo lectura cuando el ajuste de línea está desactivado. |
+| `Ctrl+E` | Visor | Pasar a modo edición | Entra en modo edición con el archivo abierto (el visor de solo lectura es el de archivos que no se pueden editar o que se pidió así). |
+| `Esc` | Visor | Devolver el foco al terminal | Devuelve el foco al terminal sin cerrar el visor. |
+
+### Editor
+
+Con el foco en el editor, en modo edición.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `Ctrl+S` | Editor | Guardar | Guarda el archivo; si cambió en disco desde que lo abriste, pregunta antes de sobrescribir. |
+| `Ctrl+E` | Editor | Volver a solo lectura | Sale del modo edición y vuelve al visor de solo lectura; si hay cambios sin guardar, pregunta qué hacer. |
+| `Ctrl+Z` | Editor | Deshacer | Deshace la última edición; tras una recarga automática desde disco el historial empieza de nuevo. |
+| `Ctrl+Y` | Editor | Rehacer | Rehace lo último que deshiciste. |
+| `Ctrl+Shift+Z` | Editor | Rehacer (alternativa) | Alternativa de Ctrl+Y para rehacer. |
+| `Ctrl+A` | Editor | Seleccionar todo | Selecciona todo el texto del archivo. |
+| `Ctrl+C` | Editor | Copiar la selección del editor | Copia al portapapeles el texto seleccionado en el editor. |
+| `Ctrl+X` | Editor | Cortar la selección del editor | Corta el texto seleccionado en el editor y lo lleva al portapapeles. |
+| `Ctrl+V` | Editor | Pegar texto en el editor | Pega texto en el cursor; con una imagen en el portapapeles no pega nada y te lo avisa. |
+| `Ctrl+←/→` | Editor | Mover el cursor por palabras | Mueve el cursor de palabra en palabra (con Shift, también extiende la selección). |
+| `Shift+flechas` | Editor | Extender la selección | Mantén Shift con las flechas, Inicio, Fin, RePág o AvPág para seleccionar texto. |
+| `Ctrl+Inicio/Fin` | Editor | Ir al principio o al final del documento | Lleva el cursor al principio o al final del documento. |
+| `Inicio/Fin` | Editor | Ir al principio o al final de la línea | Lleva el cursor al principio o al final de la línea (con el ajuste de línea, de la fila visual). |
+| `Ctrl+Retroceso` | Editor | Borrar la palabra anterior | Borra la palabra que queda a la izquierda del cursor. |
+| `Esc` | Editor | Quitar la selección o devolver el foco | Con una selección, la quita; sin ella, devuelve el foco al terminal sin cerrar el editor. |
+
+### Paleta
+
+Con la paleta abierta; recibe todas las teclas hasta que se cierra.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `>` | Paleta | Escribir al inicio para ver los comandos | Si el primer carácter de la búsqueda es >, la paleta lista comandos (Abrir Claude aquí, Nuevo terminal, Ajuste de línea...). |
+| `↑/↓` | Paleta | Mover la selección de la paleta | Mueve la selección por la lista de resultados; RePág y AvPág saltan de seis en seis. |
+| `Enter` | Paleta | Abrir el archivo o ejecutar el comando | Abre el archivo elegido en el editor o ejecuta el comando elegido. |
+| `Esc` | Paleta | Cerrar la paleta | Cierra la paleta sin hacer nada (Ctrl+P y Ctrl+Shift+P también la cierran). |
+
+### Menús Archivo y Ayuda
+
+Con un menú desplegable abierto; recibe todas las teclas. Solo puede haber un menú abierto a la vez.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `↑/↓` | Menús | Moverse por las filas del menú | Mueve la selección por las filas de Archivo o de Ayuda. |
+| `Enter` | Menús | Activar la fila | Ejecuta la fila seleccionada: abre la carpeta, la acción o el manual. |
+| `Espacio` | Menús | Fijar o quitar una carpeta favorita | Con una carpeta seleccionada en Favoritas o Recientes, la fija o la quita de favoritas (estrella). |
+| `Supr` | Menús | Quitar la carpeta de la lista | Quita la carpeta seleccionada de la lista de favoritas o de recientes. |
+| `Esc` | Menús | Cerrar el menú | Cierra el menú y devuelve el foco a donde estaba (un clic fuera también lo cierra). |
+
+### Vista Uso de IA y trabajo
+
+Con la vista de uso abierta.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `←/→` | Uso de IA | Cambiar entre Uso de IA y Trabajo | Cambia entre las pestañas «Uso de IA» y «Trabajo» de la vista de uso. |
+| `Esc` | Uso de IA | Quitar el filtro de agente o volver | Quita el filtro de agente si lo hay; si no, cierra la vista y vuelve a lo anterior. |
+
+### Panel de sesiones
+
+Con la pestaña «Panel» activa.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `↑/↓/Enter` | Panel | Elegir una sesión e ir a su terminal | En el Panel, elige una sesión con las flechas y con Enter pasa a su terminal. |
+
+### Este manual
+
+Con el manual abierto.
+
+| Atajo | Dónde actúa | Qué hace | Explicación |
+|---|---|---|---|
+| `↑/↓/RePág/AvPág/Inicio/Fin` | Manual | Desplazarse por el manual | Recorre el manual: flechas línea a línea, RePág y AvPág por páginas, Inicio y Fin al principio o al final. |
+| `Esc` | Manual | Cerrar el manual y volver | Cierra el manual y devuelve el foco a donde estaba (también la × de su pestaña). |
+
+### Atajos de readline y del shell (informativos)
+
+Dentro de una terminal, casi todo lo que pulsas va directo a bash (o a otro shell) y a los programas. AGCIA **no intercepta** estas teclas; se explican aquí porque son las que más se usan y porque algunas coinciden con atajos de AGCIA que solo funcionan fuera del terminal. No forman parte de la lista de atajos de AGCIA.
+
+- `Ctrl+A` / `Ctrl+E`: ir al principio o al final de la línea que escribes.
+- `Alt+B` / `Alt+F`: retroceder o avanzar una palabra (por eso `Alt+F` no abre el menú Archivo desde la terminal).
+- `Ctrl+←` / `Ctrl+→`: saltar por palabras en bash.
+- `Ctrl+W`: borrar la palabra anterior. `Ctrl+U` borra hasta el principio de la línea y `Ctrl+K` hasta el final.
+- `Ctrl+R`: buscar en el historial de comandos; `Ctrl+P` y `Ctrl+N` (o `↑` y `↓`) recorren el historial.
+- `Ctrl+L`: limpiar la pantalla. `Ctrl+C`: interrumpir el programa en ejecución. `Ctrl+D`: cerrar el shell (en una línea vacía).
+- `Tab`: completar nombres. `Esc` y luego `.` (o `Alt+.`): pegar el último argumento del comando anterior.
+- `Ctrl+Z`: suspender el programa y volver al shell (se reanuda con `fg`).
+- Dentro de `claude`: `Esc` interrumpe, `Esc Esc` abre el historial para retroceder, `Shift+Tab` cambia de modo y `Shift+Enter` (o `Alt+Enter`) escribe un salto de línea sin enviar.
