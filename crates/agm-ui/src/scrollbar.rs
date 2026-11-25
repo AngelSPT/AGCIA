@@ -27,6 +27,11 @@ use std::time::{Duration, Instant};
 pub trait ScrollSource: 'static {
     fn metrics(&self, axis: Axis) -> Option<Metrics>;
     fn scroll_to(&self, axis: Axis, offset: f32);
+    /// Empieza un arrastre del pulgar: los `scroll_to` siguientes son movimientos hasta [`drag_end`](Self::drag_end) (story
+    /// 72: la terminal agrupa las órdenes a tmux y decide al soltar). Por defecto, nada.
+    fn drag_start(&self, _axis: Axis) {}
+    /// Termina el arrastre (soltar, o se perdió el soltar). Por defecto, nada.
+    fn drag_end(&self, _axis: Axis) {}
 }
 
 fn along(p: Point<Pixels>, axis: Axis) -> f32 {
@@ -338,9 +343,11 @@ impl Element for ScrollbarElement {
                 let now = Instant::now();
                 let mut s = state.0.borrow_mut();
                 if th_.contains(p) {
+                    source.drag_start(axis);
                     s.grab = Some(p - th_.start);
                     s.fade.set_drag(true, now);
                 } else if ev.modifiers.shift {
+                    source.drag_start(axis);
                     source.scroll_to(axis, geo::jump_to(&m, track, min_thumb, p));
                     s.grab = Some(th_.len / 2.0);
                     s.fade.set_drag(true, now);
@@ -358,10 +365,11 @@ impl Element for ScrollbarElement {
         if let Some(grab) = grab {
             let (origin, track, min_thumb) = (along(f.strip.origin, axis), f.track, f.min_thumb);
             let end = {
-                let state = state.clone();
+                let (state, source) = (state.clone(), source.clone());
                 // Al soltar se recalcula el hover desde ese punto: durante el arrastre la fase Capture se comió los
                 // movimientos y, si se suelta fuera de la ventana, no llegará otro que lo corrija.
                 move |cx: &mut App, pos: Point<Pixels>| {
+                    source.drag_end(axis);
                     let now = Instant::now();
                     let mut s = state.0.borrow_mut();
                     s.grab = None;

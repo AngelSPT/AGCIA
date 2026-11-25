@@ -400,9 +400,11 @@ fn term_config(
         };
         let tmux_ops: Option<agm_ui::TmuxOps> = (!no_tmux).then(|| {
             let scroll = scroll_route.for_session(&sess_for_ops);
+            let route = scroll_route.clone();
             let (sock_a, sess_a, sock_b, sess_b) = (sock_for_ops.clone(), sess_for_ops.clone(), sock_for_ops, sess_for_ops);
             agm_ui::TmuxOps {
                 scroll,
+                degraded: Arc::new(move || route.degraded()),
                 probe_copy: Arc::new(move || agm_core::sessions::probe_copy_mode(distro(), &sock_a, &sess_a)),
                 recover: Arc::new(move || agm_core::sessions::recover_session(distro(), &sock_b, &sess_b, &|s| log!("{s}"))),
                 reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),

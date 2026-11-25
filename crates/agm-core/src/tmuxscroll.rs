@@ -187,6 +187,250 @@ impl ScrollRoute {
     }
 }
 
+// ------------------------------------------------------------------------------------------------ story 72: barra
+/// Silencio de salida del PTY tras el que se consulta el estado (S154, política (a)).
+pub const OUTPUT_QUIET: Duration = Duration::from_millis(400);
+/// Como mucho una consulta por salida cada tanto, aunque la salida no pare (R37).
+pub const OUTPUT_EVERY: Duration = Duration::from_secs(2);
+/// Líneas por muesca de rueda en modo copia (`send -X -N 5 scroll-up` por defecto de tmux): movimiento optimista.
+pub const WHEEL_LINES: u32 = 5;
+/// Tope de la retención de teclas mientras viaja un `cancel` (nunca deja la entrada retenida más que esto).
+pub const HOLD_MAX: Duration = Duration::from_secs(5);
+
+/// Política de la barra de UNA terminal con tmux (story 72, FR-54, §11.3, S154–S157). Pura y con reloj inyectado: la UI
+/// le cuenta eventos (salida, rueda, arrastre, resultados) y ella decide qué orden enviar, sin sondeo.
+///
+/// - Una sola orden en vuelo ([`next`](Self::next)/[`done`](Self::done)); mientras tanto la última petición gana.
+/// - Arrastre: cada movimiento pide `Goto{n}` (que entra solo en modo copia: nada se envía si solo se pulsa y se suelta);
+///   soltar en el fondo pide `Cancel` (vista viva); soltar en otro punto deja el modo copia, como la rueda. En modo
+///   degradado (sin helper) el arrastre solo mueve el pulgar y se aplica UNA vez al soltar.
+/// - Consultas por salida: con [`OUTPUT_QUIET`] de silencio y como mucho cada [`OUTPUT_EVERY`]; en reposo ninguna.
+/// - Mientras viaja un `Cancel` pedido por la barra, las teclas se retienen (como mucho [`HOLD_MAX`]) y se entregan al
+///   llegar la respuesta: al soltar en el fondo se puede teclear al instante sin que las letras caigan en el modo copia.
+#[derive(Debug, Default)]
+pub struct BarCtl {
+    known: Option<TmuxScroll>,
+    /// Desplazamiento optimista (desde arriba) mientras se arrastra o hasta que tmux confirma.
+    view: Option<u32>,
+    drag: bool,
+    /// En este gesto se envió algo que entra en modo copia.
+    sent: bool,
+    inflight: Option<TmuxOp>,
+    pending: Option<TmuxOp>,
+    /// Hubo salida desde la última consulta.
+    stale: bool,
+    out_first: Option<Instant>,
+    out_last: Option<Instant>,
+    last_query: Option<Instant>,
+    hold_since: Option<Instant>,
+    /// Órdenes enviadas a tmux (consultas incluidas): contador para tests y diagnóstico.
+    pub sent_ops: u64,
+}
+
+impl BarCtl {
+    /// Métricas en líneas, con el desplazamiento optimista aplicado; `None` = sin barra (desconocido, sin historial o
+    /// pantalla alternativa).
+    pub fn metrics(&self) -> Option<Metrics> {
+        let k = self.known.as_ref().filter(|k| k.has_bar())?;
+        let mut m = k.metrics();
+        if let Some(v) = self.view {
+            m.offset = v.min(m.max_offset());
+        }
+        Some(m)
+    }
+    pub fn known(&self) -> Option<&TmuxScroll> {
+        self.known.as_ref()
+    }
+    pub fn dragging(&self) -> bool {
+        self.drag
+    }
+    /// Hay una orden en vuelo, una pendiente o un arrastre: un resultado de otra consulta no debe pisar el estado.
+    pub fn busy(&self) -> bool {
+        self.drag || self.inflight.is_some() || self.pending.is_some()
+    }
+    /// Hubo salida sin consultar después.
+    pub fn stale(&self) -> bool {
+        self.stale
+    }
+    /// La barra ya pidió entrar en modo copia en este arrastre (la banda de la story 52 aparece de forma optimista).
+    pub fn optimistic_copy(&self) -> bool {
+        self.sent && self.drag
+    }
+
+    /// Salida del PTY: el estado puede haber cambiado (historial, pantalla alternativa).
+    pub fn on_output(&mut self, now: Instant) {
+        self.stale = true;
+        self.out_first.get_or_insert(now);
+        self.out_last = Some(now);
+    }
+    /// Cuánto falta para la consulta por salida (`Some(0)` = ya); `None` = nada que consultar.
+    pub fn output_wait(&self, now: Instant) -> Option<Duration> {
+        if !self.stale {
+            return None;
+        }
+        let (first, last) = (self.out_first?, self.out_last?);
+        let mut due = (last + OUTPUT_QUIET).min(first + OUTPUT_EVERY);
+        if let Some(q) = self.last_query {
+            due = due.max(q + OUTPUT_EVERY);
+        }
+        Some(due.saturating_duration_since(now))
+    }
+    /// Pide una consulta (salida, hover sobre un panel `stale`). No pisa otra orden ni un arrastre.
+    pub fn request_query(&mut self) {
+        if !self.busy() {
+            self.pending = Some(TmuxOp::Query);
+        }
+    }
+
+    /// Siguiente orden a enviar (queda en vuelo); `None` si ya hay una en vuelo o nada pendiente.
+    pub fn next(&mut self, now: Instant) -> Option<TmuxOp> {
+        if self.inflight.is_some() {
+            return None;
+        }
+        let op = self.pending.take()?;
+        self.inflight = Some(op);
+        self.sent_ops += 1;
+        // toda orden devuelve el estado completo: cuenta como consulta
+        self.last_query = Some(now);
+        self.stale = false;
+        self.out_first = None;
+        if op == TmuxOp::Cancel {
+            self.hold_since.get_or_insert(now);
+        }
+        Some(op)
+    }
+
+    /// Llega el resultado de la orden en vuelo (`None` = no se pudo saber). Devuelve la orden que terminó.
+    pub fn done(&mut self, res: Option<TmuxScroll>) -> Option<TmuxOp> {
+        let op = self.inflight.take();
+        if let Some(s) = res {
+            self.known = Some(s);
+        } else if op.is_some_and(|o| o != TmuxOp::Query) {
+            // una orden sin confirmar: el estado real es desconocido hasta la próxima consulta
+            self.stale = true;
+        }
+        if op == Some(TmuxOp::Cancel) {
+            self.hold_since = None;
+        }
+        if self.pending.is_none() && !self.drag {
+            self.view = None;
+            self.sent = false;
+        }
+        op
+    }
+
+    /// Resultado de una consulta ajena a la cola (la diferida de la story 52): solo se adopta con la barra quieta.
+    pub fn adopt(&mut self, s: TmuxScroll) -> bool {
+        if self.busy() {
+            return false;
+        }
+        self.known = Some(s);
+        self.view = None;
+        self.stale = false;
+        self.out_first = None;
+        true
+    }
+
+    /// «Recuperar terminal» / reenganche: se olvida cualquier gesto y la vista vuelve al fondo (la consulta posterior manda).
+    pub fn reset(&mut self) {
+        self.drag = false;
+        self.sent = false;
+        self.view = None;
+        self.pending = None;
+        self.hold_since = None;
+        if let Some(k) = self.known.as_mut() {
+            k.in_mode = false;
+            k.pos = 0;
+        }
+        self.stale = true;
+    }
+
+    /// ¿Se retienen las teclas? Solo mientras viaja un `Cancel` de la barra y como mucho [`HOLD_MAX`].
+    pub fn holding(&self, now: Instant) -> bool {
+        self.hold_since.is_some_and(|t| now.saturating_duration_since(t) < HOLD_MAX)
+    }
+
+    fn max(&self) -> Option<u32> {
+        self.metrics().map(|m| m.max_offset())
+    }
+    fn in_mode(&self) -> bool {
+        self.sent || self.known.as_ref().is_some_and(|k| k.in_mode)
+    }
+    fn goto(&self, offset: u32) -> TmuxOp {
+        TmuxOp::Goto { n: goto_line_for(self.known.as_ref().map_or(0, |k| k.history), offset) }
+    }
+
+    /// Rueda reenviada a tmux (`lines` > 0 = arriba): el pulgar se mueve ya; la consulta diferida lo corrige.
+    pub fn wheel(&mut self, lines: i32) {
+        let (Some(m), false) = (self.metrics(), self.drag) else { return };
+        let d = lines.unsigned_abs().saturating_mul(WHEEL_LINES);
+        let o = if lines > 0 { m.offset.saturating_sub(d) } else { m.offset.saturating_add(d).min(m.max_offset()) };
+        self.view = Some(o);
+    }
+
+    /// Pulsar el pulgar (o Mayús+clic en el canal): empieza un arrastre. No se envía nada todavía.
+    pub fn press(&mut self) {
+        if self.metrics().is_some() {
+            self.drag = true;
+            self.sent = false;
+        }
+    }
+    /// Movimiento del arrastre: el pulgar sigue al ratón y, con helper, se pide `goto-line` (la última posición gana).
+    pub fn drag_to(&mut self, offset: u32, degraded: bool) {
+        let Some(max) = self.max().filter(|_| self.drag) else { return };
+        let o = offset.min(max);
+        if self.view == Some(o) {
+            return;
+        }
+        self.view = Some(o);
+        if !degraded && (o < max || self.in_mode()) {
+            self.pending = Some(self.goto(o));
+            self.sent = true;
+        }
+    }
+    /// Soltar: en el fondo ⇒ `Cancel` (vista viva) si se llegó a entrar en modo copia; en otro punto queda en modo copia
+    /// (degradado: aquí se aplica el único `goto-line`).
+    pub fn release(&mut self, degraded: bool) {
+        if !self.drag {
+            return;
+        }
+        self.drag = false;
+        let (Some(max), Some(o)) = (self.max(), self.view) else {
+            self.view = None;
+            self.sent = false;
+            return;
+        };
+        if o >= max {
+            if self.in_mode() {
+                self.pending = Some(TmuxOp::Cancel);
+            } else {
+                self.pending = None;
+            }
+        } else if degraded {
+            self.pending = Some(self.goto(o));
+            self.sent = true;
+        }
+        if self.pending.is_none() && self.inflight.is_none() {
+            self.view = None;
+            self.sent = false;
+        }
+    }
+    /// Clic en el canal (paginar o saltar sin arrastre): una sola orden.
+    pub fn jump(&mut self, offset: u32) {
+        let Some(max) = self.max().filter(|_| !self.drag) else { return };
+        let o = offset.min(max);
+        if o >= max {
+            if self.in_mode() {
+                self.view = Some(o);
+                self.pending = Some(TmuxOp::Cancel);
+            }
+        } else {
+            self.view = Some(o);
+            self.pending = Some(self.goto(o));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,5 +549,214 @@ mod tests {
         // sin helper en absoluto: siempre degradado
         let r3 = route(None, None, calls, n);
         assert!(r3.degraded() && r3.run("s", TmuxOp::Query).is_none());
+    }
+
+    // ------------------------------------------------------------------------ story 72: BarCtl
+    /// Simula tmux: aplica la orden al estado y lo devuelve (como `tmux_scroll_args` + `display-message`).
+    fn apply(s: &mut TmuxScroll, op: TmuxOp) -> TmuxScroll {
+        match op {
+            TmuxOp::Query => {}
+            TmuxOp::Enter => s.in_mode = true,
+            TmuxOp::Goto { n } => {
+                s.in_mode = true;
+                s.pos = n.min(s.history);
+            }
+            TmuxOp::Cancel => {
+                s.in_mode = false;
+                s.pos = 0;
+            }
+        }
+        s.clone()
+    }
+    /// Envía y confirma todo lo pendiente contra el tmux simulado; devuelve las órdenes enviadas.
+    fn pump(c: &mut BarCtl, tm: &mut TmuxScroll, now: Instant) -> Vec<TmuxOp> {
+        let mut v = vec![];
+        while let Some(op) = c.next(now) {
+            v.push(op);
+            c.done(Some(apply(tm, op)));
+        }
+        v
+    }
+    fn ctl_con(tm: &TmuxScroll) -> BarCtl {
+        let mut c = BarCtl::default();
+        assert!(c.adopt(tm.clone()));
+        c
+    }
+
+    #[test]
+    fn barctl_sin_historial_o_alternativa_no_hay_barra() {
+        let mut c = BarCtl::default();
+        assert!(c.metrics().is_none(), "desconocido: sin barra");
+        c.adopt(st(false, 0, 0, false, 20));
+        assert!(c.metrics().is_none());
+        c.adopt(st(false, 500, 0, true, 20));
+        assert!(c.metrics().is_none(), "pantalla alternativa");
+        // sin barra, ni arrastre ni saltos envían nada
+        c.press();
+        c.drag_to(3, false);
+        c.release(false);
+        c.jump(0);
+        assert_eq!(c.next(Instant::now()), None);
+        c.adopt(st(false, 500, 0, false, 20));
+        assert_eq!(c.metrics(), Some(Metrics { content: 520, viewport: 20, offset: 500 }), "pulgar al fondo");
+    }
+
+    /// AC2/AC3 de FR-54: arrastrar navega con `goto-line` (una orden en vuelo, la última gana) y soltar en el fondo cancela
+    /// el modo copia; mientras viaja el `cancel` las teclas se retienen y luego se entregan (nunca entrada bloqueada).
+    #[test]
+    fn barctl_arrastre_y_soltar_en_el_fondo_vuelve_a_la_vista_viva() {
+        let t = Instant::now();
+        let mut tm = st(false, 1000, 0, false, 20);
+        let mut c = ctl_con(&tm);
+        // pulsar y soltar sin mover: nada
+        c.press();
+        c.release(false);
+        assert_eq!(c.next(t), None);
+        assert!(!c.busy());
+
+        c.press();
+        c.drag_to(900, false);
+        assert!(c.optimistic_copy(), "banda optimista");
+        let first = c.next(t).unwrap();
+        assert_eq!(first, TmuxOp::Goto { n: 100 });
+        // mientras está en vuelo, más movimientos: solo queda el último
+        c.drag_to(800, false);
+        c.drag_to(500, false);
+        assert_eq!(c.next(t), None, "una sola orden en vuelo");
+        assert_eq!(c.metrics().unwrap().offset, 500, "el pulgar sigue al ratón");
+        c.done(Some(apply(&mut tm, first)));
+        assert_eq!(c.metrics().unwrap().offset, 500, "un resultado viejo no mueve el pulgar durante el arrastre");
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Goto { n: 500 }]);
+        assert_eq!(tm.pos, 500);
+        // al fondo y soltar ⇒ cancel
+        c.drag_to(5000, false);
+        c.release(false);
+        let op = c.next(t).unwrap();
+        assert_eq!(op, TmuxOp::Cancel);
+        assert!(c.holding(t), "teclas retenidas mientras viaja el cancel");
+        assert!(!c.holding(t + HOLD_MAX), "nunca más que el tope");
+        c.done(Some(apply(&mut tm, op)));
+        assert!(!c.holding(t));
+        assert!(!tm.in_mode && !c.busy());
+        assert_eq!(c.metrics().unwrap().offset, 1000, "pulgar al fondo");
+        // un cancel que no se pudo confirmar también suelta las teclas y deja el estado por consultar
+        c.press();
+        c.drag_to(10, false);
+        pump(&mut c, &mut tm, t);
+        c.release(false);
+        c.jump(1000);
+        let op = c.next(t).unwrap();
+        assert_eq!(op, TmuxOp::Cancel);
+        c.done(None);
+        assert!(!c.holding(t) && c.stale());
+    }
+
+    #[test]
+    fn barctl_soltar_arriba_queda_en_modo_copia_como_la_rueda() {
+        let t = Instant::now();
+        let mut tm = st(false, 300, 0, false, 30);
+        let mut c = ctl_con(&tm);
+        c.press();
+        c.drag_to(100, false);
+        c.release(false);
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Goto { n: 200 }]);
+        assert!(tm.in_mode && tm.pos == 200);
+        assert_eq!(c.metrics().unwrap().offset, 100, "posición confirmada por tmux, coincide con la de la rueda");
+        // Esc (tecla al panel) ⇒ la consulta diferida de la 52 lo adopta y el pulgar vuelve al fondo
+        tm.in_mode = false;
+        tm.pos = 0;
+        assert!(c.adopt(tm.clone()));
+        assert_eq!(c.metrics().unwrap().offset, 300);
+        // rueda: movimiento optimista de 5 líneas por muesca, acotado
+        c.wheel(2);
+        assert_eq!(c.metrics().unwrap().offset, 290);
+        c.wheel(-100);
+        assert_eq!(c.metrics().unwrap().offset, 300);
+        // clic en el canal: una orden; en el fondo sin modo copia no se envía nada
+        c.jump(300);
+        assert_eq!(c.next(t), None);
+        c.jump(0);
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Goto { n: 300 }]);
+        c.jump(300);
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Cancel]);
+        assert!(!tm.in_mode);
+    }
+
+    /// S155: sin helper el arrastre no envía nada hasta soltar y entonces aplica UN `goto-line`.
+    #[test]
+    fn barctl_degradado_aplica_al_soltar() {
+        let t = Instant::now();
+        let mut tm = st(false, 1000, 0, false, 20);
+        let mut c = ctl_con(&tm);
+        c.press();
+        for o in (100..900).step_by(37) {
+            c.drag_to(o, true);
+            assert_eq!(c.next(t), None, "nada durante el arrastre degradado");
+        }
+        assert_eq!(c.metrics().unwrap().offset, 877, "el pulgar sigue al ratón");
+        c.release(true);
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Goto { n: 123 }]);
+        // degradado y al fondo estando en modo copia ⇒ un cancel
+        c.press();
+        c.drag_to(1000, true);
+        c.release(true);
+        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Cancel]);
+        // degradado, sin modo copia y al fondo ⇒ nada
+        c.press();
+        c.drag_to(10, true);
+        c.drag_to(1000, true);
+        c.release(true);
+        assert_eq!(c.next(t), None);
+    }
+
+    /// AC5/R37: consultas por salida con 400 ms de silencio y como mucho cada 2 s; en reposo ninguna; «Recuperar» y el
+    /// reenganche dejan la barra quieta y al fondo.
+    #[test]
+    fn barctl_consultas_por_salida_acotadas_y_cero_en_reposo() {
+        let t0 = Instant::now();
+        let mut tm = st(false, 10, 0, false, 20);
+        let mut c = ctl_con(&tm);
+        let before = c.sent_ops;
+        // reposo: nada que consultar
+        for i in 0..1000 {
+            assert_eq!(c.output_wait(t0 + Duration::from_millis(i * 16)), None);
+        }
+        // salida continua durante 10 s (un fotograma cada 16 ms): se simula un temporizador que despierta cuando toca
+        let mut now = t0;
+        let end = t0 + Duration::from_secs(10);
+        let mut fired = 0;
+        while now < end {
+            c.on_output(now);
+            if c.output_wait(now) == Some(Duration::ZERO) {
+                c.request_query();
+                fired += pump(&mut c, &mut tm, now).len();
+            }
+            now += Duration::from_millis(16);
+        }
+        assert!((4..=6).contains(&fired), "≤ 1 cada 2 s con salida continua: {fired}");
+        // la salida para: UNA consulta tras el silencio (y nunca antes de 2 s desde la última) y luego nada
+        let w = c.output_wait(now).unwrap();
+        assert!(w <= OUTPUT_EVERY, "{w:?}");
+        now += w;
+        assert_eq!(c.output_wait(now), Some(Duration::ZERO));
+        c.request_query();
+        assert_eq!(pump(&mut c, &mut tm, now), vec![TmuxOp::Query]);
+        for i in 0..1000 {
+            assert_eq!(c.output_wait(now + Duration::from_millis(i * 16)), None, "reposo tras la última consulta");
+        }
+        assert_eq!(c.sent_ops - before, fired as u64 + 1);
+        // una consulta no pisa un arrastre ni una orden pendiente
+        c.press();
+        c.request_query();
+        assert_eq!(c.next(now), None);
+        c.drag_to(0, false);
+        c.request_query();
+        assert_eq!(c.next(now), Some(TmuxOp::Goto { n: 10 }));
+        assert!(!c.adopt(tm.clone()), "la consulta diferida no pisa un arrastre");
+        // «Recuperar terminal» en mitad de todo: sin gesto, sin retener teclas, pulgar al fondo
+        c.reset();
+        c.done(None);
+        assert!(!c.dragging() && !c.holding(now) && !c.busy());
+        assert_eq!(c.metrics().unwrap().offset, 10);
     }
 }
