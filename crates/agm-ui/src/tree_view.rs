@@ -14,6 +14,7 @@ mod name_input;
 mod ops;
 use agm_core::agf::{AgfMonitor, AgfState};
 use agm_core::claude::GitState;
+use agm_core::filewatch::{self, FileWatchHub};
 use agm_core::gitmarks::{Counts, Deco, GitMarks};
 use agm_core::monitor::{Event, GitMonitor};
 use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
@@ -47,6 +48,9 @@ pub enum TreeEvent {
     Deleted(String),
     /// Story 47: se abrió o cerró un diálogo del árbol (quien aloja restaura el foco al árbol).
     DialogChanged,
+    /// Story 68 (FR-50): el sistema de ficheros tocó estos archivos abiertos en visores de la pestaña (o una carpeta que
+    /// los contiene). Rutas tal como las registró el visor; quien aloja el árbol se lo reenvía al visor.
+    FileChanged(Vec<String>),
 }
 
 /// Fila arrastrada dentro del árbol (S75: mover; Ctrl al soltar = copiar).
@@ -97,6 +101,8 @@ pub struct TreeView {
     new_slot: Option<usize>,
     /// Número del portapapeles que este árbol está pegando con «cortar» (al terminar bien se vacía si sigue igual).
     last_cut_seq: Option<u64>,
+    /// Story 68: rutas abiertas en visores de la pestaña; filtra los eventos de ruta del vigilante (sin watches nuevos).
+    files: FileWatchHub,
 }
 
 impl EventEmitter<TreeEvent> for TreeView {}
@@ -122,7 +128,12 @@ impl TreeView {
         let agf = AgfMonitor::spawn(&root, pool.clone(), info_tx, notify.clone());
         let notify2 = notify.clone();
         let pool2 = pool.clone();
-        let handle = spawn_tree_full(root.clone(), pool, notify, Some(git.toucher()), Some(agf.on_paths()));
+        // Story 68 (S114): segundo receptor de rutas del mismo vigilante: el hub de archivos abiertos (despierta a la UI
+        // solo si un evento toca un visor abierto).
+        let files = FileWatchHub::for_root(&root);
+        let wake = notify.clone();
+        files.set_wake(Arc::new(move || wake()));
+        let handle = spawn_tree_full(root.clone(), pool, notify, Some(git.toucher()), Some(filewatch::both(agf.on_paths(), files.on_paths())));
         let (ops_tx, ops_rx) = std::sync::mpsc::channel();
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
@@ -167,7 +178,13 @@ impl TreeView {
             pending_gen: 0,
             new_slot: None,
             last_cut_seq: None,
+            files,
         }
+    }
+
+    /// Story 68: hub de rutas abiertas de la pestaña (el visor registra su archivo y recibe `FileChanged`).
+    pub fn file_hub(&self) -> FileWatchHub {
+        self.files.clone()
     }
 
     /// Story 47: puerta de entrada de la ventana; los modales del árbol (menú, diálogos) la cierran mientras existen.
@@ -244,6 +261,10 @@ impl TreeView {
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {
+        let touched = self.files.take();
+        if !touched.is_empty() {
+            cx.emit(TreeEvent::FileChanged(touched));
+        }
         self.drain_info(cx);
         self.drain_ops(cx);
         let Some(h) = &self.handle else { return };

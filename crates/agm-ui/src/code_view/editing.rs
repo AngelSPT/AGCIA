@@ -57,6 +57,10 @@ impl CodeView {
         let Some(new) = agm_core::treeops::retarget(&self.path, from, to) else { return false };
         (self.log)(format!("editor: {} -> {new} (renombrado o movido desde el arbol)", self.path));
         self.dir = header_dir(&new, self.root.path().to_string());
+        if let Some(h) = &self.hub {
+            h.set(self.owner, Some(&new)); // Story 68: los eventos pasan a seguir la ruta nueva
+        }
+        self.reload_gen += 1; // las lecturas en vuelo de la ruta vieja ya no valen
         self.path = new;
         cx.notify();
         true
@@ -105,6 +109,11 @@ impl CodeView {
     }
 
     fn edit_loaded(&mut self, r: Result<Document, String>, t0: Instant, cx: &mut Context<Self>) {
+        self.edit_loaded_inner(r, t0, cx);
+        self.ext_resume(cx);
+    }
+
+    fn edit_loaded_inner(&mut self, r: Result<Document, String>, t0: Instant, cx: &mut Context<Self>) {
         self.busy = Busy::No;
         let doc = match r {
             Ok(d) => d,
@@ -144,6 +153,11 @@ impl CodeView {
     }
 
     fn install(&mut self, st: Box<EditState>, cx: &mut Context<Self>) {
+        // Story 68: lo que se acaba de leer es lo que se sabe del disco (hash del documento y su tope de lectura)
+        self.disk = Some(DiskStamp::of_sha(st.doc.base_sha256.as_deref().unwrap_or(""), 0));
+        self.disk_cap = editor::EDIT_MAX + 1;
+        self.ext = ExtState::Clean;
+        self.ignored = None;
         self.edit = Some(st);
         self.hscroll = 0.;
         self.reveal_cursor(cx);
@@ -216,6 +230,11 @@ impl CodeView {
     }
 
     fn dialog_chosen(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.dialog_chosen_inner(i, cx);
+        self.ext_resume(cx);
+    }
+
+    fn dialog_chosen_inner(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(d) = self.dialog.take() else { return };
         cx.emit(CodeEvent::DialogChanged);
         (self.log)(format!("editor: diálogo {:?} -> botón {i}", d.kind));
@@ -283,8 +302,10 @@ impl CodeView {
         let mut opts = opts;
         opts.normalize_eol |= self.confirm_eol;
         let name = self.name();
+        let deleted = self.ext == ExtState::Deleted;
         let Some(st) = self.edit.as_mut() else { return };
-        let (overwrite, base) = (opts.overwrite, st.doc.base());
+        // Story 68: tras un borrado externo Guardar recrea el archivo (no debe existir: `create`); si reapareció, conflicto
+        let (overwrite, base) = (opts.overwrite, if deleted { None } else { st.doc.base() });
         match st.doc.prepare_save(opts) {
             Err(SaveError::MixedEol) => {
                 self.after_save = then;
@@ -300,6 +321,7 @@ impl CodeView {
             Err(e) => self.set_notice(format!("no se guardó: {e}"), true, cx),
             Ok(p) => {
                 self.busy = Busy::Saving;
+                self.disk_gen += 1;
                 self.after_save = then;
                 let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
                 let (p2, t0) = (p.clone(), Instant::now());
@@ -315,6 +337,12 @@ impl CodeView {
     }
 
     fn save_done(&mut self, p: Prepared, r: Result<WriteOk, SaveError>, t0: Instant, cx: &mut Context<Self>) {
+        self.save_done_inner(p, r, t0, cx);
+        self.ext_resume(cx);
+    }
+
+    fn save_done_inner(&mut self, p: Prepared, r: Result<WriteOk, SaveError>, t0: Instant, cx: &mut Context<Self>) {
+        self.disk_gen += 1;
         self.busy = Busy::No;
         let then = self.after_save.clone();
         match r {
@@ -322,6 +350,11 @@ impl CodeView {
                 let Some(st) = self.edit.as_mut() else { return };
                 match st.doc.mark_saved(&p, &ok) {
                     Ok(()) => {
+                        // Story 68: el guardado propio es lo último que se sabe del disco: su eco no recarga ni avisa
+                        self.disk = Some(DiskStamp::of_sha(&ok.sha256, ok.size));
+                        self.disk_cap = editor::EDIT_MAX + 1;
+                        self.ext = ExtState::Clean;
+                        self.ignored = None;
                         (self.log)(format!("editor: guardado {} WriteOk {} B sha256={} en {:.1} ms; limpio={}", self.path, ok.size, ok.sha256, t0.elapsed().as_secs_f64() * 1000., !st.doc.dirty));
                         self.confirm_eol = false;
                         self.notice = None;
@@ -358,30 +391,27 @@ impl CodeView {
         }
     }
 
-    /// «Recargar»: descarta los cambios y abre la versión del disco (hilo de fondo).
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    /// «Recargar»: descarta los cambios y abre la versión del disco (hilo de fondo), conservando línea de cursor y scroll.
+    pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
         if self.busy != Busy::No {
             return;
         }
         self.busy = Busy::Loading;
         self.after_save = None;
         let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
-        let line = self.edit.as_ref().map_or(0, |e| e.cursor_line());
+        let top = self.top_line_now();
         cx.spawn(async move |this, cx| {
             let r = cx.background_executor().spawn(async move { Document::load(&root, &path, &pool) }).await;
             let _ = this.update(cx, |v, cx| {
                 v.busy = Busy::No;
-                match r.map_err(|e| e.to_string()).and_then(|d| EditState::new(d, &v.path)) {
-                    Ok(mut st) => {
-                        let l = line.min(st.doc.len_lines().saturating_sub(1));
-                        let at = st.doc.line_to_char(l);
-                        st.set_cursor(at, false);
-                        v.confirm_eol = false;
-                        v.edit = Some(Box::new(st));
+                match r {
+                    Ok(d) => {
+                        v.adopt_doc(d, None, top, cx);
                         v.set_notice("recargado desde disco".into(), false, cx);
                     }
                     Err(e) => v.set_notice(format!("no se pudo recargar: {e}"), true, cx),
                 }
+                v.ext_resume(cx);
             });
         })
         .detach();
