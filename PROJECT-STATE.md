@@ -188,6 +188,6 @@
 ## Última sesión
 
 - Fecha: 2026-11-25
-- Resumen: v1.2 completa (stories 51–68 fusionadas; 66 cierre NFR aprobada). Instalación de Windows y helper WSL actualizados a master (ver commit de instalación).
+- Resumen: v1.2 completa (stories 51–68 fusionadas; 66 cierre NFR aprobada). Instalación de Windows actualizada (2026-11-25): agcia.exe = release de master 19db9ba; la v1.1 queda como agcia.old.exe; tmux/agm.conf nuevo copiado; agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (~/.local/bin/agm-helper, proto 1 con usage). Copia de compilación borrada.
 - Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-2-resultados.md. Deuda: B1 arranque +35 ms, B2 CPU repo 20 k, B3 NFR con helper v1.2; backlog de v1.2 en docs/stories/README.md.
 - Nota: ERROR.png, «Captura de pantalla 2026-11-23 224428.png» y photo_*.jpg (raíz, sin versionar, en .git/info/exclude) son del usuario.
