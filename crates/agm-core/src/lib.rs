@@ -4,6 +4,7 @@ pub mod claude;
 pub mod gitmarks;
 pub mod empty;
 pub mod file_menu;
+pub mod filewatch;
 pub mod folders;
 pub mod fsops;
 pub mod helper_client;

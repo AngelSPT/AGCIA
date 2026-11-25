@@ -836,7 +836,14 @@ impl WorkspaceView {
             t
         });
         let log = self.cfg.log.clone();
+        let tree_session = session.clone();
         cx.subscribe(&tree, move |this, _t, ev: &TreeEvent, cx| match ev {
+            // Story 68 (FR-50): el vigilante del árbol tocó el archivo abierto de esta pestaña (o su carpeta).
+            TreeEvent::FileChanged(paths) => {
+                if let Some(v) = this.viewers.get(&tree_session).cloned() {
+                    v.update(cx, |v, cx| v.file_event(paths, cx));
+                }
+            }
             TreeEvent::PreviewFile(p) => {
                 // QA 59 (S-QA59): vista previa: abre en el visor pero el foco se queda en el árbol (Ctrl+V pega en el árbol).
                 log(format!("arbol: PreviewFile {p}"));
@@ -935,7 +942,8 @@ impl WorkspaceView {
         let Some(root) = (tc.root_for)(tab) else { return };
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let gate = self.gate.clone();
-        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, cx));
+        let hub = self.trees.get(&session).map(|t| t.read(cx).file_hub());
+        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, hub, cx));
         cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
             CodeEvent::ReturnFocus => {

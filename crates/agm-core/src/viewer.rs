@@ -27,19 +27,22 @@ pub struct Loaded {
     pub total: u64,
     /// Contiene NUL en los primeros 8 KB: no se muestra como texto.
     pub binary: bool,
+    /// Story 68: SHA-256 (hex) de los bytes leídos (hasta el tope), para saber si el disco cambió después (`filewatch`).
+    pub sha256: String,
 }
 
 /// Convierte bytes crudos en [`Loaded`]. Si estaba truncado se descarta la línea cortada a medias.
 pub fn decode(mut data: Vec<u8>, truncated: bool, total: u64) -> Loaded {
+    let sha256 = crate::filewatch::sha_hex(&data);
     if data.iter().take(8192).any(|&b| b == 0) {
-        return Loaded { text: String::new(), truncated, total, binary: true };
+        return Loaded { text: String::new(), truncated, total, binary: true, sha256 };
     }
     if truncated {
         if let Some(i) = data.iter().rposition(|&b| b == b'\n') {
             data.truncate(i + 1);
         }
     }
-    Loaded { text: String::from_utf8_lossy(&data).into_owned(), truncated, total, binary: false }
+    Loaded { text: String::from_utf8_lossy(&data).into_owned(), truncated, total, binary: false, sha256 }
 }
 
 /// Lee `full` (ruta en el sistema de `root`). Bloqueante: llamar desde un hilo de fondo.

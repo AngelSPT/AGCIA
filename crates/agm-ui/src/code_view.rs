@@ -12,6 +12,7 @@ use crate::dialog::{Choice, DialogEvent, DialogView, Tone};
 use crate::edit::{self, EditState};
 use crate::input_gate::{InputGate, ModalGuard};
 use agm_core::editor::{self, Document, Encoding, Eol, Prepared, SaveError, SaveOpts};
+use agm_core::filewatch::{Debounce, DiskStamp, ExtState, FileWatchHub};
 use agm_core::tree::{HelperPool, Root};
 use agm_core::viewer::{self, Span};
 use agm_core::wrap::{self, WrapMap};
@@ -27,6 +28,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod editing;
+mod extwatch;
 
 /// Líneas resaltadas antes de publicar el primer pintado (una pantalla larga) y tamaño de las tandas siguientes.
 const FIRST_CHUNK: usize = 120;
@@ -108,7 +110,7 @@ struct Notice {
 }
 
 enum CodeMsg {
-    Loaded { lines: Arc<Vec<String>>, spans: Vec<Vec<Span>>, language: String, truncated: bool, total: u64, binary: bool, read_ms: f64, first_ms: f64 },
+    Loaded { lines: Arc<Vec<String>>, spans: Vec<Vec<Span>>, language: String, truncated: bool, total: u64, binary: bool, read_ms: f64, first_ms: f64, sha256: String },
     Chunk(Vec<Vec<Span>>),
     Done { ms: f64 },
     Error(String),
@@ -195,6 +197,30 @@ pub struct CodeView {
     /// Story 67 (FR-49): vista de documento embebido de solo lectura (el manual de usuario): no es un archivo del disco, no se
     /// edita ni se relee; el valor es el título que se pinta en la cabecera.
     static_title: Option<&'static str>,
+    // ----- story 68 (FR-50): recarga cuando otro programa cambia el archivo -----
+    /// Identificador en el hub de archivos abiertos de la pestaña y el hub (`None` en pruebas sin árbol).
+    owner: u64,
+    hub: Option<FileWatchHub>,
+    /// Último contenido de disco que el visor leyó o guardó y el tope con el que se leyó (el hash solo es comparable con él).
+    disk: Option<DiskStamp>,
+    disk_cap: u64,
+    ext: ExtState,
+    /// Hash de la versión de disco que el usuario descartó con «Mantener los míos».
+    ignored: Option<String>,
+    deb: Debounce,
+    timer_armed: bool,
+    /// Hay una comprobación de fondo en curso (una sola a la vez) y otra pendiente al terminar.
+    probing: bool,
+    again: bool,
+    ext_errs: u8,
+    /// Se descartan las lecturas de otra ruta (renombrado).
+    reload_gen: u64,
+    /// Línea superior a recuperar cuando el visor de solo lectura termine de releer.
+    keep_top: Option<usize>,
+    /// Posición ANTES de la última recarga automática: (línea, columna, línea superior, cursor y línea superior resultantes).
+    reload_memo: Option<(usize, usize, usize, usize, usize)>,
+    /// El visor tenía el foco (con la ventana activa) en el último pintado: la comprobación única va al ganarlo.
+    focus_seen: Cell<bool>,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
@@ -217,13 +243,18 @@ impl CodeView {
         self.focus.clone()
     }
 
-    pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, gate: InputGate, focus_on_open: bool, cx: &mut Context<Self>) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, gate: InputGate, focus_on_open: bool, hub: Option<FileWatchHub>, cx: &mut Context<Self>) -> Self {
         let root_path = root.path().to_string();
         let cancel = Arc::new(AtomicBool::new(false));
         Self::start_worker(&path, &root, &pool, &cancel, cx);
         (log)(format!("visor: abriendo {path}"));
         let dir = header_dir(&path, root_path);
         let path_for_wrap = path.clone();
+        let owner = extwatch::next_owner();
+        if let Some(h) = &hub {
+            h.set(owner, Some(&path)); // Story 68: el hub deja pasar los eventos de este archivo
+        }
         CodeView {
             path,
             git: None,
@@ -271,6 +302,21 @@ impl CodeView {
             top_anchor: None,
             pin_dirty: false,
             static_title: None,
+            owner,
+            hub,
+            disk: None,
+            disk_cap: viewer::MAX_BYTES,
+            ext: ExtState::Clean,
+            ignored: None,
+            deb: Debounce::default(),
+            timer_armed: false,
+            probing: false,
+            again: false,
+            ext_errs: 0,
+            reload_gen: 0,
+            keep_top: None,
+            reload_memo: None,
+            focus_seen: Cell::new(false),
         }
     }
 
@@ -328,6 +374,22 @@ impl CodeView {
             top_anchor: None,
             pin_dirty: false,
             static_title: Some(title),
+            // Story 68: el manual no se vigila ni se recarga (sin hub, sin sello de disco).
+            owner: 0,
+            hub: None,
+            disk: None,
+            disk_cap: viewer::MAX_BYTES,
+            ext: ExtState::Clean,
+            ignored: None,
+            deb: Debounce::default(),
+            timer_armed: false,
+            probing: false,
+            again: false,
+            ext_errs: 0,
+            reload_gen: 0,
+            keep_top: None,
+            reload_memo: None,
+            focus_seen: Cell::new(false),
         }
     }
 
@@ -368,7 +430,7 @@ impl CodeView {
     fn drain(&mut self, rx: &Receiver<CodeMsg>, cx: &mut Context<Self>) {
         for m in rx.try_iter() {
             match m {
-                CodeMsg::Loaded { lines, spans, language, truncated, total, binary, read_ms, first_ms } => {
+                CodeMsg::Loaded { lines, spans, language, truncated, total, binary, read_ms, first_ms, sha256 } => {
                     (self.log)(format!(
                         "visor: {} {} ({} lineas, {} KB{}{}); lectura {read_ms:.1} ms, primer resaltado {first_ms:.1} ms; listo para pintar a los {:.1} ms de abrir",
                         self.path,
@@ -388,7 +450,14 @@ impl CodeView {
                     self.total = total;
                     self.binary = binary;
                     self.status = Status::Ready;
+                    if self.edit.is_none() {
+                        // Story 68: sello de lo que se ve (visor de solo lectura); en edición lo fija el documento
+                        self.disk = Some(DiskStamp::of_sha(&sha256, total));
+                        self.disk_cap = viewer::MAX_BYTES;
+                    }
+                    self.restore_view_top();
                     self.auto_edit_on_ready(cx);
+                    self.ext_resume(cx);
                 }
                 CodeMsg::Chunk(c) => self.spans.extend(c),
                 CodeMsg::Done { ms } => (self.log)(format!("visor: resaltado completo en {ms:.0} ms ({} lineas)", self.lines.len())),
@@ -577,6 +646,9 @@ impl CodeView {
 impl Drop for CodeView {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::SeqCst);
+        if let Some(h) = &self.hub {
+            h.set(self.owner, None);
+        }
     }
 }
 
@@ -599,7 +671,7 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
     };
     let read_ms = t0.elapsed().as_secs_f64() * 1000.;
     if loaded.binary {
-        send(CodeMsg::Loaded { lines: Arc::new(Vec::new()), spans: Vec::new(), language: String::new(), truncated: loaded.truncated, total: loaded.total, binary: true, read_ms, first_ms: 0. });
+        send(CodeMsg::Loaded { lines: Arc::new(Vec::new()), spans: Vec::new(), language: String::new(), truncated: loaded.truncated, total: loaded.total, binary: true, read_ms, first_ms: 0., sha256: loaded.sha256.clone() });
         return;
     }
     let lines = Arc::new(viewer::split_lines(&loaded.text));
@@ -609,7 +681,7 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
     let first: Vec<Vec<Span>> = lines.iter().take(FIRST_CHUNK).map(|l| hl.line(l)).collect();
     let first_ms = t1.elapsed().as_secs_f64() * 1000.;
     let mut done = first.len();
-    if !send(CodeMsg::Loaded { lines: lines.clone(), spans: first, language: hl.language.clone(), truncated: loaded.truncated, total: loaded.total, binary: false, read_ms, first_ms }) {
+    if !send(CodeMsg::Loaded { lines: lines.clone(), spans: first, language: hl.language.clone(), truncated: loaded.truncated, total: loaded.total, binary: false, read_ms, first_ms, sha256: loaded.sha256.clone() }) {
         return;
     }
     while done < lines.len() {
@@ -656,6 +728,15 @@ fn header_fit(width: f32, dirty: bool) -> (bool, bool, bool) {
 impl Render for CodeView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // (el visor de solo lectura sigue intacto; el modo edición pinta su propio cuerpo)
+        // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
+        if _w.is_window_active() && self.focus.is_focused(_w) {
+            if !self.focus_seen.replace(true) {
+                self.focus_check(cx);
+            }
+        } else {
+            self.focus_seen.set(false);
+        }
+        let ext_band = self.render_ext_band(cx);
         let t = cx.theme();
         let c = th::color;
         let line_h = t.text.base.line;
@@ -664,6 +745,7 @@ impl Render for CodeView {
         let kind = crate::icons::kind(&name, false, false);
         let editing = self.edit.is_some();
         let dirty = self.is_dirty();
+        let gone = self.is_gone();
         let can_edit = matches!(self.status, Status::Ready) && !self.binary && !editing && self.busy == Busy::No && self.static_title.is_none();
         let mut info = String::new();
         if let Some(e) = self.edit_info() {
@@ -685,7 +767,7 @@ impl Render for CodeView {
         // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
         let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
         let hscroll = self.hscroll;
-        let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty);
+        let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty || gone);
         let list = uniform_list(
             "codigo-lineas",
             n,
@@ -838,7 +920,7 @@ impl Render for CodeView {
                                         .child("Editar"),
                                 )
                             })
-                            .when(editing && dirty, |d| {
+                            .when(editing && (dirty || gone), |d| {
                                 d.child(
                                     th::control_button("guardar", t).whitespace_nowrap().px(px(t.space.s2))
                                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.save(SaveOpts::default(), None, cx)))
@@ -872,6 +954,7 @@ impl Render for CodeView {
                         .child(format!("Archivo truncado: se muestran {} de {} KB", viewer::MAX_BYTES / 1024, self.total / 1024)),
                 )
             })
+            .children(ext_band)
             .when_some(self.notice.as_ref(), |d, n| {
                 let (bg, fg) = if n.error { (t.status.error.tint, t.status.error.fg) } else { (t.status.info.tint, t.status.info.fg) };
                 d.child(th::text(div(), t.text.sm).flex_none().px(px(t.space.s4)).py(px(t.space.s1)).bg(c(bg)).font_family(crate::fonts::ui_family()).text_color(c(fg)).child(n.text.clone()))
