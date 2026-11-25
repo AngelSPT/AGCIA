@@ -164,6 +164,8 @@ pub struct WorkspaceView {
     panel_status: PanelStatus,
     /// Fila del panel seleccionada con el teclado (índice en `panel_view::targets`).
     panel_sel: Option<usize>,
+    /// Story 70: desplazamiento y barra del Panel (persisten entre fotogramas).
+    panel_scroll: panel_view::PanelScroll,
     /// Rama y fase `agf` de los proyectos SIN árbol creado (D4, QA 29): lectura puntual al arrancar y al mostrar el Panel, sin
     /// vigilantes ni temporizadores; los proyectos con árbol usan lo vivo de su vigilante.
     proj_info: HashMap<String, (Option<String>, Option<agm_core::agf::AgfState>)>,
@@ -331,7 +333,7 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, manual_active: false, manual: None, _manual_sub: None, manual_prev: Restore::Terminal, help_menu: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, manual_active: false, manual: None, _manual_sub: None, manual_prev: Restore::Terminal, help_menu: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, panel_scroll: panel_view::PanelScroll::new(cx), proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -787,7 +789,7 @@ impl WorkspaceView {
             })
             .collect();
         panel_view::order_cards(&mut cards);
-        PanelData { cards, external: self.snapshot.as_ref().map(|s| s.external.clone()).unwrap_or_default(), status: self.panel_status.clone(), selected: self.panel_sel }
+        PanelData { cards, external: self.snapshot.as_ref().map(|s| s.external.clone()).unwrap_or_default(), status: self.panel_status.clone(), selected: self.panel_sel, scroll: self.panel_scroll.clone() }
     }
 
     fn ensure_started(&mut self, cx: &mut Context<Self>) {

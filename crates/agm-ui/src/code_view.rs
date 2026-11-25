@@ -137,6 +137,10 @@ pub struct CodeView {
     total: u64,
     binary: bool,
     scroll: UniformListScrollHandle,
+    /// Story 70 (FR-53): barra de desplazamiento vertical (lectura y edición; el manual la hereda) y aviso de que la
+    /// arrastró el usuario (suelta `top_anchor` en el siguiente `render`, igual que la rueda).
+    scrollbar: crate::scrollbar::ScrollbarState,
+    bar_moved: Rc<Cell<bool>>,
     /// Línea de referencia del teclado (flechas/AvPág/Inicio/Fin) y desplazamiento horizontal en píxeles.
     cursor: usize,
     hscroll: f32,
@@ -269,6 +273,8 @@ impl CodeView {
             total: 0,
             binary: false,
             scroll: UniformListScrollHandle::new(),
+            scrollbar: crate::scrollbar::ScrollbarState::new(cx),
+            bar_moved: Rc::new(Cell::new(false)),
             cursor: 0,
             hscroll: 0.,
             max_cols: 0,
@@ -343,6 +349,8 @@ impl CodeView {
             total: text.len() as u64,
             binary: false,
             scroll: UniformListScrollHandle::new(),
+            scrollbar: crate::scrollbar::ScrollbarState::new(cx),
+            bar_moved: Rc::new(Cell::new(false)),
             cursor: 0,
             hscroll: 0.,
             focus: cx.focus_handle(),
@@ -719,6 +727,32 @@ impl CodeView {
     }
 }
 
+/// Fuente de la barra del visor/editor (story 70, FR-53): la `uniform_list` ya itera filas VISUALES del `WrapMap`, así
+/// que el contenido cuenta las líneas envueltas sin cálculo extra. Arrastrar solo mueve el `offset` de la lista (ni
+/// cursor, ni selección, ni foco), descarta una subida a lo alto aún pendiente y avisa para soltar `top_anchor`.
+struct CodeScroll {
+    list: UniformListScrollHandle,
+    moved: Rc<Cell<bool>>,
+}
+
+impl crate::scrollbar::ScrollSource for CodeScroll {
+    fn metrics(&self, axis: Axis) -> Option<agm_core::scrollbar::Metrics> {
+        crate::scrollbar::ScrollSource::metrics(&self.list, axis)
+    }
+    fn scroll_to(&self, axis: Axis, offset: f32) {
+        self.list.0.borrow_mut().deferred_scroll_to_item = None;
+        crate::scrollbar::ScrollSource::scroll_to(&self.list, axis, offset);
+        self.moved.set(true);
+    }
+}
+
+impl CodeView {
+    /// Barra de la lista de líneas (último hijo de un contenedor `relative()` que envuelve solo la lista).
+    pub(super) fn scrollbar(&self) -> crate::scrollbar::ScrollbarElement {
+        crate::scrollbar::scrollbar(&self.scrollbar, CodeScroll { list: self.scroll.clone(), moved: self.bar_moved.clone() }, Axis::Vertical)
+    }
+}
+
 /// Qué cabe en la cabecera según el ancho del visor (story 57, D2 de QA 55): al ancho mínimo (240 px, S90) «Guardar» y
 /// «×» siguen visibles y clicables. Se abrevia «● modificado» a «●», se oculta «Solo lectura» y, por debajo de 360 px,
 /// el resumen de metadatos; el nombre y la carpeta ceden antes que los botones. `(info, modificado largo, solo lectura)`.
@@ -739,6 +773,9 @@ impl Render for CodeView {
             }
         } else {
             self.focus_seen.set(false);
+        }
+        if self.bar_moved.take() {
+            self.top_anchor = None; // arrastre de la barra: el `offset` de la lista vuelve a ser la verdad (como la rueda)
         }
         let ext_band = self.render_ext_band(cx);
         let t = cx.theme();
@@ -817,7 +854,8 @@ impl Render for CodeView {
             Status::Error(e) => div().p(px(t.space.s3)).text_color(c(t.status.error.fg)).child(e.clone()).into_any_element(),
             Status::Ready if self.binary => div().p(px(t.space.s3)).text_color(c(t.fg.secondary)).child(format!("Archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
             Status::Ready if editing => self.render_edit_body(cx),
-            Status::Ready => div().flex_1().min_h_0().flex().flex_col().pt(px(t.space.s3)).child(list).into_any_element(),
+            // Story 70: la barra va superpuesta sobre la zona de la lista (bajo el `s3` de aire, fuera de cabecera y bandas).
+            Status::Ready => div().flex_1().min_h_0().flex().flex_col().pt(px(t.space.s3)).child(div().relative().flex_1().min_h_0().flex().flex_col().child(list).child(self.scrollbar())).into_any_element(),
         };
         self.hint_key = self.wrap_key();
         if std::mem::take(&mut self.pin_dirty) {
@@ -970,6 +1008,34 @@ impl Render for CodeView {
 #[cfg(test)]
 mod tests {
     use super::header_dir;
+
+    /// Story 70 (FR-53 AC1/AC3): la fuente del editor mide filas visuales de la lista; arrastrar solo cambia el
+    /// `offset`, descarta una subida a lo alto pendiente y avisa (para soltar `top_anchor`).
+    #[test]
+    fn la_barra_del_editor_solo_mueve_el_desplazamiento() {
+        use super::CodeScroll;
+        use crate::scrollbar::ScrollSource;
+        use gpui::{px, size, Axis, ItemSize, ScrollStrategy, UniformListScrollHandle};
+        use std::cell::Cell;
+        use std::rc::Rc;
+        let list = UniformListScrollHandle::new();
+        let src = CodeScroll { list: list.clone(), moved: Rc::new(Cell::new(false)) };
+        assert!(src.metrics(Axis::Vertical).is_none(), "sin pintar no hay barra");
+        // 300 filas visuales (líneas envueltas incluidas) de 20 px en 400 px visibles
+        list.0.borrow_mut().last_item_size = Some(ItemSize { item: size(px(800.), px(400.)), contents: size(px(800.), px(6000.)) });
+        let m = src.metrics(Axis::Vertical).unwrap();
+        assert_eq!((m.content, m.viewport, m.offset), (6000., 400., 0.));
+        assert!(m.overflows());
+        list.scroll_to_item(10, ScrollStrategy::Top);
+        assert!(list.0.borrow().deferred_scroll_to_item.is_some());
+        src.scroll_to(Axis::Vertical, 1200.);
+        assert!(list.0.borrow().deferred_scroll_to_item.is_none(), "el arrastre gana a la subida pendiente");
+        assert!(src.moved.get());
+        assert_eq!(src.metrics(Axis::Vertical).unwrap().offset, 1200.);
+        // archivo corto: sin desbordamiento, sin barra
+        list.0.borrow_mut().last_item_size = Some(ItemSize { item: size(px(800.), px(400.)), contents: size(px(800.), px(200.)) });
+        assert!(!src.metrics(Axis::Vertical).unwrap().overflows());
+    }
 
     #[test]
     fn la_carpeta_de_la_cabecera_es_relativa_a_la_raiz() {
