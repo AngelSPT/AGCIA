@@ -180,6 +180,8 @@ pub struct Heights {
     pub hit_min: f32,
     /// Alto máximo del desplegable «Archivo» (story 44): más allá, la lista se desplaza.
     pub menu_max: f32,
+    /// Largo mínimo del pulgar de la barra de desplazamiento (story 69, FR-51: mínimo táctil razonable).
+    pub scrollbar_thumb_min: f32,
 }
 
 /// Anchuras de componentes en px lógicos (`docs/ux-direccion-visual.md` §5).
@@ -215,6 +217,9 @@ pub struct Widths {
     pub menu_name: f32,
     /// Ancho del menú contextual del árbol (story 47, FR-35).
     pub ctx_menu: f32,
+    /// Grosor de la barra de desplazamiento en reposo y con el ratón encima (story 69, FR-51, S152).
+    pub scrollbar: f32,
+    pub scrollbar_hover: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -260,6 +265,8 @@ pub struct Motion {
     pub base_ms: u32,
     /// Curva ease-out como bézier cúbico `(x1, y1, x2, y2)`.
     pub ease_out: (f32, f32, f32, f32),
+    /// Retardo hasta atenuar la barra de desplazamiento tras la última actividad (ms; story 69, S148/S152).
+    pub fade_delay_ms: u32,
 }
 
 /// Colores de icono de archivo por familia (FR-40, S101): glifo ≥ 3:1 sobre superficie, hover y fila seleccionada.
@@ -357,8 +364,14 @@ pub struct Theme {
     pub status: Status,
     pub terminal: Terminal,
     pub syntax: Syntax,
-    /// Pulgar de scroll (decorativo, exento de NFR-8).
+    /// Pulgar de scroll atenuado en reposo (decorativo, exento de NFR-8).
     pub scrollbar: u32,
+    /// Pulgar con el ratón en la vista o desplazando (story 69, FR-51): componente, ≥ 3:1 sobre `bg.surface` y el terminal.
+    pub scrollbar_hover: u32,
+    /// Pulgar mientras se arrastra (≥ 3:1, igual que `scrollbar_hover`).
+    pub scrollbar_active: u32,
+    /// Canal de la barra con el ratón encima (decorativo).
+    pub scrollbar_track: u32,
     /// Velo tras diálogos.
     pub scrim: Alpha,
     pub fonts: Fonts,
