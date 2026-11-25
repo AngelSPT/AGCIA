@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.2 — mejoras de uso (2026-11-24): navegación/maximizar terminales, recuperar entrada bloqueada, editor directo + cursor I, iconos y resaltado por lenguaje, pegar imagen/recorte, divisor redimensionable + ajuste de línea, botones más visibles. (v1.1 completada e instalada; verificación manual del usuario pendiente en docs/v1-1-resultados.md)
-**Fase:** implementacion
+**Feature activa:** v1.2 — mejoras de uso (2026-11-24): navegación/maximizar terminales, recuperar entrada bloqueada, editor directo + cursor I, iconos y resaltado por lenguaje, pegar imagen/recorte, divisor redimensionable + ajuste de línea, botones más visibles. (v1.2 COMPLETADA 2026-11-25; verificación manual del usuario pendiente en docs/v1-2-resultados.md)
+**Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -79,7 +79,7 @@
 | 65 | uso-ia-tab-trabajo (docs/stories/65-uso-ia-tab-trabajo.md) | completada | df15cd1 + ec95c96 + d130295 (QA); QA focalizada APROBADA (docs/qa/65.md, Windows real, 11 proyectos). Tarjetas por proyecto: sesiones (últimas 5), tiempo activo, rama y commits del día (agm_git::work_repo con protecciones, probado contra repo hostil), stories agf; UsageReq.work_roots/day_start_ms aditivos; sin polling. Cifras = recuento independiente. D1/D2 informativos |
 | 68 | recarga-externa-editor (docs/stories/68-recarga-externa-editor.md) | completada | b826a79 + 50737f6 + a025cbf/3e967b7 (QA); QA focalizada APROBADA (docs/qa/68.md, Windows real WSL + claude real Edit/Write). agm-core::filewatch (FileWatchHub, DiskStamp, ExtState, Debounce), code_view/extwatch.rs; recarga silenciosa limpio, banda «El archivo cambió en disco» con cambios, «Borrado en disco · Guardar lo recrea», eco del guardado descartado, ráfagas 1–2 relecturas, 0 wakeups. QA corrigió D1 (IME preedit cuenta como cambios) y D2 (lectura obsoleta tras guardado: disk_gen). D3 banda recortada <250 px, D4 log repetido |
 | 67 | menu-ayuda-manual-usuario (docs/stories/67-menu-ayuda-manual-usuario.md) | completada | f24aed8 + c52c2b8 + 193d9ae…5f0c2dc (QA); QA focalizada APROBADA con correcciones al manual (docs/qa/67.md). Menú «Ayuda» (clic, F1, Alt+H fuera del terminal), vista Manual de solo lectura con ajuste, docs/manual-usuario.md embebido (14 apartados), registro agm-core::shortcuts (86 atajos) con test de sincronía en ambos sentidos; paleta con atajos y «Ajuste de línea». QA alineó textos de la 68, install-helper, teclas de diálogos. D5: tablas md sin alinear (mejora futura) |
-| 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | en-progreso | v1.2; FR-45 (y FR-36…48) |
+| 66 | cierre-v1-2-nfr (docs/stories/66-cierre-v1-2-nfr.md) | completada | 85a27ba + 393e23a (QA); QA focalizada APROBADA (docs/qa/66.md). docs/v1-2-resultados.md: NFR v1.1 vs v1.2 sin regresiones de RAM (+1,1 MB)/CPU/latencia/restauración; NFR-1 ventana visible +20 % (175→210 ms, <300) sin causa (B1); B0 NFR-4 196,9 MB como v1.1; B2 CPU repo 20 k una muestra; B3 repetir con helper v1.2. QA corrigió D1 (marcas sleep en wsl_hostile) y D2 (NFR-4 en deuda) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -187,7 +187,7 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-24
-- Resumen: v1.1 completa (stories 39–50 y 45b fusionadas). S84: QA focalizado por story y rendimiento solo al cierre. Helper reinstalado en ~/.local/bin (fsops). Instalación de Windows actualizada: C:\\Users\\angel\\AppData\\Local\\Programs\\AGCIA\\agcia.exe = release de master (afc7b96); la anterior queda como agcia.old.exe; conpty/OpenConsole/tmux sin cambios; copia de compilación borrada.
-- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-1-resultados.md §4; decidir D1 de QA 42 (renumerar etiquetas) y QA 50 D1 (pegar tras drop/cancelación). Backlog: nombre truncado en tarjeta degradada (45b), remember_detached en memoria (41), test dead_pane intermitente (43 D3).
-- Nota: ERROR.png y «Captura de pantalla 2026-11-23 224428.png» (raíz, sin versionar, en .git/info/exclude) son capturas del usuario.
+- Fecha: 2026-11-25
+- Resumen: v1.2 completa (stories 51–68 fusionadas; 66 cierre NFR aprobada). Instalación de Windows y helper WSL actualizados a master (ver commit de instalación).
+- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-2-resultados.md. Deuda: B1 arranque +35 ms, B2 CPU repo 20 k, B3 NFR con helper v1.2; backlog de v1.2 en docs/stories/README.md.
+- Nota: ERROR.png, «Captura de pantalla 2026-11-23 224428.png» y photo_*.jpg (raíz, sin versionar, en .git/info/exclude) son del usuario.

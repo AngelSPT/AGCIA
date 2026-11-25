@@ -284,7 +284,9 @@ mod tests {
     #[test]
     fn el_estado_real_del_repo() {
         let s = parse(REAL).expect("el PROJECT-STATE.md del repo se entiende");
-        assert_eq!(s.phase.as_deref(), Some("implementacion"));
+        // La fase cambia al cerrar cada feature: basta con que sea una fase válida.
+        let fase = s.phase.clone().expect("fase");
+        assert!(["idea", "prd", "arquitectura", "stories", "implementacion", "qa", "completado"].contains(&fase.as_str()), "{fase}");
         assert!(s.feature.as_deref().unwrap().starts_with("v1"), "{:?}", s.feature);
         let c = &s.stories;
         assert!(c.total() >= 30, "{c:?}");
@@ -294,8 +296,8 @@ mod tests {
         // El recuento coincide con un conteo independiente de las filas `| NN |`.
         let filas = REAL.lines().filter(|l| l.starts_with("| ") && l.chars().nth(2).is_some_and(|c| c.is_ascii_digit())).count() as u32;
         assert_eq!(c.total(), filas);
-        assert!(s.label().starts_with("implementacion · v1"), "{}", s.label());
-        assert!(s.label().chars().count() <= "implementacion".len() + 3 + FEATURE_MAX);
+        assert!(s.label().starts_with(&format!("{fase} · v1")), "{}", s.label());
+        assert!(s.label().chars().count() <= fase.len() + 3 + FEATURE_MAX);
     }
 
     #[test]
@@ -376,7 +378,9 @@ mod tests {
     fn monitor_local_actualiza_en_menos_de_2_s() {
         let d = tmp();
         let f = d.path().join(STATE_FILE);
-        std::fs::write(&f, REAL).unwrap();
+        // Fase fijada para no depender de la del repo real.
+        let base: String = REAL.lines().map(|l| if l.starts_with("**Fase:**") { "**Fase:** implementacion" } else { l }).collect::<Vec<_>>().join("\n");
+        std::fs::write(&f, &base).unwrap();
         let root = Root::Local { path: d.path().to_string_lossy().into() };
         let (tx, rx) = channel();
         let m = AgfMonitor::spawn(&root, HelperPool::wsl(), tx, Arc::new(|| {}));
@@ -387,7 +391,7 @@ mod tests {
         touch(&[d.path().join("otro.rs").to_string_lossy().into()]);
         assert!(rx.recv_timeout(Duration::from_millis(600)).is_err());
         let t = Instant::now();
-        std::fs::write(&f, REAL.replacen("**Fase:** implementacion", "**Fase:** qa", 1)).unwrap();
+        std::fs::write(&f, base.replacen("**Fase:** implementacion", "**Fase:** qa", 1)).unwrap();
         touch(&[f.to_string_lossy().into()]);
         let Event::Agf { state: Some(s), .. } = rx.recv_timeout(Duration::from_secs(2)).unwrap() else { panic!() };
         assert_eq!(s.phase.as_deref(), Some("qa"));
