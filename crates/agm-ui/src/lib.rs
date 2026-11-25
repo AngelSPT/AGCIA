@@ -10,6 +10,7 @@ mod keys;
 mod manual_view;
 pub mod motion;
 mod palette;
+mod scrollbar;
 mod panel_view;
 mod panes;
 mod term_list;
