@@ -332,6 +332,7 @@ fn term_config(
     let live_once: Arc<Mutex<Option<Vec<agm_core::model::LiveSession>>>> = Arc::new(Mutex::new(None));
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
+        let drop_dir = cwd.clone();
         let (socket, conf) = (sock.clone(), conf.clone());
         log!("terminal: cmd={cmd} cwd={cwd:?} sesion={session}");
         let cmd_name = cmd.clone();
@@ -402,7 +403,7 @@ fn term_config(
             }
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone(), tmux: tmux_ops };
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone(), tmux: tmux_ops, drop_dir: drop_dir.clone() };
         };
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
@@ -452,7 +453,7 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg, tmux: tmux_ops }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg, tmux: tmux_ops, drop_dir }
     });
     let live_sock = socket.clone();
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));

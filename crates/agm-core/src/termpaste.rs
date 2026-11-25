@@ -7,7 +7,7 @@
 //!   espacio, sin Intro. Una ruta con caracteres de control (salto de línea, ESC…) se OMITE (y se cuenta): en un terminal sin
 //!   bracketed paste un `\n` dentro de las comillas ejecutaría la línea a medias.
 use crate::model::to_wsl;
-use crate::pathfmt::quote_posix;
+use crate::pathfmt::{quote_posix, relativize};
 use crate::tree::Root;
 use crate::treeops::ClipItem;
 
@@ -59,6 +59,21 @@ pub fn text_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 pub fn paths_text(paths: &[String]) -> (String, usize) {
     let ok: Vec<String> = paths.iter().filter(|p| !p.is_empty() && !p.chars().any(char::is_control)).map(|p| quote_posix(p)).collect();
     (ok.join(" "), paths.len() - ok.len())
+}
+
+/// Story 61 (FR-47, S124): forma en que se inserta cada ruta POSIX al SOLTAR archivos en una terminal. Relativa al directorio del
+/// proyecto (`project_dir`, el de la pestaña, no el cwd vivo del shell) si el elemento está dentro; absoluta si está fuera, si el
+/// proyecto no tiene carpeta o si `absolute` (Shift al soltar). Una relativa que empieza por `-` lleva `./` para que un comando no
+/// la lea como opción. El entrecomillado (y la omisión de rutas con controles) lo hace luego [`paths_text`].
+pub fn drop_paths(project_dir: &str, paths: &[String], absolute: bool) -> Vec<String> {
+    paths
+        .iter()
+        .map(|p| match (!absolute && !project_dir.trim().is_empty()).then(|| relativize(project_dir, p, false)).flatten() {
+            Some(r) if r.starts_with('-') => format!("./{r}"),
+            Some(r) => r,
+            None => p.clone(),
+        })
+        .collect()
 }
 
 /// Rutas POSIX (dentro de la distro) de los elementos del portapapeles de archivos: `C:\x` -> `/mnt/c/x`, los de WSL ya son POSIX.
@@ -141,6 +156,31 @@ mod tests {
         assert_eq!(skipped, 4);
         assert_eq!(s, "'/tmp/ok'");
         assert_eq!(paths_text(&[]), (String::new(), 0));
+    }
+
+    #[test]
+    fn soltar_relativas_dentro_absolutas_fuera_o_con_shift() {
+        let p = ["/home/u/p/src/a b.rs".to_string(), "/etc/hosts".to_string(), "/home/u/pp/x".to_string(), "/home/u/p/-rf".to_string(), "/home/u/p".to_string()];
+        assert_eq!(drop_paths("/home/u/p", &p, false), vec!["src/a b.rs", "/etc/hosts", "/home/u/pp/x", "./-rf", "."]);
+        assert_eq!(drop_paths("/home/u/p", &p, true), p.to_vec());
+        assert_eq!(drop_paths("", &p, false), p.to_vec(), "sin carpeta de proyecto, absolutas");
+        assert_eq!(drop_paths("/mnt/c/x", &["/mnt/c/x/ñ/a.txt".to_string()], false), vec!["ñ/a.txt"]);
+    }
+
+    #[test]
+    fn soltar_hostiles_no_inyecta_con_printf() {
+        let names = ["a b", "it's", "$(touch /tmp/pwn61)", "`id`", "a;b&c|d", "\"q\"", "-rf", "ñandú ç 日本", "*?[a]", "a'; rm -rf ~; echo '"];
+        let full: Vec<String> = names.iter().map(|n| format!("/home/u/p/{n}")).collect();
+        let (line, skipped) = paths_text(&drop_paths("/home/u/p", &full, false));
+        assert_eq!(skipped, 0);
+        let out = std::process::Command::new("sh").arg("-c").arg(format!("printf '%s\\n' {line}")).output().expect("sh");
+        let got: Vec<String> = String::from_utf8(out.stdout).unwrap().lines().map(String::from).collect();
+        let want: Vec<String> = names.iter().map(|n| if n.starts_with('-') { format!("./{n}") } else { n.to_string() }).collect();
+        assert_eq!(got, want);
+        assert!(!std::path::Path::new("/tmp/pwn61").exists());
+        // con salto de línea: se omite, no se inyecta
+        let (l2, sk2) = paths_text(&drop_paths("/home/u/p", &["/home/u/p/x\nrm -rf ~".to_string(), "/home/u/p/ok".to_string()], false));
+        assert_eq!((l2.as_str(), sk2), ("'ok'", 1));
     }
 
     #[test]
