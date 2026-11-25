@@ -78,6 +78,7 @@ Leyenda: **OK** = verificado con evidencia en el informe QA indicado (e2e con en
 **Defectos/observaciones nuevos de la 66**
 - **B1** NFR-1: «ventana visible» +35 ms frente a v1.1 sin cambio en primer fotograma ni «ready» (§1.1); bisecar (stories 51/53/54/GPUI) si molesta.
 - **B2** CPU en reposo con repo de 20 k abierto: 62 ms/10 s en una muestra (base 0): repetir con n ≥ 3 si se quiere descartar.
+- **B0** NFR-4 absoluto «Marginal» (196,9 MB frente a < 150 MB; tolerancia ≤ 250), sin regresión frente a v1.1 (+1,1 MB); misma deriva de host que en `docs/v1-1-resultados.md`.
 - **B3** Los releases sin `test-hooks` ignoran `AGM_HELPER_BIN`: las mediciones NFR usan el helper instalado; tras reinstalar el helper de v1.2 conviene repetir NFR-6/7 sin cambios de binario de app.
 
 **Funcionalidad / UX**

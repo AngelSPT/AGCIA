@@ -636,7 +636,7 @@ fn casar_sesion_con_panel_por_pid_no_ejecuta_nada_con_sockets_hostiles() {
     let sent = format!("{}/sentinelas", base.dir);
     assert!(run(&["mkdir", "-p", &sent]).0);
     let api = ConptyApi::load().expect("conpty.dll");
-    let _keep = open_sleeper(&api, &base.sock, "loc-0", &base.dir, &format!("7{pid}"));
+    let _keep = open_sleeper(&api, &base.sock, "loc-0", &base.dir, &format!("4{pid}"));
     let pane_pid: u32 = run(&["tmux", "-L", &base.sock, "display", "-p", "-t", "=loc-0:", "#{pane_pid}"]).1.trim().parse().expect("pane_pid");
     assert_eq!(locate_pane(DISTRO, &base.sock, pane_pid).as_deref(), Some("loc-0"));
     // un pid ajeno a los paneles no casa con nada
@@ -826,7 +826,7 @@ fn recuperar_reengancha_el_cliente_muerto_a_la_misma_sesion_con_el_mismo_pid() {
     let base = Base { dir: format!("/tmp/dev52-{pid}"), sock: format!("dev52-{pid}") };
     assert!(run(&["mkdir", "-p", &base.dir]).0);
     let api = ConptyApi::load().expect("conpty.dll");
-    let mark = format!("7{pid}");
+    let mark = format!("3{pid}");
     let first = open_sleeper(&api, &base.sock, "rc-0", &base.dir, &mark);
     let pane_pid = |s: &str| run(&["tmux", "-L", &base.sock, "display", "-p", "-t", &format!("={s}:"), "#{pane_pid}"]).1.trim().to_string();
     let clients = |s: &str| run(&["tmux", "-L", &base.sock, "list-clients", "-t", &format!("={s}"), "-F", "#{client_pid}"]).1.lines().map(String::from).collect::<Vec<_>>();
