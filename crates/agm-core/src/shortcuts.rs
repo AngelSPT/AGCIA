@@ -24,6 +24,8 @@ pub enum Scope {
     ViewerEditor,
     /// Editor (modo edición) enfocado.
     Editor,
+    /// Visor de imágenes enfocado (story 74).
+    Image,
     /// Paleta abierta.
     Palette,
     /// Menús desplegables «Archivo» y «Ayuda» abiertos.
@@ -48,6 +50,7 @@ impl Scope {
             Scope::Viewer => "Visor",
             Scope::ViewerEditor => "Visor y editor",
             Scope::Editor => "Editor",
+            Scope::Image => "Visor de imágenes",
             Scope::Palette => "Paleta",
             Scope::Menu => "Menús",
             Scope::Usage => "Uso de IA",
@@ -74,6 +77,10 @@ pub const CLAUDE_HERE: &str = "terminals.claude_here";
 pub const RECOVER: &str = "terminals.recover";
 pub const USAGE: &str = "global.usage";
 pub const TOGGLE_WRAP: &str = "viewer.wrap";
+pub const IMAGE_ZOOM_IN: &str = "image.zoom_in";
+pub const IMAGE_ZOOM_OUT: &str = "image.zoom_out";
+pub const IMAGE_FIT: &str = "image.fit";
+pub const IMAGE_ACTUAL: &str = "image.actual";
 
 macro_rules! sc {
     ($id:expr, $keys:expr, $scope:ident, $desc:expr) => {
@@ -161,6 +168,13 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!("editor.line_ends", "Inicio/Fin", Editor, "Ir al principio o al final de la línea"),
     sc!("editor.delete_word", "Ctrl+Retroceso", Editor, "Borrar la palabra anterior"),
     sc!("editor.escape", "Esc", Editor, "Quitar la selección o devolver el foco"),
+    // ---- visor de imágenes (story 74): sin modificadores; no hay entrada de texto
+    sc!(IMAGE_ZOOM_IN, "+", Image, "Ampliar la imagen"),
+    sc!(IMAGE_ZOOM_OUT, "-", Image, "Reducir la imagen"),
+    sc!(IMAGE_FIT, "0", Image, "Ajustar la imagen a la vista"),
+    sc!(IMAGE_ACTUAL, "1", Image, "Ver la imagen al 100 %"),
+    sc!("image.wheel_zoom", "Ctrl+rueda", Image, "Ampliar o reducir alrededor del puntero"),
+    sc!("image.back", "Esc", Image, "Devolver el foco al terminal"),
     // ---- paleta
     sc!("palette.commands", ">", Palette, "Escribir al inicio para ver los comandos"),
     sc!("palette.move", "↑/↓", Palette, "Mover la selección de la paleta"),
@@ -208,7 +222,7 @@ mod tests {
 
     #[test]
     fn los_ids_que_usa_el_codigo_existen() {
-        for id in [FILE_MENU, HELP_MENU, OPEN_FOLDER, CLAUDE_HERE, RECOVER, USAGE, TOGGLE_WRAP] {
+        for id in [FILE_MENU, HELP_MENU, OPEN_FOLDER, CLAUDE_HERE, RECOVER, USAGE, TOGGLE_WRAP, IMAGE_ZOOM_IN, IMAGE_ZOOM_OUT, IMAGE_FIT, IMAGE_ACTUAL] {
             assert!(!keys(id).is_empty(), "{id}");
         }
         assert_eq!(keys(RECOVER), "Ctrl+Shift+R");

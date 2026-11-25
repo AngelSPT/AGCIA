@@ -20,3 +20,5 @@ crates/agm-ui/src/divider.rs | const KEY_STEP: f32 = 16. | const KEY_STEP: f32 =
 crates/agm-ui/src/divider.rs | const KEY_STEP_BIG: f32 = 64. | const KEY_STEP_BIG: f32 = 64. | paso grande del teclado en px (S90): geometría de interacción
 # Story 58: tolerancia numérica del cociente desplazamiento/alto de fila (aritmética de desplazamiento, no estilo).
 crates/agm-ui/src/code_view.rs | const TOP_EPS: f32 = 0.01 | const TOP_EPS: f32 = 0.01 | tolerancia de redondeo al leer la fila superior del desplazamiento: no es estilo
+# Story 74: Ctrl+rueda en panel táctil (aritmética de entrada, no estilo).
+crates/agm-ui/src/code_view/image.rs | const WHEEL_PX_PER_STEP: f32 = 50. | const WHEEL_PX_PER_STEP: f32 = 50. | píxeles de rueda de un panel táctil por paso de zoom con Ctrl+rueda: geometría de interacción, no estilo

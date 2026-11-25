@@ -307,6 +307,15 @@ pub struct GitColors {
     pub ignored: u32,
 }
 
+/// Visor de imágenes (story 74, FR-55): ajedrezado de transparencias (casillas de 16 px alternas; decorativo).
+#[derive(Debug, Clone, Copy)]
+pub struct ImageColors {
+    pub checker_a: u32,
+    pub checker_b: u32,
+    /// Lado de una casilla del ajedrezado (px lógicos).
+    pub checker: f32,
+}
+
 /// Panel «Uso de IA» (FR-46, S92): colores de series y medidas de los gráficos. Las barras y celdas son componentes gráficos
 /// (≥ 3:1 sobre surface y base); los niveles bajos del mapa de calor son decorativos (el valor exacto va en el tooltip).
 #[derive(Debug, Clone, Copy)]
@@ -372,6 +381,8 @@ pub struct Theme {
     pub scrollbar_active: u32,
     /// Canal de la barra con el ratón encima (decorativo).
     pub scrollbar_track: u32,
+    /// Story 74 (FR-55): visor de imágenes.
+    pub image: ImageColors,
     /// Velo tras diálogos.
     pub scrim: Alpha,
     pub fonts: Fonts,

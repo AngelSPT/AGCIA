@@ -103,6 +103,8 @@ pub static DARK: Theme = Theme {
     scrollbar_hover: 0x6E6E6E,
     scrollbar_active: 0x8C8C8C,
     scrollbar_track: 0x1F1F1F,
+    // Story 74 (FR-55): ajedrezado tenue bajo las transparencias (decorativo; la imagen es el contenido).
+    image: ImageColors { checker_a: 0x262626, checker_b: 0x333333, checker: 16.0 },
     scrim: Alpha { rgb: 0x000000, a: 0.55 },
     fonts: Fonts { ui: "Space Grotesk", mono: "JetBrainsMonoNL Nerd Font Mono", mono_advance: 0.6 },
     text: TypeScale {
