@@ -130,9 +130,8 @@ switch ($Cmd) {
   'srclick' { # clic derecho con Mayus mantenida
     MoveTo ([double]$A[0]) ([double]$A[1]); Start-Sleep -Milliseconds 150; [Q60]::Sc(0x2A, $false); Start-Sleep -Milliseconds 60; [Q60]::mouse_event(8,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [Q60]::mouse_event(16,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [Q60]::Sc(0x2A, $true) }
   'clip' { # clip text <archivo> | image | clear | files <a|b>   (proceso STA aparte)
-    $m = $A[0]; $arg = if ($A.Count -gt 1) { ($A[1..($A.Count-1)] -join '|') } else { '' }
-    $code = 'Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; switch ($args[0]) { "text" { [System.Windows.Forms.Clipboard]::SetText([IO.File]::ReadAllText($args[1], [Text.Encoding]::UTF8)) } "image" { $b = New-Object System.Drawing.Bitmap 120,80; [System.Windows.Forms.Clipboard]::SetImage($b) } "files" { $c = New-Object System.Collections.Specialized.StringCollection; foreach ($f in ($args[1] -split "\|")) { [void]$c.Add($f) }; [System.Windows.Forms.Clipboard]::SetFileDropList($c) } "clear" { [System.Windows.Forms.Clipboard]::Clear() } }'
-    & powershell.exe -STA -NoProfile -Command $code $m $arg | Out-Null; 'ok' }
+    $m = $A[0]; $arg = if ($A.Count -gt 1) { ($A[1..($A.Count-1)] -join '|') } else { 'x' }
+    & powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\qa60-clip.ps1" -Mode $m -Arg $arg | Out-Null; 'ok' }
   'stop' { try { Stop-Process -Id ([int](Get-Content $PidFile)) -Force -ErrorAction SilentlyContinue } catch {}; wsl.exe -d Ubuntu -- tmux -L $Sock kill-server 2>$null; 'parado' }
   'info' { "pid=$((AppProc).Id) escala=$(Scale) fg_ok=$([FG]::GetForegroundWindow() -eq (Win))"; Get-Content "$Dir\local\agm\logs\agm.log" -Tail ([int]($A[0] | ForEach-Object { if ($_) { $_ } else { 15 } })) }
 }

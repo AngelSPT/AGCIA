@@ -265,6 +265,8 @@ pub struct TermView {
     preedit: String,
     /// Ctrl+Espacio: el WM_CHAR ' ' posterior se descarta (ya se envió NUL en keydown)
     swallow_space: bool,
+    /// QA 60 D2: la tecla que cierra el menú contextual no debe escribirse en el shell (su WM_CHAR llega ya con el menú cerrado).
+    swallow_menu_char: bool,
     focused: bool,
     cfg: Option<TermConfig>,
     bench: Option<BenchSpec>,
@@ -379,6 +381,7 @@ impl TermView {
             metrics: None,
             preedit: String::new(),
             swallow_space: false,
+            swallow_menu_char: false,
             focused: false,
             t_main: cfg.t_main,
             log: Some(cfg.log.clone()),
@@ -889,8 +892,10 @@ impl TermView {
     fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        self.swallow_menu_char = false;
         if self.ctx_menu.is_some() {
             self.menu_key(ks.key.as_str(), cx);
+            self.swallow_menu_char = self.ctx_menu.is_none() && is_text_key(ks);
             return;
         }
         // Story 60 (FR-41 b): Ctrl+Shift+V / Shift+Insert pegan siempre (archivos, texto o imagen) y avisan si no hay nada.
@@ -1020,6 +1025,9 @@ impl TermView {
             return;
         }
         if text.is_empty() {
+            return;
+        }
+        if std::mem::take(&mut self.swallow_menu_char) {
             return;
         }
         if text == " " && std::mem::take(&mut self.swallow_space) {
