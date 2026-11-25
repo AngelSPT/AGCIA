@@ -99,6 +99,10 @@ pub static DARK: Theme = Theme {
         punct: 0x909090,
     },
     scrollbar: 0x3A3A3A,
+    // Story 69 (FR-51): pulgar pleno/arrastrado >= 3:1 sobre surface (árbol) y terminal.bg (visor, terminal); canal tenue.
+    scrollbar_hover: 0x6E6E6E,
+    scrollbar_active: 0x8C8C8C,
+    scrollbar_track: 0x1F1F1F,
     scrim: Alpha { rgb: 0x000000, a: 0.55 },
     fonts: Fonts { ui: "Space Grotesk", mono: "JetBrainsMonoNL Nerd Font Mono", mono_advance: 0.6 },
     text: TypeScale {
@@ -128,14 +132,15 @@ pub static DARK: Theme = Theme {
         title_bar: 32.0,
         hit_min: 24.0,
         menu_max: 420.0,
+        scrollbar_thumb_min: 24.0,
     },
-    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0, card_min: 320.0, card_max: 420.0, badge_min: 48.0, badge_max: 200.0, window_button: 46.0, window_glyph: 10.0, term_list: 176.0, menu: 380.0, menu_name: 0.4, ctx_menu: 232.0 },
+    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0, card_min: 320.0, card_max: 420.0, badge_min: 48.0, badge_max: 200.0, window_button: 46.0, window_glyph: 10.0, term_list: 176.0, menu: 380.0, menu_name: 0.4, ctx_menu: 232.0, scrollbar: 6.0, scrollbar_hover: 10.0 },
     borders: Borders { hairline: 1.0, marker: 2.0, glyph: 1.5 },
     elevation: Elevation {
         level1: Shadow { y: 8.0, blur: 24.0, color: Alpha { rgb: 0x000000, a: 0.45 } },
         level2: Shadow { y: 16.0, blur: 48.0, color: Alpha { rgb: 0x000000, a: 0.55 } },
     },
-    motion: Motion { fast_ms: 90, base_ms: 150, ease_out: (0.0, 0.0, 0.2, 1.0) },
+    motion: Motion { fast_ms: 90, base_ms: 150, ease_out: (0.0, 0.0, 0.2, 1.0), fade_delay_ms: 1000 },
     empty: EmptyState { column: 360.0, mark: 48.0, dim: Alpha { rgb: 0x000000, a: 0.45 } },
 };
 

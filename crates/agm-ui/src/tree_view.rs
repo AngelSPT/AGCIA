@@ -66,6 +66,8 @@ pub struct TreeView {
     handle: Option<TreeHandle>,
     selected: Option<String>,
     scroll: UniformListScrollHandle,
+    /// Story 69 (FR-52): barra de desplazamiento sobre `scroll` (aparece solo si la lista desborda).
+    scrollbar: crate::scrollbar::ScrollbarState,
     focus: FocusHandle,
     error: Option<String>,
     loaded: bool,
@@ -150,6 +152,7 @@ impl TreeView {
             handle: Some(handle),
             selected: None,
             scroll: UniformListScrollHandle::new(),
+            scrollbar: crate::scrollbar::ScrollbarState::new(cx),
             focus: cx.focus_handle(),
             error: None,
             loaded: false,
@@ -622,9 +625,10 @@ impl Render for TreeView {
         .flex_1()
         .min_h_0();
         // Story 24: árbol vacío, ilegible o sin helper -> estado vacío en lugar de la lista.
-        let list: AnyElement = match agm_core::empty::tree_state(self.error.as_deref(), self.loaded, self.model.len()) {
-            Some(s) => crate::empty_state::render(&s.into(), "arbol-vacio", None, w, cx),
-            None => list.into_any_element(),
+        // Story 69 (FR-52): con lista, la barra va superpuesta como último hijo de la zona (sin hueco reservado).
+        let (list, bar): (AnyElement, _) = match agm_core::empty::tree_state(self.error.as_deref(), self.loaded, self.model.len()) {
+            Some(s) => (crate::empty_state::render(&s.into(), "arbol-vacio", None, w, cx), None),
+            None => (list.into_any_element(), Some(crate::scrollbar::scrollbar(&self.scrollbar, self.scroll.clone(), Axis::Vertical))),
         };
         let footer = self.render_footer(cx);
         let menu = self.render_menu(cx);
@@ -658,6 +662,7 @@ impl Render for TreeView {
             .child(
                 div()
                     .id("arbol-zona")
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
@@ -670,7 +675,8 @@ impl Render for TreeView {
                     )
                     .on_drop(cx.listener(|this, d: &DragRow, w, cx| this.drop_on(d, None, w, cx)))
                     .on_drop(cx.listener(|this, d: &ExternalPaths, w, cx| this.drop_external(d, None, w, cx)))
-                    .child(list),
+                    .child(list)
+                    .children(bar),
             )
             .when_some(footer, |d, f| d.child(f))
             .when_some(menu, |d, m| d.child(m))

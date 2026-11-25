@@ -37,7 +37,8 @@ tokens! {
         ControlBg, ControlBgHover, ControlBgPressed, ControlBgDisabled, ControlFg, ControlFgDisabled, ControlBorder,
         IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker,
         GitNew, GitModified, GitDeleted, GitRenamed, GitConflict, GitIgnored,
-        UsageInput, UsageOutput, UsageAnthropic, UsageGoogle, UsageOpenai, UsageOther, UsageHeat0, UsageHeat1, UsageHeat2, UsageHeat3, UsageHeat4
+        UsageInput, UsageOutput, UsageAnthropic, UsageGoogle, UsageOpenai, UsageOther, UsageHeat0, UsageHeat1, UsageHeat2, UsageHeat3, UsageHeat4,
+        ScrollbarHover, ScrollbarActive, ScrollbarTrack
     ]
 }
 
@@ -69,14 +70,16 @@ impl Token {
             | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct | ControlFg | ControlBorder
             | IconFile | IconLock | IconFolder | IconFolderSpecial | IconRust | IconHtml | IconCss | IconJs | IconTs | IconPython | IconJson | IconMarkdown | IconConfig | IconShell | IconImage | IconSql | IconNative | IconGo | IconJava | IconDocker
             | GitNew | GitModified | GitDeleted | GitRenamed | GitConflict | GitIgnored
-            | UsageInput | UsageOutput | UsageAnthropic | UsageGoogle | UsageOpenai | UsageOther | UsageHeat2 | UsageHeat3 | UsageHeat4 => Role::Foreground,
+            | UsageInput | UsageOutput | UsageAnthropic | UsageGoogle | UsageOpenai | UsageOther | UsageHeat2 | UsageHeat3 | UsageHeat4
+            | ScrollbarHover | ScrollbarActive => Role::Foreground,
             UsageHeat0 => Role::Decorative("mapa de calor: celda sin actividad (ausencia de dato; el tooltip dice «sin actividad»)"),
             UsageHeat1 => Role::Decorative("mapa de calor: nivel bajo; la intensidad exacta va en el tooltip y en «más activo»; los niveles 2-4 sí cumplen 3:1"),
             BorderSubtle => Role::Decorative("guías de sangría y divisor de cabecera: decoración (1,19:1 s/base)"),
             BorderDefault => Role::Decorative("separadores de paneles y bordes de tarjeta: decoración (1,39:1 s/base)"),
             ControlBgDisabled => Role::Decorative("control desactivado: WCAG 1.4.3/1.4.11 no exige contraste a componentes inactivos"),
             ControlFgDisabled => Role::Decorative("glifo de control desactivado: exento (componente inactivo)"),
-            Scrollbar => Role::Decorative("pulgar de scroll, visible solo al hover/scroll: decoración"),
+            Scrollbar => Role::Decorative("pulgar de scroll atenuado (reposo): decoración; con hover/arrastre usa scrollbar_hover/active (≥ 3:1)"),
+            ScrollbarTrack => Role::Decorative("canal de la barra, visible solo con el ratón encima: decoración (el pulgar es el control)"),
         }
     }
 }
@@ -172,6 +175,9 @@ impl Theme {
             UsageHeat2 => self.usage.heat[2],
             UsageHeat3 => self.usage.heat[3],
             UsageHeat4 => self.usage.heat[4],
+            ScrollbarHover => self.scrollbar_hover,
+            ScrollbarActive => self.scrollbar_active,
+            ScrollbarTrack => self.scrollbar_track,
         }
     }
 }

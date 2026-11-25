@@ -1,0 +1,35 @@
+Story 69 — e2e del Dev en Windows real (2026-11-25), release --features test-hooks, instancia propia (bench/dev69-in.ps1,
+estado C:\Users\angel\dev\agm-s69\run, socket tmux s69t), escala 100 %, ventana 1200x800. Ratón/teclado inyectados con
+SendInput/SetCursorPos/mouse_event (primer plano verificado por PID antes de cada inyección). Colores: 3A3A3A = pulgar tenue
+(scrollbar), 6E6E6E = pleno (scrollbar_hover), 8C8C8C = arrastre, 1F1F1F = canal con hover, 171717 = bg.surface.
+Columna muestreada x=237 (árbol de 241 px; tras el divisor, x=297), y=92..774 (zona de la lista, 682 px).
+
+Raíz Windows (C:\Users\angel\dev\agm-s69\files: 8 carpetas x 40 + 5 sueltos)
+- Árbol que cabe:                    171717:0-682                                   -> sin barra ni hueco (FR-52 AC1)
+- Expandir d01 (53 filas):           3A3A3A:1-366                                   -> aparece, pulgar 366 = 682*682/1272
+- Ratón dentro del árbol:            6E6E6E:1-366                                   -> plena con hover
+- fade (entra, sale, muestrea):      dentro=6E +213ms=6E +601ms=6E +918ms=6E +1307ms=3A +2010ms=3A  (dos repeticiones iguales)
+- Rueda -5 / -30:                    6E:211-576 / 6E:317-682                        -> el pulgar sigue a la rueda y llega al fondo
+- Arrastre pulgar 600 -> y=-150 (FUERA de la ventana, soltar fuera): pulgar 1-366 (arriba)    -> sigue arrastrando fuera (AC4)
+- Arrastre 200 -> y=1100 (fuera por abajo): 3A:317-682 (fondo); tras soltar fuera, sin canal (hover recalculado al soltar)
+- Clic en canal (y=150, pulgar abajo): pulgar arriba (pagina 682 px = todo el desplazamiento); el texto tecleado después
+  («echo foco») llega al terminal que tenía el foco (AC5).                                           dev-04-canal-foco.png
+- Árbol enfocado: 6 x ↓ (sin desplazar) -> pulgar quieto; clic en canal abajo -> pulgar al fondo; 2 x ↓ -> la selección del
+  árbol avanza (f11 -> f13, foco intacto) y el pulgar refleja el desplazamiento «nearest».             dev-05-teclado-arbol.png
+- Cursor: divisor (243,400)=SIZEWE, barra (238,400)=ARROW, fila (120,400)=HAND; arrastrar el divisor +60 px funciona y la
+  barra se va con el borde (x=297) (S149).
+- Arrastrar f20.txt del árbol (80,300) al terminal (900,300) cruzando la franja: pulgar idéntico antes/después y el terminal
+  recibe 'd01/f20.txt' (story 61).                                                                     dev-07-tras-soltar.png
+- Menú contextual con la barra visible: se abre y se cierra con Esc.                                    dev-08-menu-contextual.png
+- Selección de texto en el terminal arrastrada hasta soltar sobre la franja: el pulgar no se mueve.
+- Colapsar d01: 1E1E1E:0-23 171717:24-682 (desaparece); expandir: reaparece (sin reajuste de columnas en capturas).
+- Reposo con barra tenue (40 s): stats renders=498 wakeups=346 constantes (0 fotogramas, 0 wakeups).
+- Reposo con el ratón quieto sobre el árbol (plena sostenida, 30 s): una transición (+22 renders/+21 wakeups ≈ 150 ms) y
+  luego constantes.
+
+Raíz WSL (/tmp/…/scratchpad/wslroot, 3 x 40, helper PROPIO vía AGM_HELPER_BIN = target/debug/agm-helper del worktree)
+- Expandir w01: aparece (3A:1-451); rueda -3: 6E:156-606; arrastre 392 -> y=950 (fuera): pulgar al fondo (…-682);
+  arrastre 600 -> y=-200 (fuera): pulgar arriba (1-451).                                                 dev-10-wsl.png
+
+No verificado aquí: Mayús+clic en canal (cubierto por test de geometría `mayus_clic_salta_al_punto`), arrastre OLE desde el
+Explorador sobre la franja (el intento falló por el harness: la ventana fuente no apareció a tiempo), DPI != 100 %.

@@ -62,7 +62,7 @@ const fn p(fg: Token, bg: Token, min: Min) -> Pair {
 /// Pares de contraste declarados (NFR-8). Excepciones documentadas, que NO son pares:
 /// - `border.strong` sobre `bg.overlay`: 2,97:1 (controles dentro de overlay llevan además texto/fondo propio).
 /// - ANSI 0 («negro», `#3A3A3A`): fondo de selección de programas, no texto (1,66:1).
-/// - `border.subtle`, `border.default`, `scrollbar`: decorativos (ver `Token::role`).
+/// - `border.subtle`, `border.default`, `scrollbar`, `scrollbar_track`: decorativos (ver `Token::role`).
 /// - `accent.*` / `focus` / `status.waiting` NUNCA sobre blanco: no hay fondo claro en el tema.
 pub const PAIRS: &[Pair] = &[
     // Texto sobre los 4 fondos.
@@ -137,6 +137,11 @@ pub const PAIRS: &[Pair] = &[
     p(UsageHeat2, BgBase, C), p(UsageHeat2, BgSurface, C), p(UsageHeat2, BgRaised, C),
     p(UsageHeat3, BgBase, C), p(UsageHeat3, BgSurface, C), p(UsageHeat3, BgRaised, C),
     p(UsageHeat4, BgBase, C), p(UsageHeat4, BgSurface, C), p(UsageHeat4, BgRaised, C),
+    // Barra de desplazamiento (story 69, FR-51): pulgar pleno y arrastrado (componente) sobre el árbol (surface), la base y el
+    // fondo del visor/terminal, y sobre su propio canal.
+    p(ScrollbarHover, BgSurface, C), p(ScrollbarHover, BgBase, C), p(ScrollbarHover, TerminalBg, C), p(ScrollbarHover, BgRaised, C),
+    p(ScrollbarActive, BgSurface, C), p(ScrollbarActive, BgBase, C), p(ScrollbarActive, TerminalBg, C), p(ScrollbarActive, BgRaised, C),
+    p(ScrollbarHover, ScrollbarTrack, C), p(ScrollbarActive, ScrollbarTrack, C),
     // Terminal.
     p(TerminalFg, TerminalBg, T), p(TerminalCursor, TerminalBg, C),
     p(Ansi(1), TerminalBg, C), p(Ansi(2), TerminalBg, C), p(Ansi(3), TerminalBg, C), p(Ansi(4), TerminalBg, C),
