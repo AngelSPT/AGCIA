@@ -8,6 +8,7 @@ pub mod filewatch;
 pub mod folders;
 pub mod fsops;
 pub mod helper_client;
+pub mod imgview;
 pub mod layout;
 pub mod model;
 pub mod motion;

@@ -31,6 +31,10 @@ sha2 = "0.10"
 unicode-width = "0.2"
 # Story 59 (S104, FR-41): codificar PNG del portapapeles. Ya está en Cargo.lock (0.18.1 vía gpui): sin duplicar.
 png = "0.18"
+# Story 73 (S159, FR-55/56): visor de imágenes. Subconjunto de las features que ya activa gpui-pre (mismas versiones
+# en Cargo.lock: sin crates nuevos). `resvg` con las features de gpui; reexporta `usvg`, `tiny_skia` y `fontdb`.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 
 [dev-dependencies]
 tempfile = "3"
