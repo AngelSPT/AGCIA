@@ -74,7 +74,7 @@ mod tests {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }
         // FR-50: recarga de archivos cambiados en disco
-        for needle in ["El archivo cambió en disco", "Recargar", "Mantener los míos", "El archivo fue borrado en disco"] {
+        for needle in ["El archivo cambió en disco", "Recargar", "Mantener los míos", "Borrado en disco · Guardar lo recrea"] {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }
         // menú Ayuda y solución de problemas citada por el orquestador
