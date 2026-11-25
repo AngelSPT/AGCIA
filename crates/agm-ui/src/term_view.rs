@@ -7,6 +7,8 @@
 //!   no hay `RedrawWindow`/`InvalidateRect` propios (parche vsync S21).
 //! - Pintado por filas sucias: `Term::damage()` indica qué filas cambiaron; solo esas se reconstruyen (runs de texto y fondos).
 use crate::input_gate::{InputGate, ModalText};
+use crate::scrollbar::{scrollbar, ScrollSource, ScrollbarState};
+use agm_core::tmuxscroll::{BarCtl, TmuxOp, TmuxScroll};
 use crate::keys::{encode_key, is_text_key};
 use agm_core::pty::{Command, Event};
 use agm_core::session::TermSession;
@@ -22,6 +24,9 @@ use futures::StreamExt;
 use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use gpui::prelude::FluentBuilder;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -89,6 +94,93 @@ pub struct TmuxOps {
     /// Story 71 (FR-54, §11.3): consulta/mueve el scrollback de tmux del panel y devuelve el estado posterior (`None` = no se
     /// pudo saber). Por el helper de la distro (feature `tmux`) o, sin él, por `wsl.exe` (degradado). Bloqueante: hilo de fondo.
     pub scroll: agm_core::tmuxscroll::ScrollFn,
+    /// Story 72: ¿el canal va por `wsl.exe` (helper sin la feature `tmux`)? Sin E/S. Con él, sin consultas por salida y el
+    /// arrastre se aplica una vez al soltar (S155).
+    pub degraded: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+
+/// Aviso único (por app) del modo degradado de la barra de las terminales (S155).
+static BAR_DEGRADED_SHOWN: AtomicBool = AtomicBool::new(false);
+/// Tope de lo retenido mientras viaja un `cancel` de la barra (ver `BarCtl::holding`): más allá se entrega ya.
+const HELD_MAX: usize = 64 * 1024;
+
+/// Story 72 (FR-54, §11.3): fuente de la barra de una terminal. Con tmux, la política pura `BarCtl` (las órdenes las envía
+/// la vista por su canal de mensajes, nunca desde el evento); sin tmux, la rejilla local de alacritty, sin consultas.
+enum TermSource {
+    Tmux { ctl: Rc<RefCell<BarCtl>>, tx: futures::channel::mpsc::UnboundedSender<Msg>, degraded: Arc<dyn Fn() -> bool + Send + Sync>, on: Rc<Cell<bool>> },
+    Local { slot: Arc<Mutex<Option<TermSession>>>, on: Rc<Cell<bool>> },
+}
+
+impl TermSource {
+    fn kick(tx: &futures::channel::mpsc::UnboundedSender<Msg>) {
+        let _ = tx.unbounded_send(Msg::Bar);
+    }
+}
+
+impl ScrollSource for TermSource {
+    fn metrics(&self, axis: Axis) -> Option<agm_core::scrollbar::Metrics> {
+        if axis != Axis::Vertical {
+            return None;
+        }
+        let (m, on) = match self {
+            TermSource::Tmux { ctl, on, .. } => {
+                let m = ctl.borrow().metrics().map(|m| agm_core::scrollbar::Metrics { content: m.content as f32, viewport: m.viewport as f32, offset: m.offset as f32 });
+                (m, on)
+            }
+            TermSource::Local { slot, on } => {
+                let m = slot.lock().unwrap().as_ref().and_then(|s| {
+                    let ts = s.term.lock().unwrap();
+                    let g = ts.term.grid();
+                    let (h, v, d) = (g.history_size(), g.screen_lines(), g.display_offset());
+                    (h > 0).then(|| agm_core::scrollbar::Metrics { content: (h + v) as f32, viewport: v as f32, offset: h.saturating_sub(d) as f32 })
+                });
+                (m, on)
+            }
+        };
+        on.set(m.is_some_and(|m| m.overflows()));
+        m
+    }
+    fn scroll_to(&self, axis: Axis, offset: f32) {
+        if axis != Axis::Vertical {
+            return;
+        }
+        let o = if offset.is_finite() { offset.round().max(0.0) as u32 } else { 0 };
+        match self {
+            TermSource::Tmux { ctl, tx, degraded, .. } => {
+                {
+                    let mut c = ctl.borrow_mut();
+                    if c.dragging() {
+                        c.drag_to(o, degraded());
+                    } else {
+                        c.jump(o);
+                    }
+                }
+                Self::kick(tx);
+            }
+            TermSource::Local { slot, .. } => {
+                if let Some(s) = slot.lock().unwrap().as_ref() {
+                    let mut ts = s.term.lock().unwrap();
+                    let g = ts.term.grid();
+                    let (h, d) = (g.history_size(), g.display_offset());
+                    let to = h.saturating_sub(o as usize);
+                    if to != d {
+                        ts.term.scroll_display(Scroll::Delta(to as i32 - d as i32));
+                    }
+                }
+            }
+        }
+    }
+    fn drag_start(&self, _axis: Axis) {
+        if let TermSource::Tmux { ctl, .. } = self {
+            ctl.borrow_mut().press();
+        }
+    }
+    fn drag_end(&self, _axis: Axis) {
+        if let TermSource::Tmux { ctl, tx, degraded, .. } = self {
+            ctl.borrow_mut().release(degraded());
+            Self::kick(tx);
+        }
+    }
 }
 
 /// Espera sin eventos de ratón/teclas antes de consultar `#{pane_in_mode}` (S95: una consulta única diferida, 150 ms).
@@ -196,6 +288,8 @@ enum Msg {
     /// Se envió una orden (Enter) al panel: arma la comprobación diferida de «¿murió?» aunque no llegue salida (D9).
     Input,
     Opened(std::io::Result<TermSession>),
+    /// Story 72: la barra pidió órdenes a tmux (se envían desde la vista, una en vuelo).
+    Bar,
 }
 
 #[derive(Default)]
@@ -296,6 +390,14 @@ pub struct TermView {
     mode_last: Option<Instant>,
     /// «Recuperar terminal» en curso (paso 2, en hilo de fondo).
     recovering: bool,
+    /// Story 72 (FR-54): política de la barra con tmux, estado de su `Element` y consulta por salida armada.
+    bar: Rc<RefCell<BarCtl>>,
+    bar_state: ScrollbarState,
+    bar_out_armed: bool,
+    /// La barra se pintó en el último fotograma (soltar sobre su franja cierra la pulsación del terminal).
+    bar_on: Rc<Cell<bool>>,
+    /// Bytes retenidos mientras viaja el `cancel` de la barra (ver `BarCtl::holding`).
+    held: RefCell<Vec<u8>>,
     /// Story 60 (FR-41 b/c): menú contextual propio (Copiar/Pegar), aviso discreto de pegado y captura en curso.
     ctx_menu: Option<CtxMenu>,
     paste_note: Option<String>,
@@ -412,6 +514,11 @@ impl TermView {
             mode_armed: false,
             mode_last: None,
             recovering: false,
+            bar: Rc::new(RefCell::new(BarCtl::default())),
+            bar_state: ScrollbarState::new(cx),
+            bar_out_armed: false,
+            bar_on: Rc::new(Cell::new(false)),
+            held: RefCell::new(Vec::new()),
             client_exited: false,
             content_logged: false,
             sync_timer: None,
@@ -565,11 +672,26 @@ impl TermView {
                 }
             }
             let t0 = Instant::now();
-            let Ok(Some(probe)) = this.update(cx, |v, _| v.tmux.as_ref().map(|o| o.probe_copy.clone())) else { return };
-            let res = cx.background_executor().spawn(async move { probe() }).await;
+            // Story 72: la consulta ampliada trae también el estado de la barra; si no responde, la de la story 52.
+            let Ok(Some((probe, scroll, gen))) = this.update(cx, |v, _| v.tmux.as_ref().map(|o| (o.probe_copy.clone(), o.scroll.clone(), v.bar.borrow().sent_ops))) else { return };
+            let (res, st) = cx
+                .background_executor()
+                .spawn(async move {
+                    match scroll(TmuxOp::Query) {
+                        Some(s) => (Some(s.in_mode), Some(s)),
+                        None => (probe(), None),
+                    }
+                })
+                .await;
             let _ = this.update(cx, |v, cx| {
                 v.mode_armed = false;
-                if let Some(m) = res {
+                // Con la barra en movimiento (o si envió algo mientras tanto) mandan sus propias respuestas.
+                let quiet = !v.bar.borrow().busy() && v.bar.borrow().sent_ops == gen;
+                if let (Some(s), true) = (st, quiet) {
+                    v.bar.borrow_mut().adopt(s);
+                    cx.notify();
+                }
+                if let (Some(m), true) = (res, quiet) {
                     if v.copy_mode != m {
                         v.log(format!("modo copia de tmux: {m}"));
                         v.copy_mode = m;
@@ -594,6 +716,9 @@ impl TermView {
     /// Ctrl+Espacio, preedit IME), reenfoca el terminal y marca el foco; y lanza el paso 2 en un hilo de fondo: sacar a tmux del
     /// modo copia (sin teclas al panel) y, si el cliente murió, reenganchar a la MISMA sesión (mismo PID del proceso).
     pub(crate) fn recover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Story 72: la barra olvida cualquier arrastre y entrega lo retenido.
+        self.bar.borrow_mut().reset();
+        self.flush_held();
         self.selecting = false;
         self.down_here = false;
         self.swallow_space = false;
@@ -620,6 +745,7 @@ impl TermView {
                         v.log("modo copia de tmux: false (recuperado)".into());
                     }
                     v.copy_mode = false;
+                    v.bar.borrow_mut().reset();
                 }
                 if agm_core::sessions::needs_reattach(v.client_exited, rep.client) {
                     v.reattach(cx);
@@ -738,6 +864,9 @@ impl TermView {
         match m {
             Msg::Wake => {
                 self.drain();
+                if self.tmux.is_some() {
+                    self.bar.borrow_mut().on_output(Instant::now());
+                }
                 if !self.content_logged && self.has_content() {
                     self.content_logged = true;
                     self.log(format!("pty: contenido visible a {:.1} ms de main", self.ms()));
@@ -762,6 +891,7 @@ impl TermView {
                 if std::mem::take(&mut self.client_exited) {
                     self.ended = None;
                     self.copy_mode = false;
+                    self.bar.borrow_mut().reset();
                 }
                 // el tamaño pudo cambiar mientras se abría
                 let (cols, rows) = {
@@ -792,6 +922,7 @@ impl TermView {
                 self.probe_on_attach(cx);
                 cx.notify();
             }
+            Msg::Bar => self.bar_pump(cx),
             Msg::Opened(Err(e)) => {
                 self.log(format!("pty: error al abrir: {e}"));
                 *self.status.lock().unwrap() = format!("No se pudo abrir el terminal: {e}");
@@ -862,7 +993,145 @@ impl TermView {
                 let _ = tx.unbounded_send(Msg::Input);
             }
         }
+        // Story 72: mientras viaja el `cancel` de la barra (soltar en el fondo) lo tecleado espera a que tmux salga del modo
+        // copia, para que no caiga en él; como mucho `HOLD_MAX` y `HELD_MAX` bytes.
+        if self.tmux.is_some() && self.bar.borrow().holding(Instant::now()) {
+            let mut h = self.held.borrow_mut();
+            if h.len() + d.len() <= HELD_MAX {
+                h.extend_from_slice(d);
+                return;
+            }
+        }
+        self.flush_held();
         self.with_session(|s| s.write(d));
+    }
+
+    /// Entrega lo retenido durante el `cancel` de la barra (en orden, antes de cualquier escritura nueva).
+    fn flush_held(&self) {
+        let held = std::mem::take(&mut *self.held.borrow_mut());
+        if !held.is_empty() {
+            self.with_session(|s| s.write(&held));
+        }
+    }
+
+    // ------------------------------------------------------------ story 72 (FR-54): barra de la terminal
+    /// Envía la siguiente orden de la barra (una en vuelo; la respuesta trae el estado completo).
+    fn bar_pump(&mut self, cx: &mut Context<Self>) {
+        let Some(ops) = self.tmux.clone() else { return };
+        let Some(op) = self.bar.borrow_mut().next(Instant::now()) else { return };
+        if self.bar.borrow().optimistic_copy() && !self.copy_mode {
+            // pulsar y mover el pulgar entra en modo copia: la banda de la story 52 aparece ya (optimista)
+            self.copy_mode = true;
+            cx.notify();
+        }
+        if !matches!(op, TmuxOp::Goto { .. }) {
+            self.log(format!("barra: {op:?}"));
+        }
+        if op == TmuxOp::Cancel {
+            // QA 72: el tope de la retención se cumple aunque no se teclee más y la respuesta tarde (helper colgado 3 s +
+            // `wsl.exe` 4 s): un disparo único al vencer `HOLD_MAX` entrega lo retenido.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(agm_core::tmuxscroll::HOLD_MAX).await;
+                let _ = this.update(cx, |v, _| {
+                    if !v.bar.borrow().holding(Instant::now()) {
+                        v.flush_held();
+                    }
+                });
+            })
+            .detach();
+        }
+        let f = ops.scroll.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { f(op) }).await;
+            let _ = this.update(cx, |v, cx| v.bar_done(res, cx));
+        })
+        .detach();
+    }
+
+    fn bar_done(&mut self, res: Option<TmuxScroll>, cx: &mut Context<Self>) {
+        let in_mode = res.as_ref().map(|s| s.in_mode);
+        let op = self.bar.borrow_mut().done(res);
+        self.flush_held();
+        let drag = self.bar.borrow().dragging();
+        match in_mode {
+            Some(m) if (!drag || m) && self.copy_mode != m => {
+                self.log(format!("modo copia de tmux: {m} (barra)"));
+                self.copy_mode = m;
+            }
+            // una orden sin confirmar: la consulta diferida de la story 52 dice cómo quedó (banda incluida)
+            None if op.is_some_and(|o| o != TmuxOp::Query) => self.arm_mode_probe(cx),
+            _ => {}
+        }
+        if self.tmux.as_ref().is_some_and(|o| (o.degraded)()) && !BAR_DEGRADED_SHOWN.swap(true, Ordering::SeqCst) {
+            self.note("barra", format!("Barra de la terminal en modo lento: {}", agm_core::tmuxscroll::DEGRADED_NOTICE), cx);
+        }
+        self.bar_pump(cx);
+        cx.notify();
+    }
+
+    /// Consulta si hubo salida desde la última (S154 (a) y (c)); no pisa un arrastre ni otra orden.
+    fn bar_query(&mut self, cx: &mut Context<Self>) {
+        if self.tmux.is_none() || self.ended.is_some() || !self.bar.borrow().stale() {
+            return;
+        }
+        self.bar.borrow_mut().request_query();
+        self.bar_pump(cx);
+    }
+
+    /// Consulta por salida (S154 (a)): se arma al PINTAR el panel (uno oculto o no maximizado queda `stale`), espera
+    /// `OUTPUT_QUIET` de silencio y como mucho una cada `OUTPUT_EVERY`. Disparo único coalescido; en reposo nada armado.
+    fn arm_bar_output(&mut self, cx: &mut Context<Self>) {
+        if self.bar_out_armed || self.ended.is_some() {
+            return;
+        }
+        let Some(ops) = self.tmux.as_ref() else { return };
+        {
+            let b = self.bar.borrow();
+            if !b.stale() || b.busy() {
+                return;
+            }
+        }
+        if (ops.degraded)() {
+            return; // degradado: solo (b) y (c), cada `wsl.exe` cuesta 0,1–0,5 s
+        }
+        self.bar_out_armed = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(w) = this.update(cx, |v, _| v.bar.borrow().output_wait(Instant::now())) else { return };
+                match w {
+                    Some(d) if !d.is_zero() => cx.background_executor().timer(d).await,
+                    _ => break,
+                }
+            }
+            let _ = this.update(cx, |v, cx| {
+                v.bar_out_armed = false;
+                v.bar_query(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Red de seguridad: un soltar del botón izquierdo siempre termina el arrastre de la barra (aunque la barra hubiera
+    /// desaparecido a mitad y su `Element` no lo viera).
+    fn bar_release_safety(&mut self, cx: &mut Context<Self>) {
+        if !self.bar.borrow().dragging() {
+            return;
+        }
+        let degraded = self.tmux.as_ref().is_some_and(|o| (o.degraded)());
+        self.bar.borrow_mut().release(degraded);
+        self.bar_pump(cx);
+    }
+
+    /// Fuente de la barra para este fotograma (`None` = sin sesión o panel sin sesión).
+    fn bar_source(&self) -> Option<TermSource> {
+        if self.ended.is_some() || self.slot.lock().unwrap().is_none() {
+            return None;
+        }
+        let on = self.bar_on.clone();
+        match &self.tmux {
+            Some(ops) => Some(TermSource::Tmux { ctl: self.bar.clone(), tx: self.input_tx.clone()?, degraded: ops.degraded.clone(), on }),
+            None => Some(TermSource::Local { slot: self.slot.clone(), on }),
+        }
     }
 
     fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1058,8 +1327,13 @@ impl TermView {
     // ------------------------------------------------------------ pegar (story 60, FR-41 b/c)
     /// Aviso discreto (se retira solo a los 4 s; un único temporizador de una sola vez por aviso).
     fn paste_notice(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
+        self.note("pegar", msg, cx);
+    }
+
+    /// Aviso discreto al pie (pegado, story 60; modo degradado de la barra, story 72).
+    fn note(&mut self, tag: &str, msg: impl Into<String>, cx: &mut Context<Self>) {
         let msg = msg.into();
-        self.log(format!("pegar: {msg}"));
+        self.log(format!("{tag}: {msg}"));
         self.paste_note = Some(msg);
         self.paste_note_seq += 1;
         let seq = self.paste_note_seq;
@@ -1379,7 +1653,9 @@ impl TermView {
     /// árbol o fuera de la ventana), o se soltó y el puntero ha vuelto con el botón ya libre: el `mouse_up` nunca
     /// llegaría a este terminal y tmux se quedaría en modo copia hasta pulsar `q` (QA 09 obs. 1). Se cierra el
     /// arrastre aquí: informe de soltar a la PTY, o fin de la selección local.
-    fn release_outside(&mut self, pos: Point<Pixels>, m: &Modifiers, cx: &mut Context<Self>) {
+    /// Story 72: `on_bar` = se soltó DENTRO del terminal pero sobre la franja de la barra (que tapa al terminal y se comería
+    /// el «up»): se cierra igual que un soltar normal (informe a la PTY o fin de la selección), sin la cancelación del core.
+    fn release_outside(&mut self, pos: Point<Pixels>, m: &Modifiers, on_bar: bool, cx: &mut Context<Self>) {
         if !self.down_here {
             return;
         }
@@ -1391,7 +1667,7 @@ impl TermView {
         }
         // Red de seguridad (story 19, architecture §8.4): si tmux sigue en modo copia, el core lo cancela por `wsl.rs`
         // (nunca con teclas al panel). Va en un hilo: `wsl.exe` tarda ~100-200 ms.
-        if let Some(c) = self.cancel_copy.clone() {
+        if let (Some(c), false) = (self.cancel_copy.clone(), on_bar) {
             std::thread::spawn(move || c());
         }
         self.arm_mode_probe(cx);
@@ -1460,8 +1736,10 @@ impl TermView {
             return;
         }
         let up = lines > 0;
+        let mut reported = false;
         for _ in 0..lines.abs() {
             if self.mouse_report(3, None, pos, m, up) {
+                reported = true;
                 continue;
             }
             let mode = self.mode();
@@ -1470,6 +1748,10 @@ impl TermView {
             } else {
                 self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(if up { 1 } else { -1 })));
             }
+        }
+        // Story 72: con tmux la rueda la mueve tmux (modo copia); el pulgar se adelanta ±5 líneas y la consulta corrige.
+        if reported && self.tmux.is_some() {
+            self.bar.borrow_mut().wheel(lines);
         }
     }
 
@@ -1832,6 +2114,13 @@ impl Render for TermView {
         let font = self.font.clone();
         let focus_in = self.focus.clone();
         let ent = cx.entity();
+        // Story 72: panel pintado con salida sin consultar ⇒ una consulta diferida (los ocultos quedan `stale`).
+        self.arm_bar_output(cx);
+        let bar_src = self.bar_source();
+        if bar_src.is_none() {
+            self.bar_on.set(false);
+        }
+        let (bar_on, bar_w) = (self.bar_on.clone(), cx.theme().widths.scrollbar_hover);
         let term = div()
             .id("term")
             .relative()
@@ -1899,6 +2188,12 @@ impl Render for TermView {
                     }
                 }),
             )
+            // Story 72 (S154 (c)): al entrar el ratón en un panel con datos viejos, una consulta.
+            .on_hover(cx.listener(|this, h: &bool, _w, cx| {
+                if *h {
+                    this.bar_query(cx);
+                }
+            }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, cx| {
                 if this.gate(MouseEv::Move { pressed: ev.pressed_button == Some(MouseButton::Left) }, cx) {
                     return;
@@ -1948,13 +2243,21 @@ impl Render for TermView {
                         // Soltar el botón fuera de este terminal (o con el puntero de vuelta y el botón libre).
                         let (e1, e2) = (ent.clone(), ent.clone());
                         w.on_mouse_event(move |ev: &MouseUpEvent, phase, _w, cx| {
-                            if phase == DispatchPhase::Capture && ev.button == MouseButton::Left && !b.contains(&ev.position) {
-                                e1.update(cx, |t, cx| t.release_outside(ev.position, &ev.modifiers, cx));
+                            if phase != DispatchPhase::Capture || ev.button != MouseButton::Left {
+                                return;
                             }
+                            // Story 72: la franja de la barra tapa al terminal; soltar ahí también cierra la pulsación.
+                            let on_bar = bar_on.get() && b.contains(&ev.position) && ev.position.x >= b.right() - px(bar_w);
+                            e1.update(cx, |t, cx| {
+                                if !b.contains(&ev.position) || on_bar {
+                                    t.release_outside(ev.position, &ev.modifiers, on_bar, cx);
+                                }
+                                t.bar_release_safety(cx);
+                            });
                         });
                         w.on_mouse_event(move |ev: &MouseMoveEvent, phase, _w, cx| {
                             if phase == DispatchPhase::Capture && ev.pressed_button != Some(MouseButton::Left) {
-                                e2.update(cx, |t, cx| t.release_outside(ev.position, &ev.modifiers, cx));
+                                e2.update(cx, |t, cx| t.release_outside(ev.position, &ev.modifiers, false, cx));
                             }
                         });
                         paint(&slot2, &layout2, &cache2, &probe, &tput, &status, &preedit, focused, b, &font, cw, ch, w, c);
@@ -1976,7 +2279,9 @@ impl Render for TermView {
                     .size_full()
                     .drag_over::<crate::tree_view::DragRow>(move |s, _d, _w, _cx| hl(s, accent, fill))
                     .drag_over::<ExternalPaths>(move |s, _d, _w, _cx| hl(s, accent, fill))
-            });
+            })
+            // Story 72 (FR-54): barra del scrollback (tmux o rejilla local), último hijo y superpuesta al borde derecho.
+            .when_some(bar_src, |d, src| d.child(scrollbar(&self.bar_state, src, Axis::Vertical)));
         // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
         let Some(why) = self.ended.clone() else {
             let (menu, note) = (self.render_menu(cx), self.render_paste_note(cx));
@@ -2482,5 +2787,51 @@ mod tests {
     fn dim_no_desborda() {
         assert_eq!(dim((255, 255, 255)), (170, 170, 170));
         assert_eq!(dim((0, 128, 200)), (0, 85, 133));
+    }
+
+    /// Story 72: el adaptador de terminal traduce el `Element` de la barra a la política pura y avisa a la vista (que es
+    /// quien envía las órdenes); pulsar-arrastrar-soltar en el fondo acaba en `cancel` y nunca queda un arrastre colgado.
+    #[test]
+    fn adaptador_de_terminal_arrastre_y_soltar() {
+        use super::{Msg, TermSource};
+        use crate::scrollbar::ScrollSource;
+        use agm_core::tmuxscroll::{BarCtl, TmuxOp, TmuxScroll};
+        use gpui::Axis;
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+        use std::sync::Arc;
+        use std::time::Instant;
+        let ctl = Rc::new(RefCell::new(BarCtl::default()));
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
+        let on = Rc::new(Cell::new(false));
+        let src = TermSource::Tmux { ctl: ctl.clone(), tx, degraded: Arc::new(|| false), on: on.clone() };
+        assert!(src.metrics(Axis::Vertical).is_none() && !on.get(), "sin estado: sin barra");
+        ctl.borrow_mut().adopt(TmuxScroll { in_mode: false, pane_id: "%1".into(), history: 100, pos: 0, alt: false, height: 20 });
+        let m = src.metrics(Axis::Vertical).unwrap();
+        assert_eq!((m.content, m.viewport, m.offset), (120.0, 20.0, 100.0));
+        assert!(on.get());
+        assert!(src.metrics(Axis::Horizontal).is_none(), "sin barra horizontal (S142)");
+        src.drag_start(Axis::Vertical);
+        src.scroll_to(Axis::Vertical, 39.6);
+        assert_eq!(src.metrics(Axis::Vertical).unwrap().offset, 40.0, "el pulgar sigue al ratón al instante");
+        assert!(matches!(rx.try_recv(), Ok(Msg::Bar)));
+        let now = Instant::now();
+        assert_eq!(ctl.borrow_mut().next(now), Some(TmuxOp::Goto { n: 60 }));
+        ctl.borrow_mut().done(None);
+        src.scroll_to(Axis::Vertical, 1000.0);
+        src.drag_end(Axis::Vertical);
+        assert!(!ctl.borrow().dragging(), "soltar termina el arrastre");
+        let mut ops = vec![];
+        loop {
+            let Some(op) = ctl.borrow_mut().next(now) else { break };
+            ops.push(op);
+            ctl.borrow_mut().done(Some(TmuxScroll { in_mode: false, pane_id: "%1".into(), history: 100, pos: 0, alt: false, height: 20 }));
+        }
+        assert_eq!(ops, vec![TmuxOp::Cancel], "soltar en el fondo = vista viva");
+        assert!(!ctl.borrow().busy() && !ctl.borrow().holding(now));
+        // valores no finitos o negativos no rompen nada
+        src.scroll_to(Axis::Vertical, f32::NAN);
+        src.scroll_to(Axis::Vertical, -5.0);
+        assert_eq!(ctl.borrow_mut().next(now), Some(TmuxOp::Goto { n: 100 }));
     }
 }
