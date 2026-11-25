@@ -82,10 +82,12 @@ pub fn has_argv(socket: &str, session: &str) -> Option<Vec<String>> {
     valid_session(session).then(|| ["tmux", "-L", socket, "has-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
 }
 
-/// Consulta `#{pane_in_mode} #{pane_id}` del panel activo de la sesión. El objetivo es `=<nombre>:` (sesión exacta,
-/// ventana actual, panel activo): `=<nombre>` a secas no resuelve un panel.
+/// Consulta `#{pane_in_mode} #{pane_id}` del panel activo de la sesión, ampliada de forma ADITIVA (story 71) con el estado de
+/// scrollback ([`agm_proto::TMUX_SCROLL_FORMAT`]: historial, posición, pantalla alternativa y alto; lo interpreta
+/// [`crate::tmuxscroll::parse_scroll`]). El objetivo es `=<nombre>:` (sesión exacta, ventana actual, panel activo):
+/// `=<nombre>` a secas no resuelve un panel.
 pub fn probe_mode_argv(socket: &str, session: &str) -> Option<Vec<String>> {
-    valid_session(session).then(|| ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), "#{pane_in_mode} #{pane_id}"].map(String::from).to_vec())
+    valid_session(session).then(|| ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), agm_proto::TMUX_SCROLL_FORMAT].map(String::from).to_vec())
 }
 
 /// `send-keys -X cancel` dirigido al panel por su id (`%<n>`, devuelto por tmux, nunca un dato de usuario). No se usa
@@ -103,18 +105,21 @@ pub fn cancel_session_argv(socket: &str, session: &str) -> Option<Vec<String>> {
 }
 
 /// Interpreta la salida de [`probe_mode_argv`]: `Some(pane_id)` si el panel está en modo copia (`#{pane_in_mode}` = 1).
+/// Admite el formato de la story 52 (`1 %5`) y el ampliado de la story 71 (`1 %5 120 7 0 40`): solo mira los dos primeros
+/// campos.
 pub fn parse_probe(out: &str) -> Option<String> {
-    let (m, id) = out.trim().split_once(' ')?;
+    let mut it = out.trim().split(' ');
+    let (m, id) = (it.next()?, it.next().filter(|s| !s.is_empty())?);
     (m == "1").then(|| id.to_string())
 }
 
 /// Ejecuta `wsl.exe -d <distro> --exec <argv>` con tiempo límite. `Err(TimedOut)` si se agota (el proceso se mata).
-fn run_wsl(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<std::process::ExitStatus> {
+pub(crate) fn run_wsl(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<std::process::ExitStatus> {
     run_wsl_out(distro, argv, timeout).map(|(st, _)| st)
 }
 
 /// Como [`run_wsl`], devolviendo también la salida estándar (pequeña: se lee al terminar).
-fn run_wsl_out(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<(std::process::ExitStatus, String)> {
+pub(crate) fn run_wsl_out(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<(std::process::ExitStatus, String)> {
     use std::io::Read;
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
     let mut cmd = exec_command(distro, &refs);
@@ -601,7 +606,7 @@ mod tests {
         assert_eq!(kill_argv("agm", "p3-1").unwrap(), ["tmux", "-L", "agm", "kill-session", "-t", "=p3-1"]);
         assert_eq!(has_argv("agm", "p3-1").unwrap().last().unwrap(), "=p3-1");
         let c = probe_mode_argv("agm", "p3-1").unwrap();
-        assert_eq!(&c[3..], ["display-message", "-p", "-t", "=p3-1:", "#{pane_in_mode} #{pane_id}"]);
+        assert_eq!(&c[3..], ["display-message", "-p", "-t", "=p3-1:", "#{pane_in_mode} #{pane_id} #{history_size} #{scroll_position} #{alternate_on} #{pane_height}"]);
         assert_eq!(cancel_argv("agm", "%12").unwrap(), ["tmux", "-L", "agm", "send-keys", "-X", "-t", "%12", "cancel"]);
         for h in HOSTILE {
             assert!(kill_argv("agm", h).is_none() && has_argv("agm", h).is_none() && probe_mode_argv("agm", h).is_none(), "{h:?}");
@@ -612,6 +617,11 @@ mod tests {
         assert_eq!(parse_probe("1 %5\n"), Some("%5".into()));
         assert_eq!(parse_probe("0 %5\n"), None);
         assert_eq!(parse_probe(""), None);
+        // story 71: formato ampliado (con y sin `scroll_position`) y salida de tmux sin panel
+        assert_eq!(parse_probe("1 %5 120 7 0 40\n"), Some("%5".into()));
+        assert_eq!(parse_probe("0 %5 120  0 40\n"), None);
+        assert_eq!(parse_probe("1"), None);
+        assert_eq!(parse_probe("     \n"), None);
     }
 
     fn killer_ok(log: Arc<Mutex<Vec<String>>>) -> Killer {

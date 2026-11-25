@@ -27,6 +27,7 @@ pub mod shortcuts;
 pub mod sessions;
 pub mod state;
 pub mod term;
+pub mod tmuxscroll;
 pub mod tree;
 pub mod usage;
 pub mod treeops;

@@ -1,10 +1,11 @@
 //! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile, WriteFile (story 33).
 //! Story 26: receptor de hooks de Claude dentro de `--stdio` (`hook.sock`), cliente `hook <evento>` e instalador
-//! `install-hooks`/`uninstall-hooks`. Story 27: `GitStatus` y `AgentsList`. Sin PTYs (v2). `--list RUTA [reps]` y `--version` para diagnóstico.
+//! `install-hooks`/`uninstall-hooks`. Story 27: `GitStatus` y `AgentsList`. Story 71: `TmuxReq` (scrollback de tmux). Sin PTYs (v2). `--list RUTA [reps]` y `--version` para diagnóstico.
 mod fsops;
 mod gitagents;
 mod hook;
 mod settings;
+mod tmux;
 mod tree;
 mod usage;
 mod watch;
@@ -224,7 +225,7 @@ fn main() {
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
-                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_FSOPS), Some(FEATURE_GIT), Some(FEATURE_AGENTS), Some(FEATURE_USAGE), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
+                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_FSOPS), Some(FEATURE_GIT), Some(FEATURE_AGENTS), Some(FEATURE_USAGE), Some(FEATURE_TMUX), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
             }
             LIST_TREE => {
@@ -266,6 +267,7 @@ fn main() {
             AGENTS_LIST => gitagents::agents_list(&out, f.id),
             USAGE_REQ => usage::usage_req(&out, f.id, &f.payload),
             USAGE_CANCEL => usage::usage_cancel(&f.payload),
+            TMUX_REQ => tmux::tmux_req(&out, f.id, &f.payload),
             HOOK_DECISION => {
                 // Decisión tardía o de una petición ya resuelta: sin efecto.
                 if let (Some(r), Ok(d)) = (&receiver, serde_json::from_slice::<HookDecision>(&f.payload)) {

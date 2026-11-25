@@ -53,6 +53,11 @@ pub const FS_RESULT: u8 = 0x8E;
 pub const USAGE_DATA: u8 = 0x90;
 /// Story 63: progreso de la indexación de `USAGE_REQ` (`UsageProgress`, JSON, ≤ 5/s).
 pub const USAGE_PROGRESS: u8 = 0x91;
+/// Story 71 (FR-54, S155): orden/consulta del scrollback de tmux (`TmuxReq`, JSON) -> `TMUX_STATE` o `ERROR`. Aditivo: la
+/// app solo lo envía si el `HelloOk` declara `tmux`; un helper anterior descartaría el tipo sin responder.
+pub const TMUX_REQ: u8 = 0x12;
+/// Story 71: respuesta a `TMUX_REQ` (`TmuxState`, JSON, mismo id): estado del panel TRAS la orden.
+pub const TMUX_STATE: u8 = 0x92;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -143,6 +148,8 @@ pub const FEATURE_AGENTS: &str = "agents";
 pub const FEATURE_FSOPS: &str = "fsops";
 /// Capacidad: el helper entiende `USAGE_REQ`/`USAGE_CANCEL` (story 63, FR-46).
 pub const FEATURE_USAGE: &str = "usage";
+/// Capacidad: el helper entiende `TMUX_REQ` (story 71, FR-54).
+pub const FEATURE_TMUX: &str = "tmux";
 /// `ErrorMsg::code` de `USAGE_REQ` cancelada con `USAGE_CANCEL` (o por cierre).
 pub const CODE_CANCELLED: &str = "cancelled";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
@@ -578,6 +585,89 @@ pub struct UsageProgress {
 /// Tope de sesiones en `UsageData::sessions`.
 pub const USAGE_MAX_SESSIONS: usize = 2000;
 
+/// Formato de `display-message -p` del estado de scrollback de un panel (story 71, architecture §11.3). Amplía de forma
+/// ADITIVA el de la story 52 (`#{pane_in_mode} #{pane_id}`): los dos primeros campos no cambian de sitio.
+/// `#{scroll_position}` sale vacío fuera del modo copia.
+pub const TMUX_SCROLL_FORMAT: &str = "#{pane_in_mode} #{pane_id} #{history_size} #{scroll_position} #{alternate_on} #{pane_height}";
+/// Tope de una petición `TMUX_REQ` en el helper (R36): un `tmux` colgado devuelve `ERROR timeout`.
+pub const TMUX_TIMEOUT_MS: u64 = 2000;
+/// `ErrorMsg::code` de `TMUX_REQ` con socket o sesión no válidos (no se ejecuta nada).
+pub const CODE_INVALID: &str = "invalid";
+
+/// `true` si `name` es seguro como nombre de sesión o de socket de tmux: no vacío y solo `[A-Za-z0-9_-]`.
+/// tmux expande formatos en algunos argumentos (`#(cmd)`) y no admite `.`/`:` en nombres: todo lo demás se rechaza.
+/// Es la regla de `agm_core::model::valid_session` (que la reutiliza) y la que aplica el helper a `TmuxReq`.
+pub fn valid_tmux_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+/// Orden de scrollback de `TMUX_REQ` (story 71). Siempre se dirige al panel activo de la sesión exacta (`=<sesión>:`) y
+/// nunca envía teclas al programa del panel (solo comandos del modo copia, `send-keys -X`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub enum TmuxOp {
+    /// Solo consulta el estado.
+    Query,
+    /// `copy-mode -e` (no hace nada si ya está en modo copia).
+    Enter,
+    /// Entra en modo copia si hace falta y `goto-line n`: deja `#{scroll_position}` = `n` (tmux lo acota al historial).
+    Goto { n: u32 },
+    /// Sale del modo copia (vista viva); sin efecto si no lo estaba.
+    Cancel,
+}
+
+/// Cuerpo de `TMUX_REQ`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TmuxReq {
+    pub socket: String,
+    pub session: String,
+    #[serde(flatten)]
+    pub op: TmuxOp,
+}
+
+/// Cuerpo de `TMUX_STATE`: salida de `display-message -p` con [`TMUX_SCROLL_FORMAT`] tras la orden (la interpreta
+/// `agm_core::tmuxscroll::parse_scroll`; campos futuros con `default`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TmuxState {
+    pub out: String,
+}
+
+/// Argumentos de `tmux` (sin el ejecutable) para `op` sobre el panel activo de la sesión exacta, en UNA invocación que
+/// termina con la consulta del estado ([`TMUX_SCROLL_FORMAT`]). `None` si el socket o la sesión no son válidos
+/// ([`valid_tmux_name`]). Argumentos separados (nunca una línea de shell). La comparten el helper y el modo degradado
+/// por `wsl.exe` de la app. En tmux un comando que falla corta la cadena: por eso `Cancel` entra antes en modo copia
+/// (no-op si ya lo estaba) y así `cancel` nunca falla con «not in a mode».
+pub fn tmux_scroll_args(socket: &str, session: &str, op: TmuxOp) -> Option<Vec<String>> {
+    if !valid_tmux_name(socket) || !valid_tmux_name(session) {
+        return None;
+    }
+    let t = format!("={session}:");
+    let mut v: Vec<String> = vec!["-L".into(), socket.into()];
+    let mut cmd = |c: &[&str]| {
+        if v.len() > 2 {
+            v.push(";".into());
+        }
+        v.extend(c.iter().map(|s| s.to_string()));
+    };
+    let goto;
+    match op {
+        TmuxOp::Query => {}
+        TmuxOp::Enter => cmd(&["copy-mode", "-e", "-t", &t]),
+        TmuxOp::Goto { n } => {
+            goto = n.to_string();
+            cmd(&["copy-mode", "-e", "-t", &t]);
+            cmd(&["send-keys", "-X", "-t", &t, "goto-line", &goto]);
+        }
+        TmuxOp::Cancel => {
+            cmd(&["copy-mode", "-t", &t]);
+            cmd(&["send-keys", "-X", "-t", &t, "cancel"]);
+        }
+    }
+    cmd(&["display-message", "-p", "-t", &t, TMUX_SCROLL_FORMAT]);
+    Some(v)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ErrorMsg {
     pub message: String,
@@ -645,6 +735,8 @@ pub enum Msg {
     UsageData { id: u32, data: Box<UsageData> },
     /// Progreso de la indexación de uso (story 63).
     UsageProgress { id: u32, p: UsageProgress },
+    /// Estado de scrollback de tmux tras un `TMUX_REQ` (story 71).
+    TmuxState { id: u32, st: TmuxState },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error { id: u32, message: String, code: Option<String> },
     /// Tipo desconocido o payload inválido: se descarta.
@@ -667,6 +759,7 @@ impl Msg {
             AGENTS_DATA => Msg::AgentsData { id: f.id, raw: f.payload.clone() },
             USAGE_DATA => serde_json::from_slice(&f.payload).map_or(bad, |data| Msg::UsageData { id: f.id, data: Box::new(data) }),
             USAGE_PROGRESS => serde_json::from_slice(&f.payload).map_or(bad, |p| Msg::UsageProgress { id: f.id, p }),
+            TMUX_STATE => serde_json::from_slice(&f.payload).map_or(bad, |st| Msg::TmuxState { id: f.id, st }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message, code: e.code }),
             _ => bad,
         }
@@ -784,6 +877,12 @@ mod tests {
             ("FS_OP", FS_OP),
             ("FS_CANCEL", FS_CANCEL),
             ("FS_RESULT", FS_RESULT),
+            ("USAGE_REQ", USAGE_REQ),
+            ("USAGE_CANCEL", USAGE_CANCEL),
+            ("USAGE_DATA", USAGE_DATA),
+            ("USAGE_PROGRESS", USAGE_PROGRESS),
+            ("TMUX_REQ", TMUX_REQ),
+            ("TMUX_STATE", TMUX_STATE),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -792,7 +891,7 @@ mod tests {
                 assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
             }
             // C->H < 0x80 <= H->C
-            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "FS_RESULT", "ERROR"].contains(n), "{n}: dirección incoherente");
+            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "FS_RESULT", "USAGE_DATA", "USAGE_PROGRESS", "TMUX_STATE", "ERROR"].contains(n), "{n}: dirección incoherente");
         }
     }
     #[test]
@@ -838,6 +937,44 @@ mod tests {
         assert_eq!(correlation_key(&a), correlation_key(&b));
         assert_ne!(correlation_key(&a), correlation_key(&c));
         assert_eq!(correlation_key(&serde_json::json!({"session_id":"s"})), None);
+    }
+    /// Story 71: `TMUX_REQ`/`TMUX_STATE` hacen ida y vuelta; el JSON es plano (`op` como etiqueta) y tolera campos nuevos.
+    #[test]
+    fn tmux_tramas_ida_y_vuelta() {
+        for op in [TmuxOp::Query, TmuxOp::Enter, TmuxOp::Goto { n: 42 }, TmuxOp::Cancel] {
+            let req = TmuxReq { socket: "agm".into(), session: "p3-1".into(), op };
+            let f = Frame::json(TMUX_REQ, 9, &req);
+            let back = Frame::read_from(&mut &f.encode()[..]).unwrap().unwrap();
+            assert_eq!((back.ty, back.id), (TMUX_REQ, 9));
+            assert_eq!(serde_json::from_slice::<TmuxReq>(&back.payload).unwrap(), req);
+        }
+        assert_eq!(serde_json::to_string(&TmuxReq { socket: "s".into(), session: "a".into(), op: TmuxOp::Goto { n: 3 } }).unwrap(), r#"{"socket":"s","session":"a","op":"goto","n":3}"#);
+        let st = TmuxState { out: "1 %3 120 7 0 40\n".into() };
+        assert_eq!(Msg::from_frame(&Frame::json(TMUX_STATE, 4, &st)), Msg::TmuxState { id: 4, st });
+        assert_eq!(serde_json::from_str::<TmuxState>(r#"{"nuevo":1}"#).unwrap(), TmuxState::default());
+        assert_eq!(Msg::from_frame(&Frame::new(TMUX_STATE, 4, b"x".to_vec())), Msg::Unknown { ty: TMUX_STATE });
+        // op desconocida (cliente futuro): no se interpreta (el helper responde ERROR)
+        assert!(serde_json::from_str::<TmuxReq>(r#"{"socket":"s","session":"a","op":"borrar"}"#).is_err());
+        assert_eq!(PROTO_VERSION, 1, "la feature tmux es aditiva: no sube PROTO_VERSION");
+    }
+    /// Story 71 (R36): socket y sesión validados; argv separados; cada orden acaba con la consulta del estado.
+    #[test]
+    fn tmux_args_validados_y_sin_shell() {
+        let f = TMUX_SCROLL_FORMAT;
+        assert_eq!(tmux_scroll_args("agm", "p3-1", TmuxOp::Query).unwrap(), ["-L", "agm", "display-message", "-p", "-t", "=p3-1:", f]);
+        assert_eq!(tmux_scroll_args("agm", "a", TmuxOp::Enter).unwrap(), ["-L", "agm", "copy-mode", "-e", "-t", "=a:", ";", "display-message", "-p", "-t", "=a:", f]);
+        assert_eq!(
+            tmux_scroll_args("agm", "a", TmuxOp::Goto { n: 17 }).unwrap(),
+            ["-L", "agm", "copy-mode", "-e", "-t", "=a:", ";", "send-keys", "-X", "-t", "=a:", "goto-line", "17", ";", "display-message", "-p", "-t", "=a:", f]
+        );
+        assert_eq!(
+            tmux_scroll_args("agm", "a", TmuxOp::Cancel).unwrap(),
+            ["-L", "agm", "copy-mode", "-t", "=a:", ";", "send-keys", "-X", "-t", "=a:", "cancel", ";", "display-message", "-p", "-t", "=a:", f]
+        );
+        for bad in ["", "a b", "a;b", "a:b", "a.b", "$(id)", "#(id)", "a\n", "ñ", "a\0", "%1", "=a"] {
+            assert!(tmux_scroll_args(bad, "ok", TmuxOp::Query).is_none() && tmux_scroll_args("ok", bad, TmuxOp::Query).is_none(), "{bad:?}");
+        }
+        assert!(valid_tmux_name("-") && valid_tmux_name("p_agf-Q_9"));
     }
     #[test]
     fn hello_ok_antiguo_sin_features() {

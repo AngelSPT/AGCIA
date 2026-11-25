@@ -201,6 +201,19 @@ impl<W: Write> HelperClient<W> {
     pub fn has_usage(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_USAGE)
     }
+    /// Story 71 (FR-54): orden de scrollback de tmux; llega un `TmuxState` o un `Error` con ese id. Sin la feature `tmux` no
+    /// se emite NINGUNA trama (`Err(Unsupported)`): la app usa el modo degradado por `wsl.exe`.
+    pub fn tmux(&mut self, req: &TmuxReq) -> io::Result<u32> {
+        if !self.has_tmux() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «tmux»"));
+        }
+        let id = self.id();
+        Frame::json(TMUX_REQ, id, req).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    pub fn has_tmux(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_TMUX)
+    }
     pub fn has_fsops(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_FSOPS)
     }

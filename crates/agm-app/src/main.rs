@@ -330,6 +330,10 @@ fn term_config(
     // Story 11: una sola consulta `list-sessions` compartida por todos los paneles restaurados (las aperturas corren
     // en hilos propios; el resto espera a la primera). Se hace justo antes de abrir, no al arrancar.
     let live_once: Arc<Mutex<Option<Vec<agm_core::model::LiveSession>>>> = Arc::new(Mutex::new(None));
+    // Un helper por distro para todo (árbol, Panel y scrollback de tmux, story 71): el pool se crea una vez.
+    let pool = helper_pool();
+    // Story 71: canal de scrollback compartido por todos los paneles (un único aviso de modo degradado por app).
+    let scroll_route = agm_core::tmuxscroll::ScrollRoute::wsl(pool.clone(), distro(), &socket, Box::new(|s: &str| log!("barra de terminal: {s}")));
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
         let drop_dir = cwd.clone();
@@ -395,8 +399,10 @@ fn term_config(
             Box::new(move |cols, rows, notify| launch(cols, rows, notify, restored))
         };
         let tmux_ops: Option<agm_ui::TmuxOps> = (!no_tmux).then(|| {
+            let scroll = scroll_route.for_session(&sess_for_ops);
             let (sock_a, sess_a, sock_b, sess_b) = (sock_for_ops.clone(), sess_for_ops.clone(), sock_for_ops, sess_for_ops);
             agm_ui::TmuxOps {
+                scroll,
                 probe_copy: Arc::new(move || agm_core::sessions::probe_copy_mode(distro(), &sock_a, &sess_a)),
                 recover: Arc::new(move || agm_core::sessions::recover_session(distro(), &sock_b, &sess_b, &|s| log!("{s}"))),
                 reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),
@@ -486,7 +492,7 @@ fn term_config(
     let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));
     let tree = Some(agm_ui::TreeConfig {
         // un único helper por distro y sesión de app (A4/S18), lanzado al abrir el primer árbol WSL
-        pool: helper_pool(),
+        pool,
         root_for: Arc::new(|t: &Tab| agm_core::tree::Root::for_tab(distro(), &t.cwd, &t.origin)),
     });
     // Story 23 (S42): proceso en primer plano de cada panel, para confirmar al cerrar una pestaña con `claude` activo.
