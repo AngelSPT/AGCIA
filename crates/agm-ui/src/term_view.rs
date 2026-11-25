@@ -86,6 +86,9 @@ pub struct TmuxOps {
     /// Cancela el modo copia y comprueba el cliente (`agm_core::sessions::recover_session`).
     pub recover: Arc<dyn Fn() -> agm_core::sessions::RecoverReport + Send + Sync>,
     pub reopen: Reopen,
+    /// Story 71 (FR-54, §11.3): consulta/mueve el scrollback de tmux del panel y devuelve el estado posterior (`None` = no se
+    /// pudo saber). Por el helper de la distro (feature `tmux`) o, sin él, por `wsl.exe` (degradado). Bloqueante: hilo de fondo.
+    pub scroll: agm_core::tmuxscroll::ScrollFn,
 }
 
 /// Espera sin eventos de ratón/teclas antes de consultar `#{pane_in_mode}` (S95: una consulta única diferida, 150 ms).

@@ -355,7 +355,7 @@ impl HelperPool {
                     continue;
                 }
                 let id = match &msg {
-                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } | Msg::FsResult { id, .. } | Msg::UsageData { id, .. } | Msg::UsageProgress { id, .. } => *id,
+                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } | Msg::FsResult { id, .. } | Msg::UsageData { id, .. } | Msg::UsageProgress { id, .. } | Msg::TmuxState { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = c2.routes.lock().unwrap();
@@ -532,6 +532,39 @@ impl HelperPool {
         };
         conn.forget(id);
         r
+    }
+}
+
+/// Fallo de una orden de scrollback de tmux por el helper (story 71).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TmuxFail {
+    /// El helper no declara `tmux` (anterior a la story 71): no se envió nada.
+    Old(String),
+    /// Sin helper, helper muerto o sin respuesta a tiempo.
+    Down(String),
+    /// El helper respondió `Error` (`invalid`, `timeout`, `notmux`, `failed`, `busy`).
+    Remote(Option<String>, String),
+}
+
+impl HelperPool {
+    /// Story 71 (FR-54, S155): ejecuta `req` con el `tmux` local del helper de `distro` y devuelve la salida de la consulta de
+    /// estado (`TMUX_SCROLL_FORMAT`). Un helper sin la feature `tmux` no recibe ninguna trama (`Old`). Bloqueante: hilo de fondo.
+    pub fn tmux(&self, distro: &str, req: &agm_proto::TmuxReq) -> Result<String, TmuxFail> {
+        let mut out = None;
+        let wait = Duration::from_millis(agm_proto::TMUX_TIMEOUT_MS + 1000);
+        let r = self.ask(distro, agm_proto::FEATURE_TMUX, wait, |c| c.tmux(req), |m| match m {
+            Msg::TmuxState { st, .. } => {
+                out = Some(st.out);
+                Some(Ok(vec![]))
+            }
+            _ => None,
+        });
+        match r {
+            Ok(_) => Ok(out.unwrap_or_default()),
+            Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
+            Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
+            Err(Ask::Remote(c, m)) => Err(TmuxFail::Remote(c, m)),
+        }
     }
 }
 

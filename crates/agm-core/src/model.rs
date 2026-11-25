@@ -160,7 +160,8 @@ pub fn session_slug(project: &str) -> String {
 /// [`session_slug`] + `-<n>`). `new -s` expande formatos de tmux (`#(cmd)` ejecuta `cmd`, `#{host}`…), y tmux no
 /// admite `.` ni `:` en nombres, así que todo lo demás se rechaza.
 pub fn valid_session(name: &str) -> bool {
-    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    // Misma regla que aplica el helper a `TMUX_REQ` (story 71): una sola fuente.
+    agm_proto::valid_tmux_name(name)
 }
 
 /// Una sesión viva en tmux y la carpeta a la que pertenece (`@agm_cwd` si existe; si no, `pane_current_path`).
