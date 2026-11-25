@@ -213,6 +213,20 @@ pub fn keep_line_col(line: usize, col: usize, n_lines: usize, len_of: impl Fn(us
     (l, c, l == line && c == col)
 }
 
+/// Posición ANTES de una recarga automática: (línea, columna, línea superior) originales y (cursor en caracteres, línea
+/// superior) que quedaron tras aplicarla.
+pub type PosMemo = (usize, usize, usize, usize, usize);
+
+/// Un escritor no atómico trunca y reescribe: una lectura a mitad deja el archivo corto y acota la posición. Si desde la
+/// recarga anterior el usuario no movió ni el cursor ni el scroll (`cur_char`/`top_now` siguen siendo los resultantes), se
+/// parte de la posición ORIGINAL guardada en `memo`; si no, de la actual `(line, col, top_now)`.
+pub fn origin(memo: Option<PosMemo>, cur_char: usize, top_now: usize, line: usize, col: usize) -> (usize, usize, usize) {
+    match memo {
+        Some((l, c, t, at, top_after)) if at == cur_char && top_after == top_now => (l, c, t),
+        _ => (line, col, top_now),
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Hub de rutas abiertas
 // ---------------------------------------------------------------------------------------------
@@ -414,6 +428,19 @@ mod tests {
         assert_eq!(keep_line_col(1, 9, 3, len), (1, 3, false), "columna acotada a la línea");
         assert_eq!(keep_line_col(50, 0, 3, len), (2, 0, false), "el archivo se acortó: la última línea");
         assert_eq!(keep_line_col(0, 0, 0, |_| 0), (0, 0, true));
+    }
+
+    #[test]
+    fn una_lectura_a_mitad_de_escritura_no_pierde_la_posicion_original() {
+        // 1ª recarga: el archivo se leyó truncado (1 línea): posición original (31, 4, top 20) acotada a (0, 0, top 0)
+        let (l, c, t) = origin(None, 500, 20, 31, 4);
+        assert_eq!((l, c, t), (31, 4, 20));
+        let memo: PosMemo = (l, c, t, 0, 0);
+        // 2ª recarga (archivo completo): cursor y scroll siguen donde los dejó la 1ª ⇒ se vuelve a la original
+        assert_eq!(origin(Some(memo), 0, 0, 0, 0), (31, 4, 20));
+        // si el usuario movió el cursor o el scroll entre las dos, manda lo actual
+        assert_eq!(origin(Some(memo), 7, 0, 1, 2), (1, 2, 0));
+        assert_eq!(origin(Some(memo), 0, 5, 0, 0), (0, 0, 5));
     }
 
     #[test]

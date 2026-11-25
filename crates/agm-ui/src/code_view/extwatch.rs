@@ -201,6 +201,7 @@ impl CodeView {
     /// si sigue siendo válida, historial de deshacer reiniciado (el documento es nuevo).
     fn reload_in_place(&mut self, doc: Option<Document>, stamp: DiskStamp, cx: &mut Context<Self>) {
         let top = self.top_line_now();
+        self.notice = None; // un aviso viejo («solo lectura: supera 2 MiB»...) puede dejar de valer con el contenido nuevo
         if self.edit.is_some() {
             let Some(doc) = doc else {
                 self.again = true; // sin documento (carrera de modo): se vuelve a leer
@@ -223,11 +224,19 @@ impl CodeView {
     /// Si el contenido ya no se puede editar (binario, enorme, líneas gigantes) vuelve al visor de solo lectura, que
     /// muestra el estado correspondiente sin romperse.
     pub(super) fn adopt_doc(&mut self, doc: Document, stamp: Option<DiskStamp>, top: usize, cx: &mut Context<Self>) {
-        let old = self.edit.as_ref().map(|e| (e.line_col(e.cursor), e.line_col(e.anchor), e.has_sel()));
+        let old = self.edit.as_ref().map(|e| (e.line_col(e.cursor), e.line_col(e.anchor), e.has_sel(), e.cursor));
+        // Un escritor no atómico trunca y reescribe: una lectura a mitad acota la posición; se parte de la original (S136).
+        let memo = self.reload_memo.take();
+        let old = old.map(|((l, c), anchor, sel, cur)| {
+            let (l, c, t) = filewatch::origin(memo, cur, top, l, c);
+            (((l, c), anchor, sel, cur), t)
+        });
+        let top = old.map_or(top, |(_, t)| t);
+        let old = old.map(|(o, _)| o);
         match EditState::new(doc, &self.path) {
             Ok(mut st) => {
                 let n = st.doc.len_lines();
-                let ((l0, c0), (l1, c1), had_sel) = old.unwrap_or(((self.cursor, 0), (self.cursor, 0), false));
+                let ((l0, c0), (l1, c1), had_sel, _) = old.unwrap_or(((self.cursor, 0), (self.cursor, 0), false, 0));
                 let (l, c, _) = filewatch::keep_line_col(l0, c0, n, |i| st.doc.line_len(i));
                 let at = st.doc.line_to_char(l) + c;
                 st.set_cursor(at, false);
@@ -237,6 +246,7 @@ impl CodeView {
                         st.anchor = st.doc.line_to_char(la) + ca; // los dos extremos siguen siendo válidos
                     }
                 }
+                self.reload_memo = Some((l0, c0, top, at, top.min(n.saturating_sub(1))));
                 self.disk = Some(stamp.unwrap_or_else(|| DiskStamp::of_sha(st.doc.base_sha256.as_deref().unwrap_or(""), 0)));
                 self.disk_cap = editor::EDIT_MAX + 1;
                 self.confirm_eol = false;
@@ -296,8 +306,8 @@ impl CodeView {
         let (text, actions) = match &self.ext {
             ExtState::Clean => return None,
             ExtState::Changed(_) => ("El archivo cambió en disco", true),
-            ExtState::Deleted if self.edit.is_some() => ("El archivo fue borrado en disco: se conserva tu texto; Guardar (Ctrl+S) lo recrea", false),
-            ExtState::Deleted => ("El archivo fue borrado en disco", false),
+            ExtState::Deleted if self.edit.is_some() => ("Borrado en disco · Guardar lo recrea", false),
+            ExtState::Deleted => ("Borrado en disco", false),
         };
         Some(
             th::text(div(), t.text.sm)
@@ -312,7 +322,8 @@ impl CodeView {
                 .bg(c(t.status.warn.tint))
                 .font_family(crate::fonts::ui_family())
                 .text_color(c(t.status.warn.fg))
-                .child(div().flex_1().child(text))
+                // con botones el texto no cede (si no caben juntos, los botones bajan a otra línea); sin botones, elipsis
+                .child(if actions { div().flex_none().whitespace_nowrap().child(text) } else { div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(text) })
                 .when(actions, |d| {
                     d.child(
                         th::control_button("ext-recargar", t)

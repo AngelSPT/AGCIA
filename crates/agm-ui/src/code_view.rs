@@ -214,6 +214,8 @@ pub struct CodeView {
     reload_gen: u64,
     /// Línea superior a recuperar cuando el visor de solo lectura termine de releer.
     keep_top: Option<usize>,
+    /// Posición ANTES de la última recarga automática: (línea, columna, línea superior, cursor y línea superior resultantes).
+    reload_memo: Option<(usize, usize, usize, usize, usize)>,
     /// El visor tenía el foco (con la ventana activa) en el último pintado: la comprobación única va al ganarlo.
     focus_seen: Cell<bool>,
 }
@@ -309,6 +311,7 @@ impl CodeView {
             ext_errs: 0,
             reload_gen: 0,
             keep_top: None,
+            reload_memo: None,
             focus_seen: Cell::new(false),
         }
     }
@@ -682,7 +685,7 @@ impl Render for CodeView {
         // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
         let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
         let hscroll = self.hscroll;
-        let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty);
+        let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty || gone);
         let list = uniform_list(
             "codigo-lineas",
             n,
