@@ -174,7 +174,7 @@ Mejoras de uso (PRD §2c, architecture §10, S85–S140). Máximo 2 cadenas a la
 ## Deuda residual de v1.2 (story 66)
 Detalle, causas y fuentes (`docs/qa/51…68.md`) en `docs/v1-2-resultados.md` §4; checklist manual del usuario en §6. Sin trocear:
 - **B1** NFR-1 «ventana visible» +35 ms (+20 %) frente a v1.1 sin cambio en primer fotograma ni «ready»: bisecar (stories 51/53/54/GPUI). **B2** CPU en reposo con repo de 20 k (n ≥ 3). **B3** repetir NFR-6/7 con el helper de v1.2 instalado.
-- Multiselección en el árbol (FR-47 AC1) · UNC de otra distro WSL (61 D3) · confirmación de pegado multilínea (60 O1) · Ctrl+V con alt-screen (`#{alternate_on}`, 60 O2) · tablas del manual sin alinear (67 D5/D6) · banda de recarga recortada con visor < 250 px (68 D3) · `ConPty::write` bloqueante (52 O4) · banda de modo copia sobre la última fila (52 O3) · rutas relativas al proyecto y no al cwd (61 O2) · ajuste de línea sin paleta ni `Alt+Mayús+Z` documentado (58) · «Trabajo»: rango, carga secuencial, helper antiguo (64/65) · glifo YAML (53 O1) · ventana estrecha: árbol 50 % vs mínimos (56/57/60) · docs: FR-43(c) `min(50 %, ventana − mínimos)` y PRD sobre ignorados (62 O1).
+- ~~Multiselección en el árbol (FR-47 AC1)~~ (cubierta por v1.4, stories 76–79) · UNC de otra distro WSL (61 D3) · confirmación de pegado multilínea (60 O1) · Ctrl+V con alt-screen (`#{alternate_on}`, 60 O2) · tablas del manual sin alinear (67 D5/D6) · banda de recarga recortada con visor < 250 px (68 D3) · `ConPty::write` bloqueante (52 O4) · banda de modo copia sobre la última fila (52 O3) · rutas relativas al proyecto y no al cwd (61 O2) · ajuste de línea sin paleta ni `Alt+Mayús+Z` documentado (58) · «Trabajo»: rango, carga secuencial, helper antiguo (64/65) · glifo YAML (53 O1) · ventana estrecha: árbol 50 % vs mínimos (56/57/60) · docs: FR-43(c) `min(50 %, ventana − mínimos)` y PRD sobre ignorados (62 O1).
 - Estado: la 66 está **hecha** a falta de QA; las mediciones no detectaron regresión de RAM/CPU/latencia/restauración (NFR-1 con la salvedad B1).
 
 ## v1.3 — barras de desplazamiento e imágenes (FR-51…57; `docs/prd.md` §2d, `docs/architecture.md` §11)
@@ -196,3 +196,13 @@ Detalle, cifras y fuentes (`docs/qa/69…74.md`) en `docs/v1-3-resultados.md` §
 - R38 resuelto en la 75 (`thumbnail_exact`: pico 1,8 GB → 0,85 GB con 100 MP; tope de 100 MP mantenido). B0 NFR-4 absoluto «Marginal» (197,3 MB, +0,2 frente a v1.2). B3 sigue (NFR de release con el helper instalado).
 - De QA 69–74: OLE desde el Explorador sobre la franja · DPI ≠ 100 % · `claude` real con la barra · `STAT` aditivo en el helper (cambio del mismo tamaño sin watch) · caché de la última decodificación (doble clic) · `Cancel` fuera de modo copia entra/sale (71) · banda lenta con helper caído y soltar perdido (72) · SVG con sombra de grupo ≥ 3000 px rechazado y texto SVG con fuentes del sistema sin verificar (73) · clic derecho sobre la franja sin menú (decisión, 69).
 - Estado: la 75 está **hecha** a falta de QA; sin regresión de NFR-1/2/4/6/7/10 frente a v1.2, 0 wakeups y 0 consultas de tmux en reposo con barras, sin crecimiento de RAM en 50 ciclos de imagen.
+
+## v1.4 — multiselección en el árbol (FR-58…64; `docs/prd.md` §2e, `docs/architecture.md` §12)
+Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 76 ∥ 77 (la 76 toca `tree_view.rs`, `agm-core::treesel`, `agm-theme`; la 77 `agm-proto`/`agm-fsops`/`agm-helper`/`treeops`; sin solape); ola 2 = 78 (UI de lotes, menú y arrastre); ola 3 = 79. Rendimiento solo en la 79 (S84).
+
+| Story | Título | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 76 | [seleccion-modelo-y-gestos](76-seleccion-modelo-y-gestos.md) | FR-58, FR-62 (poda), FR-63 (ámbito) | — | 77 | pendiente |
+| 77 | [lotes-motor-y-planes](77-lotes-motor-y-planes.md) | FR-59/60/62 (núcleo) | — | 76 | pendiente |
+| 78 | [lotes-ui-menu-arrastre](78-lotes-ui-menu-arrastre.md) | FR-59…63 | 76, 77 | — | pendiente |
+| 79 | [cierre-v1-4-nfr](79-cierre-v1-4-nfr.md) | FR-64 (y FR-58…63) | 76–78 | — | pendiente |
