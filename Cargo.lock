@@ -120,6 +120,8 @@ name = "agm-fsops"
 version = "0.1.0"
 dependencies = [
  "agm-proto",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "windows 0.61.3",

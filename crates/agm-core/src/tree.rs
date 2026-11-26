@@ -1416,7 +1416,7 @@ mod tests {
         fs::create_dir_all(p.join("d")).unwrap();
         fs::write(p.join("a"), vec![1u8; 120_000_000]).unwrap();
         let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        let rq = |op, src: &[&str], dst: &str, conflict| FsOpReq { op, src: src.iter().map(|s| p.join(s).to_string_lossy().into()).collect(), dst: dst.into(), conflict, root: p.to_string_lossy().into(), allow_src: vec![], permanent: false };
+        let rq = |op, src: &[&str], dst: &str, conflict| FsOpReq { op, src: src.iter().map(|s| p.join(s).to_string_lossy().into()).collect(), dst: dst.into(), conflict, root: p.to_string_lossy().into(), allow_src: vec![], permanent: false, keep_going: false };
         let dd = p.join("d").to_string_lossy().into_owned();
         let mut n = 0;
         let r = pool.fs_op("X", &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail), &AtomicBool::new(false), |_| n += 1);

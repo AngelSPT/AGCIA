@@ -358,6 +358,12 @@ pub struct FsOpReq {
     /// definitivo e ignora el campo. Sin él, un destino sin papelera responde `norecycle` y no toca nada.
     #[serde(default)]
     pub permanent: bool,
+    /// Story 77 (FR-62, R45): errores parciales. Con `true` la fase 2 de copiar/mover/borrar sigue con el resto de
+    /// elementos cuando uno falla y lo informa en `FsResult.failures` (sin `error`); la cancelación y los conflictos de la
+    /// fase 1 siguen deteniendo. Aditivo y sin subir `PROTO_VERSION`: un helper antiguo ignora el campo y se detiene en el
+    /// primer error (el cliente degrada a «K de N» con `items`). Defecto `false`: nada cambia para quien no lo envíe.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_going: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -399,6 +405,14 @@ pub struct FsError {
     pub conflicts: Vec<String>,
 }
 
+/// Story 77: un elemento de primer nivel que falló con `keep_going` (los demás se completaron y no se revierten).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FsFailure {
+    pub src: String,
+    pub code: String,
+    pub message: String,
+}
+
 /// Cuerpo de `FS_RESULT`: `done=false` = progreso (≤ 5/s); `done=true` = final (con `error` si falló o se canceló;
 /// `items` lista lo ya hecho aunque haya error).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -413,6 +427,9 @@ pub struct FsResult {
     /// Story 48: enlaces simbólicos omitidos al copiar hacia una unidad de Windows (`/mnt/<unidad>/…`), que no los admite.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<String>,
+    /// Story 77: elementos que fallaron con `FsOpReq.keep_going` (omitido si vacío; un cliente antiguo lo ignora).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<FsFailure>,
 }
 
 /// Cuerpo de `FS_CANCEL`.
@@ -899,7 +916,7 @@ mod tests {
         let req: FsOpReq = serde_json::from_str(r#"{"op":"move","src":["/a/b"],"dst":"/a/c","root":"/a"}"#).unwrap();
         assert_eq!(req.conflict, FsConflict::Fail);
         assert!(req.allow_src.is_empty());
-        let r = FsResult { done: true, progress: Some(FsProgress { n: 1, total: 2, bytes: 3 }), items: vec![FsItem { src: "a".into(), dst: "b".into() }], error: Some(FsError { code: FS_CONFLICT.into(), message: "x".into(), conflicts: vec!["y".into()] }), skipped: vec![] };
+        let r = FsResult { done: true, progress: Some(FsProgress { n: 1, total: 2, bytes: 3 }), items: vec![FsItem { src: "a".into(), dst: "b".into() }], error: Some(FsError { code: FS_CONFLICT.into(), message: "x".into(), conflicts: vec!["y".into()] }), skipped: vec![], failures: vec![] };
         let f = Frame::json(FS_RESULT, 9, &r);
         assert_eq!(Msg::from_frame(&f), Msg::FsResult { id: 9, res: r });
         // campos futuros desconocidos se toleran

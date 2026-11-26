@@ -258,7 +258,7 @@ fn w(p: &std::path::Path, d: &[u8]) {
 
 fn job_for(root: &Root, op: FsOpKind, src: &[&std::path::Path], dst: &std::path::Path, conflict: FsConflict) -> Job {
     let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
-    Job { kind: JobKind::Paste, label: "x".into(), target_dir: String::new(), moves: vec![], deletes: vec![], steps: vec![Step { root: root.clone(), req: FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: s(dst), conflict, root: root.path().into(), allow_src: vec![], permanent: false } }] }
+    Job { kind: JobKind::Paste, label: "x".into(), target_dir: String::new(), moves: vec![], deletes: vec![], steps: vec![Step::new(root.clone(), FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: s(dst), conflict, root: root.path().into(), allow_src: vec![], permanent: false, keep_going: false })] }
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn run_job_se_detiene_en_el_primer_error_y_no_borra_el_origen() {
     std::fs::create_dir_all(&pb).unwrap();
     let (ra, rb) = (local_root(&pa), local_root(&pb));
     let mut j = job_for(&rb, FsOpKind::Copy, &[&pa.join("noexiste.txt")], &pb, FsConflict::Copy);
-    j.steps.push(Step { root: ra.clone(), req: FsOpReq { op: FsOpKind::Delete, src: vec![pa.join("x.txt").to_string_lossy().into_owned()], dst: String::new(), conflict: FsConflict::Fail, root: pa.to_string_lossy().into_owned(), allow_src: vec![], permanent: false } });
+    j.steps.push(Step::new(ra.clone(), FsOpReq { op: FsOpKind::Delete, src: vec![pa.join("x.txt").to_string_lossy().into_owned()], dst: String::new(), conflict: FsConflict::Fail, root: pa.to_string_lossy().into_owned(), allow_src: vec![], permanent: false, keep_going: false }));
     let r = run_job(&pool(), &j, &AtomicBool::new(false), &mut |_, _| {});
     assert!(!r.ok());
     assert_eq!(r.failed_step, 0);
@@ -316,7 +316,7 @@ fn cortar_entre_proyectos_borra_el_origen_solo_tras_copiar() {
     let (ra, rb) = (local_root(&pa), local_root(&pb));
     let mut j = job_for(&rb, FsOpKind::Copy, &[&pa.join("d")], &pb, FsConflict::Copy);
     j.steps[0].req.allow_src = vec![pa.to_string_lossy().into_owned()];
-    j.steps.push(Step { root: ra, req: FsOpReq { op: FsOpKind::Delete, src: vec![pa.join("d").to_string_lossy().into_owned()], dst: String::new(), conflict: FsConflict::Fail, root: pa.to_string_lossy().into_owned(), allow_src: vec![], permanent: false } });
+    j.steps.push(Step::new(ra, FsOpReq { op: FsOpKind::Delete, src: vec![pa.join("d").to_string_lossy().into_owned()], dst: String::new(), conflict: FsConflict::Fail, root: pa.to_string_lossy().into_owned(), allow_src: vec![], permanent: false, keep_going: false }));
     let r = run_job(&pool(), &j, &AtomicBool::new(false), &mut |_, _| {});
     assert!(r.ok(), "{:?}", r.error);
     assert_eq!(std::fs::read(pb.join("d/x.txt")).unwrap(), b"contenido");
@@ -492,7 +492,7 @@ fn qa48_d1_cortar_con_elementos_omitidos_conserva_el_origen() {
     std::fs::create_dir_all(&pb).unwrap();
     let (ra, rb) = (local_root(&pa), local_root(&pb));
     let copy = job_for(&rb, FsOpKind::Copy, &[&pa.join("d")], &pb, FsConflict::Copy);
-    let del = Step { root: ra, req: FsOpReq { op: FsOpKind::Delete, src: vec![pa.join("d").to_string_lossy().into_owned()], dst: String::new(), conflict: FsConflict::Fail, root: pa.to_string_lossy().into_owned(), allow_src: vec![], permanent: false } };
+    let del = Step::new(ra, FsOpReq { op: FsOpKind::Delete, src: vec![pa.join("d").to_string_lossy().into_owned()], dst: String::new(), conflict: FsConflict::Fail, root: pa.to_string_lossy().into_owned(), allow_src: vec![], permanent: false, keep_going: false });
     let skipped = vec!["d/lnk".to_string()];
     // con omitidos y un borrado pendiente: se conserva el origen
     assert!(keep_origin(&skipped, std::slice::from_ref(&del)));
@@ -500,4 +500,296 @@ fn qa48_d1_cortar_con_elementos_omitidos_conserva_el_origen() {
     assert!(!keep_origin(&[], std::slice::from_ref(&del)));
     assert!(!keep_origin(&skipped, &copy.steps));
     assert!(!keep_origin(&skipped, &[]));
+}
+
+// ---- story 77: lotes (planes, agrupación, errores parciales)
+
+/// Planifica con raíces WSL (rutas POSIX, válidas en estas pruebas de Linux) y ejecuta con el motor local: cada paso pasa
+/// a una raíz `Local` con el mismo `req`.
+fn as_local(mut j: Job) -> Job {
+    for s in &mut j.steps {
+        s.root = Root::Local { path: s.req.root.clone() };
+    }
+    j
+}
+
+fn rels<'a>(v: &'a [&'a str]) -> Vec<&'a str> {
+    v.to_vec()
+}
+
+#[test]
+fn s77_ancestro_y_descendientes_solo_operan_sobre_la_carpeta() {
+    let a = wsl("/home/u/a");
+    let d = plan_delete_many(&a, &["c", "c/h1", "c/sub/h2", "otro.txt", "c"]);
+    assert_eq!(d.steps.len(), 1);
+    assert_eq!(d.steps[0].req.src, vec!["/home/u/a/c".to_string(), "/home/u/a/otro.txt".to_string()]);
+    assert_eq!(d.deletes, d.steps[0].req.src);
+    assert_eq!(d.item_count(), 2);
+    assert!(d.steps[0].req.keep_going);
+    let m = plan_drop_many(&a, &["c", "c/h1", "x.txt"], "dst", false).unwrap().unwrap();
+    assert_eq!(m.steps[0].req.src, vec!["/home/u/a/c".to_string(), "/home/u/a/x.txt".to_string()]);
+    assert_eq!(m.moves.len(), 2);
+    // `cc` no es descendiente de `c`
+    assert_eq!(plan_delete_many(&a, &["c", "cc"]).steps[0].req.src.len(), 2);
+    // con uno solo no cambia el comportamiento (sin keep_going)
+    assert!(!plan_delete(&a, "x").steps[0].req.keep_going);
+    assert!(!plan_drop(&a, "x", "y", false).unwrap().unwrap().steps[0].req.keep_going);
+}
+
+#[test]
+fn s77_plan_drop_many_valida_el_destino_del_lote_entero() {
+    let a = wsl("/home/u/a");
+    // destino = uno de los elementos / descendiente de una carpeta del lote: rechazo de TODO el lote
+    assert!(plan_drop_many(&a, &["f.txt", "d"], "d", false).is_err());
+    assert!(plan_drop_many(&a, &["f.txt", "d"], "d/sub", false).is_err());
+    assert!(plan_drop_many(&a, &["f.txt", "d"], "d/sub", true).is_err());
+    assert!(plan_drop_many(&a, &["f.txt", "d"], "d", true).is_err());
+    // carpeta que ya contiene todos: nada que hacer (mover); copiar sí duplica
+    assert_eq!(plan_drop_many(&a, &["x/a", "x/b"], "x", false).unwrap(), None);
+    assert!(plan_drop_many(&a, &["x/a", "x/b"], "x", true).unwrap().is_some());
+    // al mover se omiten los que ya están en el destino
+    let j = plan_drop_many(&a, &["x/a", "y/b"], "x", false).unwrap().unwrap();
+    assert_eq!(j.steps[0].req.src, vec!["/home/u/a/y/b".to_string()]);
+    assert_eq!(j.moves, vec![("/home/u/a/y/b".to_string(), "/home/u/a/x/b".to_string())]);
+    assert!(!j.steps[0].req.keep_going, "queda un solo elemento");
+    // lista vacía
+    assert_eq!(plan_drop_many(&a, &rels(&[]), "x", false).unwrap(), None);
+}
+
+#[test]
+fn s77_plan_paste_agrupa_en_un_unico_fsopreq() {
+    let a = wsl("/home/u/a");
+    let items: Vec<ClipItem> = (1..=5).map(|i| item(&a, &format!("/home/u/a/s/f{i}"))).collect();
+    // copiar 5 -> un paso con 5 orígenes
+    let j = plan_paste(&a, "d", &clip(items.clone(), false)).unwrap();
+    assert_eq!(j.steps.len(), 1);
+    assert_eq!(j.steps[0].req.src.len(), 5);
+    assert!(j.steps[0].req.keep_going && !j.steps[0].after_copy);
+    assert_eq!(j.item_count(), 5);
+    // cortar en el mismo proyecto -> un Move
+    let j = plan_paste(&a, "d", &clip(items.clone(), true)).unwrap();
+    assert_eq!((j.steps.len(), j.steps[0].req.op, j.steps[0].req.src.len(), j.moves.len()), (1, FsOpKind::Move, 5, 5));
+    // el hijo de un elemento del portapapeles se ignora
+    let con_hijo = vec![item(&a, "/home/u/a/s"), item(&a, "/home/u/a/s/f1"), item(&a, "/home/u/a/t.txt")];
+    let j = plan_paste(&a, "d", &clip(con_hijo, false)).unwrap();
+    assert_eq!(j.steps[0].req.src, vec!["/home/u/a/s".to_string(), "/home/u/a/t.txt".to_string()]);
+    // un solo elemento: sin keep_going
+    assert!(!plan_paste(&a, "d", &clip(vec![items[0].clone()], false)).unwrap().steps[0].req.keep_going);
+}
+
+#[test]
+fn s77_cortar_5_entre_wsl_y_windows_es_una_copia_y_un_borrado_after_copy() {
+    let (a, w) = (wsl("/home/u/a"), win(r"C:\p"));
+    let items: Vec<ClipItem> = (1..=5).map(|i| item(&a, &format!("/home/u/a/f{i}"))).collect();
+    let j = plan_paste(&w, "", &clip(items, true)).unwrap();
+    assert_eq!(j.steps.len(), 2);
+    assert_eq!((j.steps[0].req.op, j.steps[0].req.src.len(), j.steps[0].after_copy), (FsOpKind::Copy, 5, false));
+    assert_eq!((j.steps[1].req.op, j.steps[1].req.src.len(), j.steps[1].after_copy), (FsOpKind::Delete, 5, true));
+    assert_eq!(j.steps[1].req.src, j.steps[0].req.src, "mismo orden: el borrado se corresponde con la copia");
+    assert_eq!(j.deletes.len(), 5);
+    assert_eq!(j.item_count(), 5, "el borrado after_copy no cuenta");
+    // Windows -> WSL, y dos carpetas de origen distintas (Explorador): una copia + un borrado por origen, intercalados
+    let ext = clip_from_paths(&[r"D:\x\f.txt".into(), r"D:\x\g.txt".into(), r"E:\y\h.txt".into()], true, 1);
+    let j = plan_paste(&a, "", &ext).unwrap();
+    let ops: Vec<(FsOpKind, usize, bool)> = j.steps.iter().map(|s| (s.req.op, s.req.src.len(), s.after_copy)).collect();
+    assert_eq!(ops, vec![(FsOpKind::Copy, 2, false), (FsOpKind::Delete, 2, true), (FsOpKind::Copy, 1, false), (FsOpKind::Delete, 1, true)]);
+    assert_eq!(j.item_count(), 3);
+}
+
+#[cfg(unix)]
+fn bloqueable(dir: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let escribe = std::fs::write(dir.join(".probe"), b"").is_ok();
+    let _ = std::fs::remove_file(dir.join(".probe"));
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    !escribe
+}
+#[cfg(unix)]
+fn set_mode(p: &std::path::Path, m: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+}
+
+#[test]
+fn s77_mover_lote_con_un_bloqueado_informa_4_de_5() {
+    #[cfg(unix)]
+    {
+        let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+        let p = t.path().join("p");
+        for n in ["f1", "f3", "f4", "f5"] {
+            w(&p.join(n), n.as_bytes());
+        }
+        w(&p.join("lock/x"), b"x");
+        std::fs::create_dir_all(p.join("d")).unwrap();
+        if !bloqueable(&p.join("lock")) {
+            return;
+        }
+        let root = wsl(&p.to_string_lossy());
+        let job = plan_drop_many(&root, &["f1", "lock/x", "f3", "f4", "f5"], "d", false).unwrap().unwrap();
+        let job = as_local(job);
+        let mut viejo = job.clone();
+        viejo.steps[0].req.keep_going = false;
+        set_mode(&p.join("lock"), 0o555);
+        let r = run_job(&pool(), &job, &AtomicBool::new(false), &mut |_, _| {});
+        set_mode(&p.join("lock"), 0o755);
+        assert_eq!((r.total, r.completed, r.failures.len()), (5, 4, 1), "{r:?}");
+        assert!(r.partial() && !r.ok() && r.error.as_ref().unwrap().code == PARTIAL);
+        let s = r.summary.clone().unwrap();
+        assert!(s.starts_with("4 de 5 completados; fallaron: x — "), "{s}");
+        assert!(r.failures[0].src.ends_with("/lock/x"));
+        for n in ["f1", "f3", "f4", "f5"] {
+            assert_eq!(std::fs::read(p.join("d").join(n)).unwrap(), n.as_bytes());
+        }
+        assert!(p.join("lock/x").exists());
+        // helper antiguo (sin keep_going): se detiene en el primer error y degrada a «K de N» con `items`
+        for n in ["f1", "f3", "f4", "f5"] {
+            std::fs::rename(p.join("d").join(n), p.join(n)).unwrap();
+        }
+        set_mode(&p.join("lock"), 0o555);
+        let r = run_job(&pool(), &viejo, &AtomicBool::new(false), &mut |_, _| {});
+        set_mode(&p.join("lock"), 0o755);
+        assert!(r.failures.is_empty() && r.error.is_some());
+        assert_eq!((r.completed, r.total), (1, 5));
+        let s = r.summary.unwrap();
+        assert!(s.starts_with("1 de 5 completados; se detuvo: "), "{s}");
+    }
+}
+
+#[test]
+fn s77_informe_con_mas_de_3_fallos_manda_el_resto_al_log() {
+    let mut out = JobResult { total: 9, completed: 4, ..Default::default() };
+    out.failures = (1..=5).map(|i| FsFailure { src: format!("/p/n{i}"), code: "perm".into(), message: format!("m{i}") }).collect();
+    summarize(&mut out);
+    let s = out.summary.unwrap();
+    assert_eq!(s, "4 de 9 completados; fallaron: n1 — m1, n2 — m2, n3 — m3 y 2 más (ver el registro)");
+    assert_eq!(out.log_extra, vec!["n4 — m4".to_string(), "n5 — m5".to_string()]);
+    // un solo elemento: sin informe de lote
+    let mut one = JobResult { total: 1, error: Some(FsError { code: "perm".into(), message: "x".into(), conflicts: vec![] }), ..Default::default() };
+    summarize(&mut one);
+    assert!(one.summary.is_none());
+}
+
+#[test]
+fn s77_conflicto_unico_por_lote_y_reemplazo() {
+    let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+    let p = t.path().join("p");
+    for n in ["a", "b", "c"] {
+        w(&p.join("s").join(n), format!("nuevo-{n}").as_bytes());
+    }
+    w(&p.join("d/a"), b"viejo-a");
+    w(&p.join("d/c"), b"viejo-c");
+    let root = wsl(&p.to_string_lossy());
+    let job = as_local(plan_drop_many(&root, &["s/a", "s/b", "s/c"], "d", false).unwrap().unwrap());
+    let r = run_job(&pool(), &job, &AtomicBool::new(false), &mut |_, _| {});
+    assert!(r.conflict(), "{:?}", r.error);
+    assert_eq!(r.error.as_ref().unwrap().conflicts, vec!["a".to_string(), "c".to_string()], "una sola pregunta con todos");
+    assert!(r.summary.is_none(), "un conflicto no es un fallo parcial");
+    assert!(p.join("s/b").exists() && !p.join("d/b").exists(), "no se tocó nada");
+    let r = run_job(&pool(), &job.replacing(), &AtomicBool::new(false), &mut |_, _| {});
+    assert!(r.ok(), "{:?}", r.error);
+    assert_eq!(std::fs::read(p.join("d/a")).unwrap(), b"nuevo-a");
+    assert_eq!(r.completed, 3);
+}
+
+#[test]
+fn s77_mover_y_copiar_lote_idempotente_por_contenido() {
+    let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+    let p = t.path().join("p");
+    for n in ["f1.txt", "f2.txt", "f3.txt"] {
+        w(&p.join("s").join(n), format!("c-{n}").as_bytes());
+    }
+    w(&p.join("s/carp/h.txt"), b"hijo");
+    w(&p.join("s/carp/sub/i.txt"), b"nieto");
+    std::fs::create_dir_all(p.join("d")).unwrap();
+    let root = wsl(&p.to_string_lossy());
+    let todos = ["s/f1.txt", "s/f2.txt", "s/f3.txt", "s/carp", "s/carp/h.txt"];
+    let c = as_local(plan_drop_many(&root, &todos, "d", true).unwrap().unwrap());
+    let r = run_job(&pool(), &c, &AtomicBool::new(false), &mut |_, _| {});
+    assert!(r.ok(), "{:?}", r.error);
+    assert_eq!((r.completed, r.total), (4, 4), "el hijo no cuenta ni da «no existe»");
+    assert_eq!(std::fs::read(p.join("d/carp/sub/i.txt")).unwrap(), b"nieto");
+    assert!(p.join("s/f1.txt").exists(), "copiar no toca el origen");
+    std::fs::remove_dir_all(p.join("d")).unwrap();
+    std::fs::create_dir_all(p.join("d")).unwrap();
+    let m = as_local(plan_drop_many(&root, &todos, "d", false).unwrap().unwrap());
+    let r = run_job(&pool(), &m, &AtomicBool::new(false), &mut |_, _| {});
+    assert!(r.ok(), "{:?}", r.error);
+    assert_eq!(std::fs::read(p.join("d/f2.txt")).unwrap(), b"c-f2.txt");
+    assert_eq!(std::fs::read(p.join("d/carp/h.txt")).unwrap(), b"hijo");
+    assert!(!p.join("s/f1.txt").exists() && !p.join("s/carp").exists(), "el origen queda sin lo movido");
+}
+
+#[test]
+fn s77_cortar_entre_proyectos_borra_solo_lo_copiado() {
+    #[cfg(unix)]
+    {
+        let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+        let (pa, pb) = (t.path().join("a"), t.path().join("b"));
+        for n in ["f1", "f2", "f3"] {
+            w(&pa.join(n), n.as_bytes());
+        }
+        std::fs::create_dir_all(&pb).unwrap();
+        // f2 ilegible: la copia falla para ese elemento (no es root)
+        set_mode(&pa.join("f2"), 0o000);
+        if std::fs::read(pa.join("f2")).is_ok() {
+            set_mode(&pa.join("f2"), 0o644);
+            return;
+        }
+        let (ra, rb) = (wsl(&pa.to_string_lossy()), wsl(&pb.to_string_lossy()));
+        let it = |n: &str| ClipItem { root: ra.clone(), full: pa.join(n).to_string_lossy().into_owned() };
+        let mut j = as_local(plan_paste(&rb, "", &clip(vec![it("f1"), it("f2"), it("f3")], true)).unwrap());
+        assert_eq!(j.steps.len(), 2);
+        assert!(j.steps[1].after_copy);
+        j.steps[0].req.allow_src = vec![pa.to_string_lossy().into_owned()];
+        let r = run_job(&pool(), &j, &AtomicBool::new(false), &mut |_, _| {});
+        set_mode(&pa.join("f2"), 0o644);
+        assert_eq!((r.total, r.completed), (3, 2), "{r:?}");
+        assert_eq!(r.failures.len(), 1);
+        assert!(r.summary.as_deref().unwrap().starts_with("2 de 3 completados; fallaron: f2 — "), "{:?}", r.summary);
+        assert!(pb.join("f1").exists() && pb.join("f3").exists() && !pb.join("f2").exists());
+        assert!(!pa.join("f1").exists() && !pa.join("f3").exists(), "lo copiado se borra del origen");
+        assert!(pa.join("f2").exists(), "lo NO copiado jamás se borra");
+        assert_eq!(r.removed.len(), 2);
+    }
+}
+
+#[test]
+fn s77_cancelar_un_lote_conserva_lo_hecho_y_lo_informa() {
+    let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+    let p = t.path().join("p");
+    w(&p.join("s/a-peq"), b"hecho");
+    w(&p.join("s/b-grande"), &vec![1u8; 40_000_000]);
+    w(&p.join("s/c-resto"), b"resto");
+    std::fs::create_dir_all(p.join("d")).unwrap();
+    let root = wsl(&p.to_string_lossy());
+    let job = as_local(plan_drop_many(&root, &["s/a-peq", "s/b-grande", "s/c-resto"], "d", true).unwrap().unwrap());
+    let cancel = AtomicBool::new(false);
+    let r = run_job(&pool(), &job, &cancel, &mut |_, pr| {
+        if pr.bytes > 1_000_000 {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    });
+    assert!(r.cancelled());
+    assert_eq!(std::fs::read(p.join("d/a-peq")).unwrap(), b"hecho");
+    assert!(!p.join("d/c-resto").exists());
+    assert_eq!((r.completed, r.total), (1, 3));
+    assert!(r.summary.unwrap().starts_with("Cancelado: 1 de 3 completados"));
+}
+
+#[test]
+fn s77_textos_de_eliminar_un_lote() {
+    let nombres: Vec<String> = (1..=7).map(|i| format!("n{i}.txt")).collect();
+    let (t, b, label, def) = delete_prompt_many(&wsl("/h/p"), &nombres, false);
+    assert!(t.contains("7 elementos") && def && label.contains("definitivamente"), "{t}");
+    assert!(b.contains("definitivamente") && b.contains("no se puede deshacer") && b.contains("«n5.txt»") && !b.contains("n6.txt") && b.contains("y 2 más"), "{b}");
+    let (t, b, label, def) = delete_prompt_many(&win(r"C:\p"), &nombres[..3], true);
+    assert!(t.contains("3 elementos") && !def && label == "Eliminar" && b.contains("papelera") && b.contains("carpetas"), "{t} {b}");
+    assert!(!b.contains("más"));
+    // exactamente 5: sin «y M más»
+    assert!(!delete_prompt_many(&win(r"C:\p"), &nombres[..5], false).1.contains("más"));
+    // uno solo = el de siempre
+    assert_eq!(delete_prompt_many(&win(r"C:\p"), &["x"], false), delete_prompt(&win(r"C:\p"), "x", false));
+    let (t, b, _) = norecycle_prompt_many(&nombres);
+    assert!(t.contains("7") && b.contains("y 2 más"));
 }
