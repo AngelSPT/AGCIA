@@ -540,15 +540,26 @@ impl Job {
 /// Quita duplicados y los elementos contenidos en otro elemento de la lista (regla del ancestro, S170): un lote con una
 /// carpeta y sus hijos solo opera sobre la carpeta. Rutas relativas del árbol; conserva el orden.
 fn reduce_rels<'a>(rels: &[&'a str]) -> Vec<&'a str> {
-    let mut out: Vec<&str> = Vec::new();
+    // Story 79 (FR-64): O(n·profundidad) con un conjunto. La versión anterior comparaba cada par con `under` (O(n²) con dos
+    // `format!` por par): ~850 ms en el hilo de UI con 2 000 elementos (medido en la 79).
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::with_capacity(rels.len());
+    let mut out: Vec<&str> = Vec::with_capacity(rels.len());
     for r in rels {
-        if r.is_empty() || out.contains(r) {
+        if r.is_empty() || !seen.insert(*r) {
             continue;
         }
         out.push(r);
     }
-    let all = out.clone();
-    out.retain(|r| !all.iter().any(|o| o != r && under(&format!("/{r}"), &format!("/{o}")).is_some()));
+    out.retain(|r| {
+        let mut cur: &str = r;
+        while let Some((parent, _)) = cur.rsplit_once('/') {
+            if seen.contains(parent) {
+                return false;
+            }
+            cur = parent;
+        }
+        true
+    });
     out
 }
 

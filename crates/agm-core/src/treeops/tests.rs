@@ -793,3 +793,30 @@ fn s77_textos_de_eliminar_un_lote() {
     let (t, b, _) = norecycle_prompt_many(&nombres);
     assert!(t.contains("7") && b.contains("y 2 más"));
 }
+
+/// Story 79: `reduce_rels` (O(n·profundidad)) equivale a la comparación por pares original y escala a miles de elementos.
+#[test]
+fn s79_reduce_rels_equivale_a_la_comparacion_por_pares_y_escala() {
+    fn naive<'a>(rels: &[&'a str]) -> Vec<&'a str> {
+        let mut out: Vec<&str> = Vec::new();
+        for r in rels {
+            if r.is_empty() || out.contains(r) {
+                continue;
+            }
+            out.push(r);
+        }
+        let all = out.clone();
+        out.retain(|r| !all.iter().any(|o| o != r && under(&format!("/{r}"), &format!("/{o}")).is_some()));
+        out
+    }
+    let names: Vec<String> = ["a", "a/b", "a/b/c", "a/bc", "ab", "d", "d/e", "", "a", "x/y/z", "x/y", "x", "q/r", "q/rs", "q/r/s"].iter().map(|s| s.to_string()).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    assert_eq!(reduce_rels(&refs), naive(&refs));
+    assert_eq!(reduce_rels(&refs), vec!["a", "ab", "d", "x", "q/r", "q/rs"]);
+    // miles de hermanos: antes ~0,85 s por 2 000 (O(n²)); ahora debe ser inmediato
+    let many: Vec<String> = (0..20_000).map(|i| format!("dir/f{i:06}.txt")).collect();
+    let mrefs: Vec<&str> = many.iter().map(String::as_str).collect();
+    let t = std::time::Instant::now();
+    assert_eq!(reduce_rels(&mrefs).len(), 20_000);
+    assert!(t.elapsed().as_millis() < 500, "reduce_rels de 20 000 elementos tardó {:?}", t.elapsed());
+}

@@ -75,9 +75,9 @@ function Save($name, $obj) { $f = "$res\$name"; [IO.File]::WriteAllText($f, ($ob
 function WslHelper { if ($Helper) { $env:AGM_HELPER_BIN = '/tmp/agm-d79/agm-helper' } }
 function StepsEnv([string[]]$steps) { $env:AGM_TEST_SCRIPT = $steps -join ','; $env:AGM_TEST_STEP_MS = "$StepMs" }
 function PingWatch([int]$appPid, [scriptblock]$until, [int]$maxSec) { # ping de UI (WM_NULL) hasta que $until sea verdadero
-  $h = MainWin $appPid; $max = 0.0; $n = 0; $sum = 0.0; $slow = 0; $t = Get-Date
-  while (((Get-Date) - $t).TotalSeconds -lt $maxSec) { $p = [S79]::PingMs($h); $n++; $sum += $p; if ($p -gt $max) { $max = $p }; if ($p -gt 50) { $slow++ }; if (& $until) { break }; Start-Sleep -Milliseconds 15 }
-  [ordered]@{ pings = $n; ping_max_ms = [math]::Round($max, 2); ping_mean_ms = [math]::Round($sum / [math]::Max(1, $n), 3); pings_over_50ms = $slow }
+  $h = MainWin $appPid; $max = 0.0; $n = 0; $sum = 0.0; $slow = 0; $t = Get-Date; $slowAt = @()
+  while (((Get-Date) - $t).TotalSeconds -lt $maxSec) { $p = [S79]::PingMs($h); $n++; $sum += $p; if ($p -gt $max) { $max = $p }; if ($p -gt 50) { $slow++; $slowAt += "$(NowMs):$([math]::Round($p))ms" }; if (& $until) { break }; Start-Sleep -Milliseconds 15 }
+  [ordered]@{ pings = $n; ping_max_ms = [math]::Round($max, 2); ping_mean_ms = [math]::Round($sum / [math]::Max(1, $n), 3); pings_over_50ms = $slow; slow_at = $slowAt }
 }
 function LogCount([string]$pat) { @(Get-Content $LOG -ErrorAction SilentlyContinue | Where-Object { $_ -match $pat }).Count }
 switch ($What) {

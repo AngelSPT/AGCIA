@@ -283,7 +283,9 @@ impl TreeView {
 
     /// Confirmación ÚNICA de eliminar el lote `rels` (ya reducido a raíces mínimas): recuento y primeros nombres (FR-60).
     fn ask_delete(&mut self, rels: &[String], cx: &mut Context<Self>) {
-        let rows: Vec<_> = rels.iter().filter_map(|r| self.row(r)).collect();
+        // Story 79 (FR-64): un índice por ruta en vez de una búsqueda lineal por elemento (O(k·n) con miles de filas).
+        let idx: std::collections::HashMap<&str, &agm_core::tree::Row> = self.model.rows().iter().map(|r| (r.path.as_str(), r)).collect();
+        let rows: Vec<agm_core::tree::Row> = rels.iter().filter_map(|r| idx.get(r.as_str()).map(|r| (*r).clone())).collect();
         if rows.is_empty() {
             return;
         }
