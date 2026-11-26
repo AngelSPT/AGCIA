@@ -1375,8 +1375,10 @@ impl TermView {
 
     /// Inserta las rutas soltadas (POSIX absolutas): relativas al proyecto si están dentro, absolutas si están fuera o con Mayús;
     /// entrecomilladas, sin Intro, por bracketed paste si la app lo activó (`insert_paths`). Sin sesión viva: aviso y nada se escribe.
-    fn drop_insert(&mut self, paths: Vec<String>, skipped: usize, shift: bool, w: &mut Window, cx: &mut Context<Self>) {
-        self.log(format!("soltar: {} ruta(s), {skipped} descartada(s), mayus={shift}", paths.len()));
+    fn drop_insert(&mut self, mut paths: Vec<String>, skipped: usize, shift: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let total = paths.len();
+        let over = agm_core::termpaste::cap_drop(&mut paths);
+        self.log(format!("soltar: {total} ruta(s), {skipped} descartada(s), mayus={shift}"));
         if !self.session_alive() {
             self.paste_notice("No hay sesión viva en este panel: no se insertó nada", cx);
             return;
@@ -1384,6 +1386,10 @@ impl TermView {
         self.focus.focus(w, cx);
         let rel = agm_core::termpaste::drop_paths(&self.drop_dir, &paths, shift);
         self.insert_paths(&rel, skipped, true, cx);
+        if over > 0 {
+            // S180: tope de 256 rutas por inserción; el aviso sustituye al de omitidas (que ya habría salido).
+            self.paste_notice(format!("{} de {total} rutas insertadas (tope por soltar)", agm_core::termpaste::MAX_DROP_PATHS), cx);
+        }
     }
 
     /// ¿Mayús pulsada al soltar? Durante un arrastre OLE del Explorador la ventana no recibe las teclas (el bucle modal del origen
@@ -1400,8 +1406,9 @@ impl TermView {
 
     /// Fila(s) arrastrada(s) desde el árbol de archivos (`DragRow`).
     fn drop_rows(&mut self, d: &crate::tree_view::DragRow, w: &mut Window, cx: &mut Context<Self>) {
-        let item = agm_core::treeops::ClipItem { root: d.root.clone(), full: d.root.join(&d.rel) };
-        let (paths, bad) = agm_core::termpaste::posix_paths(&[item]);
+        // Story 78 (FR-63): todo el lote arrastrado (raíces mínimas, orden visual), una ruta por elemento, en una sola línea.
+        let items = d.items(cx);
+        let (paths, bad) = agm_core::termpaste::posix_paths(&items);
         self.drop_insert(paths, bad, Self::shift_down(w), w, cx);
     }
 

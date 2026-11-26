@@ -54,11 +54,53 @@ pub enum TreeEvent {
     FileChanged(Vec<String>),
 }
 
-/// Fila arrastrada dentro del árbol (S75: mover; Ctrl al soltar = copiar).
+/// Fila arrastrada dentro del árbol (S75: mover; Ctrl al soltar = copiar). Story 78 (S179): el valor se crea en cada
+/// render y NO lleva el lote; este se fija al empezar el arrastre en `TreeView::drag` y los receptores lo leen con
+/// [`DragRow::items`]. `tree` es un handle (sin ciclos fuertes: `DragRow` es efímero).
 pub(crate) struct DragRow {
     pub root: Root,
     pub rel: String,
     pub name: String,
+    pub tree: Entity<TreeView>,
+}
+
+/// Lote arrastrado: raíces mínimas (orden visual) de la selección, o la fila sola si no estaba seleccionada.
+pub(crate) struct DragSet {
+    pub rels: Vec<String>,
+}
+
+impl DragRow {
+    /// Rutas relativas del lote arrastrado (válido porque un solo arrastre está activo, R47). Sin lote fijado: la propia fila.
+    pub(crate) fn rels(&self, cx: &App) -> Vec<String> {
+        match &self.tree.read(cx).drag {
+            Some(s) if !s.rels.is_empty() => s.rels.clone(),
+            _ => vec![self.rel.clone()],
+        }
+    }
+
+    /// Un `ClipItem` por elemento arrastrado (rutas completas del sistema de la raíz).
+    pub(crate) fn items(&self, cx: &App) -> Vec<agm_core::treeops::ClipItem> {
+        self.rels(cx).iter().map(|r| agm_core::treeops::ClipItem { root: self.root.clone(), full: self.root.join(r) }).collect()
+    }
+}
+
+/// Texto de la fantasma del arrastre: el nombre, o «N elementos» con más de uno.
+pub(crate) fn ghost_label(n: usize, name: &str) -> String {
+    if n > 1 {
+        format!("{n} elementos")
+    } else {
+        name.to_string()
+    }
+}
+
+/// ¿Admite soltar el lote `rels` en la carpeta `dst` (relativa)? Mismas reglas que `treeops::plan_drop_many` sin construir el
+/// trabajo (se consulta en cada fotograma con el puntero encima): no sobre uno de los elementos ni sobre un descendiente de
+/// ellos; al mover, que algún elemento no esté ya en `dst`.
+pub(crate) fn drop_admits(rels: &[String], dst: &str, copy: bool) -> bool {
+    if rels.is_empty() || rels.iter().any(|r| dst == r || treeops::under(&format!("/{dst}"), &format!("/{r}")).is_some()) {
+        return false;
+    }
+    copy || rels.iter().any(|r| treeops::split_rel(r).0 != dst)
 }
 
 pub struct TreeView {
@@ -99,8 +141,15 @@ pub struct TreeView {
     inflight: usize,
     notice: Option<(String, bool)>,
     /// Fila a seleccionar cuando llegue el listado con ella (tope 3 s) y su generación (el temporizador de un solo uso).
-    pending_select: Option<String>,
+    /// Story 78: ahora son varias (los destinos de `produced`).
+    pending_select: Vec<String>,
     pending_gen: u64,
+    /// Story 78 (FR-60 AC4): tras borrar, posición (índice, ruta) de la fila del primer borrado: el foco pasa a la que ocupa
+    /// ese índice cuando llega el listado (o a la anterior si era la última). `delete_pos` se anota al enviar el borrado.
+    pending_focus: Option<(usize, String)>,
+    delete_pos: Option<(usize, String)>,
+    /// Story 78 (S179): lote del arrastre en curso (se sobrescribe en cada `begin_drag`; solo se lee mientras dura).
+    drag: Option<Arc<DragSet>>,
     /// Posición de la entrada de nombre de un elemento nuevo entre las filas (se recalcula en cada pintado).
     new_slot: Option<usize>,
     /// Número del portapapeles que este árbol está pegando con «cortar» (al terminar bien se vacía si sigue igual).
@@ -179,7 +228,10 @@ impl TreeView {
             active: None,
             inflight: 0,
             notice: None,
-            pending_select: None,
+            pending_select: Vec::new(),
+            pending_focus: None,
+            delete_pos: None,
+            drag: None,
             pending_gen: 0,
             new_slot: None,
             last_cut_seq: None,
@@ -422,6 +474,23 @@ impl TreeView {
         cx.notify();
     }
 
+    /// Empieza un arrastre desde la fila `rel` (S169): con la fila seleccionada arrastra las raíces mínimas de la selección;
+    /// si no, la selección pasa a esa fila. Devuelve el texto de la fantasma.
+    fn begin_drag(&mut self, rel: &str, name: &str, cx: &mut Context<Self>) -> String {
+        let rels = if self.sel.contains(rel) {
+            let r = self.sel.minimal_roots(self.model.rows());
+            if r.is_empty() { vec![rel.to_string()] } else { r }
+        } else {
+            self.sel.select_only(rel);
+            vec![rel.to_string()]
+        };
+        let label = ghost_label(rels.len(), if rels.len() == 1 { treeops::base_name(&rels[0]) } else { name });
+        (self.log)(format!("arbol-ops: arrastre de {} elemento(s)", rels.len()));
+        self.drag = Some(Arc::new(DragSet { rels }));
+        cx.notify();
+        label
+    }
+
     fn move_sel(&mut self, delta: isize, cx: &mut Context<Self>) {
         self.sel.move_to(self.model.rows(), delta);
         self.scroll_focus();
@@ -469,7 +538,7 @@ impl TreeView {
             _ => {}
         }
         if let Some(op) = treeops::tree_key_action(key, m.control, m.shift, m.alt, m.platform, self.focus.is_focused(w), false) {
-            // Con varios seleccionados F2 no hace nada (FR-61 AC4); el resto actúa sobre el foco hasta la story 78.
+            // Con varios seleccionados F2 no hace nada (FR-61 AC4); el resto actúa sobre el lote (story 78).
             if op == treeops::Op::Rename && self.sel.len() >= 2 {
                 cx.stop_propagation();
                 return;
@@ -570,7 +639,8 @@ impl TreeView {
                 .into_any_element()
             }
         };
-        let (drag_rel, drag_root, drag_name) = (r.path.clone(), self.root.clone(), r.name.clone());
+        let (drag_rel, drag_root, drag_name, tree) = (r.path.clone(), self.root.clone(), r.name.clone(), cx.entity());
+        let (over_root, over_rel) = (self.root.clone(), r.path.clone());
         let (drop_rel, drop_ext_rel, ctx_rel, over_dir) = (r.path.clone(), r.path.clone(), r.path.clone(), r.is_dir);
         // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que
         // el contenido no se mueva); sin foco: `bg.raised` sin barra (UX §5). Una fila «cortada» se atenúa (`fg.muted`).
@@ -604,14 +674,28 @@ impl TreeView {
                 }),
             )
             // Arrastrar y soltar dentro del árbol (S75): mover; Ctrl al soltar = copiar.
-            .on_drag(DragRow { root: drag_root, rel: drag_rel, name: drag_name }, |d, _off, _w, cx| cx.new(|_| crate::tabs::DragGhost(d.name.clone())))
+            .on_drag(DragRow { root: drag_root, rel: drag_rel, name: drag_name, tree }, |d, _off, _w, cx| {
+                let (tree, rel, name) = (d.tree.clone(), d.rel.clone(), d.name.clone());
+                let label = tree.update(cx, |t, cx| t.begin_drag(&rel, &name, cx));
+                cx.new(|_| crate::tabs::DragGhost(label))
+            })
             // Story 49 (FR-35, S79): al salir el arrastre de la ventana se ofrece a Windows como CF_HDROP (copiar; el origen no se
             // toca). Dentro de la ventana sigue siendo el arrastre interno de la 47. WSL viaja como `\\wsl.localhost\<distro>\…`.
-            .external_drag_payload(|d: &DragRow, _w, _cx| {
-                let item = agm_core::treeops::ClipItem { root: d.root.clone(), full: d.root.join(&d.rel) };
-                Some(ExternalDragPayload::Files(FileDragPaths::new([(std::path::PathBuf::from(agm_core::treeops::to_windows_path(&item)), false)])))
+            // Story 78 (S182): el lote entero (N rutas CF_HDROP; solo copia).
+            .external_drag_payload(|d: &DragRow, _w, cx| {
+                let paths = d.items(cx).iter().map(|it| (std::path::PathBuf::from(agm_core::treeops::to_windows_path(it)), false)).collect::<Vec<_>>();
+                Some(ExternalDragPayload::Files(FileDragPaths::new(paths)))
             })
-            .when(over_dir, |d| d.drag_over::<DragRow>(move |s, _d, _w, cx| s.bg(th::color(cx.theme().selection))))
+            // La carpeta solo se pinta como destino si el lote la admite (no sobre un elemento del lote ni sobre su contenedor al mover).
+            .when(over_dir, |d| {
+                d.drag_over::<DragRow>(move |s, dr, w, cx| {
+                    if dr.root == over_root && drop_admits(&dr.rels(cx), &over_rel, w.modifiers().control) {
+                        s.bg(th::color(cx.theme().selection))
+                    } else {
+                        s
+                    }
+                })
+            })
             .on_drop(cx.listener(move |this, d: &DragRow, w, cx| {
                 this.drop_on(d, Some(drop_rel.clone()), w, cx);
                 cx.stop_propagation();
@@ -777,7 +861,31 @@ use gpui::prelude::FluentBuilder;
 
 #[cfg(test)]
 mod tests {
-    use super::rel_of;
+    use super::{drop_admits, ghost_label, rel_of};
+
+    fn v(x: &[&str]) -> Vec<String> {
+        x.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn la_fantasma_dice_el_nombre_o_n_elementos() {
+        assert_eq!(ghost_label(1, "a.txt"), "a.txt");
+        assert_eq!(ghost_label(4, "a.txt"), "4 elementos");
+    }
+
+    #[test]
+    fn el_destino_se_admite_solo_si_el_lote_lo_permite() {
+        let lote = v(&["src/a.rs", "src/b.rs", "docs"]);
+        assert!(drop_admits(&lote, "otra", false), "carpeta ajena");
+        assert!(drop_admits(&lote, "", false), "raíz: src/a.rs no está en ella");
+        assert!(!drop_admits(&lote, "docs", false), "sobre un elemento del lote");
+        assert!(!drop_admits(&lote, "docs/sub", true), "descendiente de una carpeta del lote (también al copiar)");
+        assert!(!drop_admits(&v(&["src/a.rs", "src/b.rs"]), "src", false), "mover donde ya están todos: nada");
+        assert!(drop_admits(&v(&["src/a.rs", "src/b.rs"]), "src", true), "copiar en la misma carpeta sí (sufijo «copia»)");
+        assert!(drop_admits(&v(&["src/a.rs", "x.rs"]), "src", false), "basta que uno no esté ya");
+        assert!(!drop_admits(&[], "src", false));
+        assert!(drop_admits(&v(&["docs2"]), "docs", false), "prefijo de nombre no es contención");
+    }
 
     #[test]
     fn ruta_relativa_a_la_raiz() {
