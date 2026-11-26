@@ -1,0 +1,2642 @@
+{
+    "tag":  "big100-tri",
+    "img":  "big100.png",
+    "wsl":  false,
+    "cycles":  50,
+    "step_ms":  6000,
+    "loads_ms":  [
+                     1554,
+                     1488,
+                     1636,
+                     1457,
+                     1477,
+                     1491,
+                     1509,
+                     3092,
+                     2036,
+                     2004,
+                     1973,
+                     2032,
+                     1798,
+                     1476,
+                     1498,
+                     1517,
+                     1482,
+                     1484,
+                     1523,
+                     1771,
+                     1819,
+                     1537,
+                     1831,
+                     1492,
+                     1528,
+                     1501,
+                     1504,
+                     1588,
+                     1485,
+                     1463,
+                     1473,
+                     1583,
+                     1748,
+                     1448,
+                     1456,
+                     1719,
+                     1786,
+                     1621,
+                     1550,
+                     1489,
+                     1641,
+                     1856,
+                     1481,
+                     1494,
+                     1552,
+                     1510,
+                     1561,
+                     1466,
+                     1498,
+                     1478
+                 ],
+    "load_ms_p50":  1517,
+    "load_ms_max":  3092,
+    "errors":  [
+
+               ],
+    "max_ui_ping_ms":  0.1,
+    "baseline":  {
+                     "priv_mb":  98.9,
+                     "tree_pws_mb":  68.5,
+                     "gpu_shared_mb":  31.9
+                 },
+    "cycles_detail":  [
+                          {
+                              "n":  1,
+                              "open_priv_max":  1468.7,
+                              "open_gpu_max":  280.2,
+                              "closed_priv":  348.9,
+                              "closed_tree_pws":  317.6,
+                              "closed_gpu":  155,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  2,
+                              "open_priv_max":  1593.3,
+                              "open_gpu_max":  402.8,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  3,
+                              "open_priv_max":  1715.8,
+                              "open_gpu_max":  402.8,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  4,
+                              "open_priv_max":  1715.8,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.4,
+                              "closed_tree_pws":  439.8,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  5,
+                              "open_priv_max":  594.4,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.4,
+                              "closed_tree_pws":  439.8,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  6,
+                              "open_priv_max":  594.4,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.4,
+                              "closed_tree_pws":  439.8,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  7,
+                              "open_priv_max":  594.4,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.4,
+                              "closed_tree_pws":  439.8,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  8,
+                              "open_priv_max":  1715.7,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.4,
+                              "closed_tree_pws":  439.8,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  9,
+                              "open_priv_max":  1715.7,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.3,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  10,
+                              "open_priv_max":  1715.7,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.3,
+                              "closed_tree_pws":  439.4,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  11,
+                              "open_priv_max":  594.4,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.4,
+                              "closed_tree_pws":  439.4,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  12,
+                              "open_priv_max":  1016.3,
+                              "open_gpu_max":  402.7,
+                              "closed_priv":  471.3,
+                              "closed_tree_pws":  439.4,
+                              "closed_gpu":  277.5,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  13,
+                              "open_priv_max":  1841.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  14,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  15,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  16,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  17,
+                              "open_priv_max":  593.8,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  18,
+                              "open_priv_max":  594.4,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0.1
+                          },
+                          {
+                              "n":  19,
+                              "open_priv_max":  594.5,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  20,
+                              "open_priv_max":  594.5,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  21,
+                              "open_priv_max":  634.2,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  22,
+                              "open_priv_max":  1594.4,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  23,
+                              "open_priv_max":  1716.8,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  24,
+                              "open_priv_max":  1716.8,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  25,
+                              "open_priv_max":  1716.8,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  26,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  27,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.7,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  28,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.7,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  29,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  30,
+                              "open_priv_max":  594.6,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.5,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  31,
+                              "open_priv_max":  594.6,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  32,
+                              "open_priv_max":  594.6,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  33,
+                              "open_priv_max":  594.5,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.7,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  34,
+                              "open_priv_max":  594.6,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.7,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  35,
+                              "open_priv_max":  634.3,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.7,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  36,
+                              "open_priv_max":  1016.5,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.6,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  37,
+                              "open_priv_max":  1016.5,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.7,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  38,
+                              "open_priv_max":  1594.6,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  39,
+                              "open_priv_max":  1016.5,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  40,
+                              "open_priv_max":  1016.5,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  41,
+                              "open_priv_max":  1594.6,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  42,
+                              "open_priv_max":  1594.6,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  43,
+                              "open_priv_max":  1716.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  44,
+                              "open_priv_max":  1716.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  45,
+                              "open_priv_max":  1716.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  46,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  47,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.5,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  48,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  49,
+                              "open_priv_max":  1716,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  471.6,
+                              "closed_tree_pws":  439.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          },
+                          {
+                              "n":  50,
+                              "open_priv_max":  1715.9,
+                              "open_gpu_max":  402.9,
+                              "closed_priv":  346.4,
+                              "closed_tree_pws":  314.9,
+                              "closed_gpu":  277.6,
+                              "open_ping_max":  0
+                          }
+                      ],
+    "samples":  [
+                    {
+                        "t":  1795649830604,
+                        "priv_mb":  104.4,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0.1
+                    },
+                    {
+                        "t":  1795649833047,
+                        "priv_mb":  99.1,
+                        "tree_pws_mb":  68.7,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649835492,
+                        "priv_mb":  98.9,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649837915,
+                        "priv_mb":  98.9,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649840390,
+                        "priv_mb":  98.9,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649842839,
+                        "priv_mb":  98.9,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649845344,
+                        "priv_mb":  98.9,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649847767,
+                        "priv_mb":  98.9,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649850183,
+                        "priv_mb":  98.9,
+                        "tree_pws_mb":  68.5,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649852653,
+                        "priv_mb":  1468.7,
+                        "tree_pws_mb":  1412.9,
+                        "gpu_shared_mb":  31.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649855095,
+                        "priv_mb":  471.2,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  280.2,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649857498,
+                        "priv_mb":  471.2,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  280.2,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649859959,
+                        "priv_mb":  348.9,
+                        "tree_pws_mb":  317.6,
+                        "gpu_shared_mb":  155,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649862324,
+                        "priv_mb":  348.9,
+                        "tree_pws_mb":  317.6,
+                        "gpu_shared_mb":  155,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649864790,
+                        "priv_mb":  1593.3,
+                        "tree_pws_mb":  1555.8,
+                        "gpu_shared_mb":  155,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649867248,
+                        "priv_mb":  593.7,
+                        "tree_pws_mb":  562,
+                        "gpu_shared_mb":  402.8,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649869717,
+                        "priv_mb":  471.7,
+                        "tree_pws_mb":  440.1,
+                        "gpu_shared_mb":  402.8,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649872073,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649874447,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649876885,
+                        "priv_mb":  1715.8,
+                        "tree_pws_mb":  1672.5,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649879343,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  562,
+                        "gpu_shared_mb":  402.8,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649881745,
+                        "priv_mb":  471.7,
+                        "tree_pws_mb":  440.2,
+                        "gpu_shared_mb":  402.8,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649884123,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649886523,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649888942,
+                        "priv_mb":  1715.8,
+                        "tree_pws_mb":  1681.7,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649891408,
+                        "priv_mb":  593.7,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649893891,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  440.1,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649896344,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649898692,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649901194,
+                        "priv_mb":  594.4,
+                        "tree_pws_mb":  562.5,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649903650,
+                        "priv_mb":  593.7,
+                        "tree_pws_mb":  561.8,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649906142,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  440,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649908581,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649911064,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649913460,
+                        "priv_mb":  594.4,
+                        "tree_pws_mb":  562.5,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649915865,
+                        "priv_mb":  593.7,
+                        "tree_pws_mb":  561.8,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649918335,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649920810,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649923246,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649925747,
+                        "priv_mb":  594.4,
+                        "tree_pws_mb":  562.5,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649928200,
+                        "priv_mb":  593.7,
+                        "tree_pws_mb":  561.8,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649930575,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  440,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649933003,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649935447,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649938249,
+                        "priv_mb":  1715.7,
+                        "tree_pws_mb":  1653,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649940849,
+                        "priv_mb":  593.7,
+                        "tree_pws_mb":  561.8,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649943359,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649945920,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649948629,
+                        "priv_mb":  1715.7,
+                        "tree_pws_mb":  1584.5,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649951155,
+                        "priv_mb":  593.6,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649953583,
+                        "priv_mb":  593.6,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649956030,
+                        "priv_mb":  471.3,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649958565,
+                        "priv_mb":  471.3,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649961224,
+                        "priv_mb":  1715.7,
+                        "tree_pws_mb":  1646.8,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649963778,
+                        "priv_mb":  593.6,
+                        "tree_pws_mb":  561.4,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649966396,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649968936,
+                        "priv_mb":  471.3,
+                        "tree_pws_mb":  439.4,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649971407,
+                        "priv_mb":  471.3,
+                        "tree_pws_mb":  439.4,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649974133,
+                        "priv_mb":  594.4,
+                        "tree_pws_mb":  562.1,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649976690,
+                        "priv_mb":  593.6,
+                        "tree_pws_mb":  561.4,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649979177,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.4,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649981644,
+                        "priv_mb":  471.4,
+                        "tree_pws_mb":  439.4,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649984281,
+                        "priv_mb":  1016.3,
+                        "tree_pws_mb":  983.1,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649986778,
+                        "priv_mb":  593.6,
+                        "tree_pws_mb":  561.4,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649989272,
+                        "priv_mb":  593.6,
+                        "tree_pws_mb":  561.4,
+                        "gpu_shared_mb":  402.7,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649991765,
+                        "priv_mb":  471.3,
+                        "tree_pws_mb":  439.4,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649994227,
+                        "priv_mb":  471.3,
+                        "tree_pws_mb":  439.4,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649996720,
+                        "priv_mb":  1841.9,
+                        "tree_pws_mb":  1733,
+                        "gpu_shared_mb":  277.5,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795649999197,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650001631,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650004013,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650006491,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650008890,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1624.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650011359,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650013818,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650016287,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650018725,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650021187,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1655.2,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650023651,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650026040,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650028512,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650030875,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650033337,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1668.4,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650035789,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650038237,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650040696,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650043165,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650045635,
+                        "priv_mb":  468.9,
+                        "tree_pws_mb":  774.4,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650048090,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650050586,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650052974,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650055402,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650057887,
+                        "priv_mb":  594.4,
+                        "tree_pws_mb":  562.2,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0.1
+                    },
+                    {
+                        "t":  1795650060295,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650062764,
+                        "priv_mb":  471.7,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650065230,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650067625,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650070111,
+                        "priv_mb":  594.5,
+                        "tree_pws_mb":  562.3,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650072596,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650075040,
+                        "priv_mb":  471.7,
+                        "tree_pws_mb":  439.8,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650077419,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650079905,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650082390,
+                        "priv_mb":  594.5,
+                        "tree_pws_mb":  562.3,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650084862,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650087372,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650089847,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650092344,
+                        "priv_mb":  634.2,
+                        "tree_pws_mb":  432,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650094858,
+                        "priv_mb":  594.5,
+                        "tree_pws_mb":  562.3,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650097291,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650099766,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650102208,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650104714,
+                        "priv_mb":  1594.4,
+                        "tree_pws_mb":  1253.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650107196,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650109561,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650111989,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650114488,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650116919,
+                        "priv_mb":  1716.8,
+                        "tree_pws_mb":  1591.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650119370,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650121836,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650124299,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650126797,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650129236,
+                        "priv_mb":  1716.8,
+                        "tree_pws_mb":  1626.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650131680,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650134065,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650136542,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650138907,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650141353,
+                        "priv_mb":  1716.8,
+                        "tree_pws_mb":  1635.4,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650143824,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650146214,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650148637,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650151029,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650153451,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1643.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650155917,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650158391,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650160852,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650163265,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650165676,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1667.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650168086,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650170462,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.8,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650172906,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650175377,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650177855,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1680.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650180304,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.8,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650182758,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  440,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650185213,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650187584,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650189993,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1681.8,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650192448,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650194883,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  440.1,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650197365,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650199798,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650202242,
+                        "priv_mb":  594.6,
+                        "tree_pws_mb":  562.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650204798,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650207155,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  440.1,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650209519,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650211964,
+                        "priv_mb":  471.5,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650214416,
+                        "priv_mb":  594.6,
+                        "tree_pws_mb":  562.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650216792,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650219186,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  440.1,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650221595,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650224057,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650226570,
+                        "priv_mb":  594.6,
+                        "tree_pws_mb":  562.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650229018,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650231448,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650233877,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650236339,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650238822,
+                        "priv_mb":  594.5,
+                        "tree_pws_mb":  562.2,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650241306,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650243700,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650246166,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650248600,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650250989,
+                        "priv_mb":  594.6,
+                        "tree_pws_mb":  562.3,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650253479,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650255952,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650258365,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650260828,
+                        "priv_mb":  634.3,
+                        "tree_pws_mb":  461.4,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650263273,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650265643,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650268107,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650270474,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650272955,
+                        "priv_mb":  1016.5,
+                        "tree_pws_mb":  896.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650275324,
+                        "priv_mb":  594.6,
+                        "tree_pws_mb":  562.3,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650277770,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650280194,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650282559,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650284956,
+                        "priv_mb":  1016.5,
+                        "tree_pws_mb":  600.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650287397,
+                        "priv_mb":  594.6,
+                        "tree_pws_mb":  562.3,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650289775,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650292220,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650294686,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650297143,
+                        "priv_mb":  1594.6,
+                        "tree_pws_mb":  770.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650299497,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  562,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650301875,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650304234,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650306657,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650309079,
+                        "priv_mb":  1016.5,
+                        "tree_pws_mb":  731,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650311431,
+                        "priv_mb":  594.6,
+                        "tree_pws_mb":  562.1,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650313803,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650316275,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650318713,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650321153,
+                        "priv_mb":  1016.5,
+                        "tree_pws_mb":  922.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650323625,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650325990,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650328442,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650330899,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650333321,
+                        "priv_mb":  1594.6,
+                        "tree_pws_mb":  857.1,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650335768,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650338225,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650340644,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650343033,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650345526,
+                        "priv_mb":  1594.6,
+                        "tree_pws_mb":  1416.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650347992,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650350434,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650352915,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650355304,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650357703,
+                        "priv_mb":  1716.9,
+                        "tree_pws_mb":  1593.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650360195,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650362555,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650365025,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650367506,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650369971,
+                        "priv_mb":  1716.9,
+                        "tree_pws_mb":  1620.6,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650372409,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650374874,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650377336,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650379696,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650382178,
+                        "priv_mb":  1716.9,
+                        "tree_pws_mb":  1640.2,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650384611,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650387064,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650389537,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650392017,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650394463,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1670.3,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650396903,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650399282,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650401732,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650404198,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650406695,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1681.4,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650409071,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650411514,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650413875,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650416244,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650418740,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1681.4,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650421173,
+                        "priv_mb":  593.8,
+                        "tree_pws_mb":  561.5,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650423556,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  439.7,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0.1
+                    },
+                    {
+                        "t":  1795650425919,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.5,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650428290,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650430715,
+                        "priv_mb":  1716,
+                        "tree_pws_mb":  1681.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650433098,
+                        "priv_mb":  593.9,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650435468,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  440.1,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650437918,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650440327,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650442726,
+                        "priv_mb":  1715.9,
+                        "tree_pws_mb":  1681.7,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650445107,
+                        "priv_mb":  593.9,
+                        "tree_pws_mb":  561.9,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650447488,
+                        "priv_mb":  471.8,
+                        "tree_pws_mb":  440.1,
+                        "gpu_shared_mb":  402.9,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650449944,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650452389,
+                        "priv_mb":  471.6,
+                        "tree_pws_mb":  439.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650454836,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650457290,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650459745,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650462183,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650464644,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650467098,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650469563,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    },
+                    {
+                        "t":  1795650472007,
+                        "priv_mb":  346.4,
+                        "tree_pws_mb":  314.9,
+                        "gpu_shared_mb":  277.6,
+                        "gpu_dedicated_mb":  0,
+                        "ping_ms":  0
+                    }
+                ],
+    "closed_growth_first_to_last":  {
+                                        "priv_mb":  -2.5,
+                                        "tree_pws_mb":  -2.7,
+                                        "gpu_shared_mb":  122.6
+                                    },
+    "closed_vs_baseline_last":  {
+                                    "priv_mb":  247.5,
+                                    "tree_pws_mb":  246.4,
+                                    "gpu_shared_mb":  245.7
+                                },
+    "open_peak":  {
+                      "priv_mb":  1841.9,
+                      "gpu_shared_mb":  402.9
+                  }
+}

@@ -1,0 +1,67 @@
+inicio Wed Nov 25 19:12:33 -04 2026
+=== bars new 19:12:33
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-d75-bench\results\agm-none-idle-s75bars-new.json  p50=0 p95=0.14965 % core
+reposo: {"lines":31,"secs":300.1,"renders_delta":2,"wakeups_delta":0,"first":"stats renders=52 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=54 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+C:\Users\angel\AppData\Local\Temp\agm-d75-v13\bars-new.png 1516x958
+rafaga: {"secs":62.2,"app_tree_pct_core":8.47,"helper_pct_core":0,"tmux_server_pct_core":0.18,"stats":{"lines":6,"secs":50,"renders_delta":1070,"wakeups_delta":0,"first":"stats renders=259 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1329 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+calma: {"stats":{"lines":6,"secs":50,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=1395 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1395 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+-> C:\Users\angel\dev\agm-d75-bench\results\s75-bars-new.json
+=== bars base 19:20:43
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-d75-bench\results\agm-none-idle-s75bars-base.json  p50=0 p95=0.15 % core
+reposo: {"lines":31,"secs":300.1,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=45 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=45 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+C:\Users\angel\AppData\Local\Temp\agm-d75-v13\bars-base.png 1516x958
+rafaga: {"secs":62.2,"app_tree_pct_core":8.49,"helper_pct_core":0,"tmux_server_pct_core":0.21,"stats":{"lines":6,"secs":50,"renders_delta":1061,"wakeups_delta":0,"first":"stats renders=216 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1277 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+calma: {"stats":{"lines":6,"secs":50,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=1351 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1351 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+-> C:\Users\angel\dev\agm-d75-bench\results\s75-bars-base.json
+=== bars hooks 19:28:54
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-d75-bench\results\agm-none-idle-s75bars-hooks.json  p50=0 p95=0.14965 % core
+reposo: {"lines":31,"secs":300.1,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=48 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=48 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+tmux en reposo: {"total":0,"scroll_queries":0,"other":[]}
+C:\Users\angel\dev\agm-d75-bench\results\s75-bars-hooks.png 1516x958
+rafaga: {"secs":62.2,"app_tree_pct_core":15.98,"helper_pct_core":0.14,"tmux_server_pct_core":0.31,"stats":{"lines":6,"secs":50,"renders_delta":2363,"wakeups_delta":5955,"first":"stats renders=345 wakeups=636 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=2708 wakeups=6591 driver_wakeups=5 reducir_animaciones=false"},"tmux":{"total":163,"scroll_queries":163,"other":[]},"scroll_queries_per_s":2.62}
+calma: {"stats":{"lines":6,"secs":50,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=2938 wakeups=7251 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=2938 wakeups=7251 driver_wakeups=5 reducir_animaciones=false"},"tmux":{"total":5,"scroll_queries":5,"other":[]}}
+-> C:\Users\angel\dev\agm-d75-bench\results\s75-bars-hooks.json
+=== img big100 19:37:05
+no server running on /tmp/tmux-1000/agm-d75-g
+imagen big100.png x50: base priv=98.9 gpu=31.9 | carga p50=1517 max=3092 ms | ping UI max=0.1 ms | errores=0
+cerrada (1.er ciclo) priv=348.9 gpu=155 | (ultimo) priv=346.4 gpu=277.6 | pico abierta priv=1841.9 gpu=402.9
+-> C:\Users\angel\dev\agm-d75-bench\results\s75-img-big100-tri.json
+=== img noise30 19:47:55
+no server running on /tmp/tmux-1000/agm-d75-g
+imagen noise30.png x50: base priv=99 gpu=31.9 | carga p50=53 max=57 ms | ping UI max=0.1 ms | errores=0
+cerrada (1.er ciclo) priv=179.7 gpu=71.7 | (ultimo) priv=179.6 gpu=110.9 | pico abierta priv=297.2 gpu=150.3
+-> C:\Users\angel\dev\agm-d75-bench\results\s75-img-noise30.json
+=== r39 19:54:17
+kind      k git_ms ui_ping_max_ms
+----      - ------ --------------
+con-carga 1    508            0.1
+sin-carga 1    507              0
+con-carga 2    508              0
+sin-carga 2    509              0
+con-carga 3    519              0
+sin-carga 3    520              0
+con-carga 4    508              0
+sin-carga 4    509              0
+con-carga 5    507              0
+sin-carga 5    508              0
+cargas: 207, 342, 318, 315, 203 ms
+-> C:\Users\angel\dev\agm-d75-bench\results\s75-r39-hooks.json
+=== throughput base 19:56:12
+-rw-r--r-- 1 angel angel 99964914 Nov 25 19:56 /tmp/agm100m.txt
+[tmux] terminado en 41 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=5,371 ms p95=5,380 | fps p50=146.7 | p99 frame p50=12.65 ms p95=13.25 | 13.7 MB/s
+[tmux] seq: n=3 fallos=0 total p50=2,777 ms p95=2,842 | fps p50=139.7 | p99 frame p50=13.56 ms p95=14.86 | 2.0 MB/s
+=== throughput new 19:56:54
+-rw-r--r-- 1 angel angel 99964914 Nov 25 19:56 /tmp/agm100m.txt
+[tmux] terminado en 41 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=5,444 ms p95=5,536 | fps p50=138.3 | p99 frame p50=13.46 ms p95=14.43 | 13.4 MB/s
+[tmux] seq: n=3 fallos=0 total p50=2,801 ms p95=2,822 | fps p50=162.1 | p99 frame p50=12.12 ms p95=14.06 | 2.0 MB/s
+=== throughput hooks 19:57:36
+-rw-r--r-- 1 angel angel 99964914 Nov 25 19:56 /tmp/agm100m.txt
+[tmux] terminado en 55 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=8,331 ms p95=8,532 | fps p50=114.3 | p99 frame p50=21.99 ms p95=36.47 | 8.8 MB/s
+[tmux] seq: n=3 fallos=0 total p50=4,394 ms p95=4,506 | fps p50=116.0 | p99 frame p50=22.33 ms p95=22.80 | 1.2 MB/s
+FIN Wed Nov 25 19:58:32 -04 2026

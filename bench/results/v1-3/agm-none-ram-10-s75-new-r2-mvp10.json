@@ -1,0 +1,59 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "ram-10",
+    "unit":  "MB",
+    "samples":  [
+                    197.0859375,
+                    196.78515625,
+                    196.78515625,
+                    196.703125,
+                    196.64453125
+                ],
+    "p50":  196.78515625,
+    "p95":  197.02578125,
+    "notes":  "samples = Private Working Set (MB) sumado de todo el arbol, 5 instantaneas tras 60 s de reposo. ws_mb = Working Set (cuenta paginas compartidas varias veces; Private WS es la cifra de referencia). vmmem/vmmemWSL = VM de WSL, compartida por todos los candidatos, aparte. story 37 NFR-4: estado MVP 3 pestanas / 10 paneles claude, release sin ganchos",
+    "terminals":  10,
+    "variant":  "s75-new-r2-mvp10",
+    "private_ws_mb_p50":  196.78515625,
+    "ws_mb_p50":  864.796875,
+    "ws_mb_samples":  [
+                          865.09765625,
+                          864.796875,
+                          864.796875,
+                          864.73046875,
+                          864.68359375
+                      ],
+    "process_count":  56,
+    "by_process":  {
+                       "agcia.exe":  {
+                                         "count":  1,
+                                         "ws_mb":  92.6,
+                                         "pws_mb":  47.1
+                                     },
+                       "OpenConsole.exe":  {
+                                               "count":  10,
+                                               "ws_mb":  147.3,
+                                               "pws_mb":  32
+                                           },
+                       "wsl.exe":  {
+                                       "count":  22,
+                                       "ws_mb":  321.6,
+                                       "pws_mb":  67.4
+                                   },
+                       "conhost.exe":  {
+                                           "count":  12,
+                                           "ws_mb":  123.9,
+                                           "pws_mb":  12.9
+                                       },
+                       "wslhost.exe":  {
+                                           "count":  11,
+                                           "ws_mb":  179.3,
+                                           "pws_mb":  37.4
+                                       }
+                   },
+    "vmmem_mb":  {
+                     "vmmemWSL#117440":  3157.4
+                 },
+    "settle_seconds":  60
+}

@@ -182,10 +182,17 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 69 ∥ 71; ola 2 = 70 �
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 69 | [barra-nucleo-y-arbol](69-barra-nucleo-y-arbol.md) | FR-51, FR-52 | — | 71 | pendiente |
-| 70 | [barra-editor-manual-uso](70-barra-editor-manual-uso.md) | FR-53 | 69 | 73 | pendiente |
-| 71 | [tmux-scroll-helper-y-core](71-tmux-scroll-helper-y-core.md) | FR-54 (base) | — | 69 | pendiente |
-| 72 | [barra-terminal](72-barra-terminal.md) | FR-54 | 69, 71 | 74 | pendiente |
-| 73 | [imagen-nucleo-decodificacion](73-imagen-nucleo-decodificacion.md) | FR-55/56 (base) | — | 70 | pendiente |
-| 74 | [visor-imagenes-ui](74-visor-imagenes-ui.md) | FR-55, FR-56 | 69, 70, 73 | 72 | pendiente |
-| 75 | [cierre-v1-3-nfr](75-cierre-v1-3-nfr.md) | FR-57 (y FR-51…56) | 69–74 | — | pendiente |
+| 69 | [barra-nucleo-y-arbol](69-barra-nucleo-y-arbol.md) | FR-51, FR-52 | — | 71 | completada (QA aprobada, `docs/qa/69.md`) |
+| 70 | [barra-editor-manual-uso](70-barra-editor-manual-uso.md) | FR-53 | 69 | 73 | completada (QA aprobada, `docs/qa/70.md`) |
+| 71 | [tmux-scroll-helper-y-core](71-tmux-scroll-helper-y-core.md) | FR-54 (base) | — | 69 | completada (QA aprobada, `docs/qa/71.md`) |
+| 72 | [barra-terminal](72-barra-terminal.md) | FR-54 | 69, 71 | 74 | completada (QA aprobada, `docs/qa/72.md`) |
+| 73 | [imagen-nucleo-decodificacion](73-imagen-nucleo-decodificacion.md) | FR-55/56 (base) | — | 70 | completada (QA aprobada, `docs/qa/73.md`) |
+| 74 | [visor-imagenes-ui](74-visor-imagenes-ui.md) | FR-55, FR-56 | 69, 70, 73 | 72 | completada (QA aprobada, `docs/qa/74.md`) |
+| 75 | [cierre-v1-3-nfr](75-cierre-v1-3-nfr.md) | FR-57 (y FR-51…56) | 69–74 | — | dev hecho (QA pendiente) |
+
+## Deuda residual de v1.3 (story 75)
+Detalle, cifras y fuentes (`docs/qa/69…74.md`) en `docs/v1-3-resultados.md` §5; checklist manual del usuario en §7. Sin trocear:
+- **D1** la barra de la terminal se enciende/apaga con cada consulta durante salida continua: +7,5 pts de CPU con 6 terminales escribiendo (no pasar a `Full` por historial nuevo al fondo). **D2** con el helper de v1.2 la barra de la terminal va degradada (reinstalar el helper al instalar v1.3). **D3** RAM retenida por el controlador D3D11 tras cerrar una imagen ≈ 2 × textura (hasta +247 MB), sin crecer: FR-56 AC4 «acotado» (bandas o `TEX_MAX_PIXELS` 16 MP). **D4** cabecera de imagen estrecha recorta el nombre a «.».
+- R38 resuelto en la 75 (`thumbnail_exact`: pico 1,8 GB → 0,85 GB con 100 MP; tope de 100 MP mantenido). B0 NFR-4 absoluto «Marginal» (197,3 MB, +0,2 frente a v1.2). B3 sigue (NFR de release con el helper instalado).
+- De QA 69–74: OLE desde el Explorador sobre la franja · DPI ≠ 100 % · `claude` real con la barra · `STAT` aditivo en el helper (cambio del mismo tamaño sin watch) · caché de la última decodificación (doble clic) · `Cancel` fuera de modo copia entra/sale (71) · banda lenta con helper caído y soltar perdido (72) · SVG con sombra de grupo ≥ 3000 px rechazado y texto SVG con fuentes del sistema sin verificar (73) · clic derecho sobre la franja sin menú (decisión, 69).
+- Estado: la 75 está **hecha** a falta de QA; sin regresión de NFR-1/2/4/6/7/10 frente a v1.2, 0 wakeups y 0 consultas de tmux en reposo con barras, sin crecimiento de RAM en 50 ciclos de imagen.
