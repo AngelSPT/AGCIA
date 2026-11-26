@@ -1,0 +1,41 @@
+{
+    "tag":  "h3-5000",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d79-hooks\\agcia.exe",
+    "files":  5000,
+    "helper_aislado":  true,
+    "ui":  {
+               "pings":  4829,
+               "ping_max_ms":  33.96,
+               "ping_mean_ms":  0.072,
+               "pings_over_50ms":  0,
+               "slow_at":  [
+
+                           ]
+           },
+    "app_cpu_s":  1.55,
+    "secs":  90,
+    "en_src_dest_al_final":  [
+                                 "0",
+                                 "0"
+                             ],
+    "log":  [
+                "[1795711684863] script: selclick:src/agm-d79-00001.txt",
+                "[1795711687368] script: selclick:src/agm-d79-05000.txt:shift",
+                "[1795711689877] arbol: sel-bench selstate: 0.000 ms; filas=5002 seleccionadas=5000",
+                "[1795711692379] script: seldrop:dest",
+                "[1795711692382] arbol-ops: soltar 5000 elemento(s) en Â«destÂ»",
+                "[1795711692387] arbol-ops: Moviendo (1 paso(s)): Move [\"/tmp/agm-d79/ops/src/agm-d79-00001.txt\", \"/tmp/agm-d79/ops/src/agm-d79-00002.txt\", \"/tmp/agm-d79/ops/src/agm-d79-00003.txt\", \"/tmp/agm-d79/ops/src/agm-d79-00004...",
+                "[1795711696010] arbol-ops: Moviendo OK (5000 elemento(s))",
+                "[1795711719962] arbol: sel-bench selstate: 0.000 ms; filas=5002 seleccionadas=5000",
+                "[1795711722465] script: selclick:dest/agm-d79-00001.txt",
+                "[1795711724972] script: selclick:dest/agm-d79-05000.txt:shift",
+                "[1795711727485] arbol: sel-bench selstate: 0.000 ms; filas=5002 seleccionadas=5000",
+                "[1795711729991] script: seldelete",
+                "[1795711729997] arbol-ops: dialogo: Eliminar 5000 elementos | Se eliminarÃ¡n definitivamente 5000 elementos. WSL no tiene papelera: esta acciÃ³n no se puede deshacer.",
+                "[1795711732500] script: treedlg:1",
+                "[1795711732503] arbol-ops: dialogo: elegido 1",
+                "[1795711732508] arbol-ops: Eliminando (1 paso(s)): Delete [\"/tmp/agm-d79/ops/dest/agm-d79-00001.txt\", \"/tmp/agm-d79/ops/dest/agm-d79-00002.txt\", \"/tmp/agm-d79/ops/dest/agm-d79-00003.txt\", \"/tmp/agm-d79/ops/dest/agm-d...",
+                "[1795711736395] arbol-ops: Eliminando OK (5000 elemento(s))",
+                "[1795711760092] arbol: sel-bench selstate: 0.000 ms; filas=2 seleccionadas=1"
+            ]
+}

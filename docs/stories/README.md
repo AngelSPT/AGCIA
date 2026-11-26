@@ -202,7 +202,18 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 76 ∥ 77 (la 76 toca `
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 76 | [seleccion-modelo-y-gestos](76-seleccion-modelo-y-gestos.md) | FR-58, FR-62 (poda), FR-63 (ámbito) | — | 77 | pendiente |
-| 77 | [lotes-motor-y-planes](77-lotes-motor-y-planes.md) | FR-59/60/62 (núcleo) | — | 76 | pendiente |
-| 78 | [lotes-ui-menu-arrastre](78-lotes-ui-menu-arrastre.md) | FR-59…63 | 76, 77 | — | pendiente |
-| 79 | [cierre-v1-4-nfr](79-cierre-v1-4-nfr.md) | FR-64 (y FR-58…63) | 76–78 | — | pendiente |
+| 76 | [seleccion-modelo-y-gestos](76-seleccion-modelo-y-gestos.md) | FR-58, FR-62 (poda), FR-63 (ámbito) | — | 77 | completada (QA aprobada, `docs/qa/76.md`) |
+| 77 | [lotes-motor-y-planes](77-lotes-motor-y-planes.md) | FR-59/60/62 (núcleo) | — | 76 | completada (QA aprobada, `docs/qa/77.md`) |
+| 78 | [lotes-ui-menu-arrastre](78-lotes-ui-menu-arrastre.md) | FR-59…63 | 76, 77 | — | completada (QA aprobada, `docs/qa/78.md`) |
+| 79 | [cierre-v1-4-nfr](79-cierre-v1-4-nfr.md) | FR-64 (y FR-58…63) | 76–78 | — | completada (QA aprobada, `docs/qa/79.md`) |
+
+## Deuda residual de v1.4 (story 79)
+Detalle, cifras y fuentes (`docs/qa/76…78.md`) en `docs/v1-4-resultados.md` §5; checklist manual del usuario en §7. Sin trocear:
+- **Resuelto en la 79**: `treeops::reduce_rels` era O(n²) (850 ms de hilo de UI con 2 000 elementos al soltar/borrar; ~5 s con 5 000) → O(n·profundidad); `ask_delete` con índice por ruta. Con 2 000 y 5 000 archivos el ping de UI máximo pasa de 852 ms a 11 y 34 ms.
+- **Plan B `All{except}` (R44): NO hace falta.** Ctrl+A 2,7 ms y Mayús+clic extremo a extremo 2,1 ms con 50 000 filas.
+- **E1** NFR-7 (restauración de 10 paneles) midió 2,23 s tanto en v1.3 como en v1.4 (objetivo < 2 s; 1,34 s en la 75): deriva del host de hoy, sin regresión (−4 ms); repetir con el host en reposo. **E2** NFR-4 absoluto «Marginal» (197,0 MB) como en v1.3. **B3** sigue: las cifras de release usan el helper instalado (antiguo, sin `keep_going`).
+- **E3** una de dos pruebas de mover 2 000 archivos en raíz de **Windows** tuvo un parón de UI de 93 ms (y otro de 975 ms en la primera ventana, al arrancar) no reproducido en la repetición (máx. 10,8 ms); probable antivirus/caché tras crear los archivos. Sin atribuir.
+- **E4** el borrado por la **Papelera de Windows** de 2 000 elementos no se midió (para no llenar la Papelera del usuario); solo WSL (definitivo) y el mover en Windows. Medir con el usuario (checklist §7).
+- De QA 76–78: ámbito de la selección con **dos pestañas** (el «+» abre el selector nativo; solo por código) · `copied_flags` por nombre único con **enlaces simbólicos padre WSL↔Windows** (heurística, 77 riesgo 1) · HDROP de 1 y 5 elementos y proyectos WSL como UNC hacia el Explorador (solo 3 y 209 probados) · fallidos de «cortar entre proyectos» no se seleccionan en el árbol de destino (78) · carpeta destino de `drag_over` indistinguible si ya está seleccionada (78) · `prune_hidden`: colapsar una carpeta foco con hijos seleccionados deja la selección vacía (76, válido) · DPI ≠ 100 %.
+- Heredados de v1.3 que siguen: D1 (barra de terminal con salida continua), D2 (reinstalar el helper), D3 (RAM retenida por D3D11), D4 (cabecera de imagen estrecha), OLE desde el Explorador sobre la franja, `claude` real con la barra.
+- Estado: la 79 está **hecha y con QA aprobada** (`docs/qa/79.md`); sin regresión de NFR frente a v1.3 y 0 wakeups con 1 000 elementos seleccionados.

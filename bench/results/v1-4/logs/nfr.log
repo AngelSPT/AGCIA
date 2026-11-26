@@ -1,0 +1,422 @@
+##### latency 12:52:06
+carga CPU host antes: 11.7 %
+base r1: n=200 app p50=0.997 p95=2.447 FG-propio carga=8%
+new r1: n=200 app p50=0.990 p95=1.646 FG-propio carga=2%
+base r2: n=200 app p50=1.060 p95=1.794 FG-propio carga=10%
+new r2: n=200 app p50=1.000 p95=2.059 FG-propio carga=8%
+base r3: n=200 app p50=0.924 p95=1.773 FG-propio carga=18%
+new r3: n=200 app p50=1.071 p95=1.709 FG-propio carga=11%
+base r4: n=200 app p50=1.122 p95=2.003 FG-propio carga=5%
+new r4: n=200 app p50=1.123 p95=1.724 FG-propio carga=16%
+base r5: n=200 app p50=1.001 p95=1.795 FG-propio carga=3%
+new r5: n=200 app p50=1.002 p95=1.839 FG-propio carga=8%
+carga CPU host despues: 11.7 %
+##### nfr 12:58:35
+=== ronda 1 base 12:58:35
+inicial: visibles=10 ms=1432
+reapertura 1: visibles=10 nfr7_ms=2643 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2255 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2206 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2234 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2184 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2052 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-base-r1.json  p50=2234 p95=2565.4 ms
+RESUMEN: OK
+host: carga CPU 10.0 %, sin entrada 2,417 s, LogonUI=False
+host: carga CPU 3.0 %, sin entrada 2,453 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=256 ms ready=334 ms
+templado 1: window=246 ms ready=320 ms
+templado 2: window=238 ms ready=311 ms
+templado 3: window=297 ms ready=324 ms
+templado 4: window=232 ms ready=325 ms
+templado 5: window=225 ms ready=311 ms
+templado 6: window=223 ms ready=311 ms
+templado 7: window=246 ms ready=333 ms
+templado 8: window=319 ms ready=345 ms
+templado 9: window=203 ms ready=289 ms
+templado 10: window=269 ms ready=284 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-base-r1-mvp10.json  p50=241.7945 p95=309.15217 ms
+host: carga CPU 9.0 %, sin entrada 2,453 s, LogonUI=False
+host: carga CPU 11.0 %, sin entrada 2,503 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=865 MB  PrivateWS=198 MB
+snap 1: procs=56 WS=865 MB  PrivateWS=198 MB
+snap 2: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=864 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-base-r1-mvp10.json  p50=197.32421875 p95=197.64296875 MB
+host: carga CPU 12.0 %, sin entrada 2,504 s, LogonUI=False
+host: carga CPU 16.0 %, sin entrada 2,576 s, LogonUI=False
+host: carga CPU 23.0 %, sin entrada 2,577 s, LogonUI=False
+limpio
+host: carga CPU 14.0 %, sin entrada 2,577 s, LogonUI=False
+=== ronda 1 new 13:01:15
+inicial: visibles=10 ms=1480
+reapertura 1: visibles=10 nfr7_ms=2342 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2233 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2284 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2164 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2214 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2122 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-new-r1.json  p50=2233 p95=2330.4 ms
+RESUMEN: OK
+host: carga CPU 15.0 %, sin entrada 2,578 s, LogonUI=False
+host: carga CPU 10.0 %, sin entrada 2,613 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=200 ms ready=261 ms
+templado 1: window=239 ms ready=315 ms
+templado 2: window=211 ms ready=288 ms
+templado 3: window=218 ms ready=305 ms
+templado 4: window=260 ms ready=354 ms
+templado 5: window=273 ms ready=364 ms
+templado 6: window=261 ms ready=368 ms
+templado 7: window=247 ms ready=326 ms
+templado 8: window=239 ms ready=323 ms
+templado 9: window=239 ms ready=333 ms
+templado 10: window=242 ms ready=348 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-new-r1-mvp10.json  p50=240.5779 p95=268.05641 ms
+host: carga CPU 15.0 %, sin entrada 2,613 s, LogonUI=False
+host: carga CPU 6.0 %, sin entrada 2,663 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=864 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-new-r1-mvp10.json  p50=196.84375 p95=197.065625 MB
+host: carga CPU 5.0 %, sin entrada 2,663 s, LogonUI=False
+host: carga CPU 8.0 %, sin entrada 2,736 s, LogonUI=False
+host: carga CPU 9.0 %, sin entrada 2,737 s, LogonUI=False
+limpio
+host: carga CPU 11.0 %, sin entrada 2,737 s, LogonUI=False
+=== ronda 2 base 13:03:55
+inicial: visibles=10 ms=1449
+reapertura 1: visibles=10 nfr7_ms=2251 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2324 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2168 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2238 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2163 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2086 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-base-r2.json  p50=2238 p95=2309.4 ms
+RESUMEN: OK
+host: carga CPU 5.0 %, sin entrada 2,737 s, LogonUI=False
+host: carga CPU 8.0 %, sin entrada 2,772 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=201 ms ready=262 ms
+templado 1: window=256 ms ready=343 ms
+templado 2: window=279 ms ready=372 ms
+templado 3: window=321 ms ready=414 ms
+templado 4: window=249 ms ready=334 ms
+templado 5: window=240 ms ready=322 ms
+templado 6: window=261 ms ready=352 ms
+templado 7: window=263 ms ready=348 ms
+templado 8: window=251 ms ready=340 ms
+templado 9: window=252 ms ready=359 ms
+templado 10: window=287 ms ready=395 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-base-r2-mvp10.json  p50=258.5142 p95=305.490335 ms
+host: carga CPU 8.0 %, sin entrada 2,773 s, LogonUI=False
+host: carga CPU 24.0 %, sin entrada 2,823 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=864 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-base-r2-mvp10.json  p50=196.78515625 p95=197.00078125 MB
+host: carga CPU 5.0 %, sin entrada 2,823 s, LogonUI=False
+host: carga CPU 0.0 %, sin entrada 2,898 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 2,898 s, LogonUI=False
+limpio
+host: carga CPU 7.0 %, sin entrada 2,898 s, LogonUI=False
+=== ronda 2 new 13:06:36
+inicial: visibles=10 ms=1490
+reapertura 1: visibles=10 nfr7_ms=2451 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2133 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2296 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2379 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2187 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2228 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-new-r2.json  p50=2296 p95=2436.6 ms
+RESUMEN: OK
+host: carga CPU 12.0 %, sin entrada 2,899 s, LogonUI=False
+host: carga CPU 25.0 %, sin entrada 2,935 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=202 ms ready=262 ms
+templado 1: window=255 ms ready=339 ms
+templado 2: window=228 ms ready=312 ms
+templado 3: window=229 ms ready=319 ms
+templado 4: window=218 ms ready=303 ms
+templado 5: window=280 ms ready=304 ms
+templado 6: window=216 ms ready=305 ms
+templado 7: window=323 ms ready=355 ms
+templado 8: window=219 ms ready=307 ms
+templado 9: window=218 ms ready=304 ms
+templado 10: window=256 ms ready=336 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-new-r2-mvp10.json  p50=228.86435 p95=303.53709 ms
+host: carga CPU 28.0 %, sin entrada 2,935 s, LogonUI=False
+host: carga CPU 14.0 %, sin entrada 2,985 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=864 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-new-r2-mvp10.json  p50=197.0078125 p95=197.2734375 MB
+host: carga CPU 9.0 %, sin entrada 2,985 s, LogonUI=False
+host: carga CPU 10.0 %, sin entrada 3,067 s, LogonUI=False
+host: carga CPU 11.0 %, sin entrada 3,067 s, LogonUI=False
+limpio
+host: carga CPU 10.0 %, sin entrada 3,068 s, LogonUI=False
+=== ronda 3 base 13:09:26
+inicial: visibles=10 ms=1568
+reapertura 1: visibles=10 nfr7_ms=2298 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2111 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2249 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2293 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2139 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2071 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-base-r3.json  p50=2249 p95=2297 ms
+RESUMEN: OK
+host: carga CPU 7.0 %, sin entrada 3,068 s, LogonUI=False
+host: carga CPU 13.0 %, sin entrada 3,103 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=215 ms ready=271 ms
+templado 1: window=239 ms ready=316 ms
+templado 2: window=264 ms ready=359 ms
+templado 3: window=247 ms ready=340 ms
+templado 4: window=301 ms ready=324 ms
+templado 5: window=214 ms ready=312 ms
+templado 6: window=243 ms ready=336 ms
+templado 7: window=229 ms ready=319 ms
+templado 8: window=277 ms ready=304 ms
+templado 9: window=198 ms ready=286 ms
+templado 10: window=260 ms ready=348 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-base-r3-mvp10.json  p50=245.0605 p95=290.425765 ms
+host: carga CPU 23.0 %, sin entrada 3,104 s, LogonUI=False
+host: carga CPU 10.0 %, sin entrada 3,153 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=864 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-base-r3-mvp10.json  p50=197.1796875 p95=197.4140625 MB
+host: carga CPU 7.0 %, sin entrada 3,154 s, LogonUI=False
+host: carga CPU 17.0 %, sin entrada 3,228 s, LogonUI=False
+host: carga CPU 19.0 %, sin entrada 3,228 s, LogonUI=False
+limpio
+host: carga CPU 19.0 %, sin entrada 3,228 s, LogonUI=False
+=== ronda 3 new 13:12:06
+inicial: visibles=10 ms=1402
+reapertura 1: visibles=10 nfr7_ms=2567 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2196 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2128 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2190 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2155 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2045 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-new-r3.json  p50=2190 p95=2492.8 ms
+RESUMEN: OK
+host: carga CPU 14.0 %, sin entrada 3,229 s, LogonUI=False
+host: carga CPU 11.0 %, sin entrada 3,264 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=219 ms ready=304 ms
+templado 1: window=230 ms ready=306 ms
+templado 2: window=376 ms ready=464 ms
+templado 3: window=231 ms ready=311 ms
+templado 4: window=204 ms ready=275 ms
+templado 5: window=285 ms ready=306 ms
+templado 6: window=217 ms ready=315 ms
+templado 7: window=249 ms ready=357 ms
+templado 8: window=250 ms ready=342 ms
+templado 9: window=331 ms ready=367 ms
+templado 10: window=226 ms ready=317 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-new-r3-mvp10.json  p50=240.4732 p95=355.664215 ms
+host: carga CPU 23.0 %, sin entrada 3,264 s, LogonUI=False
+host: carga CPU 42.0 %, sin entrada 3,315 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=864 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-new-r3-mvp10.json  p50=196.96875 p95=197.2125 MB
+host: carga CPU 40.0 %, sin entrada 3,315 s, LogonUI=False
+host: carga CPU 22.0 %, sin entrada 3,388 s, LogonUI=False
+host: carga CPU 15.0 %, sin entrada 3,389 s, LogonUI=False
+limpio
+host: carga CPU 22.0 %, sin entrada 3,389 s, LogonUI=False
+=== ronda 4 base 13:14:47
+inicial: visibles=10 ms=1883
+reapertura 1: visibles=10 nfr7_ms=2374 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2233 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2208 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2175 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2206 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2033 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-base-r4.json  p50=2208 p95=2345.8 ms
+RESUMEN: OK
+host: carga CPU 26.0 %, sin entrada 3,390 s, LogonUI=False
+host: carga CPU 19.0 %, sin entrada 3,425 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=192 ms ready=263 ms
+templado 1: window=455 ms ready=538 ms
+templado 2: window=230 ms ready=333 ms
+templado 3: window=238 ms ready=318 ms
+templado 4: window=296 ms ready=319 ms
+templado 5: window=248 ms ready=332 ms
+templado 6: window=255 ms ready=348 ms
+templado 7: window=243 ms ready=321 ms
+templado 8: window=222 ms ready=317 ms
+templado 9: window=246 ms ready=337 ms
+templado 10: window=322 ms ready=349 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-base-r4-mvp10.json  p50=246.93945 p95=395.14765 ms
+host: carga CPU 12.0 %, sin entrada 3,425 s, LogonUI=False
+host: carga CPU 9.0 %, sin entrada 3,476 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=864 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=864 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-base-r4-mvp10.json  p50=196.9609375 p95=197.1859375 MB
+host: carga CPU 5.0 %, sin entrada 3,476 s, LogonUI=False
+host: carga CPU 10.0 %, sin entrada 3,550 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 3,551 s, LogonUI=False
+limpio
+host: carga CPU 9.0 %, sin entrada 3,551 s, LogonUI=False
+=== ronda 4 new 13:17:29
+inicial: visibles=10 ms=1424
+reapertura 1: visibles=10 nfr7_ms=2348 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2191 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2230 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2168 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2150 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2092 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-restore-s79-new-r4.json  p50=2191 p95=2324.4 ms
+RESUMEN: OK
+host: carga CPU 11.0 %, sin entrada 3,552 s, LogonUI=False
+host: carga CPU 17.0 %, sin entrada 3,587 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=204 ms ready=271 ms
+templado 1: window=251 ms ready=327 ms
+templado 2: window=268 ms ready=345 ms
+templado 3: window=223 ms ready=308 ms
+templado 4: window=231 ms ready=317 ms
+templado 5: window=397 ms ready=543 ms
+templado 6: window=266 ms ready=359 ms
+templado 7: window=307 ms ready=328 ms
+templado 8: window=303 ms ready=322 ms
+templado 9: window=213 ms ready=307 ms
+templado 10: window=225 ms ready=307 ms
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-startup-s79-new-r4-mvp10.json  p50=258.6446 p95=356.78803 ms
+host: carga CPU 13.0 %, sin entrada 3,587 s, LogonUI=False
+host: carga CPU 19.0 %, sin entrada 3,637 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=865 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-ram-10-s79-new-r4-mvp10.json  p50=197.1796875 p95=197.4328125 MB
+host: carga CPU 6.0 %, sin entrada 3,637 s, LogonUI=False
+host: carga CPU 0.0 %, sin entrada 3,711 s, LogonUI=False
+host: carga CPU 20.0 %, sin entrada 3,712 s, LogonUI=False
+limpio
+host: carga CPU 13.0 %, sin entrada 3,712 s, LogonUI=False
+##### idle 13:20:10
+=== idle ronda 1 base 13:20:10
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/agm-d79-i (No such file or directory)
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79-base-r1-claude6-run1.json  p50=0 p95=0.14665 % core
+run 1 : [1795713931422] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795713941425] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795713951429] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 1 new 13:25:56
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/agm-d79-i (No such file or directory)
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79-new-r1-claude6-run1.json  p50=0 p95=0.147 % core
+run 1 : [1795714277644] stats renders=30 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795714287647] stats renders=30 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795714297650] stats renders=30 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 base 13:31:43
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79-base-r2-claude6-run1.json  p50=0 p95=0.294 % core
+run 1 : [1795714624144] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795714634147] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795714644152] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 new 13:37:29
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79-new-r2-claude6-run1.json  p50=0 p95=0.29665 % core
+run 1 : [1795714969841] stats renders=29 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795714979845] stats renders=29 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795714989848] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 base 13:43:15
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/agm-d79-i (No such file or directory)
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79-base-r3-claude6-run1.json  p50=0 p95=0.147 % core
+run 1 : [1795715316263] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795715326266] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795715336269] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 new 13:49:01
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79-new-r3-claude6-run1.json  p50=0 p95=0.14765 % core
+run 1 : [1795715662297] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795715672301] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795715682304] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+##### noconsole 13:54:48
+{
+    "scenario":  "cold",
+    "seconds":  30,
+    "app_window_seen":  true,
+    "helper_killed":  false,
+    "helper_lanzamientos_por_la_app":  1,
+    "wsl_exe_hijos_de_la_app":  5,
+    "wsl_hijos_cmd":  [
+                          "\"wsl.exe\" -d Ubuntu --exec bash -c \"exec ~/.local/bin/agm-helper --stdio\"",
+                          "\"wsl.exe\" -d Ubuntu --exec sh -c \"grep -qs agm-managed \\\"${1:-$HOME/.claude/settings.json}\\\" \u0026\u0026 echo si || echo no\" sh",
+                          "wsl.exe -d Ubuntu --exec bash -c \"cd -- \\\"$1\\\" \u0026\u0026 shift \u0026\u0026 exec \\\"$@\\\"\" agm-cd /tmp tmux -L agm-d79-nc new -A -s agm-d79-nc-0 bash -lc \"exec bash\" ; set-option -q -p remain-on-exit on ; set-option -q -p remain-on-exit-format \"[agm:68e694e16fc31c3b] proceso terminado (codigo #{pane_dead_status}#{?pane_dead_signal, senal #{pane_dead_signal},})\" ; unbind-key -q -n MouseDown3Pane ; unbind-key -q -n MouseDown3Status ; unbind-key -q -n MouseDown3StatusLeft ; unbind-key -q -n MouseDown3StatusRight ; unbind-key -q -n M-MouseDown3Pane ; unbind-key -q -n M-MouseDown3Status ; unbind-key -q -n M-MouseDown3StatusLeft ; set-option -q @agm_cwd /tmp",
+                          "\"wsl.exe\" -d Ubuntu --exec tmux -L agm-d79-nc display-message -p -t =agm-d79-nc-0: \"#{pane_dead} #{pane_dead_status}\"",
+                          "\"wsl.exe\" -d Ubuntu --exec test -d /tmp"
+                      ],
+    "console_windows":  0,
+    "ajenas_a_la_app":  0,
+    "windows":  [
+
+                ]
+}
+{
+    "scenario":  "killhelper",
+    "seconds":  30,
+    "app_window_seen":  true,
+    "helper_killed":  true,
+    "helper_lanzamientos_por_la_app":  1,
+    "wsl_exe_hijos_de_la_app":  5,
+    "wsl_hijos_cmd":  [
+                          "\"wsl.exe\" -d Ubuntu --exec test -d /tmp",
+                          "\"wsl.exe\" -d Ubuntu --exec sh -c \"grep -qs agm-managed \\\"${1:-$HOME/.claude/settings.json}\\\" \u0026\u0026 echo si || echo no\" sh",
+                          "\"wsl.exe\" -d Ubuntu --exec bash -c \"exec ~/.local/bin/agm-helper --stdio\"",
+                          "\"wsl.exe\" -d Ubuntu --exec tmux -L agm-d79-nc display-message -p -t =agm-d79-nc-0: \"#{pane_dead} #{pane_dead_status}\"",
+                          "wsl.exe -d Ubuntu --exec bash -c \"cd -- \\\"$1\\\" \u0026\u0026 shift \u0026\u0026 exec \\\"$@\\\"\" agm-cd /tmp tmux -L agm-d79-nc new -A -s agm-d79-nc-0 bash -lc \"exec bash\" ; set-option -q -p remain-on-exit on ; set-option -q -p remain-on-exit-format \"[agm:d6fe39d9b773fd64] proceso terminado (codigo #{pane_dead_status}#{?pane_dead_signal, senal #{pane_dead_signal},})\" ; unbind-key -q -n MouseDown3Pane ; unbind-key -q -n MouseDown3Status ; unbind-key -q -n MouseDown3StatusLeft ; unbind-key -q -n MouseDown3StatusRight ; unbind-key -q -n M-MouseDown3Pane ; unbind-key -q -n M-MouseDown3Status ; unbind-key -q -n M-MouseDown3StatusLeft ; set-option -q @agm_cwd /tmp"
+                      ],
+    "console_windows":  0,
+    "ajenas_a_la_app":  0,
+    "windows":  [
+
+                ]
+}
+##### FIN 13:55:52

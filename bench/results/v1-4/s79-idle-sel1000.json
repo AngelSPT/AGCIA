@@ -1,0 +1,25 @@
+{
+    "tag":  "sel1000",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d79-hooks\\agcia.exe",
+    "sin_seleccion":  false,
+    "minutes":  5,
+    "idle_stats":  {
+                       "lines":  31,
+                       "secs":  300.1,
+                       "renders_delta":  19,
+                       "wakeups_delta":  0,
+                       "first":  "stats renders=59 wakeups=0 driver_wakeups=5 reducir_animaciones=false",
+                       "last":  "stats renders=78 wakeups=0 driver_wakeups=5 reducir_animaciones=false"
+                   },
+    "sel_log":  [
+                    "arbol: sel-bench selclick: 0.005 ms; filas=1500 seleccionadas=1",
+                    "arbol: sel-bench pintado: 0.31 ms desde la accion hasta el pintado de filas (rango 0..1, 1 seleccionadas)",
+                    "arbol: sel-bench filas: 1.91 ms construyendo 1 filas",
+                    "arbol: sel-bench selclick: 0.053 ms; filas=1500 seleccionadas=1000",
+                    "arbol: sel-bench pintado: 0.37 ms desde la accion hasta el pintado de filas (rango 0..1, 1000 seleccionadas)",
+                    "arbol: sel-bench filas: 1.90 ms construyendo 1 filas",
+                    "arbol: sel-bench selstate: 0.000 ms; filas=1500 seleccionadas=1000",
+                    "arbol: sel-bench pintado: 0.31 ms desde la accion hasta el pintado de filas (rango 0..1, 1000 seleccionadas)",
+                    "arbol: sel-bench filas: 1.76 ms construyendo 1 filas"
+                ]
+}

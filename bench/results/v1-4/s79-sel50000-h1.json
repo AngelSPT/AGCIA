@@ -1,0 +1,289 @@
+{
+    "tag":  "h1",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d79-hooks\\agcia.exe",
+    "rows":  50000,
+    "ops":  [
+                {
+                    "op":  "selall",
+                    "ms":  2.044,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.732,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  1
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  1.971,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  49999
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.758,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selall",
+                    "ms":  2.372,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.873,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  1
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  1.986,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  49999
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  1.032,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selall",
+                    "ms":  2.357,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.754,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  1
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  1.873,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  49999
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.73,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selall",
+                    "ms":  2.398,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.832,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  1
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  2.083,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.002,
+                    "filas":  50000,
+                    "sel":  49999
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  1.078,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selall",
+                    "ms":  2.725,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.783,
+                    "filas":  50000,
+                    "sel":  0
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.002,
+                    "filas":  50000,
+                    "sel":  1
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  2.051,
+                    "filas":  50000,
+                    "sel":  50000
+                },
+                {
+                    "op":  "selclick",
+                    "ms":  0.003,
+                    "filas":  50000,
+                    "sel":  49999
+                },
+                {
+                    "op":  "selclear",
+                    "ms":  0.719,
+                    "filas":  50000,
+                    "sel":  0
+                }
+            ],
+    "ui":  {
+               "pings":  4843,
+               "ping_max_ms":  1.18,
+               "ping_mean_ms":  0.006,
+               "pings_over_50ms":  0
+           },
+    "paint_ms":  [
+                     0.24,
+                     0.21,
+                     0.21,
+                     0.21,
+                     0.21,
+                     0.2,
+                     0.23,
+                     0.21,
+                     0.26,
+                     0.19,
+                     0.19,
+                     0.2,
+                     0.22,
+                     0.18,
+                     0.21,
+                     0.19,
+                     0.19,
+                     0.22,
+                     0.21,
+                     0.2,
+                     0.21,
+                     0.23,
+                     0.19,
+                     0.2,
+                     0.21,
+                     0.18,
+                     0.35,
+                     0.21,
+                     0.21,
+                     0.23
+                 ],
+    "build_rows_ms":  [
+                          2.37,
+                          1.65,
+                          1.89,
+                          2.65,
+                          1.83,
+                          2.04,
+                          2.88,
+                          2.23,
+                          3,
+                          2,
+                          1.67,
+                          2.83,
+                          2.15,
+                          2,
+                          1.96,
+                          2.57,
+                          2.66,
+                          1.97,
+                          3.16,
+                          2.01,
+                          2.03,
+                          2.04,
+                          3.26,
+                          1.94,
+                          2.25,
+                          1.97,
+                          3.03,
+                          2.02,
+                          1.99,
+                          5.07
+                      ],
+    "resumen":  [
+                    {
+                        "caso":  "selall",
+                        "n":  5,
+                        "ms_max":  2.725,
+                        "ms_mean":  2.379
+                    },
+                    {
+                        "caso":  "selclear",
+                        "n":  10,
+                        "ms_max":  1.078,
+                        "ms_mean":  0.829
+                    },
+                    {
+                        "caso":  "selclick-\u003esel1",
+                        "n":  5,
+                        "ms_max":  0.003,
+                        "ms_mean":  0.003
+                    },
+                    {
+                        "caso":  "selclick-\u003esel50000",
+                        "n":  5,
+                        "ms_max":  2.083,
+                        "ms_mean":  1.993
+                    },
+                    {
+                        "caso":  "selclick-\u003esel49999",
+                        "n":  5,
+                        "ms_max":  0.003,
+                        "ms_mean":  0.003
+                    }
+                ]
+}

@@ -1,0 +1,24 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "restore-10",
+    "unit":  "ms",
+    "samples":  [
+                    2342,
+                    2233,
+                    2284,
+                    2164,
+                    2214
+                ],
+    "p50":  2233,
+    "p95":  2330.4,
+    "notes":  "samples = NFR-7: ms CreateProcess -\u003e ultimo de 10 \u0027contenido visible\u0027 (3 proyectos: 2 WSL + 1 Windows, 10 paneles claude, sesiones vivas), n=5. recuperacion tras kill-server (simula reinicio de WSL, NO wsl --shutdown): ms=2122, recreadas=10/10, sesiones=10.",
+    "reps":  5,
+    "pids_iguales":  "5/5",
+    "state_json_identico":  "5/5",
+    "recovery_ms":  2122,
+    "recovery_recreated":  10,
+    "recovery_sessions":  10,
+    "recovery_panes_with_claude":  10,
+    "fails":  0
+}

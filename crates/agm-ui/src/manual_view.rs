@@ -89,6 +89,25 @@ mod tests {
     }
 
     #[test]
+    fn el_manual_documenta_la_multiseleccion_y_los_lotes_de_v1_4() {
+        // v1.4 (story 79, FR-64): selección, operaciones en bloque, arrastre, menú y sus límites
+        for needle in [
+            "versión 1.4",
+            "**Selección múltiple**",
+            "### Operaciones en bloque: límites y avisos",
+            "Eliminar N elementos",
+            "N elementos",
+            "**256**",
+            "Explorador de Windows",
+            "Cancelar",
+            "K de N completados",
+            "Papelera",
+        ] {
+            assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
+        }
+    }
+
+    #[test]
     fn cada_atajo_del_registro_esta_en_la_guia_con_su_tecla_ambito_y_descripcion() {
         let rows = guide_rows(TEXT);
         for s in SHORTCUTS {
