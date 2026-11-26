@@ -418,11 +418,6 @@ impl CodeView {
         }
     }
 
-    /// ¿Es un documento embebido de solo lectura (el manual)?
-    pub fn is_static(&self) -> bool {
-        self.static_title.is_some()
-    }
-
     /// Lanza el hilo de lectura/resaltado del visor y la tarea que recoge sus mensajes.
     fn start_worker(path: &str, root: &Root, pool: &Arc<HelperPool>, cancel: &Arc<AtomicBool>, cx: &mut Context<Self>) {
         let (ntx, mut nrx) = futures::channel::mpsc::unbounded::<()>();

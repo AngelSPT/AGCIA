@@ -45,6 +45,7 @@ mod tests {
         "## Terminales y paneles",
         "## Shell o Claude",
         "## Recuperar un terminal",
+        "## Barras de desplazamiento",
         "## Árbol de archivos",
         "## Portapapeles y arrastrar archivos a la terminal",
         "## Visor y editor",
@@ -79,6 +80,10 @@ mod tests {
         }
         // menú Ayuda y solución de problemas citada por el orquestador
         for needle in ["Ayuda", "Manual de usuario", "install-helper.sh", ".inputrc"] {
+            assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
+        }
+        // v1.3 (story 75, FR-57): barras (terminal con historial y modo lento) e imágenes (formatos, límites y zoom)
+        for needle in ["### Barra en las terminales", "modo copia", "Modo lento", agm_core::tmuxscroll::DEGRADED_NOTICE, "### Imágenes", "100 megapíxeles", "50 MB", "Ajustar"] {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }
     }

@@ -105,6 +105,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!("global.move_tab", "Ctrl+Shift+←/→", Global, "Mover la pestaña a la izquierda o a la derecha"),
     sc!(USAGE, "Ctrl+Alt+U", Global, "Abrir o cerrar Uso de IA y trabajo"),
     sc!("global.system_menu", "Alt+Espacio", Global, "Abrir el menú del sistema de la ventana"),
+    sc!("global.scrollbar_jump", "Shift+clic en la barra", Global, "Saltar al punto pulsado de la barra de desplazamiento"),
     // ---- fuera del terminal
     sc!("outside.file_menu", "Alt+F", OutsideTerminal, "Abrir el menú Archivo"),
     sc!("outside.help_menu", "Alt+H", OutsideTerminal, "Abrir el menú Ayuda"),
@@ -174,6 +175,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!(IMAGE_FIT, "0", Image, "Ajustar la imagen a la vista"),
     sc!(IMAGE_ACTUAL, "1", Image, "Ver la imagen al 100 %"),
     sc!("image.wheel_zoom", "Ctrl+rueda", Image, "Ampliar o reducir alrededor del puntero"),
+    sc!("image.hscroll", "Shift+rueda", Image, "Desplazar la imagen a los lados"),
     sc!("image.back", "Esc", Image, "Devolver el foco al terminal"),
     // ---- paleta
     sc!("palette.commands", ">", Palette, "Escribir al inicio para ver los comandos"),

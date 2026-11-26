@@ -462,15 +462,18 @@ fn decode_raster(kind: ImgKind, bytes: &[u8], caps: TexCaps) -> Result<Decoded, 
     let mut img = DynamicImage::from_decoder(dec).map_err(map_err)?;
     img.apply_orientation(orientation);
     let (ow, oh) = (img.width(), img.height());
+    let mut downscaled = false;
+    if let Some((nw, nh)) = fit_size(ow, oh, caps) {
+        // R38 (story 75): reducción por promedio de área (`thumbnail`) ANTES de pasar a RGBA. `resize(Triangle)` sobre el
+        // RGBA completo creaba un intermedio en f32 (ancho original × alto nuevo × 16 B ≈ 0,9 GB con 100 MP) y el pico de
+        // memoria privada llegaba a ~1,6 GB; así queda en ≈ decodificada + reducida (~0,5 GB con 100 MP RGB).
+        img = img.thumbnail_exact(nw, nh);
+        downscaled = true;
+    }
     let mut rgba = match img {
         DynamicImage::ImageRgba8(b) => b,
         other => other.into_rgba8(),
     };
-    let mut downscaled = false;
-    if let Some((nw, nh)) = fit_size(ow, oh, caps) {
-        rgba = image::imageops::resize(&rgba, nw, nh, image::imageops::FilterType::Triangle);
-        downscaled = true;
-    }
     for p in rgba.chunks_exact_mut(4) {
         p.swap(0, 2);
     }
