@@ -587,7 +587,8 @@ impl TreeView {
             .when(marked, |d| d.bg(c(t.selection)))
             .when(bar, |d| d.border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
             .when(sel && !has_focus, |d| d.bg(c(t.selection_dim)))
-            .hover(|s| s.bg(c(t.bg.raised)))
+            // QA 76: una fila seleccionada bajo el puntero sigue viéndose seleccionada (como VS Code); el hover solo en las demás.
+            .when(!sel, |d| d.hover(|s| s.bg(c(t.bg.raised))))
             .cursor_pointer()
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 this.focus.focus(w, cx);
