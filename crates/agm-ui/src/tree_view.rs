@@ -152,6 +152,9 @@ pub struct TreeView {
     drag: Option<Arc<DragSet>>,
     /// Posición de la entrada de nombre de un elemento nuevo entre las filas (se recalcula en cada pintado).
     new_slot: Option<usize>,
+    /// Story 79 (solo `test-hooks`): instante de la última acción de selección del arnés; el siguiente pintado anota el tiempo.
+    #[cfg(feature = "test-hooks")]
+    bench_t: Option<Instant>,
     /// Número del portapapeles que este árbol está pegando con «cortar» (al terminar bien se vacía si sigue igual).
     last_cut_seq: Option<u64>,
     /// Story 68: rutas abiertas en visores de la pestaña; filtra los eventos de ruta del vigilante (sin watches nuevos).
@@ -234,6 +237,8 @@ impl TreeView {
             drag: None,
             pending_gen: 0,
             new_slot: None,
+            #[cfg(feature = "test-hooks")]
+            bench_t: None,
             last_cut_seq: None,
             files,
         }
@@ -782,8 +787,16 @@ impl Render for TreeView {
             n,
             cx.processor(|this: &mut TreeView, range: std::ops::Range<usize>, w: &mut Window, cx: &mut Context<TreeView>| {
                 let has_focus = this.focus.is_focused(w);
+                #[cfg(feature = "test-hooks")]
+                let pt = Instant::now();
                 let cut = this.cut_rels();
-                range
+                #[cfg(feature = "test-hooks")]
+                let timed = this.bench_t.take();
+                #[cfg(feature = "test-hooks")]
+                if let Some(t0) = timed {
+                    (this.log)(format!("arbol: sel-bench pintado: {:.2} ms desde la accion hasta el pintado de filas (rango {}..{}, {} seleccionadas)", t0.elapsed().as_secs_f64() * 1000., range.start, range.end, this.sel.len()));
+                }
+                let rendered: Vec<AnyElement> = range
                     .map(|i| match this.vrow(i) {
                         VRow::Input => this.render_input_row(i, cx),
                         VRow::Real(Some(r)) => {
@@ -792,7 +805,12 @@ impl Render for TreeView {
                         }
                         VRow::Real(None) => div().into_any_element(),
                     })
-                    .collect()
+                    .collect();
+                #[cfg(feature = "test-hooks")]
+                if timed.is_some() {
+                    (this.log)(format!("arbol: sel-bench filas: {:.2} ms construyendo {} filas", pt.elapsed().as_secs_f64() * 1000., rendered.len()));
+                }
+                rendered
             }),
         )
         .track_scroll(&self.scroll)

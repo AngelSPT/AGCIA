@@ -379,6 +379,48 @@ impl TreeView {
         }
     }
 
+    /// Story 79 (solo `test-hooks`, `AGM_TEST_SCRIPT`): pasos de selección y lotes sin entrada sintética. Cada uno anota el
+    /// tiempo de la operación y deja `bench_t` para que el siguiente pintado anote el tiempo hasta las filas.
+    /// `selall` | `selclear` | `selclick:<rel>[:ctrl|shift|ctrlshift]` | `selstate` | `seldelete` (abre el diálogo de borrar el lote)
+    /// | `seldrop:<dir rel>[:copy]` (suelta el lote en una carpeta, sin portapapeles) | `treedlg:<n>` (elige el botón n del diálogo).
+    #[cfg(feature = "test-hooks")]
+    pub fn script_sel(&mut self, op: &str, arg: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let t0 = std::time::Instant::now();
+        let n = self.model.rows().len();
+        match op {
+            "selall" => self.sel.select_all(self.model.rows()),
+            "selclear" => self.sel.clear(),
+            "selclick" => {
+                let (rel, m) = arg.rsplit_once(':').filter(|(_, m)| matches!(*m, "ctrl" | "shift" | "ctrlshift")).unwrap_or((arg, ""));
+                let mods = agm_core::treesel::Mods { ctrl: m.contains("ctrl"), shift: m.contains("shift") };
+                self.sel.click(self.model.rows(), rel, mods);
+            }
+            "selstate" => {}
+            "seldelete" => return self.do_op(Op::Delete, self.sel.focus.clone(), w, cx),
+            "seldrop" => {
+                let (dir, copy) = arg.strip_suffix(":copy").map(|d| (d, true)).unwrap_or((arg, false));
+                let rels = self.sel.minimal_roots(self.model.rows());
+                let refs: Vec<&str> = rels.iter().map(String::as_str).collect();
+                (self.log)(format!("arbol-ops: soltar {} elemento(s) en «{dir}»{}", refs.len(), if copy { " (copiar)" } else { "" }));
+                match treeops::plan_drop_many(&self.root, &refs, dir, copy) {
+                    Ok(Some(job)) => self.submit(job, cx),
+                    Ok(None) => {}
+                    Err(m) => self.notice(m, true, cx),
+                }
+                return;
+            }
+            "treedlg" => {
+                self.dialog_choose(arg.parse().unwrap_or(0), cx);
+                return;
+            }
+            _ => return,
+        }
+        let ms = t0.elapsed().as_secs_f64() * 1000.;
+        (self.log)(format!("arbol: sel-bench {op}: {ms:.3} ms; filas={n} seleccionadas={}", self.sel.len()));
+        self.bench_t = Some(std::time::Instant::now());
+        cx.notify();
+    }
+
     // ------------------------------------------------------------------ cola
     pub(super) fn submit(&mut self, job: Job, cx: &mut Context<Self>) {
         if self.runner.is_none() {

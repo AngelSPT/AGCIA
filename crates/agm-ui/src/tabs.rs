@@ -2224,6 +2224,11 @@ impl WorkspaceView {
                     v.update(cx, |v, cx| v.test_step(op, arg, cx));
                 }
             }
+            // Story 79: selección y lotes del árbol (ver `TreeView::script_sel`).
+            "selall" | "selclear" | "selclick" | "selstate" | "seldelete" | "seldrop" | "treedlg" => {
+                let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
+                t.update(cx, |t, cx| t.script_sel(op, arg, window, cx));
+            }
             "expand" | "treeopen" => {
                 let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
                 t.update(cx, |t, cx| if op == "expand" { t.toggle(arg, cx) } else { t.open(arg, cx) });
