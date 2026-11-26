@@ -76,6 +76,16 @@ pub fn drop_paths(project_dir: &str, paths: &[String], absolute: bool) -> Vec<St
         .collect()
 }
 
+/// Tope de rutas que una sola inserción por arrastre puede escribir en el terminal (story 78, S180).
+pub const MAX_DROP_PATHS: usize = 256;
+
+/// Recorta `paths` a [`MAX_DROP_PATHS`]. Devuelve cuántas se descartaron (0 = no hizo falta).
+pub fn cap_drop(paths: &mut Vec<String>) -> usize {
+    let extra = paths.len().saturating_sub(MAX_DROP_PATHS);
+    paths.truncate(MAX_DROP_PATHS);
+    extra
+}
+
 /// Rutas POSIX (dentro de la distro) de los elementos del portapapeles de archivos: `C:\x` -> `/mnt/c/x`, los de WSL ya son POSIX.
 /// Devuelve también cuántos no se pudieron traducir.
 pub fn posix_paths(items: &[ClipItem]) -> (Vec<String>, usize) {
@@ -97,6 +107,17 @@ pub fn posix_paths(items: &[ClipItem]) -> (Vec<String>, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_tope_de_256_rutas_recorta_y_cuenta() {
+        let mut v: Vec<String> = (0..300).map(|i| format!("/a/{i}")).collect();
+        assert_eq!(cap_drop(&mut v), 44);
+        assert_eq!(v.len(), 256);
+        assert_eq!(v[255], "/a/255", "se conservan las primeras, en orden");
+        let mut v: Vec<String> = (0..256).map(|i| format!("/a/{i}")).collect();
+        assert_eq!(cap_drop(&mut v), 0);
+        assert_eq!(v.len(), 256);
+    }
 
     fn item(root: Root, full: &str) -> ClipItem {
         ClipItem { root, full: full.into() }
