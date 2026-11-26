@@ -202,10 +202,10 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 76 ∥ 77 (la 76 toca `
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 76 | [seleccion-modelo-y-gestos](76-seleccion-modelo-y-gestos.md) | FR-58, FR-62 (poda), FR-63 (ámbito) | — | 77 | pendiente |
-| 77 | [lotes-motor-y-planes](77-lotes-motor-y-planes.md) | FR-59/60/62 (núcleo) | — | 76 | pendiente |
-| 78 | [lotes-ui-menu-arrastre](78-lotes-ui-menu-arrastre.md) | FR-59…63 | 76, 77 | — | pendiente |
-| 79 | [cierre-v1-4-nfr](79-cierre-v1-4-nfr.md) | FR-64 (y FR-58…63) | 76–78 | — | pendiente |
+| 76 | [seleccion-modelo-y-gestos](76-seleccion-modelo-y-gestos.md) | FR-58, FR-62 (poda), FR-63 (ámbito) | — | 77 | completada (QA aprobada, `docs/qa/76.md`) |
+| 77 | [lotes-motor-y-planes](77-lotes-motor-y-planes.md) | FR-59/60/62 (núcleo) | — | 76 | completada (QA aprobada, `docs/qa/77.md`) |
+| 78 | [lotes-ui-menu-arrastre](78-lotes-ui-menu-arrastre.md) | FR-59…63 | 76, 77 | — | completada (QA aprobada, `docs/qa/78.md`) |
+| 79 | [cierre-v1-4-nfr](79-cierre-v1-4-nfr.md) | FR-64 (y FR-58…63) | 76–78 | — | completada (QA aprobada, `docs/qa/79.md`) |
 
 ## Deuda residual de v1.4 (story 79)
 Detalle, cifras y fuentes (`docs/qa/76…78.md`) en `docs/v1-4-resultados.md` §5; checklist manual del usuario en §7. Sin trocear:
@@ -216,4 +216,4 @@ Detalle, cifras y fuentes (`docs/qa/76…78.md`) en `docs/v1-4-resultados.md` §
 - **E4** el borrado por la **Papelera de Windows** de 2 000 elementos no se midió (para no llenar la Papelera del usuario); solo WSL (definitivo) y el mover en Windows. Medir con el usuario (checklist §7).
 - De QA 76–78: ámbito de la selección con **dos pestañas** (el «+» abre el selector nativo; solo por código) · `copied_flags` por nombre único con **enlaces simbólicos padre WSL↔Windows** (heurística, 77 riesgo 1) · HDROP de 1 y 5 elementos y proyectos WSL como UNC hacia el Explorador (solo 3 y 209 probados) · fallidos de «cortar entre proyectos» no se seleccionan en el árbol de destino (78) · carpeta destino de `drag_over` indistinguible si ya está seleccionada (78) · `prune_hidden`: colapsar una carpeta foco con hijos seleccionados deja la selección vacía (76, válido) · DPI ≠ 100 %.
 - Heredados de v1.3 que siguen: D1 (barra de terminal con salida continua), D2 (reinstalar el helper), D3 (RAM retenida por D3D11), D4 (cabecera de imagen estrecha), OLE desde el Explorador sobre la franja, `claude` real con la barra.
-- Estado: la 79 está **hecha** a falta de QA; sin regresión de NFR frente a v1.3 y 0 wakeups con 1 000 elementos seleccionados.
+- Estado: la 79 está **hecha y con QA aprobada** (`docs/qa/79.md`); sin regresión de NFR frente a v1.3 y 0 wakeups con 1 000 elementos seleccionados.
