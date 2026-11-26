@@ -390,7 +390,8 @@ impl TreeView {
         if job.kind == JobKind::Delete {
             // FR-60 AC4: posición de la fila del primer borrado, para llevar el foco cuando llegue el listado.
             let ci = matches!(self.root, agm_core::tree::Root::Local { .. });
-            self.delete_pos = job.deletes.first().and_then(|f| rel_of(self.root.path(), f, ci)).and_then(|rel| self.model.rows().iter().position(|r| r.path == rel).map(|i| (i, rel)));
+            let first = job.deletes.first().and_then(|f| rel_of(self.root.path(), f, ci));
+            self.delete_pos = first.as_ref().and_then(|rel| self.model.rows().iter().position(|r| &r.path == rel)).zip(first);
         }
         let id = self.runner.as_ref().expect("runner").submit(job);
         self.inflight += 1;
