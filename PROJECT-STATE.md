@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.4 — multiselección en el árbol (2026-11-26): Ctrl+clic (y Mayús+clic) para seleccionar varios archivos/carpetas en el panel izquierdo como en VS Code, y mover/arrastrar, borrar, copiar/cortar/pegar en bloque. (v1.3 completada e instalada 2026-11-25; checklist manual en docs/v1-3-resultados.md)
-**Fase:** arquitectura
+**Fase:** stories
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -182,6 +182,7 @@
 - S141–S149 (PM, FR-51…57, docs/prd.md §2d y §7): barras en árbol/visor/terminales (manual e IA solo si es barato); barra horizontal fuera; sin marcas en el canal; scrollback vía tmux sin sondeo y respetando story 52; imágenes png/jpg/gif(1.er fotograma)/webp/bmp/ico/svg, solo lectura, límites 50 MB/100 MP; fundido por evento con temporizador de un disparo (0 wakeups en reposo); el divisor tiene prioridad sobre la barra.
 - S150–S165 (Architect, FR-51…57, docs/architecture.md §11.6): barra propia (`agm-core::scrollbar` puro + `Element` en `agm-ui::scrollbar`), superpuesta sin reservar ancho, el divisor gana; fundido con disparo único de ~1 s + Motion (0 wakeups); manual, uso de IA y Panel la adoptan; terminal con estado de tmux por `display-message` ampliado (tras salida con silencio de 400 ms/máx. 2 s, solo paneles visibles; tras interacción), feature aditiva `tmux` del helper (0x12/0x92) con fallback `wsl.exe` degradado; arrastre = `copy-mode -e` + `goto-line`, soltar en el fondo = `cancel`; pantalla alternativa por `#{alternate_on}`; visor de imágenes = modo del CodeView; `image 0.25`/`usvg`/`resvg 0.46` sin crates nuevos en la lock; lectura en 2 fases; límites 50 MB/100 MP, textura ≤ 8192 px/32 MP, SVG ≤ 10 MB solo con `data:` ráster; zoom `+ - 0 1`/Ctrl+rueda; recarga silenciosa y `drop_image`; tif/avif como binario; GIF/WebP primer fotograma.
 - S166–S176 (PM, FR-58…64, docs/prd.md §2e/§7): selección = conjunto + ancla + foco (1 elemento = comportamiento actual), por pestaña/proyecto, sin persistir; Ctrl+clic alterna, Mayús+clic sustituye rango, Ctrl+Mayús+clic añade rango, Mayús+flechas y Ctrl+A sobre filas visibles (sin raíz), Esc limpia; Ctrl/Mayús+clic no abren; arrastrar fila seleccionada lleva toda la selección; regla del ancestro; borrado con una confirmación «¿Eliminar N elementos?» (5 nombres + «y M más»), errores parciales sin abortar e informe agregado; menú de lote (Renombrar/Nuevo deshabilitados; Abrir/Abrir Claude sobre el foco); recarga poda, colapsar deselecciona ocultos; terminal: rutas en orden visual; Explorador según GPUI (si no, Ctrl+C); HashSet + ancla, sin sondeo; lotes por agm-fsops.
+- S177–S182 (Architect, docs/architecture.md §12): Esc con ≥ 2 seleccionados limpia, con ≤ 1 devuelve foco al terminal (FR-35); modelo puro agm-core::treesel por TreeView (selected() = foco); DragRow con handle al árbol, lote resuelto en begin_drag; terminal tope 256 rutas con aviso; keep_going/failures aditivos en FsOpReq/FsResult (sin subir PROTO_VERSION, helper antiguo degrada); cortar entre proyectos solo borra lo copiado; token selection_dim; OLE con N incluido (si falla, Ctrl+C→pegar). Stories 76 ∥ 77 → 78 → 79.
 
 ## Bloqueos
 
