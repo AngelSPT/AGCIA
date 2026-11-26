@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.3 — barras de desplazamiento y visor de imágenes (2026-11-25): barra vertical dinámica estilo VS Code en árbol, visor/editor y terminales; abrir imágenes en el visor. (v1.2 completada e instalada 2026-11-25; checklist manual en docs/v1-2-resultados.md)
-**Fase:** implementacion
+**Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -86,7 +86,7 @@
 | 72 | barra-terminal (docs/stories/72-barra-terminal.md) | completada | a7d2efc + efd10bd + da195c7 + 8717074/ac89f54 (QA); QA focalizada APROBADA (docs/qa/72.md, Windows real). agm-core::tmuxscroll::BarCtl (una orden en vuelo, goto-line al arrastrar, cancel al soltar en el fondo con posición contada desde el fondo, degradado aplica al soltar), consultas solo por evento, teclas retenidas durante cancel (tope 5 s con temporizador de un disparo: D1 corregido por QA), sin barra en alt-screen, barras independientes en split/maximizado, aviso único de helper antiguo. Soltar en fondo + teclear 5/5 y 21/21 con salida creciente. Pendiente: claude real, wakeups con 6 terminales (75) |
 | 73 | imagen-nucleo-decodificacion (docs/stories/73-imagen-nucleo-decodificacion.md) | completada | 857b810 + 283e283 + dfb61ff (QA); QA focalizada APROBADA (docs/qa/73.md). agm-core::imgview: detección por firma, límites 50 MB/100 MP antes de asignar, image 0.25 (png/jpeg/gif/webp/bmp/ico) y resvg 0.46 ya presentes (sin crates nuevos), SVG sin archivos/red (solo data: ráster validadas), SVGZ rechazado, presupuesto de coste de filtros SvgTooComplex (decisión del Dev, validada con 7 SVG legítimos), reducción a 8192 px/32 MP, primer fotograma en animadas. Pendiente: texto SVG con fuentes del sistema, RAM 100 MP (75) |
 | 74 | visor-imagenes-ui (docs/stories/74-visor-imagenes-ui.md) | completada | d9eaf15 + 6763e8d + 933dd2e (QA); QA focalizada APROBADA con correcciones (docs/qa/74.md, Windows real). Modo imagen del CodeView (code_view/image.rs), agm-core::imgload (dos fases), hilo propio con generación, zoom ajustar/100 %/×1,25 (Scope::Image + - 0 1, Ctrl+rueda), barras en dos ejes, ajedrezado por tokens, recarga/borrado, «Abrir como texto», Reveal en árbol; helper READ_FILE_CAP 16→50 MiB (reinstalar helper). QA corrigió D1 (drop_image diferido), D2 (foco en WSL releía la imagen: ahora solo tamaño) y D3 (ganchos de test). AC4 RAM aceptado como acotado (~183 MB retenidos por el driver, sin crecimiento; Trim probado sin efecto) → medir en 75. Backlog: STAT aditivo, caché de última decodificación |
-| 75 | cierre-v1-3-nfr (docs/stories/75-cierre-v1-3-nfr.md) | en-progreso | v1.3; FR-57 |
+| 75 | cierre-v1-3-nfr (docs/stories/75-cierre-v1-3-nfr.md) | completada | 99ef28b + 1522c7a + c50fca2/5dc000a (QA); QA focalizada APROBADA (docs/qa/75.md). NFR v1.2→v1.3 sin regresión (arranque 211→205 ms, p50 1,61→1,48 ms, RAM +0,2 MB, reposo 0 wakeups y 0 consultas tmux con barras); R38 thumbnail_exact antes de RGBA (pico 100 MP 1,8→0,85 GB, tope 100 MP se mantiene); manual v1.3 + 2 atajos; resultados en docs/v1-3-resultados.md. Deuda: D1 barra parpadea con salida continua (+7,5 pt CPU con 6 terminales), D2 requiere helper nuevo, D3 RAM retenida por driver, D4 nombre recortado con visor estrecho |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -197,6 +197,6 @@
 ## Última sesión
 
 - Fecha: 2026-11-25
-- Resumen: v1.2 completa (stories 51–68 fusionadas; 66 cierre NFR aprobada). Instalación de Windows actualizada (2026-11-25): agcia.exe = release de master 19db9ba; la v1.1 queda como agcia.old.exe; tmux/agm.conf nuevo copiado; agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (~/.local/bin/agm-helper, proto 1 con usage). Copia de compilación borrada.
-- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-2-resultados.md. Deuda: B1 arranque +35 ms, B2 CPU repo 20 k, B3 NFR con helper v1.2; backlog de v1.2 en docs/stories/README.md.
+- Resumen: v1.3 completa (stories 69–75 fusionadas; 75 cierre NFR aprobada): barras de desplazamiento dinámicas en árbol, visor/editor y terminales, y visor de imágenes. Instalación de Windows actualizada (2026-11-25): agcia.exe = release de master 35832b7; la v1.2 queda como agcia.old.exe; tmux/agm.conf, agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (~/.local/bin/agm-helper, proto 1 con feature tmux y READ_FILE_CAP 50 MiB). Copia de compilación borrada.
+- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-3-resultados.md §7. Deuda v1.3: D1 parpadeo de la barra con salida continua, D3 RAM retenida por el driver, D4 nombre recortado; backlog en docs/stories/README.md.
 - Nota: ERROR.png, «Captura de pantalla 2026-11-23 224428.png» y photo_*.jpg (raíz, sin versionar, en .git/info/exclude) son del usuario.
