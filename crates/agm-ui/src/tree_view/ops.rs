@@ -289,7 +289,7 @@ impl TreeView {
         let name = r.name.clone();
         let input = cx.new(|cx| NameInput::new(&name, 0..end, validate, w, cx));
         let sub = cx.subscribe_in(&input, w, |this, _i, ev: &NameEvent, w, cx| this.name_done(ev, w, cx));
-        self.selected = Some(rel.to_string());
+        self.sel.select_only(rel);
         self.editing = Some(Editing::Rename { rel: rel.to_string(), input, _sub: sub });
         cx.notify();
     }
@@ -471,7 +471,7 @@ impl TreeView {
             self.model.set_expanded(&acc, true);
         }
         if let Some(i) = self.model.rows().iter().position(|r| r.path == rel) {
-            self.selected = Some(rel);
+            self.sel.select_only(&rel);
             self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
             self.pending_select = None;
             cx.notify();

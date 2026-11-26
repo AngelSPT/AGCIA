@@ -370,6 +370,9 @@ pub struct Theme {
     pub usage: UsageColors,
     /// Fila seleccionada (acento al 14 % sobre base).
     pub selection: u32,
+    /// Fila seleccionada con el foco fuera del árbol (story 76, FR-58): mezcla de `bg.surface` y `selection` (~70 %); se
+    /// distingue del hover (`bg.raised`) cuando hay varias filas.
+    pub selection_dim: u32,
     pub status: Status,
     pub terminal: Terminal,
     pub syntax: Syntax,

@@ -34,6 +34,7 @@ pub mod tmuxscroll;
 pub mod tree;
 pub mod usage;
 pub mod treeops;
+pub mod treesel;
 pub mod winplace;
 pub mod work;
 pub mod wsl;

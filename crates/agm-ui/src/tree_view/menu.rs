@@ -66,7 +66,12 @@ impl TreeView {
         }
         self.focus.focus(w, cx);
         if let Some(rel) = &target {
-            self.selected = Some(rel.clone());
+            // Clic derecho sobre una fila ya seleccionada conserva la selección (solo mueve el foco); sobre otra la reemplaza.
+            if self.sel.contains(rel) {
+                self.sel.focus = Some(rel.clone());
+            } else {
+                self.sel.select_only(rel);
+            }
         }
         let can_paste = treeops::clipboard().has_items() || treeops::clipboard().has_image();
         let items = items(target.is_some(), can_paste);

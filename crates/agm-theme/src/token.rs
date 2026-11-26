@@ -38,7 +38,7 @@ tokens! {
         IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker,
         GitNew, GitModified, GitDeleted, GitRenamed, GitConflict, GitIgnored,
         UsageInput, UsageOutput, UsageAnthropic, UsageGoogle, UsageOpenai, UsageOther, UsageHeat0, UsageHeat1, UsageHeat2, UsageHeat3, UsageHeat4,
-        ScrollbarHover, ScrollbarActive, ScrollbarTrack, ImageCheckerA, ImageCheckerB
+        ScrollbarHover, ScrollbarActive, ScrollbarTrack, ImageCheckerA, ImageCheckerB, SelectionDim
     ]
 }
 
@@ -60,7 +60,7 @@ impl Token {
             Ansi(0) => Role::Decorative(
                 "ANSI 0 «negro» (#3A3A3A): fondo de selección de programas, no texto; 1,66:1 documentado (§8.1)",
             ),
-            BgBase | BgSurface | BgRaised | BgOverlay | Selection | TerminalBg | TerminalSelection | StatusOkTint
+            BgBase | BgSurface | BgRaised | BgOverlay | Selection | SelectionDim | TerminalBg | TerminalSelection | StatusOkTint
             | StatusWarnTint | StatusErrorTint | StatusInfoTint | StatusWorkingTint | StatusWaitingTint | ControlBg | ControlBgHover | ControlBgPressed => {
                 Role::Background
             }
@@ -106,6 +106,7 @@ impl Theme {
             AccentText => self.accent.text,
             Focus => self.focus,
             Selection => self.selection,
+            SelectionDim => self.selection_dim,
             StatusOkFg => self.status.ok.fg,
             StatusOkTint => self.status.ok.tint,
             StatusWarnFg => self.status.warn.fg,

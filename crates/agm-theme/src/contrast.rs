@@ -71,6 +71,8 @@ pub const PAIRS: &[Pair] = &[
     p(FgMuted, BgBase, T), p(FgMuted, BgSurface, T), p(FgMuted, BgRaised, T), p(FgMuted, BgOverlay, T),
     // Texto sobre selección y sobre tints de estado.
     p(FgPrimary, Selection, T), p(FgSecondary, Selection, T), p(FgMuted, Selection, T),
+    // Fila seleccionada sin foco del árbol (story 76): texto primario/secundario ≥ 4,5:1.
+    p(FgPrimary, SelectionDim, T), p(FgSecondary, SelectionDim, T),
     p(FgPrimary, TerminalSelection, T), p(FgSecondary, TerminalSelection, T), p(FgMuted, TerminalSelection, T),
     p(TerminalFg, TerminalSelection, T),
     p(FgPrimary, StatusOkTint, T), p(FgPrimary, StatusWarnTint, T), p(FgPrimary, StatusErrorTint, T),
