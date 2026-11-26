@@ -1,0 +1,60 @@
+{
+    "tag":  "hooks",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d75-hooks\\agcia.exe",
+    "helper_aislado":  true,
+    "minutes":  5,
+    "idle_stats":  {
+                       "lines":  31,
+                       "secs":  300.1,
+                       "renders_delta":  0,
+                       "wakeups_delta":  0,
+                       "first":  "stats renders=48 wakeups=0 driver_wakeups=5 reducir_animaciones=false",
+                       "last":  "stats renders=48 wakeups=0 driver_wakeups=5 reducir_animaciones=false"
+                   },
+    "idle_tmux":  {
+                      "total":  0,
+                      "scroll_queries":  0,
+                      "other":  [
+
+                                ]
+                  },
+    "burst":  {
+                  "secs":  62.2,
+                  "app_tree_pct_core":  15.98,
+                  "helper_pct_core":  0.14,
+                  "tmux_server_pct_core":  0.31,
+                  "stats":  {
+                                "lines":  6,
+                                "secs":  50,
+                                "renders_delta":  2363,
+                                "wakeups_delta":  5955,
+                                "first":  "stats renders=345 wakeups=636 driver_wakeups=5 reducir_animaciones=false",
+                                "last":  "stats renders=2708 wakeups=6591 driver_wakeups=5 reducir_animaciones=false"
+                            },
+                  "tmux":  {
+                               "total":  163,
+                               "scroll_queries":  163,
+                               "other":  [
+
+                                         ]
+                           },
+                  "scroll_queries_per_s":  2.62
+              },
+    "after":  {
+                  "stats":  {
+                                "lines":  6,
+                                "secs":  50,
+                                "renders_delta":  0,
+                                "wakeups_delta":  0,
+                                "first":  "stats renders=2938 wakeups=7251 driver_wakeups=5 reducir_animaciones=false",
+                                "last":  "stats renders=2938 wakeups=7251 driver_wakeups=5 reducir_animaciones=false"
+                            },
+                  "tmux":  {
+                               "total":  5,
+                               "scroll_queries":  5,
+                               "other":  [
+
+                                         ]
+                           }
+              }
+}

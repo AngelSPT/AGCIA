@@ -1,0 +1,22 @@
+﻿{
+    "scenario":  "killhelper",
+    "seconds":  30,
+    "app_window_seen":  true,
+    "helper_killed":  true,
+    "helper_lanzamientos_por_la_app":  1,
+    "wsl_exe_hijos_de_la_app":  7,
+    "wsl_hijos_cmd":  [
+                          "\"wsl.exe\" -d Ubuntu --exec tmux -L agm-d75-nc display-message -p -t =agm-d75-nc-0: \"#{pane_in_mode} #{pane_id} #{history_size} #{scroll_position} #{alternate_on} #{pane_height}\"",
+                          "\"wsl.exe\" -d Ubuntu --exec sh -c \"grep -qs agm-managed \\\"${1:-$HOME/.claude/settings.json}\\\" \u0026\u0026 echo si || echo no\" sh",
+                          "\"wsl.exe\" -d Ubuntu --exec test -d /tmp",
+                          "\"wsl.exe\" -d Ubuntu --exec bash -c \"exec ~/.local/bin/agm-helper --stdio\"",
+                          "\"wsl.exe\" -d Ubuntu --exec tmux -L agm-d75-nc display-message -p -t =agm-d75-nc-0: \"#{pane_dead} #{pane_dead_status}\"",
+                          "\"wsl.exe\" -d Ubuntu --exec tmux -L agm-d75-nc display-message -p -t =agm-d75-nc-0: \"#{pane_dead} #{pane_dead_status}\"",
+                          "wsl.exe -d Ubuntu --exec bash -c \"cd -- \\\"$1\\\" \u0026\u0026 shift \u0026\u0026 exec \\\"$@\\\"\" agm-cd /tmp tmux -L agm-d75-nc -f /mnt/c/Users/angel/AppData/Local/Temp/agm-d75-new/tmux/agm.conf new -A -s agm-d75-nc-0 bash -lc \"exec bash\" ; set-option -q -p remain-on-exit on ; set-option -q -p remain-on-exit-format \"[agm:234ec7ca4c8a34b9] proceso terminado (codigo #{pane_dead_status}#{?pane_dead_signal, senal #{pane_dead_signal},})\" ; unbind-key -q -n MouseDown3Pane ; unbind-key -q -n MouseDown3Status ; unbind-key -q -n MouseDown3StatusLeft ; unbind-key -q -n MouseDown3StatusRight ; unbind-key -q -n M-MouseDown3Pane ; unbind-key -q -n M-MouseDown3Status ; unbind-key -q -n M-MouseDown3StatusLeft ; set-option -q @agm_cwd /tmp"
+                      ],
+    "console_windows":  0,
+    "ajenas_a_la_app":  0,
+    "windows":  [
+
+                ]
+}

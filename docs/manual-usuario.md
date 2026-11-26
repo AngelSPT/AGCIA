@@ -1,6 +1,6 @@
 # Manual de usuario de AGCIA
 
-Este manual describe la versión 1.2 de AGCIA. Está dentro de la propia aplicación: no necesita red ni archivos externos. Para abrirlo, elige **Ayuda → Manual de usuario** en la barra de título, o pulsa `F1` (abre el menú Ayuda desde cualquier sitio) o `Alt+H` (solo cuando el foco no está en un terminal) y luego `Enter`. Se lee como cualquier texto: desplázate con la rueda o con las flechas, `RePág` y `AvPág`; `Alt+Z` activa o desactiva el ajuste de línea. Con `Esc` (o con la «×» de su pestaña) vuelves a lo que estabas haciendo. El manual es de solo lectura: no se puede editar.
+Este manual describe la versión 1.3 de AGCIA. Está dentro de la propia aplicación: no necesita red ni archivos externos. Para abrirlo, elige **Ayuda → Manual de usuario** en la barra de título, o pulsa `F1` (abre el menú Ayuda desde cualquier sitio) o `Alt+H` (solo cuando el foco no está en un terminal) y luego `Enter`. Se lee como cualquier texto: desplázate con la rueda o con las flechas, `RePág` y `AvPág`; `Alt+Z` activa o desactiva el ajuste de línea. Con `Esc` (o con la «×» de su pestaña) vuelves a lo que estabas haciendo. El manual es de solo lectura: no se puede editar.
 
 ## Qué es AGCIA
 
@@ -55,7 +55,7 @@ Cada proyecto tiene una o varias terminales. Cada una es un panel con su propia 
 - **Redimensionar**: arrastra el separador entre dos terminales.
 - **Maximizar**: con dos o más terminales, `Ctrl+Shift+M` (o el botón «Maximizar» de la cabecera) hace que la activa ocupe todo el área; la cabecera muestra «maximizado (n de m)» con las flechas ‹ › para ir a la anterior o siguiente y el botón «Restaurar». No se pierde nada: las demás terminales siguen vivas y la división vuelve exactamente como estaba. `Ctrl+Shift+AvPág` y `Ctrl+Shift+RePág` pasan a la terminal siguiente o anterior (con vuelta); si había una maximizada, la nueva pasa a ocupar la pantalla.
 - **Seleccionar y copiar**: al soltar el ratón tras arrastrar, el texto seleccionado se copia solo. También `Ctrl+Shift+C` o `Ctrl+Insert`. El clic derecho abre un menú con «Copiar» y «Pegar»; con `Mayús` pulsada el clic derecho se envía al programa de la terminal (por ejemplo, un TUI con ratón).
-- **Historial**: `Shift+RePág` / `Shift+AvPág` recorren lo que ya salió de pantalla; `Shift+Inicio` / `Shift+Fin` van al principio o al final. En programas de pantalla completa (vim, el TUI de claude) estas teclas van al programa.
+- **Historial**: `Shift+RePág` / `Shift+AvPág` recorren lo que ya salió de pantalla; `Shift+Inicio` / `Shift+Fin` van al principio o al final. En programas de pantalla completa (vim, el TUI de claude) estas teclas van al programa. Cuando hay historial, la terminal muestra además una **barra de desplazamiento** a la derecha (ver «Barras de desplazamiento»).
 - **Salto de línea sin enviar**: `Shift+Enter` (o `Alt+Enter`) escribe un salto de línea en el prompt de `claude` sin enviar el mensaje.
 
 ## Shell o Claude
@@ -71,6 +71,28 @@ A veces no se puede escribir en una terminal: tmux se quedó en **modo copia** (
 - Pulsa `Ctrl+Shift+R` desde cualquier sitio, o elige **Recuperar terminal** (menú Archivo, paleta con `>`, o el botón «Recuperar» de la banda).
 - Cuando tmux está en modo copia, el panel muestra una banda «Modo copia · Esc para salir · Ctrl+Shift+R». `Esc` sale del modo copia.
 - «Recuperar» sale del modo copia, libera cualquier bloqueo de teclado obsoleto, devuelve el foco al terminal y, si el cliente de tmux murió, se reengancha a la **misma sesión**. No mata la sesión, no pierde el historial ni el programa que estaba corriendo.
+
+## Barras de desplazamiento
+
+El árbol de archivos, el visor/editor (también este manual), las terminales, la vista «Uso de IA y trabajo» y el Panel muestran una **barra vertical** en su borde derecho, como en VS Code. Solo aparece cuando el contenido no cabe; si cabe, no hay barra ni se reserva hueco. Al expandir carpetas, abrir un archivo largo, activar el ajuste de línea o cambiar el tamaño de la ventana, la barra aparece, desaparece o se recalcula sola.
+
+- **Aspecto**: en reposo es fina y tenue. Se ve entera al pasar el ratón por la zona o al desplazarte, y se vuelve a atenuar al cabo de un segundo. Con el ratón encima de la barra se ensancha para agarrarla mejor. El tamaño del pulgar es proporcional a la parte visible y su posición es la del contenido que ves.
+- **Arrastrar el pulgar** desplaza el contenido. El arrastre sigue aunque el ratón salga de la vista o de la ventana, hasta que sueltas el botón.
+- **Clic en el canal** (la zona de la barra fuera del pulgar): avanza una página hacia el punto pulsado. Con `Shift` pulsado, salta directamente a ese punto.
+- **La rueda** del ratón funciona igual que siempre, con o sin barra.
+- **No molesta**: usar la barra no cambia el foco ni el teclado, no mueve el cursor ni la selección del editor y no interfiere con seleccionar texto, arrastrar archivos ni con los divisores (en el borde entre dos zonas manda el divisor). El clic derecho sobre la propia barra no abre menús: hazlo sobre las filas o el texto.
+- **Imágenes**: en el visor de imágenes hay barra vertical y horizontal cuando la imagen no cabe (ver «Imágenes»). En el editor no hay barra horizontal.
+
+### Barra en las terminales
+
+La barra de una terminal refleja el **historial de tmux** de esa sesión (lo que ya salió de la pantalla), no solo lo que se ve. Cada terminal tiene la suya, también con varias divididas o con una maximizada.
+
+- **Al fondo**: con la vista viva (lo último que salió) el pulgar está abajo del todo.
+- **Subir** con la rueda, arrastrando el pulgar o con un clic en el canal pone tmux en **modo copia** (aparece la banda «Modo copia · Esc para salir · Ctrl+Shift+R») y el pulgar sube a la posición del historial que estás viendo.
+- **Volver a la vista viva**: arrastra el pulgar hasta abajo del todo y suelta, o pulsa `Esc` (o `Ctrl+Shift+R`, «Recuperar terminal»). Al volver, el pulgar baja al fondo y puedes escribir como siempre; lo que teclees mientras tanto no se pierde.
+- **Sin barra**: en programas de pantalla completa (vim, less, htop…) o cuando la terminal aún no tiene historial.
+- **Modo lento**: la barra de la terminal habla con tmux a través del ayudante de WSL. Si el ayudante instalado es antiguo, aparece una sola vez el aviso «Barra de la terminal en modo lento: reinstala el helper para una barra fluida». La barra sigue funcionando, pero no se actualiza sola mientras sale texto (lo hace al pasar el ratón por la terminal o al usar la rueda o la barra) y al arrastrar el pulgar el historial se coloca **al soltar** (no mientras arrastras). Para la barra fluida, reinstala el ayudante (ver «Solución de problemas»).
+- **Coste**: AGCIA no pregunta nada a tmux mientras la terminal está en reposo. Con salida continua (por ejemplo, `claude` trabajando) actualiza la barra como mucho una vez cada dos segundos y solo en las terminales visibles.
 
 ## Árbol de archivos
 
@@ -219,6 +241,8 @@ AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arran
 - **`F1` no hace nada en un programa**: AGCIA consume `F1` para abrir el menú Ayuda; es una tecla que los programas de terminal casi no usan.
 - **No se pegó la imagen del portapapeles**: el portapapeles debe contener una imagen (recorte de pantalla, no un archivo). En el árbol, `Ctrl+V` crea el PNG; en una terminal, inserta su ruta; en el editor, no pega imágenes. Si no hay nada pegable, AGCIA lo avisa discretamente.
 - **El árbol o el visor no ven un cambio**: las carpetas ignoradas por `.gitignore` no se vigilan; reabre el archivo o enfoca el visor para que se compruebe.
+- **«Barra de la terminal en modo lento»**, o una imagen de WSL de entre 16 y 50 MB que dice «solo se pudieron leer …»: el ayudante de WSL instalado es anterior a la versión 1.3. Reinstálalo como en el punto «Helper antiguo» (`bash scripts/install-helper.sh`) y reinicia AGCIA. Mientras tanto la barra de la terminal funciona en modo lento y esas imágenes no se muestran.
+- **Tras usar la barra de una terminal no puedo escribir**: la terminal se quedó en modo copia (banda visible). Arrastra el pulgar hasta abajo del todo, pulsa `Esc` o usa `Ctrl+Shift+R` (Recuperar terminal): sale del modo copia y entrega lo que hubieras tecleado.
 - **El ayudante no responde tras `wsl --shutdown`**: AGCIA reengancha el ayudante y las terminales solas; si algo no vuelve, usa «Recuperar terminal».
 - **La vista de uso dice «No se pudo leer el trabajo por proyecto»** o no muestra datos: comprueba que el ayudante de WSL esté instalado y que existan registros en `~/.claude/projects/`.
 
@@ -246,6 +270,7 @@ Funcionan desde cualquier foco, también con una terminal enfocada (no chocan co
 | `Ctrl+Shift+←/→` | Cualquier foco | Mover la pestaña a la izquierda o a la derecha | Cambia de sitio la pestaña activa: con la flecha izquierda la adelanta y con la derecha la retrasa (da la vuelta en los extremos). |
 | `Ctrl+Alt+U` | Cualquier foco | Abrir o cerrar Uso de IA y trabajo | Abre la vista de uso de IA y trabajo; si ya está abierta, la cierra. Con teclados donde Ctrl+Alt es AltGr puede no funcionar. |
 | `Alt+Espacio` | Cualquier foco | Abrir el menú del sistema de la ventana | Abre el menú del sistema de la ventana (mover, tamaño, minimizar, cerrar), como en cualquier ventana de Windows. |
+| `Shift+clic en la barra` | Cualquier foco | Saltar al punto pulsado de la barra de desplazamiento | Un clic normal en el canal de una barra avanza una página; con Shift salta directamente a ese punto y puedes seguir arrastrando. |
 
 ### Solo fuera del terminal
 
@@ -365,6 +390,7 @@ Con el foco en una imagen abierta en el visor (haz clic en ella). Son teclas sin
 | `0` | Visor de imágenes | Ajustar la imagen a la vista | Vuelve al modo «Ajustar»: la imagen entera en la vista, sin ampliarla por encima del 100 %. |
 | `1` | Visor de imágenes | Ver la imagen al 100 % | Muestra la imagen a tamaño real, un píxel de la imagen por píxel de pantalla. |
 | `Ctrl+rueda` | Visor de imágenes | Ampliar o reducir alrededor del puntero | Con el ratón sobre la imagen, amplía o reduce dejando quieto el punto que hay bajo el puntero. |
+| `Shift+rueda` | Visor de imágenes | Desplazar la imagen a los lados | Con la imagen más ancha que la vista, la rueda con Shift la mueve en horizontal; sin Shift, en vertical. |
 | `Esc` | Visor de imágenes | Devolver el foco al terminal | Devuelve el foco al terminal sin cerrar la imagen. |
 
 ### Paleta

@@ -1,0 +1,87 @@
+{
+    "tag":  "hooks",
+    "image":  "noise50.png 4100x4100 (50,45 MB)",
+    "loads_ms":  [
+                     207,
+                     342,
+                     318,
+                     315,
+                     203
+                 ],
+    "rows":  [
+                 {
+                     "kind":  "con-carga",
+                     "k":  1,
+                     "git_ms":  508,
+                     "ui_ping_max_ms":  0.1
+                 },
+                 {
+                     "kind":  "sin-carga",
+                     "k":  1,
+                     "git_ms":  507,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "con-carga",
+                     "k":  2,
+                     "git_ms":  508,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "sin-carga",
+                     "k":  2,
+                     "git_ms":  509,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "con-carga",
+                     "k":  3,
+                     "git_ms":  519,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "sin-carga",
+                     "k":  3,
+                     "git_ms":  520,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "con-carga",
+                     "k":  4,
+                     "git_ms":  508,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "sin-carga",
+                     "k":  4,
+                     "git_ms":  509,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "con-carga",
+                     "k":  5,
+                     "git_ms":  507,
+                     "ui_ping_max_ms":  0
+                 },
+                 {
+                     "kind":  "sin-carga",
+                     "k":  5,
+                     "git_ms":  508,
+                     "ui_ping_max_ms":  0
+                 }
+             ],
+    "git_ms_con_carga":  [
+                             508,
+                             508,
+                             519,
+                             508,
+                             507
+                         ],
+    "git_ms_sin_carga":  [
+                             507,
+                             509,
+                             520,
+                             509,
+                             508
+                         ]
+}
