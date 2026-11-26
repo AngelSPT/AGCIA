@@ -1,0 +1,43 @@
+{
+    "tag":  "h2",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d79-hooks\\agcia.exe",
+    "files":  2000,
+    "helper_aislado":  true,
+    "ui":  {
+               "pings":  5017,
+               "ping_max_ms":  852.34,
+               "ping_mean_ms":  0.429,
+               "pings_over_50ms":  3,
+               "slow_at":  [
+                               "1795711284835:122ms",
+                               "1795711300717:840ms",
+                               "1795711339174:852ms"
+                           ]
+           },
+    "app_cpu_s":  2.52,
+    "secs":  91.4,
+    "en_src_dest_al_final":  [
+                                 "0",
+                                 "0"
+                             ],
+    "log":  [
+                "[1795711292345] script: selclick:src/agm-d79-00001.txt",
+                "[1795711294853] script: selclick:src/agm-d79-02000.txt:shift",
+                "[1795711297361] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000",
+                "[1795711299863] script: seldrop:dest",
+                "[1795711299866] arbol-ops: soltar 2000 elemento(s) en Â«destÂ»",
+                "[1795711300714] arbol-ops: Moviendo (1 paso(s)): Move [\"/tmp/agm-d79/ops/src/agm-d79-00001.txt\", \"/tmp/agm-d79/ops/src/agm-d79-00002.txt\", \"/tmp/agm-d79/ops/src/agm-d79-00003.txt\", \"/tmp/agm-d79/ops/src/agm-d79-00004...",
+                "[1795711301286] arbol-ops: Moviendo OK (2000 elemento(s))",
+                "[1795711328289] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000",
+                "[1795711330792] script: selclick:dest/agm-d79-00001.txt",
+                "[1795711333298] script: selclick:dest/agm-d79-02000.txt:shift",
+                "[1795711335810] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000",
+                "[1795711338314] script: seldelete",
+                "[1795711339171] arbol-ops: dialogo: Eliminar 2000 elementos | Se eliminarÃ¡n definitivamente 2000 elementos. WSL no tiene papelera: esta acciÃ³n no se puede deshacer.",
+                "[1795711341674] script: treedlg:1",
+                "[1795711341677] arbol-ops: dialogo: elegido 1",
+                "[1795711341681] arbol-ops: Eliminando (1 paso(s)): Delete [\"/tmp/agm-d79/ops/dest/agm-d79-00001.txt\", \"/tmp/agm-d79/ops/dest/agm-d79-00002.txt\", \"/tmp/agm-d79/ops/dest/agm-d79-00003.txt\", \"/tmp/agm-d79/ops/dest/agm-d...",
+                "[1795711342313] arbol-ops: Eliminando OK (2000 elemento(s))",
+                "[1795711369253] arbol: sel-bench selstate: 0.000 ms; filas=2 seleccionadas=1"
+            ]
+}

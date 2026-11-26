@@ -1,0 +1,29 @@
+{
+    "tag":  "h4",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d79-hooks\\agcia.exe",
+    "files":  2000,
+    "ui":  {
+               "pings":  2511,
+               "ping_max_ms":  10.76,
+               "ping_mean_ms":  0.097,
+               "pings_over_50ms":  0,
+               "slow_at":  [
+
+                           ]
+           },
+    "app_cpu_s":  4.66,
+    "en_src_dest_al_final":  [
+                                 0,
+                                 2000
+                             ],
+    "log":  [
+                "[1795718258448] script: selclick:src/agm-d79-00001.txt",
+                "[1795718260953] script: selclick:src/agm-d79-02000.txt:shift",
+                "[1795718263463] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000",
+                "[1795718265965] script: seldrop:dest",
+                "[1795718265969] arbol-ops: soltar 2000 elemento(s) en Â«destÂ»",
+                "[1795718265974] arbol-ops: Moviendo (1 paso(s)): Move [\"C:\\\\Users\\\\angel\\\\dev\\\\agm-d79-files\\\\ops\\\\src\\\\agm-d79-00001.txt\", \"C:\\\\Users\\\\angel\\\\dev\\\\agm-d79-files\\\\ops\\\\src\\\\agm-d79-00002.txt\", \"C:\\\\Users\\\\angel\\\\dev\\...",
+                "[1795718271011] arbol-ops: Moviendo OK (2000 elemento(s))",
+                "[1795718288558] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000"
+            ]
+}

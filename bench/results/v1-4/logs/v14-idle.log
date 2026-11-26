@@ -1,0 +1,30 @@
+##### idle-sel 13:56:18
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79idle-sel1000.json  p50=0 p95=0.24255 % core
+reposo: {"lines":31,"secs":300.1,"renders_delta":19,"wakeups_delta":0,"first":"stats renders=59 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=78 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+arbol: sel-bench selclick: 0.005 ms; filas=1500 seleccionadas=1
+arbol: sel-bench pintado: 0.31 ms desde la accion hasta el pintado de filas (rango 0..1, 1 seleccionadas)
+arbol: sel-bench filas: 1.91 ms construyendo 1 filas
+arbol: sel-bench selclick: 0.053 ms; filas=1500 seleccionadas=1000
+arbol: sel-bench pintado: 0.37 ms desde la accion hasta el pintado de filas (rango 0..1, 1000 seleccionadas)
+arbol: sel-bench filas: 1.90 ms construyendo 1 filas
+arbol: sel-bench selstate: 0.000 ms; filas=1500 seleccionadas=1000
+arbol: sel-bench pintado: 0.31 ms desde la accion hasta el pintado de filas (rango 0..1, 1000 seleccionadas)
+arbol: sel-bench filas: 1.76 ms construyendo 1 filas
+C:\Users\angel\dev\agm-d79\bench\results\s79-idle-sel1000.png 1216x808
+-> C:\Users\angel\dev\agm-d79\bench\results\s79-idle-sel1000.json
+##### idle-ctl 14:02:22
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-d79\bench\results\agm-none-idle-s79idle-ctl.json  p50=0 p95=0.148 % core
+reposo: {"lines":31,"secs":300.1,"renders_delta":21,"wakeups_delta":0,"first":"stats renders=60 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=81 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+C:\Users\angel\dev\agm-d79\bench\results\s79-idle-ctl.png 1216x808
+-> C:\Users\angel\dev\agm-d79\bench\results\s79-idle-ctl.json
+##### nfr5-sel 14:08:25
+-rw-r--r-- 1 angel angel 99964914 Nov 26 14:08 /tmp/agm100m.txt
+wsl.exe : error connecting to /tmp/tmux-1000/agm-d79-t (No such file or directory)
+En C:\Users\angel\dev\agm-d79\bench\throughput.ps1: 13 Car cter: 3
++   & wsl.exe -d Ubuntu -- tmux -L $Socket kill-server 2>$null
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error connectin...e or directory):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

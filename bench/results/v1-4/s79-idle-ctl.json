@@ -1,0 +1,17 @@
+{
+    "tag":  "ctl",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d79-hooks\\agcia.exe",
+    "sin_seleccion":  true,
+    "minutes":  5,
+    "idle_stats":  {
+                       "lines":  31,
+                       "secs":  300.1,
+                       "renders_delta":  21,
+                       "wakeups_delta":  0,
+                       "first":  "stats renders=60 wakeups=0 driver_wakeups=5 reducir_animaciones=false",
+                       "last":  "stats renders=81 wakeups=0 driver_wakeups=5 reducir_animaciones=false"
+                   },
+    "sel_log":  [
+
+                ]
+}

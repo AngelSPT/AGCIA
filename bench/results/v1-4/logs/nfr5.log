@@ -1,0 +1,11 @@
+##### nfr5-sel 14:35:21
+-rw-r--r-- 1 angel angel 99964914 Nov 26 14:08 /tmp/agm100m.txt
+[tmux] terminado en 51 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=7,545 ms p95=8,233 | fps p50=165.0 | p99 frame p50=11.95 ms p95=12.05 | 9.5 MB/s
+[tmux] seq: n=3 fallos=0 total p50=3,440 ms p95=3,510 | fps p50=152.9 | p99 frame p50=12.77 ms p95=12.95 | 1.6 MB/s
+##### nfr5-ctl 14:36:14
+-rw-r--r-- 1 angel angel 99964914 Nov 26 14:08 /tmp/agm100m.txt
+[tmux] terminado en 54 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=8,210 ms p95=8,301 | fps p50=160.5 | p99 frame p50=11.58 ms p95=11.80 | 8.7 MB/s
+[tmux] seq: n=3 fallos=0 total p50=3,292 ms p95=3,422 | fps p50=175.3 | p99 frame p50=9.98 ms p95=11.52 | 1.7 MB/s
+##### FIN3 14:37:08

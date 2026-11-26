@@ -7,7 +7,7 @@
    .\s79-v14.ps1 -What ops  -Exe ...hooks\agcia.exe -Helper                  # mover y borrar 2000 archivos (WSL), ping de UI y CPU
    .\s79-v14.ps1 -What nfr5 -Exe ...hooks\agcia.exe [-NoSel]                 # NFR-5 (throughput) con el arbol con seleccion
 #>
-param([Parameter(Mandatory)][ValidateSet('idle', 'sel', 'ops', 'nfr5')][string]$What, [Parameter(Mandatory)][string]$Exe, [string]$Tag = 'x',
+param([Parameter(Mandatory)][ValidateSet('idle', 'sel', 'ops', 'opswin', 'nfr5')][string]$What, [Parameter(Mandatory)][string]$Exe, [string]$Tag = 'x',
   [switch]$Helper, [int]$Minutes = 5, [int]$Rows = 5000, [int]$StepMs = 2500, [int]$Files = 2000, [switch]$NoSel)
 . "$PSScriptRoot\common.ps1"
 $res = "$PSScriptRoot\results"
@@ -160,9 +160,36 @@ seq -f 'f%05g.txt' 1 1500 | xargs touch
     Remove-Item Env:AGM_TEST_SCRIPT, Env:AGM_TEST_STEP_MS -ErrorAction SilentlyContinue
     Save "s79-ops-$Tag.json" $sum
   }
+  'opswin' {
+    # Mover 2000 archivos en una raiz de WINDOWS (C:\Users\angel\dev\agm-d79-files\ops). Solo mover: borrar iria a la Papelera del usuario.
+    Prep; WslHelper
+    $S = 'agm-d79-w'; $dir = "$WinFiles\ops"
+    Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$dir\src", "$dir\dest" -Force | Out-Null
+    1..$Files | ForEach-Object { [IO.File]::WriteAllBytes(('{0}\src\agm-d79-{1:D5}.txt' -f $dir, $_), [byte[]]@()) }
+    WslS "tmux -L $S kill-server 2>/dev/null; true" | Out-Null
+    $originJ = $dir.Replace('\', '\\')
+    WriteState "{`"version`":3,`"socket`":`"$S`",`"tabs`":[{`"project`":`"ops`",`"cwd`":`"/mnt/c/Users/angel/dev/agm-d79-files/ops`",`"origin`":`"$originJ`",`"session`":`"w-0`",`"cmd`":`"bash`"}],`"active`":0,`"tree_hidden`":false}"
+    $f1 = 'src/agm-d79-00001.txt'; $fN = 'src/agm-d79-{0:D5}.txt' -f $Files
+    $steps = @('nop', 'nop', 'expand:src', 'expand:dest', 'nop', "selclick:$f1", "selclick:${fN}:shift", 'selstate', 'seldrop:dest') + @('nop') * 8 + @('selstate')
+    StepsEnv $steps
+    $p = Launch @(); $app = $p.Id
+    $c0 = TreeCpu $app; $t0 = NowMs
+    $w = PingWatch $app { (LogCount 'sel-bench selstate') -ge 2 -or $p.HasExited } ([int](($StepMs * ($steps.Count + 3)) / 1000 + 30))
+    $t1 = NowMs; $c1 = TreeCpu $app
+    Start-Sleep 2
+    $log = @(Get-Content $LOG)
+    $key = @($log | Where-Object { $_ -match 'arbol-ops:|sel-bench selstate|script: (seldrop|selclick)' } | ForEach-Object { $a = $_ -split '\] ', 2; $b = $a[1]; if ($b.Length -gt 200) { $b = $b.Substring(0, 200) + '...' }; $a[0] + '] ' + $b })
+    $left = @((Get-ChildItem "$dir\src").Count, (Get-ChildItem "$dir\dest").Count)
+    $sum = [ordered]@{ tag = $Tag; exe = $Exe; files = $Files; ui = $w; app_cpu_s = [math]::Round($c1 - $c0, 2); en_src_dest_al_final = $left; log = $key }
+    $key | Select-Object -Last 8; "UI: $($w | ConvertTo-Json -Compress); src/dest al final: $($left -join '/')"
+    KillMine; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item Env:AGM_TEST_SCRIPT, Env:AGM_TEST_STEP_MS -ErrorAction SilentlyContinue
+    Save "s79-opswin-$Tag.json" $sum
+  }
   'nfr5' {
     # throughput.ps1 abre su propia app; con AGM_TEST_SCRIPT (hooks) se intenta dejar el arbol con seleccion durante el cat/seq.
     Prep; WslHelper
+    $ErrorActionPreference = 'Continue'   # common.ps1 fija Stop y el kill-server de throughput.ps1 escribe en stderr
     $env:AGM_TEST_SCRIPT = if ($NoSel) { 'nop' } else { 'nop,nop,selall,selstate' }; $env:AGM_TEST_STEP_MS = '1500'
     & "$PSScriptRoot\throughput.ps1" -Reps 3 -Only tmux -Exe $Exe -Variant "s79-$Tag" -OutDir $res -Socket 'agm-d79-t' 2>&1 | Out-String -Stream
     Remove-Item Env:AGM_TEST_SCRIPT, Env:AGM_TEST_STEP_MS -ErrorAction SilentlyContinue
