@@ -10,10 +10,10 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 fn rq(op: FsOpKind, root: &Path, src: &[&Path], dst: &str, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false }
+    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false, keep_going: false }
 }
 fn raw(op: FsOpKind, root: &Path, src: Vec<String>, dst: &str, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src, dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false }
+    FsOpReq { op, src, dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false, keep_going: false }
 }
 fn go(r: &FsOpReq, o: &Opts) -> FsResult {
     run(r, o, &AtomicBool::new(false), &mut |_| {})

@@ -10,7 +10,7 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 fn req(op: FsOpKind, root: &Path, src: &[&Path], dst: &str, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false }
+    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false, keep_going: false }
 }
 fn go(r: &FsOpReq) -> FsResult {
     run(r, &opts(), &AtomicBool::new(false), &mut |_| {})
@@ -225,7 +225,7 @@ fn rutas_con_punto_punto_nul_o_relativas_se_rechazan() {
         (FsOpKind::Mkdir, String::new(), format!("{r}{0}a{0}..{0}nueva", std::path::MAIN_SEPARATOR)),
         (FsOpKind::Rename, dots.clone(), "z".into()),
     ] {
-        let rq = FsOpReq { op, src: if src.is_empty() { vec![] } else { vec![src] }, dst, conflict: FsConflict::Fail, root: r.clone(), allow_src: vec![], permanent: false };
+        let rq = FsOpReq { op, src: if src.is_empty() { vec![] } else { vec![src] }, dst, conflict: FsConflict::Fail, root: r.clone(), allow_src: vec![], permanent: false, keep_going: false };
         assert_eq!(code(&rq), FS_INVALID, "{op:?}");
     }
     assert_eq!(fs::read(t.path().join("fuera")).unwrap(), b"secreto");
@@ -382,7 +382,7 @@ mod enlaces {
         let mut items = vec![];
         let cancel = AtomicBool::new(false);
         let mut cb = |_| {};
-        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts(), skip_links: false, skipped: Vec::new() };
+        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts(), skip_links: false, skipped: Vec::new(), keep_going: false, failures: Vec::new() };
         cross_move(&root.join("o"), &root.join("sub/o"), &mut cx, &mut items).unwrap();
         assert_eq!(tree_hash(&root.join("sub/o")), h);
         assert!(!root.join("o").exists(), "origen borrado tras verificar");
@@ -402,7 +402,7 @@ mod enlaces {
                 fs::write(&src, b"cambiado!").unwrap();
             }
         };
-        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts(), skip_links: false, skipped: Vec::new() };
+        let mut cx = Cx { cancel: &cancel, cb: &mut cb, prog: FsProgress::default(), last: None, opts: opts(), skip_links: false, skipped: Vec::new(), keep_going: false, failures: Vec::new() };
         let mut items = vec![];
         let e = cross_move(&root.join("o"), &root.join("sub/o"), &mut cx, &mut items).unwrap_err();
         assert_eq!(e.code, FS_IO);

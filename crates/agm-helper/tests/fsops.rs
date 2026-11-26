@@ -42,7 +42,7 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 fn rq(op: FsOpKind, root: &Path, src: &[&Path], dst: &str, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false }
+    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false, keep_going: false }
 }
 fn names(d: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -195,7 +195,7 @@ fn rutas_hostiles_son_literales_y_no_ejecutan_nada() {
     assert_eq!(names(&root.join("d")).len(), nombres.len());
     // rutas que parecen opciones/relativas/NUL: invalid y nada creado
     for bad in ["-C", "--version", "relativa.txt", "./x", "", "~/x", "$HOME/x", "a\0b"] {
-        let c = h.code(&FsOpReq { op: FsOpKind::Touch, src: vec![], dst: bad.into(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false });
+        let c = h.code(&FsOpReq { op: FsOpKind::Touch, src: vec![], dst: bad.into(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false, keep_going: false });
         assert_eq!(c, FS_INVALID, "{bad:?}");
     }
 }
@@ -228,7 +228,7 @@ fn arbol_de_ataque_no_modifica_nada_fuera_ni_en_origen() {
         (rq(FsOpKind::Move, &root, &[&root], &s(&root.join("sub")), FsConflict::Fail), FS_OUTSIDE),
         (rq(FsOpKind::Move, &root, &[&root.join("sub")], &s(&root.join("sub")), FsConflict::Fail), FS_INSIDE),
         (rq(FsOpKind::Copy, &root, &[&root.join("sub")], &s(&root.join("sub")), FsConflict::Copy), FS_INSIDE),
-        (FsOpReq { op: FsOpKind::Delete, src: vec![dots], dst: String::new(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false }, FS_INVALID),
+        (FsOpReq { op: FsOpKind::Delete, src: vec![dots], dst: String::new(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false, keep_going: false }, FS_INVALID),
     ];
     for (req, esperado) in casos {
         assert_eq!(h.code(&req), esperado, "{req:?}");
@@ -379,4 +379,46 @@ fn el_vigilante_ve_los_cambios_y_se_calma_sin_bucles() {
     }
     assert!(eventos >= 1, "el vigilante debe enterarse de los cambios");
     assert_eq!(names(&root.join("d")).len(), 20);
+}
+
+// ---- story 77: lotes con errores parciales por el helper real
+
+#[test]
+fn s77_keep_going_por_el_protocolo_un_bloqueado_no_detiene_el_lote() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut h = spawn();
+    h.hello();
+    let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+    let root = t.path().join("p");
+    for n in ["f1", "f3", "f4", "f5"] {
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(root.join("a").join(n), n).unwrap();
+    }
+    std::fs::create_dir_all(root.join("lock")).unwrap();
+    std::fs::write(root.join("lock/x"), b"x").unwrap();
+    std::fs::create_dir_all(root.join("d")).unwrap();
+    std::fs::set_permissions(root.join("lock"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let escribe = std::fs::write(root.join("lock/.probe"), b"").is_ok();
+    if escribe {
+        std::fs::set_permissions(root.join("lock"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        return; // root: los permisos no bloquean
+    }
+    let src = [root.join("a/f1"), root.join("lock/x"), root.join("a/f3"), root.join("a/f4"), root.join("a/f5")];
+    let refs: Vec<&Path> = src.iter().map(|p| p.as_path()).collect();
+    let mut req = rq(FsOpKind::Move, &root, &refs, &s(&root.join("d")), FsConflict::Fail);
+    // sin keep_going (helper/cliente antiguo): se detiene en el bloqueado, como siempre
+    let r = h.op(&req);
+    assert!(r.error.is_some() && r.failures.is_empty());
+    assert_eq!(r.items.len(), 1);
+    // con keep_going: el resto se mueve, 1 fallo y sin `error` (f1 ya se movió en la 1.ª vuelta: sale de la lista)
+    let src2: Vec<&Path> = refs[1..].to_vec();
+    req.src = src2.iter().map(|p| s(p)).collect();
+    req.keep_going = true;
+    let r = h.op(&req);
+    std::fs::set_permissions(root.join("lock"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert_eq!((r.items.len(), r.failures.len()), (3, 1), "{:?}", r);
+    assert!(r.failures[0].src.ends_with("/lock/x") && r.failures[0].code == FS_PERM, "{:?}", r.failures);
+    assert_eq!(names(&root.join("d")), ["f1", "f3", "f4", "f5"]);
+    assert!(root.join("lock/x").exists());
 }
