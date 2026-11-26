@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.4 — multiselección en el árbol (2026-11-26): Ctrl+clic (y Mayús+clic) para seleccionar varios archivos/carpetas en el panel izquierdo como en VS Code, y mover/arrastrar, borrar, copiar/cortar/pegar en bloque. (v1.3 completada e instalada 2026-11-25; checklist manual en docs/v1-3-resultados.md)
-**Fase:** implementacion
+**Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -90,7 +90,7 @@
 | 76 | seleccion-modelo-y-gestos (docs/stories/76-seleccion-modelo-y-gestos.md) | completada | 4ea4ca5 + d8259ae + 2e6cf3d/9e221d3 (QA); QA focalizada APROBADA (docs/qa/76.md, Windows real). agm-core::treesel (conjunto+ancla+foco, click/extend/select_all/clear/prune/prune_hidden/minimal_roots), TreeModel::paths_present, TreeView.sel (selected() = foco), Ctrl/Mayús/Ctrl+Mayús+clic, Ctrl+A sin raíz, Mayús+↑/↓, Esc (≥2 limpia, ≤1 foco al terminal), F2 inerte con varios, poda en recarga y al colapsar, token selection_dim, hover no tapa la selección (QA). Ámbito por pestaña por construcción (no probado en Windows). Hasta la 78 Ctrl+C/X/V, Supr e Intro actúan sobre el foco |
 | 77 | lotes-motor-y-planes (docs/stories/77-lotes-motor-y-planes.md) | completada | d76c5bf + 0504482 (QA); QA focalizada APROBADA (docs/qa/77.md). FsOpReq.keep_going / FsResult.failures aditivos (PROTO_VERSION 1, helper antiguo degrada a «se detuvo»), papelera por lote con reintento por elemento, plan_paste agrupado por lote, plan_drop_many/plan_delete_many, Step.after_copy (cortar entre proyectos solo borra lo copiado), informe «K de N». Lote parcial → error «partial»: la 78 debe emitir Moved/Deleted de los completados (moves/deletes − failures) y seleccionar los fallidos. Pendiente checklist 79: papelera Windows real, copied_flags con enlaces WSL↔Windows |
 | 78 | lotes-ui-menu-arrastre (docs/stories/78-lotes-ui-menu-arrastre.md) | completada | 6a99cd5 + 92288b4 + 628579b/606c8bf (QA); QA focalizada APROBADA (docs/qa/78.md, Windows real). Ctrl+C/X/V y Supr sobre minimal_roots, un diálogo de borrado y una pregunta de conflicto, lote parcial (Moved/Deleted de completados, portapapeles vaciado si completed>0, aviso único, fallidos seleccionados), pending_select Vec con temporizador de un disparo, menú en lote (MenuCtx.roots, Renombrar/Nuevo deshabilitados), DragRow con handle y fantasma «N elementos», drop_admits/plan_drop_many, terminal con cap_drop 256, OLE al Explorador con N (sin plan B), HDROP 1 y 5, cortar WSL↔Windows. Requiere reinstalar helper (keep_going). Menor: en cortar entre proyectos los fallidos no se seleccionan en el árbol origen |
-| 79 | cierre-v1-4-nfr (docs/stories/79-cierre-v1-4-nfr.md) | en-progreso | v1.4; FR-64; depende de 76–78 |
+| 79 | cierre-v1-4-nfr (docs/stories/79-cierre-v1-4-nfr.md) | completada | 12e0ed0 + 3a26b22 + 56313c9 + be1a342 + ff2e4c5 + 49e5954 (QA); QA focalizada APROBADA (docs/qa/79.md). NFR v1.3→v1.4 sin regresión (arranque 248→242 ms, p50 1,53→1,55 ms, RAM −0,1 MB, reposo con 1 000 seleccionados 0 wakeups); Ctrl+A 50 000 filas 2,7 ms; reduce_rels O(n²)→O(n·prof) (mover/borrar 2 000: parón 872 ms → ping máx. 11 ms); ganchos test-hooks de selección; manual 1.4; resultados en docs/v1-4-resultados.md. E1 abierto: NFR-7 2,23 s en ambas variantes (deriva del host, repetir en reposo) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -202,7 +202,7 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-25
-- Resumen: v1.3 completa (stories 69–75 fusionadas; 75 cierre NFR aprobada): barras de desplazamiento dinámicas en árbol, visor/editor y terminales, y visor de imágenes. Instalación de Windows actualizada (2026-11-25): agcia.exe = release de master 35832b7; la v1.2 queda como agcia.old.exe; tmux/agm.conf, agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (~/.local/bin/agm-helper, proto 1 con feature tmux y READ_FILE_CAP 50 MiB). Copia de compilación borrada.
-- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-3-resultados.md §7. Deuda v1.3: D1 parpadeo de la barra con salida continua, D3 RAM retenida por el driver, D4 nombre recortado; backlog en docs/stories/README.md.
+- Fecha: 2026-11-26
+- Resumen: v1.4 completa (stories 76–79 fusionadas; 79 cierre NFR aprobada): multiselección en el árbol estilo VS Code y operaciones en bloque. Instalación de Windows actualizada (2026-11-26): agcia.exe = release de master 2a8689b; la v1.3 queda como agcia.old.exe; tmux/agm.conf, agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (keep_going/failures). Copia de compilación borrada. Usuario: ~/.inputrc creado (Ctrl+Alt+flechas por palabra); carpetas antiguas de C:\Users\angel\dev borradas salvo agm-qa09h (t8.ps1 con acceso denegado).
+- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-4-resultados.md §7. Deuda: E1 NFR-7 a repetir en reposo; fallidos de cortar entre proyectos no se seleccionan en el árbol origen; v1.3 D1 (parpadeo barra con salida continua), D3, D4; backlog en docs/stories/README.md. Papelera del usuario con archivos de prueba agm-d77-*/agm-d78-* (vaciables).
 - Nota: ERROR.png, «Captura de pantalla 2026-11-23 224428.png» y photo_*.jpg (raíz, sin versionar, en .git/info/exclude) son del usuario.
