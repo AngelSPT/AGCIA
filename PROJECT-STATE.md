@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.4 — multiselección en el árbol (2026-11-26): Ctrl+clic (y Mayús+clic) para seleccionar varios archivos/carpetas en el panel izquierdo como en VS Code, y mover/arrastrar, borrar, copiar/cortar/pegar en bloque. (v1.3 completada e instalada 2026-11-25; checklist manual en docs/v1-3-resultados.md)
-**Fase:** stories
+**Fase:** implementacion
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -87,6 +87,10 @@
 | 73 | imagen-nucleo-decodificacion (docs/stories/73-imagen-nucleo-decodificacion.md) | completada | 857b810 + 283e283 + dfb61ff (QA); QA focalizada APROBADA (docs/qa/73.md). agm-core::imgview: detección por firma, límites 50 MB/100 MP antes de asignar, image 0.25 (png/jpeg/gif/webp/bmp/ico) y resvg 0.46 ya presentes (sin crates nuevos), SVG sin archivos/red (solo data: ráster validadas), SVGZ rechazado, presupuesto de coste de filtros SvgTooComplex (decisión del Dev, validada con 7 SVG legítimos), reducción a 8192 px/32 MP, primer fotograma en animadas. Pendiente: texto SVG con fuentes del sistema, RAM 100 MP (75) |
 | 74 | visor-imagenes-ui (docs/stories/74-visor-imagenes-ui.md) | completada | d9eaf15 + 6763e8d + 933dd2e (QA); QA focalizada APROBADA con correcciones (docs/qa/74.md, Windows real). Modo imagen del CodeView (code_view/image.rs), agm-core::imgload (dos fases), hilo propio con generación, zoom ajustar/100 %/×1,25 (Scope::Image + - 0 1, Ctrl+rueda), barras en dos ejes, ajedrezado por tokens, recarga/borrado, «Abrir como texto», Reveal en árbol; helper READ_FILE_CAP 16→50 MiB (reinstalar helper). QA corrigió D1 (drop_image diferido), D2 (foco en WSL releía la imagen: ahora solo tamaño) y D3 (ganchos de test). AC4 RAM aceptado como acotado (~183 MB retenidos por el driver, sin crecimiento; Trim probado sin efecto) → medir en 75. Backlog: STAT aditivo, caché de última decodificación |
 | 75 | cierre-v1-3-nfr (docs/stories/75-cierre-v1-3-nfr.md) | completada | 99ef28b + 1522c7a + c50fca2/5dc000a (QA); QA focalizada APROBADA (docs/qa/75.md). NFR v1.2→v1.3 sin regresión (arranque 211→205 ms, p50 1,61→1,48 ms, RAM +0,2 MB, reposo 0 wakeups y 0 consultas tmux con barras); R38 thumbnail_exact antes de RGBA (pico 100 MP 1,8→0,85 GB, tope 100 MP se mantiene); manual v1.3 + 2 atajos; resultados en docs/v1-3-resultados.md. Deuda: D1 barra parpadea con salida continua (+7,5 pt CPU con 6 terminales), D2 requiere helper nuevo, D3 RAM retenida por driver, D4 nombre recortado con visor estrecho |
+| 76 | seleccion-modelo-y-gestos (docs/stories/76-seleccion-modelo-y-gestos.md) | en-progreso | v1.4; FR-58, FR-62 poda, FR-63 ámbito |
+| 77 | lotes-motor-y-planes (docs/stories/77-lotes-motor-y-planes.md) | en-progreso | v1.4; FR-59/60/62 núcleo; paralela a 76 |
+| 78 | lotes-ui-menu-arrastre (docs/stories/78-lotes-ui-menu-arrastre.md) | pendiente | v1.4; FR-59…63; depende de 76 y 77 |
+| 79 | cierre-v1-4-nfr (docs/stories/79-cierre-v1-4-nfr.md) | pendiente | v1.4; FR-64; depende de 76–78 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
