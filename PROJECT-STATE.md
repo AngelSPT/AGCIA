@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.3 — barras de desplazamiento y visor de imágenes (2026-11-25): barra vertical dinámica estilo VS Code en árbol, visor/editor y terminales; abrir imágenes en el visor. (v1.2 completada e instalada 2026-11-25; checklist manual en docs/v1-2-resultados.md)
-**Fase:** completado
+**Feature activa:** v1.4 — multiselección en el árbol (2026-11-26): Ctrl+clic (y Mayús+clic) para seleccionar varios archivos/carpetas en el panel izquierdo como en VS Code, y mover/arrastrar, borrar, copiar/cortar/pegar en bloque. (v1.3 completada e instalada 2026-11-25; checklist manual en docs/v1-3-resultados.md)
+**Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
