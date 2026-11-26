@@ -107,6 +107,8 @@ El árbol de la izquierda muestra la carpeta del proyecto, con las carpetas prim
 - **Pegar una captura de pantalla**: con una imagen en el portapapeles (por ejemplo, un recorte con `Win+Shift+S`), `Ctrl+V` en el árbol crea un archivo `captura-AAAA-MM-DD-HHMMSS.png` en la carpeta seleccionada. Nunca sobrescribe otro archivo.
 - **Si renombras, mueves o eliminas el archivo abierto en el editor**, el editor se actualiza o se cierra; si tenía cambios sin guardar, te avisa y no los pierde.
 
+- **Selección múltiple**: `Ctrl+clic` añade o quita una fila; `Mayús+clic` selecciona el rango desde el último punto de partida (con `Ctrl+Mayús+clic` se suma al conjunto); `Mayús+↑`/`Mayús+↓` extienden desde el teclado y `Ctrl+A` selecciona todo. `Esc` con varios seleccionados quita la selección. Las filas seleccionadas se resaltan (más tenue si el foco está fuera del árbol) y la selección es de cada pestaña. Si un archivo seleccionado desaparece o una carpeta se colapsa, esas filas salen de la selección. Por ahora las operaciones de archivo (copiar, cortar, eliminar…) siguen actuando sobre una sola fila, la que tiene el foco, y `F2` no hace nada con varias seleccionadas.
+
 Las teclas `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Supr` y `F2` actúan **solo con el foco en el árbol**: en el terminal y en el editor siguen siendo de ese componente.
 
 El ancho del árbol se cambia arrastrando el borde entre el árbol y la zona principal (mínimo 160 px, máximo la mitad de la ventana); un doble clic en el borde lo devuelve al ancho por defecto. Con el foco fuera del terminal, `Ctrl+Alt+←` y `Ctrl+Alt+→` mueven ese borde con el teclado (con `Shift` a pasos grandes). El ancho se recuerda entre sesiones.
@@ -329,6 +331,11 @@ Actúan solo con el foco en el árbol; en la terminal y en el editor esas mismas
 | `←` | Árbol | Colapsar la carpeta o ir a la carpeta padre | Colapsa la carpeta seleccionada; si ya está colapsada o es un archivo, sube a la carpeta que la contiene. |
 | `Enter` | Árbol | Abrir el archivo o expandir la carpeta | Abre el archivo seleccionado en el editor y pasa el foco a él; en una carpeta, la expande o la colapsa. |
 | `Esc` | Árbol | Devolver el foco al terminal o al visor | Quita el aviso del árbol, si lo hay, y devuelve el foco al terminal (o al visor). |
+| `Ctrl+A` | Árbol | Seleccionar todo el árbol | Selecciona todas las filas visibles del árbol (no la raíz). Solo con el foco en el árbol: en el terminal y en el editor `Ctrl+A` sigue siendo de ese componente. |
+| `Shift+↑/↓` | Árbol | Extender la selección | Extiende la selección desde el punto de partida hasta la fila de arriba o de abajo; `↑`/`↓` sin `Mayús` vuelven a una sola fila. |
+| `Ctrl+clic` | Árbol | Añadir o quitar un elemento de la selección | Añade la fila a la selección o la quita si ya estaba; no abre archivos ni expande carpetas, y el doble clic con `Ctrl` se ignora. |
+| `Shift+clic` | Árbol | Seleccionar un rango de elementos | Selecciona todas las filas entre el último elemento pulsado y este; con `Ctrl+Mayús+clic` el rango se suma a lo ya seleccionado. |
+| `Esc (varios seleccionados)` | Árbol | Quitar la selección múltiple | Con dos o más elementos seleccionados, `Esc` quita el resaltado y deja solo el foco en el árbol; con uno o ninguno devuelve el foco al terminal. |
 | `Ctrl+C` | Árbol | Copiar el elemento | Copia el archivo o carpeta seleccionado al portapapeles de Windows; se puede pegar en el Explorador, en VS Code o en otro proyecto. |
 | `Ctrl+X` | Árbol | Cortar el elemento | Corta el elemento seleccionado; al pegarlo se mueve y el origen se borra solo tras copiarse bien. |
 | `Ctrl+V` | Árbol | Pegar archivos o una captura | Pega en la carpeta seleccionada los archivos copiados o, si hay una captura en el portapapeles, crea un PNG con fecha y hora. |

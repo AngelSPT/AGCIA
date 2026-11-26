@@ -68,6 +68,7 @@ pub static DARK: Theme = Theme {
         max_w: 1280.0,
     },
     selection: 0x2D2520,
+    selection_dim: 0x28211D,
     status: Status {
         ok: sc(0x8DB48E, 0x252A25),
         warn: sc(0xD8B45C, 0x2E2A1F),

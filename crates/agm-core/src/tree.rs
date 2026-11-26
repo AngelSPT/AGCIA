@@ -132,6 +132,24 @@ impl TreeModel {
         }
         out
     }
+    /// Story 76 (FR-62): de `wanted` (rutas relativas con `/`), las que siguen existiendo en las entradas, también dentro
+    /// de carpetas colapsadas. Una sola pasada con pila de nombres (patrón de `file_paths`).
+    pub fn paths_present(&self, wanted: &HashSet<String>) -> HashSet<String> {
+        let mut out = HashSet::new();
+        if wanted.is_empty() {
+            return out;
+        }
+        let mut stack: Vec<&str> = Vec::new();
+        for e in &self.entries {
+            stack.truncate(e.depth as usize);
+            stack.push(&e.name);
+            let path = stack.join("/");
+            if wanted.contains(&path) {
+                out.insert(path);
+            }
+        }
+        out
+    }
     fn entries_has_dir(&self, path: &str) -> bool {
         self.rows.iter().any(|r| r.is_dir && r.path == path)
     }
@@ -1179,6 +1197,18 @@ mod tests {
 
     fn tmp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn paths_present_incluye_ocultas_y_descarta_inexistentes() {
+        let mut m = TreeModel::default();
+        let e = |d: u16, dir: bool, n: &str| TreeEntry { is_dir: dir, depth: d, name: n.into() };
+        m.set_entries(vec![e(0, true, "a"), e(1, true, "b"), e(2, false, "x.rs"), e(0, false, "z.md")]);
+        let want: HashSet<String> = ["a/b/x.rs", "z.md", "a", "gone.rs", "a/x.rs", "b"].iter().map(|s| s.to_string()).collect();
+        let mut got: Vec<_> = m.paths_present(&want).into_iter().collect();
+        got.sort();
+        assert_eq!(got, ["a", "a/b/x.rs", "z.md"]);
+        assert!(m.paths_present(&HashSet::new()).is_empty());
     }
 
     #[test]

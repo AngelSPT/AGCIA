@@ -19,6 +19,7 @@ use agm_core::gitmarks::{Counts, Deco, GitMarks};
 use agm_core::monitor::{Event, GitMonitor};
 use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
 use agm_core::treeops::{self, OpMsg, OpsRunner};
+use agm_core::treesel::{self, Mods, SelKey, Selection};
 use futures::StreamExt;
 use crate::icons;
 use crate::input_gate::InputGate;
@@ -64,7 +65,8 @@ pub struct TreeView {
     root: Root,
     model: TreeModel,
     handle: Option<TreeHandle>,
-    selected: Option<String>,
+    /// Story 76 (FR-58): selección múltiple de ESTA pestaña (una entidad `TreeView` por pestaña: el ámbito sale solo).
+    sel: Selection,
     scroll: UniformListScrollHandle,
     /// Story 69 (FR-52): barra de desplazamiento sobre `scroll` (aparece solo si la lista desborda).
     scrollbar: crate::scrollbar::ScrollbarState,
@@ -150,7 +152,7 @@ impl TreeView {
             root,
             model: TreeModel::default(),
             handle: Some(handle),
-            selected: None,
+            sel: Selection::default(),
             scroll: UniformListScrollHandle::new(),
             scrollbar: crate::scrollbar::ScrollbarState::new(cx),
             focus: cx.focus_handle(),
@@ -280,6 +282,11 @@ impl TreeView {
                     let n = entries.len();
                     if Some(i) == last_snap {
                         self.model.set_entries(entries);
+                        // FR-62: borrados externos y reglas de ignorado quitan lo seleccionado que ya no existe (solo con selección).
+                        if !self.sel.is_empty() {
+                            let present = self.model.paths_present(&self.sel.query_set());
+                            self.sel.prune(&present);
+                        }
                         self.resolve_pending(cx);
                     }
                     self.error = None;
@@ -303,7 +310,36 @@ impl TreeView {
     /// Expande o colapsa la carpeta `rel` (ruta relativa con `/`); lo usa también el gancho de pruebas.
     pub fn toggle(&mut self, rel: &str, cx: &mut Context<Self>) {
         if self.model.toggle(rel) {
+            self.after_toggle(rel);
             cx.notify();
+        }
+    }
+
+    /// Foco de la selección (la fila sobre la que actúan F2, Intro, las flechas y las operaciones).
+    fn selected(&self) -> Option<String> {
+        self.sel.focus.clone()
+    }
+
+    /// Tras colapsar `rel` (FR-62): se quitan de la selección los ocultos sin ancestro seleccionado y, si el foco quedó
+    /// oculto, pasa a la carpeta (que se selecciona si la selección se quedó vacía).
+    fn after_toggle(&mut self, rel: &str) {
+        if self.model.is_expanded(rel) || (self.sel.is_empty() && self.sel.focus.is_none()) {
+            return;
+        }
+        let had = !self.sel.is_empty();
+        if self.sel.prune_hidden(self.model.rows()) {
+            self.sel.focus = Some(rel.to_string());
+            self.sel.anchor = Some(rel.to_string());
+            if had && self.sel.is_empty() {
+                self.sel.set.insert(rel.to_string());
+            }
+        }
+    }
+
+    /// Hace visible la fila de foco (flechas y Mayús+flechas).
+    fn scroll_focus(&mut self) {
+        if let Some(i) = self.sel.focus.as_deref().and_then(|f| self.model.rows().iter().position(|r| r.path == f)) {
+            self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
         }
     }
 
@@ -348,7 +384,7 @@ impl TreeView {
             dir.push_str(part);
             self.model.set_expanded(&dir, true);
         }
-        self.selected = Some(rel.to_string());
+        self.sel.select_only(rel);
         if let Some(i) = self.model.rows().iter().position(|r| r.path == rel) {
             self.scroll.scroll_to_item(i, ScrollStrategy::Center);
         }
@@ -358,10 +394,26 @@ impl TreeView {
         self.model.rows().len()
     }
 
+    /// Clic en una fila (story 76, FR-58). Con Ctrl o Mayús solo cambia la selección: ni abre ni expande, y el doble clic con
+    /// modificador se ignora (no deshace el primer clic). Sin modificadores, el camino de siempre (a una sola fila).
+    fn click_row(&mut self, r: &Row, m: Mods, click_count: usize, cx: &mut Context<Self>) {
+        if m.ctrl || m.shift {
+            if click_count < 2 {
+                self.sel.click(self.model.rows(), &r.path, m);
+                cx.notify();
+            }
+            return;
+        }
+        // Clic simple en archivo = vista previa sin robar el foco; doble clic (o más) = abre y da el foco al editor.
+        self.activate(r, click_count < 2, cx);
+    }
+
     fn activate(&mut self, r: &Row, preview: bool, cx: &mut Context<Self>) {
-        self.selected = Some(r.path.clone());
+        self.sel.select_only(&r.path);
         if r.is_dir {
-            self.model.toggle(&r.path);
+            if self.model.toggle(&r.path) {
+                self.after_toggle(&r.path);
+            }
         } else {
             let full = self.root.join(&r.path);
             (self.log)(format!("arbol: abrir {full}{}", if preview { " (vista previa)" } else { "" }));
@@ -371,17 +423,8 @@ impl TreeView {
     }
 
     fn move_sel(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let rows = self.model.rows();
-        if rows.is_empty() {
-            return;
-        }
-        let cur = self.selected.as_ref().and_then(|s| rows.iter().position(|r| &r.path == s));
-        let next = match cur {
-            None => 0,
-            Some(i) => (i as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
-        };
-        self.selected = Some(rows[next].path.clone());
-        self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
+        self.sel.move_to(self.model.rows(), delta);
+        self.scroll_focus();
         cx.notify();
     }
 
@@ -401,15 +444,44 @@ impl TreeView {
         }
         // Story 47: atajos de archivo, SOLO con el foco en el árbol (función pura con test); el terminal y el editor
         // tienen su propio foco y jamás pasan por aquí.
+        // Story 76 (FR-58): Ctrl+A, Mayús+↑/↓ y Esc con varios seleccionados (misma guarda de foco que las operaciones).
+        match treesel::key_action(key, m.control, m.shift, m.alt, m.platform, self.focus.is_focused(w), false) {
+            Some(SelKey::SelectAll) => {
+                self.sel.select_all(self.model.rows());
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            Some(SelKey::Extend(d)) => {
+                self.sel.extend(self.model.rows(), d);
+                self.scroll_focus();
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            // Con ≤ 1 seleccionado, Esc sigue siendo «devolver el foco» (FR-35, S177): cae al manejo de abajo.
+            Some(SelKey::Clear) if self.sel.len() >= 2 => {
+                self.sel.clear();
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            _ => {}
+        }
         if let Some(op) = treeops::tree_key_action(key, m.control, m.shift, m.alt, m.platform, self.focus.is_focused(w), false) {
-            self.do_op(op, self.selected.clone(), w, cx);
+            // Con varios seleccionados F2 no hace nada (FR-61 AC4); el resto actúa sobre el foco hasta la story 78.
+            if op == treeops::Op::Rename && self.sel.len() >= 2 {
+                cx.stop_propagation();
+                return;
+            }
+            self.do_op(op, self.selected(), w, cx);
             cx.stop_propagation();
             return;
         }
         if m.control || m.alt || m.platform {
             return;
         }
-        let cur = self.selected.as_ref().and_then(|s| self.model.rows().iter().find(|r| &r.path == s).cloned());
+        let cur = self.selected().and_then(|s| self.model.rows().iter().find(|r| r.path == s).cloned());
         match key {
             "down" => self.move_sel(1, cx),
             "up" => self.move_sel(-1, cx),
@@ -423,7 +495,8 @@ impl TreeView {
                     if r.is_dir && r.expanded {
                         self.toggle(&r.path, cx);
                     } else if let Some((parent, _)) = r.path.rsplit_once('/') {
-                        self.selected = Some(parent.to_string());
+                        self.sel.select_only(parent);
+                        self.scroll_focus();
                         cx.notify();
                     }
                 }
@@ -457,10 +530,13 @@ impl TreeView {
     fn render_row(&self, i: usize, r: &Row, has_focus: bool, cut: bool, cx: &mut Context<TreeView>) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
-        let sel = self.selected.as_deref() == Some(r.path.as_str());
+        let sel = self.sel.contains(&r.path);
+        let is_focus = self.sel.focus() == Some(r.path.as_str());
         let rr = r.clone();
         let git_mark: Option<Deco> = self.marks.get(&r.path);
+        // Fondo `selection` en cada fila seleccionada; la barra de acento solo en la fila de foco (aunque Esc haya quitado el resaltado).
         let marked = sel && has_focus;
+        let bar = is_focus && has_focus;
         let nerd = crate::fonts::nerd_active();
         let kind = icons::kind(&r.name, r.is_dir, r.expanded);
         // FR-40: el icono lleva el color de su familia (tokens `icon.*`); una fila «cortada» lo atenúa a `fg.muted`.
@@ -504,18 +580,19 @@ impl TreeView {
             .flex()
             .flex_row()
             .items_center()
-            .pl(px(if marked { t.space.s2 - t.borders.marker } else { t.space.s2 }))
+            .pl(px(if bar { t.space.s2 - t.borders.marker } else { t.space.s2 }))
             .whitespace_nowrap()
             .overflow_hidden()
             .text_color(c(if cut { t.fg.muted } else if sel || r.is_dir { t.fg.primary } else { t.fg.secondary }))
-            .when(marked, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
-            .when(sel && !has_focus, |d| d.bg(c(t.bg.raised)))
+            .when(marked, |d| d.bg(c(t.selection)))
+            .when(bar, |d| d.border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+            .when(sel && !has_focus, |d| d.bg(c(t.selection_dim)))
             .hover(|s| s.bg(c(t.bg.raised)))
             .cursor_pointer()
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 this.focus.focus(w, cx);
-                // Clic simple en archivo = vista previa sin robar el foco; doble clic (o más) = abre y da el foco al editor.
-                this.activate(&rr, e.click_count() < 2, cx)
+                let m = e.modifiers();
+                this.click_row(&rr, Mods { ctrl: m.control, shift: m.shift }, e.click_count(), cx)
             }))
             // Clic derecho: selecciona la fila y abre el menú contextual en el cursor.
             .on_mouse_down(

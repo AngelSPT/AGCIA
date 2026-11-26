@@ -114,12 +114,12 @@ fn token_all_cubre_todo_el_enum() {
             UsageInput => 90, UsageOutput => 91, UsageAnthropic => 92, UsageGoogle => 93, UsageOpenai => 94, UsageOther => 95,
             UsageHeat0 => 96, UsageHeat1 => 97, UsageHeat2 => 98, UsageHeat3 => 99, UsageHeat4 => 100,
             ScrollbarHover => 101, ScrollbarActive => 102, ScrollbarTrack => 103,
-            ImageCheckerA => 104, ImageCheckerB => 105,
+            ImageCheckerA => 104, ImageCheckerB => 105, SelectionDim => 106,
         }
     }
     let mut idx: Vec<usize> = Token::all().into_iter().map(indice).collect();
     idx.sort_unstable();
-    assert_eq!(idx, (0..106).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
+    assert_eq!(idx, (0..107).collect::<Vec<_>>(), "Token::all() debe listar cada token exactamente una vez");
 }
 
 #[test]
@@ -258,4 +258,14 @@ fn iconos_fr40_distintos_y_con_contraste() {
             assert!(d >= 30.0, "{a:?} y {b:?} demasiado parecidos ({d:.0})");
         }
     }
+}
+
+/// Story 76 (FR-58): la selección sin foco del árbol se distingue del hover (`bg.raised`) y de la superficie.
+#[test]
+fn selection_dim_se_distingue_del_hover_y_de_la_superficie() {
+    let th = dark();
+    let chan = |c: u32, s: u32| ((c >> s) & 0xFF) as i32;
+    let diff = |a: u32, b: u32| [16u32, 8, 0].iter().map(|s| (chan(a, *s) - chan(b, *s)).abs()).sum::<i32>();
+    assert!(diff(th.selection_dim, th.bg.raised) >= 10, "demasiado parecida al hover");
+    assert!(diff(th.selection_dim, th.bg.surface) >= 10, "demasiado parecida a la superficie");
 }
