@@ -787,7 +787,7 @@ fn fs_op_con_rutas_hostiles_no_ejecuta_nada() {
         HelperClient::spawn_with("wsl.exe", &args, "hostile")
     }));
     let go = |op: FsOpKind, src: &[&str], dst: &str, c: FsConflict| {
-        let req = FsOpReq { op, src: src.iter().map(|s| s.to_string()).collect(), dst: dst.into(), conflict: c, root: root.clone(), allow_src: vec![], permanent: false };
+        let req = FsOpReq { op, src: src.iter().map(|s| s.to_string()).collect(), dst: dst.into(), conflict: c, root: root.clone(), allow_src: vec![], permanent: false, keep_going: false };
         pool.fs_op(DISTRO, &req, &AtomicBool::new(false), |_| {})
     };
     let mut nombres = names(&sent);

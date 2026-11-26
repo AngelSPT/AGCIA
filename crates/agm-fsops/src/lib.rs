@@ -81,8 +81,19 @@ struct Cx<'a> {
     /// Story 48: el destino es una unidad de Windows vista desde WSL: enlaces simbólicos omitidos (con aviso).
     skip_links: bool,
     skipped: Vec<String>,
+    /// Story 77: `FsOpReq.keep_going` (cada elemento falla por separado) y los fallos acumulados.
+    keep_going: bool,
+    failures: Vec<FsFailure>,
 }
 impl Cx<'_> {
+    /// Con `keep_going`, un fallo que no es cancelación se anota y la operación sigue. `true` = anotado.
+    fn soft_fail(&mut self, src: &Path, e: &E) -> bool {
+        if !self.keep_going || e.code == FS_CANCELLED {
+            return false;
+        }
+        self.failures.push(FsFailure { src: display_path(src), code: e.code.into(), message: e.msg.clone() });
+        true
+    }
     fn check(&self) -> R<()> {
         if self.cancel.load(Ordering::Relaxed) {
             Err(E::new(FS_CANCELLED, "operación cancelada"))
@@ -102,11 +113,11 @@ impl Cx<'_> {
 /// Ejecuta una petición completa y devuelve el resultado FINAL (`done = true`). `progress` se llama como mucho 5 veces
 /// por segundo. Bloqueante: llamar desde un hilo de fondo (ver `Queue`).
 pub fn run(req: &FsOpReq, opts: &Opts, cancel: &AtomicBool, progress: &mut dyn FnMut(FsProgress)) -> FsResult {
-    let mut cx = Cx { cancel, cb: progress, prog: FsProgress::default(), last: None, opts: *opts, skip_links: false, skipped: Vec::new() };
+    let mut cx = Cx { cancel, cb: progress, prog: FsProgress::default(), last: None, opts: *opts, skip_links: false, skipped: Vec::new(), keep_going: req.keep_going, failures: Vec::new() };
     let mut items = Vec::new();
     let r = exec(req, &mut cx, &mut items);
     let error = r.err().map(|e| FsError { code: e.code.into(), message: e.msg, conflicts: e.conflicts });
-    FsResult { done: true, progress: Some(cx.prog), items, error, skipped: cx.skipped }
+    FsResult { done: true, progress: Some(cx.prog), items, error, skipped: cx.skipped, failures: cx.failures }
 }
 
 // ---------------------------------------------------------------- validación de rutas y nombres
@@ -635,29 +646,68 @@ fn op_delete(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
             return Err(E { code: FS_NORECYCLE, msg: "esta ubicación no tiene papelera: se eliminaría definitivamente".into(), conflicts: sin });
         }
         cx.prog.total = targets.len() as u64;
-        #[cfg(windows)]
-        trash_win::trash(&targets).map_err(|e| E::new(FS_IO, format!("no se pudo mover a la papelera: {e}")))?;
         #[cfg(not(windows))]
         return Err(E::new(FS_UNSUPPORTED, "la papelera solo existe en Windows"));
         #[cfg(windows)]
-        {
-            for t in &targets {
-                items.push(FsItem { src: display_path(t), dst: String::new() });
-            }
-            cx.prog.n = cx.prog.total;
-            return Ok(());
-        }
+        return trash_batch(&targets, cx, items);
     }
     let mut total = 0;
+    let mut keep: Vec<&PathBuf> = Vec::new();
     for t in &targets {
-        total += scan(t, cx, false, false)?.0;
+        match scan(t, cx, false, false) {
+            Ok((n, _)) => {
+                total += n;
+                keep.push(t);
+            }
+            Err(e) if cx.soft_fail(t, &e) => {}
+            Err(e) => return Err(e),
+        }
     }
     cx.prog.total = total;
-    for t in &targets {
-        remove_tree(t, cx)?;
-        items.push(FsItem { src: display_path(t), dst: String::new() });
+    for t in keep {
+        match remove_tree(t, cx) {
+            Ok(()) => items.push(FsItem { src: display_path(t), dst: String::new() }),
+            Err(e) if cx.soft_fail(t, &e) => {}
+            Err(e) => return Err(e),
+        }
     }
     Ok(())
+}
+
+/// Papelera de Windows por lote (una sola llamada). Story 77 (R45): si el lote falla y hay `keep_going`, se reintenta
+/// elemento a elemento (los que el shell ya había enviado antes de fallar cuentan como hechos) para atribuir el fallo.
+#[cfg(windows)]
+fn trash_batch(targets: &[PathBuf], cx: &mut Cx, items: &mut Vec<FsItem>) -> R<()> {
+    let done = |t: &PathBuf, items: &mut Vec<FsItem>, cx: &mut Cx| {
+        items.push(FsItem { src: display_path(t), dst: String::new() });
+        cx.prog.n += 1;
+    };
+    match trash_win::trash(targets) {
+        Ok(()) => {
+            for t in targets {
+                done(t, items, cx);
+            }
+            Ok(())
+        }
+        Err(e) if !cx.keep_going || targets.len() < 2 => Err(E::new(FS_IO, format!("no se pudo mover a la papelera: {e}"))),
+        Err(_) => {
+            for t in targets {
+                cx.check()?;
+                if !exists(t) {
+                    done(t, items, cx); // el lote ya lo había enviado antes de fallar
+                    continue;
+                }
+                match trash_win::trash(std::slice::from_ref(t)) {
+                    Ok(()) => done(t, items, cx),
+                    Err(e) => {
+                        let e = E::new(FS_IO, format!("no se pudo mover a la papelera: {e}"));
+                        cx.soft_fail(t, &e);
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
 }
 
 fn op_create(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) -> R<()> {
@@ -790,7 +840,16 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
     // Fase 2: ejecutar en orden (FIFO por petición); cada elemento completo se informa aunque falle uno posterior.
     for pl in &plans {
         cx.check()?;
-        transfer_one(req, moving, &cdst, pl, cx, items)?;
+        if let Err(e) = transfer_one(req, moving, &cdst, pl, cx, items) {
+            if cx.soft_fail(&pl.path, &e) {
+                continue;
+            }
+            if e.code == FS_CANCELLED && items.last().is_some_and(|i| i.src == display_path(&pl.path)) {
+                // Cancelado a medias: el elemento consta en `items` (parcial); se marca para que «K de N» no lo cuente.
+                cx.failures.push(FsFailure { src: display_path(&pl.path), code: FS_CANCELLED.into(), message: "cancelado a medias".into() });
+            }
+            return Err(e);
+        }
     }
     Ok(())
 }

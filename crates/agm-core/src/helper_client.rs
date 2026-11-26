@@ -360,7 +360,7 @@ pub(crate) mod tests {
         Frame::json(HELLO_OK, 0, &HelloOk { proto: 1, helper_version: "0.0.1".into(), features: features.iter().map(|s| s.to_string()).collect() }).encode()
     }
     fn req() -> FsOpReq {
-        FsOpReq { op: FsOpKind::Touch, src: vec![], dst: "/p/x".into(), conflict: FsConflict::Fail, root: "/p".into(), allow_src: vec![], permanent: false }
+        FsOpReq { op: FsOpKind::Touch, src: vec![], dst: "/p/x".into(), conflict: FsConflict::Fail, root: "/p".into(), allow_src: vec![], permanent: false, keep_going: false }
     }
 
     /// Story 46: un helper sin `fsops` (anterior) no recibe NINGUNA trama desconocida: el cliente informa «reinstala».

@@ -8,7 +8,7 @@
 //!   eliminar, renombrar y crear; con las rutas traducidas al sistema de cada lado.
 //! - [`OpsRunner`]: cola FIFO con un hilo trabajador (duerme en `recv`; cero coste en reposo), progreso y cancelación.
 use crate::tree::{HelperPool, Root, Row};
-use agm_proto::{FsConflict, FsError, FsItem, FsOpKind, FsOpReq, FsProgress, FS_CANCELLED, FS_CONFLICT, FS_IO, FS_NORECYCLE, FS_UNSUPPORTED};
+use agm_proto::{FsConflict, FsError, FsFailure, FsItem, FsOpKind, FsOpReq, FsProgress, FS_CANCELLED, FS_CONFLICT, FS_IO, FS_NORECYCLE, FS_UNSUPPORTED};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -473,6 +473,16 @@ pub fn translate(dst: &Root, src_root: &Root, full: &str) -> Result<String, Stri
 pub struct Step {
     pub root: Root,
     pub req: FsOpReq,
+    /// Story 77 (S181): paso de BORRADO del origen al cortar entre proyectos. Su `req.src` se corresponde, en orden, con el
+    /// `req.src` del paso anterior (la copia); al ejecutarlo solo se borran los que la copia COPIÓ bien. Nunca se borra
+    /// lo no copiado.
+    pub after_copy: bool,
+}
+
+impl Step {
+    pub fn new(root: Root, req: FsOpReq) -> Step {
+        Step { root, req, after_copy: false }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -520,10 +530,43 @@ impl Job {
         }
         j
     }
+    /// Elementos de primer nivel que el trabajo procesa (N de «K de N»): los orígenes de los pasos de copiar, mover y
+    /// borrar, sin contar el borrado `after_copy` (es el mismo elemento que ya cuenta su copia).
+    pub fn item_count(&self) -> usize {
+        self.steps.iter().filter(|s| !s.after_copy && matches!(s.req.op, FsOpKind::Copy | FsOpKind::Move | FsOpKind::Delete)).map(|s| s.req.src.len()).sum()
+    }
+}
+
+/// Quita duplicados y los elementos contenidos en otro elemento de la lista (regla del ancestro, S170): un lote con una
+/// carpeta y sus hijos solo opera sobre la carpeta. Rutas relativas del árbol; conserva el orden.
+fn reduce_rels<'a>(rels: &[&'a str]) -> Vec<&'a str> {
+    let mut out: Vec<&str> = Vec::new();
+    for r in rels {
+        if r.is_empty() || out.contains(r) {
+            continue;
+        }
+        out.push(r);
+    }
+    let all = out.clone();
+    out.retain(|r| !all.iter().any(|o| o != r && under(&format!("/{r}"), &format!("/{o}")).is_some()));
+    out
 }
 
 fn req(op: FsOpKind, root: &Root, src: Vec<String>, dst: String, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src, dst, conflict, root: root.path().to_string(), allow_src: vec![], permanent: false }
+    FsOpReq { op, src, dst, conflict, root: root.path().to_string(), allow_src: vec![], permanent: false, keep_going: false }
+}
+
+/// Un lote de más de un elemento sigue con el resto si uno falla (`keep_going`); con uno solo nada cambia.
+fn keep_going(n: usize) -> bool {
+    n > 1
+}
+
+/// Paso agrupado de [`plan_paste`]: todo lo que comparte (raíz del paso, `op`, `dst`, `allow_src`) va en un `FsOpReq`.
+struct Group {
+    root: Root,
+    req: FsOpReq,
+    /// Cortar entre proyectos: raíz de origen y rutas de origen (mismo orden que `req.src`) para el borrado `after_copy`.
+    cut_from: Option<(Root, Vec<String>)>,
 }
 
 /// Raíces desde las que el motor puede COPIAR hacia `dst` (la de cada proyecto de origen, traducida).
@@ -543,10 +586,22 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
     }
     let dir = dir_full(dst, dst_dir_rel);
     let win = is_windows(dst);
-    let mut steps = Vec::new();
+    // Regla del ancestro (S170): un elemento contenido en otro del mismo portapapeles ya viaja con su contenedor.
+    let items: Vec<&ClipItem> = clip
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(i, it)| {
+            !clip.items.iter().enumerate().any(|(j, o)| j != *i && (under(&it.full, &o.full).is_some() && (o.full != it.full || j < *i)))
+        })
+        .map(|(_, it)| it)
+        .collect();
+    let kg = keep_going(items.len());
+    let mut groups: Vec<Group> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
     let (mut moves, mut deletes) = (Vec::new(), Vec::new());
     let mut moved_same = 0;
-    for it in &clip.items {
+    for it in items {
         // Un elemento que cuelga del propio proyecto cuenta como suyo aunque venga del portapapeles de Windows.
         let same_tree = it.root == *dst || item_rel_in(it, dst).is_some();
         let src = translate(dst, &it.root, &it.full)?;
@@ -557,7 +612,10 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
             if under(&dir, &it.full).is_some() {
                 return Err("No se puede mover una carpeta dentro de sí misma".into());
             }
-            steps.push(Step { root: dst.clone(), req: req(FsOpKind::Move, dst, vec![src], dir.clone(), FsConflict::Fail) });
+            let mut r = req(FsOpKind::Move, dst, vec![], dir.clone(), FsConflict::Fail);
+            r.keep_going = kg;
+            let g = group_for(&mut groups, &mut index, format!("move|{dir}"), || Group { root: dst.clone(), req: r, cut_from: None });
+            groups[g].req.src.push(src);
             moves.push((it.full.clone(), join_full(dst, &dir, base_name(&it.full))));
             moved_same += 1;
         } else {
@@ -568,6 +626,7 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
             // de WSL). WSL→Windows se ejecuta, pues, en el helper de la distro del origen con la carpeta de Windows traducida.
             let mut r;
             let step_root;
+            let step_src;
             match (dst, &it.root) {
                 (Root::Local { .. }, Root::Wsl { distro, .. }) => {
                     if our_distro().is_some_and(|d| !d.eq_ignore_ascii_case(distro)) {
@@ -577,28 +636,50 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
                     let mnt_root = translate(&stub, dst, dst.path())?;
                     let mnt_dir = translate(&stub, dst, &dir)?;
                     step_root = Root::Wsl { distro: distro.clone(), path: mnt_root };
-                    r = req(FsOpKind::Copy, &step_root, vec![it.full.clone()], mnt_dir, FsConflict::Copy);
+                    r = req(FsOpKind::Copy, &step_root, vec![], mnt_dir, FsConflict::Copy);
                     r.allow_src = vec![it.root.path().to_string()];
+                    step_src = it.full.clone();
                 }
                 _ => {
                     step_root = dst.clone();
-                    r = req(FsOpKind::Copy, dst, vec![src], dir.clone(), FsConflict::Copy);
+                    r = req(FsOpKind::Copy, dst, vec![], dir.clone(), FsConflict::Copy);
                     r.allow_src = allow_for(dst, &it.root);
+                    step_src = src;
                 }
             }
-            steps.push(Step { root: step_root, req: r });
-            if clip.cut {
+            r.keep_going = kg;
+            let key = format!("copy|{step_root:?}|{}|{:?}|{:?}", r.dst, r.allow_src, if clip.cut { Some(&it.root) } else { None });
+            let cut_from = clip.cut.then(|| (it.root.clone(), Vec::new()));
+            let g = group_for(&mut groups, &mut index, key, || Group { root: step_root, req: r, cut_from });
+            groups[g].req.src.push(step_src);
+            if let Some((_, o)) = groups[g].cut_from.as_mut() {
+                o.push(it.full.clone());
                 deletes.push(it.full.clone());
-                steps.push(Step { root: it.root.clone(), req: req(FsOpKind::Delete, &it.root, vec![it.full.clone()], String::new(), FsConflict::Fail) });
             }
         }
     }
-    if steps.is_empty() {
+    if groups.is_empty() {
         return Err("El elemento ya está en esa carpeta".into());
+    }
+    let mut steps = Vec::new();
+    for g in groups {
+        steps.push(Step::new(g.root, g.req));
+        if let Some((oroot, osrc)) = g.cut_from {
+            let mut d = req(FsOpKind::Delete, &oroot, osrc, String::new(), FsConflict::Fail);
+            d.keep_going = kg;
+            steps.push(Step { root: oroot, req: d, after_copy: true });
+        }
     }
     let kind = if clip.cut && moved_same > 0 { JobKind::CutPaste } else { JobKind::Paste };
     let label = if clip.cut { "Moviendo" } else { "Copiando" };
     Ok(Job { kind, label: label.into(), steps, target_dir: dst_dir_rel.to_string(), moves, deletes })
+}
+
+fn group_for(groups: &mut Vec<Group>, index: &mut HashMap<String, usize>, key: String, make: impl FnOnce() -> Group) -> usize {
+    *index.entry(key).or_insert_with(|| {
+        groups.push(make());
+        groups.len() - 1
+    })
 }
 
 fn parent_of(full: &str) -> String {
@@ -609,26 +690,51 @@ fn parent_of(full: &str) -> String {
 /// Arrastrar y soltar dentro del árbol: mover (o copiar con Ctrl) `src_rel` a la carpeta `dst_dir_rel`.
 /// `Ok(None)` = soltar donde ya está (no hace nada).
 pub fn plan_drop(root: &Root, src_rel: &str, dst_dir_rel: &str, copy: bool) -> Result<Option<Job>, String> {
-    if dst_dir_rel == src_rel || under(&format!("/{dst_dir_rel}"), &format!("/{src_rel}")).is_some() {
-        return Err(if copy { "No se puede copiar una carpeta dentro de sí misma".into() } else { "No se puede mover una carpeta dentro de sí misma".into() });
-    }
-    if !copy && split_rel(src_rel).0 == dst_dir_rel {
+    plan_drop_many(root, &[src_rel], dst_dir_rel, copy)
+}
+
+/// Story 77 (FR-59, architecture §12.3): arrastrar un LOTE. Rechaza el lote entero (con mensaje) si el destino es uno de
+/// los elementos o desciende de una carpeta del lote; al mover se omiten los que ya están en el destino y `Ok(None)` si no
+/// queda ninguno. Las rutas deberían venir reducidas con `minimal_roots`; aquí también se ignoran, por defensa, los
+/// elementos contenidos en otro (S170). Un único `FsOpReq`.
+pub fn plan_drop_many(root: &Root, rels: &[&str], dst_dir_rel: &str, copy: bool) -> Result<Option<Job>, String> {
+    let rels = reduce_rels(rels);
+    if rels.is_empty() {
         return Ok(None);
     }
-    let (src, dir) = (root.join(src_rel), dir_full(root, dst_dir_rel));
+    for r in &rels {
+        if dst_dir_rel == *r || under(&format!("/{dst_dir_rel}"), &format!("/{r}")).is_some() {
+            return Err(if copy { "No se puede copiar una carpeta dentro de sí misma".into() } else { "No se puede mover una carpeta dentro de sí misma".into() });
+        }
+    }
+    let sel: Vec<&str> = if copy { rels } else { rels.into_iter().filter(|r| split_rel(r).0 != dst_dir_rel).collect() };
+    if sel.is_empty() {
+        return Ok(None);
+    }
+    let dir = dir_full(root, dst_dir_rel);
     let (op, conflict, label) = if copy { (FsOpKind::Copy, FsConflict::Copy, "Copiando") } else { (FsOpKind::Move, FsConflict::Fail, "Moviendo") };
-    let step = Step { root: root.clone(), req: req(op, root, vec![src], dir, conflict) };
-    let moves = if copy { vec![] } else { vec![(root.join(src_rel), join_full(root, &dir_full(root, dst_dir_rel), split_rel(src_rel).1))] };
-    Ok(Some(Job { kind: if copy { JobKind::Paste } else { JobKind::Move }, label: label.into(), steps: vec![step], target_dir: dst_dir_rel.to_string(), moves, deletes: vec![] }))
+    let mut r = req(op, root, sel.iter().map(|r| root.join(r)).collect(), dir.clone(), conflict);
+    r.keep_going = keep_going(sel.len());
+    let moves = if copy { vec![] } else { sel.iter().map(|r| (root.join(r), join_full(root, &dir, split_rel(r).1))).collect() };
+    Ok(Some(Job { kind: if copy { JobKind::Paste } else { JobKind::Move }, label: label.into(), steps: vec![Step::new(root.clone(), r)], target_dir: dst_dir_rel.to_string(), moves, deletes: vec![] }))
 }
 
 pub fn plan_delete(root: &Root, rel: &str) -> Job {
-    let step = Step { root: root.clone(), req: req(FsOpKind::Delete, root, vec![root.join(rel)], String::new(), FsConflict::Fail) };
-    Job { kind: JobKind::Delete, label: "Eliminando".into(), steps: vec![step], target_dir: split_rel(rel).0.to_string(), moves: vec![], deletes: vec![root.join(rel)] }
+    plan_delete_many(root, &[rel])
+}
+
+/// Story 77 (FR-60): borrar un LOTE con un único `FsOpReq` (papelera por lote en Windows). Ignora, por defensa, los
+/// elementos contenidos en otro del lote (S170); el llamador pasa las rutas ya reducidas con `minimal_roots`.
+pub fn plan_delete_many(root: &Root, rels: &[&str]) -> Job {
+    let rels = reduce_rels(rels);
+    let mut r = req(FsOpKind::Delete, root, rels.iter().map(|r| root.join(r)).collect(), String::new(), FsConflict::Fail);
+    r.keep_going = keep_going(rels.len());
+    let target = rels.first().map_or(String::new(), |r| split_rel(r).0.to_string());
+    Job { kind: JobKind::Delete, label: "Eliminando".into(), steps: vec![Step::new(root.clone(), r)], target_dir: target, moves: vec![], deletes: rels.iter().map(|r| root.join(r)).collect() }
 }
 
 pub fn plan_rename(root: &Root, rel: &str, new_name: &str) -> Job {
-    let step = Step { root: root.clone(), req: req(FsOpKind::Rename, root, vec![root.join(rel)], new_name.to_string(), FsConflict::Fail) };
+    let step = Step::new(root.clone(), req(FsOpKind::Rename, root, vec![root.join(rel)], new_name.to_string(), FsConflict::Fail));
     let to = root.join(&join_rel(split_rel(rel).0, new_name));
     Job { kind: JobKind::Rename, label: "Renombrando".into(), steps: vec![step], target_dir: split_rel(rel).0.to_string(), moves: vec![(root.join(rel), to)], deletes: vec![] }
 }
@@ -636,7 +742,7 @@ pub fn plan_rename(root: &Root, rel: &str, new_name: &str) -> Job {
 pub fn plan_create(root: &Root, parent_rel: &str, name: &str, dir: bool) -> Job {
     let full = root.join(&join_rel(parent_rel, name));
     let op = if dir { FsOpKind::Mkdir } else { FsOpKind::Touch };
-    let step = Step { root: root.clone(), req: req(op, root, vec![], full, FsConflict::Fail) };
+    let step = Step::new(root.clone(), req(op, root, vec![], full, FsConflict::Fail));
     Job { kind: JobKind::Create, label: if dir { "Creando carpeta" } else { "Creando archivo" }.into(), steps: vec![step], target_dir: parent_rel.to_string(), moves: vec![], deletes: vec![] }
 }
 
@@ -650,9 +756,43 @@ pub fn delete_prompt(root: &Root, name: &str, is_dir: bool) -> (String, String, 
     }
 }
 
+/// Story 77 (FR-60, S171): confirmación única de eliminar un LOTE. `names` = nombres de los elementos (ya reducidos con
+/// `minimal_roots`), `any_dir` = hay alguna carpeta. Con uno solo es la de [`delete_prompt`]. Recuento, hasta 5 nombres y
+/// «y M más»; WSL avisa del borrado definitivo; Windows envía a la papelera. (título, cuerpo, botón, definitivo).
+pub fn delete_prompt_many<S: AsRef<str>>(root: &Root, names: &[S], any_dir: bool) -> (String, String, String, bool) {
+    if names.len() == 1 {
+        return delete_prompt(root, names[0].as_ref(), any_dir);
+    }
+    let n = names.len();
+    let mut lista: Vec<String> = names.iter().take(5).map(|s| format!("«{}»", s.as_ref())).collect();
+    if n > 5 {
+        lista.push(format!("y {} más", n - 5));
+    }
+    let lista = lista.join("\n");
+    let con = if any_dir { " (las carpetas, con todo su contenido)" } else { "" };
+    let title = format!("Eliminar {n} elementos");
+    match root {
+        Root::Wsl { .. } => (title, format!("Se eliminarán definitivamente {n} elementos{con}. WSL no tiene papelera: esta acción no se puede deshacer.\n{lista}"), "Eliminar definitivamente".into(), true),
+        Root::Local { .. } => (title, format!("Se enviarán {n} elementos{con} a la papelera de Windows.\n{lista}"), "Eliminar".into(), false),
+    }
+}
+
 /// Aviso cuando Windows no tiene papelera para la ubicación (`norecycle`): el borrado sería definitivo.
 pub fn norecycle_prompt(name: &str) -> (String, String, String) {
     (format!("Sin papelera para «{name}»"), format!("«{name}» está en una ubicación sin papelera (unidad de red o extraíble, o carpeta de WSL vista desde Windows). Se eliminará definitivamente y no se podrá deshacer."), "Eliminar definitivamente".into())
+}
+
+/// Como [`norecycle_prompt`] para un lote (`names` = los que no tienen papelera).
+pub fn norecycle_prompt_many<S: AsRef<str>>(names: &[S]) -> (String, String, String) {
+    if names.len() == 1 {
+        return norecycle_prompt(names[0].as_ref());
+    }
+    let n = names.len();
+    let mut lista: Vec<String> = names.iter().take(5).map(|s| format!("«{}»", s.as_ref())).collect();
+    if n > 5 {
+        lista.push(format!("y {} más", n - 5));
+    }
+    (format!("Sin papelera para {n} elementos"), format!("{n} elementos están en una ubicación sin papelera (unidad de red o extraíble, o carpeta de WSL vista desde Windows). Se eliminarán definitivamente y no se podrá deshacer.\n{}", lista.join("\n")), "Eliminar definitivamente".into())
 }
 
 /// Texto para mostrar al usuario de un fallo del motor.
@@ -681,9 +821,28 @@ pub struct JobResult {
     /// Cortar con elementos omitidos en la copia: NO se ejecutaron los pasos de borrado y el origen se conserva entero
     /// (QA 48 D1: borrarlo perdería lo omitido).
     pub kept_origin: bool,
+    /// Story 77 (FR-62): elementos que fallaron mientras el resto seguía (`keep_going`). La UI deja seleccionados sus
+    /// orígenes (`src`, ruta completa; `rel_of`). Sin cancelaciones a medias. Con un helper antiguo siempre vacío.
+    pub failures: Vec<FsFailure>,
+    /// Elementos de primer nivel del trabajo (N) y los completados (K), para el informe «K de N».
+    pub total: usize,
+    pub completed: usize,
+    /// Informe agregado de un lote (solo con N > 1 y algo que contar): «K de N completados; fallaron: nombre — motivo»
+    /// (hasta 3 nombres), «Cancelado: K de N completados…» o, con un helper antiguo, «K de N completados; se detuvo: …».
+    pub summary: Option<String>,
+    /// Fallos que no caben en `summary` (más de 3), «nombre — motivo», para el registro.
+    pub log_extra: Vec<String>,
 }
 
+/// Código del error agregado de un lote con fallos parciales (`JobResult.error` cuando hay `failures`): así un llamador
+/// que solo mira `error` muestra el informe y no da el lote por bueno.
+pub const PARTIAL: &str = "partial";
+
 impl JobResult {
+    /// Hubo fallos parciales: el resto se hizo y no se revierte.
+    pub fn partial(&self) -> bool {
+        !self.failures.is_empty()
+    }
     pub fn ok(&self) -> bool {
         self.error.is_none()
     }
@@ -725,34 +884,112 @@ pub fn keep_origin(skipped: &[String], rest: &[Step]) -> bool {
     !skipped.is_empty() && rest.iter().any(|s| s.req.op == FsOpKind::Delete)
 }
 
+fn is_win_path(p: &str) -> bool {
+    p.as_bytes().get(1) == Some(&b':') || p.starts_with("\\\\")
+}
+
+/// Story 77 (S181): de los orígenes de una copia (`req_src`), cuáles COPIÓ bien según `items`. Sin fallos ni error, todos
+/// (los elementos contenidos en otro viajan con su contenedor). Si no, solo los que constan en `items` (misma ruta, o el
+/// mismo nombre cuando es único en el lote): ante la duda NO se borra.
+fn copied_flags(req_src: &[String], items: &[FsItem], clean: bool) -> Vec<bool> {
+    if clean {
+        return vec![true; req_src.len()];
+    }
+    let n = |p: &str| norm(p, is_win_path(p));
+    let got: Vec<String> = items.iter().map(|i| n(&i.src)).collect();
+    req_src
+        .iter()
+        .map(|s| {
+            let ns = n(s);
+            if got.contains(&ns) {
+                return true;
+            }
+            let name = base_name(s);
+            let same_name = |o: &str| base_name(o) == name;
+            req_src.iter().filter(|o| same_name(o)).count() == 1 && items.iter().filter(|i| same_name(&i.src)).count() == 1
+        })
+        .collect()
+}
+
+/// Informe «K de N» de un lote ya ejecutado (rellena `summary`, `log_extra` y, con fallos parciales, el error `partial`).
+fn summarize(out: &mut JobResult) {
+    let (k, n) = (out.completed, out.total);
+    if n < 2 {
+        return;
+    }
+    let name_of = |f: &FsFailure| format!("{} — {}", base_name(&f.src), crate::fsops::describe(&FsError { code: f.code.clone(), message: f.message.clone(), conflicts: vec![] }));
+    if out.cancelled() {
+        out.summary = Some(format!("Cancelado: {k} de {n} completados; lo ya hecho se conserva y el resto no se ha tocado"));
+    } else if out.partial() && out.error.is_none() {
+        let all: Vec<String> = out.failures.iter().map(name_of).collect();
+        let mut s = format!("{k} de {n} completados; fallaron: {}", all.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
+        if all.len() > 3 {
+            s.push_str(&format!(" y {} más (ver el registro)", all.len() - 3));
+            out.log_extra = all[3..].to_vec();
+        }
+        out.error = Some(FsError { code: PARTIAL.into(), message: s.clone(), conflicts: vec![] });
+        out.summary = Some(s);
+    } else if let Some(e) = &out.error {
+        // Helper antiguo (se detiene en el primer error) o error duro a mitad de lote: degrada a «K de N» con `items`.
+        if !matches!(e.code.as_str(), FS_CONFLICT | FS_NORECYCLE) {
+            out.summary = Some(format!("{k} de {n} completados; se detuvo: {}", describe_error(e)));
+        }
+    }
+}
+
 /// Ejecuta un trabajo (todos sus pasos, deteniéndose en el primer error) sin cola: base del trabajador y de las pruebas.
+/// Con `keep_going` un elemento que falla no detiene el lote: queda en `failures` y el resultado lleva el informe
+/// agregado (error `partial`); lo completado no se revierte. Cancelar conserva lo hecho y lo informa.
 pub fn run_job(pool: &HelperPool, job: &Job, cancel: &AtomicBool, on_progress: &mut dyn FnMut(usize, &FsProgress)) -> JobResult {
-    let mut out = JobResult::default();
+    let mut out = JobResult { total: job.item_count(), ..Default::default() };
+    // Paso anterior (para el borrado `after_copy`): sus orígenes pedidos, lo copiado, si terminó limpio y si omitió algo.
+    let mut prev: Option<(Vec<String>, Vec<FsItem>, bool, bool)> = None;
     for (i, st) in job.steps.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             out.error = Some(FsError { code: FS_CANCELLED.into(), message: "Operación cancelada".into(), conflicts: vec![] });
             out.failed_step = i;
-            return out;
+            break;
         }
-        let r = run_step(pool, st, cancel, &mut |p| on_progress(i + 1, p));
+        let mut step = st.clone();
+        if st.after_copy {
+            let Some((psrc, pitems, clean, skipped)) = prev.take() else { continue };
+            if skipped {
+                // QA 48 D1: la copia omitió algo (enlaces simbólicos hacia Windows): su origen se conserva entero.
+                out.kept_origin = true;
+                continue;
+            }
+            let flags = if psrc.len() == st.req.src.len() { copied_flags(&psrc, &pitems, clean) } else { vec![false; st.req.src.len()] };
+            step.req.src = st.req.src.iter().zip(flags).filter(|(_, f)| *f).map(|(s, _)| s.clone()).collect();
+            if step.req.src.is_empty() {
+                continue; // nada se copió: no se borra nada
+            }
+        }
+        let r = run_step(pool, &step, cancel, &mut |p| on_progress(i + 1, p));
         let produced = r.items.iter().filter(|it| !it.dst.is_empty()).cloned();
         out.produced.extend(produced);
         out.skipped.extend(r.skipped.iter().cloned());
+        let clean = r.error.is_none() && r.failures.is_empty();
+        if st.after_copy {
+            // Copiado pero con el origen sin borrar: no cuenta como movido del todo.
+            out.completed = out.completed.saturating_sub(r.failures.len());
+        } else {
+            // K: los elementos hechos de verdad (un parcial por cancelación consta en `items` Y en `failures`).
+            out.completed += r.items.iter().filter(|it| !r.failures.iter().any(|f| f.src == it.src)).count();
+        }
+        out.failures.extend(r.failures.iter().filter(|f| f.code != FS_CANCELLED).cloned());
+        if step.req.op == FsOpKind::Copy {
+            prev = Some((step.req.src.clone(), r.items.clone(), clean, !r.skipped.is_empty()));
+        }
         if let Some(e) = r.error {
             out.error = Some(e);
             out.failed_step = i;
-            return out;
-        }
-        if st.req.op == FsOpKind::Delete {
-            out.removed.extend(r.items.iter().map(|it| it.src.clone()));
-        }
-        // QA 48 D1: si la copia omitió algo (enlaces simbólicos hacia Windows), los borrados posteriores del origen no se
-        // ejecutan: cortar se convierte en copiar y nada omitido se pierde.
-        if keep_origin(&out.skipped, &job.steps[i + 1..]) {
-            out.kept_origin = true;
             break;
         }
+        if step.req.op == FsOpKind::Delete {
+            out.removed.extend(r.items.iter().map(|it| it.src.clone()));
+        }
     }
+    summarize(&mut out);
     out
 }
 
