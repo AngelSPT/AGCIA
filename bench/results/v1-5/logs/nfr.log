@@ -1,0 +1,240 @@
+=== ronda 1 base 12:47:26
+inicial: visibles=10 ms=2965
+reapertura 1: visibles=10 nfr7_ms=4174 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3029 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=7643 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2724 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2497 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2344 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83-base-r1.json  p50=3029 p95=6949.2 ms
+RESUMEN: OK
+host: carga CPU 40.0 %, sin entrada 2,753 s, LogonUI=False
+host: carga CPU 25.0 %, sin entrada 2,801 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=231 ms ready=309 ms
+templado 1: window=261 ms ready=351 ms
+templado 2: window=252 ms ready=336 ms
+templado 3: window=323 ms ready=436 ms
+templado 4: window=283 ms ready=392 ms
+templado 5: window=286 ms ready=406 ms
+templado 6: window=294 ms ready=408 ms
+templado 7: window=379 ms ready=403 ms
+templado 8: window=271 ms ready=379 ms
+templado 9: window=255 ms ready=358 ms
+templado 10: window=365 ms ready=391 ms
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-startup-s83-base-r1-mvp10.json  p50=284.79855 p95=372.310785 ms
+host: carga CPU 40.0 %, sin entrada 2,802 s, LogonUI=False
+host: carga CPU 73.0 %, sin entrada 2,853 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=865 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-ram-10-s83-base-r1-mvp10.json  p50=196.7578125 p95=197.06796875 MB
+host: carga CPU 94.0 %, sin entrada 2,853 s, LogonUI=False
+host: carga CPU 9.0 %, sin entrada 2,932 s, LogonUI=False
+host: carga CPU 13.0 %, sin entrada 2,932 s, LogonUI=False
+limpio
+host: carga CPU 12.0 %, sin entrada 2,933 s, LogonUI=False
+=== ronda 1 new 12:50:27
+inicial: visibles=10 ms=2572
+reapertura 1: visibles=10 nfr7_ms=3771 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2391 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2889 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2853 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2878 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2440 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83-new-r1.json  p50=2878 p95=3594.6 ms
+RESUMEN: OK
+host: carga CPU 16.0 %, sin entrada 2,933 s, LogonUI=False
+host: carga CPU 41.0 %, sin entrada 2,974 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=236 ms ready=311 ms
+templado 1: window=272 ms ready=358 ms
+templado 2: window=339 ms ready=440 ms
+templado 3: window=261 ms ready=360 ms
+templado 4: window=302 ms ready=413 ms
+templado 5: window=884 ms ready=1,028 ms
+templado 6: window=1,143 ms ready=1,185 ms
+templado 7: window=384 ms ready=507 ms
+templado 8: window=252 ms ready=357 ms
+templado 9: window=307 ms ready=430 ms
+templado 10: window=342 ms ready=462 ms
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-startup-s83-new-r1-mvp10.json  p50=323.01385 p95=1026.09401 ms
+host: carga CPU 10.0 %, sin entrada 2,975 s, LogonUI=False
+host: carga CPU 16.0 %, sin entrada 3,035 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=866 MB  PrivateWS=198 MB
+snap 1: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=865 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-ram-10-s83-new-r1-mvp10.json  p50=197.0859375 p95=197.97890625 MB
+host: carga CPU 13.0 %, sin entrada 3,035 s, LogonUI=False
+host: carga CPU 16.0 %, sin entrada 3,109 s, LogonUI=False
+host: carga CPU 20.0 %, sin entrada 3,109 s, LogonUI=False
+limpio
+host: carga CPU 16.0 %, sin entrada 3,110 s, LogonUI=False
+=== ronda 2 base 12:53:24
+inicial: visibles=10 ms=3232
+reapertura 1: visibles=10 nfr7_ms=3876 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2393 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2384 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3027 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2516 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2483 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83-base-r2.json  p50=2516 p95=3706.2 ms
+RESUMEN: OK
+host: carga CPU 23.0 %, sin entrada 3,110 s, LogonUI=False
+host: carga CPU 26.0 %, sin entrada 3,151 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=336 ms ready=440 ms
+templado 1: window=559 ms ready=778 ms
+templado 2: window=319 ms ready=418 ms
+templado 3: window=293 ms ready=395 ms
+templado 4: window=285 ms ready=393 ms
+templado 5: window=300 ms ready=416 ms
+templado 6: window=437 ms ready=571 ms
+templado 7: window=419 ms ready=555 ms
+templado 8: window=307 ms ready=425 ms
+templado 9: window=335 ms ready=447 ms
+templado 10: window=259 ms ready=371 ms
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-startup-s83-base-r2-mvp10.json  p50=312.94655 p95=504.063745 ms
+host: carga CPU 29.0 %, sin entrada 3,151 s, LogonUI=False
+host: carga CPU 19.0 %, sin entrada 3,204 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 1: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=865 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=865 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-ram-10-s83-base-r2-mvp10.json  p50=196.9765625 p95=197.2109375 MB
+host: carga CPU 25.0 %, sin entrada 3,205 s, LogonUI=False
+host: carga CPU 24.0 %, sin entrada 3,278 s, LogonUI=False
+host: carga CPU 15.0 %, sin entrada 3,279 s, LogonUI=False
+limpio
+host: carga CPU 23.0 %, sin entrada 3,279 s, LogonUI=False
+=== ronda 2 new 12:56:13
+inicial: visibles=10 ms=2279
+reapertura 1: visibles=10 nfr7_ms=3625 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2351 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2748 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2391 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2465 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2312 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83-new-r2.json  p50=2465 p95=3449.6 ms
+RESUMEN: OK
+host: carga CPU 19.0 %, sin entrada 3,280 s, LogonUI=False
+host: carga CPU 35.0 %, sin entrada 3,319 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=200 ms ready=276 ms
+templado 1: window=291 ms ready=385 ms
+templado 2: window=279 ms ready=382 ms
+templado 3: window=260 ms ready=357 ms
+templado 4: window=254 ms ready=347 ms
+templado 5: window=266 ms ready=364 ms
+templado 6: window=327 ms ready=350 ms
+templado 7: window=240 ms ready=336 ms
+templado 8: window=329 ms ready=356 ms
+templado 9: window=264 ms ready=370 ms
+templado 10: window=251 ms ready=354 ms
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-startup-s83-new-r2-mvp10.json  p50=265.33295 p95=327.814925 ms
+host: carga CPU 37.0 %, sin entrada 3,319 s, LogonUI=False
+host: carga CPU 19.0 %, sin entrada 3,369 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=872 MB  PrivateWS=198 MB
+snap 1: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=871 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-ram-10-s83-new-r2-mvp10.json  p50=197.1796875 p95=197.4578125 MB
+host: carga CPU 24.0 %, sin entrada 3,369 s, LogonUI=False
+host: carga CPU 17.0 %, sin entrada 3,445 s, LogonUI=False
+host: carga CPU 22.0 %, sin entrada 3,445 s, LogonUI=False
+limpio
+host: carga CPU 22.0 %, sin entrada 3,446 s, LogonUI=False
+=== ronda 3 base 12:59:00
+inicial: visibles=10 ms=2295
+reapertura 1: visibles=10 nfr7_ms=3166 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2338 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2345 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2479 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2404 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2653 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83-base-r3.json  p50=2404 p95=3028.6 ms
+RESUMEN: OK
+host: carga CPU 22.0 %, sin entrada 3,446 s, LogonUI=False
+host: carga CPU 21.0 %, sin entrada 3,485 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=258 ms ready=276 ms
+templado 1: window=302 ms ready=402 ms
+templado 2: window=513 ms ready=674 ms
+templado 3: window=282 ms ready=377 ms
+templado 4: window=275 ms ready=369 ms
+templado 5: window=272 ms ready=375 ms
+templado 6: window=319 ms ready=457 ms
+templado 7: window=246 ms ready=344 ms
+templado 8: window=306 ms ready=417 ms
+templado 9: window=254 ms ready=361 ms
+templado 10: window=282 ms ready=387 ms
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-startup-s83-base-r3-mvp10.json  p50=281.6849 p95=425.83697 ms
+host: carga CPU 21.0 %, sin entrada 3,485 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 3,536 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=872 MB  PrivateWS=198 MB
+snap 1: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=871 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-ram-10-s83-base-r3-mvp10.json  p50=197.234375 p95=197.509375 MB
+host: carga CPU 11.0 %, sin entrada 3,536 s, LogonUI=False
+host: carga CPU 18.0 %, sin entrada 3,609 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 3,609 s, LogonUI=False
+limpio
+host: carga CPU 19.0 %, sin entrada 3,610 s, LogonUI=False
+=== ronda 3 new 13:01:44
+inicial: visibles=10 ms=2445
+reapertura 1: visibles=10 nfr7_ms=3098 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2449 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2410 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2390 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2510 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2340 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83-new-r3.json  p50=2449 p95=2980.4 ms
+RESUMEN: OK
+host: carga CPU 11.0 %, sin entrada 3,610 s, LogonUI=False
+host: carga CPU 35.0 %, sin entrada 3,649 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=251 ms ready=267 ms
+templado 1: window=328 ms ready=346 ms
+templado 2: window=344 ms ready=371 ms
+templado 3: window=256 ms ready=395 ms
+templado 4: window=257 ms ready=358 ms
+templado 5: window=280 ms ready=399 ms
+templado 6: window=248 ms ready=358 ms
+templado 7: window=254 ms ready=357 ms
+templado 8: window=305 ms ready=321 ms
+templado 9: window=243 ms ready=335 ms
+templado 10: window=238 ms ready=344 ms
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-startup-s83-new-r3-mvp10.json  p50=256.50675 p95=336.47223 ms
+host: carga CPU 40.0 %, sin entrada 3,649 s, LogonUI=False
+host: carga CPU 10.0 %, sin entrada 3,699 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=872 MB  PrivateWS=198 MB
+snap 1: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 2: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 3: procs=56 WS=871 MB  PrivateWS=197 MB
+snap 4: procs=56 WS=871 MB  PrivateWS=197 MB
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-ram-10-s83-new-r3-mvp10.json  p50=197.12890625 p95=198.01796875 MB
+host: carga CPU 22.0 %, sin entrada 3,699 s, LogonUI=False
+host: carga CPU 13.0 %, sin entrada 3,774 s, LogonUI=False
+host: carga CPU 13.0 %, sin entrada 3,775 s, LogonUI=False
+limpio
+host: carga CPU 10.0 %, sin entrada 3,775 s, LogonUI=False

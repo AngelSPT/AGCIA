@@ -1,0 +1,128 @@
+=== ronda 1 base 13:40:27 cargaCPU=21% loadavgWSL=0.09 0.11 0.35 1/624 465307
+inicial: visibles=10 ms=2553
+reapertura 1: visibles=10 nfr7_ms=3379 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2356 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2426 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2556 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2448 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2277 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-base-r1.json  p50=2448 p95=3214.4 ms
+RESUMEN: OK
+host: carga CPU 29.0 %, sin entrada 5,933 s, LogonUI=False
+host: carga CPU 25.0 %, sin entrada 5,972 s, LogonUI=False
+host: carga CPU 21.0 %, sin entrada 5,973 s, LogonUI=False
+limpio
+host: carga CPU 14.0 %, sin entrada 5,973 s, LogonUI=False
+=== ronda 1 new 13:41:08 cargaCPU=14% loadavgWSL=0.56 0.24 0.38 1/738 467439
+inicial: visibles=10 ms=2231
+reapertura 1: visibles=10 nfr7_ms=3203 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2649 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2261 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2258 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2249 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2301 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-new-r1.json  p50=2261 p95=3092.2 ms
+RESUMEN: OK
+host: carga CPU 0.0 %, sin entrada 5,974 s, LogonUI=False
+host: carga CPU 16.0 %, sin entrada 6,012 s, LogonUI=False
+host: carga CPU 21.0 %, sin entrada 6,012 s, LogonUI=False
+limpio
+host: carga CPU 15.0 %, sin entrada 6,013 s, LogonUI=False
+=== ronda 2 base 13:41:48 cargaCPU=7% loadavgWSL=1.32 0.52 0.47 1/829 469577
+inicial: visibles=10 ms=2199
+reapertura 1: visibles=10 nfr7_ms=3253 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2319 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2358 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2276 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2200 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2262 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-base-r2.json  p50=2319 p95=3074 ms
+RESUMEN: OK
+host: carga CPU 10.0 %, sin entrada 6,014 s, LogonUI=False
+host: carga CPU 31.0 %, sin entrada 6,051 s, LogonUI=False
+host: carga CPU 25.0 %, sin entrada 6,052 s, LogonUI=False
+limpio
+host: carga CPU 13.0 %, sin entrada 6,052 s, LogonUI=False
+=== ronda 2 new 13:42:27 cargaCPU=13% loadavgWSL=1.32 0.64 0.52 1/856 471665
+inicial: visibles=10 ms=2397
+reapertura 1: visibles=10 nfr7_ms=2452 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2402 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2326 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2412 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2521 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2374 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-new-r2.json  p50=2412 p95=2507.2 ms
+RESUMEN: OK
+host: carga CPU 18.0 %, sin entrada 6,053 s, LogonUI=False
+host: carga CPU 30.0 %, sin entrada 6,091 s, LogonUI=False
+host: carga CPU 22.0 %, sin entrada 6,091 s, LogonUI=False
+limpio
+host: carga CPU 16.0 %, sin entrada 6,092 s, LogonUI=False
+=== ronda 3 base 13:43:07 cargaCPU=22% loadavgWSL=1.85 0.88 0.61 1/862 473763
+inicial: visibles=10 ms=2358
+reapertura 1: visibles=10 nfr7_ms=2522 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2658 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2446 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2290 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2296 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2254 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-base-r3.json  p50=2446 p95=2630.8 ms
+RESUMEN: OK
+host: carga CPU 0.0 %, sin entrada 6,093 s, LogonUI=False
+host: carga CPU 15.0 %, sin entrada 6,130 s, LogonUI=False
+host: carga CPU 18.0 %, sin entrada 6,130 s, LogonUI=False
+limpio
+host: carga CPU 11.0 %, sin entrada 6,131 s, LogonUI=False
+=== ronda 3 new 13:43:45 cargaCPU=19% loadavgWSL=2.66 1.21 0.73 1/902 475840
+inicial: visibles=10 ms=2195
+reapertura 1: visibles=10 nfr7_ms=3099 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2325 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2281 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2245 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2240 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2328 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-new-r3.json  p50=2281 p95=2944.2 ms
+RESUMEN: OK
+host: carga CPU 10.0 %, sin entrada 6,132 s, LogonUI=False
+host: carga CPU 39.0 %, sin entrada 6,169 s, LogonUI=False
+host: carga CPU 38.0 %, sin entrada 6,169 s, LogonUI=False
+limpio
+host: carga CPU 20.0 %, sin entrada 6,170 s, LogonUI=False
+=== ronda 4 base 13:44:25 cargaCPU=20% loadavgWSL=2.67 1.37 0.80 1/904 477944
+inicial: visibles=10 ms=2315
+reapertura 1: visibles=10 nfr7_ms=3001 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2177 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2318 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2376 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2794 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2511 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-base-r4.json  p50=2376 p95=2959.6 ms
+RESUMEN: OK
+host: carga CPU 13.0 %, sin entrada 6,171 s, LogonUI=False
+host: carga CPU 20.0 %, sin entrada 6,209 s, LogonUI=False
+host: carga CPU 21.0 %, sin entrada 6,209 s, LogonUI=False
+limpio
+host: carga CPU 8.0 %, sin entrada 6,210 s, LogonUI=False
+=== ronda 4 new 13:45:04 cargaCPU=21% loadavgWSL=2.86 1.51 0.87 1/913 480045
+inicial: visibles=10 ms=2170
+reapertura 1: visibles=10 nfr7_ms=2594 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2318 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2274 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2402 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2223 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2310 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-restore-s83r-new-r4.json  p50=2318 p95=2555.6 ms
+RESUMEN: OK
+host: carga CPU 0.0 %, sin entrada 6,211 s, LogonUI=False
+host: carga CPU 57.0 %, sin entrada 6,248 s, LogonUI=False
+host: carga CPU 52.0 %, sin entrada 6,248 s, LogonUI=False
+limpio
+host: carga CPU 45.0 %, sin entrada 6,249 s, LogonUI=False

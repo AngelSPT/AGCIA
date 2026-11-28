@@ -1,0 +1,44 @@
+=== idle ronda 1 base 13:05:01
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-base-r1-claude6-run1.json  p50=0 p95=0.14665 % core
+run 1 : [1795885822298] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795885832302] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795885842305] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 1 new 13:10:48
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-new-r1-claude6-run1.json  p50=0 p95=0.148 % core
+run 1 : [1795886169339] stats renders=30 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795886179342] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795886189346] stats renders=31 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 base 13:16:35
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/agm-d83-i (No such file or directory)
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-base-r2-claude6-run1.json  p50=0 p95=0.14765 % core
+run 1 : [1795886516244] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795886526248] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795886536251] stats renders=35 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 new 13:22:22
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-new-r2-claude6-run1.json  p50=0 p95=0.147 % core
+run 1 : [1795886862946] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795886872949] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795886882952] stats renders=33 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 base 13:28:08
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-base-r3-claude6-run1.json  p50=0 p95=0.14765 % core
+run 1 : [1795887209536] stats renders=32 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795887219540] stats renders=32 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795887229543] stats renders=32 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 new 13:33:55
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/agm-d83-i (No such file or directory)
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-new-r3-claude6-run1.json  p50=0 p95=0.0955499999999998 % core
+run 1 : [1795887555814] stats renders=32 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795887565817] stats renders=32 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795887575821] stats renders=32 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6

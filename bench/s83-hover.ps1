@@ -70,8 +70,7 @@ wc -l screen.txt
 "@ | Out-Null
 [IO.File]::WriteAllText("$Root\state\state.json", "{`"version`":3,`"socket`":`"$S`",`"tabs`":[{`"project`":`"hov`",`"cwd`":`"$W`",`"origin`":`"$W`",`"session`":`"h-0`",`"cmd`":`"bash`"}],`"active`":0,`"tree_hidden`":true}", (New-Object Text.UTF8Encoding $false))
 $p = Start-Candidate $Exe @(); $app = $p.Id
-$t = Get-Date; while (-not (Get-Process -Id $app).MainWindowHandle -and ((Get-Date) - $t).TotalSeconds -lt 20) { Start-Sleep -Milliseconds 250 }
-$h = [FG]::ByPid([uint32]$app)[0]
+$h = Get-AppWindow $p
 $summary = [ordered]@{ tag = $Tag; exe = $Exe; secs_por_fase = $Secs; helper_propio = [bool]$Helper; usuario_sin_entrada_s = [math]::Round($idle0); fases = [ordered]@{} }
 try {
   Start-Sleep 3; Set-AppForeground $h

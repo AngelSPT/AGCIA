@@ -223,7 +223,16 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 80 ∥ 81 (la 80 toca `
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 80 | [enlaces-detector-y-apertura](80-enlaces-detector-y-apertura.md) | FR-65 (núcleo), FR-67, FR-69 (URLs) | — | 81 | pendiente |
-| 81 | [enlaces-stat-cwd-helper](81-enlaces-stat-cwd-helper.md) | FR-65 (existencia y cwd) | — | 80 | pendiente |
-| 82 | [enlaces-gesto-terminal](82-enlaces-gesto-terminal.md) | FR-66, FR-68, FR-69 (OSC 8) | 80, 81 | — | pendiente |
-| 83 | [cierre-v1-5-nfr](83-cierre-v1-5-nfr.md) | FR-70 (y FR-65…69) | 80–82 | — | pendiente |
+| 80 | [enlaces-detector-y-apertura](80-enlaces-detector-y-apertura.md) | FR-65 (núcleo), FR-67, FR-69 (URLs) | — | 81 | completada (QA aprobada, `docs/qa/80.md`) |
+| 81 | [enlaces-stat-cwd-helper](81-enlaces-stat-cwd-helper.md) | FR-65 (existencia y cwd) | — | 80 | completada (QA aprobada, `docs/qa/81.md`) |
+| 82 | [enlaces-gesto-terminal](82-enlaces-gesto-terminal.md) | FR-66, FR-68, FR-69 (OSC 8) | 80, 81 | — | completada (QA aprobada, `docs/qa/82.md`) |
+| 83 | [cierre-v1-5-nfr](83-cierre-v1-5-nfr.md) | FR-70 (y FR-65…69) | 80–82 | — | completada (pendiente de QA focalizada) |
+
+## Deuda residual de v1.5 (story 83)
+Detalle, cifras y fuentes (`docs/qa/80…82.md`) en `docs/v1-5-resultados.md` §5; checklist manual del usuario en §7. Sin trocear:
+- **Sin regresión de NFR frente a v1.4** salvo una diferencia a vigilar (**D1**): NFR-2 total +0,24 ms de media (1,585 → 1,824 ms; +4 % sin la serie ruidosa; ≪ 10 ms). 0 wakeups con y sin terminales; detección 9 µs (500 columnas) / 27,5 µs (4 filas × 500) frente a < 1 ms; hover continuo con Ctrl: 0 wakeups y como máximo 1 trabajo y 1 `stat` en vuelo por panel; `if-shell` de `agm.conf` +4,4 ms por servidor tmux nuevo.
+- **E1** NFR-7 con el host en reposo: 2,40 s (v1.4) y 2,32 s (v1.5), «Marginal» (< 2 s no se cumple; 1,34 s en la 75); la hipótesis «solo carga del host» de la 79 queda descartada como causa única → investigar como regresión de entorno. **E2** NFR-4 absoluto «Marginal» (197,1 MB). **B3** sigue: cifras de release con el helper instalado (antiguo, sin `stat`/`Cwd`).
+- **D2** el cursor de mano persiste tras soltar Ctrl sin mover el ratón (límite de GPUI/Windows). **D3** sin contador permanente de comprobaciones en vuelo (solo parche temporal `bench/s83-linkbench.patch`).
+- De QA 80–82: `claude` real, helper lento en real, carpeta/PNG en real, modo copia/scrollback en real, tmux < 3.4, OSC 8 con destino distinto del texto (propio del estándar), `~` sin resolver en modo `wsl.exe` / helper antiguo.
+- Heredados de v1.3/v1.4: D1 barra con salida continua, D2 reinstalar el helper, D3 RAM por D3D11, D4 cabecera de imagen estrecha, E3/E4 de la 79, ámbito con dos pestañas, DPI ≠ 100 %.
+- Estado: la 83 está **hecha** (pendiente de QA focalizada); v1.5 completa a falta del checklist manual del usuario.

@@ -1,0 +1,129 @@
+diff --git a/crates/agm-core/src/linkcheck.rs b/crates/agm-core/src/linkcheck.rs
+index 054a2e1..9b95256 100644
+--- a/crates/agm-core/src/linkcheck.rs
++++ b/crates/agm-core/src/linkcheck.rs
+@@ -372,6 +372,7 @@ impl LinkResolver {
+     /// ya hay uno en vuelo, este lo sustituye en la cola. Repetir la misma petición no hace nada (el puntero se mueve y se
+     /// vuelve a preguntar por la misma ruta).
+     pub fn submit(&self, variants: &[Variant]) -> u64 {
++        bench83::SUBMITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+         let mut g = self.inner.lock().unwrap();
+         if let Some((s, v)) = g.queued.as_ref().or(g.inflight.as_ref()) {
+             if v == variants && *s == g.latest {
+@@ -386,7 +387,12 @@ impl LinkResolver {
+             g.inflight = Some((seq, variants.to_vec()));
+             drop(g);
+             let me = self.clone();
+-            std::thread::spawn(move || me.run());
++            bench83::SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            bench83::jobs(1);
++            std::thread::spawn(move || {
++                me.run();
++                bench83::jobs(-1);
++            });
+         }
+         seq
+     }
+@@ -426,7 +432,9 @@ impl LinkResolver {
+             };
+             // 3. un único lote; el resultado SIEMPRE calienta la caché
+             if !todo.is_empty() {
++                bench83::conc(1);
+                 let r = self.backend.stat(&todo);
++                bench83::conc(-1);
+                 let now = Instant::now();
+                 let mut g = self.inner.lock().unwrap();
+                 match r {
+@@ -839,3 +847,26 @@ mod tests {
+         assert_eq!((w.to_native)("/mnt/c/a/b"), std::path::PathBuf::from("C:\\a\\b"));
+     }
+ }
++
++/// TEMPORAL story 83 (bench/s83-linkbench.patch): contadores de trabajos de fondo del resolvedor.
++pub mod bench83 {
++    use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
++    pub static SUBMITS: AtomicU64 = AtomicU64::new(0);
++    pub static SPAWNS: AtomicU64 = AtomicU64::new(0);
++    pub static BATCHES: AtomicU64 = AtomicU64::new(0);
++    pub static JOBS: AtomicI64 = AtomicI64::new(0);
++    pub static JOBS_MAX: AtomicI64 = AtomicI64::new(0);
++    pub static CONC: AtomicI64 = AtomicI64::new(0);
++    pub static CONC_MAX: AtomicI64 = AtomicI64::new(0);
++    pub fn jobs(d: i64) {
++        let v = JOBS.fetch_add(d, Relaxed) + d;
++        JOBS_MAX.fetch_max(v, Relaxed);
++    }
++    pub fn conc(d: i64) {
++        let v = CONC.fetch_add(d, Relaxed) + d;
++        CONC_MAX.fetch_max(v, Relaxed);
++        if d > 0 {
++            BATCHES.fetch_add(1, Relaxed);
++        }
++    }
++}
+diff --git a/crates/agm-ui/src/term_links.rs b/crates/agm-ui/src/term_links.rs
+index b375bb3..bc08b4f 100644
+--- a/crates/agm-ui/src/term_links.rs
++++ b/crates/agm-ui/src/term_links.rs
+@@ -158,6 +158,41 @@ pub(crate) fn link_gate(link_down: bool, ev: LinkEv) -> (bool, bool) {
+     }
+ }
+ 
++/// TEMPORAL story 83 (bench/s83-linkbench.patch): tiempo de `cands_at` (logical_line + detect + spans, sin FS) y volcado a `AGM_LINK_BENCH`.
++pub(crate) fn bench83_record(d: std::time::Duration) {
++    use agm_core::linkcheck::bench83 as b;
++    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    static N: AtomicU64 = AtomicU64::new(0);
++    static TOT: AtomicU64 = AtomicU64::new(0);
++    static MAX: AtomicU64 = AtomicU64::new(0);
++    static OVER1MS: AtomicU64 = AtomicU64::new(0);
++    let ns = d.as_nanos() as u64;
++    let n = N.fetch_add(1, Relaxed) + 1;
++    let tot = TOT.fetch_add(ns, Relaxed) + ns;
++    MAX.fetch_max(ns, Relaxed);
++    if ns >= 1_000_000 {
++        OVER1MS.fetch_add(1, Relaxed);
++    }
++    if n % 10 == 0 {
++        if let Ok(p) = std::env::var("AGM_LINK_BENCH") {
++            let _ = std::fs::write(
++                p,
++                format!(
++                    "deteccion n={n} media_us={:.1} max_us={:.1} sobre_1ms={} | submits={} hilos_lanzados={} trabajos_en_vuelo_max={} lotes_stat={} stat_concurrentes_max={}",
++                    tot as f64 / n as f64 / 1e3,
++                    MAX.load(Relaxed) as f64 / 1e3,
++                    OVER1MS.load(Relaxed),
++                    b::SUBMITS.load(Relaxed),
++                    b::SPAWNS.load(Relaxed),
++                    b::JOBS_MAX.load(Relaxed),
++                    b::BATCHES.load(Relaxed),
++                    b::CONC_MAX.load(Relaxed)
++                ),
++            );
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/agm-ui/src/term_view.rs b/crates/agm-ui/src/term_view.rs
+index c586243..5e0f9dd 100644
+--- a/crates/agm-ui/src/term_view.rs
++++ b/crates/agm-ui/src/term_view.rs
+@@ -1894,6 +1894,7 @@ impl TermView {
+         let (col, row) = self.cell_at(pos);
+         self.with_session(|s| {
+             let ts = s.term.lock().unwrap();
++            let t83 = std::time::Instant::now();
+             let g = ts.term.grid();
+             let off = g.display_offset() as i32;
+             let (rows, cols) = (g.screen_lines(), g.columns());
+@@ -1920,6 +1921,7 @@ impl TermView {
+                     out.push((c, spans));
+                 }
+             }
++            term_links::bench83_record(t83.elapsed());
+             out
+         })
+         .unwrap_or_default()

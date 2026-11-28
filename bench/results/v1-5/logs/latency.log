@@ -1,0 +1,12 @@
+carga CPU host antes: 22.3 %
+base r1: n=200 app p50=1.163 p95=1.574 FG-propio carga=29%
+new r1: n=200 app p50=1.476 p95=3.115 FG-propio carga=7%
+base r2: n=200 app p50=1.045 p95=1.486 FG-propio carga=12%
+new r2: n=200 app p50=1.366 p95=3.267 FG-propio carga=14%
+base r3: n=200 app p50=0.952 p95=1.290 FG-propio carga=25%
+new r3: n=200 app p50=1.912 p95=3.393 FG-propio carga=23%
+base r4: n=200 app p50=1.119 p95=2.118 FG-propio carga=16%
+new r4: n=200 app p50=1.173 p95=1.617 FG-propio carga=14%
+base r5: n=200 app p50=0.978 p95=1.225 FG-propio carga=11%
+new r5: n=200 app p50=1.152 p95=2.544 FG-propio carga=32%
+carga CPU host despues: 7.0 %

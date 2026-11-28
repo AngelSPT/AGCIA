@@ -1,0 +1,45 @@
+{
+    "tag":  "new",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d83-hooks\\agcia.exe",
+    "secs_por_fase":  30,
+    "helper_propio":  true,
+    "usuario_sin_entrada_s":  12,
+    "fases":  {
+                  "reposo":  {
+                                 "seg":  30,
+                                 "cpu_s":  0.02,
+                                 "cpu_pct_nucleo":  0.05,
+                                 "info":  "",
+                                 "stats":  {
+                                               "lines":  4,
+                                               "renders_delta":  0,
+                                               "wakeups_delta":  0
+                                           }
+                             },
+                  "barrido_sin_ctrl":  {
+                                           "seg":  30,
+                                           "cpu_s":  0.33,
+                                           "cpu_pct_nucleo":  1.09,
+                                           "info":  "mov=1920",
+                                           "stats":  {
+                                                         "lines":  5,
+                                                         "renders_delta":  27,
+                                                         "wakeups_delta":  24
+                                                     }
+                                       },
+                  "barrido_con_ctrl":  {
+                                           "seg":  30,
+                                           "cpu_s":  0.52,
+                                           "cpu_pct_nucleo":  1.72,
+                                           "info":  "mov=1914",
+                                           "stats":  {
+                                                         "lines":  4,
+                                                         "renders_delta":  68,
+                                                         "wakeups_delta":  0
+                                                     }
+                                       }
+              },
+    "cliente":  "1200x800 px; barrido x 420..1500 y 256..842",
+    "captura":  "C:\\Users\\angel\\dev\\agm-d83\\bench\\results\\s83-hover-new.png",
+    "linkbench":  "deteccion n=1760 media_us=19.0 max_us=182.2 sobre_1ms=0 | submits=46 hilos_lanzados=45 trabajos_en_vuelo_max=1 lotes_stat=41 stat_concurrentes_max=1"
+}
