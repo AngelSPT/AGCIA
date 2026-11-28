@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.5 — abrir archivos referenciados en la terminal con Ctrl+clic (2026-11-28): rutas (y ruta:línea:col) que imprime la terminal (p. ej. Claude Code) se abren en el visor/editor con Ctrl+clic, como en VS Code. (v1.4 completada e instalada 2026-11-26; checklist manual en docs/v1-4-resultados.md)
-**Fase:** stories
+**Fase:** implementacion
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -91,6 +91,10 @@
 | 77 | lotes-motor-y-planes (docs/stories/77-lotes-motor-y-planes.md) | completada | d76c5bf + 0504482 (QA); QA focalizada APROBADA (docs/qa/77.md). FsOpReq.keep_going / FsResult.failures aditivos (PROTO_VERSION 1, helper antiguo degrada a «se detuvo»), papelera por lote con reintento por elemento, plan_paste agrupado por lote, plan_drop_many/plan_delete_many, Step.after_copy (cortar entre proyectos solo borra lo copiado), informe «K de N». Lote parcial → error «partial»: la 78 debe emitir Moved/Deleted de los completados (moves/deletes − failures) y seleccionar los fallidos. Pendiente checklist 79: papelera Windows real, copied_flags con enlaces WSL↔Windows |
 | 78 | lotes-ui-menu-arrastre (docs/stories/78-lotes-ui-menu-arrastre.md) | completada | 6a99cd5 + 92288b4 + 628579b/606c8bf (QA); QA focalizada APROBADA (docs/qa/78.md, Windows real). Ctrl+C/X/V y Supr sobre minimal_roots, un diálogo de borrado y una pregunta de conflicto, lote parcial (Moved/Deleted de completados, portapapeles vaciado si completed>0, aviso único, fallidos seleccionados), pending_select Vec con temporizador de un disparo, menú en lote (MenuCtx.roots, Renombrar/Nuevo deshabilitados), DragRow con handle y fantasma «N elementos», drop_admits/plan_drop_many, terminal con cap_drop 256, OLE al Explorador con N (sin plan B), HDROP 1 y 5, cortar WSL↔Windows. Requiere reinstalar helper (keep_going). Menor: en cortar entre proyectos los fallidos no se seleccionan en el árbol origen |
 | 79 | cierre-v1-4-nfr (docs/stories/79-cierre-v1-4-nfr.md) | completada | 12e0ed0 + 3a26b22 + 56313c9 + be1a342 + ff2e4c5 + 49e5954 (QA); QA focalizada APROBADA (docs/qa/79.md). NFR v1.3→v1.4 sin regresión (arranque 248→242 ms, p50 1,53→1,55 ms, RAM −0,1 MB, reposo con 1 000 seleccionados 0 wakeups); Ctrl+A 50 000 filas 2,7 ms; reduce_rels O(n²)→O(n·prof) (mover/borrar 2 000: parón 872 ms → ping máx. 11 ms); ganchos test-hooks de selección; manual 1.4; resultados en docs/v1-4-resultados.md. E1 abierto: NFR-7 2,23 s en ambas variantes (deriva del host, repetir en reposo) |
+| 80 | enlaces-detector-y-apertura (docs/stories/80-enlaces-detector-y-apertura.md) | en-progreso | v1.5; FR-65 núcleo, FR-67, FR-69 URLs |
+| 81 | enlaces-stat-cwd-helper (docs/stories/81-enlaces-stat-cwd-helper.md) | en-progreso | v1.5; STAT/Cwd en helper, LinkResolver; paralela a 80 |
+| 82 | enlaces-gesto-terminal (docs/stories/82-enlaces-gesto-terminal.md) | pendiente | v1.5; FR-66, FR-68, FR-69 OSC 8; depende de 80 y 81 |
+| 83 | cierre-v1-5-nfr (docs/stories/83-cierre-v1-5-nfr.md) | pendiente | v1.5; FR-70; depende de 80–82 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
