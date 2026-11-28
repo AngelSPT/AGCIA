@@ -2339,11 +2339,32 @@ impl WorkspaceView {
                 (self.cfg.log)(format!("gate: bloqueado={} paleta={} consulta={:?} receptor={}", self.gate.blocked(), self.palette.is_some(), q.unwrap_or_default(), self.gate.has_sink()))
             }
             "closefile" => self.close_file(cx),
+            "noticestate" => (self.cfg.log)(format!("script: aviso={:?}", self.notice)),
             // Story 80: `openat:<in|wsl|win>|<ruta>[|línea[|col]]`, `opendir:<in|wsl|win>|<ruta>` y `openurl:<url>` ejercen
             // `open_target` como lo hará la terminal (sin ratón). `in` = raíz de la pestaña; `wsl`/`win` = fuera del proyecto.
-            "openat" | "opendir" | "openurl" => {
+            "openat" | "opendir" | "openurl" | "linktext" => {
                 let mut it = arg.split('|');
-                if op == "openurl" {
+                if op == "linktext" {
+                    // `linktext:<texto>`: detecta el enlace al principio del texto y lo abre por el camino real (detect -> variants
+                    // -> target_for -> open_target); sin consulta de existencia (la 81): vale la primera variante.
+                    let tab = self.active_root();
+                    let distro = self.cfg.panel.as_ref().map(|p| p.distro.clone()).unwrap_or_default();
+                    let base = match &tab {
+                        Some(Root::Wsl { path, .. }) => Some(path.clone()),
+                        Some(Root::Local { path }) => agm_core::model::to_wsl(path),
+                        None => None,
+                    };
+                    let bases = agm_core::termlink::Bases { home: Some("/home/angel".into()), cwd: base.clone(), root: base, distro: distro.clone() };
+                    let chars: Vec<char> = arg.chars().collect();
+                    let t = agm_core::termlink::detect(&chars, 0).and_then(|c| match c.kind {
+                        agm_core::termlink::Kind::Url => Some(Target::Url(c.raw)),
+                        agm_core::termlink::Kind::Path => agm_core::termlink::variants(&c, &bases).first().map(|r| agm_core::termlink::target_for(r, arg.trim_end().ends_with('/'), tab.as_ref(), &distro)),
+                    });
+                    (self.cfg.log)(format!("script: linktext {arg:?} => {t:?}"));
+                    if let Some(t) = t {
+                        self.open_target(t, cx);
+                    }
+                } else if op == "openurl" {
                     self.open_target(Target::Url(arg.to_string()), cx);
                 } else {
                     let kind = it.next().unwrap_or("in");
@@ -2361,7 +2382,8 @@ impl WorkspaceView {
                         None => (self.cfg.log)("script: sin raíz".to_string()),
                     }
                 }
-                (self.cfg.log)(format!("script: openlink aviso={:?}", self.notice));
+                let shown = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).map(|v| v.read(cx).path().to_string());
+                (self.cfg.log)(format!("script: openlink aviso={:?} visor={shown:?} arbol_visible={}", self.notice, self.tree_visible));
             }
             // Story 34: pasos del editor (ver `CodeView::test_step`) sobre el visor de la pestaña activa.
             "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave" | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" => {
