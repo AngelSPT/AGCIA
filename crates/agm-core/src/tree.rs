@@ -373,7 +373,7 @@ impl HelperPool {
                     continue;
                 }
                 let id = match &msg {
-                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } | Msg::FsResult { id, .. } | Msg::UsageData { id, .. } | Msg::UsageProgress { id, .. } | Msg::TmuxState { id, .. } => *id,
+                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } | Msg::FsResult { id, .. } | Msg::UsageData { id, .. } | Msg::UsageProgress { id, .. } | Msg::TmuxState { id, .. } | Msg::StatData { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = c2.routes.lock().unwrap();
@@ -583,6 +583,39 @@ impl HelperPool {
             Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
             Err(Ask::Remote(c, m)) => Err(TmuxFail::Remote(c, m)),
         }
+    }
+}
+
+impl HelperPool {
+    /// Story 81 (v1.5, FR-65, S192): existencia/tipo (`StatItem::k`, mismo orden) de hasta 64 rutas POSIX absolutas de `distro` por
+    /// el helper. Sin la feature `stat` = `Old` (no se envió nada: el llamante usa `READ_FILE{max: 0}`). Bloqueante: hilo de fondo.
+    pub fn stat(&self, distro: &str, paths: &[String]) -> Result<Vec<agm_proto::StatItem>, TmuxFail> {
+        let mut items = None;
+        let wait = Duration::from_millis(agm_proto::STAT_TIMEOUT_MS + 1000);
+        let r = self.ask(distro, agm_proto::FEATURE_STAT, wait, |c| c.stat(paths), |m| match m {
+            Msg::StatData { data, .. } => {
+                items = Some(data.items);
+                Some(Ok(vec![]))
+            }
+            _ => None,
+        });
+        match r {
+            Ok(_) => match items {
+                Some(i) if i.len() == paths.len() => Ok(i),
+                _ => Err(TmuxFail::Remote(None, "STAT_DATA con un número de elementos distinto al pedido".into())),
+            },
+            Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
+            Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
+            Err(Ask::Remote(c, m)) => Err(TmuxFail::Remote(c, m)),
+        }
+    }
+
+    /// Story 81 (S193): `(pane_current_path, $HOME)` del panel activo de la sesión por el `tmux` local del helper. Un helper con
+    /// `tmux` pero sin `Cwd` responde `ERROR invalid` (`Remote(Some("invalid"), _)`): el llamante degrada a la raíz del proyecto.
+    pub fn cwd(&self, distro: &str, socket: &str, session: &str) -> Result<(String, String), TmuxFail> {
+        let req = agm_proto::TmuxReq { socket: socket.into(), session: session.into(), op: agm_proto::TmuxOp::Cwd };
+        let out = self.tmux(distro, &req)?;
+        agm_proto::parse_tmux_cwd(&out).ok_or_else(|| TmuxFail::Remote(None, "pane_current_path no es una ruta absoluta".into()))
     }
 }
 

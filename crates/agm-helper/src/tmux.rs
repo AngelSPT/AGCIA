@@ -25,7 +25,12 @@ fn run_bin(bin: &str, req: &TmuxReq, timeout: Duration) -> Result<TmuxState, (&'
     cmd.args(&args);
     match exec(cmd, timeout, OUT_CAP) {
         Ok(c) if c.status.success() => {
-            let out = String::from_utf8_lossy(&c.stdout).into_owned();
+            let mut out = String::from_utf8_lossy(&c.stdout).into_owned();
+            if req.op == TmuxOp::Cwd {
+                // Story 81 (S193): `<cwd>\t<$HOME>` (el HOME del mismo usuario que tmux), para resolver `~` en la app.
+                let home = std::env::var("HOME").unwrap_or_default();
+                out = format!("{}\t{home}\n", out.lines().next().unwrap_or("").trim_end_matches('\r'));
+            }
             Ok(TmuxState { out })
         }
         Ok(c) => {
@@ -86,6 +91,23 @@ mod tests {
             let r = run(&TmuxReq { socket: s.into(), session: n.into(), op: TmuxOp::Query }, Duration::from_secs(1));
             assert_eq!(r.unwrap_err().0, CODE_INVALID, "{s:?} {n:?}");
         }
+    }
+
+    /// Story 81: `Cwd` devuelve `<cwd>\t<$HOME>` con un `tmux` falso (sin tocar ningún servidor) y respeta la validación.
+    #[test]
+    fn cwd_antepone_home() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let fake = d.path().join("tmux-falso");
+        std::fs::write(&fake, "#!/bin/sh\necho /srv/proyecto\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let req = TmuxReq { socket: "agm-d81-nadie".into(), session: "s".into(), op: TmuxOp::Cwd };
+        let st = run_bin(fake.to_str().unwrap(), &req, Duration::from_secs(2)).unwrap();
+        let home = std::env::var("HOME").unwrap_or_default();
+        assert_eq!(st.out, format!("/srv/proyecto\t{home}\n"));
+        assert_eq!(parse_tmux_cwd(&st.out).unwrap().0, "/srv/proyecto");
+        let mala = TmuxReq { socket: "a b".into(), ..req };
+        assert_eq!(run_bin(fake.to_str().unwrap(), &mala, Duration::from_secs(2)).unwrap_err().0, CODE_INVALID);
     }
 
     /// Tope de 2 s (R36): un `tmux` colgado se mata y responde `timeout`; un binario ausente, `notmux`.

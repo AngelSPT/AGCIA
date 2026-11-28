@@ -11,6 +11,7 @@ pub mod helper_client;
 pub mod imgload;
 pub mod imgview;
 pub mod layout;
+pub mod linkcheck;
 pub mod model;
 pub mod motion;
 pub mod monitor;

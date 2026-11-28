@@ -211,6 +211,22 @@ impl<W: Write> HelperClient<W> {
         Frame::json(TMUX_REQ, id, req).write_to(&mut self.w)?;
         Ok(id)
     }
+    /// Story 81 (v1.5, FR-65): existencia/tipo de hasta 64 rutas POSIX absolutas; llega un `StatData` o un `Error` con ese id.
+    /// Sin la feature `stat` no se emite NINGUNA trama (`Err(Unsupported)`): la app usa el respaldo con `READ_FILE{max: 0}`.
+    pub fn stat(&mut self, paths: &[String]) -> io::Result<u32> {
+        if !self.has_stat() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «stat»"));
+        }
+        if paths.len() > STAT_MAX_PATHS {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "demasiadas rutas para un STAT_REQ"));
+        }
+        let id = self.id();
+        Frame::json(STAT_REQ, id, &StatReq { paths: paths.to_vec() }).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    pub fn has_stat(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_STAT)
+    }
     pub fn has_tmux(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_TMUX)
     }
@@ -342,6 +358,28 @@ pub(crate) mod tests {
     #[test]
     fn sin_respuesta_es_no_hello() {
         assert!(matches!(HelperClient::connect(std::io::Cursor::new(Vec::new()), Vec::new(), "t"), Err(HelperError::NoHello)));
+    }
+
+    /// Story 81: un helper sin `stat` (anterior) no recibe NINGUNA trama 0x13; con la feature, sale `STAT_REQ` con las rutas.
+    #[test]
+    fn stat_sin_la_feature_no_envia_nada_y_con_ella_envia_0x13() {
+        let w = Sink::default();
+        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_TMUX, FEATURE_READ_FILE])), w.clone(), "t").unwrap();
+        let tras_hello = w.0.lock().unwrap().len();
+        let e = c.stat(&["/a".into()]).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+        assert_eq!(w.0.lock().unwrap().len(), tras_hello, "no salió ninguna trama tras el Hello");
+        assert!(!c.has_stat());
+        let w = Sink::default();
+        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_STAT])), w.clone(), "t").unwrap();
+        let hello = w.0.lock().unwrap().len();
+        let rutas: Vec<String> = vec!["/a".into(), "/b".into()];
+        let id = c.stat(&rutas).unwrap();
+        assert_eq!(c.stat(&vec!["/x".to_string(); STAT_MAX_PATHS + 1]).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+        let bytes = w.0.lock().unwrap()[hello..].to_vec();
+        let f = Frame::read_from(&mut &bytes[..]).unwrap().unwrap();
+        assert_eq!((f.ty, f.id), (STAT_REQ, id));
+        assert_eq!(serde_json::from_slice::<StatReq>(&f.payload).unwrap().paths, rutas);
     }
 
     /// Escritor compartido para comprobar qué bytes salieron hacia el helper.
