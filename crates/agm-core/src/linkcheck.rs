@@ -330,6 +330,15 @@ impl LinkResolver {
         self.inner.lock().unwrap().cwd = None;
     }
 
+    /// Story 82: la ruta POSIX absoluta concreta de `v` con el cwd cacheado (la que `lookup` comprobó). `None` si no aplica.
+    pub fn path_of(&self, v: &Variant) -> Option<String> {
+        let g = self.inner.lock().unwrap();
+        match concretize(v, g.cwd_fresh(Instant::now()), &self.root) {
+            Conc::Path(p) => Some(p),
+            _ => None,
+        }
+    }
+
     /// Veredicto con lo que hay en caché. NUNCA hace E/S ni espera.
     pub fn lookup(&self, variants: &[Variant]) -> Verdict {
         self.lookup_at(variants, Instant::now())
@@ -512,6 +521,22 @@ mod tests {
     }
     fn rel(cwd: &str, root: &str) -> Vec<Variant> {
         vec![Variant::new(Anchor::Cwd, cwd), Variant::new(Anchor::Root, root)]
+    }
+
+    /// Story 82: `path_of` da la ruta concreta que `lookup` comprobó (cwd cacheado), y `None` si no aplica.
+    #[test]
+    fn path_of_da_la_ruta_concreta() {
+        let f = Fake::with(&[("/w/q/a.rs", Kind::File)]);
+        *f.cwd.lock().unwrap() = Some(("/w/q".into(), "/home/u".into()));
+        let (r, rx) = resolver(&f);
+        let v = rel("a.rs", "src/a.rs");
+        assert_eq!(r.path_of(&v[0]), None, "sin cwd consultado aún");
+        assert_eq!(r.path_of(&v[1]).as_deref(), Some("/p/src/a.rs"));
+        r.submit(&v);
+        wait(&rx);
+        assert_eq!(r.path_of(&v[0]).as_deref(), Some("/w/q/a.rs"));
+        assert_eq!(r.path_of(&Variant::new(Anchor::Home, "x/y.rs")).as_deref(), Some("/home/u/x/y.rs"));
+        assert_eq!(r.path_of(&Variant::new(Anchor::Abs, "/a/../b")).as_deref(), Some("/b"));
     }
 
     /// FR-65 AC3: existe en el cwd del panel y en la raíz → gana el cwd. Solo en la raíz → la raíz.

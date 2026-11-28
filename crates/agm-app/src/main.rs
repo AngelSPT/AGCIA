@@ -334,6 +334,7 @@ fn term_config(
     let pool = helper_pool();
     // Story 71: canal de scrollback compartido por todos los paneles (un único aviso de modo degradado por app).
     let scroll_route = agm_core::tmuxscroll::ScrollRoute::wsl(pool.clone(), distro(), &socket, Box::new(|s: &str| log!("barra de terminal: {s}")));
+    let pool_links = pool.clone();
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
         let drop_dir = cwd.clone();
@@ -398,20 +399,34 @@ fn term_config(
             let launch = launch.clone();
             Box::new(move |cols, rows, notify| launch(cols, rows, notify, restored))
         };
+        // Story 82 (§13.3): cwd del panel (`pane_current_path` + `$HOME`) por tmux, para `TmuxOps::cwd` y el resolvedor de enlaces.
+        let cwd_fn = (!no_tmux).then(|| scroll_route.cwd_for_session(&sess_for_ops));
+        let link = {
+            use agm_core::tree::Root;
+            let tab_root = Root::for_tab(distro(), &tab.cwd, &tab.origin);
+            let root = match &tab_root {
+                Some(Root::Wsl { path, .. }) => path.clone(),
+                Some(Root::Local { path }) => agm_core::model::to_wsl(path).unwrap_or_default(),
+                None => String::new(),
+            };
+            Some(agm_ui::LinkCfg { backend: Arc::new(agm_core::linkcheck::HelperBackend::new(pool_links.clone(), distro(), cwd_fn.clone())), root, tab_root, distro: distro().to_string() })
+        };
         let tmux_ops: Option<agm_ui::TmuxOps> = (!no_tmux).then(|| {
             let scroll = scroll_route.for_session(&sess_for_ops);
+            let cwd = cwd_fn.clone().expect("cwd_fn con tmux");
             let route = scroll_route.clone();
             let (sock_a, sess_a, sock_b, sess_b) = (sock_for_ops.clone(), sess_for_ops.clone(), sock_for_ops, sess_for_ops);
             agm_ui::TmuxOps {
                 scroll,
                 degraded: Arc::new(move || route.degraded()),
+                cwd,
                 probe_copy: Arc::new(move || agm_core::sessions::probe_copy_mode(distro(), &sock_a, &sess_a)),
                 recover: Arc::new(move || agm_core::sessions::recover_session(distro(), &sock_b, &sess_b, &|s| log!("{s}"))),
                 reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),
             }
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone(), tmux: tmux_ops, drop_dir: drop_dir.clone() };
+            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone(), tmux: tmux_ops, drop_dir: drop_dir.clone(), link: link.clone() };
         };
     let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
     let bench_spec = match bench.as_deref() {
@@ -461,7 +476,7 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg, tmux: tmux_ops, drop_dir }
+        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg, tmux: tmux_ops, drop_dir, link }
     });
     let live_sock = socket.clone();
     let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));

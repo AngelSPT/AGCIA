@@ -7,6 +7,9 @@
 //!   no hay `RedrawWindow`/`InvalidateRect` propios (parche vsync S21).
 //! - Pintado por filas sucias: `Term::damage()` indica qué filas cambiaron; solo esas se reconstruyen (runs de texto y fondos).
 use crate::input_gate::{InputGate, ModalText};
+use crate::term_links::{self, link_gate, LCell, LinkEv, Span};
+use agm_core::linkcheck::{LinkResolver, Verdict};
+use agm_core::termlink::{self, Cand, Target};
 use crate::scrollbar::{scrollbar, ScrollSource, ScrollbarState};
 use agm_core::tmuxscroll::{BarCtl, TmuxOp, TmuxScroll};
 use crate::keys::{encode_key, is_text_key};
@@ -78,6 +81,27 @@ pub struct TermConfig {
     /// Story 61 (FR-47, S124): carpeta de la pestaña en WSL (`/mnt/c/x`, `/home/u/p`; vacía = sin carpeta). Las rutas soltadas dentro
     /// de ella se insertan relativas a ESTA ruta (no al cwd vivo del shell).
     pub drop_dir: String,
+    /// Story 82 (FR-65/66): resolución de enlaces de ruta (`None` = solo URLs y OSC 8 `http(s)`).
+    pub link: Option<LinkCfg>,
+}
+
+/// Story 82 (§13.3/§13.5): lo que el panel necesita para resolver y abrir enlaces de ruta.
+#[derive(Clone)]
+pub struct LinkCfg {
+    /// Origen de la existencia y del cwd del panel (helper de la distro o FS local; story 81).
+    pub backend: Arc<dyn agm_core::linkcheck::Backend>,
+    /// Raíz del proyecto en POSIX (ancla de las rutas relativas tras el cwd); vacía = sin raíz.
+    pub root: String,
+    /// Raíz de la pestaña (para que lo de dentro del proyecto se abra con su convención y `reveal` lo trate como interno).
+    pub tab_root: Option<agm_core::tree::Root>,
+    pub distro: String,
+}
+
+/// Evento de la terminal hacia quien la aloja (`tabs.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TermEvent {
+    /// Ctrl+clic sobre un enlace validado (story 82, FR-66/67).
+    OpenLink(Target),
 }
 
 /// Reabre el cliente tmux de ESTE panel (`new -A` a la misma sesión): nunca crea otra sesión ni toca el proceso del panel.
@@ -97,6 +121,8 @@ pub struct TmuxOps {
     /// Story 72: ¿el canal va por `wsl.exe` (helper sin la feature `tmux`)? Sin E/S. Con él, sin consultas por salida y el
     /// arrastre se aplica una vez al soltar (S155).
     pub degraded: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Story 82 (S193): `(pane_current_path, $HOME)` del panel por tmux (`ScrollRoute::cwd_for_session`); `None` = no se pudo.
+    pub cwd: agm_core::tmuxscroll::CwdFn,
 }
 
 /// Aviso único (por app) del modo degradado de la barra de las terminales (S155).
@@ -290,6 +316,8 @@ enum Msg {
     Opened(std::io::Result<TermSession>),
     /// Story 72: la barra pidió órdenes a tmux (se envían desde la vista, una en vuelo).
     Bar,
+    /// Story 82: el resolvedor de enlaces dejó un resultado vigente en su caché.
+    LinkReady,
 }
 
 #[derive(Default)]
@@ -405,6 +433,20 @@ pub struct TermView {
     pasting_image: bool,
     /// Story 61: carpeta del proyecto (WSL) para relativizar las rutas soltadas.
     drop_dir: String,
+    /// Story 82: enlaces de ruta (resolvedor por panel, creado en `start`), hover, pulsación consumida y apertura pendiente.
+    link_cfg: Option<LinkCfg>,
+    resolver: Option<LinkResolver>,
+    link_hover: Option<Hover>,
+    /// `Some(candidato | vacío)` mientras dura una pulsación Ctrl consumida (ver `link_gate`).
+    link_down: Option<Option<Cand>>,
+    last_pos: Option<Point<Pixels>>,
+    /// Ctrl (sin Mayús/Alt) pulsado según el último evento visto.
+    link_mod: bool,
+    /// Celda del último cálculo de hover (evita recalcular sin cambio de celda).
+    hover_cell: Option<(usize, usize)>,
+    pending_open: Option<PendingOpen>,
+    /// Tramos subrayados que lee `paint` (y que `paint` vacía si el bucle de filas sucias los toca).
+    link_paint: Arc<Mutex<LinkPaint>>,
     /// El cliente (ConPTY) terminó: `Event::Exit` visto. Distinto de «el proceso del panel murió» (eso lo conserva tmux).
     client_exited: bool,
     /// Ya se registró el primer contenido visible (cronómetro de restauración, NFR-7).
@@ -464,6 +506,48 @@ pub(crate) fn sep_gate(drag_active: bool, down_here: bool, ev: MouseEv) -> (bool
     }
 }
 
+/// Ctrl SIN Mayús ni Alt ni Windows: el gesto de enlace (Ctrl+Mayús+clic sigue como hoy).
+fn link_mod(m: &Modifiers) -> bool {
+    m.control && !m.shift && !m.alt && !m.platform
+}
+
+/// Espera máxima de un clic con veredicto pendiente (FR-65 AC6).
+const LINK_PENDING_MAX: Duration = Duration::from_secs(1);
+
+/// Enlace bajo el puntero y su destino (`target: None` = veredicto pendiente: no se subraya ni se abre aún).
+struct Hit {
+    cand: Cand,
+    spans: Vec<Span>,
+    target: Option<Target>,
+}
+
+/// Enlace subrayado.
+struct Hover {
+    cand: Cand,
+    spans: Vec<Span>,
+}
+
+/// Clic con veredicto pendiente: abre si llega con el puntero aún en `cell` y antes de `LINK_PENDING_MAX`.
+struct PendingOpen {
+    cand: Cand,
+    cell: (usize, usize),
+    at: Instant,
+}
+
+/// Lo que `paint` lee: tramos a subrayar; `stale` = `paint` los descartó porque la rejilla cambió bajo ellos.
+#[derive(Default)]
+struct LinkPaint {
+    spans: Vec<Span>,
+    stale: bool,
+}
+
+/// Mismo enlace aunque el índice dentro de la línea lógica difiera (unida vs. solo la fila).
+fn same_link(a: &Cand, b: &Cand) -> bool {
+    (a.kind, &a.raw, a.line, a.col) == (b.kind, &b.raw, b.line, b.col)
+}
+
+impl EventEmitter<TermEvent> for TermView {}
+
 impl TermView {
     pub fn new(cfg: TermConfig, gate: InputGate, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
@@ -471,6 +555,7 @@ impl TermView {
         cx.on_focus_in(&focus, window, |this, window, cx| this.sync_focus(window, cx)).detach();
         cx.on_focus_out(&focus, window, |this, _e, window, cx| this.sync_focus(window, cx)).detach();
         let drop_dir = cfg.drop_dir.clone();
+        let link_cfg = cfg.link.clone();
         let tmux = cfg.tmux.clone();
         TermView {
             gate,
@@ -508,6 +593,15 @@ impl TermView {
             paste_note: None,
             paste_note_seq: 0,
             drop_dir,
+            link_cfg,
+            resolver: None,
+            link_hover: None,
+            link_down: None,
+            last_pos: None,
+            link_mod: false,
+            hover_cell: None,
+            pending_open: None,
+            link_paint: Arc::new(Mutex::new(LinkPaint::default())),
             pasting_image: false,
             notify_fn: None,
             copy_mode: false,
@@ -837,6 +931,13 @@ impl TermView {
         });
         self.notify_fn = Some(notify.clone());
         self.log(format!("pty: apertura asincrona lanzada a {:.1} ms de main ({cols}x{rows}), tras el primer frame", self.ms()));
+        if let Some(l) = &self.link_cfg {
+            let tx_link = tx.clone();
+            let root = if l.root.starts_with('/') { l.root.as_str() } else { "/" };
+            self.resolver = Some(LinkResolver::new(l.backend.clone(), root, move |_seq| {
+                let _ = tx_link.unbounded_send(Msg::LinkReady);
+            }));
+        }
         let TermConfig { open, bench, throughput, .. } = cfg;
         #[cfg(feature = "test-hooks")]
         let remote = cfg.remote;
@@ -923,6 +1024,7 @@ impl TermView {
                 cx.notify();
             }
             Msg::Bar => self.bar_pump(cx),
+            Msg::LinkReady => self.on_link_ready(cx),
             Msg::Opened(Err(e)) => {
                 self.log(format!("pty: error al abrir: {e}"));
                 *self.status.lock().unwrap() = format!("No se pudo abrir el terminal: {e}");
@@ -1172,6 +1274,12 @@ impl TermView {
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
         self.swallow_menu_char = false;
+        // Story 82 (§13.3): el cwd del panel puede cambiar con la orden que acaba de lanzarse.
+        if ks.key == "enter" {
+            if let Some(r) = &self.resolver {
+                r.invalidate_cwd();
+            }
+        }
         if self.ctx_menu.is_some() {
             self.menu_key(ks.key.as_str(), cx);
             self.swallow_menu_char = self.ctx_menu.is_none() && is_text_key(ks);
@@ -1663,6 +1771,8 @@ impl TermView {
     /// Story 72: `on_bar` = se soltó DENTRO del terminal pero sobre la franja de la barra (que tapa al terminal y se comería
     /// el «up»): se cierra igual que un soltar normal (informe a la PTY o fin de la selección), sin la cancelación del core.
     fn release_outside(&mut self, pos: Point<Pixels>, m: &Modifiers, on_bar: bool, cx: &mut Context<Self>) {
+        // Story 82: una pulsación Ctrl consumida que acaba fuera no tiene «up» que la cierre aquí; no hay nada que enviar a tmux.
+        self.link_down = None;
         if !self.down_here {
             return;
         }
@@ -1759,6 +1869,181 @@ impl TermView {
         // Story 72: con tmux la rueda la mueve tmux (modo copia); el pulgar se adelanta ±5 líneas y la consulta corrige.
         if reported && self.tmux.is_some() {
             self.bar.borrow_mut().wheel(lines);
+        }
+    }
+
+    // ------------------------------------------------------------ enlaces de ruta (story 82)
+    /// ¿`pos` cae dentro de la rejilla (no en el relleno ni bajo la última fila)?
+    fn in_grid(&self, pos: Point<Pixels>) -> bool {
+        let l = self.layout.lock().unwrap();
+        let (x, y) = (f32::from(pos.x - l.origin.x) - pad(), f32::from(pos.y - l.origin.y) - pad());
+        x >= 0. && y >= 0. && x < l.cell_w * l.cols as f32 && y < l.cell_h * l.rows as f32
+    }
+
+    /// Candidatos bajo `pos`, por prioridad: OSC 8 y luego la gramática sobre la línea lógica (unida, solo la fila). Lee la
+    /// rejilla VISIBLE (`Line(y - display_offset)`: scrollback y modo copia).
+    fn cands_at(&self, pos: Point<Pixels>) -> Vec<(Cand, Vec<Span>)> {
+        if !self.in_grid(pos) {
+            return Vec::new();
+        }
+        let (col, row) = self.cell_at(pos);
+        self.with_session(|s| {
+            let ts = s.term.lock().unwrap();
+            let g = ts.term.grid();
+            let off = g.display_offset() as i32;
+            let (rows, cols) = (g.screen_lines(), g.columns());
+            let at = |r: usize, c: usize| &g[Line(r as i32 - off)][Column(c)];
+            let cell = |r: usize, c: usize| {
+                let x = at(r, c);
+                let f = x.flags;
+                LCell {
+                    ch: x.c,
+                    wrap: f.contains(Flags::WRAPLINE),
+                    spacer: f.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER),
+                    wide: f.contains(Flags::WIDE_CHAR),
+                }
+            };
+            let mut out: Vec<(Cand, Vec<Span>)> = Vec::new();
+            if let Some((uri, spans)) = term_links::osc8_span(rows, cols, &|r, c| at(r, c).hyperlink(), row, col) {
+                if let Some(c) = termlink::osc8_target(&uri) {
+                    out.push((c, spans));
+                }
+            }
+            for j in term_links::logical_line(rows, cols, &cell, row, col) {
+                if let Some(c) = termlink::detect(&j.chars, j.at) {
+                    let spans = term_links::spans_of(&j, c.start, c.end);
+                    out.push((c, spans));
+                }
+            }
+            out
+        })
+        .unwrap_or_default()
+    }
+
+    /// Enlace bajo `pos`: el primero con destino existente (R49: unida y luego la fila). URLs: siempre (sin existencia). Una
+    /// ruta sin veredicto en caché no se subraya ni se abre (S183); con `submit` se pide el trabajo de fondo y el resultado
+    /// llega por `Msg::LinkReady`. `target: None` = veredicto pendiente.
+    fn detect_hit(&self, pos: Point<Pixels>, submit: bool) -> Option<Hit> {
+        let cands = self.cands_at(pos);
+        let mut pending: Option<(Cand, Vec<Span>)> = None;
+        let mut batch: Vec<agm_core::linkcheck::Variant> = Vec::new();
+        for (cand, spans) in cands {
+            if cand.kind == termlink::Kind::Url {
+                let url = cand.raw.clone();
+                return Some(Hit { cand, spans, target: Some(Target::Url(url)) });
+            }
+            let (Some(cfg), Some(res)) = (&self.link_cfg, &self.resolver) else { continue };
+            let vars = termlink::link_variants(&cand, &cfg.distro, cfg.tab_root.is_some() && cfg.root.starts_with('/'));
+            if vars.is_empty() {
+                continue;
+            }
+            match res.lookup(&vars) {
+                Verdict::Known(kind, idx) => {
+                    let is_dir = match kind {
+                        agm_core::linkcheck::Kind::File => false,
+                        agm_core::linkcheck::Kind::Dir => true,
+                        agm_core::linkcheck::Kind::Other => continue,
+                    };
+                    let Some(path) = res.path_of(&vars[idx]) else { continue };
+                    let r = termlink::Resolved { path, line: cand.line, col: cand.col };
+                    let target = termlink::target_for(&r, is_dir, cfg.tab_root.as_ref(), &cfg.distro);
+                    return Some(Hit { cand, spans, target: Some(target) });
+                }
+                Verdict::Pending => {
+                    batch.extend(vars);
+                    pending.get_or_insert((cand, spans));
+                }
+                Verdict::Unknown => {}
+            }
+        }
+        let (cand, spans) = pending?;
+        if submit {
+            if let Some(res) = &self.resolver {
+                res.submit(&batch);
+            }
+        }
+        Some(Hit { cand, spans, target: None })
+    }
+
+    /// Recalcula el subrayado en `last_pos` (solo con Ctrl y sin modal ni menú); `notify` solo si el enlace cambia.
+    fn refresh_hover(&mut self, submit: bool, cx: &mut Context<Self>) {
+        let Some(pos) = self.last_pos.filter(|_| self.link_mod && !self.gate.blocked() && self.ctx_menu.is_none()) else {
+            self.clear_hover(cx);
+            return;
+        };
+        let stale = std::mem::take(&mut self.link_paint.lock().unwrap().stale);
+        if stale {
+            self.link_hover = None;
+            self.hover_cell = None;
+        }
+        let cell = self.in_grid(pos).then(|| self.cell_at(pos));
+        if cell.is_some() && cell == self.hover_cell {
+            return;
+        }
+        self.hover_cell = cell;
+        let new = self.detect_hit(pos, submit).and_then(|h| h.target.map(|_| Hover { cand: h.cand, spans: h.spans }));
+        if new.as_ref().map(|h| (&h.cand, &h.spans)) == self.link_hover.as_ref().map(|h| (&h.cand, &h.spans)) {
+            return;
+        }
+        self.link_paint.lock().unwrap().spans = new.as_ref().map(|h| h.spans.clone()).unwrap_or_default();
+        self.link_hover = new;
+        cx.notify();
+    }
+
+    fn clear_hover(&mut self, cx: &mut Context<Self>) {
+        self.hover_cell = None;
+        let had = self.link_hover.take().is_some();
+        let mut lp = self.link_paint.lock().unwrap();
+        let had_spans = !lp.spans.is_empty();
+        lp.spans.clear();
+        lp.stale = false;
+        drop(lp);
+        if had || had_spans {
+            cx.notify();
+        }
+    }
+
+    /// Ctrl+clic izquierdo consumido (ver `link_gate`): ni informe a tmux ni selección. Cierra el menú contextual si lo hay.
+    fn on_link_down(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        self.down_here = false; // el clic no empezó «aquí» para tmux: su up y sus movimientos se suprimen (`sep_gate`)
+        self.last_pos = Some(pos);
+        self.hover_cell = None;
+        self.close_menu(cx);
+        let cand = self.detect_hit(pos, true).map(|h| h.cand);
+        self.link_down = Some(cand);
+    }
+
+    /// «Up» de una pulsación Ctrl consumida: si el candidato recalculado en el mismo sitio coincide y está validado, abre.
+    fn on_link_up(&mut self, down: Option<Cand>, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        self.last_pos = Some(pos);
+        let Some(down) = down else { return };
+        let Some(hit) = self.detect_hit(pos, true) else { return };
+        if !same_link(&hit.cand, &down) {
+            return;
+        }
+        match hit.target {
+            Some(t) => cx.emit(TermEvent::OpenLink(t)),
+            // Veredicto pendiente: si llega con el puntero en la celda y en ≤ 1 s, se abre (sin temporizador, FR-65 AC6).
+            None => self.pending_open = Some(PendingOpen { cand: hit.cand, cell: self.cell_at(pos), at: Instant::now() }),
+        }
+    }
+
+    /// El resolvedor dejó un resultado vigente: abre el clic pendiente (si sigue vigente) y repinta el hover.
+    fn on_link_ready(&mut self, cx: &mut Context<Self>) {
+        self.hover_cell = None;
+        if let Some(p) = self.pending_open.take() {
+            if p.at.elapsed() <= LINK_PENDING_MAX {
+                if let Some(pos) = self.last_pos.filter(|pos| self.in_grid(*pos) && self.cell_at(*pos) == p.cell) {
+                    if let Some(Hit { cand, target: Some(t), .. }) = self.detect_hit(pos, false) {
+                        if same_link(&cand, &p.cand) {
+                            cx.emit(TermEvent::OpenLink(t));
+                        }
+                    }
+                }
+            }
+        }
+        if self.link_mod {
+            self.refresh_hover(false, cx);
         }
     }
 
@@ -2113,6 +2398,8 @@ impl Render for TermView {
         let (slot, slot2) = (self.slot.clone(), self.slot.clone());
         let (layout, layout2) = (self.layout.clone(), self.layout.clone());
         let (cache, cache2) = (self.cache.clone(), self.cache.clone());
+        let link_paint = self.link_paint.clone();
+        let hovering = self.link_hover.is_some();
         let probe = self.probe.clone();
         let tput = self.tput.clone();
         let status = self.status.lock().unwrap().clone();
@@ -2134,6 +2421,8 @@ impl Render for TermView {
             .size_full()
             .bg(rgb_h(def_bg()))
             .track_focus(&self.focus)
+            // Story 82 (S197): mano mientras hay un enlace validado bajo el puntero con Ctrl.
+            .when(hovering, |d| d.cursor_pointer())
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| this.on_key(ev, cx)))
             // Story 61 (FR-47): soltar filas del árbol o archivos del Explorador inserta sus rutas (sin Intro).
             .on_drop(cx.listener(|this, d: &crate::tree_view::DragRow, w, cx| {
@@ -2149,6 +2438,12 @@ impl Render for TermView {
                 cx.listener(|this, ev: &MouseDownEvent, w, cx| {
                     this.focus.focus(w, cx);
                     if this.gate(MouseEv::Down, cx) {
+                        return;
+                    }
+                    // Story 82 (S195, R48): Ctrl+clic nunca llega a la aplicación (ni down, ni up, ni movimiento).
+                    let (consume, _) = link_gate(this.link_down.is_some(), LinkEv::Down { ctrl: link_mod(&ev.modifiers) });
+                    if consume {
+                        this.on_link_down(ev.position, cx);
                         return;
                     }
                     if !this.mouse_report(0, Some(MouseButton::Left), ev.position, &ev.modifiers, false) {
@@ -2171,6 +2466,14 @@ impl Render for TermView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseUpEvent, _w, cx| {
+                    // Story 82: la decisión sale de la pulsación consumida, no del Ctrl actual (nunca queda un «up» huérfano).
+                    let (consume, _) = link_gate(this.link_down.is_some(), LinkEv::Up);
+                    if consume {
+                        let down = this.link_down.take().flatten();
+                        this.gate(MouseEv::Up, cx);
+                        this.on_link_up(down, ev.position, cx);
+                        return;
+                    }
                     if this.gate(MouseEv::Up, cx) {
                         if this.selecting {
                             this.clear_selection();
@@ -2199,9 +2502,26 @@ impl Render for TermView {
             .on_hover(cx.listener(|this, h: &bool, _w, cx| {
                 if *h {
                     this.bar_query(cx);
+                } else {
+                    // Story 82: el puntero salió del terminal; el subrayado se retira.
+                    this.last_pos = None;
+                    this.clear_hover(cx);
+                }
+            }))
+            // Story 82 (S190): `on_modifiers_changed` solo llega con foco (R55); sin él el subrayado aparece al primer movimiento.
+            .on_modifiers_changed(cx.listener(|this, ev: &ModifiersChangedEvent, _w, cx| {
+                this.link_mod = link_mod(&ev.modifiers);
+                this.hover_cell = None;
+                if this.link_mod {
+                    this.refresh_hover(true, cx);
+                } else {
+                    this.clear_hover(cx);
                 }
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, cx| {
+                this.last_pos = Some(ev.position);
+                let ctrl = link_mod(&ev.modifiers);
+                this.link_mod = ctrl;
                 if this.gate(MouseEv::Move { pressed: ev.pressed_button == Some(MouseButton::Left) }, cx) {
                     return;
                 }
@@ -2212,6 +2532,18 @@ impl Render for TermView {
                         this.finish_selection(cx); // se soltó fuera de la ventana
                     }
                 } else {
+                    let pressed = ev.pressed_button == Some(MouseButton::Left);
+                    let (consume, _) = link_gate(this.link_down.is_some(), LinkEv::Move { ctrl, pressed });
+                    if consume {
+                        // Ctrl sin botón: solo hover, sin informe de movimiento (S195).
+                        if ctrl && !pressed {
+                            this.refresh_hover(true, cx);
+                        }
+                        return;
+                    }
+                    if this.link_hover.is_some() {
+                        this.clear_hover(cx);
+                    }
                     this.mouse_report(2, ev.pressed_button, ev.position, &ev.modifiers, false);
                 }
             }))
@@ -2267,7 +2599,7 @@ impl Render for TermView {
                                 e2.update(cx, |t, cx| t.release_outside(ev.position, &ev.modifiers, false, cx));
                             }
                         });
-                        paint(&slot2, &layout2, &cache2, &probe, &tput, &status, &preedit, focused, b, &font, cw, ch, w, c);
+                        paint(&slot2, &layout2, &cache2, &link_paint, &probe, &tput, &status, &preedit, focused, b, &font, cw, ch, w, c);
                         w.handle_input(&focus_in, ElementInputHandler::new(b, ent.clone()), c);
                     },
                 )
@@ -2352,6 +2684,7 @@ fn paint(
     slot: &Mutex<Option<TermSession>>,
     layout: &Mutex<Layout>,
     cache: &Mutex<RowCache>,
+    links: &Mutex<LinkPaint>,
     probe: &Arc<Mutex<Probe>>,
     tput: &Mutex<Tput>,
     status: &str,
@@ -2414,6 +2747,15 @@ fn paint(
             c.rows.resize_with(nrows, RowData::default);
             dirty = (0..nrows).collect();
         }
+        // Story 82 (S190): si el bucle de filas sucias toca una fila subrayada, el subrayado se descarta (la rejilla cambió);
+        // el siguiente evento de ratón vuelve a detectar.
+        {
+            let mut lp = links.lock().unwrap();
+            if !lp.spans.is_empty() && dirty.iter().any(|r| lp.spans.iter().any(|sp| sp.0 == *r)) {
+                lp.spans.clear();
+                lp.stale = true;
+            }
+        }
         term.reset_damage();
         c.force_full = false;
         c.offset = off;
@@ -2474,6 +2816,17 @@ fn paint(
         }
     }
     drop(c);
+    // Story 82 (S197): subrayado hairline del enlace bajo el puntero, con el acento del tema.
+    {
+        let lp = links.lock().unwrap();
+        if !lp.spans.is_empty() {
+            let accent = th::color(agm_theme::dark().accent.base);
+            for (row, c0, c1) in &lp.spans {
+                let y = origin.y + px((*row as f32 + 1.) * ch) - hairline();
+                window.paint_quad(fill(Bounds::new(point(origin.x + px(*c0 as f32 * cw), y), size(px((*c1 - *c0) as f32 * cw), hairline())), accent));
+            }
+        }
+    }
     // cursor
     if let Some((row, col, shape, cell_c)) = cursor {
         let b = Bounds::new(point(origin.x + px(col as f32 * cw), origin.y + px(row as f32 * ch)), size(px(cw), px(ch)));

@@ -328,6 +328,7 @@ Actúan con el foco en una terminal. Todo lo demás que escribes va directo al s
 | `Shift+RePág/AvPág` | Terminal | Recorrer el historial del terminal | Sube o baja una página por el historial que ya salió de la pantalla; en programas de pantalla completa va al programa. |
 | `Shift+Inicio/Fin` | Terminal | Ir al principio o al final del historial | Salta al principio o al final del historial de la terminal; en programas de pantalla completa va al programa. |
 | `Shift+Enter` | Terminal | Salto de línea sin enviar | Escribe un salto de línea en el prompt de claude sin enviar el mensaje (Alt+Enter hace lo mismo). |
+| `Ctrl+clic` | Terminal | Abrir el archivo, la carpeta o el enlace bajo el puntero | Con Ctrl pulsado, las rutas existentes y las URL `http(s)` bajo el puntero se subrayan y el cursor pasa a mano; el clic abre el archivo (en `línea:columna` si la lleva), la imagen, la carpeta en el árbol o la URL en el navegador. El clic no llega al programa de la terminal. |
 | `Esc` | Terminal | Salir del modo copia de tmux | Con la banda «Modo copia» visible, sale del modo copia de tmux y devuelve la escritura normal. |
 
 ### Árbol de archivos

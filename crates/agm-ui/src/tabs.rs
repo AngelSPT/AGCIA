@@ -19,7 +19,7 @@ use crate::manual_view;
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panel_view::{self, Badge, CardData, PanelData};
 use crate::panes::{self, TabPanes};
-use crate::term_view::{TermConfig, TermView};
+use crate::term_view::{TermConfig, TermEvent, TermView};
 use crate::theme::{self as th, ActiveTheme};
 use crate::tree_view::{TreeEvent, TreeView};
 use crate::usage_view::{UsageEvent, UsageView};
@@ -292,7 +292,7 @@ impl WorkspaceView {
         let mut ws = std::mem::take(&mut cfg.ws);
         let gate = InputGate::new();
         // Story 10: cada pestaña recupera sus paneles y divisiones (las vistas se crean ya, pero ninguna PTY hasta `go_live`).
-        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, &cfg.cmd, |pt| cx.new(|cx| TermView::new((cfg.make_term)(pt), gate.clone(), window, cx)))).collect();
+        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, &cfg.cmd, |pt| Self::new_term((cfg.make_term)(pt), gate.clone(), window, cx))).collect();
         for t in ws.tabs.iter_mut() {
             t.layout = None; // el layout vivo es el de `views`
         }
@@ -1096,6 +1096,16 @@ impl WorkspaceView {
         }
     }
 
+    /// Story 82: crea un terminal y atiende su `TermEvent::OpenLink` (Ctrl+clic en un enlace) con `open_target`.
+    fn new_term(cfg: TermConfig, gate: InputGate, window: &mut Window, cx: &mut Context<Self>) -> Entity<TermView> {
+        let view = cx.new(|cx| TermView::new(cfg, gate, window, cx));
+        cx.subscribe(&view, |this, _v, ev: &TermEvent, cx| match ev {
+            TermEvent::OpenLink(t) => this.open_target(t.clone(), cx),
+        })
+        .detach();
+        view
+    }
+
     /// Story 80 (FR-65/67/69, §13.5): abre lo que resolvió un enlace de la terminal. Archivo => `open_at`; carpeta => la
     /// despliega y selecciona en el árbol (sin `OpenFile` ni cambiar el visor); URL => navegador de Windows.
     pub fn open_target(&mut self, t: Target, cx: &mut Context<Self>) {
@@ -1342,7 +1352,7 @@ impl WorkspaceView {
                     // S43: pestaña cerrada con Ctrl+Shift+K: vuelve con todos sus paneles y divisiones, reenganchados.
                     let gate = self.gate.clone();
                     let make = &self.cfg.make_term;
-                    let tp = TabPanes::restore(&tab, &self.cfg.cmd, |pt| cx.new(|cx| TermView::new(make(pt), gate.clone(), window, cx)));
+                    let tp = TabPanes::restore(&tab, &self.cfg.cmd, |pt| Self::new_term(make(pt), gate.clone(), window, cx));
                     self.views.push(tp);
                     self.ws.tabs[i].layout = None;
                     self.notice = None;
@@ -1351,7 +1361,7 @@ impl WorkspaceView {
                 }
                 let tc = (self.cfg.make_term)(&self.ws.tabs[i]);
                 let t = &self.ws.tabs[i];
-                self.views.push(TabPanes::new(cx.new(|cx| TermView::new(tc, self.gate.clone(), window, cx)), &t.session, &t.cmd));
+                self.views.push(TabPanes::new(Self::new_term(tc, self.gate.clone(), window, cx), &t.session, &t.cmd));
                 self.notice = None;
                 self.changed(cx);
             }
@@ -1908,7 +1918,7 @@ impl WorkspaceView {
                 let used: Vec<&str> = used.iter().map(String::as_str).collect();
                 let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
                 let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), ..tab.clone() };
-                let view = cx.new(|cx| TermView::new((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx));
+                let view = Self::new_term((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx);
                 let tp = &mut this.views[a];
                 let id = match axis {
                     Some(axis) => tp.layout.split(axis),
@@ -3166,7 +3176,7 @@ impl WorkspaceView {
         if resume {
             (self.cfg.mark_restored)(std::slice::from_ref(&pane_tab.session));
         }
-        let view = cx.new(|cx| TermView::new((self.cfg.make_term)(&pane_tab), self.gate.clone(), window, cx));
+        let view = Self::new_term((self.cfg.make_term)(&pane_tab), self.gate.clone(), window, cx);
         if let Some(p) = self.views[a].panes.get_mut(&id) {
             p.view = view;
             p.started = false;
