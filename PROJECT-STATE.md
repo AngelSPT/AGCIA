@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.4 — multiselección en el árbol (2026-11-26): Ctrl+clic (y Mayús+clic) para seleccionar varios archivos/carpetas en el panel izquierdo como en VS Code, y mover/arrastrar, borrar, copiar/cortar/pegar en bloque. (v1.3 completada e instalada 2026-11-25; checklist manual en docs/v1-3-resultados.md)
-**Fase:** completado
+**Feature activa:** v1.5 — abrir archivos referenciados en la terminal con Ctrl+clic (2026-11-28): rutas (y ruta:línea:col) que imprime la terminal (p. ej. Claude Code) se abren en el visor/editor con Ctrl+clic, como en VS Code. (v1.4 completada e instalada 2026-11-26; checklist manual en docs/v1-4-resultados.md)
+**Fase:** prd
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
