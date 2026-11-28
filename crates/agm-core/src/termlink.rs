@@ -692,6 +692,24 @@ mod tests {
         assert_eq!(p("ver foo.mp3", "foo").0, "foo.mp3");
     }
 
+    /// QA 80: formatos reales de Claude Code y de compiladores/Node.
+    #[test]
+    fn formatos_reales_qa() {
+        assert_eq!(p("● Read(src/main.rs)", "src").0, "src/main.rs");
+        assert_eq!(p("● Update(src/lib.rs)", "lib").0, "src/lib.rs");
+        assert_eq!(p("  ⎿  Updated src/lib.rs with 2 additions and 1 removal", "src").0, "src/lib.rs");
+        assert_eq!(p("src/a.rs:12:5:", "src"), ("src/a.rs".into(), Some(12), Some(5)));
+        assert_eq!(p("    at foo (/home/x/a.js:3:9)", "home"), ("/home/x/a.js".into(), Some(3), Some(9)));
+        assert_eq!(p("    at /home/x/a.js:3:9", "home"), ("/home/x/a.js".into(), Some(3), Some(9)));
+        assert_eq!(p("  --> src/main.rs:10:5", "src"), ("src/main.rs".into(), Some(10), Some(5)));
+        assert_eq!(p("modified:   src/a.rs", "src").0, "src/a.rs");
+        assert_eq!(p("ver /home/x/a.rs, luego", "home").0, "/home/x/a.rs");
+        assert_eq!(p("ver /home/x/a.rs.", "home").0, "/home/x/a.rs");
+        assert_eq!(p("(ver /home/x/a.rs)", "home").0, "/home/x/a.rs");
+        assert_eq!(p("ver ~/a/b.rs:7", "a/b"), ("~/a/b.rs".into(), Some(7), None));
+        assert_eq!(p("Wrote 12 lines to docs/qa/80.md", "docs").0, "docs/qa/80.md");
+    }
+
     #[test]
     fn longitudes() {
         let long = format!("/{}", "a".repeat(1100));
