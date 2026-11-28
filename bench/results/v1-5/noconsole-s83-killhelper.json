@@ -1,0 +1,20 @@
+﻿{
+    "scenario":  "killhelper",
+    "seconds":  30,
+    "app_window_seen":  true,
+    "helper_killed":  true,
+    "helper_lanzamientos_por_la_app":  1,
+    "wsl_exe_hijos_de_la_app":  5,
+    "wsl_hijos_cmd":  [
+                          null,
+                          "wsl.exe -d Ubuntu --exec bash -c \"cd -- \\\"$1\\\" \u0026\u0026 shift \u0026\u0026 exec \\\"$@\\\"\" agm-cd /tmp tmux -L agm-d83-nc new -A -s agm-d83-nc-0 bash -lc \"exec bash\" ; set-option -q -p remain-on-exit on ; set-option -q -p remain-on-exit-format \"[agm:cdad8f3a594661db] proceso terminado (codigo #{pane_dead_status}#{?pane_dead_signal, senal #{pane_dead_signal},})\" ; unbind-key -q -n MouseDown3Pane ; unbind-key -q -n MouseDown3Status ; unbind-key -q -n MouseDown3StatusLeft ; unbind-key -q -n MouseDown3StatusRight ; unbind-key -q -n M-MouseDown3Pane ; unbind-key -q -n M-MouseDown3Status ; unbind-key -q -n M-MouseDown3StatusLeft ; set-option -q @agm_cwd /tmp",
+                          "\"wsl.exe\" -d Ubuntu --exec test -d /tmp",
+                          "\"wsl.exe\" -d Ubuntu --exec bash -c \"exec ~/.local/bin/agm-helper --stdio\"",
+                          "\"wsl.exe\" -d Ubuntu --exec sh -c \"grep -qs agm-managed \\\"${1:-$HOME/.claude/settings.json}\\\" \u0026\u0026 echo si || echo no\" sh"
+                      ],
+    "console_windows":  0,
+    "ajenas_a_la_app":  0,
+    "windows":  [
+
+                ]
+}

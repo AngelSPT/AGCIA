@@ -1,0 +1,796 @@
+    Checking cfg-if v1.0.5
+    Checking memchr v2.8.3
+    Checking smallvec v1.16.6
+   Compiling rustix v1.1.6
+    Checking simd-adler32 v0.3.10
+    Checking linux-raw-sys v0.12.1
+    Checking typenum v1.20.1
+    Checking adler2 v2.0.1
+    Checking hashbrown v0.17.1
+    Checking arrayvec v0.7.8
+   Compiling proc-macro2 v1.0.107
+    Checking equivalent v1.0.3
+    Checking serde_core v1.0.229
+    Checking libc v0.2.191
+    Checking libm v0.2.16
+    Checking crossbeam-utils v0.8.23
+    Checking fastrand v2.5.0
+    Checking itoa v1.0.19
+    Checking once_cell v1.21.4
+    Checking zmij v1.0.23
+    Checking foldhash v0.2.0
+    Checking crc32fast v1.5.5
+    Checking winnow v1.0.5
+    Checking scopeguard v1.2.0
+    Checking miniz_oxide v0.9.1
+    Checking bytemuck v1.25.2
+    Checking regex-syntax v0.8.12
+    Checking subtle v2.6.1
+    Checking pin-project-lite v0.2.17
+    Checking lock_api v0.4.14
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking float-cmp v0.9.0
+    Checking slotmap v1.1.1
+   Compiling target-features v0.1.6
+    Checking strict-num v0.1.1
+    Checking crossbeam-epoch v0.9.21
+    Checking polycool v0.4.0
+    Checking roxmltree v0.20.0
+    Checking zune-core v0.5.3
+    Checking aho-corasick v1.1.5
+    Checking quick-error v2.0.1
+   Compiling quote v1.0.47
+    Checking either v1.19.0
+    Checking weezl v0.1.12
+    Checking arrayref v0.3.9
+    Checking tiny-skia-path v0.11.4
+    Checking kurbo v0.13.1
+    Checking zune-jpeg v0.5.15
+    Checking flate2 v1.1.11
+    Checking generic-array v0.14.7
+    Checking crossbeam-deque v0.8.8
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+    Checking cpufeatures v0.2.17
+    Checking fontconfig-parser v0.5.8
+    Checking base64 v0.22.1
+    Checking siphasher v1.0.4
+    Checking bitflags v1.3.2
+    Checking rayon-core v1.13.0
+    Checking byteorder-lite v0.1.0
+    Checking futures-core v0.3.34
+    Checking unicode-properties v0.1.5
+    Checking tinyvec v1.13.3
+    Checking unicode-bidi-mirroring v0.4.0
+    Checking num-traits v0.2.19
+    Checking core_maths v0.1.1
+    Checking unicode-script v0.5.9
+    Checking same-file v1.0.6
+    Checking color_quant v1.1.0
+    Checking unicode-ccc v0.4.0
+    Checking ttf-parser v0.25.1
+    Checking png v0.17.16
+    Checking walkdir v2.5.0
+    Checking image-webp v0.2.4
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+    Checking gif v0.14.2
+    Checking rayon v1.12.0
+    Checking roxmltree v0.21.2
+    Checking errno v0.3.15
+    Checking getrandom v0.4.3
+    Checking parking_lot_core v0.9.12
+    Checking memmap2 v0.9.12
+    Checking digest v0.10.7
+    Checking signal-hook-registry v1.4.8
+    Checking zune-inflate v0.2.54
+    Checking pico-args v0.5.0
+    Checking bit_field v0.10.4
+    Checking parking_lot v0.12.5
+    Checking xmlwriter v0.1.0
+    Checking data-url v0.3.2
+    Checking svgtypes v0.16.2
+    Checking lebe v0.5.3
+    Checking unicode-bidi v0.3.18
+    Checking fax v0.2.7
+    Checking unicode-vo v0.1.0
+    Checking pxfm v0.1.30
+    Checking imagesize v0.14.0
+    Checking sha2 v0.10.9
+    Checking qoi v0.4.1
+    Checking rgb v0.8.53
+    Checking time-core v0.1.9
+    Checking num-conv v0.2.2
+    Checking powerfmt v0.2.1
+    Checking deranged v0.5.9
+    Checking onig_sys v69.9.3
+    Checking inotify-sys v0.1.8
+    Checking regex-automata v0.4.19
+    Checking bstr v1.14.0
+    Checking quick-xml v0.42.0
+    Checking linked-hash-map v0.5.6
+    Checking base64 v0.23.1
+    Checking futures-io v0.3.34
+    Checking fnv v1.0.7
+    Checking cursor-icon v1.2.0
+    Checking signal-hook v0.4.6
+    Checking yaml-rust v0.4.5
+    Checking toml_parser v1.1.5+spec-1.1.0
+    Checking core_detect v1.0.0
+    Checking toml_writer v1.2.0+spec-1.1.0
+    Checking home v0.5.12
+    Checking unicode-width v0.2.3
+    Checking simdutf8 v0.1.5
+    Checking str_indices v0.4.4
+    Checking agm-theme v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-theme)
+    Checking stable_deref_trait v1.2.1
+    Checking parking v2.2.1
+    Checking slab v0.4.12
+    Checking concurrent-queue v2.5.0
+    Checking ropey v1.6.1
+    Checking event-listener v5.4.2
+    Checking writeable v0.6.4
+    Checking encoding_rs v0.8.44
+    Checking futures-lite v2.6.1
+    Checking unicode-ident v1.0.27
+    Checking async-task v4.7.1
+    Checking litemap v0.8.3
+    Checking futures-sink v0.3.34
+    Checking utf_types v1.0.0
+    Checking futures-channel v0.3.34
+    Checking event-listener-strategy v0.5.4
+    Checking tracing-core v0.1.36
+    Checking futures-task v0.3.34
+    Checking async-channel v2.5.0
+    Checking utf8_iter v1.1.0
+    Checking bitflags v2.13.2
+    Checking log v0.4.35
+    Checking indexmap v2.14.2
+    Checking toml_datetime v1.1.3+spec-1.1.0
+    Checking serde_spanned v1.1.3
+    Checking atomic-waker v1.1.2
+    Checking png v0.18.1
+    Checking simplecss v0.2.2
+    Checking fontdb v0.23.0
+    Checking rustybuzz v0.20.1
+    Checking tiny-skia v0.11.4
+    Checking mio v1.2.5
+    Checking inotify v0.11.5
+    Checking onig v6.5.3
+    Checking notify-types v2.3.1
+    Checking toml v1.2.1+spec-1.1.0
+    Checking time v0.3.55
+    Checking piper v0.2.5
+    Checking uuid v1.29.3
+    Checking getrandom v0.3.4
+    Checking euclid v0.22.14
+    Checking endi v1.1.1
+    Checking rand_core v0.9.5
+    Checking blocking v1.7.0
+    Checking serde_json v1.0.154
+    Checking notify v8.2.2
+    Checking icu_normalizer_data v2.4.0
+    Checking icu_properties_data v2.4.0
+    Checking async-lock v3.5.0
+    Checking num-integer v0.1.47
+    Checking serde_bytes v0.11.19
+    Checking block-padding v0.3.3
+    Checking ordered-stream v0.2.0
+    Checking percent-encoding v2.3.2
+    Checking hex v0.4.3
+    Checking form_urlencoded v1.2.3
+    Checking inout v0.1.4
+    Checking anyhow v1.0.104
+    Checking async-executor v1.14.1
+    Checking byteorder v1.5.0
+    Checking gimli v0.34.0
+    Checking lyon_geom v1.0.20
+    Checking moxcms v0.8.1
+    Checking bytes v1.12.2
+   Compiling unicode-segmentation v1.13.3
+    Checking hash32 v0.3.1
+   Compiling toml_edit v0.25.19+spec-1.1.0
+    Checking icu_locale_fallback_data v2.4.0
+    Checking num-bigint v0.4.8
+    Checking num-iter v0.1.46
+    Checking globset v0.4.21
+    Checking async-broadcast v0.7.2
+    Checking lyon_path v1.0.19
+   Compiling convert_case v0.10.0
+    Checking hmac v0.12.1
+    Checking socket2 v0.6.5
+    Checking object v0.40.0
+    Checking spin v0.9.9
+    Checking dyn-clone v1.0.20
+    Checking ignore v0.4.34
+    Checking float_next_after v1.0.0
+    Checking rustc-demangle v0.1.28
+    Checking http v1.5.0
+    Checking ryu v1.0.23
+    Checking usvg v0.46.0
+    Checking iana-time-zone v0.1.65
+    Checking heapless v0.9.4
+    Checking flume v0.12.0
+    Checking lyon_tessellation v1.0.23
+    Checking lyon_algorithms v1.0.22
+    Checking icu_segmenter_data v2.4.0
+   Compiling proc-macro-crate v3.5.0
+    Checking async-fs v2.2.0
+    Checking gpui-pre-util v0.3.12
+    Checking smol_str v0.3.7
+    Checking num-complex v0.4.6
+    Checking web-time v1.1.0
+    Checking svg_fmt v0.4.5
+    Checking rustc-hash v2.1.3
+    Checking num-rational v0.4.2
+    Checking lyon v1.0.19
+    Checking hkdf v0.12.4
+    Checking gpui-pre-collections v0.3.12
+    Checking http-body v1.1.0
+    Checking etagere v0.2.15
+    Checking pbkdf2 v0.12.2
+    Checking regex v1.13.2
+    Checking md-5 v0.10.6
+    Checking num_cpus v1.17.0
+    Checking taffy v0.15.1
+    Checking itertools v0.14.0
+    Checking spin v0.10.1
+    Checking pollster v0.4.0
+    Checking raw-window-handle v0.6.2
+    Checking waker-fn v1.2.0
+   Compiling embed-resource v3.0.12
+    Checking seahash v4.1.0
+    Checking inventory v0.3.25
+   Compiling synstructure v0.14.0
+   Compiling serde_derive_internals v0.30.0
+    Checking addr2line v0.27.1
+    Checking num v0.4.3
+   Compiling gpui-pre v0.3.12
+    Checking resvg v0.46.0
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.21
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling futures-macro v0.3.34
+   Compiling async-trait v0.1.92
+   Compiling serde_repr v0.1.21
+   Compiling ref-cast-impl v1.0.27
+   Compiling async-recursion v1.2.0
+   Compiling schemars_derive v1.2.3
+   Compiling zerocopy-derive v0.8.63
+   Compiling multiversion-macros v0.8.1
+   Compiling enumflags2_derive v0.7.12
+   Compiling tracing-attributes v0.1.31
+   Compiling zeroize_derive v1.5.0
+    Checking ref-cast v1.0.27
+   Compiling pin-project-internal v1.1.13
+   Compiling gpui-pre-derive-refineable v0.3.12
+    Checking polling v3.11.0
+    Checking rustix-openpty v0.2.0
+    Checking tempfile v3.27.0
+    Checking zruntime v0.2.3
+    Checking async-io v2.6.0
+   Compiling strum_macros v0.28.0
+    Checking futures-util v0.3.34
+   Compiling enumn v0.1.14
+    Checking zerofrom v0.1.8
+   Compiling derive_more-impl v2.1.1
+   Compiling profiling-procmacros v1.0.18
+   Compiling gpui-pre-macros v0.3.12
+    Checking zeroize v1.9.2
+    Checking thiserror v2.0.21
+    Checking yoke v0.8.4
+    Checking cipher v0.4.4
+    Checking async-signal v0.2.14
+    Checking accesskit v0.24.1
+    Checking async-net v2.0.0
+    Checking profiling v1.0.18
+    Checking async-process v2.5.0
+    Checking zerovec v0.11.9
+    Checking zerotrie v0.2.5
+    Checking cbc v0.1.2
+    Checking gpui-pre-refineable v0.3.12
+    Checking aes v0.8.4
+    Checking smol v2.0.2
+    Checking multiversion v0.8.1
+    Checking pin-project v1.1.13
+    Checking tracing v0.1.44
+    Checking zerocopy v0.8.63
+    Checking gpui-pre-ztracing v0.3.12
+    Checking calloop v0.14.5
+    Checking gpui-pre-sum-tree v0.3.12
+    Checking serde v1.0.229
+    Checking strum v0.28.0
+    Checking tinystr v0.8.5
+    Checking potential_utf v0.1.6
+    Checking derive_more v2.1.1
+    Checking icu_collections v2.4.0
+    Checking icu_locale_core v2.4.0
+    Checking agm-proto v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-proto)
+    Checking plist v1.10.4
+    Checking bincode v1.3.3
+    Checking vte v0.15.0
+    Checking zcheapstr v1.2.0
+    Checking enumflags2 v0.7.12
+    Checking zvariant_utils v4.2.0
+    Checking schemars v1.2.3
+    Checking zbus_utils v6.1.0
+    Checking chrono v0.4.45
+    Checking serde_urlencoded v0.7.1
+    Checking alacritty_terminal v0.26.0
+    Checking syntect v5.3.0
+    Checking gpui-pre-shared-string v0.3.12
+    Checking icu_provider v2.4.0
+   Compiling zvariant_derive v5.15.1
+    Checking futures-executor v0.3.34
+    Checking backtrace v0.3.77
+   Compiling zbus_macros v6.3.0
+    Checking futures v0.3.34
+    Checking icu_normalizer v2.4.0
+    Checking icu_properties v2.4.0
+    Checking icu_locale_fallback v2.4.0
+   Compiling zvariant v5.15.1
+    Checking icu_segmenter v2.4.0
+    Checking agm-fsops v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-fsops)
+    Checking agm-git v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-git)
+    Checking agm-tree v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-tree)
+    Checking two-face v0.5.2+bat-0.26.1
+    Checking zbus v6.3.0
+    Checking idna_adapter v1.2.2
+    Checking idna v1.1.0
+    Checking url v2.5.9
+    Checking gpui-pre-http-client v0.3.12
+    Checking half v2.7.1
+    Checking ppv-lite86 v0.2.21
+    Checking zbus_names v4.3.5
+    Checking exr v1.74.3
+    Checking tiff v0.11.3
+    Checking rand_chacha v0.9.0
+    Checking rand v0.9.5
+    Checking num-bigint-dig v0.9.1
+    Checking gpui-pre-scheduler v0.3.12
+   Compiling zbus_macros v5.19.0
+    Checking image v0.25.10
+    Checking zbus v5.19.0
+    Checking notify-rust v4.19.0
+    Checking agm-core v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-core)
+    Checking ashpd v0.13.13
+    Checking oo7 v0.6.0
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates/agm-core/src/term.rs:107:9
+    |
+107 |         cfg.kitty_keyboard = std::env::var("AGM_KITTY").map(|v| v == "1").unwrap_or(false);
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `alacritty_terminal::term::Config { kitty_keyboard: std::env::var("AGM_KITTY").map(|v| v == "1").unwrap_or(false), ..Default::default() }` and removing relevant reassignments
+   --> crates/agm-core/src/term.rs:105:9
+    |
+105 |         let mut cfg = Config::default();
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#field_reassign_with_default
+    = note: `#[warn(clippy::field_reassign_with_default)]` on by default
+
+warning: doc list item without indentation
+ --> crates/agm-core/src/tree.rs:6:5
+  |
+6 | //! En ambos casos el resultado es una lista plana en orden DFS de [`TreeEntry`] que respeta `.gitignore`
+  |     ^
+  |
+  = help: if this is supposed to be its own paragraph, add a blank line
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#doc_lazy_continuation
+  = note: `#[warn(clippy::doc_lazy_continuation)]` on by default
+help: indent this line
+  |
+6 | //!   En ambos casos el resultado es una lista plana en orden DFS de [`TreeEntry`] que respeta `.gitignore`
+  |     ++
+
+warning: doc list item without indentation
+ --> crates/agm-core/src/tree.rs:7:5
+  |
+7 | //! (excluye `.git`), y un hilo por árbol la republica entera cuando algo cambia (debounce ~40 ms).
+  |     ^
+  |
+  = help: if this is supposed to be its own paragraph, add a blank line
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#doc_lazy_continuation
+help: indent this line
+  |
+7 | //!   (excluye `.git`), y un hilo por árbol la republica entera cuando algo cambia (debounce ~40 ms).
+  |     ++
+
+warning: doc list item without indentation
+ --> crates/agm-core/src/tree.rs:8:5
+  |
+8 | //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
+  |     ^
+  |
+  = help: if this is supposed to be its own paragraph, add a blank line
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#doc_lazy_continuation
+help: indent this line
+  |
+8 | //!   El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
+  |     ++
+
+warning: this `if` statement can be collapsed
+   --> crates/agm-core/src/tree.rs:175:13
+    |
+175 | /             if e.is_dir {
+176 | |                 if !expanded {
+177 | |                     hide = Some(e.depth);
+178 | |                 }
+179 | |             }
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#collapsible_if
+    = note: `#[warn(clippy::collapsible_if)]` on by default
+help: collapse nested if block
+    |
+175 ~             if e.is_dir
+176 ~                 && !expanded {
+177 |                     hide = Some(e.depth);
+178 ~                 }
+    |
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates/agm-core/src/tree.rs:416:73
+    |
+416 |     pub fn read_file_code(&self, distro: &str, path: &str, max: u64) -> Result<(Vec<u8>, bool, u64), (Option<String>, String)> {
+    |                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+    = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: stripping a suffix manually
+  --> crates/agm-core/src/wsl.rs:74:26
+   |
+74 |         format!("{}\\;", &s[..s.len() - 1])
+   |                          ^^^^^^^^^^^^^^^^^
+   |
+note: the suffix was tested here
+  --> crates/agm-core/src/wsl.rs:73:5
+   |
+73 |     if s.ends_with(';') {
+   |     ^^^^^^^^^^^^^^^^^^^^
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_strip
+   = note: `#[warn(clippy::manual_strip)]` on by default
+help: try using the `strip_suffix` method
+   |
+73 ~     if let Some(<stripped>) = s.strip_suffix(';') {
+74 ~         format!("{}\\;", <stripped>)
+   |
+
+warning: manual implementation of `.is_multiple_of()`
+   --> crates/agm-core/src/viewer.rs:388:16
+    |
+388 |             if self.spans.len() % CHECKPOINT_EVERY == 0 {
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: replace with: `self.spans.len().is_multiple_of(CHECKPOINT_EVERY)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_is_multiple_of
+    = note: `#[warn(clippy::manual_is_multiple_of)]` on by default
+
+warning: `agm-core` (lib) generated 8 warnings (run `cargo clippy --fix --lib -p agm-core -- ` to apply 2 suggestions)
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates/agm-core/src/model.rs:826:9
+    |
+826 |         st.window = Some(WindowState { x: 0, y: 0, w: 5, h: 700, maximized: false, phys: false });
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `state::State { window: Some(WindowState { x: 0, y: 0, w: 5, h: 700, maximized: false, phys: false }), ..Default::default() }` and removing relevant reassignments
+   --> crates/agm-core/src/model.rs:825:9
+    |
+825 |         let mut st = State::default();
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#field_reassign_with_default
+    = note: `#[warn(clippy::field_reassign_with_default)]` on by default
+
+warning: using `clone` on type `(u64, Option<SessionState>, usize)` which implements the `Copy` trait
+    --> crates/agm-core/src/panel.rs:1735:26
+     |
+1735 |         let p = |t: u64| proj.iter().rev().find(|x| x.0 <= t).unwrap().clone();
+     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try dereferencing it: `*proj.iter().rev().find(|x| x.0 <= t).unwrap()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#clone_on_copy
+     = note: `#[warn(clippy::clone_on_copy)]` on by default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates/agm-core/src/term.rs:107:9
+    |
+107 |         cfg.kitty_keyboard = std::env::var("AGM_KITTY").map(|v| v == "1").unwrap_or(false);
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `alacritty_terminal::term::Config { kitty_keyboard: std::env::var("AGM_KITTY").map(|v| v == "1").unwrap_or(false), ..Default::default() }` and removing relevant reassignments
+   --> crates/agm-core/src/term.rs:105:9
+    |
+105 |         let mut cfg = Config::default();
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#field_reassign_with_default
+
+warning: used `assert_eq!` with a literal bool
+    --> crates/agm-core/src/tree.rs:1698:9
+     |
+1698 |         assert_eq!(i.branch.is_empty(), false);
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#bool_assert_comparison
+     = note: `#[warn(clippy::bool_assert_comparison)]` on by default
+help: replace it with `assert!(..)`
+     |
+1698 -         assert_eq!(i.branch.is_empty(), false);
+1698 +         assert!(!i.branch.is_empty());
+     |
+
+warning: the loop variable `i` is used to index `want`
+   --> crates/agm-core/src/viewer.rs:600:18
+    |
+600 |         for i in 0..300 {
+    |                  ^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_range_loop
+    = note: `#[warn(clippy::needless_range_loop)]` on by default
+help: consider using an iterator and enumerate()
+    |
+600 -         for i in 0..300 {
+600 +         for (i, <item>) in want.iter().enumerate().take(300) {
+    |
+
+warning: the loop variable `i` is used to index `want`
+   --> crates/agm-core/src/viewer.rs:609:18
+    |
+609 |         for i in 0..200 {
+    |                  ^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_range_loop
+help: consider using an iterator and enumerate()
+    |
+609 -         for i in 0..200 {
+609 +         for (i, <item>) in want.iter().enumerate().take(200) {
+    |
+
+warning: `agm-core` (lib test) generated 13 warnings (7 duplicates) (run `cargo clippy --fix --lib -p agm-core --tests -- ` to apply 2 suggestions)
+    Checking gpui-pre-linux v0.3.12
+    Checking gpui-pre-platform v0.3.12
+    Checking agm-ui v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-ui)
+warning: value assigned to `p` is never read
+   --> crates/agm-ui/src/input_gate.rs:172:21
+    |
+172 |         let mut p = p;
+    |                     ^ this value is reassigned later and never used
+173 |         p = None; // `self.palette = None` por cualquier camino
+    |         - `p` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `AUMID` is never used
+  --> crates/agm-ui/src/toast.rs:20:11
+   |
+20 | pub const AUMID: &str = "AGCIA";
+   |           ^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `set_text` is never used
+   --> crates/agm-ui/src/tree_view/name_input.rs:217:12
+    |
+137 | impl NameInput {
+    | -------------- method in this implementation
+...
+217 |     pub fn set_text(&mut self, t: &str, cx: &mut Context<Self>) {
+    |            ^^^^^^^^
+
+warning: this function has too many arguments (8/7)
+   --> crates/agm-ui/src/code_view/editing.rs:226:5
+    |
+226 |     fn open_dialog(&mut self, kind: DialogKind, title: String, body: String, choices: Vec<Choice>, focus: usize, cancel: usize, cx: &mut Context<Self>) {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#too_many_arguments
+    = note: `#[warn(clippy::too_many_arguments)]` on by default
+
+warning: variant name ends with the enum's name
+  --> crates/agm-ui/src/empty_state.rs:36:5
+   |
+36 |     TreeEmpty,
+   |     ^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#enum_variant_names
+   = note: `#[warn(clippy::enum_variant_names)]` on by default
+
+warning: this function has too many arguments (8/7)
+   --> crates/agm-ui/src/panel_view.rs:178:1
+    |
+178 | pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtAct, recheck: Action, window: &mut Window, cx: &mut Context<WorkspaceView>) -> AnyElement {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#too_many_arguments
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/agm-ui/src/tabs.rs:49:19
+   |
+49 |     pub root_for: Arc<dyn Fn(&Tab) -> Option<Root>>,
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+   = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/agm-ui/src/tabs.rs:74:16
+   |
+74 |     pub check: Arc<dyn Fn(&str) -> Result<(), String>>,
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/agm-ui/src/tabs.rs:81:13
+   |
+81 |     pub fg: Arc<dyn Fn(&[String]) -> Result<Vec<PaneProc>, String> + Send + Sync>,
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/agm-ui/src/tabs.rs:84:24
+   |
+84 |     pub mark_restored: Arc<dyn Fn(&[String])>,
+   |                        ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/agm-ui/src/tabs.rs:88:18
+   |
+88 |     pub respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync>,
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/agm-ui/src/tabs.rs:95:17
+   |
+95 |     pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates/agm-ui/src/tabs.rs:959:75
+    |
+959 |     fn make_viewer_in(&mut self, full: String, focus_on_open: bool, link: Option<(Option<Root>, Option<(u32, u32)>)>, cx: &mut Cont...
+    |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#type_complexity
+
+warning: unnecessary use of `to_string`
+    --> crates/agm-ui/src/tabs.rs:1234:89
+     |
+1234 |         let pinned = self.cfg.folders.as_ref().is_some_and(|f| f.snapshot().is_favorite(&t.origin_or_cwd().to_string()));
+     |                                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: use: `t.origin_or_cwd()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#unnecessary_to_owned
+     = note: `#[warn(clippy::unnecessary_to_owned)]` on by default
+
+warning: this boolean expression can be simplified
+    --> crates/agm-ui/src/tabs.rs:2533:16
+     |
+2533 |             if !(m.control && !m.alt && !m.platform && nav) {
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `!m.control || m.alt || m.platform || !nav`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#nonminimal_bool
+     = note: `#[warn(clippy::nonminimal_bool)]` on by default
+
+warning: this boolean expression can be simplified
+    --> crates/agm-ui/src/tabs.rs:2541:16
+     |
+2541 |             if !(m.control && !m.alt && !m.platform && nav) {
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `!m.control || m.alt || m.platform || !nav`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#nonminimal_bool
+
+warning: this boolean expression can be simplified
+    --> crates/agm-ui/src/tabs.rs:2553:16
+     |
+2553 |             if !(m.control && !m.alt && !m.platform && nav) {
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `!m.control || m.alt || m.platform || !nav`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#nonminimal_bool
+
+warning: this boolean expression can be simplified
+    --> crates/agm-ui/src/tabs.rs:3499:12
+     |
+3499 |         if (key == "h" && m.alt && !m.control && !m.shift) || (key == "f1" && !m.control && !m.alt && !m.shift) {
+     |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#nonminimal_bool
+help: try
+     |
+3499 -         if (key == "h" && m.alt && !m.control && !m.shift) || (key == "f1" && !m.control && !m.alt && !m.shift) {
+3499 +         if !(m.control || m.shift || key != "h" && m.alt || !m.alt && key != "f1") {
+     |
+3499 -         if (key == "h" && m.alt && !m.control && !m.shift) || (key == "f1" && !m.control && !m.alt && !m.shift) {
+3499 +         if (key == "f1" || m.alt) && (!m.alt || key == "h") && !m.shift && !m.control {
+     |
+
+warning: `format!` in `format!` args
+   --> crates/agm-ui/src/term_view.rs:261:9
+    |
+261 | / ...   format!(
+262 | | ...       "{{\"candidate\":\"agm\",\"route\":\"none\",\"scenario\":\"throughput\",\"variant\":\"{variant}\",\"unit\":\"ms\",\"n\"...
+263 | | ...       self.total_ms.len(), self.failed, arr(&self.total_ms), pct(&self.total_ms, 50.), pct(&self.total_ms, 95.), arr(&self.fr...
+264 | | ...       arr(&self.p99_frame_ms), pct(&self.p99_frame_ms, 50.), pct(&self.p99_frame_ms, 95.), arr(&self.max_frame_ms), arr(&self...
+265 | | ...       format!("[{}]", self.stalls.iter().map(|r| format!("[{:.0},{:.1},{:.1},{:.2},{:.2}]", r[0], r[1], r[2], r[3], r[4])).co...
+266 | | ...       notes.replace('"', "'"),
+267 | | ...   )
+    | |_______^
+    |
+    = help: combine the `format!(..)` arguments with the outer `format!(..)` call
+    = help: or consider changing `format!` to `format_args!`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#format_in_format_args
+    = note: `#[warn(clippy::format_in_format_args)]` on by default
+
+warning: this let-binding has unit value
+    --> crates/agm-ui/src/term_view.rs:2129:13
+     |
+2129 |             let _ = cx.update(|cx| cx.quit());
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#let_unit_value
+     = note: `#[warn(clippy::let_unit_value)]` on by default
+help: omit the `let` binding
+     |
+2129 -             let _ = cx.update(|cx| cx.quit());
+2129 +             cx.update(|cx| cx.quit());
+     |
+
+warning: this let-binding has unit value
+    --> crates/agm-ui/src/term_view.rs:2215:13
+     |
+2215 |             let _ = cx.update(|cx| cx.quit());
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#let_unit_value
+help: omit the `let` binding
+     |
+2215 -             let _ = cx.update(|cx| cx.quit());
+2215 +             cx.update(|cx| cx.quit());
+     |
+
+warning: this let-binding has unit value
+    --> crates/agm-ui/src/term_view.rs:2237:25
+     |
+2237 |                         let _ = cx.update(|cx| cx.quit());
+     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#let_unit_value
+help: omit the `let` binding
+     |
+2237 -                         let _ = cx.update(|cx| cx.quit());
+2237 +                         cx.update(|cx| cx.quit());
+     |
+
+warning: this let-binding has unit value
+  --> crates/agm-ui/src/window.rs:94:25
+   |
+94 |                         let _ = t.update(cx, |t, cx| t.go_live(cx));
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#let_unit_value
+help: omit the `let` binding
+   |
+94 -                         let _ = t.update(cx, |t, cx| t.go_live(cx));
+94 +                         t.update(cx, |t, cx| t.go_live(cx));
+   |
+
+warning: `agm-ui` (lib) generated 22 warnings (run `cargo clippy --fix --lib -p agm-ui -- ` to apply 5 suggestions)
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+   --> crates/agm-ui/src/term_links.rs:433:46
+    |
+433 | ...                   hits += spans_of(&j, c.start, c.end).len();
+    |                                        ^^ help: change this to: `j`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_borrow
+    = note: `#[warn(clippy::needless_borrow)]` on by default
+
+warning: `agm-ui` (lib test) generated 24 warnings (22 duplicates) (run `cargo clippy --fix --lib -p agm-ui --tests -- ` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 55.51s

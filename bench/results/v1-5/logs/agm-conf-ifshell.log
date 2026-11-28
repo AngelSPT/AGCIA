@@ -1,0 +1,5 @@
+tmux 3.4
+lineas if-shell en con.conf: 1; en sin.conf: 0
+con if-shell: n=40 media=14636 us p50=14698 us p95=15508 us min=13663 max=15788
+sin if-shell: n=40 media=10251 us p50=10294 us p95=10970 us min=9393 max=11041
+terminal-features con el bloque: terminal-features[0] xterm*:clipboard:ccolour:cstyle:focus:title terminal-features[1] screen*:title terminal-features[2] rxvt*:ignorefkeys terminal-features[3] xterm*:RGB terminal-features[4] xterm*:extkeys terminal-features[5] *:hyperlinks 

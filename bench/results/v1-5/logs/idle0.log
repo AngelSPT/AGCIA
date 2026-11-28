@@ -1,0 +1,10 @@
+=== idle0 base ronda 1 13:57:16
+Asentando 20 s...
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-base-r1-sinterm.json  p50=0 p95=0.145 % core
+primera: [1795888646512] stats renders=13 wakeups=9 driver_wakeups=5 reducir_animaciones=false
+ultima: [1795888836600] stats renders=13 wakeups=9 driver_wakeups=5 reducir_animaciones=false
+=== idle0 new ronda 1 14:00:38
+Asentando 20 s...
+-> C:\Users\angel\dev\agm-d83\bench\results\agm-none-idle-s83-new-r1-sinterm.json  p50=0 p95=0.1472 % core
+primera: [1795888849060] stats renders=13 wakeups=9 driver_wakeups=5 reducir_animaciones=false
+ultima: [1795889039129] stats renders=13 wakeups=9 driver_wakeups=5 reducir_animaciones=false
