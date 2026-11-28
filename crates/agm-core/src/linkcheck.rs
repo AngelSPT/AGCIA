@@ -191,9 +191,21 @@ impl Backend for LocalBackend {
         None
     }
     fn stat(&self, paths: &[String]) -> Result<Vec<Option<Kind>>, String> {
+        // QA81: los hilos de E/S colgados (UNC caído) no se pueden cancelar; se acotan a `LOCAL_MAX_INFLIGHT` en todo el proceso.
+        if LOCAL_INFLIGHT.fetch_add(1, Ordering::SeqCst) >= LOCAL_MAX_INFLIGHT {
+            LOCAL_INFLIGHT.fetch_sub(1, Ordering::SeqCst);
+            return Err("demasiadas comprobaciones locales colgadas".into());
+        }
         let (f, ps) = (self.to_native.clone(), paths.to_vec());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            struct Plaza;
+            impl Drop for Plaza {
+                fn drop(&mut self) {
+                    LOCAL_INFLIGHT.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+            let _plaza = Plaza;
             let r: Vec<Option<Kind>> = ps
                 .iter()
                 .map(|p| {
@@ -214,6 +226,10 @@ impl Backend for LocalBackend {
         rx.recv_timeout(self.timeout).map_err(|_| format!("el sistema de archivos no respondió en {} ms", self.timeout.as_millis()))
     }
 }
+
+/// Hilos de `fs::metadata` vivos (incluidos los colgados) de [`LocalBackend`], en todo el proceso.
+static LOCAL_INFLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const LOCAL_MAX_INFLIGHT: usize = 4;
 
 type Ready = Arc<dyn Fn(u64) + Send + Sync>;
 
