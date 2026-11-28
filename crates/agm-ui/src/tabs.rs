@@ -32,6 +32,7 @@ use crate::toast::ToastHost;
 use agm_core::panel::{ProjectRoot, SessionState, Snapshot};
 use agm_core::panel_driver::{DriverConfig, HooksState, Link, PanelDriver, PanelStatus};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
+use agm_core::termlink::Target;
 use agm_core::tree::{HelperPool, Root};
 use agm_core::sessions::{self, Killer, KillTracker, PaneProc};
 use agm_core::state::WindowState;
@@ -94,6 +95,14 @@ pub struct WorkspaceConfig {
     pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
 }
 
+/// Story 80: destino de una apertura por enlace pendiente de que el editor actual resuelva sus cambios.
+struct LinkOpen {
+    full: String,
+    root: Root,
+    inside: bool,
+    goto: Option<(u32, u32)>,
+}
+
 pub struct WorkspaceView {
     ws: Workspace,
     views: Vec<TabPanes>,
@@ -107,6 +116,9 @@ pub struct WorkspaceView {
     /// Si el primer frame ya se presentó (antes de eso no se crea ninguna ConPTY, architecture §5).
     live: bool,
     notice: Option<String>,
+    /// Story 80: apertura desde un enlace de la terminal que espera a que el visor con cambios sin guardar se resuelva
+    /// (`Next::Open` solo lleva la ruta; la raíz y la posición se recuperan aquí en `open_file`).
+    link_open: Option<LinkOpen>,
     /// Foco del contenedor raíz: lo toma cuando no hay pestañas, para que `Ctrl+Shift+T` siga funcionando.
     focus: FocusHandle,
     /// Desplazamiento horizontal de la barra (muchas pestañas) y última pestaña activa mostrada.
@@ -333,7 +345,7 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, manual_active: false, manual: None, _manual_sub: None, manual_prev: Restore::Terminal, help_menu: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, panel_scroll: panel_view::PanelScroll::new(cx), proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
+        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, link_open: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, manual_active: false, manual: None, _manual_sub: None, manual_prev: Restore::Terminal, help_menu: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, panel_scroll: panel_view::PanelScroll::new(cx), proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -610,7 +622,7 @@ impl WorkspaceView {
             self._manual_sub = Some(cx.subscribe(&view, |this, _v, ev: &CodeEvent, cx| match ev {
                 // Esc, × (y cualquier salida): cierra la vista y devuelve el foco
                 CodeEvent::Close | CodeEvent::ReturnFocus | CodeEvent::Proceed(_) => this.close_manual(true, cx),
-                CodeEvent::DialogChanged | CodeEvent::Reveal(_) => {}
+                CodeEvent::DialogChanged | CodeEvent::Reveal(_) | CodeEvent::LoadFailed(_) => {}
             }));
             self.manual = Some(view);
         }
@@ -939,13 +951,24 @@ impl WorkspaceView {
 
     /// Crea el visor de `full` para la pestaña activa (sin tocar `Tab::file`).
     fn make_viewer(&mut self, full: String, focus_on_open: bool, cx: &mut Context<Self>) {
+        self.make_viewer_in(full, focus_on_open, None, cx);
+    }
+
+    /// Como `make_viewer`, con la lectura desde otra raíz (`outside`: archivo fuera del proyecto, story 80) y, si viene de
+    /// un enlace de la terminal, `link = Some(posición)`: el visor la aplica al cargar y avisa si no puede leer el archivo.
+    fn make_viewer_in(&mut self, full: String, focus_on_open: bool, link: Option<(Option<Root>, Option<(u32, u32)>)>, cx: &mut Context<Self>) {
         let Some(tc) = &self.cfg.tree else { return };
         let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
-        let Some(root) = (tc.root_for)(tab) else { return };
+        let Some(tab_root) = (tc.root_for)(tab) else { return };
+        let (outside, goto) = link.clone().unwrap_or((None, None));
+        let root = outside.clone().unwrap_or(tab_root);
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let gate = self.gate.clone();
-        let hub = self.trees.get(&session).map(|t| t.read(cx).file_hub());
+        let hub = if outside.is_some() { None } else { self.trees.get(&session).map(|t| t.read(cx).file_hub()) };
         let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, hub, cx));
+        if link.is_some() {
+            v.update(cx, |v, _| v.open_from_link(goto));
+        }
         cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
             CodeEvent::ReturnFocus => {
@@ -966,6 +989,11 @@ impl WorkspaceView {
                         this.focus_now(Restore::Tree, cx);
                     }
                 }
+                cx.notify();
+            }
+            CodeEvent::LoadFailed(p) => {
+                // Story 80 (FR-67 AC6): archivo borrado entre el hover y el clic (o ilegible): aviso, sin pánico
+                this.notice = Some(format!("No se puede abrir {p}"));
                 cx.notify();
             }
             CodeEvent::DialogChanged => {
@@ -1039,9 +1067,109 @@ impl WorkspaceView {
         if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
             return;
         }
-        self.ws.tabs[a].file = Some(full.clone());
-        self.make_viewer(full, true, cx);
+        // Story 80: una apertura por enlace que esperaba al editor sucio recupera su raíz y su posición
+        let link = self.link_open.take().filter(|l| l.full == full);
+        match link {
+            Some(l) => {
+                if l.inside {
+                    self.ws.tabs[a].file = Some(full.clone());
+                }
+                self.make_viewer_in(full, true, Some((if l.inside { None } else { Some(l.root) }, Some(l.goto.unwrap_or((1, 1))))), cx);
+                self.focus_viewer(cx);
+            }
+            None => {
+                self.ws.tabs[a].file = Some(full.clone());
+                self.make_viewer(full, true, cx);
+            }
+        }
         self.save_now();
+        cx.notify();
+    }
+
+    /// El foco va al visor/editor (apertura a propósito), salvo que haya un diálogo abierto.
+    fn focus_viewer(&mut self, cx: &mut Context<Self>) {
+        let session = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()).unwrap_or_default();
+        if self.viewers.contains_key(&session) && !self.viewers.values().any(|v| v.read(cx).has_dialog()) {
+            self.restore = Restore::Viewer;
+            self.focus_pending = true;
+            self.focus_now(Restore::Viewer, cx);
+        }
+    }
+
+    /// Story 80 (FR-65/67/69, §13.5): abre lo que resolvió un enlace de la terminal. Archivo => `open_at`; carpeta => la
+    /// despliega y selecciona en el árbol (sin `OpenFile` ni cambiar el visor); URL => navegador de Windows.
+    pub fn open_target(&mut self, t: Target, cx: &mut Context<Self>) {
+        match t {
+            Target::File { root, full, line, col } => self.open_at(root, full, line.map(|l| (l, col.unwrap_or(1))), cx),
+            Target::Dir { root, full } => self.reveal_dir(&root, &full, cx),
+            Target::Url(u) => {
+                if let Err(e) = agm_core::shellopen::open_url(&u) {
+                    (self.cfg.log)(format!("enlace: no se pudo abrir la URL: {e}"));
+                    self.notice = Some(format!("No se puede abrir el enlace: {e}"));
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    /// Raíz de la pestaña activa.
+    fn active_root(&self) -> Option<Root> {
+        let tc = self.cfg.tree.as_ref()?;
+        (tc.root_for)(self.ws.tabs.get(self.ws.active)?)
+    }
+
+    /// Carpeta de un enlace: si cuelga de la raíz del proyecto, `TreeView::reveal` + árbol visible + foco (como
+    /// `CodeEvent::Reveal`); fuera, aviso informativo (S187). No emite `OpenFile` ni toca el visor.
+    fn reveal_dir(&mut self, root: &Root, full: &str, cx: &mut Context<Self>) {
+        let tab = self.active_root();
+        let session = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()).unwrap_or_default();
+        let tree = (tab.as_ref() == Some(root)).then(|| self.trees.get(&session).cloned()).flatten();
+        let shown = tree.is_some_and(|tree| tree.update(cx, |t, cx| t.reveal(full, cx)));
+        if shown {
+            self.notice = None;
+            if !self.tree_visible {
+                self.toggle_tree(cx);
+            }
+            self.restore = Restore::Tree;
+            self.focus_pending = true;
+            self.focus_now(Restore::Tree, cx);
+        } else {
+            self.notice = Some(format!("La carpeta está fuera del proyecto: {full}"));
+        }
+        cx.notify();
+    }
+
+    /// Story 80 (FR-67, S200): abre `full` (en el sistema de `root`) y lleva el cursor a `goto` (línea, columna; 1-based;
+    /// sin posición, la línea 1). Si el visor ya muestra ese archivo, solo mueve el cursor y da el foco (el búfer sin
+    /// guardar se conserva, sin duplicar). Dentro del proyecto igual que abrir desde el árbol; fuera, se lee desde su
+    /// propia raíz, sin tocar el árbol ni el archivo persistido de la pestaña.
+    pub fn open_at(&mut self, root: Root, full: String, goto: Option<(u32, u32)>, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        let Some(session) = self.ws.tabs.get(a).map(|t| t.session.clone()) else { return };
+        let inside = self.active_root().as_ref() == Some(&root);
+        let (l, c) = goto.unwrap_or((1, 1));
+        if let Some(v) = self.viewers.get(&session).cloned() {
+            if v.read(cx).shows(&root, &full) {
+                self.notice = None;
+                v.update(cx, |v, cx| v.goto(l, c, cx));
+                self.focus_viewer(cx);
+                cx.notify();
+                return;
+            }
+        }
+        if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
+            self.link_open = Some(LinkOpen { full, root, inside, goto });
+            return;
+        }
+        self.notice = None;
+        if inside {
+            self.ws.tabs[a].file = Some(full.clone());
+        }
+        self.make_viewer_in(full, true, Some((if inside { None } else { Some(root) }, Some((l, c)))), cx);
+        self.focus_viewer(cx);
+        if inside {
+            self.save_now();
+        }
         cx.notify();
     }
 
@@ -2211,6 +2339,52 @@ impl WorkspaceView {
                 (self.cfg.log)(format!("gate: bloqueado={} paleta={} consulta={:?} receptor={}", self.gate.blocked(), self.palette.is_some(), q.unwrap_or_default(), self.gate.has_sink()))
             }
             "closefile" => self.close_file(cx),
+            "noticestate" => (self.cfg.log)(format!("script: aviso={:?}", self.notice)),
+            // Story 80: `openat:<in|wsl|win>|<ruta>[|línea[|col]]`, `opendir:<in|wsl|win>|<ruta>` y `openurl:<url>` ejercen
+            // `open_target` como lo hará la terminal (sin ratón). `in` = raíz de la pestaña; `wsl`/`win` = fuera del proyecto.
+            "openat" | "opendir" | "openurl" | "linktext" => {
+                let mut it = arg.split('|');
+                if op == "linktext" {
+                    // `linktext:<texto>`: detecta el enlace al principio del texto y lo abre por el camino real (detect -> variants
+                    // -> target_for -> open_target); sin consulta de existencia (la 81): vale la primera variante.
+                    let tab = self.active_root();
+                    let distro = self.cfg.panel.as_ref().map(|p| p.distro.clone()).unwrap_or_default();
+                    let base = match &tab {
+                        Some(Root::Wsl { path, .. }) => Some(path.clone()),
+                        Some(Root::Local { path }) => agm_core::model::to_wsl(path),
+                        None => None,
+                    };
+                    let bases = agm_core::termlink::Bases { home: Some("/home/angel".into()), cwd: base.clone(), root: base, distro: distro.clone() };
+                    let chars: Vec<char> = arg.chars().collect();
+                    let t = agm_core::termlink::detect(&chars, 0).and_then(|c| match c.kind {
+                        agm_core::termlink::Kind::Url => Some(Target::Url(c.raw)),
+                        agm_core::termlink::Kind::Path => agm_core::termlink::variants(&c, &bases).first().map(|r| agm_core::termlink::target_for(r, arg.trim_end().ends_with('/'), tab.as_ref(), &distro)),
+                    });
+                    (self.cfg.log)(format!("script: linktext {arg:?} => {t:?}"));
+                    if let Some(t) = t {
+                        self.open_target(t, cx);
+                    }
+                } else if op == "openurl" {
+                    self.open_target(Target::Url(arg.to_string()), cx);
+                } else {
+                    let kind = it.next().unwrap_or("in");
+                    let full = it.next().unwrap_or("").to_string();
+                    let distro = self.cfg.panel.as_ref().map(|p| p.distro.clone()).unwrap_or_default();
+                    let root = match (kind, self.active_root()) {
+                        ("win", _) => Some(Root::Local { path: String::new() }),
+                        ("wsl", _) => Some(Root::Wsl { distro, path: String::new() }),
+                        (_, r) => r,
+                    };
+                    let (line, col) = (it.next().and_then(|v| v.parse().ok()), it.next().and_then(|v| v.parse().ok()));
+                    match root {
+                        Some(root) if op == "openat" => self.open_target(Target::File { root, full, line, col }, cx),
+                        Some(root) => self.open_target(Target::Dir { root, full }, cx),
+                        None => (self.cfg.log)("script: sin raíz".to_string()),
+                    }
+                }
+                let shown = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).map(|v| v.read(cx).path().to_string());
+                (self.cfg.log)(format!("script: openlink aviso={:?} visor={shown:?} arbol_visible={}", self.notice, self.tree_visible));
+            }
             // Story 34: pasos del editor (ver `CodeView::test_step`) sobre el visor de la pestaña activa.
             "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave" | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" => {
                 if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
