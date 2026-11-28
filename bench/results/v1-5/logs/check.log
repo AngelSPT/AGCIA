@@ -1,0 +1,3025 @@
+== sync a Windows ==
+C:\Users\angel\dev\agm-d83\
+== cargo.exe build --workspace --exclude agm-helper (Windows; el helper es solo Linux) ==
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+   Compiling cfg-if v1.0.5
+   Compiling windows-link v0.2.1
+   Compiling memchr v2.8.3
+   Compiling libm v0.2.16
+   Compiling smallvec v1.16.6
+   Compiling serde v1.0.229
+   Compiling hashbrown v0.17.1
+   Compiling stable_deref_trait v1.2.1
+   Compiling equivalent v1.0.3
+   Compiling find-msvc-tools v0.1.15
+   Compiling shlex v2.0.1
+   Compiling simd-adler32 v0.3.10
+   Compiling version_check v0.9.5
+   Compiling libc v0.2.191
+   Compiling crossbeam-utils v0.8.23
+   Compiling autocfg v1.5.1
+   Compiling itoa v1.0.19
+   Compiling pin-project-lite v0.2.17
+   Compiling adler2 v2.0.1
+   Compiling arrayvec v0.7.8
+   Compiling foldhash v0.2.0
+   Compiling crc32fast v1.5.5
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.154
+   Compiling cc v1.11.2
+   Compiling writeable v0.6.4
+   Compiling miniz_oxide v0.9.1
+   Compiling num-traits v0.2.19
+   Compiling zerocopy v0.8.63
+   Compiling crossbeam-epoch v0.9.21
+   Compiling windows-sys v0.61.2
+   Compiling crossbeam-deque v0.8.8
+   Compiling litemap v0.8.3
+   Compiling winnow v1.0.5
+   Compiling scopeguard v1.2.0
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling bytemuck v1.25.2
+   Compiling utf_types v1.0.0
+   Compiling regex-syntax v0.8.12
+   Compiling lock_api v0.4.14
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling futures-io v0.3.34
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling once_cell v1.21.4
+   Compiling vswhom-sys v0.1.3
+   Compiling futures-core v0.3.34
+   Compiling miniz_oxide v0.8.9
+   Compiling flate2 v1.1.11
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling utf8_iter v1.1.0
+   Compiling aho-corasick v1.1.5
+   Compiling slotmap v1.1.1
+   Compiling target-features v0.1.6
+   Compiling windows-link v0.1.3
+   Compiling icu_normalizer_data v2.4.0
+   Compiling futures-sink v0.3.34
+   Compiling rayon-core v1.13.0
+   Compiling icu_properties_data v2.4.0
+   Compiling parking_lot_core v0.9.12
+   Compiling euclid v0.22.14
+   Compiling core_maths v0.1.1
+   Compiling fdeflate v0.3.7
+   Compiling log v0.4.35
+   Compiling bitflags v2.13.2
+   Compiling indexmap v2.14.2
+   Compiling getrandom v0.4.3
+   Compiling regex-automata v0.4.19
+   Compiling getrandom v0.3.4
+   Compiling semver v1.0.28
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling float-cmp v0.9.0
+   Compiling ttf-parser v0.25.1
+   Compiling strict-num v0.1.1
+   Compiling toml v1.2.1+spec-1.1.0
+   Compiling rustc_version v0.4.1
+   Compiling futures-channel v0.3.34
+   Compiling winapi-util v0.1.11
+   Compiling polycool v0.4.0
+   Compiling generic-array v0.14.7
+   Compiling futures-task v0.3.34
+   Compiling anyhow v1.0.104
+   Compiling thiserror v2.0.21
+   Compiling arrayref v0.3.9
+   Compiling quick-error v2.0.1
+   Compiling either v1.19.0
+   Compiling weezl v0.1.12
+   Compiling synstructure v0.14.0
+   Compiling zune-core v0.5.3
+   Compiling slab v0.4.12
+   Compiling tiny-skia-path v0.11.4
+   Compiling kurbo v0.13.1
+   Compiling same-file v1.0.6
+   Compiling zune-jpeg v0.5.15
+   Compiling parking_lot v0.12.5
+   Compiling lyon_geom v1.0.20
+   Compiling windows-result v0.3.4
+   Compiling windows-strings v0.4.2
+   Compiling concurrent-queue v2.5.0
+   Compiling winreg v0.56.0
+   Compiling base64 v0.22.1
+   Compiling unicode-ccc v0.4.0
+   Compiling unicode-script v0.5.9
+   Compiling byteorder-lite v0.1.0
+   Compiling siphasher v1.0.4
+   Compiling memmap2 v0.9.12
+   Compiling vswhom v0.1.0
+   Compiling bitflags v1.3.2
+   Compiling unicode-bidi-mirroring v0.4.0
+   Compiling tinyvec v1.13.3
+   Compiling color_quant v1.1.0
+   Compiling sha1_smol v1.0.1
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling pkg-config v0.3.34
+   Compiling typenum v1.20.1
+   Compiling percent-encoding v2.3.2
+   Compiling embed-resource v3.0.12
+   Compiling unicode-properties v0.1.5
+   Compiling ref-cast v1.0.27
+   Compiling gif v0.14.2
+   Compiling png v0.17.16
+   Compiling image-webp v0.2.4
+   Compiling uuid v1.29.3
+   Compiling svgtypes v0.16.2
+   Compiling lyon_path v1.0.19
+   Compiling fontdb v0.23.0
+   Compiling walkdir v2.5.0
+   Compiling form_urlencoded v1.2.3
+   Compiling rustybuzz v0.20.1
+   Compiling onig_sys v69.9.3
+   Compiling rand_core v0.9.5
+   Compiling rayon v1.12.0
+   Compiling serde_derive_internals v0.30.0
+   Compiling simplecss v0.2.2
+   Compiling tracing-core v0.1.36
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+   Compiling zerocopy-derive v0.8.63
+   Compiling multiversion-macros v0.8.1
+   Compiling enumn v0.1.14
+   Compiling tracing-attributes v0.1.31
+   Compiling roxmltree v0.21.2
+   Compiling zune-inflate v0.2.54
+   Compiling windows-threading v0.2.1
+   Compiling unicode-segmentation v1.13.3
+   Compiling pxfm v0.1.30
+   Compiling bytes v1.12.2
+   Compiling xmlwriter v0.1.0
+   Compiling serde_derive v1.0.229
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling futures-macro v0.3.34
+   Compiling thiserror-impl v2.0.21
+   Compiling ref-cast-impl v1.0.27
+   Compiling bit_field v0.10.4
+   Compiling parking v2.2.1
+   Compiling windows-core v0.62.2
+   Compiling windows-core v0.61.2
+   Compiling gpui-pre-ztracing v0.3.12
+   Compiling data-url v0.3.2
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling rustversion v1.0.23
+   Compiling imagesize v0.14.0
+   Compiling heapless v0.9.4
+   Compiling fax v0.2.7
+   Compiling unicode-bidi v0.3.18
+   Compiling pico-args v0.5.0
+   Compiling futures-util v0.3.34
+   Compiling heck v0.5.0
+   Compiling icu_segmenter_data v2.4.0
+   Compiling byteorder v1.5.0
+   Compiling multiversion v0.8.1
+   Compiling unicode-vo v0.1.0
+   Compiling lebe v0.5.3
+   Compiling hash32 v0.3.1
+   Compiling moxcms v0.8.1
+   Compiling tracing v0.1.44
+   Compiling windows-future v0.3.2
+   Compiling zerofrom v0.1.8
+   Compiling usvg v0.46.0
+   Compiling windows-numerics v0.3.1
+   Compiling windows-collections v0.3.2
+   Compiling event-listener v5.4.2
+   Compiling accesskit v0.24.1
+   Compiling http v1.5.0
+   Compiling schemars_derive v1.2.3
+   Compiling toml_edit v0.25.19+spec-1.1.0
+   Compiling convert_case v0.10.0
+   Compiling tiny-skia v0.11.4
+   Compiling yoke v0.8.4
+   Compiling png v0.18.1
+   Compiling spin v0.9.9
+   Compiling rgb v0.8.53
+   Compiling qoi v0.4.1
+   Compiling num-conv v0.2.2
+   Compiling deranged v0.5.9
+   Compiling rustc-demangle v0.1.28
+   Compiling float_next_after v1.0.0
+   Compiling dyn-clone v1.0.20
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling powerfmt v0.2.1
+   Compiling gpui-pre-ztracing-macro v0.3.12
+   Compiling ryu v1.0.23
+   Compiling which v8.0.6
+   Compiling time-core v0.1.9
+   Compiling backtrace v0.3.77
+   Compiling futures-executor v0.3.34
+   Compiling lyon_tessellation v1.0.23
+   Compiling flume v0.12.0
+   Compiling futures v0.3.34
+   Compiling gpui-pre-util v0.3.12
+   Compiling http-body v1.1.0
+   Compiling proc-macro-crate v3.5.0
+   Compiling derive_more-impl v2.1.1
+   Compiling resvg v0.46.0
+   Compiling agm-proto v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-proto)
+   Compiling time v0.3.55
+   Compiling serde_urlencoded v0.7.1
+   Compiling chrono v0.4.45
+   Compiling windows v0.62.2
+   Compiling event-listener-strategy v0.5.4
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling strum_macros v0.28.0
+   Compiling schemars v1.2.3
+   Compiling crypto-common v0.1.7
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling half v2.7.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling block-buffer v0.10.4
+   Compiling profiling-procmacros v1.0.18
+   Compiling pin-project-internal v1.1.13
+   Compiling gpui-pre-derive-refineable v0.3.12
+   Compiling lyon_algorithms v1.0.22
+   Compiling exr v1.74.3
+   Compiling tiff v0.11.3
+   Compiling rand_chacha v0.9.0
+   Compiling gpui-pre v0.3.12
+   Compiling smol_str v0.3.7
+   Compiling windows-threading v0.1.0
+   Compiling windows-registry v0.6.1
+   Compiling icu_provider v2.4.0
+   Compiling rand v0.9.5
+   Compiling hashbrown v0.16.1
+   Compiling quick-xml v0.42.0
+   Compiling bstr v1.14.0
+   Compiling base64 v0.23.1
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling svg_fmt v0.4.5
+   Compiling web-time v1.1.0
+   Compiling linked-hash-map v0.5.6
+   Compiling rustc-hash v2.1.3
+   Compiling async-task v4.7.1
+   Compiling plist v1.10.4
+   Compiling globset v0.4.21
+   Compiling etagere v0.2.15
+   Compiling gpui-pre-scheduler v0.3.12
+   Compiling yaml-rust v0.4.5
+   Compiling gpui-pre-collections v0.3.12
+   Compiling icu_segmenter v2.4.0
+   Compiling pin-project v1.1.13
+   Compiling accesskit_consumer v0.38.0
+   Compiling gpui-pre-refineable v0.3.12
+   Compiling derive_more v2.1.1
+   Compiling gpui-pre-windows v0.3.12 (C:\Users\angel\dev\agm-d83\vendor\gpui-pre-windows)
+   Compiling gpui-pre-shared-string v0.3.12
+   Compiling windows-future v0.2.1
+   Compiling profiling v1.0.18
+   Compiling lyon v1.0.19
+   Compiling encoding_rs v0.8.44
+   Compiling strum v0.28.0
+   Compiling digest v0.10.7
+   Compiling idna_adapter v1.2.2
+   Compiling gpui-pre-sum-tree v0.3.12
+   Compiling async-channel v2.5.0
+   Compiling windows-targets v0.52.6
+   Compiling gpui-pre-macros v0.3.12
+   Compiling bincode v1.3.3
+   Compiling windows-numerics v0.2.0
+   Compiling image v0.25.10
+   Compiling windows-collections v0.2.0
+   Compiling idna v1.1.0
+   Compiling regex v1.13.2
+   Compiling itertools v0.14.0
+   Compiling taffy v0.15.1
+   Compiling notify-types v2.3.1
+   Compiling spin v0.10.1
+   Compiling raw-window-handle v0.6.2
+   Compiling fastrand v2.5.0
+   Compiling waker-fn v1.2.0
+   Compiling atomic-waker v1.1.2
+   Compiling inventory v0.3.25
+   Compiling fnv v1.0.7
+   Compiling url v2.5.9
+   Compiling cpufeatures v0.2.17
+   Compiling pollster v0.4.0
+   Compiling cursor-icon v1.2.0
+   Compiling static_assertions v1.1.0
+   Compiling num_cpus v1.17.0
+   Compiling seahash v4.1.0
+   Compiling piper v0.2.5
+   Compiling notify v8.2.2
+   Compiling windows v0.61.3
+   Compiling sha2 v0.10.9
+   Compiling vte v0.15.0
+   Compiling windows-sys v0.59.0
+   Compiling ignore v0.4.34
+   Compiling polling v3.11.0
+   Compiling gpui-pre-http-client v0.3.12
+   Compiling home v0.5.12
+   Compiling miow v0.6.1
+   Compiling dunce v1.0.5
+   Compiling str_indices v0.4.4
+   Compiling unicode-width v0.2.3
+   Compiling multiversion_no_op v1.0.0
+   Compiling simdutf8 v0.1.5
+   Compiling core_detect v1.0.0
+   Compiling ropey v1.6.1
+   Compiling agm-git v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-git)
+   Compiling agm-theme v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-theme)
+   Compiling alacritty_terminal v0.26.0
+   Compiling agm-tree v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-tree)
+   Compiling agm-app v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-app)
+   Compiling onig v6.5.3
+   Compiling syntect v5.3.0
+   Compiling two-face v0.5.2+bat-0.26.1
+   Compiling agm-fsops v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-fsops)
+   Compiling agm-core v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-core)
+   Compiling accesskit_windows v0.34.0
+   Compiling gpui-pre-platform v0.3.12
+   Compiling agm-ui v0.1.0 (C:\Users\angel\dev\agm-d83\crates\agm-ui)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 24s
+== cargo build -p agm-helper -p agm-proto (WSL) ==
+   Compiling memchr v2.8.3
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling version_check v0.9.5
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.154
+   Compiling equivalent v1.0.3
+   Compiling serde v1.0.229
+   Compiling typenum v1.20.1
+   Compiling crossbeam-utils v0.8.23
+   Compiling hashbrown v0.17.1
+   Compiling foldhash v0.2.0
+   Compiling crossbeam-epoch v0.9.21
+   Compiling itoa v1.0.19
+   Compiling inotify-sys v0.1.8
+   Compiling log v0.4.35
+   Compiling crossbeam-deque v0.8.8
+   Compiling bitflags v2.13.2
+   Compiling regex-syntax v0.8.12
+   Compiling same-file v1.0.6
+   Compiling walkdir v2.5.0
+   Compiling notify-types v2.3.1
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.2.17
+   Compiling generic-array v0.14.7
+   Compiling aho-corasick v1.1.5
+   Compiling bstr v1.14.0
+   Compiling indexmap v2.14.2
+   Compiling syn v3.0.10
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling regex-automata v0.4.19
+   Compiling sha2 v0.10.9
+   Compiling mio v1.2.5
+   Compiling inotify v0.11.5
+   Compiling notify v8.2.2
+   Compiling globset v0.4.21
+   Compiling serde_derive v1.0.229
+   Compiling ignore v0.4.34
+   Compiling agm-proto v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-proto)
+   Compiling agm-fsops v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-fsops)
+   Compiling agm-tree v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-tree)
+   Compiling agm-git v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-git)
+   Compiling agm-helper v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-helper)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.25s
+== cargo test (WSL): helper, proto, tree y agm-core con los tests de helper real (--include-ignored) ==
+   Compiling bitflags v2.13.2
+   Compiling rustix v1.1.6
+   Compiling getrandom v0.4.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling once_cell v1.21.4
+   Compiling fastrand v2.5.0
+   Compiling agm-proto v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-proto)
+   Compiling notify-types v2.3.1
+   Compiling inotify v0.11.5
+   Compiling notify v8.2.2
+   Compiling agm-tree v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-tree)
+   Compiling agm-helper v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-helper)
+   Compiling tempfile v3.27.0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.18s
+     Running unittests src/main.rs (target/debug/deps/agm_helper-cd23d225fb19ada5)
+
+running 52 tests
+test gitagents::tests::el_claude_de_windows_en_el_path_se_descarta_y_el_resto_se_conserva_en_orden ... ok
+test settings::tests::comillas_en_la_ruta_del_helper ... ok
+test hook::tests::cliente_no_confia_en_socket_ajeno_symlink_o_en_dir_abierto ... ok
+test settings::tests::carpeta_no_escribible_deja_el_original ... ok
+test stat::tests::limites_y_rutas_no_absolutas ... ok
+test tmux::tests::invalidos_no_ejecutan_nada ... ok
+test hook::tests::basura_no_tumba_al_receptor ... ok
+test hook::tests::fallback_rechaza_padre_symlink_laxo_o_ajeno ... ok
+test hook::tests::decision_correlada_por_seq_y_estado_limpio ... ok
+test stat::tests::tipos_orden_y_symlinks ... ok
+test hook::tests::hook_lock_es_0600 ... ok
+test settings::tests::crea_el_fichero_si_no_existe ... ok
+test tmux::tests::cwd_antepone_home ... ok
+test usage::tests::guardar_la_cache_no_sigue_enlaces_y_usa_permisos_privados ... ok
+test settings::tests::symlink_y_solo_lectura_se_rechazan ... ok
+test usage::tests::el_progreso_se_informa_al_indexar_y_no_al_estar_al_dia ... ok
+test usage::tests::cancelar_conserva_lo_indexado_y_se_reanuda ... ok
+test usage::tests::parse_ts_formatos ... ok
+test usage::tests::archivo_reescrito_se_reindexa ... ok
+test usage::tests::intervalos_con_hueco_mayor_de_5_minutos_no_suman ... ok
+test usage::tests::fixture_tokens_turnos_modelos_y_tiempos_exactos ... ok
+test usage::tests::cache_corrupta_o_de_otra_version_se_descarta ... ok
+test settings::tests::hostiles_no_se_corrompen_y_fallan_con_mensaje ... ok
+test usage::tests::la_cache_no_contiene_texto_de_mensajes ... ok
+test settings::tests::desinstalar_tras_cambios_del_usuario_los_conserva ... ok
+test usage::tests::linea_truncada_o_corrupta_al_final_no_rompe_ni_se_consume ... ok
+test settings::tests::reinstalar_con_otra_ruta_actualiza_sin_duplicar_ni_pisar_el_bak ... ok
+test settings::tests::idempotente_conserva_usuario_y_desinstala_con_hash_igual ... ok
+test usage::tests::streaming_con_el_mismo_id_cuenta_una_vez_aunque_cruce_una_lectura ... ok
+test usage::tests::ventana_alineada_a_horas_y_filtra ... ok
+test usage::tests::reabrir_lee_solo_los_bytes_anadidos ... ok
+test write::tests::caida_antes_del_rename_deja_el_original_intacto_y_sin_temporales ... ok
+test usage::tests::sin_codex_ni_gemini_no_hay_error_y_con_logs_de_ejemplo_aparecen ... ok
+test write::tests::cambio_concurrente_entre_comparar_y_rename_es_conflicto ... ok
+test write::tests::barre_los_temporales_huerfanos_del_mismo_fichero ... ok
+test write::tests::directorio_no_escribible_es_perm ... ok
+test write::tests::escribe_y_devuelve_hash ... ok
+test write::tests::conserva_modo_y_rechaza_solo_lectura ... ok
+test write::tests::crear_nuevo_y_no_pisar_si_aparece ... ok
+test write::tests::conflicto_no_toca_el_disco ... ok
+test write::tests::symlink_escribe_el_destino_y_conserva_el_enlace ... ok
+test write::tests::rechaza_no_regulares_sin_colgarse ... ok
+test write::tests::peticiones_invalidas ... ok
+test write::tests::nombres_largos_y_hostiles_con_temporal_valido ... ok
+test usage::tests::lineas_gigantes_se_saltan_sin_acumular ... ok
+test stat::tests::io_colgada_responde_timeout_y_conserva_la_plaza ... ok
+test hook::tests::hook_vivo_tras_responder_en_el_tui_se_limpia_por_eventos ... ok
+test hook::tests::salida_tardia_del_hook_sin_efecto ... ok
+test hook::tests::raw_integro_con_campos_desconocidos_y_hostiles ... ok
+test hook::tests::un_unico_receptor_por_socket ... ok
+test hook::tests::socket_0600_en_dir_0700 ... ok
+test tmux::tests::tope_de_tiempo_y_tmux_ausente ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.01s
+
+     Running tests/fsops.rs (target/debug/deps/fsops-4b58ded754d980bc)
+
+running 9 tests
+test s77_keep_going_por_el_protocolo_un_bloqueado_no_detiene_el_lote ... ok
+test tramas_mal_formadas_dan_error_y_el_helper_sigue_vivo ... ok
+test hello_declara_fsops_y_las_cuatro_operaciones_funcionan ... ok
+test arbol_de_ataque_no_modifica_nada_fuera_ni_en_origen ... ok
+test rutas_hostiles_son_literales_y_no_ejecutan_nada ... ok
+test cerrar_el_helper_a_mitad_de_una_copia_no_deja_temporales ... ok
+test la_cola_respeta_el_orden_y_no_bloquea_el_lector ... ok
+test el_vigilante_ve_los_cambios_y_se_calma_sin_bucles ... ok
+test copia_grande_emite_progreso_limitado_y_se_cancela_en_menos_de_un_segundo ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.95s
+
+     Running tests/gitagents.rs (target/debug/deps/gitagents-6fd9521a884726eb)
+
+running 11 tests
+test declara_features_git_y_agents ... ok
+test json_invalido_en_git_status_es_error_no_cuelgue ... ok
+test carpeta_que_no_es_repo_responde_norepo ... ok
+test agents_devuelve_el_stdout_crudo_y_degrada_con_error ... ok
+test raices_hostiles_no_ejecutan_nada_y_se_consultan_bien ... ok
+test repo_con_staged_modificados_sin_seguimiento_y_ahead_behind ... ok
+test repo_con_5000_cambios_devuelve_2000_rutas_y_truncado ... ok
+test git_que_no_sale_con_exec_tambien_se_corta_a_los_2s ... ok
+test git_colgado_responde_error_a_los_2s_y_el_helper_sigue_atendiendo ... ok
+test doce_peticiones_con_git_colgado_dan_4_busy_y_8_timeout_y_el_helper_se_recupera ... ok
+test timeout_mata_el_grupo_entero_sin_huerfanos_en_git_y_en_claude ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.03s
+
+     Running tests/hooks.rs (target/debug/deps/hooks-635faa8f172d2bf5)
+
+running 15 tests
+test permission_sin_decision_a_los_55_s_real ... ignored, tarda 55 s; se ejecuta con --include-ignored (story 26)
+test permission_allow_imprime_la_salida_real ... ok
+test permission_ask_no_imprime_nada ... ok
+test hello_declara_hooks_y_socket_con_permisos ... ok
+agm-helper: ya hay otro receptor de hooks activo en /tmp/.tmpaqMEpe/agm/hook.sock; esta instancia no recibirá hooks
+agm-helper: hook Stop: stdin no es JSON; descartado
+test evento_con_campos_desconocidos_llega_con_raw_integro ... ok
+agm-helper: hook Stop: stdin no es JSON; descartado
+test permission_deny_con_mensaje ... ok
+agm-helper: hook Stop: stdin no es JSON; descartado
+test hook_vivo_tras_responder_en_el_tui_sale_al_llegar_post_tool_use ... ok
+agm-helper: hook Stop: stdin no es JSON; descartado
+test stdin_que_no_es_json_no_rompe_nada ... ok
+test cwd_y_rutas_hostiles_viajan_literales_y_no_ejecutan_nada ... ok
+test instalador_cli_sobre_home_de_prueba ... ok
+test todos_los_fixtures_reales_se_entregan ... ok
+test app_cerrada_el_hook_sale_0_en_menos_de_100_ms ... ok
+test un_unico_receptor_por_socket_el_segundo_helper_avisa ... ok
+test decision_tardia_tras_salir_el_hook_no_tiene_efecto_y_el_helper_sigue_sano ... ok
+test permission_sin_decision_sale_0_sin_salida_al_expirar ... ok
+
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+     Running tests/stdio.rs (target/debug/deps/stdio-42406038f096d8e2)
+
+running 14 tests
+test read_file_dir_inexistente_y_max_enorme ... ok
+test hello_responde_con_proto_1 ... ok
+test read_file_json_invalido_da_error_y_no_mata_la_conexion ... ok
+test hello_declara_read_file ... ok
+agm-helper: trama inválida o truncada: trama demasiado grande
+test list_tree_respeta_gitignore_y_excluye_git ... ok
+test tipo_desconocido_no_rompe_el_helper ... ok
+test ruta_inexistente_devuelve_error ... ok
+test read_file_fifo_responde_error_sin_colgar ... ok
+test trama_invalida_sale_con_error ... ok
+test dir_nuevo_se_reescanea_y_emite_lo_ya_creado ... ok
+test dir_nuevo_ignorado_no_se_vigila_ni_emite ... ok
+test watch_evento_menor_1s_y_solo_dirs_no_ignorados ... ok
+test sale_al_cerrar_stdin_con_stdout_lleno ... ok
+test watch_avisa_de_head_e_index_de_git_pero_no_del_resto_de_dot_git ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
+
+     Running tests/usage.rs (target/debug/deps/usage-8780ce8a4a8d113b)
+
+running 4 tests
+test hello_declara_usage_sin_subir_la_version ... ok
+test usage_req_devuelve_datos_y_la_segunda_vez_no_relee ... ok
+test usage_req_con_work_roots_da_rama_y_commits_del_dia ... ok
+test usage_cancel_termina_sin_colgarse_y_peticion_invalida_responde_io ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/write.rs (target/debug/deps/write-26deeeca6d7036ff)
+
+running 3 tests
+test tramas_mal_formadas_dan_error_io_y_el_helper_sigue_vivo ... ok
+test hello_declara_write_file_y_escribe ... ok
+test rutas_hostiles_son_literales_y_no_ejecutan_nada ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/lib.rs (target/debug/deps/agm_proto-bcbca53793db98ec)
+
+running 21 tests
+test tests::eof_limpio_y_truncado ... ok
+test tests::frame_roundtrip ... ok
+test tests::entradas_roundtrip_y_utf8 ... ok
+test tests::file_data_roundtrip ... ok
+test tests::correlacion_sin_tool_use_id ... ok
+test tests::fsops_roundtrip_y_defaults ... ok
+test tests::git_y_agentes_roundtrip ... ok
+test tests::hello_ok_antiguo_sin_features ... ok
+test tests::hello_ok_se_interpreta ... ok
+test tests::hook_decision_roundtrip_y_salida ... ok
+test tests::list_req_defaults ... ok
+test tests::hook_event_roundtrip_con_campos_desconocidos ... ok
+test tests::tipo_desconocido_se_descarta ... ok
+test tests::stat_tramas_ida_y_vuelta_y_compat ... ok
+test tests::tipos_de_trama_sin_duplicados_ni_reservados ... ok
+test tests::tmux_args_validados_y_sin_shell ... ok
+test tests::tmux_cwd_aditivo_y_args ... ok
+test tests::tmux_tramas_ida_y_vuelta ... ok
+test tests::write_file_roundtrip_y_truncados ... ok
+test tests::write_ok_se_interpreta ... ok
+test tests::usage_tramas_se_interpretan_y_toleran_campos_ausentes ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/agm_tree-bcbe106a13930219)
+
+running 10 tests
+test order::tests::ñ_espacios_y_desempate_binario ... ok
+test order::tests::conserva_la_jerarquia ... ok
+test order::tests::ejemplo_del_prd ... ok
+test tests::rules_file_detecta_gitignore_y_exclude ... ok
+test order::tests::cmp_antisimetrico_y_transitivo ... ok
+test tests::filter_ancestros_anidados_y_whitelist ... ok
+test watch::tests::directorio_nuevo_se_vigila_y_se_devuelve_su_contenido ... ok
+test watch::tests::no_vigila_directorios_ignorados_y_ve_los_demas ... ok
+test watch::tests::cambio_de_gitignore_ajusta_el_conjunto ... ok
+test watch::tests::tope_de_directorios_degrada_con_aviso_y_sondea_primer_nivel ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.01s
+
+     Running tests/qa35.rs (target/debug/deps/qa35-a82d12a93e1a84ea)
+
+running 9 tests
+test qa_sonda_rename_bloqueado ... ok
+test qa_rename_rapido_encadenado ... ok
+test qa_directorio_nuevo_profundo_y_borrado ... ok
+test qa_gitignore_crear_modificar_borrar ... ok
+test qa_rename_de_directorio_hoja_sigue_vigilado ... ok
+test qa_rename_de_directorio_no_deja_dirs_sin_vigilar ... ok
+test qa_git_meta_no_entra_en_bucle ... ok
+test qa_degradado_sale_al_bajar_de_tope ... ok
+test qa_degradado_sondeo ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.92s
+
+     Running tests/qa35_largo.rs (target/debug/deps/qa35_largo-3fdea32152a10d9e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests agm_proto
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests agm_tree
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling serde_core v1.0.229
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling log v0.4.35
+   Compiling serde v1.0.229
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling crc32fast v1.5.5
+   Compiling smallvec v1.16.6
+   Compiling libm v0.2.16
+   Compiling arrayvec v0.7.8
+   Compiling serde_json v1.0.154
+   Compiling shlex v2.0.1
+   Compiling bytemuck v1.25.2
+   Compiling regex-syntax v0.8.12
+   Compiling find-msvc-tools v0.1.15
+   Compiling pkg-config v0.3.34
+   Compiling rustix v1.1.6
+   Compiling slotmap v1.1.1
+   Compiling rustversion v1.0.23
+   Compiling miniz_oxide v0.9.1
+   Compiling cc v1.11.2
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling autocfg v1.5.1
+   Compiling float-cmp v0.9.0
+   Compiling linux-raw-sys v0.12.1
+   Compiling polycool v0.4.0
+   Compiling strict-num v0.1.1
+   Compiling roxmltree v0.20.0
+   Compiling num-conv v0.2.2
+   Compiling scopeguard v1.2.0
+   Compiling thiserror v2.0.21
+   Compiling once_cell v1.21.4
+   Compiling deranged v0.5.9
+   Compiling powerfmt v0.2.1
+   Compiling arrayref v0.3.9
+   Compiling parking_lot_core v0.9.12
+   Compiling time-core v0.1.9
+   Compiling flate2 v1.1.11
+   Compiling num-traits v0.2.19
+   Compiling tiny-skia-path v0.11.4
+   Compiling kurbo v0.13.1
+   Compiling indexmap v2.14.2
+   Compiling errno v0.3.15
+   Compiling fontconfig-parser v0.5.8
+   Compiling memmap2 v0.9.12
+   Compiling quick-xml v0.42.0
+   Compiling tinyvec v1.13.3
+   Compiling base64 v0.23.1
+   Compiling linked-hash-map v0.5.6
+   Compiling base64 v0.22.1
+   Compiling unicode-properties v0.1.5
+   Compiling zune-core v0.5.3
+   Compiling syn v3.0.10
+   Compiling byteorder-lite v0.1.0
+   Compiling bitflags v1.3.2
+   Compiling color_quant v1.1.0
+   Compiling siphasher v1.0.4
+   Compiling quick-error v2.0.1
+   Compiling signal-hook v0.4.6
+   Compiling unicode-script v0.5.9
+   Compiling weezl v0.1.12
+   Compiling unicode-bidi-mirroring v0.4.0
+   Compiling unicode-ccc v0.4.0
+   Compiling core_maths v0.1.1
+   Compiling zune-jpeg v0.5.15
+   Compiling ttf-parser v0.25.1
+   Compiling encoding_rs v0.8.44
+   Compiling png v0.17.16
+   Compiling yaml-rust v0.4.5
+   Compiling image-webp v0.2.4
+   Compiling svgtypes v0.16.2
+   Compiling regex-automata v0.4.19
+   Compiling time v0.3.55
+   Compiling gif v0.14.2
+   Compiling signal-hook-registry v1.4.8
+   Compiling lock_api v0.4.14
+   Compiling simplecss v0.2.2
+   Compiling mio v1.2.5
+   Compiling roxmltree v0.21.2
+   Compiling pico-args v0.5.0
+   Compiling pxfm v0.1.30
+   Compiling onig_sys v69.9.3
+   Compiling imagesize v0.14.0
+   Compiling cursor-icon v1.2.0
+   Compiling unicode-vo v0.1.0
+   Compiling data-url v0.3.2
+   Compiling xmlwriter v0.1.0
+   Compiling winnow v1.0.5
+   Compiling unicode-bidi v0.3.18
+   Compiling fnv v1.0.7
+   Compiling tiny-skia v0.11.4
+   Compiling parking_lot v0.12.5
+   Compiling bitflags v2.13.2
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling inotify v0.11.5
+   Compiling notify-types v2.3.1
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling png v0.18.1
+   Compiling serde_spanned v1.1.3
+   Compiling rgb v0.8.53
+   Compiling notify v8.2.2
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling str_indices v0.4.4
+   Compiling core_detect v1.0.0
+   Compiling multiversion_no_op v1.0.0
+   Compiling home v0.5.12
+   Compiling fontdb v0.23.0
+   Compiling rustybuzz v0.20.1
+   Compiling simdutf8 v0.1.5
+   Compiling unicode-width v0.2.3
+   Compiling ropey v1.6.1
+   Compiling toml v1.2.1+spec-1.1.0
+   Compiling agm-theme v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-theme)
+   Compiling moxcms v0.8.1
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.21
+   Compiling globset v0.4.21
+   Compiling usvg v0.46.0
+   Compiling ignore v0.4.34
+   Compiling rustix-openpty v0.2.0
+   Compiling polling v3.11.0
+   Compiling tempfile v3.27.0
+   Compiling onig v6.5.3
+   Compiling resvg v0.46.0
+   Compiling agm-proto v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-proto)
+   Compiling plist v1.10.4
+   Compiling bincode v1.3.3
+   Compiling vte v0.15.0
+   Compiling alacritty_terminal v0.26.0
+   Compiling syntect v5.3.0
+   Compiling image v0.25.10
+   Compiling agm-fsops v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-fsops)
+   Compiling agm-tree v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-tree)
+   Compiling agm-git v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-git)
+   Compiling two-face v0.5.2+bat-0.26.1
+   Compiling agm-core v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 41.86s
+     Running unittests src/lib.rs (target/debug/deps/agm_core-dc2e6d9d158ba1b7)
+
+running 521 tests
+test agf::tests::malformados_no_dan_insignia_ni_panico ... ok
+test agf::tests::feature_larga_se_acorta_y_no_parte_utf8 ... ok
+test agf::tests::plantilla_vacia_ninguna_feature ... ok
+test agf::tests::el_estado_real_del_repo ... ok
+test agf::tests::recuento_por_estado ... ok
+test agf::tests::rutas_que_tocan_el_archivo ... ok
+test agf::tests::tolerancias ... ok
+test claude::tests::agentes_tolerante_a_cambios_de_forma ... ok
+test claude::tests::agentes_muestra_real_2_1_330 ... ok
+test claude::tests::campos_y_eventos_inventados_se_ignoran_y_se_registran ... ok
+test claude::tests::estado_del_listado_valores_reales_y_desconocidos ... ok
+test claude::tests::git_info_tolerante ... ok
+test claude::tests::correlacion_de_permission_request_sin_tool_use_id ... ok
+test claude::tests::salida_del_hook_igual_a_los_fixtures ... ok
+test claude::tests::version_de_claude ... ok
+test claude::tests::tipos_inesperados_no_hacen_fallar ... ok
+test clipimg::tests::bgr24_de_abajo_arriba_con_relleno_de_fila ... ok
+test claude::tests::notification_idle_input_y_tipos_nuevos ... ok
+test clipimg::tests::png_registrado_se_usa_tal_cual_y_basura_se_rechaza ... ok
+test clipimg::tests::nombres ... ok
+test clock::tests::hora_absoluta_con_desfase ... ok
+test clipimg::tests::png_valido_con_cabecera_y_dimensiones ... ok
+test empty::tests::el_error_de_helper_ausente_se_reconoce ... ok
+test clipimg::tests::rechazos_con_motivo ... ok
+test clipimg::tests::guardado_sin_sobrescribir ... ok
+test clipimg::tests::bgrx32_sin_alfa_sale_opaco ... ok
+test clipimg::tests::bgra32_con_alfa_se_conserva ... ok
+test clipimg::tests::v5_con_mascaras_bitfields ... ok
+test empty::tests::la_banda_ofrece_continuar_primero_en_claude_y_una_accion_en_bash ... ok
+test clipimg::tests::top_down_con_alto_negativo ... ok
+test claude::tests::contrato_con_muestras_reales_2_1_329 ... ok
+test clipimg::tests::info_header_con_bitfields_y_mascaras_tras_la_cabecera ... ok
+test empty::tests::la_muerte_con_una_consulta_en_vuelo_no_se_pierde ... ok
+test empty::tests::un_panel_muerto_sin_linea_se_rescata_con_la_consulta_de_la_orden ... ok
+test empty::tests::una_linea_con_el_panel_vivo_no_repite_la_consulta_y_el_panel_revive ... ok
+test empty::tests::otros_errores_son_carpeta_ilegible ... ok
+test empty::tests::la_linea_de_tmux_da_el_codigo_real ... ok
+test empty::tests::vacio_solo_tras_cargar_y_sin_entradas ... ok
+test file_menu::tests::comandos_segun_contexto_y_estado_de_la_favorita ... ok
+test empty::tests::un_fallo_de_la_consulta_se_reintenta_una_vez ... ok
+test file_menu::tests::nombre_a_mostrar_es_el_ultimo_componente ... ok
+test file_menu::tests::el_menu_ayuda_tiene_su_rotulo_su_unica_fila_y_sus_atajos_registrados ... ok
+test empty::tests::un_error_con_entradas_no_borra_la_lista ... ok
+test file_menu::tests::la_navegacion_salta_cabeceras_y_se_detiene_en_los_extremos ... ok
+test file_menu::tests::filas_del_menu_en_orden_y_con_secciones ... ok
+test file_menu::tests::rutas_del_lote_sin_repetidos ... ok
+test file_menu::tests::el_filtro_de_comandos_ignora_acentos_y_mayusculas_y_respeta_el_tope ... ok
+test file_menu::tests::secciones_vacias_y_sin_borrar_recientes ... ok
+test filewatch::tests::el_hub_solo_despierta_por_rutas_abiertas ... ok
+test file_menu::tests::sin_almacen_solo_hay_acciones ... ok
+test filewatch::tests::una_lectura_a_mitad_de_escritura_no_pierde_la_posicion_original ... ok
+test filewatch::tests::el_tope_de_lectura_marca_truncado ... ok
+test filewatch::tests::limpio_recarga_y_sucio_avisa ... ok
+test filewatch::tests::la_posicion_se_conserva_acotada ... ok
+test file_menu::tests::una_reciente_sigue_siendo_la_misma_fila_al_cambiar_su_estrella ... ok
+test filewatch::tests::mantener_ignora_ese_cambio_pero_no_uno_posterior ... ok
+test filewatch::tests::borrado_conserva_y_se_avisa_una_vez ... ok
+test filewatch::tests::normaliza_rutas_de_windows_y_linux ... ok
+test filewatch::tests::el_eco_del_guardado_no_hace_nada_con_o_sin_cambios ... ok
+test filewatch::tests::debounce_con_escritura_continua_dispara_por_el_tope ... ok
+test folders::tests::clave_rechaza_unc_que_no_es_wsl_y_resuelve_puntos_puntos ... ok
+test folders::tests::clave_normaliza_unidad_y_unc_sin_tocar_linux ... ok
+test folders::tests::abrir_a_b_a_deja_a_b_y_sin_duplicar_por_grafia ... ok
+test filewatch::tests::si_el_disco_vuelve_a_lo_conocido_la_banda_se_quita ... ok
+test folders::tests::favoritas_sin_distinguir_mayusculas_en_unidades ... ok
+test folders::tests::existencia_windows_aparte_y_fallo_del_lote_no_atenua ... ok
+test filewatch::tests::debounce_agrupa_una_rafaga_de_100_en_una_sola_comprobacion ... ok
+test folders::tests::json_ida_y_vuelta_y_lectura_tolerante ... ok
+test folders::tests::parse_batch_exige_una_linea_valida_por_ruta ... ok
+test folders::tests::existencia_un_solo_lote_con_cache ... ok
+test gitmarks::tests::sin_git_o_limpio_no_decora ... ok
+test gitmarks::tests::tabla_porcelain_v2 ... ok
+test folders::tests::tope_de_10_recientes_y_favoritas_fuera_del_tope ... ok
+test gitmarks::tests::letras_por_estado_y_herencia ... ok
+test helper_client::tests::fs_op_con_la_feature_envia_las_tramas_0e_y_0f ... ok
+test helper_client::tests::fs_op_sin_la_feature_no_envia_nada_y_pide_reinstalar ... ok
+test gitmarks::tests::una_carpeta_sin_seguimiento_no_se_degrada_a_herencia ... ok
+test gitmarks::tests::recuentos ... ok
+test fsops::tests::describe_conflicto_lista_nombres ... ok
+test helper_client::tests::proto_distinto_avisa_e_ignora ... ok
+test helper_client::tests::proto_igual_conecta_y_escribe_hello ... ok
+test agf::tests::lectura_local_ausente_o_raro_es_none ... ok
+test helper_client::tests::spawn_wsl_invoca_por_ruta ... ok
+test helper_client::tests::sin_respuesta_es_no_hello ... ok
+test empty::tests::el_helper_real_ausente_lleva_a_helper_no_instalado ... ok
+test folders::tests::version_mayor_se_ignora_sin_sobrescribir ... ok
+test helper_client::tests::stat_sin_la_feature_no_envia_nada_y_con_ella_envia_0x13 ... ok
+test imgload::tests::cien_por_cien_y_desplazamiento_acotado ... ok
+test helper_client::tests::usage_sin_la_feature_no_envia_nada_y_pide_reinstalar ... ok
+test imgload::tests::ajustar_no_amplia_y_centra ... ok
+test filewatch::tests::observa_local_escritura_atomica_borrado_y_eco ... ok
+test imgload::tests::el_zoom_mantiene_quieto_el_punto_del_cursor ... ok
+test helper_client::tests::usage_con_la_feature_envia_0x10_y_0x11 ... ok
+test imgload::tests::zoom_por_pasos_y_limites ... ok
+test imgview::tests::bmp ... ok
+test folders::tests::corrupto_pasa_a_bad_y_arranca_vacio ... ok
+test fsops::tests::run_local_copia_y_devuelve_el_final ... ok
+test imgload::tests::errores_claros_y_sin_segunda_lectura_si_es_enorme ... ok
+test imgview::tests::check_limits_tamano_y_megapixeles ... ok
+test imgview::tests::cabecera_mentirosa_no_asigna ... ok
+test imgview::tests::fase1_con_cabecera_fuera_de_los_64k_queda_pendiente ... ok
+test imgview::tests::gif_animado_primer_fotograma ... ok
+test imgview::tests::fit_size_conserva_proporcion ... ok
+test imgview::tests::kind_of_ext_sin_mayusculas_y_no_soportados ... ok
+test imgview::tests::ico_entrada_mayor ... ok
+test imgview::tests::mensajes_legibles ... ok
+test imgview::tests::panico_capturado ... ok
+test imgview::tests::jpeg ... ok
+test imgview::tests::png_con_transparencia ... ok
+test folders::tests::lote_real_con_rutas_hostiles_no_ejecuta_nada ... ok
+test imgview::tests::svg_data_raster_si_se_pinta ... ok
+test folders::tests::store_persiste_y_recarga ... ok
+test imgview::tests::svg_muestra_y_escala ... ok
+test imgview::tests::svg_se_detecta_tras_bom_prologo_comentario_y_doctype ... ok
+test folders::tests::corte_de_escritura_no_trunca_folders_json ... ok
+test folders::tests::el_flush_deja_lo_ultimo_en_disco ... ok
+test imgview::tests::svg_script_no_se_ejecuta ... ok
+test imgview::tests::png_truncado_texto_y_vacio_dan_error_tipado ... ok
+test imgview::tests::webp_con_transparencia_y_animado ... ok
+test imgview::tests::tiff_y_avif_por_firma_no_soportados ... ok
+test helper_client::tests::extremo_a_extremo_con_helper_real ... ok
+test layout::tests::add_balanced_con_diez_terminales_no_baja_de_min_pane ... ok
+test layout::tests::add_balanced_falla_limpio_si_no_cabe ... ok
+test layout::tests::add_balanced_reparte_por_el_lado_largo_y_toma_el_foco ... ok
+test layout::tests::arrastre_en_division_anidada ... ok
+test layout::tests::cerrar_el_primero_da_el_foco_al_siguiente ... ok
+test layout::tests::can_split_respeta_topes ... ok
+test layout::tests::celdas_por_panel ... ok
+test layout::tests::diez_paneles_ids_unicos ... ok
+test layout::tests::dividir_tres_veces_y_cerrar_uno_reparte_el_espacio_y_pasa_el_foco ... ok
+test layout::tests::export_import_ida_y_vuelta ... ok
+test layout::tests::foco_direccional ... ok
+test helper_client::tests::permission_request_llega_al_panel_en_menos_de_1s ... ok
+test layout::tests::import_acota_ratios ... ok
+test layout::tests::import_topes_de_profundidad_y_paneles ... ok
+test layout::tests::separadores_suman_exacto_y_arrastre_respeta_minimos ... ok
+test layout::tests::story56_ciclo_con_vuelta_en_orden_de_lista_y_zoom_coherente ... ok
+test layout::tests::story56_maximized_es_aditivo_y_tolerante ... ok
+test layout::tests::un_panel_ocupa_todo ... ok
+test linkcheck::tests::candidatos_sin_sondear_no_dejan_pending ... ok
+test linkcheck::tests::fallo_del_backend_es_no_existe ... ok
+test linkcheck::tests::gana_el_cwd_y_luego_la_raiz ... ok
+test linkcheck::tests::cache_acotada_a_256 ... ok
+test helper_client::tests::hooks_extremo_a_extremo_con_helper_real ... ok
+test linkcheck::tests::inexistente_carpeta_y_normalizacion ... ok
+test linkcheck::tests::path_of_da_la_ruta_concreta ... ok
+test layout::tests::import_rechaza_incoherencias ... ok
+test linkcheck::tests::home_y_sin_cwd_solo_raiz ... ok
+test linkcheck::tests::prioridad_no_se_adelanta ... ok
+test linkcheck::tests::lote_unico_sin_duplicados ... ok
+test linkcheck::tests::respaldo_de_helper_antiguo ... ok
+test folders::tests::rafaga_de_toques_se_fusiona_y_termina_coherente ... ok
+test model::tests::abrir_carpeta_salta_sesiones_con_kill_en_vuelo_y_de_paneles_ajenos ... ok
+test model::tests::agf_no_se_lista_como_del_proyecto ... ok
+test imgview::tests::svg_sin_archivos_ni_urls_ni_svg_anidado ... ok
+test model::tests::carpetas_homonimas_no_comparten_sesion ... ok
+test linkcheck::tests::ttl_de_cache_y_cwd ... ok
+test model::tests::cerrar_la_ultima_pestana_se_persiste ... ok
+test model::tests::estado_ida_y_vuelta_conserva_orden_y_cwd ... ok
+test model::tests::la_pestana_por_defecto_es_un_shell ... ok
+test model::tests::misma_carpeta_dos_veces_y_reuso_de_sesion ... ok
+test model::tests::layout_valido_se_conserva_y_ida_y_vuelta_con_ventana ... ok
+test model::tests::nombres_de_proyecto_y_sesion ... ok
+test model::tests::nombres_de_sesion_validos_y_saneado_al_cargar ... ok
+test model::tests::open_or_focus_activa_la_existente_sin_duplicar ... ok
+test model::tests::parseo_de_sesiones_vivas ... ok
+test model::tests::pestana_desacoplada_se_restaura_con_su_layout ... ok
+test model::tests::reordenar_y_cerrar_mantienen_la_activa ... ok
+test model::tests::plan_de_arranque ... ok
+test model::tests::sesion_libre_para_paneles ... ok
+test model::tests::rutas_windows_y_wsl ... ok
+test model::tests::sesiones_de_panel_se_validan_al_cargar ... ok
+test model::tests::tres_carpetas_dos_wsl_una_windows ... ok
+test model::tests::valores_de_cli_no_se_persisten ... ok
+test model::tests::ventana_absurda_se_descarta ... ok
+test model::tests::layout_hostil_deja_un_panel_con_aviso_y_conserva_las_pestanas ... ok
+test model::tests::fixtures_v1_y_v11_cargan_sin_perdida ... ok
+test monitor::tests::git_ausente_es_nd_y_norepo_es_sin_git ... ok
+test monitor::tests::carpeta_local_sin_git_ni_repo ... ok
+test helper_client::tests::nadie_lanza_helper_stdio_sin_aislar ... ok
+test motion::tests::anima_y_termina_sin_pedir_mas_frames ... ok
+test motion::tests::cambiar_de_destino_a_mitad_parte_del_valor_actual ... ok
+test motion::tests::con_reducir_animaciones_toda_duracion_es_cero ... ok
+test motion::tests::ease_out_es_monotona_y_llega_a_los_extremos ... ok
+test motion::tests::la_duracion_nunca_pasa_de_150_ms ... ok
+test motion::tests::retargetear_al_mismo_destino_en_reposo_no_anima ... ok
+test notify::tests::con_aviso_si_ventana_inactiva_otra_pestana_o_panel ... ok
+test notify::tests::contenido_permiso_y_error ... ok
+test notify::tests::dedup_es_por_sesion ... ok
+test notify::tests::dos_eventos_iguales_seguidos_un_solo_aviso ... ok
+test notify::tests::externa_avisa_con_su_carpeta_y_sin_proyecto ... ok
+test notify::tests::olvida_sesiones_desaparecidas_y_etiqueta_corta ... ok
+test notify::tests::sin_aviso_si_la_ventana_mira_ese_proyecto ... ok
+test notify::tests::solo_estados_de_espera_y_error ... ok
+test notify::tests::vuelve_a_avisar_tras_salir_del_estado_o_cambiar_de_estado_avisable ... ok
+test panel::tests::ausente_y_sin_eventos_mas_de_2_min_pasa_a_ended ... ok
+test panel::tests::cambio_de_helper_invalida_las_peticiones_pero_no_borra_la_tarjeta ... ok
+test panel::tests::campos_y_eventos_desconocidos_no_rompen_nada ... ok
+test panel::tests::carrera_idle_reciente_no_pisa_un_estado_vivo ... ok
+test panel::tests::criterio_secuencia_prompt_permiso_pretool_stop ... ok
+test panel::tests::cuando_toca_reconciliar ... ok
+test panel::tests::cwd_cambia_entre_eventos_remapea ... ok
+test panel::tests::cwd_con_puntos_se_normaliza_antes_del_mapeo ... ok
+test panel::tests::d1_notificacion_que_no_cambia_el_estado_no_borra_from_listing ... ok
+test panel::tests::d3_al_abrir_una_fila_externa_degradada_su_tarjeta_conserva_sin_confirmar_y_se_puede_descartar ... ok
+test panel::tests::d6_s52_waiting_input_se_sondea_con_panel_visible_y_se_cura_con_idle ... ok
+test panel::tests::decision_enviada_retira_la_peticion_y_la_sesion_vuelve_a_working ... ok
+test panel::tests::dos_sesiones_en_un_proyecto_muestra_el_de_mayor_prioridad ... ok
+test panel::tests::duplicados_y_fuera_de_orden_se_descartan_por_seq ... ok
+test panel::tests::el_plazo_de_caducidad_solo_existe_con_el_panel_visible ... ok
+test panel::tests::evento_reciente_protege_de_la_reconciliacion ... ok
+test panel::tests::evento_sin_orden_sobre_sesion_nueva_la_crea_por_el_estado_del_evento ... ok
+test panel::tests::la_peticion_caduca_a_los_55_s_sin_decidir_por_defecto ... ok
+test panel::tests::live_count_excluye_ended_y_la_purga_no_tiene_plazo ... ok
+test panel::tests::mapeo_por_prefijo_de_cwd_mas_largo ... ok
+test panel::tests::notification_de_entrada_nueva ... ok
+test imgview::tests::reduccion_avisada_mostrada_a ... ok
+test panel::tests::notification_idle_y_permiso ... ok
+test panel::tests::o1_permiso_aceptado_en_el_tui_con_herramienta_larga_vuelve_a_working ... ok
+test panel::tests::on_connect_olvida_el_orden_del_helper_anterior ... ok
+test panel::tests::o2_input_needed_del_listado_es_espera_no_permiso ... ok
+test panel::tests::otra_llamada_no_resuelve_el_pendiente ... ok
+test panel::tests::orden_real_pretool_permiso_posttool_y_resumen_del_pendiente ... ok
+test panel::tests::pendiente_de_bash_muestra_el_comando ... ok
+test panel::tests::politica_s51_plazos_con_panel_visible_u_oculto_y_con_o_sin_sesiones_activas ... ok
+test panel::tests::posttool_tardio_no_revive_una_sesion_terminada_de_turno ... ok
+test panel::tests::prioridad_permiso_error_espera_trabajando_terminado ... ok
+test panel::tests::qa45_en_una_tarjeta_de_proyecto_cualquier_hook_nuevo_saca_de_desconocido_de_inmediato ... ok
+test panel::tests::qa45_tarjeta_con_listado_no_repromueve_y_fila_solo_listado_reciente_caduca_desde_su_arranque ... ok
+test panel::tests::real_1_turno_sin_herramientas_idle_prompt_no_cambia_done_s44 ... ok
+test panel::tests::qa45b_next_wake_n_sesiones_n_disparos_como_mucho_sin_bucle_y_sin_plazo_para_descartada_degradada_o_sin_permiso ... ok
+test panel::tests::real_2_permiso_aceptado_en_tui_y_nunca_se_da_por_terminada ... ok
+test panel::tests::real_4_ctrl_c_a_mitad_de_turno_no_queda_trabajando_d2 ... ok
+test panel::tests::real_3_permiso_denegado_en_tui_no_queda_atascado_d1 ... ok
+test panel::tests::real_4b_esc_en_el_dialogo_no_queda_atascado_d1 ... ok
+test panel::tests::real_5_exit_y_7_resume_misma_sesion_sin_duplicar ... ok
+test panel::tests::reconciliacion_con_el_fixture_real_de_agentes ... ok
+test panel::tests::reconciliacion_descubre_sesiones_sin_hooks ... ok
+test panel::tests::real_6_dos_sesiones_una_en_permiso_y_otra_trabajando ... ok
+test panel::tests::respondiendo_en_el_terminal_los_hooks_posteriores_retiran_la_peticion ... ok
+test panel::tests::s45_descartar_oculta_la_fila_hasta_un_hook_posterior_y_no_toca_el_estado ... ok
+test panel::tests::s45_el_plazo_de_120_s_es_un_disparo_unico_tambien_con_el_panel_oculto ... ok
+test panel::tests::s45_permiso_sin_hooks_caduca_a_los_120_s_sin_repromocion_por_el_listado ... ok
+test panel::tests::s45_resolver_en_el_tui_con_hook_sale_de_permiso_sin_esperar_al_plazo ... ok
+test panel::tests::s45_sesion_externa_con_permiso_vivo_conserva_pending_decidible_con_su_seq ... ok
+test panel::tests::s45_un_hook_nuevo_repromueve_y_una_sesion_solo_del_listado_tambien_caduca ... ok
+test panel::tests::s83_panel_oculto_el_disparo_de_120_s_baja_la_cuenta_y_sin_permisos_no_hay_plazo ... ok
+test panel::tests::sesion_solo_del_listado_sigue_los_cambios_del_listado ... ok
+test panel::tests::session_id_y_cwd_de_la_cabecera_cuando_el_raw_no_los_trae ... ok
+test panel::tests::sessionstart_no_pisa_un_working ... ok
+test panel::tests::sessionend_termina_ignora_tardios_y_se_purga ... ok
+test panel::tests::sessionstart_y_prompt_reviven_una_sesion_terminada ... ok
+test panel::tests::si_el_comando_falla_se_omite_la_reconciliacion ... ok
+test panel::tests::sin_session_id_se_descarta_y_se_cuenta ... ok
+test panel::tests::snapshot_incremental_solo_si_cambia_lo_visible ... ok
+test panel::tests::stopfailure_es_error_y_se_recupera ... ok
+test panel::tests::una_sesion_nacida_tras_conectar_aparece_por_su_hook ... ok
+test panel::tests::todos_los_fixtures_de_hooks_se_aplican_sin_panico ... ok
+test panel::tests::varios_proyectos_y_orden_estable ... ok
+test panel::tests::waiting_del_listado_con_working_sin_pending_marca_permiso_sin_inventar_pending ... ok
+test panel::tests::working_conserva_su_hora_de_inicio_absoluta_s35 ... ok
+test pastedir::tests::guarda_sin_pisar_y_el_contenido_es_el_mismo ... ok
+test pastedir::tests::limpia_solo_los_png_viejos ... ok
+test pastedir::tests::remove_mine_borra_lo_registrado ... ok
+test pastedir::tests::no_sigue_enlaces_simbolicos ... ok
+test pathfmt::tests::posix_forma ... ok
+test pathfmt::tests::relativiza_por_componentes ... ok
+test pathfmt::tests::windows_formas ... ok
+test pty::tests::el_nombre_de_sesion_escapa_formatos_de_tmux ... ok
+test pty::tests::la_ruta_va_como_argumento_propio_tras_el_separador ... ok
+test imgload::tests::un_helper_con_tope_viejo_da_un_mensaje_claro ... ok
+test recover::tests::deteccion ... ok
+test imgview::tests::la_firma_manda_sobre_la_extension ... ok
+test imgload::tests::svg_se_rasteriza_a_la_escala_del_monitor ... ok
+test recover::tests::linea ... ok
+test scrollbar::tests::clic_en_canal_pagina_hacia_el_punto ... ok
+test scrollbar::tests::fundido_dim_full_y_vuelta_con_reloj_inyectado ... ok
+test pathfmt::tests::posix_es_literal_con_printf ... ok
+test scrollbar::tests::hover_sostenido_no_arma_y_al_despertar_muere ... ok
+test scrollbar::tests::mayus_clic_salta_al_punto ... ok
+test scrollbar::tests::minimo_de_pulgar_y_clamp ... ok
+test scrollbar::tests::offset_for_thumb_es_la_inversa_y_recorre_todo ... ok
+test scrollbar::tests::sin_desbordamiento_no_hay_pulgar ... ok
+test scrollbar::tests::tamano_proporcional_y_posicion ... ok
+test scrollbar::tests::un_unico_disparo_coalescido ... ok
+test session::tests::dimensiones_acotadas ... ok
+test sessions::tests::argv_de_kill_y_cancel_solo_con_nombres_validos ... ok
+test sessions::tests::consulta_de_paneles_solo_con_socket_valido_y_script_fijo ... ok
+test sessions::tests::el_nombre_queda_reservado_mientras_el_kill_esta_en_vuelo ... ok
+test sessions::tests::fichero_pendiente_corrupto_o_hostil_no_mata_nada ... ok
+test sessions::tests::fallo_deja_el_nombre_reservado_y_anotado_y_el_siguiente_arranque_reintenta ... ok
+test sessions::tests::recuperar_argv_y_decision_de_reenganche ... ok
+test sessions::tests::nombres_hostiles_o_repetidos_no_se_matan ... ok
+test sessions::tests::shell_o_programa_en_primer_plano ... ok
+test sessions::tests::sesion_de_claude_casada_con_su_panel_por_pid ... ok
+test shellopen::tests::fuera_de_windows_no_abre_nada ... ok
+test shellopen::tests::acepta_http_y_https ... ok
+test shellopen::tests::rechaza_esquemas_y_formas_peligrosas_r53 ... ok
+test shortcuts::tests::los_ids_que_usa_el_codigo_existen ... ok
+test shortcuts::tests::ids_y_pares_tecla_ambito_son_unicos ... ok
+test state::tests::ausente_es_vacio ... ok
+test state::tests::bad_no_se_sobrescribe ... ok
+test state::tests::campos_desconocidos_se_toleran ... ok
+test state::tests::config_toml ... ok
+test state::tests::corrupto_deja_bad_y_estado_vacio ... ok
+test state::tests::el_estado_del_mvp_se_restaura_identico ... ok
+test linkcheck::tests::sin_helper_usa_fs_metadata_con_tope ... ok
+test state::tests::file_tolerante_a_tipos_erroneos ... ok
+test state::tests::corte_durante_escritura_conserva_el_previo ... ok
+test state::tests::ida_y_vuelta ... ok
+test state::tests::migra_v1_a_pestanas ... ok
+test state::tests::story57_split_y_tree_w_son_aditivos_y_tolerantes ... ok
+test state::tests::migra_v2_a_v3 ... ok
+test state::tests::story64_usage_es_aditivo_y_tolerante ... ok
+test state::tests::version_futura_deja_bad ... ok
+test state::tests::v3_ida_y_vuelta_completa ... ok
+test term::tests::alt_screen_entra_y_sale ... ok
+test state::tests::write_atomic_reemplaza_sin_dejar_temporal_y_conserva_ante_fallo ... ok
+test term::tests::osc52_escribe_y_no_lee ... ok
+test term::tests::responde_da1_da2_dsr_cpr ... ok
+test term::tests::responde_osc_colores_y_tamano ... ok
+test term::tests::utf8_cortado_en_cualquier_byte ... ok
+test termlink::tests::comillas_y_espacios ... ok
+test termlink::tests::el_subrayado_cubre_ruta_y_sufijo_pegado_no_la_prosa ... ok
+test termlink::tests::envoltorios_y_herramientas ... ok
+test termlink::tests::falsos_positivos_r50 ... ok
+test termlink::tests::formas_basicas ... ok
+test termlink::tests::formatos_reales_qa ... ok
+test termlink::tests::link_variants_mapea_las_anclas ... ok
+test termlink::tests::longitudes ... ok
+test termlink::tests::osc8 ... ok
+test termlink::tests::puntuacion_final_se_recorta ... ok
+test termlink::tests::sufijos_de_posicion ... ok
+test termlink::tests::target_windows ... ok
+test termlink::tests::target_wsl ... ok
+test termlink::tests::urls ... ok
+test termlink::tests::variantes_por_forma ... ok
+test termlink::tests::variantes_relativas_prioridad_cwd ... ok
+test termpaste::tests::cien_kb_con_tildes_llegan_integros ... ok
+test termpaste::tests::controles_se_quitan_en_ambos_modos ... ok
+test termpaste::tests::el_tope_de_256_rutas_recorta_y_cuenta ... ok
+test termpaste::tests::prioridad_archivos_texto_imagen ... ok
+test termpaste::tests::rutas_con_saltos_de_linea_o_escape_se_omiten ... ok
+test termpaste::tests::rutas_de_windows_y_de_wsl_a_posix ... ok
+test termpaste::tests::rutas_hostiles_no_inyectan ... ok
+test termpaste::tests::soltar_hostiles_no_inyecta_con_printf ... ok
+test termpaste::tests::soltar_relativas_dentro_absolutas_fuera_o_con_shift ... ok
+test termpaste::tests::texto_plano_y_entre_corchetes_sin_intro_anadido ... ok
+test tmuxscroll::tests::barctl_arrastre_y_soltar_en_el_fondo_vuelve_a_la_vista_viva ... ok
+test tmuxscroll::tests::barctl_consultas_por_salida_acotadas_y_cero_en_reposo ... ok
+test tmuxscroll::tests::barctl_degradado_aplica_al_soltar ... ok
+test tmuxscroll::tests::barctl_sin_historial_o_alternativa_no_hay_barra ... ok
+test tmuxscroll::tests::barctl_soltar_arriba_queda_en_modo_copia_como_la_rueda ... ok
+test tmuxscroll::tests::barctl_soltar_en_el_fondo_con_historial_creciendo_cancela ... ok
+test tmuxscroll::tests::cwd_por_helper_degrada_a_raiz_o_a_wsl ... ok
+test tmuxscroll::tests::helper_antiguo_degrada_a_wsl_con_un_solo_aviso ... ok
+test tmuxscroll::tests::helper_caido_degrada_y_reintenta_tras_la_espera ... ok
+test tmuxscroll::tests::helper_con_feature_no_degrada ... ok
+test tmuxscroll::tests::metricas_y_barra ... ok
+test tmuxscroll::tests::parse_con_y_sin_campos_nuevos ... ok
+test tree::tests::file_paths_incluye_carpetas_colapsadas ... ok
+test imgload::tests::dos_fases_leen_la_cabecera_y_luego_todo ... ok
+test tree::tests::list_local_respeta_gitignore_y_nombres_hostiles ... ok
+test state::tests::layout_hostil_no_descarta_el_resto_del_estado ... ok
+test term::tests::dec2026_retiene_y_vence_sin_mas_salida ... ok
+test linkcheck::tests::un_trabajo_en_vuelo_y_el_ultimo_en_cola_con_seq ... ok
+test agf::tests::proyecto_sin_archivo_no_emite_nada ... ok
+test monitor::tests::la_consulta_espera_al_silencio_y_no_antes ... ok
+test tree::tests::local_git_info_exclude_en_sitio_se_refleja ... ok
+test tree::tests::model_colapsado_solo_muestra_la_raiz ... ok
+test tree::tests::model_conserva_expandido_tras_refresco ... ok
+test tree::tests::model_expandir_perezoso_y_rutas ... ok
+test tree::tests::model_nombres_hostiles ... ok
+test tree::tests::paths_present_incluye_ocultas_y_descarta_inexistentes ... ok
+test tree::tests::root_segun_origen ... ok
+test tree::tests::splice_equivale_a_relistar ... ok
+test gitmarks::tests::coste_con_2000_rutas ... ok
+test tree::tests::local_gitignore_modificado_en_sitio_se_refleja ... ok
+test agf::tests::monitor_local_actualiza_en_menos_de_2_s ... ok
+test monitor::tests::solo_se_emite_si_cambia_el_estado ... ok
+test imgview::tests::svg_topes_de_tamano ... ok
+test tree::tests::wsl_git_con_2500_rutas_respeta_el_tope_y_mide ... ok
+test tree::tests::local_se_refresca_al_crear_y_borrar ... ok
+test tree::tests::wsl_git_info_exclude_en_sitio_se_refleja ... ok
+test recover::tests::continue_ok_no_relanza ... ok
+test tree::tests::wsl_ruta_inexistente_da_error ... ok
+test recover::tests::el_panel_recuperado_no_se_ve_como_shell ... ok
+test treeops::tests::arrastrar_mueve_o_copia_y_rechaza_dentro_de_si_misma ... ok
+test treeops::tests::clasificacion_de_rutas_de_windows ... ok
+test treeops::tests::cortar_desde_fuera_copia_y_borra_el_origen_solo_tras_copiar ... ok
+test treeops::tests::cortar_en_el_mismo_proyecto_mueve_con_fail ... ok
+test treeops::tests::cortar_entre_proyectos_borra_el_origen_solo_tras_copiar ... ok
+test treeops::tests::cortar_entre_proyectos_copia_y_borra_el_origen_en_su_proyecto ... ok
+test treeops::tests::el_portapapeles_interno_guarda_y_numera ... ok
+test treeops::tests::eliminar_renombrar_y_crear ... ok
+test treeops::tests::hdrop_ida_y_vuelta_con_unicode_y_espacios ... ok
+test treeops::tests::hdrop_mal_formado_no_cuelga_ni_lee_fuera ... ok
+test treeops::tests::insercion_coincide_con_el_orden_del_listado ... ok
+test treeops::tests::insercion_respeta_carpetas_primero_y_orden_sin_mayusculas ... ok
+test treeops::tests::la_cola_ejecuta_en_orden_informa_y_cancela ... ok
+test treeops::tests::nombres_validos_y_duplicados ... ok
+test treeops::tests::pegar_copia_usa_conflicto_copy_y_allow_src ... ok
+test treeops::tests::pegar_lo_externo_en_windows_y_wsl ... ok
+test treeops::tests::qa48_d1_cortar_con_elementos_omitidos_conserva_el_origen ... ok
+test treeops::tests::run_job_copia_y_mover_con_conflicto_y_reemplazo ... ok
+test treeops::tests::run_job_se_detiene_en_el_primer_error_y_no_borra_el_origen ... ok
+test treeops::tests::rutas_bajo_y_retarget ... ok
+test treeops::tests::rutas_de_wsl_se_publican_como_unc_y_vuelven_iguales ... ok
+test treeops::tests::s77_ancestro_y_descendientes_solo_operan_sobre_la_carpeta ... ok
+test tree::tests::wsl_gitignore_modificado_en_sitio_se_refleja ... ok
+test treeops::tests::s77_conflicto_unico_por_lote_y_reemplazo ... ok
+test treeops::tests::s77_cortar_5_entre_wsl_y_windows_es_una_copia_y_un_borrado_after_copy ... ok
+test treeops::tests::s77_cortar_entre_proyectos_borra_solo_lo_copiado ... ok
+test treeops::tests::s77_informe_con_mas_de_3_fallos_manda_el_resto_al_log ... ok
+test treeops::tests::s77_mover_lote_con_un_bloqueado_informa_4_de_5 ... ok
+test treeops::tests::s77_mover_y_copiar_lote_idempotente_por_contenido ... ok
+test treeops::tests::s77_plan_drop_many_valida_el_destino_del_lote_entero ... ok
+test treeops::tests::s77_plan_paste_agrupa_en_un_unico_fsopreq ... ok
+test treeops::tests::s77_textos_de_eliminar_un_lote ... ok
+test treeops::tests::s79_reduce_rels_equivale_a_la_comparacion_por_pares_y_escala ... ok
+test treeops::tests::teclas_solo_con_foco_en_el_arbol_y_sin_entrada_de_nombre ... ok
+test treeops::tests::textos_de_eliminar_distinguen_definitivo_de_papelera ... ok
+test treeops::tests::traduccion_entre_proyectos ... ok
+test treesel::tests::ancla_oculta_o_fila_desconocida ... ok
+test treesel::tests::clic_simple_es_seleccion_unica_con_y_sin_ancla ... ok
+test treesel::tests::ctrl_clic_alterna_y_mueve_ancla_y_foco ... ok
+test tree::tests::local_raiz_borrada_avisa ... ok
+test treesel::tests::ctrl_mayus_clic_anade_el_rango ... ok
+test treesel::tests::extend_desde_el_ancla_y_move_to_colapsa ... ok
+test treesel::tests::key_action_guardas ... ok
+test treesel::tests::mayus_clic_con_y_sin_ancla_sustituye ... ok
+test treesel::tests::mayus_clic_rango_invertido ... ok
+test treesel::tests::mayus_clic_tras_ctrl_clic_parte_del_ultimo_ancla ... ok
+test treesel::tests::minimal_roots_en_orden_visual_con_regla_del_ancestro ... ok
+test treesel::tests::prune_anula_ancla_y_foco_si_desaparecen ... ok
+test treesel::tests::prune_hidden_quita_ocultos_sin_ancestro_seleccionado ... ok
+test treesel::tests::select_all_sin_raiz_y_clear_deja_el_foco ... ok
+test usage::tests::agentes_detectados_sin_datos_aparecen_atenuados_y_sin_codex_gemini_no_hay_errores ... ok
+test usage::tests::agregacion_por_hora_y_dia_de_la_semana_con_zona_horaria ... ok
+test usage::tests::clic_en_agente_filtra_segundo_clic_limpia_y_otro_agente_sustituye ... ok
+test usage::tests::datos_corruptos_no_desbordan ... ok
+test usage::tests::delta_con_periodo_anterior_vacio_o_tope ... ok
+test usage::tests::fechas_y_dias_de_la_semana ... ok
+test usage::tests::formato_de_numeros_en_espanol ... ok
+test usage::tests::heat_level_cubre_0_a_4_y_es_monotono ... ok
+test usage::tests::filtro_por_agente_acota_kpis_graficos_y_tablas_pero_no_la_lista_de_agentes ... ok
+test usage::tests::kpis_del_fixture_coinciden_con_el_calculo_esperado ... ok
+test usage::tests::modelos_proveedores_y_fila_de_mas ... ok
+test usage::tests::periodo_anterior_sin_cobertura_no_muestra_porcentaje ... ok
+test usage::tests::proveedor_por_prefijo_y_etiqueta_de_modelo ... ok
+test usage::tests::todo_empieza_en_el_primer_dia_con_datos_y_deltas_entre_periodos ... ok
+test usage::tests::un_solo_agente_con_filtro_usa_los_totales_completos ... ok
+test usage::tests::ventanas_de_peticion_alineadas_a_la_medianoche_local ... ok
+test tree::tests::local_monitor_de_git_sigue_los_cambios ... ok
+test viewer::tests::carga_de_sintaxis_sin_regresion_obvia ... ok
+test viewer::tests::decode_binario_y_truncado ... ok
+test viewer::tests::el_indice_se_cancela_y_coincide_con_fuzzy_filter ... ok
+test treeops::tests::s77_cancelar_un_lote_conserva_lo_hecho_y_lo_informa ... ok
+test viewer::tests::el_volcado_antiguo_no_traia_estos_lenguajes ... ok
+test tree::tests::wsl_git_y_agentes_por_el_pool ... ok
+test viewer::tests::fuzzy_ignora_acentos_y_mayusculas ... ok
+test viewer::tests::fuzzy_prefiere_nombre_y_exige_subsecuencia ... ok
+test viewer::tests::html_y_xml_distinguen_etiqueta_atributo_y_texto ... ok
+test viewer::tests::lenguaje_por_primera_linea_y_texto_plano ... ok
+test tree::tests::wsl_un_helper_para_dos_arboles_y_refresco ... ok
+test viewer::tests::lenguajes_rs_py_xml ... ok
+test viewer::tests::linea_larga_no_congela_con_two_face ... ok
+test viewer::tests::licencias_de_gramaticas_son_permisivas ... ok
+test viewer::tests::lineas_tabs_cr_y_corte ... ok
+test linkcheck::tests::helper_lento_no_bloquea_al_llamante ... ok
+test viewer::tests::load_local_trunca_archivos_grandes ... ok
+test viewer::tests::posiciones_de_coincidencia_para_resaltar ... ok
+test viewer::tests::sin_gramatica_es_texto_plano_sin_error ... ok
+test viewer::tests::spans_cubren_la_linea_en_fronteras_de_caracter ... ok
+test viewer::tests::el_resaltado_incremental_coincide_con_el_completo ... ok
+test viewer::tests::nombres_y_shebang ... ok
+test viewer::tests::volcado_de_spans_ps1_para_captura ... ok
+test winplace::tests::estado_antiguo_logico_se_lee_con_la_escala_del_principal ... ok
+test winplace::tests::ida_y_vuelta_estable_sin_deriva ... ok
+test winplace::tests::monitor_desaparecido_es_none_y_y_negativa_se_corrige ... ok
+test winplace::tests::primario_conserva_posicion_y_tamano ... ok
+test winplace::tests::secundario_con_otro_dpi_usa_su_escala ... ok
+test work::tests::carpeta_de_windows_se_busca_bajo_mnt ... ok
+test work::tests::codifica_como_claude_code ... ok
+test work::tests::hora_local_con_desfase ... ok
+test work::tests::nombres_ambiguos_no_reparten_sesiones ... ok
+test work::tests::rama_commits_y_stories_van_en_el_orden_de_los_proyectos_y_degradan ... ok
+test work::tests::reparte_sesiones_por_proyecto_suma_worktrees_y_no_mezcla_prefijos ... ok
+test work::tests::solo_las_cinco_ultimas_pero_cuenta_todas ... ok
+test work::tests::windows_no_distingue_mayusculas_y_otros_agentes_no_cuentan ... ok
+test wrap::tests::ajuste_por_defecto_segun_extension_y_preferencia ... ok
+test wrap::tests::ancho_mixto_cjk_y_tabuladores ... ok
+test wrap::tests::clic_a_la_derecha_de_una_fila_no_salta_a_la_siguiente ... ok
+test wrap::tests::corta_en_espacio_si_cabe_y_en_duro_si_no ... ok
+test wrap::tests::filas_y_localizacion ... ok
+test viewer::tests::tema_desde_tokens_pasa_contraste_y_solo_usa_tokens ... ok
+test wrap::tests::las_lineas_enormes_no_se_ajustan ... ok
+test wrap::tests::update_line_equivale_a_reconstruir ... ok
+test wsl::tests::cmdline_usa_exec_y_nunca_deja_la_ruta_suelta ... ok
+test wsl::tests::cwd_en_tmux_ida_y_vuelta ... ok
+test wsl::tests::quote_ida_y_vuelta ... ok
+test viewer::tests::load_wsl_por_helper_real ... ok
+test wsl::tests::tmux_arg_escapa_punto_y_coma_final ... ok
+test tree::tests::local_agf_sigue_el_archivo ... ok
+test tree::tests::local_agf_sigue_el_archivo_ignorado ... ok
+test wrap::tests::ida_y_vuelta_visual_logico ... ok
+test monitor::tests::diez_eventos_en_500_ms_son_una_sola_consulta ... ok
+test wrap::tests::bench_wrap_1mb ... ok
+test viewer::tests::lenguajes_fr42_producen_al_menos_3_clases_de_token ... ok
+test imgview::tests::svg_hostil_profundidad_entidades_y_filtros_acotados ... ok
+test tree::tests::wsl_agf_sigue_el_archivo ... ok
+test tree::tests::wsl_agf_sigue_el_archivo_ignorado ... ok
+test tree::tests::wsl_monitor_de_git_sigue_los_cambios ... ok
+test recover::tests::sin_conversacion_cae_a_claude_limpio ... ok
+test tree::tests::wsl_helper_muerto_avisa_y_se_recupera ... ok
+test monitor::tests::eventos_continuos_no_dejan_a_git_sin_refrescar ... ok
+test viewer::tests::bench_fuzzy_21k ... ok
+test tree::tests::wsl_fs_op_por_el_pool_copia_informa_conflicto_y_cancela ... ok
+test monitor::tests::fallo_pasajero_se_reintenta_solo_y_git_ausente_no ... ok
+test viewer::tests::bench_1mb ... ok
+test imgview::tests::svg_legitimos_con_filtros_no_se_rechazan ... ok
+
+test result: ok. 521 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.66s
+
+   Compiling bitflags v2.13.2
+   Compiling onig_sys v69.9.3
+   Compiling rustix v1.1.6
+   Compiling rustybuzz v0.20.1
+   Compiling notify-types v2.3.1
+   Compiling inotify v0.11.5
+   Compiling png v0.18.1
+   Compiling vte v0.15.0
+   Compiling notify v8.2.2
+   Compiling agm-tree v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-tree)
+   Compiling image v0.25.10
+   Compiling usvg v0.46.0
+   Compiling onig v6.5.3
+   Compiling polling v3.11.0
+   Compiling rustix-openpty v0.2.0
+   Compiling tempfile v3.27.0
+   Compiling alacritty_terminal v0.26.0
+   Compiling syntect v5.3.0
+   Compiling resvg v0.46.0
+   Compiling two-face v0.5.2+bat-0.26.1
+   Compiling agm-core v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.09s
+     Running tests/dead_pane.rs (target/debug/deps/dead_pane-2311aa3616d16c17)
+
+running 3 tests
+respawn pane failed: pane live-0:0.0 still active
+test el_panel_muerto_conserva_la_salida_y_el_codigo_real_y_se_relanza ... ok
+test un_proceso_vivo_que_falsifica_la_linea_no_muestra_banda_y_al_morir_de_verdad_si ... ok
+test la_consulta_pane_dead_cubre_las_muertes_sin_linea ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.65s
+
+     Running tests/qa24_respawn.rs (target/debug/deps/qa24_respawn-a2564f6db71e8532)
+
+running 2 tests
+test los_nombres_de_sesion_raros_no_generan_orden ... ok
+test una_linea_que_acaba_en_punto_y_coma_no_parte_la_orden_de_tmux ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+   Compiling agm-core v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.03s
+     Running tests/panel_driver.rs (target/debug/deps/panel_driver-d30218f6b1fdf7fa)
+
+running 10 tests
+test ciclo_completo_sesion_externa_y_fin ... ok
+test respondiendo_en_el_terminal_la_bandeja_retira_la_peticion_y_la_salida_tardia_no_tiene_efecto ... ok
+test permission_request_llega_a_la_tarjeta_en_menos_de_1s_por_el_driver ... ok
+test s45_la_bandeja_decide_una_sesion_externa_por_session_id_y_seq ... ok
+test permitir_y_denegar_desde_la_bandeja_llegan_al_hook_correcto ... ok
+test sin_accion_del_usuario_nunca_se_decide_y_caducada_tampoco ... ok
+test s83_panel_oculto_el_disparo_unico_de_120_s_degrada_el_permiso_sin_consultas ... ok
+test s45_permiso_sin_hooks_se_degrada_a_los_120_s_se_descarta_y_el_reposo_no_da_vueltas ... ok
+test politica_por_eventos_consultas_solo_en_conexion_panel_y_actualizar ... ok
+test en_reposo_el_driver_no_da_vueltas ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.65s
+
+== agm-theme: contraste (NFR-8), literales (NFR-9, BLOQUEANTE desde la story 23) y sin dependencias ==
+   Compiling agm-theme v0.1.0 (/home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/crates/agm-theme)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.83s
+     Running unittests src/lib.rs (target/debug/deps/agm_theme-673358d34039c6bc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contrast.rs (target/debug/deps/contrast-f7bd4b458be71257)
+
+running 13 tests
+test beige_sobre_blanco_no_es_par_de_texto ... ok
+test el_terminal_atenuado_por_el_scrim_sigue_legible ... ok
+test excepciones_documentadas_son_las_que_dice_el_ux ... ok
+test escalas_y_movimiento_respetan_la_direccion_visual ... ok
+test falla_si_se_anade_un_fg_sin_par ... ok
+test iconos_fr40_distintos_y_con_contraste ... ok
+test la_matriz_del_ux_esta_declarada_entera ... ok
+test los_controles_se_distinguen_de_su_superficie ... ok
+test selection_dim_se_distingue_del_hover_y_de_la_superficie ... ok
+test todo_token_tiene_par_declarado ... ok
+test token_all_cubre_todo_el_enum ... ok
+test todos_los_pares_cumplen_su_minimo ... ok
+test quitar_una_celda_de_la_matriz_se_detecta ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/no_literals.rs (target/debug/deps/no_literals-afcebcc761a85464)
+
+running 8 tests
+test el_detector_ignora_tests_comentarios_y_cadenas ... ok
+test el_detector_ve_constantes_tuplas_y_llamadas_partidas ... ok
+test el_detector_reconoce_cada_clase_de_literal ... ok
+test las_excepciones_se_anclan_a_la_linea_y_las_obsoletas_se_detectan ... ok
+test el_detector_ve_escalones_de_gpui ... ok
+test el_detector_ve_nombres_estructuras_relative_y_let ... ok
+test una_excepcion_sin_motivo_no_se_admite - should panic ... ok
+test informe_de_literales ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/titlebar.rs (target/debug/deps/titlebar-d53a0ed4cb93c05f)
+
+running 1 test
+test la_barra_de_titulo_declara_sus_pares_nfr8 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests agm_theme
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+dependencias de agm-theme: 0
+== agm-core sin gpui ==
+apariciones de gpui: 0
+== cargo deny check (licencias + avisos) ==
+warning[duplicate]: found 2 duplicate entries for crate 'base64'
+   ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:37:1
+   │  
+37 │ ╭ base64 0.22.1 registry+https://github.com/rust-lang/crates.io-index
+38 │ │ base64 0.23.1 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰───────────────────────────────────────────────────────────────────┘ lock entries
+   │  
+   ├ base64 v0.22.1
+     ├── alacritty_terminal v0.26.0
+     │   ├── agm-core v0.1.0
+     │   │   ├── agm-app v0.1.0
+     │   │   └── agm-ui v0.1.0
+     │   │       └── agm-app v0.1.0 (*)
+     │   └── agm-ui v0.1.0 (*)
+     └── usvg v0.46.0
+         ├── gpui-pre v0.3.12
+         │   ├── agm-ui v0.1.0 (*)
+         │   ├── gpui-pre-linux v0.3.12
+         │   │   └── gpui-pre-platform v0.3.12
+         │   │       └── agm-ui v0.1.0 (*)
+         │   ├── gpui-pre-platform v0.3.12 (*)
+         │   └── gpui-pre-windows v0.3.12
+         │       └── gpui-pre-platform v0.3.12 (*)
+         └── resvg v0.46.0
+             ├── agm-core v0.1.0 (*)
+             └── gpui-pre v0.3.12 (*)
+   ├ base64 v0.23.1
+     └── plist v1.10.4
+         └── syntect v5.3.0
+             ├── agm-core v0.1.0
+             │   ├── agm-app v0.1.0
+             │   └── agm-ui v0.1.0
+             │       └── agm-app v0.1.0 (*)
+             └── two-face v0.5.2+bat-0.26.1
+                 └── agm-core v0.1.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'bitflags'
+   ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:41:1
+   │  
+41 │ ╭ bitflags 1.3.2 registry+https://github.com/rust-lang/crates.io-index
+42 │ │ bitflags 2.13.2 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰─────────────────────────────────────────────────────────────────────┘ lock entries
+   │  
+   ├ bitflags v1.3.2
+     └── png v0.17.16
+         └── tiny-skia v0.11.4
+             └── resvg v0.46.0
+                 ├── agm-core v0.1.0
+                 │   ├── agm-app v0.1.0
+                 │   └── agm-ui v0.1.0
+                 │       └── agm-app v0.1.0 (*)
+                 └── gpui-pre v0.3.12
+                     ├── agm-ui v0.1.0 (*)
+                     ├── gpui-pre-linux v0.3.12
+                     │   └── gpui-pre-platform v0.3.12
+                     │       └── agm-ui v0.1.0 (*)
+                     ├── gpui-pre-platform v0.3.12 (*)
+                     └── gpui-pre-windows v0.3.12
+                         └── gpui-pre-platform v0.3.12 (*)
+   ├ bitflags v2.13.2
+     ├── alacritty_terminal v0.26.0
+     │   ├── agm-core v0.1.0
+     │   │   ├── agm-app v0.1.0
+     │   │   └── agm-ui v0.1.0
+     │   │       └── agm-app v0.1.0 (*)
+     │   └── agm-ui v0.1.0 (*)
+     ├── calloop v0.14.5
+     │   └── gpui-pre-linux v0.3.12
+     │       └── gpui-pre-platform v0.3.12
+     │           └── agm-ui v0.1.0 (*)
+     ├── gpui-pre v0.3.12
+     │   ├── agm-ui v0.1.0 (*)
+     │   ├── gpui-pre-linux v0.3.12 (*)
+     │   ├── gpui-pre-platform v0.3.12 (*)
+     │   └── gpui-pre-windows v0.3.12
+     │       └── gpui-pre-platform v0.3.12 (*)
+     ├── inotify v0.11.5
+     │   └── notify v8.2.2
+     │       └── agm-tree v0.1.0
+     │           ├── agm-core v0.1.0 (*)
+     │           └── agm-helper v0.1.0
+     ├── notify-types v2.3.1
+     │   └── notify v8.2.2 (*)
+     ├── onig v6.5.3
+     │   └── syntect v5.3.0
+     │       ├── agm-core v0.1.0 (*)
+     │       └── two-face v0.5.2+bat-0.26.1
+     │           └── agm-core v0.1.0 (*)
+     ├── png v0.18.1
+     │   ├── agm-core v0.1.0 (*)
+     │   └── image v0.25.10
+     │       ├── agm-core v0.1.0 (*)
+     │       ├── gpui-pre v0.3.12 (*)
+     │       └── gpui-pre-windows v0.3.12 (*)
+     ├── rustix v1.1.6
+     │   ├── alacritty_terminal v0.26.0 (*)
+     │   ├── async-io v2.6.0
+     │   │   ├── async-net v2.0.0
+     │   │   │   └── smol v2.0.2
+     │   │   │       └── gpui-pre-linux v0.3.12 (*)
+     │   │   ├── async-process v2.5.0
+     │   │   │   ├── smol v2.0.2 (*)
+     │   │   │   └── zbus v5.19.0
+     │   │   │       ├── ashpd v0.13.13
+     │   │   │       │   └── oo7 v0.6.0
+     │   │   │       │       └── gpui-pre-linux v0.3.12 (*)
+     │   │   │       └── oo7 v0.6.0 (*)
+     │   │   ├── async-signal v0.2.14
+     │   │   │   └── async-process v2.5.0 (*)
+     │   │   ├── oo7 v0.6.0 (*)
+     │   │   ├── smol v2.0.2 (*)
+     │   │   └── zbus v5.19.0 (*)
+     │   ├── async-process v2.5.0 (*)
+     │   ├── async-signal v0.2.14 (*)
+     │   ├── calloop v0.14.5 (*)
+     │   ├── polling v3.11.0
+     │   │   ├── alacritty_terminal v0.26.0 (*)
+     │   │   ├── async-io v2.6.0 (*)
+     │   │   └── calloop v0.14.5 (*)
+     │   ├── rustix-openpty v0.2.0
+     │   │   └── alacritty_terminal v0.26.0 (*)
+     │   ├── tempfile v3.27.0
+     │   │   ├── (dev) agm-core v0.1.0 (*)
+     │   │   ├── (dev) agm-fsops v0.1.0
+     │   │   │   ├── agm-core v0.1.0 (*)
+     │   │   │   └── agm-helper v0.1.0 (*)
+     │   │   ├── (dev) agm-git v0.1.0
+     │   │   │   ├── agm-core v0.1.0 (*)
+     │   │   │   └── agm-helper v0.1.0 (*)
+     │   │   ├── (dev) agm-helper v0.1.0 (*)
+     │   │   ├── (dev) agm-tree v0.1.0 (*)
+     │   │   └── uds_windows v1.2.1
+     │   │       ├── zbus v5.19.0 (*)
+     │   │       └── zbus v6.3.0
+     │   │           └── notify-rust v4.19.0
+     │   │               └── gpui-pre-linux v0.3.12 (*)
+     │   ├── zbus v5.19.0 (*)
+     │   ├── zbus v6.3.0 (*)
+     │   └── zruntime v0.2.3
+     │       └── zbus v6.3.0 (*)
+     ├── rustybuzz v0.20.1
+     │   └── usvg v0.46.0
+     │       ├── gpui-pre v0.3.12 (*)
+     │       └── resvg v0.46.0
+     │           ├── agm-core v0.1.0 (*)
+     │           └── gpui-pre v0.3.12 (*)
+     ├── vte v0.15.0
+     │   └── alacritty_terminal v0.26.0 (*)
+     └── zbus v6.3.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'getrandom'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:115:1
+    │  
+115 │ ╭ getrandom 0.3.4 registry+https://github.com/rust-lang/crates.io-index
+116 │ │ getrandom 0.4.3 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰─────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ getrandom v0.3.4
+      └── rand_core v0.9.5
+          ├── rand v0.9.5
+          │   ├── gpui-pre v0.3.12
+          │   │   ├── agm-ui v0.1.0
+          │   │   │   └── agm-app v0.1.0
+          │   │   ├── gpui-pre-linux v0.3.12
+          │   │   │   └── gpui-pre-platform v0.3.12
+          │   │   │       └── agm-ui v0.1.0 (*)
+          │   │   ├── gpui-pre-platform v0.3.12 (*)
+          │   │   └── gpui-pre-windows v0.3.12
+          │   │       └── gpui-pre-platform v0.3.12 (*)
+          │   ├── gpui-pre-scheduler v0.3.12
+          │   │   ├── gpui-pre v0.3.12 (*)
+          │   │   └── gpui-pre-windows v0.3.12 (*)
+          │   ├── gpui-pre-windows v0.3.12 (*)
+          │   └── num-bigint-dig v0.9.1
+          │       └── oo7 v0.6.0
+          │           └── gpui-pre-linux v0.3.12 (*)
+          └── rand_chacha v0.9.0
+              └── rand v0.9.5 (*)
+    ├ getrandom v0.4.3
+      ├── ashpd v0.13.13
+      │   └── oo7 v0.6.0
+      │       └── gpui-pre-linux v0.3.12
+      │           └── gpui-pre-platform v0.3.12
+      │               └── agm-ui v0.1.0
+      │                   └── agm-app v0.1.0
+      ├── oo7 v0.6.0 (*)
+      ├── tempfile v3.27.0
+      │   ├── (dev) agm-core v0.1.0
+      │   │   ├── agm-app v0.1.0 (*)
+      │   │   └── agm-ui v0.1.0 (*)
+      │   ├── (dev) agm-fsops v0.1.0
+      │   │   ├── agm-core v0.1.0 (*)
+      │   │   └── agm-helper v0.1.0
+      │   ├── (dev) agm-git v0.1.0
+      │   │   ├── agm-core v0.1.0 (*)
+      │   │   └── agm-helper v0.1.0 (*)
+      │   ├── (dev) agm-helper v0.1.0 (*)
+      │   ├── (dev) agm-tree v0.1.0
+      │   │   ├── agm-core v0.1.0 (*)
+      │   │   └── agm-helper v0.1.0 (*)
+      │   └── uds_windows v1.2.1
+      │       ├── zbus v5.19.0
+      │       │   ├── ashpd v0.13.13 (*)
+      │       │   └── oo7 v0.6.0 (*)
+      │       └── zbus v6.3.0
+      │           └── notify-rust v4.19.0
+      │               └── gpui-pre-linux v0.3.12 (*)
+      └── uuid v1.29.3
+          ├── accesskit v0.24.1
+          │   ├── accesskit_consumer v0.38.0
+          │   │   └── accesskit_windows v0.34.0
+          │   │       └── gpui-pre-windows v0.3.12
+          │   │           └── gpui-pre-platform v0.3.12 (*)
+          │   ├── accesskit_windows v0.34.0 (*)
+          │   ├── gpui-pre v0.3.12
+          │   │   ├── agm-ui v0.1.0 (*)
+          │   │   ├── gpui-pre-linux v0.3.12 (*)
+          │   │   ├── gpui-pre-platform v0.3.12 (*)
+          │   │   └── gpui-pre-windows v0.3.12 (*)
+          │   ├── gpui-pre-linux v0.3.12 (*)
+          │   └── gpui-pre-windows v0.3.12 (*)
+          ├── gpui-pre v0.3.12 (*)
+          ├── gpui-pre-linux v0.3.12 (*)
+          ├── gpui-pre-windows v0.3.12 (*)
+          ├── zbus v5.19.0 (*)
+          └── zbus v6.3.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'hashbrown'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:137:1
+    │  
+137 │ ╭ hashbrown 0.16.1 registry+https://github.com/rust-lang/crates.io-index
+138 │ │ hashbrown 0.17.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰──────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ hashbrown v0.16.1
+      ├── accesskit_consumer v0.38.0
+      │   └── accesskit_windows v0.34.0
+      │       └── gpui-pre-windows v0.3.12
+      │           └── gpui-pre-platform v0.3.12
+      │               └── agm-ui v0.1.0
+      │                   └── agm-app v0.1.0
+      └── accesskit_windows v0.34.0 (*)
+    ├ hashbrown v0.17.1
+      └── indexmap v2.14.2
+          ├── gpui-pre-collections v0.3.12
+          │   ├── gpui-pre v0.3.12
+          │   │   ├── agm-ui v0.1.0
+          │   │   │   └── agm-app v0.1.0
+          │   │   ├── gpui-pre-linux v0.3.12
+          │   │   │   └── gpui-pre-platform v0.3.12
+          │   │   │       └── agm-ui v0.1.0 (*)
+          │   │   ├── gpui-pre-platform v0.3.12 (*)
+          │   │   └── gpui-pre-windows v0.3.12
+          │   │       └── gpui-pre-platform v0.3.12 (*)
+          │   ├── gpui-pre-linux v0.3.12 (*)
+          │   └── gpui-pre-windows v0.3.12 (*)
+          ├── plist v1.10.4
+          │   └── syntect v5.3.0
+          │       ├── agm-core v0.1.0
+          │       │   ├── agm-app v0.1.0 (*)
+          │       │   └── agm-ui v0.1.0 (*)
+          │       └── two-face v0.5.2+bat-0.26.1
+          │           └── agm-core v0.1.0 (*)
+          ├── schemars v1.2.3
+          │   ├── gpui-pre v0.3.12 (*)
+          │   └── gpui-pre-shared-string v0.3.12
+          │       └── gpui-pre v0.3.12 (*)
+          ├── serde_json v1.0.154
+          │   ├── agm-core v0.1.0 (*)
+          │   ├── (dev) agm-fsops v0.1.0
+          │   │   ├── agm-core v0.1.0 (*)
+          │   │   └── agm-helper v0.1.0
+          │   ├── agm-helper v0.1.0 (*)
+          │   ├── agm-proto v0.1.0
+          │   │   ├── agm-core v0.1.0 (*)
+          │   │   ├── agm-fsops v0.1.0 (*)
+          │   │   ├── agm-git v0.1.0
+          │   │   │   ├── agm-core v0.1.0 (*)
+          │   │   │   └── agm-helper v0.1.0 (*)
+          │   │   ├── agm-helper v0.1.0 (*)
+          │   │   ├── agm-tree v0.1.0
+          │   │   │   ├── agm-core v0.1.0 (*)
+          │   │   │   └── agm-helper v0.1.0 (*)
+          │   │   └── agm-ui v0.1.0 (*)
+          │   ├── gpui-pre v0.3.12 (*)
+          │   ├── gpui-pre-http-client v0.3.12
+          │   │   ├── gpui-pre v0.3.12 (*)
+          │   │   └── gpui-pre-linux v0.3.12 (*)
+          │   ├── schemars v1.2.3 (*)
+          │   └── syntect v5.3.0 (*)
+          └── toml_edit v0.25.19+spec-1.1.0
+              └── proc-macro-crate v3.5.0
+                  ├── gpui-pre-macros v0.3.12
+                  │   └── gpui-pre v0.3.12 (*)
+                  ├── zbus_macros v5.19.0
+                  │   ├── oo7 v0.6.0
+                  │   │   └── gpui-pre-linux v0.3.12 (*)
+                  │   └── zbus v5.19.0
+                  │       ├── ashpd v0.13.13
+                  │       │   └── oo7 v0.6.0 (*)
+                  │       └── oo7 v0.6.0 (*)
+                  └── zvariant_derive v5.15.1
+                      └── zvariant v5.15.1
+                          ├── oo7 v0.6.0 (*)
+                          ├── zbus v5.19.0 (*)
+                          ├── zbus_macros v5.19.0 (*)
+                          └── zbus_names v4.3.5
+                              ├── zbus v5.19.0 (*)
+                              └── zbus_macros v5.19.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'miniz_oxide'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:190:1
+    │  
+190 │ ╭ miniz_oxide 0.8.9 registry+https://github.com/rust-lang/crates.io-index
+191 │ │ miniz_oxide 0.9.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰───────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ miniz_oxide v0.8.9
+      ├── exr v1.74.3
+      │   └── image v0.25.10
+      │       ├── agm-core v0.1.0
+      │       │   ├── agm-app v0.1.0
+      │       │   └── agm-ui v0.1.0
+      │       │       └── agm-app v0.1.0 (*)
+      │       ├── gpui-pre v0.3.12
+      │       │   ├── agm-ui v0.1.0 (*)
+      │       │   ├── gpui-pre-linux v0.3.12
+      │       │   │   └── gpui-pre-platform v0.3.12
+      │       │   │       └── agm-ui v0.1.0 (*)
+      │       │   ├── gpui-pre-platform v0.3.12 (*)
+      │       │   └── gpui-pre-windows v0.3.12
+      │       │       └── gpui-pre-platform v0.3.12 (*)
+      │       └── gpui-pre-windows v0.3.12 (*)
+      ├── png v0.17.16
+      │   └── tiny-skia v0.11.4
+      │       └── resvg v0.46.0
+      │           ├── agm-core v0.1.0 (*)
+      │           └── gpui-pre v0.3.12 (*)
+      └── png v0.18.1
+          ├── agm-core v0.1.0 (*)
+          └── image v0.25.10 (*)
+    ├ miniz_oxide v0.9.1
+      ├── backtrace v0.3.77
+      │   ├── gpui-pre v0.3.12
+      │   │   ├── agm-ui v0.1.0
+      │   │   │   └── agm-app v0.1.0
+      │   │   ├── gpui-pre-linux v0.3.12
+      │   │   │   └── gpui-pre-platform v0.3.12
+      │   │   │       └── agm-ui v0.1.0 (*)
+      │   │   ├── gpui-pre-platform v0.3.12 (*)
+      │   │   └── gpui-pre-windows v0.3.12
+      │   │       └── gpui-pre-platform v0.3.12 (*)
+      │   └── gpui-pre-scheduler v0.3.12
+      │       ├── gpui-pre v0.3.12 (*)
+      │       └── gpui-pre-windows v0.3.12 (*)
+      └── flate2 v1.1.11
+          ├── png v0.17.16
+          │   └── tiny-skia v0.11.4
+          │       └── resvg v0.46.0
+          │           ├── agm-core v0.1.0
+          │           │   ├── agm-app v0.1.0 (*)
+          │           │   └── agm-ui v0.1.0 (*)
+          │           └── gpui-pre v0.3.12 (*)
+          ├── png v0.18.1
+          │   ├── agm-core v0.1.0 (*)
+          │   └── image v0.25.10
+          │       ├── agm-core v0.1.0 (*)
+          │       ├── gpui-pre v0.3.12 (*)
+          │       └── gpui-pre-windows v0.3.12 (*)
+          ├── syntect v5.3.0
+          │   ├── agm-core v0.1.0 (*)
+          │   └── two-face v0.5.2+bat-0.26.1
+          │       └── agm-core v0.1.0 (*)
+          ├── tiff v0.11.3
+          │   └── image v0.25.10 (*)
+          └── usvg v0.46.0
+              ├── gpui-pre v0.3.12 (*)
+              └── resvg v0.46.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'png'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:229:1
+    │  
+229 │ ╭ png 0.17.16 registry+https://github.com/rust-lang/crates.io-index
+230 │ │ png 0.18.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ png v0.17.16
+      └── tiny-skia v0.11.4
+          └── resvg v0.46.0
+              ├── agm-core v0.1.0
+              │   ├── agm-app v0.1.0
+              │   └── agm-ui v0.1.0
+              │       └── agm-app v0.1.0 (*)
+              └── gpui-pre v0.3.12
+                  ├── agm-ui v0.1.0 (*)
+                  ├── gpui-pre-linux v0.3.12
+                  │   └── gpui-pre-platform v0.3.12
+                  │       └── agm-ui v0.1.0 (*)
+                  ├── gpui-pre-platform v0.3.12 (*)
+                  └── gpui-pre-windows v0.3.12
+                      └── gpui-pre-platform v0.3.12 (*)
+    ├ png v0.18.1
+      ├── agm-core v0.1.0
+      │   ├── agm-app v0.1.0
+      │   └── agm-ui v0.1.0
+      │       └── agm-app v0.1.0 (*)
+      └── image v0.25.10
+          ├── agm-core v0.1.0 (*)
+          ├── gpui-pre v0.3.12
+          │   ├── agm-ui v0.1.0 (*)
+          │   ├── gpui-pre-linux v0.3.12
+          │   │   └── gpui-pre-platform v0.3.12
+          │   │       └── agm-ui v0.1.0 (*)
+          │   ├── gpui-pre-platform v0.3.12 (*)
+          │   └── gpui-pre-windows v0.3.12
+          │       └── gpui-pre-platform v0.3.12 (*)
+          └── gpui-pre-windows v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'roxmltree'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:260:1
+    │  
+260 │ ╭ roxmltree 0.20.0 registry+https://github.com/rust-lang/crates.io-index
+261 │ │ roxmltree 0.21.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰──────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ roxmltree v0.20.0
+      └── fontconfig-parser v0.5.8
+          └── fontdb v0.23.0
+              └── usvg v0.46.0
+                  ├── gpui-pre v0.3.12
+                  │   ├── agm-ui v0.1.0
+                  │   │   └── agm-app v0.1.0
+                  │   ├── gpui-pre-linux v0.3.12
+                  │   │   └── gpui-pre-platform v0.3.12
+                  │   │       └── agm-ui v0.1.0 (*)
+                  │   ├── gpui-pre-platform v0.3.12 (*)
+                  │   └── gpui-pre-windows v0.3.12
+                  │       └── gpui-pre-platform v0.3.12 (*)
+                  └── resvg v0.46.0
+                      ├── agm-core v0.1.0
+                      │   ├── agm-app v0.1.0 (*)
+                      │   └── agm-ui v0.1.0 (*)
+                      └── gpui-pre v0.3.12 (*)
+    ├ roxmltree v0.21.2
+      └── usvg v0.46.0
+          ├── gpui-pre v0.3.12
+          │   ├── agm-ui v0.1.0
+          │   │   └── agm-app v0.1.0
+          │   ├── gpui-pre-linux v0.3.12
+          │   │   └── gpui-pre-platform v0.3.12
+          │   │       └── agm-ui v0.1.0 (*)
+          │   ├── gpui-pre-platform v0.3.12 (*)
+          │   └── gpui-pre-windows v0.3.12
+          │       └── gpui-pre-platform v0.3.12 (*)
+          └── resvg v0.46.0
+              ├── agm-core v0.1.0
+              │   ├── agm-app v0.1.0 (*)
+              │   └── agm-ui v0.1.0 (*)
+              └── gpui-pre v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'spin'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:300:1
+    │  
+300 │ ╭ spin 0.9.9 registry+https://github.com/rust-lang/crates.io-index
+301 │ │ spin 0.10.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰─────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ spin v0.9.9
+      └── flume v0.12.0
+          └── gpui-pre-scheduler v0.3.12
+              ├── gpui-pre v0.3.12
+              │   ├── agm-ui v0.1.0
+              │   │   └── agm-app v0.1.0
+              │   ├── gpui-pre-linux v0.3.12
+              │   │   └── gpui-pre-platform v0.3.12
+              │   │       └── agm-ui v0.1.0 (*)
+              │   ├── gpui-pre-platform v0.3.12 (*)
+              │   └── gpui-pre-windows v0.3.12
+              │       └── gpui-pre-platform v0.3.12 (*)
+              └── gpui-pre-windows v0.3.12 (*)
+    ├ spin v0.10.1
+      └── gpui-pre v0.3.12
+          ├── agm-ui v0.1.0
+          │   └── agm-app v0.1.0
+          ├── gpui-pre-linux v0.3.12
+          │   └── gpui-pre-platform v0.3.12
+          │       └── agm-ui v0.1.0 (*)
+          ├── gpui-pre-platform v0.3.12 (*)
+          └── gpui-pre-windows v0.3.12
+              └── gpui-pre-platform v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'syn'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:311:1
+    │  
+311 │ ╭ syn 2.0.119 registry+https://github.com/rust-lang/crates.io-index
+312 │ │ syn 3.0.10 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ syn v2.0.119
+      ├── derive_more-impl v2.1.1
+      │   └── derive_more v2.1.1
+      │       └── gpui-pre v0.3.12
+      │           ├── agm-ui v0.1.0
+      │           │   └── agm-app v0.1.0
+      │           ├── gpui-pre-linux v0.3.12
+      │           │   └── gpui-pre-platform v0.3.12
+      │           │       └── agm-ui v0.1.0 (*)
+      │           ├── gpui-pre-platform v0.3.12 (*)
+      │           └── gpui-pre-windows v0.3.12
+      │               └── gpui-pre-platform v0.3.12 (*)
+      ├── enumflags2_derive v0.7.12
+      │   └── enumflags2 v0.7.12
+      │       ├── ashpd v0.13.13
+      │       │   └── oo7 v0.6.0
+      │       │       └── gpui-pre-linux v0.3.12 (*)
+      │       ├── zbus v5.19.0
+      │       │   ├── ashpd v0.13.13 (*)
+      │       │   └── oo7 v0.6.0 (*)
+      │       └── zvariant v5.15.1
+      │           ├── oo7 v0.6.0 (*)
+      │           ├── zbus v5.19.0 (*)
+      │           ├── zbus_macros v5.19.0
+      │           │   ├── oo7 v0.6.0 (*)
+      │           │   └── zbus v5.19.0 (*)
+      │           └── zbus_names v4.3.5
+      │               ├── zbus v5.19.0 (*)
+      │               └── zbus_macros v5.19.0 (*)
+      ├── enumn v0.1.14
+      │   └── accesskit v0.24.1
+      │       ├── accesskit_consumer v0.38.0
+      │       │   └── accesskit_windows v0.34.0
+      │       │       └── gpui-pre-windows v0.3.12 (*)
+      │       ├── accesskit_windows v0.34.0 (*)
+      │       ├── gpui-pre v0.3.12 (*)
+      │       ├── gpui-pre-linux v0.3.12 (*)
+      │       └── gpui-pre-windows v0.3.12 (*)
+      ├── gpui-pre-derive-refineable v0.3.12
+      │   └── gpui-pre-refineable v0.3.12
+      │       └── gpui-pre v0.3.12 (*)
+      ├── gpui-pre-macros v0.3.12
+      │   └── gpui-pre v0.3.12 (*)
+      ├── multiversion-macros v0.8.1
+      │   └── multiversion v0.8.1
+      │       └── exr v1.74.3
+      │           └── image v0.25.10
+      │               ├── agm-core v0.1.0
+      │               │   ├── agm-app v0.1.0 (*)
+      │               │   └── agm-ui v0.1.0 (*)
+      │               ├── gpui-pre v0.3.12 (*)
+      │               └── gpui-pre-windows v0.3.12 (*)
+      ├── pin-project-internal v1.1.13
+      │   └── pin-project v1.1.13
+      │       └── gpui-pre v0.3.12 (*)
+      ├── profiling-procmacros v1.0.18
+      │   └── profiling v1.0.18
+      │       └── gpui-pre v0.3.12 (*)
+      ├── strum_macros v0.28.0
+      │   └── strum v0.28.0
+      │       ├── gpui-pre v0.3.12 (*)
+      │       └── gpui-pre-linux v0.3.12 (*)
+      ├── tracing-attributes v0.1.31
+      │   └── tracing v0.1.44
+      │       ├── calloop v0.14.5
+      │       │   └── gpui-pre-linux v0.3.12 (*)
+      │       ├── gpui-pre-sum-tree v0.3.12
+      │       │   └── gpui-pre v0.3.12 (*)
+      │       ├── gpui-pre-ztracing v0.3.12
+      │       │   └── gpui-pre-sum-tree v0.3.12 (*)
+      │       └── zbus v5.19.0 (*)
+      ├── windows-implement v0.60.2
+      │   ├── windows-core v0.61.2
+      │   │   ├── windows v0.61.3
+      │   │   │   ├── agm-app v0.1.0 (*)
+      │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   ├── agm-fsops v0.1.0
+      │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   └── agm-helper v0.1.0
+      │   │   │   └── agm-ui v0.1.0 (*)
+      │   │   ├── windows-collections v0.2.0
+      │   │   │   └── windows v0.61.3 (*)
+      │   │   ├── windows-future v0.2.1
+      │   │   │   └── windows v0.61.3 (*)
+      │   │   └── windows-numerics v0.2.0
+      │   │       └── windows v0.61.3 (*)
+      │   └── windows-core v0.62.2
+      │       ├── accesskit_windows v0.34.0 (*)
+      │       ├── gpui-pre-windows v0.3.12 (*)
+      │       ├── iana-time-zone v0.1.65
+      │       │   └── chrono v0.4.45
+      │       │       ├── gpui-pre v0.3.12 (*)
+      │       │       └── gpui-pre-scheduler v0.3.12
+      │       │           ├── gpui-pre v0.3.12 (*)
+      │       │           └── gpui-pre-windows v0.3.12 (*)
+      │       ├── windows v0.62.2
+      │       │   ├── accesskit_windows v0.34.0 (*)
+      │       │   ├── gpui-pre v0.3.12 (*)
+      │       │   ├── gpui-pre-windows v0.3.12 (*)
+      │       │   └── tauri-winrt-notification v0.8.1
+      │       │       └── notify-rust v4.19.0
+      │       │           └── gpui-pre-linux v0.3.12 (*)
+      │       ├── windows-collections v0.3.2
+      │       │   └── windows v0.62.2 (*)
+      │       ├── windows-future v0.3.2
+      │       │   └── windows v0.62.2 (*)
+      │       └── windows-numerics v0.3.1
+      │           ├── gpui-pre-windows v0.3.12 (*)
+      │           └── windows v0.62.2 (*)
+      ├── windows-interface v0.59.3
+      │   ├── windows-core v0.61.2 (*)
+      │   └── windows-core v0.62.2 (*)
+      ├── zerocopy-derive v0.8.63
+      │   └── zerocopy v0.8.63
+      │       ├── half v2.7.1
+      │       │   ├── exr v1.74.3 (*)
+      │       │   └── tiff v0.11.3
+      │       │       └── image v0.25.10 (*)
+      │       └── ppv-lite86 v0.2.21
+      │           └── rand_chacha v0.9.0
+      │               └── rand v0.9.5
+      │                   ├── gpui-pre v0.3.12 (*)
+      │                   ├── gpui-pre-scheduler v0.3.12 (*)
+      │                   ├── gpui-pre-windows v0.3.12 (*)
+      │                   └── num-bigint-dig v0.9.1
+      │                       └── oo7 v0.6.0 (*)
+      └── zeroize_derive v1.5.0
+          └── zeroize v1.9.2
+              ├── aes v0.8.4
+              │   └── oo7 v0.6.0 (*)
+              ├── cipher v0.4.4
+              │   ├── aes v0.8.4 (*)
+              │   ├── cbc v0.1.2
+              │   │   └── oo7 v0.6.0 (*)
+              │   └── oo7 v0.6.0 (*)
+              ├── num-bigint-dig v0.9.1 (*)
+              └── oo7 v0.6.0 (*)
+    ├ syn v3.0.10
+      ├── async-recursion v1.2.0
+      │   └── zbus v5.19.0
+      │       ├── ashpd v0.13.13
+      │       │   └── oo7 v0.6.0
+      │       │       └── gpui-pre-linux v0.3.12
+      │       │           └── gpui-pre-platform v0.3.12
+      │       │               └── agm-ui v0.1.0
+      │       │                   └── agm-app v0.1.0
+      │       └── oo7 v0.6.0 (*)
+      ├── async-trait v0.1.92
+      │   ├── zbus v5.19.0 (*)
+      │   └── zbus v6.3.0
+      │       └── notify-rust v4.19.0
+      │           └── gpui-pre-linux v0.3.12 (*)
+      ├── displaydoc v0.2.7
+      │   ├── icu_collections v2.4.0
+      │   │   ├── icu_normalizer v2.4.0
+      │   │   │   └── idna_adapter v1.2.2
+      │   │   │       └── idna v1.1.0
+      │   │   │           └── url v2.5.9
+      │   │   │               ├── gpui-pre v0.3.12
+      │   │   │               │   ├── agm-ui v0.1.0 (*)
+      │   │   │               │   ├── gpui-pre-linux v0.3.12 (*)
+      │   │   │               │   ├── gpui-pre-platform v0.3.12 (*)
+      │   │   │               │   └── gpui-pre-windows v0.3.12
+      │   │   │               │       └── gpui-pre-platform v0.3.12 (*)
+      │   │   │               ├── gpui-pre-http-client v0.3.12
+      │   │   │               │   ├── gpui-pre v0.3.12 (*)
+      │   │   │               │   └── gpui-pre-linux v0.3.12 (*)
+      │   │   │               └── gpui-pre-linux v0.3.12 (*)
+      │   │   ├── icu_properties v2.4.0
+      │   │   │   └── idna_adapter v1.2.2 (*)
+      │   │   └── icu_segmenter v2.4.0
+      │   │       └── gpui-pre v0.3.12 (*)
+      │   ├── icu_locale_core v2.4.0
+      │   │   ├── icu_locale_fallback v2.4.0
+      │   │   │   └── icu_segmenter v2.4.0 (*)
+      │   │   ├── icu_properties v2.4.0 (*)
+      │   │   └── icu_provider v2.4.0
+      │   │       ├── icu_locale_fallback v2.4.0 (*)
+      │   │       ├── icu_normalizer v2.4.0 (*)
+      │   │       ├── icu_properties v2.4.0 (*)
+      │   │       └── icu_segmenter v2.4.0 (*)
+      │   ├── icu_properties v2.4.0 (*)
+      │   ├── icu_provider v2.4.0 (*)
+      │   ├── tinystr v0.8.5
+      │   │   ├── icu_locale_core v2.4.0 (*)
+      │   │   └── icu_locale_fallback v2.4.0 (*)
+      │   └── zerotrie v0.2.5
+      │       ├── icu_properties v2.4.0 (*)
+      │       ├── icu_provider v2.4.0 (*)
+      │       └── icu_segmenter v2.4.0 (*)
+      ├── futures-macro v0.3.34
+      │   └── futures-util v0.3.34
+      │       ├── ashpd v0.13.13 (*)
+      │       ├── futures v0.3.34
+      │       │   ├── agm-ui v0.1.0 (*)
+      │       │   ├── gpui-pre v0.3.12 (*)
+      │       │   ├── gpui-pre-http-client v0.3.12 (*)
+      │       │   ├── gpui-pre-linux v0.3.12 (*)
+      │       │   ├── gpui-pre-scheduler v0.3.12
+      │       │   │   ├── gpui-pre v0.3.12 (*)
+      │       │   │   └── gpui-pre-windows v0.3.12 (*)
+      │       │   └── gpui-pre-windows v0.3.12 (*)
+      │       ├── futures-executor v0.3.34
+      │       │   └── futures v0.3.34 (*)
+      │       └── oo7 v0.6.0 (*)
+      ├── ref-cast-impl v1.0.27
+      │   └── ref-cast v1.0.27
+      │       └── schemars v1.2.3
+      │           ├── gpui-pre v0.3.12 (*)
+      │           └── gpui-pre-shared-string v0.3.12
+      │               └── gpui-pre v0.3.12 (*)
+      ├── schemars_derive v1.2.3
+      │   └── schemars v1.2.3 (*)
+      ├── serde_derive v1.0.229
+      │   ├── serde v1.0.229
+      │   │   ├── agm-core v0.1.0
+      │   │   │   ├── agm-app v0.1.0 (*)
+      │   │   │   └── agm-ui v0.1.0 (*)
+      │   │   ├── (dev) agm-fsops v0.1.0
+      │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   └── agm-helper v0.1.0
+      │   │   ├── agm-helper v0.1.0 (*)
+      │   │   ├── agm-proto v0.1.0
+      │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   ├── agm-fsops v0.1.0 (*)
+      │   │   │   ├── agm-git v0.1.0
+      │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   └── agm-helper v0.1.0 (*)
+      │   │   │   ├── agm-helper v0.1.0 (*)
+      │   │   │   ├── agm-tree v0.1.0
+      │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   └── agm-helper v0.1.0 (*)
+      │   │   │   └── agm-ui v0.1.0 (*)
+      │   │   ├── alacritty_terminal v0.26.0
+      │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   └── agm-ui v0.1.0 (*)
+      │   │   ├── ashpd v0.13.13 (*)
+      │   │   ├── bincode v1.3.3
+      │   │   │   └── syntect v5.3.0
+      │   │   │       ├── agm-core v0.1.0 (*)
+      │   │   │       └── two-face v0.5.2+bat-0.26.1
+      │   │   │           └── agm-core v0.1.0 (*)
+      │   │   ├── chrono v0.4.45
+      │   │   │   ├── gpui-pre v0.3.12 (*)
+      │   │   │   └── gpui-pre-scheduler v0.3.12 (*)
+      │   │   ├── enumflags2 v0.7.12
+      │   │   │   ├── ashpd v0.13.13 (*)
+      │   │   │   ├── zbus v5.19.0 (*)
+      │   │   │   └── zvariant v5.15.1
+      │   │   │       ├── oo7 v0.6.0 (*)
+      │   │   │       ├── zbus v5.19.0 (*)
+      │   │   │       ├── zbus_macros v5.19.0
+      │   │   │       │   ├── oo7 v0.6.0 (*)
+      │   │   │       │   └── zbus v5.19.0 (*)
+      │   │   │       └── zbus_names v4.3.5
+      │   │   │           ├── zbus v5.19.0 (*)
+      │   │   │           └── zbus_macros v5.19.0 (*)
+      │   │   ├── gpui-pre v0.3.12 (*)
+      │   │   ├── gpui-pre-http-client v0.3.12 (*)
+      │   │   ├── gpui-pre-shared-string v0.3.12 (*)
+      │   │   ├── notify-rust v4.19.0 (*)
+      │   │   ├── num-bigint-dig v0.9.1
+      │   │   │   └── oo7 v0.6.0 (*)
+      │   │   ├── oo7 v0.6.0 (*)
+      │   │   ├── plist v1.10.4
+      │   │   │   └── syntect v5.3.0 (*)
+      │   │   ├── schemars v1.2.3 (*)
+      │   │   ├── serde_urlencoded v0.7.1
+      │   │   │   └── gpui-pre-http-client v0.3.12 (*)
+      │   │   ├── syntect v5.3.0 (*)
+      │   │   ├── two-face v0.5.2+bat-0.26.1 (*)
+      │   │   ├── vte v0.15.0
+      │   │   │   └── alacritty_terminal v0.26.0 (*)
+      │   │   ├── zbus v5.19.0 (*)
+      │   │   ├── zbus v6.3.0 (*)
+      │   │   ├── zbus_names v4.3.5 (*)
+      │   │   ├── zbus_utils v6.1.0
+      │   │   │   ├── zbus v6.3.0 (*)
+      │   │   │   └── zbus_macros v6.3.0
+      │   │   │       └── zbus v6.3.0 (*)
+      │   │   ├── zcheapstr v1.2.0
+      │   │   │   ├── zbus v6.3.0 (*)
+      │   │   │   └── zvariant v5.15.1 (*)
+      │   │   ├── zvariant v5.15.1 (*)
+      │   │   └── zvariant_utils v4.2.0
+      │   │       ├── zbus_macros v5.19.0 (*)
+      │   │       ├── zvariant v5.15.1 (*)
+      │   │       └── zvariant_derive v5.15.1
+      │   │           └── zvariant v5.15.1 (*)
+      │   ├── syntect v5.3.0 (*)
+      │   └── two-face v0.5.2+bat-0.26.1 (*)
+      ├── serde_derive_internals v0.30.0
+      │   └── schemars_derive v1.2.3 (*)
+      ├── serde_repr v0.1.21
+      │   ├── zbus v5.19.0 (*)
+      │   └── zbus v6.3.0 (*)
+      ├── synstructure v0.14.0
+      │   ├── yoke-derive v0.8.4
+      │   │   └── yoke v0.8.4
+      │   │       ├── icu_collections v2.4.0 (*)
+      │   │       ├── icu_provider v2.4.0 (*)
+      │   │       ├── zerotrie v0.2.5 (*)
+      │   │       └── zerovec v0.11.9
+      │   │           ├── icu_collections v2.4.0 (*)
+      │   │           ├── icu_locale_core v2.4.0 (*)
+      │   │           ├── icu_locale_fallback v2.4.0 (*)
+      │   │           ├── icu_normalizer v2.4.0 (*)
+      │   │           ├── icu_properties v2.4.0 (*)
+      │   │           ├── icu_provider v2.4.0 (*)
+      │   │           ├── icu_segmenter v2.4.0 (*)
+      │   │           ├── potential_utf v0.1.6
+      │   │           │   ├── icu_collections v2.4.0 (*)
+      │   │           │   ├── icu_locale_fallback v2.4.0 (*)
+      │   │           │   └── icu_segmenter v2.4.0 (*)
+      │   │           └── tinystr v0.8.5 (*)
+      │   └── zerofrom-derive v0.1.8
+      │       └── zerofrom v0.1.8
+      │           ├── icu_collections v2.4.0 (*)
+      │           ├── icu_provider v2.4.0 (*)
+      │           ├── yoke v0.8.4 (*)
+      │           ├── zerotrie v0.2.5 (*)
+      │           └── zerovec v0.11.9 (*)
+      ├── thiserror-impl v2.0.21
+      │   └── thiserror v2.0.21
+      │       ├── gpui-pre v0.3.12 (*)
+      │       ├── syntect v5.3.0 (*)
+      │       └── tauri-winrt-notification v0.8.1
+      │           └── notify-rust v4.19.0 (*)
+      ├── yoke-derive v0.8.4 (*)
+      ├── zbus_macros v5.19.0 (*)
+      ├── zbus_macros v6.3.0 (*)
+      ├── zbus_utils v6.1.0 (*)
+      ├── zerofrom-derive v0.1.8 (*)
+      ├── zerovec-derive v0.11.7
+      │   └── zerovec v0.11.9 (*)
+      ├── zvariant_derive v5.15.1 (*)
+      └── zvariant_utils v4.2.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:364:1
+    │  
+364 │ ╭ windows 0.61.3 registry+https://github.com/rust-lang/crates.io-index
+365 │ │ windows 0.62.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows v0.61.3
+      ├── agm-app v0.1.0
+      ├── agm-core v0.1.0
+      │   ├── agm-app v0.1.0 (*)
+      │   └── agm-ui v0.1.0
+      │       └── agm-app v0.1.0 (*)
+      ├── agm-fsops v0.1.0
+      │   ├── agm-core v0.1.0 (*)
+      │   └── agm-helper v0.1.0
+      └── agm-ui v0.1.0 (*)
+    ├ windows v0.62.2
+      ├── accesskit_windows v0.34.0
+      │   └── gpui-pre-windows v0.3.12
+      │       └── gpui-pre-platform v0.3.12
+      │           └── agm-ui v0.1.0
+      │               └── agm-app v0.1.0
+      ├── gpui-pre v0.3.12
+      │   ├── agm-ui v0.1.0 (*)
+      │   ├── gpui-pre-linux v0.3.12
+      │   │   └── gpui-pre-platform v0.3.12 (*)
+      │   ├── gpui-pre-platform v0.3.12 (*)
+      │   └── gpui-pre-windows v0.3.12 (*)
+      ├── gpui-pre-windows v0.3.12 (*)
+      └── tauri-winrt-notification v0.8.1
+          └── notify-rust v4.19.0
+              └── gpui-pre-linux v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-collections'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:366:1
+    │  
+366 │ ╭ windows-collections 0.2.0 registry+https://github.com/rust-lang/crates.io-index
+367 │ │ windows-collections 0.3.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰───────────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-collections v0.2.0
+      └── windows v0.61.3
+          ├── agm-app v0.1.0
+          ├── agm-core v0.1.0
+          │   ├── agm-app v0.1.0 (*)
+          │   └── agm-ui v0.1.0
+          │       └── agm-app v0.1.0 (*)
+          ├── agm-fsops v0.1.0
+          │   ├── agm-core v0.1.0 (*)
+          │   └── agm-helper v0.1.0
+          └── agm-ui v0.1.0 (*)
+    ├ windows-collections v0.3.2
+      └── windows v0.62.2
+          ├── accesskit_windows v0.34.0
+          │   └── gpui-pre-windows v0.3.12
+          │       └── gpui-pre-platform v0.3.12
+          │           └── agm-ui v0.1.0
+          │               └── agm-app v0.1.0
+          ├── gpui-pre v0.3.12
+          │   ├── agm-ui v0.1.0 (*)
+          │   ├── gpui-pre-linux v0.3.12
+          │   │   └── gpui-pre-platform v0.3.12 (*)
+          │   ├── gpui-pre-platform v0.3.12 (*)
+          │   └── gpui-pre-windows v0.3.12 (*)
+          ├── gpui-pre-windows v0.3.12 (*)
+          └── tauri-winrt-notification v0.8.1
+              └── notify-rust v4.19.0
+                  └── gpui-pre-linux v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-core'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:368:1
+    │  
+368 │ ╭ windows-core 0.61.2 registry+https://github.com/rust-lang/crates.io-index
+369 │ │ windows-core 0.62.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰─────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-core v0.61.2
+      ├── windows v0.61.3
+      │   ├── agm-app v0.1.0
+      │   ├── agm-core v0.1.0
+      │   │   ├── agm-app v0.1.0 (*)
+      │   │   └── agm-ui v0.1.0
+      │   │       └── agm-app v0.1.0 (*)
+      │   ├── agm-fsops v0.1.0
+      │   │   ├── agm-core v0.1.0 (*)
+      │   │   └── agm-helper v0.1.0
+      │   └── agm-ui v0.1.0 (*)
+      ├── windows-collections v0.2.0
+      │   └── windows v0.61.3 (*)
+      ├── windows-future v0.2.1
+      │   └── windows v0.61.3 (*)
+      └── windows-numerics v0.2.0
+          └── windows v0.61.3 (*)
+    ├ windows-core v0.62.2
+      ├── accesskit_windows v0.34.0
+      │   └── gpui-pre-windows v0.3.12
+      │       └── gpui-pre-platform v0.3.12
+      │           └── agm-ui v0.1.0
+      │               └── agm-app v0.1.0
+      ├── gpui-pre-windows v0.3.12 (*)
+      ├── iana-time-zone v0.1.65
+      │   └── chrono v0.4.45
+      │       ├── gpui-pre v0.3.12
+      │       │   ├── agm-ui v0.1.0 (*)
+      │       │   ├── gpui-pre-linux v0.3.12
+      │       │   │   └── gpui-pre-platform v0.3.12 (*)
+      │       │   ├── gpui-pre-platform v0.3.12 (*)
+      │       │   └── gpui-pre-windows v0.3.12 (*)
+      │       └── gpui-pre-scheduler v0.3.12
+      │           ├── gpui-pre v0.3.12 (*)
+      │           └── gpui-pre-windows v0.3.12 (*)
+      ├── windows v0.62.2
+      │   ├── accesskit_windows v0.34.0 (*)
+      │   ├── gpui-pre v0.3.12 (*)
+      │   ├── gpui-pre-windows v0.3.12 (*)
+      │   └── tauri-winrt-notification v0.8.1
+      │       └── notify-rust v4.19.0
+      │           └── gpui-pre-linux v0.3.12 (*)
+      ├── windows-collections v0.3.2
+      │   └── windows v0.62.2 (*)
+      ├── windows-future v0.3.2
+      │   └── windows v0.62.2 (*)
+      └── windows-numerics v0.3.1
+          ├── gpui-pre-windows v0.3.12 (*)
+          └── windows v0.62.2 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-future'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:370:1
+    │  
+370 │ ╭ windows-future 0.2.1 registry+https://github.com/rust-lang/crates.io-index
+371 │ │ windows-future 0.3.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰──────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-future v0.2.1
+      └── windows v0.61.3
+          ├── agm-app v0.1.0
+          ├── agm-core v0.1.0
+          │   ├── agm-app v0.1.0 (*)
+          │   └── agm-ui v0.1.0
+          │       └── agm-app v0.1.0 (*)
+          ├── agm-fsops v0.1.0
+          │   ├── agm-core v0.1.0 (*)
+          │   └── agm-helper v0.1.0
+          └── agm-ui v0.1.0 (*)
+    ├ windows-future v0.3.2
+      └── windows v0.62.2
+          ├── accesskit_windows v0.34.0
+          │   └── gpui-pre-windows v0.3.12
+          │       └── gpui-pre-platform v0.3.12
+          │           └── agm-ui v0.1.0
+          │               └── agm-app v0.1.0
+          ├── gpui-pre v0.3.12
+          │   ├── agm-ui v0.1.0 (*)
+          │   ├── gpui-pre-linux v0.3.12
+          │   │   └── gpui-pre-platform v0.3.12 (*)
+          │   ├── gpui-pre-platform v0.3.12 (*)
+          │   └── gpui-pre-windows v0.3.12 (*)
+          ├── gpui-pre-windows v0.3.12 (*)
+          └── tauri-winrt-notification v0.8.1
+              └── notify-rust v4.19.0
+                  └── gpui-pre-linux v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-link'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:374:1
+    │  
+374 │ ╭ windows-link 0.1.3 registry+https://github.com/rust-lang/crates.io-index
+375 │ │ windows-link 0.2.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-link v0.1.3
+      ├── windows v0.61.3
+      │   ├── agm-app v0.1.0
+      │   ├── agm-core v0.1.0
+      │   │   ├── agm-app v0.1.0 (*)
+      │   │   └── agm-ui v0.1.0
+      │   │       └── agm-app v0.1.0 (*)
+      │   ├── agm-fsops v0.1.0
+      │   │   ├── agm-core v0.1.0 (*)
+      │   │   └── agm-helper v0.1.0
+      │   └── agm-ui v0.1.0 (*)
+      ├── windows-core v0.61.2
+      │   ├── windows v0.61.3 (*)
+      │   ├── windows-collections v0.2.0
+      │   │   └── windows v0.61.3 (*)
+      │   ├── windows-future v0.2.1
+      │   │   └── windows v0.61.3 (*)
+      │   └── windows-numerics v0.2.0
+      │       └── windows v0.61.3 (*)
+      ├── windows-future v0.2.1 (*)
+      ├── windows-numerics v0.2.0 (*)
+      ├── windows-result v0.3.4
+      │   └── windows-core v0.61.2 (*)
+      ├── windows-strings v0.4.2
+      │   └── windows-core v0.61.2 (*)
+      └── windows-threading v0.1.0
+          └── windows-future v0.2.1 (*)
+    ├ windows-link v0.2.1
+      ├── backtrace v0.3.77
+      │   ├── gpui-pre v0.3.12
+      │   │   ├── agm-ui v0.1.0
+      │   │   │   └── agm-app v0.1.0
+      │   │   ├── gpui-pre-linux v0.3.12
+      │   │   │   └── gpui-pre-platform v0.3.12
+      │   │   │       └── agm-ui v0.1.0 (*)
+      │   │   ├── gpui-pre-platform v0.3.12 (*)
+      │   │   └── gpui-pre-windows v0.3.12
+      │   │       └── gpui-pre-platform v0.3.12 (*)
+      │   └── gpui-pre-scheduler v0.3.12
+      │       ├── gpui-pre v0.3.12 (*)
+      │       └── gpui-pre-windows v0.3.12 (*)
+      ├── chrono v0.4.45
+      │   ├── gpui-pre v0.3.12 (*)
+      │   └── gpui-pre-scheduler v0.3.12 (*)
+      ├── parking_lot_core v0.9.12
+      │   └── parking_lot v0.12.5
+      │       ├── alacritty_terminal v0.26.0
+      │       │   ├── agm-core v0.1.0
+      │       │   │   ├── agm-app v0.1.0 (*)
+      │       │   │   └── agm-ui v0.1.0 (*)
+      │       │   └── agm-ui v0.1.0 (*)
+      │       ├── gpui-pre v0.3.12 (*)
+      │       ├── gpui-pre-http-client v0.3.12
+      │       │   ├── gpui-pre v0.3.12 (*)
+      │       │   └── gpui-pre-linux v0.3.12 (*)
+      │       ├── gpui-pre-linux v0.3.12 (*)
+      │       ├── gpui-pre-scheduler v0.3.12 (*)
+      │       └── gpui-pre-windows v0.3.12 (*)
+      ├── windows-core v0.62.2
+      │   ├── accesskit_windows v0.34.0
+      │   │   └── gpui-pre-windows v0.3.12 (*)
+      │   ├── gpui-pre-windows v0.3.12 (*)
+      │   ├── iana-time-zone v0.1.65
+      │   │   └── chrono v0.4.45 (*)
+      │   ├── windows v0.62.2
+      │   │   ├── accesskit_windows v0.34.0 (*)
+      │   │   ├── gpui-pre v0.3.12 (*)
+      │   │   ├── gpui-pre-windows v0.3.12 (*)
+      │   │   └── tauri-winrt-notification v0.8.1
+      │   │       └── notify-rust v4.19.0
+      │   │           └── gpui-pre-linux v0.3.12 (*)
+      │   ├── windows-collections v0.3.2
+      │   │   └── windows v0.62.2 (*)
+      │   ├── windows-future v0.3.2
+      │   │   └── windows v0.62.2 (*)
+      │   └── windows-numerics v0.3.1
+      │       ├── gpui-pre-windows v0.3.12 (*)
+      │       └── windows v0.62.2 (*)
+      ├── windows-future v0.3.2 (*)
+      ├── windows-numerics v0.3.1 (*)
+      ├── windows-registry v0.6.1
+      │   └── (build) gpui-pre-windows v0.3.12 (*)
+      ├── windows-result v0.4.1
+      │   ├── windows-core v0.62.2 (*)
+      │   └── windows-registry v0.6.1 (*)
+      ├── windows-strings v0.5.1
+      │   ├── windows-core v0.62.2 (*)
+      │   └── windows-registry v0.6.1 (*)
+      ├── windows-sys v0.61.2
+      │   ├── async-io v2.6.0
+      │   │   ├── async-net v2.0.0
+      │   │   │   └── smol v2.0.2
+      │   │   │       └── gpui-pre-linux v0.3.12 (*)
+      │   │   ├── async-process v2.5.0
+      │   │   │   ├── smol v2.0.2 (*)
+      │   │   │   └── zbus v5.19.0
+      │   │   │       ├── ashpd v0.13.13
+      │   │   │       │   └── oo7 v0.6.0
+      │   │   │       │       └── gpui-pre-linux v0.3.12 (*)
+      │   │   │       └── oo7 v0.6.0 (*)
+      │   │   ├── async-signal v0.2.14
+      │   │   │   └── async-process v2.5.0 (*)
+      │   │   ├── oo7 v0.6.0 (*)
+      │   │   ├── smol v2.0.2 (*)
+      │   │   └── zbus v5.19.0 (*)
+      │   ├── async-signal v0.2.14 (*)
+      │   ├── errno v0.3.15
+      │   │   ├── rustix v1.1.6
+      │   │   │   ├── alacritty_terminal v0.26.0 (*)
+      │   │   │   ├── async-io v2.6.0 (*)
+      │   │   │   ├── async-process v2.5.0 (*)
+      │   │   │   ├── async-signal v0.2.14 (*)
+      │   │   │   ├── calloop v0.14.5
+      │   │   │   │   └── gpui-pre-linux v0.3.12 (*)
+      │   │   │   ├── polling v3.11.0
+      │   │   │   │   ├── alacritty_terminal v0.26.0 (*)
+      │   │   │   │   ├── async-io v2.6.0 (*)
+      │   │   │   │   └── calloop v0.14.5 (*)
+      │   │   │   ├── rustix-openpty v0.2.0
+      │   │   │   │   └── alacritty_terminal v0.26.0 (*)
+      │   │   │   ├── tempfile v3.27.0
+      │   │   │   │   ├── (dev) agm-core v0.1.0 (*)
+      │   │   │   │   ├── (dev) agm-fsops v0.1.0
+      │   │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   │   └── agm-helper v0.1.0
+      │   │   │   │   ├── (dev) agm-git v0.1.0
+      │   │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   │   └── agm-helper v0.1.0 (*)
+      │   │   │   │   ├── (dev) agm-helper v0.1.0 (*)
+      │   │   │   │   ├── (dev) agm-tree v0.1.0
+      │   │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   │   └── agm-helper v0.1.0 (*)
+      │   │   │   │   └── uds_windows v1.2.1
+      │   │   │   │       ├── zbus v5.19.0 (*)
+      │   │   │   │       └── zbus v6.3.0
+      │   │   │   │           └── notify-rust v4.19.0 (*)
+      │   │   │   ├── zbus v5.19.0 (*)
+      │   │   │   ├── zbus v6.3.0 (*)
+      │   │   │   └── zruntime v0.2.3
+      │   │   │       └── zbus v6.3.0 (*)
+      │   │   ├── rustix-openpty v0.2.0 (*)
+      │   │   └── signal-hook-registry v1.4.8
+      │   │       ├── async-signal v0.2.14 (*)
+      │   │       └── signal-hook v0.4.6
+      │   │           └── alacritty_terminal v0.26.0 (*)
+      │   ├── home v0.5.12
+      │   │   └── alacritty_terminal v0.26.0 (*)
+      │   ├── mio v1.2.5
+      │   │   └── notify v8.2.2
+      │   │       └── agm-tree v0.1.0 (*)
+      │   ├── miow v0.6.1
+      │   │   └── alacritty_terminal v0.26.0 (*)
+      │   ├── notify v8.2.2 (*)
+      │   ├── polling v3.11.0 (*)
+      │   ├── rustix v1.1.6 (*)
+      │   ├── socket2 v0.6.5
+      │   │   ├── zbus v6.3.0 (*)
+      │   │   └── zruntime v0.2.3 (*)
+      │   ├── tempfile v3.27.0 (*)
+      │   ├── uds_windows v1.2.1 (*)
+      │   ├── winapi-util v0.1.11
+      │   │   ├── ignore v0.4.34
+      │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   ├── agm-helper v0.1.0 (*)
+      │   │   │   └── agm-tree v0.1.0 (*)
+      │   │   ├── same-file v1.0.6
+      │   │   │   ├── ignore v0.4.34 (*)
+      │   │   │   └── walkdir v2.5.0
+      │   │   │       ├── ignore v0.4.34 (*)
+      │   │   │       ├── notify v8.2.2 (*)
+      │   │   │       └── syntect v5.3.0
+      │   │   │           ├── agm-core v0.1.0 (*)
+      │   │   │           └── two-face v0.5.2+bat-0.26.1
+      │   │   │               └── agm-core v0.1.0 (*)
+      │   │   └── walkdir v2.5.0 (*)
+      │   ├── winreg v0.56.0
+      │   │   └── embed-resource v3.0.12
+      │   │       ├── (build) agm-app v0.1.0 (*)
+      │   │       └── (build) gpui-pre v0.3.12 (*)
+      │   ├── zbus v5.19.0 (*)
+      │   ├── zbus v6.3.0 (*)
+      │   └── zruntime v0.2.3 (*)
+      ├── windows-threading v0.2.1
+      │   └── windows-future v0.3.2 (*)
+      └── windows-version v0.1.7
+          └── tauri-winrt-notification v0.8.1 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-numerics'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:376:1
+    │  
+376 │ ╭ windows-numerics 0.2.0 registry+https://github.com/rust-lang/crates.io-index
+377 │ │ windows-numerics 0.3.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-numerics v0.2.0
+      └── windows v0.61.3
+          ├── agm-app v0.1.0
+          ├── agm-core v0.1.0
+          │   ├── agm-app v0.1.0 (*)
+          │   └── agm-ui v0.1.0
+          │       └── agm-app v0.1.0 (*)
+          ├── agm-fsops v0.1.0
+          │   ├── agm-core v0.1.0 (*)
+          │   └── agm-helper v0.1.0
+          └── agm-ui v0.1.0 (*)
+    ├ windows-numerics v0.3.1
+      ├── gpui-pre-windows v0.3.12
+      │   └── gpui-pre-platform v0.3.12
+      │       └── agm-ui v0.1.0
+      │           └── agm-app v0.1.0
+      └── windows v0.62.2
+          ├── accesskit_windows v0.34.0
+          │   └── gpui-pre-windows v0.3.12 (*)
+          ├── gpui-pre v0.3.12
+          │   ├── agm-ui v0.1.0 (*)
+          │   ├── gpui-pre-linux v0.3.12
+          │   │   └── gpui-pre-platform v0.3.12 (*)
+          │   ├── gpui-pre-platform v0.3.12 (*)
+          │   └── gpui-pre-windows v0.3.12 (*)
+          ├── gpui-pre-windows v0.3.12 (*)
+          └── tauri-winrt-notification v0.8.1
+              └── notify-rust v4.19.0
+                  └── gpui-pre-linux v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-result'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:379:1
+    │  
+379 │ ╭ windows-result 0.3.4 registry+https://github.com/rust-lang/crates.io-index
+380 │ │ windows-result 0.4.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰──────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-result v0.3.4
+      └── windows-core v0.61.2
+          ├── windows v0.61.3
+          │   ├── agm-app v0.1.0
+          │   ├── agm-core v0.1.0
+          │   │   ├── agm-app v0.1.0 (*)
+          │   │   └── agm-ui v0.1.0
+          │   │       └── agm-app v0.1.0 (*)
+          │   ├── agm-fsops v0.1.0
+          │   │   ├── agm-core v0.1.0 (*)
+          │   │   └── agm-helper v0.1.0
+          │   └── agm-ui v0.1.0 (*)
+          ├── windows-collections v0.2.0
+          │   └── windows v0.61.3 (*)
+          ├── windows-future v0.2.1
+          │   └── windows v0.61.3 (*)
+          └── windows-numerics v0.2.0
+              └── windows v0.61.3 (*)
+    ├ windows-result v0.4.1
+      ├── windows-core v0.62.2
+      │   ├── accesskit_windows v0.34.0
+      │   │   └── gpui-pre-windows v0.3.12
+      │   │       └── gpui-pre-platform v0.3.12
+      │   │           └── agm-ui v0.1.0
+      │   │               └── agm-app v0.1.0
+      │   ├── gpui-pre-windows v0.3.12 (*)
+      │   ├── iana-time-zone v0.1.65
+      │   │   └── chrono v0.4.45
+      │   │       ├── gpui-pre v0.3.12
+      │   │       │   ├── agm-ui v0.1.0 (*)
+      │   │       │   ├── gpui-pre-linux v0.3.12
+      │   │       │   │   └── gpui-pre-platform v0.3.12 (*)
+      │   │       │   ├── gpui-pre-platform v0.3.12 (*)
+      │   │       │   └── gpui-pre-windows v0.3.12 (*)
+      │   │       └── gpui-pre-scheduler v0.3.12
+      │   │           ├── gpui-pre v0.3.12 (*)
+      │   │           └── gpui-pre-windows v0.3.12 (*)
+      │   ├── windows v0.62.2
+      │   │   ├── accesskit_windows v0.34.0 (*)
+      │   │   ├── gpui-pre v0.3.12 (*)
+      │   │   ├── gpui-pre-windows v0.3.12 (*)
+      │   │   └── tauri-winrt-notification v0.8.1
+      │   │       └── notify-rust v4.19.0
+      │   │           └── gpui-pre-linux v0.3.12 (*)
+      │   ├── windows-collections v0.3.2
+      │   │   └── windows v0.62.2 (*)
+      │   ├── windows-future v0.3.2
+      │   │   └── windows v0.62.2 (*)
+      │   └── windows-numerics v0.3.1
+      │       ├── gpui-pre-windows v0.3.12 (*)
+      │       └── windows v0.62.2 (*)
+      └── windows-registry v0.6.1
+          └── (build) gpui-pre-windows v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-strings'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:381:1
+    │  
+381 │ ╭ windows-strings 0.4.2 registry+https://github.com/rust-lang/crates.io-index
+382 │ │ windows-strings 0.5.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰───────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-strings v0.4.2
+      └── windows-core v0.61.2
+          ├── windows v0.61.3
+          │   ├── agm-app v0.1.0
+          │   ├── agm-core v0.1.0
+          │   │   ├── agm-app v0.1.0 (*)
+          │   │   └── agm-ui v0.1.0
+          │   │       └── agm-app v0.1.0 (*)
+          │   ├── agm-fsops v0.1.0
+          │   │   ├── agm-core v0.1.0 (*)
+          │   │   └── agm-helper v0.1.0
+          │   └── agm-ui v0.1.0 (*)
+          ├── windows-collections v0.2.0
+          │   └── windows v0.61.3 (*)
+          ├── windows-future v0.2.1
+          │   └── windows v0.61.3 (*)
+          └── windows-numerics v0.2.0
+              └── windows v0.61.3 (*)
+    ├ windows-strings v0.5.1
+      ├── windows-core v0.62.2
+      │   ├── accesskit_windows v0.34.0
+      │   │   └── gpui-pre-windows v0.3.12
+      │   │       └── gpui-pre-platform v0.3.12
+      │   │           └── agm-ui v0.1.0
+      │   │               └── agm-app v0.1.0
+      │   ├── gpui-pre-windows v0.3.12 (*)
+      │   ├── iana-time-zone v0.1.65
+      │   │   └── chrono v0.4.45
+      │   │       ├── gpui-pre v0.3.12
+      │   │       │   ├── agm-ui v0.1.0 (*)
+      │   │       │   ├── gpui-pre-linux v0.3.12
+      │   │       │   │   └── gpui-pre-platform v0.3.12 (*)
+      │   │       │   ├── gpui-pre-platform v0.3.12 (*)
+      │   │       │   └── gpui-pre-windows v0.3.12 (*)
+      │   │       └── gpui-pre-scheduler v0.3.12
+      │   │           ├── gpui-pre v0.3.12 (*)
+      │   │           └── gpui-pre-windows v0.3.12 (*)
+      │   ├── windows v0.62.2
+      │   │   ├── accesskit_windows v0.34.0 (*)
+      │   │   ├── gpui-pre v0.3.12 (*)
+      │   │   ├── gpui-pre-windows v0.3.12 (*)
+      │   │   └── tauri-winrt-notification v0.8.1
+      │   │       └── notify-rust v4.19.0
+      │   │           └── gpui-pre-linux v0.3.12 (*)
+      │   ├── windows-collections v0.3.2
+      │   │   └── windows v0.62.2 (*)
+      │   ├── windows-future v0.3.2
+      │   │   └── windows v0.62.2 (*)
+      │   └── windows-numerics v0.3.1
+      │       ├── gpui-pre-windows v0.3.12 (*)
+      │       └── windows v0.62.2 (*)
+      └── windows-registry v0.6.1
+          └── (build) gpui-pre-windows v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-sys'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:383:1
+    │  
+383 │ ╭ windows-sys 0.59.0 registry+https://github.com/rust-lang/crates.io-index
+384 │ │ windows-sys 0.61.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-sys v0.59.0
+      └── alacritty_terminal v0.26.0
+          ├── agm-core v0.1.0
+          │   ├── agm-app v0.1.0
+          │   └── agm-ui v0.1.0
+          │       └── agm-app v0.1.0 (*)
+          └── agm-ui v0.1.0 (*)
+    ├ windows-sys v0.61.2
+      ├── async-io v2.6.0
+      │   ├── async-net v2.0.0
+      │   │   └── smol v2.0.2
+      │   │       └── gpui-pre-linux v0.3.12
+      │   │           └── gpui-pre-platform v0.3.12
+      │   │               └── agm-ui v0.1.0
+      │   │                   └── agm-app v0.1.0
+      │   ├── async-process v2.5.0
+      │   │   ├── smol v2.0.2 (*)
+      │   │   └── zbus v5.19.0
+      │   │       ├── ashpd v0.13.13
+      │   │       │   └── oo7 v0.6.0
+      │   │       │       └── gpui-pre-linux v0.3.12 (*)
+      │   │       └── oo7 v0.6.0 (*)
+      │   ├── async-signal v0.2.14
+      │   │   └── async-process v2.5.0 (*)
+      │   ├── oo7 v0.6.0 (*)
+      │   ├── smol v2.0.2 (*)
+      │   └── zbus v5.19.0 (*)
+      ├── async-signal v0.2.14 (*)
+      ├── errno v0.3.15
+      │   ├── rustix v1.1.6
+      │   │   ├── alacritty_terminal v0.26.0
+      │   │   │   ├── agm-core v0.1.0
+      │   │   │   │   ├── agm-app v0.1.0 (*)
+      │   │   │   │   └── agm-ui v0.1.0 (*)
+      │   │   │   └── agm-ui v0.1.0 (*)
+      │   │   ├── async-io v2.6.0 (*)
+      │   │   ├── async-process v2.5.0 (*)
+      │   │   ├── async-signal v0.2.14 (*)
+      │   │   ├── calloop v0.14.5
+      │   │   │   └── gpui-pre-linux v0.3.12 (*)
+      │   │   ├── polling v3.11.0
+      │   │   │   ├── alacritty_terminal v0.26.0 (*)
+      │   │   │   ├── async-io v2.6.0 (*)
+      │   │   │   └── calloop v0.14.5 (*)
+      │   │   ├── rustix-openpty v0.2.0
+      │   │   │   └── alacritty_terminal v0.26.0 (*)
+      │   │   ├── tempfile v3.27.0
+      │   │   │   ├── (dev) agm-core v0.1.0 (*)
+      │   │   │   ├── (dev) agm-fsops v0.1.0
+      │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   └── agm-helper v0.1.0
+      │   │   │   ├── (dev) agm-git v0.1.0
+      │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   └── agm-helper v0.1.0 (*)
+      │   │   │   ├── (dev) agm-helper v0.1.0 (*)
+      │   │   │   ├── (dev) agm-tree v0.1.0
+      │   │   │   │   ├── agm-core v0.1.0 (*)
+      │   │   │   │   └── agm-helper v0.1.0 (*)
+      │   │   │   └── uds_windows v1.2.1
+      │   │   │       ├── zbus v5.19.0 (*)
+      │   │   │       └── zbus v6.3.0
+      │   │   │           └── notify-rust v4.19.0
+      │   │   │               └── gpui-pre-linux v0.3.12 (*)
+      │   │   ├── zbus v5.19.0 (*)
+      │   │   ├── zbus v6.3.0 (*)
+      │   │   └── zruntime v0.2.3
+      │   │       └── zbus v6.3.0 (*)
+      │   ├── rustix-openpty v0.2.0 (*)
+      │   └── signal-hook-registry v1.4.8
+      │       ├── async-signal v0.2.14 (*)
+      │       └── signal-hook v0.4.6
+      │           └── alacritty_terminal v0.26.0 (*)
+      ├── home v0.5.12
+      │   └── alacritty_terminal v0.26.0 (*)
+      ├── mio v1.2.5
+      │   └── notify v8.2.2
+      │       └── agm-tree v0.1.0 (*)
+      ├── miow v0.6.1
+      │   └── alacritty_terminal v0.26.0 (*)
+      ├── notify v8.2.2 (*)
+      ├── polling v3.11.0 (*)
+      ├── rustix v1.1.6 (*)
+      ├── socket2 v0.6.5
+      │   ├── zbus v6.3.0 (*)
+      │   └── zruntime v0.2.3 (*)
+      ├── tempfile v3.27.0 (*)
+      ├── uds_windows v1.2.1 (*)
+      ├── winapi-util v0.1.11
+      │   ├── ignore v0.4.34
+      │   │   ├── agm-core v0.1.0 (*)
+      │   │   ├── agm-helper v0.1.0 (*)
+      │   │   └── agm-tree v0.1.0 (*)
+      │   ├── same-file v1.0.6
+      │   │   ├── ignore v0.4.34 (*)
+      │   │   └── walkdir v2.5.0
+      │   │       ├── ignore v0.4.34 (*)
+      │   │       ├── notify v8.2.2 (*)
+      │   │       └── syntect v5.3.0
+      │   │           ├── agm-core v0.1.0 (*)
+      │   │           └── two-face v0.5.2+bat-0.26.1
+      │   │               └── agm-core v0.1.0 (*)
+      │   └── walkdir v2.5.0 (*)
+      ├── winreg v0.56.0
+      │   └── embed-resource v3.0.12
+      │       ├── (build) agm-app v0.1.0 (*)
+      │       └── (build) gpui-pre v0.3.12
+      │           ├── agm-ui v0.1.0 (*)
+      │           ├── gpui-pre-linux v0.3.12 (*)
+      │           ├── gpui-pre-platform v0.3.12 (*)
+      │           └── gpui-pre-windows v0.3.12
+      │               └── gpui-pre-platform v0.3.12 (*)
+      ├── zbus v5.19.0 (*)
+      ├── zbus v6.3.0 (*)
+      └── zruntime v0.2.3 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-threading'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:386:1
+    │  
+386 │ ╭ windows-threading 0.1.0 registry+https://github.com/rust-lang/crates.io-index
+387 │ │ windows-threading 0.2.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰─────────────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ windows-threading v0.1.0
+      └── windows-future v0.2.1
+          └── windows v0.61.3
+              ├── agm-app v0.1.0
+              ├── agm-core v0.1.0
+              │   ├── agm-app v0.1.0 (*)
+              │   └── agm-ui v0.1.0
+              │       └── agm-app v0.1.0 (*)
+              ├── agm-fsops v0.1.0
+              │   ├── agm-core v0.1.0 (*)
+              │   └── agm-helper v0.1.0
+              └── agm-ui v0.1.0 (*)
+    ├ windows-threading v0.2.1
+      └── windows-future v0.3.2
+          └── windows v0.62.2
+              ├── accesskit_windows v0.34.0
+              │   └── gpui-pre-windows v0.3.12
+              │       └── gpui-pre-platform v0.3.12
+              │           └── agm-ui v0.1.0
+              │               └── agm-app v0.1.0
+              ├── gpui-pre v0.3.12
+              │   ├── agm-ui v0.1.0 (*)
+              │   ├── gpui-pre-linux v0.3.12
+              │   │   └── gpui-pre-platform v0.3.12 (*)
+              │   ├── gpui-pre-platform v0.3.12 (*)
+              │   └── gpui-pre-windows v0.3.12 (*)
+              ├── gpui-pre-windows v0.3.12 (*)
+              └── tauri-winrt-notification v0.8.1
+                  └── notify-rust v4.19.0
+                      └── gpui-pre-linux v0.3.12 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'zbus'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:398:1
+    │  
+398 │ ╭ zbus 5.19.0 registry+https://github.com/rust-lang/crates.io-index
+399 │ │ zbus 6.3.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ zbus v5.19.0
+      ├── ashpd v0.13.13
+      │   └── oo7 v0.6.0
+      │       └── gpui-pre-linux v0.3.12
+      │           └── gpui-pre-platform v0.3.12
+      │               └── agm-ui v0.1.0
+      │                   └── agm-app v0.1.0
+      └── oo7 v0.6.0 (*)
+    ├ zbus v6.3.0
+      └── notify-rust v4.19.0
+          └── gpui-pre-linux v0.3.12
+              └── gpui-pre-platform v0.3.12
+                  └── agm-ui v0.1.0
+                      └── agm-app v0.1.0
+
+warning[duplicate]: found 2 duplicate entries for crate 'zbus_macros'
+    ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/Cargo.lock:400:1
+    │  
+400 │ ╭ zbus_macros 5.19.0 registry+https://github.com/rust-lang/crates.io-index
+401 │ │ zbus_macros 6.3.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰───────────────────────────────────────────────────────────────────────┘ lock entries
+    │  
+    ├ zbus_macros v5.19.0
+      ├── oo7 v0.6.0
+      │   └── gpui-pre-linux v0.3.12
+      │       └── gpui-pre-platform v0.3.12
+      │           └── agm-ui v0.1.0
+      │               └── agm-app v0.1.0
+      └── zbus v5.19.0
+          ├── ashpd v0.13.13
+          │   └── oo7 v0.6.0 (*)
+          └── oo7 v0.6.0 (*)
+    ├ zbus_macros v6.3.0
+      └── zbus v6.3.0
+          └── notify-rust v4.19.0
+              └── gpui-pre-linux v0.3.12
+                  └── gpui-pre-platform v0.3.12
+                      └── agm-ui v0.1.0
+                          └── agm-app v0.1.0
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/deny.toml:10:42
+   │
+10 │   "0BSD", "OFL-1.1", "Ubuntu-font-1.0", "CDLA-Permissive-2.0", "NCSA",
+   │                                          ━━━━━━━━━━━━━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+  ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/deny.toml:9:65
+  │
+9 │   "ISC", "Unicode-3.0", "Unicode-DFS-2016", "Zlib", "CC0-1.0", "MPL-2.0", "BSL-1.0",
+  │                                                                 ━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/deny.toml:10:65
+   │
+10 │   "0BSD", "OFL-1.1", "Ubuntu-font-1.0", "CDLA-Permissive-2.0", "NCSA",
+   │                                                                 ━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/deny.toml:10:12
+   │
+10 │   "0BSD", "OFL-1.1", "Ubuntu-font-1.0", "CDLA-Permissive-2.0", "NCSA",
+   │            ━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/deny.toml:10:23
+   │
+10 │   "0BSD", "OFL-1.1", "Ubuntu-font-1.0", "CDLA-Permissive-2.0", "NCSA",
+   │                       ━━━━━━━━━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+  ┌─ /home/angel/PROYECTOS/gestor-multiproyecto/.claude/worktrees/agent-a74288f8bfa83f41c/deny.toml:9:26
+  │
+9 │   "ISC", "Unicode-3.0", "Unicode-DFS-2016", "Zlib", "CC0-1.0", "MPL-2.0", "BSL-1.0",
+  │                          ━━━━━━━━━━━━━━━━ unmatched license allowance
+
+advisories ok, bans ok, licenses ok, sources ok
+OK
+EXIT 0

@@ -92,7 +92,6 @@ mod tests {
     fn el_manual_documenta_la_multiseleccion_y_los_lotes_de_v1_4() {
         // v1.4 (story 79, FR-64): selección, operaciones en bloque, arrastre, menú y sus límites
         for needle in [
-            "versión 1.4",
             "**Selección múltiple**",
             "### Operaciones en bloque: límites y avisos",
             "Eliminar N elementos",
@@ -102,6 +101,26 @@ mod tests {
             "Cancelar",
             "K de N completados",
             "Papelera",
+        ] {
+            assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
+        }
+    }
+
+    #[test]
+    fn el_manual_documenta_los_enlaces_de_ruta_de_v1_5() {
+        // v1.5 (story 83, FR-65…70): gesto, formatos, destinos, URLs/OSC 8, wrap y límites
+        for needle in [
+            "versión 1.5",
+            "### Enlaces de ruta en la terminal",
+            "Solo se enlaza lo que existe",
+            "OSC 8",
+            "tmux 3.4",
+            "entre comillas",
+            "el cursor sigue siendo la mano",
+            "modo copia",
+            "install-helper.sh",
+            "`~/...` tampoco se expande",
+            "no se envía a tmux",
         ] {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }

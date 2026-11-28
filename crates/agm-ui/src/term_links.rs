@@ -401,4 +401,56 @@ mod tests {
         s.up();
         assert_eq!(s.reports, vec!["move", "down", "move", "up"]);
     }
+
+    /// Story 83 (FR-70 AC3): coste de la detección por evento de ratón (sin FS) sobre una fila de 500 columnas y sobre 4 filas
+    /// unidas (2 000 celdas). Mide `logical_line` + `detect` + `spans_of` en cada columna de la fila bajo el puntero (peor caso
+    /// incluido) y exige < 1 ms de media y de p99 en release (el máximo se informa: depende del planificador del host). `cargo test --release -p agm-ui s83_ -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "medición de rendimiento (story 83); ejecutar en release"]
+    fn s83_coste_de_deteccion_en_500_columnas_y_4_filas_unidas() {
+        const COLS: usize = 500;
+        // Fila de 500 columnas con rutas con sufijo, URL, texto y ruido; el último carácter es no blanco (une con la siguiente).
+        let unit = "ver src/componentes/vista/archivo_largo.rs:123:45 y /home/angel/PROYECTOS/gestor/crates/agm-ui/src/term_view.rs (línea 9) https://example.com/a/b?c=1&d=2 \\wsl.localhost\\Ubuntu\\home\\x\\a.rs `a b/c.rs` ";
+        let mut row = String::new();
+        while row.chars().count() < COLS - 1 {
+            row.push_str(unit);
+        }
+        let row: String = row.chars().take(COLS - 1).chain(std::iter::once('x')).collect();
+        // Rejilla precalculada (acceso O(1) a la celda, como `Grid` de alacritty): el cierre `grid` de los otros tests es O(columna).
+        let cells: Vec<Vec<char>> = (0..4).map(|_| row.chars().collect()).collect();
+        let g = |r: usize, c: usize| LCell { ch: cells[r][c], wrap: false, spacer: false, wide: false };
+        let medir = |nrows: usize, fila: usize| -> (f64, f64, f64, usize) {
+            let (mut tot, mut n, mut chars) = (0f64, 0usize, 0usize);
+            let mut v: Vec<f64> = Vec::new();
+            for _rep in 0..20 {
+                for col in 0..COLS {
+                    let t = std::time::Instant::now();
+                    let js = logical_line(nrows, COLS, &g, fila, col);
+                    let mut hits = 0usize;
+                    for j in &js {
+                        chars = chars.max(j.chars.len());
+                        if let Some(c) = agm_core::termlink::detect(&j.chars, j.at) {
+                            hits += spans_of(j, c.start, c.end).len();
+                        }
+                    }
+                    std::hint::black_box(hits);
+                    let us = t.elapsed().as_secs_f64() * 1e6;
+                    tot += us;
+                    v.push(us);
+                    n += 1;
+                }
+            }
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            (tot / n as f64, v[n * 99 / 100], v[n - 1], chars)
+        };
+        let (m1, p1, x1, c1) = medir(1, 0);
+        let (m4, p4, x4, c4) = medir(4, 1);
+        eprintln!("s83 deteccion 1 fila x 500 cols: media {m1:.1} us, p99 {p1:.1} us, max {x1:.1} us ({c1} car.)");
+        eprintln!("s83 deteccion 4 filas unidas x 500 cols: media {m4:.1} us, p99 {p4:.1} us, max {x4:.1} us ({c4} car.)");
+        assert_eq!(c4, 4 * COLS, "las 4 filas deben unirse");
+        if !cfg!(debug_assertions) {
+            assert!(m1 < 1000.0 && m4 < 1000.0, "media >= 1 ms");
+            assert!(p1 < 1000.0 && p4 < 1000.0, "p99 >= 1 ms");
+        }
+    }
 }
