@@ -134,7 +134,9 @@ impl CodeView {
         };
         // el cursor parte de la línea que el visor tenía como referencia
         let line = self.cursor.min(st.doc.len_lines().saturating_sub(1));
-        let at = st.doc.line_to_char(line);
+        // Story 80: columna pedida por `goto` (una sola vez), acotada a la línea
+        let col = self.goto_col.take().map_or(0, |c| c.min(st.doc.line_len(line)));
+        let at = st.doc.line_to_char(line) + col;
         st.set_cursor(at, false);
         (self.log)(format!("editor: {} listo para editar en {ms:.1} ms (lectura+decodificación; {} líneas, {}, {})", self.path, st.doc.len_lines(), st.doc.encoding.label(), eol_label(st.doc.eol)));
         if win1252 && self.auto_edit && !self.focus_on_open {
@@ -162,6 +164,10 @@ impl CodeView {
         self.edit = Some(st);
         self.hscroll = 0.;
         self.reveal_cursor(cx);
+        if self.pending_center {
+            self.pending_center = false;
+            self.center_cursor();
+        }
         cx.notify();
     }
 
@@ -427,7 +433,7 @@ impl CodeView {
     }
 
     /// Desplaza lo justo para que el cursor se vea (vertical por la lista; horizontal por `hscroll`).
-    fn reveal_cursor(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reveal_cursor(&mut self, cx: &mut Context<Self>) {
         self.sync_edit_wrap();
         let Some(st) = self.edit.as_ref() else { return };
         if let Some((row, _)) = st.cursor_visual() {

@@ -64,6 +64,9 @@ pub enum CodeEvent {
     DialogChanged,
     /// Story 74: «Mostrar en el árbol» (imagen que no se muestra por su tamaño): seleccionar el archivo sin abrirlo.
     Reveal(String),
+    /// Story 80 (FR-67 AC6): un archivo abierto por un enlace de la terminal no se pudo leer (borrado entre el hover y el clic):
+    /// el espacio de trabajo avisa «No se puede abrir <ruta>».
+    LoadFailed(String),
 }
 
 /// Story 47: qué le pasa al visor cuando el archivo que muestra se elimina desde el árbol.
@@ -232,6 +235,15 @@ pub struct CodeView {
     focus_seen: Cell<bool>,
     /// Story 74 (FR-55/56): modo imagen (`Some`) o texto (`None`): el cuerpo es la imagen y nunca hay edición.
     img: Option<image::ImagePane>,
+    // ----- story 80 (FR-67, S200): abrir en una posición -----
+    /// Posición (línea, columna; 1-based) a aplicar UNA vez cuando llegue `Loaded` (apertura desde un enlace).
+    pending_goto: Option<(u32, u32)>,
+    /// Columna (0-based) pedida por `goto`: la usa el editor al instalarse (el visor solo conoce la línea).
+    goto_col: Option<usize>,
+    /// Centrar el cursor cuando el editor se instale (el `goto` se pidió en el visor de solo lectura).
+    pending_center: bool,
+    /// Abierto desde un enlace: un fallo de lectura se avisa con `CodeEvent::LoadFailed`.
+    announce_fail: bool,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
@@ -338,6 +350,10 @@ impl CodeView {
             reload_memo: None,
             focus_seen: Cell::new(false),
             img,
+            pending_goto: None,
+            goto_col: None,
+            pending_center: false,
+            announce_fail: false,
         }
     }
 
@@ -415,6 +431,10 @@ impl CodeView {
             reload_memo: None,
             focus_seen: Cell::new(false),
             img: None,
+            pending_goto: None,
+            goto_col: None,
+            pending_center: false,
+            announce_fail: false,
         }
     }
 
@@ -476,6 +496,10 @@ impl CodeView {
                         self.disk_cap = viewer::MAX_BYTES;
                     }
                     self.restore_view_top();
+                    // Story 80 (S200): la posición pedida por un enlace se aplica una sola vez, a esta carga (no a otra posterior)
+                    if let Some((l, c)) = self.pending_goto.take() {
+                        self.goto(l, c, cx);
+                    }
                     self.auto_edit_on_ready(cx);
                     self.ext_resume(cx);
                 }
@@ -485,6 +509,9 @@ impl CodeView {
                     // Rutas enormes: se recorta el mensaje (cabecera y log).
                     let e = if e.chars().count() > 300 { format!("{}…", e.chars().take(300).collect::<String>()) } else { e };
                     (self.log)(format!("visor: error: {e}"));
+                    if self.announce_fail {
+                        cx.emit(CodeEvent::LoadFailed(self.path.clone()));
+                    }
                     self.status = Status::Error(e);
                 }
             }
@@ -495,6 +522,23 @@ impl CodeView {
 
 /// Carpeta del fichero para la cabecera: relativa a la raíz del árbol si el fichero cuelga de ella; si no, la carpeta
 /// completa. Vacía si el fichero está en la propia raíz.
+/// Story 80: (línea, columna) 0-based a partir de la pedida (1-based; 0 cuenta como 1), acotada al final del archivo
+/// (`n_lines` líneas) y al final de la línea (`line_len`).
+pub(crate) fn clamp_goto(n_lines: usize, line_len: impl Fn(usize) -> usize, line: u32, col: u32) -> (usize, usize) {
+    let l = (line.max(1) as usize - 1).min(n_lines.saturating_sub(1));
+    let c = (col.max(1) as usize - 1).min(line_len(l));
+    (l, c)
+}
+
+/// ¿Mismo sistema de archivos? (`Wsl` de la misma distro, o `Local`): la ruta de la raíz solo sirve para la cabecera.
+fn same_fs(a: &Root, b: &Root) -> bool {
+    match (a, b) {
+        (Root::Wsl { distro: x, .. }, Root::Wsl { distro: y, .. }) => x == y,
+        (Root::Local { .. }, Root::Local { .. }) => true,
+        _ => false,
+    }
+}
+
 fn header_dir(path: &str, root: String) -> String {
     let norm = |s: &str| s.replace('\\', "/");
     let (p, r) = (norm(path), norm(&root));
@@ -727,6 +771,54 @@ impl CodeView {
     /// Ruta completa del archivo abierto.
     pub fn path(&self) -> &str {
         &self.path
+    }
+
+    /// Story 80: ¿este visor muestra `full` leído desde `root`? (la raíz de un destino fuera del proyecto no lleva ruta).
+    pub fn shows(&self, root: &Root, full: &str) -> bool {
+        self.static_title.is_none() && self.path == full && same_fs(&self.root, root)
+    }
+
+    /// Story 80: marca el visor como abierto desde un enlace de la terminal: aplica `goto` al cargar y avisa si no se puede leer.
+    pub fn open_from_link(&mut self, goto: Option<(u32, u32)>) {
+        self.pending_goto = goto;
+        self.announce_fail = true;
+    }
+
+    /// Story 80 (FR-67, S200): lleva el cursor a (`line`, `col`), 1-based, acotado al final del archivo y de la línea, y lo
+    /// centra. Antes de que el archivo cargue, queda como `pending_goto`. Con el editor activo mueve su cursor (el búfer
+    /// sin guardar no se toca); en el visor de solo lectura fija la línea de referencia y la columna para cuando entre en edición.
+    pub fn goto(&mut self, line: u32, col: u32, cx: &mut Context<Self>) {
+        if self.is_image() || self.static_title.is_some() {
+            return;
+        }
+        if !matches!(self.status, Status::Ready) {
+            self.pending_goto = Some((line, col));
+            return;
+        }
+        let (l, c) = match &self.edit {
+            Some(st) => clamp_goto(st.doc.len_lines(), |i| st.doc.line_len(i), line, col),
+            None => clamp_goto(self.lines.len(), |i| self.lines.get(i).map_or(0, |s| s.chars().count()), line, col),
+        };
+        self.top_anchor = None;
+        if let Some(st) = self.edit.as_mut() {
+            let at = st.doc.line_to_char(l) + c;
+            st.set_cursor(at, false);
+            self.reveal_cursor(cx);
+            self.center_cursor();
+        } else {
+            self.cursor = l;
+            self.goto_col = Some(c);
+            self.pending_center = true;
+            self.scroll.scroll_to_item(self.vrow_of_line(l), ScrollStrategy::Center);
+        }
+        cx.notify();
+    }
+
+    /// Centra verticalmente la fila del cursor del editor (tras `reveal_cursor`, que solo la hace visible).
+    fn center_cursor(&mut self) {
+        let Some(st) = self.edit.as_ref() else { return };
+        let row = st.cursor_visual().map_or_else(|| st.line_col(st.cursor).0, |(r, _)| r);
+        self.scroll.scroll_to_item(row, ScrollStrategy::Center);
     }
 
     /// Story 62: decoración git del archivo abierto (se llama al componer; sin notificar: es parte del mismo render).
@@ -1032,7 +1124,22 @@ impl Render for CodeView {
 
 #[cfg(test)]
 mod tests {
-    use super::header_dir;
+    use super::{clamp_goto, header_dir};
+
+    /// Story 80 (FR-67 AC1, S200): `goto` es 1-based y se acota al final del archivo y de la línea.
+    #[test]
+    fn goto_se_acota_al_archivo_y_a_la_linea() {
+        let lens = [5usize, 0, 12];
+        let len = |i: usize| lens[i];
+        assert_eq!(clamp_goto(3, len, 1, 1), (0, 0));
+        assert_eq!(clamp_goto(3, len, 3, 4), (2, 3));
+        assert_eq!(clamp_goto(3, len, 3, 99), (2, 12), "columna pasada del final: fin de línea");
+        assert_eq!(clamp_goto(3, len, 99, 5), (2, 4), "línea pasada del final: última línea");
+        assert_eq!(clamp_goto(3, len, 2, 7), (1, 0), "línea vacía");
+        assert_eq!(clamp_goto(3, len, 0, 0), (0, 0), "0 cuenta como 1");
+        assert_eq!(clamp_goto(3, len, u32::MAX, u32::MAX), (2, 12));
+        assert_eq!(clamp_goto(0, |_| 0, 5, 5), (0, 0), "archivo vacío");
+    }
 
     /// Story 70 (FR-53 AC1/AC3): la fuente del editor mide filas visuales de la lista; arrastrar solo cambia el
     /// `offset`, descarta una subida a lo alto pendiente y avisa (para soltar `top_anchor`).

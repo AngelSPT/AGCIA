@@ -30,6 +30,8 @@ pub mod scrollbar;
 pub mod sessions;
 pub mod state;
 pub mod term;
+pub mod termlink;
+pub mod shellopen;
 pub mod tmuxscroll;
 pub mod tree;
 pub mod usage;
