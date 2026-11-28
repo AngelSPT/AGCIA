@@ -217,3 +217,13 @@ Detalle, cifras y fuentes (`docs/qa/76…78.md`) en `docs/v1-4-resultados.md` §
 - De QA 76–78: ámbito de la selección con **dos pestañas** (el «+» abre el selector nativo; solo por código) · `copied_flags` por nombre único con **enlaces simbólicos padre WSL↔Windows** (heurística, 77 riesgo 1) · HDROP de 1 y 5 elementos y proyectos WSL como UNC hacia el Explorador (solo 3 y 209 probados) · fallidos de «cortar entre proyectos» no se seleccionan en el árbol de destino (78) · carpeta destino de `drag_over` indistinguible si ya está seleccionada (78) · `prune_hidden`: colapsar una carpeta foco con hijos seleccionados deja la selección vacía (76, válido) · DPI ≠ 100 %.
 - Heredados de v1.3 que siguen: D1 (barra de terminal con salida continua), D2 (reinstalar el helper), D3 (RAM retenida por D3D11), D4 (cabecera de imagen estrecha), OLE desde el Explorador sobre la franja, `claude` real con la barra.
 - Estado: la 79 está **hecha y con QA aprobada** (`docs/qa/79.md`); sin regresión de NFR frente a v1.3 y 0 wakeups con 1 000 elementos seleccionados.
+
+## v1.5 — enlaces de ruta en la terminal, Ctrl+clic (FR-65…70; `docs/prd.md` §2f, `docs/architecture.md` §13)
+Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 80 ∥ 81 (la 80 toca `termlink`/`shellopen`/`tabs`/`code_view`; la 81 `agm-proto`/`agm-helper`/`helper_client`/`tree`/`tmuxscroll`/`linkcheck`; solo coinciden en la línea `mod` de `agm-core/src/lib.rs`); ola 2 = 82 (gesto en `term_view.rs`); ola 3 = 83. Rendimiento solo en la 83 (S84).
+
+| Story | Título | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 80 | [enlaces-detector-y-apertura](80-enlaces-detector-y-apertura.md) | FR-65 (núcleo), FR-67, FR-69 (URLs) | — | 81 | pendiente |
+| 81 | [enlaces-stat-cwd-helper](81-enlaces-stat-cwd-helper.md) | FR-65 (existencia y cwd) | — | 80 | pendiente |
+| 82 | [enlaces-gesto-terminal](82-enlaces-gesto-terminal.md) | FR-66, FR-68, FR-69 (OSC 8) | 80, 81 | — | pendiente |
+| 83 | [cierre-v1-5-nfr](83-cierre-v1-5-nfr.md) | FR-70 (y FR-65…69) | 80–82 | — | pendiente |
