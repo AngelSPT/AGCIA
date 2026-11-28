@@ -114,6 +114,9 @@ pub type SlowFn = Box<dyn Fn(&[String]) -> Option<String> + Send + Sync>;
 /// Lo que la UI guarda por panel (`TmuxOps::scroll`).
 pub type ScrollFn = Arc<dyn Fn(TmuxOp) -> Option<TmuxScroll> + Send + Sync>;
 
+/// Story 81: lo que la UI guarda por panel para saber su cwd (`TmuxOps::cwd`): `(pane_current_path, $HOME)`.
+pub type CwdFn = Arc<dyn Fn() -> Option<(String, String)> + Send + Sync>;
+
 /// Aviso único del modo degradado.
 pub const DEGRADED_NOTICE: &str = "reinstala el helper para una barra fluida";
 /// Tras un fallo de conexión con el helper (no instalado, caído), cuánto se usa `wsl.exe` antes de reintentar el helper: un
@@ -131,12 +134,14 @@ pub struct ScrollRoute {
     /// Último fallo de conexión con el helper.
     down_at: Mutex<Option<Instant>>,
     warned: AtomicBool,
+    /// Aviso único (log, no toast) de que el helper no entiende `Cwd` (R56).
+    cwd_warned: AtomicBool,
 }
 
 impl ScrollRoute {
     /// `fast = None`: sin helper (siempre degradado). `notice` recibe [`DEGRADED_NOTICE`] la primera vez que se degrada.
     pub fn new(socket: &str, fast: Option<FastFn>, slow: SlowFn, notice: Box<dyn Fn(&str) + Send + Sync>) -> Arc<Self> {
-        Arc::new(Self { socket: socket.into(), fast, slow, notice, old: false.into(), down_at: Mutex::new(None), warned: false.into() })
+        Arc::new(Self { socket: socket.into(), fast, slow, notice, old: false.into(), down_at: Mutex::new(None), warned: false.into(), cwd_warned: false.into() })
     }
 
     /// Producción: helper compartido de `distro` y, si no, `wsl.exe -d <distro> --exec tmux …`.
@@ -178,6 +183,38 @@ impl ScrollRoute {
             (self.notice)(DEGRADED_NOTICE);
         }
         parse_scroll(&(self.slow)(&args)?)
+    }
+
+    /// Story 81 (v1.5, S193): `(pane_current_path, $HOME)` del panel activo de `session`, o `None` (= solo la raíz del proyecto,
+    /// sin `~`). Por el helper (`TmuxOp::Cwd`) o, sin helper o con uno sin `tmux`, por `wsl.exe` (0,1–0,5 s; sin `$HOME`:
+    /// `home` vacío). Un helper con `tmux` pero sin `Cwd` responde `invalid`: se degrada a la raíz con UN aviso en el log
+    /// (R56), sin toast y sin reintentar por `wsl.exe`. Bloqueante: hilo de fondo.
+    pub fn cwd(&self, session: &str) -> Option<(String, String)> {
+        let args = tmux_scroll_args(&self.socket, session, TmuxOp::Cwd)?;
+        if let (Some(fast), false) = (&self.fast, self.degraded()) {
+            let req = TmuxReq { socket: self.socket.clone(), session: session.into(), op: TmuxOp::Cwd };
+            match fast(&req) {
+                Ok(out) => {
+                    *self.down_at.lock().unwrap() = None;
+                    return agm_proto::parse_tmux_cwd(&out);
+                }
+                Err(TmuxFail::Remote(code, _)) => {
+                    if code.as_deref() == Some(agm_proto::CODE_INVALID) && !self.cwd_warned.swap(true, Ordering::SeqCst) {
+                        eprintln!("agm: el helper instalado no entiende «cwd» de tmux: los enlaces de ruta solo usan la raíz del proyecto (reinstálalo con scripts/install-helper.sh)");
+                    }
+                    return None;
+                }
+                Err(TmuxFail::Old(_)) => self.old.store(true, Ordering::SeqCst),
+                Err(TmuxFail::Down(_)) => *self.down_at.lock().unwrap() = Some(Instant::now()),
+            }
+        }
+        agm_proto::parse_tmux_cwd(&(self.slow)(&args)?)
+    }
+
+    /// Cierre por panel para `TmuxOps::cwd` (story 81), junto a [`for_session`](Self::for_session).
+    pub fn cwd_for_session(self: &Arc<Self>, session: &str) -> CwdFn {
+        let (me, s) = (self.clone(), session.to_string());
+        Arc::new(move || me.cwd(&s))
     }
 
     /// Cierre por panel para `TmuxOps::scroll`.
@@ -529,6 +566,36 @@ mod tests {
         assert_eq!(v[1], format!("slow -L agm display-message -p -t =s-1: {}", agm_proto::TMUX_SCROLL_FORMAT));
     }
 
+    /// Story 81 (S193, R56): `cwd` por el helper nuevo; helper con `tmux` sin `Cwd` (`invalid`) = solo raíz sin tocar `wsl.exe` y
+    /// sin toast; helper sin `tmux` o caído = `wsl.exe` con el mismo argv (sin `$HOME`).
+    #[test]
+    fn cwd_por_helper_degrada_a_raiz_o_a_wsl() {
+        let calls = Arc::new(Mutex::new(vec![]));
+        let n = Arc::new(Mutex::new(0));
+        let fast: FastFn = Box::new(|r| {
+            assert_eq!(r.op, TmuxOp::Cwd);
+            Ok("/home/u/p\t/home/u\n".into())
+        });
+        let r = route(Some(fast), None, calls.clone(), n.clone());
+        assert_eq!(r.cwd_for_session("s-1")(), Some(("/home/u/p".into(), "/home/u".into())));
+        assert_eq!(r.cwd("a;b"), None);
+        assert!(calls.lock().unwrap().is_empty());
+        // helper con tmux pero sin Cwd: `ERROR invalid` -> None, sin wsl.exe, sin toast
+        let c = Arc::new(Mutex::new(vec![]));
+        let fast: FastFn = Box::new(|_| Err(TmuxFail::Remote(Some("invalid".into()), "JSON inválido".into())));
+        let r = route(Some(fast), Some("/x\n"), c.clone(), n.clone());
+        assert_eq!((r.cwd("s-1"), r.cwd("s-1")), (None, None));
+        assert!(c.lock().unwrap().is_empty() && *n.lock().unwrap() == 0 && r.cwd_warned.load(Ordering::SeqCst));
+        // helper sin `tmux`: wsl.exe, sin home
+        let c = Arc::new(Mutex::new(vec![]));
+        let fast: FastFn = Box::new(|_| Err(TmuxFail::Old("viejo".into())));
+        let r = route(Some(fast), Some("/mnt/c/p\n"), c.clone(), n.clone());
+        assert_eq!(r.cwd("s-1"), Some(("/mnt/c/p".into(), String::new())));
+        assert_eq!(c.lock().unwrap().as_slice(), ["slow -L agm display-message -p -t =s-1: #{pane_current_path}"]);
+        // sin helper y sin respuesta: None
+        assert_eq!(route(None, None, Arc::default(), Arc::default()).cwd("s-1"), None);
+    }
+
     #[test]
     fn helper_caido_degrada_y_reintenta_tras_la_espera() {
         let calls = Arc::new(Mutex::new(vec![]));
@@ -555,7 +622,7 @@ mod tests {
     /// Simula tmux: aplica la orden al estado y lo devuelve (como `tmux_scroll_args` + `display-message`).
     fn apply(s: &mut TmuxScroll, op: TmuxOp) -> TmuxScroll {
         match op {
-            TmuxOp::Query => {}
+            TmuxOp::Query | TmuxOp::Cwd => {}
             TmuxOp::Enter => s.in_mode = true,
             TmuxOp::Goto { n } => {
                 s.in_mode = true;

@@ -58,6 +58,11 @@ pub const USAGE_PROGRESS: u8 = 0x91;
 pub const TMUX_REQ: u8 = 0x12;
 /// Story 71: respuesta a `TMUX_REQ` (`TmuxState`, JSON, mismo id): estado del panel TRAS la orden.
 pub const TMUX_STATE: u8 = 0x92;
+/// Story 81 (v1.5, FR-65, S192): existencia/tipo de rutas POSIX absolutas por lote (`StatReq`, JSON) -> `STAT_DATA` o
+/// `ERROR`. Aditivo: la app solo lo envía si el `HelloOk` declara `stat`; un helper anterior descartaría el tipo sin responder.
+pub const STAT_REQ: u8 = 0x13;
+/// Story 81: respuesta a `STAT_REQ` (`StatData`, JSON, mismo id): un `StatItem` por ruta, en el mismo orden.
+pub const STAT_DATA: u8 = 0x93;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -150,6 +155,8 @@ pub const FEATURE_FSOPS: &str = "fsops";
 pub const FEATURE_USAGE: &str = "usage";
 /// Capacidad: el helper entiende `TMUX_REQ` (story 71, FR-54).
 pub const FEATURE_TMUX: &str = "tmux";
+/// Capacidad: el helper entiende `STAT_REQ` (story 81, FR-65).
+pub const FEATURE_STAT: &str = "stat";
 /// `ErrorMsg::code` de `USAGE_REQ` cancelada con `USAGE_CANCEL` (o por cierre).
 pub const CODE_CANCELLED: &str = "cancelled";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
@@ -631,6 +638,9 @@ pub enum TmuxOp {
     Goto { n: u32 },
     /// Sale del modo copia (vista viva); sin efecto si no lo estaba.
     Cancel,
+    /// Story 81 (v1.5, S193): solo `#{pane_current_path}` del panel activo (el helper antepone `\t$HOME`, ver [`TmuxState`]).
+    /// Un helper anterior rechaza la etiqueta con `ERROR invalid` (JSON inválido).
+    Cwd,
 }
 
 /// Cuerpo de `TMUX_REQ`.
@@ -680,9 +690,67 @@ pub fn tmux_scroll_args(socket: &str, session: &str, op: TmuxOp) -> Option<Vec<S
             cmd(&["copy-mode", "-t", &t]);
             cmd(&["send-keys", "-X", "-t", &t, "cancel"]);
         }
+        // Formato propio (no el de scroll): una sola consulta, sin tocar el modo del panel.
+        TmuxOp::Cwd => {
+            cmd(&["display-message", "-p", "-t", &t, TMUX_CWD_FORMAT]);
+            return Some(v);
+        }
     }
     cmd(&["display-message", "-p", "-t", &t, TMUX_SCROLL_FORMAT]);
     Some(v)
+}
+
+/// Formato de `TmuxOp::Cwd` (story 81): la ruta actual del panel activo.
+pub const TMUX_CWD_FORMAT: &str = "#{pane_current_path}";
+
+/// Interpreta la salida de `TmuxOp::Cwd` como `(cwd, home)`: `"<cwd>\t<home>"` (helper) o solo `"<cwd>"` (modo degradado
+/// por `wsl.exe`, `home` vacío). `None` si la primera línea no es una ruta POSIX absoluta.
+pub fn parse_tmux_cwd(out: &str) -> Option<(String, String)> {
+    let line = out.lines().next()?.trim_end_matches('\r');
+    let (cwd, home) = match line.rsplit_once('\t') {
+        Some((c, h)) => (c, h),
+        None => (line, ""),
+    };
+    if !cwd.starts_with('/') || cwd.contains('\0') {
+        return None;
+    }
+    Some((cwd.to_string(), if home.starts_with('/') { home.to_string() } else { String::new() }))
+}
+
+/// Máximo de rutas por `STAT_REQ` y longitud máxima de una (story 81, R52).
+pub const STAT_MAX_PATHS: usize = 64;
+pub const STAT_MAX_PATH_LEN: usize = 4096;
+/// Tope global de una petición `STAT_REQ` en el helper (R52): una E/S colgada (`/mnt/c`) responde `ERROR timeout`.
+pub const STAT_TIMEOUT_MS: u64 = 2000;
+/// `StatItem::k`: no existe (o no accesible).
+pub const STAT_NONE: u8 = 0;
+/// `StatItem::k`: archivo regular (siguiendo symlinks).
+pub const STAT_FILE: u8 = 1;
+/// `StatItem::k`: carpeta.
+pub const STAT_DIR: u8 = 2;
+/// `StatItem::k`: otro (FIFO, dispositivo, socket).
+pub const STAT_OTHER: u8 = 3;
+
+/// Cuerpo de `STAT_REQ`: ≤ [`STAT_MAX_PATHS`] rutas POSIX absolutas.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct StatReq {
+    pub paths: Vec<String>,
+}
+
+/// Resultado de una ruta: `k` = [`STAT_NONE`]…[`STAT_OTHER`]; `size` en bytes (0 si no existe).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct StatItem {
+    pub k: u8,
+    pub size: u64,
+}
+
+/// Cuerpo de `STAT_DATA`: un [`StatItem`] por ruta de la petición, en el mismo orden.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct StatData {
+    pub items: Vec<StatItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -754,6 +822,8 @@ pub enum Msg {
     UsageProgress { id: u32, p: UsageProgress },
     /// Estado de scrollback de tmux tras un `TMUX_REQ` (story 71).
     TmuxState { id: u32, st: TmuxState },
+    /// Existencia de rutas tras un `STAT_REQ` (story 81).
+    StatData { id: u32, data: StatData },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error { id: u32, message: String, code: Option<String> },
     /// Tipo desconocido o payload inválido: se descarta.
@@ -777,6 +847,7 @@ impl Msg {
             USAGE_DATA => serde_json::from_slice(&f.payload).map_or(bad, |data| Msg::UsageData { id: f.id, data: Box::new(data) }),
             USAGE_PROGRESS => serde_json::from_slice(&f.payload).map_or(bad, |p| Msg::UsageProgress { id: f.id, p }),
             TMUX_STATE => serde_json::from_slice(&f.payload).map_or(bad, |st| Msg::TmuxState { id: f.id, st }),
+            STAT_DATA => serde_json::from_slice(&f.payload).map_or(bad, |data| Msg::StatData { id: f.id, data }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message, code: e.code }),
             _ => bad,
         }
@@ -900,6 +971,8 @@ mod tests {
             ("USAGE_PROGRESS", USAGE_PROGRESS),
             ("TMUX_REQ", TMUX_REQ),
             ("TMUX_STATE", TMUX_STATE),
+            ("STAT_REQ", STAT_REQ),
+            ("STAT_DATA", STAT_DATA),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -908,7 +981,7 @@ mod tests {
                 assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
             }
             // C->H < 0x80 <= H->C
-            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "FS_RESULT", "USAGE_DATA", "USAGE_PROGRESS", "TMUX_STATE", "ERROR"].contains(n), "{n}: dirección incoherente");
+            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "FS_RESULT", "USAGE_DATA", "USAGE_PROGRESS", "TMUX_STATE", "STAT_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
         }
     }
     #[test]
@@ -958,7 +1031,7 @@ mod tests {
     /// Story 71: `TMUX_REQ`/`TMUX_STATE` hacen ida y vuelta; el JSON es plano (`op` como etiqueta) y tolera campos nuevos.
     #[test]
     fn tmux_tramas_ida_y_vuelta() {
-        for op in [TmuxOp::Query, TmuxOp::Enter, TmuxOp::Goto { n: 42 }, TmuxOp::Cancel] {
+        for op in [TmuxOp::Query, TmuxOp::Enter, TmuxOp::Goto { n: 42 }, TmuxOp::Cancel, TmuxOp::Cwd] {
             let req = TmuxReq { socket: "agm".into(), session: "p3-1".into(), op };
             let f = Frame::json(TMUX_REQ, 9, &req);
             let back = Frame::read_from(&mut &f.encode()[..]).unwrap().unwrap();
@@ -973,6 +1046,40 @@ mod tests {
         // op desconocida (cliente futuro): no se interpreta (el helper responde ERROR)
         assert!(serde_json::from_str::<TmuxReq>(r#"{"socket":"s","session":"a","op":"borrar"}"#).is_err());
         assert_eq!(PROTO_VERSION, 1, "la feature tmux es aditiva: no sube PROTO_VERSION");
+    }
+    /// Story 81 (S193): `TmuxOp::Cwd` es aditivo: JSON plano, un helper anterior lo rechaza como JSON inválido (`ERROR invalid`).
+    #[test]
+    fn tmux_cwd_aditivo_y_args() {
+        let req = TmuxReq { socket: "s".into(), session: "a".into(), op: TmuxOp::Cwd };
+        assert_eq!(serde_json::to_string(&req).unwrap(), r#"{"socket":"s","session":"a","op":"cwd"}"#);
+        assert_eq!(tmux_scroll_args("agm", "p3-1", TmuxOp::Cwd).unwrap(), ["-L", "agm", "display-message", "-p", "-t", "=p3-1:", "#{pane_current_path}"]);
+        assert!(tmux_scroll_args("a b", "x", TmuxOp::Cwd).is_none() && tmux_scroll_args("x", "a;b", TmuxOp::Cwd).is_none());
+        // un cliente antiguo (sin `cwd` en su enum) rechazaría la etiqueta como `op` desconocida: lo emula la de arriba
+        assert_eq!(parse_tmux_cwd("/home/u/p\t/home/u\n"), Some(("/home/u/p".into(), "/home/u".into())));
+        assert_eq!(parse_tmux_cwd("/home/u/p\n"), Some(("/home/u/p".into(), String::new())));
+        assert_eq!(parse_tmux_cwd("/a\tb\t/home/u"), Some(("/a\tb".into(), "/home/u".into())));
+        for bad in ["", "\n", "rel/ruta\t/home/u", "\t/home/u"] {
+            assert_eq!(parse_tmux_cwd(bad), None, "{bad:?}");
+        }
+    }
+    /// Story 81 (S192): `STAT_REQ`/`STAT_DATA` ida y vuelta, JSON tolerante, aditivo (`PROTO_VERSION` intacto) y compatible
+    /// con un `HelloOk` anterior (sin `stat`) y con campos futuros.
+    #[test]
+    fn stat_tramas_ida_y_vuelta_y_compat() {
+        let req = StatReq { paths: vec!["/a".into(), "/b/c".into()] };
+        let f = Frame::json(STAT_REQ, 5, &req);
+        let back = Frame::read_from(&mut &f.encode()[..]).unwrap().unwrap();
+        assert_eq!((back.ty, back.id), (STAT_REQ, 5));
+        assert_eq!(serde_json::from_slice::<StatReq>(&back.payload).unwrap(), req);
+        let data = StatData { items: vec![StatItem { k: STAT_FILE, size: 7 }, StatItem { k: STAT_NONE, size: 0 }, StatItem { k: STAT_DIR, size: 4096 }] };
+        assert_eq!(Msg::from_frame(&Frame::json(STAT_DATA, 5, &data)), Msg::StatData { id: 5, data: data.clone() });
+        assert_eq!(serde_json::to_string(&data.items[0]).unwrap(), r#"{"k":1,"size":7}"#);
+        assert_eq!(serde_json::from_str::<StatData>(r#"{"items":[{"k":2,"nuevo":1}],"x":1}"#).unwrap().items, [StatItem { k: STAT_DIR, size: 0 }]);
+        assert_eq!(Msg::from_frame(&Frame::new(STAT_DATA, 5, b"x".to_vec())), Msg::Unknown { ty: STAT_DATA });
+        let viejo: HelloOk = serde_json::from_str(r#"{"proto":1,"helper_version":"0.8.0","features":["read_file","tmux"]}"#).unwrap();
+        assert!(!viejo.features.iter().any(|f| f == FEATURE_STAT));
+        assert_eq!((STAT_REQ, STAT_DATA, FEATURE_STAT), (0x13, 0x93, "stat"));
+        assert_eq!(PROTO_VERSION, 1, "la feature stat es aditiva: no sube PROTO_VERSION");
     }
     /// Story 71 (R36): socket y sesión validados; argv separados; cada orden acaba con la consulta del estado.
     #[test]
