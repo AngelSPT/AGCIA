@@ -1113,6 +1113,12 @@ impl WorkspaceView {
             Target::File { root, full, line, col } => self.open_at(root, full, line.map(|l| (l, col.unwrap_or(1))), cx),
             Target::Dir { root, full } => self.reveal_dir(&root, &full, cx),
             Target::Url(u) => {
+                // Solo verificación: `AGM_TEST_URL_LOG=1` anota la llamada y NO abre el navegador.
+                #[cfg(feature = "test-hooks")]
+                if std::env::var("AGM_TEST_URL_LOG").is_ok_and(|v| v == "1") {
+                    (self.cfg.log)(format!("enlace: open_url({u:?}) interceptada (AGM_TEST_URL_LOG), no se abre"));
+                    return;
+                }
                 if let Err(e) = agm_core::shellopen::open_url(&u) {
                     (self.cfg.log)(format!("enlace: no se pudo abrir la URL: {e}"));
                     self.notice = Some(format!("No se puede abrir el enlace: {e}"));

@@ -1241,6 +1241,11 @@ impl TermView {
         if !f && self.ctx_menu.take().is_some() {
             cx.notify(); // el menú contextual se cierra al perder el foco la terminal o la ventana
         }
+        if !f {
+            // Story 82 (R55): sin foco ya no llegan los cambios de modificadores; el subrayado no puede quedarse obsoleto.
+            self.link_mod = false;
+            self.clear_hover(cx);
+        }
         self.set_focused(f);
     }
     fn sync_focus_now(&mut self) {
@@ -2022,7 +2027,10 @@ impl TermView {
             return;
         }
         match hit.target {
-            Some(t) => cx.emit(TermEvent::OpenLink(t)),
+            Some(t) => {
+                self.clear_hover(cx);
+                cx.emit(TermEvent::OpenLink(t));
+            }
             // Veredicto pendiente: si llega con el puntero en la celda y en ≤ 1 s, se abre (sin temporizador, FR-65 AC6).
             None => self.pending_open = Some(PendingOpen { cand: hit.cand, cell: self.cell_at(pos), at: Instant::now() }),
         }
@@ -2036,6 +2044,7 @@ impl TermView {
                 if let Some(pos) = self.last_pos.filter(|pos| self.in_grid(*pos) && self.cell_at(*pos) == p.cell) {
                     if let Some(Hit { cand, target: Some(t), .. }) = self.detect_hit(pos, false) {
                         if same_link(&cand, &p.cand) {
+                            self.clear_hover(cx);
                             cx.emit(TermEvent::OpenLink(t));
                         }
                     }
