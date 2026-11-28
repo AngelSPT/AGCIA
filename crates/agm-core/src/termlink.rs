@@ -526,6 +526,39 @@ pub fn variants(c: &Cand, bases: &Bases) -> Vec<Resolved> {
     paths.into_iter().map(|path| Resolved { path, line: c.line, col: c.col }).collect()
 }
 
+/// Story 82: variantes para el `LinkResolver` (story 81), SIN cwd ni `$HOME` (los ancla el trabajo de fondo): absolutas y
+/// `C:\`/UNC ya en POSIX (`Anchor::Abs`), `~/x` (`Anchor::Home`, resto tras `~/`), relativas [cwd del panel, raíz del proyecto]
+/// (`Anchor::Cwd`, `Anchor::Root`; la raíz solo con `with_root`). Mismo orden de prioridad que [`variants`].
+pub fn link_variants(c: &Cand, distro: &str, with_root: bool) -> Vec<crate::linkcheck::Variant> {
+    use crate::linkcheck::{Anchor, Variant};
+    if c.kind != Kind::Path {
+        return Vec::new();
+    }
+    let chars: Vec<char> = c.raw.chars().collect();
+    let Some(form) = classify(&chars) else { return Vec::new() };
+    let mut out: Vec<Variant> = Vec::new();
+    match form {
+        Form::Abs => out.push(Variant::new(Anchor::Abs, norm_posix(&c.raw))),
+        Form::Home => out.push(Variant::new(Anchor::Home, c.raw[2..].to_string())),
+        Form::Win => out.extend(model::to_wsl(&c.raw).map(|p| Variant::new(Anchor::Abs, p))),
+        Form::Unc => {
+            let rest = c.raw[2..].split_once('\\').map_or("", |x| x.1);
+            let d = rest.split('\\').next().unwrap_or("");
+            if distro.is_empty() || d.eq_ignore_ascii_case(distro) {
+                out.extend(model::to_wsl(&c.raw).map(|p| Variant::new(Anchor::Abs, p)));
+            }
+        }
+        Form::Rel => {
+            out.push(Variant::new(Anchor::Cwd, c.raw.clone()));
+            if with_root {
+                out.push(Variant::new(Anchor::Root, c.raw.clone()));
+            }
+        }
+    }
+    out.truncate(MAX_VARIANTS);
+    out
+}
+
 // ---------------------------------------------------------------------------------------------- destino
 
 /// Qué abre la UI (`TermEvent::OpenLink`, story 82).
@@ -586,6 +619,26 @@ mod tests {
     fn none(s: &str, needle: &str) {
         let c = at(s, needle);
         assert!(c.is_none(), "{s:?} no debía ser candidato: {c:?}");
+    }
+
+    /// Story 82: mapeo `Cand` -> `Variant` (ancla Abs|Home|Cwd|Root) para el `LinkResolver`.
+    #[test]
+    fn link_variants_mapea_las_anclas() {
+        use crate::linkcheck::{Anchor::*, Variant};
+        let lv = |s: &str, with_root: bool| {
+            let t = cs(s);
+            link_variants(&detect(&t, 0).unwrap_or_else(|| panic!("sin candidato en {s:?}")), "Ubuntu", with_root)
+        };
+        assert_eq!(lv("/a/./b/../c.rs", true), vec![Variant::new(Abs, "/a/c.rs")]);
+        assert_eq!(lv("~/x/a.rs", true), vec![Variant::new(Home, "x/a.rs")]);
+        assert_eq!(lv("src/a.rs", true), vec![Variant::new(Cwd, "src/a.rs"), Variant::new(Root, "src/a.rs")]);
+        assert_eq!(lv("src/a.rs", false), vec![Variant::new(Cwd, "src/a.rs")], "sin raíz solo el cwd");
+        assert_eq!(lv("./a.rs", true).len(), 2);
+        assert_eq!(lv(r"C:\x\a.rs", true), vec![Variant::new(Abs, "/mnt/c/x/a.rs")]);
+        assert_eq!(lv(r"\\wsl.localhost\Ubuntu\home\u\a.rs", true), vec![Variant::new(Abs, "/home/u/a.rs")]);
+        assert!(lv(r"\\wsl.localhost\Otra\home\u\a.rs", true).is_empty(), "UNC de otra distro");
+        let url = detect(&cs("https://example.com/a"), 0).unwrap();
+        assert!(link_variants(&url, "Ubuntu", true).is_empty());
     }
 
     #[test]

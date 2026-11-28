@@ -133,6 +133,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!("terminal.history", "Shift+RePág/AvPág", Terminal, "Recorrer el historial del terminal"),
     sc!("terminal.history_ends", "Shift+Inicio/Fin", Terminal, "Ir al principio o al final del historial"),
     sc!("terminal.newline", "Shift+Enter", Terminal, "Salto de línea sin enviar"),
+    sc!("terminal.open_link", "Ctrl+clic", Terminal, "Abrir el archivo, la carpeta o el enlace bajo el puntero"),
     sc!("terminal.copy_mode_exit", "Esc", Terminal, "Salir del modo copia de tmux"),
     // ---- árbol
     sc!("tree.move", "↑/↓", Tree, "Mover la selección"),

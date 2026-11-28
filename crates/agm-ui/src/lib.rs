@@ -16,6 +16,7 @@ mod panes;
 mod term_list;
 mod tabs;
 mod toast;
+mod term_links;
 mod term_view;
 mod tree_view;
 mod usage_view;
@@ -27,7 +28,7 @@ pub mod theme;
 
 pub use panes::SHELL_CMD;
 pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
-pub use term_view::{DeadProbe, Reopen, TmuxOps};
+pub use term_view::{DeadProbe, LinkCfg, Reopen, TermEvent, TmuxOps};
 pub use input_gate::{InputGate, ModalGuard};
 pub use term_view::{pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec};
 pub use tree_view::{TreeEvent, TreeView};
