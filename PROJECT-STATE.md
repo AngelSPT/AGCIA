@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.5 — abrir archivos referenciados en la terminal con Ctrl+clic (2026-11-28): rutas (y ruta:línea:col) que imprime la terminal (p. ej. Claude Code) se abren en el visor/editor con Ctrl+clic, como en VS Code. (v1.4 completada e instalada 2026-11-26; checklist manual en docs/v1-4-resultados.md)
-**Fase:** implementacion
+**Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -94,7 +94,7 @@
 | 80 | enlaces-detector-y-apertura (docs/stories/80-enlaces-detector-y-apertura.md) | completada | 74bbbbf + 7eacc74 + 41c73a1 (QA); QA focalizada APROBADA (docs/qa/80.md, Windows real por AGM_TEST_SCRIPT). agm-core::termlink (detect, osc8_target, variants, Target, target_for; formatos reales de Claude Code probados por QA), agm-core::shellopen (solo http/https, ShellExecuteW), CodeView::goto/pending_goto (conserva búfer sucio, acotado), TabsView::open_at/open_target/reveal_dir, aviso en WorkspaceView.notice, fuera de proyecto sin persistir. La 82 no debe subrayar sin existencia confirmada (texto entre comillas relativo); quien emita Target::Dir pasa la raíz de la pestaña |
 | 81 | enlaces-stat-cwd-helper (docs/stories/81-enlaces-stat-cwd-helper.md) | completada | 0a1d968 + 59f7665 (QA); QA focalizada APROBADA (docs/qa/81.md). STAT_REQ 0x13/STAT_DATA 0x93 feature stat (solo metadata, ≤64 rutas, timeout 2 s, ≤4 en vuelo), TmuxOp::Cwd con $HOME, HelperClient/HelperPool::stat/cwd, ScrollRoute::cwd_for_session, agm-core::linkcheck LinkResolver (caché 10 s/3 s ≤256, cwd 5 s, 1 en vuelo + 1 en cola, fallbacks helper antiguo READ_FILE max:0 ≤4 y fs::metadata), QA añadió tope global de hilos en LocalBackend. Pendiente para la 82: cablear TmuxOps::cwd y mapear termlink→Variant. Requiere reinstalar helper |
 | 82 | enlaces-gesto-terminal (docs/stories/82-enlaces-gesto-terminal.md) | completada | c681a0c + c72f26e + b44085e (QA); QA focalizada APROBADA (docs/qa/82.md, Windows real). agm-ui::term_links (logical_line por WRAPLINE/última columna ≤4 filas, osc8_span, link_gate), hover solo con Ctrl (0 wakeups), Ctrl consumido sin up huérfano (0 informes SGR con Ctrl), subrayado accent.base + mano solo con veredicto Known (salvo http(s)/OSC 8), OpenLink→open_target, TmuxOps::cwd cableado e invalidado por Intro, tmux/agm.conf hyperlinks con guarda ≥3.4 (if-shell síncrono, +4–5 ms por servidor nuevo), atajo terminal.open_link. Menor aceptado: cursor de mano persiste tras soltar Ctrl hasta mover el ratón (GPUI WM_SETCURSOR). No cubierto: claude real, helper lento |
-| 83 | cierre-v1-5-nfr (docs/stories/83-cierre-v1-5-nfr.md) | en-progreso | v1.5; FR-70; depende de 80–82 |
+| 83 | cierre-v1-5-nfr (docs/stories/83-cierre-v1-5-nfr.md) | completada | v1.5; FR-70; QA aprobada (docs/qa/83.md); NFR en docs/v1-5-resultados.md; D1 NFR-2 +15 % a vigilar; E1 NFR-7 ~2,3 s de entorno |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -208,7 +208,7 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-26
-- Resumen: v1.4 completa (stories 76–79 fusionadas; 79 cierre NFR aprobada): multiselección en el árbol estilo VS Code y operaciones en bloque. Instalación de Windows actualizada (2026-11-26): agcia.exe = release de master 2a8689b; la v1.3 queda como agcia.old.exe; tmux/agm.conf, agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (keep_going/failures). Copia de compilación borrada. Usuario: ~/.inputrc creado (Ctrl+Alt+flechas por palabra); carpetas antiguas de C:\Users\angel\dev borradas salvo agm-qa09h (t8.ps1 con acceso denegado).
-- Siguiente paso: usuario — reiniciar AGCIA y checklist manual docs/v1-4-resultados.md §7. Deuda: E1 NFR-7 a repetir en reposo; fallidos de cortar entre proyectos no se seleccionan en el árbol origen; v1.3 D1 (parpadeo barra con salida continua), D3, D4; backlog en docs/stories/README.md. Papelera del usuario con archivos de prueba agm-d77-*/agm-d78-* (vaciables).
+- Fecha: 2026-11-28
+- Resumen: v1.5 completa (stories 80–83 fusionadas; 83 cierre NFR aprobada): Ctrl+clic en la terminal abre rutas (con :línea:col), carpetas y URL/OSC 8, estilo VS Code. Instalación de Windows actualizada (2026-11-28): agcia.exe = release de master b2940d2; la v1.4 queda como agcia.old.exe; tmux/agm.conf copiado (hyperlinks, tmux ≥ 3.4); agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (STAT/Cwd). Copia de compilación y target/ de worktrees borrados.
+- Siguiente paso: usuario — reiniciar AGCIA (y servidores tmux nuevos para OSC 8) y checklist manual docs/v1-5-resultados.md §7. Deuda v1.5: D1 NFR-2 +0,24 ms (re-medir en reposo / bisecar), E1 NFR-7 ~2,3 s (entorno), D2 cursor de mano al soltar Ctrl, D3 sin contador de comprobaciones; deuda v1.3/v1.4 sigue en docs/stories/README.md. Pendiente del usuario: cerrar Edge (example.com) para borrar C:\Users\angel\dev\agm-d80-run; agm-qa09h con acceso denegado.
 - Nota: ERROR.png, «Captura de pantalla 2026-11-23 224428.png» y photo_*.jpg (raíz, sin versionar, en .git/info/exclude) son del usuario.
