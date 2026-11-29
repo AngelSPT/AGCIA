@@ -129,6 +129,9 @@ pub struct EditState {
     /// última sincronización (para recalcular solo las líneas tocadas).
     pub wrap: Option<WrapMap>,
     wrap_dirty: Option<usize>,
+    /// Story 92 (FR-74c): reconstrucciones COMPLETAS del `WrapMap` con el ajuste ya activo (no cuenta la primera).
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub wrap_full_rebuilds: u32,
     /// Columna en celdas a la que intenta volver el cursor al subir/bajar por filas visuales.
     want_x: Option<usize>,
     /// Posición del cursor que se dibuja al final de la fila de arriba (tras `Fin` en una fila ajustada) y no al
@@ -161,6 +164,8 @@ impl EditState {
             max_cols,
             wrap: None,
             wrap_dirty: None,
+            #[cfg(any(test, feature = "test-hooks"))]
+            wrap_full_rebuilds: 0,
             want_x: None,
             caret_up: None,
         })
@@ -449,22 +454,37 @@ impl EditState {
             return;
         };
         let n = self.doc.len_lines();
+        // Story 92: si solo cambió el número de líneas (Enter, pegado, borrar saltos) y el ancho es el mismo, se
+        // inserta/quita el hueco en el mapa a partir de la primera línea editada y se recalculan solo las tocadas.
+        let mut grown = 0;
+        if let (Some(w), Some(lo)) = (self.wrap.as_mut(), self.wrap_dirty) {
+            if w.cols() == cols.max(1) && w.lines() != n && lo < w.lines() && lo < n {
+                let delta = n as isize - w.lines() as isize;
+                grown = delta.max(0) as usize;
+                w.splice_lines(lo, delta);
+            }
+        }
         let doc = &self.doc;
         let stale = self
             .wrap
             .as_ref()
             .is_none_or(|w| w.cols() != cols.max(1) || w.lines() != n);
         if stale {
+            #[cfg(any(test, feature = "test-hooks"))]
+            if self.wrap.is_some() {
+                self.wrap_full_rebuilds += 1;
+            }
             self.wrap = Some(WrapMap::new(cols, n, &|i| doc.line_len(i), &|i| {
                 doc.line(i).unwrap_or_default()
             }));
             self.wrap_dirty = None;
         } else if let (Some(lo), Some(w)) = (self.wrap_dirty.take(), self.wrap.as_mut()) {
-            let hi = doc
+            let mut hi = doc
                 .char_to_line(self.cursor)
                 .max(doc.char_to_line(self.anchor))
                 .max(lo)
                 .min(n.saturating_sub(1));
+            hi = hi.max((lo + grown).min(n.saturating_sub(1)));
             for l in lo..=hi {
                 w.update_line(l, doc.line_len(l), &|| doc.line(l).unwrap_or_default());
             }
@@ -821,6 +841,38 @@ mod tests {
         // cambiar el ancho reconstruye
         s.sync_wrap(Some(20));
         assert_eq!(s.wrap.as_ref().unwrap().cols(), 20);
+    }
+
+    /// Story 92 (FR-74 AC4): Enter y pegado multilínea en 50 000 líneas con ajuste no reconstruyen el `WrapMap` entero.
+    #[test]
+    fn enter_y_pegado_no_reconstruyen_el_mapa_de_50000_lineas() {
+        let texto: String = (0..50_000)
+            .map(|i| {
+                if i % 7 == 0 {
+                    format!("l{i} a b c d e f g h i j k l m n o p\n")
+                } else {
+                    format!("l{i}\n")
+                }
+            })
+            .collect();
+        let mut s = wrapped(&texto, 8);
+        assert_eq!(s.wrap_full_rebuilds, 0);
+        for (pos, ins) in [
+            (30_000usize * 4, "\n"),
+            (25_000 * 4, "uno\ndos tres cuatro cinco seis\n\nsiete"),
+        ] {
+            s.set_cursor(pos, false);
+            s.insert(ins).unwrap();
+            s.sync_wrap(Some(8));
+            assert_eq!(s.wrap, wrapped(&s.doc.slice(0..s.doc.len_chars()), 8).wrap);
+        }
+        // deshacer (quita líneas) y rehacer (las devuelve)
+        assert!(s.undo());
+        s.sync_wrap(Some(8));
+        assert!(s.redo());
+        s.sync_wrap(Some(8));
+        assert_eq!(s.wrap, wrapped(&s.doc.slice(0..s.doc.len_chars()), 8).wrap);
+        assert_eq!(s.wrap_full_rebuilds, 0, "sin reconstrucciones completas");
     }
 
     /// QA 58 (punto 3): edición aleatoria (insertar con saltos y multibyte, Retroceso/Supr cruzando cortes, deshacer/rehacer)
