@@ -315,6 +315,7 @@ fn main() {
                         Some(FEATURE_USAGE),
                         Some(FEATURE_TMUX),
                         Some(FEATURE_STAT),
+                        Some(FEATURE_TREE_DEPTH),
                         receiver.as_ref().map(|_| FEATURE_HOOKS),
                         busy.then_some(FEATURE_HOOKS_BUSY),
                     ]

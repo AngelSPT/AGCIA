@@ -147,7 +147,7 @@ impl TreeView {
 
     // ------------------------------------------------------------------ consultas
     fn row(&self, rel: &str) -> Option<agm_core::tree::Row> {
-        self.model.rows().iter().find(|r| r.path == rel).cloned()
+        self.model.rows().iter().find(|r| &*r.path == rel).cloned()
     }
 
     /// Carpeta (ruta relativa) donde actúan pegar y «nuevo»: la carpeta seleccionada, la del archivo seleccionado o la raíz.
@@ -155,7 +155,7 @@ impl TreeView {
         match target {
             None => String::new(),
             Some(rel) => match self.row(rel) {
-                Some(r) if r.is_dir => r.path,
+                Some(r) if r.is_dir => r.path.to_string(),
                 _ => treeops::split_rel(rel).0.to_string(),
             },
         }
@@ -354,12 +354,8 @@ impl TreeView {
     /// Confirmación ÚNICA de eliminar el lote `rels` (ya reducido a raíces mínimas): recuento y primeros nombres (FR-60).
     fn ask_delete(&mut self, rels: &[String], cx: &mut Context<Self>) {
         // Story 79 (FR-64): un índice por ruta en vez de una búsqueda lineal por elemento (O(k·n) con miles de filas).
-        let idx: std::collections::HashMap<&str, &agm_core::tree::Row> = self
-            .model
-            .rows()
-            .iter()
-            .map(|r| (r.path.as_str(), r))
-            .collect();
+        let idx: std::collections::HashMap<&str, &agm_core::tree::Row> =
+            self.model.rows().iter().map(|r| (&*r.path, r)).collect();
         let rows: Vec<agm_core::tree::Row> = rels
             .iter()
             .filter_map(|r| idx.get(r.as_str()).map(|r| (*r).clone()))
@@ -367,10 +363,10 @@ impl TreeView {
         if rows.is_empty() {
             return;
         }
-        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        let names: Vec<&str> = rows.iter().map(|r| r.name()).collect();
         let (title, body, label, _definitive) =
             treeops::delete_prompt_many(&self.root, &names, rows.iter().any(|r| r.is_dir));
-        let refs: Vec<&str> = rows.iter().map(|r| r.path.as_str()).collect();
+        let refs: Vec<&str> = rows.iter().map(|r| &*r.path).collect();
         self.open_dialog(
             DialogKind::Delete(treeops::plan_delete_many(&self.root, &refs)),
             title,
@@ -389,7 +385,7 @@ impl TreeView {
             .rows()
             .iter()
             .filter(|r| treeops::split_rel(&r.path).0 == parent)
-            .map(|r| r.name.clone())
+            .map(|r| r.name().to_string())
             .collect()
     }
 
@@ -405,14 +401,17 @@ impl TreeView {
     fn start_rename(&mut self, rel: &str, w: &mut Window, cx: &mut Context<Self>) {
         let Some(r) = self.row(rel) else { return };
         let parent = treeops::split_rel(rel).0.to_string();
-        let validate = self.validator(&parent, Some(r.name.clone()));
+        let validate = self.validator(&parent, Some(r.name().to_string()));
         // Como VS Code: se selecciona el nombre sin la extensión (en carpetas, todo).
         let end = if r.is_dir {
-            r.name.len()
+            r.name().len()
         } else {
-            r.name.rfind('.').filter(|i| *i > 0).unwrap_or(r.name.len())
+            r.name()
+                .rfind('.')
+                .filter(|i| *i > 0)
+                .unwrap_or(r.name().len())
         };
-        let name = r.name.clone();
+        let name = r.name().to_string();
         let input = cx.new(|cx| NameInput::new(&name, 0..end, validate, w, cx));
         let sub = cx.subscribe_in(&input, w, |this, _i, ev: &NameEvent, w, cx| {
             this.name_done(ev, w, cx)
@@ -461,7 +460,7 @@ impl TreeView {
         if let NameEvent::Submit(name) = ev {
             match ed {
                 Editing::Rename { rel, .. } => {
-                    if self.row(&rel).is_some_and(|r| r.name != *name) {
+                    if self.row(&rel).is_some_and(|r| r.name() != *name) {
                         self.submit(treeops::plan_rename(&self.root, &rel, name), cx);
                     }
                 }
@@ -596,7 +595,12 @@ impl TreeView {
                 .and_then(|f| rel_of(self.root.path(), f, ci));
             self.delete_pos = first
                 .as_ref()
-                .and_then(|rel| self.model.rows().iter().position(|r| &r.path == rel))
+                .and_then(|rel| {
+                    self.model
+                        .rows()
+                        .iter()
+                        .position(|r| &*r.path == rel.as_str())
+                })
                 .zip(first);
         }
         let id = self.runner.as_ref().expect("runner").submit(job);
@@ -929,8 +933,7 @@ impl TreeView {
             for d in &dirs {
                 self.model.set_expanded(d, true);
             }
-            let present: HashSet<&str> =
-                self.model.rows().iter().map(|r| r.path.as_str()).collect();
+            let present: HashSet<&str> = self.model.rows().iter().map(|r| &*r.path).collect();
             let found: Vec<String> = self
                 .pending_select
                 .iter()
@@ -949,11 +952,11 @@ impl TreeView {
         if let Some((idx, rel)) = self.pending_focus.clone() {
             let rows = self.model.rows();
             // El borrado llegó al listado cuando la fila ya no está.
-            if force || !rows.iter().any(|r| r.path == rel) {
+            if force || !rows.iter().any(|r| *r.path == rel) {
                 let target = rows
                     .get(idx)
                     .or_else(|| rows.last())
-                    .map(|r| r.path.clone());
+                    .map(|r| r.path.to_string());
                 match target {
                     Some(p) => self.sel.select_only(&p),
                     None => self.sel.clear(),

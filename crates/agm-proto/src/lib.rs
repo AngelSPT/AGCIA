@@ -164,6 +164,8 @@ pub const FEATURE_USAGE: &str = "usage";
 pub const FEATURE_TMUX: &str = "tmux";
 /// Capacidad: el helper entiende `STAT_REQ` (story 81, FR-65).
 pub const FEATURE_STAT: &str = "stat";
+/// Capacidad: `ListTreeReq.max_depth` limita el recorrido (story 88, FR-72).
+pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
 /// `ErrorMsg::code` de `USAGE_REQ` cancelada con `USAGE_CANCEL` (o por cierre).
 pub const CODE_CANCELLED: &str = "cancelled";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
@@ -177,6 +179,10 @@ pub struct ListTreeReq {
     pub hidden: bool,
     #[serde(default = "batch_default")]
     pub batch: u32,
+    /// Story 88 (FR-72): profundidad máxima del recorrido (1 = solo los hijos directos de `path`). Omitido = sin límite.
+    /// Aditivo: un helper antiguo lo ignora (y devolvería el árbol entero), por eso la app solo lo envía con `FEATURE_TREE_DEPTH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_depth: Option<u32>,
 }
 fn yes() -> bool {
     true
@@ -1581,6 +1587,45 @@ mod tests {
         let r: ListTreeReq = serde_json::from_str("{\"path\":\"/x\"}").unwrap();
         assert!(r.hidden);
         assert_eq!(r.batch, 4000);
+        assert_eq!(r.max_depth, None);
+    }
+    /// Story 88 (FR-72): `max_depth` y la feature `tree_depth` son aditivos; `PROTO_VERSION` no sube.
+    #[test]
+    fn tree_depth_es_aditivo() {
+        // sin el campo: se omite al serializar (un helper antiguo recibe exactamente el JSON de siempre)
+        let sin = ListTreeReq {
+            path: "/x".into(),
+            hidden: true,
+            batch: 4000,
+            max_depth: None,
+        };
+        let j = serde_json::to_string(&sin).unwrap();
+        assert!(!j.contains("max_depth"), "{j}");
+        assert_eq!(serde_json::from_str::<ListTreeReq>(&j).unwrap(), sin);
+        let con = ListTreeReq {
+            max_depth: Some(1),
+            ..sin
+        };
+        let j = serde_json::to_string(&con).unwrap();
+        assert!(j.contains("\"max_depth\":1"), "{j}");
+        assert_eq!(
+            serde_json::from_str::<ListTreeReq>(&j).unwrap().max_depth,
+            Some(1)
+        );
+        // un helper antiguo ignora el campo desconocido (el struct no usa deny_unknown_fields)
+        let r: ListTreeReq =
+            serde_json::from_str(r#"{"path":"/x","max_depth":2,"otro":true}"#).unwrap();
+        assert_eq!(r.max_depth, Some(2));
+        let viejo: HelloOk = serde_json::from_str(
+            r#"{"proto":1,"helper_version":"0.9.0","features":["read_file","stat"]}"#,
+        )
+        .unwrap();
+        assert!(!viejo.features.iter().any(|f| f == FEATURE_TREE_DEPTH));
+        assert_eq!(FEATURE_TREE_DEPTH, "tree_depth");
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "tree_depth es aditiva: no sube PROTO_VERSION"
+        );
     }
     /// Story 27: números de trama de git/agentes fijados por la arquitectura §4 y roundtrip de cada tipo nuevo.
     #[test]

@@ -59,6 +59,7 @@ impl H {
                 path: path.into(),
                 hidden: true,
                 batch: 4000,
+                max_depth: None,
             },
         ));
         let mut v = vec![];
@@ -130,9 +131,45 @@ fn hello_responde_con_proto_1() {
     let f = h.rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(f.ty, HELLO_OK);
     match Msg::from_frame(&f) {
-        Msg::HelloOk(ok) => assert_eq!(ok.proto, PROTO_VERSION),
+        Msg::HelloOk(ok) => {
+            assert_eq!(ok.proto, PROTO_VERSION);
+            assert!(ok.features.iter().any(|f| f == FEATURE_TREE_DEPTH));
+        }
         m => panic!("{m:?}"),
     }
+}
+
+/// Story 88 (FR-72): `max_depth = 1` devuelve solo los hijos directos (profundidad 0), con el mismo filtro y orden.
+#[test]
+fn list_tree_max_depth_1_solo_hijos_directos() {
+    let d = fixture();
+    let mut h = spawn();
+    h.send(Frame::json(
+        LIST_TREE,
+        9,
+        &ListTreeReq {
+            path: d.path().join("src").to_str().unwrap().into(),
+            hidden: true,
+            batch: 4000,
+            max_depth: Some(1),
+        },
+    ));
+    let mut v = vec![];
+    loop {
+        match Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(20)).unwrap()) {
+            Msg::TreeBatch { entries, .. } => v.extend(entries),
+            Msg::TreeDone { done, .. } => {
+                assert_eq!(done.count as usize, v.len());
+                break;
+            }
+            _ => {}
+        }
+    }
+    let names: Vec<(u16, bool, &str)> = v
+        .iter()
+        .map(|e| (e.depth, e.is_dir, e.name.as_str()))
+        .collect();
+    assert_eq!(names, [(0, true, "sub"), (0, false, "main.rs")]);
 }
 
 #[test]
@@ -336,6 +373,7 @@ fn ruta_inexistente_devuelve_error() {
             path: "/no/existe/agm".into(),
             hidden: true,
             batch: 10,
+            max_depth: None,
         },
     ));
     let mut ids = vec![];
@@ -395,6 +433,7 @@ fn sale_al_cerrar_stdin_con_stdout_lleno() {
             path: d.path().to_str().unwrap().into(),
             hidden: true,
             batch: 100,
+            max_depth: None,
         },
     )
     .write_to(&mut w)
