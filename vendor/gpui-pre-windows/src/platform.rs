@@ -1837,7 +1837,23 @@ fn register_platform_window_class() {
     unsafe { RegisterClassW(&wc) };
 }
 
+// AGM PATCH story 87b: un pánico (Task de UI ejecutado por el WndProc de la plataforma) no puede cruzar este
+// `extern "system"` (abortaría el proceso). Se captura y se devuelve DefWindowProcW.
 unsafe extern "system" fn window_procedure(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        window_procedure_inner(hwnd, msg, wparam, lparam)
+    })) {
+        Ok(r) => r,
+        Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+unsafe fn window_procedure_inner(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,

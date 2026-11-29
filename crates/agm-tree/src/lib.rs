@@ -1,10 +1,12 @@
 //! Criterio único del árbol de archivos (story 13): el mismo recorrido y el mismo filtro de ignore para el
 //! helper de WSL y para el árbol de Windows en proceso, de modo que no puedan divergir.
+mod lockok;
 pub mod order;
 pub mod watch;
 
 pub use order::{cmp_entry, order};
 
+use crate::lockok::LockOk;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -54,11 +56,11 @@ impl Filter {
     }
     /// Invalida lo cacheado (cambió algún `.gitignore` o `.git/info/exclude`).
     pub fn reset(&self) {
-        self.cache.lock().unwrap().clear();
-        self.dirs.lock().unwrap().clear();
+        self.cache.lock_ok().clear();
+        self.dirs.lock_ok().clear();
     }
     fn matcher(&self, dir: &Path) -> Matcher {
-        let mut c = self.cache.lock().unwrap();
+        let mut c = self.cache.lock_ok();
         c.entry(dir.to_path_buf())
             .or_insert_with(|| {
                 let mut b = GitignoreBuilder::new(dir);
@@ -109,11 +111,11 @@ impl Filter {
         if dir == self.root || !dir.starts_with(&self.root) {
             return false;
         }
-        if let Some(&v) = self.dirs.lock().unwrap().get(dir) {
+        if let Some(&v) = self.dirs.lock_ok().get(dir) {
             return v;
         }
         let v = dir.parent().is_some_and(|p| self.dir_ignored(p)) || self.check_last(dir, true);
-        self.dirs.lock().unwrap().insert(dir.to_path_buf(), v);
+        self.dirs.lock_ok().insert(dir.to_path_buf(), v);
         v
     }
     /// ¿Está ignorado el directorio que contiene `path`? Barato (veredicto cacheado por directorio, sin tocar el disco):

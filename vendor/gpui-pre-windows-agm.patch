@@ -1,6 +1,6 @@
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/direct_write.rs gpui-pre-windows/src/direct_write.rs
---- a/gpui-pre-windows/src/direct_write.rs	2026-11-24 11:32:03.389662875 -0400
-+++ gpui-pre-windows/src/direct_write.rs	2026-11-24 11:32:03.393772062 -0400
+--- a/gpui-pre-windows/src/direct_write.rs	2026-11-29 17:08:35.630998128 -0400
++++ gpui-pre-windows/src/direct_write.rs	2026-11-29 17:22:05.239844728 -0400
 @@ -97,7 +97,9 @@
              let mut result = None;
              components
@@ -13,8 +13,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
          };
          let custom_font_set = unsafe { components.builder.CreateFontSet()? };
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_devices.rs gpui-pre-windows/src/directx_devices.rs
---- a/gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:32:03.389982946 -0400
-+++ gpui-pre-windows/src/directx_devices.rs	2026-11-24 11:32:03.393804747 -0400
+--- a/gpui-pre-windows/src/directx_devices.rs	2026-11-29 17:08:35.632098518 -0400
++++ gpui-pre-windows/src/directx_devices.rs	2026-11-29 17:22:05.239906060 -0400
 @@ -15,7 +15,8 @@
          },
          Dxgi::{
@@ -50,8 +50,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
              let gpu_name = String::from_utf16_lossy(&desc.Description)
                  .trim_matches(char::from(0))
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/directx_renderer.rs gpui-pre-windows/src/directx_renderer.rs
---- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:32:03.390174245 -0400
-+++ gpui-pre-windows/src/directx_renderer.rs	2026-11-24 11:32:03.393816255 -0400
+--- a/gpui-pre-windows/src/directx_renderer.rs	2026-11-29 17:08:35.632690895 -0400
++++ gpui-pre-windows/src/directx_renderer.rs	2026-11-29 17:22:05.239925470 -0400
 @@ -67,9 +67,47 @@
      annotation: Option<ID3DUserDefinedAnnotation>,
  }
@@ -173,9 +173,45 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
      };
      let swap_chain =
          unsafe { dxgi_factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None) }?;
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/dispatcher.rs gpui-pre-windows/src/dispatcher.rs
+--- a/gpui-pre-windows/src/dispatcher.rs	2026-11-29 17:08:35.633227384 -0400
++++ gpui-pre-windows/src/dispatcher.rs	2026-11-29 17:22:05.239703901 -0400
+@@ -93,7 +93,9 @@
+         let location = runnable.metadata().location;
+         let spawned = runnable.metadata().spawned;
+         gpui::profiler::update_running_task(spawned, location);
+-        runnable.run();
++        // AGM PATCH story 87b: un pánico en un Task (de UI o de fondo) no debe subir por el bucle de mensajes/WndProc (aborta el
++        // proceso, 0xC0000409); el hook de agm-core ya dejó traza y aviso. async-task relanza el pánico del `poll` en `run`.
++        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runnable.run()));
+         gpui::profiler::save_task_timing();
+     }
+ }
+@@ -177,7 +179,10 @@
+     context: *mut c_void,
+ ) {
+     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
+-    WindowsDispatcher::execute_runnable(runnable);
++    // AGM PATCH (S87): un pánico no puede cruzar un `extern "system"` (abortaría el proceso); el hook ya dejó la traza.
++    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        WindowsDispatcher::execute_runnable(runnable)
++    }));
+ }
+ 
+ unsafe extern "system" fn run_timer_callback(
+@@ -186,6 +191,8 @@
+     timer: PTP_TIMER,
+ ) {
+     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
+-    WindowsDispatcher::execute_runnable(runnable);
++    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        WindowsDispatcher::execute_runnable(runnable)
++    }));
+     unsafe { CloseThreadpoolTimer(timer) };
+ }
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/events.rs gpui-pre-windows/src/events.rs
---- a/gpui-pre-windows/src/events.rs	2026-11-24 11:32:03.390951645 -0400
-+++ gpui-pre-windows/src/events.rs	2026-11-24 11:32:03.393863509 -0400
+--- a/gpui-pre-windows/src/events.rs	2026-11-29 17:08:35.634300792 -0400
++++ gpui-pre-windows/src/events.rs	2026-11-29 17:22:05.239984565 -0400
 @@ -28,6 +28,8 @@
  pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
  pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
@@ -254,7 +290,7 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
                      func(event);
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/external_drag.rs gpui-pre-windows/src/external_drag.rs
 --- a/gpui-pre-windows/src/external_drag.rs	1969-12-31 20:00:00.000000000 -0400
-+++ gpui-pre-windows/src/external_drag.rs	2026-11-24 11:32:03.393889784 -0400
++++ gpui-pre-windows/src/external_drag.rs	2026-11-29 17:22:05.240020127 -0400
 @@ -0,0 +1,159 @@
 +// AGM PATCH (story 49): arrastre de archivos DESDE la ventana hacia otras apps (Explorador...).
 +//
@@ -416,8 +452,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
 +    }
 +}
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/gpui_windows.rs gpui-pre-windows/src/gpui_windows.rs
---- a/gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:32:03.391136057 -0400
-+++ gpui-pre-windows/src/gpui_windows.rs	2026-11-24 11:32:03.393900632 -0400
+--- a/gpui-pre-windows/src/gpui_windows.rs	2026-11-29 17:08:35.634705600 -0400
++++ gpui-pre-windows/src/gpui_windows.rs	2026-11-29 17:22:05.240038894 -0400
 @@ -11,6 +11,7 @@
  mod dispatcher;
  mod display;
@@ -427,8 +463,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
  mod platform;
  mod system_notifications;
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/platform.rs gpui-pre-windows/src/platform.rs
---- a/gpui-pre-windows/src/platform.rs	2026-11-24 11:32:03.391528088 -0400
-+++ gpui-pre-windows/src/platform.rs	2026-11-24 11:32:03.393922318 -0400
+--- a/gpui-pre-windows/src/platform.rs	2026-11-29 17:08:35.635776562 -0400
++++ gpui-pre-windows/src/platform.rs	2026-11-29 17:22:05.239657242 -0400
 @@ -443,7 +443,18 @@
              .spawn(move || {
                  let vsync_provider = VSyncProvider::new();
@@ -465,9 +501,36 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
                      for hwnd in all_windows.read().iter() {
                          unsafe {
                              if let Some(signal_at) = signal_at {
+@@ -1821,10 +1837,26 @@
+     unsafe { RegisterClassW(&wc) };
+ }
+ 
++// AGM PATCH story 87b: un pánico (Task de UI ejecutado por el WndProc de la plataforma) no puede cruzar este
++// `extern "system"` (abortaría el proceso). Se captura y se devuelve DefWindowProcW.
+ unsafe extern "system" fn window_procedure(
+     hwnd: HWND,
+     msg: u32,
+     wparam: WPARAM,
++    lparam: LPARAM,
++) -> LRESULT {
++    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
++        window_procedure_inner(hwnd, msg, wparam, lparam)
++    })) {
++        Ok(r) => r,
++        Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
++    }
++}
++
++unsafe fn window_procedure_inner(
++    hwnd: HWND,
++    msg: u32,
++    wparam: WPARAM,
+     lparam: LPARAM,
+ ) -> LRESULT {
+     if msg == WM_NCCREATE {
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/vsync.rs gpui-pre-windows/src/vsync.rs
---- a/gpui-pre-windows/src/vsync.rs	2026-11-24 11:32:03.392269317 -0400
-+++ gpui-pre-windows/src/vsync.rs	2026-11-24 11:32:03.394001828 -0400
+--- a/gpui-pre-windows/src/vsync.rs	2026-11-29 17:08:35.638316203 -0400
++++ gpui-pre-windows/src/vsync.rs	2026-11-29 17:22:05.240161028 -0400
 @@ -1,5 +1,5 @@
  use std::{
 -    sync::LazyLock,
@@ -579,8 +642,8 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
          // instead of waiting until vblank when the monitor goes to sleep or is
          // unplugged (nothing to present due to desktop occlusion). We use 1ms as
 diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/window.rs gpui-pre-windows/src/window.rs
---- a/gpui-pre-windows/src/window.rs	2026-11-24 11:32:03.392526367 -0400
-+++ gpui-pre-windows/src/window.rs	2026-11-24 11:32:03.394019243 -0400
+--- a/gpui-pre-windows/src/window.rs	2026-11-29 17:08:35.638927910 -0400
++++ gpui-pre-windows/src/window.rs	2026-11-29 17:22:05.239592092 -0400
 @@ -548,16 +548,25 @@
              draw_coordinator,
              parent_hwnd,
@@ -682,28 +745,30 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
                      paths: ExternalPaths(paths),
                  });
                  self.handle_drag_drop(input);
-diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/dispatcher.rs gpui-pre-windows/src/dispatcher.rs
---- a/gpui-pre-windows/src/dispatcher.rs	2026-11-24 11:32:03.390000000 -0400
-+++ gpui-pre-windows/src/dispatcher.rs	2026-11-29 12:00:00.000000000 -0400
-@@ -177,7 +177,10 @@
-     context: *mut c_void,
- ) {
-     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
--    WindowsDispatcher::execute_runnable(runnable);
-+    // AGM PATCH (S87): un pánico no puede cruzar un `extern "system"` (abortaría el proceso); el hook ya dejó la traza.
-+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-+        WindowsDispatcher::execute_runnable(runnable)
-+    }));
+@@ -1441,10 +1489,26 @@
+     });
  }
  
- unsafe extern "system" fn run_timer_callback(
-@@ -186,6 +189,8 @@
-     timer: PTP_TIMER,
- ) {
-     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
--    WindowsDispatcher::execute_runnable(runnable);
-+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-+        WindowsDispatcher::execute_runnable(runnable)
-+    }));
-     unsafe { CloseThreadpoolTimer(timer) };
- }
++// AGM PATCH story 87b: un pánico (Task/callback de UI de la app) no puede cruzar este `extern "system"`
++// (abortaría el proceso). Se captura (el hook de agm-core ya dejó traza y aviso) y se devuelve DefWindowProcW.
+ unsafe extern "system" fn window_procedure(
+     hwnd: HWND,
+     msg: u32,
+     wparam: WPARAM,
++    lparam: LPARAM,
++) -> LRESULT {
++    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
++        window_procedure_inner(hwnd, msg, wparam, lparam)
++    })) {
++        Ok(r) => r,
++        Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
++    }
++}
++
++unsafe fn window_procedure_inner(
++    hwnd: HWND,
++    msg: u32,
++    wparam: WPARAM,
+     lparam: LPARAM,
+ ) -> LRESULT {
+     if msg == WM_NCCREATE {

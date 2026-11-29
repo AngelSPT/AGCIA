@@ -4,6 +4,7 @@
 mod fsops;
 mod gitagents;
 mod hook;
+mod lockok;
 mod settings;
 mod stat;
 mod tmux;
@@ -13,6 +14,7 @@ mod watch;
 mod write;
 
 use agm_proto::*;
+use lockok::LockOk;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -32,7 +34,7 @@ pub fn send_error(out: &Out, id: u32, message: String) {
 }
 
 pub fn send(out: &Out, ty: u8, id: u32, payload: &[u8]) {
-    let mut o = out.lock().unwrap();
+    let mut o = out.lock_ok();
     if Frame::new(ty, id, payload.to_vec())
         .write_to(&mut *o)
         .is_err()

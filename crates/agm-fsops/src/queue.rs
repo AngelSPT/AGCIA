@@ -1,6 +1,7 @@
 //! Cola FIFO de operaciones (story 46): un único hilo trabajador ejecuta las peticiones una a una, en orden de llegada,
 //! fuera del hilo que las encola (UI o lector del helper). Cancelable (en cola o en curso) y sin coste en reposo
 //! (el hilo duerme en `recv`; termina al soltar la cola).
+use crate::lockok::LockOk;
 use crate::{run, Opts};
 use agm_proto::*;
 use std::collections::HashMap;
@@ -71,7 +72,7 @@ impl Queue {
                             })
                         })
                     };
-                    map.lock().unwrap().remove(&job.id);
+                    map.lock_ok().remove(&job.id);
                     sink(job.id, fin);
                 }
             })
@@ -83,7 +84,7 @@ impl Queue {
     pub fn submit(&self, id: u32, req: FsOpReq) -> bool {
         let cancel = Arc::new(AtomicBool::new(false));
         {
-            let mut m = self.cancels.lock().unwrap();
+            let mut m = self.cancels.lock_ok();
             if m.contains_key(&id) {
                 return false;
             }
@@ -95,11 +96,11 @@ impl Queue {
     /// Cancela todo lo pendiente y espera (hasta `wait`) a que el trabajador deje de escribir: así un cierre del helper
     /// no deja temporales a medias. Devuelve `true` si quedó libre.
     pub fn shutdown(&self, wait: std::time::Duration) -> bool {
-        for c in self.cancels.lock().unwrap().values() {
+        for c in self.cancels.lock_ok().values() {
             c.store(true, Ordering::Relaxed);
         }
         let end = std::time::Instant::now() + wait;
-        while !self.cancels.lock().unwrap().is_empty() {
+        while !self.cancels.lock_ok().is_empty() {
             if std::time::Instant::now() >= end {
                 return false;
             }
@@ -110,7 +111,7 @@ impl Queue {
 
     /// Cancela la petición `id` (en cola o en curso). `false` si no existe o ya terminó.
     pub fn cancel(&self, id: u32) -> bool {
-        match self.cancels.lock().unwrap().get(&id) {
+        match self.cancels.lock_ok().get(&id) {
             Some(c) => {
                 c.store(true, Ordering::Relaxed);
                 true

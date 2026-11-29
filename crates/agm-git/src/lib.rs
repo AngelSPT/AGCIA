@@ -5,6 +5,8 @@
 //! - Timeout duro (2 s para git) y tope de salida; un git colgado se mata y responde `Timeout`.
 pub mod proc;
 use agm_proto::{GitFile, GitInfo, GIT_MAX_FILES};
+mod lockok;
+use lockok::LockOk;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -85,7 +87,7 @@ fn drain<R: Read + Send + 'static>(mut r: R, cap: usize) -> Drain {
             if n == 0 {
                 break;
             }
-            let mut b = buf.lock().unwrap();
+            let mut b = buf.lock_ok();
             let room = cap.saturating_sub(b.len());
             b.extend_from_slice(&chunk[..n.min(room)]);
             if n > room {
@@ -103,7 +105,7 @@ impl Drain {
         while !self.done.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(2));
         }
-        let v = std::mem::take(&mut *self.buf.lock().unwrap());
+        let v = std::mem::take(&mut *self.buf.lock_ok());
         (v, self.over.load(std::sync::atomic::Ordering::SeqCst))
     }
 }

@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{
     Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
 };
+use std::time::{Duration, Instant};
 
 /// Candado que no se envenena: un hilo que murió con el cerrojo tomado no debe tumbar al siguiente.
 pub trait LockOk<T> {
@@ -64,8 +65,8 @@ pub fn set_panic_notify(f: Notify) {
     *NOTIFY.get_or_init(|| Mutex::new(None)).lock_ok() = Some(f);
 }
 
-/// Texto que se escribe en el log para un pánico.
-fn format_panic(info: &std::panic::PanicHookInfo<'_>, bt: &Backtrace) -> String {
+/// Cabecera (primera línea) de un pánico: hilo, mensaje y ubicación. Barata: sin traza.
+fn panic_head(info: &std::panic::PanicHookInfo<'_>) -> String {
     let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
         (*s).to_string()
     } else if let Some(s) = info.payload().downcast_ref::<String>() {
@@ -79,9 +80,87 @@ fn format_panic(info: &std::panic::PanicHookInfo<'_>, bt: &Backtrace) -> String 
         .unwrap_or_else(|| "?".into());
     let th = std::thread::current();
     format!(
-        "PÁNICO en hilo '{}': {msg} @ {loc}\n{bt}",
+        "PÁNICO en hilo '{}': {msg} @ {loc}",
         th.name().unwrap_or("<sin nombre>")
     )
+}
+
+/// Ventana en la que un pánico idéntico (misma cabecera) se resume en vez de repetirse.
+const SAME_WINDOW: Duration = Duration::from_secs(10);
+/// Tope de trazas completas por `CAP_WINDOW` (pánicos distintos en tormenta).
+const CAP_MAX: u32 = 20;
+const CAP_WINDOW: Duration = Duration::from_secs(60);
+/// Un aviso (toast) como máximo cada `TOAST_EVERY`.
+const TOAST_EVERY: Duration = Duration::from_secs(30);
+
+/// Qué hacer con un pánico (story 87b, R66): una tormenta (un pánico que se repite en cada frame/evento) no debe llenar el log
+/// ni lanzar un toast por pánico.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Decision {
+    /// Escribir la traza completa.
+    pub log: bool,
+    /// Pánicos suprimidos desde la última traza (se anotan junto a la siguiente).
+    pub suppressed: u64,
+    /// Publicar aviso para la UI.
+    pub toast: bool,
+}
+
+/// Limitador de pánicos (puro: el tiempo entra como argumento, probable sin dormir).
+#[derive(Default)]
+pub struct Throttle {
+    last_key: Option<String>,
+    last_at: Option<Instant>,
+    suppressed: u64,
+    win_start: Option<Instant>,
+    win_count: u32,
+    last_toast: Option<Instant>,
+}
+
+impl Throttle {
+    pub fn decide(&mut self, key: &str, now: Instant) -> Decision {
+        let since = |t: Option<Instant>| t.map(|t| now.saturating_duration_since(t));
+        let skip = Decision {
+            log: false,
+            suppressed: 0,
+            toast: false,
+        };
+        if self.last_key.as_deref() == Some(key)
+            && since(self.last_at).is_some_and(|d| d < SAME_WINDOW)
+        {
+            self.suppressed += 1;
+            return skip;
+        }
+        if since(self.win_start).is_none_or(|d| d >= CAP_WINDOW) {
+            self.win_start = Some(now);
+            self.win_count = 0;
+        }
+        if self.win_count >= CAP_MAX {
+            self.suppressed += 1;
+            return skip;
+        }
+        self.win_count += 1;
+        self.last_key = Some(key.to_string());
+        self.last_at = Some(now);
+        let toast = since(self.last_toast).is_none_or(|d| d >= TOAST_EVERY);
+        if toast {
+            self.last_toast = Some(now);
+        }
+        Decision {
+            log: true,
+            suppressed: std::mem::take(&mut self.suppressed),
+            toast,
+        }
+    }
+}
+
+static THROTTLE: Mutex<Option<Throttle>> = Mutex::new(None);
+
+/// Ejecuta `f` capturando un pánico (el hook ya dejó traza y aviso): `Err` con un texto para la UI en vez de dejar morir a quien
+/// espera el resultado. `async_task` no propaga el pánico de un `Task` de fondo: quien lo espera (`.await`) también entra en
+/// pánico y su continuación no corre (un estado «cargando…» quedaría para siempre). Úsese dentro de `background_executor().spawn`.
+pub fn catch_task<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .map_err(|_| "error interno (pánico; ver agm.log)".to_string())
 }
 
 /// Instala el hook. `log` recibe el texto completo (mensaje, ubicación, hilo y traza). Llamar antes de crear la ventana.
@@ -91,11 +170,29 @@ pub fn install_panic_hook(log: impl Fn(&str) + Send + Sync + 'static) {
             return; // pánico dentro del propio hook/logger: sin recursión
         }
         PANICS.fetch_add(1, Ordering::Relaxed);
-        let text = format_panic(info, &Backtrace::force_capture());
+        let head = panic_head(info);
+        let d = lock_ok(&THROTTLE)
+            .get_or_insert_with(Throttle::default)
+            .decide(&head, Instant::now());
+        if !d.log {
+            IN_HOOK.with(|c| c.set(false));
+            return; // repetido o fuera de tope: ni traza (ni su coste) ni aviso
+        }
+        let mut text = format!("{head}\n{}", Backtrace::force_capture());
+        if d.suppressed > 0 {
+            text.push_str(&format!(
+                "\n(+{} pánicos repetidos/limitados suprimidos desde la traza anterior)",
+                d.suppressed
+            ));
+        }
         // Un pánico DENTRO del hook aborta el proceso (Rust no lo permite contener): `log` no debe entrar en pánico
         // (`logging::write` ignora todos sus errores de E/S).
         log(&text);
         let first = text.lines().next().unwrap_or("PÁNICO").to_string();
+        if !d.toast {
+            IN_HOOK.with(|c| c.set(false));
+            return;
+        }
         *lock_ok(&NOTICE) = Some(first);
         let n = NOTIFY.get().and_then(|m| lock_ok(m).clone());
         if let Some(n) = n {
@@ -121,6 +218,58 @@ mod tests {
         assert!(m.lock().is_err(), "debería estar envenenado");
         *m.lock_ok() += 1;
         assert_eq!(*lock_ok(&m), 6);
+    }
+
+    #[test]
+    fn throttle_resume_repetidos_y_limita_avisos() {
+        let mut t = Throttle::default();
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let a = t.decide("A", at(0));
+        assert_eq!(
+            a,
+            Decision {
+                log: true,
+                suppressed: 0,
+                toast: true
+            }
+        );
+        // tormenta del mismo pánico: nada
+        for i in 1..1000 {
+            assert!(!t.decide("A", at(0) + Duration::from_millis(i)).log);
+        }
+        // pasada la ventana: traza con el resumen, sin toast (< 30 s desde el anterior)
+        let b = t.decide("A", at(11));
+        assert_eq!(
+            b,
+            Decision {
+                log: true,
+                suppressed: 999,
+                toast: false
+            }
+        );
+        // otro pánico distinto: traza; toast solo tras 30 s
+        assert!(!t.decide("B", at(12)).toast);
+        assert!(t.decide("C", at(31)).toast);
+    }
+
+    #[test]
+    fn throttle_topa_trazas_distintas() {
+        let mut t = Throttle::default();
+        let t0 = Instant::now();
+        let n = (0..100)
+            .filter(|i| t.decide(&format!("k{i}"), t0).log)
+            .count();
+        assert_eq!(n as u32, CAP_MAX);
+        // nueva ventana: vuelve a registrar y resume lo descartado
+        let d = t.decide("nuevo", t0 + CAP_WINDOW);
+        assert!(d.log && d.suppressed == 80);
+    }
+
+    #[test]
+    fn catch_task_devuelve_err_en_panico() {
+        assert_eq!(catch_task(|| 3), Ok(3));
+        assert!(catch_task(|| -> u8 { panic!("x") }).is_err());
     }
 
     #[test]

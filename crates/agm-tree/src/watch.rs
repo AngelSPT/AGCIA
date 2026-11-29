@@ -8,6 +8,7 @@
 //!   ignorarse y se añaden los que dejan de estarlo) sin reiniciar; el evento sale con `rules = true`.
 //! * Tope de directorios (`max_dirs`, 8000): por encima se pasa a modo degradado con aviso: solo se vigila la raíz
 //!   (y `.git`) y un sondeo cada 3 s compara los nombres de las entradas de la raíz y de los directorios del primer nivel.
+use crate::lockok::LockOk;
 use crate::{is_rules_file, walker, Filter};
 use notify::{event::ModifyKind, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use std::collections::{HashMap, HashSet};
@@ -153,7 +154,7 @@ impl Shared {
         } else {
             all.into_iter().chain(git_dirs(&self.root)).collect()
         };
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock_ok();
         let was = g.degraded;
         let was_single = Self::single_root(was, g.perdir);
         if let Some(p) = perdir {
@@ -274,7 +275,7 @@ impl TreeWatcher {
                     .all(|p| f2.parent_ignored(p) && !is_git_meta(p) && !is_state_file(&sh.root, p))
             {
                 if cfg!(windows) && !sh.perdir_req.load(Ordering::Relaxed) {
-                    let mut b = sh.burst.lock().unwrap();
+                    let mut b = sh.burst.lock_ok();
                     if b.0.elapsed() > BURST_WINDOW {
                         *b = (std::time::Instant::now(), 0);
                     }
@@ -335,9 +336,9 @@ impl TreeWatcher {
             });
         })
         .map_err(|e| e.to_string())?;
-        shared.inner.lock().unwrap().w = Some(w);
+        shared.inner.lock_ok().w = Some(w);
         shared.rebuild();
-        if shared.inner.lock().unwrap().dirs.is_empty() {
+        if shared.inner.lock_ok().dirs.is_empty() {
             return Err("no se pudo vigilar ningún directorio".into());
         }
         // Hilo de altas/bajas: termina cuando cae el último `tx` (al soltar el notify::Watcher).
@@ -351,7 +352,7 @@ impl TreeWatcher {
                         sh.rebuild_with(Some(on));
                     }
                     Cmd::Forget(p) => {
-                        let mut g = sh.inner.lock().unwrap();
+                        let mut g = sh.inner.lock_ok();
                         let Inner {
                             w,
                             dirs,
@@ -377,7 +378,7 @@ impl TreeWatcher {
                         let mut found = vec![];
                         let over;
                         {
-                            let mut g = sh.inner.lock().unwrap();
+                            let mut g = sh.inner.lock_ok();
                             if g.degraded {
                                 continue;
                             }
@@ -462,11 +463,11 @@ impl TreeWatcher {
 
     /// Directorios vigilados ahora mismo (pruebas y diagnóstico).
     pub fn watched(&self) -> usize {
-        self.shared.inner.lock().unwrap().dirs.len()
+        self.shared.inner.lock_ok().dirs.len()
     }
     /// Windows: ¿está en modo por directorio (tras una ráfaga en carpetas ignoradas)?
     pub fn perdir(&self) -> bool {
-        self.shared.inner.lock().unwrap().perdir
+        self.shared.inner.lock_ok().perdir
     }
     /// ¿Está en modo degradado (más directorios que el tope)?
     pub fn degraded(&self) -> bool {
@@ -478,7 +479,7 @@ impl Drop for TreeWatcher {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
         // Soltar el notify::Watcher cierra el inotify/handles y termina el hilo auxiliar.
-        let mut g = self.shared.inner.lock().unwrap();
+        let mut g = self.shared.inner.lock_ok();
         g.w = None;
         g.dirs.clear();
     }

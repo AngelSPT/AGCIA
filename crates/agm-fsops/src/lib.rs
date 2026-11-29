@@ -21,6 +21,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+mod lockok;
 mod queue;
 #[cfg(windows)]
 mod trash_win;

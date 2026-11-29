@@ -88,3 +88,9 @@ eventos; al volver se envia `FileDropEvent::Ended`. Al rebasar: si upstream ya i
 `window.rs`: si `WindowParams::display_id` está fijado, `CreateWindowExW` crea la ventana dentro de ese monitor (en vez de
 `CW_USEDEFAULT`, que la crea en el principal). Así `SetWindowPlacement` no cambia de DPI y Windows no reescala el tamaño
 (+25 % de 96 a 120 dpi). Comentario `AGM PATCH (story 10)`.
+
+### Parche story 87 / 87b (pánicos en tareas, `AGM PATCH (S87)` / `AGM PATCH story 87b`)
+Un pánico no puede cruzar un `extern "system"` (aborta con 0xC0000409). `dispatcher.rs`: `catch_unwind` en `run_work_callback`/`run_timer_callback`
+(S87) y en `execute_runnable` (87b, también cubre las tareas del hilo de UI que corre el WndProc); `window.rs`/`platform.rs`: `window_procedure`
+envuelve `window_procedure_inner` y devuelve `DefWindowProcW` si hay pánico (red de seguridad para el resto de mensajes). El hook de `agm-core::diag`
+ya dejó traza y aviso. Los guards de `RefCell`/`Mutex` se sueltan al desenrollar; tras `panic_task` la UI siguió respondiendo.

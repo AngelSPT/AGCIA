@@ -1489,7 +1489,23 @@ fn register_window_class(icon_handle: HICON) {
     });
 }
 
+// AGM PATCH story 87b: un pánico (Task/callback de UI de la app) no puede cruzar este `extern "system"`
+// (abortaría el proceso). Se captura (el hook de agm-core ya dejó traza y aviso) y se devuelve DefWindowProcW.
 unsafe extern "system" fn window_procedure(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        window_procedure_inner(hwnd, msg, wparam, lparam)
+    })) {
+        Ok(r) => r,
+        Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+unsafe fn window_procedure_inner(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
