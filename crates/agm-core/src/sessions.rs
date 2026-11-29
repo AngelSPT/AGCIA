@@ -25,24 +25,64 @@ pub const PENDING_FILE: &str = "pending-kill.json";
 
 /// Argumentos tmux (tras `wsl.exe -d <distro> --exec`) de `kill-session`; `None` si el nombre no es válido.
 pub fn kill_argv(socket: &str, session: &str) -> Option<Vec<String>> {
-    valid_session(session).then(|| ["tmux", "-L", socket, "kill-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
+    valid_session(session).then(|| {
+        [
+            "tmux",
+            "-L",
+            socket,
+            "kill-session",
+            "-t",
+            &tmux_arg(&format!("={session}")),
+        ]
+        .map(String::from)
+        .to_vec()
+    })
 }
 
 /// `respawn-pane` (SIN `-k`: tmux rechaza relanzar un panel vivo, así que un falso «muerto» no mata nada) del panel activo de la sesión con `bash -lc <línea>` (S47: «Continuar»/«Nueva» sobre un panel muerto).
 /// `None` si el nombre no es válido. La línea es texto fijo más el `cmd` del usuario (`recover::launch_line`).
 pub fn respawn_argv(socket: &str, session: &str, line: &str) -> Option<Vec<String>> {
     valid_session(session).then(|| {
-        ["tmux", "-L", socket, "respawn-pane", "-t", &tmux_arg(&format!("={session}:")), "bash", "-lc", &tmux_arg(line)].map(String::from).to_vec()
+        [
+            "tmux",
+            "-L",
+            socket,
+            "respawn-pane",
+            "-t",
+            &tmux_arg(&format!("={session}:")),
+            "bash",
+            "-lc",
+            &tmux_arg(line),
+        ]
+        .map(String::from)
+        .to_vec()
     })
 }
 
 /// Como [`respawn_argv`], y en la misma invocación renueva la marca única de la línea de «proceso terminado» del panel
 /// (`set-option -p remain-on-exit-format`, QA 24 D8): cada lanzamiento tiene la suya.
-pub fn respawn_argv_nonce(socket: &str, session: &str, line: &str, nonce: &str) -> Option<Vec<String>> {
+pub fn respawn_argv_nonce(
+    socket: &str,
+    session: &str,
+    line: &str,
+    nonce: &str,
+) -> Option<Vec<String>> {
     let mut v = respawn_argv(socket, session, line)?;
-    let head: Vec<String> = ["tmux", "-L", socket, "set-option", "-q", "-p", "-t", &tmux_arg(&format!("={session}:")), "remain-on-exit-format", &tmux_arg(&crate::empty::dead_format(nonce)), ";"]
-        .map(String::from)
-        .to_vec();
+    let head: Vec<String> = [
+        "tmux",
+        "-L",
+        socket,
+        "set-option",
+        "-q",
+        "-p",
+        "-t",
+        &tmux_arg(&format!("={session}:")),
+        "remain-on-exit-format",
+        &tmux_arg(&crate::empty::dead_format(nonce)),
+        ";",
+    ]
+    .map(String::from)
+    .to_vec();
     v.splice(3..3, head[3..].iter().cloned());
     Some(v)
 }
@@ -53,16 +93,41 @@ pub fn pane_is_dead(distro: &str, socket: &str, session: &str) -> Option<(bool, 
     if !valid_session(session) {
         return None;
     }
-    let argv: Vec<String> = ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), "#{pane_dead} #{pane_dead_status}"].map(String::from).to_vec();
+    let argv: Vec<String> = [
+        "tmux",
+        "-L",
+        socket,
+        "display-message",
+        "-p",
+        "-t",
+        &tmux_arg(&format!("={session}:")),
+        "#{pane_dead} #{pane_dead_status}",
+    ]
+    .map(String::from)
+    .to_vec();
     let (st, out) = run_wsl_out(distro, &argv, FG_TIMEOUT).ok()?;
     let mut it = out.split_whitespace();
-    st.success().then(|| (it.next() == Some("1"), it.next().and_then(|c| c.parse().ok())))
+    st.success().then(|| {
+        (
+            it.next() == Some("1"),
+            it.next().and_then(|c| c.parse().ok()),
+        )
+    })
 }
 
 /// Relanza el proceso de un panel muerto. `true` si tmux lo aceptó. Bloqueante: llamar desde un hilo de fondo.
-pub fn respawn_pane(distro: &str, socket: &str, session: &str, line: &str, nonce: &str, log: &dyn Fn(String)) -> bool {
+pub fn respawn_pane(
+    distro: &str,
+    socket: &str,
+    session: &str,
+    line: &str,
+    nonce: &str,
+    log: &dyn Fn(String),
+) -> bool {
     let Some(argv) = respawn_argv_nonce(socket, session, line, nonce) else {
-        log(format!("respawn-pane: nombre no válido {session:?}; no se ejecuta nada"));
+        log(format!(
+            "respawn-pane: nombre no válido {session:?}; no se ejecuta nada"
+        ));
         return false;
     };
     match run_wsl(distro, &argv, KILL_TIMEOUT) {
@@ -79,7 +144,18 @@ pub fn respawn_pane(distro: &str, socket: &str, session: &str, line: &str, nonce
 
 /// `has-session` con coincidencia exacta (sale con 1 si la sesión no existe).
 pub fn has_argv(socket: &str, session: &str) -> Option<Vec<String>> {
-    valid_session(session).then(|| ["tmux", "-L", socket, "has-session", "-t", &tmux_arg(&format!("={session}"))].map(String::from).to_vec())
+    valid_session(session).then(|| {
+        [
+            "tmux",
+            "-L",
+            socket,
+            "has-session",
+            "-t",
+            &tmux_arg(&format!("={session}")),
+        ]
+        .map(String::from)
+        .to_vec()
+    })
 }
 
 /// Consulta `#{pane_in_mode} #{pane_id}` del panel activo de la sesión, ampliada de forma ADITIVA (story 71) con el estado de
@@ -87,21 +163,62 @@ pub fn has_argv(socket: &str, session: &str) -> Option<Vec<String>> {
 /// [`crate::tmuxscroll::parse_scroll`]). El objetivo es `=<nombre>:` (sesión exacta, ventana actual, panel activo):
 /// `=<nombre>` a secas no resuelve un panel.
 pub fn probe_mode_argv(socket: &str, session: &str) -> Option<Vec<String>> {
-    valid_session(session).then(|| ["tmux", "-L", socket, "display-message", "-p", "-t", &tmux_arg(&format!("={session}:")), agm_proto::TMUX_SCROLL_FORMAT].map(String::from).to_vec())
+    valid_session(session).then(|| {
+        [
+            "tmux",
+            "-L",
+            socket,
+            "display-message",
+            "-p",
+            "-t",
+            &tmux_arg(&format!("={session}:")),
+            agm_proto::TMUX_SCROLL_FORMAT,
+        ]
+        .map(String::from)
+        .to_vec()
+    })
 }
 
 /// `send-keys -X cancel` dirigido al panel por su id (`%<n>`, devuelto por tmux, nunca un dato de usuario). No se usa
 /// `if-shell`: su comando no hereda el `-t` y se ejecutaría contra otra sesión.
 pub fn cancel_argv(socket: &str, pane_id: &str) -> Option<Vec<String>> {
-    let ok = pane_id.strip_prefix('%').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-    ok.then(|| ["tmux", "-L", socket, "send-keys", "-X", "-t", pane_id, "cancel"].map(String::from).to_vec())
+    let ok = pane_id
+        .strip_prefix('%')
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    ok.then(|| {
+        [
+            "tmux",
+            "-L",
+            socket,
+            "send-keys",
+            "-X",
+            "-t",
+            pane_id,
+            "cancel",
+        ]
+        .map(String::from)
+        .to_vec()
+    })
 }
 
 /// `send-keys -X cancel` dirigido al panel activo de la sesión exacta (`=<nombre>:`), SIN consulta previa: es la vía rápida de
 /// «Recuperar terminal» (una sola invocación de `wsl.exe`). `-X` envía un comando del modo, nunca teclas al programa del panel;
 /// con el panel fuera de un modo tmux responde «not in a mode» (código 1) y no hace nada.
 pub fn cancel_session_argv(socket: &str, session: &str) -> Option<Vec<String>> {
-    valid_session(session).then(|| ["tmux", "-L", socket, "send-keys", "-X", "-t", &tmux_arg(&format!("={session}:")), "cancel"].map(String::from).to_vec())
+    valid_session(session).then(|| {
+        [
+            "tmux",
+            "-L",
+            socket,
+            "send-keys",
+            "-X",
+            "-t",
+            &tmux_arg(&format!("={session}:")),
+            "cancel",
+        ]
+        .map(String::from)
+        .to_vec()
+    })
 }
 
 /// Interpreta la salida de [`probe_mode_argv`]: `Some(pane_id)` si el panel está en modo copia (`#{pane_in_mode}` = 1).
@@ -114,12 +231,20 @@ pub fn parse_probe(out: &str) -> Option<String> {
 }
 
 /// Ejecuta `wsl.exe -d <distro> --exec <argv>` con tiempo límite. `Err(TimedOut)` si se agota (el proceso se mata).
-pub(crate) fn run_wsl(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<std::process::ExitStatus> {
+pub(crate) fn run_wsl(
+    distro: &str,
+    argv: &[String],
+    timeout: Duration,
+) -> std::io::Result<std::process::ExitStatus> {
     run_wsl_out(distro, argv, timeout).map(|(st, _)| st)
 }
 
 /// Como [`run_wsl`], devolviendo también la salida estándar (pequeña: se lee al terminar).
-pub(crate) fn run_wsl_out(distro: &str, argv: &[String], timeout: Duration) -> std::io::Result<(std::process::ExitStatus, String)> {
+pub(crate) fn run_wsl_out(
+    distro: &str,
+    argv: &[String],
+    timeout: Duration,
+) -> std::io::Result<(std::process::ExitStatus, String)> {
     use std::io::Read;
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
     let mut cmd = exec_command(distro, &refs);
@@ -139,7 +264,10 @@ pub(crate) fn run_wsl_out(distro: &str, argv: &[String], timeout: Duration) -> s
             None => {
                 let _ = c.kill();
                 let _ = c.wait();
-                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("wsl.exe: tiempo agotado ({} s)", timeout.as_secs())));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("wsl.exe: tiempo agotado ({} s)", timeout.as_secs()),
+                ));
             }
         }
     }
@@ -155,13 +283,26 @@ pub struct PaneProc {
 /// `true` si `cmd` es un intérprete de órdenes (el panel está «en el shell», sin otro programa delante). Acepta el
 /// prefijo `-` de los shells de login (`-bash`).
 pub fn is_shell(cmd: &str) -> bool {
-    matches!(cmd.trim().trim_start_matches('-'), "bash" | "sh" | "zsh" | "fish" | "dash" | "ksh" | "csh" | "tcsh" | "ash")
+    matches!(
+        cmd.trim().trim_start_matches('-'),
+        "bash" | "sh" | "zsh" | "fish" | "dash" | "ksh" | "csh" | "tcsh" | "ash"
+    )
 }
 
 /// Argumentos tmux (tras `wsl.exe -d <distro> --exec`) que listan nombre de sesión y proceso en primer plano de TODOS los
 /// paneles del servidor del socket (una sola llamada para todos los paneles de una pestaña).
 pub fn fg_argv(socket: &str) -> Vec<String> {
-    ["tmux", "-L", socket, "list-panes", "-a", "-F", "#{session_name} #{pane_dead} #{pane_current_command}"].map(String::from).to_vec()
+    [
+        "tmux",
+        "-L",
+        socket,
+        "list-panes",
+        "-a",
+        "-F",
+        "#{session_name} #{pane_dead} #{pane_current_command}",
+    ]
+    .map(String::from)
+    .to_vec()
 }
 
 /// Interpreta la salida de [`fg_argv`] y se queda con los paneles de `sessions`.
@@ -172,17 +313,27 @@ pub fn parse_fg(out: &str, sessions: &[String]) -> Vec<PaneProc> {
         // `pane_dead`: un panel muerto (S47, `remain-on-exit`) ya no tiene proceso en primer plano: se cierra sin preguntar.
         .filter_map(|(s, rest)| rest.split_once(' ').map(|(dead, c)| (s, dead, c)))
         .filter(|(_, dead, _)| *dead != "1")
-        .map(|(s, _, c)| PaneProc { session: s.to_string(), command: c.trim().to_string() })
+        .map(|(s, _, c)| PaneProc {
+            session: s.to_string(),
+            command: c.trim().to_string(),
+        })
         .collect()
 }
 
 /// Procesos en primer plano de los paneles de `sessions` (story 23, S42). Sin servidor tmux no hay paneles: lista
 /// vacía. `Err` si `wsl.exe` no responde a tiempo: quien llama decide (la UI pregunta por precaución).
-pub fn foreground_commands(distro: &str, socket: &str, sessions: &[String], log: &dyn Fn(String)) -> Result<Vec<PaneProc>, String> {
+pub fn foreground_commands(
+    distro: &str,
+    socket: &str,
+    sessions: &[String],
+    log: &dyn Fn(String),
+) -> Result<Vec<PaneProc>, String> {
     match run_wsl_out(distro, &fg_argv(socket), FG_TIMEOUT) {
         Ok((st, out)) if st.success() => Ok(parse_fg(&out, sessions)),
         Ok((st, _)) => {
-            log(format!("proceso en primer plano: {st} (sin servidor tmux: no hay paneles vivos)"));
+            log(format!(
+                "proceso en primer plano: {st} (sin servidor tmux: no hay paneles vivos)"
+            ));
             Ok(Vec::new())
         }
         Err(e) => {
@@ -196,7 +347,9 @@ pub fn foreground_commands(distro: &str, socket: &str, sessions: &[String], log:
 /// tiempo agotado (la sesión puede seguir viva). `log` recibe el detalle.
 pub fn kill_session(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> bool {
     let (Some(kill), Some(has)) = (kill_argv(socket, session), has_argv(socket, session)) else {
-        log(format!("kill-session: nombre no válido {session:?}; no se ejecuta nada"));
+        log(format!(
+            "kill-session: nombre no válido {session:?}; no se ejecuta nada"
+        ));
         return false;
     };
     match run_wsl(distro, &kill, KILL_TIMEOUT) {
@@ -207,7 +360,9 @@ pub fn kill_session(distro: &str, socket: &str, session: &str, log: &dyn Fn(Stri
         Ok(st) => {
             // p. ej. "can't find session" (ya muerta) o servidor tmux inexistente: has-session sale con 1
             let gone = matches!(run_wsl(distro, &has, KILL_TIMEOUT), Ok(h) if h.code() == Some(1));
-            log(format!("kill-session ={session}: {st}; ya no existe: {gone}"));
+            log(format!(
+                "kill-session ={session}: {st}; ya no existe: {gone}"
+            ));
             gone
         }
         Err(e) => {
@@ -221,7 +376,9 @@ pub fn kill_session(distro: &str, socket: &str, session: &str, log: &dyn Fn(Stri
 /// [`probe_mode_argv`]). `true` = la sesión no está en modo copia al terminar (ya no lo estaba, o se canceló).
 pub fn cancel_copy_mode(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> bool {
     let Some(probe) = probe_mode_argv(socket, session) else {
-        log(format!("cancel modo copia: nombre no válido {session:?}; no se ejecuta nada"));
+        log(format!(
+            "cancel modo copia: nombre no válido {session:?}; no se ejecuta nada"
+        ));
         return false;
     };
     let out = match run_wsl_out(distro, &probe, KILL_TIMEOUT) {
@@ -236,11 +393,15 @@ pub fn cancel_copy_mode(distro: &str, socket: &str, session: &str, log: &dyn Fn(
         }
     };
     let Some(pane) = parse_probe(&out) else {
-        log(format!("cancel modo copia ={session}: pane_in_mode=0, nada que cancelar"));
+        log(format!(
+            "cancel modo copia ={session}: pane_in_mode=0, nada que cancelar"
+        ));
         return true;
     };
     let Some(cancel) = cancel_argv(socket, &pane) else {
-        log(format!("cancel modo copia ={session}: id de panel inesperado {pane:?}; no se ejecuta nada"));
+        log(format!(
+            "cancel modo copia ={session}: id de panel inesperado {pane:?}; no se ejecuta nada"
+        ));
         return false;
     };
     match run_wsl(distro, &cancel, KILL_TIMEOUT) {
@@ -261,7 +422,20 @@ pub fn cancel_copy_mode(distro: &str, socket: &str, session: &str, log: &dyn Fn(
 
 /// `list-clients` de la sesión exacta: un `#{client_pid}` por línea (sale con error si la sesión no existe).
 pub fn clients_argv(socket: &str, session: &str) -> Option<Vec<String>> {
-    valid_session(session).then(|| ["tmux", "-L", socket, "list-clients", "-t", &tmux_arg(&format!("={session}")), "-F", "#{client_pid}"].map(String::from).to_vec())
+    valid_session(session).then(|| {
+        [
+            "tmux",
+            "-L",
+            socket,
+            "list-clients",
+            "-t",
+            &tmux_arg(&format!("={session}")),
+            "-F",
+            "#{client_pid}",
+        ]
+        .map(String::from)
+        .to_vec()
+    })
 }
 
 /// Número de clientes de la salida de [`clients_argv`] (líneas no vacías).
@@ -311,8 +485,15 @@ pub fn probe_copy_mode(distro: &str, socket: &str, session: &str) -> Option<bool
 }
 
 /// Cliente(s) tmux de la sesión: `Attached(n)`, `Detached` (existe sin clientes), `SessionGone` o `Unknown`.
-pub fn client_state(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> ClientState {
-    let Some(argv) = clients_argv(socket, session) else { return ClientState::Unknown };
+pub fn client_state(
+    distro: &str,
+    socket: &str,
+    session: &str,
+    log: &dyn Fn(String),
+) -> ClientState {
+    let Some(argv) = clients_argv(socket, session) else {
+        return ClientState::Unknown;
+    };
     match run_wsl_out(distro, &argv, KILL_TIMEOUT) {
         Ok((st, out)) if st.success() => match parse_clients(&out) {
             0 => ClientState::Detached,
@@ -320,7 +501,9 @@ pub fn client_state(distro: &str, socket: &str, session: &str, log: &dyn Fn(Stri
         },
         Ok(_) => {
             // `list-clients` falla si la sesión no existe (o no hay servidor): se distingue con `has-session`.
-            let Some(has) = has_argv(socket, session) else { return ClientState::Unknown };
+            let Some(has) = has_argv(socket, session) else {
+                return ClientState::Unknown;
+            };
             match run_wsl(distro, &has, KILL_TIMEOUT) {
                 Ok(st) if st.success() => ClientState::Unknown,
                 Ok(_) => ClientState::SessionGone,
@@ -339,23 +522,33 @@ pub fn client_state(distro: &str, socket: &str, session: &str, log: &dyn Fn(Stri
 
 /// Paso en hilo de fondo de «Recuperar terminal» (FR-37, §10.1 c): saca la sesión del modo copia ([`cancel_copy_mode`]:
 /// consulta + `send-keys -X cancel`, nunca teclas al panel) y comprueba su cliente. NUNCA `kill-session`.
-pub fn recover_session(distro: &str, socket: &str, session: &str, log: &dyn Fn(String)) -> RecoverReport {
+pub fn recover_session(
+    distro: &str,
+    socket: &str,
+    session: &str,
+    log: &dyn Fn(String),
+) -> RecoverReport {
     // Dos invocaciones de `wsl.exe` en paralelo (cada una tarda ~0,5 s en algunos equipos): la cancelación directa y la
     // comprobación del cliente. Solo si la cancelación directa falla (no estaba en modo copia, o la sesión no existe) se
     // consulta `#{pane_in_mode}` para saber si el panel quedó libre.
     let (client, copy_mode_clear) = std::thread::scope(|sc| {
         let c = sc.spawn(|| client_state(distro, socket, session, &|_| {}));
-        let copy = match cancel_session_argv(socket, session).map(|a| run_wsl(distro, &a, KILL_TIMEOUT)) {
-            Some(Ok(st)) if st.success() => true,
-            Some(_) => cancel_copy_mode(distro, socket, session, log),
-            None => false,
-        };
+        let copy =
+            match cancel_session_argv(socket, session).map(|a| run_wsl(distro, &a, KILL_TIMEOUT)) {
+                Some(Ok(st)) if st.success() => true,
+                Some(_) => cancel_copy_mode(distro, socket, session, log),
+                None => false,
+            };
         (c.join().unwrap_or(ClientState::Unknown), copy)
     });
-    log(format!("recuperar ={session}: modo copia libre={copy_mode_clear}, cliente={client:?}"));
-    RecoverReport { copy_mode_clear, client }
+    log(format!(
+        "recuperar ={session}: modo copia libre={copy_mode_clear}, cliente={client:?}"
+    ));
+    RecoverReport {
+        copy_mode_clear,
+        client,
+    }
 }
-
 
 // ---------------------------------------------------------------------------------------------
 // Story 30 (QA 29 D5): casar una sesión de Claude con el panel de tmux donde corre.
@@ -367,7 +560,11 @@ const LOCATE_SCRIPT: &str = "tmux -L \"$1\" list-panes -a -F '#{session_name} #{
 
 /// Argumentos (tras `wsl.exe -d <distro> --exec`) de la consulta de [`pane_of_pid`]; `None` si el socket no es un nombre válido.
 pub fn locate_argv(socket: &str) -> Option<Vec<String>> {
-    valid_session(socket).then(|| ["sh", "-c", LOCATE_SCRIPT, "sh", socket].map(String::from).to_vec())
+    valid_session(socket).then(|| {
+        ["sh", "-c", LOCATE_SCRIPT, "sh", socket]
+            .map(String::from)
+            .to_vec()
+    })
 }
 
 /// Con la salida de [`locate_argv`], la sesión tmux cuyo panel es ancestro (o el propio proceso) de `pid`. El `pid` del listado de
@@ -375,7 +572,11 @@ pub fn locate_argv(socket: &str) -> Option<Vec<String>> {
 /// `None` si no pertenece a ningún panel de ese servidor (p. ej. una sesión de `claude` en otro terminal).
 pub fn pane_of_pid(out: &str, pid: u32) -> Option<String> {
     let (panes, procs) = out.split_once("---")?;
-    let panes: Vec<(&str, u32)> = panes.lines().filter_map(|l| l.rsplit_once(' ')).filter_map(|(s, p)| Some((s, p.trim().parse().ok()?))).collect();
+    let panes: Vec<(&str, u32)> = panes
+        .lines()
+        .filter_map(|l| l.rsplit_once(' '))
+        .filter_map(|(s, p)| Some((s, p.trim().parse().ok()?)))
+        .collect();
     let ppid: std::collections::HashMap<u32, u32> = procs
         .lines()
         .filter_map(|l| {
@@ -429,14 +630,32 @@ impl KillTracker {
     /// anterior para este `socket` queda reservado hasta que [`retry_pending`] lo resuelva.
     pub fn new(socket: &str, dir: Option<&Path>) -> Arc<Self> {
         let file = dir.map(|d| d.join(PENDING_FILE));
-        let pending: Vec<PendingEntry> = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let inflight = pending.iter().filter(|e| e.socket == socket && valid_session(&e.session)).map(|e| e.session.clone()).collect();
-        Arc::new(KillTracker { socket: socket.to_string(), file, inner: Mutex::new(Inner { inflight, pending }) })
+        let pending: Vec<PendingEntry> = file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let inflight = pending
+            .iter()
+            .filter(|e| e.socket == socket && valid_session(&e.session))
+            .map(|e| e.session.clone())
+            .collect();
+        Arc::new(KillTracker {
+            socket: socket.to_string(),
+            file,
+            inner: Mutex::new(Inner { inflight, pending }),
+        })
     }
 
     /// Nombres que no pueden reutilizarse ahora mismo.
     pub fn reserved(&self) -> Vec<String> {
-        self.inner.lock().unwrap().inflight.iter().cloned().collect()
+        self.inner
+            .lock()
+            .unwrap()
+            .inflight
+            .iter()
+            .cloned()
+            .collect()
     }
 
     pub fn is_reserved(&self, session: &str) -> bool {
@@ -461,7 +680,10 @@ impl KillTracker {
         }
         let mut g = self.inner.lock().unwrap();
         g.inflight.insert(session.to_string());
-        let e = PendingEntry { socket: self.socket.clone(), session: session.to_string() };
+        let e = PendingEntry {
+            socket: self.socket.clone(),
+            session: session.to_string(),
+        };
         if !g.pending.contains(&e) {
             g.pending.push(e);
             self.save(&g);
@@ -477,7 +699,8 @@ impl KillTracker {
         let mut g = self.inner.lock().unwrap();
         g.inflight.remove(session);
         let (socket, before) = (self.socket.clone(), g.pending.len());
-        g.pending.retain(|e| !(e.socket == socket && e.session == session));
+        g.pending
+            .retain(|e| !(e.socket == socket && e.session == session));
         if g.pending.len() != before {
             self.save(&g);
         }
@@ -485,7 +708,14 @@ impl KillTracker {
 
     /// Entradas anotadas para este socket (reintento al arrancar).
     fn pending_for_socket(&self) -> Vec<String> {
-        self.inner.lock().unwrap().pending.iter().filter(|e| e.socket == self.socket).map(|e| e.session.clone()).collect()
+        self.inner
+            .lock()
+            .unwrap()
+            .pending
+            .iter()
+            .filter(|e| e.socket == self.socket)
+            .map(|e| e.session.clone())
+            .collect()
     }
 }
 
@@ -502,7 +732,11 @@ pub struct Closing {
 
 /// Cierra una pestaña: reserva los nombres (síncrono, ANTES de volver: una pestaña nueva abierta justo después no puede
 /// reutilizarlos) y lanza un `kill` por sesión en hilos propios (el hilo de UI no espera a `wsl.exe`).
-pub fn close_sessions(tracker: &Arc<KillTracker>, sessions: Vec<String>, killer: Killer) -> Closing {
+pub fn close_sessions(
+    tracker: &Arc<KillTracker>,
+    sessions: Vec<String>,
+    killer: Killer,
+) -> Closing {
     let mut seen = HashSet::new();
     let (mut handles, mut rejected) = (vec![], vec![]);
     for s in sessions.into_iter().filter(|s| seen.insert(s.clone())) {
@@ -521,7 +755,11 @@ pub fn close_sessions(tracker: &Arc<KillTracker>, sessions: Vec<String>, killer:
 
 /// Al arrancar: reintenta los kills anotados y fallidos de una ejecución anterior. `protected`: sesiones de las pestañas y
 /// paneles restaurados; una de ellas nunca se mata (se borra la anotación). Devuelve los hilos lanzados.
-pub fn retry_pending(tracker: &Arc<KillTracker>, protected: &[String], killer: Killer) -> Vec<std::thread::JoinHandle<()>> {
+pub fn retry_pending(
+    tracker: &Arc<KillTracker>,
+    protected: &[String],
+    killer: Killer,
+) -> Vec<std::thread::JoinHandle<()>> {
     let mut handles = vec![];
     for s in tracker.pending_for_socket() {
         if protected.contains(&s) || !valid_session(&s) {
@@ -544,13 +782,24 @@ mod tests {
         for sh in ["bash", "-bash", "zsh", "sh", "fish"] {
             assert!(super::is_shell(sh), "{sh}");
         }
-        for p in ["claude", "node", "vim", "2.1.330", "python3", "sleep", "bashful"] {
+        for p in [
+            "claude", "node", "vim", "2.1.330", "python3", "sleep", "bashful",
+        ] {
             assert!(!super::is_shell(p), "{p}");
         }
         let out = "a-0 0 bash\na-1 0 claude\nb-0 0 vim\nraro\nc-0 0 -bash\na-2 1 claude\n";
-        let r = super::parse_fg(out, &["a-0".into(), "a-1".into(), "c-0".into(), "a-2".into()]);
+        let r = super::parse_fg(
+            out,
+            &["a-0".into(), "a-1".into(), "c-0".into(), "a-2".into()],
+        );
         assert_eq!(r.len(), 3, "el panel muerto (a-2) no cuenta");
-        assert_eq!(r[1], super::PaneProc { session: "a-1".into(), command: "claude".into() });
+        assert_eq!(
+            r[1],
+            super::PaneProc {
+                session: "a-1".into(),
+                command: "claude".into()
+            }
+        );
         assert!(super::fg_argv("agm").contains(&"-a".to_string()));
     }
 
@@ -563,8 +812,16 @@ mod tests {
         let out = "p-0 100\np-1 200\notro-0 300\n---\n    1     0\n  100     1\n  101   100\n  200     1\n  201   200\n  202   201\n  300     1\n  999     1\n";
         assert_eq!(pane_of_pid(out, 101).as_deref(), Some("p-0"));
         assert_eq!(pane_of_pid(out, 202).as_deref(), Some("p-1"));
-        assert_eq!(pane_of_pid(out, 100).as_deref(), Some("p-0"), "el propio proceso del panel (claude lanzado con exec)");
-        assert_eq!(pane_of_pid(out, 999), None, "claude en otro terminal: no es de ningún panel");
+        assert_eq!(
+            pane_of_pid(out, 100).as_deref(),
+            Some("p-0"),
+            "el propio proceso del panel (claude lanzado con exec)"
+        );
+        assert_eq!(
+            pane_of_pid(out, 999),
+            None,
+            "claude en otro terminal: no es de ningún panel"
+        );
         assert_eq!(pane_of_pid(out, 12345), None);
         assert_eq!(pane_of_pid("sin separador", 101), None);
         // ciclo defensivo en la tabla de procesos
@@ -576,26 +833,59 @@ mod tests {
         let a = locate_argv("agm").unwrap();
         assert_eq!(&a[..2], ["sh", "-c"]);
         assert_eq!(a.last().unwrap(), "agm");
-        assert!(!a[2].contains("agm"), "el socket va como argumento posicional, nunca dentro del script");
+        assert!(
+            !a[2].contains("agm"),
+            "el socket va como argumento posicional, nunca dentro del script"
+        );
         for h in HOSTILE {
             assert!(locate_argv(h).is_none(), "{h:?}");
         }
     }
 
-    const HOSTILE: &[&str] = &["a;b", "$(touch /tmp/X)", "x y", "`id`", "a\"b", "#(id)-1", "p;", "", "a:b", "a.b", "ñ"];
+    const HOSTILE: &[&str] = &[
+        "a;b",
+        "$(touch /tmp/X)",
+        "x y",
+        "`id`",
+        "a\"b",
+        "#(id)-1",
+        "p;",
+        "",
+        "a:b",
+        "a.b",
+        "ñ",
+    ];
 
     #[test]
     fn recuperar_argv_y_decision_de_reenganche() {
         let c = clients_argv("agm", "p3-1").unwrap();
-        assert_eq!(&c[3..], ["list-clients", "-t", "=p3-1", "-F", "#{client_pid}"]);
-        assert!(clients_argv("agm", "x;kill-server").is_none() && clients_argv("agm", "").is_none());
+        assert_eq!(
+            &c[3..],
+            ["list-clients", "-t", "=p3-1", "-F", "#{client_pid}"]
+        );
+        assert!(
+            clients_argv("agm", "x;kill-server").is_none() && clients_argv("agm", "").is_none()
+        );
         let c = cancel_session_argv("agm", "p3-1").unwrap();
         assert_eq!(&c[3..], ["send-keys", "-X", "-t", "=p3-1:", "cancel"]);
-        assert!(cancel_session_argv("agm", "x;kill-server").is_none() && cancel_session_argv("agm", "").is_none());
-        assert_eq!((parse_clients(""), parse_clients("12\n"), parse_clients("12\n34\n\n")), (0, 1, 2));
+        assert!(
+            cancel_session_argv("agm", "x;kill-server").is_none()
+                && cancel_session_argv("agm", "").is_none()
+        );
+        assert_eq!(
+            (
+                parse_clients(""),
+                parse_clients("12\n"),
+                parse_clients("12\n34\n\n")
+            ),
+            (0, 1, 2)
+        );
         use ClientState::*;
         assert!(needs_reattach(false, Detached) && needs_reattach(true, Detached));
-        assert!(needs_reattach(true, Attached(1)), "salida de la ConPTY aunque tmux aún vea un cliente");
+        assert!(
+            needs_reattach(true, Attached(1)),
+            "salida de la ConPTY aunque tmux aún vea un cliente"
+        );
         assert!(!needs_reattach(false, Attached(1)));
         assert!(!needs_reattach(true, SessionGone), "no se crea otra sesión");
         assert!(!needs_reattach(true, Unknown) && !needs_reattach(false, Unknown));
@@ -603,13 +893,33 @@ mod tests {
 
     #[test]
     fn argv_de_kill_y_cancel_solo_con_nombres_validos() {
-        assert_eq!(kill_argv("agm", "p3-1").unwrap(), ["tmux", "-L", "agm", "kill-session", "-t", "=p3-1"]);
+        assert_eq!(
+            kill_argv("agm", "p3-1").unwrap(),
+            ["tmux", "-L", "agm", "kill-session", "-t", "=p3-1"]
+        );
         assert_eq!(has_argv("agm", "p3-1").unwrap().last().unwrap(), "=p3-1");
         let c = probe_mode_argv("agm", "p3-1").unwrap();
         assert_eq!(&c[3..], ["display-message", "-p", "-t", "=p3-1:", "#{pane_in_mode} #{pane_id} #{history_size} #{scroll_position} #{alternate_on} #{pane_height}"]);
-        assert_eq!(cancel_argv("agm", "%12").unwrap(), ["tmux", "-L", "agm", "send-keys", "-X", "-t", "%12", "cancel"]);
+        assert_eq!(
+            cancel_argv("agm", "%12").unwrap(),
+            [
+                "tmux",
+                "-L",
+                "agm",
+                "send-keys",
+                "-X",
+                "-t",
+                "%12",
+                "cancel"
+            ]
+        );
         for h in HOSTILE {
-            assert!(kill_argv("agm", h).is_none() && has_argv("agm", h).is_none() && probe_mode_argv("agm", h).is_none(), "{h:?}");
+            assert!(
+                kill_argv("agm", h).is_none()
+                    && has_argv("agm", h).is_none()
+                    && probe_mode_argv("agm", h).is_none(),
+                "{h:?}"
+            );
         }
         for bad in ["", "%", "12", "%1;x", "%1 2", "$(id)", "%-1", "=a-0:"] {
             assert!(cancel_argv("agm", bad).is_none(), "{bad:?}");
@@ -643,7 +953,11 @@ mod tests {
             go_rx.lock().unwrap().recv().unwrap(); // el kill "sigue en vuelo" hasta que el test lo suelte
             true
         });
-        let c = close_sessions(&t, vec!["p3-0".into(), "p3-1".into(), "p3-2".into()], killer);
+        let c = close_sessions(
+            &t,
+            vec!["p3-0".into(), "p3-1".into(), "p3-2".into()],
+            killer,
+        );
         // reservado de forma síncrona, antes de que ningún kill termine
         for n in ["p3-0", "p3-1", "p3-2"] {
             assert!(t.is_reserved(n), "{n}");
@@ -651,7 +965,10 @@ mod tests {
         // la elección de nombre de una pestaña/panel nuevo salta los reservados
         let res = t.reserved();
         let used: Vec<&str> = res.iter().map(String::as_str).collect();
-        assert_eq!(crate::model::pick_free_session("p3", "/x", &used, &[]), "p3-3");
+        assert_eq!(
+            crate::model::pick_free_session("p3", "/x", &used, &[]),
+            "p3-3"
+        );
         for _ in 0..3 {
             started_rx.recv().unwrap();
         }
@@ -661,8 +978,14 @@ mod tests {
         for h in c.handles {
             h.join().unwrap();
         }
-        assert!(t.reserved().is_empty(), "al confirmar el kill el nombre se libera");
-        assert_eq!(crate::model::pick_free_session("p3", "/x", &[], &[]), "p3-0");
+        assert!(
+            t.reserved().is_empty(),
+            "al confirmar el kill el nombre se libera"
+        );
+        assert_eq!(
+            crate::model::pick_free_session("p3", "/x", &[], &[]),
+            "p3-0"
+        );
     }
 
     #[test]
@@ -687,22 +1010,34 @@ mod tests {
         for h in close_sessions(&t, vec!["a-0".into(), "a-1".into()], fail).handles {
             h.join().unwrap();
         }
-        assert!(t.is_reserved("a-0") && t.is_reserved("a-1"), "un kill fallido no libera el nombre");
+        assert!(
+            t.is_reserved("a-0") && t.is_reserved("a-1"),
+            "un kill fallido no libera el nombre"
+        );
         // se anotó en disco
-        let on_disk: Vec<PendingEntry> = serde_json::from_slice(&std::fs::read(d.path().join(PENDING_FILE)).unwrap()).unwrap();
+        let on_disk: Vec<PendingEntry> =
+            serde_json::from_slice(&std::fs::read(d.path().join(PENDING_FILE)).unwrap()).unwrap();
         assert_eq!(on_disk.len(), 2);
         // "arranque" siguiente: otro socket no se toca; a-1 pertenece a una pestaña restaurada: no se mata
         let other = KillTracker::new("otro-socket", Some(d.path()));
         assert!(other.reserved().is_empty());
         let t2 = KillTracker::new("dev19-t", Some(d.path()));
-        assert!(t2.is_reserved("a-0") && t2.is_reserved("a-1"), "lo pendiente sigue reservado al arrancar");
+        assert!(
+            t2.is_reserved("a-0") && t2.is_reserved("a-1"),
+            "lo pendiente sigue reservado al arrancar"
+        );
         let log = Arc::new(Mutex::new(vec![]));
         for h in retry_pending(&t2, &["a-1".to_string()], killer_ok(log.clone())) {
             h.join().unwrap();
         }
-        assert_eq!(*log.lock().unwrap(), vec!["a-0".to_string()], "solo la huérfana");
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["a-0".to_string()],
+            "solo la huérfana"
+        );
         assert!(t2.reserved().is_empty());
-        let on_disk: Vec<PendingEntry> = serde_json::from_slice(&std::fs::read(d.path().join(PENDING_FILE)).unwrap()).unwrap();
+        let on_disk: Vec<PendingEntry> =
+            serde_json::from_slice(&std::fs::read(d.path().join(PENDING_FILE)).unwrap()).unwrap();
         assert!(on_disk.is_empty(), "{on_disk:?}");
     }
 
@@ -712,7 +1047,11 @@ mod tests {
         std::fs::write(d.path().join(PENDING_FILE), "no es json").unwrap();
         let t = KillTracker::new("dev19-t", Some(d.path()));
         assert!(t.reserved().is_empty());
-        std::fs::write(d.path().join(PENDING_FILE), r#"[{"socket":"dev19-t","session":"a;b"},{"socket":"dev19-t","session":"$(id)"}]"#).unwrap();
+        std::fs::write(
+            d.path().join(PENDING_FILE),
+            r#"[{"socket":"dev19-t","session":"a;b"},{"socket":"dev19-t","session":"$(id)"}]"#,
+        )
+        .unwrap();
         let t = KillTracker::new("dev19-t", Some(d.path()));
         let log = Arc::new(Mutex::new(vec![]));
         for h in retry_pending(&t, &[], killer_ok(log.clone())) {

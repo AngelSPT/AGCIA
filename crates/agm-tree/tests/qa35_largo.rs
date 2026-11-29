@@ -23,7 +23,13 @@ fn handles() -> u32 {
 fn start(p: &std::path::Path) -> (TreeWatcher, Receiver<WatchEvent>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
-    let w = TreeWatcher::start(p, MAX_DIRS, Arc::new(move |e| drop(tx.lock().unwrap().send(e))), Arc::new(|_| {})).unwrap();
+    let w = TreeWatcher::start(
+        p,
+        MAX_DIRS,
+        Arc::new(move |e| drop(tx.lock().unwrap().send(e))),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
     (w, rx)
 }
 
@@ -50,9 +56,12 @@ fn qa_largo_oscilacion_y_perdidas() {
     let burst = std::thread::spawn(move || {
         let mut i = 0u32;
         while !s1.load(Ordering::Relaxed) {
-            let _ = fs::write(p1.join("node_modules/a").join(format!("f{}", i % 3000)), "x");
+            let _ = fs::write(
+                p1.join("node_modules/a").join(format!("f{}", i % 3000)),
+                "x",
+            );
             i += 1;
-            if i % 4 == 0 {
+            if i.is_multiple_of(4) {
                 std::thread::sleep(Duration::from_millis(8));
             }
         }
@@ -90,15 +99,29 @@ fn qa_largo_oscilacion_y_perdidas() {
     while let Ok(e) = rx.try_recv() {
         names(&e, &mut seen);
     }
-    let missing: Vec<u32> = (0..total).filter(|n| !seen.contains(&format!("u{n}.txt"))).collect();
+    let missing: Vec<u32> = (0..total)
+        .filter(|n| !seen.contains(&format!("u{n}.txt")))
+        .collect();
     println!("QA largo: transiciones={trans} modos(t,perdir)={modes:?}");
-    println!("QA largo: ficheros creados={total} perdidos={} (primeros: {:?})", missing.len(), &missing[..missing.len().min(10)]);
-    println!("QA largo: handles inicio={h0} max={maxh} fin_burst={}", handles());
+    println!(
+        "QA largo: ficheros creados={total} perdidos={} (primeros: {:?})",
+        missing.len(),
+        &missing[..missing.len().min(10)]
+    );
+    println!(
+        "QA largo: handles inicio={h0} max={maxh} fin_burst={}",
+        handles()
+    );
     let t = Instant::now();
     while w.perdir() && t.elapsed() < Duration::from_secs(70) {
         std::thread::sleep(Duration::from_millis(500));
     }
-    println!("QA largo: tras la rafaga perdir={} (espera {:?}); handles={}", w.perdir(), t.elapsed(), handles());
+    println!(
+        "QA largo: tras la rafaga perdir={} (espera {:?}); handles={}",
+        w.perdir(),
+        t.elapsed(),
+        handles()
+    );
     assert!(!w.perdir());
     fs::rename(p.join("src"), p.join("src2")).expect("rename con hijos en recursivo tras oscilar");
     let t = Instant::now();
@@ -106,13 +129,20 @@ fn qa_largo_oscilacion_y_perdidas() {
         match fs::rename(p.join("src2"), p.join("src")) {
             Ok(_) => break,
             Err(e) if t.elapsed() < Duration::from_secs(20) => {
-                println!("QA largo: rename de vuelta denegado a {:?}: {e}", t.elapsed());
+                println!(
+                    "QA largo: rename de vuelta denegado a {:?}: {e}",
+                    t.elapsed()
+                );
                 std::thread::sleep(Duration::from_millis(500));
             }
             Err(e) => panic!("rename de vuelta: {e}"),
         }
     }
-    println!("QA largo: rename de vuelta ok a {:?}; perdir={}", t.elapsed(), w.perdir());
+    println!(
+        "QA largo: rename de vuelta ok a {:?}; perdir={}",
+        t.elapsed(),
+        w.perdir()
+    );
     while rx.recv_timeout(Duration::from_millis(500)).is_ok() {}
     fs::write(p.join("src/sub/fin.txt"), "").unwrap();
     let mut s2 = HashSet::new();
@@ -125,7 +155,10 @@ fn qa_largo_oscilacion_y_perdidas() {
     assert!(s2.contains("fin.txt"));
     drop(w);
     std::thread::sleep(Duration::from_millis(500));
-    println!("QA largo: handles tras soltar el vigilante = {} (inicio {h0})", handles());
+    println!(
+        "QA largo: handles tras soltar el vigilante = {} (inicio {h0})",
+        handles()
+    );
 }
 
 /// Tras volver al recursivo (perdir() == false), ¿se puede renombrar enseguida? Mide cuanto tarda en permitirse.
@@ -147,7 +180,10 @@ fn qa_rename_tras_volver_a_recursivo() {
     }
     assert!(w.perdir());
     // en modo por directorio el rename de src (con hijos) esta denegado: hueco documentado
-    println!("QA rename en perdir = {:?}", fs::rename(p.join("src"), p.join("src2")).map_err(|e| e.to_string()));
+    println!(
+        "QA rename en perdir = {:?}",
+        fs::rename(p.join("src"), p.join("src2")).map_err(|e| e.to_string())
+    );
     let t = Instant::now();
     while w.perdir() && t.elapsed() < Duration::from_secs(90) {
         std::thread::sleep(Duration::from_millis(100));
@@ -157,7 +193,10 @@ fn qa_rename_tras_volver_a_recursivo() {
     loop {
         match fs::rename(p.join("src"), p.join("src2")) {
             Ok(_) => {
-                println!("QA rename permitido {:?} despues de perdir()==false", t.elapsed());
+                println!(
+                    "QA rename permitido {:?} despues de perdir()==false",
+                    t.elapsed()
+                );
                 break;
             }
             Err(e) if t.elapsed() < Duration::from_secs(10) => {
@@ -170,7 +209,11 @@ fn qa_rename_tras_volver_a_recursivo() {
     let t = Instant::now();
     for (a, b) in [("src2", "src"), ("src", "src3"), ("src3", "src")] {
         let r = fs::rename(p.join(a), p.join(b));
-        println!("QA rename {a}->{b} tras la vuelta a recursivo = {:?} ({:?})", r.map_err(|e| e.to_string()), t.elapsed());
+        println!(
+            "QA rename {a}->{b} tras la vuelta a recursivo = {:?} ({:?})",
+            r.map_err(|e| e.to_string()),
+            t.elapsed()
+        );
         std::thread::sleep(Duration::from_millis(300));
     }
     println!("QA handles={} perdir={}", handles(), w.perdir());

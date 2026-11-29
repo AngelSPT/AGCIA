@@ -24,7 +24,12 @@ fn cpu_seconds() -> f64 {
 #[cfg(not(windows))]
 fn cpu_seconds() -> f64 {
     let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
-    let f: Vec<&str> = s.rsplit(')').next().unwrap_or("").split_whitespace().collect();
+    let f: Vec<&str> = s
+        .rsplit(')')
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .collect();
     let p = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.);
     (p(11) + p(12)) / 100.
 }
@@ -50,7 +55,11 @@ fn pct(v: &mut [f64], p: f64) -> f64 {
     v[lo] + (v[hi] - v[lo]) * (k - lo as f64)
 }
 
-fn wait_snapshot(h: &TreeHandle, snaps: &mut usize, pred: impl Fn(&[TreeEntry]) -> bool) -> Option<Instant> {
+fn wait_snapshot(
+    h: &TreeHandle,
+    snaps: &mut usize,
+    pred: impl Fn(&[TreeEntry]) -> bool,
+) -> Option<Instant> {
     let end = Instant::now() + Duration::from_secs(5);
     while let Some(d) = end.checked_duration_since(Instant::now()) {
         if let Ok(TreeMsg::Snapshot { entries, .. }) = h.rx.recv_timeout(d) {
@@ -66,7 +75,11 @@ fn wait_snapshot(h: &TreeHandle, snaps: &mut usize, pred: impl Fn(&[TreeEntry]) 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a[0] == "gen" {
-        gen(Path::new(&a[1]), a[2].parse().unwrap(), a[3].parse().unwrap());
+        gen(
+            Path::new(&a[1]),
+            a[2].parse().unwrap(),
+            a[3].parse().unwrap(),
+        );
         return;
     }
     let root = PathBuf::from(&a[0]);
@@ -79,13 +92,30 @@ fn main() {
     let on_fs_n = Arc::new(AtomicUsize::new(0));
     let c = on_fs_n.clone();
     let pool = HelperPool::with_spawner(Box::new(|_| unreachable!()));
-    let h = spawn_tree_with(Root::Local { path: root.to_string_lossy().into_owned() }, pool, Arc::new(|| {}), Some(Arc::new(move || drop(c.fetch_add(1, Ordering::Relaxed)))));
+    let h = spawn_tree_with(
+        Root::Local {
+            path: root.to_string_lossy().into_owned(),
+        },
+        pool,
+        Arc::new(|| {}),
+        Some(Arc::new(move || {
+            c.fetch_add(1, Ordering::Relaxed);
+        })),
+    );
     let mut snaps = 0usize;
     wait_snapshot(&h, &mut snaps, |_| true).expect("sin snapshot inicial");
     std::thread::sleep(Duration::from_secs(1));
     let (cpu0, t0) = (cpu_seconds(), Instant::now());
     let me = std::env::current_exe().unwrap();
-    let mut child = std::process::Command::new(me).args(["gen", root.join("node_modules/pkg").to_str().unwrap(), &n.to_string(), &secs.to_string()]).spawn().unwrap();
+    let mut child = std::process::Command::new(me)
+        .args([
+            "gen",
+            root.join("node_modules/pkg").to_str().unwrap(),
+            &n.to_string(),
+            &secs.to_string(),
+        ])
+        .spawn()
+        .unwrap();
     let snaps0 = snaps;
     let mut lat = vec![];
     let mut i = 0;

@@ -34,7 +34,11 @@ pub fn wakeups() -> u64 {
 
 /// Duración efectiva: 0 con «reducir animaciones»; si no, `ms` acotado a [`MAX_MS`].
 pub fn effective_ms(ms: u32, reduce: bool) -> u32 {
-    if reduce { 0 } else { ms.min(MAX_MS) }
+    if reduce {
+        0
+    } else {
+        ms.min(MAX_MS)
+    }
 }
 
 /// Curva bézier cúbica `(x1, y1, x2, y2)` de CSS evaluada en `x` (0..1): resuelve `x(t) = x` por bisección.
@@ -48,7 +52,11 @@ pub fn ease(curve: (f32, f32, f32, f32), x: f32) -> f32 {
     let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
     for _ in 0..24 {
         let mid = (lo + hi) / 2.0;
-        if b(mid, x1, x2) < x { lo = mid } else { hi = mid }
+        if b(mid, x1, x2) < x {
+            lo = mid
+        } else {
+            hi = mid
+        }
     }
     b((lo + hi) / 2.0, y1, y2)
 }
@@ -66,7 +74,13 @@ pub struct Motion {
 impl Motion {
     /// En reposo en `value`, con la curva dada (la del tema: `Theme::motion.ease_out`).
     pub fn new(value: f32, curve: (f32, f32, f32, f32)) -> Self {
-        Motion { from: value, to: value, start: None, dur_ms: 0, curve }
+        Motion {
+            from: value,
+            to: value,
+            start: None,
+            dur_ms: 0,
+            curve,
+        }
     }
 
     /// Valor en `now` (0..1 si se anima entre 0 y 1).
@@ -76,13 +90,19 @@ impl Motion {
             return self.to;
         }
         let x = now.saturating_duration_since(s).as_secs_f32() * 1000.0 / self.dur_ms as f32;
-        if x >= 1.0 { self.to } else { self.from + (self.to - self.from) * ease(self.curve, x) }
+        if x >= 1.0 {
+            self.to
+        } else {
+            self.from + (self.to - self.from) * ease(self.curve, x)
+        }
     }
 
     /// ¿Queda animación por dibujar en `now`? Falso al terminar: la vista deja de pedir frames.
     pub fn active(&self, now: Instant) -> bool {
         match self.start {
-            Some(s) if self.dur_ms > 0 => now.saturating_duration_since(s).as_millis() < self.dur_ms as u128,
+            Some(s) if self.dur_ms > 0 => {
+                now.saturating_duration_since(s).as_millis() < self.dur_ms as u128
+            }
             _ => false,
         }
     }

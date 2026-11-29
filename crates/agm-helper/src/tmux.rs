@@ -17,7 +17,11 @@ pub fn run(req: &TmuxReq, timeout: Duration) -> Result<TmuxState, (&'static str,
     run_bin("tmux", req, timeout)
 }
 
-fn run_bin(bin: &str, req: &TmuxReq, timeout: Duration) -> Result<TmuxState, (&'static str, String)> {
+fn run_bin(
+    bin: &str,
+    req: &TmuxReq,
+    timeout: Duration,
+) -> Result<TmuxState, (&'static str, String)> {
     let Some(args) = tmux_scroll_args(&req.socket, &req.session, req.op) else {
         return Err((CODE_INVALID, "TMUX_REQ: socket o sesión no válidos".into()));
     };
@@ -29,15 +33,25 @@ fn run_bin(bin: &str, req: &TmuxReq, timeout: Duration) -> Result<TmuxState, (&'
             if req.op == TmuxOp::Cwd {
                 // Story 81 (S193): `<cwd>\t<$HOME>` (el HOME del mismo usuario que tmux), para resolver `~` en la app.
                 let home = std::env::var("HOME").unwrap_or_default();
-                out = format!("{}\t{home}\n", out.lines().next().unwrap_or("").trim_end_matches('\r'));
+                out = format!(
+                    "{}\t{home}\n",
+                    out.lines().next().unwrap_or("").trim_end_matches('\r')
+                );
             }
             Ok(TmuxState { out })
         }
         Ok(c) => {
-            let e: String = String::from_utf8_lossy(&c.stderr).trim().chars().take(200).collect();
+            let e: String = String::from_utf8_lossy(&c.stderr)
+                .trim()
+                .chars()
+                .take(200)
+                .collect();
             Err(("failed", format!("tmux: {} {e}", c.status)))
         }
-        Err(ExecError::Timeout) => Err(("timeout", format!("tmux no respondió en {} ms", timeout.as_millis()))),
+        Err(ExecError::Timeout) => Err((
+            "timeout",
+            format!("tmux no respondió en {} ms", timeout.as_millis()),
+        )),
         Err(ExecError::NotFound) => Err(("notmux", "tmux no está instalado".into())),
         Err(ExecError::Io(e)) => Err(("failed", format!("tmux: {e}"))),
     }
@@ -64,13 +78,32 @@ impl Drop for Slot {
 pub fn tmux_req(out: &Out, id: u32, payload: &[u8]) {
     let req = match serde_json::from_slice::<TmuxReq>(payload) {
         Ok(r) => r,
-        Err(e) => return send_error_code(out, id, format!("TMUX_REQ: JSON inválido: {e}"), CODE_INVALID),
+        Err(e) => {
+            return send_error_code(
+                out,
+                id,
+                format!("TMUX_REQ: JSON inválido: {e}"),
+                CODE_INVALID,
+            )
+        }
     };
     // La validación se hace aquí, antes de gastar hilo (y otra vez en `run`).
     if tmux_scroll_args(&req.socket, &req.session, req.op).is_none() {
-        return send_error_code(out, id, "TMUX_REQ: socket o sesión no válidos".into(), CODE_INVALID);
+        return send_error_code(
+            out,
+            id,
+            "TMUX_REQ: socket o sesión no válidos".into(),
+            CODE_INVALID,
+        );
     }
-    let Some(slot) = Slot::take() else { return send_error_code(out, id, "demasiadas órdenes de tmux en curso".into(), "busy") };
+    let Some(slot) = Slot::take() else {
+        return send_error_code(
+            out,
+            id,
+            "demasiadas órdenes de tmux en curso".into(),
+            "busy",
+        );
+    };
     let o = out.clone();
     std::thread::spawn(move || {
         let _slot = slot;
@@ -88,7 +121,14 @@ mod tests {
     #[test]
     fn invalidos_no_ejecutan_nada() {
         for (s, n) in [("ok", "a;b"), ("a b", "ok"), ("ok", "$(id)"), ("", "ok")] {
-            let r = run(&TmuxReq { socket: s.into(), session: n.into(), op: TmuxOp::Query }, Duration::from_secs(1));
+            let r = run(
+                &TmuxReq {
+                    socket: s.into(),
+                    session: n.into(),
+                    op: TmuxOp::Query,
+                },
+                Duration::from_secs(1),
+            );
             assert_eq!(r.unwrap_err().0, CODE_INVALID, "{s:?} {n:?}");
         }
     }
@@ -101,13 +141,25 @@ mod tests {
         let fake = d.path().join("tmux-falso");
         std::fs::write(&fake, "#!/bin/sh\necho /srv/proyecto\n").unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let req = TmuxReq { socket: "agm-d81-nadie".into(), session: "s".into(), op: TmuxOp::Cwd };
+        let req = TmuxReq {
+            socket: "agm-d81-nadie".into(),
+            session: "s".into(),
+            op: TmuxOp::Cwd,
+        };
         let st = run_bin(fake.to_str().unwrap(), &req, Duration::from_secs(2)).unwrap();
         let home = std::env::var("HOME").unwrap_or_default();
         assert_eq!(st.out, format!("/srv/proyecto\t{home}\n"));
         assert_eq!(parse_tmux_cwd(&st.out).unwrap().0, "/srv/proyecto");
-        let mala = TmuxReq { socket: "a b".into(), ..req };
-        assert_eq!(run_bin(fake.to_str().unwrap(), &mala, Duration::from_secs(2)).unwrap_err().0, CODE_INVALID);
+        let mala = TmuxReq {
+            socket: "a b".into(),
+            ..req
+        };
+        assert_eq!(
+            run_bin(fake.to_str().unwrap(), &mala, Duration::from_secs(2))
+                .unwrap_err()
+                .0,
+            CODE_INVALID
+        );
     }
 
     /// Tope de 2 s (R36): un `tmux` colgado se mata y responde `timeout`; un binario ausente, `notmux`.
@@ -118,11 +170,33 @@ mod tests {
         let fake = d.path().join("tmux-colgado");
         std::fs::write(&fake, "#!/bin/sh\nsleep 30\n").unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let req = TmuxReq { socket: "agm-d71-nadie".into(), session: "s".into(), op: TmuxOp::Goto { n: 3 } };
+        let req = TmuxReq {
+            socket: "agm-d71-nadie".into(),
+            session: "s".into(),
+            op: TmuxOp::Goto { n: 3 },
+        };
         let t0 = std::time::Instant::now();
-        assert_eq!(run_bin(fake.to_str().unwrap(), &req, Duration::from_millis(TMUX_TIMEOUT_MS)).unwrap_err().0, "timeout");
+        assert_eq!(
+            run_bin(
+                fake.to_str().unwrap(),
+                &req,
+                Duration::from_millis(TMUX_TIMEOUT_MS)
+            )
+            .unwrap_err()
+            .0,
+            "timeout"
+        );
         let dt = t0.elapsed();
-        assert!(dt >= Duration::from_millis(TMUX_TIMEOUT_MS) && dt < Duration::from_millis(TMUX_TIMEOUT_MS + 1500), "{dt:?}");
-        assert_eq!(run_bin("/nonexistent/tmux-agm-d71", &req, Duration::from_secs(1)).unwrap_err().0, "notmux");
+        assert!(
+            dt >= Duration::from_millis(TMUX_TIMEOUT_MS)
+                && dt < Duration::from_millis(TMUX_TIMEOUT_MS + 1500),
+            "{dt:?}"
+        );
+        assert_eq!(
+            run_bin("/nonexistent/tmux-agm-d71", &req, Duration::from_secs(1))
+                .unwrap_err()
+                .0,
+            "notmux"
+        );
     }
 }

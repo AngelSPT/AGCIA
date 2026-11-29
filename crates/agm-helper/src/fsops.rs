@@ -14,7 +14,17 @@ fn queue(out: &Out) -> &'static Queue {
     QUEUE.get_or_init(|| {
         let o = out.clone();
         // El helper nunca usa papelera ni acepta orígenes arbitrarios (solo /mnt/<unidad> y allow_src).
-        Queue::new(Opts::default(), Arc::new(move |id, r: FsResult| send(&o, FS_RESULT, id, &serde_json::to_vec(&r).expect("serializar FsResult"))))
+        Queue::new(
+            Opts::default(),
+            Arc::new(move |id, r: FsResult| {
+                send(
+                    &o,
+                    FS_RESULT,
+                    id,
+                    &serde_json::to_vec(&r).expect("serializar FsResult"),
+                )
+            }),
+        )
     })
 }
 
@@ -25,7 +35,12 @@ pub fn fs_op(out: &Out, id: u32, payload: &[u8]) {
         Err(e) => return send_error_code(out, id, format!("FS_OP: JSON inválido: {e}"), CODE_IO),
     };
     if !queue(out).submit(id, req) {
-        send_error_code(out, id, format!("FS_OP: ya hay una operación en curso con el id {id}"), CODE_IO);
+        send_error_code(
+            out,
+            id,
+            format!("FS_OP: ya hay una operación en curso con el id {id}"),
+            CODE_IO,
+        );
     }
 }
 

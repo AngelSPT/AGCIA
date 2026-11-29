@@ -39,7 +39,8 @@ mod sys {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallWindowProcW, EnumThreadWindows, IsWindowVisible, SetWindowLongPtrW, SystemParametersInfoW, GWLP_WNDPROC, SPI_GETCLIENTAREAANIMATION,
+        CallWindowProcW, EnumThreadWindows, IsWindowVisible, SetWindowLongPtrW,
+        SystemParametersInfoW, GWLP_WNDPROC, SPI_GETCLIENTAREAANIMATION,
         SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_SETTINGCHANGE, WNDPROC,
     };
 
@@ -48,7 +49,14 @@ mod sys {
     /// «Mostrar animaciones en Windows» desactivado = el usuario pide reducir animaciones.
     pub fn reduce_requested() -> bool {
         let mut on = BOOL(1);
-        let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut BOOL as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                Some(&mut on as *mut BOOL as *mut _),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
         ok.is_ok() && !on.as_bool()
     }
 
@@ -56,13 +64,16 @@ mod sys {
         if msg == WM_SETTINGCHANGE {
             agm_core::motion::set_reduce(reduce_requested());
         }
-        let old: WNDPROC = unsafe { std::mem::transmute::<isize, WNDPROC>(OLD.load(Ordering::Relaxed)) };
+        let old: WNDPROC =
+            unsafe { std::mem::transmute::<isize, WNDPROC>(OLD.load(Ordering::Relaxed)) };
         unsafe { CallWindowProcW(old, hwnd, msg, wp, lp) }
     }
 
     unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> BOOL {
         if OLD.load(Ordering::Relaxed) == 0 && unsafe { IsWindowVisible(hwnd) }.as_bool() {
-            let prev = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc as *const () as usize as isize) };
+            let prev = unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc as *const () as usize as isize)
+            };
             OLD.store(prev, Ordering::Relaxed);
         }
         BOOL(1)

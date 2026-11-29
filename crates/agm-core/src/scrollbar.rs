@@ -26,7 +26,11 @@ impl Metrics {
 
     /// ¿Hay algo que desplazar? Valores no finitos o vista vacía = no.
     pub fn overflows(&self) -> bool {
-        self.content.is_finite() && self.viewport.is_finite() && self.offset.is_finite() && self.viewport > 0.0 && self.content > self.viewport
+        self.content.is_finite()
+            && self.viewport.is_finite()
+            && self.offset.is_finite()
+            && self.viewport > 0.0
+            && self.content > self.viewport
     }
 }
 
@@ -67,7 +71,10 @@ pub fn thumb(m: &Metrics, track: f32, min_thumb: f32) -> Option<Thumb> {
     let len = thumb_len(m, track, min_thumb);
     let free = track - len;
     let frac = clamp(m, m.offset) / m.max_offset();
-    Some(Thumb { start: free * frac, len })
+    Some(Thumb {
+        start: free * frac,
+        len,
+    })
 }
 
 /// Desplazamiento que deja el inicio del pulgar en `thumb_start` (inversa de [`thumb`], acotada).
@@ -85,7 +92,9 @@ pub fn offset_for_thumb(m: &Metrics, track: f32, min_thumb: f32, thumb_start: f3
 /// Clic en el canal en `click`: pagina (un `viewport`) hacia el punto, sin pasarse de él (el pulgar no salta más allá
 /// del clic). Sobre el pulgar no cambia nada.
 pub fn page_toward(m: &Metrics, track: f32, min_thumb: f32, click: f32) -> f32 {
-    let Some(t) = thumb(m, track, min_thumb) else { return 0.0 };
+    let Some(t) = thumb(m, track, min_thumb) else {
+        return 0.0;
+    };
     let cur = clamp(m, m.offset);
     // Desplazamiento que centraría el pulgar en el clic: tope del paso (no se cruza el punto pulsado).
     let target = offset_for_thumb(m, track, min_thumb, click - t.len / 2.0);
@@ -100,7 +109,9 @@ pub fn page_toward(m: &Metrics, track: f32, min_thumb: f32, click: f32) -> f32 {
 
 /// Mayús+clic en el canal: salta para que el pulgar quede centrado en el punto.
 pub fn jump_to(m: &Metrics, track: f32, min_thumb: f32, click: f32) -> f32 {
-    let Some(t) = thumb(m, track, min_thumb) else { return 0.0 };
+    let Some(t) = thumb(m, track, min_thumb) else {
+        return 0.0;
+    };
     offset_for_thumb(m, track, min_thumb, click - t.len / 2.0)
 }
 
@@ -131,14 +142,25 @@ pub struct Fade {
 
 impl Fade {
     pub fn new(delay: Duration) -> Self {
-        Fade { delay, last: None, hover: false, drag: false, armed: false }
+        Fade {
+            delay,
+            last: None,
+            hover: false,
+            drag: false,
+            armed: false,
+        }
     }
 
     /// Visibilidad en `now` (con `overflow` = ¿hay algo que desplazar?).
     pub fn vis(&self, now: Instant, overflow: bool) -> Vis {
         if !overflow {
             Vis::Hidden
-        } else if self.hover || self.drag || self.last.is_some_and(|t| now.saturating_duration_since(t) < self.delay) {
+        } else if self.hover
+            || self.drag
+            || self
+                .last
+                .is_some_and(|t| now.saturating_duration_since(t) < self.delay)
+        {
             Vis::Full
         } else {
             Vis::Dim
@@ -219,7 +241,11 @@ mod tests {
     use super::*;
 
     fn m(content: f32, viewport: f32, offset: f32) -> Metrics {
-        Metrics { content, viewport, offset }
+        Metrics {
+            content,
+            viewport,
+            offset,
+        }
     }
 
     #[test]
@@ -228,16 +254,32 @@ mod tests {
         assert_eq!(thumb(&m(50.0, 100.0, 0.0), 100.0, 24.0), None);
         assert_eq!(thumb(&m(0.0, 0.0, 0.0), 100.0, 24.0), None);
         assert_eq!(thumb(&m(f32::NAN, 100.0, 0.0), 100.0, 24.0), None);
-        assert_eq!(thumb(&m(200.0, 100.0, 0.0), 0.0, 24.0), None, "canal sin sitio");
+        assert_eq!(
+            thumb(&m(200.0, 100.0, 0.0), 0.0, 24.0),
+            None,
+            "canal sin sitio"
+        );
     }
 
     #[test]
     fn tamano_proporcional_y_posicion() {
         // mitad visible -> pulgar de medio canal; arriba, en medio y abajo
         let t = thumb(&m(200.0, 100.0, 0.0), 100.0, 24.0).unwrap();
-        assert_eq!(t, Thumb { start: 0.0, len: 50.0 });
+        assert_eq!(
+            t,
+            Thumb {
+                start: 0.0,
+                len: 50.0
+            }
+        );
         let t = thumb(&m(200.0, 100.0, 50.0), 100.0, 24.0).unwrap();
-        assert_eq!(t, Thumb { start: 25.0, len: 50.0 });
+        assert_eq!(
+            t,
+            Thumb {
+                start: 25.0,
+                len: 50.0
+            }
+        );
         let t = thumb(&m(200.0, 100.0, 100.0), 100.0, 24.0).unwrap();
         assert_eq!(t.end(), 100.0, "al fondo el pulgar toca el final");
         // canal distinto de la vista (con márgenes)
@@ -254,8 +296,14 @@ mod tests {
         let t = thumb(&m(10_000.0, 100.0, 9_900.0), 100.0, 24.0).unwrap();
         assert_eq!(t.end(), 100.0);
         // desplazamiento fuera de rango se acota al pintar
-        assert_eq!(thumb(&m(200.0, 100.0, 1e9), 100.0, 24.0).unwrap().end(), 100.0);
-        assert_eq!(thumb(&m(200.0, 100.0, -50.0), 100.0, 24.0).unwrap().start, 0.0);
+        assert_eq!(
+            thumb(&m(200.0, 100.0, 1e9), 100.0, 24.0).unwrap().end(),
+            100.0
+        );
+        assert_eq!(
+            thumb(&m(200.0, 100.0, -50.0), 100.0, 24.0).unwrap().start,
+            0.0
+        );
         // mínimo mayor que el canal: ocupa el canal
         assert_eq!(thumb(&m(200.0, 100.0, 0.0), 10.0, 24.0).unwrap().len, 10.0);
         assert_eq!(clamp(&m(200.0, 100.0, 0.0), 150.0), 100.0);
@@ -269,7 +317,11 @@ mod tests {
         let (track, min) = (100.0, 24.0);
         let len = thumb(&mm, track, min).unwrap().len;
         assert_eq!(offset_for_thumb(&mm, track, min, 0.0), 0.0);
-        assert_eq!(offset_for_thumb(&mm, track, min, track - len), 900.0, "extremo a extremo = todo el contenido");
+        assert_eq!(
+            offset_for_thumb(&mm, track, min, track - len),
+            900.0,
+            "extremo a extremo = todo el contenido"
+        );
         assert_eq!(offset_for_thumb(&mm, track, min, 500.0), 900.0, "acotado");
         assert_eq!(offset_for_thumb(&mm, track, min, -500.0), 0.0);
         for off in [0.0, 123.0, 450.0, 899.0, 900.0] {
@@ -277,7 +329,11 @@ mod tests {
             let back = offset_for_thumb(&mm, track, min, t.start);
             assert!((back - off).abs() < 1e-3, "{off} -> {back}");
         }
-        assert_eq!(offset_for_thumb(&m(50.0, 100.0, 0.0), track, min, 10.0), 0.0, "sin desbordamiento");
+        assert_eq!(
+            offset_for_thumb(&m(50.0, 100.0, 0.0), track, min, 10.0),
+            0.0,
+            "sin desbordamiento"
+        );
     }
 
     #[test]
@@ -285,20 +341,39 @@ mod tests {
         let (track, min) = (100.0, 10.0);
         // 1000 de contenido, 100 visibles, arriba: pulgar 0..10
         let mm = m(1000.0, 100.0, 0.0);
-        assert_eq!(page_toward(&mm, track, min, 90.0), 100.0, "un viewport hacia abajo");
+        assert_eq!(
+            page_toward(&mm, track, min, 90.0),
+            100.0,
+            "un viewport hacia abajo"
+        );
         let mm = m(1000.0, 100.0, 500.0);
         let t = thumb(&mm, track, min).unwrap();
-        assert_eq!(page_toward(&mm, track, min, 0.0), 400.0, "un viewport hacia arriba");
-        assert_eq!(page_toward(&mm, track, min, t.start + 1.0), 500.0, "sobre el pulgar no pagina");
+        assert_eq!(
+            page_toward(&mm, track, min, 0.0),
+            400.0,
+            "un viewport hacia arriba"
+        );
+        assert_eq!(
+            page_toward(&mm, track, min, t.start + 1.0),
+            500.0,
+            "sobre el pulgar no pagina"
+        );
         // no se pasa del punto: clic justo debajo del pulgar
         let off = page_toward(&mm, track, min, t.end() + 1.0);
         let t2 = thumb(&m(1000.0, 100.0, off), track, min).unwrap();
         assert!(t2.start <= t.end() + 1.0, "el pulgar no cruza el clic");
         assert!(off > 500.0);
         // acotado en los extremos
-        assert_eq!(page_toward(&m(1000.0, 100.0, 880.0), track, min, 99.0), 900.0);
+        assert_eq!(
+            page_toward(&m(1000.0, 100.0, 880.0), track, min, 99.0),
+            900.0
+        );
         assert_eq!(page_toward(&m(1000.0, 100.0, 30.0), track, min, 0.0), 0.0);
-        assert_eq!(page_toward(&m(50.0, 100.0, 0.0), track, min, 50.0), 0.0, "sin desbordamiento");
+        assert_eq!(
+            page_toward(&m(50.0, 100.0, 0.0), track, min, 50.0),
+            0.0,
+            "sin desbordamiento"
+        );
     }
 
     #[test]
@@ -307,7 +382,10 @@ mod tests {
         let mm = m(1000.0, 100.0, 0.0);
         let off = jump_to(&mm, track, min, 50.0);
         let t = thumb(&m(1000.0, 100.0, off), track, min).unwrap();
-        assert!((t.start + t.len / 2.0 - 50.0).abs() < 1e-3, "pulgar centrado en el clic");
+        assert!(
+            (t.start + t.len / 2.0 - 50.0).abs() < 1e-3,
+            "pulgar centrado en el clic"
+        );
         assert_eq!(jump_to(&mm, track, min, 100.0), 900.0);
         assert_eq!(jump_to(&mm, track, min, 0.0), 0.0);
     }
@@ -318,7 +396,11 @@ mod tests {
     fn fundido_dim_full_y_vuelta_con_reloj_inyectado() {
         let t0 = Instant::now();
         let mut f = Fade::new(D);
-        assert_eq!(f.vis(t0, false), Vis::Hidden, "sin desbordamiento no hay barra");
+        assert_eq!(
+            f.vis(t0, false),
+            Vis::Hidden,
+            "sin desbordamiento no hay barra"
+        );
         assert_eq!(f.vis(t0, true), Vis::Dim, "reposo = tenue");
         assert_eq!(f.remaining(t0), None, "en reposo no hay nada pendiente");
         // desplazar -> plena; tras el retardo, tenue
@@ -370,7 +452,11 @@ mod tests {
         assert!(!f.armed());
         assert_eq!(f.vis(last + D, true), Vis::Dim);
         assert_eq!(f.remaining(last + D + Duration::from_secs(3600)), None);
-        assert_eq!(f.arm(last + D + Duration::from_secs(3600)), None, "reposo: ni temporizador ni marca");
+        assert_eq!(
+            f.arm(last + D + Duration::from_secs(3600)),
+            None,
+            "reposo: ni temporizador ni marca"
+        );
     }
 
     #[test]

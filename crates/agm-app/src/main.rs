@@ -23,7 +23,12 @@ fn since_process_creation_ms() -> f64 {
     use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
     unsafe {
-        let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let (mut c, mut e, mut k, mut u) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
         let _ = GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u);
         let now = GetSystemTimePreciseAsFileTime();
         let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64;
@@ -44,9 +49,15 @@ fn font_config() -> agm_ui::fonts::FontConfig {
     }
     agm_ui::fonts::FontConfig {
         bytes: agm_ui::fonts::FontBytes {
-            ui_first: vec![ttf!("SpaceGrotesk-Regular.ttf"), ttf!("SpaceGrotesk-Medium.ttf")],
+            ui_first: vec![
+                ttf!("SpaceGrotesk-Regular.ttf"),
+                ttf!("SpaceGrotesk-Medium.ttf"),
+            ],
             ui_late: vec![ttf!("SpaceGrotesk-Bold.ttf")],
-            mono: vec![ttf!("JetBrainsMonoNLNerdFontMono-Regular.ttf"), ttf!("JetBrainsMonoNLNerdFontMono-Bold.ttf")],
+            mono: vec![
+                ttf!("JetBrainsMonoNLNerdFontMono-Regular.ttf"),
+                ttf!("JetBrainsMonoNLNerdFontMono-Bold.ttf"),
+            ],
         },
         terminal_nerd: TERMINAL_NERD_FONT,
         log: std::sync::Arc::new(|s| log!("{s}")),
@@ -61,7 +72,11 @@ const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUs
 
 /// Avisos y licencias de las fuentes embebidas (OFL 1.1, MIT, Apache 2.0, CC BY 4.0); `agcia --licenses` los imprime.
 /// Incluye también los avisos del resaltado de sintaxis (story 54: two-face/bat/syntect y gramáticas), del `THIRD-PARTY-LICENSES` de la raíz.
-const THIRD_PARTY_LICENSES: &str = concat!(include_str!("../assets/fonts/THIRD-PARTY-LICENSES.txt"), "\n\n", include_str!("../../../THIRD-PARTY-LICENSES"));
+const THIRD_PARTY_LICENSES: &str = concat!(
+    include_str!("../assets/fonts/THIRD-PARTY-LICENSES.txt"),
+    "\n\n",
+    include_str!("../../../THIRD-PARTY-LICENSES")
+);
 
 /// Escribe `--help`/`--version` en la consola del padre: el exe es de subsistema Windows (sin consola propia).
 fn print_info(text: &str) {
@@ -126,9 +141,22 @@ fn take_restored(session: &str) -> bool {
 /// Sesiones vivas del servidor tmux del socket (nombre + carpeta). Sin servidor o sin wsl: lista vacía.
 #[cfg(windows)]
 fn list_live(socket: &str) -> Vec<agm_core::model::LiveSession> {
-    let out = agm_core::wsl::exec_command(distro(), &["tmux", "-L", socket, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]).output();
+    let out = agm_core::wsl::exec_command(
+        distro(),
+        &[
+            "tmux",
+            "-L",
+            socket,
+            "list-sessions",
+            "-F",
+            agm_core::model::LIVE_FORMAT,
+        ],
+    )
+    .output();
     match out {
-        Ok(o) if o.status.success() => agm_core::model::parse_live(&String::from_utf8_lossy(&o.stdout)),
+        Ok(o) if o.status.success() => {
+            agm_core::model::parse_live(&String::from_utf8_lossy(&o.stdout))
+        }
         _ => Vec::new(),
     }
 }
@@ -150,24 +178,42 @@ fn check_dir(p: &str) -> Result<(), String> {
         #[cfg(not(windows))]
         return Ok(());
     }
-    if agm_core::wsl::has_control(p) || !std::path::Path::new(p).is_dir() { nf() } else { Ok(()) }
+    if agm_core::wsl::has_control(p) || !std::path::Path::new(p).is_dir() {
+        nf()
+    } else {
+        Ok(())
+    }
 }
 
 /// Arranque (stories 07/08): lee `state.json` y `config.toml`, decide las pestañas (`model::plan_launch`:
 /// CLI > state.json > config.toml > defecto; una pestaña por CLI es efímera y no se persiste) y añade las
 /// carpetas de `--open`. Devuelve el plan y el directorio de estado donde persistir (si procede).
-fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> (agm_core::model::Launch, Option<PathBuf>) {
+fn resolve_launch(
+    cli: agm_core::model::Cli,
+    open: &[String],
+    no_term: bool,
+) -> (agm_core::model::Launch, Option<PathBuf>) {
     use agm_core::state;
     let dir = state::state_dir();
     let (cfg, loaded) = match &dir {
         Some(d) => (state::load_config(d), state::load(d)),
-        None => (state::Config::default(), state::Loaded { state: state::State::default(), existed: false, bad_copy: None }),
+        None => (
+            state::Config::default(),
+            state::Loaded {
+                state: state::State::default(),
+                existed: false,
+                bad_copy: None,
+            },
+        ),
     };
     if let Some(d) = &cfg.distro {
         let _ = DISTRO.set(d.clone());
     }
     if let Some(b) = &loaded.bad_copy {
-        log!("state.json ilegible: copia en {}; se arranca con estado vacío", b.display());
+        log!(
+            "state.json ilegible: copia en {}; se arranca con estado vacío",
+            b.display()
+        );
     }
     let mut l = agm_core::model::plan_launch(&cli, &loaded.state, &cfg, loaded.existed);
     for w in &l.warnings {
@@ -178,13 +224,21 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
         let mut r = RESTORED.lock().unwrap();
         for t in &l.ws.tabs {
             r.push(t.session.clone());
-            r.extend(t.layout.iter().flat_map(|ly| ly.panes.iter().map(|p| p.session.clone())));
+            r.extend(
+                t.layout
+                    .iter()
+                    .flat_map(|ly| ly.panes.iter().map(|p| p.session.clone())),
+            );
         }
     }
     if !open.is_empty() && l.persist && l.ws.tabs.len() == 1 && !loaded.existed {
         l.ws.tabs.clear(); // la pestaña por defecto sobra si el usuario pide carpetas concretas
     }
-    let live = if open.is_empty() || !l.persist { Vec::new() } else { list_live(&l.socket) };
+    let live = if open.is_empty() || !l.persist {
+        Vec::new()
+    } else {
+        list_live(&l.socket)
+    };
     let mut opened: Vec<&String> = Vec::new();
     for f in open {
         if let Err(e) = check_dir(f.trim()) {
@@ -196,7 +250,13 @@ fn resolve_launch(cli: agm_core::model::Cli, open: &[String], no_term: bool) -> 
             Err(e) => log!("--open {f}: {e}"),
         }
     }
-    log!("estado: dir={dir:?} pestañas={} activa={} socket={} persistir={}", l.ws.tabs.len(), l.ws.active, l.socket, l.persist);
+    log!(
+        "estado: dir={dir:?} pestañas={} activa={} socket={} persistir={}",
+        l.ws.tabs.len(),
+        l.ws.active,
+        l.socket,
+        l.persist
+    );
     let persist_dir = if l.persist && !no_term { dir } else { None };
     if let Some(d) = &persist_dir {
         if let Err(e) = state::save(d, &l.ws.to_state(&l.socket)) {
@@ -227,28 +287,57 @@ fn pct(v: &[f64], p: f64) -> f64 {
 }
 
 fn arr(v: &[f64]) -> String {
-    format!("[{}]", v.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        v.iter()
+            .map(|x| format!("{x:.3}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
 }
 
 fn main() {
     let t_main = Instant::now();
     logging::init();
     let mut ready_file: Option<PathBuf> = None;
-    let (mut cmd, mut cwd, mut socket, mut session) = (None::<String>, None::<String>, None::<String>, None::<String>);
+    let (mut cmd, mut cwd, mut socket, mut session) = (
+        None::<String>,
+        None::<String>,
+        None::<String>,
+        None::<String>,
+    );
     let mut open: Vec<String> = Vec::new();
-    let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) = (false, false, None::<String>, 200usize, None::<PathBuf>);
-    let (mut reps, mut big_file, mut variant, mut remote) = (5usize, "/tmp/agm100m.txt".to_string(), String::new(), None::<PathBuf>);
+    let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) =
+        (false, false, None::<String>, 200usize, None::<PathBuf>);
+    let (mut reps, mut big_file, mut variant, mut remote) = (
+        5usize,
+        "/tmp/agm100m.txt".to_string(),
+        String::new(),
+        None::<PathBuf>,
+    );
     #[cfg(not(feature = "test-hooks"))]
     let _ = &mut remote;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--version" | "-V" => return print_info(&format!("AGCIA {}\n", env!("CARGO_PKG_VERSION"))),
+            "--version" | "-V" => {
+                return print_info(&format!("AGCIA {}\n", env!("CARGO_PKG_VERSION")))
+            }
             "--help" | "-h" => return print_info(HELP),
             "--licenses" => return print_info(THIRD_PARTY_LICENSES),
             // Story 31: registro/retirada del AUMID `AGCIA` de las notificaciones (HKCU; idempotentes).
-            "--register-notifications" => return print_info(&format!("{}\n", agm_ui::register_notifications().unwrap_or_else(|e| format!("error: {e}")))),
-            "--uninstall-notifications" => return print_info(&format!("{}\n", agm_ui::unregister_notifications().unwrap_or_else(|e| format!("error: {e}")))),
+            "--register-notifications" => {
+                return print_info(&format!(
+                    "{}\n",
+                    agm_ui::register_notifications().unwrap_or_else(|e| format!("error: {e}"))
+                ))
+            }
+            "--uninstall-notifications" => {
+                return print_info(&format!(
+                    "{}\n",
+                    agm_ui::unregister_notifications().unwrap_or_else(|e| format!("error: {e}"))
+                ))
+            }
             "--ready-file" => ready_file = it.next().map(PathBuf::from),
             "--cmd" => cmd = it.next().or(cmd),
             "--cwd" => cwd = it.next().or(cwd),
@@ -269,22 +358,67 @@ fn main() {
         }
     }
     // Story 07: precedencia CLI > state.json > config.toml > defecto. La sesión tmux guardada se reengancha con `new -A`.
-    let (launch, persist_dir) = resolve_launch(agm_core::model::Cli { cmd, cwd, socket, session }, &open, no_term);
-    let stats = std::env::var("AGM_STATS").map(|v| v == "1").unwrap_or(false) || ready_file.is_some();
+    let (launch, persist_dir) = resolve_launch(
+        agm_core::model::Cli {
+            cmd,
+            cwd,
+            socket,
+            session,
+        },
+        &open,
+        no_term,
+    );
+    let stats = std::env::var("AGM_STATS")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+        || ready_file.is_some();
     // Desfase CreateProcess -> main(): ahora - tiempo de proceso - tiempo desde main.
     let cp_to_main = since_process_creation_ms() - t_main.elapsed().as_secs_f64() * 1000.;
     log!("arranque: main() a {cp_to_main:.1} ms de CreateProcess");
 
-    let term = if no_term { None } else { Some(term_config(t_main, launch, persist_dir, no_tmux, bench, bench_n, out, Tp { reps, file: big_file, variant, #[cfg(feature = "test-hooks")] remote })) };
+    let term = if no_term {
+        None
+    } else {
+        Some(term_config(
+            t_main,
+            launch,
+            persist_dir,
+            no_tmux,
+            bench,
+            bench_n,
+            out,
+            Tp {
+                reps,
+                file: big_file,
+                variant,
+                #[cfg(feature = "test-hooks")]
+                remote,
+            },
+        ))
+    };
     agm_ui::run(agm_ui::UiOptions {
         term,
         title: "AGCIA".into(),
         fonts: Some(font_config()),
         t_main,
-        on_stats: if stats { Some(Box::new(|n| log!("stats renders={n} wakeups={} driver_wakeups={} reducir_animaciones={}", agm_core::motion::wakeups(), agm_core::panel_driver::wakeups_total(), agm_core::motion::reduce()))) } else { None },
+        on_stats: if stats {
+            Some(Box::new(|n| {
+                log!(
+                    "stats renders={n} wakeups={} driver_wakeups={} reducir_animaciones={}",
+                    agm_core::motion::wakeups(),
+                    agm_core::panel_driver::wakeups_total(),
+                    agm_core::motion::reduce()
+                )
+            }))
+        } else {
+            None
+        },
         on_first_frame: Box::new(move |m| {
             let from_cp = cp_to_main + m.first_frame_ms;
-            log!("primer frame: {:.1} ms desde main, {from_cp:.1} ms desde CreateProcess", m.first_frame_ms);
+            log!(
+                "primer frame: {:.1} ms desde main, {from_cp:.1} ms desde CreateProcess",
+                m.first_frame_ms
+            );
             if !stats {
                 return;
             }
@@ -321,19 +455,31 @@ fn term_config(
     use agm_core::pty::{tmux_argv_cwd_nonce, Spec};
     use agm_core::session::TermSession;
     use std::sync::{Arc, Mutex};
-    let agm_core::model::Launch { ws, socket, cmd, .. } = launch;
+    let agm_core::model::Launch {
+        ws, socket, cmd, ..
+    } = launch;
     let conf = find_tmux_conf();
-    log!("terminal: {} pestaña(s) tmux={} conf={conf:?}", ws.tabs.len(), !no_tmux);
+    log!(
+        "terminal: {} pestaña(s) tmux={} conf={conf:?}",
+        ws.tabs.len(),
+        !no_tmux
+    );
     // Benchmarks y modo remoto (story 06) solo aplican a la primera pestaña que se abra.
     let first = Arc::new(Mutex::new(Some((bench, bench_n, out, tp))));
     let sock = socket.clone();
     // Story 11: una sola consulta `list-sessions` compartida por todos los paneles restaurados (las aperturas corren
     // en hilos propios; el resto espera a la primera). Se hace justo antes de abrir, no al arrancar.
-    let live_once: Arc<Mutex<Option<Vec<agm_core::model::LiveSession>>>> = Arc::new(Mutex::new(None));
+    let live_once: Arc<Mutex<Option<Vec<agm_core::model::LiveSession>>>> =
+        Arc::new(Mutex::new(None));
     // Un helper por distro para todo (árbol, Panel y scrollback de tmux, story 71): el pool se crea una vez.
     let pool = helper_pool();
     // Story 71: canal de scrollback compartido por todos los paneles (un único aviso de modo degradado por app).
-    let scroll_route = agm_core::tmuxscroll::ScrollRoute::wsl(pool.clone(), distro(), &socket, Box::new(|s: &str| log!("barra de terminal: {s}")));
+    let scroll_route = agm_core::tmuxscroll::ScrollRoute::wsl(
+        pool.clone(),
+        distro(),
+        &socket,
+        Box::new(|s: &str| log!("barra de terminal: {s}")),
+    );
     let pool_links = pool.clone();
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
@@ -351,7 +497,8 @@ fn term_config(
         // (`send-keys -X cancel` por wsl.rs, solo si `#{pane_in_mode}`=1). Sin tmux no hay nada que cancelar.
         let is_dead: Option<agm_ui::DeadProbe> = (!no_tmux).then(|| {
             let (sock, sess) = (socket.clone(), session.clone());
-            Arc::new(move || agm_core::sessions::pane_is_dead(distro(), &sock, &sess)) as agm_ui::DeadProbe
+            Arc::new(move || agm_core::sessions::pane_is_dead(distro(), &sock, &sess))
+                as agm_ui::DeadProbe
         });
         let cancel_copy: Option<Arc<dyn Fn() + Send + Sync>> = (!no_tmux).then(|| {
             let (sock, sess) = (sock.clone(), session.clone());
@@ -362,7 +509,10 @@ fn term_config(
         // Story 52: el lanzamiento es reutilizable (`Fn`): el primer arranque (`restored` según state.json) y el REENGANCHE del cliente
         // tmux de «Recuperar terminal» (`restored = false`: `new -A` se une a la misma sesión viva; nunca recrea ni mata nada).
         let (sess_for_ops, sock_for_ops) = (session.clone(), sock.clone());
-        let launch = move |cols: u16, rows: u16, notify: Arc<dyn Fn() + Send + Sync>, restored: bool| {
+        let launch = move |cols: u16,
+                           rows: u16,
+                           notify: Arc<dyn Fn() + Send + Sync>,
+                           restored: bool| {
             let api = ConptyApi::load()?;
             // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
             // Con tmux, se anota la carpeta de la sesión (`@agm_cwd`): es la identidad sesión<->carpeta que usa
@@ -372,7 +522,10 @@ fn term_config(
             let (recover, alive) = if restored {
                 let mut g = live_once.lock().unwrap();
                 let live = g.get_or_insert_with(|| list_live(&sock2));
-                (agm_core::recover::needs_recovery(true, &cmd, &session, live), live.iter().any(|l| l.name == session))
+                (
+                    agm_core::recover::needs_recovery(true, &cmd, &session, live),
+                    live.iter().any(|l| l.name == session),
+                )
             } else {
                 (false, false)
             };
@@ -392,7 +545,12 @@ fn term_config(
             };
             let mut spec = Spec::new(cols, rows, cwd.clone(), argv);
             spec.distro = distro().to_string();
-            TermSession::open_notify(cols, rows, notify, Box::new(move |d, e| ConPty::open(&api, &spec, d, e)))
+            TermSession::open_notify(
+                cols,
+                rows,
+                notify,
+                Box::new(move |d, e| ConPty::open(&api, &spec, d, e)),
+            )
         };
         let launch = Arc::new(launch);
         let open: agm_ui::Opener = {
@@ -409,47 +567,81 @@ fn term_config(
                 Some(Root::Local { path }) => agm_core::model::to_wsl(path).unwrap_or_default(),
                 None => String::new(),
             };
-            Some(agm_ui::LinkCfg { backend: Arc::new(agm_core::linkcheck::HelperBackend::new(pool_links.clone(), distro(), cwd_fn.clone())), root, tab_root, distro: distro().to_string() })
+            Some(agm_ui::LinkCfg {
+                backend: Arc::new(agm_core::linkcheck::HelperBackend::new(
+                    pool_links.clone(),
+                    distro(),
+                    cwd_fn.clone(),
+                )),
+                root,
+                tab_root,
+                distro: distro().to_string(),
+            })
         };
         let tmux_ops: Option<agm_ui::TmuxOps> = (!no_tmux).then(|| {
             let scroll = scroll_route.for_session(&sess_for_ops);
             let cwd = cwd_fn.clone().expect("cwd_fn con tmux");
             let route = scroll_route.clone();
-            let (sock_a, sess_a, sock_b, sess_b) = (sock_for_ops.clone(), sess_for_ops.clone(), sock_for_ops, sess_for_ops);
+            let (sock_a, sess_a, sock_b, sess_b) = (
+                sock_for_ops.clone(),
+                sess_for_ops.clone(),
+                sock_for_ops,
+                sess_for_ops,
+            );
             agm_ui::TmuxOps {
                 scroll,
                 degraded: Arc::new(move || route.degraded()),
                 cwd,
-                probe_copy: Arc::new(move || agm_core::sessions::probe_copy_mode(distro(), &sock_a, &sess_a)),
-                recover: Arc::new(move || agm_core::sessions::recover_session(distro(), &sock_b, &sess_b, &|s| log!("{s}"))),
+                probe_copy: Arc::new(move || {
+                    agm_core::sessions::probe_copy_mode(distro(), &sock_a, &sess_a)
+                }),
+                recover: Arc::new(move || {
+                    agm_core::sessions::recover_session(distro(), &sock_b, &sess_b, &|s| {
+                        log!("{s}")
+                    })
+                }),
                 reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),
             }
         });
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
-            return agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: None, throughput: None, #[cfg(feature = "test-hooks")] remote: None, cancel_copy, is_dead, nonce: nonce_cfg.clone(), tmux: tmux_ops, drop_dir: drop_dir.clone(), link: link.clone() };
+            return agm_ui::TermConfig {
+                open,
+                t_main,
+                log: Arc::new(|s| log!("{s}")),
+                bench: None,
+                throughput: None,
+                #[cfg(feature = "test-hooks")]
+                remote: None,
+                cancel_copy,
+                is_dead,
+                nonce: nonce_cfg.clone(),
+                tmux: tmux_ops,
+                drop_dir: drop_dir.clone(),
+                link: link.clone(),
+            };
         };
-    let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
-    let bench_spec = match bench.as_deref() {
-        Some("latency") => Some(agm_ui::BenchSpec {
-            n: bench_n,
-            quiet_ms,
-            done: Box::new(move |r| {
-                let (t, p, a) = (&r.total_ms, &r.pty_ms, &r.app_ms);
-                let json = format!(
+        let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
+        let bench_spec = match bench.as_deref() {
+            Some("latency") => Some(agm_ui::BenchSpec {
+                n: bench_n,
+                quiet_ms,
+                done: Box::new(move |r| {
+                    let (t, p, a) = (&r.total_ms, &r.pty_ms, &r.app_ms);
+                    let json = format!(
                     "{{\"scenario\":\"latency\",\"cmd\":\"{cmd_name}\",\"n\":{},\"timeouts\":{},\"note\":\"{}\",\"total_p50\":{:.3},\"total_p95\":{:.3},\"pty_p50\":{:.3},\"pty_p95\":{:.3},\"app_p50\":{:.3},\"app_p95\":{:.3},\"total_ms\":{},\"pty_ms\":{},\"app_ms\":{}}}",
                     t.len(), r.timeouts, r.note, pct(t, 50.), pct(t, 95.), pct(p, 50.), pct(p, 95.), pct(a, 50.), pct(a, 95.), arr(t), arr(p), arr(a),
                 );
-                log!("bench latency: total p50 {:.2} ms, app p50 {:.2} ms, pty p50 {:.2} ms (n={}, timeouts={})", pct(t, 50.), pct(a, 50.), pct(p, 50.), t.len(), r.timeouts);
-                if let Some(p) = &out {
-                    let _ = std::fs::write(p, json);
-                }
+                    log!("bench latency: total p50 {:.2} ms, app p50 {:.2} ms, pty p50 {:.2} ms (n={}, timeouts={})", pct(t, 50.), pct(a, 50.), pct(p, 50.), t.len(), r.timeouts);
+                    if let Some(p) = &out {
+                        let _ = std::fs::write(p, json);
+                    }
+                }),
             }),
-        }),
-        _ => None,
-    };
-    // NFR-5: `cat` de 100 MB (`--file`, por defecto /tmp/agm100m.txt) y `seq 1 5000000`. `__DO""NE__` evita que el eco del
-    // comando coincida con el marcador. Un JSON por caso: `<out sin .json>-<caso>[-variant].json`.
-    let throughput_spec = (bench.as_deref() == Some("throughput")).then(|| {
+            _ => None,
+        };
+        // NFR-5: `cat` de 100 MB (`--file`, por defecto /tmp/agm100m.txt) y `seq 1 5000000`. `__DO""NE__` evita que el eco del
+        // comando coincida con el marcador. Un JSON por caso: `<out sin .json>-<caso>[-variant].json`.
+        let throughput_spec = (bench.as_deref() == Some("throughput")).then(|| {
         let (file, variant) = (tp.file.clone(), tp.variant.clone());
         let (out, cmd_name) = (out_t, cmd_name_t);
         agm_ui::ThroughputSpec {
@@ -476,17 +668,37 @@ fn term_config(
             }),
         }
     });
-        agm_ui::TermConfig { open, t_main, log: Arc::new(|s| log!("{s}")), bench: bench_spec, throughput: throughput_spec, #[cfg(feature = "test-hooks")] remote: tp.remote, cancel_copy, is_dead, nonce: nonce_cfg, tmux: tmux_ops, drop_dir, link }
+        agm_ui::TermConfig {
+            open,
+            t_main,
+            log: Arc::new(|s| log!("{s}")),
+            bench: bench_spec,
+            throughput: throughput_spec,
+            #[cfg(feature = "test-hooks")]
+            remote: tp.remote,
+            cancel_copy,
+            is_dead,
+            nonce: nonce_cfg,
+            tmux: tmux_ops,
+            drop_dir,
+            link,
+        }
     });
     let live_sock = socket.clone();
-    let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> = Arc::new(move || list_live(&live_sock));
+    let live: Arc<dyn Fn() -> Vec<agm_core::model::LiveSession> + Send + Sync> =
+        Arc::new(move || list_live(&live_sock));
     let sock = socket.clone();
     let persist_dir_for_tracker = persist_dir.clone();
     // Story 43: favoritas/recientes solo si la sesión persiste (no en CLI efímeras ni sin terminal).
-    let folders = persist_dir.as_deref().map(|d| Arc::new(agm_core::folders::FolderStore::open(d)));
+    let folders = persist_dir
+        .as_deref()
+        .map(|d| Arc::new(agm_core::folders::FolderStore::open(d)));
     // Story 44: existencia de las carpetas del menú «Archivo» (caché 30 s; el lote de WSL corre en un hilo de fondo).
-    let exist_cache = Arc::new(std::sync::Mutex::new(agm_core::folders::ExistCache::default()));
-    let exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync> = Arc::new(move |paths: &[String]| exist_cache.lock().unwrap().check_real(distro(), paths));
+    let exist_cache = Arc::new(std::sync::Mutex::new(
+        agm_core::folders::ExistCache::default(),
+    ));
+    let exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync> =
+        Arc::new(move |paths: &[String]| exist_cache.lock().unwrap().check_real(distro(), paths));
     let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
         if let Some(d) = &persist_dir {
             if let Err(e) = agm_core::state::save(d, &w.to_state(&sock)) {
@@ -500,7 +712,10 @@ fn term_config(
     let kill: agm_core::sessions::Killer = Arc::new(move |session: &str| {
         // Solo con `test-hooks`: retrasa el kill para observar el nombre "en vuelo" de forma determinista (e2e de la story 19).
         #[cfg(feature = "test-hooks")]
-        if let Some(ms) = std::env::var("AGM_TEST_KILL_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        if let Some(ms) = std::env::var("AGM_TEST_KILL_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
             std::thread::sleep(std::time::Duration::from_millis(ms));
         }
         agm_core::sessions::kill_session(distro(), &kill_sock, session, &|s| log!("{s}"))
@@ -514,17 +729,50 @@ fn term_config(
     });
     // Story 23 (S42): proceso en primer plano de cada panel, para confirmar al cerrar una pestaña con `claude` activo.
     let fg_sock = socket.clone();
-    let fg: Arc<dyn Fn(&[String]) -> Result<Vec<agm_core::sessions::PaneProc>, String> + Send + Sync> =
-        Arc::new(move |sessions: &[String]| agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}")));
-    let mark_restored: Arc<dyn Fn(&[String])> = Arc::new(|s: &[String]| RESTORED.lock().unwrap().extend(s.iter().cloned()));
+    let fg: Arc<
+        dyn Fn(&[String]) -> Result<Vec<agm_core::sessions::PaneProc>, String> + Send + Sync,
+    > = Arc::new(move |sessions: &[String]| {
+        agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}"))
+    });
+    let mark_restored: Arc<dyn Fn(&[String])> =
+        Arc::new(|s: &[String]| RESTORED.lock().unwrap().extend(s.iter().cloned()));
     // S47: relanza el proceso de un panel muerto (tmux lo conserva con su salida, `remain-on-exit`).
     let respawn_sock = socket.clone();
-    let respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync> = Arc::new(move |session: &str, cmd: &str, resume: bool, nonce: &str| {
-        let line = agm_core::recover::launch_line(cmd, resume);
-        agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, nonce, &|s| log!("{s}"));
+    let respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync> =
+        Arc::new(move |session: &str, cmd: &str, resume: bool, nonce: &str| {
+            let line = agm_core::recover::launch_line(cmd, resume);
+            agm_core::sessions::respawn_pane(
+                distro(),
+                &respawn_sock,
+                session,
+                &line,
+                nonce,
+                &|s| log!("{s}"),
+            );
+        });
+    let panel = tree.as_ref().map(|t| agm_ui::PanelConfig {
+        pool: t.pool.clone(),
+        distro: distro().to_string(),
+        socket: socket.clone(),
     });
-    let panel = tree.as_ref().map(|t| agm_ui::PanelConfig { pool: t.pool.clone(), distro: distro().to_string(), socket: socket.clone() });
-    agm_ui::WorkspaceConfig { ws, cmd, make_term, persist, kill, tracker, check, live, log: Arc::new(|s| log!("{s}")), tree, fg, mark_restored, respawn, panel, folders, exists }
+    agm_ui::WorkspaceConfig {
+        ws,
+        cmd,
+        make_term,
+        persist,
+        kill,
+        tracker,
+        check,
+        live,
+        log: Arc::new(|s| log!("{s}")),
+        tree,
+        fg,
+        mark_restored,
+        respawn,
+        panel,
+        folders,
+        exists,
+    }
 }
 
 /// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»
@@ -533,14 +781,25 @@ fn term_config(
 fn helper_pool() -> std::sync::Arc<agm_core::tree::HelperPool> {
     #[cfg(feature = "test-hooks")]
     if std::env::var("AGM_TEST_HELPER_MISSING").is_ok_and(|v| v == "1") {
-        return agm_core::tree::HelperPool::with_spawner(Box::new(|_| Err(agm_core::helper_client::HelperError::NoHello)));
+        return agm_core::tree::HelperPool::with_spawner(Box::new(|_| {
+            Err(agm_core::helper_client::HelperError::NoHello)
+        }));
     }
     agm_core::tree::HelperPool::wsl()
 }
 
 #[cfg(not(windows))]
 #[allow(clippy::too_many_arguments)]
-fn term_config(_: Instant, _: agm_core::model::Launch, _: Option<PathBuf>, _: bool, _: Option<String>, _: usize, _: Option<PathBuf>, _: Tp) -> agm_ui::WorkspaceConfig {
+fn term_config(
+    _: Instant,
+    _: agm_core::model::Launch,
+    _: Option<PathBuf>,
+    _: bool,
+    _: Option<String>,
+    _: usize,
+    _: Option<PathBuf>,
+    _: Tp,
+) -> agm_ui::WorkspaceConfig {
     unimplemented!("el terminal solo existe en Windows (ConPTY)")
 }
 
@@ -553,27 +812,50 @@ mod tests {
         let u16at = |o: usize| u16::from_be_bytes([d[o], d[o + 1]]) as usize;
         let u32at = |o: usize| u32::from_be_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]) as usize;
         assert_eq!(&d[0..4], &[0, 1, 0, 0], "no es un TTF");
-        let tag = (0..u16at(4)).map(|i| 12 + 16 * i).find(|o| &d[*o..*o + 4] == b"name").expect("tabla name");
+        let tag = (0..u16at(4))
+            .map(|i| 12 + 16 * i)
+            .find(|o| &d[*o..*o + 4] == b"name")
+            .expect("tabla name");
         let (t, n) = (u32at(tag + 8), u16at(u32at(tag + 8) + 2));
         let so = t + u16at(t + 4);
-        let mut by_id = |want: usize| -> Vec<String> {
+        let by_id = |want: usize| -> Vec<String> {
             (0..n)
                 .map(|j| t + 6 + 12 * j)
                 .filter(|r| u16at(*r) == 3 && u16at(*r + 6) == want)
                 .map(|r| {
                     let (l, o) = (u16at(r + 8), u16at(r + 10));
-                    let u: Vec<u16> = d[so + o..so + o + l].chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                    let u: Vec<u16> = d[so + o..so + o + l]
+                        .chunks(2)
+                        .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                        .collect();
                     String::from_utf16_lossy(&u)
                 })
                 .collect()
         };
         let f16 = by_id(16);
-        if f16.is_empty() { by_id(1) } else { f16 }
+        if f16.is_empty() {
+            by_id(1)
+        } else {
+            f16
+        }
     }
 
     #[test]
     fn licencias_de_terceros_van_en_el_binario() {
-        for needle in ["SIL OPEN FONT LICENSE Version 1.1", "Apache License", "Version 2.0, January 2004", "https://creativecommons.org/licenses/by/4.0/", "MIT License", "Codicons", "Font Awesome", "Space Grotesk", "JetBrainsMonoNL", "two-face", "syntect", "bat-developers"] {
+        for needle in [
+            "SIL OPEN FONT LICENSE Version 1.1",
+            "Apache License",
+            "Version 2.0, January 2004",
+            "https://creativecommons.org/licenses/by/4.0/",
+            "MIT License",
+            "Codicons",
+            "Font Awesome",
+            "Space Grotesk",
+            "JetBrainsMonoNL",
+            "two-face",
+            "syntect",
+            "bat-developers",
+        ] {
             assert!(THIRD_PARTY_LICENSES.contains(needle), "falta {needle}");
         }
     }
@@ -590,7 +872,13 @@ mod tests {
             assert!(families(b).iter().any(|n| n == t.mono), "{:?}", families(b));
         }
         // El conjunto pesa lo anotado en la story (≈ 5,3 MB (NL: 2 x 2,5 MB + Space Grotesk 0,35 MB)).
-        let total: usize = f.ui_first.iter().chain(&f.ui_late).chain(&f.mono).map(|b| b.len()).sum();
+        let total: usize = f
+            .ui_first
+            .iter()
+            .chain(&f.ui_late)
+            .chain(&f.mono)
+            .map(|b| b.len())
+            .sum();
         assert!((5_200_000..5_500_000).contains(&total), "{total}");
     }
 }

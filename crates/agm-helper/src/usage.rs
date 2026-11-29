@@ -102,7 +102,14 @@ impl FileState {
 
     /// Olvida todo lo indexado (conserva la identidad del archivo).
     fn reset_content(&mut self) {
-        *self = FileState { path: std::mem::take(&mut self.path), project: std::mem::take(&mut self.project), id: std::mem::take(&mut self.id), agent: std::mem::take(&mut self.agent), sub: self.sub, ..Default::default() };
+        *self = FileState {
+            path: std::mem::take(&mut self.path),
+            project: std::mem::take(&mut self.project),
+            id: std::mem::take(&mut self.id),
+            agent: std::mem::take(&mut self.agent),
+            sub: self.sub,
+            ..Default::default()
+        };
     }
 
     fn apply(&mut self, r: Rec) {
@@ -118,7 +125,13 @@ impl FileState {
             }
         }
         let (h, m) = ((r.ts_ms / HOUR_MS) as u32, self.model_idx(&r.model));
-        let c = Counts { input: r.input, output: r.output, cache_create: r.cache_create, cache_read: r.cache_read, turns: 1 };
+        let c = Counts {
+            input: r.input,
+            output: r.output,
+            cache_create: r.cache_create,
+            cache_read: r.cache_read,
+            turns: 1,
+        };
         let b = self.buckets.entry((h, m)).or_default();
         b.input += c.input;
         b.output += c.output;
@@ -159,7 +172,9 @@ pub trait UsageSource: Sync {
 /// Recorre `root` (sin seguir enlaces) hasta `depth` niveles y devuelve los `.jsonl` con su ruta relativa.
 fn walk_jsonl(root: &Path, depth: usize) -> Vec<(PathBuf, Vec<String>)> {
     fn go(dir: &Path, rel: &mut Vec<String>, depth: usize, out: &mut Vec<(PathBuf, Vec<String>)>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             let Ok(t) = e.file_type() else { continue };
             let name = e.file_name().to_string_lossy().into_owned();
@@ -231,7 +246,12 @@ impl UsageSource for Claude {
                 // <proyecto>/<sesión>.jsonl (principal) | <proyecto>/<sesión>/subagents/<agente>.jsonl (subagente)
                 let sub = r.len() > 2;
                 let id = if sub { r[1].clone() } else { stem(&r[1]) };
-                FileRef { path, project: r[0].clone(), id, sub }
+                FileRef {
+                    path,
+                    project: r[0].clone(),
+                    id,
+                    sub,
+                }
             })
             .collect()
     }
@@ -245,7 +265,11 @@ impl UsageSource for Claude {
         }
         let m = l.message?;
         let u = m.usage?;
-        let model = m.model.as_deref().filter(|s| !s.is_empty()).unwrap_or("unknown");
+        let model = m
+            .model
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("unknown");
         if model == "<synthetic>" {
             return None;
         }
@@ -310,7 +334,15 @@ impl UsageSource for Codex {
         home.join(".codex/sessions").is_dir()
     }
     fn files(&self, home: &Path) -> Vec<FileRef> {
-        walk_jsonl(&home.join(".codex/sessions"), 5).into_iter().map(|(path, r)| FileRef { path, project: "codex".into(), id: stem(r.last().map_or("", String::as_str)), sub: false }).collect()
+        walk_jsonl(&home.join(".codex/sessions"), 5)
+            .into_iter()
+            .map(|(path, r)| FileRef {
+                path,
+                project: "codex".into(),
+                id: stem(r.last().map_or("", String::as_str)),
+                sub: false,
+            })
+            .collect()
     }
     fn parse(&self, line: &[u8], st: &mut FileState) -> Option<Rec> {
         let is_ctx = memmem::find(line, b"turn_context").is_some();
@@ -331,7 +363,10 @@ impl UsageSource for Codex {
         }
         let info = p.info?;
         // Los `token_count` se repiten sin cambios: solo cuenta si el total acumulado avanzó.
-        let total = info.total_token_usage.as_ref().map_or(0, |u| u.total_tokens);
+        let total = info
+            .total_token_usage
+            .as_ref()
+            .map_or(0, |u| u.total_tokens);
         if total != 0 {
             if total <= st.aux {
                 return None;
@@ -341,7 +376,11 @@ impl UsageSource for Codex {
         let u = info.last_token_usage?;
         Some(Rec {
             ts_ms: parse_ts(l.timestamp.as_deref()?)?,
-            model: if st.ctx_model.is_empty() { "codex".into() } else { st.ctx_model.clone() },
+            model: if st.ctx_model.is_empty() {
+                "codex".into()
+            } else {
+                st.ctx_model.clone()
+            },
             id_hash: 0,
             // En Codex `input_tokens` incluye lo leído de caché: se separa para seguir S121.
             input: u.input_tokens.saturating_sub(u.cached_input_tokens),
@@ -402,11 +441,26 @@ fn fnv_bytes(s: &[u8]) -> u64 {
 /// `AAAA-MM-DDTHH:MM:SS[.fff](Z|±hh:mm)` -> ms UNIX; `None` si no se entiende o es anterior a 1970.
 pub fn parse_ts(s: &str) -> Option<u64> {
     let b = s.as_bytes();
-    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || !(b[10] == b'T' || b[10] == b' ') || b[13] != b':' || b[16] != b':' {
+    if b.len() < 19
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !(b[10] == b'T' || b[10] == b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return None;
     }
-    let n = |r: std::ops::Range<usize>| -> Option<i64> { std::str::from_utf8(b.get(r)?).ok()?.parse::<i64>().ok() };
-    let (y, mo, d, h, mi, se) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
+    let n = |r: std::ops::Range<usize>| -> Option<i64> {
+        std::str::from_utf8(b.get(r)?).ok()?.parse::<i64>().ok()
+    };
+    let (y, mo, d, h, mi, se) = (
+        n(0..4)?,
+        n(5..7)?,
+        n(8..10)?,
+        n(11..13)?,
+        n(14..16)?,
+        n(17..19)?,
+    );
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 60 {
         return None;
     }
@@ -425,13 +479,21 @@ pub fn parse_ts(s: &str) -> Option<u64> {
         None | Some(b'Z') => 0,
         Some(&sg @ (b'+' | b'-')) => {
             let hh = n(i + 1..i + 3)?;
-            let mm = if b.get(i + 3) == Some(&b':') { n(i + 4..i + 6)? } else { n(i + 3..i + 5).unwrap_or(0) };
+            let mm = if b.get(i + 3) == Some(&b':') {
+                n(i + 4..i + 6)?
+            } else {
+                n(i + 3..i + 5).unwrap_or(0)
+            };
             (hh * 60 + mm) * if sg == b'+' { 1 } else { -1 }
         }
         _ => return None,
     };
     // días desde 1970-01-01 (algoritmo de Hinnant)
-    let (y2, m2) = if mo <= 2 { (y - 1, mo + 9) } else { (y, mo - 3) };
+    let (y2, m2) = if mo <= 2 {
+        (y - 1, mo + 9)
+    } else {
+        (y, mo - 3)
+    };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
     let doy = (153 * m2 + 2) / 5 + d - 1;
@@ -442,11 +504,16 @@ pub fn parse_ts(s: &str) -> Option<u64> {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 fn mtime_ns(m: &std::fs::Metadata) -> u64 {
-    m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64)
+    m.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos() as u64)
 }
 
 /// Prioridad baja para el hilo actual (nice 10); sin efecto si falla.
@@ -515,7 +582,12 @@ impl Shared<'_> {
         let mut l = self.last_report.lock().unwrap();
         if force || l.elapsed() >= Duration::from_millis(250) {
             *l = Instant::now();
-            (self.progress)(UsageProgress { files_done: self.files_done.load(Ordering::Relaxed) as u32, files_total: self.files_total, bytes_done: self.bytes_done.load(Ordering::Relaxed), bytes_total: self.bytes_total });
+            (self.progress)(UsageProgress {
+                files_done: self.files_done.load(Ordering::Relaxed) as u32,
+                files_total: self.files_total,
+                bytes_done: self.bytes_done.load(Ordering::Relaxed),
+                bytes_total: self.bytes_total,
+            });
         }
     }
 }
@@ -581,17 +653,34 @@ pub struct Cache {
 
 /// Refresca la caché: lista los transcripts, lee solo lo añadido (≤ 2 hilos) y guarda la caché. Con `cancel`, termina
 /// pronto conservando lo ya indexado (`Stats::cancelled`).
-pub fn refresh(home: &Path, cache_path: &Path, cancel: &AtomicBool, progress: &(dyn Fn(UsageProgress) + Sync)) -> (Cache, Stats) {
-    let mut cached: HashMap<String, FileState> = load_cache(cache_path).into_iter().map(|s| (s.path.clone(), s)).collect();
+pub fn refresh(
+    home: &Path,
+    cache_path: &Path,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(UsageProgress) + Sync),
+) -> (Cache, Stats) {
+    let mut cached: HashMap<String, FileState> = load_cache(cache_path)
+        .into_iter()
+        .map(|s| (s.path.clone(), s))
+        .collect();
     let mut work: Vec<Work> = vec![];
     let mut stats = Stats::default();
     for (si, src) in sources().iter().enumerate() {
         for fr in src.files(home) {
-            let Ok(meta) = std::fs::metadata(&fr.path) else { continue };
+            let Ok(meta) = std::fs::metadata(&fr.path) else {
+                continue;
+            };
             let key = fr.path.to_string_lossy().into_owned();
             stats.files_total += 1;
             stats.bytes_total += meta.len();
-            let mut st = cached.remove(&key).unwrap_or_else(|| FileState { path: key.clone(), project: fr.project.clone(), id: fr.id.clone(), agent: src.agent().into(), sub: fr.sub, ..Default::default() });
+            let mut st = cached.remove(&key).unwrap_or_else(|| FileState {
+                path: key.clone(),
+                project: fr.project.clone(),
+                id: fr.id.clone(),
+                agent: src.agent().into(),
+                sub: fr.sub,
+                ..Default::default()
+            });
             let mt = mtime_ns(&meta);
             if meta.len() < st.offset {
                 st.reset_content();
@@ -601,12 +690,27 @@ pub fn refresh(home: &Path, cache_path: &Path, cancel: &AtomicBool, progress: &(
                 continue;
             }
             let new_bytes = meta.len() - st.offset;
-            work.push(Work { st, src: si, meta_size: meta.len(), meta_mtime: mt, path: fr.path, new_bytes });
+            work.push(Work {
+                st,
+                src: si,
+                meta_size: meta.len(),
+                meta_mtime: mt,
+                path: fr.path,
+                new_bytes,
+            });
         }
     }
     let changed = !work.is_empty();
     let total_bytes: u64 = work.iter().map(|w| w.new_bytes).sum();
-    let sh = Shared { cancel, bytes_done: AtomicU64::new(0), files_done: AtomicUsize::new(0), files_total: work.len() as u32, bytes_total: total_bytes, last_report: Mutex::new(Instant::now() - Duration::from_secs(1)), progress };
+    let sh = Shared {
+        cancel,
+        bytes_done: AtomicU64::new(0),
+        files_done: AtomicUsize::new(0),
+        files_total: work.len() as u32,
+        bytes_total: total_bytes,
+        last_report: Mutex::new(Instant::now() - Duration::from_secs(1)),
+        progress,
+    };
     let bytes_read = AtomicU64::new(0);
     let cells: Vec<Mutex<Work>> = work.into_iter().map(Mutex::new).collect();
     let next = AtomicUsize::new(0);
@@ -629,7 +733,10 @@ pub fn refresh(home: &Path, cache_path: &Path, cancel: &AtomicBool, progress: &(
                                 w.st.size = w.meta_size;
                                 w.st.mtime_ns = w.meta_mtime;
                             }
-                            Err(e) => eprintln!("agm-helper: uso: no se pudo leer {}: {e}", w.path.display()),
+                            Err(e) => eprintln!(
+                                "agm-helper: uso: no se pudo leer {}: {e}",
+                                w.path.display()
+                            ),
                         }
                         sh.files_done.fetch_add(1, Ordering::Relaxed);
                         sh.report(false);
@@ -642,13 +749,19 @@ pub fn refresh(home: &Path, cache_path: &Path, cancel: &AtomicBool, progress: &(
     stats.bytes_read = bytes_read.load(Ordering::Relaxed);
     stats.files_read = sh.files_done.load(Ordering::Relaxed) as u32;
     stats.cancelled = cancel.load(Ordering::Relaxed);
-    let mut files: Vec<FileState> = cells.into_iter().map(|m| m.into_inner().unwrap().st).collect();
+    let mut files: Vec<FileState> = cells
+        .into_iter()
+        .map(|m| m.into_inner().unwrap().st)
+        .collect();
     // El historial de transcripts borrados se conserva (Claude los limpia pasados unos días; «Todo» sigue sumándolos).
     files.extend(cached.into_values());
     files.sort_by(|a, b| a.path.cmp(&b.path));
     if changed {
         if let Err(e) = save_cache(cache_path, &files) {
-            eprintln!("agm-helper: uso: no se pudo guardar la caché {}: {e}", cache_path.display());
+            eprintln!(
+                "agm-helper: uso: no se pudo guardar la caché {}: {e}",
+                cache_path.display()
+            );
         }
     }
     (Cache { files }, stats)
@@ -707,14 +820,32 @@ fn encode_cache(files: &[FileState]) -> Vec<u8> {
         put_str(&mut v, &f.project);
         put_str(&mut v, &f.id);
         put_str(&mut v, &f.agent);
-        for x in [f.sub as u64, f.size, f.mtime_ns, f.offset, f.head, f.tail, f.first_ts, f.last_ts, f.last_id, f.aux] {
+        for x in [
+            f.sub as u64,
+            f.size,
+            f.mtime_ns,
+            f.offset,
+            f.head,
+            f.tail,
+            f.first_ts,
+            f.last_ts,
+            f.last_id,
+            f.aux,
+        ] {
             put(&mut v, x);
         }
         put_str(&mut v, &f.ctx_model);
         match f.last {
             Some(c) => {
                 put(&mut v, 1);
-                for x in [c.h as u64, c.m as u64, c.c.input, c.c.output, c.c.cache_create, c.c.cache_read] {
+                for x in [
+                    c.h as u64,
+                    c.m as u64,
+                    c.c.input,
+                    c.c.output,
+                    c.c.cache_create,
+                    c.c.cache_read,
+                ] {
                     put(&mut v, x);
                 }
             }
@@ -726,7 +857,15 @@ fn encode_cache(files: &[FileState]) -> Vec<u8> {
         }
         put(&mut v, f.buckets.len() as u64);
         for ((h, m), c) in &f.buckets {
-            for x in [*h as u64, *m as u64, c.input, c.output, c.cache_create, c.cache_read, c.turns] {
+            for x in [
+                *h as u64,
+                *m as u64,
+                c.input,
+                c.output,
+                c.cache_create,
+                c.cache_read,
+                c.turns,
+            ] {
                 put(&mut v, x);
             }
         }
@@ -748,13 +887,41 @@ fn decode_cache(b: &[u8]) -> Option<Vec<FileState>> {
     let n = r.u()? as usize;
     let mut out = Vec::with_capacity(n.min(1 << 16));
     for _ in 0..n {
-        let mut f = FileState { path: r.s()?, project: r.s()?, id: r.s()?, agent: r.s()?, ..Default::default() };
+        let mut f = FileState {
+            path: r.s()?,
+            project: r.s()?,
+            id: r.s()?,
+            agent: r.s()?,
+            ..Default::default()
+        };
         f.sub = r.u()? != 0;
-        (f.size, f.mtime_ns, f.offset, f.head, f.tail, f.first_ts, f.last_ts, f.last_id, f.aux) = (r.u()?, r.u()?, r.u()?, r.u()?, r.u()?, r.u()?, r.u()?, r.u()?, r.u()?);
+        (
+            f.size, f.mtime_ns, f.offset, f.head, f.tail, f.first_ts, f.last_ts, f.last_id, f.aux,
+        ) = (
+            r.u()?,
+            r.u()?,
+            r.u()?,
+            r.u()?,
+            r.u()?,
+            r.u()?,
+            r.u()?,
+            r.u()?,
+            r.u()?,
+        );
         f.ctx_model = r.s()?;
         if r.u()? == 1 {
             let (h, m) = (r.u()? as u32, r.u()? as u16);
-            f.last = Some(Contrib { h, m, c: Counts { input: r.u()?, output: r.u()?, cache_create: r.u()?, cache_read: r.u()?, turns: 1 } });
+            f.last = Some(Contrib {
+                h,
+                m,
+                c: Counts {
+                    input: r.u()?,
+                    output: r.u()?,
+                    cache_create: r.u()?,
+                    cache_read: r.u()?,
+                    turns: 1,
+                },
+            });
         }
         for _ in 0..r.u()? {
             f.models.push(r.s()?);
@@ -764,7 +931,16 @@ fn decode_cache(b: &[u8]) -> Option<Vec<FileState>> {
             if m as usize >= f.models.len() {
                 return None;
             }
-            f.buckets.insert((h, m), Counts { input: r.u()?, output: r.u()?, cache_create: r.u()?, cache_read: r.u()?, turns: r.u()? });
+            f.buckets.insert(
+                (h, m),
+                Counts {
+                    input: r.u()?,
+                    output: r.u()?,
+                    cache_create: r.u()?,
+                    cache_read: r.u()?,
+                    turns: r.u()?,
+                },
+            );
         }
         for _ in 0..r.u()? {
             let s = r.u()?;
@@ -777,7 +953,10 @@ fn decode_cache(b: &[u8]) -> Option<Vec<FileState>> {
 
 /// Caché ilegible, de otra versión o corrupta => se descarta y se reindexa (nunca es un error).
 fn load_cache(p: &Path) -> Vec<FileState> {
-    std::fs::read(p).ok().and_then(|b| decode_cache(&b)).unwrap_or_default()
+    std::fs::read(p)
+        .ok()
+        .and_then(|b| decode_cache(&b))
+        .unwrap_or_default()
 }
 
 fn save_cache(p: &Path, files: &[FileState]) -> std::io::Result<()> {
@@ -785,10 +964,20 @@ fn save_cache(p: &Path, files: &[FileState]) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     if let Some(d) = p.parent() {
         // qa(63): el directorio propio de la caché se crea 0700 (el resto de la ruta, si falta, también).
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d)?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(d)?;
     }
     let tmp = p.with_extension(format!("tmp{}", std::process::id()));
-    let open = || std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(&tmp);
+    let open = || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(&tmp)
+    };
     let r = (|| {
         // qa(63): `create_new` + `O_NOFOLLOW`: nunca se escribe a través de un enlace simbólico (ni sobre un temporal ajeno);
         // un temporal obsoleto de un cierre brusco se borra y se reintenta una vez.
@@ -830,7 +1019,13 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
     let until = if req.until_ms == 0 { now } else { req.until_ms };
     let hi = until.div_ceil(HOUR_MS).max(lo / HOUR_MS) * HOUR_MS;
     let (hlo, hhi) = ((lo / HOUR_MS) as u32, (hi / HOUR_MS) as u32);
-    let mut d = UsageData { range: req.range.clone(), since_ms: lo, until_ms: hi, generated_ms: now, ..Default::default() };
+    let mut d = UsageData {
+        range: req.range.clone(),
+        since_ms: lo,
+        until_ms: hi,
+        generated_ms: now,
+        ..Default::default()
+    };
     let mut buckets: BTreeMap<(u32, String, String), Counts> = BTreeMap::new();
     let mut active: BTreeMap<u32, u64> = BTreeMap::new();
     let mut all_iv: Vec<(u64, u64)> = vec![];
@@ -839,7 +1034,9 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
     for f in files {
         let mut turns = 0;
         for ((h, m), c) in f.buckets.range((hlo, 0)..(hhi, 0)) {
-            let b = buckets.entry((*h, f.agent.clone(), f.models[*m as usize].clone())).or_default();
+            let b = buckets
+                .entry((*h, f.agent.clone(), f.models[*m as usize].clone()))
+                .or_default();
             b.input += c.input;
             b.output += c.output;
             b.cache_create += c.cache_create;
@@ -867,21 +1064,50 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
         d.agent_ms += file_active;
         *sess_active.entry((&f.project, &f.id)).or_default() += file_active;
         if !f.sub && turns > 0 {
-            sessions.push(UsageSession { project: f.project.clone(), id: f.id.clone(), agent: f.agent.clone(), start_ms: f.first_ts, end_ms: f.last_ts, active_ms: 0, turns });
+            sessions.push(UsageSession {
+                project: f.project.clone(),
+                id: f.id.clone(),
+                agent: f.agent.clone(),
+                start_ms: f.first_ts,
+                end_ms: f.last_ts,
+                active_ms: 0,
+                turns,
+            });
         }
     }
     for s in &mut sessions {
-        s.active_ms = sess_active.get(&(s.project.as_str(), s.id.as_str())).copied().unwrap_or(0);
+        s.active_ms = sess_active
+            .get(&(s.project.as_str(), s.id.as_str()))
+            .copied()
+            .unwrap_or(0);
     }
     d.tasks = sessions.len() as u32;
     sessions.sort_by(|a, b| b.end_ms.cmp(&a.end_ms).then_with(|| a.id.cmp(&b.id)));
     d.sessions_truncated = sessions.len() > USAGE_MAX_SESSIONS;
     sessions.truncate(USAGE_MAX_SESSIONS);
     d.sessions = sessions;
-    d.buckets = buckets.into_iter().map(|((h, agent, model), c)| UsageBucket { h, agent, model, input: c.input, output: c.output, cache_create: c.cache_create, cache_read: c.cache_read, turns: c.turns }).collect();
-    d.active = active.into_iter().map(|(h, ms)| UsageActive { h, ms }).collect();
+    d.buckets = buckets
+        .into_iter()
+        .map(|((h, agent, model), c)| UsageBucket {
+            h,
+            agent,
+            model,
+            input: c.input,
+            output: c.output,
+            cache_create: c.cache_create,
+            cache_read: c.cache_read,
+            turns: c.turns,
+        })
+        .collect();
+    d.active = active
+        .into_iter()
+        .map(|(h, ms)| UsageActive { h, ms })
+        .collect();
     // barrido de intervalos: unión (wall) y solape máximo (concurrencia)
-    let mut ev: Vec<(u64, i32)> = all_iv.iter().flat_map(|&(s, e)| [(s, 1), (e, -1)]).collect();
+    let mut ev: Vec<(u64, i32)> = all_iv
+        .iter()
+        .flat_map(|&(s, e)| [(s, 1), (e, -1)])
+        .collect();
     ev.sort_unstable(); // a igual instante, los fines (-1) antes que los inicios (+1)
     let (mut cur, mut start) = (0i32, 0u64);
     for (t, k) in ev {
@@ -903,12 +1129,17 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
 // ---------------------------------------------------------------- protocolo
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
 }
 
 /// `$XDG_CACHE_HOME/agcia/usage-v1.bin` o `~/.cache/agcia/usage-v1.bin`.
 pub fn cache_path(home: &Path) -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".cache"));
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".cache"));
     base.join("agcia/usage-v1.bin")
 }
 
@@ -921,19 +1152,32 @@ fn cancels() -> &'static Mutex<HashMap<u32, Arc<AtomicBool>>> {
 }
 
 fn detected(home: &Path) -> Vec<String> {
-    sources().iter().filter(|s| s.agent() != "claude" && s.detect(home)).map(|s| s.agent().to_string()).collect()
+    sources()
+        .iter()
+        .filter(|s| s.agent() != "claude" && s.detect(home))
+        .map(|s| s.agent().to_string())
+        .collect()
 }
 
 /// `USAGE_REQ`: calcula en un hilo (el lector de stdin nunca se bloquea).
 pub fn usage_req(out: &Out, id: u32, payload: &[u8]) {
     let req = match serde_json::from_slice::<UsageReq>(payload) {
         Ok(r) => r,
-        Err(e) => return send_error_code(out, id, format!("USAGE_REQ: JSON inválido: {e}"), CODE_IO),
+        Err(e) => {
+            return send_error_code(out, id, format!("USAGE_REQ: JSON inválido: {e}"), CODE_IO)
+        }
     };
-    let Some(home) = home() else { return send_error_code(out, id, "USAGE_REQ: HOME no está definido".into(), CODE_IO) };
+    let Some(home) = home() else {
+        return send_error_code(out, id, "USAGE_REQ: HOME no está definido".into(), CODE_IO);
+    };
     let flag = Arc::new(AtomicBool::new(false));
     if cancels().lock().unwrap().insert(id, flag.clone()).is_some() {
-        return send_error_code(out, id, format!("USAGE_REQ: ya hay una petición con el id {id}"), CODE_IO);
+        return send_error_code(
+            out,
+            id,
+            format!("USAGE_REQ: ya hay una petición con el id {id}"),
+            CODE_IO,
+        );
     }
     let o = out.clone();
     std::thread::spawn(move || {
@@ -944,7 +1188,14 @@ pub fn usage_req(out: &Out, id: u32, payload: &[u8]) {
                 send_error_code(&o, id, "cancelada".into(), CODE_CANCELLED);
             } else {
                 let o2 = o.clone();
-                let (cache, stats) = refresh(&home, &cache_path(&home), &flag, &move |p| send(&o2, USAGE_PROGRESS, id, &serde_json::to_vec(&p).expect("serializar UsageProgress")));
+                let (cache, stats) = refresh(&home, &cache_path(&home), &flag, &move |p| {
+                    send(
+                        &o2,
+                        USAGE_PROGRESS,
+                        id,
+                        &serde_json::to_vec(&p).expect("serializar UsageProgress"),
+                    )
+                });
                 if stats.cancelled {
                     send_error_code(&o, id, "cancelada".into(), CODE_CANCELLED);
                 } else {
@@ -956,10 +1207,21 @@ pub fn usage_req(out: &Out, id: u32, payload: &[u8]) {
                         if flag.load(Ordering::Relaxed) {
                             break;
                         }
-                        d.work.push(agm_git::work_repo(Path::new(r), req.day_start_ms / 1000));
+                        d.work
+                            .push(agm_git::work_repo(Path::new(r), req.day_start_ms / 1000));
                     }
-                    (d.files, d.bytes_read, d.bytes_total, d.index_ms) = (stats.files_total, stats.bytes_read, stats.bytes_total, t0.elapsed().as_millis() as u64);
-                    send(&o, USAGE_DATA, id, &serde_json::to_vec(&d).expect("serializar UsageData"));
+                    (d.files, d.bytes_read, d.bytes_total, d.index_ms) = (
+                        stats.files_total,
+                        stats.bytes_read,
+                        stats.bytes_total,
+                        t0.elapsed().as_millis() as u64,
+                    );
+                    send(
+                        &o,
+                        USAGE_DATA,
+                        id,
+                        &serde_json::to_vec(&d).expect("serializar UsageData"),
+                    );
                 }
             }
         }
@@ -989,19 +1251,46 @@ pub fn shutdown() {
 
 /// `agm-helper --usage [DÍAS]`: diagnóstico por consola (misma caché que el protocolo; `XDG_CACHE_HOME` la redirige).
 pub fn cli(args: &[String]) {
-    let Some(home) = home() else { return eprintln!("agm-helper --usage: HOME no está definido") };
+    let Some(home) = home() else {
+        return eprintln!("agm-helper --usage: HOME no está definido");
+    };
     let days: u64 = args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
     let now = now_ms();
-    let since = if days == 0 { 0 } else { now.saturating_sub(days * 24 * HOUR_MS) };
+    let since = if days == 0 {
+        0
+    } else {
+        now.saturating_sub(days * 24 * HOUR_MS)
+    };
     let t0 = Instant::now();
     let cancel = AtomicBool::new(false);
     let (cache, st) = refresh(&home, &cache_path(&home), &cancel, &|_| {});
     let idx = t0.elapsed();
-    let d = aggregate(&cache.files, &UsageReq { range: if days == 0 { "all".into() } else { format!("{days}d") }, since_ms: since, until_ms: 0, ..Default::default() }, now);
+    let d = aggregate(
+        &cache.files,
+        &UsageReq {
+            range: if days == 0 {
+                "all".into()
+            } else {
+                format!("{days}d")
+            },
+            since_ms: since,
+            until_ms: 0,
+            ..Default::default()
+        },
+        now,
+    );
     let sum = |f: fn(&UsageBucket) -> u64| d.buckets.iter().map(f).sum::<u64>();
     println!("archivos: {} ({} leídos), bytes totales: {}, bytes leídos: {}, indexación: {:?}, agregación: {:?}", st.files_total, st.files_read, st.bytes_total, st.bytes_read, idx, t0.elapsed() - idx);
     println!("caché: {}", cache_path(&home).display());
-    println!("tareas: {}, turnos: {}, entrada: {} (caché leída {}, creada {}), salida: {}", d.tasks, d.turns, sum(|b| b.input + b.cache_create + b.cache_read), sum(|b| b.cache_read), sum(|b| b.cache_create), sum(|b| b.output));
+    println!(
+        "tareas: {}, turnos: {}, entrada: {} (caché leída {}, creada {}), salida: {}",
+        d.tasks,
+        d.turns,
+        sum(|b| b.input + b.cache_create + b.cache_read),
+        sum(|b| b.cache_read),
+        sum(|b| b.cache_create),
+        sum(|b| b.output)
+    );
     println!("tiempo de agente: {} min, tiempo real activo: {} min, concurrencia máx.: {}, detectados: {:?}", d.agent_ms / 60000, d.wall_ms / 60000, d.max_concurrency, detected(&home));
 }
 

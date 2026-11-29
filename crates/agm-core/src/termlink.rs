@@ -33,7 +33,9 @@ pub struct Cand {
 // ---------------------------------------------------------------------------------------------- gramática
 
 fn is_delim(c: char) -> bool {
-    c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '|' | '«' | '»')
+    c.is_whitespace()
+        || c.is_control()
+        || matches!(c, '"' | '\'' | '`' | '<' | '>' | '|' | '«' | '»')
 }
 
 fn is_closer(c: char) -> bool {
@@ -51,7 +53,10 @@ fn opener_of(c: char) -> Option<char> {
 
 fn starts_with_ci(s: &[char], pre: &str) -> bool {
     let n = pre.chars().count();
-    s.len() >= n && s.iter().zip(pre.chars()).all(|(a, b)| a.to_ascii_lowercase() == b)
+    s.len() >= n
+        && s.iter()
+            .zip(pre.chars())
+            .all(|(a, b)| a.to_ascii_lowercase() == b)
 }
 
 fn has_url_scheme(s: &[char]) -> bool {
@@ -61,7 +66,9 @@ fn has_url_scheme(s: &[char]) -> bool {
 /// ¿El último carácter (un cierre) tiene su apertura sin cerrar dentro de `s`?
 fn last_closer_balanced(s: &[char]) -> bool {
     let Some(&last) = s.last() else { return false };
-    let Some(op) = opener_of(last) else { return false };
+    let Some(op) = opener_of(last) else {
+        return false;
+    };
     let opens = s.iter().filter(|&&c| c == op).count();
     let closes = s[..s.len() - 1].iter().filter(|&&c| c == last).count();
     opens > closes
@@ -91,7 +98,9 @@ fn opener_cut(s: &[char]) -> Option<(usize, bool)> {
         return Some((k, false));
     }
     let (k, j) = first_pair?;
-    let ident = s[..k].iter().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    let ident = s[..k]
+        .iter()
+        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'));
     (ident && j + 1 == s.len()).then_some((k, true))
 }
 
@@ -101,7 +110,9 @@ fn trim_core(text: &[char], mut a: usize, mut b: usize) -> (usize, usize) {
         let (oa, ob) = (a, b);
         while b > a {
             let c = text[b - 1];
-            if matches!(c, '.' | ',' | ';' | ':' | '!' | '?') || (is_closer(c) && !last_closer_balanced(&text[a..b])) {
+            if matches!(c, '.' | ',' | ';' | ':' | '!' | '?')
+                || (is_closer(c) && !last_closer_balanced(&text[a..b]))
+            {
                 b -= 1;
             } else {
                 break;
@@ -136,7 +147,9 @@ fn digits_back(p: &[char], end: usize) -> Option<(usize, u32)> {
     if i == end {
         return None;
     }
-    let v = p[i..end].iter().fold(0u32, |v, c| v.saturating_mul(10).saturating_add(c.to_digit(10).unwrap()));
+    let v = p[i..end].iter().fold(0u32, |v, c| {
+        v.saturating_mul(10).saturating_add(c.to_digit(10).unwrap())
+    });
     Some((i, v))
 }
 
@@ -145,7 +158,9 @@ fn digits_back(p: &[char], end: usize) -> Option<(usize, u32)> {
 fn split_suffix(p: &[char]) -> (usize, Option<u32>, Option<u32>) {
     let n = p.len();
     let none = (n, None, None);
-    let Some((i, v1)) = digits_back(p, n) else { return none };
+    let Some((i, v1)) = digits_back(p, n) else {
+        return none;
+    };
     if i >= 1 && p[i - 1] == ':' {
         let j = i - 1;
         if let Some((i2, v2)) = digits_back(p, j) {
@@ -189,16 +204,25 @@ fn is_unc_wsl(p: &[char]) -> bool {
 
 /// Extensión de la última componente: 1–10 alfanuméricos con alguna letra. Descarta `1.5`, `v1.2.3`, `1.5ms`, `e.g`.
 fn has_file_ext(last: &[char]) -> bool {
-    let Some(dot) = last.iter().rposition(|&c| c == '.') else { return false };
+    let Some(dot) = last.iter().rposition(|&c| c == '.') else {
+        return false;
+    };
     let (stem, ext) = (&last[..dot], &last[dot + 1..]);
-    if ext.is_empty() || ext.len() > 10 || !ext.iter().all(|c| c.is_ascii_alphanumeric()) || !ext.iter().any(|c| c.is_ascii_alphabetic()) {
+    if ext.is_empty()
+        || ext.len() > 10
+        || !ext.iter().all(|c| c.is_ascii_alphanumeric())
+        || !ext.iter().any(|c| c.is_ascii_alphabetic())
+    {
         return false;
     }
     if ext[0].is_ascii_digit() && stem.last().is_some_and(|c| c.is_ascii_digit()) {
         return false; // `1.5ms`, `v1.2rc1`
     }
     let whole: String = last.iter().collect::<String>().to_ascii_lowercase();
-    !matches!(whole.as_str(), "e.g" | "i.e" | "a.m" | "p.m" | "u.s" | "vs.")
+    !matches!(
+        whole.as_str(),
+        "e.g" | "i.e" | "a.m" | "p.m" | "u.s" | "vs."
+    )
 }
 
 fn classify(p: &[char]) -> Option<Form> {
@@ -251,7 +275,13 @@ fn skip_ws(s: &[char], mut i: usize) -> usize {
 fn eat_kw(s: &[char], i: usize, kws: &[&str]) -> Option<usize> {
     for kw in kws {
         let n = kw.chars().count();
-        if s.len() >= i + n && s[i..i + n].iter().zip(kw.chars()).all(|(a, b)| a.to_lowercase().eq(b.to_lowercase())) && !s.get(i + n).is_some_and(|c| c.is_alphabetic()) {
+        if s.len() >= i + n
+            && s[i..i + n]
+                .iter()
+                .zip(kw.chars())
+                .all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()))
+            && !s.get(i + n).is_some_and(|c| c.is_alphabetic())
+        {
             return Some(i + n);
         }
     }
@@ -263,7 +293,14 @@ fn eat_num(s: &[char], i: usize) -> Option<(usize, u32)> {
     while j < s.len() && s[j].is_ascii_digit() {
         j += 1;
     }
-    (j > i).then(|| (j, s[i..j].iter().fold(0u32, |v, c| v.saturating_mul(10).saturating_add(c.to_digit(10).unwrap()))))
+    (j > i).then(|| {
+        (
+            j,
+            s[i..j].iter().fold(0u32, |v, c| {
+                v.saturating_mul(10).saturating_add(c.to_digit(10).unwrap())
+            }),
+        )
+    })
 }
 
 /// `(línea 12)`, `(línea 12, col 3)`, `(line 12, column 3)`, `(ln 12, c 3)` y `, line 12` tras la ruta.
@@ -283,15 +320,23 @@ fn tail_pos(rest: &[char]) -> (Option<u32>, Option<u32>) {
     if paren {
         i = skip_ws(rest, i + 1);
     }
-    let Some(mut i) = eat_kw(rest, i, &LINE) else { return (None, None) };
+    let Some(mut i) = eat_kw(rest, i, &LINE) else {
+        return (None, None);
+    };
     if rest.get(i) == Some(&'.') {
         i += 1;
     }
     i = skip_ws(rest, i);
-    let Some((mut i, line)) = eat_num(rest, i) else { return (None, None) };
+    let Some((mut i, line)) = eat_num(rest, i) else {
+        return (None, None);
+    };
     let mut col = None;
     let j = skip_ws(rest, i);
-    let j = if rest.get(j) == Some(&',') { skip_ws(rest, j + 1) } else { j };
+    let j = if rest.get(j) == Some(&',') {
+        skip_ws(rest, j + 1)
+    } else {
+        j
+    };
     if let Some(k) = eat_kw(rest, j, &COL) {
         let k = if rest.get(k) == Some(&'.') { k + 1 } else { k };
         if let Some((k2, c)) = eat_num(rest, skip_ws(rest, k)) {
@@ -317,7 +362,14 @@ fn make_path(text: &[char], a: usize, b: usize, tail_from: usize) -> Option<Cand
         line = l;
         col = c;
     }
-    Some(Cand { start: a, end: b, kind: Kind::Path, raw: path.iter().collect(), line, col })
+    Some(Cand {
+        start: a,
+        end: b,
+        kind: Kind::Path,
+        raw: path.iter().collect(),
+        line,
+        col,
+    })
 }
 
 fn detect_token(text: &[char], at: usize) -> Option<Cand> {
@@ -339,7 +391,14 @@ fn detect_token(text: &[char], at: usize) -> Option<Cand> {
     }
     if has_url_scheme(&text[a..b]) {
         let raw: String = text[a..b].iter().collect();
-        return shellopen::validate_url(&raw).is_ok().then_some(Cand { start: a, end: b, kind: Kind::Url, raw, line: None, col: None });
+        return shellopen::validate_url(&raw).is_ok().then_some(Cand {
+            start: a,
+            end: b,
+            kind: Kind::Url,
+            raw,
+            line: None,
+            col: None,
+        });
     }
     make_path(text, a, b, b)
 }
@@ -381,7 +440,10 @@ fn quote_pairs(text: &[char]) -> Vec<(usize, usize)> {
 }
 
 fn detect_quoted(text: &[char], at: usize) -> Option<Cand> {
-    let (o, c) = quote_pairs(text).into_iter().filter(|&(o, c)| o < at && at < c && c - o - 1 <= MAX_QUOTED).min_by_key(|&(o, c)| c - o)?;
+    let (o, c) = quote_pairs(text)
+        .into_iter()
+        .filter(|&(o, c)| o < at && at < c && c - o - 1 <= MAX_QUOTED)
+        .min_by_key(|&(o, c)| c - o)?;
     let (mut a, mut b) = (o + 1, c);
     while a < b && text[a] == ' ' {
         a += 1;
@@ -395,7 +457,14 @@ fn detect_quoted(text: &[char], at: usize) -> Option<Cand> {
     let core = &text[a..b];
     if has_url_scheme(core) {
         let raw: String = core.iter().collect();
-        return shellopen::validate_url(&raw).is_ok().then_some(Cand { start: a, end: b, kind: Kind::Url, raw, line: None, col: None });
+        return shellopen::validate_url(&raw).is_ok().then_some(Cand {
+            start: a,
+            end: b,
+            kind: Kind::Url,
+            raw,
+            line: None,
+            col: None,
+        });
     }
     make_path(text, a, b, c + 1)
 }
@@ -436,7 +505,14 @@ pub fn osc8_target(uri: &str) -> Option<Cand> {
     let lower = uri.to_ascii_lowercase();
     let n = uri.chars().count();
     if lower.starts_with("http://") || lower.starts_with("https://") {
-        return shellopen::validate_url(uri).is_ok().then_some(Cand { start: 0, end: n, kind: Kind::Url, raw: uri.to_string(), line: None, col: None });
+        return shellopen::validate_url(uri).is_ok().then_some(Cand {
+            start: 0,
+            end: n,
+            kind: Kind::Url,
+            raw: uri.to_string(),
+            line: None,
+            col: None,
+        });
     }
     let rest = if lower.starts_with("file:///") {
         &uri[7..]
@@ -453,7 +529,14 @@ pub fn osc8_target(uri: &str) -> Option<Cand> {
         path.remove(0);
     }
     let chars: Vec<char> = path.chars().collect();
-    matches!(classify(&chars), Some(Form::Abs | Form::Win)).then(|| Cand { start: 0, end: n, kind: Kind::Path, raw: path, line: None, col: None })
+    matches!(classify(&chars), Some(Form::Abs | Form::Win)).then(|| Cand {
+        start: 0,
+        end: n,
+        kind: Kind::Path,
+        raw: path,
+        line: None,
+        col: None,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------- variantes
@@ -496,7 +579,9 @@ pub fn variants(c: &Cand, bases: &Bases) -> Vec<Resolved> {
         return Vec::new();
     }
     let chars: Vec<char> = c.raw.chars().collect();
-    let Some(form) = classify(&chars) else { return Vec::new() };
+    let Some(form) = classify(&chars) else {
+        return Vec::new();
+    };
     let mut paths: Vec<String> = Vec::new();
     match form {
         Form::Abs => paths.push(norm_posix(&c.raw)),
@@ -514,7 +599,11 @@ pub fn variants(c: &Cand, bases: &Bases) -> Vec<Resolved> {
             }
         }
         Form::Rel => {
-            for b in [bases.cwd.as_deref(), bases.root.as_deref()].into_iter().flatten().filter(|b| b.starts_with('/')) {
+            for b in [bases.cwd.as_deref(), bases.root.as_deref()]
+                .into_iter()
+                .flatten()
+                .filter(|b| b.starts_with('/'))
+            {
                 let p = norm_posix(&format!("{b}/{}", c.raw));
                 if !paths.contains(&p) {
                     paths.push(p);
@@ -523,7 +612,14 @@ pub fn variants(c: &Cand, bases: &Bases) -> Vec<Resolved> {
         }
     }
     paths.truncate(MAX_VARIANTS);
-    paths.into_iter().map(|path| Resolved { path, line: c.line, col: c.col }).collect()
+    paths
+        .into_iter()
+        .map(|path| Resolved {
+            path,
+            line: c.line,
+            col: c.col,
+        })
+        .collect()
 }
 
 /// Story 82: variantes para el `LinkResolver` (story 81), SIN cwd ni `$HOME` (los ancla el trabajo de fondo): absolutas y
@@ -535,7 +631,9 @@ pub fn link_variants(c: &Cand, distro: &str, with_root: bool) -> Vec<crate::link
         return Vec::new();
     }
     let chars: Vec<char> = c.raw.chars().collect();
-    let Some(form) = classify(&chars) else { return Vec::new() };
+    let Some(form) = classify(&chars) else {
+        return Vec::new();
+    };
     let mut out: Vec<Variant> = Vec::new();
     match form {
         Form::Abs => out.push(Variant::new(Anchor::Abs, norm_posix(&c.raw))),
@@ -564,14 +662,26 @@ pub fn link_variants(c: &Cand, distro: &str, with_root: bool) -> Vec<crate::link
 /// Qué abre la UI (`TermEvent::OpenLink`, story 82).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    File { root: Root, full: String, line: Option<u32>, col: Option<u32> },
-    Dir { root: Root, full: String },
+    File {
+        root: Root,
+        full: String,
+        line: Option<u32>,
+        col: Option<u32>,
+    },
+    Dir {
+        root: Root,
+        full: String,
+    },
     Url(String),
 }
 
 fn under(p: &str, base: &str, ci: bool) -> bool {
     let base = base.trim_end_matches('/');
-    let (p, base) = if ci { (p.to_ascii_lowercase(), base.to_ascii_lowercase()) } else { (p.to_string(), base.to_string()) };
+    let (p, base) = if ci {
+        (p.to_ascii_lowercase(), base.to_ascii_lowercase())
+    } else {
+        (p.to_string(), base.to_string())
+    };
     p == base || p.strip_prefix(&base).is_some_and(|r| r.starts_with('/'))
 }
 
@@ -580,21 +690,47 @@ fn under(p: &str, base: &str, ci: bool) -> bool {
 /// si no (la raíz de un destino fuera del proyecto lleva `path` vacío: la cabecera muestra el nombre completo).
 pub fn target_for(r: &Resolved, is_dir: bool, tab: Option<&Root>, distro: &str) -> Target {
     let (root, full) = match tab {
-        Some(root @ Root::Wsl { path, .. }) if under(&r.path, path, false) => (root.clone(), r.path.clone()),
-        Some(root @ Root::Local { path }) if model::to_wsl(path).is_some_and(|pp| under(&r.path, &pp, true)) => (root.clone(), model::to_windows(&r.path, distro)),
+        Some(root @ Root::Wsl { path, .. }) if under(&r.path, path, false) => {
+            (root.clone(), r.path.clone())
+        }
+        Some(root @ Root::Local { path })
+            if model::to_wsl(path).is_some_and(|pp| under(&r.path, &pp, true)) =>
+        {
+            (root.clone(), model::to_windows(&r.path, distro))
+        }
         _ => {
-            let mnt = r.path.strip_prefix("/mnt/").and_then(|s| s.split('/').next()).is_some_and(|d| d.len() == 1 && d.chars().all(|c| c.is_ascii_alphabetic()));
+            let mnt = r
+                .path
+                .strip_prefix("/mnt/")
+                .and_then(|s| s.split('/').next())
+                .is_some_and(|d| d.len() == 1 && d.chars().all(|c| c.is_ascii_alphabetic()));
             if mnt {
-                (Root::Local { path: String::new() }, model::to_windows(&r.path, distro))
+                (
+                    Root::Local {
+                        path: String::new(),
+                    },
+                    model::to_windows(&r.path, distro),
+                )
             } else {
-                (Root::Wsl { distro: distro.to_string(), path: String::new() }, r.path.clone())
+                (
+                    Root::Wsl {
+                        distro: distro.to_string(),
+                        path: String::new(),
+                    },
+                    r.path.clone(),
+                )
             }
         }
     };
     if is_dir {
         Target::Dir { root, full }
     } else {
-        Target::File { root, full, line: r.line, col: r.col }
+        Target::File {
+            root,
+            full,
+            line: r.line,
+            col: r.col,
+        }
     }
 }
 
@@ -627,32 +763,76 @@ mod tests {
         use crate::linkcheck::{Anchor::*, Variant};
         let lv = |s: &str, with_root: bool| {
             let t = cs(s);
-            link_variants(&detect(&t, 0).unwrap_or_else(|| panic!("sin candidato en {s:?}")), "Ubuntu", with_root)
+            link_variants(
+                &detect(&t, 0).unwrap_or_else(|| panic!("sin candidato en {s:?}")),
+                "Ubuntu",
+                with_root,
+            )
         };
-        assert_eq!(lv("/a/./b/../c.rs", true), vec![Variant::new(Abs, "/a/c.rs")]);
+        assert_eq!(
+            lv("/a/./b/../c.rs", true),
+            vec![Variant::new(Abs, "/a/c.rs")]
+        );
         assert_eq!(lv("~/x/a.rs", true), vec![Variant::new(Home, "x/a.rs")]);
-        assert_eq!(lv("src/a.rs", true), vec![Variant::new(Cwd, "src/a.rs"), Variant::new(Root, "src/a.rs")]);
-        assert_eq!(lv("src/a.rs", false), vec![Variant::new(Cwd, "src/a.rs")], "sin raíz solo el cwd");
+        assert_eq!(
+            lv("src/a.rs", true),
+            vec![
+                Variant::new(Cwd, "src/a.rs"),
+                Variant::new(Root, "src/a.rs")
+            ]
+        );
+        assert_eq!(
+            lv("src/a.rs", false),
+            vec![Variant::new(Cwd, "src/a.rs")],
+            "sin raíz solo el cwd"
+        );
         assert_eq!(lv("./a.rs", true).len(), 2);
-        assert_eq!(lv(r"C:\x\a.rs", true), vec![Variant::new(Abs, "/mnt/c/x/a.rs")]);
-        assert_eq!(lv(r"\\wsl.localhost\Ubuntu\home\u\a.rs", true), vec![Variant::new(Abs, "/home/u/a.rs")]);
-        assert!(lv(r"\\wsl.localhost\Otra\home\u\a.rs", true).is_empty(), "UNC de otra distro");
+        assert_eq!(
+            lv(r"C:\x\a.rs", true),
+            vec![Variant::new(Abs, "/mnt/c/x/a.rs")]
+        );
+        assert_eq!(
+            lv(r"\\wsl.localhost\Ubuntu\home\u\a.rs", true),
+            vec![Variant::new(Abs, "/home/u/a.rs")]
+        );
+        assert!(
+            lv(r"\\wsl.localhost\Otra\home\u\a.rs", true).is_empty(),
+            "UNC de otra distro"
+        );
         let url = detect(&cs("https://example.com/a"), 0).unwrap();
         assert!(link_variants(&url, "Ubuntu", true).is_empty());
     }
 
     #[test]
     fn formas_basicas() {
-        assert_eq!(p("ver /home/a/x.rs ahora", "home"), ("/home/a/x.rs".into(), None, None));
+        assert_eq!(
+            p("ver /home/a/x.rs ahora", "home"),
+            ("/home/a/x.rs".into(), None, None)
+        );
         assert_eq!(p("ver ~/x/a.rs", "x/a"), ("~/x/a.rs".into(), None, None));
         assert_eq!(p("ver ./a.rs", "a.rs"), ("./a.rs".into(), None, None));
         assert_eq!(p("ver ../a/b.rs", "a/b"), ("../a/b.rs".into(), None, None));
         assert_eq!(p("ver src/a.rs", "src"), ("src/a.rs".into(), None, None));
-        assert_eq!(p("ver Cargo.toml", "Cargo"), ("Cargo.toml".into(), None, None));
-        assert_eq!(p(r"ver C:\x\a.rs fin", "x"), (r"C:\x\a.rs".into(), None, None));
-        assert_eq!(p("ver C:/x/a.rs fin", "x/a"), ("C:/x/a.rs".into(), None, None));
-        assert_eq!(p(r"ver \\wsl.localhost\Ubuntu\home\a.rs", "home"), (r"\\wsl.localhost\Ubuntu\home\a.rs".into(), None, None));
-        assert_eq!(p(r"ver \\wsl$\Ubuntu\home\a.rs", "home"), (r"\\wsl$\Ubuntu\home\a.rs".into(), None, None));
+        assert_eq!(
+            p("ver Cargo.toml", "Cargo"),
+            ("Cargo.toml".into(), None, None)
+        );
+        assert_eq!(
+            p(r"ver C:\x\a.rs fin", "x"),
+            (r"C:\x\a.rs".into(), None, None)
+        );
+        assert_eq!(
+            p("ver C:/x/a.rs fin", "x/a"),
+            ("C:/x/a.rs".into(), None, None)
+        );
+        assert_eq!(
+            p(r"ver \\wsl.localhost\Ubuntu\home\a.rs", "home"),
+            (r"\\wsl.localhost\Ubuntu\home\a.rs".into(), None, None)
+        );
+        assert_eq!(
+            p(r"ver \\wsl$\Ubuntu\home\a.rs", "home"),
+            (r"\\wsl$\Ubuntu\home\a.rs".into(), None, None)
+        );
     }
 
     #[test]
@@ -660,15 +840,42 @@ mod tests {
         assert_eq!(p("a.rs:12", "a.rs"), ("a.rs".into(), Some(12), None));
         assert_eq!(p("a.rs:12:5", "a.rs"), ("a.rs".into(), Some(12), Some(5)));
         assert_eq!(p("a.rs:12-20", "a.rs"), ("a.rs".into(), Some(12), None));
-        assert_eq!(p(r"C:\x\a.rs:12:5", "x"), (r"C:\x\a.rs".into(), Some(12), Some(5)));
-        assert_eq!(p("src/a.rs (línea 12)", "src"), ("src/a.rs".into(), Some(12), None));
-        assert_eq!(p("src/a.rs (linea 12)", "src"), ("src/a.rs".into(), Some(12), None));
-        assert_eq!(p("src/a.rs (line 12)", "src"), ("src/a.rs".into(), Some(12), None));
-        assert_eq!(p("src/a.rs (ln 12)", "src"), ("src/a.rs".into(), Some(12), None));
-        assert_eq!(p("src/a.rs (línea 12, col 3)", "src"), ("src/a.rs".into(), Some(12), Some(3)));
-        assert_eq!(p("src/a.rs (line 12, column 3)", "src"), ("src/a.rs".into(), Some(12), Some(3)));
-        assert_eq!(p("src/a.rs, line 12", "src"), ("src/a.rs".into(), Some(12), None));
-        assert_eq!(p("src/a.rs:12:5: error: x", "src"), ("src/a.rs".into(), Some(12), Some(5)));
+        assert_eq!(
+            p(r"C:\x\a.rs:12:5", "x"),
+            (r"C:\x\a.rs".into(), Some(12), Some(5))
+        );
+        assert_eq!(
+            p("src/a.rs (línea 12)", "src"),
+            ("src/a.rs".into(), Some(12), None)
+        );
+        assert_eq!(
+            p("src/a.rs (linea 12)", "src"),
+            ("src/a.rs".into(), Some(12), None)
+        );
+        assert_eq!(
+            p("src/a.rs (line 12)", "src"),
+            ("src/a.rs".into(), Some(12), None)
+        );
+        assert_eq!(
+            p("src/a.rs (ln 12)", "src"),
+            ("src/a.rs".into(), Some(12), None)
+        );
+        assert_eq!(
+            p("src/a.rs (línea 12, col 3)", "src"),
+            ("src/a.rs".into(), Some(12), Some(3))
+        );
+        assert_eq!(
+            p("src/a.rs (line 12, column 3)", "src"),
+            ("src/a.rs".into(), Some(12), Some(3))
+        );
+        assert_eq!(
+            p("src/a.rs, line 12", "src"),
+            ("src/a.rs".into(), Some(12), None)
+        );
+        assert_eq!(
+            p("src/a.rs:12:5: error: x", "src"),
+            ("src/a.rs".into(), Some(12), Some(5))
+        );
     }
 
     #[test]
@@ -683,7 +890,10 @@ mod tests {
 
     #[test]
     fn puntuacion_final_se_recorta() {
-        assert_eq!(p("mira src/a.rs:12:5.", "src"), ("src/a.rs".into(), Some(12), Some(5)));
+        assert_eq!(
+            p("mira src/a.rs:12:5.", "src"),
+            ("src/a.rs".into(), Some(12), Some(5))
+        );
         assert_eq!(p("mira src/a.rs,", "src").0, "src/a.rs");
         assert_eq!(p("mira (src/a.rs)", "src").0, "src/a.rs");
         assert_eq!(p("mira [src/a.rs];", "src").0, "src/a.rs");
@@ -698,22 +908,46 @@ mod tests {
         assert_eq!(p("Read(src/a.rs)", "src").0, "src/a.rs");
         assert_eq!(p("Update(src/a.rs)", "src").0, "src/a.rs");
         assert_eq!(p("Read(/home/a/b.rs)", "home").0, "/home/a/b.rs");
-        assert_eq!(p("Read(src/a.rs:12)", "src"), ("src/a.rs".into(), Some(12), None));
+        assert_eq!(
+            p("Read(src/a.rs:12)", "src"),
+            ("src/a.rs".into(), Some(12), None)
+        );
         assert_eq!(p("Read(src/a.rs", "src").0, "src/a.rs");
         assert_eq!(p("[src/a.rs]", "src").0, "src/a.rs");
         assert_eq!(p("{src/a.rs}", "src").0, "src/a.rs");
         assert_eq!(p("--file=src/a.rs", "src").0, "src/a.rs");
-        assert_eq!(p("⎿ src/a.rs:12", "src"), ("src/a.rs".into(), Some(12), None));
+        assert_eq!(
+            p("⎿ src/a.rs:12", "src"),
+            ("src/a.rs".into(), Some(12), None)
+        );
     }
 
     #[test]
     fn comillas_y_espacios() {
-        assert_eq!(p("abre \"/home/a/Mis Docs/x y.txt\" ya", "Docs").0, "/home/a/Mis Docs/x y.txt");
-        assert_eq!(p("abre '/home/a/Mis Docs/x.txt' ya", "Docs").0, "/home/a/Mis Docs/x.txt");
-        assert_eq!(p("abre `src/mi archivo.rs` ya", "archivo").0, "src/mi archivo.rs");
-        assert_eq!(p("abre «src/mi archivo.rs» ya", "archivo").0, "src/mi archivo.rs");
-        assert_eq!(p("abre \"src/a.rs:12:5\" ya", "src"), ("src/a.rs".into(), Some(12), Some(5)));
-        assert_eq!(p("File \"src/a.py\", line 12", "src"), ("src/a.py".into(), Some(12), None));
+        assert_eq!(
+            p("abre \"/home/a/Mis Docs/x y.txt\" ya", "Docs").0,
+            "/home/a/Mis Docs/x y.txt"
+        );
+        assert_eq!(
+            p("abre '/home/a/Mis Docs/x.txt' ya", "Docs").0,
+            "/home/a/Mis Docs/x.txt"
+        );
+        assert_eq!(
+            p("abre `src/mi archivo.rs` ya", "archivo").0,
+            "src/mi archivo.rs"
+        );
+        assert_eq!(
+            p("abre «src/mi archivo.rs» ya", "archivo").0,
+            "src/mi archivo.rs"
+        );
+        assert_eq!(
+            p("abre \"src/a.rs:12:5\" ya", "src"),
+            ("src/a.rs".into(), Some(12), Some(5))
+        );
+        assert_eq!(
+            p("File \"src/a.py\", line 12", "src"),
+            ("src/a.py".into(), Some(12), None)
+        );
         assert_eq!(p("Read(\"src/a.rs\")", "src").0, "src/a.rs");
         // sin comillas, un nombre con espacios solo enlaza el tramo sin blancos
         assert_eq!(p("abre /home/a/Mis Docs/x.txt", "home").0, "/home/a/Mis");
@@ -750,17 +984,42 @@ mod tests {
     fn formatos_reales_qa() {
         assert_eq!(p("● Read(src/main.rs)", "src").0, "src/main.rs");
         assert_eq!(p("● Update(src/lib.rs)", "lib").0, "src/lib.rs");
-        assert_eq!(p("  ⎿  Updated src/lib.rs with 2 additions and 1 removal", "src").0, "src/lib.rs");
-        assert_eq!(p("src/a.rs:12:5:", "src"), ("src/a.rs".into(), Some(12), Some(5)));
-        assert_eq!(p("    at foo (/home/x/a.js:3:9)", "home"), ("/home/x/a.js".into(), Some(3), Some(9)));
-        assert_eq!(p("    at /home/x/a.js:3:9", "home"), ("/home/x/a.js".into(), Some(3), Some(9)));
-        assert_eq!(p("  --> src/main.rs:10:5", "src"), ("src/main.rs".into(), Some(10), Some(5)));
+        assert_eq!(
+            p(
+                "  ⎿  Updated src/lib.rs with 2 additions and 1 removal",
+                "src"
+            )
+            .0,
+            "src/lib.rs"
+        );
+        assert_eq!(
+            p("src/a.rs:12:5:", "src"),
+            ("src/a.rs".into(), Some(12), Some(5))
+        );
+        assert_eq!(
+            p("    at foo (/home/x/a.js:3:9)", "home"),
+            ("/home/x/a.js".into(), Some(3), Some(9))
+        );
+        assert_eq!(
+            p("    at /home/x/a.js:3:9", "home"),
+            ("/home/x/a.js".into(), Some(3), Some(9))
+        );
+        assert_eq!(
+            p("  --> src/main.rs:10:5", "src"),
+            ("src/main.rs".into(), Some(10), Some(5))
+        );
         assert_eq!(p("modified:   src/a.rs", "src").0, "src/a.rs");
         assert_eq!(p("ver /home/x/a.rs, luego", "home").0, "/home/x/a.rs");
         assert_eq!(p("ver /home/x/a.rs.", "home").0, "/home/x/a.rs");
         assert_eq!(p("(ver /home/x/a.rs)", "home").0, "/home/x/a.rs");
-        assert_eq!(p("ver ~/a/b.rs:7", "a/b"), ("~/a/b.rs".into(), Some(7), None));
-        assert_eq!(p("Wrote 12 lines to docs/qa/80.md", "docs").0, "docs/qa/80.md");
+        assert_eq!(
+            p("ver ~/a/b.rs:7", "a/b"),
+            ("~/a/b.rs".into(), Some(7), None)
+        );
+        assert_eq!(
+            p("Wrote 12 lines to docs/qa/80.md", "docs").0,
+            "docs/qa/80.md"
+        );
     }
 
     #[test]
@@ -782,16 +1041,52 @@ mod tests {
             assert_eq!(c.kind, Kind::Url);
             c.raw
         };
-        assert_eq!(u("ve a https://example.com/a?b=1) ya", "example"), "https://example.com/a?b=1");
-        assert_eq!(u("ve a https://example.com/a?b=1)", "example"), "https://example.com/a?b=1");
-        assert_eq!(u("(https://example.com/a)", "example"), "https://example.com/a");
-        assert_eq!(u("ver https://example.com.", "example"), "https://example.com");
-        assert_eq!(u("ver HTTP://Example.com/x", "Example"), "HTTP://Example.com/x");
-        assert_eq!(u("https://es.wikipedia.org/wiki/Rust_(lenguaje)", "wiki"), "https://es.wikipedia.org/wiki/Rust_(lenguaje)");
-        assert_eq!(u("ver (https://es.wikipedia.org/wiki/Rust_(lenguaje))", "wiki"), "https://es.wikipedia.org/wiki/Rust_(lenguaje)");
-        assert_eq!(u("url=https://example.com/x", "example"), "https://example.com/x");
-        assert_eq!(u("\"https://example.com/a b\"".replace("a b", "ab").as_str(), "example"), "https://example.com/ab");
-        assert_eq!(u("https://example.com:8080/x", "example"), "https://example.com:8080/x");
+        assert_eq!(
+            u("ve a https://example.com/a?b=1) ya", "example"),
+            "https://example.com/a?b=1"
+        );
+        assert_eq!(
+            u("ve a https://example.com/a?b=1)", "example"),
+            "https://example.com/a?b=1"
+        );
+        assert_eq!(
+            u("(https://example.com/a)", "example"),
+            "https://example.com/a"
+        );
+        assert_eq!(
+            u("ver https://example.com.", "example"),
+            "https://example.com"
+        );
+        assert_eq!(
+            u("ver HTTP://Example.com/x", "Example"),
+            "HTTP://Example.com/x"
+        );
+        assert_eq!(
+            u("https://es.wikipedia.org/wiki/Rust_(lenguaje)", "wiki"),
+            "https://es.wikipedia.org/wiki/Rust_(lenguaje)"
+        );
+        assert_eq!(
+            u(
+                "ver (https://es.wikipedia.org/wiki/Rust_(lenguaje))",
+                "wiki"
+            ),
+            "https://es.wikipedia.org/wiki/Rust_(lenguaje)"
+        );
+        assert_eq!(
+            u("url=https://example.com/x", "example"),
+            "https://example.com/x"
+        );
+        assert_eq!(
+            u(
+                "\"https://example.com/a b\"".replace("a b", "ab").as_str(),
+                "example"
+            ),
+            "https://example.com/ab"
+        );
+        assert_eq!(
+            u("https://example.com:8080/x", "example"),
+            "https://example.com:8080/x"
+        );
         // inválidas
         none("https:// vacío", "https");
         none("https:///x", "https");
@@ -805,21 +1100,54 @@ mod tests {
     #[test]
     fn osc8() {
         let h = osc8_target("https://example.com/a").unwrap();
-        assert_eq!((h.kind, h.raw.as_str()), (Kind::Url, "https://example.com/a"));
+        assert_eq!(
+            (h.kind, h.raw.as_str()),
+            (Kind::Url, "https://example.com/a")
+        );
         let f = osc8_target("file:///home/a/b%20c.rs").unwrap();
         assert_eq!((f.kind, f.raw.as_str()), (Kind::Path, "/home/a/b c.rs"));
-        assert_eq!(osc8_target("file://localhost/home/a.rs").unwrap().raw, "/home/a.rs");
+        assert_eq!(
+            osc8_target("file://localhost/home/a.rs").unwrap().raw,
+            "/home/a.rs"
+        );
         assert_eq!(osc8_target("file:///C:/x/a.rs").unwrap().raw, "C:/x/a.rs");
-        for bad in ["javascript:alert(1)", "ms-msdt:/id", "ftp://x/y", "file://host/x", "mailto:a@b.c", "file:///x%00y", "https://", "https://a\r\nb", "\\\\host\\x", "", "file:///"] {
-            assert!(osc8_target(bad).is_none(), "{bad:?} no debía ser destino OSC 8");
+        for bad in [
+            "javascript:alert(1)",
+            "ms-msdt:/id",
+            "ftp://x/y",
+            "file://host/x",
+            "mailto:a@b.c",
+            "file:///x%00y",
+            "https://",
+            "https://a\r\nb",
+            "\\\\host\\x",
+            "",
+            "file:///",
+        ] {
+            assert!(
+                osc8_target(bad).is_none(),
+                "{bad:?} no debía ser destino OSC 8"
+            );
         }
     }
 
     fn bases() -> Bases {
-        Bases { home: Some("/home/u".into()), cwd: Some("/home/u/p/sub".into()), root: Some("/home/u/p".into()), distro: "Ubuntu".into() }
+        Bases {
+            home: Some("/home/u".into()),
+            cwd: Some("/home/u/p/sub".into()),
+            root: Some("/home/u/p".into()),
+            distro: "Ubuntu".into(),
+        }
     }
     fn cand(raw: &str, line: Option<u32>) -> Cand {
-        Cand { start: 0, end: raw.chars().count(), kind: Kind::Path, raw: raw.into(), line, col: None }
+        Cand {
+            start: 0,
+            end: raw.chars().count(),
+            kind: Kind::Path,
+            raw: raw.into(),
+            line,
+            col: None,
+        }
     }
     fn paths(v: &[Resolved]) -> Vec<&str> {
         v.iter().map(|r| r.path.as_str()).collect()
@@ -828,12 +1156,36 @@ mod tests {
     #[test]
     fn variantes_por_forma() {
         let b = bases();
-        assert_eq!(paths(&variants(&cand("/etc/../etc/a.conf", None), &b)), ["/etc/a.conf"]);
-        assert_eq!(paths(&variants(&cand("~/x/a.rs", None), &b)), ["/home/u/x/a.rs"]);
-        assert_eq!(paths(&variants(&cand("C:\\x\\a.rs", None), &b)), ["/mnt/c/x/a.rs"]);
-        assert_eq!(paths(&variants(&cand("C:/x/a.rs", None), &b)), ["/mnt/c/x/a.rs"]);
-        assert_eq!(paths(&variants(&cand("\\\\wsl.localhost\\Ubuntu\\home\\u\\a.rs", None), &b)), ["/home/u/a.rs"]);
-        assert_eq!(paths(&variants(&cand("\\\\wsl$\\ubuntu\\home\\u\\a.rs", None), &b)), ["/home/u/a.rs"]);
+        assert_eq!(
+            paths(&variants(&cand("/etc/../etc/a.conf", None), &b)),
+            ["/etc/a.conf"]
+        );
+        assert_eq!(
+            paths(&variants(&cand("~/x/a.rs", None), &b)),
+            ["/home/u/x/a.rs"]
+        );
+        assert_eq!(
+            paths(&variants(&cand("C:\\x\\a.rs", None), &b)),
+            ["/mnt/c/x/a.rs"]
+        );
+        assert_eq!(
+            paths(&variants(&cand("C:/x/a.rs", None), &b)),
+            ["/mnt/c/x/a.rs"]
+        );
+        assert_eq!(
+            paths(&variants(
+                &cand("\\\\wsl.localhost\\Ubuntu\\home\\u\\a.rs", None),
+                &b
+            )),
+            ["/home/u/a.rs"]
+        );
+        assert_eq!(
+            paths(&variants(
+                &cand("\\\\wsl$\\ubuntu\\home\\u\\a.rs", None),
+                &b
+            )),
+            ["/home/u/a.rs"]
+        );
         // UNC de otra distro o de red: descartado
         assert!(variants(&cand("\\\\wsl.localhost\\Debian\\home\\a.rs", None), &b).is_empty());
         assert!(variants(&cand("\\\\server\\share\\a.rs", None), &b).is_empty());
@@ -847,14 +1199,27 @@ mod tests {
     fn variantes_relativas_prioridad_cwd() {
         let b = bases();
         let v = variants(&cand("a.rs", Some(7)), &b);
-        assert_eq!(paths(&v), ["/home/u/p/sub/a.rs", "/home/u/p/a.rs"], "gana el cwd");
+        assert_eq!(
+            paths(&v),
+            ["/home/u/p/sub/a.rs", "/home/u/p/a.rs"],
+            "gana el cwd"
+        );
         assert_eq!(v[0].line, Some(7));
-        assert_eq!(paths(&variants(&cand("../a.rs", None), &b)), ["/home/u/p/a.rs", "/home/u/a.rs"]);
-        assert_eq!(paths(&variants(&cand("./a.rs", None), &b)), ["/home/u/p/sub/a.rs", "/home/u/p/a.rs"]);
+        assert_eq!(
+            paths(&variants(&cand("../a.rs", None), &b)),
+            ["/home/u/p/a.rs", "/home/u/a.rs"]
+        );
+        assert_eq!(
+            paths(&variants(&cand("./a.rs", None), &b)),
+            ["/home/u/p/sub/a.rs", "/home/u/p/a.rs"]
+        );
         // sin cwd, solo la raíz; mismo cwd y raíz, sin duplicados
         let mut nb = bases();
         nb.cwd = None;
-        assert_eq!(paths(&variants(&cand("src/a.rs", None), &nb)), ["/home/u/p/src/a.rs"]);
+        assert_eq!(
+            paths(&variants(&cand("src/a.rs", None), &nb)),
+            ["/home/u/p/src/a.rs"]
+        );
         nb.cwd = nb.root.clone();
         assert_eq!(variants(&cand("src/a.rs", None), &nb).len(), 1);
         // las URL no tienen variantes
@@ -864,48 +1229,111 @@ mod tests {
     }
 
     fn r(path: &str) -> Resolved {
-        Resolved { path: path.into(), line: Some(3), col: Some(4) }
+        Resolved {
+            path: path.into(),
+            line: Some(3),
+            col: Some(4),
+        }
     }
 
     #[test]
     fn target_wsl() {
-        let tab = Root::Wsl { distro: "Ubuntu".into(), path: "/home/u/p".into() };
+        let tab = Root::Wsl {
+            distro: "Ubuntu".into(),
+            path: "/home/u/p".into(),
+        };
         match target_for(&r("/home/u/p/src/a.rs"), false, Some(&tab), "Ubuntu") {
-            Target::File { root, full, line, col } => assert_eq!((root, full.as_str(), line, col), (tab.clone(), "/home/u/p/src/a.rs", Some(3), Some(4))),
+            Target::File {
+                root,
+                full,
+                line,
+                col,
+            } => assert_eq!(
+                (root, full.as_str(), line, col),
+                (tab.clone(), "/home/u/p/src/a.rs", Some(3), Some(4))
+            ),
             t => panic!("{t:?}"),
         }
         // fuera del proyecto: WSL de la distro
         match target_for(&r("/etc/hosts"), false, Some(&tab), "Ubuntu") {
-            Target::File { root, full, .. } => assert_eq!((root, full.as_str()), (Root::Wsl { distro: "Ubuntu".into(), path: String::new() }, "/etc/hosts")),
+            Target::File { root, full, .. } => assert_eq!(
+                (root, full.as_str()),
+                (
+                    Root::Wsl {
+                        distro: "Ubuntu".into(),
+                        path: String::new()
+                    },
+                    "/etc/hosts"
+                )
+            ),
             t => panic!("{t:?}"),
         }
         // `/mnt/c/x` => `C:\x` en Windows (FR-67 AC5)
         match target_for(&r("/mnt/c/x/a.rs"), false, Some(&tab), "Ubuntu") {
-            Target::File { root, full, .. } => assert_eq!((root, full.as_str()), (Root::Local { path: String::new() }, r"C:\x\a.rs")),
+            Target::File { root, full, .. } => assert_eq!(
+                (root, full.as_str()),
+                (
+                    Root::Local {
+                        path: String::new()
+                    },
+                    r"C:\x\a.rs"
+                )
+            ),
             t => panic!("{t:?}"),
         }
         // prefijo parecido pero no hijo
-        assert!(matches!(target_for(&r("/home/u/p2/a.rs"), false, Some(&tab), "Ubuntu"), Target::File { root: Root::Wsl { ref path, .. }, .. } if path.is_empty()));
+        assert!(
+            matches!(target_for(&r("/home/u/p2/a.rs"), false, Some(&tab), "Ubuntu"), Target::File { root: Root::Wsl { ref path, .. }, .. } if path.is_empty())
+        );
         // proyecto en /mnt/c: dentro, sigue siendo Root::Wsl
-        let mnt = Root::Wsl { distro: "Ubuntu".into(), path: "/mnt/c/w".into() };
-        assert!(matches!(target_for(&r("/mnt/c/w/a.rs"), false, Some(&mnt), "Ubuntu"), Target::File { root, .. } if root == mnt));
-        assert!(matches!(target_for(&r("/home/u/p"), true, Some(&tab), "Ubuntu"), Target::Dir { root, full } if root == tab && full == "/home/u/p"));
+        let mnt = Root::Wsl {
+            distro: "Ubuntu".into(),
+            path: "/mnt/c/w".into(),
+        };
+        assert!(
+            matches!(target_for(&r("/mnt/c/w/a.rs"), false, Some(&mnt), "Ubuntu"), Target::File { root, .. } if root == mnt)
+        );
+        assert!(
+            matches!(target_for(&r("/home/u/p"), true, Some(&tab), "Ubuntu"), Target::Dir { root, full } if root == tab && full == "/home/u/p")
+        );
     }
 
     #[test]
     fn target_windows() {
-        let tab = Root::Local { path: r"C:\w".into() };
+        let tab = Root::Local {
+            path: r"C:\w".into(),
+        };
         match target_for(&r("/mnt/c/w/src/a.rs"), false, Some(&tab), "Ubuntu") {
-            Target::File { root, full, .. } => assert_eq!((root, full.as_str()), (tab.clone(), r"C:\w\src\a.rs")),
+            Target::File { root, full, .. } => {
+                assert_eq!((root, full.as_str()), (tab.clone(), r"C:\w\src\a.rs"))
+            }
             t => panic!("{t:?}"),
         }
         // mayúsculas de la unidad/carpeta: Windows no distingue
-        let tab2 = Root::Local { path: r"c:\W".into() };
-        assert!(matches!(target_for(&r("/mnt/c/w/a.rs"), false, Some(&tab2), "Ubuntu"), Target::File { root, .. } if root == tab2));
+        let tab2 = Root::Local {
+            path: r"c:\W".into(),
+        };
+        assert!(
+            matches!(target_for(&r("/mnt/c/w/a.rs"), false, Some(&tab2), "Ubuntu"), Target::File { root, .. } if root == tab2)
+        );
         // fuera del proyecto: otra unidad => Local; ruta de la distro => Wsl
-        assert!(matches!(target_for(&r("/mnt/d/x.rs"), false, Some(&tab), "Ubuntu"), Target::File { root: Root::Local { .. }, ref full, .. } if full == r"D:\x.rs"));
-        assert!(matches!(target_for(&r("/home/u/a.rs"), false, Some(&tab), "Ubuntu"), Target::File { root: Root::Wsl { .. }, .. }));
+        assert!(
+            matches!(target_for(&r("/mnt/d/x.rs"), false, Some(&tab), "Ubuntu"), Target::File { root: Root::Local { .. }, ref full, .. } if full == r"D:\x.rs")
+        );
+        assert!(matches!(
+            target_for(&r("/home/u/a.rs"), false, Some(&tab), "Ubuntu"),
+            Target::File {
+                root: Root::Wsl { .. },
+                ..
+            }
+        ));
         // sin proyecto
-        assert!(matches!(target_for(&r("/home/u/a.rs"), false, None, "Ubuntu"), Target::File { root: Root::Wsl { .. }, .. }));
+        assert!(matches!(
+            target_for(&r("/home/u/a.rs"), false, None, "Ubuntu"),
+            Target::File {
+                root: Root::Wsl { .. },
+                ..
+            }
+        ));
     }
 }

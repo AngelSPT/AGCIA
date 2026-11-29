@@ -19,12 +19,24 @@ use std::sync::{Arc, Mutex};
 pub type Out = Arc<Mutex<std::io::Stdout>>;
 
 pub fn send_error(out: &Out, id: u32, message: String) {
-    send(out, ERROR, id, &serde_json::to_vec(&ErrorMsg { message, code: None }).unwrap());
+    send(
+        out,
+        ERROR,
+        id,
+        &serde_json::to_vec(&ErrorMsg {
+            message,
+            code: None,
+        })
+        .unwrap(),
+    );
 }
 
 pub fn send(out: &Out, ty: u8, id: u32, payload: &[u8]) {
     let mut o = out.lock().unwrap();
-    if Frame::new(ty, id, payload.to_vec()).write_to(&mut *o).is_err() {
+    if Frame::new(ty, id, payload.to_vec())
+        .write_to(&mut *o)
+        .is_err()
+    {
         std::process::exit(0); // el cliente se fue
     }
 }
@@ -50,7 +62,10 @@ fn read_file_inner(path: &str, max: u64) -> std::io::Result<(bool, u64, Vec<u8>)
     if !pre.is_file() {
         return Err(std::io::Error::other(kind(&pre)));
     }
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(O_NONBLOCK | O_NOCTTY).open(path)?;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK | O_NOCTTY)
+        .open(path)?;
     let meta = f.metadata()?;
     if !meta.is_file() {
         return Err(std::io::Error::other(kind(&meta)));
@@ -61,7 +76,16 @@ fn read_file_inner(path: &str, max: u64) -> std::io::Result<(bool, u64, Vec<u8>)
 }
 
 pub fn send_error_code(out: &Out, id: u32, message: String, code: &str) {
-    send(out, ERROR, id, &serde_json::to_vec(&ErrorMsg { message, code: Some(code.into()) }).unwrap());
+    send(
+        out,
+        ERROR,
+        id,
+        &serde_json::to_vec(&ErrorMsg {
+            message,
+            code: Some(code.into()),
+        })
+        .unwrap(),
+    );
 }
 
 /// Story 33: `WRITE_FILE`; la lógica (y sus protecciones) vive en `write.rs`.
@@ -74,7 +98,12 @@ fn write_file(out: &Out, id: u32, payload: Vec<u8>) {
         Ok(ok) => send(out, WRITE_OK, id, &serde_json::to_vec(&ok).unwrap()),
         Err(e) => {
             let p: String = req.path.chars().take(200).collect();
-            send_error_code(out, id, format!("no se pudo escribir {p}: {}", e.message()), e.code())
+            send_error_code(
+                out,
+                id,
+                format!("no se pudo escribir {p}: {}", e.message()),
+                e.code(),
+            )
         }
     }
 }
@@ -88,10 +117,16 @@ fn read_file(out: &Out, id: u32, req: ReadFileReq) {
     // FILE_DATA (9 B de cabecera propia) quepa en una trama.
     let max = req.max.min(READ_FILE_CAP).min((MAX_PAYLOAD - 16) as u64);
     match read_file_inner(&req.path, max) {
-        Ok((trunc, total, data)) => send(out, FILE_DATA, id, &encode_file_data(trunc, total, &data)),
+        Ok((trunc, total, data)) => {
+            send(out, FILE_DATA, id, &encode_file_data(trunc, total, &data))
+        }
         Err(e) => {
             let p: String = req.path.chars().take(200).collect();
-            let code = if e.kind() == std::io::ErrorKind::NotFound { CODE_NOENT } else { CODE_IO };
+            let code = if e.kind() == std::io::ErrorKind::NotFound {
+                CODE_NOENT
+            } else {
+                CODE_IO
+            };
             send_error_code(out, id, format!("no se pudo leer {p}: {e}"), code)
         }
     }
@@ -111,7 +146,10 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
             }
         }
     }
-    let path = match settings_arg.map(std::path::PathBuf::from).map_or_else(settings::default_path, Ok) {
+    let path = match settings_arg
+        .map(std::path::PathBuf::from)
+        .map_or_else(settings::default_path, Ok)
+    {
         Ok(p) => p,
         Err(e) => {
             eprintln!("agm-helper {cmd}: {e}");
@@ -120,8 +158,18 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
     };
     let r = if cmd == "install-hooks" {
         // Sin --helper: el instalado en ~/.local/bin si existe (ruta estable); si no, el ejecutable actual (p. ej. target/debug).
-        let installed = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/agm-helper")).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
-        let helper = helper_arg.or(installed).or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())).unwrap_or_else(|| "agm-helper".into());
+        let installed = std::env::var_os("HOME")
+            .map(|h| std::path::PathBuf::from(h).join(".local/bin/agm-helper"))
+            .filter(|p| p.is_file())
+            .map(|p| p.to_string_lossy().into_owned());
+        let helper = helper_arg
+            .or(installed)
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .map(|p| p.to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| "agm-helper".into());
         settings::install(&path, &helper)
     } else {
         settings::uninstall(&path)
@@ -148,15 +196,26 @@ fn log_claude_version() {
         return;
     }
     std::thread::spawn(|| {
-        let local = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/claude"));
+        let local =
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/claude"));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut cands = vec![std::path::PathBuf::from("claude")];
             cands.extend(local);
             for c in cands {
-                if let Ok(o) = agm_git::proc::command(&c).arg("--version").stdin(std::process::Stdio::null()).output() {
+                if let Ok(o) = agm_git::proc::command(&c)
+                    .arg("--version")
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                {
                     if o.status.success() {
-                        let _ = tx.send(String::from_utf8_lossy(&o.stdout).trim().chars().take(80).collect::<String>());
+                        let _ = tx.send(
+                            String::from_utf8_lossy(&o.stdout)
+                                .trim()
+                                .chars()
+                                .take(80)
+                                .collect::<String>(),
+                        );
                         return;
                     }
                 }
@@ -164,7 +223,9 @@ fn log_claude_version() {
         });
         match rx.recv_timeout(std::time::Duration::from_secs(5)) {
             Ok(v) => eprintln!("agm-helper: claude {v}"),
-            Err(_) => eprintln!("agm-helper: versión de claude desconocida (no encontrado o sin respuesta)"),
+            Err(_) => eprintln!(
+                "agm-helper: versión de claude desconocida (no encontrado o sin respuesta)"
+            ),
         }
     });
 }
@@ -172,11 +233,19 @@ fn log_claude_version() {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match argv.first().map(String::as_str) {
-        Some("--version") => return println!("agm-helper {} (proto {})", env!("CARGO_PKG_VERSION"), PROTO_VERSION),
+        Some("--version") => {
+            return println!(
+                "agm-helper {} (proto {})",
+                env!("CARGO_PKG_VERSION"),
+                PROTO_VERSION
+            )
+        }
         Some("--list") if argv.len() > 1 => return tree::cli_list(&argv[1..]),
         Some("--usage") => return usage::cli(&argv[1..]),
         Some("hook") => hook::run_client(argv.get(1).map(String::as_str).unwrap_or("")),
-        Some(c @ ("install-hooks" | "uninstall-hooks")) => std::process::exit(hooks_cli(c, &argv[1..])),
+        Some(c @ ("install-hooks" | "uninstall-hooks")) => {
+            std::process::exit(hooks_cli(c, &argv[1..]))
+        }
         Some("--stdio") => {}
         _ => {
             eprintln!("uso: agm-helper --stdio | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --usage [días] | --version");
@@ -190,7 +259,14 @@ fn main() {
     let mut busy = false;
     let receiver = match hook::Receiver::start({
         let o = out.clone();
-        Arc::new(move |ev: &HookEvent| send(&o, HOOK_EVENT, 0, &serde_json::to_vec(ev).expect("serializar HookEvent")))
+        Arc::new(move |ev: &HookEvent| {
+            send(
+                &o,
+                HOOK_EVENT,
+                0,
+                &serde_json::to_vec(ev).expect("serializar HookEvent"),
+            )
+        })
     }) {
         hook::Start::Active(r) => Some(r),
         hook::Start::Busy => {
@@ -227,18 +303,45 @@ fn main() {
         match f.ty {
             HELLO => {
                 // Responde siempre con su versión; la decisión de compatibilidad es de la app.
-                let ok = HelloOk { proto: PROTO_VERSION, helper_version: env!("CARGO_PKG_VERSION").into(), features: [Some(FEATURE_READ_FILE), Some(FEATURE_WRITE_FILE), Some(FEATURE_FSOPS), Some(FEATURE_GIT), Some(FEATURE_AGENTS), Some(FEATURE_USAGE), Some(FEATURE_TMUX), Some(FEATURE_STAT), receiver.as_ref().map(|_| FEATURE_HOOKS), busy.then_some(FEATURE_HOOKS_BUSY)].into_iter().flatten().map(String::from).collect() };
+                let ok = HelloOk {
+                    proto: PROTO_VERSION,
+                    helper_version: env!("CARGO_PKG_VERSION").into(),
+                    features: [
+                        Some(FEATURE_READ_FILE),
+                        Some(FEATURE_WRITE_FILE),
+                        Some(FEATURE_FSOPS),
+                        Some(FEATURE_GIT),
+                        Some(FEATURE_AGENTS),
+                        Some(FEATURE_USAGE),
+                        Some(FEATURE_TMUX),
+                        Some(FEATURE_STAT),
+                        receiver.as_ref().map(|_| FEATURE_HOOKS),
+                        busy.then_some(FEATURE_HOOKS_BUSY),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .map(String::from)
+                    .collect(),
+                };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
             }
             LIST_TREE => {
-                let Ok(req) = serde_json::from_slice::<ListTreeReq>(&f.payload) else { continue };
+                let Ok(req) = serde_json::from_slice::<ListTreeReq>(&f.payload) else {
+                    continue;
+                };
                 let (o, id) = (out.clone(), f.id);
                 std::thread::spawn(move || tree::list_tree(&o, id, req));
             }
             WATCH => {
-                let Ok(req) = serde_json::from_slice::<WatchReq>(&f.payload) else { continue };
+                let Ok(req) = serde_json::from_slice::<WatchReq>(&f.payload) else {
+                    continue;
+                };
                 if !std::path::Path::new(&req.path).is_dir() {
-                    send_error(&out, f.id, format!("ruta inexistente o no es un directorio: {}", req.path));
+                    send_error(
+                        &out,
+                        f.id,
+                        format!("ruta inexistente o no es un directorio: {}", req.path),
+                    );
                     continue;
                 }
                 match watch::Watcher::start(out.clone(), f.id, &req.path) {
@@ -265,7 +368,7 @@ fn main() {
             }
             FS_OP => fsops::fs_op(&out, f.id, &f.payload),
             FS_CANCEL => fsops::fs_cancel(&f.payload),
-            GIT_STATUS =>gitagents::git_status(&out, f.id, &f.payload),
+            GIT_STATUS => gitagents::git_status(&out, f.id, &f.payload),
             AGENTS_LIST => gitagents::agents_list(&out, f.id),
             USAGE_REQ => usage::usage_req(&out, f.id, &f.payload),
             USAGE_CANCEL => usage::usage_cancel(&f.payload),
@@ -273,7 +376,10 @@ fn main() {
             STAT_REQ => stat::stat_req(&out, f.id, &f.payload),
             HOOK_DECISION => {
                 // Decisión tardía o de una petición ya resuelta: sin efecto.
-                if let (Some(r), Ok(d)) = (&receiver, serde_json::from_slice::<HookDecision>(&f.payload)) {
+                if let (Some(r), Ok(d)) = (
+                    &receiver,
+                    serde_json::from_slice::<HookDecision>(&f.payload),
+                ) {
                     r.deliver(&d);
                 }
             }

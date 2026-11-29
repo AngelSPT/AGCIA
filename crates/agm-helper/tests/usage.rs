@@ -37,7 +37,14 @@ fn spawn() -> H {
             }
         }
     });
-    H { child, w, rx, _home: home, _xdg: xdg, home: hp }
+    H {
+        child,
+        w,
+        rx,
+        _home: home,
+        _xdg: xdg,
+        home: hp,
+    }
 }
 impl Drop for H {
     fn drop(&mut self) {
@@ -55,16 +62,29 @@ impl H {
 }
 
 fn line(ts: &str, id: &str, i: u64, o: u64) -> String {
-    format!(r#"{{"type":"assistant","timestamp":"{ts}","message":{{"id":"{id}","model":"claude-opus-5-5","usage":{{"input_tokens":{i},"output_tokens":{o},"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}}}}"#)
+    format!(
+        r#"{{"type":"assistant","timestamp":"{ts}","message":{{"id":"{id}","model":"claude-opus-5-5","usage":{{"input_tokens":{i},"output_tokens":{o},"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}}}}"#
+    )
 }
 
 #[test]
 fn hello_declara_usage_sin_subir_la_version() {
     let mut h = spawn();
-    h.send(Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: "t".into() }));
+    h.send(Frame::json(
+        HELLO,
+        0,
+        &Hello {
+            proto: PROTO_VERSION,
+            app: "t".into(),
+        },
+    ));
     let Msg::HelloOk(ok) = h.next() else { panic!() };
     assert_eq!(ok.proto, 1);
-    assert!(ok.features.iter().any(|f| f == FEATURE_USAGE), "{:?}", ok.features);
+    assert!(
+        ok.features.iter().any(|f| f == FEATURE_USAGE),
+        "{:?}",
+        ok.features
+    );
 }
 
 #[test]
@@ -72,9 +92,22 @@ fn usage_req_devuelve_datos_y_la_segunda_vez_no_relee() {
     let mut h = spawn();
     let d = h.home.join(".claude/projects/-p/s.jsonl");
     std::fs::create_dir_all(d.parent().unwrap()).unwrap();
-    std::fs::write(&d, format!("{}\n{}\n", line("2026-01-01T10:00:00Z", "a", 3, 4), line("2026-01-01T10:01:00Z", "b", 1, 1))).unwrap();
+    std::fs::write(
+        &d,
+        format!(
+            "{}\n{}\n",
+            line("2026-01-01T10:00:00Z", "a", 3, 4),
+            line("2026-01-01T10:01:00Z", "b", 1, 1)
+        ),
+    )
+    .unwrap();
     let size = std::fs::metadata(&d).unwrap().len();
-    let req = UsageReq { range: "all".into(), since_ms: 0, until_ms: 1_800_000_000_000, ..Default::default() };
+    let req = UsageReq {
+        range: "all".into(),
+        since_ms: 0,
+        until_ms: 1_800_000_000_000,
+        ..Default::default()
+    };
     let ask = |h: &mut H, id: u32| {
         h.send(Frame::json(USAGE_REQ, id, &req));
         loop {
@@ -86,12 +119,31 @@ fn usage_req_devuelve_datos_y_la_segunda_vez_no_relee() {
         }
     };
     let a = ask(&mut h, 5);
-    assert_eq!((a.turns, a.tasks, a.agent_ms, a.bytes_read, a.bytes_total, a.files), (2, 1, 60_000, size, size, 1));
+    assert_eq!(
+        (
+            a.turns,
+            a.tasks,
+            a.agent_ms,
+            a.bytes_read,
+            a.bytes_total,
+            a.files
+        ),
+        (2, 1, 60_000, size, size, 1)
+    );
     assert_eq!(a.buckets.iter().map(|b| b.input + b.output).sum::<u64>(), 9);
     let b = ask(&mut h, 6);
-    assert_eq!((b.turns, b.bytes_read), (2, 0), "caché caliente: no se relee nada");
+    assert_eq!(
+        (b.turns, b.bytes_read),
+        (2, 0),
+        "caché caliente: no se relee nada"
+    );
     let extra = format!("{}\n", line("2026-01-01T10:02:00Z", "c", 1, 1));
-    std::fs::OpenOptions::new().append(true).open(&d).unwrap().write_all(extra.as_bytes()).unwrap();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&d)
+        .unwrap()
+        .write_all(extra.as_bytes())
+        .unwrap();
     let c = ask(&mut h, 7);
     assert_eq!((c.turns, c.bytes_read), (3, extra.len() as u64));
     assert!(h.home.join("cache/agcia/usage-v1.bin").is_file());
@@ -102,7 +154,9 @@ fn usage_cancel_termina_sin_colgarse_y_peticion_invalida_responde_io() {
     let mut h = spawn();
     let dir = h.home.join(".claude/projects/-p");
     std::fs::create_dir_all(&dir).unwrap();
-    let body: String = (0..2000).map(|i| line("2026-01-01T10:00:00Z", &format!("m{i}"), 1, 1) + "\n").collect();
+    let body: String = (0..2000)
+        .map(|i| line("2026-01-01T10:00:00Z", &format!("m{i}"), 1, 1) + "\n")
+        .collect();
     for i in 0..200 {
         std::fs::write(dir.join(format!("s{i}.jsonl")), &body).unwrap();
     }
@@ -136,21 +190,53 @@ fn usage_req_con_work_roots_da_rama_y_commits_del_dia() {
     let d = h.home.join(".claude/projects/-p/s.jsonl");
     std::fs::create_dir_all(d.parent().unwrap()).unwrap();
     let secret = r#"{"type":"user","timestamp":"2026-01-01T09:59:00Z","message":{"content":"TEXTO-SECRETO-DEL-USUARIO"}}"#;
-    std::fs::write(&d, format!("{secret}\n{}\n", line("2026-01-01T10:00:00Z", "a", 3, 4))).unwrap();
+    std::fs::write(
+        &d,
+        format!("{secret}\n{}\n", line("2026-01-01T10:00:00Z", "a", 3, 4)),
+    )
+    .unwrap();
     let repo = h.home.join("-r 'x\"y");
     let plain = h.home.join("sin repo");
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::create_dir_all(&plain).unwrap();
     let g = |args: &[&str], date: &str| {
-        let o = Command::new("git").args(args).current_dir(&repo).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d").env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date).output().unwrap();
+        let o = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_AUTHOR_NAME", "d")
+            .env("GIT_AUTHOR_EMAIL", "d@d")
+            .env("GIT_COMMITTER_NAME", "d")
+            .env("GIT_COMMITTER_EMAIL", "d@d")
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()
+            .unwrap();
         assert!(o.status.success(), "{args:?}");
     };
     g(&["init", "-q", "-b", "dev"], "2026-03-10T00:00:00Z");
-    g(&["commit", "-q", "--allow-empty", "-m", "viejo"], "2026-03-09T10:00:00Z");
-    g(&["commit", "-q", "--allow-empty", "-m", "nuevo uno"], "2026-03-10T11:00:00Z");
-    g(&["commit", "-q", "--allow-empty", "-m", "nuevo dos"], "2026-03-10T12:00:00Z");
-    let roots: Vec<String> = [repo.clone(), plain.clone(), h.home.join("no existe")].iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let req = UsageReq { range: "all".into(), until_ms: 1_800_000_000_000, work_roots: roots.clone(), day_start_ms: 1_773_118_800_000, ..Default::default() };
+    g(
+        &["commit", "-q", "--allow-empty", "-m", "viejo"],
+        "2026-03-09T10:00:00Z",
+    );
+    g(
+        &["commit", "-q", "--allow-empty", "-m", "nuevo uno"],
+        "2026-03-10T11:00:00Z",
+    );
+    g(
+        &["commit", "-q", "--allow-empty", "-m", "nuevo dos"],
+        "2026-03-10T12:00:00Z",
+    );
+    let roots: Vec<String> = [repo.clone(), plain.clone(), h.home.join("no existe")]
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let req = UsageReq {
+        range: "all".into(),
+        until_ms: 1_800_000_000_000,
+        work_roots: roots.clone(),
+        day_start_ms: 1_773_118_800_000,
+        ..Default::default()
+    };
     h.send(Frame::json(USAGE_REQ, 3, &req));
     let data = loop {
         match h.next() {
@@ -160,13 +246,35 @@ fn usage_req_con_work_roots_da_rama_y_commits_del_dia() {
         }
     };
     assert!(data.work_ok);
-    assert_eq!(data.work.iter().map(|w| (w.root.as_str(), w.state.as_str())).collect::<Vec<_>>(), [(roots[0].as_str(), "ok"), (roots[1].as_str(), "norepo"), (roots[2].as_str(), "noroot")]);
+    assert_eq!(
+        data.work
+            .iter()
+            .map(|w| (w.root.as_str(), w.state.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (roots[0].as_str(), "ok"),
+            (roots[1].as_str(), "norepo"),
+            (roots[2].as_str(), "noroot")
+        ]
+    );
     let w = &data.work[0];
     assert_eq!((w.branch.as_str(), w.commits), ("dev", 2));
     assert_eq!(w.subjects, ["nuevo dos", "nuevo uno"]);
-    assert!(!serde_json::to_string(&data).unwrap().contains("TEXTO-SECRETO"), "la respuesta no lleva texto de mensajes");
+    assert!(
+        !serde_json::to_string(&data)
+            .unwrap()
+            .contains("TEXTO-SECRETO"),
+        "la respuesta no lleva texto de mensajes"
+    );
     // sin raíces no se consulta git
-    h.send(Frame::json(USAGE_REQ, 4, &UsageReq { until_ms: 1_800_000_000_000, ..Default::default() }));
+    h.send(Frame::json(
+        USAGE_REQ,
+        4,
+        &UsageReq {
+            until_ms: 1_800_000_000_000,
+            ..Default::default()
+        },
+    ));
     loop {
         if let Msg::UsageData { id: 4, data } = h.next() {
             assert!(data.work.is_empty());

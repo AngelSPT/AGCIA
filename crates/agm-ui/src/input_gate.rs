@@ -46,7 +46,12 @@ impl InputGate {
     /// Cierra el gate hasta que se suelte el guard devuelto (admite varios modales a la vez: es un contador).
     pub fn block(&self) -> ModalGuard {
         self.count.set(self.count.get().saturating_add(1));
-        ModalGuard { count: self.count.clone(), sink: None, epoch: self.epoch.clone(), born: self.epoch.get() }
+        ModalGuard {
+            count: self.count.clone(),
+            sink: None,
+            epoch: self.epoch.clone(),
+            born: self.epoch.get(),
+        }
     }
 
     /// Como [`block`](Self::block), y además el texto WM_CHAR/IME que el terminal descartaría se entrega a `sink`
@@ -167,10 +172,9 @@ mod tests {
         struct Palette {
             _guard: ModalGuard,
         }
-        let p = Some(Palette { _guard: g.block() });
+        let mut p = Some(Palette { _guard: g.block() });
         assert!(g.blocked());
-        let mut p = p;
-        p = None; // `self.palette = None` por cualquier camino
+        p.take(); // `self.palette = None` por cualquier camino
         assert!(p.is_none() && !g.blocked());
         // panic con el modal abierto: el desenrollado suelta el guard
         let g2 = g.clone();
@@ -193,7 +197,10 @@ mod tests {
         // un modal nuevo tras el reset cierra el gate; soltar el guard VIEJO no lo abre ni le quita su receptor
         let new = g.block_with(Rc::new(|_t, _cx| {}));
         drop(old);
-        assert!(g.blocked() && g.has_sink(), "el guard anterior al reset no afecta al nuevo");
+        assert!(
+            g.blocked() && g.has_sink(),
+            "el guard anterior al reset no afecta al nuevo"
+        );
         drop(new);
         assert!(!g.blocked() && !g.has_sink());
         assert_eq!(g.reset(), 0, "sin fugas");
@@ -216,14 +223,25 @@ mod tests {
         walk(&src, &mut files);
         let mut found = 0;
         for f in files {
-            let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+            let rel = f
+                .strip_prefix(&src)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             if rel == "input_gate.rs" {
                 continue;
             }
             let text = std::fs::read_to_string(&f).unwrap();
             // solo código (se ignoran líneas de comentario)
-            let n: usize = text.lines().filter(|l| !l.trim_start().starts_with("//")).map(|l| l.matches(".block()").count() + l.matches(".block_with(").count()).sum();
-            let reg = RESET_OWNERS.iter().find(|(f, _, _)| *f == rel).map_or(0, |(_, n, _)| *n);
+            let n: usize = text
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .map(|l| l.matches(".block()").count() + l.matches(".block_with(").count())
+                .sum();
+            let reg = RESET_OWNERS
+                .iter()
+                .find(|(f, _, _)| *f == rel)
+                .map_or(0, |(_, n, _)| *n);
             assert_eq!(n, reg, "{rel}: {n} constructores de ModalGuard y {reg} registrados en RESET_OWNERS (cada uno necesita un dueño que lo cancele en «Recuperar terminal»)");
             found += n;
         }
@@ -237,7 +255,10 @@ mod tests {
         let m = g.block_with(Rc::new(|_t, _cx| {}));
         assert!(g.blocked() && g.has_sink());
         drop(m);
-        assert!(!g.blocked() && !g.has_sink(), "soltar el guard retira el receptor");
+        assert!(
+            !g.blocked() && !g.has_sink(),
+            "soltar el guard retira el receptor"
+        );
         // un guard sin receptor no retira el de otro modal
         let m2 = g.block_with(Rc::new(|_t, _cx| {}));
         let plain = g.block();

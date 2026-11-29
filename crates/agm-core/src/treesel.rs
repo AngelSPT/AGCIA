@@ -84,15 +84,25 @@ impl Selection {
         let Some(to) = index_of(rows, path) else {
             return;
         };
-        let from = self.anchor.as_deref().and_then(|a| index_of(rows, a)).unwrap_or(to);
-        if self.anchor.is_none() || self.anchor.as_deref().is_some_and(|a| index_of(rows, a).is_none()) {
+        let from = self
+            .anchor
+            .as_deref()
+            .and_then(|a| index_of(rows, a))
+            .unwrap_or(to);
+        if self.anchor.is_none()
+            || self
+                .anchor
+                .as_deref()
+                .is_some_and(|a| index_of(rows, a).is_none())
+        {
             self.anchor = Some(path.to_string());
         }
         if !add {
             self.set.clear();
         }
         let (lo, hi) = if from <= to { (from, to) } else { (to, from) };
-        self.set.extend(rows[lo..=hi].iter().map(|r| r.path.clone()));
+        self.set
+            .extend(rows[lo..=hi].iter().map(|r| r.path.clone()));
         self.focus = Some(path.to_string());
     }
 
@@ -129,10 +139,20 @@ impl Selection {
             return;
         }
         self.set = rows.iter().map(|r| r.path.clone()).collect();
-        if self.focus.as_deref().and_then(|f| index_of(rows, f)).is_none() {
+        if self
+            .focus
+            .as_deref()
+            .and_then(|f| index_of(rows, f))
+            .is_none()
+        {
             self.focus = Some(rows[0].path.clone());
         }
-        if self.anchor.as_deref().and_then(|a| index_of(rows, a)).is_none() {
+        if self
+            .anchor
+            .as_deref()
+            .and_then(|a| index_of(rows, a))
+            .is_none()
+        {
             self.anchor = self.focus.clone();
         }
     }
@@ -169,7 +189,8 @@ impl Selection {
     pub fn prune_hidden(&mut self, rows: &[Row]) -> bool {
         let visible: HashSet<&str> = rows.iter().map(|r| r.path.as_str()).collect();
         let snapshot = self.set.clone();
-        self.set.retain(|p| visible.contains(p.as_str()) || has_selected_ancestor(&snapshot, p));
+        self.set
+            .retain(|p| visible.contains(p.as_str()) || has_selected_ancestor(&snapshot, p));
         if self.anchor.as_deref().is_some_and(|a| !visible.contains(a)) {
             self.anchor = None;
         }
@@ -179,7 +200,10 @@ impl Selection {
     /// Raíces mínimas del lote en orden visual (regla del ancestro, S170): las filas seleccionadas sin ancestro
     /// seleccionado. Única fuente de borrar/mover/copiar/cortar/arrastrar.
     pub fn minimal_roots(&self, rows: &[Row]) -> Vec<String> {
-        rows.iter().filter(|r| self.set.contains(&r.path) && !has_selected_ancestor(&self.set, &r.path)).map(|r| r.path.clone()).collect()
+        rows.iter()
+            .filter(|r| self.set.contains(&r.path) && !has_selected_ancestor(&self.set, &r.path))
+            .map(|r| r.path.clone())
+            .collect()
     }
 }
 
@@ -196,7 +220,15 @@ fn has_selected_ancestor(set: &HashSet<String>, path: &str) -> bool {
 
 /// Tecla de selección del árbol. Pura y con las mismas guardas que `treeops::tree_key_action`: solo con el foco EN el
 /// árbol, sin entrada de nombre activa y sin Alt/Meta (AltGr llega como Ctrl+Alt).
-pub fn key_action(key: &str, ctrl: bool, shift: bool, alt: bool, platform: bool, tree_focused: bool, editing: bool) -> Option<SelKey> {
+pub fn key_action(
+    key: &str,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    platform: bool,
+    tree_focused: bool,
+    editing: bool,
+) -> Option<SelKey> {
     if !tree_focused || editing || alt || platform {
         return None;
     }
@@ -213,19 +245,48 @@ pub fn key_action(key: &str, ctrl: bool, shift: bool, alt: bool, platform: bool,
 mod tests {
     use super::*;
 
-    const NONE: Mods = Mods { ctrl: false, shift: false };
-    const CTRL: Mods = Mods { ctrl: true, shift: false };
-    const SHIFT: Mods = Mods { ctrl: false, shift: true };
-    const BOTH: Mods = Mods { ctrl: true, shift: true };
+    const NONE: Mods = Mods {
+        ctrl: false,
+        shift: false,
+    };
+    const CTRL: Mods = Mods {
+        ctrl: true,
+        shift: false,
+    };
+    const SHIFT: Mods = Mods {
+        ctrl: false,
+        shift: true,
+    };
+    const BOTH: Mods = Mods {
+        ctrl: true,
+        shift: true,
+    };
 
     /// a/, a/b.rs, a/c.rs, d/, d/e.rs, f.md  (a y d expandidas)
     fn rows() -> Vec<Row> {
-        let r = |p: &str, dir: bool| Row { path: p.into(), name: p.rsplit('/').next().unwrap().into(), depth: p.matches('/').count() as u16, is_dir: dir, expanded: dir };
-        vec![r("a", true), r("a/b.rs", false), r("a/c.rs", false), r("d", true), r("d/e.rs", false), r("f.md", false)]
+        let r = |p: &str, dir: bool| Row {
+            path: p.into(),
+            name: p.rsplit('/').next().unwrap().into(),
+            depth: p.matches('/').count() as u16,
+            is_dir: dir,
+            expanded: dir,
+        };
+        vec![
+            r("a", true),
+            r("a/b.rs", false),
+            r("a/c.rs", false),
+            r("d", true),
+            r("d/e.rs", false),
+            r("f.md", false),
+        ]
     }
 
     fn sel(paths: &[&str], anchor: Option<&str>, focus: Option<&str>) -> Selection {
-        Selection { set: paths.iter().map(|s| s.to_string()).collect(), anchor: anchor.map(Into::into), focus: focus.map(Into::into) }
+        Selection {
+            set: paths.iter().map(|s| s.to_string()).collect(),
+            anchor: anchor.map(Into::into),
+            focus: focus.map(Into::into),
+        }
     }
 
     fn names(s: &Selection) -> Vec<String> {
@@ -240,7 +301,10 @@ mod tests {
         let mut s = Selection::default();
         s.click(&rows, "a/b.rs", NONE);
         assert_eq!(names(&s), ["a/b.rs"]);
-        assert_eq!((s.anchor.as_deref(), s.focus.as_deref()), (Some("a/b.rs"), Some("a/b.rs")));
+        assert_eq!(
+            (s.anchor.as_deref(), s.focus.as_deref()),
+            (Some("a/b.rs"), Some("a/b.rs"))
+        );
         let mut s = sel(&["a", "f.md"], Some("a"), Some("f.md"));
         s.click(&rows, "d/e.rs", NONE);
         assert_eq!(names(&s), ["d/e.rs"]);
@@ -255,7 +319,10 @@ mod tests {
         s.click(&rows, "f.md", CTRL);
         s.click(&rows, "d/e.rs", CTRL);
         assert_eq!(names(&s), ["a/b.rs", "d/e.rs", "f.md"]);
-        assert_eq!((s.anchor.as_deref(), s.focus.as_deref()), (Some("d/e.rs"), Some("d/e.rs")));
+        assert_eq!(
+            (s.anchor.as_deref(), s.focus.as_deref()),
+            (Some("d/e.rs"), Some("d/e.rs"))
+        );
         s.click(&rows, "f.md", CTRL); // de nuevo: quita
         assert_eq!(names(&s), ["a/b.rs", "d/e.rs"]);
         assert_eq!(s.anchor.as_deref(), Some("f.md"));
@@ -273,7 +340,10 @@ mod tests {
         let mut s = sel(&["f.md"], Some("a/b.rs"), Some("f.md"));
         s.click(&rows, "d", SHIFT);
         assert_eq!(names(&s), ["a/b.rs", "a/c.rs", "d"]);
-        assert_eq!((s.anchor.as_deref(), s.focus.as_deref()), (Some("a/b.rs"), Some("d")));
+        assert_eq!(
+            (s.anchor.as_deref(), s.focus.as_deref()),
+            (Some("a/b.rs"), Some("d"))
+        );
     }
 
     #[test]
@@ -326,7 +396,10 @@ mod tests {
         s.extend(&rows, 1);
         s.extend(&rows, 1);
         assert_eq!(names(&s), ["a/c.rs", "d", "d/e.rs"]);
-        assert_eq!((s.anchor.as_deref(), s.focus.as_deref()), (Some("a/c.rs"), Some("d/e.rs")));
+        assert_eq!(
+            (s.anchor.as_deref(), s.focus.as_deref()),
+            (Some("a/c.rs"), Some("d/e.rs"))
+        );
         s.extend(&rows, -1); // se encoge hacia el ancla
         assert_eq!(names(&s), ["a/c.rs", "d"]);
         s.extend(&rows, -1);
@@ -361,7 +434,10 @@ mod tests {
         assert_eq!(s.focus.as_deref(), Some("a"));
         s.clear();
         assert!(s.is_empty());
-        assert_eq!((s.anchor.as_deref(), s.focus.as_deref()), (Some("a"), Some("a")));
+        assert_eq!(
+            (s.anchor.as_deref(), s.focus.as_deref()),
+            (Some("a"), Some("a"))
+        );
         let mut s = Selection::default();
         s.select_all(&rows);
         assert_eq!(s.focus.as_deref(), Some("a"));
@@ -376,7 +452,10 @@ mod tests {
         let present: HashSet<String> = ["a", "f.md"].iter().map(|s| s.to_string()).collect();
         s.prune(&present);
         assert_eq!(names(&s), ["a", "f.md"]);
-        assert_eq!((s.anchor.as_deref(), s.focus.as_deref()), (None, Some("f.md")));
+        assert_eq!(
+            (s.anchor.as_deref(), s.focus.as_deref()),
+            (None, Some("f.md"))
+        );
         s.prune(&HashSet::new());
         assert!(s.is_empty() && s.focus.is_none());
         // query_set incluye ancla y foco fuera del conjunto (tras Esc)
@@ -390,7 +469,11 @@ mod tests {
         let mut rows = rows();
         // «a» colapsada: a/b.rs y a/c.rs no son visibles.
         rows.retain(|r| !r.path.starts_with("a/"));
-        let mut s = sel(&["a/b.rs", "d/e.rs", "f.md"], Some("a/b.rs"), Some("a/b.rs"));
+        let mut s = sel(
+            &["a/b.rs", "d/e.rs", "f.md"],
+            Some("a/b.rs"),
+            Some("a/b.rs"),
+        );
         assert!(s.prune_hidden(&rows), "el foco quedó oculto");
         assert_eq!(names(&s), ["d/e.rs", "f.md"]);
         assert_eq!(s.anchor, None);
@@ -406,7 +489,11 @@ mod tests {
         let s = sel(&["f.md", "a/b.rs", "a", "d/e.rs", "d"], None, None);
         assert_eq!(s.minimal_roots(&rows), ["a", "d", "f.md"]);
         let s = sel(&["f.md", "d/e.rs", "a/c.rs"], None, None);
-        assert_eq!(s.minimal_roots(&rows), ["a/c.rs", "d/e.rs", "f.md"], "orden visual, no de inserción");
+        assert_eq!(
+            s.minimal_roots(&rows),
+            ["a/c.rs", "d/e.rs", "f.md"],
+            "orden visual, no de inserción"
+        );
         let s = sel(&["a/b"], None, None); // «a/b» no es prefijo de ruta de «a/b.rs»
         assert!(s.minimal_roots(&rows).is_empty());
         let s = sel(&["a/b.rs", "a/bb.rs"], None, None);
@@ -415,13 +502,31 @@ mod tests {
 
     #[test]
     fn key_action_guardas() {
-        let k = |key, ctrl, shift, alt, plat, foc, ed| key_action(key, ctrl, shift, alt, plat, foc, ed);
-        assert_eq!(k("a", true, false, false, false, true, false), Some(SelKey::SelectAll));
-        assert_eq!(k("escape", false, false, false, false, true, false), Some(SelKey::Clear));
-        assert_eq!(k("up", false, true, false, false, true, false), Some(SelKey::Extend(-1)));
-        assert_eq!(k("down", false, true, false, false, true, false), Some(SelKey::Extend(1)));
+        let k =
+            |key, ctrl, shift, alt, plat, foc, ed| key_action(key, ctrl, shift, alt, plat, foc, ed);
+        assert_eq!(
+            k("a", true, false, false, false, true, false),
+            Some(SelKey::SelectAll)
+        );
+        assert_eq!(
+            k("escape", false, false, false, false, true, false),
+            Some(SelKey::Clear)
+        );
+        assert_eq!(
+            k("up", false, true, false, false, true, false),
+            Some(SelKey::Extend(-1))
+        );
+        assert_eq!(
+            k("down", false, true, false, false, true, false),
+            Some(SelKey::Extend(1))
+        );
         // sin foco en el árbol (terminal o editor), con entrada de nombre, Alt/AltGr o Meta: nada
-        for (foc, ed, alt, plat) in [(false, false, false, false), (true, true, false, false), (true, false, true, false), (true, false, false, true)] {
+        for (foc, ed, alt, plat) in [
+            (false, false, false, false),
+            (true, true, false, false),
+            (true, false, true, false),
+            (true, false, false, true),
+        ] {
             assert_eq!(k("a", true, false, alt, plat, foc, ed), None);
             assert_eq!(k("escape", false, false, alt, plat, foc, ed), None);
             assert_eq!(k("up", false, true, alt, plat, foc, ed), None);

@@ -43,7 +43,9 @@ impl CodeView {
         self.timer_armed = true;
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(due) = this.update(cx, |v, _| v.deb.due(Instant::now())) else { return };
+                let Ok(due) = this.update(cx, |v, _| v.deb.due(Instant::now())) else {
+                    return;
+                };
                 match due {
                     Due::Idle => break,
                     Due::Wait(w) => cx.background_executor().timer(w).await,
@@ -68,12 +70,20 @@ impl CodeView {
         // foco, porque el protocolo no tiene `stat`. Primero se pide solo el tamaño (`READ_FILE` con `max = 0`); la
         // comprobación completa solo si cambió o si no se pudo saber (borrado, error). Un cambio del mismo tamaño en un
         // archivo sin cobertura del watch se ve en el siguiente evento del hub, no al enfocar (asumido; ver docs/qa/74.md).
-        if let (true, Root::Wsl { distro, .. }, Some(known)) = (self.is_image(), &self.root, self.disk.as_ref()) {
+        if let (true, Root::Wsl { distro, .. }, Some(known)) =
+            (self.is_image(), &self.root, self.disk.as_ref())
+        {
             if self.probing {
                 self.again = true;
                 return;
             }
-            let (distro, path, pool, size, gen) = (distro.clone(), self.path.clone(), self.pool.clone(), known.size, self.reload_gen);
+            let (distro, path, pool, size, gen) = (
+                distro.clone(),
+                self.path.clone(),
+                self.pool.clone(),
+                known.size,
+                self.reload_gen,
+            );
             cx.spawn(async move |this, cx| {
                 let same = cx.background_executor().spawn(async move { matches!(pool.read_file(&distro, &path, 0), Ok((_, _, total)) if total == size) }).await;
                 let _ = this.update(cx, |v, cx| {
@@ -90,7 +100,13 @@ impl CodeView {
 
     /// Retoma una comprobación que hubo que aplazar (cargando, guardando, diálogo abierto).
     pub(super) fn ext_resume(&mut self, cx: &mut Context<Self>) {
-        if self.again && !self.probing && self.busy == Busy::No && self.dialog.is_none() && self.staged.is_none() && matches!(self.status, Status::Ready) {
+        if self.again
+            && !self.probing
+            && self.busy == Busy::No
+            && self.dialog.is_none()
+            && self.staged.is_none()
+            && matches!(self.status, Status::Ready)
+        {
             self.again = false;
             self.launch_probe(cx);
         }
@@ -102,13 +118,27 @@ impl CodeView {
             self.again = true; // se repetirá al terminar (sin relecturas en cascada)
             return;
         }
-        let Some(known) = self.disk.clone() else { return };
-        if self.busy != Busy::No || self.dialog.is_some() || self.staged.is_some() || !matches!(self.status, Status::Ready) {
+        let Some(known) = self.disk.clone() else {
+            return;
+        };
+        if self.busy != Busy::No
+            || self.dialog.is_some()
+            || self.staged.is_some()
+            || !matches!(self.status, Status::Ready)
+        {
             self.again = true;
             return;
         }
         self.probing = true;
-        let (root, pool, path, cap, edit_mode, gen, dgen) = (self.root.clone(), self.pool.clone(), self.path.clone(), self.disk_cap, self.edit.is_some(), self.reload_gen, self.disk_gen);
+        let (root, pool, path, cap, edit_mode, gen, dgen) = (
+            self.root.clone(),
+            self.pool.clone(),
+            self.path.clone(),
+            self.disk_cap,
+            self.edit.is_some(),
+            self.reload_gen,
+            self.disk_gen,
+        );
         cx.spawn(async move |this, cx| {
             let r: Probe = cx
                 .background_executor()
@@ -116,7 +146,13 @@ impl CodeView {
                     filewatch::observe(&root, &path, &pool, Some(&known), cap).map(|o| {
                         // el documento se construye fuera del hilo de la UI y solo si el disco cambió de verdad
                         let doc = match &o {
-                            Observed::Present { stamp, data: Some(d), truncated } if edit_mode && stamp.sha256 != known.sha256 => Some(Document::from_bytes(d, *truncated, stamp.size)),
+                            Observed::Present {
+                                stamp,
+                                data: Some(d),
+                                truncated,
+                            } if edit_mode && stamp.sha256 != known.sha256 => {
+                                Some(Document::from_bytes(d, *truncated, stamp.size))
+                            }
                             _ => None,
                         };
                         (o, doc)
@@ -146,7 +182,10 @@ impl CodeView {
         let (obs, doc) = match r {
             Ok(v) => v,
             Err(e) => {
-                (self.log)(format!("editor: no se pudo comprobar {} en disco: {e}", self.path));
+                (self.log)(format!(
+                    "editor: no se pudo comprobar {} en disco: {e}",
+                    self.path
+                ));
                 if self.ext_errs < MAX_ERRS {
                     self.ext_errs += 1;
                     self.hit(cx);
@@ -156,9 +195,16 @@ impl CodeView {
         };
         self.ext_errs = 0;
         // el modo (visor/edición) cambió mientras se leía: el hash ya no es comparable (tope distinto) o falta el documento
-        let needs_doc = self.edit.is_some() && matches!(&obs, Observed::Present { stamp, .. } if self.disk.as_ref().is_some_and(|k| k.sha256 != stamp.sha256)) && doc.is_none();
+        let needs_doc = self.edit.is_some()
+            && matches!(&obs, Observed::Present { stamp, .. } if self.disk.as_ref().is_some_and(|k| k.sha256 != stamp.sha256))
+            && doc.is_none();
         let mode_ok = cap == self.disk_cap && !needs_doc;
-        if self.busy != Busy::No || self.dialog.is_some() || self.staged.is_some() || self.disk.is_none() || !mode_ok {
+        if self.busy != Busy::No
+            || self.dialog.is_some()
+            || self.staged.is_some()
+            || self.disk.is_none()
+            || !mode_ok
+        {
             self.again = true; // cambió el estado mientras se leía (guardando, diálogo...): se vuelve a comprobar al terminar
             return;
         }
@@ -170,7 +216,9 @@ impl CodeView {
 
     /// Decide con el estado de la UI de ESTE instante (R33) y aplica.
     fn apply_observed(&mut self, obs: Observed, doc: Option<Document>, cx: &mut Context<Self>) {
-        let Some(known) = self.disk.clone() else { return };
+        let Some(known) = self.disk.clone() else {
+            return;
+        };
         // QA 68 (R33): una composición IME en curso (preedit) aún no está en el documento pero es trabajo del usuario: se
         // trata como búfer con cambios (banda, nunca recarga) para que el texto confirmado no caiga en un documento nuevo.
         let dirty = self.is_dirty() || self.edit.as_ref().is_some_and(|e| !e.preedit.is_empty());
@@ -178,7 +226,8 @@ impl CodeView {
             Observed::Gone => Obs::Gone,
             Observed::Present { stamp, .. } => Obs::Present(stamp),
         };
-        let (state, apply) = filewatch::decide(dirty, &known.sha256, self.ignored.as_deref(), &self.ext, o);
+        let (state, apply) =
+            filewatch::decide(dirty, &known.sha256, self.ignored.as_deref(), &self.ext, o);
         let changed_state = state != self.ext;
         match (apply, obs) {
             (Apply::Nothing, Observed::Present { stamp, .. }) => {
@@ -189,14 +238,22 @@ impl CodeView {
             }
             (Apply::Nothing, Observed::Gone) => self.ext = state,
             (Apply::Reload, Observed::Present { stamp, .. }) => {
-                (self.log)(format!("editor: {} cambió en disco: recarga en el sitio", self.path));
+                (self.log)(format!(
+                    "editor: {} cambió en disco: recarga en el sitio",
+                    self.path
+                ));
                 self.reload_in_place(doc, stamp, cx);
                 return;
             }
             (Apply::Banner, Observed::Present { stamp, .. }) => {
                 // S139: un cambio externo con el MISMO contenido que el búfer no avisa; se adopta como base para no chocar al guardar
                 let same = match (&doc, self.edit.as_ref()) {
-                    (Some(n), Some(st)) => st.doc.text() == n.text() && st.doc.eol == n.eol && st.doc.encoding == n.encoding && st.doc.final_newline == n.final_newline,
+                    (Some(n), Some(st)) => {
+                        st.doc.text() == n.text()
+                            && st.doc.eol == n.eol
+                            && st.doc.encoding == n.encoding
+                            && st.doc.final_newline == n.final_newline
+                    }
                     _ => false,
                 };
                 if same {
@@ -206,12 +263,18 @@ impl CodeView {
                     self.disk = Some(stamp);
                     self.ext = ExtState::Clean;
                 } else {
-                    (self.log)(format!("editor: {} cambió en disco con cambios sin guardar: banda", self.path));
+                    (self.log)(format!(
+                        "editor: {} cambió en disco con cambios sin guardar: banda",
+                        self.path
+                    ));
                     self.ext = state;
                 }
             }
             (Apply::Gone, _) => {
-                (self.log)(format!("editor: {} borrado o renombrado en disco: se conserva el texto", self.path));
+                (self.log)(format!(
+                    "editor: {} borrado o renombrado en disco: se conserva el texto",
+                    self.path
+                ));
                 self.ext = state;
             }
             _ => self.ext = state,
@@ -262,8 +325,21 @@ impl CodeView {
     /// Instala `doc` como documento de edición conservando posición (usado por la recarga automática y por «Recargar»).
     /// Si el contenido ya no se puede editar (binario, enorme, líneas gigantes) vuelve al visor de solo lectura, que
     /// muestra el estado correspondiente sin romperse.
-    pub(super) fn adopt_doc(&mut self, doc: Document, stamp: Option<DiskStamp>, top: usize, cx: &mut Context<Self>) {
-        let old = self.edit.as_ref().map(|e| (e.line_col(e.cursor), e.line_col(e.anchor), e.has_sel(), e.cursor));
+    pub(super) fn adopt_doc(
+        &mut self,
+        doc: Document,
+        stamp: Option<DiskStamp>,
+        top: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let old = self.edit.as_ref().map(|e| {
+            (
+                e.line_col(e.cursor),
+                e.line_col(e.anchor),
+                e.has_sel(),
+                e.cursor,
+            )
+        });
         // Un escritor no atómico trunca y reescribe: una lectura a mitad acota la posición; se parte de la original (S136).
         let memo = self.reload_memo.take();
         let old = old.map(|((l, c), anchor, sel, cur)| {
@@ -275,18 +351,22 @@ impl CodeView {
         match EditState::new(doc, &self.path) {
             Ok(mut st) => {
                 let n = st.doc.len_lines();
-                let ((l0, c0), (l1, c1), had_sel, _) = old.unwrap_or(((self.cursor, 0), (self.cursor, 0), false, 0));
+                let ((l0, c0), (l1, c1), had_sel, _) =
+                    old.unwrap_or(((self.cursor, 0), (self.cursor, 0), false, 0));
                 let (l, c, _) = filewatch::keep_line_col(l0, c0, n, |i| st.doc.line_len(i));
                 let at = st.doc.line_to_char(l) + c;
                 st.set_cursor(at, false);
                 if had_sel {
-                    let (la, ca, exact) = filewatch::keep_line_col(l1, c1, n, |i| st.doc.line_len(i));
+                    let (la, ca, exact) =
+                        filewatch::keep_line_col(l1, c1, n, |i| st.doc.line_len(i));
                     if exact {
                         st.anchor = st.doc.line_to_char(la) + ca; // los dos extremos siguen siendo válidos
                     }
                 }
                 self.reload_memo = Some((l0, c0, top, at, top.min(n.saturating_sub(1))));
-                self.disk = Some(stamp.unwrap_or_else(|| DiskStamp::of_sha(st.doc.base_sha256.as_deref().unwrap_or(""), 0)));
+                self.disk = Some(stamp.unwrap_or_else(|| {
+                    DiskStamp::of_sha(st.doc.base_sha256.as_deref().unwrap_or(""), 0)
+                }));
                 self.disk_cap = editor::EDIT_MAX + 1;
                 self.confirm_eol = false;
                 self.edit = Some(Box::new(st));
@@ -300,7 +380,10 @@ impl CodeView {
                 self.pin_top(top, row);
             }
             Err(e) => {
-                (self.log)(format!("editor: {} ya no se puede editar tras recargar: {e}", self.path));
+                (self.log)(format!(
+                    "editor: {} ya no se puede editar tras recargar: {e}",
+                    self.path
+                ));
                 self.edit = None;
                 self.auto_edit = false;
                 self.keep_top = Some(top);
@@ -313,7 +396,9 @@ impl CodeView {
 
     /// Aplica la línea superior pendiente cuando el visor de solo lectura termina de releer.
     pub(super) fn restore_view_top(&mut self) {
-        let Some(l) = self.keep_top.take() else { return };
+        let Some(l) = self.keep_top.take() else {
+            return;
+        };
         let l = l.min(self.lines.len().saturating_sub(1));
         self.top_anchor = Some(l); // con ajuste, `sync_view_wrap` fija la fila desde esta ancla
         if !self.wrap_on {
@@ -327,7 +412,10 @@ impl CodeView {
     fn keep_mine(&mut self, cx: &mut Context<Self>) {
         if let ExtState::Changed(s) = &self.ext {
             self.ignored = Some(s.sha256.clone());
-            (self.log)(format!("editor: {}: se mantienen los cambios propios", self.path));
+            (self.log)(format!(
+                "editor: {}: se mantienen los cambios propios",
+                self.path
+            ));
         }
         self.ext = ExtState::Clean;
         cx.notify();
@@ -345,7 +433,9 @@ impl CodeView {
         let (text, actions) = match &self.ext {
             ExtState::Clean => return None,
             ExtState::Changed(_) => ("El archivo cambió en disco", true),
-            ExtState::Deleted if self.edit.is_some() => ("Borrado en disco · Guardar lo recrea", false),
+            ExtState::Deleted if self.edit.is_some() => {
+                ("Borrado en disco · Guardar lo recrea", false)
+            }
             ExtState::Deleted => ("Borrado en disco", false),
         };
         Some(
@@ -362,7 +452,17 @@ impl CodeView {
                 .font_family(crate::fonts::ui_family())
                 .text_color(c(t.status.warn.fg))
                 // con botones el texto no cede (si no caben juntos, los botones bajan a otra línea); sin botones, elipsis
-                .child(if actions { div().flex_none().whitespace_nowrap().child(text) } else { div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(text) })
+                .child(if actions {
+                    div().flex_none().whitespace_nowrap().child(text)
+                } else {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(text)
+                })
                 .when(actions, |d| {
                     d.child(
                         th::control_button("ext-recargar", t)
@@ -375,7 +475,9 @@ impl CodeView {
                         th::control_button("ext-mantener", t)
                             .whitespace_nowrap()
                             .px(px(t.space.s2))
-                            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.keep_mine(cx)))
+                            .on_click(
+                                cx.listener(|this, _e: &ClickEvent, _w, cx| this.keep_mine(cx)),
+                            )
                             .child("Mantener los míos"),
                     )
                 })

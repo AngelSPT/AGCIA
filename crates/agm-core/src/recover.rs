@@ -49,7 +49,10 @@ mod tests {
     use super::*;
 
     fn live(n: &str) -> LiveSession {
-        LiveSession { name: n.into(), cwd: "/x".into() }
+        LiveSession {
+            name: n.into(),
+            cwd: "/x".into(),
+        }
     }
 
     #[test]
@@ -57,10 +60,22 @@ mod tests {
         let l = [live("a-0"), live("a-1")];
         assert!(needs_recovery(true, "claude", "a-2", &l));
         assert!(needs_recovery(true, "claude --model x", "a-2", &[]));
-        assert!(!needs_recovery(true, "claude", "a-1", &l), "viva: no se recupera");
-        assert!(!needs_recovery(false, "claude", "a-2", &l), "panel nuevo: claude limpio");
-        assert!(!needs_recovery(true, "bash", "a-2", &l), "bash muerto: shell vacio");
-        assert!(!needs_recovery(true, "bash", "a-2", &[]), "shell muerto: nunca --continue (story 40, R15)");
+        assert!(
+            !needs_recovery(true, "claude", "a-1", &l),
+            "viva: no se recupera"
+        );
+        assert!(
+            !needs_recovery(false, "claude", "a-2", &l),
+            "panel nuevo: claude limpio"
+        );
+        assert!(
+            !needs_recovery(true, "bash", "a-2", &l),
+            "bash muerto: shell vacio"
+        );
+        assert!(
+            !needs_recovery(true, "bash", "a-2", &[]),
+            "shell muerto: nunca --continue (story 40, R15)"
+        );
         assert!(!launch_line("bash", false).contains("--continue"));
         assert!(!needs_recovery(true, "claudex", "a-2", &l));
     }
@@ -70,7 +85,10 @@ mod tests {
         assert_eq!(launch_line("claude", false), "exec claude");
         assert_eq!(launch_line("bash", false), "exec bash");
         let l = launch_line("claude", true);
-        assert!(l.contains("claude --continue;") && l.contains("exec claude;"), "{l}");
+        assert!(
+            l.contains("claude --continue;") && l.contains("exec claude;"),
+            "{l}"
+        );
         assert!(l.starts_with("set -m;"), "{l}");
     }
 
@@ -92,30 +110,70 @@ mod tests {
         let sock = format!("agmtest{id}");
         let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
         let line = launch_line("claude", true).replace(&format!("sleep {NOTICE_SECS};"), "");
-        let ok = Command::new("tmux").args(["-L", &sock, "new-session", "-d", "-s", "rec-0", "bash", "-c", &line]).env("PATH", path).status().unwrap().success();
+        let ok = Command::new("tmux")
+            .args([
+                "-L",
+                &sock,
+                "new-session",
+                "-d",
+                "-s",
+                "rec-0",
+                "bash",
+                "-c",
+                &line,
+            ])
+            .env("PATH", path)
+            .status()
+            .unwrap()
+            .success();
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        let out = Command::new("tmux").args(["-L", &sock]).args(&crate::sessions::fg_argv(&sock)[3..]).output().unwrap();
-        let _ = Command::new("tmux").args(["-L", &sock, "kill-server"]).status();
+        let out = Command::new("tmux")
+            .args(["-L", &sock])
+            .args(&crate::sessions::fg_argv(&sock)[3..])
+            .output()
+            .unwrap();
+        let _ = Command::new("tmux")
+            .args(["-L", &sock, "kill-server"])
+            .status();
         let _ = std::fs::remove_dir_all(&d);
         assert!(ok);
-        let r = crate::sessions::parse_fg(&String::from_utf8_lossy(&out.stdout), &["rec-0".to_string()]);
+        let r = crate::sessions::parse_fg(
+            &String::from_utf8_lossy(&out.stdout),
+            &["rec-0".to_string()],
+        );
         assert_eq!(r.len(), 1, "{r:?}");
-        assert!(!crate::sessions::is_shell(&r[0].command), "tmux informa {:?}", r[0].command);
+        assert!(
+            !crate::sessions::is_shell(&r[0].command),
+            "tmux informa {:?}",
+            r[0].command
+        );
     }
 
     /// Ejecuta la línea con un `claude` falso en el PATH (solo Linux/WSL; en Windows lo cubre el e2e).
     #[cfg(unix)]
     fn run(script: &str) -> (i32, String) {
         use std::os::unix::fs::PermissionsExt;
-        let d = std::env::temp_dir().join(format!("agm-rec-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let d = std::env::temp_dir().join(format!(
+            "agm-rec-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&d).unwrap();
         let f = d.join("claude");
         std::fs::write(&f, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
-        let o = std::process::Command::new("bash").arg("-c").arg(launch_line("claude", true)).env("PATH", path).output().unwrap();
+        let o = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(launch_line("claude", true))
+            .env("PATH", path)
+            .output()
+            .unwrap();
         let _ = std::fs::remove_dir_all(&d);
-        (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string())
+        (
+            o.status.code().unwrap(),
+            String::from_utf8_lossy(&o.stdout).to_string(),
+        )
     }
 
     #[cfg(unix)]
@@ -123,7 +181,12 @@ mod tests {
     fn continue_ok_no_relanza() {
         let (rc, out) = run("echo ARGS:$*; exit 0");
         assert_eq!(rc, 0);
-        assert!(out.contains("ARGS:--continue") && !out.contains("limpio") && out.matches("ARGS:").count() == 1, "{out}");
+        assert!(
+            out.contains("ARGS:--continue")
+                && !out.contains("limpio")
+                && out.matches("ARGS:").count() == 1,
+            "{out}"
+        );
     }
 
     #[cfg(unix)]
@@ -131,6 +194,11 @@ mod tests {
     fn sin_conversacion_cae_a_claude_limpio() {
         let (rc, out) = run("echo ARGS:[$*]; [ \"$1\" = --continue ] && exit 1; exit 0");
         assert_eq!(rc, 0);
-        assert!(out.contains("ARGS:[--continue]") && out.contains("ARGS:[]") && out.contains("claude limpio"), "{out}");
+        assert!(
+            out.contains("ARGS:[--continue]")
+                && out.contains("ARGS:[]")
+                && out.contains("claude limpio"),
+            "{out}"
+        );
     }
 }

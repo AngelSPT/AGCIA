@@ -57,10 +57,36 @@ pub enum NotificationKind {
 
 /// Campos que esta versión del adaptador conoce; el resto va a `extra` y se registra.
 const KNOWN: [&str; 30] = [
-    "session_id", "transcript_path", "cwd", "scratchpad_dir", "prompt_id", "permission_mode", "effort", "hook_event_name",
-    "tool_name", "tool_input", "tool_use_id", "tool_response", "permission_suggestions", "message", "notification_type",
-    "title", "prompt", "source", "model", "reason", "stop_hook_active", "last_assistant_message", "background_tasks",
-    "session_crons", "error", "error_type", "error_details", "agent_id", "agent_type", "duration_ms",
+    "session_id",
+    "transcript_path",
+    "cwd",
+    "scratchpad_dir",
+    "prompt_id",
+    "permission_mode",
+    "effort",
+    "hook_event_name",
+    "tool_name",
+    "tool_input",
+    "tool_use_id",
+    "tool_response",
+    "permission_suggestions",
+    "message",
+    "notification_type",
+    "title",
+    "prompt",
+    "source",
+    "model",
+    "reason",
+    "stop_hook_active",
+    "last_assistant_message",
+    "background_tasks",
+    "session_crons",
+    "error",
+    "error_type",
+    "error_details",
+    "agent_id",
+    "agent_type",
+    "duration_ms",
 ];
 
 /// Entrada común de los hooks de Claude. Todo es opcional: no todos los eventos llevan todos los campos.
@@ -118,7 +144,10 @@ impl Parsed {
             p.push(format!("evento desconocido `{n}`"));
         }
         if !self.unknown_fields.is_empty() {
-            p.push(format!("campos desconocidos [{}]", self.unknown_fields.join(", ")));
+            p.push(format!(
+                "campos desconocidos [{}]",
+                self.unknown_fields.join(", ")
+            ));
         }
         (!p.is_empty()).then(|| format!("claude hook #{}: {} (se entrega y se ignora; claude {CONTRACT_VERSION} es la versión del contrato)", self.seq, p.join("; ")))
     }
@@ -144,19 +173,41 @@ pub fn parse(ev: &HookEvent) -> Parsed {
     if input.cwd.is_empty() {
         input.cwd = ev.cwd.clone();
     }
-    let unknown_fields = ev.raw.as_object().map(|o| o.keys().filter(|k| !KNOWN.contains(&k.as_str())).cloned().collect()).unwrap_or_default();
-    Parsed { seq: ev.seq, kind: Kind::from_name(&ev.event), input, raw: ev.raw.clone(), unknown_fields }
+    let unknown_fields = ev
+        .raw
+        .as_object()
+        .map(|o| {
+            o.keys()
+                .filter(|k| !KNOWN.contains(&k.as_str()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Parsed {
+        seq: ev.seq,
+        kind: Kind::from_name(&ev.event),
+        input,
+        raw: ev.raw.clone(),
+        unknown_fields,
+    }
 }
 
 /// Salida que `agm-hook` imprime para un `PermissionRequest` (idéntica a los fixtures `out.*.json` de 2.1.329).
 pub fn permission_output(seq: u64, decision: Decision, reason: Option<&str>) -> Option<String> {
-    agm_proto::permission_output(&HookDecision { seq, decision, reason: reason.map(Into::into) })
+    agm_proto::permission_output(&HookDecision {
+        seq,
+        decision,
+        reason: reason.map(Into::into),
+    })
 }
 
 /// Extrae el número de versión de la salida de `claude --version` (`2.1.329 (Claude Code)` -> `2.1.329`).
 pub fn parse_version(out: &str) -> Option<String> {
     let v = out.split_whitespace().next()?;
-    (v.split('.').count() >= 2 && v.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))).then(|| v.to_string())
+    (v.split('.').count() >= 2
+        && v.split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+    .then(|| v.to_string())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -176,7 +227,10 @@ pub enum GitState {
 /// Interpreta el cuerpo de una trama `GitInfo`. Tolerante: campos ausentes toman su valor por defecto y los
 /// desconocidos se ignoran; `None` solo si no es JSON de objeto.
 pub fn parse_git_info(payload: &[u8]) -> Option<agm_proto::GitInfo> {
-    serde_json::from_slice::<Value>(payload).ok().filter(Value::is_object).and_then(|v| serde_json::from_value(v).ok())
+    serde_json::from_slice::<Value>(payload)
+        .ok()
+        .filter(Value::is_object)
+        .and_then(|v| serde_json::from_value(v).ok())
 }
 
 /// Estado declarado de un agente/sesión en `claude agents --json`.
@@ -232,17 +286,30 @@ impl AgentSession {
     /// `waitingFor` que no sea `"permission prompt"` (p. ej. `"dialog open"`, observado con 2.1.330 en un diálogo del TUI). Sin
     /// `waitingFor`, `blocked`/`waiting` sigue siendo un permiso (formato antiguo).
     pub fn waits_for_input(&self) -> bool {
-        self.state == AgentState::Blocked && self.waiting_for().is_some_and(|w| !w.to_ascii_lowercase().contains("permission"))
+        self.state == AgentState::Blocked
+            && self
+                .waiting_for()
+                .is_some_and(|w| !w.to_ascii_lowercase().contains("permission"))
     }
 }
 
-const AGENT_KNOWN: [&str; 8] = ["id", "sessionId", "pid", "cwd", "kind", "name", "state", "status"];
+const AGENT_KNOWN: [&str; 8] = [
+    "id",
+    "sessionId",
+    "pid",
+    "cwd",
+    "kind",
+    "name",
+    "state",
+    "status",
+];
 
 /// Interpreta el stdout crudo de `claude agents --json`. Tolerante: acepta un array (lo observado) o un objeto con un
 /// array en `agents`/`sessions`; un elemento que no es objeto se descarta; los campos desconocidos van a `extra`.
 /// `Err` solo si no es JSON o no contiene una lista (la app degrada a lo que dicen los hooks, nunca falla).
 pub fn parse_agents(raw: &[u8]) -> Result<Vec<AgentSession>, String> {
-    let v: Value = serde_json::from_slice(raw).map_err(|e| format!("claude agents --json no es JSON: {e}"))?;
+    let v: Value =
+        serde_json::from_slice(raw).map_err(|e| format!("claude agents --json no es JSON: {e}"))?;
     let list = match v {
         Value::Array(a) => a,
         Value::Object(mut o) => match ["agents", "sessions"].iter().find_map(|k| o.remove(*k)) {
@@ -256,17 +323,30 @@ pub fn parse_agents(raw: &[u8]) -> Result<Vec<AgentSession>, String> {
         .into_iter()
         .filter_map(|e| {
             let Value::Object(o) = e else { return None };
-            let state = o.get("state").or_else(|| o.get("status")).and_then(Value::as_str).map_or(AgentState::Unknown, AgentState::from_name);
+            let state = o
+                .get("state")
+                .or_else(|| o.get("status"))
+                .and_then(Value::as_str)
+                .map_or(AgentState::Unknown, AgentState::from_name);
             Some(AgentSession {
                 id: s(&o, "id"),
                 session_id: s(&o, "sessionId"),
-                pid: o.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()),
+                pid: o
+                    .get("pid")
+                    .and_then(Value::as_u64)
+                    .and_then(|p| u32::try_from(p).ok()),
                 cwd: s(&o, "cwd").unwrap_or_default(),
                 kind: s(&o, "kind").unwrap_or_default(),
                 name: s(&o, "name"),
                 state,
                 started_at_ms: o.get("startedAt").and_then(Value::as_u64),
-                extra: o.iter().filter(|(k, _)| !AGENT_KNOWN.contains(&k.as_str()) && k.as_str() != "startedAt").map(|(k, v)| (k.clone(), v.clone())).collect(),
+                extra: o
+                    .iter()
+                    .filter(|(k, _)| {
+                        !AGENT_KNOWN.contains(&k.as_str()) && k.as_str() != "startedAt"
+                    })
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
             })
         })
         .collect())
@@ -310,7 +390,10 @@ mod tests {
             ("Notification.webfetch-permission.json", "Notification"),
             ("PermissionRequest.edit.json", "PermissionRequest"),
             ("PermissionRequest.webfetch.json", "PermissionRequest"),
-            ("PermissionRequest.bash.acceptedits.json", "PermissionRequest"),
+            (
+                "PermissionRequest.bash.acceptedits.json",
+                "PermissionRequest",
+            ),
             ("PostToolUse.write.json", "PostToolUse"),
             ("PostToolUse.edit.json", "PostToolUse"),
             ("Stop.json", "Stop"),
@@ -321,22 +404,66 @@ mod tests {
             let p = parse(&ev(1, name, raw.clone()));
             assert_eq!(p.kind, Kind::from_name(name), "{f}");
             assert!(!matches!(p.kind, Kind::Unknown(_)), "{f}");
-            assert!(!p.input.session_id.is_empty() && p.input.cwd.starts_with('/'), "{f}");
+            assert!(
+                !p.input.session_id.is_empty() && p.input.cwd.starts_with('/'),
+                "{f}"
+            );
             assert_eq!(p.input.hook_event_name.as_deref(), Some(name), "{f}");
-            assert_eq!(p.unknown_fields, Vec::<String>::new(), "{f}: campo real no contemplado en KNOWN");
+            assert_eq!(
+                p.unknown_fields,
+                Vec::<String>::new(),
+                "{f}: campo real no contemplado en KNOWN"
+            );
             assert!(p.note().is_none(), "{f}");
             assert_eq!(p.raw, raw, "{f}: raw íntegro");
         }
-        let p = parse(&ev(2, "PermissionRequest", fx("PermissionRequest.bash.json")));
+        let p = parse(&ev(
+            2,
+            "PermissionRequest",
+            fx("PermissionRequest.bash.json"),
+        ));
         assert_eq!(p.input.tool_name.as_deref(), Some("Bash"));
-        assert!(p.input.tool_use_id.is_none(), "PermissionRequest no trae tool_use_id");
-        assert!(p.input.tool_input.unwrap()["command"].as_str().unwrap().starts_with("touch"));
-        assert_eq!(parse(&ev(3, "Notification", fx("Notification.json"))).notification_kind(), NotificationKind::PermissionPrompt);
-        assert_eq!(parse(&ev(3, "StopFailure", fx("StopFailure.json"))).input.last_assistant_message.as_deref().map(|m| m.starts_with("API Error")), Some(true));
+        assert!(
+            p.input.tool_use_id.is_none(),
+            "PermissionRequest no trae tool_use_id"
+        );
+        assert!(p.input.tool_input.unwrap()["command"]
+            .as_str()
+            .unwrap()
+            .starts_with("touch"));
+        assert_eq!(
+            parse(&ev(3, "Notification", fx("Notification.json"))).notification_kind(),
+            NotificationKind::PermissionPrompt
+        );
+        assert_eq!(
+            parse(&ev(3, "StopFailure", fx("StopFailure.json")))
+                .input
+                .last_assistant_message
+                .as_deref()
+                .map(|m| m.starts_with("API Error")),
+            Some(true)
+        );
         // fixtures nuevos: idle real, modo de permisos y sub-agente
-        assert_eq!(parse(&ev(3, "Notification", fx("Notification.idle.json"))).notification_kind(), NotificationKind::IdlePrompt);
-        assert_eq!(parse(&ev(3, "PermissionRequest", fx("PermissionRequest.bash.acceptedits.json"))).input.permission_mode.as_deref(), Some("acceptEdits"));
-        let wf = parse(&ev(3, "PermissionRequest", fx("PermissionRequest.webfetch.json")));
+        assert_eq!(
+            parse(&ev(3, "Notification", fx("Notification.idle.json"))).notification_kind(),
+            NotificationKind::IdlePrompt
+        );
+        assert_eq!(
+            parse(&ev(
+                3,
+                "PermissionRequest",
+                fx("PermissionRequest.bash.acceptedits.json")
+            ))
+            .input
+            .permission_mode
+            .as_deref(),
+            Some("acceptEdits")
+        );
+        let wf = parse(&ev(
+            3,
+            "PermissionRequest",
+            fx("PermissionRequest.webfetch.json"),
+        ));
         assert_eq!(wf.input.tool_name.as_deref(), Some("WebFetch"));
         assert_eq!(wf.input.agent_type.as_deref(), Some("web-fetch"));
     }
@@ -348,25 +475,46 @@ mod tests {
         raw["otro_nuevo"] = json!(3);
         let p = parse(&ev(9, "Stop", raw.clone()));
         assert_eq!(p.kind, Kind::Stop);
-        assert_eq!(p.unknown_fields, vec!["campo_inventado".to_string(), "otro_nuevo".to_string()]);
+        assert_eq!(
+            p.unknown_fields,
+            vec!["campo_inventado".to_string(), "otro_nuevo".to_string()]
+        );
         assert_eq!(p.input.extra["otro_nuevo"], json!(3));
         assert_eq!(p.raw, raw);
         let n = p.note().unwrap();
-        assert!(n.contains("campo_inventado") && n.contains("#9") && n.contains(CONTRACT_VERSION), "{n}");
+        assert!(
+            n.contains("campo_inventado") && n.contains("#9") && n.contains(CONTRACT_VERSION),
+            "{n}"
+        );
         // evento desconocido
-        let p = parse(&ev(10, "EventoDelFuturo", json!({"session_id": "s", "cwd": "/x", "x": 1})));
+        let p = parse(&ev(
+            10,
+            "EventoDelFuturo",
+            json!({"session_id": "s", "cwd": "/x", "x": 1}),
+        ));
         assert_eq!(p.kind, Kind::Unknown("EventoDelFuturo".into()));
-        assert!(p.note().unwrap().contains("evento desconocido `EventoDelFuturo`"));
+        assert!(p
+            .note()
+            .unwrap()
+            .contains("evento desconocido `EventoDelFuturo`"));
     }
 
     #[test]
     fn tipos_inesperados_no_hacen_fallar() {
-        for raw in [json!({"session_id": 5, "cwd": ["x"], "tool_input": "texto", "stop_hook_active": "sí"}), json!([1, 2]), json!(null), json!("x")] {
+        for raw in [
+            json!({"session_id": 5, "cwd": ["x"], "tool_input": "texto", "stop_hook_active": "sí"}),
+            json!([1, 2]),
+            json!(null),
+            json!("x"),
+        ] {
             let mut e = ev(1, "Stop", raw);
             e.session_id = "s".into();
             e.cwd = "/c".into();
             let p = parse(&e);
-            assert_eq!((p.input.session_id.as_str(), p.input.cwd.as_str()), ("s", "/c"));
+            assert_eq!(
+                (p.input.session_id.as_str(), p.input.cwd.as_str()),
+                ("s", "/c")
+            );
         }
     }
 
@@ -376,22 +524,35 @@ mod tests {
         for (t, esperado) in [
             ("idle_prompt", NotificationKind::IdlePrompt),
             ("permission_prompt", NotificationKind::PermissionPrompt),
-            ("elicitation_dialog", NotificationKind::Other("elicitation_dialog".into())),
+            (
+                "elicitation_dialog",
+                NotificationKind::Other("elicitation_dialog".into()),
+            ),
         ] {
             let mut raw = base.clone();
             raw["notification_type"] = t.into();
-            assert_eq!(parse(&ev(1, "Notification", raw)).notification_kind(), esperado);
+            assert_eq!(
+                parse(&ev(1, "Notification", raw)).notification_kind(),
+                esperado
+            );
         }
         let mut raw = base;
         raw.as_object_mut().unwrap().remove("notification_type");
-        assert_eq!(parse(&ev(1, "Notification", raw)).notification_kind(), NotificationKind::None);
+        assert_eq!(
+            parse(&ev(1, "Notification", raw)).notification_kind(),
+            NotificationKind::None
+        );
     }
 
     /// `PermissionRequest` no trae `tool_use_id` (A2): se correlaciona con `PreToolUse`/`PostToolUse` por
     /// sesión + herramienta + entrada.
     #[test]
     fn correlacion_de_permission_request_sin_tool_use_id() {
-        let perm = parse(&ev(1, "PermissionRequest", fx("PermissionRequest.write.json")));
+        let perm = parse(&ev(
+            1,
+            "PermissionRequest",
+            fx("PermissionRequest.write.json"),
+        ));
         let pre = parse(&ev(2, "PreToolUse", fx("PreToolUse.write.json")));
         assert!(perm.input.tool_use_id.is_none() && pre.input.tool_use_id.is_some());
         // Los fixtures son de llamadas distintas (rutas distintas); se construye la misma llamada a partir del permiso.
@@ -401,10 +562,17 @@ mod tests {
         raw["tool_response"] = json!({"ok": true});
         let post = parse(&ev(3, "PostToolUse", raw.clone()));
         assert!(post.same_call_as(&perm));
-        for (k, v) in [("session_id", json!("otra")), ("tool_name", json!("Edit")), ("tool_input", json!({"file_path": "/otro"}))] {
+        for (k, v) in [
+            ("session_id", json!("otra")),
+            ("tool_name", json!("Edit")),
+            ("tool_input", json!({"file_path": "/otro"})),
+        ] {
             let mut r = raw.clone();
             r[k] = v;
-            assert!(!parse(&ev(4, "PostToolUse", r)).same_call_as(&perm), "{k} distinto no es la misma llamada");
+            assert!(
+                !parse(&ev(4, "PostToolUse", r)).same_call_as(&perm),
+                "{k} distinto no es la misma llamada"
+            );
         }
         assert!(!pre.same_call_as(&perm) || pre.input.tool_input == perm.input.tool_input);
         // sin datos suficientes no se correlaciona nunca
@@ -414,18 +582,28 @@ mod tests {
     /// La salida del hook coincide con lo que Claude Code 2.1.329 aceptó en el spike (fixtures `out.*`).
     #[test]
     fn salida_del_hook_igual_a_los_fixtures() {
-        let allow: Value = serde_json::from_str(&permission_output(1, Decision::Allow, None).unwrap()).unwrap();
+        let allow: Value =
+            serde_json::from_str(&permission_output(1, Decision::Allow, None).unwrap()).unwrap();
         assert_eq!(allow, fx("out.allow.json"));
-        let deny: Value = serde_json::from_str(&permission_output(1, Decision::Deny, Some("Denegado por AGCIA spike")).unwrap()).unwrap();
+        let deny: Value = serde_json::from_str(
+            &permission_output(1, Decision::Deny, Some("Denegado por AGCIA spike")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(deny, fx("out.deny.json"));
         assert!(permission_output(1, Decision::Ask, Some("x")).is_none());
         // Claude ignora campos extra en la salida (fixture out.allow-extra-fields): el formato base sigue siendo válido
-        assert_eq!(fx("out.allow-extra-fields.json")["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        assert_eq!(
+            fx("out.allow-extra-fields.json")["hookSpecificOutput"]["decision"]["behavior"],
+            "allow"
+        );
     }
 
     #[test]
     fn version_de_claude() {
-        assert_eq!(parse_version("2.1.329 (Claude Code)\n").as_deref(), Some("2.1.329"));
+        assert_eq!(
+            parse_version("2.1.329 (Claude Code)\n").as_deref(),
+            Some("2.1.329")
+        );
         assert_eq!(parse_version("2.1.329").as_deref(), Some("2.1.329"));
         assert_eq!(parse_version("bash: claude: not found"), None);
         assert_eq!(parse_version(""), None);
@@ -438,20 +616,44 @@ mod tests {
         let raw = std::fs::read(format!("{AGENTS_FIX}/agents.2.1.330.json")).unwrap();
         let a = parse_agents(&raw).unwrap();
         assert_eq!(a.len(), 3);
-        assert_eq!((a[0].kind.as_str(), &a[0].state, a[0].id.as_deref(), a[0].pid), ("background", &AgentState::Blocked, Some("aaaa0000"), None));
-        assert_eq!((a[1].kind.as_str(), &a[1].state, a[1].pid), ("interactive", &AgentState::Idle, Some(1001)));
-        assert!(a.iter().all(|s| s.extra.is_empty() && s.started_at_ms.is_some() && s.session_id.is_some() && !s.cwd.is_empty()), "campos conocidos: {a:?}");
+        assert_eq!(
+            (
+                a[0].kind.as_str(),
+                &a[0].state,
+                a[0].id.as_deref(),
+                a[0].pid
+            ),
+            ("background", &AgentState::Blocked, Some("aaaa0000"), None)
+        );
+        assert_eq!(
+            (a[1].kind.as_str(), &a[1].state, a[1].pid),
+            ("interactive", &AgentState::Idle, Some(1001))
+        );
+        assert!(
+            a.iter().all(|s| s.extra.is_empty()
+                && s.started_at_ms.is_some()
+                && s.session_id.is_some()
+                && !s.cwd.is_empty()),
+            "campos conocidos: {a:?}"
+        );
         assert_eq!(parse_agents(b"[]").unwrap(), vec![]);
     }
 
     #[test]
     fn estado_del_listado_valores_reales_y_desconocidos() {
         assert_eq!(AgentState::from_name("busy"), AgentState::Working);
-        assert_eq!(AgentState::from_name("waiting"), AgentState::Blocked, "diálogo de permiso abierto, no reposo");
+        assert_eq!(
+            AgentState::from_name("waiting"),
+            AgentState::Blocked,
+            "diálogo de permiso abierto, no reposo"
+        );
         assert_eq!(AgentState::from_name("idle"), AgentState::Idle);
         assert_eq!(AgentState::from_name("IDLE"), AgentState::Idle);
         assert_eq!(AgentState::from_name("blocked"), AgentState::Blocked);
-        assert_eq!(AgentState::from_name("hibernating"), AgentState::Other("hibernating".into()));
+        assert_eq!(
+            AgentState::from_name("hibernating"),
+            AgentState::Other("hibernating".into())
+        );
         assert_eq!(AgentState::from_name(""), AgentState::Other(String::new()));
     }
 
@@ -462,7 +664,10 @@ mod tests {
         assert_eq!(a.len(), 2);
         assert_eq!(a[0].state, AgentState::Other("hibernating".into()));
         assert_eq!(a[0].extra.get("futuro"), Some(&json!({"a":1})));
-        assert_eq!((a[1].state.clone(), a[1].cwd.as_str()), (AgentState::Working, ""));
+        assert_eq!(
+            (a[1].state.clone(), a[1].cwd.as_str()),
+            (AgentState::Working, "")
+        );
         // no es una lista / no es JSON: Err (la app degrada, no falla)
         assert!(parse_agents(b"{\"x\":1}").is_err());
         assert!(parse_agents(b"42").is_err());
@@ -472,10 +677,25 @@ mod tests {
 
     #[test]
     fn git_info_tolerante() {
-        let i = parse_git_info(br#"{"branch":"main","ahead":2,"futuro":[1],"files":[{"p":"a","x":"M"}]}"#).unwrap();
-        assert_eq!((i.branch.as_str(), i.ahead, i.behind, i.files.len(), i.files[0].y.as_str()), ("main", 2, 0, 1, ""));
+        let i = parse_git_info(
+            br#"{"branch":"main","ahead":2,"futuro":[1],"files":[{"p":"a","x":"M"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                i.branch.as_str(),
+                i.ahead,
+                i.behind,
+                i.files.len(),
+                i.files[0].y.as_str()
+            ),
+            ("main", 2, 0, 1, "")
+        );
         assert!(parse_git_info(b"[]").is_none());
         assert!(parse_git_info(b"basura").is_none());
-        assert_eq!(parse_git_info(b"{}").unwrap(), agm_proto::GitInfo::default());
+        assert_eq!(
+            parse_git_info(b"{}").unwrap(),
+            agm_proto::GitInfo::default()
+        );
     }
 }

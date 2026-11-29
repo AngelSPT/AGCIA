@@ -41,7 +41,10 @@ impl Mark {
     /// Estado de una entrada de `git status --porcelain=v2` con columnas `x` (índice) e `y` (árbol de trabajo).
     /// Función pura: tabla de S125. `None` = limpio (`.`/`.`).
     pub fn for_xy(x: &str, y: &str) -> Option<Mark> {
-        let (x, y) = (x.chars().next().unwrap_or('.'), y.chars().next().unwrap_or('.'));
+        let (x, y) = (
+            x.chars().next().unwrap_or('.'),
+            y.chars().next().unwrap_or('.'),
+        );
         Some(match (x, y) {
             ('.', '.') | (' ', ' ') => return None,
             ('?', _) => Mark::Untracked,
@@ -88,16 +91,29 @@ impl GitMarks {
     pub fn from_info(info: &GitInfo) -> Self {
         let mut map: HashMap<String, Deco> = HashMap::with_capacity(info.files.len() * 2);
         for f in &info.files {
-            let Some(mark) = Mark::for_xy(&f.x, &f.y) else { continue };
+            let Some(mark) = Mark::for_xy(&f.x, &f.y) else {
+                continue;
+            };
             let path = f.p.trim_end_matches('/');
             if path.is_empty() {
                 continue;
             }
             match map.get_mut(path) {
                 Some(d) if !d.inherited => d.mark = d.mark.max(mark),
-                Some(d) => *d = Deco { mark, inherited: false },
+                Some(d) => {
+                    *d = Deco {
+                        mark,
+                        inherited: false,
+                    }
+                }
                 None => {
-                    map.insert(path.to_string(), Deco { mark, inherited: false });
+                    map.insert(
+                        path.to_string(),
+                        Deco {
+                            mark,
+                            inherited: false,
+                        },
+                    );
                 }
             }
             // Las carpetas que lo contienen heredan el estado de mayor prioridad (la propia entrada de una carpeta
@@ -108,13 +124,24 @@ impl GitMarks {
                     Some(d) if d.inherited => d.mark = d.mark.max(mark),
                     Some(_) => {}
                     None => {
-                        map.insert(path[..i].to_string(), Deco { mark, inherited: true });
+                        map.insert(
+                            path[..i].to_string(),
+                            Deco {
+                                mark,
+                                inherited: true,
+                            },
+                        );
                     }
                 }
                 end = i;
             }
         }
-        let ignored = info.ignored_dirs.iter().map(|p| p.trim_end_matches('/').to_string()).filter(|p| !p.is_empty()).collect();
+        let ignored = info
+            .ignored_dirs
+            .iter()
+            .map(|p| p.trim_end_matches('/').to_string())
+            .filter(|p| !p.is_empty())
+            .collect();
         GitMarks { map, ignored }
     }
 
@@ -127,15 +154,27 @@ impl GitMarks {
         while let Some(i) = rel[..end].rfind('/') {
             let a = &rel[..i];
             if self.ignored.contains(a) {
-                return Some(Deco { mark: Mark::Ignored, inherited: false });
+                return Some(Deco {
+                    mark: Mark::Ignored,
+                    inherited: false,
+                });
             }
-            if let Some(d @ Deco { mark: Mark::Untracked, inherited: false }) = self.map.get(a) {
+            if let Some(
+                d @ Deco {
+                    mark: Mark::Untracked,
+                    inherited: false,
+                },
+            ) = self.map.get(a)
+            {
                 return Some(*d);
             }
             end = i;
         }
         if self.ignored.contains(rel) {
-            return Some(Deco { mark: Mark::Ignored, inherited: false });
+            return Some(Deco {
+                mark: Mark::Ignored,
+                inherited: false,
+            });
         }
         None
     }
@@ -164,9 +203,17 @@ pub struct Counts {
 impl Counts {
     pub fn from_info(info: &GitInfo) -> Self {
         if info.truncated {
-            return Counts { modified: info.modified.max(info.staged), added: 0, untracked: info.untracked, conflicted: info.conflicted };
+            return Counts {
+                modified: info.modified.max(info.staged),
+                added: 0,
+                untracked: info.untracked,
+                conflicted: info.conflicted,
+            };
         }
-        let mut c = Counts { conflicted: info.conflicted, ..Default::default() };
+        let mut c = Counts {
+            conflicted: info.conflicted,
+            ..Default::default()
+        };
         for f in &info.files {
             match (f.x.as_str(), f.y.as_str()) {
                 ("?", _) => c.untracked += 1,
@@ -189,7 +236,11 @@ mod tests {
     use agm_proto::GitFile;
 
     fn f(p: &str, x: &str, y: &str) -> GitFile {
-        GitFile { p: p.into(), x: x.into(), y: y.into() }
+        GitFile {
+            p: p.into(),
+            x: x.into(),
+            y: y.into(),
+        }
     }
 
     fn m(g: &GitMarks, p: &str) -> Option<(Mark, bool)> {
@@ -223,10 +274,39 @@ mod tests {
         for (x, y, e) in casos {
             assert_eq!(Mark::for_xy(x, y), e, "{x}{y}");
         }
-        assert!(Mark::Conflict > Mark::Deleted && Mark::Deleted > Mark::Modified && Mark::Modified > Mark::Renamed);
-        assert!(Mark::Renamed > Mark::Added && Mark::Added > Mark::Untracked && Mark::Untracked > Mark::Ignored);
-        let g: Vec<_> = [Mark::Ignored, Mark::Untracked, Mark::Added, Mark::Renamed, Mark::Modified, Mark::Deleted, Mark::Conflict].map(Mark::glyph).into();
-        assert_eq!(g, vec![None, Some('U'), Some('A'), Some('R'), Some('M'), Some('D'), Some('C')]);
+        assert!(
+            Mark::Conflict > Mark::Deleted
+                && Mark::Deleted > Mark::Modified
+                && Mark::Modified > Mark::Renamed
+        );
+        assert!(
+            Mark::Renamed > Mark::Added
+                && Mark::Added > Mark::Untracked
+                && Mark::Untracked > Mark::Ignored
+        );
+        let g: Vec<_> = [
+            Mark::Ignored,
+            Mark::Untracked,
+            Mark::Added,
+            Mark::Renamed,
+            Mark::Modified,
+            Mark::Deleted,
+            Mark::Conflict,
+        ]
+        .map(Mark::glyph)
+        .into();
+        assert_eq!(
+            g,
+            vec![
+                None,
+                Some('U'),
+                Some('A'),
+                Some('R'),
+                Some('M'),
+                Some('D'),
+                Some('C')
+            ]
+        );
     }
 
     #[test]
@@ -251,10 +331,22 @@ mod tests {
         assert_eq!(m(&g, "src/a.rs"), Some((Mark::Modified, false)));
         assert_eq!(m(&g, "src/b.rs"), Some((Mark::Added, false)));
         assert_eq!(m(&g, "c.txt"), Some((Mark::Untracked, false)));
-        assert_eq!(m(&g, "src/new"), Some((Mark::Untracked, false)), "carpeta sin seguimiento: sin barra final");
-        assert_eq!(m(&g, "src/new/hijo.rs"), Some((Mark::Untracked, false)), "lo que hay dentro de una carpeta nueva es U");
+        assert_eq!(
+            m(&g, "src/new"),
+            Some((Mark::Untracked, false)),
+            "carpeta sin seguimiento: sin barra final"
+        );
+        assert_eq!(
+            m(&g, "src/new/hijo.rs"),
+            Some((Mark::Untracked, false)),
+            "lo que hay dentro de una carpeta nueva es U"
+        );
         assert_eq!(m(&g, "e.rs"), Some((Mark::Renamed, false)));
-        assert_eq!(m(&g, "x/y/z.rs"), Some((Mark::Modified, false)), "alta con cambios posteriores = M");
+        assert_eq!(
+            m(&g, "x/y/z.rs"),
+            Some((Mark::Modified, false)),
+            "alta con cambios posteriores = M"
+        );
         assert_eq!(m(&g, "k.rs"), Some((Mark::Conflict, false)));
         // Carpetas: color del estado de mayor prioridad entre los descendientes, heredado (sin letra).
         assert_eq!(m(&g, "src"), Some((Mark::Modified, true)));
@@ -274,10 +366,22 @@ mod tests {
 
     #[test]
     fn una_carpeta_sin_seguimiento_no_se_degrada_a_herencia() {
-        let info = GitInfo { files: vec![f("a/b.rs", ".", "M"), f("a/", "?", "?")], ..Default::default() };
-        assert_eq!(m(&GitMarks::from_info(&info), "a"), Some((Mark::Untracked, false)));
-        let info = GitInfo { files: vec![f("a/", "?", "?"), f("a/b.rs", ".", "M")], ..Default::default() };
-        assert_eq!(m(&GitMarks::from_info(&info), "a"), Some((Mark::Untracked, false)));
+        let info = GitInfo {
+            files: vec![f("a/b.rs", ".", "M"), f("a/", "?", "?")],
+            ..Default::default()
+        };
+        assert_eq!(
+            m(&GitMarks::from_info(&info), "a"),
+            Some((Mark::Untracked, false))
+        );
+        let info = GitInfo {
+            files: vec![f("a/", "?", "?"), f("a/b.rs", ".", "M")],
+            ..Default::default()
+        };
+        assert_eq!(
+            m(&GitMarks::from_info(&info), "a"),
+            Some((Mark::Untracked, false))
+        );
     }
 
     #[test]
@@ -288,18 +392,63 @@ mod tests {
 
     #[test]
     fn recuentos() {
-        let info = GitInfo { files: vec![f("a", ".", "M"), f("b", "A", "."), f("c", "?", "?"), f("d", "M", "M")], total: 4, ..Default::default() };
-        assert_eq!(Counts::from_info(&info), Counts { modified: 2, added: 1, untracked: 1, conflicted: 0 });
+        let info = GitInfo {
+            files: vec![
+                f("a", ".", "M"),
+                f("b", "A", "."),
+                f("c", "?", "?"),
+                f("d", "M", "M"),
+            ],
+            total: 4,
+            ..Default::default()
+        };
+        assert_eq!(
+            Counts::from_info(&info),
+            Counts {
+                modified: 2,
+                added: 1,
+                untracked: 1,
+                conflicted: 0
+            }
+        );
         assert_eq!(Counts::from_info(&info).total(), 4);
-        let t = GitInfo { files: vec![f("a", ".", "M")], truncated: true, modified: 3000, staged: 10, untracked: 5000, total: 8010, ..Default::default() };
-        assert_eq!(Counts::from_info(&t), Counts { modified: 3000, added: 0, untracked: 5000, conflicted: 0 });
+        let t = GitInfo {
+            files: vec![f("a", ".", "M")],
+            truncated: true,
+            modified: 3000,
+            staged: 10,
+            untracked: 5000,
+            total: 8010,
+            ..Default::default()
+        };
+        assert_eq!(
+            Counts::from_info(&t),
+            Counts {
+                modified: 3000,
+                added: 0,
+                untracked: 5000,
+                conflicted: 0
+            }
+        );
     }
 
     /// Coste con el tope de 2000 rutas (profundidad 4): construir las marcas es de microsegundos a pocos ms.
     #[test]
     fn coste_con_2000_rutas() {
-        let files: Vec<GitFile> = (0..2000).map(|i| f(&format!("crates/c{}/src/m{}/f{}.rs", i % 40, i % 17, i), if i % 3 == 0 { "?" } else { "." }, if i % 3 == 0 { "?" } else { "M" })).collect();
-        let info = GitInfo { files, total: 2000, ..Default::default() };
+        let files: Vec<GitFile> = (0..2000)
+            .map(|i| {
+                f(
+                    &format!("crates/c{}/src/m{}/f{}.rs", i % 40, i % 17, i),
+                    if i % 3 == 0 { "?" } else { "." },
+                    if i % 3 == 0 { "?" } else { "M" },
+                )
+            })
+            .collect();
+        let info = GitInfo {
+            files,
+            total: 2000,
+            ..Default::default()
+        };
         let t = std::time::Instant::now();
         let mut n = 0;
         for _ in 0..100 {

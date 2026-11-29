@@ -10,7 +10,7 @@
 use agm_proto::*;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -23,7 +23,9 @@ const MAX_CONNS: usize = 64;
 const MAX_PENDING: usize = 256;
 
 fn uid() -> u32 {
-    std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0)
+    std::fs::metadata("/proc/self")
+        .map(|m| m.uid())
+        .unwrap_or(0)
 }
 
 /// Directorio de runtime: `$XDG_RUNTIME_DIR` o, si falta, `/tmp/agm-run-<uid>`.
@@ -77,12 +79,19 @@ impl State {
         let session = raw.get("session_id").and_then(|s| s.as_str()).unwrap_or("");
         let key = correlation_key(raw);
         let by_key = matches!(event, "PostToolUse" | "PostToolUseFailure" | "PreToolUse");
-        let whole = matches!(event, "Stop" | "StopFailure" | "SessionEnd" | "SessionStart" | "UserPromptSubmit");
+        let whole = matches!(
+            event,
+            "Stop" | "StopFailure" | "SessionEnd" | "SessionStart" | "UserPromptSubmit"
+        );
         if !(by_key || whole) || session.is_empty() {
             return;
         }
         let mut g = self.lock();
-        let seqs: Vec<u64> = g.iter().filter(|(_, p)| p.session == session && (whole || (key.is_some() && p.key == key))).map(|(s, _)| *s).collect();
+        let seqs: Vec<u64> = g
+            .iter()
+            .filter(|(_, p)| p.session == session && (whole || (key.is_some() && p.key == key)))
+            .map(|(s, _)| *s)
+            .collect();
         for s in seqs {
             if let Some(p) = g.remove(&s) {
                 let _ = p.stream.shutdown(std::net::Shutdown::Both);
@@ -98,14 +107,22 @@ impl Receiver {
             return Start::Failed(e);
         }
         // Un único receptor por socket: flock sobre un fichero hermano (se libera si el proceso muere).
-        let lock = match std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(dir.join("hook.lock")) {
+        let lock = match std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(dir.join("hook.lock"))
+        {
             Ok(f) => f,
             Err(e) => return Start::Failed(format!("no se pudo abrir hook.lock: {e}")),
         };
         match lock.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => return Start::Busy,
-            Err(std::fs::TryLockError::Error(e)) => return Start::Failed(format!("hook.lock: {e}")),
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Start::Failed(format!("hook.lock: {e}"))
+            }
         }
         let path = sock_path();
         let _ = std::fs::remove_file(&path); // obsoleto: somos el dueño del lock
@@ -136,7 +153,9 @@ impl Receiver {
     /// Entrega la decisión de la app. `false` si ya no hay petición con ese `seq` (el hook salió, expiró o fue resuelta
     /// en el terminal): una decisión tardía no tiene efecto.
     pub fn deliver(&self, d: &HookDecision) -> bool {
-        let Some(p) = self.state.lock().remove(&d.seq) else { return false };
+        let Some(p) = self.state.lock().remove(&d.seq) else {
+            return false;
+        };
         let mut s = p.stream;
         let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
         let ok = Frame::json(HOOK_DECISION, 0, d).write_to(&mut s).is_ok();
@@ -158,17 +177,28 @@ impl Receiver {
 fn ensure_dir(dir: &std::path::Path) -> Result<(), String> {
     // Con XDG_RUNTIME_DIR el padre es del sistema (`/run/user/<uid>`); en el fallback `/tmp/agm-run-<uid>` (nombre
     // predecible en un /tmp compartido) hay que validar el padre (S26-D2).
-    ensure_dir_with(dir, std::env::var_os("XDG_RUNTIME_DIR").is_none_or(|d| d.is_empty() || !std::path::Path::new(&d).is_absolute()), uid())
+    ensure_dir_with(
+        dir,
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .is_none_or(|d| d.is_empty() || !std::path::Path::new(&d).is_absolute()),
+        uid(),
+    )
 }
 
 /// Directorio real (no symlink), del uid indicado y sin bits de grupo/otros.
 fn check_private_dir(d: &std::path::Path, my_uid: u32) -> Result<(), String> {
     let m = std::fs::symlink_metadata(d).map_err(|e| format!("{}: {e}", d.display()))?;
     if !m.is_dir() || m.uid() != my_uid {
-        return Err(format!("{} no es un directorio propio (symlink, otro dueño o no es directorio)", d.display()));
+        return Err(format!(
+            "{} no es un directorio propio (symlink, otro dueño o no es directorio)",
+            d.display()
+        ));
     }
     if m.permissions().mode() & 0o077 != 0 {
-        return Err(format!("{} tiene permisos demasiado abiertos (se exige sin bits 077)", d.display()));
+        return Err(format!(
+            "{} tiene permisos demasiado abiertos (se exige sin bits 077)",
+            d.display()
+        ));
     }
     Ok(())
 }
@@ -177,11 +207,19 @@ fn ensure_dir_with(dir: &std::path::Path, strict_parent: bool, my_uid: u32) -> R
     if let Some(parent) = dir.parent() {
         if strict_parent {
             if std::fs::symlink_metadata(parent).is_err() {
-                std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(parent)
+                    .map_err(|e| format!("{}: {e}", parent.display()))?;
             }
             check_private_dir(parent, my_uid)?;
         } else if !parent.exists() {
-            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)
+                .map_err(|e| format!("{}: {e}", parent.display()))?;
         }
     }
     if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(dir) {
@@ -194,7 +232,8 @@ fn ensure_dir_with(dir: &std::path::Path, strict_parent: bool, my_uid: u32) -> R
         return Err(format!("{} no es un directorio propio", dir.display()));
     }
     if m.permissions().mode() & 0o077 != 0 {
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     Ok(())
 }
@@ -203,23 +242,31 @@ fn ensure_dir_with(dir: &std::path::Path, strict_parent: bool, my_uid: u32) -> R
 /// envía nada (un tercero podría haber suplantado el receptor y recibir prompts/comandos o contestar `allow`).
 fn socket_trusted(sock: &std::path::Path, my_uid: u32) -> bool {
     use std::os::unix::fs::FileTypeExt;
-    let Ok(m) = std::fs::symlink_metadata(sock) else { return false };
+    let Ok(m) = std::fs::symlink_metadata(sock) else {
+        return false;
+    };
     if !m.file_type().is_socket() || m.uid() != my_uid {
         return false;
     }
     match sock.parent() {
-        Some(d) => std::fs::symlink_metadata(d).is_ok_and(|dm| dm.is_dir() && dm.uid() == my_uid && dm.permissions().mode() & 0o022 == 0),
+        Some(d) => std::fs::symlink_metadata(d).is_ok_and(|dm| {
+            dm.is_dir() && dm.uid() == my_uid && dm.permissions().mode() & 0o022 == 0
+        }),
         None => false,
     }
 }
 
 fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
     let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
-    let Ok(Some(f)) = Frame::read_from(&mut conn) else { return };
+    let Ok(Some(f)) = Frame::read_from(&mut conn) else {
+        return;
+    };
     if f.ty != HOOK_EVENT {
         return;
     }
-    let Some(nl) = f.payload.iter().position(|b| *b == b'\n') else { return };
+    let Some(nl) = f.payload.iter().position(|b| *b == b'\n') else {
+        return;
+    };
     let event = String::from_utf8_lossy(&f.payload[..nl]).into_owned();
     let Ok(raw) = serde_json::from_slice::<serde_json::Value>(&f.payload[nl + 1..]) else {
         eprintln!("agm-helper: hook {event}: stdin no es JSON; descartado");
@@ -244,7 +291,14 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
             return;
         }
         // Registrado ANTES de emitir: una decisión inmediata de la app ya encuentra la petición.
-        g.insert(seq, Pending { session: ev.session_id.clone(), key: correlation_key(&raw), stream: clone });
+        g.insert(
+            seq,
+            Pending {
+                session: ev.session_id.clone(),
+                key: correlation_key(&raw),
+                stream: clone,
+            },
+        );
     }
     emit(&ev);
     if !wait {
@@ -260,7 +314,12 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
 
 /// Cliente: `agm-helper hook <evento>`. Nunca falla hacia `claude`: cualquier problema sale 0 sin salida.
 pub fn run_client(event: &str) -> ! {
-    if event.is_empty() || event.len() > 64 || !event.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+    if event.is_empty()
+        || event.len() > 64
+        || !event
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
         std::process::exit(0);
     }
     if !socket_trusted(&sock_path(), uid()) {
@@ -272,23 +331,37 @@ pub fn run_client(event: &str) -> ! {
     std::thread::spawn(move || {
         let _ = tx.send(UnixStream::connect(path));
     });
-    let Ok(Ok(mut s)) = rx.recv_timeout(Duration::from_millis(300)) else { std::process::exit(0) };
+    let Ok(Ok(mut s)) = rx.recv_timeout(Duration::from_millis(300)) else {
+        std::process::exit(0)
+    };
     let mut input = Vec::new();
-    let _ = std::io::stdin().take(MAX_PAYLOAD as u64 - 128).read_to_end(&mut input);
+    let _ = std::io::stdin()
+        .take(MAX_PAYLOAD as u64 - 128)
+        .read_to_end(&mut input);
     let mut payload = event.as_bytes().to_vec();
     payload.push(b'\n');
     payload.extend_from_slice(&input);
     let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
-    if Frame::new(HOOK_EVENT, 0, payload).write_to(&mut s).is_err() || event != "PermissionRequest" {
+    if Frame::new(HOOK_EVENT, 0, payload).write_to(&mut s).is_err() || event != "PermissionRequest"
+    {
         std::process::exit(0);
     }
-    let wait = std::env::var("AGM_HOOK_WAIT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(WAIT_MS);
+    let wait = std::env::var("AGM_HOOK_WAIT_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(WAIT_MS);
     let end = Instant::now() + Duration::from_millis(wait);
-    let left = end.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+    let left = end
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(1));
     let _ = s.set_read_timeout(Some(left));
     if let Ok(Some(f)) = Frame::read_from(&mut s) {
         if f.ty == HOOK_DECISION {
-            if let Some(o) = serde_json::from_slice::<HookDecision>(&f.payload).ok().as_ref().and_then(permission_output) {
+            if let Some(o) = serde_json::from_slice::<HookDecision>(&f.payload)
+                .ok()
+                .as_ref()
+                .and_then(permission_output)
+            {
                 let mut so = std::io::stdout().lock();
                 let _ = so.write_all(o.as_bytes());
                 let _ = so.write_all(b"\n");
@@ -308,7 +381,12 @@ mod tests {
     /// Los tests tocan XDG_RUNTIME_DIR (global del proceso): se serializan.
     static ENV: M<()> = M::new(());
 
-    fn start() -> (tempfile::TempDir, Receiver, Rx<HookEvent>, std::sync::MutexGuard<'static, ()>) {
+    fn start() -> (
+        tempfile::TempDir,
+        Receiver,
+        Rx<HookEvent>,
+        std::sync::MutexGuard<'static, ()>,
+    ) {
         let g = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let d = tempfile::tempdir().unwrap();
         std::env::set_var("XDG_RUNTIME_DIR", d.path());
@@ -354,12 +432,21 @@ mod tests {
     fn un_unico_receptor_por_socket() {
         let (_d, r, rx, _g) = start();
         let second = Receiver::start(Arc::new(|_| {}));
-        assert!(matches!(second, Start::Busy), "la segunda instancia no debe ser receptor");
+        assert!(
+            matches!(second, Start::Busy),
+            "la segunda instancia no debe ser receptor"
+        );
         // el primero sigue funcionando
         let _s = send_ev("Stop", &serde_json::json!({"session_id":"S1"}));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap().event, "Stop");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(3)).unwrap().event,
+            "Stop"
+        );
         drop(r); // el lock se libera al soltar el receptor
-        assert!(matches!(Receiver::start(Arc::new(|_| {})), Start::Active(_)), "con el dueño muerto, otro puede tomar el socket");
+        assert!(
+            matches!(Receiver::start(Arc::new(|_| {})), Start::Active(_)),
+            "con el dueño muerto, otro puede tomar el socket"
+        );
     }
 
     #[test]
@@ -367,16 +454,31 @@ mod tests {
         let (_d, r, rx, _g) = start();
         let mut s = send_ev("PermissionRequest", &perm("ls"));
         let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert_eq!((ev.seq, ev.event.as_str(), ev.cwd.as_str()), (1, "PermissionRequest", "/p"));
+        assert_eq!(
+            (ev.seq, ev.event.as_str(), ev.cwd.as_str()),
+            (1, "PermissionRequest", "/p")
+        );
         assert_eq!(r.pending_len(), 1);
-        assert!(r.deliver(&HookDecision { seq: ev.seq, decision: Decision::Allow, reason: None }));
+        assert!(r.deliver(&HookDecision {
+            seq: ev.seq,
+            decision: Decision::Allow,
+            reason: None
+        }));
         s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
         let f = Frame::read_from(&mut s).unwrap().unwrap();
         assert_eq!(f.ty, HOOK_DECISION);
         assert!(wait_until(|| r.pending_len() == 0));
         // una segunda decisión para el mismo seq (o para uno inexistente) no tiene efecto
-        assert!(!r.deliver(&HookDecision { seq: ev.seq, decision: Decision::Deny, reason: None }));
-        assert!(!r.deliver(&HookDecision { seq: 999, decision: Decision::Allow, reason: None }));
+        assert!(!r.deliver(&HookDecision {
+            seq: ev.seq,
+            decision: Decision::Deny,
+            reason: None
+        }));
+        assert!(!r.deliver(&HookDecision {
+            seq: 999,
+            decision: Decision::Allow,
+            reason: None
+        }));
     }
 
     #[test]
@@ -386,11 +488,21 @@ mod tests {
         let s = send_ev("PermissionRequest", &perm("ls"));
         let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
         drop(s);
-        assert!(wait_until(|| r.pending_len() == 0), "un hook que sale no debe dejar la petición pendiente");
-        assert!(!r.deliver(&HookDecision { seq: ev.seq, decision: Decision::Allow, reason: None }));
+        assert!(
+            wait_until(|| r.pending_len() == 0),
+            "un hook que sale no debe dejar la petición pendiente"
+        );
+        assert!(!r.deliver(&HookDecision {
+            seq: ev.seq,
+            decision: Decision::Allow,
+            reason: None
+        }));
         // el receptor sigue sano y numera bien
         let _s = send_ev("Stop", &serde_json::json!({"session_id":"S1"}));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap().seq, ev.seq + 1);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(3)).unwrap().seq,
+            ev.seq + 1
+        );
     }
 
     /// El usuario responde en el TUI y el hook NO se cancela (QA 18): un evento posterior de la misma llamada limpia
@@ -400,15 +512,39 @@ mod tests {
         let (_d, r, rx, _g) = start();
         let cierres: Vec<(&str, serde_json::Value, bool)> = vec![
             // (evento, payload, ¿debe limpiar la petición de `ls`?)
-            ("PostToolUse", serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t1"}), true),
-            ("PostToolUse", serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"otro"},"tool_use_id":"t2"}), false),
-            ("PostToolUse", serde_json::json!({"session_id":"S2","tool_name":"Bash","tool_input":{"command":"ls"}}), false),
-            ("PreToolUse", serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t3"}), true),
+            (
+                "PostToolUse",
+                serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t1"}),
+                true,
+            ),
+            (
+                "PostToolUse",
+                serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"otro"},"tool_use_id":"t2"}),
+                false,
+            ),
+            (
+                "PostToolUse",
+                serde_json::json!({"session_id":"S2","tool_name":"Bash","tool_input":{"command":"ls"}}),
+                false,
+            ),
+            (
+                "PreToolUse",
+                serde_json::json!({"session_id":"S1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t3"}),
+                true,
+            ),
             ("Stop", serde_json::json!({"session_id":"S1"}), true),
             ("SessionEnd", serde_json::json!({"session_id":"S1"}), true),
-            ("UserPromptSubmit", serde_json::json!({"session_id":"S1","prompt":"x"}), true),
+            (
+                "UserPromptSubmit",
+                serde_json::json!({"session_id":"S1","prompt":"x"}),
+                true,
+            ),
             ("Stop", serde_json::json!({"session_id":"S2"}), false),
-            ("Notification", serde_json::json!({"session_id":"S1","notification_type":"permission_prompt"}), false),
+            (
+                "Notification",
+                serde_json::json!({"session_id":"S1","notification_type":"permission_prompt"}),
+                false,
+            ),
         ];
         for (ev, payload, limpia) in cierres {
             let mut hook = send_ev("PermissionRequest", &perm("ls"));
@@ -417,15 +553,31 @@ mod tests {
             let _otro = send_ev(ev, &payload);
             rx.recv_timeout(Duration::from_secs(3)).unwrap();
             if limpia {
-                assert!(wait_until(|| r.pending_len() == 0), "{ev} {payload} debió limpiar");
+                assert!(
+                    wait_until(|| r.pending_len() == 0),
+                    "{ev} {payload} debió limpiar"
+                );
                 // el hook ve el cierre (EOF sin decisión) y saldría 0 sin salida
                 hook.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-                assert!(Frame::read_from(&mut hook).map(|f| f.is_none()).unwrap_or(true));
-                assert!(!r.deliver(&HookDecision { seq: pe.seq, decision: Decision::Allow, reason: None }), "decisión tardía sin efecto");
+                assert!(Frame::read_from(&mut hook)
+                    .map(|f| f.is_none())
+                    .unwrap_or(true));
+                assert!(
+                    !r.deliver(&HookDecision {
+                        seq: pe.seq,
+                        decision: Decision::Allow,
+                        reason: None
+                    }),
+                    "decisión tardía sin efecto"
+                );
             } else {
                 std::thread::sleep(Duration::from_millis(150));
                 assert_eq!(r.pending_len(), 1, "{ev} {payload} no debía limpiar");
-                assert!(r.deliver(&HookDecision { seq: pe.seq, decision: Decision::Deny, reason: None }));
+                assert!(r.deliver(&HookDecision {
+                    seq: pe.seq,
+                    decision: Decision::Deny,
+                    reason: None
+                }));
                 assert!(wait_until(|| r.pending_len() == 0));
             }
         }
@@ -448,9 +600,16 @@ mod tests {
     #[test]
     fn basura_no_tumba_al_receptor() {
         let (_d, _r, rx, _g) = start();
-        for payload in [&b"sin salto de linea"[..], b"Stop\nno es json", b"Stop\n", b"\n{}"] {
+        for payload in [
+            &b"sin salto de linea"[..],
+            b"Stop\nno es json",
+            b"Stop\n",
+            b"\n{}",
+        ] {
             let mut s = UnixStream::connect(sock_path()).unwrap();
-            Frame::new(HOOK_EVENT, 0, payload.to_vec()).write_to(&mut s).unwrap();
+            Frame::new(HOOK_EVENT, 0, payload.to_vec())
+                .write_to(&mut s)
+                .unwrap();
         }
         let mut s = UnixStream::connect(sock_path()).unwrap();
         Frame::new(0x42, 0, b"x".to_vec()).write_to(&mut s).unwrap();
@@ -475,19 +634,31 @@ mod tests {
         // padre inexistente: se crea 0700
         let nuevo = t.path().join("nuevo");
         assert!(ensure_dir_with(&nuevo.join("agm"), true, me).is_ok());
-        assert_eq!(std::fs::metadata(&nuevo).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            std::fs::metadata(&nuevo).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         // symlink a una carpeta 0777
         let real = t.path().join("real");
-        std::fs::DirBuilder::new().mode(0o700).create(&real).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&real)
+            .unwrap();
         std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o777)).unwrap();
         let ln = t.path().join("ln");
         symlink(&real, &ln).unwrap();
         let e = ensure_dir_with(&ln.join("agm"), true, me).unwrap_err();
         assert!(e.contains("no es un directorio propio"), "{e}");
-        assert!(!real.join("agm").exists(), "no debe crear nada a través del symlink");
+        assert!(
+            !real.join("agm").exists(),
+            "no debe crear nada a través del symlink"
+        );
         // symlink a carpeta 0700 propia: también se rechaza (es symlink)
         let real2 = t.path().join("real2");
-        std::fs::DirBuilder::new().mode(0o700).create(&real2).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&real2)
+            .unwrap();
         let ln2 = t.path().join("ln2");
         symlink(&real2, &ln2).unwrap();
         assert!(ensure_dir_with(&ln2.join("agm"), true, me).is_err());

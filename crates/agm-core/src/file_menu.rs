@@ -40,7 +40,10 @@ pub enum Row {
     Empty(&'static str),
     Favorite(String),
     /// `fav` = también está fijada (se pinta ★ en vez de ☆).
-    Recent { path: String, fav: bool },
+    Recent {
+        path: String,
+        fav: bool,
+    },
     ClearRecents,
 }
 
@@ -79,7 +82,10 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
     if book.recents.is_empty() {
         v.push(Row::Empty(NO_RECENTS));
     }
-    v.extend(book.recents.iter().map(|r| Row::Recent { path: r.path.clone(), fav: book.is_favorite(&r.path) }));
+    v.extend(book.recents.iter().map(|r| Row::Recent {
+        path: r.path.clone(),
+        fav: book.is_favorite(&r.path),
+    }));
     if !book.recents.is_empty() {
         v.push(Row::ClearRecents);
     }
@@ -159,18 +165,39 @@ pub struct CmdItem {
 
 /// Comandos disponibles: los de proyecto solo con una pestaña activa; «Fijar/Quitar» según su estado actual
 /// (`pinned` = la carpeta activa ya es favorita); «Borrar recientes» solo si hay.
-pub fn commands(has_project: bool, pinned: bool, has_recents: bool, has_viewer: bool) -> Vec<CmdItem> {
+pub fn commands(
+    has_project: bool,
+    pinned: bool,
+    has_recents: bool,
+    has_viewer: bool,
+) -> Vec<CmdItem> {
     use crate::shortcuts as sc;
-    let item = |cmd, label: &str, hint| CmdItem { cmd, label: label.to_string(), hint };
+    let item = |cmd, label: &str, hint| CmdItem {
+        cmd,
+        label: label.to_string(),
+        hint,
+    };
     let mut v = vec![];
     if has_project {
-        v.push(item(Cmd::ClaudeHere, crate::empty::CLAUDE_HERE, sc::keys(sc::CLAUDE_HERE)));
+        v.push(item(
+            Cmd::ClaudeHere,
+            crate::empty::CLAUDE_HERE,
+            sc::keys(sc::CLAUDE_HERE),
+        ));
         v.push(item(Cmd::NewTerminal, NEW_TERMINAL, ""));
-        v.push(item(Cmd::RecoverTerminal, RECOVER_TERMINAL, sc::keys(sc::RECOVER)));
+        v.push(item(
+            Cmd::RecoverTerminal,
+            RECOVER_TERMINAL,
+            sc::keys(sc::RECOVER),
+        ));
         if has_viewer {
             v.push(item(Cmd::ToggleWrap, WRAP, sc::keys(sc::TOGGLE_WRAP)));
         }
-        v.push(item(Cmd::ToggleFavorite, if pinned { UNPIN_FOLDER } else { PIN_FOLDER }, ""));
+        v.push(item(
+            Cmd::ToggleFavorite,
+            if pinned { UNPIN_FOLDER } else { PIN_FOLDER },
+            "",
+        ));
     }
     if has_recents {
         v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
@@ -225,8 +252,20 @@ mod tests {
         assert_eq!(r[6], Row::Favorite("/home/u/fija".into()));
         assert_eq!(r[7], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
-        assert_eq!(r[8], Row::Recent { path: "/home/u/b".into(), fav: false });
-        assert_eq!(r[9], Row::Recent { path: "/home/u/a".into(), fav: true });
+        assert_eq!(
+            r[8],
+            Row::Recent {
+                path: "/home/u/b".into(),
+                fav: false
+            }
+        );
+        assert_eq!(
+            r[9],
+            Row::Recent {
+                path: "/home/u/a".into(),
+                fav: true
+            }
+        );
         assert_eq!(r[10], Row::ClearRecents);
         assert_eq!(r.len(), 11);
         // sin proyecto activo no hay «Abrir Claude aquí»
@@ -238,21 +277,49 @@ mod tests {
 
     #[test]
     fn sin_almacen_solo_hay_acciones() {
-        assert_eq!(rows(&book(), true, false), vec![Row::Open, Row::ClaudeHere, Row::Recover, Row::Usage]);
+        assert_eq!(
+            rows(&book(), true, false),
+            vec![Row::Open, Row::ClaudeHere, Row::Recover, Row::Usage]
+        );
     }
 
     #[test]
     fn una_reciente_sigue_siendo_la_misma_fila_al_cambiar_su_estrella() {
-        let a = Row::Recent { path: "/x".into(), fav: false };
-        assert!(same_row(&a, &Row::Recent { path: "/x".into(), fav: true }));
-        assert!(!same_row(&a, &Row::Recent { path: "/y".into(), fav: false }));
+        let a = Row::Recent {
+            path: "/x".into(),
+            fav: false,
+        };
+        assert!(same_row(
+            &a,
+            &Row::Recent {
+                path: "/x".into(),
+                fav: true
+            }
+        ));
+        assert!(!same_row(
+            &a,
+            &Row::Recent {
+                path: "/y".into(),
+                fav: false
+            }
+        ));
         assert!(!same_row(&Row::Favorite("/x".into()), &a));
     }
 
     #[test]
     fn secciones_vacias_y_sin_borrar_recientes() {
         let r = rows(&FolderBook::default(), false, true);
-        assert_eq!(r, vec![Row::Open, Row::Usage, Row::Header(FAVORITES), Row::Empty(NO_FAVORITES), Row::Header(RECENTS), Row::Empty(NO_RECENTS)]);
+        assert_eq!(
+            r,
+            vec![
+                Row::Open,
+                Row::Usage,
+                Row::Header(FAVORITES),
+                Row::Empty(NO_FAVORITES),
+                Row::Header(RECENTS),
+                Row::Empty(NO_RECENTS)
+            ]
+        );
         assert_eq!(r.iter().filter(|x| x.selectable()).count(), 2);
     }
 
@@ -267,7 +334,11 @@ mod tests {
         assert_eq!(step(&r, 5, -1), 3);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
-        assert_eq!(step(&v, 1, 1), 1, "«Abrir carpeta…» y «Uso de IA»: no da la vuelta");
+        assert_eq!(
+            step(&v, 1, 1),
+            1,
+            "«Abrir carpeta…» y «Uso de IA»: no da la vuelta"
+        );
     }
 
     #[test]
@@ -284,30 +355,74 @@ mod tests {
         let mut b = book();
         b.touch("/home/u/a", 5);
         let p = paths(&rows(&b, false, true));
-        assert_eq!(p, vec!["/home/u/a".to_string(), "/home/u/fija".to_string(), "/home/u/b".to_string()]);
+        assert_eq!(
+            p,
+            vec![
+                "/home/u/a".to_string(),
+                "/home/u/fija".to_string(),
+                "/home/u/b".to_string()
+            ]
+        );
     }
 
     #[test]
     fn comandos_segun_contexto_y_estado_de_la_favorita() {
         let l = |v: Vec<CmdItem>| v.into_iter().map(|c| c.label).collect::<Vec<_>>();
-        assert_eq!(l(commands(true, false, true, false)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Fijar carpeta como favorita", "Borrar recientes"]);
-        assert_eq!(l(commands(true, true, false, false)), ["Abrir Claude aquí", "Nuevo terminal", "Recuperar terminal", "Quitar carpeta como favorita"]);
+        assert_eq!(
+            l(commands(true, false, true, false)),
+            [
+                "Abrir Claude aquí",
+                "Nuevo terminal",
+                "Recuperar terminal",
+                "Fijar carpeta como favorita",
+                "Borrar recientes"
+            ]
+        );
+        assert_eq!(
+            l(commands(true, true, false, false)),
+            [
+                "Abrir Claude aquí",
+                "Nuevo terminal",
+                "Recuperar terminal",
+                "Quitar carpeta como favorita"
+            ]
+        );
         assert!(commands(false, false, false, true).is_empty());
         // QA 58 S3: «Ajuste de línea» solo con un visor abierto, con su atajo del registro
         let w = commands(true, false, false, true);
-        let wrap = w.iter().find(|c| c.cmd == Cmd::ToggleWrap).expect("comando de ajuste");
-        assert_eq!((wrap.label.as_str(), wrap.hint), ("Ajuste de línea", "Alt+Z"));
-        assert!(!commands(true, false, false, false).iter().any(|c| c.cmd == Cmd::ToggleWrap));
+        let wrap = w
+            .iter()
+            .find(|c| c.cmd == Cmd::ToggleWrap)
+            .expect("comando de ajuste");
+        assert_eq!(
+            (wrap.label.as_str(), wrap.hint),
+            ("Ajuste de línea", "Alt+Z")
+        );
+        assert!(!commands(true, false, false, false)
+            .iter()
+            .any(|c| c.cmd == Cmd::ToggleWrap));
     }
 
     #[test]
     fn el_menu_ayuda_tiene_su_rotulo_su_unica_fila_y_sus_atajos_registrados() {
         use crate::shortcuts::{self as sc, Scope};
-        assert_eq!((FILE_LABEL, HELP_LABEL, MANUAL), ("Archivo", "Ayuda", "Manual de usuario"));
+        assert_eq!(
+            (FILE_LABEL, HELP_LABEL, MANUAL),
+            ("Archivo", "Ayuda", "Manual de usuario")
+        );
         // F1 desde cualquier foco; Alt+H solo fuera del terminal (S127)
-        assert_eq!(sc::get(sc::HELP_MENU).map(|s| (s.keys, s.scope)), Some(("F1", Scope::Global)));
-        assert_eq!(sc::get("outside.help_menu").map(|s| (s.keys, s.scope)), Some(("Alt+H", Scope::OutsideTerminal)));
-        assert_eq!(sc::get("outside.file_menu").map(|s| (s.keys, s.scope)), Some(("Alt+F", Scope::OutsideTerminal)));
+        assert_eq!(
+            sc::get(sc::HELP_MENU).map(|s| (s.keys, s.scope)),
+            Some(("F1", Scope::Global))
+        );
+        assert_eq!(
+            sc::get("outside.help_menu").map(|s| (s.keys, s.scope)),
+            Some(("Alt+H", Scope::OutsideTerminal))
+        );
+        assert_eq!(
+            sc::get("outside.file_menu").map(|s| (s.keys, s.scope)),
+            Some(("Alt+F", Scope::OutsideTerminal))
+        );
     }
 
     #[test]
@@ -321,7 +436,13 @@ mod tests {
         assert_eq!(filter(&c, ">recup"), vec![2]);
         assert!(filter(&c, ">zzz").is_empty());
         assert!(is_command_query(">x") && !is_command_query("x>"));
-        let many: Vec<CmdItem> = (0..20).map(|i| CmdItem { cmd: Cmd::NewTerminal, label: format!("c{i}"), hint: "" }).collect();
+        let many: Vec<CmdItem> = (0..20)
+            .map(|i| CmdItem {
+                cmd: Cmd::NewTerminal,
+                label: format!("c{i}"),
+                hint: "",
+            })
+            .collect();
         assert_eq!(filter(&many, ">").len(), MAX_COMMANDS);
     }
 }

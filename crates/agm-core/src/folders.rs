@@ -40,7 +40,11 @@ pub fn key(origin: &str) -> Option<String> {
         return None;
     }
     let w = to_wsl(origin)?;
-    Some(if drive_of(&w).is_some() { w.to_ascii_lowercase() } else { w })
+    Some(if drive_of(&w).is_some() {
+        w.to_ascii_lowercase()
+    } else {
+        w
+    })
 }
 
 /// Letra de unidad si `k` cuelga de `/mnt/<unidad>`.
@@ -79,18 +83,33 @@ pub enum Parsed {
 impl FolderBook {
     /// Interpreta el contenido. Tolerante: entradas con ruta inválida, sin texto o duplicadas se descartan.
     pub fn parse(bytes: &[u8]) -> Parsed {
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) else { return Parsed::Bad };
-        let Some(obj) = v.as_object() else { return Parsed::Bad };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+            return Parsed::Bad;
+        };
+        let Some(obj) = v.as_object() else {
+            return Parsed::Bad;
+        };
         match obj.get("version").and_then(|x| x.as_u64()) {
             Some(n) if n > FOLDERS_VERSION as u64 => return Parsed::Newer,
             Some(_) => {}
             None => return Parsed::Bad,
         }
-        let list = |name: &str| obj.get(name).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        let list = |name: &str| {
+            obj.get(name)
+                .and_then(|x| x.as_array())
+                .cloned()
+                .unwrap_or_default()
+        };
         let mut seen = HashSet::new();
         let favorites = list("favorites")
             .iter()
-            .filter_map(|e| e.get("path")?.as_str().map(str::trim).filter(|p| !p.is_empty()).map(String::from))
+            .filter_map(|e| {
+                e.get("path")?
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .map(String::from)
+            })
             .filter(|p| key(p).is_some_and(|k| seen.insert(k)))
             .take(MAX_FAVORITES)
             .map(|path| Favorite { path })
@@ -101,7 +120,10 @@ impl FolderBook {
             .filter_map(|e| {
                 let p = e.get("path")?.as_str()?.trim();
                 let at = e.get("at_ms").and_then(|a| a.as_u64()).unwrap_or(0);
-                (!p.is_empty()).then(|| Recent { path: p.to_string(), at_ms: at })
+                (!p.is_empty()).then(|| Recent {
+                    path: p.to_string(),
+                    at_ms: at,
+                })
             })
             .collect();
         recents.sort_by_key(|r| std::cmp::Reverse(r.at_ms)); // estable: a igual instante manda el orden del fichero
@@ -111,7 +133,12 @@ impl FolderBook {
     }
 
     pub fn to_json(&self) -> Vec<u8> {
-        serde_json::to_vec_pretty(&OutFile { version: FOLDERS_VERSION, favorites: &self.favorites, recents: &self.recents }).unwrap_or_default()
+        serde_json::to_vec_pretty(&OutFile {
+            version: FOLDERS_VERSION,
+            favorites: &self.favorites,
+            recents: &self.recents,
+        })
+        .unwrap_or_default()
     }
 
     /// Abrir/activar `path` explícitamente: sube a la cabeza de recientes (sin duplicados, tope 10). Devuelve `false`
@@ -119,7 +146,13 @@ impl FolderBook {
     pub fn touch(&mut self, path: &str, now_ms: u64) -> bool {
         let Some(k) = key(path) else { return false };
         self.recents.retain(|r| key(&r.path).as_deref() != Some(&k));
-        self.recents.insert(0, Recent { path: path.trim().to_string(), at_ms: now_ms });
+        self.recents.insert(
+            0,
+            Recent {
+                path: path.trim().to_string(),
+                at_ms: now_ms,
+            },
+        );
         self.recents.truncate(MAX_RECENTS);
         true
     }
@@ -129,19 +162,26 @@ impl FolderBook {
         if key(path).is_none() || self.is_favorite(path) {
             return false;
         }
-        self.favorites.push(Favorite { path: path.trim().to_string() });
+        self.favorites.push(Favorite {
+            path: path.trim().to_string(),
+        });
         true
     }
 
     pub fn unpin(&mut self, path: &str) -> bool {
         let Some(k) = key(path) else { return false };
         let n = self.favorites.len();
-        self.favorites.retain(|f| key(&f.path).as_deref() != Some(&k));
+        self.favorites
+            .retain(|f| key(&f.path).as_deref() != Some(&k));
         self.favorites.len() != n
     }
 
     pub fn is_favorite(&self, path: &str) -> bool {
-        key(path).is_some_and(|k| self.favorites.iter().any(|f| key(&f.path).as_deref() == Some(&k)))
+        key(path).is_some_and(|k| {
+            self.favorites
+                .iter()
+                .any(|f| key(&f.path).as_deref() == Some(&k))
+        })
     }
 
     pub fn remove_recent(&mut self, path: &str) -> bool {
@@ -159,7 +199,10 @@ impl FolderBook {
 }
 
 pub fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 enum Msg {
@@ -192,7 +235,12 @@ impl FolderStore {
                 }
             },
         };
-        FolderStore { dir: dir.to_path_buf(), book: Mutex::new(book), read_only, tx: OnceLock::new() }
+        FolderStore {
+            dir: dir.to_path_buf(),
+            book: Mutex::new(book),
+            read_only,
+            tx: OnceLock::new(),
+        }
     }
 
     pub fn read_only(&self) -> bool {
@@ -220,26 +268,28 @@ impl FolderStore {
         let tx = self.tx.get_or_init(|| {
             let (tx, rx) = channel::<Msg>();
             let dir = self.dir.clone();
-            let _ = std::thread::Builder::new().name("agm-folders".into()).spawn(move || {
-                while let Ok(first) = rx.recv() {
-                    let mut latest = None;
-                    let mut acks: Vec<Sender<()>> = vec![];
-                    let mut handle = |m: Msg| match m {
-                        Msg::Save(b) => latest = Some(b),
-                        Msg::Flush(a) => acks.push(a),
-                    };
-                    handle(first);
-                    while let Ok(m) = rx.try_recv() {
-                        handle(m);
+            let _ = std::thread::Builder::new()
+                .name("agm-folders".into())
+                .spawn(move || {
+                    while let Ok(first) = rx.recv() {
+                        let mut latest = None;
+                        let mut acks: Vec<Sender<()>> = vec![];
+                        let mut handle = |m: Msg| match m {
+                            Msg::Save(b) => latest = Some(b),
+                            Msg::Flush(a) => acks.push(a),
+                        };
+                        handle(first);
+                        while let Ok(m) = rx.try_recv() {
+                            handle(m);
+                        }
+                        if let Some(b) = latest {
+                            let _ = write_atomic(&dir, FILE, &b); // si falla, la lista sigue en memoria
+                        }
+                        for a in acks {
+                            let _ = a.send(());
+                        }
                     }
-                    if let Some(b) = latest {
-                        let _ = write_atomic(&dir, FILE, &b); // si falla, la lista sigue en memoria
-                    }
-                    for a in acks {
-                        let _ = a.send(());
-                    }
-                }
-            });
+                });
             tx
         });
         let _ = tx.send(Msg::Save(bytes));
@@ -280,13 +330,22 @@ pub const BATCH_SCRIPT: &str = r#"for p; do if [ -d "$p" ]; then echo 1; else ec
 
 /// argv del lote (tras `wsl.exe -d <distro> --exec`): `sh -c <guion> sh <ruta>…`.
 pub fn batch_argv(keys: &[String]) -> Vec<String> {
-    ["sh", "-c", BATCH_SCRIPT, "sh"].iter().map(|s| s.to_string()).chain(keys.iter().cloned()).collect()
+    ["sh", "-c", BATCH_SCRIPT, "sh"]
+        .iter()
+        .map(|s| s.to_string())
+        .chain(keys.iter().cloned())
+        .collect()
 }
 
 /// Interpreta la salida del lote; `None` si no hay una línea `0`/`1` válida por ruta.
 pub fn parse_batch(out: &str, n: usize) -> Option<Vec<bool>> {
-    let lines: Vec<&str> = out.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
-    (lines.len() == n && lines.iter().all(|l| matches!(*l, "0" | "1"))).then(|| lines.iter().map(|l| *l == "1").collect())
+    let lines: Vec<&str> = out
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    (lines.len() == n && lines.iter().all(|l| matches!(*l, "0" | "1")))
+        .then(|| lines.iter().map(|l| *l == "1").collect())
 }
 
 /// UN `wsl.exe --exec sh -c …` para todas las rutas Linux. `None` = no se pudo comprobar.
@@ -294,7 +353,10 @@ pub fn wsl_batch(distro: &str, keys: &[String]) -> Option<Vec<bool>> {
     let argv = batch_argv(keys);
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
     let o = crate::wsl::exec_command(distro, &refs).output().ok()?;
-    o.status.success().then(|| parse_batch(&String::from_utf8_lossy(&o.stdout), keys.len())).flatten()
+    o.status
+        .success()
+        .then(|| parse_batch(&String::from_utf8_lossy(&o.stdout), keys.len()))
+        .flatten()
 }
 
 /// Caché de existencia (30 s por entrada).
@@ -305,7 +367,10 @@ pub struct ExistCache {
 
 impl Default for ExistCache {
     fn default() -> Self {
-        ExistCache { ttl: Duration::from_secs(30), map: HashMap::new() }
+        ExistCache {
+            ttl: Duration::from_secs(30),
+            map: HashMap::new(),
+        }
     }
 }
 
@@ -313,7 +378,14 @@ impl ExistCache {
     /// ¿Existe cada carpeta (rutas originales)? Orden de salida = orden de entrada. Rutas inválidas ⇒ `false`.
     /// Con `win_dirs`, las de unidad (`/mnt/<d>/…`) se comprueban con `win_check` (en Windows, `fs::metadata`) y el
     /// resto en UN solo `batch`. Si el lote falla, esas rutas se dan por existentes y no se cachean (no se atenúa nada).
-    pub fn check(&mut self, paths: &[String], now: Instant, win_dirs: bool, win_check: impl Fn(&str) -> bool, batch: impl FnOnce(&[String]) -> Option<Vec<bool>>) -> Vec<bool> {
+    pub fn check(
+        &mut self,
+        paths: &[String],
+        now: Instant,
+        win_dirs: bool,
+        win_check: impl Fn(&str) -> bool,
+        batch: impl FnOnce(&[String]) -> Option<Vec<bool>>,
+    ) -> Vec<bool> {
         let keys: Vec<Option<String>> = paths.iter().map(|p| key(p)).collect();
         let mut res: Vec<Option<bool>> = vec![None; paths.len()];
         let mut pending: Vec<usize> = vec![];
@@ -350,7 +422,10 @@ impl ExistCache {
                         self.map.insert(k.clone(), (*e, now));
                     }
                     for &i in &pending {
-                        let pos = uniq.iter().position(|u| Some(u) == keys[i].as_ref()).unwrap();
+                        let pos = uniq
+                            .iter()
+                            .position(|u| Some(u) == keys[i].as_ref())
+                            .unwrap();
                         res[i] = Some(v[pos]);
                     }
                 }
@@ -400,7 +475,10 @@ mod tests {
         assert_eq!(key("/home/u/a/../b/./c").as_deref(), Some("/home/u/b/c"));
         assert_eq!(key("/../../x").as_deref(), Some("/x"));
         let mut b = FolderBook::default();
-        assert!(!b.touch(r"\\servidor\recurso\x", 1), "el UNC no entra en recientes");
+        assert!(
+            !b.touch(r"\\servidor\recurso\x", 1),
+            "el UNC no entra en recientes"
+        );
         assert!(b.recents.is_empty());
     }
 
@@ -414,7 +492,10 @@ mod tests {
         }
         s.flush();
         let on_disk = FolderStore::open(&d).snapshot();
-        assert_eq!(on_disk.recents.first().map(|r| r.path.as_str()), Some("/home/u/p49"));
+        assert_eq!(
+            on_disk.recents.first().map(|r| r.path.as_str()),
+            Some("/home/u/p49")
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -425,7 +506,10 @@ mod tests {
         assert_eq!(key(r"c:\users\ANGEL\proy"), Some(a.clone()));
         assert_eq!(key("/mnt/c/Users/angel/PROY/"), Some(a));
         assert_eq!(key(r"\\wsl$\Ubuntu\home\Angel\X").unwrap(), "/home/Angel/X");
-        assert_eq!(key(r"\\wsl.localhost\Ubuntu\home\Angel\X"), key("/home/Angel/X"));
+        assert_eq!(
+            key(r"\\wsl.localhost\Ubuntu\home\Angel\X"),
+            key("/home/Angel/X")
+        );
         assert_ne!(key("/home/a/Proj"), key("/home/a/proj"));
         assert_eq!(key("/mnt/wsl/Foo").unwrap(), "/mnt/wsl/Foo"); // no es una unidad
         assert_eq!(key("relativa"), None);
@@ -485,16 +569,32 @@ mod tests {
         assert_eq!(FolderBook::parse(&b.to_json()), Parsed::Ok(b));
         let raw = br#"{"version":1,"favorites":[{"path":"/ok"},{"path":"relativa"},{"x":1},{"path":3},{"path":"/ok"}],
           "recents":[{"path":"/a","at_ms":1},{"path":"/b","at_ms":9},{"path":"nada"},{"path":"/a","at_ms":5}], "extra": true}"#;
-        let Parsed::Ok(p) = FolderBook::parse(raw) else { panic!() };
+        let Parsed::Ok(p) = FolderBook::parse(raw) else {
+            panic!()
+        };
         assert_eq!(p.favorites, vec![Favorite { path: "/ok".into() }]);
-        let rs: Vec<_> = p.recents.iter().map(|r| (r.path.as_str(), r.at_ms)).collect();
+        let rs: Vec<_> = p
+            .recents
+            .iter()
+            .map(|r| (r.path.as_str(), r.at_ms))
+            .collect();
         assert_eq!(rs, [("/b", 9), ("/a", 5)]);
         assert_eq!(FolderBook::parse(b"no json"), Parsed::Bad);
         assert_eq!(FolderBook::parse(b"[]"), Parsed::Bad);
-        assert_eq!(FolderBook::parse(br#"{"version":2,"recents":[]}"#), Parsed::Newer);
+        assert_eq!(
+            FolderBook::parse(br#"{"version":2,"recents":[]}"#),
+            Parsed::Newer
+        );
         assert_eq!(FolderBook::parse(br#"{"favorites":[]}"#), Parsed::Bad);
-        let muchas: String = (0..40).map(|i| format!(r#"{{"path":"/p{i}","at_ms":{i}}}"#)).collect::<Vec<_>>().join(",");
-        let Parsed::Ok(p) = FolderBook::parse(format!(r#"{{"version":1,"recents":[{muchas}]}}"#).as_bytes()) else { panic!() };
+        let muchas: String = (0..40)
+            .map(|i| format!(r#"{{"path":"/p{i}","at_ms":{i}}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let Parsed::Ok(p) =
+            FolderBook::parse(format!(r#"{{"version":1,"recents":[{muchas}]}}"#).as_bytes())
+        else {
+            panic!()
+        };
         assert_eq!(p.recents.len(), MAX_RECENTS);
         assert_eq!(p.recents[0].path, "/p39");
     }
@@ -509,7 +609,13 @@ mod tests {
         s.pin("/home/b");
         s.flush();
         let snap = FolderStore::open(&d).snapshot();
-        assert_eq!(snap.recents.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["/home/a", "/home/b"]);
+        assert_eq!(
+            snap.recents
+                .iter()
+                .map(|r| r.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/home/a", "/home/b"]
+        );
         assert_eq!(snap.favorites.len(), 1);
         assert!(!d.join("folders.json.tmp").exists());
         std::fs::remove_dir_all(&d).ok();
@@ -566,7 +672,13 @@ mod tests {
         s.touch("/home/c");
         s.flush();
         let n = FolderStore::open(&d).snapshot();
-        assert_eq!(n.recents.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["/home/c", "/home/b", "/home/a"]);
+        assert_eq!(
+            n.recents
+                .iter()
+                .map(|r| r.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/home/c", "/home/b", "/home/a"]
+        );
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -587,7 +699,16 @@ mod tests {
         let mut c = ExistCache::default();
         let t0 = Instant::now();
         let llamadas = Cell::new(0);
-        let ps: Vec<String> = ["/home/a", "/home/b", r"\\wsl$\Ubuntu\home\a", "relativa", "/home/a"].iter().map(|s| s.to_string()).collect();
+        let ps: Vec<String> = [
+            "/home/a",
+            "/home/b",
+            r"\\wsl$\Ubuntu\home\a",
+            "relativa",
+            "/home/a",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let r = c.check(
             &ps,
             t0,
@@ -602,10 +723,22 @@ mod tests {
         assert_eq!(r, [true, false, true, false, true]);
         assert_eq!(llamadas.get(), 1);
         // dentro de 30 s: caché, sin lote
-        let r = c.check(&ps, t0 + Duration::from_secs(29), false, |_| unreachable!(), |_| panic!("no debe consultar"));
+        let r = c.check(
+            &ps,
+            t0 + Duration::from_secs(29),
+            false,
+            |_| unreachable!(),
+            |_| panic!("no debe consultar"),
+        );
         assert_eq!(r, [true, false, true, false, true]);
         // pasados 30 s: otro lote
-        let r = c.check(&ps[..2], t0 + Duration::from_secs(31), false, |_| unreachable!(), |_| Some(vec![false, true]));
+        let r = c.check(
+            &ps[..2],
+            t0 + Duration::from_secs(31),
+            false,
+            |_| unreachable!(),
+            |_| Some(vec![false, true]),
+        );
         assert_eq!(r, [false, true]);
     }
 
@@ -613,17 +746,35 @@ mod tests {
     fn existencia_windows_aparte_y_fallo_del_lote_no_atenua() {
         let mut c = ExistCache::default();
         let t0 = Instant::now();
-        let r = c.check(&[r"C:\Hay".into(), r"D:\NoHay".into(), "/home/a".into()], t0, true, |k| k == "/mnt/c/hay", |_| None);
+        let r = c.check(
+            &[r"C:\Hay".into(), r"D:\NoHay".into(), "/home/a".into()],
+            t0,
+            true,
+            |k| k == "/mnt/c/hay",
+            |_| None,
+        );
         assert_eq!(r, [true, false, true]); // lote fallido => se da por existente
-        // lo fallido no se cachea: el siguiente intento consulta de nuevo
-        let r = c.check(&["/home/a".into()], t0, true, |_| unreachable!(), |_| Some(vec![false]));
+                                            // lo fallido no se cachea: el siguiente intento consulta de nuevo
+        let r = c.check(
+            &["/home/a".into()],
+            t0,
+            true,
+            |_| unreachable!(),
+            |_| Some(vec![false]),
+        );
         assert_eq!(r, [false]);
         // sin win_dirs (WSL puro) las de unidad también van al lote
         let mut c = ExistCache::default();
-        let r = c.check(&[r"C:\Hay".into()], t0, false, |_| unreachable!(), |k| {
-            assert_eq!(k, ["/mnt/c/hay"]);
-            Some(vec![true])
-        });
+        let r = c.check(
+            &[r"C:\Hay".into()],
+            t0,
+            false,
+            |_| unreachable!(),
+            |k| {
+                assert_eq!(k, ["/mnt/c/hay"]);
+                Some(vec![true])
+            },
+        );
         assert_eq!(r, [true]);
     }
 
@@ -641,7 +792,19 @@ mod tests {
     fn lote_real_con_rutas_hostiles_no_ejecuta_nada() {
         let d = tmp("hostile");
         let root = d.to_string_lossy().to_string();
-        let names = ["con espacio", "q\"uo", "s'q", "$(touch PWN1)", "`touch PWN2`", "ñandú", "semi;colon", "back\\slash", "$HOME", "-n", "glob*"];
+        let names = [
+            "con espacio",
+            "q\"uo",
+            "s'q",
+            "$(touch PWN1)",
+            "`touch PWN2`",
+            "ñandú",
+            "semi;colon",
+            "back\\slash",
+            "$HOME",
+            "-n",
+            "glob*",
+        ];
         let mut keys = vec![];
         for n in names {
             let p = format!("{root}/{n}");
@@ -650,13 +813,21 @@ mod tests {
         }
         keys.push(format!("{root}/no existe $(touch PWN3)"));
         let argv = batch_argv(&keys);
-        let o = std::process::Command::new(&argv[0]).args(&argv[1..]).current_dir(&d).output().unwrap();
-        let got = parse_batch(&String::from_utf8_lossy(&o.stdout), keys.len()).expect("una línea por ruta");
+        let o = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .current_dir(&d)
+            .output()
+            .unwrap();
+        let got = parse_batch(&String::from_utf8_lossy(&o.stdout), keys.len())
+            .expect("una línea por ruta");
         let mut want = vec![true; names.len()];
         want.push(false);
         assert_eq!(got, want);
         for f in ["PWN1", "PWN2", "PWN3"] {
-            assert!(!d.join(f).exists() && !Path::new(f).exists(), "{f} creado: inyección");
+            assert!(
+                !d.join(f).exists() && !Path::new(f).exists(),
+                "{f} creado: inyección"
+            );
         }
         std::fs::remove_dir_all(&d).ok();
     }

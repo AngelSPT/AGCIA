@@ -84,8 +84,12 @@ impl EventListener for Listener {
                     p.write(s.as_bytes());
                 }
             }
-            TermEvent::ColorRequest(i, f) => self.pending.lock().unwrap().push(Pending::Color(i, f)),
-            TermEvent::TextAreaSizeRequest(f) => self.pending.lock().unwrap().push(Pending::Size(f)),
+            TermEvent::ColorRequest(i, f) => {
+                self.pending.lock().unwrap().push(Pending::Color(i, f))
+            }
+            TermEvent::TextAreaSizeRequest(f) => {
+                self.pending.lock().unwrap().push(Pending::Size(f))
+            }
             TermEvent::ClipboardStore(_, text) => self.clipboard.lock().unwrap().push(text),
             _ => {}
         }
@@ -102,11 +106,27 @@ pub struct TermState {
 
 impl TermState {
     pub fn new(cols: u16, rows: u16, listener: Listener) -> Self {
-        let mut cfg = Config::default();
         // Sonda: AGM_KITTY=1 activa el protocolo de teclado Kitty en el emulador (ConPTY no lo reenvía, ver docs/compat-tui.md).
-        cfg.kitty_keyboard = std::env::var("AGM_KITTY").map(|v| v == "1").unwrap_or(false);
-        let term = Term::new(cfg, &TSize { cols: cols as usize, rows: rows as usize }, listener.clone());
-        TermState { term, parser: Processor::new(), listener, cell_px: (8, 16) }
+        let cfg = Config {
+            kitty_keyboard: std::env::var("AGM_KITTY")
+                .map(|v| v == "1")
+                .unwrap_or(false),
+            ..Config::default()
+        };
+        let term = Term::new(
+            cfg,
+            &TSize {
+                cols: cols as usize,
+                rows: rows as usize,
+            },
+            listener.clone(),
+        );
+        TermState {
+            term,
+            parser: Processor::new(),
+            listener,
+            cell_px: (8, 16),
+        }
     }
     pub fn set_cell_px(&mut self, w: u16, h: u16) {
         self.cell_px = (w.max(1), h.max(1));
@@ -164,7 +184,10 @@ impl TermState {
     }
     pub fn resize(&mut self, cols: u16, rows: u16) {
         let (cols, rows) = (cols.clamp(1, 32767), rows.clamp(1, 32767));
-        self.term.resize(TSize { cols: cols as usize, rows: rows as usize });
+        self.term.resize(TSize {
+            cols: cols as usize,
+            rows: rows as usize,
+        });
     }
     pub fn is_alt_screen(&self) -> bool {
         self.term.mode().contains(TermMode::ALT_SCREEN)
@@ -178,7 +201,10 @@ impl TermState {
         for l in rows.saturating_sub(n)..rows {
             for c in 0..g.columns() {
                 let cell = &g[Point::new(Line(l as i32), Column(c))];
-                if !cell.flags.contains(alacritty_terminal::term::cell::Flags::WIDE_CHAR_SPACER) {
+                if !cell
+                    .flags
+                    .contains(alacritty_terminal::term::cell::Flags::WIDE_CHAR_SPACER)
+                {
                     out.push(cell.c);
                 }
             }
@@ -196,7 +222,10 @@ impl TermState {
             for c in 0..g.columns() {
                 let cell = &g[Point::new(Line(l as i32 - off), Column(c))];
                 // los espaciadores de caracteres anchos no aportan texto
-                if cell.flags.contains(alacritty_terminal::term::cell::Flags::WIDE_CHAR_SPACER) {
+                if cell
+                    .flags
+                    .contains(alacritty_terminal::term::cell::Flags::WIDE_CHAR_SPACER)
+                {
                     continue;
                 }
                 row.push(cell.c);
@@ -223,7 +252,11 @@ mod tests {
             let mut s = st();
             s.advance(&data[..cut]);
             s.advance(&data[cut..]);
-            assert!(s.screen_text().contains("echo ñ😀 ok"), "corte en {cut}: {:?}", s.screen_text());
+            assert!(
+                s.screen_text().contains("echo ñ😀 ok"),
+                "corte en {cut}: {:?}",
+                s.screen_text()
+            );
         }
     }
 
@@ -267,10 +300,26 @@ mod tests {
         let t = sent(&r);
         // Story 23: las respuestas salen del tema (`theme.terminal`), no de una paleta propia del core.
         let th = agm_theme::dark().terminal;
-        let hex = |c: u32| format!("rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}", (c >> 16) & 255, (c >> 8) & 255, c & 255);
-        assert!(t.contains(&format!("\x1b]11;{}\x07", hex(th.bg))), "OSC 11: {t:?}");
-        assert!(t.contains(&format!("\x1b]10;{}\x1b\\", hex(th.fg))), "OSC 10: {t:?}");
-        assert!(t.contains(&format!("\x1b]4;1;{}\x07", hex(th.ansi[1]))), "OSC 4: {t:?}");
+        let hex = |c: u32| {
+            format!(
+                "rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}",
+                (c >> 16) & 255,
+                (c >> 8) & 255,
+                c & 255
+            )
+        };
+        assert!(
+            t.contains(&format!("\x1b]11;{}\x07", hex(th.bg))),
+            "OSC 11: {t:?}"
+        );
+        assert!(
+            t.contains(&format!("\x1b]10;{}\x1b\\", hex(th.fg))),
+            "OSC 10: {t:?}"
+        );
+        assert!(
+            t.contains(&format!("\x1b]4;1;{}\x07", hex(th.ansi[1]))),
+            "OSC 4: {t:?}"
+        );
         assert!(t.contains("\x1b[4;100;360t"), "CSI 14 t: {t:?}");
         assert!(t.contains("\x1b[8;5;40t"), "CSI 18 t: {t:?}");
     }
@@ -287,10 +336,17 @@ mod tests {
     fn dec2026_retiene_y_vence_sin_mas_salida() {
         let mut s = st();
         s.advance(b"base\x1b[?2026hNUEVO");
-        assert!(s.screen_text().contains("base") && !s.screen_text().contains("NUEVO"), "retenido: {:?}", s.screen_text());
+        assert!(
+            s.screen_text().contains("base") && !s.screen_text().contains("NUEVO"),
+            "retenido: {:?}",
+            s.screen_text()
+        );
         let dl = s.sync_deadline().expect("sync abierta");
         assert!(!s.poll_sync());
-        std::thread::sleep(dl.saturating_duration_since(std::time::Instant::now()) + std::time::Duration::from_millis(5));
+        std::thread::sleep(
+            dl.saturating_duration_since(std::time::Instant::now())
+                + std::time::Duration::from_millis(5),
+        );
         assert!(s.poll_sync(), "debe cerrarse al vencer el timeout");
         assert!(s.screen_text().contains("NUEVO"));
         assert!(s.sync_deadline().is_none());

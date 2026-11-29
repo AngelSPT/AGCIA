@@ -141,38 +141,71 @@ mod tests {
     use gpui::Modifiers;
 
     fn ks(key: &str, key_char: Option<&str>, m: Modifiers) -> Keystroke {
-        Keystroke { modifiers: m, key: key.into(), key_char: key_char.map(String::from) }
+        Keystroke {
+            modifiers: m,
+            key: key.into(),
+            key_char: key_char.map(String::from),
+        }
     }
 
     #[test]
     fn especiales() {
         let n = Modifiers::default();
-        let sh = Modifiers { shift: true, ..Default::default() };
+        let sh = Modifiers {
+            shift: true,
+            ..Default::default()
+        };
         let all = TermMode::empty();
         assert_eq!(encode_key(&ks("enter", None, sh), all).unwrap(), b"\x1b\r");
         assert_eq!(encode_key(&ks("enter", None, n), all).unwrap(), b"\r");
         assert_eq!(encode_key(&ks("backspace", None, n), all).unwrap(), b"\x7f");
         assert_eq!(encode_key(&ks("up", None, n), all).unwrap(), b"\x1b[A");
-        assert_eq!(encode_key(&ks("up", None, n), TermMode::APP_CURSOR).unwrap(), b"\x1bOA");
+        assert_eq!(
+            encode_key(&ks("up", None, n), TermMode::APP_CURSOR).unwrap(),
+            b"\x1bOA"
+        );
     }
 
     /// Story 56 / QA 57 D3: Ctrl+Alt+flecha se codifica como xterm (`CSI 1;7 C/D`, modificador 1+2+4); no es de AGCIA que el
     /// readline por defecto de bash no lo tenga enlazado (muestra «C»/«D» sueltas): se enlaza en `~/.inputrc`.
     #[test]
     fn ctrl_alt_flecha_es_xterm_1_7() {
-        let ca = Modifiers { control: true, alt: true, ..Default::default() };
+        let ca = Modifiers {
+            control: true,
+            alt: true,
+            ..Default::default()
+        };
         let all = TermMode::empty();
-        assert_eq!(encode_key(&ks("right", None, ca), all).unwrap(), b"\x1b[1;7C");
-        assert_eq!(encode_key(&ks("left", None, ca), all).unwrap(), b"\x1b[1;7D");
-        assert!(!is_text_key(&ks("right", None, ca)), "una flecha no produce texto: no hay WM_CHAR");
+        assert_eq!(
+            encode_key(&ks("right", None, ca), all).unwrap(),
+            b"\x1b[1;7C"
+        );
+        assert_eq!(
+            encode_key(&ks("left", None, ca), all).unwrap(),
+            b"\x1b[1;7D"
+        );
+        assert!(
+            !is_text_key(&ks("right", None, ca)),
+            "una flecha no produce texto: no hay WM_CHAR"
+        );
     }
 
     #[test]
     fn teclas_de_texto_van_por_el_input_handler() {
         let n = Modifiers::default();
-        let altgr = Modifiers { control: true, alt: true, ..Default::default() };
-        let alt = Modifiers { alt: true, ..Default::default() };
-        let ctrl = Modifiers { control: true, ..Default::default() };
+        let altgr = Modifiers {
+            control: true,
+            alt: true,
+            ..Default::default()
+        };
+        let alt = Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
         assert!(is_text_key(&ks("a", Some("a"), n)));
         assert!(is_text_key(&ks("2", Some("@"), altgr))); // AltGr
         assert!(!is_text_key(&ks("a", Some("a"), alt))); // Alt+a: WM_SYSCHAR, va por keydown

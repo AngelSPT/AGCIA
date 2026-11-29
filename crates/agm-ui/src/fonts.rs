@@ -77,11 +77,19 @@ fn add(adder: Adder, force_fail: bool, bytes: &[&'static [u8]]) -> Result<(), St
 
 /// Registra Space Grotesk 400/500 (antes del primer frame). Sin sondeo de familias (enumerarlas cuesta más que el
 /// presupuesto de +5 ms): la comprobación de resolución se hace en `register_mono`, ya tras el primer frame.
-pub fn register_ui(adder: Adder, bytes: &FontBytes, force_fail: bool, log: &dyn Fn(String)) -> bool {
+pub fn register_ui(
+    adder: Adder,
+    bytes: &FontBytes,
+    force_fail: bool,
+    log: &dyn Fn(String),
+) -> bool {
     match add(adder, force_fail, &bytes.ui_first) {
         Ok(()) => true,
         Err(e) => {
-            log(format!("aviso: no se pudo registrar {}: {e}; se usa la fuente del sistema", ui_family()));
+            log(format!(
+                "aviso: no se pudo registrar {}: {e}; se usa la fuente del sistema",
+                ui_family()
+            ));
             false
         }
     }
@@ -89,7 +97,14 @@ pub fn register_ui(adder: Adder, bytes: &FontBytes, force_fail: bool, log: &dyn 
 
 /// Registra Space Grotesk 700 y la Nerd Font (tras el primer frame, antes de la primera PTY) y fija la familia del
 /// terminal. `want_nerd` = decisión de la puerta A10. Devuelve la familia elegida.
-pub fn register_mono(adder: Adder, probe: Probe, bytes: &FontBytes, want_nerd: bool, force_fail: bool, log: &dyn Fn(String)) -> &'static str {
+pub fn register_mono(
+    adder: Adder,
+    probe: Probe,
+    bytes: &FontBytes,
+    want_nerd: bool,
+    force_fail: bool,
+    log: &dyn Fn(String),
+) -> &'static str {
     let mut late = bytes.ui_late.clone();
     if want_nerd {
         late.extend(bytes.mono.iter().copied());
@@ -104,7 +119,10 @@ pub fn register_mono(adder: Adder, probe: Probe, bytes: &FontBytes, want_nerd: b
         return FALLBACK_MONO;
     }
     if !probe(ui_family()) {
-        log(format!("aviso: {} registrada pero no resoluble; la UI usa la fuente del sistema", ui_family()));
+        log(format!(
+            "aviso: {} registrada pero no resoluble; la UI usa la fuente del sistema",
+            ui_family()
+        ));
     }
     let nerd = agm_theme::dark().fonts.mono;
     if probe(nerd) {
@@ -112,7 +130,9 @@ pub fn register_mono(adder: Adder, probe: Probe, bytes: &FontBytes, want_nerd: b
         log(format!("fuente del terminal: {nerd}"));
         nerd
     } else {
-        log(format!("aviso: {nerd} registrada pero no resoluble; el terminal usa {FALLBACK_MONO}"));
+        log(format!(
+            "aviso: {nerd} registrada pero no resoluble; el terminal usa {FALLBACK_MONO}"
+        ));
         FALLBACK_MONO
     }
 }
@@ -127,7 +147,9 @@ pub fn want_nerd(gate: bool) -> bool {
 }
 
 pub fn force_fail() -> bool {
-    std::env::var(ENV_FORCE_FAIL).map(|v| v == "1").unwrap_or(false)
+    std::env::var(ENV_FORCE_FAIL)
+        .map(|v| v == "1")
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -139,7 +161,11 @@ mod tests {
     static B: &[u8] = &[0, 1, 0, 0];
 
     fn bytes() -> FontBytes {
-        FontBytes { ui_first: vec![B], ui_late: vec![B], mono: vec![B] }
+        FontBytes {
+            ui_first: vec![B],
+            ui_late: vec![B],
+            mono: vec![B],
+        }
     }
 
     #[test]
@@ -147,9 +173,18 @@ mod tests {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let logs = Mutex::new(Vec::new());
         let log = |s: String| logs.lock().unwrap().push(s);
-        let ok: Adder = &|v| if v.is_empty() { Err("vacío".into()) } else { Ok(()) };
+        let ok: Adder = &|v| {
+            if v.is_empty() {
+                Err("vacío".into())
+            } else {
+                Ok(())
+            }
+        };
         assert!(register_ui(ok, &bytes(), false, &log));
-        assert_eq!(register_mono(ok, &|_| true, &bytes(), true, false, &log), agm_theme::dark().fonts.mono);
+        assert_eq!(
+            register_mono(ok, &|_| true, &bytes(), true, false, &log),
+            agm_theme::dark().fonts.mono
+        );
         assert_eq!(terminal_family(), agm_theme::dark().fonts.mono);
         assert!(logs.lock().unwrap().iter().all(|l| !l.starts_with("aviso")));
     }
@@ -161,10 +196,16 @@ mod tests {
         let log = |s: String| logs.lock().unwrap().push(s);
         let ok: Adder = &|_| Ok(());
         assert!(!register_ui(ok, &bytes(), true, &log));
-        assert_eq!(register_mono(ok, &|_| true, &bytes(), true, true, &log), FALLBACK_MONO);
+        assert_eq!(
+            register_mono(ok, &|_| true, &bytes(), true, true, &log),
+            FALLBACK_MONO
+        );
         assert_eq!(terminal_family(), FALLBACK_MONO);
         let l = logs.lock().unwrap();
-        assert!(l.iter().filter(|s| s.starts_with("aviso")).count() >= 2, "{l:?}");
+        assert!(
+            l.iter().filter(|s| s.starts_with("aviso")).count() >= 2,
+            "{l:?}"
+        );
     }
 
     #[test]
@@ -173,11 +214,24 @@ mod tests {
         let logs = Mutex::new(Vec::new());
         let log = |s: String| logs.lock().unwrap().push(s);
         let bad: Adder = &|_| Err("DirectWrite".into());
-        assert_eq!(register_mono(bad, &|_| true, &bytes(), true, false, &log), FALLBACK_MONO);
+        assert_eq!(
+            register_mono(bad, &|_| true, &bytes(), true, false, &log),
+            FALLBACK_MONO
+        );
         let ok: Adder = &|_| Ok(());
-        assert_eq!(register_mono(ok, &|_| false, &bytes(), true, false, &log), FALLBACK_MONO);
+        assert_eq!(
+            register_mono(ok, &|_| false, &bytes(), true, false, &log),
+            FALLBACK_MONO
+        );
         assert_eq!(terminal_family(), FALLBACK_MONO);
-        assert_eq!(logs.lock().unwrap().iter().filter(|s| s.starts_with("aviso")).count(), 3);
+        assert_eq!(
+            logs.lock()
+                .unwrap()
+                .iter()
+                .filter(|s| s.starts_with("aviso"))
+                .count(),
+            3
+        );
     }
 
     #[test]
@@ -188,7 +242,10 @@ mod tests {
             *n.lock().unwrap() += v.len();
             Ok(())
         };
-        assert_eq!(register_mono(counting, &|_| true, &bytes(), false, false, &|_| {}), FALLBACK_MONO);
+        assert_eq!(
+            register_mono(counting, &|_| true, &bytes(), false, false, &|_| {}),
+            FALLBACK_MONO
+        );
         assert_eq!(*n.lock().unwrap(), 1); // solo ui_late
     }
 }

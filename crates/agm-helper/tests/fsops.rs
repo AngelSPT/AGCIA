@@ -16,9 +16,20 @@ struct H {
 }
 fn spawn() -> H {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let xdg = std::env::temp_dir().join(format!("agm-fsops-xdg-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+    let xdg = std::env::temp_dir().join(format!(
+        "agm-fsops-xdg-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    ));
     std::fs::create_dir_all(&xdg).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_agm-helper")).arg("--stdio").env("XDG_RUNTIME_DIR", &xdg).env("AGM_NO_CLAUDE_VERSION", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agm-helper"))
+        .arg("--stdio")
+        .env("XDG_RUNTIME_DIR", &xdg)
+        .env("AGM_NO_CLAUDE_VERSION", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     let w = child.stdin.take().unwrap();
     let mut r: ChildStdout = child.stdout.take().unwrap();
     let (tx, rx) = channel();
@@ -29,7 +40,13 @@ fn spawn() -> H {
             }
         }
     });
-    H { child, w: Some(w), rx, xdg, next: 100 }
+    H {
+        child,
+        w: Some(w),
+        rx,
+        xdg,
+        next: 100,
+    }
 }
 impl Drop for H {
     fn drop(&mut self) {
@@ -42,40 +59,72 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 fn rq(op: FsOpKind, root: &Path, src: &[&Path], dst: &str, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: dst.into(), conflict, root: s(root), allow_src: vec![], permanent: false, keep_going: false }
+    FsOpReq {
+        op,
+        src: src.iter().map(|p| s(p)).collect(),
+        dst: dst.into(),
+        conflict,
+        root: s(root),
+        allow_src: vec![],
+        permanent: false,
+        keep_going: false,
+    }
 }
 fn names(d: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let mut v: Vec<String> = std::fs::read_dir(d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
     v.sort();
     v
 }
 
 impl H {
     fn hello(&mut self) -> HelloOk {
-        Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: "t".into() }).write_to(self.w.as_mut().unwrap()).unwrap();
+        Frame::json(
+            HELLO,
+            0,
+            &Hello {
+                proto: PROTO_VERSION,
+                app: "t".into(),
+            },
+        )
+        .write_to(self.w.as_mut().unwrap())
+        .unwrap();
         loop {
-            if let Msg::HelloOk(ok) = Msg::from_frame(&self.rx.recv_timeout(Duration::from_secs(10)).unwrap()) {
+            if let Msg::HelloOk(ok) =
+                Msg::from_frame(&self.rx.recv_timeout(Duration::from_secs(10)).unwrap())
+            {
                 return ok;
             }
         }
     }
     fn send(&mut self, req: &FsOpReq) -> u32 {
         self.next += 1;
-        Frame::json(FS_OP, self.next, req).write_to(self.w.as_mut().unwrap()).unwrap();
+        Frame::json(FS_OP, self.next, req)
+            .write_to(self.w.as_mut().unwrap())
+            .unwrap();
         self.next
     }
     /// Espera el resultado final de `id` devolviendo (progresos, final).
     fn finish(&mut self, id: u32) -> (Vec<FsProgress>, FsResult) {
         let mut prog = vec![];
         loop {
-            match Msg::from_frame(&self.rx.recv_timeout(Duration::from_secs(60)).expect("el helper no respondió")) {
+            match Msg::from_frame(
+                &self
+                    .rx
+                    .recv_timeout(Duration::from_secs(60))
+                    .expect("el helper no respondió"),
+            ) {
                 Msg::FsResult { id: i, res } if i == id => {
                     if res.done {
                         return (prog, res);
                     }
                     prog.push(res.progress.unwrap());
                 }
-                Msg::Error { id: i, message, .. } if i == id => panic!("Error del helper: {message}"),
+                Msg::Error { id: i, message, .. } if i == id => {
+                    panic!("Error del helper: {message}")
+                }
                 _ => {}
             }
         }
@@ -98,33 +147,94 @@ impl H {
 fn hello_declara_fsops_y_las_cuatro_operaciones_funcionan() {
     let mut h = spawn();
     let ok = h.hello();
-    assert!(ok.features.iter().any(|f| f == FEATURE_FSOPS), "{:?}", ok.features);
+    assert!(
+        ok.features.iter().any(|f| f == FEATURE_FSOPS),
+        "{:?}",
+        ok.features
+    );
     assert_eq!(ok.proto, 1, "PROTO_VERSION sigue en 1");
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("p");
     std::fs::create_dir_all(root.join("d")).unwrap();
     std::fs::write(root.join("a.txt"), b"uno").unwrap();
-    let r = h.ok(&rq(FsOpKind::Copy, &root, &[&root.join("a.txt")], &s(&root.join("d")), FsConflict::Fail));
+    let r = h.ok(&rq(
+        FsOpKind::Copy,
+        &root,
+        &[&root.join("a.txt")],
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    ));
     assert_eq!(r.items.len(), 1);
     assert_eq!(std::fs::read(root.join("d/a.txt")).unwrap(), b"uno");
-    h.ok(&rq(FsOpKind::Copy, &root, &[&root.join("a.txt")], &s(&root), FsConflict::Copy));
+    h.ok(&rq(
+        FsOpKind::Copy,
+        &root,
+        &[&root.join("a.txt")],
+        &s(&root),
+        FsConflict::Copy,
+    ));
     assert!(root.join("a copia.txt").exists());
-    h.ok(&rq(FsOpKind::Move, &root, &[&root.join("a copia.txt")], &s(&root.join("d")), FsConflict::Fail));
+    h.ok(&rq(
+        FsOpKind::Move,
+        &root,
+        &[&root.join("a copia.txt")],
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    ));
     assert!(!root.join("a copia.txt").exists() && root.join("d/a copia.txt").exists());
-    h.ok(&rq(FsOpKind::Rename, &root, &[&root.join("d/a copia.txt")], "b.txt", FsConflict::Fail));
-    h.ok(&rq(FsOpKind::Mkdir, &root, &[], &s(&root.join("nueva")), FsConflict::Fail));
-    h.ok(&rq(FsOpKind::Touch, &root, &[], &s(&root.join("nueva/vacio")), FsConflict::Fail));
+    h.ok(&rq(
+        FsOpKind::Rename,
+        &root,
+        &[&root.join("d/a copia.txt")],
+        "b.txt",
+        FsConflict::Fail,
+    ));
+    h.ok(&rq(
+        FsOpKind::Mkdir,
+        &root,
+        &[],
+        &s(&root.join("nueva")),
+        FsConflict::Fail,
+    ));
+    h.ok(&rq(
+        FsOpKind::Touch,
+        &root,
+        &[],
+        &s(&root.join("nueva/vacio")),
+        FsConflict::Fail,
+    ));
     assert_eq!(names(&root.join("d")), ["a.txt", "b.txt"]);
-    h.ok(&rq(FsOpKind::Delete, &root, &[&root.join("d"), &root.join("nueva")], "", FsConflict::Fail));
+    h.ok(&rq(
+        FsOpKind::Delete,
+        &root,
+        &[&root.join("d"), &root.join("nueva")],
+        "",
+        FsConflict::Fail,
+    ));
     assert_eq!(names(&root), ["a.txt"]);
     // mover sobre existente: conflicto S72 y luego replace
     std::fs::create_dir_all(root.join("e")).unwrap();
     std::fs::write(root.join("e/a.txt"), b"viejo").unwrap();
-    let r = h.op(&rq(FsOpKind::Move, &root, &[&root.join("a.txt")], &s(&root.join("e")), FsConflict::Fail));
+    let r = h.op(&rq(
+        FsOpKind::Move,
+        &root,
+        &[&root.join("a.txt")],
+        &s(&root.join("e")),
+        FsConflict::Fail,
+    ));
     let e = r.error.unwrap();
-    assert_eq!((e.code.as_str(), e.conflicts.as_slice()), (FS_CONFLICT, &["a.txt".to_string()][..]));
+    assert_eq!(
+        (e.code.as_str(), e.conflicts.as_slice()),
+        (FS_CONFLICT, &["a.txt".to_string()][..])
+    );
     assert_eq!(std::fs::read(root.join("e/a.txt")).unwrap(), b"viejo");
-    h.ok(&rq(FsOpKind::Move, &root, &[&root.join("a.txt")], &s(&root.join("e")), FsConflict::Replace));
+    h.ok(&rq(
+        FsOpKind::Move,
+        &root,
+        &[&root.join("a.txt")],
+        &s(&root.join("e")),
+        FsConflict::Replace,
+    ));
     assert_eq!(std::fs::read(root.join("e/a.txt")).unwrap(), b"uno");
 }
 
@@ -133,9 +243,21 @@ fn tramas_mal_formadas_dan_error_y_el_helper_sigue_vivo() {
     let mut h = spawn();
     h.hello();
     let d = tempfile::tempdir().unwrap();
-    for (i, bad) in [vec![], b"{".to_vec(), b"[]".to_vec(), br#"{"op":"explotar","root":"/"}"#.to_vec(), br#"{"op":"copy"}"#.to_vec(), vec![0xff, 0xfe]].into_iter().enumerate() {
+    for (i, bad) in [
+        vec![],
+        b"{".to_vec(),
+        b"[]".to_vec(),
+        br#"{"op":"explotar","root":"/"}"#.to_vec(),
+        br#"{"op":"copy"}"#.to_vec(),
+        vec![0xff, 0xfe],
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let id = 10 + i as u32;
-        Frame::new(FS_OP, id, bad).write_to(h.w.as_mut().unwrap()).unwrap();
+        Frame::new(FS_OP, id, bad)
+            .write_to(h.w.as_mut().unwrap())
+            .unwrap();
         loop {
             match Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(10)).unwrap()) {
                 Msg::Error { id: i2, code, .. } if i2 == id => {
@@ -148,10 +270,20 @@ fn tramas_mal_formadas_dan_error_y_el_helper_sigue_vivo() {
         }
     }
     // FS_CANCEL basura o con id desconocido: sin efecto ni respuesta
-    Frame::new(FS_CANCEL, 1, b"basura".to_vec()).write_to(h.w.as_mut().unwrap()).unwrap();
-    Frame::json(FS_CANCEL, 2, &FsCancel { id: 424242 }).write_to(h.w.as_mut().unwrap()).unwrap();
+    Frame::new(FS_CANCEL, 1, b"basura".to_vec())
+        .write_to(h.w.as_mut().unwrap())
+        .unwrap();
+    Frame::json(FS_CANCEL, 2, &FsCancel { id: 424242 })
+        .write_to(h.w.as_mut().unwrap())
+        .unwrap();
     std::fs::write(d.path().join("f"), b"1").unwrap();
-    h.ok(&rq(FsOpKind::Touch, d.path(), &[], &s(&d.path().join("g")), FsConflict::Fail));
+    h.ok(&rq(
+        FsOpKind::Touch,
+        d.path(),
+        &[],
+        &s(&d.path().join("g")),
+        FsConflict::Fail,
+    ));
     assert!(d.path().join("g").exists());
 }
 
@@ -184,18 +316,64 @@ fn rutas_hostiles_son_literales_y_no_ejecutan_nada() {
     for n in &nombres {
         let f = root.join(n);
         std::fs::write(&f, n.as_bytes()).unwrap();
-        h.ok(&rq(FsOpKind::Copy, &root, &[&f], &s(&root.join("d")), FsConflict::Fail));
-        assert_eq!(std::fs::read(root.join("d").join(n)).unwrap(), n.as_bytes(), "{n:?}");
-        h.ok(&rq(FsOpKind::Rename, &root, &[&f], &format!("{n} r"), FsConflict::Fail));
-        h.ok(&rq(FsOpKind::Delete, &root, &[&root.join(format!("{n} r"))], "", FsConflict::Fail));
+        h.ok(&rq(
+            FsOpKind::Copy,
+            &root,
+            &[&f],
+            &s(&root.join("d")),
+            FsConflict::Fail,
+        ));
+        assert_eq!(
+            std::fs::read(root.join("d").join(n)).unwrap(),
+            n.as_bytes(),
+            "{n:?}"
+        );
+        h.ok(&rq(
+            FsOpKind::Rename,
+            &root,
+            &[&f],
+            &format!("{n} r"),
+            FsConflict::Fail,
+        ));
+        h.ok(&rq(
+            FsOpKind::Delete,
+            &root,
+            &[&root.join(format!("{n} r"))],
+            "",
+            FsConflict::Fail,
+        ));
     }
-    h.ok(&rq(FsOpKind::Mkdir, &root, &[], &s(&root.join("$(touch pwn) ; `x`")), FsConflict::Fail));
+    h.ok(&rq(
+        FsOpKind::Mkdir,
+        &root,
+        &[],
+        &s(&root.join("$(touch pwn) ; `x`")),
+        FsConflict::Fail,
+    ));
     assert_eq!(names(&sent).len(), 0, "ningún fichero centinela");
     assert!(!root.join("pwn").exists());
     assert_eq!(names(&root.join("d")).len(), nombres.len());
     // rutas que parecen opciones/relativas/NUL: invalid y nada creado
-    for bad in ["-C", "--version", "relativa.txt", "./x", "", "~/x", "$HOME/x", "a\0b"] {
-        let c = h.code(&FsOpReq { op: FsOpKind::Touch, src: vec![], dst: bad.into(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false, keep_going: false });
+    for bad in [
+        "-C",
+        "--version",
+        "relativa.txt",
+        "./x",
+        "",
+        "~/x",
+        "$HOME/x",
+        "a\0b",
+    ] {
+        let c = h.code(&FsOpReq {
+            op: FsOpKind::Touch,
+            src: vec![],
+            dst: bad.into(),
+            conflict: FsConflict::Fail,
+            root: s(&root),
+            allow_src: vec![],
+            permanent: false,
+            keep_going: false,
+        });
         assert_eq!(c, FS_INVALID, "{bad:?}");
     }
 }
@@ -215,20 +393,143 @@ fn arbol_de_ataque_no_modifica_nada_fuera_ni_en_origen() {
     symlink(&fuera, root.join("salida")).unwrap();
     let dots = format!("{}/sub/../../fuera/secreto", root.display());
     let casos: Vec<(FsOpReq, &str)> = vec![
-        (rq(FsOpKind::Copy, &root, &[&root.join("ok")], &s(&root.join("salida")), FsConflict::Copy), FS_OUTSIDE),
-        (rq(FsOpKind::Move, &root, &[&root.join("ok")], &s(&root.join("salida")), FsConflict::Replace), FS_OUTSIDE),
-        (rq(FsOpKind::Mkdir, &root, &[], &s(&root.join("salida/x")), FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Touch, &root, &[], &s(&root.join("salida/x")), FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Delete, &root, &[&root.join("salida/secreto")], "", FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Rename, &root, &[&root.join("salida/secreto")], "z", FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Move, &root, &[&root.join("salida/secreto")], &s(&root.join("sub")), FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Copy, &root, &[&root.join("salida/secreto")], &s(&root.join("sub")), FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Copy, &root, &[&fuera.join("secreto")], &s(&root.join("sub")), FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Delete, &root, &[&root], "", FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Move, &root, &[&root], &s(&root.join("sub")), FsConflict::Fail), FS_OUTSIDE),
-        (rq(FsOpKind::Move, &root, &[&root.join("sub")], &s(&root.join("sub")), FsConflict::Fail), FS_INSIDE),
-        (rq(FsOpKind::Copy, &root, &[&root.join("sub")], &s(&root.join("sub")), FsConflict::Copy), FS_INSIDE),
-        (FsOpReq { op: FsOpKind::Delete, src: vec![dots], dst: String::new(), conflict: FsConflict::Fail, root: s(&root), allow_src: vec![], permanent: false, keep_going: false }, FS_INVALID),
+        (
+            rq(
+                FsOpKind::Copy,
+                &root,
+                &[&root.join("ok")],
+                &s(&root.join("salida")),
+                FsConflict::Copy,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Move,
+                &root,
+                &[&root.join("ok")],
+                &s(&root.join("salida")),
+                FsConflict::Replace,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Mkdir,
+                &root,
+                &[],
+                &s(&root.join("salida/x")),
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Touch,
+                &root,
+                &[],
+                &s(&root.join("salida/x")),
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Delete,
+                &root,
+                &[&root.join("salida/secreto")],
+                "",
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Rename,
+                &root,
+                &[&root.join("salida/secreto")],
+                "z",
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Move,
+                &root,
+                &[&root.join("salida/secreto")],
+                &s(&root.join("sub")),
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Copy,
+                &root,
+                &[&root.join("salida/secreto")],
+                &s(&root.join("sub")),
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Copy,
+                &root,
+                &[&fuera.join("secreto")],
+                &s(&root.join("sub")),
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(FsOpKind::Delete, &root, &[&root], "", FsConflict::Fail),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Move,
+                &root,
+                &[&root],
+                &s(&root.join("sub")),
+                FsConflict::Fail,
+            ),
+            FS_OUTSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Move,
+                &root,
+                &[&root.join("sub")],
+                &s(&root.join("sub")),
+                FsConflict::Fail,
+            ),
+            FS_INSIDE,
+        ),
+        (
+            rq(
+                FsOpKind::Copy,
+                &root,
+                &[&root.join("sub")],
+                &s(&root.join("sub")),
+                FsConflict::Copy,
+            ),
+            FS_INSIDE,
+        ),
+        (
+            FsOpReq {
+                op: FsOpKind::Delete,
+                src: vec![dots],
+                dst: String::new(),
+                conflict: FsConflict::Fail,
+                root: s(&root),
+                allow_src: vec![],
+                permanent: false,
+                keep_going: false,
+            },
+            FS_INVALID,
+        ),
     ];
     for (req, esperado) in casos {
         assert_eq!(h.code(&req), esperado, "{req:?}");
@@ -238,7 +539,13 @@ fn arbol_de_ataque_no_modifica_nada_fuera_ni_en_origen() {
     assert_eq!(names(&root), ["ok", "salida", "sub"]);
     assert_eq!(names(&root.join("sub")).len(), 0);
     // allow_src amplía solo la COPIA
-    let mut c = rq(FsOpKind::Copy, &root, &[&fuera.join("secreto")], &s(&root.join("sub")), FsConflict::Fail);
+    let mut c = rq(
+        FsOpKind::Copy,
+        &root,
+        &[&fuera.join("secreto")],
+        &s(&root.join("sub")),
+        FsConflict::Fail,
+    );
     c.allow_src = vec![s(&fuera)];
     h.ok(&c);
     assert_eq!(std::fs::read(root.join("sub/secreto")).unwrap(), b"s");
@@ -256,12 +563,25 @@ fn copia_grande_emite_progreso_limitado_y_se_cancela_en_menos_de_un_segundo() {
     std::fs::write(root.join("z-grande"), vec![9u8; 200_000_000]).unwrap();
     // copia completa: progreso <= 5/s
     let t0 = Instant::now();
-    let id = h.send(&rq(FsOpKind::Copy, &root, &[&root.join("z-grande")], &s(&root.join("d")), FsConflict::Fail));
+    let id = h.send(&rq(
+        FsOpKind::Copy,
+        &root,
+        &[&root.join("z-grande")],
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    ));
     let (prog, fin) = h.finish(id);
     let el = t0.elapsed().as_secs_f64();
     assert!(fin.error.is_none());
-    assert!(!prog.is_empty() || el < 0.3, "debe haber progreso en una copia larga");
-    assert!(prog.len() as f64 <= el * 5.0 + 1.0, "{} eventos en {el:.2} s", prog.len());
+    assert!(
+        !prog.is_empty() || el < 0.3,
+        "debe haber progreso en una copia larga"
+    );
+    assert!(
+        prog.len() as f64 <= el * 5.0 + 1.0,
+        "{} eventos en {el:.2} s",
+        prog.len()
+    );
     assert!(prog.windows(2).all(|w| w[0].bytes <= w[1].bytes));
     assert_eq!(fin.progress.unwrap().bytes, 200_000_000);
     std::fs::remove_file(root.join("d/z-grande")).unwrap();
@@ -269,7 +589,13 @@ fn copia_grande_emite_progreso_limitado_y_se_cancela_en_menos_de_un_segundo() {
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::rename(root.join("z-grande"), root.join("src/z-grande")).unwrap();
     std::fs::rename(root.join("a-pequeno"), root.join("src/a-pequeno")).unwrap();
-    let id = h.send(&rq(FsOpKind::Copy, &root, &[&root.join("src")], &s(&root.join("d")), FsConflict::Fail));
+    let id = h.send(&rq(
+        FsOpKind::Copy,
+        &root,
+        &[&root.join("src")],
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    ));
     let mut t_cancel = None;
     let fin = loop {
         match Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(60)).unwrap()) {
@@ -278,7 +604,9 @@ fn copia_grande_emite_progreso_limitado_y_se_cancela_en_menos_de_un_segundo() {
                     break res;
                 }
                 if t_cancel.is_none() && res.progress.is_some_and(|p| p.bytes > 1_000_000) {
-                    Frame::json(FS_CANCEL, 9000, &FsCancel { id }).write_to(h.w.as_mut().unwrap()).unwrap();
+                    Frame::json(FS_CANCEL, 9000, &FsCancel { id })
+                        .write_to(h.w.as_mut().unwrap())
+                        .unwrap();
                     t_cancel = Some(Instant::now());
                 }
             }
@@ -289,8 +617,15 @@ fn copia_grande_emite_progreso_limitado_y_se_cancela_en_menos_de_un_segundo() {
     assert!(lat < Duration::from_secs(1), "cancelación tardó {lat:?}");
     assert_eq!(fin.error.unwrap().code, FS_CANCELLED);
     assert_eq!(fin.items.len(), 1, "se informa lo parcial");
-    assert_eq!(std::fs::read(root.join("d/src/a-pequeno")).unwrap(), b"hecho");
-    assert_eq!(names(&root.join("d/src")), ["a-pequeno"], "sin truncados ni temporales");
+    assert_eq!(
+        std::fs::read(root.join("d/src/a-pequeno")).unwrap(),
+        b"hecho"
+    );
+    assert_eq!(
+        names(&root.join("d/src")),
+        ["a-pequeno"],
+        "sin truncados ni temporales"
+    );
 }
 
 #[test]
@@ -301,11 +636,38 @@ fn la_cola_respeta_el_orden_y_no_bloquea_el_lector() {
     let root = t.path().join("p");
     std::fs::create_dir_all(root.join("d")).unwrap();
     std::fs::write(root.join("grande"), vec![1u8; 100_000_000]).unwrap();
-    let a = h.send(&rq(FsOpKind::Copy, &root, &[&root.join("grande")], &s(&root.join("d")), FsConflict::Fail));
-    let b = h.send(&rq(FsOpKind::Mkdir, &root, &[], &s(&root.join("m")), FsConflict::Fail));
-    let c = h.send(&rq(FsOpKind::Touch, &root, &[], &s(&root.join("m/t")), FsConflict::Fail));
+    let a = h.send(&rq(
+        FsOpKind::Copy,
+        &root,
+        &[&root.join("grande")],
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    ));
+    let b = h.send(&rq(
+        FsOpKind::Mkdir,
+        &root,
+        &[],
+        &s(&root.join("m")),
+        FsConflict::Fail,
+    ));
+    let c = h.send(&rq(
+        FsOpKind::Touch,
+        &root,
+        &[],
+        &s(&root.join("m/t")),
+        FsConflict::Fail,
+    ));
     // el helper sigue atendiendo otras tramas mientras la cola trabaja
-    Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: "t".into() }).write_to(h.w.as_mut().unwrap()).unwrap();
+    Frame::json(
+        HELLO,
+        0,
+        &Hello {
+            proto: PROTO_VERSION,
+            app: "t".into(),
+        },
+    )
+    .write_to(h.w.as_mut().unwrap())
+    .unwrap();
     let mut finales = vec![];
     let mut hello_antes = false;
     while finales.len() < 3 {
@@ -315,7 +677,10 @@ fn la_cola_respeta_el_orden_y_no_bloquea_el_lector() {
             _ => {}
         }
     }
-    assert!(hello_antes, "el Hello se contestó mientras la copia seguía en curso");
+    assert!(
+        hello_antes,
+        "el Hello se contestó mientras la copia seguía en curso"
+    );
     assert_eq!(finales, [(a, true), (b, true), (c, true)], "FIFO");
 }
 
@@ -327,10 +692,21 @@ fn cerrar_el_helper_a_mitad_de_una_copia_no_deja_temporales() {
     let root = t.path().join("p");
     std::fs::create_dir_all(root.join("d")).unwrap();
     std::fs::write(root.join("grande"), vec![1u8; 400_000_000]).unwrap();
-    let id = h.send(&rq(FsOpKind::Copy, &root, &[&root.join("grande")], &s(&root.join("d")), FsConflict::Fail));
+    let id = h.send(&rq(
+        FsOpKind::Copy,
+        &root,
+        &[&root.join("grande")],
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    ));
     loop {
-        if let Msg::FsResult { id: i, res } = Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(60)).unwrap()) {
-            assert!(i == id && !res.done, "se esperaba progreso de la copia en curso");
+        if let Msg::FsResult { id: i, res } =
+            Msg::from_frame(&h.rx.recv_timeout(Duration::from_secs(60)).unwrap())
+        {
+            assert!(
+                i == id && !res.done,
+                "se esperaba progreso de la copia en curso"
+            );
             break;
         }
     }
@@ -338,7 +714,12 @@ fn cerrar_el_helper_a_mitad_de_una_copia_no_deja_temporales() {
     let t0 = Instant::now();
     let st = h.child.wait().unwrap();
     assert!(st.success() && t0.elapsed() < Duration::from_secs(3));
-    assert_eq!(names(&root.join("d")).len(), 0, "ni el temporal ni un archivo truncado: {:?}", names(&root.join("d")));
+    assert_eq!(
+        names(&root.join("d")).len(),
+        0,
+        "ni el temporal ni un archivo truncado: {:?}",
+        names(&root.join("d"))
+    );
 }
 
 #[test]
@@ -351,11 +732,19 @@ fn el_vigilante_ve_los_cambios_y_se_calma_sin_bucles() {
     for i in 0..20 {
         std::fs::write(root.join(format!("f{i}")), b"x").unwrap();
     }
-    Frame::json(WATCH, 7, &WatchReq { path: s(&root) }).write_to(h.w.as_mut().unwrap()).unwrap();
+    Frame::json(WATCH, 7, &WatchReq { path: s(&root) })
+        .write_to(h.w.as_mut().unwrap())
+        .unwrap();
     std::thread::sleep(Duration::from_millis(500));
     let srcs: Vec<PathBuf> = (0..20).map(|i| root.join(format!("f{i}"))).collect();
     let refs: Vec<&Path> = srcs.iter().map(|p| p.as_path()).collect();
-    let id = h.send(&rq(FsOpKind::Move, &root, &refs, &s(&root.join("d")), FsConflict::Fail));
+    let id = h.send(&rq(
+        FsOpKind::Move,
+        &root,
+        &refs,
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    ));
     let mut eventos = 0usize;
     let mut fin = false;
     let mut ultimo = Instant::now();
@@ -388,7 +777,10 @@ fn s77_keep_going_por_el_protocolo_un_bloqueado_no_detiene_el_lote() {
     use std::os::unix::fs::PermissionsExt;
     let mut h = spawn();
     h.hello();
-    let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+    let t = tempfile::Builder::new()
+        .prefix("agm-d77-")
+        .tempdir()
+        .unwrap();
     let root = t.path().join("p");
     for n in ["f1", "f3", "f4", "f5"] {
         std::fs::create_dir_all(root.join("a")).unwrap();
@@ -400,12 +792,25 @@ fn s77_keep_going_por_el_protocolo_un_bloqueado_no_detiene_el_lote() {
     std::fs::set_permissions(root.join("lock"), std::fs::Permissions::from_mode(0o555)).unwrap();
     let escribe = std::fs::write(root.join("lock/.probe"), b"").is_ok();
     if escribe {
-        std::fs::set_permissions(root.join("lock"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(root.join("lock"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
         return; // root: los permisos no bloquean
     }
-    let src = [root.join("a/f1"), root.join("lock/x"), root.join("a/f3"), root.join("a/f4"), root.join("a/f5")];
+    let src = [
+        root.join("a/f1"),
+        root.join("lock/x"),
+        root.join("a/f3"),
+        root.join("a/f4"),
+        root.join("a/f5"),
+    ];
     let refs: Vec<&Path> = src.iter().map(|p| p.as_path()).collect();
-    let mut req = rq(FsOpKind::Move, &root, &refs, &s(&root.join("d")), FsConflict::Fail);
+    let mut req = rq(
+        FsOpKind::Move,
+        &root,
+        &refs,
+        &s(&root.join("d")),
+        FsConflict::Fail,
+    );
     // sin keep_going (helper/cliente antiguo): se detiene en el bloqueado, como siempre
     let r = h.op(&req);
     assert!(r.error.is_some() && r.failures.is_empty());
@@ -418,7 +823,11 @@ fn s77_keep_going_por_el_protocolo_un_bloqueado_no_detiene_el_lote() {
     std::fs::set_permissions(root.join("lock"), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(r.error.is_none(), "{:?}", r.error);
     assert_eq!((r.items.len(), r.failures.len()), (3, 1), "{:?}", r);
-    assert!(r.failures[0].src.ends_with("/lock/x") && r.failures[0].code == FS_PERM, "{:?}", r.failures);
+    assert!(
+        r.failures[0].src.ends_with("/lock/x") && r.failures[0].code == FS_PERM,
+        "{:?}",
+        r.failures
+    );
     assert_eq!(names(&root.join("d")), ["f1", "f3", "f4", "f5"]);
     assert!(root.join("lock/x").exists());
 }

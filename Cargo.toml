@@ -2,6 +2,17 @@
 resolver = "2"
 members = ["crates/agm-git", "crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app", "crates/agm-theme", "crates/agm-fsops"]
 
+# S248: conjunto minimo de lints, heredado por cada crate con `[lints] workspace = true`.
+[workspace.lints.rust]
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+# Lints de estilo/diseño que exigirían refactors (fuera de la story 84): se silencian a nivel de workspace.
+type_complexity = "allow"
+too_many_arguments = "allow"
+
 [workspace.package]
 version = "0.1.0"
 edition = "2021"

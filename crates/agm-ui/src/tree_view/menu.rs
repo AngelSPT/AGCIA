@@ -43,9 +43,20 @@ pub(super) struct MenuCtx {
 /// Entradas del menú. Sobre una fila: Copiar, Cortar, Pegar, Renombrar, Eliminar, Nuevo archivo, Nueva carpeta; sobre el
 /// vacío solo lo que actúa sobre la raíz (Pegar, Nuevo archivo, Nueva carpeta). Pegar se desactiva sin nada copiado.
 pub(super) fn items(ctx: MenuCtx) -> Vec<Item> {
-    let MenuCtx { on_row, n, roots, can_paste } = ctx;
+    let MenuCtx {
+        on_row,
+        n,
+        roots,
+        can_paste,
+    } = ctx;
     let multi = on_row && n >= 2;
-    let it = |op, label: &'static str, hint, enabled, sep| Item { op, label: Cow::Borrowed(label), hint, enabled, sep };
+    let it = |op, label: &'static str, hint, enabled, sep| Item {
+        op,
+        label: Cow::Borrowed(label),
+        hint,
+        enabled,
+        sep,
+    };
     let mut v = Vec::new();
     if on_row {
         v.push(it(Op::Copy, "Copiar", "Ctrl+C", true, false));
@@ -78,7 +89,13 @@ pub(super) fn step(items: &[Item], from: usize, dir: isize) -> usize {
 }
 
 impl TreeView {
-    pub(super) fn open_menu(&mut self, target: Option<String>, pos: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_menu(
+        &mut self,
+        target: Option<String>,
+        pos: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.editing.is_some() || self.dialog.is_some() {
             return;
         }
@@ -93,10 +110,21 @@ impl TreeView {
         }
         let can_paste = treeops::clipboard().has_items() || treeops::clipboard().has_image();
         let roots = self.sel.minimal_roots(self.model.rows()).len();
-        let items = items(MenuCtx { on_row: target.is_some(), n: self.sel.len().max(1), roots: roots.max(1), can_paste });
+        let items = items(MenuCtx {
+            on_row: target.is_some(),
+            n: self.sel.len().max(1),
+            roots: roots.max(1),
+            can_paste,
+        });
         let sel = items.iter().position(|i| i.enabled).unwrap_or(0);
         (self.log)(format!("arbol-ops: menu abierto sobre {:?}", target));
-        self.menu = Some(CtxMenu { pos, target, items, sel, _guard: self.gate.as_ref().map(|g| g.block()) });
+        self.menu = Some(CtxMenu {
+            pos,
+            target,
+            items,
+            sel,
+            _guard: self.gate.as_ref().map(|g| g.block()),
+        });
         self.notice = None;
         cx.notify();
     }
@@ -150,16 +178,33 @@ impl TreeView {
                 th::text(div().id(("ctx-fila", i)), t.text.base)
                     .h(px(t.heights.palette_row))
                     .flex_none()
-                    .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+                    .pl(px(if on {
+                        t.space.s3 - t.borders.marker
+                    } else {
+                        t.space.s3
+                    }))
                     .pr(px(t.space.s3))
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(t.space.s3))
-                    .when(it.sep, |d| d.border_t(px(t.borders.hairline)).border_color(c(t.border.subtle)))
+                    .when(it.sep, |d| {
+                        d.border_t(px(t.borders.hairline))
+                            .border_color(c(t.border.subtle))
+                    })
                     .when(it.enabled, |d| d.cursor_pointer())
-                    .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
-                    .text_color(c(if !it.enabled { t.fg.muted } else if on { t.fg.primary } else { t.fg.secondary }))
+                    .when(on, |d| {
+                        d.bg(c(t.selection))
+                            .border_l(px(t.borders.marker))
+                            .border_color(c(t.accent.base))
+                    })
+                    .text_color(c(if !it.enabled {
+                        t.fg.muted
+                    } else if on {
+                        t.fg.primary
+                    } else {
+                        t.fg.secondary
+                    }))
                     .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
                         if *h {
                             if let Some(m) = &mut this.menu {
@@ -170,9 +215,18 @@ impl TreeView {
                             }
                         }
                     }))
-                    .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| this.run_menu(i, w, cx)))
+                    .on_click(
+                        cx.listener(move |this, _e: &ClickEvent, w, cx| this.run_menu(i, w, cx)),
+                    )
                     .child(div().flex_1().child(it.label.clone()))
-                    .when(!it.hint.is_empty(), |d| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(it.hint)))
+                    .when(!it.hint.is_empty(), |d| {
+                        d.child(
+                            th::text(div(), t.text.xs)
+                                .flex_none()
+                                .text_color(c(t.fg.muted))
+                                .child(it.hint),
+                        )
+                    })
                     .into_any_element()
             })
             .collect();
@@ -192,7 +246,11 @@ impl TreeView {
             // Clic fuera: cierra (el clic sigue a lo que haya debajo y decide el foco).
             .on_mouse_down_out(cx.listener(|this, _e: &MouseDownEvent, _w, cx| this.close_menu(cx)))
             .children(rows);
-        Some(deferred(anchored().position(m.pos).snap_to_window().child(card)).with_priority(3).into_any_element())
+        Some(
+            deferred(anchored().position(m.pos).snap_to_window().child(card))
+                .with_priority(3)
+                .into_any_element(),
+        )
     }
 }
 
@@ -203,18 +261,54 @@ mod tests {
 
     #[test]
     fn el_menu_de_fila_tiene_todas_las_acciones_y_el_del_vacio_solo_las_de_la_raiz() {
-        let fila: Vec<Op> = items(MenuCtx { on_row: true, n: 1, roots: 1, can_paste: true }).iter().map(|i| i.op).collect();
-        assert_eq!(fila, vec![Op::Copy, Op::Cut, Op::Paste, Op::Rename, Op::Delete, Op::NewFile, Op::NewDir]);
-        let vacio: Vec<Op> = items(MenuCtx { on_row: false, n: 1, roots: 1, can_paste: true }).iter().map(|i| i.op).collect();
+        let fila: Vec<Op> = items(MenuCtx {
+            on_row: true,
+            n: 1,
+            roots: 1,
+            can_paste: true,
+        })
+        .iter()
+        .map(|i| i.op)
+        .collect();
+        assert_eq!(
+            fila,
+            vec![
+                Op::Copy,
+                Op::Cut,
+                Op::Paste,
+                Op::Rename,
+                Op::Delete,
+                Op::NewFile,
+                Op::NewDir
+            ]
+        );
+        let vacio: Vec<Op> = items(MenuCtx {
+            on_row: false,
+            n: 1,
+            roots: 1,
+            can_paste: true,
+        })
+        .iter()
+        .map(|i| i.op)
+        .collect();
         assert_eq!(vacio, vec![Op::Paste, Op::NewFile, Op::NewDir]);
     }
 
     #[test]
     fn pegar_se_desactiva_sin_portapapeles_y_el_teclado_lo_salta() {
-        let v = items(MenuCtx { on_row: true, n: 1, roots: 1, can_paste: false });
+        let v = items(MenuCtx {
+            on_row: true,
+            n: 1,
+            roots: 1,
+            can_paste: false,
+        });
         assert!(!v.iter().find(|i| i.op == Op::Paste).unwrap().enabled);
         let paste = v.iter().position(|i| i.op == Op::Paste).unwrap();
-        assert_eq!(step(&v, paste - 1, 1), paste + 1, "↓ salta la entrada desactivada");
+        assert_eq!(
+            step(&v, paste - 1, 1),
+            paste + 1,
+            "↓ salta la entrada desactivada"
+        );
         assert_eq!(step(&v, paste + 1, -1), paste - 1, "↑ también");
         assert_eq!(step(&v, 0, -1), 0, "no da la vuelta");
         assert_eq!(step(&v, v.len() - 1, 1), v.len() - 1);
@@ -222,19 +316,40 @@ mod tests {
 
     #[test]
     fn con_varios_se_deshabilitan_renombrar_y_nuevo_y_eliminar_cuenta_los_elementos() {
-        let v = items(MenuCtx { on_row: true, n: 3, roots: 3, can_paste: true });
+        let v = items(MenuCtx {
+            on_row: true,
+            n: 3,
+            roots: 3,
+            can_paste: true,
+        });
         let en = |op| v.iter().find(|i| i.op == op).unwrap().enabled;
         assert!(en(Op::Copy) && en(Op::Cut) && en(Op::Paste) && en(Op::Delete));
         assert!(!en(Op::Rename) && !en(Op::NewFile) && !en(Op::NewDir));
-        assert_eq!(v.iter().find(|i| i.op == Op::Delete).unwrap().label, "Eliminar 3 elementos");
+        assert_eq!(
+            v.iter().find(|i| i.op == Op::Delete).unwrap().label,
+            "Eliminar 3 elementos"
+        );
         // No hay «Abrir» ni «Abrir Claude aquí» (fuera de alcance).
         assert!(v.iter().all(|i| !i.label.starts_with("Abrir")));
         // Carpeta + 2 hijos = 1 raíz: la etiqueta no cambia, pero Renombrar sigue inerte (hay 3 seleccionados).
-        let v = items(MenuCtx { on_row: true, n: 3, roots: 1, can_paste: true });
-        assert_eq!(v.iter().find(|i| i.op == Op::Delete).unwrap().label, "Eliminar");
+        let v = items(MenuCtx {
+            on_row: true,
+            n: 3,
+            roots: 1,
+            can_paste: true,
+        });
+        assert_eq!(
+            v.iter().find(|i| i.op == Op::Delete).unwrap().label,
+            "Eliminar"
+        );
         assert!(!v.iter().find(|i| i.op == Op::Rename).unwrap().enabled);
         // El menú del vacío no depende de la selección.
-        let v = items(MenuCtx { on_row: false, n: 5, roots: 5, can_paste: true });
+        let v = items(MenuCtx {
+            on_row: false,
+            n: 5,
+            roots: 5,
+            can_paste: true,
+        });
         assert!(v.iter().all(|i| i.enabled));
     }
 }

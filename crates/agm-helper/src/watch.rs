@@ -16,12 +16,21 @@ pub struct Watcher {
 impl Watcher {
     pub fn start(out: Out, id: u32, path: &str) -> Option<Watcher> {
         let on_event = Arc::new(move |e: WatchEvent| {
-            let paths = e.paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let paths = e
+                .paths
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
             // Cambios de `.git/HEAD|index`: solo señal para git ("other" no relista el árbol en la app).
-            let fe = FsEvent { kind: if e.git_only { "other" } else { e.kind }.into(), paths };
+            let fe = FsEvent {
+                kind: if e.git_only { "other" } else { e.kind }.into(),
+                paths,
+            };
             send(&out, FS_EVENT, id, &serde_json::to_vec(&fe).unwrap());
         });
         let on_warn = Arc::new(|m: String| eprintln!("agm-helper: watch: {m}"));
-        TreeWatcher::start(Path::new(path), MAX_DIRS, on_event, on_warn).ok().map(|w| Watcher { _w: w })
+        TreeWatcher::start(Path::new(path), MAX_DIRS, on_event, on_warn)
+            .ok()
+            .map(|w| Watcher { _w: w })
     }
 }

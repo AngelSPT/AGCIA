@@ -16,8 +16,17 @@ use std::time::Duration;
 const PENDING_MAX: Duration = Duration::from_secs(3);
 
 pub(super) enum Editing {
-    Rename { rel: String, input: Entity<NameInput>, _sub: Subscription },
-    New { parent: String, dir: bool, input: Entity<NameInput>, _sub: Subscription },
+    Rename {
+        rel: String,
+        input: Entity<NameInput>,
+        _sub: Subscription,
+    },
+    New {
+        parent: String,
+        dir: bool,
+        input: Entity<NameInput>,
+        _sub: Subscription,
+    },
 }
 
 pub(super) enum DialogKind {
@@ -91,7 +100,14 @@ impl TreeView {
         self.dialog.is_some() || self.menu.is_some()
     }
 
-    fn open_dialog(&mut self, kind: DialogKind, title: String, body: String, choices: Vec<Choice>, cx: &mut Context<Self>) {
+    fn open_dialog(
+        &mut self,
+        kind: DialogKind,
+        title: String,
+        body: String,
+        choices: Vec<Choice>,
+        cx: &mut Context<Self>,
+    ) {
         (self.log)(format!("arbol-ops: dialogo: {title} | {body}"));
         let guard = self.gate.as_ref().map(|g| g.block());
         let view = cx.new(|_| DialogView::new(title, body, choices, 0, 0, guard));
@@ -99,7 +115,11 @@ impl TreeView {
             let DialogEvent::Choose(i) = ev;
             this.dialog_chosen(*i, cx);
         });
-        self.dialog = Some(TreeDialog { view, kind, _sub: sub });
+        self.dialog = Some(TreeDialog {
+            view,
+            kind,
+            _sub: sub,
+        });
         cx.emit(TreeEvent::DialogChanged);
         cx.notify();
     }
@@ -168,24 +188,41 @@ impl TreeView {
     /// Posición de la entrada de un elemento nuevo entre las filas (orden de carpetas primero, FR-33).
     pub(super) fn new_slot_now(&self) -> Option<usize> {
         match &self.editing {
-            Some(Editing::New { parent, dir, .. }) => Some(treeops::insertion_index(self.model.rows(), parent, "", *dir)),
+            Some(Editing::New { parent, dir, .. }) => Some(treeops::insertion_index(
+                self.model.rows(),
+                parent,
+                "",
+                *dir,
+            )),
             _ => None,
         }
     }
 
     pub(super) fn notice(&mut self, text: impl Into<String>, error: bool, cx: &mut Context<Self>) {
         let t = text.into();
-        (self.log)(format!("arbol-ops: {}{t}", if error { "error: " } else { "" }));
+        (self.log)(format!(
+            "arbol-ops: {}{t}",
+            if error { "error: " } else { "" }
+        ));
         self.notice = Some((t, error));
         cx.notify();
     }
 
     // ------------------------------------------------------------------ acciones
     /// Ejecuta una acción sobre `target` (ruta relativa de la fila; `None` = la raíz).
-    pub(super) fn do_op(&mut self, op: Op, target: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn do_op(
+        &mut self,
+        op: Op,
+        target: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.notice = None;
         // Con varios seleccionados no hay renombrar ni «nuevo» sobre una fila (FR-61); el vacío del árbol sí admite «nuevo».
-        if target.is_some() && self.sel.len() >= 2 && matches!(op, Op::Rename | Op::NewFile | Op::NewDir) {
+        if target.is_some()
+            && self.sel.len() >= 2
+            && matches!(op, Op::Rename | Op::NewFile | Op::NewDir)
+        {
             return;
         }
         match op {
@@ -194,18 +231,30 @@ impl TreeView {
                 if rels.is_empty() {
                     return self.notice("Selecciona un archivo o una carpeta", false, cx);
                 }
-                let items: Vec<treeops::ClipItem> = rels.iter().map(|r| treeops::ClipItem { root: self.root.clone(), full: self.root.join(r) }).collect();
+                let items: Vec<treeops::ClipItem> = rels
+                    .iter()
+                    .map(|r| treeops::ClipItem {
+                        root: self.root.clone(),
+                        full: self.root.join(r),
+                    })
+                    .collect();
                 let seq = treeops::clipboard().set(items, op == Op::Cut);
                 if seq == 0 {
                     return self.notice("No se pudo acceder al portapapeles de Windows (otra aplicación lo tiene abierto)", true, cx);
                 }
-                (self.log)(format!("arbol-ops: {} {} elemento(s) (portapapeles {seq})", if op == Op::Cut { "cortar" } else { "copiar" }, rels.len()));
+                (self.log)(format!(
+                    "arbol-ops: {} {} elemento(s) (portapapeles {seq})",
+                    if op == Op::Cut { "cortar" } else { "copiar" },
+                    rels.len()
+                ));
                 cx.notify();
             }
             Op::Paste => {
                 let dir = self.dir_for(&target);
                 // `CF_HDROP` (archivos) va primero; si no hay, una imagen (recorte de pantalla) se guarda como PNG (story 59).
-                let Some(clip) = treeops::clipboard().get() else { return self.paste_image(dir, cx) };
+                let Some(clip) = treeops::clipboard().get() else {
+                    return self.paste_image(dir, cx);
+                };
                 match treeops::plan_paste(&self.root, &dir, &clip) {
                     Ok(job) => {
                         if clip.cut {
@@ -242,7 +291,11 @@ impl TreeView {
             Ok(None) => return self.notice("No hay archivos ni imágenes copiados: el portapapeles está vacío o tiene un formato que no se puede pegar aquí", false, cx),
             Err(m) => return self.notice(m, true, cx),
         };
-        (self.log)(format!("arbol-ops: pegar imagen ({:?}, {} B) en «{dir}»", raw.kind, raw.bytes.len()));
+        (self.log)(format!(
+            "arbol-ops: pegar imagen ({:?}, {} B) en «{dir}»",
+            raw.kind,
+            raw.bytes.len()
+        ));
         let (root, pool) = (self.root.clone(), self.pool.clone());
         let dir2 = dir.clone();
         let task = cx.background_executor().spawn(async move {
@@ -270,12 +323,29 @@ impl TreeView {
 
     /// Story 48: soltar desde el Explorador u otra aplicación (siempre COPIA: el vendor no expone el efecto, así que
     /// Mayús no mueve; para mover desde fuera: Cortar en el Explorador y Ctrl+V). Destino: carpeta bajo el cursor o la raíz.
-    pub(super) fn drop_external(&mut self, d: &ExternalPaths, target: Option<String>, _w: &mut Window, cx: &mut Context<Self>) {
-        let paths: Vec<String> = d.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    pub(super) fn drop_external(
+        &mut self,
+        d: &ExternalPaths,
+        target: Option<String>,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths: Vec<String> = d
+            .paths()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         let dir = self.dir_for(&target);
-        (self.log)(format!("arbol-ops: soltar desde fuera {} elemento(s) en «{dir}»", paths.len()));
+        (self.log)(format!(
+            "arbol-ops: soltar desde fuera {} elemento(s) en «{dir}»",
+            paths.len()
+        ));
         self.notice = None;
-        match treeops::plan_paste(&self.root, &dir, &treeops::clip_from_paths(&paths, false, 0)) {
+        match treeops::plan_paste(
+            &self.root,
+            &dir,
+            &treeops::clip_from_paths(&paths, false, 0),
+        ) {
             Ok(job) => self.submit(job, cx),
             Err(m) => self.notice(m, true, cx),
         }
@@ -284,20 +354,43 @@ impl TreeView {
     /// Confirmación ÚNICA de eliminar el lote `rels` (ya reducido a raíces mínimas): recuento y primeros nombres (FR-60).
     fn ask_delete(&mut self, rels: &[String], cx: &mut Context<Self>) {
         // Story 79 (FR-64): un índice por ruta en vez de una búsqueda lineal por elemento (O(k·n) con miles de filas).
-        let idx: std::collections::HashMap<&str, &agm_core::tree::Row> = self.model.rows().iter().map(|r| (r.path.as_str(), r)).collect();
-        let rows: Vec<agm_core::tree::Row> = rels.iter().filter_map(|r| idx.get(r.as_str()).map(|r| (*r).clone())).collect();
+        let idx: std::collections::HashMap<&str, &agm_core::tree::Row> = self
+            .model
+            .rows()
+            .iter()
+            .map(|r| (r.path.as_str(), r))
+            .collect();
+        let rows: Vec<agm_core::tree::Row> = rels
+            .iter()
+            .filter_map(|r| idx.get(r.as_str()).map(|r| (*r).clone()))
+            .collect();
         if rows.is_empty() {
             return;
         }
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
-        let (title, body, label, _definitive) = treeops::delete_prompt_many(&self.root, &names, rows.iter().any(|r| r.is_dir));
+        let (title, body, label, _definitive) =
+            treeops::delete_prompt_many(&self.root, &names, rows.iter().any(|r| r.is_dir));
         let refs: Vec<&str> = rows.iter().map(|r| r.path.as_str()).collect();
-        self.open_dialog(DialogKind::Delete(treeops::plan_delete_many(&self.root, &refs)), title, body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new(&label, Tone::Danger)], cx);
+        self.open_dialog(
+            DialogKind::Delete(treeops::plan_delete_many(&self.root, &refs)),
+            title,
+            body,
+            vec![
+                Choice::new("Cancelar", Tone::Normal),
+                Choice::new(&label, Tone::Danger),
+            ],
+            cx,
+        );
     }
 
     /// Nombres de los hermanos de la carpeta `parent` (filas visibles: la carpeta está expandida).
     fn sibling_names(&self, parent: &str) -> Vec<String> {
-        self.model.rows().iter().filter(|r| treeops::split_rel(&r.path).0 == parent).map(|r| r.name.clone()).collect()
+        self.model
+            .rows()
+            .iter()
+            .filter(|r| treeops::split_rel(&r.path).0 == parent)
+            .map(|r| r.name.clone())
+            .collect()
     }
 
     fn validator(&self, parent: &str, renaming: Option<String>) -> Validator {
@@ -314,12 +407,22 @@ impl TreeView {
         let parent = treeops::split_rel(rel).0.to_string();
         let validate = self.validator(&parent, Some(r.name.clone()));
         // Como VS Code: se selecciona el nombre sin la extensión (en carpetas, todo).
-        let end = if r.is_dir { r.name.len() } else { r.name.rfind('.').filter(|i| *i > 0).unwrap_or(r.name.len()) };
+        let end = if r.is_dir {
+            r.name.len()
+        } else {
+            r.name.rfind('.').filter(|i| *i > 0).unwrap_or(r.name.len())
+        };
         let name = r.name.clone();
         let input = cx.new(|cx| NameInput::new(&name, 0..end, validate, w, cx));
-        let sub = cx.subscribe_in(&input, w, |this, _i, ev: &NameEvent, w, cx| this.name_done(ev, w, cx));
+        let sub = cx.subscribe_in(&input, w, |this, _i, ev: &NameEvent, w, cx| {
+            this.name_done(ev, w, cx)
+        });
         self.sel.select_only(rel);
-        self.editing = Some(Editing::Rename { rel: rel.to_string(), input, _sub: sub });
+        self.editing = Some(Editing::Rename {
+            rel: rel.to_string(),
+            input,
+            _sub: sub,
+        });
         cx.notify();
     }
 
@@ -332,8 +435,15 @@ impl TreeView {
         }
         let validate = self.validator(parent, None);
         let input = cx.new(|cx| NameInput::new("", 0..0, validate, w, cx));
-        let sub = cx.subscribe_in(&input, w, |this, _i, ev: &NameEvent, w, cx| this.name_done(ev, w, cx));
-        self.editing = Some(Editing::New { parent: parent.to_string(), dir, input, _sub: sub });
+        let sub = cx.subscribe_in(&input, w, |this, _i, ev: &NameEvent, w, cx| {
+            this.name_done(ev, w, cx)
+        });
+        self.editing = Some(Editing::New {
+            parent: parent.to_string(),
+            dir,
+            input,
+            _sub: sub,
+        });
         if let Some(i) = self.new_slot_now() {
             self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
         }
@@ -341,7 +451,9 @@ impl TreeView {
     }
 
     fn name_done(&mut self, ev: &NameEvent, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(ed) = self.editing.take() else { return };
+        let Some(ed) = self.editing.take() else {
+            return;
+        };
         // Enter o Esc devuelven el foco al árbol; perderlo por un clic en otra parte (`Dismiss`) no lo roba.
         if !matches!(ev, NameEvent::Dismiss) {
             self.focus.focus(w, cx);
@@ -353,14 +465,22 @@ impl TreeView {
                         self.submit(treeops::plan_rename(&self.root, &rel, name), cx);
                     }
                 }
-                Editing::New { parent, dir, .. } => self.submit(treeops::plan_create(&self.root, &parent, name, dir), cx),
+                Editing::New { parent, dir, .. } => {
+                    self.submit(treeops::plan_create(&self.root, &parent, name, dir), cx)
+                }
             }
         }
         cx.notify();
     }
 
     /// Soltar el lote arrastrado (o, de `None`, en el vacío = la raíz). Ctrl = copiar. Raíces distintas se rechazan.
-    pub(super) fn drop_on(&mut self, d: &DragRow, target: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn drop_on(
+        &mut self,
+        d: &DragRow,
+        target: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if d.root != self.root {
             return; // solo se mueve dentro del mismo árbol (S75)
         }
@@ -368,12 +488,20 @@ impl TreeView {
         let copy = w.modifiers().control;
         // Si el arrastre salió de ESTE árbol el lote ya está en `self` (leer la propia entidad desde su actualización entraría en pánico).
         let rels = if d.tree.entity_id() == cx.entity_id() {
-            self.drag.as_ref().map(|s| s.rels.clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| vec![d.rel.clone()])
+            self.drag
+                .as_ref()
+                .map(|s| s.rels.clone())
+                .filter(|r| !r.is_empty())
+                .unwrap_or_else(|| vec![d.rel.clone()])
         } else {
             d.rels(cx)
         };
         let refs: Vec<&str> = rels.iter().map(String::as_str).collect();
-        (self.log)(format!("arbol-ops: soltar {} elemento(s) en «{dir}»{}", refs.len(), if copy { " (copiar)" } else { "" }));
+        (self.log)(format!(
+            "arbol-ops: soltar {} elemento(s) en «{dir}»{}",
+            refs.len(),
+            if copy { " (copiar)" } else { "" }
+        ));
         match treeops::plan_drop_many(&self.root, &refs, &dir, copy) {
             Ok(Some(job)) => self.submit(job, cx),
             Ok(None) => {}
@@ -393,17 +521,30 @@ impl TreeView {
             "selall" => self.sel.select_all(self.model.rows()),
             "selclear" => self.sel.clear(),
             "selclick" => {
-                let (rel, m) = arg.rsplit_once(':').filter(|(_, m)| matches!(*m, "ctrl" | "shift" | "ctrlshift")).unwrap_or((arg, ""));
-                let mods = agm_core::treesel::Mods { ctrl: m.contains("ctrl"), shift: m.contains("shift") };
+                let (rel, m) = arg
+                    .rsplit_once(':')
+                    .filter(|(_, m)| matches!(*m, "ctrl" | "shift" | "ctrlshift"))
+                    .unwrap_or((arg, ""));
+                let mods = agm_core::treesel::Mods {
+                    ctrl: m.contains("ctrl"),
+                    shift: m.contains("shift"),
+                };
                 self.sel.click(self.model.rows(), rel, mods);
             }
             "selstate" => {}
             "seldelete" => return self.do_op(Op::Delete, self.sel.focus.clone(), w, cx),
             "seldrop" => {
-                let (dir, copy) = arg.strip_suffix(":copy").map(|d| (d, true)).unwrap_or((arg, false));
+                let (dir, copy) = arg
+                    .strip_suffix(":copy")
+                    .map(|d| (d, true))
+                    .unwrap_or((arg, false));
                 let rels = self.sel.minimal_roots(self.model.rows());
                 let refs: Vec<&str> = rels.iter().map(String::as_str).collect();
-                (self.log)(format!("arbol-ops: soltar {} elemento(s) en «{dir}»{}", refs.len(), if copy { " (copiar)" } else { "" }));
+                (self.log)(format!(
+                    "arbol-ops: soltar {} elemento(s) en «{dir}»{}",
+                    refs.len(),
+                    if copy { " (copiar)" } else { "" }
+                ));
                 match treeops::plan_drop_many(&self.root, &refs, dir, copy) {
                     Ok(Some(job)) => self.submit(job, cx),
                     Ok(None) => {}
@@ -418,7 +559,10 @@ impl TreeView {
             _ => return,
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.;
-        (self.log)(format!("arbol: sel-bench {op}: {ms:.3} ms; filas={n} seleccionadas={}", self.sel.len()));
+        (self.log)(format!(
+            "arbol: sel-bench {op}: {ms:.3} ms; filas={n} seleccionadas={}",
+            self.sel.len()
+        ));
         self.bench_t = Some(std::time::Instant::now());
         cx.notify();
     }
@@ -426,21 +570,45 @@ impl TreeView {
     // ------------------------------------------------------------------ cola
     pub(super) fn submit(&mut self, job: Job, cx: &mut Context<Self>) {
         if self.runner.is_none() {
-            self.runner = Some(OpsRunner::new(self.pool.clone(), self.ops_tx.clone(), self.notify.clone()));
+            self.runner = Some(OpsRunner::new(
+                self.pool.clone(),
+                self.ops_tx.clone(),
+                self.notify.clone(),
+            ));
         }
         let label = job.label.clone();
-        (self.log)(format!("arbol-ops: {label} ({} paso(s)): {}", job.steps.len(), job.steps.iter().map(|s| format!("{:?} {:?} -> {}", s.req.op, s.req.src, s.req.dst)).collect::<Vec<_>>().join("; ")));
+        (self.log)(format!(
+            "arbol-ops: {label} ({} paso(s)): {}",
+            job.steps.len(),
+            job.steps
+                .iter()
+                .map(|s| format!("{:?} {:?} -> {}", s.req.op, s.req.src, s.req.dst))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
         let steps = job.steps.len();
         if job.kind == JobKind::Delete {
             // FR-60 AC4: posición de la fila del primer borrado, para llevar el foco cuando llegue el listado.
             let ci = matches!(self.root, agm_core::tree::Root::Local { .. });
-            let first = job.deletes.first().and_then(|f| rel_of(self.root.path(), f, ci));
-            self.delete_pos = first.as_ref().and_then(|rel| self.model.rows().iter().position(|r| &r.path == rel)).zip(first);
+            let first = job
+                .deletes
+                .first()
+                .and_then(|f| rel_of(self.root.path(), f, ci));
+            self.delete_pos = first
+                .as_ref()
+                .and_then(|rel| self.model.rows().iter().position(|r| &r.path == rel))
+                .zip(first);
         }
         let id = self.runner.as_ref().expect("runner").submit(job);
         self.inflight += 1;
         if self.active.is_none() {
-            self.active = Some(Active { id, label, step: 1, steps, p: FsProgress::default() });
+            self.active = Some(Active {
+                id,
+                label,
+                step: 1,
+                steps,
+                p: FsProgress::default(),
+            });
         }
         self.notice = None;
         cx.notify();
@@ -459,8 +627,19 @@ impl TreeView {
         for m in msgs {
             match m {
                 OpMsg::Progress { id, step, steps, p } => {
-                    let label = self.active.as_ref().filter(|a| a.id == id).map(|a| a.label.clone()).unwrap_or_default();
-                    self.active = Some(Active { id, label, step, steps, p });
+                    let label = self
+                        .active
+                        .as_ref()
+                        .filter(|a| a.id == id)
+                        .map(|a| a.label.clone())
+                        .unwrap_or_default();
+                    self.active = Some(Active {
+                        id,
+                        label,
+                        step,
+                        steps,
+                        p,
+                    });
                 }
                 OpMsg::Done { id, job, result } => {
                     self.inflight = self.inflight.saturating_sub(1);
@@ -484,13 +663,26 @@ impl TreeView {
 
     /// Emite `Moved`/`Deleted` de lo completado (visores y editores abiertos, FR-35 AC6): todo si `failed` está vacío; en un
     /// lote parcial, todo menos lo que falló (QA 77).
-    fn emit_done(&mut self, job: &Job, r: &JobResult, failed: &HashSet<&str>, cx: &mut Context<Self>) {
+    fn emit_done(
+        &mut self,
+        job: &Job,
+        r: &JobResult,
+        failed: &HashSet<&str>,
+        cx: &mut Context<Self>,
+    ) {
         // QA 48 D1: cortar degradado a copiar (`kept_origin`): no hay movimientos ni borrados que anunciar.
         if r.kept_origin {
             return;
         }
-        for (from, to) in job.moves.iter().filter(|(f, _)| !failed.contains(f.as_str())) {
-            cx.emit(TreeEvent::Moved { from: from.clone(), to: to.clone() });
+        for (from, to) in job
+            .moves
+            .iter()
+            .filter(|(f, _)| !failed.contains(f.as_str()))
+        {
+            cx.emit(TreeEvent::Moved {
+                from: from.clone(),
+                to: to.clone(),
+            });
         }
         for d in job.deletes.iter().filter(|d| !failed.contains(d.as_str())) {
             cx.emit(TreeEvent::Deleted(d.clone()));
@@ -499,7 +691,12 @@ impl TreeView {
 
     /// Cortar y pegar vacía el portapapeles (como VS Code), si sigue siendo el mismo.
     fn clear_cut_clipboard(&mut self, job: &Job, r: &JobResult) {
-        if let (Some(seq), true) = (self.last_cut_seq, !r.kept_origin && (matches!(job.kind, JobKind::CutPaste) || !job.deletes.is_empty() && job.kind == JobKind::Paste)) {
+        if let (Some(seq), true) = (
+            self.last_cut_seq,
+            !r.kept_origin
+                && (matches!(job.kind, JobKind::CutPaste)
+                    || !job.deletes.is_empty() && job.kind == JobKind::Paste),
+        ) {
             if treeops::clipboard().get().is_some_and(|c| c.seq == seq) {
                 treeops::clipboard().clear();
             }
@@ -508,12 +705,30 @@ impl TreeView {
     }
 
     fn done_ok(&mut self, job: &Job, r: &JobResult, cx: &mut Context<Self>) {
-        (self.log)(format!("arbol-ops: {} OK ({} elemento(s))", job.label, r.produced.len().max(job.deletes.len())));
+        (self.log)(format!(
+            "arbol-ops: {} OK ({} elemento(s))",
+            job.label,
+            r.produced.len().max(job.deletes.len())
+        ));
         if !r.skipped.is_empty() {
             // WSL→Windows: los enlaces simbólicos no se copian (Windows no los admite en esa unidad); se avisa.
             let n = r.skipped.len();
-            let keep = if r.kept_origin { "; el origen se conserva" } else { "" };
-            self.notice(format!("Se omitió{} {n} enlace{} simbólico{} (Windows no {}){keep}", if n == 1 { "" } else { "ron" }, if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, if n == 1 { "lo admite" } else { "los admite" }), false, cx);
+            let keep = if r.kept_origin {
+                "; el origen se conserva"
+            } else {
+                ""
+            };
+            self.notice(
+                format!(
+                    "Se omitió{} {n} enlace{} simbólico{} (Windows no {}){keep}",
+                    if n == 1 { "" } else { "ron" },
+                    if n == 1 { "" } else { "s" },
+                    if n == 1 { "" } else { "s" },
+                    if n == 1 { "lo admite" } else { "los admite" }
+                ),
+                false,
+                cx,
+            );
         }
         self.emit_done(job, r, &HashSet::new(), cx);
         self.clear_cut_clipboard(job, r);
@@ -548,7 +763,13 @@ impl TreeView {
     /// portapapeles tras cortar, se muestra el informe agregado UNA vez y quedan seleccionados los fallidos (FR-62).
     fn done_partial(&mut self, job: &Job, r: &JobResult, cx: &mut Context<Self>) {
         let failed: HashSet<&str> = r.failures.iter().map(|f| f.src.as_str()).collect();
-        (self.log)(format!("arbol-ops: {} PARCIAL: {} de {} completados, {} fallo(s)", job.label, r.completed, r.total, r.failures.len()));
+        (self.log)(format!(
+            "arbol-ops: {} PARCIAL: {} de {} completados, {} fallo(s)",
+            job.label,
+            r.completed,
+            r.total,
+            r.failures.len()
+        ));
         for l in &r.log_extra {
             (self.log)(format!("arbol-ops: fallo: {l}"));
         }
@@ -558,32 +779,88 @@ impl TreeView {
         }
         self.delete_pos = None;
         let ci = matches!(self.root, agm_core::tree::Root::Local { .. });
-        let rels: Vec<String> = r.failures.iter().filter_map(|f| rel_of(self.root.path(), &f.src, ci)).collect();
+        let rels: Vec<String> = r
+            .failures
+            .iter()
+            .filter_map(|f| rel_of(self.root.path(), &f.src, ci))
+            .collect();
         if !rels.is_empty() {
             self.select_many(&rels);
             self.scroll_focus();
         }
-        let text = r.summary.clone().or_else(|| r.error.as_ref().map(|e| e.message.clone())).unwrap_or_default();
+        let text = r
+            .summary
+            .clone()
+            .or_else(|| r.error.as_ref().map(|e| e.message.clone()))
+            .unwrap_or_default();
         self.notice(text, true, cx);
     }
 
-    fn done_err(&mut self, job: &Job, r: &JobResult, e: &agm_core::fsops::FsError, cx: &mut Context<Self>) {
+    fn done_err(
+        &mut self,
+        job: &Job,
+        r: &JobResult,
+        e: &agm_core::fsops::FsError,
+        cx: &mut Context<Self>,
+    ) {
         self.delete_pos = None;
         let step = job.steps.get(r.failed_step);
-        let name = step.and_then(|s| s.req.src.first().map(|p| treeops::base_name(p).to_string())).unwrap_or_default();
-        let names: Vec<String> = step.map(|s| s.req.src.iter().map(|p| treeops::base_name(p).to_string()).collect()).unwrap_or_default();
+        let name = step
+            .and_then(|s| s.req.src.first().map(|p| treeops::base_name(p).to_string()))
+            .unwrap_or_default();
+        let names: Vec<String> = step
+            .map(|s| {
+                s.req
+                    .src
+                    .iter()
+                    .map(|p| treeops::base_name(p).to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
         let is_move = step.is_some_and(|s| matches!(s.req.op, FsOpKind::Move));
         if r.conflict() && is_move {
             // Mover sobre un nombre existente (S72): UNA pregunta con todos los conflictos y reenvía con `replace`.
-            let nombres = if e.conflicts.is_empty() { format!("«{name}»") } else { e.conflicts.iter().map(|c| format!("«{c}»")).collect::<Vec<_>>().join(", ") };
+            let nombres = if e.conflicts.is_empty() {
+                format!("«{name}»")
+            } else {
+                e.conflicts
+                    .iter()
+                    .map(|c| format!("«{c}»"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
             let body = format!("Ya existe {nombres} en la carpeta de destino. Reemplazar sustituye el elemento existente por el que mueves.");
-            self.open_dialog(DialogKind::Replace(job.clone()), "Reemplazar".into(), body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new("Reemplazar", Tone::Danger)], cx);
+            self.open_dialog(
+                DialogKind::Replace(job.clone()),
+                "Reemplazar".into(),
+                body,
+                vec![
+                    Choice::new("Cancelar", Tone::Normal),
+                    Choice::new("Reemplazar", Tone::Danger),
+                ],
+                cx,
+            );
         } else if r.norecycle() {
             // D1 (QA 46): Windows no tiene papelera para esa ubicación; se avisa antes de borrar de forma definitiva.
-            let (title, body, label) = if names.len() > 1 { treeops::norecycle_prompt_many(&names) } else { treeops::norecycle_prompt(&name) };
-            self.open_dialog(DialogKind::NoRecycle(job.clone()), title, body, vec![Choice::new("Cancelar", Tone::Normal), Choice::new(&label, Tone::Danger)], cx);
+            let (title, body, label) = if names.len() > 1 {
+                treeops::norecycle_prompt_many(&names)
+            } else {
+                treeops::norecycle_prompt(&name)
+            };
+            self.open_dialog(
+                DialogKind::NoRecycle(job.clone()),
+                title,
+                body,
+                vec![
+                    Choice::new("Cancelar", Tone::Normal),
+                    Choice::new(&label, Tone::Danger),
+                ],
+                cx,
+            );
         } else if r.cancelled() {
-            let text = r.summary.clone().unwrap_or_else(|| "Operación cancelada: lo ya copiado se queda en el destino".into());
+            let text = r.summary.clone().unwrap_or_else(|| {
+                "Operación cancelada: lo ya copiado se queda en el destino".into()
+            });
             self.notice(text, false, cx);
         } else if let Some(sum) = &r.summary {
             // Helper antiguo (se detuvo en el primero): «K de N completados; se detuvo: …».
@@ -617,7 +894,9 @@ impl TreeView {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(PENDING_MAX).await;
                 let _ = this.update(cx, |v, cx| {
-                    if v.pending_gen == gen && (!v.pending_select.is_empty() || v.pending_focus.is_some()) {
+                    if v.pending_gen == gen
+                        && (!v.pending_select.is_empty() || v.pending_focus.is_some())
+                    {
                         (v.log)("arbol-ops: lo nuevo no llegó al listado en 3 s".into());
                         v.apply_pending(true, cx);
                     }
@@ -638,7 +917,11 @@ impl TreeView {
             let mut dirs: HashSet<String> = HashSet::new();
             for rel in &self.pending_select {
                 let mut acc = String::new();
-                for part in treeops::split_rel(rel).0.split('/').filter(|p| !p.is_empty()) {
+                for part in treeops::split_rel(rel)
+                    .0
+                    .split('/')
+                    .filter(|p| !p.is_empty())
+                {
                     acc = treeops::join_rel(&acc, part);
                     dirs.insert(acc.clone());
                 }
@@ -646,8 +929,14 @@ impl TreeView {
             for d in &dirs {
                 self.model.set_expanded(d, true);
             }
-            let present: HashSet<&str> = self.model.rows().iter().map(|r| r.path.as_str()).collect();
-            let found: Vec<String> = self.pending_select.iter().filter(|r| present.contains(r.as_str())).cloned().collect();
+            let present: HashSet<&str> =
+                self.model.rows().iter().map(|r| r.path.as_str()).collect();
+            let found: Vec<String> = self
+                .pending_select
+                .iter()
+                .filter(|r| present.contains(r.as_str()))
+                .cloned()
+                .collect();
             if found.len() == self.pending_select.len() || (force && !found.is_empty()) {
                 self.select_many(&found);
                 self.pending_select.clear();
@@ -661,7 +950,10 @@ impl TreeView {
             let rows = self.model.rows();
             // El borrado llegó al listado cuando la fila ya no está.
             if force || !rows.iter().any(|r| r.path == rel) {
-                let target = rows.get(idx).or_else(|| rows.last()).map(|r| r.path.clone());
+                let target = rows
+                    .get(idx)
+                    .or_else(|| rows.last())
+                    .map(|r| r.path.clone());
                 match target {
                     Some(p) => self.sel.select_only(&p),
                     None => self.sel.clear(),
@@ -680,13 +972,27 @@ impl TreeView {
         let progress = (self.inflight > 0).then(|| {
             let txt = match &self.active {
                 Some(a) if a.p.total > 0 => {
-                    let steps = if a.steps > 1 { format!(" ({}/{})", a.step, a.steps) } else { String::new() };
-                    format!("{} {}/{}{steps}{}", a.label, a.p.n, a.p.total, size_text(a.p.bytes))
+                    let steps = if a.steps > 1 {
+                        format!(" ({}/{})", a.step, a.steps)
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "{} {}/{}{steps}{}",
+                        a.label,
+                        a.p.n,
+                        a.p.total,
+                        size_text(a.p.bytes)
+                    )
                 }
                 Some(a) => format!("{}…", a.label),
                 None => "En cola…".to_string(),
             };
-            let queued = if self.inflight > 1 { format!(" · {} en cola", self.inflight - 1) } else { String::new() };
+            let queued = if self.inflight > 1 {
+                format!(" · {} en cola", self.inflight - 1)
+            } else {
+                String::new()
+            };
             th::text(div().id("arbol-progreso"), t.text.sm)
                 .h(px(t.heights.tree_row))
                 .flex_none()
@@ -698,7 +1004,13 @@ impl TreeView {
                 .border_t(px(t.borders.hairline))
                 .border_color(c(t.border.default))
                 .text_color(c(t.fg.secondary))
-                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().child(format!("{txt}{queued}")))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(format!("{txt}{queued}")),
+                )
                 .child(
                     th::text(div().id("arbol-cancelar"), t.text.sm)
                         .flex_none()
@@ -707,7 +1019,9 @@ impl TreeView {
                         .text_color(c(t.accent.text))
                         .hover(move |s| s.text_color(c(t.fg.primary)))
                         .child("Cancelar")
-                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cancel_active(cx))),
+                        .on_click(
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| this.cancel_active(cx)),
+                        ),
                 )
                 .into_any_element()
         });
@@ -718,7 +1032,11 @@ impl TreeView {
                 .py(px(t.space.s1))
                 .border_t(px(t.borders.hairline))
                 .border_color(c(t.border.default))
-                .text_color(c(if *err { t.status.error.fg } else { t.fg.secondary }))
+                .text_color(c(if *err {
+                    t.status.error.fg
+                } else {
+                    t.fg.secondary
+                }))
                 .cursor_pointer()
                 .child(m.clone())
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
@@ -730,7 +1048,15 @@ impl TreeView {
         if progress.is_none() && notice.is_none() {
             return None;
         }
-        Some(div().flex().flex_col().flex_none().children(progress).children(notice).into_any_element())
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .children(progress)
+                .children(notice)
+                .into_any_element(),
+        )
     }
 }
 

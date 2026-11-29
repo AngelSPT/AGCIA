@@ -32,14 +32,39 @@ impl Queue {
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
                     let fin = if job.cancel.load(Ordering::Relaxed) {
-                        FsResult { done: true, error: Some(FsError { code: FS_CANCELLED.into(), message: "cancelada antes de empezar".into(), conflicts: vec![] }), ..Default::default() }
+                        FsResult {
+                            done: true,
+                            error: Some(FsError {
+                                code: FS_CANCELLED.into(),
+                                message: "cancelada antes de empezar".into(),
+                                conflicts: vec![],
+                            }),
+                            ..Default::default()
+                        }
                     } else {
                         let s = sink.clone();
                         let id = job.id;
                         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            run(&job.req, &opts, &job.cancel, &mut |p| s(id, FsResult { done: false, progress: Some(p), ..Default::default() }))
+                            run(&job.req, &opts, &job.cancel, &mut |p| {
+                                s(
+                                    id,
+                                    FsResult {
+                                        done: false,
+                                        progress: Some(p),
+                                        ..Default::default()
+                                    },
+                                )
+                            })
                         }));
-                        r.unwrap_or_else(|_| FsResult { done: true, error: Some(FsError { code: FS_IO.into(), message: "fallo interno del motor de archivos".into(), conflicts: vec![] }), ..Default::default() })
+                        r.unwrap_or_else(|_| FsResult {
+                            done: true,
+                            error: Some(FsError {
+                                code: FS_IO.into(),
+                                message: "fallo interno del motor de archivos".into(),
+                                conflicts: vec![],
+                            }),
+                            ..Default::default()
+                        })
                     };
                     map.lock().unwrap().remove(&job.id);
                     sink(job.id, fin);

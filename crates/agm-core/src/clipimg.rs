@@ -62,7 +62,11 @@ fn chan(px: u32, mask: u32) -> u8 {
     let shift = mask.trailing_zeros();
     let max = mask >> shift;
     let v = (px & mask) >> shift;
-    if max == 255 { v as u8 } else { ((v as u64 * 255 + max as u64 / 2) / max as u64) as u8 }
+    if max == 255 {
+        v as u8
+    } else {
+        ((v as u64 * 255 + max as u64 / 2) / max as u64) as u8
+    }
 }
 
 /// Máscara contigua (una con huecos es basura).
@@ -96,7 +100,9 @@ pub fn dib_to_rgba(d: &[u8]) -> Result<Rgba, String> {
     }
     let (w, h, top_down) = (w as u32, hraw.unsigned_abs(), hraw < 0);
     if u64::from(w) * u64::from(h) > MAX_PIXELS {
-        return Err(format!("La imagen es demasiado grande ({w}×{h}; máximo 64 megapíxeles)"));
+        return Err(format!(
+            "La imagen es demasiado grande ({w}×{h}; máximo 64 megapíxeles)"
+        ));
     }
     if u16le(d, 12) != 1 {
         return bad("planos distintos de 1");
@@ -112,7 +118,15 @@ pub fn dib_to_rgba(d: &[u8]) -> Result<Rgba, String> {
         3 | 6 if bpp == 32 => {
             // V2+ (52 B o más) llevan las máscaras DENTRO de la cabecera (R,G,B y, desde 56 B, A); la de 40 B las
             // trae justo detrás (3, o 4 con BI_ALPHABITFIELDS).
-            let count = if hsize >= 56 { 4 } else if hsize == 52 { 3 } else if comp == 6 { 4 } else { 3 };
+            let count = if hsize >= 56 {
+                4
+            } else if hsize == 52 {
+                3
+            } else if comp == 6 {
+                4
+            } else {
+                3
+            };
             if hsize == 40 {
                 off += 4 * count;
             }
@@ -131,12 +145,19 @@ pub fn dib_to_rgba(d: &[u8]) -> Result<Rgba, String> {
         3 | 6 => return bad("BI_BITFIELDS con 24 bits"),
         _ => return bad(&format!("compresión {comp} (RLE/JPEG/PNG incrustado)")),
     };
-    if !masks.iter().all(|&m| mask_ok(m)) || masks[0] & masks[1] != 0 || masks[0] & masks[2] != 0 || masks[1] & masks[2] != 0 {
+    if !masks.iter().all(|&m| mask_ok(m))
+        || masks[0] & masks[1] != 0
+        || masks[0] & masks[2] != 0
+        || masks[1] & masks[2] != 0
+    {
         return bad("máscaras de color incoherentes");
     }
     off = off.saturating_add(clr_used.min(1 << 20).saturating_mul(4));
     let stride = (w as usize * bpp as usize).div_ceil(32) * 4;
-    let need = stride.checked_mul(h as usize).and_then(|n| n.checked_add(off)).ok_or("dimensiones no válidas")?;
+    let need = stride
+        .checked_mul(h as usize)
+        .and_then(|n| n.checked_add(off))
+        .ok_or("dimensiones no válidas")?;
     if d.len() < need {
         return Err(trunc());
     }
@@ -163,14 +184,17 @@ pub fn dib_to_rgba(d: &[u8]) -> Result<Rgba, String> {
     }
     // Alfa solo si algún píxel lo usa: un DIB de 32 bpp sin alfa lo deja en 0 y saldría invisible.
     if bpp == 32 && !any_alpha {
-        out.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        out.as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .for_each(|p| p[3] = 255);
     }
     Ok(Rgba { w, h, data: out })
 }
 
 /// Codifica en PNG (RGB si todo es opaco, RGBA si no; compresión rápida).
 pub fn encode_png(img: &Rgba) -> Result<Vec<u8>, String> {
-    let opaque = img.data.chunks_exact(4).all(|p| p[3] == 255);
+    let opaque = img.data.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
     let mut out = Vec::with_capacity(img.data.len() / 3);
     {
         let mut enc = png::Encoder::new(&mut out, img.w, img.h);
@@ -180,22 +204,34 @@ pub fn encode_png(img: &Rgba) -> Result<Vec<u8>, String> {
         let data: &[u8] = if opaque {
             enc.set_color(png::ColorType::Rgb);
             let mut v = Vec::with_capacity(img.data.len() / 4 * 3);
-            img.data.chunks_exact(4).for_each(|p| v.extend_from_slice(&p[..3]));
+            img.data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .for_each(|p| v.extend_from_slice(&p[..3]));
             rgb = v;
             &rgb
         } else {
             enc.set_color(png::ColorType::Rgba);
             &img.data
         };
-        let mut w = enc.write_header().map_err(|e| format!("No se pudo codificar el PNG: {e}"))?;
-        w.write_image_data(data).map_err(|e| format!("No se pudo codificar el PNG: {e}"))?;
+        let mut w = enc
+            .write_header()
+            .map_err(|e| format!("No se pudo codificar el PNG: {e}"))?;
+        w.write_image_data(data)
+            .map_err(|e| format!("No se pudo codificar el PNG: {e}"))?;
     }
     Ok(out)
 }
 
 /// Dimensiones de un PNG (de su IHDR), para comprobaciones.
 pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
-    (b.len() >= 24 && b[..8] == PNG_SIG && &b[12..16] == b"IHDR").then(|| (u32::from_be_bytes([b[16], b[17], b[18], b[19]]), u32::from_be_bytes([b[20], b[21], b[22], b[23]])))
+    (b.len() >= 24 && b[..8] == PNG_SIG && &b[12..16] == b"IHDR").then(|| {
+        (
+            u32::from_be_bytes([b[16], b[17], b[18], b[19]]),
+            u32::from_be_bytes([b[20], b[21], b[22], b[23]]),
+        )
+    })
 }
 
 /// (año, mes, día) civil de un día desde la época Unix (algoritmo de Howard Hinnant).
@@ -216,7 +252,12 @@ pub fn capture_name_at(ms: u64, offset_min: i64) -> String {
     let local = (ms / 1000) as i64 + offset_min * 60;
     let (y, mo, d) = civil(local.div_euclid(86_400));
     let s = local.rem_euclid(86_400);
-    format!("captura-{y:04}-{mo:02}-{d:02}-{:02}{:02}{:02}.png", s / 3600, s % 3600 / 60, s % 60)
+    format!(
+        "captura-{y:04}-{mo:02}-{d:02}-{:02}{:02}{:02}.png",
+        s / 3600,
+        s % 3600 / 60,
+        s % 60
+    )
 }
 
 /// Nombre de captura con el reloj local actual.
@@ -231,8 +272,16 @@ pub fn candidate(name: &str, n: u32) -> String {
         return name.to_string();
     }
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-    let tag = if n == 1 { " copia".to_string() } else { format!(" copia {n}") };
-    if ext.is_empty() { format!("{stem}{tag}") } else { format!("{stem}{tag}.{ext}") }
+    let tag = if n == 1 {
+        " copia".to_string()
+    } else {
+        format!(" copia {n}")
+    };
+    if ext.is_empty() {
+        format!("{stem}{tag}")
+    } else {
+        format!("{stem}{tag}.{ext}")
+    }
 }
 
 /// Resultado de un intento de crear un archivo nuevo.
@@ -244,7 +293,10 @@ pub enum Create {
 }
 
 /// Crea con `create` el primer nombre libre de `base`, `base copia`, `base copia 2`… (hasta 1000). Devuelve el elegido.
-pub fn save_unique(base: &str, mut create: impl FnMut(&str) -> Result<(), Create>) -> Result<String, String> {
+pub fn save_unique(
+    base: &str,
+    mut create: impl FnMut(&str) -> Result<(), Create>,
+) -> Result<String, String> {
     for n in 0..1000 {
         let name = candidate(base, n);
         match create(&name) {
@@ -262,7 +314,15 @@ mod tests {
 
     /// DIB sintético; `rows[fila][col]` = [r,g,b,a] en el orden de ALMACENAMIENTO. `masks` van dentro de la cabecera
     /// (V2+) o, con `masks_after`, justo detrás de una cabecera de 40 B.
-    fn dib(hsize: usize, comp: u32, bpp: u16, h: i32, rows: &[Vec<[u8; 4]>], masks: Option<[u32; 4]>, masks_after: bool) -> Vec<u8> {
+    fn dib(
+        hsize: usize,
+        comp: u32,
+        bpp: u16,
+        h: i32,
+        rows: &[Vec<[u8; 4]>],
+        masks: Option<[u32; 4]>,
+        masks_after: bool,
+    ) -> Vec<u8> {
         let w = rows[0].len() as i32;
         let mut d = vec![0u8; hsize];
         d[..4].copy_from_slice(&(hsize as u32).to_le_bytes());
@@ -310,7 +370,11 @@ mod tests {
         let d = dib(40, 0, 24, 2, &[vec![C, D, A], vec![A, B, C]], None, false);
         let img = dib_to_rgba(&d).unwrap();
         assert_eq!((img.w, img.h), (3, 2));
-        assert_eq!(&img.data[..12], &[255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255], "fila superior = la última almacenada");
+        assert_eq!(
+            &img.data[..12],
+            &[255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255],
+            "fila superior = la última almacenada"
+        );
         assert_eq!(&img.data[12..16], &[0, 0, 255, 255]);
     }
 
@@ -326,12 +390,23 @@ mod tests {
     fn bgrx32_sin_alfa_sale_opaco() {
         let z = |p: [u8; 4]| [p[0], p[1], p[2], 0];
         let d = dib(40, 0, 32, 1, &[vec![z(A), z(B)]], None, false);
-        assert_eq!(dib_to_rgba(&d).unwrap().data, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+        assert_eq!(
+            dib_to_rgba(&d).unwrap().data,
+            vec![255, 0, 0, 255, 0, 255, 0, 255]
+        );
     }
 
     #[test]
     fn bgra32_con_alfa_se_conserva() {
-        let d = dib(40, 0, 32, 1, &[vec![[255, 0, 0, 128], [0, 255, 0, 0]]], None, false);
+        let d = dib(
+            40,
+            0,
+            32,
+            1,
+            &[vec![[255, 0, 0, 128], [0, 255, 0, 0]]],
+            None,
+            false,
+        );
         let img = dib_to_rgba(&d).unwrap();
         assert_eq!(img.data, vec![255, 0, 0, 128, 0, 255, 0, 0]);
         assert_eq!(png_size(&encode_png(&img).unwrap()), Some((2, 1)));
@@ -379,21 +454,58 @@ mod tests {
 
     #[test]
     fn png_valido_con_cabecera_y_dimensiones() {
-        let d = dib(40, 0, 24, 2, &[vec![A, B, C, D], vec![D, C, B, A]], None, false);
-        let png = to_png(&RawImage { kind: RawKind::Dib, bytes: d }).unwrap();
+        let d = dib(
+            40,
+            0,
+            24,
+            2,
+            &[vec![A, B, C, D], vec![D, C, B, A]],
+            None,
+            false,
+        );
+        let png = to_png(&RawImage {
+            kind: RawKind::Dib,
+            bytes: d,
+        })
+        .unwrap();
         assert_eq!(png_size(&png), Some((4, 2)));
-        let mut r = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
+        let mut r = png::Decoder::new(std::io::Cursor::new(&png))
+            .read_info()
+            .unwrap();
         let mut buf = vec![0; r.output_buffer_size().unwrap()];
         let info = r.next_frame(&mut buf).unwrap();
-        assert_eq!((info.width, info.height, info.color_type), (4, 2, png::ColorType::Rgb));
-        assert_eq!(&buf[..3], &[10, 20, 30], "fila superior = la última almacenada (de abajo arriba)");
+        assert_eq!(
+            (info.width, info.height, info.color_type),
+            (4, 2, png::ColorType::Rgb)
+        );
+        assert_eq!(
+            &buf[..3],
+            &[10, 20, 30],
+            "fila superior = la última almacenada (de abajo arriba)"
+        );
     }
 
     #[test]
     fn png_registrado_se_usa_tal_cual_y_basura_se_rechaza() {
-        let png = encode_png(&Rgba { w: 1, h: 1, data: vec![1, 2, 3, 255] }).unwrap();
-        assert_eq!(to_png(&RawImage { kind: RawKind::Png, bytes: png.clone() }).unwrap(), png);
-        assert!(to_png(&RawImage { kind: RawKind::Png, bytes: vec![1; 100] }).is_err());
+        let png = encode_png(&Rgba {
+            w: 1,
+            h: 1,
+            data: vec![1, 2, 3, 255],
+        })
+        .unwrap();
+        assert_eq!(
+            to_png(&RawImage {
+                kind: RawKind::Png,
+                bytes: png.clone()
+            })
+            .unwrap(),
+            png
+        );
+        assert!(to_png(&RawImage {
+            kind: RawKind::Png,
+            bytes: vec![1; 100]
+        })
+        .is_err());
     }
 
     #[test]
@@ -408,7 +520,10 @@ mod tests {
             }
         });
         assert_eq!(r.as_deref(), Ok("a copia 2.png"));
-        assert_eq!(save_unique("a.png", |_| Err(Create::Fail("x".into()))), Err("x".into()));
+        assert_eq!(
+            save_unique("a.png", |_| Err(Create::Fail("x".into()))),
+            Err("x".into())
+        );
         assert!(save_unique("a.png", |_| Err(Create::Exists)).is_err());
     }
 
@@ -418,8 +533,16 @@ mod tests {
         let ms = 1_795_511_107_000;
         assert_eq!(capture_name_at(ms, 0), "captura-2026-11-24-090507.png");
         assert_eq!(capture_name_at(ms, -180), "captura-2026-11-24-060507.png");
-        assert_eq!(capture_name_at(ms, 15 * 60), "captura-2026-11-25-000507.png", "cambio de día");
-        assert_eq!(capture_name_at(951_782_400_000, 0), "captura-2000-02-29-000000.png", "bisiesto");
+        assert_eq!(
+            capture_name_at(ms, 15 * 60),
+            "captura-2026-11-25-000507.png",
+            "cambio de día"
+        );
+        assert_eq!(
+            capture_name_at(951_782_400_000, 0),
+            "captura-2000-02-29-000000.png",
+            "bisiesto"
+        );
         assert_eq!(candidate("a.png", 0), "a.png");
         assert_eq!(candidate("a.png", 1), "a copia.png");
         assert_eq!(candidate("a.png", 3), "a copia 3.png");

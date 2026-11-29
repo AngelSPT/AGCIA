@@ -13,18 +13,27 @@ fn main() {
     let dir = a.next().unwrap_or_else(|| "/tmp".into());
     let distro = a.next();
     let t0 = Instant::now();
-    let mut c = HelperClient::spawn_wsl(distro.as_deref(), "wsl_helper-example").unwrap_or_else(|e| {
-        eprintln!("FALLO spawn_wsl: {e}");
-        std::process::exit(1)
-    });
-    println!("conectado a helper {} en {:?}", c.helper_version, t0.elapsed());
+    let mut c =
+        HelperClient::spawn_wsl(distro.as_deref(), "wsl_helper-example").unwrap_or_else(|e| {
+            eprintln!("FALLO spawn_wsl: {e}");
+            std::process::exit(1)
+        });
+    println!(
+        "conectado a helper {} en {:?}",
+        c.helper_version,
+        t0.elapsed()
+    );
 
     let t1 = Instant::now();
     let id = c.list_tree(&dir, true).unwrap();
     loop {
         match c.rx.recv_timeout(Duration::from_secs(10)) {
             Ok(Msg::TreeDone { id: i, done }) if i == id => {
-                println!("ListTree {dir}: {} entradas, {:?} e2e", done.count, t1.elapsed());
+                println!(
+                    "ListTree {dir}: {} entradas, {:?} e2e",
+                    done.count,
+                    t1.elapsed()
+                );
                 break;
             }
             Ok(Msg::Error { message, .. }) => fail(&format!("ListTree: {message}")),
@@ -36,20 +45,32 @@ fn main() {
     let wid = c.watch(&dir).unwrap();
     std::thread::sleep(Duration::from_millis(500));
     let name = format!("{dir}/agm-example-{}.tmp", std::process::id());
-    let st = Command::new("wsl.exe").args(["--", "touch", &name]).status().unwrap();
+    let st = Command::new("wsl.exe")
+        .args(["--", "touch", &name])
+        .status()
+        .unwrap();
     assert!(st.success(), "wsl.exe touch falló");
     let t2 = Instant::now();
     let ok = loop {
         match c.rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(Msg::FsEvent { id, event }) if id == wid && event.paths.iter().any(|p| p == &name) => {
-                println!("evento {} {:?} en {:?}", event.kind, event.paths, t2.elapsed());
+            Ok(Msg::FsEvent { id, event })
+                if id == wid && event.paths.iter().any(|p| p == &name) =>
+            {
+                println!(
+                    "evento {} {:?} en {:?}",
+                    event.kind,
+                    event.paths,
+                    t2.elapsed()
+                );
                 break true;
             }
             Ok(_) => {}
             Err(_) => break false,
         }
     };
-    let _ = Command::new("wsl.exe").args(["--", "rm", "-f", &name]).status();
+    let _ = Command::new("wsl.exe")
+        .args(["--", "rm", "-f", &name])
+        .status();
     if !ok {
         fail("no llegó el evento de Watch");
     }

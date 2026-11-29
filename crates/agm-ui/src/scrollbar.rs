@@ -63,7 +63,11 @@ impl ScrollSource for UniformListScrollHandle {
     fn metrics(&self, axis: Axis) -> Option<Metrics> {
         let st = self.0.borrow();
         let sz = st.last_item_size?;
-        Some(Metrics { content: len_along(sz.contents, axis), viewport: len_along(sz.item, axis), offset: -along(st.base_handle.offset(), axis) })
+        Some(Metrics {
+            content: len_along(sz.contents, axis),
+            viewport: len_along(sz.item, axis),
+            offset: -along(st.base_handle.offset(), axis),
+        })
     }
     fn scroll_to(&self, axis: Axis, offset: f32) {
         let st = self.0.borrow();
@@ -79,7 +83,11 @@ impl ScrollSource for ScrollHandle {
         if vp <= 0.0 {
             return None;
         }
-        Some(Metrics { content: vp + along(self.max_offset(), axis), viewport: vp, offset: -along(self.offset(), axis) })
+        Some(Metrics {
+            content: vp + along(self.max_offset(), axis),
+            viewport: vp,
+            offset: -along(self.offset(), axis),
+        })
     }
     fn scroll_to(&self, axis: Axis, offset: f32) {
         let o = self.offset();
@@ -145,7 +153,9 @@ impl Inner {
 /// Lanza LA espera de fundido si hace falta (disparo único coalescido, patrón `arm_mode_probe`): duerme hasta que pasa
 /// `fade_delay_ms` sin actividad, repinta la vista una vez y muere.
 fn schedule(state: &ScrollbarState, view: EntityId, cx: &mut App) {
-    let Some(first) = state.0.borrow_mut().fade.arm(Instant::now()) else { return };
+    let Some(first) = state.0.borrow_mut().fade.arm(Instant::now()) else {
+        return;
+    };
     let st = state.clone();
     cx.spawn(async move |cx| {
         let mut wait = first;
@@ -163,8 +173,16 @@ fn schedule(state: &ScrollbarState, view: EntityId, cx: &mut App) {
 }
 
 /// Crea la barra para `source` (último hijo de un contenedor `relative()`).
-pub fn scrollbar(state: &ScrollbarState, source: impl ScrollSource, axis: Axis) -> ScrollbarElement {
-    ScrollbarElement { state: state.clone(), source: Rc::new(source), axis }
+pub fn scrollbar(
+    state: &ScrollbarState,
+    source: impl ScrollSource,
+    axis: Axis,
+) -> ScrollbarElement {
+    ScrollbarElement {
+        state: state.clone(),
+        source: Rc::new(source),
+        axis,
+    }
 }
 
 pub struct ScrollbarElement {
@@ -195,8 +213,14 @@ impl ScrollbarElement {
     /// Franja del borde (derecho en vertical, inferior en horizontal) de grosor `w`.
     fn strip(&self, b: Bounds<Pixels>, w: f32) -> Bounds<Pixels> {
         match self.axis {
-            Axis::Vertical => Bounds::new(point(b.right() - px(w), b.top()), size(px(w), b.size.height)),
-            Axis::Horizontal => Bounds::new(point(b.left(), b.bottom() - px(w)), size(b.size.width, px(w))),
+            Axis::Vertical => Bounds::new(
+                point(b.right() - px(w), b.top()),
+                size(px(w), b.size.height),
+            ),
+            Axis::Horizontal => Bounds::new(
+                point(b.left(), b.bottom() - px(w)),
+                size(b.size.width, px(w)),
+            ),
         }
     }
 }
@@ -213,10 +237,24 @@ impl Element for ScrollbarElement {
         None
     }
 
-    fn request_layout(&mut self, _id: Option<&GlobalElementId>, _iid: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _iid: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         // Superpuesta sobre todo el contenedor: no ocupa sitio en el flujo (sin hueco ni reajuste de columnas).
-        let mut style = Style { position: Position::Absolute, ..Default::default() };
-        style.inset = Edges { top: Pixels::ZERO.into(), right: Pixels::ZERO.into(), bottom: Pixels::ZERO.into(), left: Pixels::ZERO.into() };
+        let mut style = Style {
+            position: Position::Absolute,
+            ..Default::default()
+        };
+        style.inset = Edges {
+            top: Pixels::ZERO.into(),
+            right: Pixels::ZERO.into(),
+            bottom: Pixels::ZERO.into(),
+            left: Pixels::ZERO.into(),
+        };
         (window.request_layout(style, None, cx), ())
     }
 
@@ -230,7 +268,12 @@ impl Element for ScrollbarElement {
         cx: &mut App,
     ) -> Option<Frame> {
         let t = cx.theme();
-        let (w_rest, w_hover, min_thumb, ms) = (t.widths.scrollbar, t.widths.scrollbar_hover, t.heights.scrollbar_thumb_min, t.motion.base_ms);
+        let (w_rest, w_hover, min_thumb, ms) = (
+            t.widths.scrollbar,
+            t.widths.scrollbar_hover,
+            t.heights.scrollbar_thumb_min,
+            t.motion.base_ms,
+        );
         let now = Instant::now();
         let m = self.source.metrics(self.axis).filter(|m| m.overflows());
         let view = window.current_view();
@@ -242,21 +285,44 @@ impl Element for ScrollbarElement {
                 s = self.state.0.borrow_mut();
             }
             let (vis, animating) = s.settle(now, m.is_some(), ms);
-            (vis, animating, s.bar_hover || s.grab.is_some(), s.foreign_press)
+            (
+                vis,
+                animating,
+                s.bar_hover || s.grab.is_some(),
+                s.foreign_press,
+            )
         };
         let m = m?;
         let strip = self.strip(bounds, if wide { w_hover } else { w_rest });
         let track = len_along(strip.size, self.axis);
         let th_ = geo::thumb(&m, track, min_thumb)?;
         let thumb = match self.axis {
-            Axis::Vertical => Bounds::new(point(strip.left(), strip.top() + px(th_.start)), size(strip.size.width, px(th_.len))),
-            Axis::Horizontal => Bounds::new(point(strip.left() + px(th_.start), strip.top()), size(px(th_.len), strip.size.height)),
+            Axis::Vertical => Bounds::new(
+                point(strip.left(), strip.top() + px(th_.start)),
+                size(strip.size.width, px(th_.len)),
+            ),
+            Axis::Horizontal => Bounds::new(
+                point(strip.left() + px(th_.start), strip.top()),
+                size(px(th_.len), strip.size.height),
+            ),
         };
         // Con un arrastre de GPUI en curso (archivo) o una selección que empezó fuera de la franja, la franja no tapa a la
         // fila de debajo; si no, bloquea hover y clics de lo que hay detrás pero deja pasar la rueda a la lista.
-        let behavior = if cx.has_active_drag() || foreign { HitboxBehavior::Normal } else { HitboxBehavior::BlockMouseExceptScroll };
+        let behavior = if cx.has_active_drag() || foreign {
+            HitboxBehavior::Normal
+        } else {
+            HitboxBehavior::BlockMouseExceptScroll
+        };
         let hitbox = window.insert_hitbox(strip, behavior);
-        Some(Frame { hitbox, strip, thumb, track, min_thumb, animating, vis })
+        Some(Frame {
+            hitbox,
+            strip,
+            thumb,
+            track,
+            min_thumb,
+            animating,
+            vis,
+        })
     }
 
     fn paint(
@@ -275,7 +341,12 @@ impl Element for ScrollbarElement {
         let (axis, state, source) = (self.axis, self.state.clone(), self.source.clone());
         let (level, grab, bar_hover, foreign) = {
             let s = state.0.borrow();
-            (s.level.value(Instant::now()), s.grab, s.bar_hover, s.foreign_press)
+            (
+                s.level.value(Instant::now()),
+                s.grab,
+                s.bar_hover,
+                s.foreign_press,
+            )
         };
         if f.animating {
             motion::next_frame(window);
@@ -316,7 +387,13 @@ impl Element for ScrollbarElement {
                     s = state.0.borrow_mut();
                 }
                 // Histéresis: entra por la franja estrecha y sale por la ancha (nunca mientras se selecciona por debajo).
-                let on_bar = inside && !s.foreign_press && if s.bar_hover { hover_zone.contains(&ev.position) } else { f.strip.contains(&ev.position) };
+                let on_bar = inside
+                    && !s.foreign_press
+                    && if s.bar_hover {
+                        hover_zone.contains(&ev.position)
+                    } else {
+                        f.strip.contains(&ev.position)
+                    };
                 let changed = s.fade.hover() != inside || s.bar_hover != on_bar;
                 if !changed {
                     return;
@@ -347,7 +424,11 @@ impl Element for ScrollbarElement {
         {
             let (state, hitbox) = (state.clone(), f.hitbox.clone());
             window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
-                if phase != DispatchPhase::Capture || ev.button != MouseButton::Left || !bounds.contains(&ev.position) || hitbox.is_hovered(window) {
+                if phase != DispatchPhase::Capture
+                    || ev.button != MouseButton::Left
+                    || !bounds.contains(&ev.position)
+                    || hitbox.is_hovered(window)
+                {
                     return;
                 }
                 let mut s = state.0.borrow_mut();
@@ -374,13 +455,21 @@ impl Element for ScrollbarElement {
             let (state, source, hitbox) = (state.clone(), source.clone(), f.hitbox.clone());
             let (origin, track, min_thumb) = (along(f.strip.origin, axis), f.track, f.min_thumb);
             window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
-                if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left || !hitbox.is_hovered(window) || state.0.borrow().foreign_press {
+                if phase != DispatchPhase::Bubble
+                    || ev.button != MouseButton::Left
+                    || !hitbox.is_hovered(window)
+                    || state.0.borrow().foreign_press
+                {
                     return;
                 }
                 cx.stop_propagation();
                 window.prevent_default();
-                let Some(m) = source.metrics(axis).filter(|m| m.overflows()) else { return };
-                let Some(th_) = geo::thumb(&m, track, min_thumb) else { return };
+                let Some(m) = source.metrics(axis).filter(|m| m.overflows()) else {
+                    return;
+                };
+                let Some(th_) = geo::thumb(&m, track, min_thumb) else {
+                    return;
+                };
                 let p = along(ev.position, axis) - origin;
                 let now = Instant::now();
                 let mut s = state.0.borrow_mut();
@@ -436,8 +525,15 @@ impl Element for ScrollbarElement {
                     end(cx, ev.position);
                     return;
                 }
-                let Some(m) = src.metrics(axis).filter(|m| m.overflows()) else { return };
-                let to = geo::offset_for_thumb(&m, track, min_thumb, along(ev.position, axis) - origin - grab);
+                let Some(m) = src.metrics(axis).filter(|m| m.overflows()) else {
+                    return;
+                };
+                let to = geo::offset_for_thumb(
+                    &m,
+                    track,
+                    min_thumb,
+                    along(ev.position, axis) - origin - grab,
+                );
                 if (to - m.offset).abs() > f32::EPSILON {
                     src.scroll_to(axis, to);
                     cx.notify(view);
@@ -461,7 +557,14 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn inner() -> Inner {
-        Inner { fade: Fade::new(Duration::from_millis(1000)), level: Motion::new(0.0, (0.0, 0.0, 0.2, 1.0)), grab: None, bar_hover: false, last_offset: None, foreign_press: false }
+        Inner {
+            fade: Fade::new(Duration::from_millis(1000)),
+            level: Motion::new(0.0, (0.0, 0.0, 0.2, 1.0)),
+            grab: None,
+            bar_hover: false,
+            last_offset: None,
+            foreign_press: false,
+        }
     }
 
     /// S148/R41: en reposo (tenue u oculta) no se pide ningún fotograma ni queda espera viva; tras un desplazamiento hay
@@ -492,7 +595,10 @@ mod tests {
         let (vis, frame) = s.settle(t1, true, 150);
         assert_eq!(vis, Vis::Full);
         assert!(frame);
-        assert!(!s.settle(t1 + Duration::from_millis(150), true, 150).1, "la transición termina en ≤ 150 ms");
+        assert!(
+            !s.settle(t1 + Duration::from_millis(150), true, 150).1,
+            "la transición termina en ≤ 150 ms"
+        );
         // la espera despierta tras el retardo y muere; la vuelta a tenue anima ≤ 150 ms y se queda quieta
         let t2 = t1 + Duration::from_millis(1000);
         assert_eq!(s.fade.fire(t2), None);
@@ -529,10 +635,17 @@ mod tests {
         assert!(h.metrics(Axis::Vertical).is_none());
         let u = UniformListScrollHandle::new();
         assert!(u.metrics(Axis::Vertical).is_none());
-        u.0.borrow_mut().last_item_size = Some(ItemSize { item: size(px(100.0), px(200.0)), contents: size(px(100.0), px(1000.0)) });
+        u.0.borrow_mut().last_item_size = Some(ItemSize {
+            item: size(px(100.0), px(200.0)),
+            contents: size(px(100.0), px(1000.0)),
+        });
         u.scroll_to(Axis::Vertical, 300.0);
         let m = u.metrics(Axis::Vertical).unwrap();
         assert_eq!((m.content, m.viewport, m.offset), (1000.0, 200.0, 300.0));
-        assert_eq!(f32::from(u.0.borrow().base_handle.offset().y), -300.0, "offset de gpui negativo");
+        assert_eq!(
+            f32::from(u.0.borrow().base_handle.offset().y),
+            -300.0,
+            "offset de gpui negativo"
+        );
     }
 }

@@ -13,15 +13,26 @@ fn la_barra_de_titulo_declara_sus_pares_nfr8() {
         (FgPrimary, BgSurface, Min::Component),      // glifos pulsados
         (StatusErrorFg, StatusErrorTint, Min::Text), // cerrar con hover/pulsado
         (StatusErrorFg, BgBase, Min::Component),
-        (AccentBase, BgBase, Min::Component),        // anillo de foco de teclado
+        (AccentBase, BgBase, Min::Component), // anillo de foco de teclado
     ];
     for (fg, bg, min) in casos {
         let p = PAIRS
             .iter()
             .find(|p| p.fg == fg && p.bg == bg && (p.min == min || p.min == Min::Text))
             .unwrap_or_else(|| panic!("par {fg:?}/{bg:?} sin declarar"));
-        assert!(p.ratio(th) >= min.ratio(), "{fg:?}/{bg:?} {:.2}:1", p.ratio(th));
+        assert!(
+            p.ratio(th) >= min.ratio(),
+            "{fg:?}/{bg:?} {:.2}:1",
+            p.ratio(th)
+        );
     }
     assert!(contrast(th.status.error.fg, th.status.error.tint) >= 5.1);
-    assert_eq!((th.heights.title_bar, th.widths.window_button, th.borders.glyph), (32.0, 46.0, 1.5));
+    assert_eq!(
+        (
+            th.heights.title_bar,
+            th.widths.window_button,
+            th.borders.glyph
+        ),
+        (32.0, 46.0, 1.5)
+    );
 }

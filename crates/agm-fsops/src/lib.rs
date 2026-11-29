@@ -45,7 +45,11 @@ pub struct Opts {
 impl Opts {
     /// Ajustes de Windows local.
     pub fn windows_local() -> Self {
-        Opts { windows_names: true, any_src: true, trash: true }
+        Opts {
+            windows_names: true,
+            any_src: true,
+            trash: true,
+        }
     }
 }
 
@@ -58,7 +62,11 @@ struct E {
 }
 impl E {
     fn new(code: &'static str, msg: impl Into<String>) -> E {
-        E { code, msg: msg.into(), conflicts: vec![] }
+        E {
+            code,
+            msg: msg.into(),
+            conflicts: vec![],
+        }
     }
     fn io(e: io::Error, what: &str) -> E {
         let code = match e.kind() {
@@ -91,7 +99,11 @@ impl Cx<'_> {
         if !self.keep_going || e.code == FS_CANCELLED {
             return false;
         }
-        self.failures.push(FsFailure { src: display_path(src), code: e.code.into(), message: e.msg.clone() });
+        self.failures.push(FsFailure {
+            src: display_path(src),
+            code: e.code.into(),
+            message: e.msg.clone(),
+        });
         true
     }
     fn check(&self) -> R<()> {
@@ -103,7 +115,10 @@ impl Cx<'_> {
     }
     fn tick(&mut self) {
         let now = Instant::now();
-        if self.last.is_none_or(|l| now.duration_since(l) >= PROGRESS_EVERY) {
+        if self
+            .last
+            .is_none_or(|l| now.duration_since(l) >= PROGRESS_EVERY)
+        {
             self.last = Some(now);
             (self.cb)(self.prog);
         }
@@ -112,12 +127,38 @@ impl Cx<'_> {
 
 /// Ejecuta una petición completa y devuelve el resultado FINAL (`done = true`). `progress` se llama como mucho 5 veces
 /// por segundo. Bloqueante: llamar desde un hilo de fondo (ver `Queue`).
-pub fn run(req: &FsOpReq, opts: &Opts, cancel: &AtomicBool, progress: &mut dyn FnMut(FsProgress)) -> FsResult {
-    let mut cx = Cx { cancel, cb: progress, prog: FsProgress::default(), last: None, opts: *opts, skip_links: false, skipped: Vec::new(), keep_going: req.keep_going, failures: Vec::new() };
+pub fn run(
+    req: &FsOpReq,
+    opts: &Opts,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(FsProgress),
+) -> FsResult {
+    let mut cx = Cx {
+        cancel,
+        cb: progress,
+        prog: FsProgress::default(),
+        last: None,
+        opts: *opts,
+        skip_links: false,
+        skipped: Vec::new(),
+        keep_going: req.keep_going,
+        failures: Vec::new(),
+    };
     let mut items = Vec::new();
     let r = exec(req, &mut cx, &mut items);
-    let error = r.err().map(|e| FsError { code: e.code.into(), message: e.msg, conflicts: e.conflicts });
-    FsResult { done: true, progress: Some(cx.prog), items, error, skipped: cx.skipped, failures: cx.failures }
+    let error = r.err().map(|e| FsError {
+        code: e.code.into(),
+        message: e.msg,
+        conflicts: e.conflicts,
+    });
+    FsResult {
+        done: true,
+        progress: Some(cx.prog),
+        items,
+        error,
+        skipped: cx.skipped,
+        failures: cx.failures,
+    }
 }
 
 // ---------------------------------------------------------------- validación de rutas y nombres
@@ -129,10 +170,16 @@ fn check_abs(s: &str) -> R<PathBuf> {
     }
     let p = PathBuf::from(s);
     if !p.is_absolute() {
-        return Err(E::new(FS_INVALID, format!("la ruta no es absoluta: {}", short(s))));
+        return Err(E::new(
+            FS_INVALID,
+            format!("la ruta no es absoluta: {}", short(s)),
+        ));
     }
     if p.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(E::new(FS_INVALID, format!("la ruta contiene «..»: {}", short(s))));
+        return Err(E::new(
+            FS_INVALID,
+            format!("la ruta contiene «..»: {}", short(s)),
+        ));
     }
     Ok(p)
 }
@@ -141,7 +188,10 @@ fn short(s: &str) -> String {
     s.chars().take(200).collect()
 }
 
-const RESERVED: [&str; 22] = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
+const RESERVED: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
 
 /// Nombre válido en Windows (FR-35): sin `<>:"/\|?*` ni controles, sin punto/espacio final, sin nombres reservados
 /// (con o sin extensión), ≤ 255 unidades UTF-16.
@@ -149,16 +199,28 @@ pub fn valid_windows_name(n: &str) -> bool {
     if n.is_empty() || n.encode_utf16().count() > 255 || n.ends_with('.') || n.ends_with(' ') {
         return false;
     }
-    if n.chars().any(|c| (c as u32) < 0x20 || "<>:\"/\\|?*".contains(c)) {
+    if n.chars()
+        .any(|c| (c as u32) < 0x20 || "<>:\"/\\|?*".contains(c))
+    {
         return false;
     }
-    let stem = n.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    let stem = n
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
     !RESERVED.contains(&stem.as_str())
 }
 
 /// Un único componente de nombre, válido para el sistema de destino.
 fn check_name(n: &OsStr, opts: &Opts) -> R<()> {
-    let bad = |why: &str| Err(E::new(FS_BADNAME, format!("nombre no válido ({why}): {}", short(&n.to_string_lossy()))));
+    let bad = |why: &str| {
+        Err(E::new(
+            FS_BADNAME,
+            format!("nombre no válido ({why}): {}", short(&n.to_string_lossy())),
+        ))
+    };
     let b = n.as_encoded_bytes();
     if b.is_empty() || b == b"." || b == b".." || b.contains(&0) || b.contains(&b'/') {
         return bad("vacío, punto, barra o NUL");
@@ -194,9 +256,17 @@ fn is_real_dir(m: &fs::Metadata) -> bool {
 /// (padre canónico, nombre) de una ruta: el padre se resuelve (sigue enlaces de DIRECTORIOS intermedios, que se
 /// comprueban después contra la raíz) y el último componente queda literal.
 fn split(p: &Path) -> R<(PathBuf, OsString)> {
-    let name = p.file_name().ok_or_else(|| E::new(FS_INVALID, format!("ruta sin nombre: {}", short(&p.to_string_lossy()))))?;
-    let parent = p.parent().ok_or_else(|| E::new(FS_INVALID, "ruta sin carpeta padre"))?;
-    let cp = fs::canonicalize(parent).map_err(|e| E::io(e, &format!("carpeta {}", short(&parent.to_string_lossy()))))?;
+    let name = p.file_name().ok_or_else(|| {
+        E::new(
+            FS_INVALID,
+            format!("ruta sin nombre: {}", short(&p.to_string_lossy())),
+        )
+    })?;
+    let parent = p
+        .parent()
+        .ok_or_else(|| E::new(FS_INVALID, "ruta sin carpeta padre"))?;
+    let cp = fs::canonicalize(parent)
+        .map_err(|e| E::io(e, &format!("carpeta {}", short(&parent.to_string_lossy()))))?;
     Ok((cp, name.to_owned()))
 }
 
@@ -205,7 +275,10 @@ fn split(p: &Path) -> R<(PathBuf, OsString)> {
 fn split_in(p: &Path, croot: &Path) -> R<(PathBuf, OsString)> {
     let (cp, name) = split(p)?;
     if !cp.starts_with(croot) {
-        return Err(E::new(FS_OUTSIDE, format!("fuera del proyecto: {}", short(&p.to_string_lossy()))));
+        return Err(E::new(
+            FS_OUTSIDE,
+            format!("fuera del proyecto: {}", short(&p.to_string_lossy())),
+        ));
     }
     Ok((cp, name))
 }
@@ -224,7 +297,11 @@ fn external_src_ok(cparent: &Path, req: &FsOpReq, opts: &Opts) -> bool {
     if opts.any_src || under_mnt_drive(cparent) {
         return true;
     }
-    req.allow_src.iter().filter_map(|a| check_abs(a).ok()).filter_map(|a| fs::canonicalize(a).ok()).any(|a| cparent.starts_with(a))
+    req.allow_src
+        .iter()
+        .filter_map(|a| check_abs(a).ok())
+        .filter_map(|a| fs::canonicalize(a).ok())
+        .any(|a| cparent.starts_with(a))
 }
 
 /// Ruta para mostrar/devolver: en Windows sin el prefijo `\\?\` de `canonicalize`.
@@ -248,7 +325,11 @@ fn unique_name(dir: &Path, name: &OsStr) -> R<OsString> {
     let ext = p.extension().map(|e| e.to_owned());
     for i in 1..10_000u32 {
         let mut n = stem.clone();
-        n.push(if i == 1 { " copia".to_string() } else { format!(" copia {i}") });
+        n.push(if i == 1 {
+            " copia".to_string()
+        } else {
+            format!(" copia {i}")
+        });
         if let Some(e) = &ext {
             n.push(".");
             n.push(e);
@@ -262,12 +343,18 @@ fn unique_name(dir: &Path, name: &OsStr) -> R<OsString> {
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 fn tmp_name(prefix: &str) -> OsString {
-    OsString::from(format!(".agm-{prefix}-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)))
+    OsString::from(format!(
+        ".agm-{prefix}-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
 /// Aparta `target` (rename, no sigue enlaces) para poder restaurarlo si la operación falla.
 fn move_aside(target: &Path) -> R<PathBuf> {
-    let dir = target.parent().ok_or_else(|| E::new(FS_INVALID, "destino sin padre"))?;
+    let dir = target
+        .parent()
+        .ok_or_else(|| E::new(FS_INVALID, "destino sin padre"))?;
     let a = dir.join(tmp_name("old"));
     fs::rename(target, &a).map_err(|e| E::io(e, "no se pudo apartar el destino existente"))?;
     Ok(a)
@@ -288,7 +375,17 @@ fn scan(p: &Path, cx: &Cx, check_names: bool, strict: bool) -> R<(u64, u64)> {
         return Ok((1, m.len()));
     }
     if !ft.is_dir() {
-        return if strict { Err(E::new(FS_UNSUPPORTED, format!("tipo de archivo no soportado (FIFO, dispositivo o socket): {}", short(&p.to_string_lossy())))) } else { Ok((1, 0)) };
+        return if strict {
+            Err(E::new(
+                FS_UNSUPPORTED,
+                format!(
+                    "tipo de archivo no soportado (FIFO, dispositivo o socket): {}",
+                    short(&p.to_string_lossy())
+                ),
+            ))
+        } else {
+            Ok((1, 0))
+        };
     }
     let (mut n, mut b) = (1, 0);
     for ent in fs::read_dir(p).map_err(|e| E::io(e, "no se pudo listar"))? {
@@ -327,9 +424,19 @@ fn remove_tree(p: &Path, cx: &mut Cx) -> R<()> {
             let ent = ent.map_err(|e| E::io(e, "no se pudo listar"))?;
             remove_tree(&ent.path(), cx)?;
         }
-        fs::remove_dir(p).map_err(|e| E::io(e, &format!("no se pudo borrar {}", short(&p.to_string_lossy()))))?;
+        fs::remove_dir(p).map_err(|e| {
+            E::io(
+                e,
+                &format!("no se pudo borrar {}", short(&p.to_string_lossy())),
+            )
+        })?;
     } else {
-        rm_file(p).map_err(|e| E::io(e, &format!("no se pudo borrar {}", short(&p.to_string_lossy()))))?;
+        rm_file(p).map_err(|e| {
+            E::io(
+                e,
+                &format!("no se pudo borrar {}", short(&p.to_string_lossy())),
+            )
+        })?;
     }
     cx.prog.n += 1;
     cx.tick();
@@ -382,11 +489,22 @@ fn open_src(p: &Path, pre: &fs::Metadata) -> R<fs::File> {
         use std::os::unix::fs::OpenOptionsExt;
         o.custom_flags(0o4000 | 0o400); // O_NONBLOCK | O_NOCTTY: un FIFO intercambiado no cuelga el open
     }
-    let f = o.open(p).map_err(|e| E::io(e, &format!("no se pudo abrir {}", short(&p.to_string_lossy()))))?;
+    let f = o.open(p).map_err(|e| {
+        E::io(
+            e,
+            &format!("no se pudo abrir {}", short(&p.to_string_lossy())),
+        )
+    })?;
     let m = f.metadata().map_err(|e| E::io(e, "metadata"))?;
     // Carrera: entre el `lstat` y el `open` el origen pudo cambiarse por otra cosa (enlace, FIFO).
     if !m.is_file() || !same_file(pre, &m) {
-        return Err(E::new(FS_IO, format!("el origen cambió durante la operación: {}", short(&p.to_string_lossy()))));
+        return Err(E::new(
+            FS_IO,
+            format!(
+                "el origen cambió durante la operación: {}",
+                short(&p.to_string_lossy())
+            ),
+        ));
     }
     Ok(f)
 }
@@ -395,7 +513,10 @@ fn open_src(p: &Path, pre: &fs::Metadata) -> R<fs::File> {
 fn copy_perms(m: &fs::Metadata, to: &Path) {
     use std::os::unix::fs::PermissionsExt;
     // Sin setuid/setgid/sticky: copiar no debe crear binarios con privilegios.
-    let _ = fs::set_permissions(to, fs::Permissions::from_mode(m.permissions().mode() & 0o777));
+    let _ = fs::set_permissions(
+        to,
+        fs::Permissions::from_mode(m.permissions().mode() & 0o777),
+    );
 }
 #[cfg(not(unix))]
 fn copy_perms(m: &fs::Metadata, to: &Path) {
@@ -405,24 +526,39 @@ fn copy_perms(m: &fs::Metadata, to: &Path) {
 }
 
 /// Copia un archivo regular a `dst` (que no debe existir): temporal en el mismo directorio y publicación sin pisar.
-fn copy_file(src: &Path, pre: &fs::Metadata, dst: &Path, cx: &mut Cx, rec: Option<&mut Rec>) -> R<()> {
+fn copy_file(
+    src: &Path,
+    pre: &fs::Metadata,
+    dst: &Path,
+    cx: &mut Cx,
+    rec: Option<&mut Rec>,
+) -> R<()> {
     let mut f = open_src(src, pre)?;
     let mtime = pre.modified().ok();
-    let dir = dst.parent().ok_or_else(|| E::new(FS_INVALID, "destino sin padre"))?;
+    let dir = dst
+        .parent()
+        .ok_or_else(|| E::new(FS_INVALID, "destino sin padre"))?;
     let tmp = dir.join(tmp_name("tmp"));
-    let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| E::io(e, "no se pudo crear el archivo temporal"))?;
+    let mut out = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| E::io(e, "no se pudo crear el archivo temporal"))?;
     let r = (|| -> R<([u8; 32], u64)> {
         let mut h = Sha256::new();
         let mut buf = vec![0u8; CHUNK];
         let mut total = 0u64;
         loop {
             cx.check()?;
-            let n = f.read(&mut buf).map_err(|e| E::io(e, "lectura del origen"))?;
+            let n = f
+                .read(&mut buf)
+                .map_err(|e| E::io(e, "lectura del origen"))?;
             if n == 0 {
                 break;
             }
             h.update(&buf[..n]);
-            out.write_all(&buf[..n]).map_err(|e| E::io(e, "escritura del destino"))?;
+            out.write_all(&buf[..n])
+                .map_err(|e| E::io(e, "escritura del destino"))?;
             total += n as u64;
             cx.prog.bytes += n as u64;
             cx.tick();
@@ -450,7 +586,8 @@ fn copy_file(src: &Path, pre: &fs::Metadata, dst: &Path, cx: &mut Cx, rec: Optio
         return Err(e);
     }
     if let Some(rec) = rec {
-        rec.files.push((src.to_path_buf(), dst.to_path_buf(), sha, len, mtime));
+        rec.files
+            .push((src.to_path_buf(), dst.to_path_buf(), sha, len, mtime));
         rec.order.push((src.to_path_buf(), false));
     }
     cx.prog.n += 1;
@@ -464,12 +601,20 @@ fn publish(tmp: &Path, dst: &Path) -> R<()> {
     {
         match fs::hard_link(tmp, dst) {
             Ok(()) => return fs::remove_file(tmp).map_err(|e| E::io(e, "temporal")),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(E::new(FS_CONFLICT, format!("ya existe: {}", short(&dst.to_string_lossy())))),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(E::new(
+                    FS_CONFLICT,
+                    format!("ya existe: {}", short(&dst.to_string_lossy())),
+                ))
+            }
             Err(_) => {} // el FS no admite enlaces duros (p. ej. drvfs): se cae al rename tras comprobar
         }
     }
     if exists(dst) {
-        return Err(E::new(FS_CONFLICT, format!("ya existe: {}", short(&dst.to_string_lossy()))));
+        return Err(E::new(
+            FS_CONFLICT,
+            format!("ya existe: {}", short(&dst.to_string_lossy())),
+        ));
     }
     fs::rename(tmp, dst).map_err(|e| E::io(e, "no se pudo publicar la copia"))
 }
@@ -499,7 +644,15 @@ fn copy_tree(src: &Path, dst: &Path, cx: &mut Cx, mut rec: Option<&mut Rec>) -> 
         Ok(())
     } else if ft.is_symlink() {
         let t = fs::read_link(src).map_err(|e| E::io(e, "no se pudo leer el enlace"))?;
-        make_symlink(&t, dst, src).map_err(|e| E::io(e, &format!("no se pudo crear el enlace {}", short(&dst.to_string_lossy()))))?;
+        make_symlink(&t, dst, src).map_err(|e| {
+            E::io(
+                e,
+                &format!(
+                    "no se pudo crear el enlace {}",
+                    short(&dst.to_string_lossy())
+                ),
+            )
+        })?;
         if let Some(r) = rec.as_deref_mut() {
             r.order.push((src.to_path_buf(), false));
         }
@@ -509,11 +662,24 @@ fn copy_tree(src: &Path, dst: &Path, cx: &mut Cx, mut rec: Option<&mut Rec>) -> 
     } else if ft.is_file() {
         copy_file(src, &m, dst, cx, rec)
     } else if ft.is_dir() {
-        fs::create_dir(dst).map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { E::new(FS_CONFLICT, format!("ya existe: {}", short(&dst.to_string_lossy()))) } else { E::io(e, "no se pudo crear la carpeta") })?;
+        fs::create_dir(dst).map_err(|e| {
+            if e.kind() == io::ErrorKind::AlreadyExists {
+                E::new(
+                    FS_CONFLICT,
+                    format!("ya existe: {}", short(&dst.to_string_lossy())),
+                )
+            } else {
+                E::io(e, "no se pudo crear la carpeta")
+            }
+        })?;
         if let Some(r) = rec.as_deref_mut() {
             r.order.push((src.to_path_buf(), true));
         }
-        let mut names: Vec<OsString> = fs::read_dir(src).map_err(|e| E::io(e, "no se pudo listar"))?.map(|e| e.map(|e| e.file_name())).collect::<Result<_, _>>().map_err(|e| E::io(e, "no se pudo listar"))?;
+        let mut names: Vec<OsString> = fs::read_dir(src)
+            .map_err(|e| E::io(e, "no se pudo listar"))?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<Result<_, _>>()
+            .map_err(|e| E::io(e, "no se pudo listar"))?;
         names.sort();
         for n in names {
             check_name(&n, &cx.opts)?;
@@ -524,7 +690,13 @@ fn copy_tree(src: &Path, dst: &Path, cx: &mut Cx, mut rec: Option<&mut Rec>) -> 
         cx.tick();
         Ok(())
     } else {
-        Err(E::new(FS_UNSUPPORTED, format!("tipo de archivo no soportado: {}", short(&src.to_string_lossy()))))
+        Err(E::new(
+            FS_UNSUPPORTED,
+            format!(
+                "tipo de archivo no soportado: {}",
+                short(&src.to_string_lossy())
+            ),
+        ))
     }
 }
 
@@ -553,7 +725,9 @@ fn cross_move(src: &Path, target: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) -
         for (s, d, sha, len, mtime) in &rec.files {
             let ok = hash_file(d).is_ok_and(|h| &h == sha);
             let now = lstat(s).ok();
-            let same = now.as_ref().is_some_and(|m| m.is_file() && m.len() == *len && m.modified().ok() == *mtime);
+            let same = now
+                .as_ref()
+                .is_some_and(|m| m.is_file() && m.len() == *len && m.modified().ok() == *mtime);
             if !ok || !same {
                 return Err(E::new(FS_IO, format!("la verificación falló para {} (copia distinta u origen modificado): el origen no se borra", short(&s.to_string_lossy()))));
             }
@@ -564,20 +738,30 @@ fn cross_move(src: &Path, target: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) -
         if e.code != FS_CANCELLED {
             remove_quiet(target); // rollback: el destino es nuestro y está incompleto o es dudoso
         } else {
-            items.push(FsItem { src: display_path(src), dst: display_path(target) }); // parcial: se informa
+            items.push(FsItem {
+                src: display_path(src),
+                dst: display_path(target),
+            }); // parcial: se informa
         }
         return Err(e);
     }
     // Borrado del origen: solo lo que se copió; archivos primero y carpetas en orden inverso (no vacías se respetan).
     let mut left = false;
     for (p, is_dir) in rec.order.iter().rev() {
-        let r = if *is_dir { fs::remove_dir(p) } else { rm_file(p) };
+        let r = if *is_dir {
+            fs::remove_dir(p)
+        } else {
+            rm_file(p)
+        };
         if r.is_err() {
             left = true;
         }
     }
     if left {
-        items.push(FsItem { src: display_path(src), dst: display_path(target) });
+        items.push(FsItem {
+            src: display_path(src),
+            dst: display_path(target),
+        });
         return Err(E::new(FS_IO, "copiado y verificado, pero no se pudo borrar todo el origen (quedan elementos nuevos o sin permiso)"));
     }
     Ok(())
@@ -641,9 +825,17 @@ fn op_delete(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
     if cx.opts.trash && !req.permanent {
         // D1 (QA 46): sin papelera en la ubicación (red, UNC de WSL, extraíbles) el shell borraría definitivo en silencio.
         // Se rechaza ANTES de tocar nada con `norecycle` para que la UI avise y reenvíe con `permanent`.
-        let sin: Vec<String> = targets.iter().filter(|t| no_recycle(t)).map(|t| display_path(t)).collect();
+        let sin: Vec<String> = targets
+            .iter()
+            .filter(|t| no_recycle(t))
+            .map(|t| display_path(t))
+            .collect();
         if !sin.is_empty() {
-            return Err(E { code: FS_NORECYCLE, msg: "esta ubicación no tiene papelera: se eliminaría definitivamente".into(), conflicts: sin });
+            return Err(E {
+                code: FS_NORECYCLE,
+                msg: "esta ubicación no tiene papelera: se eliminaría definitivamente".into(),
+                conflicts: sin,
+            });
         }
         cx.prog.total = targets.len() as u64;
         #[cfg(not(windows))]
@@ -666,7 +858,10 @@ fn op_delete(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
     cx.prog.total = total;
     for t in keep {
         match remove_tree(t, cx) {
-            Ok(()) => items.push(FsItem { src: display_path(t), dst: String::new() }),
+            Ok(()) => items.push(FsItem {
+                src: display_path(t),
+                dst: String::new(),
+            }),
             Err(e) if cx.soft_fail(t, &e) => {}
             Err(e) => return Err(e),
         }
@@ -679,7 +874,10 @@ fn op_delete(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
 #[cfg(windows)]
 fn trash_batch(targets: &[PathBuf], cx: &mut Cx, items: &mut Vec<FsItem>) -> R<()> {
     let done = |t: &PathBuf, items: &mut Vec<FsItem>, cx: &mut Cx| {
-        items.push(FsItem { src: display_path(t), dst: String::new() });
+        items.push(FsItem {
+            src: display_path(t),
+            dst: String::new(),
+        });
         cx.prog.n += 1;
     };
     match trash_win::trash(targets) {
@@ -689,7 +887,10 @@ fn trash_batch(targets: &[PathBuf], cx: &mut Cx, items: &mut Vec<FsItem>) -> R<(
             }
             Ok(())
         }
-        Err(e) if !cx.keep_going || targets.len() < 2 => Err(E::new(FS_IO, format!("no se pudo mover a la papelera: {e}"))),
+        Err(e) if !cx.keep_going || targets.len() < 2 => Err(E::new(
+            FS_IO,
+            format!("no se pudo mover a la papelera: {e}"),
+        )),
         Err(_) => {
             for t in targets {
                 cx.check()?;
@@ -718,14 +919,41 @@ fn op_create(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
     if exists(&cp.join(&name)) {
         match req.conflict {
             FsConflict::Copy => name = unique_name(&cp, &name)?,
-            _ => return Err(E { code: FS_CONFLICT, msg: "ya existe".into(), conflicts: vec![name.to_string_lossy().into_owned()] }),
+            _ => {
+                return Err(E {
+                    code: FS_CONFLICT,
+                    msg: "ya existe".into(),
+                    conflicts: vec![name.to_string_lossy().into_owned()],
+                })
+            }
         }
     }
     let t = cp.join(&name);
-    let r = if req.op == FsOpKind::Mkdir { fs::create_dir(&t) } else { fs::OpenOptions::new().write(true).create_new(true).open(&t).map(|_| ()) };
-    r.map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { E { code: FS_CONFLICT, msg: "ya existe".into(), conflicts: vec![name.to_string_lossy().into_owned()] } } else { E::io(e, "no se pudo crear") })?;
+    let r = if req.op == FsOpKind::Mkdir {
+        fs::create_dir(&t)
+    } else {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&t)
+            .map(|_| ())
+    };
+    r.map_err(|e| {
+        if e.kind() == io::ErrorKind::AlreadyExists {
+            E {
+                code: FS_CONFLICT,
+                msg: "ya existe".into(),
+                conflicts: vec![name.to_string_lossy().into_owned()],
+            }
+        } else {
+            E::io(e, "no se pudo crear")
+        }
+    })?;
     cx.prog.n = 1;
-    items.push(FsItem { src: String::new(), dst: display_path(&t) });
+    items.push(FsItem {
+        src: String::new(),
+        dst: display_path(&t),
+    });
     Ok(())
 }
 
@@ -743,11 +971,18 @@ fn op_rename(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
     }
     let mut to = cp.join(&new);
     // Solo cambia mayúsculas/minúsculas en un FS que no las distingue: no es un conflicto consigo mismo.
-    let case_only = cx.opts.windows_names && new.to_string_lossy().to_lowercase() == old.to_string_lossy().to_lowercase();
+    let case_only = cx.opts.windows_names
+        && new.to_string_lossy().to_lowercase() == old.to_string_lossy().to_lowercase();
     let mut aside = None;
     if !case_only && exists(&to) {
         match req.conflict {
-            FsConflict::Fail => return Err(E { code: FS_CONFLICT, msg: "ya existe".into(), conflicts: vec![new.to_string_lossy().into_owned()] }),
+            FsConflict::Fail => {
+                return Err(E {
+                    code: FS_CONFLICT,
+                    msg: "ya existe".into(),
+                    conflicts: vec![new.to_string_lossy().into_owned()],
+                })
+            }
             FsConflict::Copy => to = cp.join(unique_name(&cp, &new)?),
             FsConflict::Replace => aside = Some(move_aside(&to)?),
         }
@@ -762,7 +997,10 @@ fn op_rename(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>) 
         remove_quiet(&a);
     }
     cx.prog.n = 1;
-    items.push(FsItem { src: display_path(&from), dst: display_path(&to) });
+    items.push(FsItem {
+        src: display_path(&from),
+        dst: display_path(&to),
+    });
     Ok(())
 }
 
@@ -778,12 +1016,16 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
     if req.src.is_empty() {
         return Err(E::new(FS_INVALID, "nada que copiar o mover"));
     }
-    let cdst = fs::canonicalize(check_abs(&req.dst)?).map_err(|e| E::io(e, &format!("carpeta de destino {}", short(&req.dst))))?;
+    let cdst = fs::canonicalize(check_abs(&req.dst)?)
+        .map_err(|e| E::io(e, &format!("carpeta de destino {}", short(&req.dst))))?;
     if !cdst.is_dir() {
         return Err(E::new(FS_INVALID, "el destino no es una carpeta"));
     }
     if !cdst.starts_with(croot) {
-        return Err(E::new(FS_OUTSIDE, format!("destino fuera del proyecto: {}", short(&req.dst))));
+        return Err(E::new(
+            FS_OUTSIDE,
+            format!("destino fuera del proyecto: {}", short(&req.dst)),
+        ));
     }
     // Story 48 (S69): copiar desde WSL hacia una unidad de Windows (`/mnt/<unidad>/…`) exige nombres válidos en Windows
     // (se rechaza ANTES de tocar nada) y omite los enlaces simbólicos (que Windows no admite) avisando de ello.
@@ -798,29 +1040,49 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
     // D2 (QA 46): un origen contenido en otro origen ya viaja con su contenedor (como en `op_delete`); si no, mover
     // `[a, a/b]` movería `a` y fallaría con `noent` en `a/b` a medias.
     let abs: Vec<PathBuf> = req.src.iter().map(|s| check_abs(s)).collect::<R<_>>()?;
-    let keep: Vec<(&String, &PathBuf)> = req.src.iter().zip(abs.iter()).filter(|(_, p)| !abs.iter().any(|o| o != *p && p.starts_with(o))).collect();
+    let keep: Vec<(&String, &PathBuf)> = req
+        .src
+        .iter()
+        .zip(abs.iter())
+        .filter(|(_, p)| !abs.iter().any(|o| o != *p && p.starts_with(o)))
+        .collect();
     for (s, p) in keep {
         let (cp, name) = split(p)?;
         let internal = cp.starts_with(croot);
         if !internal && (moving || !external_src_ok(&cp, req, &cx.opts)) {
-            return Err(E::new(FS_OUTSIDE, format!("origen fuera del proyecto: {}", short(s))));
+            return Err(E::new(
+                FS_OUTSIDE,
+                format!("origen fuera del proyecto: {}", short(s)),
+            ));
         }
         check_name(&name, &cx.opts)?;
         let path = cp.join(&name);
         let m = lstat(&path).map_err(|e| E::io(e, &format!("no existe {}", short(s))))?;
         let is_dir = is_real_dir(&m);
         if is_dir && cdst.starts_with(&path) {
-            return Err(E::new(FS_INSIDE, format!("no se puede copiar o mover una carpeta dentro de sí misma: {}", short(s))));
+            return Err(E::new(
+                FS_INSIDE,
+                format!(
+                    "no se puede copiar o mover una carpeta dentro de sí misma: {}",
+                    short(s)
+                ),
+            ));
         }
         let target = cdst.join(&name);
         if target == path {
             let same = moving || req.conflict == FsConflict::Replace;
             if same {
-                return Err(E::new(FS_SAME, format!("el origen y el destino son el mismo: {}", short(s))));
+                return Err(E::new(
+                    FS_SAME,
+                    format!("el origen y el destino son el mismo: {}", short(s)),
+                ));
             }
         }
         if req.conflict == FsConflict::Replace && path.starts_with(&target) && path != target {
-            return Err(E::new(FS_INSIDE, format!("reemplazar destruiría el origen: {}", short(s))));
+            return Err(E::new(
+                FS_INSIDE,
+                format!("reemplazar destruiría el origen: {}", short(s)),
+            ));
         }
         let dup = !seen.insert(name.clone()) && req.conflict != FsConflict::Copy;
         if dup || (exists(&target) && req.conflict == FsConflict::Fail) {
@@ -835,7 +1097,11 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
         plans.push(Plan { path, name, is_dir });
     }
     if !conflicts.is_empty() {
-        return Err(E { code: FS_CONFLICT, msg: "ya existen elementos con ese nombre en el destino".into(), conflicts });
+        return Err(E {
+            code: FS_CONFLICT,
+            msg: "ya existen elementos con ese nombre en el destino".into(),
+            conflicts,
+        });
     }
     // Fase 2: ejecutar en orden (FIFO por petición); cada elemento completo se informa aunque falle uno posterior.
     for pl in &plans {
@@ -844,9 +1110,17 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
             if cx.soft_fail(&pl.path, &e) {
                 continue;
             }
-            if e.code == FS_CANCELLED && items.last().is_some_and(|i| i.src == display_path(&pl.path)) {
+            if e.code == FS_CANCELLED
+                && items
+                    .last()
+                    .is_some_and(|i| i.src == display_path(&pl.path))
+            {
                 // Cancelado a medias: el elemento consta en `items` (parcial); se marca para que «K de N» no lo cuente.
-                cx.failures.push(FsFailure { src: display_path(&pl.path), code: FS_CANCELLED.into(), message: "cancelado a medias".into() });
+                cx.failures.push(FsFailure {
+                    src: display_path(&pl.path),
+                    code: FS_CANCELLED.into(),
+                    message: "cancelado a medias".into(),
+                });
             }
             return Err(e);
         }
@@ -854,14 +1128,31 @@ fn op_transfer(req: &FsOpReq, croot: &Path, cx: &mut Cx, items: &mut Vec<FsItem>
     Ok(())
 }
 
-fn transfer_one(req: &FsOpReq, moving: bool, cdst: &Path, pl: &Plan, cx: &mut Cx, items: &mut Vec<FsItem>) -> R<()> {
-    let name = if req.conflict == FsConflict::Copy && exists(&cdst.join(&pl.name)) { unique_name(cdst, &pl.name)? } else { pl.name.clone() };
+fn transfer_one(
+    req: &FsOpReq,
+    moving: bool,
+    cdst: &Path,
+    pl: &Plan,
+    cx: &mut Cx,
+    items: &mut Vec<FsItem>,
+) -> R<()> {
+    let name = if req.conflict == FsConflict::Copy && exists(&cdst.join(&pl.name)) {
+        unique_name(cdst, &pl.name)?
+    } else {
+        pl.name.clone()
+    };
     let target = cdst.join(&name);
     let mut aside = None;
     if exists(&target) {
         match req.conflict {
             FsConflict::Replace => aside = Some(move_aside(&target)?),
-            _ => return Err(E { code: FS_CONFLICT, msg: "ya existe".into(), conflicts: vec![name.to_string_lossy().into_owned()] }),
+            _ => {
+                return Err(E {
+                    code: FS_CONFLICT,
+                    msg: "ya existe".into(),
+                    conflicts: vec![name.to_string_lossy().into_owned()],
+                })
+            }
         }
     }
     let r: R<()> = if moving {
@@ -872,7 +1163,10 @@ fn transfer_one(req: &FsOpReq, moving: bool, cdst: &Path, pl: &Plan, cx: &mut Cx
                 Ok(())
             }
             Err(e) if is_exdev(&e) => cross_move(&pl.path, &target, cx, items),
-            Err(e) => Err(E::io(e, &format!("no se pudo mover {}", short(&pl.path.to_string_lossy())))),
+            Err(e) => Err(E::io(
+                e,
+                &format!("no se pudo mover {}", short(&pl.path.to_string_lossy())),
+            )),
         }
     } else {
         let r = copy_tree(&pl.path, &target, cx, None);
@@ -882,7 +1176,10 @@ fn transfer_one(req: &FsOpReq, moving: bool, cdst: &Path, pl: &Plan, cx: &mut Cx
             if e.code != FS_CANCELLED || aside.is_some() {
                 remove_quiet(&target);
             } else {
-                items.push(FsItem { src: display_path(&pl.path), dst: display_path(&target) });
+                items.push(FsItem {
+                    src: display_path(&pl.path),
+                    dst: display_path(&target),
+                });
             }
         }
         r
@@ -892,7 +1189,10 @@ fn transfer_one(req: &FsOpReq, moving: bool, cdst: &Path, pl: &Plan, cx: &mut Cx
             if let Some(a) = aside {
                 remove_quiet(&a);
             }
-            items.push(FsItem { src: display_path(&pl.path), dst: display_path(&target) });
+            items.push(FsItem {
+                src: display_path(&pl.path),
+                dst: display_path(&target),
+            });
             let _ = pl.is_dir;
             Ok(())
         }

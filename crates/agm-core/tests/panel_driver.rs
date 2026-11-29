@@ -15,8 +15,15 @@ use std::time::{Duration, Instant};
 fn helper_bin() -> String {
     let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
     if !std::path::Path::new(bin).exists() {
-        let st = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())).args(["build", "-p", "agm-helper"]).current_dir(env!("CARGO_MANIFEST_DIR")).status();
-        assert!(st.is_ok_and(|s| s.success()), "no se pudo compilar agm-helper");
+        let st =
+            std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+                .args(["build", "-p", "agm-helper"])
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .status();
+        assert!(
+            st.is_ok_and(|s| s.success()),
+            "no se pudo compilar agm-helper"
+        );
     }
     bin.to_string()
 }
@@ -37,7 +44,18 @@ fn rig(tag: &str, hooks: HooksState) -> Rig {
     let xdg = std::env::temp_dir().join(format!("agm-drv-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&xdg).unwrap();
     let (x, b) = (xdg.to_str().unwrap().to_string(), bin.clone());
-    let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with("env", &[&format!("XDG_RUNTIME_DIR={x}"), "AGM_NO_CLAUDE_VERSION=1", &b, "--stdio"], "t")));
+    let pool = HelperPool::with_spawner(Box::new(move |_| {
+        HelperClient::spawn_with(
+            "env",
+            &[
+                &format!("XDG_RUNTIME_DIR={x}"),
+                "AGM_NO_CLAUDE_VERSION=1",
+                &b,
+                "--stdio",
+            ],
+            "t",
+        )
+    }));
     let agents_calls = Arc::new(AtomicUsize::new(0));
     let agents: Arc<Mutex<Vec<AgentSession>>> = Arc::new(Mutex::new(vec![]));
     let (c2, a2) = (agents_calls.clone(), agents.clone());
@@ -56,14 +74,25 @@ fn rig(tag: &str, hooks: HooksState) -> Rig {
     };
     let (tx, rx) = channel();
     let driver = PanelDriver::spawn(cfg, tx, Arc::new(|| {}));
-    Rig { xdg, bin, driver, rx, agents_calls, agents, skew }
+    Rig {
+        xdg,
+        bin,
+        driver,
+        rx,
+        agents_calls,
+        agents,
+        skew,
+    }
 }
 
 impl Rig {
     fn until<T>(&self, secs: u64, mut f: impl FnMut(&Event) -> Option<T>) -> T {
         let end = Instant::now() + Duration::from_secs(secs);
         loop {
-            match self.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            match self
+                .rx
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+            {
                 Ok(e) => {
                     if let Some(v) = f(&e) {
                         return v;
@@ -74,16 +103,35 @@ impl Rig {
         }
     }
     fn up(&self) {
-        self.until(10, |e| matches!(e, Event::Panel(s) if matches!(s.link, Link::Up { hooks: true, .. }))
-            .then_some(()));
+        self.until(10, |e| {
+            matches!(e, Event::Panel(s) if matches!(s.link, Link::Up { hooks: true, .. }))
+                .then_some(())
+        });
     }
     /// Lanza `agm-helper hook <evento>` con el fixture (sesión y cwd forzados) y devuelve el proceso.
     fn hook(&self, event: &str, fixture: &str, sid: &str, cwd: &str) -> std::process::Child {
-        let mut raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/tests/fixtures/hooks/{fixture}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+        let mut raw: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(format!(
+                "{}/tests/fixtures/hooks/{fixture}.json",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap(),
+        )
+        .unwrap();
         raw["session_id"] = sid.into();
         raw["cwd"] = cwd.into();
-        let mut c = std::process::Command::new(&self.bin).args(["hook", event]).env("XDG_RUNTIME_DIR", &self.xdg).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
-        c.stdin.take().unwrap().write_all(raw.to_string().as_bytes()).unwrap();
+        let mut c = std::process::Command::new(&self.bin)
+            .args(["hook", event])
+            .env("XDG_RUNTIME_DIR", &self.xdg)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin
+            .take()
+            .unwrap()
+            .write_all(raw.to_string().as_bytes())
+            .unwrap();
         c
     }
 }
@@ -102,7 +150,10 @@ fn first_state(s: &Snapshot) -> Option<SessionState> {
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn permission_request_llega_a_la_tarjeta_en_menos_de_1s_por_el_driver() {
     let r = rig("perm", HooksState::Missing);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     // estado inicial: enlace arriba y hooks marcados como NO instalados hasta que llega uno
     let (mut up, mut missing) = (false, false);
     r.until(10, |e| {
@@ -113,20 +164,30 @@ fn permission_request_llega_a_la_tarjeta_en_menos_de_1s_por_el_driver() {
         (up && missing).then_some(())
     });
     let t0 = Instant::now();
-    let mut hook = r.hook("PermissionRequest", "PermissionRequest.bash", "s1", "/tmp/spike18/proj");
+    let mut hook = r.hook(
+        "PermissionRequest",
+        "PermissionRequest.bash",
+        "s1",
+        "/tmp/spike18/proj",
+    );
     let mut installed = false;
     let snap = r.until(5, |e| match e {
         Event::Panel(s) => {
             installed |= s.hooks == HooksState::Installed;
             None
         }
-        Event::Sessions(s) if first_state(s) == Some(SessionState::WaitingPermission) => Some(s.clone()),
+        Event::Sessions(s) if first_state(s) == Some(SessionState::WaitingPermission) => {
+            Some(s.clone())
+        }
         _ => None,
     });
     let dt = t0.elapsed();
     eprintln!("LATENCIA permiso (spawn del hook + helper + pool + driver) = {dt:?}");
     assert!(dt < Duration::from_secs(1), "{dt:?}");
-    assert_eq!(snap.projects[0].sessions[0].pending.as_ref().unwrap().tool, "Bash");
+    assert_eq!(
+        snap.projects[0].sessions[0].pending.as_ref().unwrap().tool,
+        "Bash"
+    );
     assert_eq!(snap.live_count(), 1);
     // llegar un hook prueba que están instalados (el aviso puede haber salido ya junto al snapshot)
     while let Ok(e) = r.rx.recv_timeout(Duration::from_millis(300)) {
@@ -141,24 +202,44 @@ fn permission_request_llega_a_la_tarjeta_en_menos_de_1s_por_el_driver() {
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn ciclo_completo_sesion_externa_y_fin() {
     let r = rig("ciclo", HooksState::Installed);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     r.up();
     for (ev, fx) in [("UserPromptSubmit", "UserPromptSubmit"), ("Stop", "Stop")] {
         r.hook(ev, fx, "s1", "/tmp/spike18/proj").wait().unwrap();
     }
-    r.hook("UserPromptSubmit", "UserPromptSubmit", "s2", "/tmp/otra/carpeta").wait().unwrap();
+    r.hook(
+        "UserPromptSubmit",
+        "UserPromptSubmit",
+        "s2",
+        "/tmp/otra/carpeta",
+    )
+    .wait()
+    .unwrap();
     let snap = r.until(5, |e| match e {
-        Event::Sessions(s) if first_state(s) == Some(SessionState::Done) && s.external.len() == 1 => Some(s.clone()),
+        Event::Sessions(s)
+            if first_state(s) == Some(SessionState::Done) && s.external.len() == 1 =>
+        {
+            Some(s.clone())
+        }
         _ => None,
     });
     assert_eq!(snap.external[0].state, SessionState::Working);
     assert_eq!(snap.live_count(), 2);
-    r.hook("SessionEnd", "SessionEnd", "s1", "/tmp/spike18/proj").wait().unwrap();
+    r.hook("SessionEnd", "SessionEnd", "s1", "/tmp/spike18/proj")
+        .wait()
+        .unwrap();
     let snap = r.until(5, |e| match e {
         Event::Sessions(s) if s.live_count() == 1 => Some(s.clone()),
         _ => None,
     });
-    assert_eq!(snap.count(SessionState::Ended), 0, "Ended no cuenta en los recuentos");
+    assert_eq!(
+        snap.count(SessionState::Ended),
+        0,
+        "Ended no cuenta en los recuentos"
+    );
 }
 
 /// NFR-6: sin sesiones el hilo del driver no da ninguna vuelta; con sesiones solo las de la reconciliación (30 s / 10 s).
@@ -170,15 +251,25 @@ fn en_reposo_el_driver_no_da_vueltas() {
     std::thread::sleep(Duration::from_millis(800)); // asienta conexión + primera reconciliación (con 0 sesiones)
     let (w0, c0) = (r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst));
     std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(r.driver.wakeups(), w0, "sin sesiones el hilo duerme en recv(): 0 vueltas");
+    assert_eq!(
+        r.driver.wakeups(),
+        w0,
+        "sin sesiones el hilo duerme en recv(): 0 vueltas"
+    );
     assert_eq!(r.agents_calls.load(Ordering::SeqCst), c0, "y no reconcilia");
     // con una sesión en reposo: el siguiente plazo es a 30 s, no hay vueltas intermedias
-    r.hook("SessionStart", "SessionStart", "s1", "/tmp/x").wait().unwrap();
+    r.hook("SessionStart", "SessionStart", "s1", "/tmp/x")
+        .wait()
+        .unwrap();
     r.hook("Stop", "Stop", "s1", "/tmp/x").wait().unwrap();
     std::thread::sleep(Duration::from_millis(800));
     let (w1, c1) = (r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst));
     std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(r.driver.wakeups(), w1, "con una sesión en reposo no hay vueltas hasta la próxima reconciliación (30 s)");
+    assert_eq!(
+        r.driver.wakeups(),
+        w1,
+        "con una sesión en reposo no hay vueltas hasta la próxima reconciliación (30 s)"
+    );
     assert_eq!(r.agents_calls.load(Ordering::SeqCst), c1);
     let _ = r.agents.lock().unwrap().len();
     let _ = AgentState::Idle;
@@ -195,11 +286,16 @@ fn politica_por_eventos_consultas_solo_en_conexion_panel_y_actualizar() {
     let c_conn = r.agents_calls.load(Ordering::SeqCst);
     assert_eq!(c_conn, 1, "una consulta al conectar");
     // sesión trabajando con el Panel OCULTO: ni consultas ni vueltas
-    r.hook("UserPromptSubmit", "UserPromptSubmit", "s1", "/tmp/x").wait().unwrap();
+    r.hook("UserPromptSubmit", "UserPromptSubmit", "s1", "/tmp/x")
+        .wait()
+        .unwrap();
     std::thread::sleep(Duration::from_millis(600));
     let w = r.driver.wakeups();
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!((r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)), (w, c_conn));
+    assert_eq!(
+        (r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)),
+        (w, c_conn)
+    );
     // mostrar el Panel: una consulta inmediata
     r.driver.set_panel_visible(true);
     std::thread::sleep(Duration::from_millis(500));
@@ -223,15 +319,28 @@ impl Rig {
     fn pedir(&self, sid: &str, fixture: &str) -> (std::process::Child, u64) {
         let hook = self.hook("PermissionRequest", fixture, sid, "/tmp/spike18/proj");
         let seq = self.until(5, |e| match e {
-            Event::Sessions(s) => s.projects.first().and_then(|p| p.sessions.iter().find(|x| x.session_id == sid)).and_then(|x| x.pending.as_ref()).map(|p| p.seq),
+            Event::Sessions(s) => s
+                .projects
+                .first()
+                .and_then(|p| p.sessions.iter().find(|x| x.session_id == sid))
+                .and_then(|x| x.pending.as_ref())
+                .map(|p| p.seq),
             _ => None,
         });
         (hook, seq)
     }
     /// Espera una instantánea en la que la sesión cumpla `f`.
-    fn sesion(&self, sid: &str, f: impl Fn(&agm_core::panel::SessionView) -> bool) -> agm_core::panel::SessionView {
+    fn sesion(
+        &self,
+        sid: &str,
+        f: impl Fn(&agm_core::panel::SessionView) -> bool,
+    ) -> agm_core::panel::SessionView {
         self.until(5, |e| match e {
-            Event::Sessions(s) => s.projects.first().and_then(|p| p.sessions.iter().find(|x| x.session_id == sid && f(x))).cloned(),
+            Event::Sessions(s) => s
+                .projects
+                .first()
+                .and_then(|p| p.sessions.iter().find(|x| x.session_id == sid && f(x)))
+                .cloned(),
             _ => None,
         })
     }
@@ -254,7 +363,10 @@ impl Rig {
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn permitir_y_denegar_desde_la_bandeja_llegan_al_hook_correcto() {
     let r = rig("decide", HooksState::Installed);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     r.up();
     // dos sesiones pidiendo permiso a la vez: cada decisión llega SOLO a su hook
     let (mut ha, sa) = r.pedir("sa", "PermissionRequest.bash");
@@ -262,12 +374,29 @@ fn permitir_y_denegar_desde_la_bandeja_llegan_al_hook_correcto() {
     assert_ne!(sa, sb);
     // `seq` de otra sesión: descartado (no responde a nadie)
     r.driver.decide("sa", sb, agm_proto::Decision::Allow);
-    assert!(Rig::salida(&mut ha, 500).is_none() && Rig::salida(&mut hb, 100).is_none(), "una decisión con el seq ajeno no debe responder a nadie");
+    assert!(
+        Rig::salida(&mut ha, 500).is_none() && Rig::salida(&mut hb, 100).is_none(),
+        "una decisión con el seq ajeno no debe responder a nadie"
+    );
     r.driver.decide("sb", sb, agm_proto::Decision::Deny);
     let (out, code) = Rig::salida(&mut hb, 3000).expect("el hook de sb debía terminar");
     let j: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
-    assert_eq!((code, j["hookSpecificOutput"]["decision"]["behavior"].as_str(), j["hookSpecificOutput"]["decision"]["message"].as_str()), (Some(0), Some("deny"), Some(agm_core::panel_driver::DENY_REASON)));
-    assert!(Rig::salida(&mut ha, 200).is_none(), "el hook de sa sigue esperando");
+    assert_eq!(
+        (
+            code,
+            j["hookSpecificOutput"]["decision"]["behavior"].as_str(),
+            j["hookSpecificOutput"]["decision"]["message"].as_str()
+        ),
+        (
+            Some(0),
+            Some("deny"),
+            Some(agm_core::panel_driver::DENY_REASON)
+        )
+    );
+    assert!(
+        Rig::salida(&mut ha, 200).is_none(),
+        "el hook de sa sigue esperando"
+    );
     // la sesión decidida vuelve a Working y sin pendiente; la otra sigue pidiendo
     let v = r.sesion("sb", |x| x.pending.is_none());
     assert_eq!(v.state, SessionState::Working);
@@ -277,26 +406,56 @@ fn permitir_y_denegar_desde_la_bandeja_llegan_al_hook_correcto() {
     let j: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
     assert_eq!(j["hookSpecificOutput"]["decision"]["behavior"], "allow");
     assert!(j["hookSpecificOutput"]["decision"].get("message").is_none());
-    assert_eq!(r.sesion("sa", |x| x.pending.is_none()).state, SessionState::Working);
+    assert_eq!(
+        r.sesion("sa", |x| x.pending.is_none()).state,
+        SessionState::Working
+    );
 }
 
 #[test]
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn sin_accion_del_usuario_nunca_se_decide_y_caducada_tampoco() {
     let r = rig("nodecide", HooksState::Installed);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     r.up();
     let (mut h, seq) = r.pedir("s1", "PermissionRequest.bash");
     // nada decide por defecto: ni el paso del tiempo dentro de la ventana ni los eventos de otras sesiones
-    r.hook("UserPromptSubmit", "UserPromptSubmit", "otra", "/tmp/spike18/proj").wait().unwrap();
-    assert!(Rig::salida(&mut h, 600).is_none(), "el hook sigue bloqueado: nadie respondió");
+    r.hook(
+        "UserPromptSubmit",
+        "UserPromptSubmit",
+        "otra",
+        "/tmp/spike18/proj",
+    )
+    .wait()
+    .unwrap();
+    assert!(
+        Rig::salida(&mut h, 600).is_none(),
+        "el hook sigue bloqueado: nadie respondió"
+    );
     // pasan 56 s (reloj simulado) y llega cualquier mensaje: la petición caduca ("responde en el terminal") y NO se decide
     r.skew.store(56_000, Ordering::SeqCst);
-    r.hook("UserPromptSubmit", "UserPromptSubmit", "otra", "/tmp/spike18/proj").wait().unwrap();
+    r.hook(
+        "UserPromptSubmit",
+        "UserPromptSubmit",
+        "otra",
+        "/tmp/spike18/proj",
+    )
+    .wait()
+    .unwrap();
     let v = r.sesion("s1", |x| x.pending.as_ref().is_some_and(|p| p.expired));
-    assert_eq!(v.state, SessionState::WaitingPermission, "caducar no cambia el estado: el diálogo de claude sigue vivo");
+    assert_eq!(
+        v.state,
+        SessionState::WaitingPermission,
+        "caducar no cambia el estado: el diálogo de claude sigue vivo"
+    );
     r.driver.decide("s1", seq, agm_proto::Decision::Allow); // un clic tardío sobre una tarjeta que se actualizó tarde
-    assert!(Rig::salida(&mut h, 800).is_none(), "una petición caducada no se decide");
+    assert!(
+        Rig::salida(&mut h, 800).is_none(),
+        "una petición caducada no se decide"
+    );
     let _ = h.kill();
     let _ = h.wait();
 }
@@ -305,43 +464,88 @@ fn sin_accion_del_usuario_nunca_se_decide_y_caducada_tampoco() {
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn respondiendo_en_el_terminal_la_bandeja_retira_la_peticion_y_la_salida_tardia_no_tiene_efecto() {
     let r = rig("tui", HooksState::Installed);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     r.up();
     let (mut h, seq) = r.pedir("s1", "PermissionRequest.write");
     // el usuario responde en el TUI: claude emite PostToolUse (misma llamada) y el hook sale sin decisión
-    let mut post: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/tests/fixtures/hooks/PostToolUse.write.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
-    let req: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/tests/fixtures/hooks/PermissionRequest.write.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+    let mut post: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!(
+            "{}/tests/fixtures/hooks/PostToolUse.write.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let req: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!(
+            "{}/tests/fixtures/hooks/PermissionRequest.write.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
     post["session_id"] = "s1".into();
     post["cwd"] = "/tmp/spike18/proj".into();
     post["tool_name"] = req["tool_name"].clone();
     post["tool_input"] = req["tool_input"].clone();
-    let mut c = std::process::Command::new(&r.bin).args(["hook", "PostToolUse"]).env("XDG_RUNTIME_DIR", &r.xdg).stdin(std::process::Stdio::piped()).spawn().unwrap();
-    c.stdin.take().unwrap().write_all(post.to_string().as_bytes()).unwrap();
+    let mut c = std::process::Command::new(&r.bin)
+        .args(["hook", "PostToolUse"])
+        .env("XDG_RUNTIME_DIR", &r.xdg)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    c.stdin
+        .take()
+        .unwrap()
+        .write_all(post.to_string().as_bytes())
+        .unwrap();
     c.wait().unwrap();
-    let (out, code) = Rig::salida(&mut h, 3000).expect("el hook debía salir al limpiarse la petición");
-    assert_eq!((out.trim(), code), ("", Some(0)), "sale 0 sin salida: claude conserva su respuesta del TUI");
+    let (out, code) =
+        Rig::salida(&mut h, 3000).expect("el hook debía salir al limpiarse la petición");
+    assert_eq!(
+        (out.trim(), code),
+        ("", Some(0)),
+        "sale 0 sin salida: claude conserva su respuesta del TUI"
+    );
     r.sesion("s1", |x| x.pending.is_none());
     // una decisión tardía (clic sobre una tarjeta aún no repintada) no tiene efecto ni rompe nada
     r.driver.decide("s1", seq, agm_proto::Decision::Allow);
     let (mut h2, seq2) = r.pedir("s1", "PermissionRequest.bash");
     assert_ne!(seq2, seq);
     r.driver.decide("s1", seq2, agm_proto::Decision::Allow);
-    assert!(Rig::salida(&mut h2, 3000).is_some_and(|(o, _)| o.contains("allow")), "el receptor sigue sano");
+    assert!(
+        Rig::salida(&mut h2, 3000).is_some_and(|(o, _)| o.contains("allow")),
+        "el receptor sigue sano"
+    );
 }
 
 // ---- story 45 (FR-34, S77): sesiones externas operables y sin «Permiso» obsoleto (helper REAL aislado) ----
 const EXT: &str = "/tmp/otra/alicia-agent";
 
 impl Rig {
-    fn externa(&self, sid: &str, f: impl Fn(&agm_core::panel::SessionView) -> bool) -> agm_core::panel::SessionView {
+    fn externa(
+        &self,
+        sid: &str,
+        f: impl Fn(&agm_core::panel::SessionView) -> bool,
+    ) -> agm_core::panel::SessionView {
         self.until(5, |e| match e {
-            Event::Sessions(s) => s.external.iter().find(|x| x.session_id == sid && f(x)).cloned(),
+            Event::Sessions(s) => s
+                .external
+                .iter()
+                .find(|x| x.session_id == sid && f(x))
+                .cloned(),
             _ => None,
         })
     }
     /// Espera una instantánea en la que la sesión externa ya no esté.
     fn sin_externa(&self, sid: &str) {
-        self.until(5, |e| matches!(e, Event::Sessions(s) if s.external.iter().all(|x| x.session_id != sid)).then_some(()));
+        self.until(5, |e| {
+            matches!(e, Event::Sessions(s) if s.external.iter().all(|x| x.session_id != sid))
+                .then_some(())
+        });
     }
 }
 
@@ -349,52 +553,95 @@ impl Rig {
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn s45_la_bandeja_decide_una_sesion_externa_por_session_id_y_seq() {
     let r = rig("s45dec", HooksState::Installed);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     r.up();
     let mut h = r.hook("PermissionRequest", "PermissionRequest.bash", "ext", EXT);
     let v = r.externa("ext", |x| x.pending.is_some());
     assert!(v.external && v.state == SessionState::WaitingPermission);
     let seq = v.pending.unwrap().seq;
-    r.driver.decide("otra-sesion", seq, agm_proto::Decision::Allow); // otra sesión: nada
-    assert!(Rig::salida(&mut h, 500).is_none(), "decidir con otro session_id no responde");
+    r.driver
+        .decide("otra-sesion", seq, agm_proto::Decision::Allow); // otra sesión: nada
+    assert!(
+        Rig::salida(&mut h, 500).is_none(),
+        "decidir con otro session_id no responde"
+    );
     r.driver.decide("ext", seq, agm_proto::Decision::Deny);
     let (out, code) = Rig::salida(&mut h, 3000).expect("el hook recibe la decisión");
-    assert!(out.contains("deny") && out.contains(agm_core::panel_driver::DENY_REASON), "{out}");
+    assert!(
+        out.contains("deny") && out.contains(agm_core::panel_driver::DENY_REASON),
+        "{out}"
+    );
     assert_eq!(code, Some(0));
-    r.externa("ext", |x| x.pending.is_none() && x.state == SessionState::Working);
+    r.externa("ext", |x| {
+        x.pending.is_none() && x.state == SessionState::Working
+    });
 }
 
 #[test]
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn s45_permiso_sin_hooks_se_degrada_a_los_120_s_se_descarta_y_el_reposo_no_da_vueltas() {
     let r = rig("s45stale", HooksState::Installed);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     r.up();
     r.driver.set_panel_visible(true);
     std::thread::sleep(Duration::from_millis(600)); // consulta inmediata al mostrar el Panel
     let mut h = r.hook("PermissionRequest", "PermissionRequest.bash", "ext", EXT);
     r.externa("ext", |x| x.pending.is_some());
     // el listado cree que el diálogo sigue abierto: da igual, el «Permiso» caduca sin hooks nuevos
-    r.agents.lock().unwrap().push(AgentSession { id: None, session_id: Some("ext".into()), pid: Some(7), cwd: EXT.into(), kind: "interactive".into(), name: None, state: AgentState::Blocked, started_at_ms: None, extra: Default::default() });
-    r.skew.store(agm_core::panel::PERMISSION_STALE_MS + 1_000, Ordering::SeqCst);
-    r.hook("UserPromptSubmit", "UserPromptSubmit", "otra", "/tmp/spike18/proj").wait().unwrap(); // cualquier mensaje despierta al hilo
+    r.agents.lock().unwrap().push(AgentSession {
+        id: None,
+        session_id: Some("ext".into()),
+        pid: Some(7),
+        cwd: EXT.into(),
+        kind: "interactive".into(),
+        name: None,
+        state: AgentState::Blocked,
+        started_at_ms: None,
+        extra: Default::default(),
+    });
+    r.skew.store(
+        agm_core::panel::PERMISSION_STALE_MS + 1_000,
+        Ordering::SeqCst,
+    );
+    r.hook(
+        "UserPromptSubmit",
+        "UserPromptSubmit",
+        "otra",
+        "/tmp/spike18/proj",
+    )
+    .wait()
+    .unwrap(); // cualquier mensaje despierta al hilo
     let v = r.externa("ext", |x| x.state == SessionState::Unknown);
     assert!(v.pending.is_none() && v.detail.as_deref() == Some(agm_core::panel::STALE_DETAIL));
     r.driver.refresh(); // el listado sigue diciendo «waiting»: no la repromueve
     std::thread::sleep(Duration::from_millis(500));
     r.externa("ext", |x| x.state == SessionState::Unknown);
     // reposo con el Panel visible y sin sesiones activas: sin vueltas ni consultas (el plazo de 120 s fue un disparo único)
-    r.hook("Stop", "Stop", "otra", "/tmp/spike18/proj").wait().unwrap();
+    r.hook("Stop", "Stop", "otra", "/tmp/spike18/proj")
+        .wait()
+        .unwrap();
     std::thread::sleep(Duration::from_millis(800));
     let (w, c) = (r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst));
     std::thread::sleep(Duration::from_secs(3));
-    assert_eq!((r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)), (w, c), "S51/NFR-6: ni vueltas ni consultas");
+    assert_eq!(
+        (r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)),
+        (w, c),
+        "S51/NFR-6: ni vueltas ni consultas"
+    );
     // descartar: la fila desaparece; el listado no la devuelve; un hook nuevo sí
     r.driver.dismiss("ext");
     r.sin_externa("ext");
     r.driver.refresh();
     std::thread::sleep(Duration::from_millis(500));
-    r.hook("UserPromptSubmit", "UserPromptSubmit", "ext", EXT).wait().unwrap();
+    r.hook("UserPromptSubmit", "UserPromptSubmit", "ext", EXT)
+        .wait()
+        .unwrap();
     r.externa("ext", |x| x.state == SessionState::Working);
     let _ = h.kill();
     let _ = h.wait();
@@ -406,23 +653,35 @@ fn s45_permiso_sin_hooks_se_degrada_a_los_120_s_se_descarta_y_el_reposo_no_da_vu
 #[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
 fn s83_panel_oculto_el_disparo_unico_de_120_s_degrada_el_permiso_sin_consultas() {
     let r = rig("s83", HooksState::Installed);
-    r.driver.set_projects(vec![ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/tmp/spike18/proj".into(),
+    }]);
     r.up();
     std::thread::sleep(Duration::from_millis(800));
     let c0 = r.agents_calls.load(Ordering::SeqCst); // la consulta al conectar
     let mut h = r.hook("PermissionRequest", "PermissionRequest.bash", "ext", EXT);
     r.externa("ext", |x| x.state == SessionState::WaitingPermission);
     // faltan ~0,6 s de reloj para los 120 s; un mensaje cualquiera hace que el hilo recalcule su plazo
-    r.skew.store(agm_core::panel::PERMISSION_STALE_MS - 600, Ordering::SeqCst);
+    r.skew
+        .store(agm_core::panel::PERMISSION_STALE_MS - 600, Ordering::SeqCst);
     r.driver.set_panel_visible(false);
     // SIN más mensajes: el único disparo degrada la sesión y emite la instantánea
     let v = r.externa("ext", |x| x.state == SessionState::Unknown);
     assert_eq!(v.detail.as_deref(), Some(agm_core::panel::STALE_DETAIL));
-    assert_eq!(r.agents_calls.load(Ordering::SeqCst), c0, "0 consultas a claude agents");
+    assert_eq!(
+        r.agents_calls.load(Ordering::SeqCst),
+        c0,
+        "0 consultas a claude agents"
+    );
     std::thread::sleep(Duration::from_millis(500));
     let w = r.driver.wakeups();
     std::thread::sleep(Duration::from_secs(3));
-    assert_eq!((r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)), (w, c0), "sin sesiones en Permiso: 0 vueltas (S51)");
+    assert_eq!(
+        (r.driver.wakeups(), r.agents_calls.load(Ordering::SeqCst)),
+        (w, c0),
+        "sin sesiones en Permiso: 0 vueltas (S51)"
+    );
     let _ = h.kill();
     let _ = h.wait();
 }

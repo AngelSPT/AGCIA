@@ -95,8 +95,16 @@ impl crate::scrollbar::ScrollSource for ImgScroll {
         }
         let s = g.view.scale(g.base, g.vp);
         Some(match axis {
-            Axis::Horizontal => agm_core::scrollbar::Metrics { content: g.base.0 * s, viewport: g.vp.0, offset: g.view.ox },
-            Axis::Vertical => agm_core::scrollbar::Metrics { content: g.base.1 * s, viewport: g.vp.1, offset: g.view.oy },
+            Axis::Horizontal => agm_core::scrollbar::Metrics {
+                content: g.base.0 * s,
+                viewport: g.vp.0,
+                offset: g.view.ox,
+            },
+            Axis::Vertical => agm_core::scrollbar::Metrics {
+                content: g.base.1 * s,
+                viewport: g.vp.1,
+                offset: g.view.oy,
+            },
         })
     }
     fn scroll_to(&self, axis: Axis, offset: f32) {
@@ -121,7 +129,10 @@ pub(super) enum ImgCmd {
 
 /// Lo que el hilo de carga devuelve.
 /// Resultado de la carga y sello `(sha256, tamaño)` de lo leído (también si no es una imagen válida).
-type Done = (Result<(Arc<RenderImage>, ImgKind, (u32, u32), Option<String>, u64), ImgFail>, Option<(String, u64)>);
+type Done = (
+    Result<(Arc<RenderImage>, ImgKind, (u32, u32), Option<String>, u64), ImgFail>,
+    Option<(String, u64)>,
+);
 
 /// QA 74: `drop_image(_, None)` solo alcanza las ventanas que NO están en préstamo; dentro de un manejador de la ventana
 /// (clic en «Abrir como texto») la propia ventana está prestada y la textura se quedaría en su atlas. Se aplaza al vaciado
@@ -148,16 +159,22 @@ impl CodeView {
         let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
         let t0 = Instant::now();
         let (tx, rx) = futures::channel::oneshot::channel::<Done>();
-        let spawned = std::thread::Builder::new().name("agm-imagen".into()).spawn(move || {
-            let (r, stamp) = imgload::load(&root, &path, &pool, kind, sf);
-            let r = r.map(|l| {
-                let (kind, orig, note) = (l.decoded.kind, (l.decoded.orig_w, l.decoded.orig_h), l.decoded.shown_note());
-                // la textura se prepara aquí: el hilo de la UI solo la instala
-                let render = Arc::new(RenderImage::new(vec![imgload::into_frame(l.decoded)]));
-                (render, kind, orig, note, l.total)
+        let spawned = std::thread::Builder::new()
+            .name("agm-imagen".into())
+            .spawn(move || {
+                let (r, stamp) = imgload::load(&root, &path, &pool, kind, sf);
+                let r = r.map(|l| {
+                    let (kind, orig, note) = (
+                        l.decoded.kind,
+                        (l.decoded.orig_w, l.decoded.orig_h),
+                        l.decoded.shown_note(),
+                    );
+                    // la textura se prepara aquí: el hilo de la UI solo la instala
+                    let render = Arc::new(RenderImage::new(vec![imgload::into_frame(l.decoded)]));
+                    (render, kind, orig, note, l.total)
+                });
+                let _ = tx.send((r, stamp));
             });
-            let _ = tx.send((r, stamp));
-        });
         if let Err(e) = spawned {
             self.image_done(gen, (Err(ImgFail::Io(e.to_string())), None), t0, cx);
             return;
@@ -185,13 +202,28 @@ impl CodeView {
         self.disk_cap = imgload::READ_CAP;
         let old = match r {
             Ok((render, kind, orig, note, total)) => {
-                (self.log)(format!("visor: imagen {} {}x{} ({} B{}) lista en {ms:.0} ms", self.path, orig.0, orig.1, total, note.as_deref().map_or(String::new(), |n| format!(", {n}"))));
+                (self.log)(format!(
+                    "visor: imagen {} {}x{} ({} B{}) lista en {ms:.0} ms",
+                    self.path,
+                    orig.0,
+                    orig.1,
+                    total,
+                    note.as_deref().map_or(String::new(), |n| format!(", {n}"))
+                ));
                 p.total = total;
                 p.state = ImgState::Ready;
-                p.shown.replace(Shown { render, kind, orig, note })
+                p.shown.replace(Shown {
+                    render,
+                    kind,
+                    orig,
+                    note,
+                })
             }
             Err(e) => {
-                (self.log)(format!("visor: {} no se muestra como imagen: {e}", self.path));
+                (self.log)(format!(
+                    "visor: {} no se muestra como imagen: {e}",
+                    self.path
+                ));
                 p.state = ImgState::Failed(e);
                 p.shown.take()
             }
@@ -233,7 +265,12 @@ impl CodeView {
     }
 
     /// Zoom / ajustar / 100 %; `at` = punto de la vista que queda quieto (centro si `None`).
-    pub(super) fn image_cmd(&mut self, cmd: ImgCmd, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+    pub(super) fn image_cmd(
+        &mut self,
+        cmd: ImgCmd,
+        at: Option<(f32, f32)>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(p) = self.img.as_ref() else { return };
         if p.shown.is_none() {
             return;
@@ -278,7 +315,12 @@ impl CodeView {
         let p = self.img.as_ref()?;
         let s = p.shown.as_ref()?;
         let g = p.geo.borrow();
-        let mut info = format!("{}×{} · {}", s.orig.0, s.orig.1, imgview::human_bytes(p.total));
+        let mut info = format!(
+            "{}×{} · {}",
+            s.orig.0,
+            s.orig.1,
+            imgview::human_bytes(p.total)
+        );
         if let Some(n) = &s.note {
             info.push_str(" · ");
             info.push_str(n);
@@ -292,7 +334,13 @@ impl CodeView {
     /// Estado del modo imagen en una línea (gancho de pruebas y diagnóstico).
     #[cfg(feature = "test-hooks")]
     pub(super) fn image_state_line(&self) -> String {
-        let Some(p) = self.img.as_ref() else { return format!("modo=texto edicion={} estado={}", self.edit.is_some(), matches!(self.status, Status::Ready)) };
+        let Some(p) = self.img.as_ref() else {
+            return format!(
+                "modo=texto edicion={} estado={}",
+                self.edit.is_some(),
+                matches!(self.status, Status::Ready)
+            );
+        };
         let g = p.geo.borrow();
         let st = match &p.state {
             ImgState::Pending => "pendiente".to_string(),
@@ -329,20 +377,54 @@ impl CodeView {
             .items_center()
             .gap(px(t.space.s1))
             .flex_none()
-            .child(th::control_button("img-ajustar", t).whitespace_nowrap().px(px(t.space.s2)).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.image_cmd(ImgCmd::Fit, None, cx))).child("Ajustar"))
-            .child(th::control_button("img-100", t).whitespace_nowrap().px(px(t.space.s2)).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.image_cmd(ImgCmd::Actual, None, cx))).child("100 %"))
-            .child(th::control_icon("img-menos", t).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.image_cmd(ImgCmd::Out, None, cx))).child("−"))
-            .child(th::control_icon("img-mas", t).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.image_cmd(ImgCmd::In, None, cx))).child("+"))
+            .child(
+                th::control_button("img-ajustar", t)
+                    .whitespace_nowrap()
+                    .px(px(t.space.s2))
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.image_cmd(ImgCmd::Fit, None, cx)
+                    }))
+                    .child("Ajustar"),
+            )
+            .child(
+                th::control_button("img-100", t)
+                    .whitespace_nowrap()
+                    .px(px(t.space.s2))
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.image_cmd(ImgCmd::Actual, None, cx)
+                    }))
+                    .child("100 %"),
+            )
+            .child(
+                th::control_icon("img-menos", t)
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.image_cmd(ImgCmd::Out, None, cx)
+                    }))
+                    .child("−"),
+            )
+            .child(
+                th::control_icon("img-mas", t)
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.image_cmd(ImgCmd::In, None, cx)
+                    }))
+                    .child("+"),
+            )
     }
 
     /// Cuerpo del modo imagen.
-    pub(super) fn render_image_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_image_body(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if matches!(self.img.as_ref().map(|p| &p.state), Some(ImgState::Pending)) {
             self.image_load(window.scale_factor(), cx);
         }
         let t = cx.theme();
         let c = th::color;
-        let Some(p) = self.img.as_ref() else { return div().into_any_element() };
+        let Some(p) = self.img.as_ref() else {
+            return div().into_any_element();
+        };
         if let ImgState::Failed(e) = &p.state {
             let too_large = e.too_large();
             return div()
@@ -358,13 +440,25 @@ impl CodeView {
                         .flex_row()
                         .flex_wrap()
                         .gap(px(t.space.s2))
-                        .child(th::control_button("img-como-texto", t).whitespace_nowrap().px(px(t.space.s2)).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.force_text(cx))).child("Abrir como texto"))
+                        .child(
+                            th::control_button("img-como-texto", t)
+                                .whitespace_nowrap()
+                                .px(px(t.space.s2))
+                                .on_click(
+                                    cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                        this.force_text(cx)
+                                    }),
+                                )
+                                .child("Abrir como texto"),
+                        )
                         .when(too_large, |d| {
                             d.child(
                                 th::control_button("img-en-arbol", t)
                                     .whitespace_nowrap()
                                     .px(px(t.space.s2))
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| cx.emit(CodeEvent::Reveal(this.path.clone()))))
+                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                        cx.emit(CodeEvent::Reveal(this.path.clone()))
+                                    }))
                                     .child("Mostrar en el árbol"),
                             )
                         }),
@@ -372,7 +466,12 @@ impl CodeView {
                 .into_any_element();
         }
         let Some(s) = p.shown.as_ref() else {
-            return div().p(px(t.space.s3)).text_color(c(t.fg.muted)).font_family(crate::fonts::ui_family()).child("Cargando…").into_any_element();
+            return div()
+                .p(px(t.space.s3))
+                .text_color(c(t.fg.muted))
+                .font_family(crate::fonts::ui_family())
+                .child("Cargando…")
+                .into_any_element();
         };
         let sf = window.scale_factor();
         p.geo.borrow_mut().base = imgload::base_size(s.kind, s.orig, sf);
@@ -390,7 +489,10 @@ impl CodeView {
                     // la cabecera (porcentaje de «Ajustar») se calculó con otro tamaño: un repintado más, solo en el cambio
                     window.request_animation_frame();
                 }
-                (window.insert_hitbox(bounds, HitboxBehavior::Normal), geo.clone())
+                (
+                    window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    geo.clone(),
+                )
             },
             move |bounds, (hitbox, geo), window, _cx| {
                 let view_id = window.current_view();
@@ -401,7 +503,10 @@ impl CodeView {
                 };
                 // origen en píxel de pantalla entero: el 100 % sale nítido
                 let snap = |v: f32| (v * sf).round() / sf;
-                let origin = point(px(snap(f32::from(bounds.origin.x) + pl.left)), px(snap(f32::from(bounds.origin.y) + pl.top)));
+                let origin = point(
+                    px(snap(f32::from(bounds.origin.x) + pl.left)),
+                    px(snap(f32::from(bounds.origin.y) + pl.top)),
+                );
                 let img_b = Bounds::new(origin, size(px(pl.w), px(pl.h)));
                 let vis = img_b.intersect(&bounds);
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -409,32 +514,70 @@ impl CodeView {
                         // Ajedrezado solo bajo la parte visible: fondo A y casillas B alineadas con la esquina de la imagen.
                         window.paint_quad(fill(vis, ca));
                         let (ox, oy) = (f32::from(origin.x), f32::from(origin.y));
-                        let (vl, vt, vr, vb) = (f32::from(vis.left()), f32::from(vis.top()), f32::from(vis.right()), f32::from(vis.bottom()));
-                        let (c0, c1) = (((vl - ox) / checker).floor() as i64, ((vr - ox) / checker).ceil() as i64);
-                        let (r0, r1) = (((vt - oy) / checker).floor() as i64, ((vb - oy) / checker).ceil() as i64);
+                        let (vl, vt, vr, vb) = (
+                            f32::from(vis.left()),
+                            f32::from(vis.top()),
+                            f32::from(vis.right()),
+                            f32::from(vis.bottom()),
+                        );
+                        let (c0, c1) = (
+                            ((vl - ox) / checker).floor() as i64,
+                            ((vr - ox) / checker).ceil() as i64,
+                        );
+                        let (r0, r1) = (
+                            ((vt - oy) / checker).floor() as i64,
+                            ((vb - oy) / checker).ceil() as i64,
+                        );
                         for r in r0..r1 {
                             for col in c0..c1 {
                                 if (r + col).rem_euclid(2) == 1 {
-                                    let cell = Bounds::new(point(px(ox + col as f32 * checker), px(oy + r as f32 * checker)), size(px(checker), px(checker)));
+                                    let cell = Bounds::new(
+                                        point(
+                                            px(ox + col as f32 * checker),
+                                            px(oy + r as f32 * checker),
+                                        ),
+                                        size(px(checker), px(checker)),
+                                    );
                                     let cell = cell.intersect(&vis);
-                                    if cell.size.width > Pixels::ZERO && cell.size.height > Pixels::ZERO {
+                                    if cell.size.width > Pixels::ZERO
+                                        && cell.size.height > Pixels::ZERO
+                                    {
                                         window.paint_quad(fill(cell, cb));
                                     }
                                 }
                             }
                         }
-                        let _ = window.paint_image(bounds, img_b, Corners::default(), render.clone(), 0, false);
+                        let _ = window.paint_image(
+                            bounds,
+                            img_b,
+                            Corners::default(),
+                            render.clone(),
+                            0,
+                            false,
+                        );
                     }
                 });
                 // Cursor: mano si se puede arrastrar (nunca la «I» de texto).
                 let dragging = drag.get().is_some();
-                window.set_cursor_style(if dragging { CursorStyle::ClosedHand } else if overflow { CursorStyle::OpenHand } else { CursorStyle::Arrow }, &hitbox);
+                window.set_cursor_style(
+                    if dragging {
+                        CursorStyle::ClosedHand
+                    } else if overflow {
+                        CursorStyle::OpenHand
+                    } else {
+                        CursorStyle::Arrow
+                    },
+                    &hitbox,
+                );
 
                 // Pulsar sobre la imagen: empieza a moverla (el contenedor le da además el foco al visor).
                 {
                     let (geo, drag, hitbox) = (geo.clone(), drag.clone(), hitbox.clone());
                     window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
-                        if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left || !hitbox.is_hovered(window) {
+                        if phase != DispatchPhase::Bubble
+                            || ev.button != MouseButton::Left
+                            || !hitbox.is_hovered(window)
+                        {
                             return;
                         }
                         let g = geo.borrow();
@@ -492,13 +635,27 @@ impl CodeView {
                             };
                             let s = g.view.scale(base, vp);
                             // sin «acercar» al 10 % un «Ajustar» que ya está por debajo (ni alejar uno por encima del 800 %)
-                            if (steps > 0. && s < imgload::ZOOM_MAX) || (steps < 0. && s > imgload::ZOOM_MIN) {
-                                let at = (f32::from(ev.position.x - bounds.origin.x), f32::from(ev.position.y - bounds.origin.y));
-                                g.view.set_scale_at(s * imgload::ZOOM_STEP.powf(steps), Some(at), base, vp);
+                            if (steps > 0. && s < imgload::ZOOM_MAX)
+                                || (steps < 0. && s > imgload::ZOOM_MIN)
+                            {
+                                let at = (
+                                    f32::from(ev.position.x - bounds.origin.x),
+                                    f32::from(ev.position.y - bounds.origin.y),
+                                );
+                                g.view.set_scale_at(
+                                    s * imgload::ZOOM_STEP.powf(steps),
+                                    Some(at),
+                                    base,
+                                    vp,
+                                );
                             }
                         } else {
                             let d = ev.delta.pixel_delta(px(line));
-                            let (dx, dy) = if ev.modifiers.shift && f32::from(d.x) == 0. { (f32::from(d.y), 0.) } else { (f32::from(d.x), f32::from(d.y)) };
+                            let (dx, dy) = if ev.modifiers.shift && f32::from(d.x) == 0. {
+                                (f32::from(d.y), 0.)
+                            } else {
+                                (f32::from(d.x), f32::from(d.y))
+                            };
                             g.view.pan(-dx, -dy, base, vp);
                         }
                         if g.view != before {
@@ -516,8 +673,16 @@ impl CodeView {
             .relative()
             .overflow_hidden()
             .child(lienzo)
-            .child(crate::scrollbar::scrollbar(&p.bar_v, ImgScroll(p.geo.clone()), Axis::Vertical))
-            .child(crate::scrollbar::scrollbar(&p.bar_h, ImgScroll(p.geo.clone()), Axis::Horizontal))
+            .child(crate::scrollbar::scrollbar(
+                &p.bar_v,
+                ImgScroll(p.geo.clone()),
+                Axis::Vertical,
+            ))
+            .child(crate::scrollbar::scrollbar(
+                &p.bar_h,
+                ImgScroll(p.geo.clone()),
+                Axis::Horizontal,
+            ))
             .into_any_element()
     }
 }

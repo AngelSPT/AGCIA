@@ -13,7 +13,10 @@ const DISTRO: &str = "Ubuntu";
 
 fn run(args: &[&str]) -> (bool, String) {
     let o = exec_command(DISTRO, args).output().expect("wsl.exe");
-    (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())
+    (
+        o.status.success(),
+        String::from_utf8_lossy(&o.stdout).to_string(),
+    )
 }
 
 struct Base {
@@ -57,7 +60,10 @@ fn wait_file(path: &str, want: &str) {
         if ok && out == want {
             return;
         }
-        assert!(t.elapsed() < Duration::from_secs(20), "timeout: {path} = {out:?}, esperado {want:?}");
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "timeout: {path} = {out:?}, esperado {want:?}"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -65,7 +71,10 @@ fn wait_file(path: &str, want: &str) {
 #[test]
 fn nombres_hostiles_no_inyectan_y_abren_en_su_carpeta() {
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}"), sock: format!("agm-test-{pid}-h") };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}"),
+        sock: format!("agm-test-{pid}-h"),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     assert!(run(&["mkdir", "-p", &sent]).0);
     let api = ConptyApi::load().expect("conpty.dll (scripts/fetch-conpty.sh)");
@@ -74,38 +83,79 @@ fn nombres_hostiles_no_inyectan_y_abren_en_su_carpeta() {
         assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir}");
         // 1) test -d acepta la carpeta real (con espacios, $, comillas...) y rechaza una inexistente
         validate_cwd(DISTRO, &dir).unwrap_or_else(|e| panic!("validate_cwd rechaza {dir:?}: {e}"));
-        assert!(validate_cwd(DISTRO, &format!("{dir}/no-existe")).is_err(), "{dir:?}");
+        assert!(
+            validate_cwd(DISTRO, &format!("{dir}/no-existe")).is_err(),
+            "{dir:?}"
+        );
         // 2) con tmux: @agm_cwd = la ruta exacta y el shell abre en ella
         let sess = format!("h{i}");
         let out = format!("{}/pwd-{i}", base.dir);
         let argv = tmux_argv_cwd(&base.sock, None, &sess, &dir, &["bash", "--norc", "-i"]);
         let spec = Spec::new(100, 30, dir.clone(), argv);
-        let s = TermSession::open(100, 30, Box::new({
-            let api = api.clone();
-            move |d, e| ConPty::open(&api, &spec, d, e)
-        }))
+        let s = TermSession::open(
+            100,
+            30,
+            Box::new({
+                let api = api.clone();
+                move |d, e| ConPty::open(&api, &spec, d, e)
+            }),
+        )
         .unwrap_or_else(|e| panic!("abrir {dir:?}: {e}"));
         let t = Instant::now();
         while !s.screen_text().contains('$') {
-            assert!(t.elapsed() < Duration::from_secs(20), "sin prompt en {dir:?}:\n{}", s.screen_text());
+            assert!(
+                t.elapsed() < Duration::from_secs(20),
+                "sin prompt en {dir:?}:\n{}",
+                s.screen_text()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
         s.write(format!("printf %s \"$PWD\" > {out}\r").as_bytes());
         wait_file(&out, &dir);
-        let (ok, cwd_opt) = run(&["tmux", "-L", &base.sock, "show-option", "-v", "-t", &format!("={sess}:"), "@agm_cwd"]);
+        let (ok, cwd_opt) = run(&[
+            "tmux",
+            "-L",
+            &base.sock,
+            "show-option",
+            "-v",
+            "-t",
+            &format!("={sess}:"),
+            "@agm_cwd",
+        ]);
         assert!(ok);
-        assert_eq!(agm_core::wsl::decode_cwd(cwd_opt.strip_suffix('\n').unwrap()), dir, "@agm_cwd distinto de la ruta");
+        assert_eq!(
+            agm_core::wsl::decode_cwd(cwd_opt.strip_suffix('\n').unwrap()),
+            dir,
+            "@agm_cwd distinto de la ruta"
+        );
         if !dir.contains('$') && !dir.contains('|') {
-            assert_eq!(cwd_opt.strip_suffix('\n').unwrap(), dir, "@agm_cwd debe ser la ruta literal");
+            assert_eq!(
+                cwd_opt.strip_suffix('\n').unwrap(),
+                dir,
+                "@agm_cwd debe ser la ruta literal"
+            );
         }
         s.send(Command::Close);
         // 3) sin tmux: `--cd` + `--exec` abren en la carpeta
         let out2 = format!("{}/nt-{i}", base.dir);
-        let spec = Spec::new(100, 30, dir.clone(), vec!["bash".into(), "-c".into(), format!("printf %s \"$PWD\" > {out2}")]);
-        let s2 = TermSession::open(100, 30, Box::new({
-            let api = api.clone();
-            move |d, e| ConPty::open(&api, &spec, d, e)
-        }))
+        let spec = Spec::new(
+            100,
+            30,
+            dir.clone(),
+            vec![
+                "bash".into(),
+                "-c".into(),
+                format!("printf %s \"$PWD\" > {out2}"),
+            ],
+        );
+        let s2 = TermSession::open(
+            100,
+            30,
+            Box::new({
+                let api = api.clone();
+                move |d, e| ConPty::open(&api, &spec, d, e)
+            }),
+        )
         .unwrap();
         wait_file(&out2, &dir);
         s2.send(Command::Close);
@@ -114,7 +164,14 @@ fn nombres_hostiles_no_inyectan_y_abren_en_su_carpeta() {
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
     // 5) la lista de sesiones vivas ve las carpetas (salvo `|`, que el formato no admite y falla seguro)
-    let (_, live) = run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
+    let (_, live) = run(&[
+        "tmux",
+        "-L",
+        &base.sock,
+        "list-sessions",
+        "-F",
+        agm_core::model::LIVE_FORMAT,
+    ]);
     let live = agm_core::model::parse_live(&live);
     let dq = format!("{}/home$HOME", base.dir);
     assert!(live.iter().any(|l| l.cwd == dq), "live: {live:?}");
@@ -125,27 +182,45 @@ fn nombres_hostiles_no_inyectan_y_abren_en_su_carpeta() {
 #[test]
 fn paneles_en_carpetas_hostiles_no_inyectan() {
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-p"), sock: format!("agm-test-{pid}-p") };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-p"),
+        sock: format!("agm-test-{pid}-p"),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     assert!(run(&["mkdir", "-p", &sent]).0);
     let api = ConptyApi::load().expect("conpty.dll (scripts/fetch-conpty.sh)");
     let open = |sess: &str, dir: &str| {
         let argv = tmux_argv_cwd(&base.sock, None, sess, dir, &["bash", "--norc", "-i"]);
         let spec = Spec::new(100, 30, dir.to_string(), argv);
-        let s = TermSession::open(100, 30, Box::new({
-            let api = api.clone();
-            move |d, e| ConPty::open(&api, &spec, d, e)
-        }))
+        let s = TermSession::open(
+            100,
+            30,
+            Box::new({
+                let api = api.clone();
+                move |d, e| ConPty::open(&api, &spec, d, e)
+            }),
+        )
         .unwrap_or_else(|e| panic!("abrir {dir:?}: {e}"));
         let t = Instant::now();
         while !s.screen_text().contains('$') {
-            assert!(t.elapsed() < Duration::from_secs(20), "sin prompt en {dir:?}:\n{}", s.screen_text());
+            assert!(
+                t.elapsed() < Duration::from_secs(20),
+                "sin prompt en {dir:?}:\n{}",
+                s.screen_text()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
         s
     };
     let live_now = || {
-        let (_, l) = run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
+        let (_, l) = run(&[
+            "tmux",
+            "-L",
+            &base.sock,
+            "list-sessions",
+            "-F",
+            agm_core::model::LIVE_FORMAT,
+        ]);
         agm_core::model::parse_live(&l)
     };
     let all = names(&sent);
@@ -160,14 +235,30 @@ fn paneles_en_carpetas_hostiles_no_inyectan() {
         for _ in 0..3 {
             let refs: Vec<&str> = used.iter().map(String::as_str).collect();
             let sess = agm_core::model::pick_free_session(&slug, &dir, &refs, &live_now());
-            assert!(agm_core::model::valid_session(&sess), "sesion invalida {sess:?} para {dir:?}");
+            assert!(
+                agm_core::model::valid_session(&sess),
+                "sesion invalida {sess:?} para {dir:?}"
+            );
             let s = open(&sess, &dir);
             let out = format!("{}/pp-{i}-{}", base.dir, sessions.len());
             s.write(format!("printf %s \"$PWD\" > {out}\r").as_bytes());
             wait_file(&out, &dir);
-            let (ok, cwd_opt) = run(&["tmux", "-L", &base.sock, "show-option", "-v", "-t", &format!("={sess}:"), "@agm_cwd"]);
+            let (ok, cwd_opt) = run(&[
+                "tmux",
+                "-L",
+                &base.sock,
+                "show-option",
+                "-v",
+                "-t",
+                &format!("={sess}:"),
+                "@agm_cwd",
+            ]);
             assert!(ok);
-            assert_eq!(agm_core::wsl::decode_cwd(cwd_opt.strip_suffix('\n').unwrap()), dir, "@agm_cwd del panel {sess}");
+            assert_eq!(
+                agm_core::wsl::decode_cwd(cwd_opt.strip_suffix('\n').unwrap()),
+                dir,
+                "@agm_cwd del panel {sess}"
+            );
             used.push(sess.clone());
             sessions.push((sess, s));
         }
@@ -175,7 +266,13 @@ fn paneles_en_carpetas_hostiles_no_inyectan() {
         let (dead, s) = sessions.remove(1);
         s.send(Command::Close);
         let target = agm_core::wsl::tmux_arg(&format!("={dead}"));
-        assert!(exec_command(DISTRO, &["tmux", "-L", &base.sock, "kill-session", "-t", &target]).status().unwrap().success());
+        assert!(exec_command(
+            DISTRO,
+            &["tmux", "-L", &base.sock, "kill-session", "-t", &target]
+        )
+        .status()
+        .unwrap()
+        .success());
         let live: Vec<String> = live_now().into_iter().map(|l| l.name).collect();
         assert!(!live.contains(&dead), "{dead} sigue viva");
         for (o, _) in &sessions {
@@ -196,7 +293,10 @@ fn paneles_en_carpetas_hostiles_no_inyectan() {
 fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
     use agm_core::state::{LayoutState, NodeState, PaneState, State, TabState};
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-r"), sock: format!("agm-test-{pid}-r") };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-r"),
+        sock: format!("agm-test-{pid}-r"),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     let dir = format!("{}/proy", base.dir);
     assert!(run(&["mkdir", "-p", &sent, &dir]).0);
@@ -214,49 +314,127 @@ fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
     // árbol en cadena (profundidad n-1) con una sesión hostil por panel; la de la pestaña (`proy-1`) también va en el layout
     let mut root = NodeState::Leaf { id: 0 };
     for i in 1..n {
-        root = NodeState::Split { axis: "h".into(), ratio: 500_000, a: Box::new(root), b: Box::new(NodeState::Leaf { id: i }) };
+        root = NodeState::Split {
+            axis: "h".into(),
+            ratio: 500_000,
+            a: Box::new(root),
+            b: Box::new(NodeState::Leaf { id: i }),
+        };
     }
-    let layout = LayoutState { root, focus: 0, next: n, panes: hostiles.iter().enumerate().map(|(i, s)| PaneState { id: i as u32, session: s.clone(), kind: "bash".into() }).collect(), maximized: None };
-    let st = State { tabs: vec![TabState { project: "proy".into(), cwd: dir.clone(), origin: dir.clone(), session: "proy-1".into(), cmd: "bash".into(), layout: Some(layout), file: None, split: None }], ..State::default() };
+    let layout = LayoutState {
+        root,
+        focus: 0,
+        next: n,
+        panes: hostiles
+            .iter()
+            .enumerate()
+            .map(|(i, s)| PaneState {
+                id: i as u32,
+                session: s.clone(),
+                kind: "bash".into(),
+            })
+            .collect(),
+        maximized: None,
+    };
+    let st = State {
+        tabs: vec![TabState {
+            project: "proy".into(),
+            cwd: dir.clone(),
+            origin: dir.clone(),
+            session: "proy-1".into(),
+            cmd: "bash".into(),
+            layout: Some(layout),
+            file: None,
+            split: None,
+        }],
+        ..State::default()
+    };
     let (ws, warns) = agm_core::model::Workspace::from_state_checked(&st);
-    assert!(warns.len() >= 6, "deben avisar las sesiones no válidas o repetidas: {warns:?}");
-    let panes = &ws.tabs[0].layout.as_ref().expect("el layout es coherente y se conserva").panes;
+    assert!(
+        warns.len() >= 6,
+        "deben avisar las sesiones no válidas o repetidas: {warns:?}"
+    );
+    let panes = &ws.tabs[0]
+        .layout
+        .as_ref()
+        .expect("el layout es coherente y se conserva")
+        .panes;
     let names: Vec<&str> = panes.iter().map(|p| p.session.as_str()).collect();
     let mut uniq = names.clone();
     uniq.sort_unstable();
     uniq.dedup();
     assert_eq!(uniq.len(), names.len(), "sesiones repetidas: {names:?}");
-    assert!(names.iter().all(|s| agm_core::model::valid_session(s)), "sesión no válida tras sanear: {names:?}");
+    assert!(
+        names.iter().all(|s| agm_core::model::valid_session(s)),
+        "sesión no válida tras sanear: {names:?}"
+    );
     // abrirlas como hace la restauración real
     let api = ConptyApi::load().expect("conpty.dll (scripts/fetch-conpty.sh)");
     let mut open = vec![];
     for sess in &names {
         let argv = tmux_argv_cwd(&base.sock, None, sess, &dir, &["bash", "--norc", "-i"]);
         let spec = Spec::new(100, 30, dir.clone(), argv);
-        let s = TermSession::open(100, 30, Box::new({
-            let api = api.clone();
-            move |d, e| ConPty::open(&api, &spec, d, e)
-        }))
+        let s = TermSession::open(
+            100,
+            30,
+            Box::new({
+                let api = api.clone();
+                move |d, e| ConPty::open(&api, &spec, d, e)
+            }),
+        )
         .unwrap_or_else(|e| panic!("abrir {sess:?}: {e}"));
         let t = Instant::now();
         while !s.screen_text().contains('$') {
-            assert!(t.elapsed() < Duration::from_secs(20), "sin prompt en {sess:?}:\n{}", s.screen_text());
+            assert!(
+                t.elapsed() < Duration::from_secs(20),
+                "sin prompt en {sess:?}:\n{}",
+                s.screen_text()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
         open.push(s);
     }
-    let (_, l) = run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
-    let mut live: Vec<String> = agm_core::model::parse_live(&l).into_iter().map(|l| l.name).collect();
+    let (_, l) = run(&[
+        "tmux",
+        "-L",
+        &base.sock,
+        "list-sessions",
+        "-F",
+        agm_core::model::LIVE_FORMAT,
+    ]);
+    let mut live: Vec<String> = agm_core::model::parse_live(&l)
+        .into_iter()
+        .map(|l| l.name)
+        .collect();
     live.sort();
     let mut want: Vec<String> = names.iter().map(|s| s.to_string()).collect();
     want.sort();
-    assert_eq!(live, want, "las sesiones vivas son exactamente las saneadas");
+    assert_eq!(
+        live, want,
+        "las sesiones vivas son exactamente las saneadas"
+    );
     // matar una con `=nombre`: solo muere esa
     let dead = names[3];
     let target = agm_core::wsl::tmux_arg(&format!("={dead}"));
-    assert!(exec_command(DISTRO, &["tmux", "-L", &base.sock, "kill-session", "-t", &target]).status().unwrap().success());
-    let (_, l) = run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
-    let live: Vec<String> = agm_core::model::parse_live(&l).into_iter().map(|l| l.name).collect();
+    assert!(exec_command(
+        DISTRO,
+        &["tmux", "-L", &base.sock, "kill-session", "-t", &target]
+    )
+    .status()
+    .unwrap()
+    .success());
+    let (_, l) = run(&[
+        "tmux",
+        "-L",
+        &base.sock,
+        "list-sessions",
+        "-F",
+        agm_core::model::LIVE_FORMAT,
+    ]);
+    let live: Vec<String> = agm_core::model::parse_live(&l)
+        .into_iter()
+        .map(|l| l.name)
+        .collect();
     assert_eq!(live.len(), names.len() - 1);
     assert!(!live.iter().any(|s| s == dead));
     for s in open {
@@ -270,24 +448,47 @@ fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
 // Story 19 (FR-25): cerrar pestaña mata las sesiones de sus paneles; cancelar el modo copia. Prefijo de socket `dev19-`.
 
 fn live_names(sock: &str) -> Vec<String> {
-    let (_, l) = run(&["tmux", "-L", sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]);
-    let mut v: Vec<String> = agm_core::model::parse_live(&l).into_iter().map(|l| l.name).collect();
+    let (_, l) = run(&[
+        "tmux",
+        "-L",
+        sock,
+        "list-sessions",
+        "-F",
+        agm_core::model::LIVE_FORMAT,
+    ]);
+    let mut v: Vec<String> = agm_core::model::parse_live(&l)
+        .into_iter()
+        .map(|l| l.name)
+        .collect();
     v.sort();
     v
 }
 
 /// Abre una sesión tmux real cuyo proceso de panel es `sleep <marca>` (la marca permite contar procesos huérfanos).
-fn open_sleeper(api: &std::sync::Arc<ConptyApi>, sock: &str, sess: &str, dir: &str, mark: &str) -> TermSession {
+fn open_sleeper(
+    api: &std::sync::Arc<ConptyApi>,
+    sock: &str,
+    sess: &str,
+    dir: &str,
+    mark: &str,
+) -> TermSession {
     let argv = tmux_argv_cwd(sock, None, sess, dir, &["sleep", mark]);
     let spec = Spec::new(100, 30, dir.to_string(), argv);
-    let s = TermSession::open(100, 30, Box::new({
-        let api = api.clone();
-        move |d, e| ConPty::open(&api, &spec, d, e)
-    }))
+    let s = TermSession::open(
+        100,
+        30,
+        Box::new({
+            let api = api.clone();
+            move |d, e| ConPty::open(&api, &spec, d, e)
+        }),
+    )
     .unwrap_or_else(|e| panic!("abrir {sess:?} en {dir:?}: {e}"));
     let t = Instant::now();
     while !live_names(sock).contains(&sess.to_string()) {
-        assert!(t.elapsed() < Duration::from_secs(20), "la sesión {sess} no aparece en tmux");
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "la sesión {sess} no aparece en tmux"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
     s
@@ -306,13 +507,21 @@ fn cerrar_pestana_mata_sus_sesiones_en_carpetas_y_nombres_hostiles() {
     use agm_core::sessions::{close_sessions, kill_session, KillTracker, Killer};
     use std::sync::{mpsc, Arc, Mutex};
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/dev19-hostile-{pid}-k"), sock: format!("dev19-{pid}-k") };
+    let base = Base {
+        dir: format!("/tmp/dev19-hostile-{pid}-k"),
+        sock: format!("dev19-{pid}-k"),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     assert!(run(&["mkdir", "-p", &sent]).0);
     let api = ConptyApi::load().expect("conpty.dll (scripts/fetch-conpty.sh)");
     let mark = format!("7{pid}");
     let all = names(&sent);
-    for (k, n) in all.iter().enumerate().filter(|(_, n)| !n.contains('|')).take(8) {
+    for (k, n) in all
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| !n.contains('|'))
+        .take(8)
+    {
         let dir = format!("{}/{n}", base.dir);
         assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir}");
         let slug = agm_core::model::session_slug(&agm_core::model::project_name(&dir));
@@ -323,11 +532,30 @@ fn cerrar_pestana_mata_sus_sesiones_en_carpetas_y_nombres_hostiles() {
         let (mut used, mut ptys) = (vec![], vec![]);
         for _ in 0..3 {
             let refs: Vec<&str> = used.iter().map(String::as_str).collect();
-            let sess = agm_core::model::pick_free_session(&slug, &dir, &refs, &agm_core::model::parse_live(&run(&["tmux", "-L", &base.sock, "list-sessions", "-F", agm_core::model::LIVE_FORMAT]).1));
+            let sess = agm_core::model::pick_free_session(
+                &slug,
+                &dir,
+                &refs,
+                &agm_core::model::parse_live(
+                    &run(&[
+                        "tmux",
+                        "-L",
+                        &base.sock,
+                        "list-sessions",
+                        "-F",
+                        agm_core::model::LIVE_FORMAT,
+                    ])
+                    .1,
+                ),
+            );
             ptys.push(open_sleeper(&api, &base.sock, &sess, &dir, &mark));
             used.push(sess);
         }
-        assert_eq!(count_procs(&format!("sleep {mark}")), 4, "3 paneles + la vecina");
+        assert_eq!(
+            count_procs(&format!("sleep {mark}")),
+            4,
+            "3 paneles + la vecina"
+        );
         // el killer real, retenido hasta que el test haya comprobado la reserva
         let (go_tx, go_rx) = mpsc::channel::<()>();
         let go_rx = Arc::new(Mutex::new(go_rx));
@@ -343,37 +571,73 @@ fn cerrar_pestana_mata_sus_sesiones_en_carpetas_y_nombres_hostiles() {
             p.send(Command::Close);
         }
         let mut sessions = used.clone();
-        sessions.extend([format!("x;touch {sent}/pwn4"), format!("$(touch {sent}/pwn5)"), "a b".into(), format!("#(touch {sent}/pwn6)")]);
+        sessions.extend([
+            format!("x;touch {sent}/pwn4"),
+            format!("$(touch {sent}/pwn5)"),
+            "a b".into(),
+            format!("#(touch {sent}/pwn6)"),
+        ]);
         let c = close_sessions(&tracker, sessions, killer);
-        assert_eq!(c.rejected.len(), 4, "los 4 nombres hostiles se rechazan: {:?}", c.rejected);
+        assert_eq!(
+            c.rejected.len(),
+            4,
+            "los 4 nombres hostiles se rechazan: {:?}",
+            c.rejected
+        );
         // en vuelo: no se reutiliza ningún nombre y siguen vivas
         let reserved = tracker.reserved();
         assert_eq!(reserved.len(), 3, "{reserved:?}");
         let refs: Vec<&str> = reserved.iter().map(String::as_str).collect();
         let next = agm_core::model::pick_free_session(&slug, &dir, &refs, &[]);
-        assert!(!used.contains(&next), "{next} reutiliza un nombre con el kill en vuelo");
-        assert!(live_names(&base.sock).contains(&used[0]), "no debía morir antes de soltar el kill");
+        assert!(
+            !used.contains(&next),
+            "{next} reutiliza un nombre con el kill en vuelo"
+        );
+        assert!(
+            live_names(&base.sock).contains(&used[0]),
+            "no debía morir antes de soltar el kill"
+        );
         for _ in 0..used.len() {
             go_tx.send(()).unwrap();
         }
         for h in c.handles {
             h.join().unwrap();
         }
-        assert!(tracker.reserved().is_empty(), "kill confirmado: nombres libres");
+        assert!(
+            tracker.reserved().is_empty(),
+            "kill confirmado: nombres libres"
+        );
         let live = live_names(&base.sock);
         for u in &used {
-            assert!(!live.contains(u), "{u} sigue viva tras cerrar la pestaña: {live:?}");
+            assert!(
+                !live.contains(u),
+                "{u} sigue viva tras cerrar la pestaña: {live:?}"
+            );
         }
         assert!(live.contains(&other), "la sesión vecina murió: {live:?}");
         // sin procesos huérfanos (SIGHUP al panel al morir la sesión)
         let t = Instant::now();
         while count_procs(&format!("sleep {mark}")) != 1 {
-            assert!(t.elapsed() < Duration::from_secs(10), "quedan procesos huérfanos: {}", count_procs(&format!("sleep {mark}")));
+            assert!(
+                t.elapsed() < Duration::from_secs(10),
+                "quedan procesos huérfanos: {}",
+                count_procs(&format!("sleep {mark}"))
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
         let (_, ls) = run(&["ls", "-A", &sent]);
         assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
-        assert!(run(&["tmux", "-L", &base.sock, "kill-session", "-t", &agm_core::wsl::tmux_arg(&format!("={other}"))]).0);
+        assert!(
+            run(&[
+                "tmux",
+                "-L",
+                &base.sock,
+                "kill-session",
+                "-t",
+                &agm_core::wsl::tmux_arg(&format!("={other}"))
+            ])
+            .0
+        );
     }
 }
 
@@ -382,7 +646,10 @@ fn cerrar_pestana_mata_sus_sesiones_en_carpetas_y_nombres_hostiles() {
 fn kill_y_cancel_con_nombres_hostiles_no_ejecutan_nada() {
     use agm_core::sessions::{cancel_copy_mode, kill_session};
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/dev19-hostile-{pid}-c"), sock: format!("dev19-{pid}-c") };
+    let base = Base {
+        dir: format!("/tmp/dev19-hostile-{pid}-c"),
+        sock: format!("dev19-{pid}-c"),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     assert!(run(&["mkdir", "-p", &sent]).0);
     let api = ConptyApi::load().expect("conpty.dll");
@@ -401,7 +668,11 @@ fn kill_y_cancel_con_nombres_hostiles_no_ejecutan_nada() {
     ] {
         assert!(!kill_session(DISTRO, &base.sock, &h, &|_| {}), "{h:?}");
         assert!(!cancel_copy_mode(DISTRO, &base.sock, &h, &|_| {}), "{h:?}");
-        assert_eq!(live_names(&base.sock), vec!["viva-0".to_string()], "{h:?} tocó otra sesión");
+        assert_eq!(
+            live_names(&base.sock),
+            vec!["viva-0".to_string()],
+            "{h:?} tocó otra sesión"
+        );
     }
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
@@ -415,14 +686,44 @@ fn kill_y_cancel_con_nombres_hostiles_no_ejecutan_nada() {
 fn cancel_copy_mode_sale_del_modo_copia_solo_en_su_sesion() {
     use agm_core::sessions::cancel_copy_mode;
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/dev19-hostile-{pid}-m"), sock: format!("dev19-{pid}-m") };
+    let base = Base {
+        dir: format!("/tmp/dev19-hostile-{pid}-m"),
+        sock: format!("dev19-{pid}-m"),
+    };
     assert!(run(&["mkdir", "-p", &base.dir]).0);
     let api = ConptyApi::load().expect("conpty.dll");
     let mark = format!("5{pid}");
-    let (_a, _b) = (open_sleeper(&api, &base.sock, "ma-0", &base.dir, &mark), open_sleeper(&api, &base.sock, "ma-1", &base.dir, &mark));
-    let in_mode = |s: &str| run(&["tmux", "-L", &base.sock, "display", "-p", "-t", &format!("={s}:"), "#{pane_in_mode}"]).1.trim().to_string();
+    let (_a, _b) = (
+        open_sleeper(&api, &base.sock, "ma-0", &base.dir, &mark),
+        open_sleeper(&api, &base.sock, "ma-1", &base.dir, &mark),
+    );
+    let in_mode = |s: &str| {
+        run(&[
+            "tmux",
+            "-L",
+            &base.sock,
+            "display",
+            "-p",
+            "-t",
+            &format!("={s}:"),
+            "#{pane_in_mode}",
+        ])
+        .1
+        .trim()
+        .to_string()
+    };
     for s in ["ma-0", "ma-1"] {
-        assert!(run(&["tmux", "-L", &base.sock, "copy-mode", "-t", &format!("={s}:")]).0);
+        assert!(
+            run(&[
+                "tmux",
+                "-L",
+                &base.sock,
+                "copy-mode",
+                "-t",
+                &format!("={s}:")
+            ])
+            .0
+        );
         assert_eq!(in_mode(s), "1");
     }
     assert!(cancel_copy_mode(DISTRO, &base.sock, "ma-0", &|_| {}));
@@ -442,7 +743,10 @@ fn eventos_de_hook_con_cwd_y_rutas_hostiles_llegan_literales() {
     use agm_proto::*;
     use std::io::Write;
     use std::process::Stdio;
-    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN")
+        .ok()
+        .filter(|b| !b.is_empty())
+    else {
         let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con hooks; requiere WSLENV=AGM_HELPER_TEST_BIN)";
         if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
             panic!("{why}");
@@ -450,26 +754,45 @@ fn eventos_de_hook_con_cwd_y_rutas_hostiles_llegan_literales() {
         return eprintln!("\n*** {why} ***");
     };
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-hook"), sock: String::new() };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-hook"),
+        sock: String::new(),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     let xdg = format!("{}/xdg", base.dir);
     assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
     let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
     // helper receptor (stdio por wsl.exe, como lo lanza la app)
-    let mut child = exec_command(DISTRO, &["env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("wsl.exe");
+    let mut child = exec_command(
+        DISTRO,
+        &["env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"],
+    )
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .expect("wsl.exe");
     let mut w = child.stdin.take().unwrap();
     let mut r = child.stdout.take().unwrap();
-    Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: "hostile".into() }).write_to(&mut w).unwrap();
+    Frame::json(
+        HELLO,
+        0,
+        &Hello {
+            proto: PROTO_VERSION,
+            app: "hostile".into(),
+        },
+    )
+    .write_to(&mut w)
+    .unwrap();
     let ok = match Msg::from_frame(&Frame::read_from(&mut r).unwrap().expect("HelloOk")) {
         Msg::HelloOk(ok) => ok,
         m => panic!("{m:?}"),
     };
-    assert!(ok.features.iter().any(|f| f == FEATURE_HOOKS), "el helper de AGM_HELPER_TEST_BIN no recibe hooks: {:?}", ok.features);
+    assert!(
+        ok.features.iter().any(|f| f == FEATURE_HOOKS),
+        "el helper de AGM_HELPER_TEST_BIN no recibe hooks: {:?}",
+        ok.features
+    );
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         while let Ok(Some(f)) = Frame::read_from(&mut r) {
@@ -490,16 +813,40 @@ fn eventos_de_hook_con_cwd_y_rutas_hostiles_llegan_literales() {
             "hook_event_name": "Notification", "message": dir, "notification_type": "idle_prompt", "campo_futuro": {"x": [1]}
         });
         // `claude` lanza el hook con cwd = la carpeta del proyecto
-        let argv: Vec<String> = ["env".to_string(), env_xdg.clone(), bin.clone(), "hook".into(), "Notification".into()].to_vec();
+        let argv: Vec<String> = [
+            "env".to_string(),
+            env_xdg.clone(),
+            bin.clone(),
+            "hook".into(),
+            "Notification".into(),
+        ]
+        .to_vec();
         let mut c = std::process::Command::new("wsl.exe");
-        c.args(agm_core::wsl::exec_args(DISTRO, &dir, &argv)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.args(agm_core::wsl::exec_args(DISTRO, &dir, &argv))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut hook = c.spawn().expect("wsl.exe hook");
-        hook.stdin.take().unwrap().write_all(raw.to_string().as_bytes()).unwrap();
+        hook.stdin
+            .take()
+            .unwrap()
+            .write_all(raw.to_string().as_bytes())
+            .unwrap();
         let o = hook.wait_with_output().unwrap();
-        assert!(o.status.success() && o.stdout.is_empty(), "{dir:?}: {:?} {:?}", o.status, String::from_utf8_lossy(&o.stderr));
-        let ev = rx.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| panic!("sin HookEvent para {dir:?}"));
+        assert!(
+            o.status.success() && o.stdout.is_empty(),
+            "{dir:?}: {:?} {:?}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let ev = rx
+            .recv_timeout(Duration::from_secs(20))
+            .unwrap_or_else(|_| panic!("sin HookEvent para {dir:?}"));
         assert_eq!(ev.cwd, dir, "cwd alterado");
-        assert_eq!(ev.transcript.as_deref(), Some(format!("{dir}/t.jsonl").as_str()));
+        assert_eq!(
+            ev.transcript.as_deref(),
+            Some(format!("{dir}/t.jsonl").as_str())
+        );
         assert_eq!(ev.raw, raw, "raw alterado para {dir:?}");
     }
     let (_, ls) = run(&["ls", "-A", &sent]);
@@ -516,7 +863,10 @@ fn eventos_de_hook_con_cwd_y_rutas_hostiles_llegan_literales() {
 fn git_status_con_root_hostil_no_ejecuta_nada() {
     use agm_core::helper_client::HelperClient;
     use agm_core::tree::HelperPool;
-    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN")
+        .ok()
+        .filter(|b| !b.is_empty())
+    else {
         let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con git; requiere WSLENV=AGM_HELPER_TEST_BIN)";
         if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
             panic!("{why}");
@@ -524,27 +874,55 @@ fn git_status_con_root_hostil_no_ejecuta_nada() {
         return eprintln!("\n*** {why} ***");
     };
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-git"), sock: String::new() };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-git"),
+        sock: String::new(),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     let xdg = format!("{}/xdg", base.dir);
     assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
     let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
     let pool = HelperPool::with_spawner(Box::new(move |d| {
-        let args = ["-d", d, "--exec", "env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"];
+        let args = [
+            "-d",
+            d,
+            "--exec",
+            "env",
+            &env_xdg,
+            "AGM_NO_CLAUDE_VERSION=1",
+            &bin,
+            "--stdio",
+        ];
         HelperClient::spawn_with("wsl.exe", &args, "hostile")
     }));
     let mut nombres = names(&sent);
-    nombres.extend(["salto\nlinea".into(), "dos\n\nsaltos; y $x".into(), "ñandú\ttab y 日本".into(), "$(touch pwn)".into()]);
+    nombres.extend([
+        "salto\nlinea".into(),
+        "dos\n\nsaltos; y $x".into(),
+        "ñandú\ttab y 日本".into(),
+        "$(touch pwn)".into(),
+    ]);
     for n in nombres {
         let dir = format!("{}/{n}", base.dir);
         assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir:?}");
-        assert!(run(&["git", "-C", &dir, "init", "-q"]).0, "git init {dir:?}");
+        assert!(
+            run(&["git", "-C", &dir, "init", "-q"]).0,
+            "git init {dir:?}"
+        );
         assert!(run(&["touch", &format!("{dir}/a.txt")]).0);
-        let info = pool.git_status(DISTRO, &dir).unwrap_or_else(|e| panic!("{dir:?}: {e:?}"));
+        let info = pool
+            .git_status(DISTRO, &dir)
+            .unwrap_or_else(|e| panic!("{dir:?}: {e:?}"));
         assert_eq!((info.untracked, info.total), (1, 1), "{dir:?}: {info:?}");
         assert_eq!(info.files[0].p, "a.txt");
     }
-    for raiz in [format!("/tmp/x; touch {sent}/pwn1"), format!("$(touch {sent}/pwn2)"), format!("{}/`touch {sent}/pwn3`", base.dir), "relativa".to_string(), "-C".to_string()] {
+    for raiz in [
+        format!("/tmp/x; touch {sent}/pwn1"),
+        format!("$(touch {sent}/pwn2)"),
+        format!("{}/`touch {sent}/pwn3`", base.dir),
+        "relativa".to_string(),
+        "-C".to_string(),
+    ] {
         match pool.git_status(DISTRO, &raiz) {
             Err(agm_git::GitFail::BadRoot(_)) => {}
             o => panic!("{raiz:?}: se esperaba noroot, hubo {o:?}"),
@@ -553,7 +931,10 @@ fn git_status_con_root_hostil_no_ejecuta_nada() {
     // una carpeta que no es repo = norepo (sin git), no error
     let plain = format!("{}/sin repo", base.dir);
     assert!(run(&["mkdir", "-p", "--", &plain]).0);
-    assert!(matches!(pool.git_status(DISTRO, &plain), Err(agm_git::GitFail::NoRepo)));
+    assert!(matches!(
+        pool.git_status(DISTRO, &plain),
+        Err(agm_git::GitFail::NoRepo)
+    ));
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
 }
@@ -567,7 +948,10 @@ fn git_status_con_root_hostil_no_ejecuta_nada() {
 fn write_file_con_rutas_hostiles_no_ejecuta_nada() {
     use agm_core::helper_client::HelperClient;
     use agm_core::tree::{HelperPool, WriteFail};
-    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN")
+        .ok()
+        .filter(|b| !b.is_empty())
+    else {
         let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con write_file; requiere WSLENV=AGM_HELPER_TEST_BIN)";
         if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
             panic!("{why}");
@@ -575,40 +959,87 @@ fn write_file_con_rutas_hostiles_no_ejecuta_nada() {
         return eprintln!("\n*** {why} ***");
     };
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-write"), sock: String::new() };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-write"),
+        sock: String::new(),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     let xdg = format!("{}/xdg", base.dir);
     assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
     let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
     let pool = HelperPool::with_spawner(Box::new(move |d| {
-        let args = ["-d", d, "--exec", "env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"];
+        let args = [
+            "-d",
+            d,
+            "--exec",
+            "env",
+            &env_xdg,
+            "AGM_NO_CLAUDE_VERSION=1",
+            &bin,
+            "--stdio",
+        ];
         HelperClient::spawn_with("wsl.exe", &args, "hostile")
     }));
-    let sha = |s: &str| -> String { run(&["sh", "-c", &format!("printf %s '{s}' | sha256sum | cut -d' ' -f1")]).1.trim().to_string() };
+    let sha = |s: &str| -> String {
+        run(&[
+            "sh",
+            "-c",
+            &format!("printf %s '{s}' | sha256sum | cut -d' ' -f1"),
+        ])
+        .1
+        .trim()
+        .to_string()
+    };
     let mut nombres = names(&sent);
-    nombres.extend(["salto\nlinea".into(), "dos\n\nsaltos; y $x".into(), "ñandú\ttab y 日本".into(), "$(touch pwn)".into()]);
+    nombres.extend([
+        "salto\nlinea".into(),
+        "dos\n\nsaltos; y $x".into(),
+        "ñandú\ttab y 日本".into(),
+        "$(touch pwn)".into(),
+    ]);
     for n in nombres {
         let dir = format!("{}/{n}", base.dir);
         assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir:?}");
         let leaf = n.replace('/', "_"); // algunos nombres llevan `/` (rutas anidadas): el último componente no puede
         let f = format!("{dir}/{leaf}");
-        let ok = pool.write_file(DISTRO, &f, None, true, b"v1").unwrap_or_else(|e| panic!("crear {f:?}: {e:?}"));
+        let ok = pool
+            .write_file(DISTRO, &f, None, true, b"v1")
+            .unwrap_or_else(|e| panic!("crear {f:?}: {e:?}"));
         assert_eq!(ok.sha256, sha("v1"), "{f:?}");
-        pool.write_file(DISTRO, &f, Some(&ok.sha256), false, b"v2").unwrap_or_else(|e| panic!("reescribir {f:?}: {e:?}"));
+        pool.write_file(DISTRO, &f, Some(&ok.sha256), false, b"v2")
+            .unwrap_or_else(|e| panic!("reescribir {f:?}: {e:?}"));
         assert_eq!(run(&["cat", "--", &f]).1, "v2", "{f:?}");
         let (_, ls) = run(&["ls", "-A", "--", &dir]);
-        assert_eq!(ls.trim_end_matches('\n'), leaf, "temporal o fichero extra en {dir:?}: {ls:?}");
+        assert_eq!(
+            ls.trim_end_matches('\n'),
+            leaf,
+            "temporal o fichero extra en {dir:?}: {ls:?}"
+        );
         // conflicto: el hash viejo ya no vale y el contenido no cambia
-        assert!(matches!(pool.write_file(DISTRO, &f, Some(&ok.sha256), false, b"v3"), Err(WriteFail::Conflict(_))), "{f:?}");
+        assert!(
+            matches!(
+                pool.write_file(DISTRO, &f, Some(&ok.sha256), false, b"v3"),
+                Err(WriteFail::Conflict(_))
+            ),
+            "{f:?}"
+        );
         assert_eq!(run(&["cat", "--", &f]).1, "v2");
         // symlink con nombre hostil: se escribe el destino y el enlace se conserva
         let l = format!("{dir}/enlace {leaf}");
         assert!(run(&["ln", "-s", "--", &f, &l]).0);
-        pool.write_file(DISTRO, &l, Some(&sha("v2")), false, b"v4").unwrap_or_else(|e| panic!("symlink {l:?}: {e:?}"));
+        pool.write_file(DISTRO, &l, Some(&sha("v2")), false, b"v4")
+            .unwrap_or_else(|e| panic!("symlink {l:?}: {e:?}"));
         assert_eq!(run(&["cat", "--", &f]).1, "v4");
         assert!(run(&["test", "-L", &l]).0, "el enlace debe seguir siéndolo");
     }
-    for raiz in [format!("/tmp/x; touch {sent}/pwn1"), format!("$(touch {sent}/pwn2)"), "relativa".to_string(), "-C".to_string(), "--help".to_string(), "".to_string()] {
+    for raiz in [
+        format!("/tmp/x; touch {sent}/pwn1"),
+        format!("$(touch {sent}/pwn2)"),
+        "relativa".to_string(),
+        "-C".to_string(),
+        "--help".to_string(),
+        "".to_string(),
+    ] {
         match pool.write_file(DISTRO, &raiz, None, true, b"x") {
             Err(WriteFail::Io(_)) => {}
             o => panic!("{raiz:?}: se esperaba io, hubo {o:?}"),
@@ -616,11 +1047,24 @@ fn write_file_con_rutas_hostiles_no_ejecuta_nada() {
     }
     // una ruta absoluta que parece un comando pero cuyo directorio no existe => io, y no se crea ni ejecuta nada
     let lit = format!("{}/x; touch {sent}/pwn1", base.dir);
-    assert!(matches!(pool.write_file(DISTRO, &lit, None, true, b"x"), Err(WriteFail::Io(_))));
+    assert!(matches!(
+        pool.write_file(DISTRO, &lit, None, true, b"x"),
+        Err(WriteFail::Io(_))
+    ));
     // solo lectura => perm
     let ro = format!("{}/ro {pid}", base.dir);
-    assert!(run(&["sh", "-c", &format!("printf x > '{ro}' && chmod 444 '{ro}'")]).0);
-    assert!(matches!(pool.write_file(DISTRO, &ro, Some(&sha("x")), false, b"y"), Err(WriteFail::Perm(_))));
+    assert!(
+        run(&[
+            "sh",
+            "-c",
+            &format!("printf x > '{ro}' && chmod 444 '{ro}'")
+        ])
+        .0
+    );
+    assert!(matches!(
+        pool.write_file(DISTRO, &ro, Some(&sha("x")), false, b"y"),
+        Err(WriteFail::Perm(_))
+    ));
     assert_eq!(run(&["cat", "--", &ro]).1, "x");
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
@@ -632,16 +1076,42 @@ fn write_file_con_rutas_hostiles_no_ejecuta_nada() {
 fn casar_sesion_con_panel_por_pid_no_ejecuta_nada_con_sockets_hostiles() {
     use agm_core::sessions::locate_pane;
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/dev30-hostile-{pid}-l"), sock: format!("dev30-{pid}-l") };
+    let base = Base {
+        dir: format!("/tmp/dev30-hostile-{pid}-l"),
+        sock: format!("dev30-{pid}-l"),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     assert!(run(&["mkdir", "-p", &sent]).0);
     let api = ConptyApi::load().expect("conpty.dll");
     let _keep = open_sleeper(&api, &base.sock, "loc-0", &base.dir, &format!("4{pid}"));
-    let pane_pid: u32 = run(&["tmux", "-L", &base.sock, "display", "-p", "-t", "=loc-0:", "#{pane_pid}"]).1.trim().parse().expect("pane_pid");
-    assert_eq!(locate_pane(DISTRO, &base.sock, pane_pid).as_deref(), Some("loc-0"));
+    let pane_pid: u32 = run(&[
+        "tmux",
+        "-L",
+        &base.sock,
+        "display",
+        "-p",
+        "-t",
+        "=loc-0:",
+        "#{pane_pid}",
+    ])
+    .1
+    .trim()
+    .parse()
+    .expect("pane_pid");
+    assert_eq!(
+        locate_pane(DISTRO, &base.sock, pane_pid).as_deref(),
+        Some("loc-0")
+    );
     // un pid ajeno a los paneles no casa con nada
     assert_eq!(locate_pane(DISTRO, &base.sock, 1), None);
-    for h in [format!("x;touch {sent}/pwn1"), format!("$(touch {sent}/pwn2)"), format!("`touch {sent}/pwn3`"), "a b".into(), "".into(), "-L".into()] {
+    for h in [
+        format!("x;touch {sent}/pwn1"),
+        format!("$(touch {sent}/pwn2)"),
+        format!("`touch {sent}/pwn3`"),
+        "a b".into(),
+        "".into(),
+        "-L".into(),
+    ] {
         assert_eq!(locate_pane(DISTRO, &h, pane_pid), None, "{h:?}");
     }
     let (_, ls) = run(&["ls", "-A", &sent]);
@@ -655,7 +1125,10 @@ fn peticion_de_permiso_hostil_llega_literal_y_la_decision_no_ejecuta_nada() {
     use agm_proto::*;
     use std::io::Write;
     use std::process::Stdio;
-    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN")
+        .ok()
+        .filter(|b| !b.is_empty())
+    else {
         let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con hooks; requiere WSLENV=AGM_HELPER_TEST_BIN)";
         if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
             panic!("{why}");
@@ -663,16 +1136,39 @@ fn peticion_de_permiso_hostil_llega_literal_y_la_decision_no_ejecuta_nada() {
         return eprintln!("\n*** {why} ***");
     };
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-perm"), sock: String::new() };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-perm"),
+        sock: String::new(),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     let xdg = format!("{}/xdg", base.dir);
     assert!(run(&["mkdir", "-p", &sent, &xdg]).0);
     let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
-    let mut child = exec_command(DISTRO, &["env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("wsl.exe");
+    let mut child = exec_command(
+        DISTRO,
+        &["env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"],
+    )
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .expect("wsl.exe");
     let mut w = child.stdin.take().unwrap();
     let mut r = child.stdout.take().unwrap();
-    Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: "hostile".into() }).write_to(&mut w).unwrap();
-    assert!(matches!(Msg::from_frame(&Frame::read_from(&mut r).unwrap().expect("HelloOk")), Msg::HelloOk(_)));
+    Frame::json(
+        HELLO,
+        0,
+        &Hello {
+            proto: PROTO_VERSION,
+            app: "hostile".into(),
+        },
+    )
+    .write_to(&mut w)
+    .unwrap();
+    assert!(matches!(
+        Msg::from_frame(&Frame::read_from(&mut r).unwrap().expect("HelloOk")),
+        Msg::HelloOk(_)
+    ));
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         while let Ok(Some(f)) = Frame::read_from(&mut r) {
@@ -694,25 +1190,71 @@ fn peticion_de_permiso_hostil_llega_literal_y_la_decision_no_ejecuta_nada() {
             "session_id": "hostil", "cwd": base.dir, "hook_event_name": "PermissionRequest", "tool_name": "Bash",
             "tool_input": {"command": cmd, "description": cmd}
         });
-        let argv: Vec<String> = ["env".to_string(), env_xdg.clone(), bin.clone(), "hook".into(), "PermissionRequest".into()].to_vec();
+        let argv: Vec<String> = [
+            "env".to_string(),
+            env_xdg.clone(),
+            bin.clone(),
+            "hook".into(),
+            "PermissionRequest".into(),
+        ]
+        .to_vec();
         let mut c = std::process::Command::new("wsl.exe");
-        c.args(agm_core::wsl::exec_args(DISTRO, &base.dir, &argv)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.args(agm_core::wsl::exec_args(DISTRO, &base.dir, &argv))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut hook = c.spawn().expect("wsl.exe hook");
-        hook.stdin.take().unwrap().write_all(raw.to_string().as_bytes()).unwrap();
-        let ev = rx.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| panic!("sin HookEvent para {cmd:?}"));
+        hook.stdin
+            .take()
+            .unwrap()
+            .write_all(raw.to_string().as_bytes())
+            .unwrap();
+        let ev = rx
+            .recv_timeout(Duration::from_secs(20))
+            .unwrap_or_else(|_| panic!("sin HookEvent para {cmd:?}"));
         assert_eq!(ev.raw, raw, "raw alterado para {cmd:?}");
         // lo que ve el modelo (texto plano de la bandeja) es exactamente el comando, aplanado en una línea
         let parsed = agm_core::claude::parse(&ev);
         let mut book = agm_core::panel::SessionBook::new();
         book.apply_hook(&parsed, 1_000);
-        let shown = book.pending_of("hostil").expect("pendiente").summary.clone();
-        assert_eq!(shown, cmd.split_whitespace().collect::<Vec<_>>().join(" "), "el resumen debe ser el comando literal");
+        let shown = book
+            .pending_of("hostil")
+            .expect("pendiente")
+            .summary
+            .clone();
+        assert_eq!(
+            shown,
+            cmd.split_whitespace().collect::<Vec<_>>().join(" "),
+            "el resumen debe ser el comando literal"
+        );
         // el usuario pulsa Permitir (o Denegar, alternando): la decisión llega al hook por su `seq`
-        let dec = if i % 2 == 0 { Decision::Allow } else { Decision::Deny };
-        Frame::json(HOOK_DECISION, 0, &HookDecision { seq: ev.seq, decision: dec, reason: Some("Denegado desde AGCIA".into()) }).write_to(&mut w).unwrap();
+        let dec = if i % 2 == 0 {
+            Decision::Allow
+        } else {
+            Decision::Deny
+        };
+        Frame::json(
+            HOOK_DECISION,
+            0,
+            &HookDecision {
+                seq: ev.seq,
+                decision: dec,
+                reason: Some("Denegado desde AGCIA".into()),
+            },
+        )
+        .write_to(&mut w)
+        .unwrap();
         let o = hook.wait_with_output().unwrap();
-        let out: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", String::from_utf8_lossy(&o.stdout)));
-        assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], if dec == Decision::Allow { "allow" } else { "deny" });
+        let out: serde_json::Value = serde_json::from_slice(&o.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {:?}", String::from_utf8_lossy(&o.stdout)));
+        assert_eq!(
+            out["hookSpecificOutput"]["decision"]["behavior"],
+            if dec == Decision::Allow {
+                "allow"
+            } else {
+                "deny"
+            }
+        );
     }
     let (_, ls) = run(&["ls", "-A", &sent]);
     assert_eq!(ls.trim(), "", "se crearon ficheros centinela: {ls}");
@@ -727,11 +1269,21 @@ fn peticion_de_permiso_hostil_llega_literal_y_la_decision_no_ejecuta_nada() {
 fn lote_de_existencia_con_rutas_hostiles_no_ejecuta_nada() {
     use agm_core::folders::{key, wsl_batch, ExistCache};
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-exist"), sock: String::new() };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-exist"),
+        sock: String::new(),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     assert!(run(&["mkdir", "-p", &sent]).0);
     let mut nombres = names(&sent);
-    nombres.extend(["ñandú x 日本".into(), "$(touch pwn)".into(), "`touch pwn`".into(), "-n".into(), "glob*".into(), "a b  c".into()]);
+    nombres.extend([
+        "ñandú x 日本".into(),
+        "$(touch pwn)".into(),
+        "`touch pwn`".into(),
+        "-n".into(),
+        "glob*".into(),
+        "a b  c".into(),
+    ]);
     let mut keys = vec![];
     for n in &nombres {
         let d = format!("{}/{n}", base.dir);
@@ -752,7 +1304,15 @@ fn lote_de_existencia_con_rutas_hostiles_no_ejecuta_nada() {
     let unc = format!(r"\\wsl$\{DISTRO}{}", keys[0].replace('/', "\\"));
     assert_eq!(key(&unc).as_deref(), Some(keys[0].as_str()));
     let mut c = ExistCache::default();
-    let r = c.check_real(DISTRO, &[unc, keys.last().unwrap().clone(), r"C:\Windows".into(), "relativa".into()]);
+    let r = c.check_real(
+        DISTRO,
+        &[
+            unc,
+            keys.last().unwrap().clone(),
+            r"C:\Windows".into(),
+            "relativa".into(),
+        ],
+    );
     assert_eq!(r, [true, false, true, false]);
     drop(base);
 }
@@ -766,7 +1326,10 @@ fn fs_op_con_rutas_hostiles_no_ejecuta_nada() {
     use agm_core::tree::HelperPool;
     use agm_proto::{FsConflict, FsOpKind, FsOpReq};
     use std::sync::atomic::AtomicBool;
-    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN").ok().filter(|b| !b.is_empty()) else {
+    let Some(bin) = std::env::var("AGM_HELPER_TEST_BIN")
+        .ok()
+        .filter(|b| !b.is_empty())
+    else {
         let why = "SALTADO: falta AGM_HELPER_TEST_BIN (ruta WSL del agm-helper con fsops; requiere WSLENV=AGM_HELPER_TEST_BIN)";
         if std::env::var_os("AGM_REQUIRE_HELPER").is_some() {
             panic!("{why}");
@@ -774,46 +1337,139 @@ fn fs_op_con_rutas_hostiles_no_ejecuta_nada() {
         return eprintln!("\n*** {why} ***");
     };
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-hostile-{pid}-fsops"), sock: String::new() };
+    let base = Base {
+        dir: format!("/tmp/agm-hostile-{pid}-fsops"),
+        sock: String::new(),
+    };
     let sent = format!("{}/sentinelas", base.dir);
     let root = format!("{}/proyecto", base.dir);
     let fuera = format!("{}/fuera", base.dir);
     let xdg = format!("{}/xdg", base.dir);
     assert!(run(&["mkdir", "-p", &sent, &xdg, &format!("{root}/d"), &fuera]).0);
-    assert!(run(&["sh", "-c", &format!("printf s > '{fuera}/secreto' && ln -s '{fuera}' '{root}/salida'")]).0);
+    assert!(
+        run(&[
+            "sh",
+            "-c",
+            &format!("printf s > '{fuera}/secreto' && ln -s '{fuera}' '{root}/salida'")
+        ])
+        .0
+    );
     let env_xdg = format!("XDG_RUNTIME_DIR={xdg}");
     let pool = HelperPool::with_spawner(Box::new(move |d| {
-        let args = ["-d", d, "--exec", "env", &env_xdg, "AGM_NO_CLAUDE_VERSION=1", &bin, "--stdio"];
+        let args = [
+            "-d",
+            d,
+            "--exec",
+            "env",
+            &env_xdg,
+            "AGM_NO_CLAUDE_VERSION=1",
+            &bin,
+            "--stdio",
+        ];
         HelperClient::spawn_with("wsl.exe", &args, "hostile")
     }));
     let go = |op: FsOpKind, src: &[&str], dst: &str, c: FsConflict| {
-        let req = FsOpReq { op, src: src.iter().map(|s| s.to_string()).collect(), dst: dst.into(), conflict: c, root: root.clone(), allow_src: vec![], permanent: false, keep_going: false };
+        let req = FsOpReq {
+            op,
+            src: src.iter().map(|s| s.to_string()).collect(),
+            dst: dst.into(),
+            conflict: c,
+            root: root.clone(),
+            allow_src: vec![],
+            permanent: false,
+            keep_going: false,
+        };
         pool.fs_op(DISTRO, &req, &AtomicBool::new(false), |_| {})
     };
     let mut nombres = names(&sent);
-    nombres.extend(["salto\nlinea".into(), "ñandú\ttab y 日本".into(), "$(touch pwn)".into(), "-n".into(), "glob*".into()]);
+    nombres.extend([
+        "salto\nlinea".into(),
+        "ñandú\ttab y 日本".into(),
+        "$(touch pwn)".into(),
+        "-n".into(),
+        "glob*".into(),
+    ]);
     for n in nombres {
         let leaf = n.replace('/', "_");
         let f = format!("{root}/{leaf}");
-        assert!(run(&["sh", "-c", "printf x > \"$1\"", "sh", &f]).0, "crear {f:?}");
-        let r = go(FsOpKind::Copy, &[&f], &format!("{root}/d"), FsConflict::Fail);
+        assert!(
+            run(&["sh", "-c", "printf x > \"$1\"", "sh", &f]).0,
+            "crear {f:?}"
+        );
+        let r = go(
+            FsOpKind::Copy,
+            &[&f],
+            &format!("{root}/d"),
+            FsConflict::Fail,
+        );
         assert!(r.error.is_none(), "copiar {f:?}: {:?}", r.error);
-        let r = go(FsOpKind::Rename, &[&format!("{root}/d/{leaf}")], &format!("r {leaf}"), FsConflict::Fail);
+        let r = go(
+            FsOpKind::Rename,
+            &[&format!("{root}/d/{leaf}")],
+            &format!("r {leaf}"),
+            FsConflict::Fail,
+        );
         assert!(r.error.is_none(), "renombrar {f:?}: {:?}", r.error);
-        let r = go(FsOpKind::Move, &[&f], &format!("{root}/d"), FsConflict::Fail);
+        let r = go(
+            FsOpKind::Move,
+            &[&f],
+            &format!("{root}/d"),
+            FsConflict::Fail,
+        );
         assert!(r.error.is_none(), "mover {f:?}: {:?}", r.error);
-        let r = go(FsOpKind::Delete, &[&format!("{root}/d/r {leaf}"), &format!("{root}/d/{leaf}")], "", FsConflict::Fail);
+        let r = go(
+            FsOpKind::Delete,
+            &[&format!("{root}/d/r {leaf}"), &format!("{root}/d/{leaf}")],
+            "",
+            FsConflict::Fail,
+        );
         assert!(r.error.is_none(), "borrar {f:?}: {:?}", r.error);
     }
-    assert_eq!(run(&["ls", "-A", &format!("{root}/d")]).1.trim(), "", "restos en d");
+    assert_eq!(
+        run(&["ls", "-A", &format!("{root}/d")]).1.trim(),
+        "",
+        "restos en d"
+    );
     // fuera del proyecto: rechazos sin modificar nada
     let secreto = format!("{root}/salida/secreto");
-    assert_eq!(go(FsOpKind::Delete, &[&secreto], "", FsConflict::Fail).error.unwrap().code, "outside");
-    assert_eq!(go(FsOpKind::Touch, &[], &format!("{root}/salida/x"), FsConflict::Fail).error.unwrap().code, "outside");
-    assert_eq!(go(FsOpKind::Delete, &[&format!("{root}/d/../../fuera/secreto")], "", FsConflict::Fail).error.unwrap().code, "invalid");
+    assert_eq!(
+        go(FsOpKind::Delete, &[&secreto], "", FsConflict::Fail)
+            .error
+            .unwrap()
+            .code,
+        "outside"
+    );
+    assert_eq!(
+        go(
+            FsOpKind::Touch,
+            &[],
+            &format!("{root}/salida/x"),
+            FsConflict::Fail
+        )
+        .error
+        .unwrap()
+        .code,
+        "outside"
+    );
+    assert_eq!(
+        go(
+            FsOpKind::Delete,
+            &[&format!("{root}/d/../../fuera/secreto")],
+            "",
+            FsConflict::Fail
+        )
+        .error
+        .unwrap()
+        .code,
+        "invalid"
+    );
     assert_eq!(run(&["cat", "--", &format!("{fuera}/secreto")]).1, "s");
     assert_eq!(run(&["ls", "-A", &fuera]).1.trim(), "secreto");
-    assert_eq!(run(&["ls", "-A", &sent]).1.trim(), "", "se crearon ficheros centinela");
+    assert_eq!(
+        run(&["ls", "-A", &sent]).1.trim(),
+        "",
+        "se crearon ficheros centinela"
+    );
 }
 
 /// Story 52 (FR-37, AC3) con la cadena real ConPTY → wsl.exe → tmux: matar el cliente tmux del panel deja la sesión viva sin
@@ -823,13 +1479,45 @@ fn fs_op_con_rutas_hostiles_no_ejecuta_nada() {
 fn recuperar_reengancha_el_cliente_muerto_a_la_misma_sesion_con_el_mismo_pid() {
     use agm_core::sessions::{needs_reattach, recover_session, ClientState};
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/dev52-{pid}"), sock: format!("dev52-{pid}") };
+    let base = Base {
+        dir: format!("/tmp/dev52-{pid}"),
+        sock: format!("dev52-{pid}"),
+    };
     assert!(run(&["mkdir", "-p", &base.dir]).0);
     let api = ConptyApi::load().expect("conpty.dll");
     let mark = format!("3{pid}");
     let first = open_sleeper(&api, &base.sock, "rc-0", &base.dir, &mark);
-    let pane_pid = |s: &str| run(&["tmux", "-L", &base.sock, "display", "-p", "-t", &format!("={s}:"), "#{pane_pid}"]).1.trim().to_string();
-    let clients = |s: &str| run(&["tmux", "-L", &base.sock, "list-clients", "-t", &format!("={s}"), "-F", "#{client_pid}"]).1.lines().map(String::from).collect::<Vec<_>>();
+    let pane_pid = |s: &str| {
+        run(&[
+            "tmux",
+            "-L",
+            &base.sock,
+            "display",
+            "-p",
+            "-t",
+            &format!("={s}:"),
+            "#{pane_pid}",
+        ])
+        .1
+        .trim()
+        .to_string()
+    };
+    let clients = |s: &str| {
+        run(&[
+            "tmux",
+            "-L",
+            &base.sock,
+            "list-clients",
+            "-t",
+            &format!("={s}"),
+            "-F",
+            "#{client_pid}",
+        ])
+        .1
+        .lines()
+        .map(String::from)
+        .collect::<Vec<_>>()
+    };
     let t = Instant::now();
     while clients("rc-0").len() != 1 {
         assert!(t.elapsed() < Duration::from_secs(20), "cliente adjunto");
@@ -837,12 +1525,18 @@ fn recuperar_reengancha_el_cliente_muerto_a_la_misma_sesion_con_el_mismo_pid() {
     }
     let before = pane_pid("rc-0");
     assert!(!before.is_empty());
-    assert_eq!(recover_session(DISTRO, &base.sock, "rc-0", &|_| {}).client, ClientState::Attached(1));
+    assert_eq!(
+        recover_session(DISTRO, &base.sock, "rc-0", &|_| {}).client,
+        ClientState::Attached(1)
+    );
     // matar el cliente tmux del panel
     assert!(run(&["kill", "-9", &clients("rc-0")[0]]).0);
     let t = Instant::now();
     while !clients("rc-0").is_empty() {
-        assert!(t.elapsed() < Duration::from_secs(20), "el cliente debía desaparecer");
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "el cliente debía desaparecer"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
     let rep = recover_session(DISTRO, &base.sock, "rc-0", &|_| {});
@@ -858,5 +1552,9 @@ fn recuperar_reengancha_el_cliente_muerto_a_la_misma_sesion_con_el_mismo_pid() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(pane_pid("rc-0"), before, "mismo PID tras el reenganche");
-    assert_eq!(live_names(&base.sock), vec!["rc-0".to_string()], "no se creó otra sesión");
+    assert_eq!(
+        live_names(&base.sock),
+        vec!["rc-0".to_string()],
+        "no se creó otra sesión"
+    );
 }

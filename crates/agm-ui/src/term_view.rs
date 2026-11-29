@@ -7,16 +7,17 @@
 //!   no hay `RedrawWindow`/`InvalidateRect` propios (parche vsync S21).
 //! - Pintado por filas sucias: `Term::damage()` indica qué filas cambiaron; solo esas se reconstruyen (runs de texto y fondos).
 use crate::input_gate::{InputGate, ModalText};
-use crate::term_links::{self, link_gate, LCell, LinkEv, Span};
-use agm_core::linkcheck::{LinkResolver, Verdict};
-use agm_core::termlink::{self, Cand, Target};
-use crate::scrollbar::{scrollbar, ScrollSource, ScrollbarState};
-use agm_core::tmuxscroll::{BarCtl, TmuxOp, TmuxScroll};
 use crate::keys::{encode_key, is_text_key};
+use crate::scrollbar::{scrollbar, ScrollSource, ScrollbarState};
+use crate::term_links::{self, link_gate, LCell, LinkEv, Span};
+use crate::theme::{self as th, ActiveTheme};
+use agm_core::linkcheck::{LinkResolver, Verdict};
 use agm_core::pty::{Command, Event};
 use agm_core::session::TermSession;
 use agm_core::term::{ansi, indexed, Listener};
 pub use agm_core::term::{def_bg, def_fg, rgb3, Rgb3};
+use agm_core::termlink::{self, Cand, Target};
+use agm_core::tmuxscroll::{BarCtl, TmuxOp, TmuxScroll};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
@@ -24,9 +25,8 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use futures::StreamExt;
-use crate::theme::{self as th, ActiveTheme};
-use gpui::*;
 use gpui::prelude::FluentBuilder;
+use gpui::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,9 +53,9 @@ fn marker() -> f32 {
     agm_theme::dark().borders.marker
 }
 
-
 /// Cómo abrir la sesión (lo aporta la app; el crate de UI no conoce wsl/tmux). Se ejecuta en un hilo de fondo.
-pub type Opener = Box<dyn FnOnce(u16, u16, Arc<dyn Fn() + Send + Sync>) -> std::io::Result<TermSession> + Send>;
+pub type Opener =
+    Box<dyn FnOnce(u16, u16, Arc<dyn Fn() + Send + Sync>) -> std::io::Result<TermSession> + Send>;
 
 pub struct TermConfig {
     pub open: Opener,
@@ -105,7 +105,9 @@ pub enum TermEvent {
 }
 
 /// Reabre el cliente tmux de ESTE panel (`new -A` a la misma sesión): nunca crea otra sesión ni toca el proceso del panel.
-pub type Reopen = Arc<dyn Fn(u16, u16, Arc<dyn Fn() + Send + Sync>) -> std::io::Result<TermSession> + Send + Sync>;
+pub type Reopen = Arc<
+    dyn Fn(u16, u16, Arc<dyn Fn() + Send + Sync>) -> std::io::Result<TermSession> + Send + Sync,
+>;
 
 /// Operaciones de tmux del panel (story 52). Todas corren en hilos de fondo y SOLO a petición (nunca periódicas).
 #[derive(Clone)]
@@ -133,8 +135,16 @@ const HELD_MAX: usize = 64 * 1024;
 /// Story 72 (FR-54, §11.3): fuente de la barra de una terminal. Con tmux, la política pura `BarCtl` (las órdenes las envía
 /// la vista por su canal de mensajes, nunca desde el evento); sin tmux, la rejilla local de alacritty, sin consultas.
 enum TermSource {
-    Tmux { ctl: Rc<RefCell<BarCtl>>, tx: futures::channel::mpsc::UnboundedSender<Msg>, degraded: Arc<dyn Fn() -> bool + Send + Sync>, on: Rc<Cell<bool>> },
-    Local { slot: Arc<Mutex<Option<TermSession>>>, on: Rc<Cell<bool>> },
+    Tmux {
+        ctl: Rc<RefCell<BarCtl>>,
+        tx: futures::channel::mpsc::UnboundedSender<Msg>,
+        degraded: Arc<dyn Fn() -> bool + Send + Sync>,
+        on: Rc<Cell<bool>>,
+    },
+    Local {
+        slot: Arc<Mutex<Option<TermSession>>>,
+        on: Rc<Cell<bool>>,
+    },
 }
 
 impl TermSource {
@@ -150,7 +160,14 @@ impl ScrollSource for TermSource {
         }
         let (m, on) = match self {
             TermSource::Tmux { ctl, on, .. } => {
-                let m = ctl.borrow().metrics().map(|m| agm_core::scrollbar::Metrics { content: m.content as f32, viewport: m.viewport as f32, offset: m.offset as f32 });
+                let m = ctl
+                    .borrow()
+                    .metrics()
+                    .map(|m| agm_core::scrollbar::Metrics {
+                        content: m.content as f32,
+                        viewport: m.viewport as f32,
+                        offset: m.offset as f32,
+                    });
                 (m, on)
             }
             TermSource::Local { slot, on } => {
@@ -158,7 +175,11 @@ impl ScrollSource for TermSource {
                     let ts = s.term.lock().unwrap();
                     let g = ts.term.grid();
                     let (h, v, d) = (g.history_size(), g.screen_lines(), g.display_offset());
-                    (h > 0).then(|| agm_core::scrollbar::Metrics { content: (h + v) as f32, viewport: v as f32, offset: h.saturating_sub(d) as f32 })
+                    (h > 0).then(|| agm_core::scrollbar::Metrics {
+                        content: (h + v) as f32,
+                        viewport: v as f32,
+                        offset: h.saturating_sub(d) as f32,
+                    })
                 });
                 (m, on)
             }
@@ -170,9 +191,15 @@ impl ScrollSource for TermSource {
         if axis != Axis::Vertical {
             return;
         }
-        let o = if offset.is_finite() { offset.round().max(0.0) as u32 } else { 0 };
+        let o = if offset.is_finite() {
+            offset.round().max(0.0) as u32
+        } else {
+            0
+        };
         match self {
-            TermSource::Tmux { ctl, tx, degraded, .. } => {
+            TermSource::Tmux {
+                ctl, tx, degraded, ..
+            } => {
                 {
                     let mut c = ctl.borrow_mut();
                     if c.dragging() {
@@ -202,7 +229,10 @@ impl ScrollSource for TermSource {
         }
     }
     fn drag_end(&self, _axis: Axis) {
-        if let TermSource::Tmux { ctl, tx, degraded, .. } = self {
+        if let TermSource::Tmux {
+            ctl, tx, degraded, ..
+        } = self
+        {
             ctl.borrow_mut().release(degraded());
             Self::kick(tx);
         }
@@ -214,7 +244,9 @@ pub(crate) const MODE_PROBE_WAIT: Duration = Duration::from_millis(150);
 
 /// Cuánto falta para consultar el modo copia: `None` = ya pasó la espera (consultar ahora); `Some(d)` = siguen llegando eventos.
 pub(crate) fn mode_probe_remaining(since_last_event: Duration) -> Option<Duration> {
-    MODE_PROBE_WAIT.checked_sub(since_last_event).filter(|d| !d.is_zero())
+    MODE_PROBE_WAIT
+        .checked_sub(since_last_event)
+        .filter(|d| !d.is_zero())
 }
 
 /// Consulta puntual a tmux: `Some((muerto, código))`, `None` si no se pudo saber.
@@ -256,8 +288,17 @@ pub fn pct(v: &[f64], p: f64) -> f64 {
 }
 impl ThroughputCase {
     /// JSON en el formato de `bench/results` (`candidate, route, scenario, unit, samples, p50, p95, notes` + extras).
+    #[allow(clippy::format_in_format_args)]
     pub fn json(&self, variant: &str, notes: &str) -> String {
-        let arr = |v: &[f64]| format!("[{}]", v.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(","));
+        let arr = |v: &[f64]| {
+            format!(
+                "[{}]",
+                v.iter()
+                    .map(|x| format!("{x:.3}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        };
         format!(
             "{{\"candidate\":\"agm\",\"route\":\"none\",\"scenario\":\"throughput\",\"variant\":\"{variant}\",\"unit\":\"ms\",\"n\":{},\"failed\":{},\"samples\":{},\"p50\":{:.3},\"p95\":{:.3},\"frames\":{},\"fps\":{},\"fps_p50\":{:.2},\"p99_frame_ms\":{},\"p99_frame_ms_p50\":{:.3},\"p99_frame_ms_p95\":{:.3},\"max_frame_ms\":{},\"mb_per_s\":{},\"mb_per_s_p50\":{:.2},\"bytes\":{},\"stalls\":{},\"notes\":\"{}\"}}",
             self.total_ms.len(), self.failed, arr(&self.total_ms), pct(&self.total_ms, 50.), pct(&self.total_ms, 95.), arr(&self.frames), arr(&self.fps), pct(&self.fps, 50.),
@@ -285,7 +326,11 @@ struct TputGuard<'a> {
 impl Drop for TputGuard<'_> {
     fn drop(&mut self) {
         if let Some(t0) = self.t0 {
-            self.tput.lock().unwrap().durs.push(t0.elapsed().as_secs_f64() * 1000.);
+            self.tput
+                .lock()
+                .unwrap()
+                .durs
+                .push(t0.elapsed().as_secs_f64() * 1000.);
         }
     }
 }
@@ -549,11 +594,23 @@ fn same_link(a: &Cand, b: &Cand) -> bool {
 impl EventEmitter<TermEvent> for TermView {}
 
 impl TermView {
-    pub fn new(cfg: TermConfig, gate: InputGate, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        cfg: TermConfig,
+        gate: InputGate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
-        cx.observe_window_activation(window, |this, window, cx| this.sync_focus(window, cx)).detach();
-        cx.on_focus_in(&focus, window, |this, window, cx| this.sync_focus(window, cx)).detach();
-        cx.on_focus_out(&focus, window, |this, _e, window, cx| this.sync_focus(window, cx)).detach();
+        cx.observe_window_activation(window, |this, window, cx| this.sync_focus(window, cx))
+            .detach();
+        cx.on_focus_in(&focus, window, |this, window, cx| {
+            this.sync_focus(window, cx)
+        })
+        .detach();
+        cx.on_focus_out(&focus, window, |this, _e, window, cx| {
+            this.sync_focus(window, cx)
+        })
+        .detach();
         let drop_dir = cfg.drop_dir.clone();
         let link_cfg = cfg.link.clone();
         let tmux = cfg.tmux.clone();
@@ -567,8 +624,15 @@ impl TermView {
             probe_active: false,
             last_wake: Instant::now(),
             slot: Arc::new(Mutex::new(None)),
-            layout: Arc::new(Mutex::new(Layout { cell_w: 8., cell_h: 16., ..Default::default() })),
-            cache: Arc::new(Mutex::new(RowCache { force_full: true, ..Default::default() })),
+            layout: Arc::new(Mutex::new(Layout {
+                cell_w: 8.,
+                cell_h: 16.,
+                ..Default::default()
+            })),
+            cache: Arc::new(Mutex::new(RowCache {
+                force_full: true,
+                ..Default::default()
+            })),
             probe: Arc::new(Mutex::new(Probe::default())),
             status: Arc::new(Mutex::new(String::new())),
             focus,
@@ -650,14 +714,25 @@ impl TermView {
     /// Mira la línea con la marca única de este lanzamiento que tmux dibuja al pie de un panel muerto (solo 2 filas; sin
     /// sondeo: se llama al llegar salida y al volver una consulta).
     fn check_dead(&mut self, cx: &mut Context<Self>) {
-        let found = self.with_session(|s| agm_core::empty::parse_dead(&s.term.lock().unwrap().bottom_text(2), &self.nonce)).flatten();
+        let found = self
+            .with_session(|s| {
+                agm_core::empty::parse_dead(&s.term.lock().unwrap().bottom_text(2), &self.nonce)
+            })
+            .flatten();
         let step = self.watch.grid(found, Instant::now());
         self.run_step(step, found, cx);
     }
 
-    fn run_step(&mut self, step: agm_core::empty::Step, found: Option<Option<i32>>, cx: &mut Context<Self>) {
+    fn run_step(
+        &mut self,
+        step: agm_core::empty::Step,
+        found: Option<Option<i32>>,
+        cx: &mut Context<Self>,
+    ) {
         use agm_core::empty::Step;
-        let Some(f) = self.is_dead.clone() else { return };
+        let Some(f) = self.is_dead.clone() else {
+            return;
+        };
         match step {
             Step::Idle => {}
             Step::RecheckAfter(wait) => {
@@ -710,13 +785,20 @@ impl TermView {
         self.run_step(step, None, cx);
     }
 
-    fn dead_result(&mut self, r: Option<(bool, Option<i32>)>, found: Option<Option<i32>>, cx: &mut Context<Self>) {
+    fn dead_result(
+        &mut self,
+        r: Option<(bool, Option<i32>)>,
+        found: Option<Option<i32>>,
+        cx: &mut Context<Self>,
+    ) {
         use agm_core::empty::Outcome;
         let res = self.watch.result(r, found);
         match res.outcome {
             Outcome::Died(code) => {
                 self.ended = Some(agm_core::empty::dead_message(code));
-                self.log(format!("pty: proceso del panel terminado (código {code:?}); tmux conserva la salida"));
+                self.log(format!(
+                    "pty: proceso del panel terminado (código {code:?}); tmux conserva la salida"
+                ));
             }
             Outcome::Revived => {
                 self.ended = None;
@@ -759,7 +841,11 @@ impl TermView {
             let mut wait = MODE_PROBE_WAIT;
             loop {
                 cx.background_executor().timer(wait).await;
-                let Ok(rem) = this.update(cx, |v, _| mode_probe_remaining(v.mode_last.map_or(MODE_PROBE_WAIT, |t| t.elapsed()))) else { return };
+                let Ok(rem) = this.update(cx, |v, _| {
+                    mode_probe_remaining(v.mode_last.map_or(MODE_PROBE_WAIT, |t| t.elapsed()))
+                }) else {
+                    return;
+                };
                 match rem {
                     Some(d) => wait = d,
                     None => break,
@@ -767,7 +853,17 @@ impl TermView {
             }
             let t0 = Instant::now();
             // Story 72: la consulta ampliada trae también el estado de la barra; si no responde, la de la story 52.
-            let Ok(Some((probe, scroll, gen))) = this.update(cx, |v, _| v.tmux.as_ref().map(|o| (o.probe_copy.clone(), o.scroll.clone(), v.bar.borrow().sent_ops))) else { return };
+            let Ok(Some((probe, scroll, gen))) = this.update(cx, |v, _| {
+                v.tmux.as_ref().map(|o| {
+                    (
+                        o.probe_copy.clone(),
+                        o.scroll.clone(),
+                        v.bar.borrow().sent_ops,
+                    )
+                })
+            }) else {
+                return;
+            };
             let (res, st) = cx
                 .background_executor()
                 .spawn(async move {
@@ -854,13 +950,25 @@ impl TermView {
 
     /// Reabre el cliente tmux de este panel (`new -A` a la misma sesión) y sustituye la sesión de ConPTY al llegar.
     fn reattach(&mut self, cx: &mut Context<Self>) {
-        let (Some(ops), Some(notify), Some(tx)) = (self.tmux.clone(), self.notify_fn.clone(), self.input_tx.clone()) else { return };
+        let (Some(ops), Some(notify), Some(tx)) = (
+            self.tmux.clone(),
+            self.notify_fn.clone(),
+            self.input_tx.clone(),
+        ) else {
+            return;
+        };
         let (cols, rows) = {
             let l = self.layout.lock().unwrap();
-            if l.cols == 0 { self.start_dims } else { (l.cols, l.rows) }
+            if l.cols == 0 {
+                self.start_dims
+            } else {
+                (l.cols, l.rows)
+            }
         };
         self.start_dims = (cols, rows);
-        self.log(format!("recuperar terminal: se reengancha el cliente a la misma sesión ({cols}x{rows})"));
+        self.log(format!(
+            "recuperar terminal: se reengancha el cliente a la misma sesión ({cols}x{rows})"
+        ));
         std::thread::spawn(move || {
             let r = (ops.reopen)(cols, rows, notify);
             let _ = tx.unbounded_send(Msg::Opened(r));
@@ -919,7 +1027,11 @@ impl TermView {
         let Some(cfg) = self.cfg.take() else { return };
         let (cols, rows) = {
             let l = self.layout.lock().unwrap();
-            if l.cols == 0 { (120, 30) } else { (l.cols, l.rows) }
+            if l.cols == 0 {
+                (120, 30)
+            } else {
+                (l.cols, l.rows)
+            }
         };
         self.start_dims = (cols, rows);
         *self.status.lock().unwrap() = "Iniciando…".into();
@@ -933,12 +1045,21 @@ impl TermView {
         self.log(format!("pty: apertura asincrona lanzada a {:.1} ms de main ({cols}x{rows}), tras el primer frame", self.ms()));
         if let Some(l) = &self.link_cfg {
             let tx_link = tx.clone();
-            let root = if l.root.starts_with('/') { l.root.as_str() } else { "/" };
+            let root = if l.root.starts_with('/') {
+                l.root.as_str()
+            } else {
+                "/"
+            };
             self.resolver = Some(LinkResolver::new(l.backend.clone(), root, move |_seq| {
                 let _ = tx_link.unbounded_send(Msg::LinkReady);
             }));
         }
-        let TermConfig { open, bench, throughput, .. } = cfg;
+        let TermConfig {
+            open,
+            bench,
+            throughput,
+            ..
+        } = cfg;
         #[cfg(feature = "test-hooks")]
         let remote = cfg.remote;
         self.bench = bench;
@@ -970,7 +1091,10 @@ impl TermView {
                 }
                 if !self.content_logged && self.has_content() {
                     self.content_logged = true;
-                    self.log(format!("pty: contenido visible a {:.1} ms de main", self.ms()));
+                    self.log(format!(
+                        "pty: contenido visible a {:.1} ms de main",
+                        self.ms()
+                    ));
                 }
                 self.after_output(cx);
                 self.last_wake = Instant::now();
@@ -1007,7 +1131,12 @@ impl TermView {
                 self.cache.lock().unwrap().force_full = true;
                 self.drain();
                 if let Some((w, h)) = self.metrics {
-                    self.with_session(|s| s.term.lock().unwrap().set_cell_px(w.round() as u16, h.round() as u16));
+                    self.with_session(|s| {
+                        s.term
+                            .lock()
+                            .unwrap()
+                            .set_cell_px(w.round() as u16, h.round() as u16)
+                    });
                 }
                 if let Some(b) = self.bench.take() {
                     self.start_bench(b, cx);
@@ -1069,7 +1198,8 @@ impl TermView {
             if self.sync_timer != Some(dl) {
                 self.sync_timer = Some(dl);
                 cx.spawn(async move |this, cx| {
-                    let wait = dl.saturating_duration_since(Instant::now()) + Duration::from_millis(2);
+                    let wait =
+                        dl.saturating_duration_since(Instant::now()) + Duration::from_millis(2);
                     cx.background_executor().timer(wait).await;
                     let _ = this.update(cx, |v, cx| {
                         v.sync_timer = None;
@@ -1086,7 +1216,8 @@ impl TermView {
         self.slot.lock().unwrap().as_ref().map(f)
     }
     fn mode(&self) -> TermMode {
-        self.with_session(|s| *s.term.lock().unwrap().term.mode()).unwrap_or(TermMode::empty())
+        self.with_session(|s| *s.term.lock().unwrap().term.mode())
+            .unwrap_or(TermMode::empty())
     }
     fn write(&self, d: &[u8]) {
         // Una orden enviada (Enter) arma una única comprobación diferida de «¿murió el panel?» (ver `arm_probe`).
@@ -1120,7 +1251,9 @@ impl TermView {
     /// Envía la siguiente orden de la barra (una en vuelo; la respuesta trae el estado completo).
     fn bar_pump(&mut self, cx: &mut Context<Self>) {
         let Some(ops) = self.tmux.clone() else { return };
-        let Some(op) = self.bar.borrow_mut().next(Instant::now()) else { return };
+        let Some(op) = self.bar.borrow_mut().next(Instant::now()) else {
+            return;
+        };
         if self.bar.borrow().optimistic_copy() && !self.copy_mode {
             // pulsar y mover el pulgar entra en modo copia: la banda de la story 52 aparece ya (optimista)
             self.copy_mode = true;
@@ -1133,7 +1266,9 @@ impl TermView {
             // QA 72: el tope de la retención se cumple aunque no se teclee más y la respuesta tarde (helper colgado 3 s +
             // `wsl.exe` 4 s): un disparo único al vencer `HOLD_MAX` entrega lo retenido.
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(agm_core::tmuxscroll::HOLD_MAX).await;
+                cx.background_executor()
+                    .timer(agm_core::tmuxscroll::HOLD_MAX)
+                    .await;
                 let _ = this.update(cx, |v, _| {
                     if !v.bar.borrow().holding(Instant::now()) {
                         v.flush_held();
@@ -1164,8 +1299,17 @@ impl TermView {
             None if op.is_some_and(|o| o != TmuxOp::Query) => self.arm_mode_probe(cx),
             _ => {}
         }
-        if self.tmux.as_ref().is_some_and(|o| (o.degraded)()) && !BAR_DEGRADED_SHOWN.swap(true, Ordering::SeqCst) {
-            self.note("barra", format!("Barra de la terminal en modo lento: {}", agm_core::tmuxscroll::DEGRADED_NOTICE), cx);
+        if self.tmux.as_ref().is_some_and(|o| (o.degraded)())
+            && !BAR_DEGRADED_SHOWN.swap(true, Ordering::SeqCst)
+        {
+            self.note(
+                "barra",
+                format!(
+                    "Barra de la terminal en modo lento: {}",
+                    agm_core::tmuxscroll::DEGRADED_NOTICE
+                ),
+                cx,
+            );
         }
         self.bar_pump(cx);
         cx.notify();
@@ -1186,7 +1330,9 @@ impl TermView {
         if self.bar_out_armed || self.ended.is_some() {
             return;
         }
-        let Some(ops) = self.tmux.as_ref() else { return };
+        let Some(ops) = self.tmux.as_ref() else {
+            return;
+        };
         {
             let b = self.bar.borrow();
             if !b.stale() || b.busy() {
@@ -1199,7 +1345,10 @@ impl TermView {
         self.bar_out_armed = true;
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(w) = this.update(cx, |v, _| v.bar.borrow().output_wait(Instant::now())) else { return };
+                let Ok(w) = this.update(cx, |v, _| v.bar.borrow().output_wait(Instant::now()))
+                else {
+                    return;
+                };
                 match w {
                     Some(d) if !d.is_zero() => cx.background_executor().timer(d).await,
                     _ => break,
@@ -1231,8 +1380,16 @@ impl TermView {
         }
         let on = self.bar_on.clone();
         match &self.tmux {
-            Some(ops) => Some(TermSource::Tmux { ctl: self.bar.clone(), tx: self.input_tx.clone()?, degraded: ops.degraded.clone(), on }),
-            None => Some(TermSource::Local { slot: self.slot.clone(), on }),
+            Some(ops) => Some(TermSource::Tmux {
+                ctl: self.bar.clone(),
+                tx: self.input_tx.clone()?,
+                degraded: ops.degraded.clone(),
+                on,
+            }),
+            None => Some(TermSource::Local {
+                slot: self.slot.clone(),
+                on,
+            }),
         }
     }
 
@@ -1291,22 +1448,37 @@ impl TermView {
             return;
         }
         // Story 60 (FR-41 b): Ctrl+Shift+V / Shift+Insert pegan siempre (archivos, texto o imagen) y avisan si no hay nada.
-        if (m.control && m.shift && ks.key == "v") || (m.shift && !m.control && !m.alt && ks.key == "insert") {
+        if (m.control && m.shift && ks.key == "v")
+            || (m.shift && !m.control && !m.alt && ks.key == "insert")
+        {
             self.paste_clipboard(true, cx);
             cx.notify();
             return;
         }
         // Ctrl+V pega lo mismo; solo con el portapapeles sin archivos, texto ni imagen envía 0x16 (readline/vim) como siempre.
-        if m.control && !m.shift && !m.alt && !m.platform && ks.key == "v" && self.paste_clipboard(false, cx) {
+        if m.control
+            && !m.shift
+            && !m.alt
+            && !m.platform
+            && ks.key == "v"
+            && self.paste_clipboard(false, cx)
+        {
             cx.notify();
             return;
         }
-        if (m.control && m.shift && ks.key == "c") || (m.control && !m.shift && !m.alt && ks.key == "insert") {
+        if (m.control && m.shift && ks.key == "c")
+            || (m.control && !m.shift && !m.alt && ks.key == "insert")
+        {
             self.copy_selection(cx);
             return;
         }
         // Historial local (fuera de pantalla alterna): Shift+RePág/AvPág/Inicio/Fin
-        if m.shift && !m.control && !m.alt && matches!(ks.key.as_str(), "pageup" | "pagedown" | "home" | "end") && !self.mode().contains(TermMode::ALT_SCREEN) {
+        if m.shift
+            && !m.control
+            && !m.alt
+            && matches!(ks.key.as_str(), "pageup" | "pagedown" | "home" | "end")
+            && !self.mode().contains(TermMode::ALT_SCREEN)
+        {
             let sc = match ks.key.as_str() {
                 "pageup" => Scroll::PageUp,
                 "pagedown" => Scroll::PageDown,
@@ -1339,10 +1511,15 @@ impl TermView {
     /// (punto de la rejilla, lado de la celda) bajo una posición de ventana, teniendo en cuenta el desplazamiento del historial.
     fn grid_point(&self, pos: Point<Pixels>) -> (GridPoint, Side) {
         let (x, y) = self.cell_at(pos);
-        let off = self.with_session(|s| s.term.lock().unwrap().term.grid().display_offset() as i32).unwrap_or(0);
+        let off = self
+            .with_session(|s| s.term.lock().unwrap().term.grid().display_offset() as i32)
+            .unwrap_or(0);
         let l = self.layout.lock().unwrap();
         let fx = (f32::from(pos.x - l.origin.x) - pad()) / l.cell_w - x as f32;
-        (GridPoint::new(Line(y as i32 - off), Column(x)), if fx < 0.5 { Side::Left } else { Side::Right })
+        (
+            GridPoint::new(Line(y as i32 - off), Column(x)),
+            if fx < 0.5 { Side::Left } else { Side::Right },
+        )
     }
 
     fn start_selection(&mut self, pos: Point<Pixels>, clicks: usize, cx: &mut Context<Self>) {
@@ -1352,7 +1529,9 @@ impl TermView {
             2 => SelectionType::Semantic,
             _ => SelectionType::Lines,
         };
-        self.with_session(|s| s.term.lock().unwrap().term.selection = Some(Selection::new(ty, pt, side)));
+        self.with_session(|s| {
+            s.term.lock().unwrap().term.selection = Some(Selection::new(ty, pt, side))
+        });
         self.selecting = true;
         self.cache.lock().unwrap().force_full = true;
         cx.notify();
@@ -1362,12 +1541,21 @@ impl TermView {
         // arrastre fuera de la ventana: desplaza el historial
         let (top, bottom) = {
             let l = self.layout.lock().unwrap();
-            (l.origin.y, l.origin.y + px(l.rows as f32 * l.cell_h + 2. * pad()))
+            (
+                l.origin.y,
+                l.origin.y + px(l.rows as f32 * l.cell_h + 2. * pad()),
+            )
         };
         if pos.y < top {
             self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(1)));
         } else if pos.y > bottom {
-            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(-1)));
+            self.with_session(|s| {
+                s.term
+                    .lock()
+                    .unwrap()
+                    .term
+                    .scroll_display(Scroll::Delta(-1))
+            });
         }
         let (pt, side) = self.grid_point(pos);
         self.with_session(|s| {
@@ -1381,7 +1569,17 @@ impl TermView {
     /// Termina el arrastre: copia lo seleccionado (copiar al seleccionar); un clic simple sin arrastre solo limpia.
     fn finish_selection(&mut self, cx: &mut Context<Self>) {
         self.selecting = false;
-        let empty = self.with_session(|s| s.term.lock().unwrap().term.selection.as_ref().is_none_or(|x| x.is_empty())).unwrap_or(true);
+        let empty = self
+            .with_session(|s| {
+                s.term
+                    .lock()
+                    .unwrap()
+                    .term
+                    .selection
+                    .as_ref()
+                    .is_none_or(|x| x.is_empty())
+            })
+            .unwrap_or(true);
         if empty {
             self.clear_selection();
         } else {
@@ -1391,7 +1589,9 @@ impl TermView {
     }
 
     fn selected_text(&self) -> Option<String> {
-        self.with_session(|s| s.term.lock().unwrap().term.selection_to_string()).flatten().filter(|t| !t.is_empty())
+        self.with_session(|s| s.term.lock().unwrap().term.selection_to_string())
+            .flatten()
+            .filter(|t| !t.is_empty())
     }
 
     fn copy_selection(&mut self, cx: &mut Context<Self>) {
@@ -1403,7 +1603,9 @@ impl TermView {
     /// Quita la selección; true si había una.
     fn clear_selection(&mut self) -> bool {
         self.selecting = false;
-        let had = self.with_session(|s| s.term.lock().unwrap().term.selection.take().is_some()).unwrap_or(false);
+        let had = self
+            .with_session(|s| s.term.lock().unwrap().term.selection.take().is_some())
+            .unwrap_or(false);
         if had {
             self.cache.lock().unwrap().force_full = true;
         }
@@ -1433,7 +1635,8 @@ impl TermView {
 
     /// Pegado entre corchetes (DEC 2004) si la app lo pidió; si no, texto plano con CR (`agm_core::termpaste::text_bytes`).
     fn paste_text(&self, text: &str) {
-        let v = agm_core::termpaste::text_bytes(text, self.mode().contains(TermMode::BRACKETED_PASTE));
+        let v =
+            agm_core::termpaste::text_bytes(text, self.mode().contains(TermMode::BRACKETED_PASTE));
         self.write(&v);
     }
 
@@ -1464,7 +1667,13 @@ impl TermView {
 
     /// Inserta rutas POSIX entrecomilladas (sin Intro; por bracketed paste si está activo). Avisa de las omitidas.
     /// `trailing`: un espacio final (soltar, story 61), para que otra ruta soltada a continuación no quede pegada a la anterior.
-    fn insert_paths(&mut self, paths: &[String], skipped: usize, trailing: bool, cx: &mut Context<Self>) {
+    fn insert_paths(
+        &mut self,
+        paths: &[String],
+        skipped: usize,
+        trailing: bool,
+        cx: &mut Context<Self>,
+    ) {
         let (mut txt, bad) = agm_core::termpaste::paths_text(paths);
         if !txt.is_empty() {
             if trailing {
@@ -1483,15 +1692,27 @@ impl TermView {
     // ------------------------------------------------------------ soltar archivos (story 61, FR-47)
     /// Hay una sesión viva donde escribir (ni terminada, ni panel muerto en tmux, ni cliente salido).
     fn session_alive(&self) -> bool {
-        self.ended.is_none() && !self.dead_in_tmux() && !self.client_exited && self.with_session(|_| ()).is_some()
+        self.ended.is_none()
+            && !self.dead_in_tmux()
+            && !self.client_exited
+            && self.with_session(|_| ()).is_some()
     }
 
     /// Inserta las rutas soltadas (POSIX absolutas): relativas al proyecto si están dentro, absolutas si están fuera o con Mayús;
     /// entrecomilladas, sin Intro, por bracketed paste si la app lo activó (`insert_paths`). Sin sesión viva: aviso y nada se escribe.
-    fn drop_insert(&mut self, mut paths: Vec<String>, skipped: usize, shift: bool, w: &mut Window, cx: &mut Context<Self>) {
+    fn drop_insert(
+        &mut self,
+        mut paths: Vec<String>,
+        skipped: usize,
+        shift: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let total = paths.len();
         let over = agm_core::termpaste::cap_drop(&mut paths);
-        self.log(format!("soltar: {total} ruta(s), {skipped} descartada(s), mayus={shift}"));
+        self.log(format!(
+            "soltar: {total} ruta(s), {skipped} descartada(s), mayus={shift}"
+        ));
         if !self.session_alive() {
             self.paste_notice("No hay sesión viva en este panel: no se insertó nada", cx);
             return;
@@ -1501,7 +1722,13 @@ impl TermView {
         self.insert_paths(&rel, skipped, true, cx);
         if over > 0 {
             // S180: tope de 256 rutas por inserción; el aviso sustituye al de omitidas (que ya habría salido).
-            self.paste_notice(format!("{} de {total} rutas insertadas (tope por soltar)", agm_core::termpaste::MAX_DROP_PATHS), cx);
+            self.paste_notice(
+                format!(
+                    "{} de {total} rutas insertadas (tope por soltar)",
+                    agm_core::termpaste::MAX_DROP_PATHS
+                ),
+                cx,
+            );
         }
     }
 
@@ -1511,7 +1738,8 @@ impl TermView {
     fn shift_down(w: &Window) -> bool {
         #[cfg(windows)]
         // SAFETY: llamada sin punteros; solo lee el estado del teclado.
-        let key = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) } < 0;
+        let key =
+            unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) } < 0;
         #[cfg(not(windows))]
         let key = false;
         w.modifiers().shift || key
@@ -1527,7 +1755,11 @@ impl TermView {
 
     /// Archivos soltados desde el Explorador de Windows (`ExternalPaths`): `C:\x` -> `/mnt/c/x`; UNC de otra distro o de red, rechazadas.
     fn drop_external(&mut self, d: &ExternalPaths, w: &mut Window, cx: &mut Context<Self>) {
-        let raw: Vec<String> = d.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let raw: Vec<String> = d
+            .paths()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         let clip = agm_core::treeops::clip_from_paths(&raw, false, 0);
         let (paths, bad) = agm_core::termpaste::posix_paths(&clip.items);
         self.drop_insert(paths, bad + clip.rejected.len(), Self::shift_down(w), w, cx);
@@ -1550,16 +1782,25 @@ impl TermView {
                         self.insert_paths(&paths, bad + fc.rejected.len(), false, cx);
                     }
                     Some(fc) => {
-                        let why = fc.rejected.first().cloned().unwrap_or_else(|| "No hay archivos en el portapapeles".into());
+                        let why = fc
+                            .rejected
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| "No hay archivos en el portapapeles".into());
                         self.paste_notice(why, cx);
                     }
-                    None => self.paste_notice("No se pudo leer la lista de archivos del portapapeles", cx),
+                    None => self
+                        .paste_notice("No se pudo leer la lista de archivos del portapapeles", cx),
                 }
                 true
             }
             Source::Text | Source::Image => {
                 if text {
-                    if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()).filter(|t| !t.is_empty()) {
+                    if let Some(t) = cx
+                        .read_from_clipboard()
+                        .and_then(|c| c.text())
+                        .filter(|t| !t.is_empty())
+                    {
                         self.clear_selection();
                         self.scroll_bottom();
                         self.paste_text(&t);
@@ -1571,13 +1812,19 @@ impl TermView {
                     return true;
                 }
                 if notify {
-                    self.paste_notice("El portapapeles está vacío o tiene un formato que no se puede pegar", cx);
+                    self.paste_notice(
+                        "El portapapeles está vacío o tiene un formato que no se puede pegar",
+                        cx,
+                    );
                 }
                 false
             }
             Source::Nothing => {
                 if notify {
-                    self.paste_notice("El portapapeles está vacío o tiene un formato que no se puede pegar", cx);
+                    self.paste_notice(
+                        "El portapapeles está vacío o tiene un formato que no se puede pegar",
+                        cx,
+                    );
                 }
                 false
             }
@@ -1592,10 +1839,17 @@ impl TermView {
         }
         let raw = match agm_core::treeops::clipboard().image() {
             Ok(Some(r)) => r,
-            Ok(None) => return self.paste_notice("El portapapeles no tiene una imagen que se pueda pegar", cx),
+            Ok(None) => {
+                return self
+                    .paste_notice("El portapapeles no tiene una imagen que se pueda pegar", cx)
+            }
             Err(m) => return self.paste_notice(m, cx),
         };
-        self.log(format!("pegar imagen ({:?}, {} B)", raw.kind, raw.bytes.len()));
+        self.log(format!(
+            "pegar imagen ({:?}, {} B)",
+            raw.kind,
+            raw.bytes.len()
+        ));
         self.pasting_image = true;
         self.paste_notice("Guardando imagen…", cx);
         let task = cx.background_executor().spawn(async move {
@@ -1603,7 +1857,12 @@ impl TermView {
             drop(raw);
             let p = agm_core::pastedir::save_png(&png)?;
             let canon = agm_core::pastedir::canonical(&p);
-            agm_core::model::to_wsl(&canon.to_string_lossy()).ok_or_else(|| format!("La ruta temporal «{}» no es accesible desde WSL", canon.display()))
+            agm_core::model::to_wsl(&canon.to_string_lossy()).ok_or_else(|| {
+                format!(
+                    "La ruta temporal «{}» no es accesible desde WSL",
+                    canon.display()
+                )
+            })
         });
         cx.spawn(async move |this, cx| {
             let r: Result<String, String> = task.await;
@@ -1629,9 +1888,27 @@ impl TermView {
         }
         let clip = agm_core::treeops::clipboard();
         let can_paste = clip.has_items() || clip.has_text() || clip.has_image();
-        let items = vec![("Copiar", agm_core::shortcuts::keys("terminal.copy"), MenuAct::Copy, self.selected_text().is_some()), ("Pegar", agm_core::shortcuts::keys("terminal.paste"), MenuAct::Paste, can_paste)];
+        let items = vec![
+            (
+                "Copiar",
+                agm_core::shortcuts::keys("terminal.copy"),
+                MenuAct::Copy,
+                self.selected_text().is_some(),
+            ),
+            (
+                "Pegar",
+                agm_core::shortcuts::keys("terminal.paste"),
+                MenuAct::Paste,
+                can_paste,
+            ),
+        ];
         let sel = items.iter().position(|i| i.3).unwrap_or(0);
-        self.ctx_menu = Some(CtxMenu { pos, items, sel, _guard: self.gate.block() });
+        self.ctx_menu = Some(CtxMenu {
+            pos,
+            items,
+            sel,
+            _guard: self.gate.block(),
+        });
         cx.notify();
     }
 
@@ -1642,7 +1919,9 @@ impl TermView {
     }
 
     fn run_menu(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(item) = self.ctx_menu.as_ref().and_then(|m| m.items.get(i).copied()) else { return };
+        let Some(item) = self.ctx_menu.as_ref().and_then(|m| m.items.get(i).copied()) else {
+            return;
+        };
         if !item.3 {
             return;
         }
@@ -1693,15 +1972,29 @@ impl TermView {
                 th::text(div().id(("term-ctx-fila", i)), t.text.base)
                     .h(px(t.heights.palette_row))
                     .flex_none()
-                    .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+                    .pl(px(if on {
+                        t.space.s3 - t.borders.marker
+                    } else {
+                        t.space.s3
+                    }))
                     .pr(px(t.space.s3))
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(t.space.s3))
                     .when(enabled, |d| d.cursor_pointer())
-                    .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
-                    .text_color(c(if !enabled { t.fg.muted } else if on { t.fg.primary } else { t.fg.secondary }))
+                    .when(on, |d| {
+                        d.bg(c(t.selection))
+                            .border_l(px(t.borders.marker))
+                            .border_color(c(t.accent.base))
+                    })
+                    .text_color(c(if !enabled {
+                        t.fg.muted
+                    } else if on {
+                        t.fg.primary
+                    } else {
+                        t.fg.secondary
+                    }))
                     .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
                         if *h {
                             if let Some(m) = &mut this.ctx_menu {
@@ -1712,9 +2005,16 @@ impl TermView {
                             }
                         }
                     }))
-                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.run_menu(i, cx)))
+                    .on_click(
+                        cx.listener(move |this, _e: &ClickEvent, _w, cx| this.run_menu(i, cx)),
+                    )
                     .child(div().flex_1().child(label))
-                    .child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(hint))
+                    .child(
+                        th::text(div(), t.text.xs)
+                            .flex_none()
+                            .text_color(c(t.fg.muted))
+                            .child(hint),
+                    )
                     .into_any_element()
             })
             .collect();
@@ -1734,7 +2034,11 @@ impl TermView {
             // Clic fuera: cierra (el clic sigue a lo que haya debajo y decide el foco).
             .on_mouse_down_out(cx.listener(|this, _e: &MouseDownEvent, _w, cx| this.close_menu(cx)))
             .children(rows);
-        Some(deferred(anchored().position(m.pos).snap_to_window().child(card)).with_priority(3).into_any_element())
+        Some(
+            deferred(anchored().position(m.pos).snap_to_window().child(card))
+                .with_priority(3)
+                .into_any_element(),
+        )
     }
 
     /// Aviso discreto de pegado: franja al pie (misma familia visual que la banda de modo copia), sin capturar el ratón.
@@ -1763,9 +2067,16 @@ impl TermView {
 
     fn cell_at(&self, pos: Point<Pixels>) -> (usize, usize) {
         let l = self.layout.lock().unwrap();
-        let x = ((f32::from(pos.x - l.origin.x) - pad()) / l.cell_w).floor().max(0.) as usize;
-        let y = ((f32::from(pos.y - l.origin.y) - pad()) / l.cell_h).floor().max(0.) as usize;
-        (x.min((l.cols as usize).saturating_sub(1)), y.min((l.rows as usize).saturating_sub(1)))
+        let x = ((f32::from(pos.x - l.origin.x) - pad()) / l.cell_w)
+            .floor()
+            .max(0.) as usize;
+        let y = ((f32::from(pos.y - l.origin.y) - pad()) / l.cell_h)
+            .floor()
+            .max(0.) as usize;
+        (
+            x.min((l.cols as usize).saturating_sub(1)),
+            y.min((l.rows as usize).saturating_sub(1)),
+        )
     }
 
     /// true si el evento debe ignorarse porque pertenece al arrastre de un separador (ver `sep_gate`).
@@ -1775,7 +2086,13 @@ impl TermView {
     /// arrastre aquí: informe de soltar a la PTY, o fin de la selección local.
     /// Story 72: `on_bar` = se soltó DENTRO del terminal pero sobre la franja de la barra (que tapa al terminal y se comería
     /// el «up»): se cierra igual que un soltar normal (informe a la PTY o fin de la selección), sin la cancelación del core.
-    fn release_outside(&mut self, pos: Point<Pixels>, m: &Modifiers, on_bar: bool, cx: &mut Context<Self>) {
+    fn release_outside(
+        &mut self,
+        pos: Point<Pixels>,
+        m: &Modifiers,
+        on_bar: bool,
+        cx: &mut Context<Self>,
+    ) {
         // Story 82: una pulsación Ctrl consumida que acaba fuera no tiene «up» que la cierre aquí; no hay nada que enviar a tmux.
         self.link_down = None;
         if !self.down_here {
@@ -1800,7 +2117,8 @@ impl TermView {
         self.with_session(|s| {
             let ts = s.term.lock().unwrap();
             let g = ts.term.grid();
-            (0..g.screen_lines()).any(|y| (0..g.columns()).any(|x| g[Line(y as i32)][Column(x)].c > ' '))
+            (0..g.screen_lines())
+                .any(|y| (0..g.columns()).any(|x| g[Line(y as i32)][Column(x)].c > ' '))
         })
         .unwrap_or(false)
     }
@@ -1812,18 +2130,34 @@ impl TermView {
     }
 
     /// Informe de ratón SGR/X10. `kind`: 0 down, 1 up, 2 move, 3 wheel. true si lo consumió el modo ratón.
-    fn mouse_report(&self, kind: u8, button: Option<MouseButton>, pos: Point<Pixels>, m: &Modifiers, wheel_up: bool) -> bool {
+    fn mouse_report(
+        &self,
+        kind: u8,
+        button: Option<MouseButton>,
+        pos: Point<Pixels>,
+        m: &Modifiers,
+        wheel_up: bool,
+    ) -> bool {
         let mode = self.mode();
         // Shift fuerza la selección local aunque la aplicación pida ratón (convención xterm)
         if !mode.intersects(TermMode::MOUSE_MODE) || m.shift {
             return false;
         }
-        if kind == 2 && !(mode.contains(TermMode::MOUSE_MOTION) || (mode.contains(TermMode::MOUSE_DRAG) && button.is_some())) {
+        if kind == 2
+            && !(mode.contains(TermMode::MOUSE_MOTION)
+                || (mode.contains(TermMode::MOUSE_DRAG) && button.is_some()))
+        {
             return true;
         }
         let (x, y) = self.cell_at(pos);
         let mut b: u32 = match (kind, button) {
-            (3, _) => if wheel_up { 64 } else { 65 },
+            (3, _) => {
+                if wheel_up {
+                    64
+                } else {
+                    65
+                }
+            }
             (_, Some(MouseButton::Left)) => 0,
             (_, Some(MouseButton::Middle)) => 1,
             (_, Some(MouseButton::Right)) => 2,
@@ -1847,7 +2181,14 @@ impl TermView {
         } else {
             let b = if kind == 1 { 3 } else { b };
             if x < 223 && y < 223 {
-                self.write(&[0x1b, b'[', b'M', (32 + b) as u8, (33 + x) as u8, (33 + y) as u8]);
+                self.write(&[
+                    0x1b,
+                    b'[',
+                    b'M',
+                    (32 + b) as u8,
+                    (33 + x) as u8,
+                    (33 + y) as u8,
+                ]);
             }
         }
         true
@@ -1868,7 +2209,13 @@ impl TermView {
             if mode.contains(TermMode::ALT_SCREEN) && mode.contains(TermMode::ALTERNATE_SCROLL) {
                 self.write(if up { b"\x1b[A" } else { b"\x1b[B" });
             } else {
-                self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(if up { 1 } else { -1 })));
+                self.with_session(|s| {
+                    s.term
+                        .lock()
+                        .unwrap()
+                        .term
+                        .scroll_display(Scroll::Delta(if up { 1 } else { -1 }))
+                });
             }
         }
         // Story 72: con tmux la rueda la mueve tmux (modo copia); el pulgar se adelanta ±5 líneas y la consulta corrige.
@@ -1881,7 +2228,10 @@ impl TermView {
     /// ¿`pos` cae dentro de la rejilla (no en el relleno ni bajo la última fila)?
     fn in_grid(&self, pos: Point<Pixels>) -> bool {
         let l = self.layout.lock().unwrap();
-        let (x, y) = (f32::from(pos.x - l.origin.x) - pad(), f32::from(pos.y - l.origin.y) - pad());
+        let (x, y) = (
+            f32::from(pos.x - l.origin.x) - pad(),
+            f32::from(pos.y - l.origin.y) - pad(),
+        );
         x >= 0. && y >= 0. && x < l.cell_w * l.cols as f32 && y < l.cell_h * l.rows as f32
     }
 
@@ -1909,7 +2259,9 @@ impl TermView {
                 }
             };
             let mut out: Vec<(Cand, Vec<Span>)> = Vec::new();
-            if let Some((uri, spans)) = term_links::osc8_span(rows, cols, &|r, c| at(r, c).hyperlink(), row, col) {
+            if let Some((uri, spans)) =
+                term_links::osc8_span(rows, cols, &|r, c| at(r, c).hyperlink(), row, col)
+            {
                 if let Some(c) = termlink::osc8_target(&uri) {
                     out.push((c, spans));
                 }
@@ -1935,10 +2287,20 @@ impl TermView {
         for (cand, spans) in cands {
             if cand.kind == termlink::Kind::Url {
                 let url = cand.raw.clone();
-                return Some(Hit { cand, spans, target: Some(Target::Url(url)) });
+                return Some(Hit {
+                    cand,
+                    spans,
+                    target: Some(Target::Url(url)),
+                });
             }
-            let (Some(cfg), Some(res)) = (&self.link_cfg, &self.resolver) else { continue };
-            let vars = termlink::link_variants(&cand, &cfg.distro, cfg.tab_root.is_some() && cfg.root.starts_with('/'));
+            let (Some(cfg), Some(res)) = (&self.link_cfg, &self.resolver) else {
+                continue;
+            };
+            let vars = termlink::link_variants(
+                &cand,
+                &cfg.distro,
+                cfg.tab_root.is_some() && cfg.root.starts_with('/'),
+            );
             if vars.is_empty() {
                 continue;
             }
@@ -1949,10 +2311,21 @@ impl TermView {
                         agm_core::linkcheck::Kind::Dir => true,
                         agm_core::linkcheck::Kind::Other => continue,
                     };
-                    let Some(path) = res.path_of(&vars[idx]) else { continue };
-                    let r = termlink::Resolved { path, line: cand.line, col: cand.col };
-                    let target = termlink::target_for(&r, is_dir, cfg.tab_root.as_ref(), &cfg.distro);
-                    return Some(Hit { cand, spans, target: Some(target) });
+                    let Some(path) = res.path_of(&vars[idx]) else {
+                        continue;
+                    };
+                    let r = termlink::Resolved {
+                        path,
+                        line: cand.line,
+                        col: cand.col,
+                    };
+                    let target =
+                        termlink::target_for(&r, is_dir, cfg.tab_root.as_ref(), &cfg.distro);
+                    return Some(Hit {
+                        cand,
+                        spans,
+                        target: Some(target),
+                    });
                 }
                 Verdict::Pending => {
                     batch.extend(vars);
@@ -1967,12 +2340,19 @@ impl TermView {
                 res.submit(&batch);
             }
         }
-        Some(Hit { cand, spans, target: None })
+        Some(Hit {
+            cand,
+            spans,
+            target: None,
+        })
     }
 
     /// Recalcula el subrayado en `last_pos` (solo con Ctrl y sin modal ni menú); `notify` solo si el enlace cambia.
     fn refresh_hover(&mut self, submit: bool, cx: &mut Context<Self>) {
-        let Some(pos) = self.last_pos.filter(|_| self.link_mod && !self.gate.blocked() && self.ctx_menu.is_none()) else {
+        let Some(pos) = self
+            .last_pos
+            .filter(|_| self.link_mod && !self.gate.blocked() && self.ctx_menu.is_none())
+        else {
             self.clear_hover(cx);
             return;
         };
@@ -1986,11 +2366,19 @@ impl TermView {
             return;
         }
         self.hover_cell = cell;
-        let new = self.detect_hit(pos, submit).and_then(|h| h.target.map(|_| Hover { cand: h.cand, spans: h.spans }));
-        if new.as_ref().map(|h| (&h.cand, &h.spans)) == self.link_hover.as_ref().map(|h| (&h.cand, &h.spans)) {
+        let new = self.detect_hit(pos, submit).and_then(|h| {
+            h.target.map(|_| Hover {
+                cand: h.cand,
+                spans: h.spans,
+            })
+        });
+        if new.as_ref().map(|h| (&h.cand, &h.spans))
+            == self.link_hover.as_ref().map(|h| (&h.cand, &h.spans))
+        {
             return;
         }
-        self.link_paint.lock().unwrap().spans = new.as_ref().map(|h| h.spans.clone()).unwrap_or_default();
+        self.link_paint.lock().unwrap().spans =
+            new.as_ref().map(|h| h.spans.clone()).unwrap_or_default();
         self.link_hover = new;
         cx.notify();
     }
@@ -2022,7 +2410,9 @@ impl TermView {
     fn on_link_up(&mut self, down: Option<Cand>, pos: Point<Pixels>, cx: &mut Context<Self>) {
         self.last_pos = Some(pos);
         let Some(down) = down else { return };
-        let Some(hit) = self.detect_hit(pos, true) else { return };
+        let Some(hit) = self.detect_hit(pos, true) else {
+            return;
+        };
         if !same_link(&hit.cand, &down) {
             return;
         }
@@ -2032,7 +2422,13 @@ impl TermView {
                 cx.emit(TermEvent::OpenLink(t));
             }
             // Veredicto pendiente: si llega con el puntero en la celda y en ≤ 1 s, se abre (sin temporizador, FR-65 AC6).
-            None => self.pending_open = Some(PendingOpen { cand: hit.cand, cell: self.cell_at(pos), at: Instant::now() }),
+            None => {
+                self.pending_open = Some(PendingOpen {
+                    cand: hit.cand,
+                    cell: self.cell_at(pos),
+                    at: Instant::now(),
+                })
+            }
         }
     }
 
@@ -2041,8 +2437,16 @@ impl TermView {
         self.hover_cell = None;
         if let Some(p) = self.pending_open.take() {
             if p.at.elapsed() <= LINK_PENDING_MAX {
-                if let Some(pos) = self.last_pos.filter(|pos| self.in_grid(*pos) && self.cell_at(*pos) == p.cell) {
-                    if let Some(Hit { cand, target: Some(t), .. }) = self.detect_hit(pos, false) {
+                if let Some(pos) = self
+                    .last_pos
+                    .filter(|pos| self.in_grid(*pos) && self.cell_at(*pos) == p.cell)
+                {
+                    if let Some(Hit {
+                        cand,
+                        target: Some(t),
+                        ..
+                    }) = self.detect_hit(pos, false)
+                    {
                         if same_link(&cand, &p.cand) {
                             self.clear_hover(cx);
                             cx.emit(TermEvent::OpenLink(t));
@@ -2066,7 +2470,9 @@ impl TermView {
             // 1. contenido + silencio
             loop {
                 exec.timer(Duration::from_millis(100)).await;
-                let ready = this.update(cx, |v, _| v.quiet_for(quiet_ms)).unwrap_or(false);
+                let ready = this
+                    .update(cx, |v, _| v.quiet_for(quiet_ms))
+                    .unwrap_or(false);
                 if ready || t_wait.elapsed() > Duration::from_secs(120) {
                     if !ready {
                         res.note = "no se alcanzó silencio de salida en 120 s".into();
@@ -2083,7 +2489,12 @@ impl TermView {
                 let ch = letters[i % 26] as char;
                 let ok = this
                     .update(cx, |v, _| {
-                        *v.probe.lock().unwrap() = Probe { armed: true, ch, t0: Some(Instant::now()), ..Default::default() };
+                        *v.probe.lock().unwrap() = Probe {
+                            armed: true,
+                            ch,
+                            t0: Some(Instant::now()),
+                            ..Default::default()
+                        };
                         v.input_text(&ch.to_string());
                     })
                     .is_ok();
@@ -2093,7 +2504,9 @@ impl TermView {
                 let t_start = Instant::now();
                 loop {
                     exec.timer(Duration::from_millis(1)).await;
-                    let fin = this.update(cx, |v, _| v.probe.lock().unwrap().t2p.is_some()).unwrap_or(true);
+                    let fin = this
+                        .update(cx, |v, _| v.probe.lock().unwrap().t2p.is_some())
+                        .unwrap_or(true);
                     if fin || t_start.elapsed() > Duration::from_secs(1) {
                         break;
                     }
@@ -2103,7 +2516,9 @@ impl TermView {
                     p.armed = false;
                     match (p.t0, p.t1, p.t2p) {
                         (Some(t0), Some(t1), Some(t2p)) => {
-                            let ms = |a: Instant, b: Instant| b.saturating_duration_since(a).as_secs_f64() * 1000.;
+                            let ms = |a: Instant, b: Instant| {
+                                b.saturating_duration_since(a).as_secs_f64() * 1000.
+                            };
                             let (tot, pty) = (ms(t0, t2p), ms(t0, t1));
                             res.total_ms.push(tot);
                             res.pty_ms.push(pty);
@@ -2122,28 +2537,40 @@ impl TermView {
                     res.note = "20 timeouts seguidos sin ninguna muestra".into();
                     break;
                 }
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 exec.timer(Duration::from_millis(120 + (seed >> 58))).await; // jitter para no sincronizar con vsync
             }
             done(res);
-            let _ = cx.update(|cx| cx.quit());
+            cx.update(|cx| cx.quit());
         })
         .detach();
     }
 
     // ------------------------------------------------------------ bench de throughput (NFR-5)
     fn start_throughput(&mut self, t: ThroughputSpec, cx: &mut Context<Self>) {
-        let ThroughputSpec { reps, cases, quiet_ms, done } = t;
+        let ThroughputSpec {
+            reps,
+            cases,
+            quiet_ms,
+            done,
+        } = t;
         let tput = self.tput.clone();
         cx.spawn(async move |this, cx| {
             let exec = cx.background_executor().clone();
             let _ = wait_quiet(&this, cx, quiet_ms, Duration::from_secs(120)).await;
             let mut out: Vec<ThroughputCase> = Vec::new();
             for (name, cmd) in &cases {
-                let mut case = ThroughputCase { name: name.clone(), ..Default::default() };
+                let mut case = ThroughputCase {
+                    name: name.clone(),
+                    ..Default::default()
+                };
                 for _rep in 0..reps {
                     exec.timer(Duration::from_millis(300)).await;
-                    let b0 = this.update(cx, |v, _| v.with_session(|s| s.bytes_total()).unwrap_or(0)).unwrap_or(0);
+                    let b0 = this
+                        .update(cx, |v, _| v.with_session(|s| s.bytes_total()).unwrap_or(0))
+                        .unwrap_or(0);
                     let t0 = Instant::now();
                     {
                         let mut t = tput.lock().unwrap();
@@ -2156,7 +2583,12 @@ impl TermView {
                     let mut t_mark: Option<Instant> = None;
                     while t0.elapsed() < Duration::from_secs(300) {
                         exec.timer(Duration::from_millis(5)).await;
-                        let seen = this.update(cx, |v, _| v.with_session(|s| s.screen_text().contains("__DONE__")).unwrap_or(false)).unwrap_or(true);
+                        let seen = this
+                            .update(cx, |v, _| {
+                                v.with_session(|s| s.screen_text().contains("__DONE__"))
+                                    .unwrap_or(false)
+                            })
+                            .unwrap_or(true);
                         if seen {
                             t_mark = Some(Instant::now());
                             break;
@@ -2167,7 +2599,8 @@ impl TermView {
                     if let Some(tm) = t_mark {
                         for _ in 0..100 {
                             exec.timer(Duration::from_millis(2)).await;
-                            if let Some(f) = tput.lock().unwrap().frames.iter().find(|f| **f >= tm) {
+                            if let Some(f) = tput.lock().unwrap().frames.iter().find(|f| **f >= tm)
+                            {
                                 t_end = Some(*f);
                                 break;
                             }
@@ -2178,7 +2611,9 @@ impl TermView {
                         t.active = false;
                         (std::mem::take(&mut t.frames), std::mem::take(&mut t.durs))
                     };
-                    let b1 = this.update(cx, |v, _| v.with_session(|s| s.bytes_total()).unwrap_or(0)).unwrap_or(0);
+                    let b1 = this
+                        .update(cx, |v, _| v.with_session(|s| s.bytes_total()).unwrap_or(0))
+                        .unwrap_or(0);
                     match t_end.or(t_mark) {
                         Some(end) => {
                             let total = end.duration_since(t0).as_secs_f64();
@@ -2187,11 +2622,23 @@ impl TermView {
                                 let dt = w[1].duration_since(w[0]).as_secs_f64() * 1000.;
                                 if w[0] >= t0 && w[1] <= end && dt > 100. {
                                     let d = |k: usize| durs.get(k).copied().unwrap_or(f64::NAN);
-                                    case.stalls.push([_rep as f64, w[0].duration_since(t0).as_secs_f64() * 1000., dt, d(i), d(i + 1)]);
+                                    case.stalls.push([
+                                        _rep as f64,
+                                        w[0].duration_since(t0).as_secs_f64() * 1000.,
+                                        dt,
+                                        d(i),
+                                        d(i + 1),
+                                    ]);
                                 }
                             }
-                            let fr: Vec<Instant> = frames.into_iter().filter(|f| *f >= t0 && *f <= end).collect();
-                            let mut dts: Vec<f64> = fr.windows(2).map(|w| w[1].duration_since(w[0]).as_secs_f64() * 1000.).collect();
+                            let fr: Vec<Instant> = frames
+                                .into_iter()
+                                .filter(|f| *f >= t0 && *f <= end)
+                                .collect();
+                            let mut dts: Vec<f64> = fr
+                                .windows(2)
+                                .map(|w| w[1].duration_since(w[0]).as_secs_f64() * 1000.)
+                                .collect();
                             if dts.is_empty() {
                                 dts.push(0.);
                             }
@@ -2199,7 +2646,8 @@ impl TermView {
                             case.frames.push(fr.len() as f64);
                             case.fps.push(fr.len() as f64 / total);
                             case.p99_frame_ms.push(pct(&dts, 99.));
-                            case.max_frame_ms.push(dts.iter().cloned().fold(0., f64::max));
+                            case.max_frame_ms
+                                .push(dts.iter().cloned().fold(0., f64::max));
                             case.bytes.push((b1 - b0) as f64);
                             case.mb_per_s.push((b1 - b0) as f64 / 1e6 / total);
                         }
@@ -2212,7 +2660,7 @@ impl TermView {
                 out.push(case);
             }
             done(out);
-            let _ = cx.update(|cx| cx.quit());
+            cx.update(|cx| cx.quit());
         })
         .detach();
     }
@@ -2227,7 +2675,9 @@ impl TermView {
         cx.spawn(async move |this, cx| {
             let mut done = 0usize;
             loop {
-                cx.background_executor().timer(Duration::from_millis(50)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
                 let txt = std::fs::read_to_string(&file).unwrap_or_default();
                 let lines: Vec<String> = txt.lines().map(String::from).collect();
                 while done < lines.len() {
@@ -2281,13 +2731,23 @@ impl TermView {
                 .unwrap_or_default();
             let _ = std::fs::write(p, d);
         } else if let Some(a) = l.strip_prefix("sel ") {
-            let n: Vec<i32> = a.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            let n: Vec<i32> = a
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
             if n.len() == 4 {
                 self.with_session(|s| {
                     let mut ts = s.term.lock().unwrap();
                     let off = ts.term.grid().display_offset() as i32;
-                    let mut sel = Selection::new(SelectionType::Simple, GridPoint::new(Line(n[1] - off), Column(n[0] as usize)), Side::Left);
-                    sel.update(GridPoint::new(Line(n[3] - off), Column(n[2] as usize)), Side::Right);
+                    let mut sel = Selection::new(
+                        SelectionType::Simple,
+                        GridPoint::new(Line(n[1] - off), Column(n[0] as usize)),
+                        Side::Left,
+                    );
+                    sel.update(
+                        GridPoint::new(Line(n[3] - off), Column(n[2] as usize)),
+                        Side::Right,
+                    );
                     ts.term.selection = Some(sel);
                 });
                 self.cache.lock().unwrap().force_full = true;
@@ -2301,7 +2761,10 @@ impl TermView {
             }
         } else if let Some(p) = l.strip_prefix("menu ") {
             // `menu <x> <y>` abre el menú contextual en esa posición de ventana; `menu-run <n>` ejecuta la fila n.
-            let n: Vec<f32> = p.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            let n: Vec<f32> = p
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
             if n.len() == 2 {
                 self.open_menu(point(px(n[0]), px(n[1])), cx);
             }
@@ -2310,7 +2773,10 @@ impl TermView {
         } else if l == "copy" {
             self.copy_selection(cx);
         } else if let Some(p) = l.strip_prefix("clip ") {
-            let t = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+            let t = cx
+                .read_from_clipboard()
+                .and_then(|c| c.text())
+                .unwrap_or_default();
             let _ = std::fs::write(p, t);
         } else if let Some(n) = l.strip_prefix("scrollup ") {
             let n: i32 = n.trim().parse().unwrap_or(1);
@@ -2318,14 +2784,21 @@ impl TermView {
             cx.notify();
         } else if let Some(n) = l.strip_prefix("scrolldown ") {
             let n: i32 = n.trim().parse().unwrap_or(1);
-            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(-n)));
+            self.with_session(|s| {
+                s.term
+                    .lock()
+                    .unwrap()
+                    .term
+                    .scroll_display(Scroll::Delta(-n))
+            });
             cx.notify();
         }
     }
 
     fn quiet_for(&self, ms: u64) -> bool {
         self.with_session(|s| {
-            s.last_output_at().is_some_and(|t| t.elapsed() >= Duration::from_millis(ms))
+            s.last_output_at()
+                .is_some_and(|t| t.elapsed() >= Duration::from_millis(ms))
                 && s.screen_text().chars().any(|c| !c.is_whitespace())
         })
         .unwrap_or(false)
@@ -2333,12 +2806,19 @@ impl TermView {
 }
 
 /// Espera a que la salida lleve `quiet_ms` en silencio (y haya contenido), hasta `max`.
-async fn wait_quiet(this: &WeakEntity<TermView>, cx: &mut AsyncApp, quiet_ms: u64, max: Duration) -> bool {
+async fn wait_quiet(
+    this: &WeakEntity<TermView>,
+    cx: &mut AsyncApp,
+    quiet_ms: u64,
+    max: Duration,
+) -> bool {
     let exec = cx.background_executor().clone();
     let t = Instant::now();
     loop {
         exec.timer(Duration::from_millis(100)).await;
-        let q = this.update(cx, |v, _| v.quiet_for(quiet_ms)).unwrap_or(true);
+        let q = this
+            .update(cx, |v, _| v.quiet_for(quiet_ms))
+            .unwrap_or(true);
         if q || t.elapsed() > max {
             return q;
         }
@@ -2381,7 +2861,10 @@ fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
     let ts = window.text_system();
     let fid = ts.resolve_font(font);
     let fsize = px(font_size());
-    let w = ts.advance(fid, fsize, 'M').map(|s| f32::from(s.width)).unwrap_or(8.4);
+    let w = ts
+        .advance(fid, fsize, 'M')
+        .map(|s| f32::from(s.width))
+        .unwrap_or(8.4);
     // Alto de celda = `text.terminal.line` (S45: 18 px aprobado en `ux-direccion-visual.md`), no el natural de la
     // fuente (la Nerd Font mide 19 px a 14 px de cuerpo).
     let line = agm_theme::dark().text.terminal.line;
@@ -2398,7 +2881,9 @@ impl Render for TermView {
             self.metrics = None;
             self.cache.lock().unwrap().force_full = true;
         }
-        let (cw, ch) = *self.metrics.get_or_insert_with(|| measure(window, &self.font));
+        let (cw, ch) = *self
+            .metrics
+            .get_or_insert_with(|| measure(window, &self.font));
         {
             let mut l = self.layout.lock().unwrap();
             l.cell_w = cw;
@@ -2450,12 +2935,23 @@ impl Render for TermView {
                         return;
                     }
                     // Story 82 (S195, R48): Ctrl+clic nunca llega a la aplicación (ni down, ni up, ni movimiento).
-                    let (consume, _) = link_gate(this.link_down.is_some(), LinkEv::Down { ctrl: link_mod(&ev.modifiers) });
+                    let (consume, _) = link_gate(
+                        this.link_down.is_some(),
+                        LinkEv::Down {
+                            ctrl: link_mod(&ev.modifiers),
+                        },
+                    );
                     if consume {
                         this.on_link_down(ev.position, cx);
                         return;
                     }
-                    if !this.mouse_report(0, Some(MouseButton::Left), ev.position, &ev.modifiers, false) {
+                    if !this.mouse_report(
+                        0,
+                        Some(MouseButton::Left),
+                        ev.position,
+                        &ev.modifiers,
+                        false,
+                    ) {
                         this.start_selection(ev.position, ev.click_count, cx);
                     }
                 }),
@@ -2465,7 +2961,15 @@ impl Render for TermView {
                 cx.listener(|this, ev: &MouseDownEvent, w, cx| {
                     // Story 60 (FR-41 b): el clic derecho abre el menú propio (Copiar/Pegar). Con Mayús se entrega a la aplicación
                     // (convención de xterm). tmux ya no muestra su menú (agm.conf, story 52).
-                    if ev.modifiers.shift && this.mouse_report(0, Some(MouseButton::Right), ev.position, &ev.modifiers, false) {
+                    if ev.modifiers.shift
+                        && this.mouse_report(
+                            0,
+                            Some(MouseButton::Right),
+                            ev.position,
+                            &ev.modifiers,
+                            false,
+                        )
+                    {
                         return;
                     }
                     this.focus.focus(w, cx);
@@ -2493,7 +2997,13 @@ impl Render for TermView {
                     if this.selecting {
                         this.finish_selection(cx);
                     } else {
-                        this.mouse_report(1, Some(MouseButton::Left), ev.position, &ev.modifiers, false);
+                        this.mouse_report(
+                            1,
+                            Some(MouseButton::Left),
+                            ev.position,
+                            &ev.modifiers,
+                            false,
+                        );
                     }
                     this.arm_mode_probe(cx);
                 }),
@@ -2503,7 +3013,13 @@ impl Render for TermView {
                 MouseButton::Right,
                 cx.listener(|this, ev: &MouseUpEvent, _w, _cx| {
                     if ev.modifiers.shift {
-                        this.mouse_report(1, Some(MouseButton::Right), ev.position, &ev.modifiers, false);
+                        this.mouse_report(
+                            1,
+                            Some(MouseButton::Right),
+                            ev.position,
+                            &ev.modifiers,
+                            false,
+                        );
                     }
                 }),
             )
@@ -2531,7 +3047,12 @@ impl Render for TermView {
                 this.last_pos = Some(ev.position);
                 let ctrl = link_mod(&ev.modifiers);
                 this.link_mod = ctrl;
-                if this.gate(MouseEv::Move { pressed: ev.pressed_button == Some(MouseButton::Left) }, cx) {
+                if this.gate(
+                    MouseEv::Move {
+                        pressed: ev.pressed_button == Some(MouseButton::Left),
+                    },
+                    cx,
+                ) {
                     return;
                 }
                 if this.selecting {
@@ -2542,7 +3063,8 @@ impl Render for TermView {
                     }
                 } else {
                     let pressed = ev.pressed_button == Some(MouseButton::Left);
-                    let (consume, _) = link_gate(this.link_down.is_some(), LinkEv::Move { ctrl, pressed });
+                    let (consume, _) =
+                        link_gate(this.link_down.is_some(), LinkEv::Move { ctrl, pressed });
                     if consume {
                         // Ctrl sin botón: solo hover, sin informe de movimiento (S195).
                         if ctrl && !pressed {
@@ -2559,7 +3081,11 @@ impl Render for TermView {
             .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _w, cx| {
                 let d = ev.delta.pixel_delta(px(ch));
                 let lines = (f32::from(d.y) / ch).round() as i32;
-                let lines = if lines == 0 && f32::from(d.y).abs() > 0.5 { f32::from(d.y).signum() as i32 } else { lines };
+                let lines = if lines == 0 && f32::from(d.y).abs() > 0.5 {
+                    f32::from(d.y).signum() as i32
+                } else {
+                    lines
+                };
                 this.scroll_wheel(lines, ev.position, &ev.modifiers);
                 if lines != 0 {
                     this.arm_mode_probe(cx);
@@ -2569,8 +3095,10 @@ impl Render for TermView {
             .child(
                 canvas(
                     move |b, _w, _c| {
-                        let cols = (((f32::from(b.size.width) - 2. * pad()) / cw).floor() as i32).clamp(1, 32767) as u16;
-                        let rows = (((f32::from(b.size.height) - 2. * pad()) / ch).floor() as i32).clamp(1, 32767) as u16;
+                        let cols = (((f32::from(b.size.width) - 2. * pad()) / cw).floor() as i32)
+                            .clamp(1, 32767) as u16;
+                        let rows = (((f32::from(b.size.height) - 2. * pad()) / ch).floor() as i32)
+                            .clamp(1, 32767) as u16;
                         let changed = {
                             let mut l = layout.lock().unwrap();
                             l.origin = b.origin;
@@ -2595,7 +3123,9 @@ impl Render for TermView {
                                 return;
                             }
                             // Story 72: la franja de la barra tapa al terminal; soltar ahí también cierra la pulsación.
-                            let on_bar = bar_on.get() && b.contains(&ev.position) && ev.position.x >= b.right() - px(bar_w);
+                            let on_bar = bar_on.get()
+                                && b.contains(&ev.position)
+                                && ev.position.x >= b.right() - px(bar_w);
                             e1.update(cx, |t, cx| {
                                 if !b.contains(&ev.position) || on_bar {
                                     t.release_outside(ev.position, &ev.modifiers, on_bar, cx);
@@ -2604,11 +3134,31 @@ impl Render for TermView {
                             });
                         });
                         w.on_mouse_event(move |ev: &MouseMoveEvent, phase, _w, cx| {
-                            if phase == DispatchPhase::Capture && ev.pressed_button != Some(MouseButton::Left) {
-                                e2.update(cx, |t, cx| t.release_outside(ev.position, &ev.modifiers, false, cx));
+                            if phase == DispatchPhase::Capture
+                                && ev.pressed_button != Some(MouseButton::Left)
+                            {
+                                e2.update(cx, |t, cx| {
+                                    t.release_outside(ev.position, &ev.modifiers, false, cx)
+                                });
                             }
                         });
-                        paint(&slot2, &layout2, &cache2, &link_paint, &probe, &tput, &status, &preedit, focused, b, &font, cw, ch, w, c);
+                        paint(
+                            &slot2,
+                            &layout2,
+                            &cache2,
+                            &link_paint,
+                            &probe,
+                            &tput,
+                            &status,
+                            &preedit,
+                            focused,
+                            b,
+                            &font,
+                            cw,
+                            ch,
+                            w,
+                            c,
+                        );
                         w.handle_input(&focus_in, ElementInputHandler::new(b, ent.clone()), c);
                     },
                 )
@@ -2617,19 +3167,28 @@ impl Render for TermView {
             // Story 61: resalte mientras se arrastra algo soltable sobre el panel (no recibe ratón: el arrastre lo decide el cursor).
             .child({
                 let t = cx.theme();
-                let hl = move |s: StyleRefinement, accent: Hsla, fill: Hsla| s.bg(fill).border(px(t.borders.marker)).border_color(accent);
-                let (accent, fill) = (th::color(t.accent.base), th::color(t.selection).opacity(0.35));
+                let hl = move |s: StyleRefinement, accent: Hsla, fill: Hsla| {
+                    s.bg(fill).border(px(t.borders.marker)).border_color(accent)
+                };
+                let (accent, fill) = (
+                    th::color(t.accent.base),
+                    th::color(t.selection).opacity(0.35),
+                );
                 div()
                     .id("term-drop")
                     .absolute()
                     .top_0()
                     .left_0()
                     .size_full()
-                    .drag_over::<crate::tree_view::DragRow>(move |s, _d, _w, _cx| hl(s, accent, fill))
+                    .drag_over::<crate::tree_view::DragRow>(move |s, _d, _w, _cx| {
+                        hl(s, accent, fill)
+                    })
                     .drag_over::<ExternalPaths>(move |s, _d, _w, _cx| hl(s, accent, fill))
             })
             // Story 72 (FR-54): barra del scrollback (tmux o rejilla local), último hijo y superpuesta al borde derecho.
-            .when_some(bar_src, |d, src| d.child(scrollbar(&self.bar_state, src, Axis::Vertical)));
+            .when_some(bar_src, |d, src| {
+                d.child(scrollbar(&self.bar_state, src, Axis::Vertical))
+            });
         // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
         let Some(why) = self.ended.clone() else {
             let (menu, note) = (self.render_menu(cx), self.render_paste_note(cx));
@@ -2637,7 +3196,13 @@ impl Render for TermView {
                 if menu.is_none() && note.is_none() {
                     return term.into_any_element();
                 }
-                return div().relative().size_full().child(term).children(note).children(menu).into_any_element();
+                return div()
+                    .relative()
+                    .size_full()
+                    .child(term)
+                    .children(note)
+                    .children(menu)
+                    .into_any_element();
             }
             // Story 52 (S95): tmux tiene el panel en modo copia: las letras no llegan al shell. Banda al pie con la salida.
             let t = cx.theme();
@@ -2660,7 +3225,10 @@ impl Render for TermView {
                 .border_t(px(t.borders.hairline))
                 .border_color(c(t.border.default))
                 .text_color(c(t.fg.primary))
-                .child(format!("Modo copia · Esc para salir · {}", agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)))
+                .child(format!(
+                    "Modo copia · Esc para salir · {}",
+                    agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)
+                ))
                 .when_some(run, |d, run| {
                     d.child(
                         th::text(th::control_button("modo-copia-recuperar", t), t.text.xs)
@@ -2672,7 +3240,14 @@ impl Render for TermView {
                             }),
                     )
                 });
-            return div().relative().size_full().child(term).child(band).children(note).children(menu).into_any_element();
+            return div()
+                .relative()
+                .size_full()
+                .child(term)
+                .child(band)
+                .children(note)
+                .children(menu)
+                .into_any_element();
         };
         let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
         let note = self.render_paste_note(cx);
@@ -2682,7 +3257,22 @@ impl Render for TermView {
             .size_full()
             .flex()
             .flex_col()
-            .child(div().relative().flex_1().min_h_0().child(term).child(div().absolute().top_0().left_0().size_full().bg(th::alpha(t.empty.dim))).children(note))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(term)
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .bg(th::alpha(t.empty.dim)),
+                    )
+                    .children(note),
+            )
             .child(band)
             .into_any_element()
     }
@@ -2720,8 +3310,18 @@ fn paint(
     let guard = slot.lock().unwrap();
     let Some(sess) = guard.as_ref() else {
         if !status.is_empty() {
-            let run = TextRun { len: status.len(), font: font_base.clone(), color: rgb_h(rgb3(agm_theme::dark().fg.muted)), background_color: None, underline: None, strikethrough: None };
-            let line = window.text_system().shape_line(status.to_string().into(), fsize, &[run], None);
+            let run = TextRun {
+                len: status.len(),
+                font: font_base.clone(),
+                color: rgb_h(rgb3(agm_theme::dark().fg.muted)),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line =
+                window
+                    .text_system()
+                    .shape_line(status.to_string().into(), fsize, &[run], None);
             let _ = line.paint(origin, px(ch), TextAlign::Left, None, window, cx);
         }
         return;
@@ -2794,7 +3394,10 @@ fn paint(
     for (row, rd) in c.rows.iter().enumerate() {
         for (c0, c1, color) in &rd.bgs {
             let b = Bounds::new(
-                point(origin.x + px(*c0 as f32 * cw), origin.y + px(row as f32 * ch)),
+                point(
+                    origin.x + px(*c0 as f32 * cw),
+                    origin.y + px(row as f32 * ch),
+                ),
                 size(px((*c1 - *c0) as f32 * cw), px(ch)),
             );
             window.paint_quad(fill(b, *color));
@@ -2815,12 +3418,25 @@ fn paint(
                 font: f,
                 color: r.fg,
                 background_color: None,
-                underline: r.ul.then(|| UnderlineStyle { thickness: hairline(), color: Some(r.fg), wavy: false }),
-                strikethrough: r.strike.then(|| StrikethroughStyle { thickness: hairline(), color: Some(r.fg) }),
+                underline: r.ul.then(|| UnderlineStyle {
+                    thickness: hairline(),
+                    color: Some(r.fg),
+                    wavy: false,
+                }),
+                strikethrough: r.strike.then(|| StrikethroughStyle {
+                    thickness: hairline(),
+                    color: Some(r.fg),
+                }),
             };
             let fw = if r.wide { px(cw * 2.) } else { px(cw) };
-            let line = window.text_system().shape_line(r.text.clone().into(), fsize, &[run], Some(fw));
-            let p = point(origin.x + px(r.col as f32 * cw), origin.y + px(row as f32 * ch));
+            let line =
+                window
+                    .text_system()
+                    .shape_line(r.text.clone().into(), fsize, &[run], Some(fw));
+            let p = point(
+                origin.x + px(r.col as f32 * cw),
+                origin.y + px(row as f32 * ch),
+            );
             let _ = line.paint(p, px(ch), TextAlign::Left, None, window, cx);
         }
     }
@@ -2832,27 +3448,57 @@ fn paint(
             let accent = th::color(agm_theme::dark().accent.base);
             for (row, c0, c1) in &lp.spans {
                 let y = origin.y + px((*row as f32 + 1.) * ch) - hairline();
-                window.paint_quad(fill(Bounds::new(point(origin.x + px(*c0 as f32 * cw), y), size(px((*c1 - *c0) as f32 * cw), hairline())), accent));
+                window.paint_quad(fill(
+                    Bounds::new(
+                        point(origin.x + px(*c0 as f32 * cw), y),
+                        size(px((*c1 - *c0) as f32 * cw), hairline()),
+                    ),
+                    accent,
+                ));
             }
         }
     }
     // cursor
     if let Some((row, col, shape, cell_c)) = cursor {
-        let b = Bounds::new(point(origin.x + px(col as f32 * cw), origin.y + px(row as f32 * ch)), size(px(cw), px(ch)));
+        let b = Bounds::new(
+            point(
+                origin.x + px(col as f32 * cw),
+                origin.y + px(row as f32 * ch),
+            ),
+            size(px(cw), px(ch)),
+        );
         let cc = rgb_h(rgb3(agm_theme::dark().terminal.cursor));
         if !focused {
             window.paint_quad(outline(b, cc, BorderStyle::Solid));
         } else {
             match shape {
-                CursorShape::Underline => window.paint_quad(fill(Bounds::new(point(b.origin.x, b.origin.y + px(ch - marker())), size(px(cw), px(marker()))), cc)),
-                CursorShape::Beam => window.paint_quad(fill(Bounds::new(b.origin, size(px(marker()), px(ch))), cc)),
+                CursorShape::Underline => window.paint_quad(fill(
+                    Bounds::new(
+                        point(b.origin.x, b.origin.y + px(ch - marker())),
+                        size(px(cw), px(marker())),
+                    ),
+                    cc,
+                )),
+                CursorShape::Beam => {
+                    window.paint_quad(fill(Bounds::new(b.origin, size(px(marker()), px(ch))), cc))
+                }
                 CursorShape::HollowBlock => window.paint_quad(outline(b, cc, BorderStyle::Solid)),
                 _ => {
                     window.paint_quad(fill(b, cc));
                     if cell_c != ' ' && cell_c != '\0' {
                         let s = cell_c.to_string();
-                        let run = TextRun { len: s.len(), font: font_base.clone(), color: rgb_h(def_bg()), background_color: None, underline: None, strikethrough: None };
-                        let line = window.text_system().shape_line(s.into(), fsize, &[run], Some(px(cw)));
+                        let run = TextRun {
+                            len: s.len(),
+                            font: font_base.clone(),
+                            color: rgb_h(def_bg()),
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let line =
+                            window
+                                .text_system()
+                                .shape_line(s.into(), fsize, &[run], Some(px(cw)));
                         let _ = line.paint(b.origin, px(ch), TextAlign::Left, None, window, cx);
                     }
                 }
@@ -2863,25 +3509,53 @@ fn paint(
     if !preedit.is_empty() {
         let fg = rgb_h(def_fg());
         let n = preedit.chars().count();
-        let p = point(origin.x + px(cur_col as f32 * cw), origin.y + px(cur_row as f32 * ch));
-        window.paint_quad(fill(Bounds::new(p, size(px(n as f32 * cw), px(ch))), rgb_h(def_bg())));
+        let p = point(
+            origin.x + px(cur_col as f32 * cw),
+            origin.y + px(cur_row as f32 * ch),
+        );
+        window.paint_quad(fill(
+            Bounds::new(p, size(px(n as f32 * cw), px(ch))),
+            rgb_h(def_bg()),
+        ));
         let run = TextRun {
             len: preedit.len(),
             font: font_base.clone(),
             color: fg,
             background_color: None,
-            underline: Some(UnderlineStyle { thickness: hairline(), color: Some(fg), wavy: false }),
+            underline: Some(UnderlineStyle {
+                thickness: hairline(),
+                color: Some(fg),
+                wavy: false,
+            }),
             strikethrough: None,
         };
-        let line = window.text_system().shape_line(preedit.to_string().into(), fsize, &[run], None);
+        let line = window
+            .text_system()
+            .shape_line(preedit.to_string().into(), fsize, &[run], None);
         let _ = line.paint(p, px(ch), TextAlign::Left, None, window, cx);
     }
     if !status.is_empty() {
         // p. ej. "[proceso terminado con código N]" en la última fila
         let rows = layout.lock().unwrap().rows as f32;
-        let run = TextRun { len: status.len(), font: font_base.clone(), color: rgb_h(rgb3(agm_theme::dark().status.error.fg)), background_color: None, underline: None, strikethrough: None };
-        let line = window.text_system().shape_line(status.to_string().into(), fsize, &[run], None);
-        let _ = line.paint(point(origin.x, origin.y + px((rows - 1.).max(0.) * ch)), px(ch), TextAlign::Left, None, window, cx);
+        let run = TextRun {
+            len: status.len(),
+            font: font_base.clone(),
+            color: rgb_h(rgb3(agm_theme::dark().status.error.fg)),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = window
+            .text_system()
+            .shape_line(status.to_string().into(), fsize, &[run], None);
+        let _ = line.paint(
+            point(origin.x, origin.y + px((rows - 1.).max(0.) * ch)),
+            px(ch),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
     }
 
     // --- sonda de latencia: el eco ya está en este frame
@@ -2913,7 +3587,10 @@ fn echo_in_grid(term: &Term<Listener>, ch: char, nrows: usize, ncols: usize) -> 
         for c in 0..ncols.saturating_sub(2) {
             let a = row[Column(c)].c;
             let b = row[Column(c + 1)].c;
-            if (a == '>' || a == '\u{276f}') && (b == ' ' || b == '\u{a0}') && row[Column(c + 2)].c == ch {
+            if (a == '>' || a == '\u{276f}')
+                && (b == ' ' || b == '\u{a0}')
+                && row[Column(c + 2)].c == ch
+            {
                 return true;
             }
         }
@@ -2921,7 +3598,13 @@ fn echo_in_grid(term: &Term<Listener>, ch: char, nrows: usize, ncols: usize) -> 
     cp.column.0 > 0 && g[cp.line][Column(cp.column.0 - 1)].c == ch
 }
 
-fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Option<SelectionRange>) -> RowData {
+fn build_row(
+    term: &Term<Listener>,
+    r: usize,
+    off: i32,
+    ncols: usize,
+    sel: Option<SelectionRange>,
+) -> RowData {
     let line = &term.grid()[Line(r as i32 - off)];
     let colors = term.colors();
     let mut rd = RowData::default();
@@ -2931,7 +3614,12 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Optio
         if fl.contains(Flags::WIDE_CHAR_SPACER) || fl.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
             continue;
         }
-        let mut fg = resolve(cell.fg, colors, true, fl.contains(Flags::BOLD) && !fl.contains(Flags::DIM));
+        let mut fg = resolve(
+            cell.fg,
+            colors,
+            true,
+            fl.contains(Flags::BOLD) && !fl.contains(Flags::DIM),
+        );
         let mut bg = resolve(cell.bg, colors, false, false);
         if fl.contains(Flags::INVERSE) {
             std::mem::swap(&mut fg, &mut bg);
@@ -2954,7 +3642,11 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Optio
                 _ => rd.bgs.push((col, col + w, bh)),
             }
         }
-        let ch = if fl.contains(Flags::HIDDEN) { ' ' } else { cell.c };
+        let ch = if fl.contains(Flags::HIDDEN) {
+            ' '
+        } else {
+            cell.c
+        };
         if ch == ' ' || ch == '\0' {
             continue;
         }
@@ -2970,12 +3662,27 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Optio
         }
         let can_join = !wide
             && rd.runs.last().is_some_and(|r| {
-                !r.wide && r.fg == fgh && r.bold == bold && r.italic == italic && r.ul == ul && r.strike == strike && r.col + r.text.chars().count() == col
+                !r.wide
+                    && r.fg == fgh
+                    && r.bold == bold
+                    && r.italic == italic
+                    && r.ul == ul
+                    && r.strike == strike
+                    && r.col + r.text.chars().count() == col
             });
         if can_join {
             rd.runs.last_mut().unwrap().text.push_str(&text);
         } else {
-            rd.runs.push(Run { col, text, fg: fgh, bold, italic, ul, strike, wide });
+            rd.runs.push(Run {
+                col,
+                text,
+                fg: fgh,
+                bold,
+                italic,
+                ul,
+                strike,
+                wide,
+            });
         }
     }
     rd
@@ -2988,10 +3695,19 @@ fn build_row(term: &Term<Listener>, r: usize, off: i32, ncols: usize, sel: Optio
 fn selected_fg(fg: Rgb3, own_bg: bool) -> Rgb3 {
     let th = &agm_theme::dark().terminal;
     let fg_u32 = (fg.0 as u32) << 16 | (fg.1 as u32) << 8 | fg.2 as u32;
-    if own_bg || agm_theme::contrast(fg_u32, th.selection) < agm_theme::Min::Text.ratio() { rgb3(th.fg) } else { fg }
+    if own_bg || agm_theme::contrast(fg_u32, th.selection) < agm_theme::Min::Text.ratio() {
+        rgb3(th.fg)
+    } else {
+        fg
+    }
 }
 
-fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool, bold: bool) -> Rgb3 {
+fn resolve(
+    c: Color,
+    colors: &alacritty_terminal::term::color::Colors,
+    fg: bool,
+    bold: bool,
+) -> Rgb3 {
     match c {
         Color::Spec(r) => (r.r, r.g, r.b),
         Color::Indexed(i) => {
@@ -2999,7 +3715,11 @@ fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool,
             if let Some(r) = colors[i] {
                 return (r.r, r.g, r.b);
             }
-            if bold && i < 8 && fg { indexed(i + 8) } else { indexed(i) }
+            if bold && i < 8 && fg {
+                indexed(i + 8)
+            } else {
+                indexed(i)
+            }
         }
         Color::Named(n) => {
             let idx = n as usize;
@@ -3012,7 +3732,11 @@ fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool,
                 NamedColor::DimForeground => rgb3(agm_theme::dark().fg.muted),
                 NamedColor::Cursor => rgb3(agm_theme::dark().terminal.cursor),
                 _ if idx < 16 => {
-                    if bold && idx < 8 && fg { ansi(idx + 8) } else { ansi(idx) }
+                    if bold && idx < 8 && fg {
+                        ansi(idx + 8)
+                    } else {
+                        ansi(idx)
+                    }
                 }
                 _ if (259..=266).contains(&idx) => {
                     let b = ansi(idx - 259);
@@ -3038,18 +3762,40 @@ fn utf16_len(s: &str) -> usize {
 }
 
 impl EntityInputHandler for TermView {
-    fn text_for_range(&mut self, _r: std::ops::Range<usize>, adj: &mut Option<std::ops::Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        _r: std::ops::Range<usize>,
+        adj: &mut Option<std::ops::Range<usize>>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
         *adj = None;
         None
     }
 
-    fn selected_text_range(&mut self, _ignore: bool, _w: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
+    fn selected_text_range(
+        &mut self,
+        _ignore: bool,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
         let n = utf16_len(&self.preedit);
-        Some(UTF16Selection { range: n..n, reversed: false })
+        Some(UTF16Selection {
+            range: n..n,
+            reversed: false,
+        })
     }
 
-    fn marked_text_range(&self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<std::ops::Range<usize>> {
-        if self.preedit.is_empty() { None } else { Some(0..utf16_len(&self.preedit)) }
+    fn marked_text_range(
+        &self,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<std::ops::Range<usize>> {
+        if self.preedit.is_empty() {
+            None
+        } else {
+            Some(0..utf16_len(&self.preedit))
+        }
     }
 
     fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
@@ -3060,7 +3806,13 @@ impl EntityInputHandler for TermView {
         cx.notify();
     }
 
-    fn replace_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+    fn replace_text_in_range(
+        &mut self,
+        _r: Option<std::ops::Range<usize>>,
+        text: &str,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let had_preedit = !self.preedit.is_empty();
         self.route_text(text, cx);
         if had_preedit {
@@ -3068,7 +3820,14 @@ impl EntityInputHandler for TermView {
         }
     }
 
-    fn replace_and_mark_text_in_range(&mut self, _r: Option<std::ops::Range<usize>>, new_text: &str, _sel: Option<std::ops::Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _r: Option<std::ops::Range<usize>>,
+        new_text: &str,
+        _sel: Option<std::ops::Range<usize>>,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.gate.blocked() {
             self.preedit.clear();
             self.gate.deliver(ModalText::Preedit(new_text), cx);
@@ -3078,7 +3837,13 @@ impl EntityInputHandler for TermView {
         cx.notify();
     }
 
-    fn bounds_for_range(&mut self, _r: std::ops::Range<usize>, _eb: Bounds<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        _r: std::ops::Range<usize>,
+        _eb: Bounds<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         let (row, col) = self
             .with_session(|s| {
                 let c = s.term.lock().unwrap().term.grid().cursor.point;
@@ -3087,28 +3852,47 @@ impl EntityInputHandler for TermView {
             .unwrap_or((0, 0));
         let l = self.layout.lock().unwrap();
         Some(Bounds::new(
-            point(l.origin.x + px(pad() + col as f32 * l.cell_w), l.origin.y + px(pad() + row as f32 * l.cell_h)),
+            point(
+                l.origin.x + px(pad() + col as f32 * l.cell_w),
+                l.origin.y + px(pad() + row as f32 * l.cell_h),
+            ),
             size(px(l.cell_w), px(l.cell_h)),
         ))
     }
 
-    fn character_index_for_point(&mut self, _p: Point<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+    fn character_index_for_point(
+        &mut self,
+        _p: Point<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
         None
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{dim, mode_probe_remaining, sep_gate, selected_fg, MouseEv::*, MODE_PROBE_WAIT};
+    use super::{dim, mode_probe_remaining, selected_fg, sep_gate, MouseEv::*, MODE_PROBE_WAIT};
     use std::time::Duration;
 
     /// Story 52 (S95): la consulta de modo copia espera a que cese la actividad de ratón/teclas y es UNA sola (sin sondeo).
     #[test]
     fn la_consulta_de_modo_copia_se_difiere_hasta_que_cese_la_actividad() {
         assert_eq!(MODE_PROBE_WAIT, Duration::from_millis(150));
-        assert_eq!(mode_probe_remaining(Duration::ZERO), Some(MODE_PROBE_WAIT), "evento justo ahora: espera la ventana entera");
-        assert_eq!(mode_probe_remaining(Duration::from_millis(100)), Some(Duration::from_millis(50)));
-        assert_eq!(mode_probe_remaining(MODE_PROBE_WAIT), None, "150 ms callado: consultar");
+        assert_eq!(
+            mode_probe_remaining(Duration::ZERO),
+            Some(MODE_PROBE_WAIT),
+            "evento justo ahora: espera la ventana entera"
+        );
+        assert_eq!(
+            mode_probe_remaining(Duration::from_millis(100)),
+            Some(Duration::from_millis(50))
+        );
+        assert_eq!(
+            mode_probe_remaining(MODE_PROBE_WAIT),
+            None,
+            "150 ms callado: consultar"
+        );
         assert_eq!(mode_probe_remaining(Duration::from_secs(5)), None);
     }
 
@@ -3118,7 +3902,12 @@ mod tests {
     #[test]
     fn el_texto_seleccionado_siempre_se_lee() {
         let th = agm_theme::dark().terminal;
-        let lum = |c: (u8, u8, u8)| agm_theme::contrast(((c.0 as u32) << 16) | ((c.1 as u32) << 8) | c.2 as u32, th.selection);
+        let lum = |c: (u8, u8, u8)| {
+            agm_theme::contrast(
+                ((c.0 as u32) << 16) | ((c.1 as u32) << 8) | c.2 as u32,
+                th.selection,
+            )
+        };
         // inverso: el fg es el fondo original (#111111)
         assert_eq!(selected_fg(rgb3(th.bg), true), def_fg());
         // ANSI 0 sobre fondo propio y sin fondo propio (contraste < 4,5)
@@ -3139,14 +3928,20 @@ mod tests {
         assert_eq!(sep_gate(false, h, Move { pressed: true }), (false, true));
         assert_eq!(sep_gate(false, h, Up), (false, false));
         // movimiento sin botón: se reporta (modo de movimiento) y no deja marca
-        assert_eq!(sep_gate(false, false, Move { pressed: false }), (false, false));
+        assert_eq!(
+            sep_gate(false, false, Move { pressed: false }),
+            (false, false)
+        );
         // arrastre de separador con GPUI ya activo: nada llega a la PTY ni se inicia selección
         assert_eq!(sep_gate(true, false, Down), (true, false));
         assert_eq!(sep_gate(true, false, Move { pressed: true }), (true, false));
         assert_eq!(sep_gate(true, false, Up), (true, false));
         // el puntero entra al terminal con el botón pulsado ANTES de que GPUI active el arrastre (umbral de píxeles),
         // o tras cerrarlo: el botón no se pulsó aquí, así que ni movimiento ni soltar se reportan
-        assert_eq!(sep_gate(false, false, Move { pressed: true }), (true, false));
+        assert_eq!(
+            sep_gate(false, false, Move { pressed: true }),
+            (true, false)
+        );
         assert_eq!(sep_gate(false, false, Up), (true, false));
         // y después todo vuelve a la normalidad (nada pegado)
         assert_eq!(sep_gate(false, false, Down), (false, true));
@@ -3173,16 +3968,38 @@ mod tests {
         let ctl = Rc::new(RefCell::new(BarCtl::default()));
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
         let on = Rc::new(Cell::new(false));
-        let src = TermSource::Tmux { ctl: ctl.clone(), tx, degraded: Arc::new(|| false), on: on.clone() };
-        assert!(src.metrics(Axis::Vertical).is_none() && !on.get(), "sin estado: sin barra");
-        ctl.borrow_mut().adopt(TmuxScroll { in_mode: false, pane_id: "%1".into(), history: 100, pos: 0, alt: false, height: 20 });
+        let src = TermSource::Tmux {
+            ctl: ctl.clone(),
+            tx,
+            degraded: Arc::new(|| false),
+            on: on.clone(),
+        };
+        assert!(
+            src.metrics(Axis::Vertical).is_none() && !on.get(),
+            "sin estado: sin barra"
+        );
+        ctl.borrow_mut().adopt(TmuxScroll {
+            in_mode: false,
+            pane_id: "%1".into(),
+            history: 100,
+            pos: 0,
+            alt: false,
+            height: 20,
+        });
         let m = src.metrics(Axis::Vertical).unwrap();
         assert_eq!((m.content, m.viewport, m.offset), (120.0, 20.0, 100.0));
         assert!(on.get());
-        assert!(src.metrics(Axis::Horizontal).is_none(), "sin barra horizontal (S142)");
+        assert!(
+            src.metrics(Axis::Horizontal).is_none(),
+            "sin barra horizontal (S142)"
+        );
         src.drag_start(Axis::Vertical);
         src.scroll_to(Axis::Vertical, 39.6);
-        assert_eq!(src.metrics(Axis::Vertical).unwrap().offset, 40.0, "el pulgar sigue al ratón al instante");
+        assert_eq!(
+            src.metrics(Axis::Vertical).unwrap().offset,
+            40.0,
+            "el pulgar sigue al ratón al instante"
+        );
         assert!(matches!(rx.try_recv(), Ok(Msg::Bar)));
         let now = Instant::now();
         assert_eq!(ctl.borrow_mut().next(now), Some(TmuxOp::Goto { n: 60 }));
@@ -3192,9 +4009,18 @@ mod tests {
         assert!(!ctl.borrow().dragging(), "soltar termina el arrastre");
         let mut ops = vec![];
         loop {
-            let Some(op) = ctl.borrow_mut().next(now) else { break };
+            let Some(op) = ctl.borrow_mut().next(now) else {
+                break;
+            };
             ops.push(op);
-            ctl.borrow_mut().done(Some(TmuxScroll { in_mode: false, pane_id: "%1".into(), history: 100, pos: 0, alt: false, height: 20 }));
+            ctl.borrow_mut().done(Some(TmuxScroll {
+                in_mode: false,
+                pane_id: "%1".into(),
+                history: 100,
+                pos: 0,
+                alt: false,
+                height: 20,
+            }));
         }
         assert_eq!(ops, vec![TmuxOp::Cancel], "soltar en el fondo = vista viva");
         assert!(!ctl.borrow().busy() && !ctl.borrow().holding(now));

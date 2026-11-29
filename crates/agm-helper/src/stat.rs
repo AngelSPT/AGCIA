@@ -31,11 +31,20 @@ impl Drop for Slot {
 /// Valida el lote: ≤ 64 rutas, todas POSIX absolutas, sin NUL y de longitud acotada.
 pub fn validate(req: &StatReq) -> Result<(), String> {
     if req.paths.len() > STAT_MAX_PATHS {
-        return Err(format!("STAT_REQ: {} rutas (máximo {STAT_MAX_PATHS})", req.paths.len()));
+        return Err(format!(
+            "STAT_REQ: {} rutas (máximo {STAT_MAX_PATHS})",
+            req.paths.len()
+        ));
     }
-    if let Some(p) = req.paths.iter().find(|p| !p.starts_with('/') || p.contains('\0') || p.len() > STAT_MAX_PATH_LEN) {
+    if let Some(p) = req
+        .paths
+        .iter()
+        .find(|p| !p.starts_with('/') || p.contains('\0') || p.len() > STAT_MAX_PATH_LEN)
+    {
         let p: String = p.chars().take(80).collect();
-        return Err(format!("STAT_REQ: ruta no válida (solo POSIX absolutas): {p}"));
+        return Err(format!(
+            "STAT_REQ: ruta no válida (solo POSIX absolutas): {p}"
+        ));
     }
     Ok(())
 }
@@ -52,7 +61,10 @@ pub fn stat_one(path: &str) -> StatItem {
             } else {
                 STAT_OTHER
             };
-            StatItem { k, size: if t.is_file() { m.len() } else { 0 } }
+            StatItem {
+                k,
+                size: if t.is_file() { m.len() } else { 0 },
+            }
         }
         Err(_) => StatItem::default(),
     }
@@ -60,7 +72,12 @@ pub fn stat_one(path: &str) -> StatItem {
 
 /// Resuelve el lote con `f` en un hilo de E/S y espera como mucho `timeout`. `Err(("timeout", …))` si no termina.
 /// El hilo de E/S sigue vivo hasta terminar (no se puede cancelar un `stat` colgado): conserva `keep` (la plaza).
-pub fn run_with<K: Send + 'static>(paths: Vec<String>, timeout: Duration, keep: K, f: impl Fn(&str) -> StatItem + Send + 'static) -> Result<StatData, (&'static str, String)> {
+pub fn run_with<K: Send + 'static>(
+    paths: Vec<String>,
+    timeout: Duration,
+    keep: K,
+    f: impl Fn(&str) -> StatItem + Send + 'static,
+) -> Result<StatData, (&'static str, String)> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let _keep = keep;
@@ -69,8 +86,14 @@ pub fn run_with<K: Send + 'static>(paths: Vec<String>, timeout: Duration, keep: 
     });
     match rx.recv_timeout(timeout) {
         Ok(items) => Ok(StatData { items }),
-        Err(RecvTimeoutError::Timeout) => Err(("timeout", format!("stat no terminó en {} ms", timeout.as_millis()))),
-        Err(RecvTimeoutError::Disconnected) => Err(("failed", "stat: el hilo de E/S terminó sin resultado".into())),
+        Err(RecvTimeoutError::Timeout) => Err((
+            "timeout",
+            format!("stat no terminó en {} ms", timeout.as_millis()),
+        )),
+        Err(RecvTimeoutError::Disconnected) => Err((
+            "failed",
+            "stat: el hilo de E/S terminó sin resultado".into(),
+        )),
     }
 }
 
@@ -78,17 +101,38 @@ pub fn run_with<K: Send + 'static>(paths: Vec<String>, timeout: Duration, keep: 
 pub fn stat_req(out: &Out, id: u32, payload: &[u8]) {
     let req = match serde_json::from_slice::<StatReq>(payload) {
         Ok(r) => r,
-        Err(e) => return send_error_code(out, id, format!("STAT_REQ: JSON inválido: {e}"), CODE_INVALID),
+        Err(e) => {
+            return send_error_code(
+                out,
+                id,
+                format!("STAT_REQ: JSON inválido: {e}"),
+                CODE_INVALID,
+            )
+        }
     };
     if let Err(m) = validate(&req) {
         return send_error_code(out, id, m, CODE_INVALID);
     }
-    let Some(slot) = Slot::take() else { return send_error_code(out, id, "demasiadas comprobaciones de rutas en curso".into(), "busy") };
+    let Some(slot) = Slot::take() else {
+        return send_error_code(
+            out,
+            id,
+            "demasiadas comprobaciones de rutas en curso".into(),
+            "busy",
+        );
+    };
     let o = out.clone();
     // Un hilo responde (espera el tope) y otro hace la E/S: el que cuelga no retiene la respuesta.
-    std::thread::spawn(move || match run_with(req.paths, Duration::from_millis(STAT_TIMEOUT_MS), slot, stat_one) {
-        Ok(d) => send(&o, STAT_DATA, id, &serde_json::to_vec(&d).unwrap()),
-        Err((code, m)) => send_error_code(&o, id, m, code),
+    std::thread::spawn(move || {
+        match run_with(
+            req.paths,
+            Duration::from_millis(STAT_TIMEOUT_MS),
+            slot,
+            stat_one,
+        ) {
+            Ok(d) => send(&o, STAT_DATA, id, &serde_json::to_vec(&d).unwrap()),
+            Err((code, m)) => send_error_code(&o, id, m, code),
+        }
     });
 }
 
@@ -111,25 +155,55 @@ mod tests {
         let sock = r.join("s.sock");
         let _l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let p = |n: &str| r.join(n).to_string_lossy().into_owned();
-        let paths = vec![p("f.txt"), p("dir"), p("nada"), p("enlace"), p("enlace-dir"), p("roto"), p("bucle"), p("s.sock"), p("f.txt/dentro")];
+        let paths = vec![
+            p("f.txt"),
+            p("dir"),
+            p("nada"),
+            p("enlace"),
+            p("enlace-dir"),
+            p("roto"),
+            p("bucle"),
+            p("s.sock"),
+            p("f.txt/dentro"),
+        ];
         let st = run_with(paths, Duration::from_secs(2), (), stat_one).unwrap();
         let ks: Vec<u8> = st.items.iter().map(|i| i.k).collect();
-        assert_eq!(ks, [STAT_FILE, STAT_DIR, STAT_NONE, STAT_FILE, STAT_DIR, STAT_NONE, STAT_NONE, STAT_OTHER, STAT_NONE]);
+        assert_eq!(
+            ks,
+            [
+                STAT_FILE, STAT_DIR, STAT_NONE, STAT_FILE, STAT_DIR, STAT_NONE, STAT_NONE,
+                STAT_OTHER, STAT_NONE
+            ]
+        );
         assert_eq!(st.items[0].size, 4);
-        assert_eq!(st.items[3].size, 4, "el symlink a archivo da el tamaño del destino");
+        assert_eq!(
+            st.items[3].size, 4,
+            "el symlink a archivo da el tamaño del destino"
+        );
     }
 
     #[test]
     fn limites_y_rutas_no_absolutas() {
-        let ok = StatReq { paths: (0..STAT_MAX_PATHS).map(|i| format!("/x/{i}")).collect() };
+        let ok = StatReq {
+            paths: (0..STAT_MAX_PATHS).map(|i| format!("/x/{i}")).collect(),
+        };
         assert!(validate(&ok).is_ok());
         let mut mas = ok.clone();
         mas.paths.push("/x".into());
         assert!(validate(&mas).unwrap_err().contains("65"));
         for mala in ["rel/ruta", "./a", "~/a", "C:\\x", "", "/a\0b"] {
-            assert!(validate(&StatReq { paths: vec!["/ok".into(), mala.into()] }).is_err(), "{mala:?}");
+            assert!(
+                validate(&StatReq {
+                    paths: vec!["/ok".into(), mala.into()]
+                })
+                .is_err(),
+                "{mala:?}"
+            );
         }
-        assert!(validate(&StatReq { paths: vec![format!("/{}", "a".repeat(STAT_MAX_PATH_LEN))] }).is_err());
+        assert!(validate(&StatReq {
+            paths: vec![format!("/{}", "a".repeat(STAT_MAX_PATH_LEN))]
+        })
+        .is_err());
         assert!(validate(&StatReq::default()).is_ok());
     }
 
@@ -144,7 +218,13 @@ mod tests {
         });
         let dt = t0.elapsed();
         assert_eq!(r.unwrap_err().0, "timeout");
-        assert!(dt >= Duration::from_millis(200) && dt < Duration::from_millis(600), "{dt:?}");
-        assert!(INFLIGHT.load(Ordering::SeqCst) >= 1, "la plaza sigue ocupada mientras el hilo cuelga");
+        assert!(
+            dt >= Duration::from_millis(200) && dt < Duration::from_millis(600),
+            "{dt:?}"
+        );
+        assert!(
+            INFLIGHT.load(Ordering::SeqCst) >= 1,
+            "la plaza sigue ocupada mientras el hilo cuelga"
+        );
     }
 }

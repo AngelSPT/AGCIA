@@ -22,7 +22,10 @@ pub struct Choice {
 
 impl Choice {
     pub fn new(label: &str, tone: Tone) -> Self {
-        Choice { label: label.to_string(), tone }
+        Choice {
+            label: label.to_string(),
+            tone,
+        }
     }
 }
 
@@ -46,9 +49,23 @@ pub struct DialogView {
 impl EventEmitter<DialogEvent> for DialogView {}
 
 impl DialogView {
-    pub fn new(title: String, body: String, choices: Vec<Choice>, focus: usize, cancel: usize, guard: Option<ModalGuard>) -> Self {
+    pub fn new(
+        title: String,
+        body: String,
+        choices: Vec<Choice>,
+        focus: usize,
+        cancel: usize,
+        guard: Option<ModalGuard>,
+    ) -> Self {
         let n = choices.len();
-        DialogView { title, body, choices, focus: focus.min(n.saturating_sub(1)), cancel: cancel.min(n.saturating_sub(1)), _guard: guard }
+        DialogView {
+            title,
+            body,
+            choices,
+            focus: focus.min(n.saturating_sub(1)),
+            cancel: cancel.min(n.saturating_sub(1)),
+            _guard: guard,
+        }
     }
 
     /// Teclas con el diálogo abierto: Esc cancela; Tab/flechas mueven el foco; Enter/Espacio activan el botón enfocado.
@@ -58,7 +75,11 @@ impl DialogView {
             "escape" => cx.emit(DialogEvent::Choose(self.cancel)),
             "tab" | "left" | "right" => {
                 let back = (key == "tab" && shift) || key == "left";
-                self.focus = if back { (self.focus + n - 1) % n } else { (self.focus + 1) % n };
+                self.focus = if back {
+                    (self.focus + n - 1) % n
+                } else {
+                    (self.focus + 1) % n
+                };
                 cx.notify();
             }
             "enter" | "space" => cx.emit(DialogEvent::Choose(self.focus)),
@@ -69,7 +90,9 @@ impl DialogView {
     /// Elige un botón por su índice (ganchos de prueba).
     #[cfg(feature = "test-hooks")]
     pub fn choose(&mut self, i: usize, cx: &mut Context<Self>) {
-        cx.emit(DialogEvent::Choose(i.min(self.choices.len().saturating_sub(1))));
+        cx.emit(DialogEvent::Choose(
+            i.min(self.choices.len().saturating_sub(1)),
+        ));
     }
 }
 
@@ -77,7 +100,12 @@ impl Render for DialogView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         let c = th::color;
-        let mut buttons = div().flex().flex_row().flex_wrap().justify_end().gap(px(t.space.s2));
+        let mut buttons = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .justify_end()
+            .gap(px(t.space.s2));
         for (i, ch) in self.choices.iter().enumerate() {
             // FR-44: superficie `control.*`; la acción destructiva se marca con el borde de error (el texto sigue en
             // `control.fg`: `status.error.fg` sobre `control.bg` no llega a 4,5:1).
@@ -92,7 +120,9 @@ impl Render for DialogView {
                 .border_color(c(border))
                 .child(ch.label.clone());
             let b = th::control_focus(b, t, self.focus == i);
-            buttons = buttons.child(b.on_click(cx.listener(move |_this, _e: &ClickEvent, _w, cx| cx.emit(DialogEvent::Choose(i)))));
+            buttons = buttons.child(b.on_click(
+                cx.listener(move |_this, _e: &ClickEvent, _w, cx| cx.emit(DialogEvent::Choose(i))),
+            ));
         }
         let card = div()
             .id("dialogo-editor")
@@ -107,8 +137,16 @@ impl Render for DialogView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
-            .child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(self.title.clone()))
-            .child(th::text(div(), t.text.base).text_color(c(t.fg.secondary)).child(self.body.clone()))
+            .child(
+                th::text(div(), t.text.lg)
+                    .text_color(c(t.fg.primary))
+                    .child(self.title.clone()),
+            )
+            .child(
+                th::text(div(), t.text.base)
+                    .text_color(c(t.fg.secondary))
+                    .child(self.body.clone()),
+            )
             .child(buttons);
         div()
             .id("velo-editor")

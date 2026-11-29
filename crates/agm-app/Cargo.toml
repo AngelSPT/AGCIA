@@ -14,6 +14,9 @@ path = "src/main.rs"
 # Ganchos de test/bench (AGM_TEST_SCRIPT, --remote-file); el harness de QA/bench los activa con `--features test-hooks`.
 test-hooks = ["agm-ui/test-hooks"]
 
+[lints]
+workspace = true
+
 [dependencies]
 agm-core.workspace = true
 agm-ui.workspace = true

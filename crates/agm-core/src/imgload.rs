@@ -36,7 +36,10 @@ pub enum ImgFail {
 impl ImgFail {
     /// Supera los límites de tamaño (el mensaje ofrece además «Mostrar en el árbol»).
     pub fn too_large(&self) -> bool {
-        matches!(self, ImgFail::Img(ImgError::TooLarge(_)) | ImgFail::ShortRead { .. })
+        matches!(
+            self,
+            ImgFail::Img(ImgError::TooLarge(_)) | ImgFail::ShortRead { .. }
+        )
     }
 }
 
@@ -56,19 +59,37 @@ impl fmt::Display for ImgFail {
 }
 
 /// Lee y decodifica `path` en dos fases. `scale` = escala del monitor (rasterizado del SVG). Bloqueante: hilo de fondo.
-pub fn load(root: &Root, path: &str, pool: &HelperPool, ext_kind: ImgKind, scale: f32) -> (Result<ImgLoaded, ImgFail>, Option<(String, u64)>) {
-    load_stamped(&|max| crate::viewer::read_bytes(root, path, pool, max), ext_kind, scale)
+pub fn load(
+    root: &Root,
+    path: &str,
+    pool: &HelperPool,
+    ext_kind: ImgKind,
+    scale: f32,
+) -> (Result<ImgLoaded, ImgFail>, Option<(String, u64)>) {
+    load_stamped(
+        &|max| crate::viewer::read_bytes(root, path, pool, max),
+        ext_kind,
+        scale,
+    )
 }
 
 /// [`load`] con el lector inyectado (`max` ⇒ `(datos, truncado, total)`), para probarlo sin disco ni helper.
-pub fn load_with(read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>, ext_kind: ImgKind, scale: f32) -> Result<ImgLoaded, ImgFail> {
+pub fn load_with(
+    read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>,
+    ext_kind: ImgKind,
+    scale: f32,
+) -> Result<ImgLoaded, ImgFail> {
     load_stamped(read, ext_kind, scale).0
 }
 
 /// Como [`load_with`], y además el sello `(sha256, tamaño)` del archivo completo cuando se llegó a leer entero, también
 /// si no es una imagen válida (la recarga de la story 68 lo compara: sin él, cada comprobación lo releería). `None` si
 /// no se leyó entero (demasiado grande, error de E/S).
-pub fn load_stamped(read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>, ext_kind: ImgKind, scale: f32) -> (Result<ImgLoaded, ImgFail>, Option<(String, u64)>) {
+pub fn load_stamped(
+    read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>,
+    ext_kind: ImgKind,
+    scale: f32,
+) -> (Result<ImgLoaded, ImgFail>, Option<(String, u64)>) {
     // Fase 1: firma, tamaño y dimensiones de cabecera.
     let (head, truncated, total) = match read(imgview::HEAD_BYTES as u64) {
         Ok(r) => r,
@@ -78,7 +99,12 @@ pub fn load_stamped(read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>, 
     let stamp_of = |b: &[u8]| Some((crate::filewatch::sha_hex(b), b.len() as u64));
     let hdr = match imgview::header(ext_kind, &head, total) {
         Ok(h) => h,
-        Err(e) => return (Err(ImgFail::Img(e)), if whole { stamp_of(&head) } else { None }),
+        Err(e) => {
+            return (
+                Err(ImgFail::Img(e)),
+                if whole { stamp_of(&head) } else { None },
+            )
+        }
     };
     // Fase 2: el archivo completo (si la cabecera no lo era ya).
     let bytes = if whole {
@@ -90,7 +116,13 @@ pub fn load_stamped(read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>, 
             Err(e) => return (Err(ImgFail::Io(e)), None),
         };
         if (data.len() as u64) < total2.min(READ_CAP) {
-            return (Err(ImgFail::ShortRead { got: data.len() as u64, total: total2 }), None);
+            return (
+                Err(ImgFail::ShortRead {
+                    got: data.len() as u64,
+                    total: total2,
+                }),
+                None,
+            );
         }
         // El archivo creció más allá del tope entre las dos lecturas.
         if let Err(e) = imgview::check_limits(total2, 0, 0) {
@@ -101,9 +133,22 @@ pub fn load_stamped(read: &dyn Fn(u64) -> Result<(Vec<u8>, bool, u64), String>, 
     let total = bytes.len() as u64;
     let sha256 = crate::filewatch::sha_hex(&bytes);
     let stamp = Some((sha256.clone(), total));
-    let decoded = if hdr.kind == ImgKind::Svg { imgview::decode_svg(&bytes, scale) } else { imgview::decode(hdr.kind, &bytes) };
+    let decoded = if hdr.kind == ImgKind::Svg {
+        imgview::decode_svg(&bytes, scale)
+    } else {
+        imgview::decode(hdr.kind, &bytes)
+    };
     drop(bytes);
-    (decoded.map(|decoded| ImgLoaded { decoded, total, sha256 }).map_err(ImgFail::Img), stamp)
+    (
+        decoded
+            .map(|decoded| ImgLoaded {
+                decoded,
+                total,
+                sha256,
+            })
+            .map_err(ImgFail::Img),
+        stamp,
+    )
 }
 
 /// Fotograma para `gpui::RenderImage::new` (BGRA con alfa recto, como lo espera gpui). Consume los píxeles: no queda
@@ -149,7 +194,11 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { zoom: Zoom::Fit, ox: 0.0, oy: 0.0 }
+        View {
+            zoom: Zoom::Fit,
+            ox: 0.0,
+            oy: 0.0,
+        }
     }
 }
 
@@ -193,19 +242,47 @@ impl View {
         let s = self.scale(base, vp);
         let (w, h) = (base.0 * s, base.1 * s);
         let (mx, my) = self.max_offset(base, vp);
-        let left = if w <= vp.0 { (vp.0 - w) / 2.0 } else { -self.ox.clamp(0.0, mx) };
-        let top = if h <= vp.1 { (vp.1 - h) / 2.0 } else { -self.oy.clamp(0.0, my) };
-        Placed { scale: s, w, h, left, top }
+        let left = if w <= vp.0 {
+            (vp.0 - w) / 2.0
+        } else {
+            -self.ox.clamp(0.0, mx)
+        };
+        let top = if h <= vp.1 {
+            (vp.1 - h) / 2.0
+        } else {
+            -self.oy.clamp(0.0, my)
+        };
+        Placed {
+            scale: s,
+            w,
+            h,
+            left,
+            top,
+        }
     }
 
     /// Fija la escala `s` (acotada a 10–800 %) manteniendo quieto el punto `at` de la vista (centro si `None`).
-    pub fn set_scale_at(&mut self, s: f32, at: Option<(f32, f32)>, base: (f32, f32), vp: (f32, f32)) {
+    pub fn set_scale_at(
+        &mut self,
+        s: f32,
+        at: Option<(f32, f32)>,
+        base: (f32, f32),
+        vp: (f32, f32),
+    ) {
         let s = s.clamp(ZOOM_MIN, ZOOM_MAX);
         let before = self.place(base, vp);
         let at = at.unwrap_or((vp.0 / 2.0, vp.1 / 2.0));
         // Fracción de la imagen bajo el punto (acotada: fuera de la imagen se ancla en su borde).
-        let fx = if before.w > 0.0 { ((at.0 - before.left) / before.w).clamp(0.0, 1.0) } else { 0.5 };
-        let fy = if before.h > 0.0 { ((at.1 - before.top) / before.h).clamp(0.0, 1.0) } else { 0.5 };
+        let fx = if before.w > 0.0 {
+            ((at.0 - before.left) / before.w).clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let fy = if before.h > 0.0 {
+            ((at.1 - before.top) / before.h).clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
         self.zoom = Zoom::Scale(s);
         self.ox = fx * base.0 * s - at.0;
         self.oy = fy * base.1 * s - at.1;
@@ -249,7 +326,11 @@ impl View {
 /// Tamaño al 100 % en px lógicos. Ráster: 1 píxel ORIGINAL = 1 píxel de pantalla (nítido con DPI 125/150 %) aunque la
 /// textura se redujera por sus topes. SVG: tamaño intrínseco en px CSS (se rasterizó a `escala` del monitor).
 pub fn base_size(kind: ImgKind, orig: (u32, u32), screen_scale: f32) -> (f32, f32) {
-    let sf = if screen_scale > 0.0 { screen_scale } else { 1.0 };
+    let sf = if screen_scale > 0.0 {
+        screen_scale
+    } else {
+        1.0
+    };
     match kind {
         ImgKind::Svg => (orig.0 as f32, orig.1 as f32),
         _ => (orig.0 as f32 / sf, orig.1 as f32 / sf),
@@ -267,7 +348,10 @@ mod tests {
         out.into_inner()
     }
 
-    fn reader(data: Vec<u8>, cap_helper: Option<u64>) -> impl Fn(u64) -> Result<(Vec<u8>, bool, u64), String> {
+    fn reader(
+        data: Vec<u8>,
+        cap_helper: Option<u64>,
+    ) -> impl Fn(u64) -> Result<(Vec<u8>, bool, u64), String> {
         move |max: u64| {
             let max = cap_helper.map_or(max, |c| max.min(c));
             let n = (data.len() as u64).min(max) as usize;
@@ -294,7 +378,10 @@ mod tests {
         };
         let l = load_with(&read, ImgKind::Png, 1.0).unwrap();
         assert_eq!(*calls.borrow(), vec![imgview::HEAD_BYTES as u64, READ_CAP]);
-        assert_eq!((l.decoded.width(), l.decoded.height(), l.total), (400, 300, data.len() as u64));
+        assert_eq!(
+            (l.decoded.width(), l.decoded.height(), l.total),
+            (400, 300, data.len() as u64)
+        );
         assert_eq!(l.sha256, crate::filewatch::sha_hex(&data));
         // Pequeño: una sola lectura.
         calls.borrow_mut().clear();
@@ -311,8 +398,16 @@ mod tests {
     #[test]
     fn errores_claros_y_sin_segunda_lectura_si_es_enorme() {
         // .png con texto
-        let e = load_with(&reader(b"hola, esto es texto\n".to_vec(), None), ImgKind::Png, 1.0).unwrap_err();
-        assert_eq!(e.to_string(), "No se puede mostrar esta imagen: el contenido no es PNG");
+        let e = load_with(
+            &reader(b"hola, esto es texto\n".to_vec(), None),
+            ImgKind::Png,
+            1.0,
+        )
+        .unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "No se puede mostrar esta imagen: el contenido no es PNG"
+        );
         assert!(!e.too_large());
         // aunque no sea imagen, si se leyó entero queda su sello (la recarga no lo relee en cada foco)
         let (r, st) = load_stamped(&reader(b"hola".to_vec(), None), ImgKind::Png, 1.0);
@@ -322,7 +417,11 @@ mod tests {
         let mut p = png(64, 64);
         p.truncate(p.len() / 2);
         let e = load_with(&reader(p, None), ImgKind::Png, 1.0).unwrap_err();
-        assert!(e.to_string().starts_with("No se puede mostrar esta imagen: "), "{e}");
+        assert!(
+            e.to_string()
+                .starts_with("No se puede mostrar esta imagen: "),
+            "{e}"
+        );
         // 60 MB declarados: se para tras la cabecera
         let calls = std::cell::Cell::new(0);
         let read = |_max: u64| {
@@ -331,12 +430,26 @@ mod tests {
         };
         let (r, st) = load_stamped(&read, ImgKind::Png, 1.0);
         let e = r.unwrap_err();
-        assert!(e.too_large() && e.to_string().contains("demasiado grande"), "{e}");
+        assert!(
+            e.too_large() && e.to_string().contains("demasiado grande"),
+            "{e}"
+        );
         assert_eq!((calls.get(), st), (1, None));
         // archivo vacío y error de E/S
-        assert_eq!(load_with(&reader(Vec::new(), None), ImgKind::Png, 1.0).unwrap_err(), ImgFail::Img(ImgError::Empty));
-        let e = load_with(&|_| Err("no se pudo abrir x: denegado".into()), ImgKind::Png, 1.0).unwrap_err();
-        assert_eq!(e.to_string(), "No se puede mostrar esta imagen: no se pudo abrir x: denegado");
+        assert_eq!(
+            load_with(&reader(Vec::new(), None), ImgKind::Png, 1.0).unwrap_err(),
+            ImgFail::Img(ImgError::Empty)
+        );
+        let e = load_with(
+            &|_| Err("no se pudo abrir x: denegado".into()),
+            ImgKind::Png,
+            1.0,
+        )
+        .unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "No se puede mostrar esta imagen: no se pudo abrir x: denegado"
+        );
     }
 
     #[test]
@@ -349,7 +462,10 @@ mod tests {
         img.write_to(&mut out, image::ImageFormat::Png).unwrap();
         let data = out.into_inner();
         let e = load_with(&reader(data, Some(100 * 1024)), ImgKind::Png, 1.0).unwrap_err();
-        assert!(matches!(e, ImgFail::ShortRead { .. }) && e.to_string().contains("install-helper.sh"), "{e}");
+        assert!(
+            matches!(e, ImgFail::ShortRead { .. }) && e.to_string().contains("install-helper.sh"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -357,7 +473,10 @@ mod tests {
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>"#;
         let l = load_with(&reader(svg.to_vec(), None), ImgKind::Svg, 1.5).unwrap();
         assert_eq!((l.decoded.width(), l.decoded.height()), (30, 15));
-        assert_eq!(base_size(l.decoded.kind, (l.decoded.orig_w, l.decoded.orig_h), 1.5), (20.0, 10.0));
+        assert_eq!(
+            base_size(l.decoded.kind, (l.decoded.orig_w, l.decoded.orig_h), 1.5),
+            (20.0, 10.0)
+        );
         // ráster: 1 px original = 1 px de pantalla
         assert_eq!(base_size(ImgKind::Png, (300, 150), 1.5), (200.0, 100.0));
     }
@@ -404,14 +523,27 @@ mod tests {
     #[test]
     fn el_zoom_mantiene_quieto_el_punto_del_cursor() {
         let (b, vp) = ((1000.0, 800.0), (400.0, 300.0));
-        let mut v = View { zoom: Zoom::Scale(1.0), ox: 200.0, oy: 100.0 };
+        let mut v = View {
+            zoom: Zoom::Scale(1.0),
+            ox: 200.0,
+            oy: 100.0,
+        };
         let at = (100.0, 50.0);
         let before = v.place(b, vp);
-        let img_pt = ((at.0 - before.left) / before.scale, (at.1 - before.top) / before.scale);
+        let img_pt = (
+            (at.0 - before.left) / before.scale,
+            (at.1 - before.top) / before.scale,
+        );
         v.zoom_in(Some(at), b, vp);
         let after = v.place(b, vp);
-        let img_pt2 = ((at.0 - after.left) / after.scale, (at.1 - after.top) / after.scale);
-        assert!((img_pt.0 - img_pt2.0).abs() < 0.01 && (img_pt.1 - img_pt2.1).abs() < 0.01, "{img_pt:?} {img_pt2:?}");
+        let img_pt2 = (
+            (at.0 - after.left) / after.scale,
+            (at.1 - after.top) / after.scale,
+        );
+        assert!(
+            (img_pt.0 - img_pt2.0).abs() < 0.01 && (img_pt.1 - img_pt2.1).abs() < 0.01,
+            "{img_pt:?} {img_pt2:?}"
+        );
     }
 
     #[test]

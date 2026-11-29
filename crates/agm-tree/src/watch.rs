@@ -84,13 +84,21 @@ fn kind_name(k: &EventKind) -> &'static str {
 
 /// `.git/HEAD` o `.git/index` (cambian con commit, add, checkout...).
 pub fn is_git_meta(p: &Path) -> bool {
-    p.file_name().is_some_and(|n| n == "HEAD" || n == "index") && p.parent().and_then(|d| d.file_name()).is_some_and(|n| n == ".git")
+    p.file_name().is_some_and(|n| n == "HEAD" || n == "index")
+        && p.parent()
+            .and_then(|d| d.file_name())
+            .is_some_and(|n| n == ".git")
 }
 
 /// Directorios que hay que vigilar: los no ignorados (hasta `max + 1` para detectar el exceso) más `.git` y
 /// `.git/info` (solo para ver `HEAD`, `index` y `info/exclude`; el resto se filtra).
 fn desired_dirs(root: &Path, max: usize) -> (Vec<PathBuf>, bool) {
-    let v: Vec<PathBuf> = walker(root, true, None).flatten().filter(|e| e.file_type().is_some_and(|t| t.is_dir())).take(max + 1).map(|e| e.into_path()).collect();
+    let v: Vec<PathBuf> = walker(root, true, None)
+        .flatten()
+        .filter(|e| e.file_type().is_some_and(|t| t.is_dir()))
+        .take(max + 1)
+        .map(|e| e.into_path())
+        .collect();
     let over = v.len() > max;
     (v, over)
 }
@@ -101,7 +109,9 @@ pub fn is_state_file(root: &Path, p: &Path) -> bool {
 }
 
 fn git_dirs(root: &Path) -> impl Iterator<Item = PathBuf> {
-    [root.join(".git"), root.join(".git/info")].into_iter().filter(|d| d.is_dir())
+    [root.join(".git"), root.join(".git/info")]
+        .into_iter()
+        .filter(|d| d.is_dir())
 }
 
 impl Shared {
@@ -136,7 +146,13 @@ impl Shared {
     /// `perdir`: nuevo valor del modo por directorio (se aplica dentro, tras anotar el modo anterior).
     fn rebuild_with(&self, perdir: Option<bool>) {
         let (all, over) = desired_dirs(&self.root, self.max);
-        let target: HashSet<PathBuf> = if over { std::iter::once(self.root.clone()).chain(git_dirs(&self.root)).collect() } else { all.into_iter().chain(git_dirs(&self.root)).collect() };
+        let target: HashSet<PathBuf> = if over {
+            std::iter::once(self.root.clone())
+                .chain(git_dirs(&self.root))
+                .collect()
+        } else {
+            all.into_iter().chain(git_dirs(&self.root)).collect()
+        };
         let mut g = self.inner.lock().unwrap();
         let was = g.degraded;
         let was_single = Self::single_root(was, g.perdir);
@@ -150,7 +166,11 @@ impl Shared {
         let Inner { w, dirs, .. } = &mut *g;
         let Some(w) = w.as_mut() else { return };
         // Al cambiar de modo se sueltan todos los watches (en Windows cambia el modo de la raíz).
-        let old: Vec<PathBuf> = dirs.iter().filter(|d| flip || !target.contains(*d)).cloned().collect();
+        let old: Vec<PathBuf> = dirs
+            .iter()
+            .filter(|d| flip || !target.contains(*d))
+            .cloned()
+            .collect();
         for d in old {
             if self.real(&d, was_single) {
                 let _ = w.unwatch(&d);
@@ -158,7 +178,9 @@ impl Shared {
             dirs.remove(&d);
         }
         for d in target {
-            if !dirs.contains(&d) && (!self.real(&d, single) || w.watch(&d, Self::mode(single)).is_ok()) {
+            if !dirs.contains(&d)
+                && (!self.real(&d, single) || w.watch(&d, Self::mode(single)).is_ok())
+            {
                 dirs.insert(d);
             }
         }
@@ -169,12 +191,25 @@ impl Shared {
     }
 
     /// Registra un directorio nuevo y sus subdirectorios no ignorados; `found` = entradas ya existentes.
-    fn add_tree(&self, w: &mut RecommendedWatcher, dirs: &mut HashSet<PathBuf>, single: bool, f: &Filter, dir: &Path, found: &mut Vec<PathBuf>) {
-        if f.is_ignored(dir, true) || dirs.len() > self.max || (self.real(dir, single) && w.watch(dir, RecursiveMode::NonRecursive).is_err()) {
+    fn add_tree(
+        &self,
+        w: &mut RecommendedWatcher,
+        dirs: &mut HashSet<PathBuf>,
+        single: bool,
+        f: &Filter,
+        dir: &Path,
+        found: &mut Vec<PathBuf>,
+    ) {
+        if f.is_ignored(dir, true)
+            || dirs.len() > self.max
+            || (self.real(dir, single) && w.watch(dir, RecursiveMode::NonRecursive).is_err())
+        {
             return;
         }
         dirs.insert(dir.to_path_buf());
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         let mut entries: Vec<_> = rd.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
@@ -193,12 +228,32 @@ impl Shared {
 
 impl TreeWatcher {
     /// Arranca el vigilante de `root`. `Err` si no es un directorio o no se pudo vigilar nada.
-    pub fn start(root: &Path, max_dirs: usize, on_event: OnEvent, on_warn: OnWarn) -> Result<TreeWatcher, String> {
+    pub fn start(
+        root: &Path,
+        max_dirs: usize,
+        on_event: OnEvent,
+        on_warn: OnWarn,
+    ) -> Result<TreeWatcher, String> {
         if !root.is_dir() {
             return Err(format!("carpeta inexistente: {}", root.display()));
         }
         let filter = Arc::new(Filter::new(root));
-        let shared = Arc::new(Shared { root: root.to_path_buf(), max: max_dirs, inner: Mutex::new(Inner { w: None, dirs: HashSet::new(), degraded: false, perdir: false }), degraded: AtomicBool::new(false), burst: Mutex::new((std::time::Instant::now(), 0)), perdir_req: AtomicBool::new(false), stop: AtomicBool::new(false), on_event, on_warn });
+        let shared = Arc::new(Shared {
+            root: root.to_path_buf(),
+            max: max_dirs,
+            inner: Mutex::new(Inner {
+                w: None,
+                dirs: HashSet::new(),
+                degraded: false,
+                perdir: false,
+            }),
+            degraded: AtomicBool::new(false),
+            burst: Mutex::new((std::time::Instant::now(), 0)),
+            perdir_req: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            on_event,
+            on_warn,
+        });
         let (tx, rx) = channel::<Cmd>();
         let (sh, f2) = (shared.clone(), filter.clone());
         let tx2: Sender<Cmd> = tx.clone();
@@ -212,7 +267,12 @@ impl TreeWatcher {
             let rules = ev.paths.iter().any(|p| is_rules_file(p));
             // Descarte previo barato (sin stat): eventos de carpetas ignoradas (con el watch recursivo de Windows
             // llegan todos los de `node_modules`/`target`).
-            if !rules && ev.paths.iter().all(|p| f2.parent_ignored(p) && !is_git_meta(p) && !is_state_file(&sh.root, p)) {
+            if !rules
+                && ev
+                    .paths
+                    .iter()
+                    .all(|p| f2.parent_ignored(p) && !is_git_meta(p) && !is_state_file(&sh.root, p))
+            {
                 if cfg!(windows) && !sh.perdir_req.load(Ordering::Relaxed) {
                     let mut b = sh.burst.lock().unwrap();
                     if b.0.elapsed() > BURST_WINDOW {
@@ -230,7 +290,17 @@ impl TreeWatcher {
                 let _ = tx2.send(Cmd::Rebuild);
             }
             let removed = matches!(ev.kind, EventKind::Remove(_));
-            let kept: Vec<PathBuf> = ev.paths.iter().filter(|p| is_rules_file(p) || is_git_meta(p) || is_state_file(&sh.root, p) || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))).cloned().collect();
+            let kept: Vec<PathBuf> = ev
+                .paths
+                .iter()
+                .filter(|p| {
+                    is_rules_file(p)
+                        || is_git_meta(p)
+                        || is_state_file(&sh.root, p)
+                        || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))
+                })
+                .cloned()
+                .collect();
             if kept.is_empty() {
                 return;
             }
@@ -253,8 +323,16 @@ impl TreeWatcher {
                 _ => {}
             }
             // El `PROJECT-STATE.md` ignorado solo es señal (para el agf), como `.git/HEAD`: no cambia el árbol.
-            let git_only = !rules && kept.iter().all(|p| is_git_meta(p) || (is_state_file(&sh.root, p) && f2.is_ignored(p, false)));
-            sh.emit(WatchEvent { kind: kind_name(&ev.kind), paths: kept, rules, git_only });
+            let git_only = !rules
+                && kept.iter().all(|p| {
+                    is_git_meta(p) || (is_state_file(&sh.root, p) && f2.is_ignored(p, false))
+                });
+            sh.emit(WatchEvent {
+                kind: kind_name(&ev.kind),
+                paths: kept,
+                rules,
+                git_only,
+            });
         })
         .map_err(|e| e.to_string())?;
         shared.inner.lock().unwrap().w = Some(w);
@@ -274,9 +352,18 @@ impl TreeWatcher {
                     }
                     Cmd::Forget(p) => {
                         let mut g = sh.inner.lock().unwrap();
-                        let Inner { w, dirs, degraded, perdir } = &mut *g;
+                        let Inner {
+                            w,
+                            dirs,
+                            degraded,
+                            perdir,
+                        } = &mut *g;
                         let single = Shared::single_root(*degraded, *perdir);
-                        let gone: Vec<PathBuf> = dirs.iter().filter(|d| d.starts_with(&p) && **d != sh.root).cloned().collect();
+                        let gone: Vec<PathBuf> = dirs
+                            .iter()
+                            .filter(|d| d.starts_with(&p) && **d != sh.root)
+                            .cloned()
+                            .collect();
                         for d in gone {
                             if let Some(w) = w.as_mut() {
                                 if sh.real(&d, single) {
@@ -305,7 +392,12 @@ impl TreeWatcher {
                             sh.rebuild();
                         }
                         if !found.is_empty() {
-                            sh.emit(WatchEvent { kind: "create", paths: found, rules: false, git_only: false });
+                            sh.emit(WatchEvent {
+                                kind: "create",
+                                paths: found,
+                                rules: false,
+                                git_only: false,
+                            });
                         }
                     }
                 }
@@ -318,7 +410,9 @@ impl TreeWatcher {
             // directorio en Windows se actualiza con retraso y no es fiable).
             let sig = |dir: &Path| -> u64 {
                 use std::hash::{Hash, Hasher};
-                let mut names: Vec<_> = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+                let mut names: Vec<_> = std::fs::read_dir(dir)
+                    .map(|rd| rd.flatten().map(|e| e.file_name()).collect())
+                    .unwrap_or_default();
                 names.sort();
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 names.hash(&mut h);
@@ -354,7 +448,12 @@ impl TreeWatcher {
                 let changed = !seen.is_empty() && seen != now;
                 seen = now;
                 if changed {
-                    sh.emit(WatchEvent { kind: "full", paths: vec![sh.root.clone()], rules: false, git_only: false });
+                    sh.emit(WatchEvent {
+                        kind: "full",
+                        paths: vec![sh.root.clone()],
+                        rules: false,
+                        git_only: false,
+                    });
                 }
             }
         });
@@ -396,7 +495,13 @@ mod tests {
         let (wtx, wrx) = channel();
         let tx = Mutex::new(tx);
         let wtx = Mutex::new(wtx);
-        let w = TreeWatcher::start(p, max, Arc::new(move |e| drop(tx.lock().unwrap().send(e))), Arc::new(move |s| drop(wtx.lock().unwrap().send(s)))).unwrap();
+        let w = TreeWatcher::start(
+            p,
+            max,
+            Arc::new(move |e| drop(tx.lock().unwrap().send(e))),
+            Arc::new(move |s| drop(wtx.lock().unwrap().send(s))),
+        )
+        .unwrap();
         (w, rx, wrx)
     }
     fn wait(rx: &Receiver<WatchEvent>, mut f: impl FnMut(&WatchEvent) -> bool) -> bool {
@@ -432,9 +537,11 @@ mod tests {
         }
         assert!(quiet(&rx, 300).is_empty(), "lo ignorado no genera eventos");
         fs::write(p.join("src/x.rs"), "").unwrap();
-        assert!(wait(&rx, |e| e.kind == "create" && e.paths.iter().any(|q| q.ends_with("x.rs"))));
+        assert!(wait(&rx, |e| e.kind == "create"
+            && e.paths.iter().any(|q| q.ends_with("x.rs"))));
         fs::remove_file(p.join("src/x.rs")).unwrap();
-        assert!(wait(&rx, |e| e.kind == "remove" && e.paths.iter().any(|q| q.ends_with("x.rs"))));
+        assert!(wait(&rx, |e| e.kind == "remove"
+            && e.paths.iter().any(|q| q.ends_with("x.rs"))));
     }
 
     #[test]
@@ -444,11 +551,13 @@ mod tests {
         let (w, rx, _) = start(p, MAX_DIRS);
         fs::create_dir_all(p.join("n/m")).unwrap();
         fs::write(p.join("n/m/pre.txt"), "").unwrap();
-        assert!(wait(&rx, |e| e.kind == "create" && e.paths.iter().any(|q| q.ends_with("pre.txt"))));
+        assert!(wait(&rx, |e| e.kind == "create"
+            && e.paths.iter().any(|q| q.ends_with("pre.txt"))));
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(w.watched(), 3);
         fs::write(p.join("n/m/post.txt"), "").unwrap();
-        assert!(wait(&rx, |e| e.kind == "create" && e.paths.iter().any(|q| q.ends_with("post.txt"))));
+        assert!(wait(&rx, |e| e.kind == "create"
+            && e.paths.iter().any(|q| q.ends_with("post.txt"))));
     }
 
     #[test]
@@ -466,10 +575,18 @@ mod tests {
         std::thread::sleep(Duration::from_millis(400));
         quiet(&rx, 200);
         fs::write(p.join("gen/g.rs"), "").unwrap();
-        assert!(wait(&rx, |e| e.paths.iter().any(|q| q.ends_with("g.rs"))), "gen ya se vigila");
+        assert!(
+            wait(&rx, |e| e.paths.iter().any(|q| q.ends_with("g.rs"))),
+            "gen ya se vigila"
+        );
         quiet(&rx, 100);
         fs::write(p.join("src/s.rs"), "").unwrap();
-        assert!(quiet(&rx, 400).iter().all(|e| !e.paths.iter().any(|q| q.ends_with("s.rs"))), "src ya no se vigila");
+        assert!(
+            quiet(&rx, 400)
+                .iter()
+                .all(|e| !e.paths.iter().any(|q| q.ends_with("s.rs"))),
+            "src ya no se vigila"
+        );
         assert_eq!(w.watched(), 2);
     }
 
@@ -503,7 +620,8 @@ mod tests {
         fs::create_dir_all(p.join("src/sub")).unwrap();
         let (w, rx, _) = start(p, MAX_DIRS);
         assert!(!w.perdir());
-        fs::rename(p.join("src"), p.join("src2")).expect("rename con subdirectorios en modo recursivo");
+        fs::rename(p.join("src"), p.join("src2"))
+            .expect("rename con subdirectorios en modo recursivo");
         fs::rename(p.join("src2"), p.join("src")).unwrap();
         quiet(&rx, 300);
         for i in 0..1500 {
@@ -517,6 +635,9 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         quiet(&rx, 300);
         fs::write(p.join("src/sub/n.rs"), "").unwrap();
-        assert!(wait(&rx, |e| e.paths.iter().any(|q| q.ends_with("n.rs"))), "src/sub se sigue vigilando");
+        assert!(
+            wait(&rx, |e| e.paths.iter().any(|q| q.ends_with("n.rs"))),
+            "src/sub se sigue vigilando"
+        );
     }
 }

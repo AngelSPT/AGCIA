@@ -12,7 +12,11 @@ pub const WSL_HELPER_CMD: &str = "exec ~/.local/bin/agm-helper --stdio";
 pub enum HelperError {
     Io(io::Error),
     /// El helper habla otro protocolo: la app avisa e ignora el helper.
-    ProtoMismatch { app: u32, helper: u32, helper_version: String },
+    ProtoMismatch {
+        app: u32,
+        helper: u32,
+        helper_version: String,
+    },
     /// El helper cerró antes del `HelloOk` o respondió otra cosa.
     NoHello,
 }
@@ -49,9 +53,21 @@ pub struct HelperClient<W: Write> {
 
 impl<W: Write> HelperClient<W> {
     /// Handshake síncrono y luego un hilo lector que alimenta `rx`.
-    pub fn connect<R: Read + Send + 'static>(r: R, mut w: W, app: &str) -> Result<Self, HelperError> {
+    pub fn connect<R: Read + Send + 'static>(
+        r: R,
+        mut w: W,
+        app: &str,
+    ) -> Result<Self, HelperError> {
         let mut r = BufReader::new(r);
-        Frame::json(HELLO, 0, &Hello { proto: PROTO_VERSION, app: app.into() }).write_to(&mut w)?;
+        Frame::json(
+            HELLO,
+            0,
+            &Hello {
+                proto: PROTO_VERSION,
+                app: app.into(),
+            },
+        )
+        .write_to(&mut w)?;
         let ok = loop {
             match Frame::read_from(&mut r)? {
                 None => return Err(HelperError::NoHello),
@@ -62,7 +78,11 @@ impl<W: Write> HelperClient<W> {
             }
         };
         if ok.proto != PROTO_VERSION {
-            return Err(HelperError::ProtoMismatch { app: PROTO_VERSION, helper: ok.proto, helper_version: ok.helper_version });
+            return Err(HelperError::ProtoMismatch {
+                app: PROTO_VERSION,
+                helper: ok.proto,
+                helper_version: ok.helper_version,
+            });
         }
         let (tx, rx) = channel();
         std::thread::spawn(move || {
@@ -77,7 +97,15 @@ impl<W: Write> HelperClient<W> {
                 }
             }
         });
-        Ok(Self { w, helper_version: ok.helper_version, features: ok.features, next_id: 1, rx, child: None, iso_dir: None })
+        Ok(Self {
+            w,
+            helper_version: ok.helper_version,
+            features: ok.features,
+            next_id: 1,
+            rx,
+            child: None,
+            iso_dir: None,
+        })
     }
 
     /// Mata el proceso del helper (si lo lanzó este cliente); idempotente.
@@ -98,7 +126,16 @@ impl<W: Write> HelperClient<W> {
     /// Pide el árbol; devuelve el id de la petición (llegan TreeBatch/TreeDone con ese id).
     pub fn list_tree(&mut self, path: &str, hidden: bool) -> io::Result<u32> {
         let id = self.id();
-        Frame::json(LIST_TREE, id, &ListTreeReq { path: path.into(), hidden, batch: 4000 }).write_to(&mut self.w)?;
+        Frame::json(
+            LIST_TREE,
+            id,
+            &ListTreeReq {
+                path: path.into(),
+                hidden,
+                batch: 4000,
+            },
+        )
+        .write_to(&mut self.w)?;
         Ok(id)
     }
     /// Suscribe cambios; devuelve el id de la suscripción.
@@ -110,20 +147,45 @@ impl<W: Write> HelperClient<W> {
     /// Pide hasta `max` bytes de un fichero (story 14); llega un `FileData` o un `Error` con ese id.
     pub fn read_file(&mut self, path: &str, max: u64) -> io::Result<u32> {
         let id = self.id();
-        Frame::json(READ_FILE, id, &ReadFileReq { path: path.into(), max }).write_to(&mut self.w)?;
+        Frame::json(
+            READ_FILE,
+            id,
+            &ReadFileReq {
+                path: path.into(),
+                max,
+            },
+        )
+        .write_to(&mut self.w)?;
         Ok(id)
     }
     /// Pide escribir `data` en `path` de forma atómica (story 33); llega un `WriteOk` o un `Error` (`conflict`, `perm`, `io`)
     /// con ese id. Sin la feature `write_file` no se emite nada (`Err(Unsupported)`): degradación con aviso, nunca bloqueo.
-    pub fn write_file(&mut self, path: &str, expect_sha256: Option<&str>, create: bool, data: &[u8]) -> io::Result<u32> {
+    pub fn write_file(
+        &mut self,
+        path: &str,
+        expect_sha256: Option<&str>,
+        create: bool,
+        data: &[u8],
+    ) -> io::Result<u32> {
         if !self.features.iter().any(|f| f == FEATURE_WRITE_FILE) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «write_file»"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «write_file»",
+            ));
         }
         if data.len() + path.len() + 512 > MAX_PAYLOAD {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "contenido demasiado grande para una trama"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "contenido demasiado grande para una trama",
+            ));
         }
         let id = self.id();
-        let req = WriteFileReq { path: path.into(), expect_sha256: expect_sha256.map(Into::into), create, eol_agnostic: true };
+        let req = WriteFileReq {
+            path: path.into(),
+            expect_sha256: expect_sha256.map(Into::into),
+            create,
+            eol_agnostic: true,
+        };
         Frame::new(WRITE_FILE, id, encode_write_file(&req, data)).write_to(&mut self.w)?;
         Ok(id)
     }
@@ -136,18 +198,35 @@ impl<W: Write> HelperClient<W> {
         self.features.iter().any(|f| f == FEATURE_HOOKS_BUSY)
     }
     /// Responde a un `PermissionRequest` pendiente (`seq` = el del `HookEvent`). No hace nada sin la feature `hooks`.
-    pub fn hook_decide(&mut self, seq: u64, decision: Decision, reason: Option<&str>) -> io::Result<bool> {
+    pub fn hook_decide(
+        &mut self,
+        seq: u64,
+        decision: Decision,
+        reason: Option<&str>,
+    ) -> io::Result<bool> {
         if !self.has_hooks() {
             return Ok(false);
         }
-        Frame::json(HOOK_DECISION, 0, &HookDecision { seq, decision, reason: reason.map(Into::into) }).write_to(&mut self.w)?;
+        Frame::json(
+            HOOK_DECISION,
+            0,
+            &HookDecision {
+                seq,
+                decision,
+                reason: reason.map(Into::into),
+            },
+        )
+        .write_to(&mut self.w)?;
         Ok(true)
     }
     /// Pide el estado de git de `root` (story 27); llega un `GitInfo` o un `Error` (`norepo`, `timeout`…) con ese id.
     /// Sin la feature `git` no se emite nada (`Err(Unsupported)`): degradación sin bloqueo.
     pub fn git_status(&mut self, root: &str) -> io::Result<u32> {
         if !self.features.iter().any(|f| f == FEATURE_GIT) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «git»"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «git»",
+            ));
         }
         let id = self.id();
         Frame::json(GIT_STATUS, id, &GitStatusReq { root: root.into() }).write_to(&mut self.w)?;
@@ -156,7 +235,10 @@ impl<W: Write> HelperClient<W> {
     /// Pide `claude agents --json` (story 27); llega `AgentsData` o `Error`. Sin la feature `agents` no se emite.
     pub fn agents_list(&mut self) -> io::Result<u32> {
         if !self.features.iter().any(|f| f == FEATURE_AGENTS) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «agents»"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «agents»",
+            ));
         }
         let id = self.id();
         Frame::new(AGENTS_LIST, id, vec![]).write_to(&mut self.w)?;
@@ -205,7 +287,10 @@ impl<W: Write> HelperClient<W> {
     /// se emite NINGUNA trama (`Err(Unsupported)`): la app usa el modo degradado por `wsl.exe`.
     pub fn tmux(&mut self, req: &TmuxReq) -> io::Result<u32> {
         if !self.has_tmux() {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «tmux»"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «tmux»",
+            ));
         }
         let id = self.id();
         Frame::json(TMUX_REQ, id, req).write_to(&mut self.w)?;
@@ -215,13 +300,26 @@ impl<W: Write> HelperClient<W> {
     /// Sin la feature `stat` no se emite NINGUNA trama (`Err(Unsupported)`): la app usa el respaldo con `READ_FILE{max: 0}`.
     pub fn stat(&mut self, paths: &[String]) -> io::Result<u32> {
         if !self.has_stat() {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "el helper no declara «stat»"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «stat»",
+            ));
         }
         if paths.len() > STAT_MAX_PATHS {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "demasiadas rutas para un STAT_REQ"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "demasiadas rutas para un STAT_REQ",
+            ));
         }
         let id = self.id();
-        Frame::json(STAT_REQ, id, &StatReq { paths: paths.to_vec() }).write_to(&mut self.w)?;
+        Frame::json(
+            STAT_REQ,
+            id,
+            &StatReq {
+                paths: paths.to_vec(),
+            },
+        )
+        .write_to(&mut self.w)?;
         Ok(id)
     }
     pub fn has_stat(&self) -> bool {
@@ -255,10 +353,15 @@ impl HelperClient<std::process::ChildStdin> {
         // IGNORA (cae al helper instalado: se avisa por stderr/log). El directorio temporal se borra al terminar (`trap`).
         #[cfg(feature = "test-hooks")]
         let alt = std::env::var("AGM_HELPER_BIN").ok().and_then(|p| {
-            if p.starts_with('/') && p.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)) {
+            if p.starts_with('/')
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))
+            {
                 Some(p)
             } else {
-                eprintln!("AGM_HELPER_BIN descartada (ruta no válida): {p:?}; se usa el helper instalado");
+                eprintln!(
+                    "AGM_HELPER_BIN descartada (ruta no válida): {p:?}; se usa el helper instalado"
+                );
                 None
             }
         });
@@ -275,10 +378,18 @@ impl HelperClient<std::process::ChildStdin> {
     /// nunca toma el `hook.sock` real del usuario. Obligatorio en tests, ejemplos y benches (S26-D1; lo vigila un test).
     pub fn spawn_isolated(bin: &str, app: &str) -> Result<Self, HelperError> {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("agm-iso-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let dir = std::env::temp_dir().join(format!(
+            "agm-iso-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
         std::fs::create_dir_all(&dir)?;
         let xdg = format!("XDG_RUNTIME_DIR={}", dir.display());
-        match Self::spawn_with("env", &[&xdg, "AGM_NO_CLAUDE_VERSION=1", bin, "--stdio"], app) {
+        match Self::spawn_with(
+            "env",
+            &[&xdg, "AGM_NO_CLAUDE_VERSION=1", bin, "--stdio"],
+            app,
+        ) {
             Ok(mut c) => {
                 c.iso_dir = Some(dir);
                 Ok(c)
@@ -291,7 +402,12 @@ impl HelperClient<std::process::ChildStdin> {
     }
     /// Lanza un programa arbitrario que hable el protocolo por stdio (tests, otros transportes).
     pub fn spawn_with(program: &str, args: &[&str], app: &str) -> Result<Self, HelperError> {
-        let mut child = agm_git::proc::command(program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let mut child = agm_git::proc::command(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
         let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
         match Self::connect(stdout, stdin, app) {
             Ok(mut c) => {
@@ -324,13 +440,27 @@ pub(crate) mod tests {
     /// `cargo build -p agm-helper`; si el binario falta, el test FALLA en lugar de pasar en silencio.
     pub(crate) fn helper_debug_bin() -> &'static str {
         let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
-        assert!(std::path::Path::new(bin).exists(), "falta target/debug/agm-helper (cargo build -p agm-helper)");
+        assert!(
+            std::path::Path::new(bin).exists(),
+            "falta target/debug/agm-helper (cargo build -p agm-helper)"
+        );
         bin
     }
 
     fn fake_reply(proto: u32) -> Vec<u8> {
         let mut b = Frame::new(0x7E, 0, vec![1]).encode(); // desconocido previo
-        b.extend(Frame::json(HELLO_OK, 0, &HelloOk { proto, helper_version: "9.9.9".into(), features: vec![] }).encode());
+        b.extend(
+            Frame::json(
+                HELLO_OK,
+                0,
+                &HelloOk {
+                    proto,
+                    helper_version: "9.9.9".into(),
+                    features: vec![],
+                },
+            )
+            .encode(),
+        );
         b
     }
 
@@ -338,7 +468,11 @@ pub(crate) mod tests {
     fn proto_distinto_avisa_e_ignora() {
         let r = std::io::Cursor::new(fake_reply(2));
         match HelperClient::connect(r, Vec::new(), "t") {
-            Err(HelperError::ProtoMismatch { app: 1, helper: 2, helper_version }) => assert_eq!(helper_version, "9.9.9"),
+            Err(HelperError::ProtoMismatch {
+                app: 1,
+                helper: 2,
+                helper_version,
+            }) => assert_eq!(helper_version, "9.9.9"),
             Err(e) => panic!("{e}"),
             Ok(_) => panic!("debió rechazar el helper"),
         }
@@ -351,35 +485,61 @@ pub(crate) mod tests {
 
     #[test]
     fn proto_igual_conecta_y_escribe_hello() {
-        let c = HelperClient::connect(std::io::Cursor::new(fake_reply(1)), Vec::new(), "t").unwrap();
+        let c =
+            HelperClient::connect(std::io::Cursor::new(fake_reply(1)), Vec::new(), "t").unwrap();
         assert_eq!(c.helper_version, "9.9.9");
     }
 
     #[test]
     fn sin_respuesta_es_no_hello() {
-        assert!(matches!(HelperClient::connect(std::io::Cursor::new(Vec::new()), Vec::new(), "t"), Err(HelperError::NoHello)));
+        assert!(matches!(
+            HelperClient::connect(std::io::Cursor::new(Vec::new()), Vec::new(), "t"),
+            Err(HelperError::NoHello)
+        ));
     }
 
     /// Story 81: un helper sin `stat` (anterior) no recibe NINGUNA trama 0x13; con la feature, sale `STAT_REQ` con las rutas.
     #[test]
     fn stat_sin_la_feature_no_envia_nada_y_con_ella_envia_0x13() {
         let w = Sink::default();
-        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_TMUX, FEATURE_READ_FILE])), w.clone(), "t").unwrap();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_TMUX, FEATURE_READ_FILE])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
         let tras_hello = w.0.lock().unwrap().len();
         let e = c.stat(&["/a".into()]).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
-        assert_eq!(w.0.lock().unwrap().len(), tras_hello, "no salió ninguna trama tras el Hello");
+        assert_eq!(
+            w.0.lock().unwrap().len(),
+            tras_hello,
+            "no salió ninguna trama tras el Hello"
+        );
         assert!(!c.has_stat());
         let w = Sink::default();
-        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_STAT])), w.clone(), "t").unwrap();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_STAT])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
         let hello = w.0.lock().unwrap().len();
         let rutas: Vec<String> = vec!["/a".into(), "/b".into()];
         let id = c.stat(&rutas).unwrap();
-        assert_eq!(c.stat(&vec!["/x".to_string(); STAT_MAX_PATHS + 1]).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(
+            c.stat(&vec!["/x".to_string(); STAT_MAX_PATHS + 1])
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
         let bytes = w.0.lock().unwrap()[hello..].to_vec();
         let f = Frame::read_from(&mut &bytes[..]).unwrap().unwrap();
         assert_eq!((f.ty, f.id), (STAT_REQ, id));
-        assert_eq!(serde_json::from_slice::<StatReq>(&f.payload).unwrap().paths, rutas);
+        assert_eq!(
+            serde_json::from_slice::<StatReq>(&f.payload).unwrap().paths,
+            rutas
+        );
     }
 
     /// Escritor compartido para comprobar qué bytes salieron hacia el helper.
@@ -395,30 +555,62 @@ pub(crate) mod tests {
         }
     }
     fn reply_with(features: &[&str]) -> Vec<u8> {
-        Frame::json(HELLO_OK, 0, &HelloOk { proto: 1, helper_version: "0.0.1".into(), features: features.iter().map(|s| s.to_string()).collect() }).encode()
+        Frame::json(
+            HELLO_OK,
+            0,
+            &HelloOk {
+                proto: 1,
+                helper_version: "0.0.1".into(),
+                features: features.iter().map(|s| s.to_string()).collect(),
+            },
+        )
+        .encode()
     }
     fn req() -> FsOpReq {
-        FsOpReq { op: FsOpKind::Touch, src: vec![], dst: "/p/x".into(), conflict: FsConflict::Fail, root: "/p".into(), allow_src: vec![], permanent: false, keep_going: false }
+        FsOpReq {
+            op: FsOpKind::Touch,
+            src: vec![],
+            dst: "/p/x".into(),
+            conflict: FsConflict::Fail,
+            root: "/p".into(),
+            allow_src: vec![],
+            permanent: false,
+            keep_going: false,
+        }
     }
 
     /// Story 46: un helper sin `fsops` (anterior) no recibe NINGUNA trama desconocida: el cliente informa «reinstala».
     #[test]
     fn fs_op_sin_la_feature_no_envia_nada_y_pide_reinstalar() {
         let w = Sink::default();
-        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_WRITE_FILE])), w.clone(), "t").unwrap();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_WRITE_FILE])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
         let tras_hello = w.0.lock().unwrap().len();
         let e = c.fs_op(&req()).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
         assert!(e.to_string().contains("reinstálalo"), "{e}");
         c.fs_cancel(7).unwrap(); // tampoco emite nada
-        assert_eq!(w.0.lock().unwrap().len(), tras_hello, "no salió ninguna trama tras el Hello");
+        assert_eq!(
+            w.0.lock().unwrap().len(),
+            tras_hello,
+            "no salió ninguna trama tras el Hello"
+        );
         assert!(!c.has_fsops());
     }
 
     #[test]
     fn usage_sin_la_feature_no_envia_nada_y_pide_reinstalar() {
         let w = Sink::default();
-        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_FSOPS])), w.clone(), "t").unwrap();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_FSOPS])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
         let tras_hello = w.0.lock().unwrap().len();
         let e = c.usage(&UsageReq::default()).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
@@ -431,9 +623,19 @@ pub(crate) mod tests {
     #[test]
     fn usage_con_la_feature_envia_0x10_y_0x11() {
         let w = Sink::default();
-        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_USAGE])), w.clone(), "t").unwrap();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_USAGE])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
         let hello = w.0.lock().unwrap().len();
-        let rq = UsageReq { range: "7d".into(), since_ms: 5, until_ms: 0, ..Default::default() };
+        let rq = UsageReq {
+            range: "7d".into(),
+            since_ms: 5,
+            until_ms: 0,
+            ..Default::default()
+        };
         let id = c.usage(&rq).unwrap();
         c.usage_cancel(id).unwrap();
         let bytes = w.0.lock().unwrap()[hello..].to_vec();
@@ -443,13 +645,21 @@ pub(crate) mod tests {
         assert_eq!(serde_json::from_slice::<UsageReq>(&f1.payload).unwrap(), rq);
         let f2 = Frame::read_from(&mut r).unwrap().unwrap();
         assert_eq!(f2.ty, USAGE_CANCEL);
-        assert_eq!(serde_json::from_slice::<UsageCancel>(&f2.payload).unwrap(), UsageCancel { id });
+        assert_eq!(
+            serde_json::from_slice::<UsageCancel>(&f2.payload).unwrap(),
+            UsageCancel { id }
+        );
     }
 
     #[test]
     fn fs_op_con_la_feature_envia_las_tramas_0e_y_0f() {
         let w = Sink::default();
-        let mut c = HelperClient::connect(std::io::Cursor::new(reply_with(&[FEATURE_FSOPS])), w.clone(), "t").unwrap();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_FSOPS])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
         let hello = w.0.lock().unwrap().len();
         let id = c.fs_op(&req()).unwrap();
         c.fs_cancel(id).unwrap();
@@ -457,10 +667,16 @@ pub(crate) mod tests {
         let mut r = &bytes[..];
         let f1 = Frame::read_from(&mut r).unwrap().unwrap();
         assert_eq!((f1.ty, f1.id), (FS_OP, id));
-        assert_eq!(serde_json::from_slice::<FsOpReq>(&f1.payload).unwrap(), req());
+        assert_eq!(
+            serde_json::from_slice::<FsOpReq>(&f1.payload).unwrap(),
+            req()
+        );
         let f2 = Frame::read_from(&mut r).unwrap().unwrap();
         assert_eq!(f2.ty, FS_CANCEL);
-        assert_eq!(serde_json::from_slice::<FsCancel>(&f2.payload).unwrap(), FsCancel { id });
+        assert_eq!(
+            serde_json::from_slice::<FsCancel>(&f2.payload).unwrap(),
+            FsCancel { id }
+        );
     }
 
     /// Extremo a extremo con el binario real (si está compilado en target/debug).
@@ -474,7 +690,11 @@ pub(crate) mod tests {
         let mut c = HelperClient::spawn_isolated(bin, "t").unwrap();
         let id = c.list_tree(dir.to_str().unwrap(), true).unwrap();
         loop {
-            match c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+            match c
+                .rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+            {
                 Msg::TreeDone { id: i, done } if i == id => {
                     assert_eq!(done.count, 2);
                     break;
@@ -487,15 +707,30 @@ pub(crate) mod tests {
         let mut ask = |path: &std::path::Path, max: u64| {
             let id = c.read_file(path.to_str().unwrap(), max).unwrap();
             loop {
-                match c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
-                    Msg::FileData { id: i, truncated, total, data } if i == id => return Ok((truncated, total, data)),
+                match c
+                    .rx
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap()
+                {
+                    Msg::FileData {
+                        id: i,
+                        truncated,
+                        total,
+                        data,
+                    } if i == id => return Ok((truncated, total, data)),
                     Msg::Error { id: i, message, .. } if i == id => return Err(message),
                     _ => {}
                 }
             }
         };
-        assert_eq!(ask(&dir.join("g.txt"), 100).unwrap(), (false, 10, b"0123456789".to_vec()));
-        assert_eq!(ask(&dir.join("g.txt"), 4).unwrap(), (true, 10, b"0123".to_vec()));
+        assert_eq!(
+            ask(&dir.join("g.txt"), 100).unwrap(),
+            (false, 10, b"0123456789".to_vec())
+        );
+        assert_eq!(
+            ask(&dir.join("g.txt"), 4).unwrap(),
+            (true, 10, b"0123".to_vec())
+        );
         assert!(ask(&dir, 4).is_err());
         assert!(ask(&dir.join("nope"), 4).is_err());
         let _ = std::fs::remove_dir_all(dir);
@@ -509,7 +744,19 @@ pub(crate) mod tests {
         let xdg = std::env::temp_dir().join(format!("agm-e2e-hook-{}", std::process::id()));
         std::fs::create_dir_all(&xdg).unwrap();
         let xdg_s = xdg.to_str().unwrap().to_string();
-        let spawn = || HelperClient::spawn_with("env", &[&format!("XDG_RUNTIME_DIR={xdg_s}"), "AGM_NO_CLAUDE_VERSION=1", bin, "--stdio"], "t").unwrap();
+        let spawn = || {
+            HelperClient::spawn_with(
+                "env",
+                &[
+                    &format!("XDG_RUNTIME_DIR={xdg_s}"),
+                    "AGM_NO_CLAUDE_VERSION=1",
+                    bin,
+                    "--stdio",
+                ],
+                "t",
+            )
+            .unwrap()
+        };
         let mut c = spawn();
         assert!(c.has_hooks() && !c.hooks_busy());
         let busy = spawn(); // S34: un único receptor por socket
@@ -521,10 +768,17 @@ pub(crate) mod tests {
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        let fx = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hooks/PermissionRequest.bash.json")).unwrap();
+        let fx = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/hooks/PermissionRequest.bash.json"
+        ))
+        .unwrap();
         hook.stdin.take().unwrap().write_all(fx.as_bytes()).unwrap();
         let ev = loop {
-            if let Msg::HookEvent(e) = c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+            if let Msg::HookEvent(e) =
+                c.rx.recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap()
+            {
                 break e;
             }
         };
@@ -533,7 +787,10 @@ pub(crate) mod tests {
         assert!(c.hook_decide(ev.seq, Decision::Allow, None).unwrap());
         let out = hook.wait_with_output().unwrap();
         assert!(out.status.success());
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), crate::claude::permission_output(ev.seq, Decision::Allow, None).unwrap());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            crate::claude::permission_output(ev.seq, Decision::Allow, None).unwrap()
+        );
         let _ = std::fs::remove_dir_all(xdg);
     }
 
@@ -547,10 +804,17 @@ pub(crate) mod tests {
         assert!(c.has_hooks());
         let xdg = c.iso_dir.clone().expect("spawn_isolated fija iso_dir");
         let mut book = crate::panel::SessionBook::new();
-        book.set_projects(vec![crate::panel::ProjectRoot { id: "p".into(), path: "/tmp/spike18/proj".into() }]);
+        book.set_projects(vec![crate::panel::ProjectRoot {
+            id: "p".into(),
+            path: "/tmp/spike18/proj".into(),
+        }]);
         book.on_connect();
         let _ = book.take_changed();
-        let fx = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hooks/PermissionRequest.bash.json")).unwrap();
+        let fx = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/hooks/PermissionRequest.bash.json"
+        ))
+        .unwrap();
         let t0 = std::time::Instant::now();
         let mut hook = std::process::Command::new(bin)
             .args(["hook", "PermissionRequest"])
@@ -561,15 +825,28 @@ pub(crate) mod tests {
             .unwrap();
         hook.stdin.take().unwrap().write_all(fx.as_bytes()).unwrap();
         let ev = loop {
-            if let Msg::HookEvent(e) = c.rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+            if let Msg::HookEvent(e) =
+                c.rx.recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap()
+            {
                 break e;
             }
         };
         assert!(book.apply_hook(&crate::claude::parse(&ev), 1_000));
         let snap = book.take_changed().expect("snapshot");
-        assert!(t0.elapsed() < std::time::Duration::from_secs(1), "{:?}", t0.elapsed());
-        assert_eq!(snap.projects[0].state, Some(crate::panel::SessionState::WaitingPermission));
-        assert_eq!(snap.projects[0].sessions[0].pending.as_ref().unwrap().tool, "Bash");
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            t0.elapsed()
+        );
+        assert_eq!(
+            snap.projects[0].state,
+            Some(crate::panel::SessionState::WaitingPermission)
+        );
+        assert_eq!(
+            snap.projects[0].sessions[0].pending.as_ref().unwrap().tool,
+            "Bash"
+        );
         assert!(c.hook_decide(ev.seq, Decision::Deny, Some("test")).unwrap());
         let _ = hook.wait_with_output();
     }
@@ -598,13 +875,22 @@ pub(crate) mod tests {
         for f in &files {
             for (i, l) in std::fs::read_to_string(f).unwrap().lines().enumerate() {
                 let t = l.trim_start();
-                if !t.starts_with("//") && (l.contains(&bare) || (l.contains("--stdio") && l.contains("exec") && !l.contains("XDG_RUNTIME_DIR") && !l.contains("env_xdg"))) {
+                if !t.starts_with("//")
+                    && (l.contains(&bare)
+                        || (l.contains("--stdio")
+                            && l.contains("exec")
+                            && !l.contains("XDG_RUNTIME_DIR")
+                            && !l.contains("env_xdg")))
+                {
                     bad.push(format!("{}:{}: {}", f.display(), i + 1, l.trim()));
                 }
             }
         }
         // las únicas apariciones legítimas están en `spawn_with("env", [.., "--stdio"])` (no coinciden con `bare`) y en WSL_HELPER_CMD (no es test)
-        let bad: Vec<_> = bad.into_iter().filter(|b| !b.contains("WSL_HELPER_CMD")).collect();
+        let bad: Vec<_> = bad
+            .into_iter()
+            .filter(|b| !b.contains("WSL_HELPER_CMD"))
+            .collect();
         assert!(bad.is_empty(), "lanzan el helper --stdio sin XDG_RUNTIME_DIR propio (usa HelperClient::spawn_isolated):\n{}", bad.join("\n"));
     }
 }

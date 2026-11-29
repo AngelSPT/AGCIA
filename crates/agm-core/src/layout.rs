@@ -53,7 +53,12 @@ pub struct Rect {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Leaf(PaneId),
-    Split { axis: Axis, ratio: f32, a: Box<Node>, b: Box<Node> },
+    Split {
+        axis: Axis,
+        ratio: f32,
+        a: Box<Node>,
+        b: Box<Node>,
+    },
 }
 
 /// Un separador arrastrable: `path` identifica la división (false = hijo a, true = hijo b, desde la raíz).
@@ -89,7 +94,11 @@ impl Default for Layout {
 impl Layout {
     /// Un único panel (id 0) con el foco.
     pub fn new() -> Layout {
-        Layout { root: Node::Leaf(0), focus: 0, next: 1 }
+        Layout {
+            root: Node::Leaf(0),
+            focus: 0,
+            next: 1,
+        }
     }
 
     /// Árbol, foco y contador de ids para `state.json`; `panes` lo aporta quien conoce sesiones y tipos.
@@ -105,7 +114,13 @@ impl Layout {
                 },
             }
         }
-        LayoutState { root: go(&self.root), focus: self.focus, next: self.next, panes, maximized: None }
+        LayoutState {
+            root: go(&self.root),
+            focus: self.focus,
+            next: self.next,
+            panes,
+            maximized: None,
+        }
     }
 
     /// Reconstruye el layout de un `state.json`. `None` si es incoherente: eje desconocido, ids repetidos, más de
@@ -130,8 +145,14 @@ impl Layout {
                         "v" => Axis::Vertical,
                         _ => return None,
                     };
-                    let ratio = ((*ratio).min(1_000_000) as f32 / 1_000_000.).clamp(RATIO_MIN, RATIO_MAX);
-                    Some(Node::Split { axis, ratio, a: Box::new(go(a, depth + 1, ids)?), b: Box::new(go(b, depth + 1, ids)?) })
+                    let ratio =
+                        ((*ratio).min(1_000_000) as f32 / 1_000_000.).clamp(RATIO_MIN, RATIO_MAX);
+                    Some(Node::Split {
+                        axis,
+                        ratio,
+                        a: Box::new(go(a, depth + 1, ids)?),
+                        b: Box::new(go(b, depth + 1, ids)?),
+                    })
                 }
             }
         }
@@ -145,7 +166,11 @@ impl Layout {
         if sorted.len() != ids.len() || sorted != from_panes {
             return None;
         }
-        let focus = if ids.contains(&l.focus) { l.focus } else { ids[0] };
+        let focus = if ids.contains(&l.focus) {
+            l.focus
+        } else {
+            ids[0]
+        };
         let next = l.next.max(sorted.last().map_or(0, |m| m.saturating_add(1)));
         Some(Layout { root, focus, next })
     }
@@ -202,7 +227,11 @@ impl Layout {
             return None;
         }
         let i = o.iter().position(|p| *p == self.focus).unwrap_or(0);
-        let n = if forward { (i + 1) % o.len() } else { (i + o.len() - 1) % o.len() };
+        let n = if forward {
+            (i + 1) % o.len()
+        } else {
+            (i + o.len() - 1) % o.len()
+        };
         self.focus = o[n];
         Some(self.focus)
     }
@@ -255,7 +284,12 @@ impl Layout {
         fn go(n: &mut Node, at: PaneId, axis: Axis, new: PaneId) -> bool {
             match n {
                 Node::Leaf(i) if *i == at => {
-                    *n = Node::Split { axis, ratio: 0.5, a: Box::new(Node::Leaf(at)), b: Box::new(Node::Leaf(new)) };
+                    *n = Node::Split {
+                        axis,
+                        ratio: 0.5,
+                        a: Box::new(Node::Leaf(at)),
+                        b: Box::new(Node::Leaf(new)),
+                    };
                     true
                 }
                 Node::Leaf(_) => false,
@@ -276,11 +310,20 @@ impl Layout {
         if self.len() >= MAX_PANES {
             return None;
         }
-        let mut cands: Vec<&(PaneId, Rect)> = rects.iter().filter(|(i, _)| contains(&self.root, *i)).collect();
+        let mut cands: Vec<&(PaneId, Rect)> = rects
+            .iter()
+            .filter(|(i, _)| contains(&self.root, *i))
+            .collect();
         // estable: a igual área gana el primero (orden de recorrido)
         cands.sort_by(|a, b| (b.1.w * b.1.h).total_cmp(&(a.1.w * a.1.h)));
-        let &(id, r) = cands.into_iter().find(|(i, _)| self.depth_of(*i) < MAX_DEPTH)?;
-        let (axis, side) = if r.w >= r.h { (Axis::Horizontal, r.w) } else { (Axis::Vertical, r.h) };
+        let &(id, r) = cands
+            .into_iter()
+            .find(|(i, _)| self.depth_of(*i) < MAX_DEPTH)?;
+        let (axis, side) = if r.w >= r.h {
+            (Axis::Horizontal, r.w)
+        } else {
+            (Axis::Vertical, r.h)
+        };
         if (side - SEP) / 2. < MIN_PANE {
             return None;
         }
@@ -307,7 +350,9 @@ impl Layout {
         }
         /// Devuelve el vecino si encontró y cerró `id` bajo `n`.
         fn go(n: &mut Node, id: PaneId) -> Option<PaneId> {
-            let Node::Split { a, b, .. } = n else { return None };
+            let Node::Split { a, b, .. } = n else {
+                return None;
+            };
             if matches!(**a, Node::Leaf(i) if i == id) {
                 let nb = first(b);
                 *n = std::mem::replace(&mut **b, Node::Leaf(0));
@@ -329,12 +374,23 @@ impl Layout {
 
     /// Rectángulos de los paneles y separadores para un área de `w` x `h` (origen 0,0).
     pub fn rects(&self, w: f32, h: f32) -> (Vec<(PaneId, Rect)>, Vec<Sep>) {
-        fn go(n: &Node, r: Rect, path: &mut Vec<bool>, panes: &mut Vec<(PaneId, Rect)>, seps: &mut Vec<Sep>) {
+        fn go(
+            n: &Node,
+            r: Rect,
+            path: &mut Vec<bool>,
+            panes: &mut Vec<(PaneId, Rect)>,
+            seps: &mut Vec<Sep>,
+        ) {
             match n {
                 Node::Leaf(i) => panes.push((*i, r)),
                 Node::Split { axis, ratio, a, b } => {
                     let (ra, rs, rb) = split_rect(r, *axis, *ratio);
-                    seps.push(Sep { path: path.clone(), axis: *axis, rect: rs, parent: r });
+                    seps.push(Sep {
+                        path: path.clone(),
+                        axis: *axis,
+                        rect: rs,
+                        parent: r,
+                    });
                     path.push(false);
                     go(a, ra, path, panes, seps);
                     path.pop();
@@ -345,14 +401,22 @@ impl Layout {
             }
         }
         let (mut panes, mut seps) = (vec![], vec![]);
-        go(&self.root, Rect { x: 0., y: 0., w, h }, &mut vec![], &mut panes, &mut seps);
+        go(
+            &self.root,
+            Rect { x: 0., y: 0., w, h },
+            &mut vec![],
+            &mut panes,
+            &mut seps,
+        );
         (panes, seps)
     }
 
     /// Mueve el separador `path` para que quede centrado en `pos` (coordenada absoluta en el eje de la división,
     /// calculada con `w`x`h`). Respeta `MIN_PANE` a cada lado (si no cabe, 50 %).
     pub fn drag(&mut self, path: &[bool], pos: f32, w: f32, h: f32) -> bool {
-        let Some(sep) = self.rects(w, h).1.into_iter().find(|s| s.path == path) else { return false };
+        let Some(sep) = self.rects(w, h).1.into_iter().find(|s| s.path == path) else {
+            return false;
+        };
         let (start, size) = match sep.axis {
             Axis::Horizontal => (sep.parent.x, sep.parent.w),
             Axis::Vertical => (sep.parent.y, sep.parent.h),
@@ -388,10 +452,22 @@ impl Layout {
         let mut best: Option<(PaneId, f32, f32)> = None; // (id, solape, distancia)
         for (i, r) in panes.iter().filter(|(i, _)| *i != self.focus) {
             let (gap, overlap) = match dir {
-                Dir::Right => (r.x - (cur.x + cur.w), ov(cur.y, cur.y + cur.h, r.y, r.y + r.h)),
-                Dir::Left => (cur.x - (r.x + r.w), ov(cur.y, cur.y + cur.h, r.y, r.y + r.h)),
-                Dir::Down => (r.y - (cur.y + cur.h), ov(cur.x, cur.x + cur.w, r.x, r.x + r.w)),
-                Dir::Up => (cur.y - (r.y + r.h), ov(cur.x, cur.x + cur.w, r.x, r.x + r.w)),
+                Dir::Right => (
+                    r.x - (cur.x + cur.w),
+                    ov(cur.y, cur.y + cur.h, r.y, r.y + r.h),
+                ),
+                Dir::Left => (
+                    cur.x - (r.x + r.w),
+                    ov(cur.y, cur.y + cur.h, r.y, r.y + r.h),
+                ),
+                Dir::Down => (
+                    r.y - (cur.y + cur.h),
+                    ov(cur.x, cur.x + cur.w, r.x, r.x + r.w),
+                ),
+                Dir::Up => (
+                    cur.y - (r.y + r.h),
+                    ov(cur.x, cur.x + cur.w, r.x, r.x + r.w),
+                ),
             };
             if gap < -0.5 || overlap <= 0.5 {
                 continue;
@@ -420,7 +496,9 @@ impl Layout {
 
     /// Fija la proporción de la división `path` (0..1), con los mismos límites que `drag` (para pruebas/atajos).
     pub fn set_ratio(&mut self, path: &[bool], ratio: f32, w: f32, h: f32) -> bool {
-        let Some(sep) = self.rects(w, h).1.into_iter().find(|s| s.path == path) else { return false };
+        let Some(sep) = self.rects(w, h).1.into_iter().find(|s| s.path == path) else {
+            return false;
+        };
         let (start, size) = match sep.axis {
             Axis::Horizontal => (sep.parent.x, sep.parent.w),
             Axis::Vertical => (sep.parent.y, sep.parent.h),
@@ -432,7 +510,11 @@ impl Layout {
 
 fn clamp_ratio(r: f32, avail: f32) -> f32 {
     let min = MIN_PANE / avail;
-    if min >= 0.5 { 0.5 } else { r.clamp(min, 1. - min) }
+    if min >= 0.5 {
+        0.5
+    } else {
+        r.clamp(min, 1. - min)
+    }
 }
 
 /// Reparte `r` en (a, separador, b). Los píxeles se redondean: a + SEP + b == tamaño exacto.
@@ -442,13 +524,37 @@ fn split_rect(r: Rect, axis: Axis, ratio: f32) -> (Rect, Rect, Rect) {
             let avail = (r.w - SEP).max(0.);
             let wa = (avail * ratio).round();
             let wb = avail - wa;
-            (Rect { w: wa, ..r }, Rect { x: r.x + wa, w: SEP, ..r }, Rect { x: r.x + wa + SEP, w: wb, ..r })
+            (
+                Rect { w: wa, ..r },
+                Rect {
+                    x: r.x + wa,
+                    w: SEP,
+                    ..r
+                },
+                Rect {
+                    x: r.x + wa + SEP,
+                    w: wb,
+                    ..r
+                },
+            )
         }
         Axis::Vertical => {
             let avail = (r.h - SEP).max(0.);
             let ha = (avail * ratio).round();
             let hb = avail - ha;
-            (Rect { h: ha, ..r }, Rect { y: r.y + ha, h: SEP, ..r }, Rect { y: r.y + ha + SEP, h: hb, ..r })
+            (
+                Rect { h: ha, ..r },
+                Rect {
+                    y: r.y + ha,
+                    h: SEP,
+                    ..r
+                },
+                Rect {
+                    y: r.y + ha + SEP,
+                    h: hb,
+                    ..r
+                },
+            )
         }
     }
 }
@@ -469,14 +575,26 @@ mod tests {
 
     fn area(l: &Layout) -> f32 {
         let (p, s) = l.rects(W, H);
-        p.iter().map(|x| x.1.w * x.1.h).sum::<f32>() + s.iter().map(|x| x.rect.w * x.rect.h).sum::<f32>()
+        p.iter().map(|x| x.1.w * x.1.h).sum::<f32>()
+            + s.iter().map(|x| x.rect.w * x.rect.h).sum::<f32>()
     }
 
     #[test]
     fn un_panel_ocupa_todo() {
         let l = Layout::new();
         let (p, s) = l.rects(W, H);
-        assert_eq!(p, vec![(0, Rect { x: 0., y: 0., w: W, h: H })]);
+        assert_eq!(
+            p,
+            vec![(
+                0,
+                Rect {
+                    x: 0.,
+                    y: 0.,
+                    w: W,
+                    h: H
+                }
+            )]
+        );
         assert!(s.is_empty());
     }
 
@@ -489,7 +607,10 @@ mod tests {
         assert_eq!(l.split(Axis::Horizontal), 3); // [0 | (1 / (2 | 3))]
         assert_eq!(l.panes(), vec![0, 1, 2, 3]);
         assert_eq!(l.focus(), 3);
-        assert!((area(&l) - W * H).abs() < 1.0, "paneles + separadores cubren el área");
+        assert!(
+            (area(&l) - W * H).abs() < 1.0,
+            "paneles + separadores cubren el área"
+        );
         // Cierra el panel con foco (3): el espacio pasa a su hermano (2) y el foco al vecino adyacente.
         assert_eq!(l.close(3), Some(2));
         assert_eq!(l.focus(), 2);
@@ -517,7 +638,18 @@ mod tests {
         l.set_focus(0);
         assert_eq!(l.close(0), Some(1));
         assert_eq!(l.focus(), 1);
-        assert_eq!(l.rects(W, H).0, vec![(1, Rect { x: 0., y: 0., w: W, h: H })]);
+        assert_eq!(
+            l.rects(W, H).0,
+            vec![(
+                1,
+                Rect {
+                    x: 0.,
+                    y: 0.,
+                    w: W,
+                    h: H
+                }
+            )]
+        );
     }
 
     #[test]
@@ -578,7 +710,11 @@ mod tests {
     fn diez_paneles_ids_unicos() {
         let mut l = Layout::new();
         for i in 0..9 {
-            l.split(if i % 2 == 0 { Axis::Horizontal } else { Axis::Vertical });
+            l.split(if i % 2 == 0 {
+                Axis::Horizontal
+            } else {
+                Axis::Vertical
+            });
         }
         let mut p = l.panes();
         assert_eq!(p.len(), 10);
@@ -597,7 +733,14 @@ mod tests {
     }
 
     fn panes_de(l: &Layout) -> Vec<PaneState> {
-        l.panes().into_iter().map(|id| PaneState { id, session: format!("p-{id}"), kind: "claude".into() }).collect()
+        l.panes()
+            .into_iter()
+            .map(|id| PaneState {
+                id,
+                session: format!("p-{id}"),
+                kind: "claude".into(),
+            })
+            .collect()
     }
 
     #[test]
@@ -612,7 +755,10 @@ mod tests {
         let ex = l.export(panes_de(&l));
         let back = Layout::import(&ex).expect("importa");
         assert_eq!(back.export(panes_de(&back)), ex);
-        assert_eq!((back.focus(), back.panes(), back.len()), (l.focus(), l.panes(), l.len()));
+        assert_eq!(
+            (back.focus(), back.panes(), back.len()),
+            (l.focus(), l.panes(), l.len())
+        );
         // los tamaños sobreviven (a 1e-6) y los ids no se reutilizan
         let (r1, _) = l.rects(1000., 800.);
         let (r2, _) = back.rects(1000., 800.);
@@ -630,7 +776,15 @@ mod tests {
         let ok = l.export(panes_de(&l));
         assert!(Layout::import(&ok).is_some());
         // ids repetidos
-        let dup = LayoutState { root: NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(NodeState::Leaf { id: 0 }), b: Box::new(NodeState::Leaf { id: 0 }) }, ..ok.clone() };
+        let dup = LayoutState {
+            root: NodeState::Split {
+                axis: "h".into(),
+                ratio: 5e5 as u32,
+                a: Box::new(NodeState::Leaf { id: 0 }),
+                b: Box::new(NodeState::Leaf { id: 0 }),
+            },
+            ..ok.clone()
+        };
         assert!(Layout::import(&dup).is_none());
         // eje desconocido
         let mut bad = ok.clone();
@@ -653,9 +807,20 @@ mod tests {
         // profundidad absurda: no desborda la pila
         let mut deep = NodeState::Leaf { id: 0 };
         for i in 1..5000u32 {
-            deep = NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(deep), b: Box::new(NodeState::Leaf { id: i }) };
+            deep = NodeState::Split {
+                axis: "h".into(),
+                ratio: 5e5 as u32,
+                a: Box::new(deep),
+                b: Box::new(NodeState::Leaf { id: i }),
+            };
         }
-        let st = LayoutState { root: deep, focus: 0, next: 5000, panes: vec![], maximized: None };
+        let st = LayoutState {
+            root: deep,
+            focus: 0,
+            next: 5000,
+            panes: vec![],
+            maximized: None,
+        };
         assert!(Layout::import(&st).is_none());
         std::mem::forget(st); // soltar 5000 niveles recursivamente es innecesario aquí
     }
@@ -664,9 +829,26 @@ mod tests {
         // n+1 hojas anidadas hacia la izquierda (profundidad n)
         let mut t = NodeState::Leaf { id: 0 };
         for i in 1..=n {
-            t = NodeState::Split { axis: if i % 2 == 0 { "h" } else { "v" }.into(), ratio: 5e5 as u32, a: Box::new(t), b: Box::new(NodeState::Leaf { id: i }) };
+            t = NodeState::Split {
+                axis: if i % 2 == 0 { "h" } else { "v" }.into(),
+                ratio: 5e5 as u32,
+                a: Box::new(t),
+                b: Box::new(NodeState::Leaf { id: i }),
+            };
         }
-        LayoutState { root: t, focus: 0, next: n + 1, panes: (0..=n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect(), maximized: None }
+        LayoutState {
+            root: t,
+            focus: 0,
+            next: n + 1,
+            panes: (0..=n)
+                .map(|id| PaneState {
+                    id,
+                    session: format!("s-{id}"),
+                    kind: "bash".into(),
+                })
+                .collect(),
+            maximized: None,
+        }
     }
 
     #[test]
@@ -679,10 +861,31 @@ mod tests {
                 return NodeState::Leaf { id: lo };
             }
             let m = (lo + hi) / 2;
-            NodeState::Split { axis: "h".into(), ratio: 5e5 as u32, a: Box::new(bal(lo, m)), b: Box::new(bal(m, hi)) }
+            NodeState::Split {
+                axis: "h".into(),
+                ratio: 5e5 as u32,
+                a: Box::new(bal(lo, m)),
+                b: Box::new(bal(m, hi)),
+            }
         }
-        for (n, ok) in [(MAX_PANES as u32, true), (MAX_PANES as u32 + 1, false), (65, false)] {
-            let st = LayoutState { root: bal(0, n), focus: 0, next: n, panes: (0..n).map(|id| PaneState { id, session: format!("s-{id}"), kind: "bash".into() }).collect(), maximized: None };
+        for (n, ok) in [
+            (MAX_PANES as u32, true),
+            (MAX_PANES as u32 + 1, false),
+            (65, false),
+        ] {
+            let st = LayoutState {
+                root: bal(0, n),
+                focus: 0,
+                next: n,
+                panes: (0..n)
+                    .map(|id| PaneState {
+                        id,
+                        session: format!("s-{id}"),
+                        kind: "bash".into(),
+                    })
+                    .collect(),
+                maximized: None,
+            };
             assert_eq!(Layout::import(&st).is_some(), ok, "{n} paneles");
         }
     }
@@ -690,12 +893,19 @@ mod tests {
     #[test]
     fn import_acota_ratios() {
         let mut st = cadena(1);
-        for (raw, esperado) in [(0u32, RATIO_MIN), (1_000_000, RATIO_MAX), (4_000_000_000, RATIO_MAX), (500_000, 0.5)] {
+        for (raw, esperado) in [
+            (0u32, RATIO_MIN),
+            (1_000_000, RATIO_MAX),
+            (4_000_000_000, RATIO_MAX),
+            (500_000, 0.5),
+        ] {
             if let NodeState::Split { ratio, .. } = &mut st.root {
                 *ratio = raw;
             }
             let l = Layout::import(&st).unwrap();
-            let Node::Split { ratio, .. } = l.root() else { panic!() };
+            let Node::Split { ratio, .. } = l.root() else {
+                panic!()
+            };
             assert!((ratio - esperado).abs() < 1e-6, "{raw} -> {ratio}");
         }
     }
@@ -709,7 +919,10 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, MAX_DEPTH + 1);
-        assert!(Layout::import(&l.export(panes_de(&l))).is_some(), "lo que la UI puede crear se puede importar");
+        assert!(
+            Layout::import(&l.export(panes_de(&l))).is_some(),
+            "lo que la UI puede crear se puede importar"
+        );
         let mut l = Layout::new();
         while l.can_split() {
             l.split(Axis::Horizontal);
@@ -727,11 +940,25 @@ mod tests {
         assert_eq!(l.focus(), 1);
         let (p, _) = l.rects(W, H);
         // 1200x768: ancho > alto -> lado a lado; la hoja mayor es la 0 (empate: la primera)
-        assert!(matches!(l.root(), Node::Split { axis: Axis::Horizontal, .. }));
+        assert!(matches!(
+            l.root(),
+            Node::Split {
+                axis: Axis::Horizontal,
+                ..
+            }
+        ));
         assert_eq!(l.add_balanced(&p), Some(2));
         // 2.ª división: 598x768 (alto > ancho) -> apilados dentro de la hoja 0
-        let Node::Split { a, .. } = l.root() else { panic!() };
-        assert!(matches!(**a, Node::Split { axis: Axis::Vertical, .. }));
+        let Node::Split { a, .. } = l.root() else {
+            panic!()
+        };
+        assert!(matches!(
+            **a,
+            Node::Split {
+                axis: Axis::Vertical,
+                ..
+            }
+        ));
         assert_eq!(l.panes(), vec![0, 2, 1]);
     }
 
@@ -745,7 +972,10 @@ mod tests {
         assert_eq!(l.len(), 10);
         let (p, _) = l.rects(W, H);
         for (i, r) in &p {
-            assert!(r.w >= MIN_PANE && r.h >= MIN_PANE, "panel {i} degenerado: {r:?}");
+            assert!(
+                r.w >= MIN_PANE && r.h >= MIN_PANE,
+                "panel {i} degenerado: {r:?}"
+            );
         }
         // sin pérdida de área
         assert!((area(&l) - W * H).abs() < 1.);
@@ -758,8 +988,16 @@ mod tests {
     #[test]
     fn story56_ciclo_con_vuelta_en_orden_de_lista_y_zoom_coherente() {
         let mut l = Layout::new();
-        assert_eq!(l.cycle_focus(true), None, "con un solo panel no hay a dónde ir");
-        assert_eq!(l.normalize_zoom(Some(0)), None, "sin ≥ 2 paneles no hay zoom");
+        assert_eq!(
+            l.cycle_focus(true),
+            None,
+            "con un solo panel no hay a dónde ir"
+        );
+        assert_eq!(
+            l.normalize_zoom(Some(0)),
+            None,
+            "sin ≥ 2 paneles no hay zoom"
+        );
         let (p, _) = l.rects(W, H);
         l.add_balanced(&p);
         let (p, _) = l.rects(W, H);
@@ -771,7 +1009,11 @@ mod tests {
         assert_eq!(l.cycle_focus(true), Some(0), "vuelta del último al primero");
         assert_eq!(l.cycle_focus(true), Some(1));
         assert_eq!(l.cycle_focus(false), Some(0));
-        assert_eq!(l.cycle_focus(false), Some(2), "vuelta del primero al último");
+        assert_eq!(
+            l.cycle_focus(false),
+            Some(2),
+            "vuelta del primero al último"
+        );
         assert_eq!(l.position_of(2), Some((3, 3)));
         assert_eq!(l.position_of(9), None);
         // el zoom sigue al foco
@@ -793,13 +1035,20 @@ mod tests {
         l.split(Axis::Horizontal);
         let base = l.export(panes_de(&l));
         let txt = serde_json::to_string(&base).unwrap();
-        assert!(!txt.contains("maximized"), "sin zoom no se escribe el campo: {txt}");
+        assert!(
+            !txt.contains("maximized"),
+            "sin zoom no se escribe el campo: {txt}"
+        );
         // v1.1 sin el campo carga
         let back: LayoutState = serde_json::from_str(&txt).unwrap();
         assert_eq!(back.maximized, None);
         // con el campo, ida y vuelta
-        let with = LayoutState { maximized: Some(1), ..base.clone() };
-        let back: LayoutState = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        let with = LayoutState {
+            maximized: Some(1),
+            ..base.clone()
+        };
+        let back: LayoutState =
+            serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
         assert_eq!(back.maximized, Some(1));
         // valores hostiles no invalidan el layout
         for bad in ["\"x\"", "-3", "1.5", "null", "[1]", "99999999999"] {
@@ -814,7 +1063,15 @@ mod tests {
     #[test]
     fn add_balanced_falla_limpio_si_no_cabe() {
         let mut l = Layout::new();
-        let tiny = [(0u32, Rect { x: 0., y: 0., w: 100., h: 100. })];
+        let tiny = [(
+            0u32,
+            Rect {
+                x: 0.,
+                y: 0.,
+                w: 100.,
+                h: 100.,
+            },
+        )];
         assert_eq!(l.add_balanced(&tiny), None);
         assert_eq!(l, Layout::new());
         assert_eq!(l.add_balanced(&[]), None);

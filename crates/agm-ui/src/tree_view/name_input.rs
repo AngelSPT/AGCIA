@@ -37,16 +37,26 @@ fn utf16_len(s: &str) -> usize {
 impl LineEdit {
     pub fn new(text: &str, sel: Range<usize>) -> Self {
         let n = text.len();
-        LineEdit { text: text.to_string(), anchor: sel.start.min(n), cursor: sel.end.min(n) }
+        LineEdit {
+            text: text.to_string(),
+            anchor: sel.start.min(n),
+            cursor: sel.end.min(n),
+        }
     }
     pub fn sel(&self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }
     fn prev(&self, i: usize) -> usize {
-        self.text[..i].char_indices().next_back().map_or(0, |(b, _)| b)
+        self.text[..i]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(b, _)| b)
     }
     fn next(&self, i: usize) -> usize {
-        self.text[i..].chars().next().map_or(i, |c| i + c.len_utf8())
+        self.text[i..]
+            .chars()
+            .next()
+            .map_or(i, |c| i + c.len_utf8())
     }
     fn set(&mut self, i: usize, extend: bool) {
         self.cursor = i;
@@ -56,12 +66,20 @@ impl LineEdit {
     }
     pub fn left(&mut self, extend: bool) {
         let s = self.sel();
-        let to = if !extend && s.start != s.end { s.start } else { self.prev(self.cursor) };
+        let to = if !extend && s.start != s.end {
+            s.start
+        } else {
+            self.prev(self.cursor)
+        };
         self.set(to, extend);
     }
     pub fn right(&mut self, extend: bool) {
         let s = self.sel();
-        let to = if !extend && s.start != s.end { s.end } else { self.next(self.cursor) };
+        let to = if !extend && s.start != s.end {
+            s.end
+        } else {
+            self.next(self.cursor)
+        };
         self.set(to, extend);
     }
     pub fn home(&mut self, extend: bool) {
@@ -136,19 +154,38 @@ impl EventEmitter<NameEvent> for NameInput {}
 
 impl NameInput {
     /// `initial` con `sel` seleccionado (renombrar: el nombre sin extensión); toma el foco al crearse.
-    pub fn new(initial: &str, sel: Range<usize>, validate: Validator, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        initial: &str,
+        sel: Range<usize>,
+        validate: Validator,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         // Perder el foco (clic fuera, otra ventana) cancela: nunca se ejecuta nada por accidente.
         let blur = cx.on_blur(&focus, window, |this, _w, cx| this.dismiss(cx));
         window.focus(&focus, cx);
-        let mut s = NameInput { ed: LineEdit::new(initial, sel), preedit: String::new(), focus, error: None, validate, bounds: Rc::new(Cell::new(Bounds::default())), done: false, _blur: blur };
+        let mut s = NameInput {
+            ed: LineEdit::new(initial, sel),
+            preedit: String::new(),
+            focus,
+            error: None,
+            validate,
+            bounds: Rc::new(Cell::new(Bounds::default())),
+            done: false,
+            _blur: blur,
+        };
         s.revalidate();
         s
     }
 
     fn revalidate(&mut self) {
         // El campo vacío no muestra error mientras se escribe (se rechaza al confirmar).
-        self.error = if self.ed.text.is_empty() { None } else { (self.validate)(&self.ed.text).err() };
+        self.error = if self.ed.text.is_empty() {
+            None
+        } else {
+            (self.validate)(&self.ed.text).err()
+        };
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
@@ -180,7 +217,10 @@ impl NameInput {
     /// Teclas de edición. Las teclas de TEXTO no se consumen (llegan por WM_CHAR/IME).
     pub fn key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let ks = &ev.keystroke;
-        let (ctrl, shift) = (ks.modifiers.control && !ks.modifiers.alt, ks.modifiers.shift);
+        let (ctrl, shift) = (
+            ks.modifiers.control && !ks.modifiers.alt,
+            ks.modifiers.shift,
+        );
         match (ks.key.as_str(), ctrl) {
             ("enter", _) => return self.submit(cx),
             ("escape", _) => return self.cancel(cx),
@@ -193,12 +233,16 @@ impl NameInput {
             ("a", true) => self.ed.select_all(),
             ("c", true) => {
                 if !self.ed.selected().is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(self.ed.selected().to_string()));
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        self.ed.selected().to_string(),
+                    ));
                 }
             }
             ("x", true) => {
                 if !self.ed.selected().is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(self.ed.selected().to_string()));
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        self.ed.selected().to_string(),
+                    ));
                     self.ed.insert("");
                 }
             }
@@ -226,9 +270,19 @@ impl Render for NameInput {
         let t = cx.theme();
         let c = th::color;
         let s = self.ed.sel();
-        let (before, mid, after) = (self.ed.text[..s.start].to_string(), self.ed.text[s.clone()].to_string(), self.ed.text[s.end..].to_string());
+        let (before, mid, after) = (
+            self.ed.text[..s.start].to_string(),
+            self.ed.text[s.clone()].to_string(),
+            self.ed.text[s.end..].to_string(),
+        );
         let caret_at_end = self.ed.cursor == s.end;
-        let caret = || div().w(px(t.borders.marker)).h(px(t.text.base.size)).flex_none().bg(c(t.accent.base));
+        let caret = || {
+            div()
+                .w(px(t.borders.marker))
+                .h(px(t.text.base.size))
+                .flex_none()
+                .bg(c(t.accent.base))
+        };
         let (ent, focus, bb) = (cx.entity(), self.focus.clone(), self.bounds.clone());
         let err = self.error.clone();
         let text_row = div()
@@ -253,14 +307,22 @@ impl Render for NameInput {
             .whitespace_nowrap()
             .bg(c(t.bg.base))
             .border(px(t.borders.hairline))
-            .border_color(c(if err.is_some() { t.status.error.fg } else { t.accent.base }))
+            .border_color(c(if err.is_some() {
+                t.status.error.fg
+            } else {
+                t.accent.base
+            }))
             .rounded(px(t.radii.sm))
             .text_color(c(t.fg.primary))
             .child(div().flex_none().child(before))
             .when(!caret_at_end, |d| d.child(caret()))
-            .when(!mid.is_empty(), |d| d.child(div().flex_none().bg(c(t.selection)).child(mid)))
+            .when(!mid.is_empty(), |d| {
+                d.child(div().flex_none().bg(c(t.selection)).child(mid))
+            })
             .when(caret_at_end, |d| d.child(caret()))
-            .when(!self.preedit.is_empty(), |d| d.child(div().flex_none().underline().child(self.preedit.clone())))
+            .when(!self.preedit.is_empty(), |d| {
+                d.child(div().flex_none().underline().child(self.preedit.clone()))
+            })
             .child(div().flex_none().child(after))
             .child(
                 canvas(
@@ -271,7 +333,9 @@ impl Render for NameInput {
                             b
                         }
                     },
-                    move |b, _s, w, cx| w.handle_input(&focus, ElementInputHandler::new(b, ent.clone()), cx),
+                    move |b, _s, w, cx| {
+                        w.handle_input(&focus, ElementInputHandler::new(b, ent.clone()), cx)
+                    },
                 )
                 .absolute()
                 .size_full(),
@@ -287,18 +351,24 @@ impl Render for NameInput {
             .when_some(err, |d, e| {
                 d.child(
                     deferred(
-                        anchored().position(point(self.bounds.get().origin.x, self.bounds.get().origin.y + self.bounds.get().size.height)).snap_to_window().child(
-                            th::text(div(), t.text.xs)
-                                .max_w(px(t.widths.tree))
-                                .px(px(t.space.s2))
-                                .py(px(t.space.s1))
-                                .bg(c(t.bg.overlay))
-                                .border(px(t.borders.hairline))
-                                .border_color(c(t.status.error.fg))
-                                .rounded(px(t.radii.sm))
-                                .text_color(c(t.status.error.fg))
-                                .child(e),
-                        ),
+                        anchored()
+                            .position(point(
+                                self.bounds.get().origin.x,
+                                self.bounds.get().origin.y + self.bounds.get().size.height,
+                            ))
+                            .snap_to_window()
+                            .child(
+                                th::text(div(), t.text.xs)
+                                    .max_w(px(t.widths.tree))
+                                    .px(px(t.space.s2))
+                                    .py(px(t.space.s1))
+                                    .bg(c(t.bg.overlay))
+                                    .border(px(t.borders.hairline))
+                                    .border_color(c(t.status.error.fg))
+                                    .rounded(px(t.radii.sm))
+                                    .text_color(c(t.status.error.fg))
+                                    .child(e),
+                            ),
                     )
                     .with_priority(2),
                 )
@@ -307,15 +377,29 @@ impl Render for NameInput {
 }
 
 impl EntityInputHandler for NameInput {
-    fn text_for_range(&mut self, r: Range<usize>, adj: &mut Option<Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        r: Range<usize>,
+        adj: &mut Option<Range<usize>>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
         let (a, b) = (self.ed.byte_at_utf16(r.start), self.ed.byte_at_utf16(r.end));
         *adj = Some(self.ed.to_utf16(a)..self.ed.to_utf16(b));
         Some(self.ed.text[a..b].to_string())
     }
 
-    fn selected_text_range(&mut self, _ignore: bool, _w: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
+    fn selected_text_range(
+        &mut self,
+        _ignore: bool,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
         let s = self.ed.sel();
-        Some(UTF16Selection { range: self.ed.to_utf16(s.start)..self.ed.to_utf16(s.end), reversed: self.ed.anchor > self.ed.cursor })
+        Some(UTF16Selection {
+            range: self.ed.to_utf16(s.start)..self.ed.to_utf16(s.end),
+            reversed: self.ed.anchor > self.ed.cursor,
+        })
     }
 
     fn marked_text_range(&self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
@@ -331,24 +415,48 @@ impl EntityInputHandler for NameInput {
         cx.notify();
     }
 
-    fn replace_text_in_range(&mut self, r: Option<Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+    fn replace_text_in_range(
+        &mut self,
+        r: Option<Range<usize>>,
+        text: &str,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.preedit.clear();
         self.ed.replace_utf16(r, text);
         self.revalidate();
         cx.notify();
     }
 
-    fn replace_and_mark_text_in_range(&mut self, _r: Option<Range<usize>>, new_text: &str, _sel: Option<Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _r: Option<Range<usize>>,
+        new_text: &str,
+        _sel: Option<Range<usize>>,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.preedit = new_text.chars().filter(|c| !c.is_control()).collect();
         cx.notify();
     }
 
-    fn bounds_for_range(&mut self, _r: Range<usize>, _eb: Bounds<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        _r: Range<usize>,
+        _eb: Bounds<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         // Caja del campo: la ventana de composición se ancla debajo (la posición exacta del cursor no se mide).
         Some(self.bounds.get())
     }
 
-    fn character_index_for_point(&mut self, _p: Point<Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+    fn character_index_for_point(
+        &mut self,
+        _p: Point<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
         None
     }
 }
@@ -385,7 +493,11 @@ mod tests {
         assert_eq!(e.text, "nuevo.txt");
         e.select_all();
         e.left(false);
-        assert_eq!((e.anchor, e.cursor), (0, 0), "flecha con selección colapsa al borde");
+        assert_eq!(
+            (e.anchor, e.cursor),
+            (0, 0),
+            "flecha con selección colapsa al borde"
+        );
         e.end(true);
         assert_eq!(e.selected(), "nuevo.txt");
         e.insert("a\nb\tc");

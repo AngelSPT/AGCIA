@@ -29,7 +29,10 @@ impl LocalFs {
         Self::new(Opts::windows_local(), sink)
     }
     pub fn new(opts: Opts, sink: Sink) -> LocalFs {
-        LocalFs { q: Queue::new(opts, sink), next: AtomicU32::new(1) }
+        LocalFs {
+            q: Queue::new(opts, sink),
+            next: AtomicU32::new(1),
+        }
     }
     /// Encola la operación; los eventos llegan al `sink` con el id devuelto. Nunca bloquea.
     pub fn submit(&self, req: FsOpReq) -> u32 {
@@ -62,7 +65,17 @@ pub fn run_local(opts: Opts, req: FsOpReq) -> FsResult {
         match rx.recv() {
             Ok(r) if r.done => return r,
             Ok(_) => {}
-            Err(_) => return FsResult { done: true, error: Some(FsError { code: agm_proto::FS_IO.into(), message: "el motor de archivos terminó".into(), conflicts: vec![] }), ..Default::default() },
+            Err(_) => {
+                return FsResult {
+                    done: true,
+                    error: Some(FsError {
+                        code: agm_proto::FS_IO.into(),
+                        message: "el motor de archivos terminó".into(),
+                        conflicts: vec![],
+                    }),
+                    ..Default::default()
+                }
+            }
         }
     }
 }
@@ -70,7 +83,9 @@ pub fn run_local(opts: Opts, req: FsOpReq) -> FsResult {
 /// Mensaje legible de un fallo para mostrar al usuario (la UI de las stories siguientes lo reutiliza).
 pub fn describe(e: &FsError) -> String {
     match e.code.as_str() {
-        agm_proto::FS_CONFLICT if !e.conflicts.is_empty() => format!("Ya existe en el destino: {}", e.conflicts.join(", ")),
+        agm_proto::FS_CONFLICT if !e.conflicts.is_empty() => {
+            format!("Ya existe en el destino: {}", e.conflicts.join(", "))
+        }
         agm_proto::FS_CANCELLED => "Operación cancelada".into(),
         _ => e.message.clone(),
     }
@@ -81,7 +96,11 @@ mod tests {
     use super::*;
 
     fn local() -> Opts {
-        Opts { windows_names: cfg!(windows), any_src: true, trash: false }
+        Opts {
+            windows_names: cfg!(windows),
+            any_src: true,
+            trash: false,
+        }
     }
 
     #[test]
@@ -90,26 +109,60 @@ mod tests {
         let root = t.path().join("p");
         std::fs::create_dir_all(root.join("d")).unwrap();
         std::fs::write(root.join("a.txt"), "hola").unwrap();
-        let r = run_local(local(), FsOpReq { op: FsOpKind::Copy, src: vec![root.join("a.txt").to_string_lossy().into()], dst: root.join("d").to_string_lossy().into(), conflict: FsConflict::Fail, root: root.to_string_lossy().into(), allow_src: vec![], permanent: false, keep_going: false });
+        let r = run_local(
+            local(),
+            FsOpReq {
+                op: FsOpKind::Copy,
+                src: vec![root.join("a.txt").to_string_lossy().into()],
+                dst: root.join("d").to_string_lossy().into(),
+                conflict: FsConflict::Fail,
+                root: root.to_string_lossy().into(),
+                allow_src: vec![],
+                permanent: false,
+                keep_going: false,
+            },
+        );
         assert!(r.done && r.error.is_none(), "{:?}", r.error);
         assert_eq!(std::fs::read(root.join("d/a.txt")).unwrap(), b"hola");
     }
 
     #[test]
     fn describe_conflicto_lista_nombres() {
-        let e = FsError { code: agm_proto::FS_CONFLICT.into(), message: "x".into(), conflicts: vec!["a".into(), "b".into()] };
+        let e = FsError {
+            code: agm_proto::FS_CONFLICT.into(),
+            message: "x".into(),
+            conflicts: vec!["a".into(), "b".into()],
+        };
         assert_eq!(describe(&e), "Ya existe en el destino: a, b");
     }
 
     #[cfg(windows)]
     #[test]
     fn papelera_de_windows_mueve_a_la_papelera() {
-        let t = tempfile::Builder::new().prefix("agm-fsops46-").tempdir().unwrap();
+        let t = tempfile::Builder::new()
+            .prefix("agm-fsops46-")
+            .tempdir()
+            .unwrap();
         let root = t.path().join("p");
         std::fs::create_dir_all(root.join("d")).unwrap();
         let f = root.join("d").join("agm46-papelera-unica.txt");
         std::fs::write(&f, "x").unwrap();
-        let r = run_local(Opts::windows_local(), FsOpReq { op: FsOpKind::Delete, src: vec![f.to_string_lossy().into(), root.join("d").to_string_lossy().into()], dst: String::new(), conflict: FsConflict::Fail, root: root.to_string_lossy().into(), allow_src: vec![], permanent: false, keep_going: false });
+        let r = run_local(
+            Opts::windows_local(),
+            FsOpReq {
+                op: FsOpKind::Delete,
+                src: vec![
+                    f.to_string_lossy().into(),
+                    root.join("d").to_string_lossy().into(),
+                ],
+                dst: String::new(),
+                conflict: FsConflict::Fail,
+                root: root.to_string_lossy().into(),
+                allow_src: vec![],
+                permanent: false,
+                keep_going: false,
+            },
+        );
         assert!(r.error.is_none(), "{:?}", r.error);
         assert!(!root.join("d").exists());
     }

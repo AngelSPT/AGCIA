@@ -15,7 +15,13 @@ fn start(p: &Path, max: usize) -> (TreeWatcher, Receiver<WatchEvent>, Receiver<S
     let (wtx, wrx) = channel();
     let tx = Mutex::new(tx);
     let wtx = Mutex::new(wtx);
-    let w = TreeWatcher::start(p, max, Arc::new(move |e| drop(tx.lock().unwrap().send(e))), Arc::new(move |s| drop(wtx.lock().unwrap().send(s)))).unwrap();
+    let w = TreeWatcher::start(
+        p,
+        max,
+        Arc::new(move |e| drop(tx.lock().unwrap().send(e))),
+        Arc::new(move |s| drop(wtx.lock().unwrap().send(s))),
+    )
+    .unwrap();
     (w, rx, wrx)
 }
 fn wait(rx: &Receiver<WatchEvent>, secs: u64, mut f: impl FnMut(&WatchEvent) -> bool) -> bool {
@@ -48,7 +54,8 @@ fn qa_rename_de_directorio_no_deja_dirs_sin_vigilar() {
     let (w, rx, _) = start(p, MAX_DIRS);
     assert_eq!(w.watched(), 4);
     quiet(&rx, 150);
-    fs::rename(p.join("a"), p.join("b")).expect("rename a->b (en Windows puede fallar si el watch bloquea)");
+    fs::rename(p.join("a"), p.join("b"))
+        .expect("rename a->b (en Windows puede fallar si el watch bloquea)");
     std::thread::sleep(Duration::from_millis(800));
     quiet(&rx, 200);
     println!("QA watched tras a->b = {}", w.watched());
@@ -128,14 +135,20 @@ fn qa_gitignore_crear_modificar_borrar() {
     let (w, rx, _) = start(p, MAX_DIRS);
     assert_eq!(w.watched(), 4);
     fs::write(p.join(".gitignore"), "gen/\n").unwrap();
-    assert!(wait(&rx, 5, |e| e.rules), "evento rules al crear .gitignore");
+    assert!(
+        wait(&rx, 5, |e| e.rules),
+        "evento rules al crear .gitignore"
+    );
     std::thread::sleep(Duration::from_millis(600));
     quiet(&rx, 200);
     println!("QA watched tras crear .gitignore(gen/) = {}", w.watched());
     assert_eq!(w.watched(), 2, "gen y gen/inner dejan de vigilarse");
     {
         use std::io::Write;
-        let mut f = fs::OpenOptions::new().append(true).open(p.join(".gitignore")).unwrap();
+        let mut f = fs::OpenOptions::new()
+            .append(true)
+            .open(p.join(".gitignore"))
+            .unwrap();
         writeln!(f, "src/").unwrap();
     }
     assert!(wait(&rx, 5, |e| e.rules), "evento rules al anexar");
@@ -155,7 +168,13 @@ fn qa_gitignore_crear_modificar_borrar() {
 }
 
 fn git(p: &Path, args: &[&str]) -> bool {
-    std::process::Command::new("git").current_dir(p).args(["-c", "user.name=q", "-c", "user.email=q@q"]).args(args).output().map(|o| o.status.success()).unwrap_or(false)
+    std::process::Command::new("git")
+        .current_dir(p)
+        .args(["-c", "user.name=q", "-c", "user.email=q@q"])
+        .args(args)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 #[test]
@@ -173,23 +192,44 @@ fn qa_git_meta_no_entra_en_bucle() {
     assert!(git(p, &["add", "a.txt"]));
     assert!(git(p, &["commit", "-qm", "m"]));
     let ev = quiet(&rx, 800);
-    let meta: Vec<_> = ev.iter().filter(|e| e.paths.iter().any(|q| agm_tree::watch::is_git_meta(q))).collect();
-    println!("QA commit: {} eventos, {} sobre HEAD/index", ev.len(), meta.len());
+    let meta: Vec<_> = ev
+        .iter()
+        .filter(|e| e.paths.iter().any(|q| agm_tree::watch::is_git_meta(q)))
+        .collect();
+    println!(
+        "QA commit: {} eventos, {} sobre HEAD/index",
+        ev.len(),
+        meta.len()
+    );
     for e in &ev {
         println!("   {} {:?}", e.kind, e.paths);
     }
     assert!(!meta.is_empty(), "commit debe verse en .git/HEAD|index");
     assert!(quiet(&rx, 1500).is_empty(), "sin actividad no hay eventos");
     for _ in 0..5 {
-        let _ = std::process::Command::new("git").current_dir(p).env("GIT_OPTIONAL_LOCKS", "0").args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2"]).output();
+        let _ = std::process::Command::new("git")
+            .current_dir(p)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2"])
+            .output();
     }
     let ev = quiet(&rx, 1000);
     println!("QA tras 5 git status: {} eventos", ev.len());
-    assert!(ev.is_empty(), "git status con OPTIONAL_LOCKS=0 genera eventos: {ev:?}");
+    assert!(
+        ev.is_empty(),
+        "git status con OPTIONAL_LOCKS=0 genera eventos: {ev:?}"
+    );
     fs::write(p.join("b.txt"), "2").unwrap();
     assert!(git(p, &["add", "b.txt"]));
     let ev = quiet(&rx, 800);
-    let nogit: Vec<_> = ev.iter().filter(|e| e.paths.iter().any(|q| q.components().any(|c| c.as_os_str() == "objects"))).collect();
+    let nogit: Vec<_> = ev
+        .iter()
+        .filter(|e| {
+            e.paths
+                .iter()
+                .any(|q| q.components().any(|c| c.as_os_str() == "objects"))
+        })
+        .collect();
     assert!(nogit.is_empty());
 }
 
@@ -242,10 +282,18 @@ fn qa_degradado_sale_al_bajar_de_tope() {
     }
     std::thread::sleep(Duration::from_secs(4));
     quiet(&rx, 100);
-    println!("QA tras bajar de tope: degraded={} watched={}", w.degraded(), w.watched());
+    println!(
+        "QA tras bajar de tope: degraded={} watched={}",
+        w.degraded(),
+        w.watched()
+    );
     fs::write(p.join(".gitignore"), "zz\n").unwrap();
     std::thread::sleep(Duration::from_secs(1));
-    println!("QA tras tocar .gitignore: degraded={} watched={}", w.degraded(), w.watched());
+    println!(
+        "QA tras tocar .gitignore: degraded={} watched={}",
+        w.degraded(),
+        w.watched()
+    );
 }
 
 /// Sonda: que renombres de directorio permite el SO con watches por directorio (nuestro vigilante) y con un watch
@@ -260,10 +308,22 @@ fn qa_sonda_rename_bloqueado() {
     fs::create_dir_all(p.join("padre/hijo")).unwrap();
     let (_w, _rx, _) = start(p, MAX_DIRS);
     std::thread::sleep(Duration::from_millis(300));
-    println!("QA TreeWatcher: rename hoja (sin subdirs)   = {:?}", fs::rename(p.join("hoja"), p.join("hoja2")).map_err(|e| e.to_string()));
-    println!("QA TreeWatcher: rename padre (con subdir)    = {:?}", fs::rename(p.join("padre"), p.join("padre2")).map_err(|e| e.to_string()));
-    println!("QA TreeWatcher: rename padre/hijo            = {:?}", fs::rename(p.join("padre/hijo"), p.join("padre/hijo2")).map_err(|e| e.to_string()));
-    println!("QA TreeWatcher: remove_dir_all padre         = {:?}", fs::remove_dir_all(p.join("padre")).map_err(|e| e.to_string()));
+    println!(
+        "QA TreeWatcher: rename hoja (sin subdirs)   = {:?}",
+        fs::rename(p.join("hoja"), p.join("hoja2")).map_err(|e| e.to_string())
+    );
+    println!(
+        "QA TreeWatcher: rename padre (con subdir)    = {:?}",
+        fs::rename(p.join("padre"), p.join("padre2")).map_err(|e| e.to_string())
+    );
+    println!(
+        "QA TreeWatcher: rename padre/hijo            = {:?}",
+        fs::rename(p.join("padre/hijo"), p.join("padre/hijo2")).map_err(|e| e.to_string())
+    );
+    println!(
+        "QA TreeWatcher: remove_dir_all padre         = {:?}",
+        fs::remove_dir_all(p.join("padre")).map_err(|e| e.to_string())
+    );
     drop(_w);
     // B) notify recursivo en la raiz (antes)
     let d = tmp();
@@ -273,9 +333,18 @@ fn qa_sonda_rename_bloqueado() {
     let mut w = notify::recommended_watcher(|_r: notify::Result<notify::Event>| {}).unwrap();
     w.watch(p, RecursiveMode::Recursive).unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    println!("QA recursivo:   rename hoja                  = {:?}", fs::rename(p.join("hoja"), p.join("hoja2")).map_err(|e| e.to_string()));
-    println!("QA recursivo:   rename padre (con subdir)    = {:?}", fs::rename(p.join("padre"), p.join("padre2")).map_err(|e| e.to_string()));
-    println!("QA recursivo:   remove_dir_all padre2        = {:?}", fs::remove_dir_all(p.join("padre2")).map_err(|e| e.to_string()));
+    println!(
+        "QA recursivo:   rename hoja                  = {:?}",
+        fs::rename(p.join("hoja"), p.join("hoja2")).map_err(|e| e.to_string())
+    );
+    println!(
+        "QA recursivo:   rename padre (con subdir)    = {:?}",
+        fs::rename(p.join("padre"), p.join("padre2")).map_err(|e| e.to_string())
+    );
+    println!(
+        "QA recursivo:   remove_dir_all padre2        = {:?}",
+        fs::remove_dir_all(p.join("padre2")).map_err(|e| e.to_string())
+    );
 }
 
 /// Directorio hoja (sin subdirectorios): en Windows el rename SI esta permitido; el vigilante debe seguir al nuevo nombre.

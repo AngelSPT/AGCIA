@@ -53,20 +53,30 @@ pub const WINDOW_MIN: (f32, f32) = (640., 400.);
 /// (con ventana pequeña gana el suelo `TREE_MIN`; QA 57 D2). Un valor no finito se trata como el ancho por defecto.
 pub fn clamp_tree(w: f32, default: f32, window_w: f32) -> f32 {
     let w = if w.is_finite() { w } else { default };
-    let max = (window_w * TREE_MAX_FRAC).min(window_w - (VIEWER_MIN + TERM_MIN + 2. * SEP)).max(TREE_MIN);
+    let max = (window_w * TREE_MAX_FRAC)
+        .min(window_w - (VIEWER_MIN + TERM_MIN + 2. * SEP))
+        .max(TREE_MIN);
     w.clamp(TREE_MIN, max)
 }
 
 /// Paso del teclado sobre el ancho del árbol: `dir` = -1 (estrecha) o 1 (ensancha).
 pub fn step_tree(w: f32, default: f32, window_w: f32, dir: i32, big: bool) -> f32 {
     let s = if big { KEY_STEP_BIG } else { KEY_STEP };
-    clamp_tree(clamp_tree(w, default, window_w) + dir as f32 * s, default, window_w)
+    clamp_tree(
+        clamp_tree(w, default, window_w) + dir as f32 * s,
+        default,
+        window_w,
+    )
 }
 
 /// Proporción del lado A (visor) acotada para que A mida ≥ `min_a` y B ≥ `min_b` sobre `avail` px (el ancho sin el
 /// separador). Si no caben ambos mínimos se reparte en proporción a ellos. No finita o `avail` ≤ 0 → por defecto.
 pub fn clamp_ratio(ratio: f32, avail: f32, min_a: f32, min_b: f32) -> f32 {
-    let ratio = if ratio.is_finite() { ratio } else { DEFAULT_SPLIT };
+    let ratio = if ratio.is_finite() {
+        ratio
+    } else {
+        DEFAULT_SPLIT
+    };
     if !(avail.is_finite() && avail > 0.) {
         return ratio.clamp(0.05, 0.95);
     }
@@ -96,10 +106,14 @@ pub fn step_key(ratio: f32, avail: f32, dir: i32, big: bool, min_a: f32, min_b: 
     }
 }
 
-
 /// Asa del divisor: zona de captura de `SEP` px con una línea de 1 px centrada (`border.default`; `border.strong` al
 /// pasar el ratón y acento mientras se arrastra, igual que el separador de paneles). Doble clic = `on_reset`.
-pub fn handle(id: DividerId, active: bool, on_reset: impl Fn(&mut Window, &mut App) + 'static, cx: &App) -> impl IntoElement {
+pub fn handle(
+    id: DividerId,
+    active: bool,
+    on_reset: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
     let t = cx.theme();
     let name = match id {
         DividerId::Tree => "div-arbol",
@@ -110,7 +124,11 @@ pub fn handle(id: DividerId, active: bool, on_reset: impl Fn(&mut Window, &mut A
         .id(SharedString::from(format!("{name}-l")))
         .w(px(t.borders.hairline))
         .h_full()
-        .bg(th::color(if active { t.accent.base } else { t.border.default }))
+        .bg(th::color(if active {
+            t.accent.base
+        } else {
+            t.border.default
+        }))
         .group_hover(group.clone(), |s| s.bg(th::color(t.border.strong)));
     div()
         .id(name)
@@ -134,12 +152,18 @@ pub fn handle(id: DividerId, active: bool, on_reset: impl Fn(&mut Window, &mut A
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_ratio, clamp_tree, ratio_from_px, step_key, step_tree, PANE_MIN, TERM_LIST_W, TERM_MIN, VIEWER_MIN};
+    use super::{
+        clamp_ratio, clamp_tree, ratio_from_px, step_key, step_tree, PANE_MIN, TERM_LIST_W,
+        TERM_MIN, VIEWER_MIN,
+    };
 
     #[test]
     fn arbol_respeta_minimo_y_mitad_de_ventana() {
         assert_eq!(clamp_tree(100., 240., 1200.), 160.);
-        assert_eq!(clamp_tree(900., 240., 1200.), 1200. - (VIEWER_MIN + TERM_MIN + 8.));
+        assert_eq!(
+            clamp_tree(900., 240., 1200.),
+            1200. - (VIEWER_MIN + TERM_MIN + 8.)
+        );
         assert_eq!(clamp_tree(300., 240., 1200.), 300.);
         // ventana pequeña: 50 % < 160 -> gana el mínimo
         assert_eq!(clamp_tree(300., 240., 200.), 160.);
@@ -147,7 +171,10 @@ mod tests {
         assert_eq!(clamp_tree(f32::NAN, 240., 1200.), 240.);
         assert_eq!(clamp_tree(f32::INFINITY, 240., 1200.), 240.);
         // al reducir la ventana se vuelve a acotar: 50 % (1000 px -> 500) y, más estrecha, lo que dejan visor y terminal
-        assert_eq!(clamp_tree(900., 240., 1400.), 1400. - (VIEWER_MIN + TERM_MIN + 8.));
+        assert_eq!(
+            clamp_tree(900., 240., 1400.),
+            1400. - (VIEWER_MIN + TERM_MIN + 8.)
+        );
         assert_eq!(clamp_tree(500., 240., 800.), 160.);
         // QA 57 D2: a 640 px (tamaño mínimo) el árbol queda en el suelo y visor + terminal tienen ≥ 640 - 160 - 4 px
         assert_eq!(clamp_tree(438., 240., 640.), 160.);
@@ -160,7 +187,11 @@ mod tests {
         assert_eq!(TERM_LIST_W, agm_theme::dark().widths.term_list);
         let avail = 1000.;
         let viewer = clamp_ratio(1.0, avail, VIEWER_MIN, TERM_MIN) * avail;
-        assert!(avail - viewer - TERM_LIST_W >= PANE_MIN - 1e-3, "panel = {}", avail - viewer - TERM_LIST_W);
+        assert!(
+            avail - viewer - TERM_LIST_W >= PANE_MIN - 1e-3,
+            "panel = {}",
+            avail - viewer - TERM_LIST_W
+        );
     }
 
     #[test]
@@ -168,7 +199,10 @@ mod tests {
         assert_eq!(step_tree(240., 240., 1200., 1, false), 256.);
         assert_eq!(step_tree(240., 240., 1200., -1, true), 176.);
         assert_eq!(step_tree(165., 240., 1200., -1, false), 160.);
-        assert_eq!(step_tree(595., 240., 1200., 1, true), 1200. - (VIEWER_MIN + TERM_MIN + 8.));
+        assert_eq!(
+            step_tree(595., 240., 1200., 1, true),
+            1200. - (VIEWER_MIN + TERM_MIN + 8.)
+        );
     }
 
     #[test]

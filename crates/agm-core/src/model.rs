@@ -33,10 +33,28 @@ pub const MAX_DETACHED: usize = 20;
 
 impl Tab {
     pub fn to_state(&self) -> TabState {
-        TabState { project: self.project.clone(), cwd: self.cwd.clone(), origin: self.origin.clone(), session: self.session.clone(), cmd: self.cmd.clone(), layout: self.layout.clone(), file: self.file.clone(), split: self.split }
+        TabState {
+            project: self.project.clone(),
+            cwd: self.cwd.clone(),
+            origin: self.origin.clone(),
+            session: self.session.clone(),
+            cmd: self.cmd.clone(),
+            layout: self.layout.clone(),
+            file: self.file.clone(),
+            split: self.split,
+        }
     }
     pub fn from_state(t: &TabState) -> Tab {
-        Tab { project: t.project.clone(), cwd: t.cwd.clone(), origin: t.origin.clone(), session: t.session.clone(), cmd: t.cmd.clone(), layout: t.layout.clone(), file: t.file.clone(), split: t.split }
+        Tab {
+            project: t.project.clone(),
+            cwd: t.cwd.clone(),
+            origin: t.origin.clone(),
+            session: t.session.clone(),
+            cmd: t.cmd.clone(),
+            layout: t.layout.clone(),
+            file: t.file.clone(),
+            split: t.split,
+        }
     }
 }
 
@@ -62,7 +80,11 @@ pub struct Workspace {
 /// Una ruta Linux (`/…`) se devuelve normalizada; cualquier otra cosa da `None`.
 pub fn to_wsl(input: &str) -> Option<String> {
     let s = input.trim().trim_start_matches(r"\\?\").replace('\\', "/");
-    let s = if input.trim().starts_with(r"\\?\UNC\") { format!("//{}", s.trim_start_matches("UNC/")) } else { s };
+    let s = if input.trim().starts_with(r"\\?\UNC\") {
+        format!("//{}", s.trim_start_matches("UNC/"))
+    } else {
+        s
+    };
     let lower = s.to_ascii_lowercase();
     for pre in ["//wsl$/", "//wsl.localhost/"] {
         if lower.starts_with(pre) {
@@ -80,10 +102,17 @@ pub fn to_wsl(input: &str) -> Option<String> {
         return Some(norm_linux(&s));
     }
     let (d, rest) = s.split_once(':')?;
-    if d.len() != 1 || !d.chars().all(|c| c.is_ascii_alphabetic()) || !(rest.is_empty() || rest.starts_with('/')) {
+    if d.len() != 1
+        || !d.chars().all(|c| c.is_ascii_alphabetic())
+        || !(rest.is_empty() || rest.starts_with('/'))
+    {
         return None;
     }
-    Some(norm_linux(&format!("/mnt/{}{}", d.to_ascii_lowercase(), rest)))
+    Some(norm_linux(&format!(
+        "/mnt/{}{}",
+        d.to_ascii_lowercase(),
+        rest
+    )))
 }
 
 /// `/mnt/c/a/b` -> `C:\a\b`; otra ruta Linux -> `\\wsl.localhost\<distro>\…`.
@@ -115,16 +144,38 @@ fn norm_linux(p: &str) -> String {
 /// Nombre de proyecto para mostrar: el último componente REAL de la ruta (con tildes, espacios…). Vacío = `AGCIA` (nombre visible).
 pub fn project_name(cwd: &str) -> String {
     let last = cwd.rsplit('/').find(|c| !c.is_empty()).unwrap_or("");
-    if last.is_empty() { DEFAULT_PROJECT.into() } else { last.to_string() }
+    if last.is_empty() {
+        DEFAULT_PROJECT.into()
+    } else {
+        last.to_string()
+    }
 }
 
 /// Transliteración de un carácter latino con diacrítico a ASCII (`ñ` -> `n`); `None` si no la conocemos.
 fn translit(c: char) -> Option<&'static str> {
     const T: &[(&str, &str)] = &[
-        ("àáâãäåāăą", "a"), ("çćčĉċ", "c"), ("ďđ", "d"), ("èéêëēĕėęě", "e"), ("ĝğġģ", "g"), ("ĥħ", "h"),
-        ("ìíîïĩīĭįı", "i"), ("ĵ", "j"), ("ķ", "k"), ("ĺļľŀł", "l"), ("ñńņňŉ", "n"), ("òóôõöøōŏő", "o"),
-        ("ŕŗř", "r"), ("śŝşš", "s"), ("ţťŧ", "t"), ("ùúûüũūŭůűų", "u"), ("ŵ", "w"), ("ýÿŷ", "y"), ("źżž", "z"),
-        ("ß", "ss"), ("æ", "ae"), ("œ", "oe"),
+        ("àáâãäåāăą", "a"),
+        ("çćčĉċ", "c"),
+        ("ďđ", "d"),
+        ("èéêëēĕėęě", "e"),
+        ("ĝğġģ", "g"),
+        ("ĥħ", "h"),
+        ("ìíîïĩīĭįı", "i"),
+        ("ĵ", "j"),
+        ("ķ", "k"),
+        ("ĺļľŀł", "l"),
+        ("ñńņňŉ", "n"),
+        ("òóôõöøōŏő", "o"),
+        ("ŕŗř", "r"),
+        ("śŝşš", "s"),
+        ("ţťŧ", "t"),
+        ("ùúûüũūŭůűų", "u"),
+        ("ŵ", "w"),
+        ("ýÿŷ", "y"),
+        ("źżž", "z"),
+        ("ß", "ss"),
+        ("æ", "ae"),
+        ("œ", "oe"),
     ];
     let lower = c.to_lowercase().next()?;
     T.iter().find(|(set, _)| set.contains(lower)).map(|x| x.1)
@@ -142,7 +193,11 @@ pub fn session_slug(project: &str) -> String {
         if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
             n.push(c);
         } else if let Some(t) = translit(c) {
-            if c.is_uppercase() { n.push_str(&t.to_uppercase()) } else { n.push_str(t) }
+            if c.is_uppercase() {
+                n.push_str(&t.to_uppercase())
+            } else {
+                n.push_str(t)
+            }
         } else {
             n.push('_');
         }
@@ -183,7 +238,14 @@ pub fn parse_live(out: &str) -> Vec<LiveSession> {
             let name = it.next()?.to_string();
             let opt = it.next()?;
             let pane = it.next()?;
-            (!name.is_empty()).then(|| LiveSession { name, cwd: norm_linux(&crate::wsl::decode_cwd(if opt.is_empty() { pane } else { opt })) })
+            (!name.is_empty()).then(|| LiveSession {
+                name,
+                cwd: norm_linux(&crate::wsl::decode_cwd(if opt.is_empty() {
+                    pane
+                } else {
+                    opt
+                })),
+            })
         })
         .collect()
 }
@@ -205,7 +267,11 @@ pub fn parse_session(name: &str) -> Option<(&str, u32)> {
 
 /// De un listado de sesiones (`tmux ls`), las que gestiona agm: formato `<proyecto>-<n>` y no `agf*`.
 pub fn managed_sessions<'a>(listed: &[&'a str]) -> Vec<&'a str> {
-    listed.iter().copied().filter(|s| parse_session(s).is_some()).collect()
+    listed
+        .iter()
+        .copied()
+        .filter(|s| parse_session(s).is_some())
+        .collect()
 }
 
 /// Primera sesión `<slug>-<n>` fuera de `used` (sesiones ya abiertas en pestañas o paneles) y reutilizable: o no existe
@@ -213,7 +279,13 @@ pub fn managed_sessions<'a>(listed: &[&'a str]) -> Vec<&'a str> {
 pub fn pick_free_session(slug: &str, cwd: &str, used: &[&str], live: &[LiveSession]) -> String {
     (0u32..)
         .map(|n| session_name(slug, n))
-        .find(|s| !used.contains(&s.as_str()) && live.iter().find(|l| &l.name == s).is_none_or(|l| cwd.is_empty() || l.cwd == cwd))
+        .find(|s| {
+            !used.contains(&s.as_str())
+                && live
+                    .iter()
+                    .find(|l| &l.name == s)
+                    .is_none_or(|l| cwd.is_empty() || l.cwd == cwd)
+        })
         .unwrap()
 }
 
@@ -226,23 +298,52 @@ impl Workspace {
 
     /// Como [`Workspace::pick_session`], saltando además `extra` (sesiones de paneles de otras pestañas y nombres cuyo
     /// `kill-session` sigue en vuelo, story 19).
-    pub fn pick_session_excluding(&self, slug: &str, cwd: &str, live: &[LiveSession], extra: &[String]) -> String {
-        let used: Vec<&str> = self.tabs.iter().map(|t| t.session.as_str()).chain(extra.iter().map(String::as_str)).collect();
+    pub fn pick_session_excluding(
+        &self,
+        slug: &str,
+        cwd: &str,
+        live: &[LiveSession],
+        extra: &[String],
+    ) -> String {
+        let used: Vec<&str> = self
+            .tabs
+            .iter()
+            .map(|t| t.session.as_str())
+            .chain(extra.iter().map(String::as_str))
+            .collect();
         pick_free_session(slug, cwd, &used, live)
     }
 
     /// Abre (o añade) una pestaña para la carpeta `input` (ruta Windows o Linux) y la activa. `live` son las
     /// sesiones vivas de tmux: reabrir una carpeta cuya pestaña se cerró reengancha SU sesión, nunca la de otra.
-    pub fn open_folder(&mut self, input: &str, cmd: &str, live: &[LiveSession]) -> Result<usize, String> {
+    pub fn open_folder(
+        &mut self,
+        input: &str,
+        cmd: &str,
+        live: &[LiveSession],
+    ) -> Result<usize, String> {
         self.open_folder_excluding(input, cmd, live, &[])
     }
 
     /// Como [`Workspace::open_folder`], sin reutilizar ninguna sesión de `extra` (story 19: nombres con el kill en vuelo).
-    pub fn open_folder_excluding(&mut self, input: &str, cmd: &str, live: &[LiveSession], extra: &[String]) -> Result<usize, String> {
+    pub fn open_folder_excluding(
+        &mut self,
+        input: &str,
+        cmd: &str,
+        live: &[LiveSession],
+        extra: &[String],
+    ) -> Result<usize, String> {
         let cwd = to_wsl(input).ok_or_else(|| format!("ruta no válida: {input}"))?;
         let project = project_name(&cwd);
         let session = self.pick_session_excluding(&session_slug(&project), &cwd, live, extra);
-        self.tabs.push(Tab { session, project, cwd, origin: input.trim().to_string(), cmd: cmd.to_string(), ..Default::default() });
+        self.tabs.push(Tab {
+            session,
+            project,
+            cwd,
+            origin: input.trim().to_string(),
+            cmd: cmd.to_string(),
+            ..Default::default()
+        });
         self.active = self.tabs.len() - 1;
         Ok(self.active)
     }
@@ -251,17 +352,26 @@ impl Workspace {
     /// el UNC de WSL coinciden; en Linux se distingue mayúsculas). Story 43.
     pub fn find_open(&self, input: &str) -> Option<usize> {
         let k = crate::folders::key(input)?;
-        self.tabs.iter().position(|t| crate::folders::key(&t.cwd).as_deref() == Some(&k))
+        self.tabs
+            .iter()
+            .position(|t| crate::folders::key(&t.cwd).as_deref() == Some(&k))
     }
 
     /// `open_or_focus` (story 43): si ya hay pestaña de esa carpeta la activa y devuelve `(índice, false)`; si no, abre
     /// una con [`Workspace::open_folder_excluding`] y devuelve `(índice, true)`.
-    pub fn open_or_focus(&mut self, input: &str, cmd: &str, live: &[LiveSession], extra: &[String]) -> Result<(usize, bool), String> {
+    pub fn open_or_focus(
+        &mut self,
+        input: &str,
+        cmd: &str,
+        live: &[LiveSession],
+        extra: &[String],
+    ) -> Result<(usize, bool), String> {
         if let Some(i) = self.find_open(input) {
             self.activate(i);
             return Ok((i, false));
         }
-        self.open_folder_excluding(input, cmd, live, extra).map(|i| (i, true))
+        self.open_folder_excluding(input, cmd, live, extra)
+            .map(|i| (i, true))
     }
 
     /// Cierra la pestaña `i` SIN matar su sesión tmux (devuelve la pestaña para que quien llame decida).
@@ -271,7 +381,10 @@ impl Workspace {
         }
         let t = self.tabs.remove(i);
         if i < self.active || self.active >= self.tabs.len() {
-            self.active = self.active.saturating_sub(1).min(self.tabs.len().saturating_sub(1));
+            self.active = self
+                .active
+                .saturating_sub(1)
+                .min(self.tabs.len().saturating_sub(1));
         }
         Some(t)
     }
@@ -316,7 +429,19 @@ impl Workspace {
     }
 
     pub fn to_state(&self, socket: &str) -> State {
-        State { version: SCHEMA_VERSION, socket: socket.to_string(), tabs: self.tabs.iter().map(Tab::to_state).collect(), active: self.active, tree_hidden: self.tree_hidden, window: self.window, skip_close_confirm: self.skip_close_confirm, detached: self.detached.clone(), tree_w: self.tree_w, usage: self.usage.clone(), term: None }
+        State {
+            version: SCHEMA_VERSION,
+            socket: socket.to_string(),
+            tabs: self.tabs.iter().map(Tab::to_state).collect(),
+            active: self.active,
+            tree_hidden: self.tree_hidden,
+            window: self.window,
+            skip_close_confirm: self.skip_close_confirm,
+            detached: self.detached.clone(),
+            tree_w: self.tree_w,
+            usage: self.usage.clone(),
+            term: None,
+        }
     }
 
     pub fn from_state(s: &State) -> Workspace {
@@ -332,15 +457,49 @@ impl Workspace {
             if valid_session(&tabs[i].session) {
                 continue;
             }
-            let others = Workspace { tabs: tabs.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| t.clone()).collect(), ..Default::default() };
+            let others = Workspace {
+                tabs: tabs
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(_, t)| t.clone())
+                    .collect(),
+                ..Default::default()
+            };
             let new = others.pick_session(&session_slug(&tabs[i].project), &tabs[i].cwd, &[]);
-            warns.push(format!("state.json: nombre de sesión no válido {:?}; se descarta y se usa {new}", tabs[i].session));
+            warns.push(format!(
+                "state.json: nombre de sesión no válido {:?}; se descarta y se usa {new}",
+                tabs[i].session
+            ));
             tabs[i].session = new;
         }
         sanitize_layouts(&mut tabs, &mut warns);
         let active = if s.active < tabs.len() { s.active } else { 0 };
-        let window = s.window.filter(|w| (100..=20_000).contains(&w.w) && (100..=20_000).contains(&w.h) && w.x.abs() < 100_000 && w.y.abs() < 100_000);
-        (Workspace { tabs, active, tree_hidden: s.tree_hidden, tree_w: s.tree_w, usage: s.usage.clone(), window, skip_close_confirm: s.skip_close_confirm, detached: s.detached.iter().take(MAX_DETACHED).filter(|t| valid_session(&t.session) && !t.cwd.is_empty()).cloned().collect() }, warns)
+        let window = s.window.filter(|w| {
+            (100..=20_000).contains(&w.w)
+                && (100..=20_000).contains(&w.h)
+                && w.x.abs() < 100_000
+                && w.y.abs() < 100_000
+        });
+        (
+            Workspace {
+                tabs,
+                active,
+                tree_hidden: s.tree_hidden,
+                tree_w: s.tree_w,
+                usage: s.usage.clone(),
+                window,
+                skip_close_confirm: s.skip_close_confirm,
+                detached: s
+                    .detached
+                    .iter()
+                    .take(MAX_DETACHED)
+                    .filter(|t| valid_session(&t.session) && !t.cwd.is_empty())
+                    .cloned()
+                    .collect(),
+            },
+            warns,
+        )
     }
 }
 
@@ -349,20 +508,35 @@ impl Workspace {
 /// pestaña (se genera otra con `session_slug`); el tipo desconocido pasa a `claude`; y `Tab::session` es siempre la de
 /// un panel de la pestaña. Nunca falla: deja avisos para el log.
 fn sanitize_layouts(tabs: &mut [Tab], warns: &mut Vec<String>) {
-    let mut taken: std::collections::HashSet<String> = tabs.iter().map(|t| t.session.clone()).collect();
+    let mut taken: std::collections::HashSet<String> =
+        tabs.iter().map(|t| t.session.clone()).collect();
     for t in tabs.iter_mut() {
-        let Some(mut l) = t.layout.take() else { continue };
+        let Some(mut l) = t.layout.take() else {
+            continue;
+        };
         if Layout::import(&l).is_none() {
-            warns.push(format!("state.json: layout incoherente en la pestaña {}; se usa un único panel", t.project));
+            warns.push(format!(
+                "state.json: layout incoherente en la pestaña {}; se usa un único panel",
+                t.project
+            ));
             continue;
         }
         let mut local: std::collections::HashSet<String> = std::collections::HashSet::new();
         for p in l.panes.iter_mut() {
-            let ok = valid_session(&p.session) && !local.contains(&p.session) && (p.session == t.session || !taken.contains(&p.session));
+            let ok = valid_session(&p.session)
+                && !local.contains(&p.session)
+                && (p.session == t.session || !taken.contains(&p.session));
             if !ok {
-                let used: Vec<&str> = taken.iter().chain(local.iter()).map(String::as_str).collect();
+                let used: Vec<&str> = taken
+                    .iter()
+                    .chain(local.iter())
+                    .map(String::as_str)
+                    .collect();
                 let new = pick_free_session(&session_slug(&t.project), &t.cwd, &used, &[]);
-                warns.push(format!("state.json: sesión de panel no válida o repetida {:?}; se usa {new}", p.session));
+                warns.push(format!(
+                    "state.json: sesión de panel no válida o repetida {:?}; se usa {new}",
+                    p.session
+                ));
                 p.session = new;
             }
             if !matches!(p.kind.as_str(), "claude" | "bash") {
@@ -410,43 +584,95 @@ pub struct Launch {
 pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> Launch {
     let mut warnings = vec![];
     // Nombre de sesión de CLI/config: si no es válido se descarta (aviso) y se genera con `session_slug`.
-    let pick = |warnings: &mut Vec<String>, src: &str, v: Option<&String>, project: &str| -> String {
-        match v {
-            Some(n) if valid_session(n) => n.clone(),
-            Some(n) => {
-                let new = session_name(&session_slug(project), 0);
-                warnings.push(format!("{src}: nombre de sesión no válido {n:?}; se descarta y se usa {new}"));
-                new
+    let pick =
+        |warnings: &mut Vec<String>, src: &str, v: Option<&String>, project: &str| -> String {
+            match v {
+                Some(n) if valid_session(n) => n.clone(),
+                Some(n) => {
+                    let new = session_name(&session_slug(project), 0);
+                    warnings.push(format!(
+                        "{src}: nombre de sesión no válido {n:?}; se descarta y se usa {new}"
+                    ));
+                    new
+                }
+                None => session_name(&session_slug(project), 0),
             }
-            None => session_name(&session_slug(project), 0),
-        }
-    };
+        };
     let cfg_cmd = cfg.cmd.clone().unwrap_or_else(|| "claude".into());
-    let ephemeral = cli.cmd.is_some() || cli.cwd.is_some() || cli.session.is_some() || cli.socket.is_some();
+    let ephemeral =
+        cli.cmd.is_some() || cli.cwd.is_some() || cli.session.is_some() || cli.socket.is_some();
     if ephemeral {
         let cmd = cli.cmd.clone().unwrap_or(cfg_cmd);
-        let origin = cli.cwd.clone().or_else(|| cfg.cwd.clone()).unwrap_or_default();
-        let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
+        let origin = cli
+            .cwd
+            .clone()
+            .or_else(|| cfg.cwd.clone())
+            .unwrap_or_default();
+        let cwd = if origin.is_empty() {
+            String::new()
+        } else {
+            to_wsl(&origin).unwrap_or_else(|| origin.clone())
+        };
         let project = project_name(&cwd);
         let session = match &cli.session {
             Some(_) => pick(&mut warnings, "--session", cli.session.as_ref(), &project),
             None => pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project),
         };
-        let socket = cli.socket.clone().or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
-        return Launch { ws: Workspace { tabs: vec![Tab { project, cwd, origin, session, cmd: cmd.clone(), ..Default::default() }], ..Default::default() }, socket, cmd, persist: false, warnings };
+        let socket = cli
+            .socket
+            .clone()
+            .or_else(|| cfg.socket.clone())
+            .unwrap_or_else(|| "agm".into());
+        return Launch {
+            ws: Workspace {
+                tabs: vec![Tab {
+                    project,
+                    cwd,
+                    origin,
+                    session,
+                    cmd: cmd.clone(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            socket,
+            cmd,
+            persist: false,
+            warnings,
+        };
     }
-    let socket = Some(state.socket.clone()).filter(|s| !s.is_empty()).or_else(|| cfg.socket.clone()).unwrap_or_else(|| "agm".into());
+    let socket = Some(state.socket.clone())
+        .filter(|s| !s.is_empty())
+        .or_else(|| cfg.socket.clone())
+        .unwrap_or_else(|| "agm".into());
     let (mut ws, st_warns) = Workspace::from_state_checked(state);
     warnings.extend(st_warns);
     if ws.tabs.is_empty() && !has_state {
         let origin = cfg.cwd.clone().unwrap_or_default();
-        let cwd = if origin.is_empty() { String::new() } else { to_wsl(&origin).unwrap_or_else(|| origin.clone()) };
+        let cwd = if origin.is_empty() {
+            String::new()
+        } else {
+            to_wsl(&origin).unwrap_or_else(|| origin.clone())
+        };
         let project = project_name(&cwd);
         let session = pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project);
-        ws.tabs.push(Tab { project, cwd, origin, session, cmd: "bash".into(), ..Default::default() });
+        ws.tabs.push(Tab {
+            project,
+            cwd,
+            origin,
+            session,
+            cmd: "bash".into(),
+            ..Default::default()
+        });
         ws.active = 0;
     }
-    Launch { ws, socket, cmd: cfg_cmd, persist: true, warnings }
+    Launch {
+        ws,
+        socket,
+        cmd: cfg_cmd,
+        persist: true,
+        warnings,
+    }
 }
 
 #[cfg(test)]
@@ -460,7 +686,11 @@ mod tests {
         assert_eq!(w.open_or_focus("/home/u/dos", "c", &[], &[]), Ok((1, true)));
         assert_eq!(w.active, 1);
         // misma carpeta de unidad con otra grafía y por UNC: enfoca, no abre
-        for p in [r"c:\dev\UNO", "/mnt/c/Dev/Uno/", r"\\wsl$\Ubuntu\mnt\c\dev\uno"] {
+        for p in [
+            r"c:\dev\UNO",
+            "/mnt/c/Dev/Uno/",
+            r"\\wsl$\Ubuntu\mnt\c\dev\uno",
+        ] {
             assert_eq!(w.open_or_focus(p, "c", &[], &[]), Ok((0, false)), "{p}");
             assert_eq!((w.tabs.len(), w.active), (2, 0));
         }
@@ -472,24 +702,54 @@ mod tests {
 
     #[test]
     fn sesion_libre_para_paneles() {
-        let live = vec![LiveSession { name: "p-1".into(), cwd: "/otra".into() }, LiveSession { name: "p-2".into(), cwd: "/a".into() }];
+        let live = vec![
+            LiveSession {
+                name: "p-1".into(),
+                cwd: "/otra".into(),
+            },
+            LiveSession {
+                name: "p-2".into(),
+                cwd: "/a".into(),
+            },
+        ];
         // p-0 usada por la pestaña; p-1 es de otra carpeta; p-2 es de esta y se reengancha.
         assert_eq!(pick_free_session("p", "/a", &["p-0"], &live), "p-2");
         assert_eq!(pick_free_session("p", "/a", &["p-0", "p-2"], &live), "p-3");
-        assert!(valid_session(&pick_free_session(&session_slug("ñ"), "/a", &[], &[])));
+        assert!(valid_session(&pick_free_session(
+            &session_slug("ñ"),
+            "/a",
+            &[],
+            &[]
+        )));
         // Nombres de carpeta hostiles (formato tmux, shell): el nombre de la sesión de un panel siempre es válido.
-        for p in ["#(touch /tmp/x)", "#{host}", "a$(b)`c`\"d\\", "agf-x", "", "a b;c|d"] {
+        for p in [
+            "#(touch /tmp/x)",
+            "#{host}",
+            "a$(b)`c`\"d\\",
+            "agf-x",
+            "",
+            "a b;c|d",
+        ] {
             let used: Vec<&str> = vec![];
-            assert!(valid_session(&pick_free_session(&session_slug(p), "/a", &used, &[])), "{p}");
+            assert!(
+                valid_session(&pick_free_session(&session_slug(p), "/a", &used, &[])),
+                "{p}"
+            );
         }
     }
 
     #[test]
     fn rutas_windows_y_wsl() {
-        assert_eq!(to_wsl(r"C:\Users\angel\proy x").as_deref(), Some("/mnt/c/Users/angel/proy x"));
+        assert_eq!(
+            to_wsl(r"C:\Users\angel\proy x").as_deref(),
+            Some("/mnt/c/Users/angel/proy x")
+        );
         assert_eq!(to_wsl(r"\\?\D:\a\b\").as_deref(), Some("/mnt/d/a/b"));
         assert_eq!(to_wsl("c:").as_deref(), Some("/mnt/c"));
-        assert_eq!(to_wsl(r"\\wsl.localhost\Ubuntu\home\u\p").as_deref(), Some("/home/u/p"));
+        assert_eq!(
+            to_wsl(r"\\wsl.localhost\Ubuntu\home\u\p").as_deref(),
+            Some("/home/u/p")
+        );
         assert_eq!(to_wsl(r"\\wsl$\Ubuntu\home\u").as_deref(), Some("/home/u"));
         assert_eq!(to_wsl("/home/u//p/./").as_deref(), Some("/home/u/p"));
         assert_eq!(to_wsl("relativo/x"), None);
@@ -498,14 +758,26 @@ mod tests {
         assert_eq!(to_wsl(r"\\?\UNC\servidor\recurso"), None);
         assert_eq!(to_wsl(r"C:\x\..\y").as_deref(), Some("/mnt/c/y"));
         assert_eq!(to_wsl("/a/b/../../../c").as_deref(), Some("/c"));
-        assert_eq!(to_wsl(r"\\wsl$\Ubuntu\home\u\..\v").as_deref(), Some("/home/v"));
+        assert_eq!(
+            to_wsl(r"\\wsl$\Ubuntu\home\u\..\v").as_deref(),
+            Some("/home/v")
+        );
         assert_eq!(to_wsl(r"CC:\x"), None);
         assert_eq!(to_windows("/mnt/c/Users/a", "Ubuntu"), r"C:\Users\a");
         assert_eq!(to_windows("/mnt/c", "Ubuntu"), r"C:\");
-        assert_eq!(to_windows("/home/u", "Ubuntu"), r"\\wsl.localhost\Ubuntu\home\u");
+        assert_eq!(
+            to_windows("/home/u", "Ubuntu"),
+            r"\\wsl.localhost\Ubuntu\home\u"
+        );
         // ida y vuelta
-        assert_eq!(to_wsl(&to_windows("/mnt/e/x/y", "Ubuntu")).as_deref(), Some("/mnt/e/x/y"));
-        assert_eq!(to_wsl(&to_windows("/home/u/p", "Ubuntu")).as_deref(), Some("/home/u/p"));
+        assert_eq!(
+            to_wsl(&to_windows("/mnt/e/x/y", "Ubuntu")).as_deref(),
+            Some("/mnt/e/x/y")
+        );
+        assert_eq!(
+            to_wsl(&to_windows("/home/u/p", "Ubuntu")).as_deref(),
+            Some("/home/u/p")
+        );
     }
 
     #[test]
@@ -539,10 +811,20 @@ mod tests {
         let mut w = Workspace::default();
         w.open_folder("/home/u/uno", "claude", &[]).unwrap();
         w.open_folder("/home/u/dos", "claude", &[]).unwrap();
-        w.open_folder(r"C:\Users\angel\tres", "claude", &[]).unwrap();
+        w.open_folder(r"C:\Users\angel\tres", "claude", &[])
+            .unwrap();
         assert_eq!(w.tabs.len(), 3);
-        assert_eq!(w.tabs.iter().map(|t| t.cwd.as_str()).collect::<Vec<_>>(), ["/home/u/uno", "/home/u/dos", "/mnt/c/Users/angel/tres"]);
-        assert_eq!(w.tabs.iter().map(|t| t.session.as_str()).collect::<Vec<_>>(), ["uno-0", "dos-0", "tres-0"]);
+        assert_eq!(
+            w.tabs.iter().map(|t| t.cwd.as_str()).collect::<Vec<_>>(),
+            ["/home/u/uno", "/home/u/dos", "/mnt/c/Users/angel/tres"]
+        );
+        assert_eq!(
+            w.tabs
+                .iter()
+                .map(|t| t.session.as_str())
+                .collect::<Vec<_>>(),
+            ["uno-0", "dos-0", "tres-0"]
+        );
         assert_eq!(w.tabs[2].origin, r"C:\Users\angel\tres");
         assert_eq!(w.active, 2);
         assert!(w.open_folder("relativa", "claude", &[]).is_err());
@@ -565,11 +847,21 @@ mod tests {
     fn abrir_carpeta_salta_sesiones_con_kill_en_vuelo_y_de_paneles_ajenos() {
         let mut w = Workspace::default();
         w.open_folder("/home/u/p", "c", &[]).unwrap(); // p-0
-        let live = [LiveSession { name: "p-0".into(), cwd: "/home/u/p".into() }, LiveSession { name: "p-1".into(), cwd: "/home/u/p".into() }];
+        let live = [
+            LiveSession {
+                name: "p-0".into(),
+                cwd: "/home/u/p".into(),
+            },
+            LiveSession {
+                name: "p-1".into(),
+                cwd: "/home/u/p".into(),
+            },
+        ];
         // p-1 es un panel de la pestaña 0 (viva y de la misma carpeta): sin exclusión se reutilizaría
         assert_eq!(w.pick_session("p", "/home/u/p", &live), "p-1");
         // con `extra` (panel p-1 y p-2 con el kill en vuelo) se salta
-        w.open_folder_excluding("/home/u/p", "c", &live, &["p-1".into(), "p-2".into()]).unwrap();
+        w.open_folder_excluding("/home/u/p", "c", &live, &["p-1".into(), "p-2".into()])
+            .unwrap();
         assert_eq!(w.tabs[1].session, "p-3");
     }
 
@@ -626,10 +918,26 @@ mod tests {
         w.open_folder("/home/u/p", "claude", &[]).unwrap();
         let mut t = w.tabs[0].clone();
         t.layout = Some(LayoutState {
-            root: NodeState::Split { axis: "h".into(), ratio: 500_000, a: Box::new(NodeState::Leaf { id: 0 }), b: Box::new(NodeState::Leaf { id: 1 }) },
+            root: NodeState::Split {
+                axis: "h".into(),
+                ratio: 500_000,
+                a: Box::new(NodeState::Leaf { id: 0 }),
+                b: Box::new(NodeState::Leaf { id: 1 }),
+            },
             focus: 1,
             next: 2,
-            panes: vec![PaneState { id: 0, session: "p-0".into(), kind: "claude".into() }, PaneState { id: 1, session: "p-1".into(), kind: "bash".into() }],
+            panes: vec![
+                PaneState {
+                    id: 0,
+                    session: "p-0".into(),
+                    kind: "claude".into(),
+                },
+                PaneState {
+                    id: 1,
+                    session: "p-1".into(),
+                    kind: "bash".into(),
+                },
+            ],
             maximized: None,
         });
         w.remember_detached(&t);
@@ -649,7 +957,11 @@ mod tests {
             w.remember_detached(&x);
         }
         assert_eq!(w.detached.len(), MAX_DETACHED);
-        assert!(w.take_detached("/c/0").is_none() && w.take_detached(&format!("/c/{}", MAX_DETACHED + 4)).is_some());
+        assert!(
+            w.take_detached("/c/0").is_none()
+                && w.take_detached(&format!("/c/{}", MAX_DETACHED + 4))
+                    .is_some()
+        );
     }
 
     #[test]
@@ -657,27 +969,59 @@ mod tests {
         let cfg = Config::default();
         // sin nada: una pestaña por defecto agm-0 (compatible con story 05/07)
         let l = plan_launch(&Cli::default(), &State::default(), &cfg, false);
-        assert_eq!((l.ws.tabs[0].session.as_str(), l.socket.as_str(), l.persist), ("agm-0", "agm", true));
+        assert_eq!(
+            (l.ws.tabs[0].session.as_str(), l.socket.as_str(), l.persist),
+            ("agm-0", "agm", true)
+        );
         // estado restaurado manda sobre config
         let mut w = Workspace::default();
         w.open_folder("/home/u/p", "bash", &[]).unwrap();
         let st = w.to_state("sock");
-        let cfg2 = Config { cwd: Some("/otra".into()), socket: Some("cfgsock".into()), ..Default::default() };
+        let cfg2 = Config {
+            cwd: Some("/otra".into()),
+            socket: Some("cfgsock".into()),
+            ..Default::default()
+        };
         let l = plan_launch(&Cli::default(), &st, &cfg2, true);
-        assert_eq!((l.ws.tabs[0].cwd.as_str(), l.socket.as_str(), l.persist), ("/home/u/p", "sock", true));
+        assert_eq!(
+            (l.ws.tabs[0].cwd.as_str(), l.socket.as_str(), l.persist),
+            ("/home/u/p", "sock", true)
+        );
         // CLI: efímera, no persiste y manda sobre estado
-        let cli = Cli { session: Some("test-9".into()), cmd: Some("bash".into()), ..Default::default() };
+        let cli = Cli {
+            session: Some("test-9".into()),
+            cmd: Some("bash".into()),
+            ..Default::default()
+        };
         let l = plan_launch(&cli, &st, &cfg2, true);
-        assert_eq!((l.ws.tabs[0].session.as_str(), l.ws.tabs[0].cmd.as_str(), l.persist), ("test-9", "bash", false));
+        assert_eq!(
+            (
+                l.ws.tabs[0].session.as_str(),
+                l.ws.tabs[0].cmd.as_str(),
+                l.persist
+            ),
+            ("test-9", "bash", false)
+        );
         assert_eq!(l.socket, "cfgsock");
         // CLI con carpeta Windows
-        let cli = Cli { cwd: Some(r"C:\x\y".into()), ..Default::default() };
+        let cli = Cli {
+            cwd: Some(r"C:\x\y".into()),
+            ..Default::default()
+        };
         let l = plan_launch(&cli, &State::default(), &cfg, false);
-        assert_eq!((l.ws.tabs[0].cwd.as_str(), l.ws.tabs[0].session.as_str()), ("/mnt/c/x/y", "y-0"));
+        assert_eq!(
+            (l.ws.tabs[0].cwd.as_str(), l.ws.tabs[0].session.as_str()),
+            ("/mnt/c/x/y", "y-0")
+        );
     }
 
     fn live(l: &[(&str, &str)]) -> Vec<LiveSession> {
-        l.iter().map(|(n, c)| LiveSession { name: n.to_string(), cwd: c.to_string() }).collect()
+        l.iter()
+            .map(|(n, c)| LiveSession {
+                name: n.to_string(),
+                cwd: c.to_string(),
+            })
+            .collect()
     }
 
     #[test]
@@ -686,13 +1030,22 @@ mod tests {
         let mut w = Workspace::default();
         let mut lv = Vec::new();
         w.open_folder("/home/u/a/proy", "c", &lv).unwrap();
-        lv.push(LiveSession { name: "proy-0".into(), cwd: "/home/u/a/proy".into() });
+        lv.push(LiveSession {
+            name: "proy-0".into(),
+            cwd: "/home/u/a/proy".into(),
+        });
         w.open_folder("/home/u/b/proy", "c", &lv).unwrap();
-        lv.push(LiveSession { name: "proy-1".into(), cwd: "/home/u/b/proy".into() });
+        lv.push(LiveSession {
+            name: "proy-1".into(),
+            cwd: "/home/u/b/proy".into(),
+        });
         assert_eq!(w.tabs[1].session, "proy-1");
         w.close(1); // proy-1 sigue viva en tmux, en b/proy
         w.open_folder("/home/u/a/proy", "c", &lv).unwrap();
-        assert_eq!(w.tabs[1].session, "proy-2", "no debe reenganchar la sesión de b/proy");
+        assert_eq!(
+            w.tabs[1].session, "proy-2",
+            "no debe reenganchar la sesión de b/proy"
+        );
         // reabrir b/proy sí reengancha la suya
         w.close(1);
         w.open_folder("/home/u/b/proy", "c", &lv).unwrap();
@@ -704,13 +1057,24 @@ mod tests {
         assert_eq!(w.tabs[0].session, "accion-1");
         assert_eq!(w.tabs[0].project, "accion");
         w.open_folder("/x/acción", "c", &lv).unwrap();
-        assert_eq!((w.tabs[1].project.as_str(), w.tabs[1].session.as_str()), ("acción", "accion-0"));
+        assert_eq!(
+            (w.tabs[1].project.as_str(), w.tabs[1].session.as_str()),
+            ("acción", "accion-0")
+        );
     }
 
     #[test]
     fn parseo_de_sesiones_vivas() {
-        let out = "proy-0|/home/u/a/proy|/home/u/a/proy/src\nviejo-0||/home/u/viejo/\nraro-1|/x/a|/y/b\n";
-        assert_eq!(parse_live(out), live(&[("proy-0", "/home/u/a/proy"), ("viejo-0", "/home/u/viejo"), ("raro-1", "/x/a")]));
+        let out =
+            "proy-0|/home/u/a/proy|/home/u/a/proy/src\nviejo-0||/home/u/viejo/\nraro-1|/x/a|/y/b\n";
+        assert_eq!(
+            parse_live(out),
+            live(&[
+                ("proy-0", "/home/u/a/proy"),
+                ("viejo-0", "/home/u/viejo"),
+                ("raro-1", "/x/a")
+            ])
+        );
     }
 
     #[test]
@@ -725,43 +1089,98 @@ mod tests {
         let l = plan_launch(&Cli::default(), &st, &cfg, true);
         assert!(l.ws.tabs.is_empty());
         // sin state.json: pestaña por defecto
-        assert_eq!(plan_launch(&Cli::default(), &State::default(), &cfg, false).ws.tabs.len(), 1);
+        assert_eq!(
+            plan_launch(&Cli::default(), &State::default(), &cfg, false)
+                .ws
+                .tabs
+                .len(),
+            1
+        );
     }
 
     #[test]
     fn nombres_de_sesion_validos_y_saneado_al_cargar() {
-        assert!(valid_session("p_agf-tools-0") && valid_session("A-1") && valid_session(&session_name(&session_slug("日本 x.y:z"), 3)));
-        for bad in ["", "#(touch x)-0", "#{host}", "a b", "a.b", "a:b", "a;b", "ñ", "a\n"] {
+        assert!(
+            valid_session("p_agf-tools-0")
+                && valid_session("A-1")
+                && valid_session(&session_name(&session_slug("日本 x.y:z"), 3))
+        );
+        for bad in [
+            "",
+            "#(touch x)-0",
+            "#{host}",
+            "a b",
+            "a.b",
+            "a:b",
+            "a;b",
+            "ñ",
+            "a\n",
+        ] {
             assert!(!valid_session(bad), "{bad:?}");
         }
         // state.json
         let mut st = State::default();
         for s in ["#(touch /tmp/x)-0", "ok-1", "#{host}-0"] {
-            st.tabs.push(crate::state::TabState { project: "p".into(), cwd: "/x".into(), origin: "/x".into(), session: s.into(), cmd: "c".into(), ..Default::default() });
+            st.tabs.push(crate::state::TabState {
+                project: "p".into(),
+                cwd: "/x".into(),
+                origin: "/x".into(),
+                session: s.into(),
+                cmd: "c".into(),
+                ..Default::default()
+            });
         }
         let l = plan_launch(&Cli::default(), &st, &Config::default(), true);
         let names: Vec<_> = l.ws.tabs.iter().map(|t| t.session.as_str()).collect();
         assert_eq!(names, ["p-0", "ok-1", "p-1"]);
         assert_eq!(l.warnings.len(), 2);
         // config.toml y --session
-        let cfg = Config { session: Some("#(touch x)".into()), ..Config::default() };
+        let cfg = Config {
+            session: Some("#(touch x)".into()),
+            ..Config::default()
+        };
         let l = plan_launch(&Cli::default(), &State::default(), &cfg, false);
         assert!(valid_session(&l.ws.tabs[0].session) && l.warnings.len() == 1);
-        let cli = Cli { session: Some("a:b".into()), ..Cli::default() };
+        let cli = Cli {
+            session: Some("a:b".into()),
+            ..Cli::default()
+        };
         let l = plan_launch(&cli, &State::default(), &Config::default(), false);
         assert!(valid_session(&l.ws.tabs[0].session) && l.warnings.len() == 1);
-        let cli = Cli { session: Some("bueno-7".into()), ..Cli::default() };
+        let cli = Cli {
+            session: Some("bueno-7".into()),
+            ..Cli::default()
+        };
         let l = plan_launch(&cli, &State::default(), &cfg, false);
-        assert_eq!((l.ws.tabs[0].session.as_str(), l.warnings.len()), ("bueno-7", 0));
+        assert_eq!(
+            (l.ws.tabs[0].session.as_str(), l.warnings.len()),
+            ("bueno-7", 0)
+        );
     }
 
     fn lay2(a: &str, b: &str) -> LayoutState {
         use crate::state::{NodeState, PaneState};
         LayoutState {
-            root: NodeState::Split { axis: "h".into(), ratio: 400_000, a: Box::new(NodeState::Leaf { id: 0 }), b: Box::new(NodeState::Leaf { id: 2 }) },
+            root: NodeState::Split {
+                axis: "h".into(),
+                ratio: 400_000,
+                a: Box::new(NodeState::Leaf { id: 0 }),
+                b: Box::new(NodeState::Leaf { id: 2 }),
+            },
             focus: 2,
             next: 3,
-            panes: vec![PaneState { id: 0, session: a.into(), kind: "claude".into() }, PaneState { id: 2, session: b.into(), kind: "bash".into() }],
+            panes: vec![
+                PaneState {
+                    id: 0,
+                    session: a.into(),
+                    kind: "claude".into(),
+                },
+                PaneState {
+                    id: 2,
+                    session: b.into(),
+                    kind: "bash".into(),
+                },
+            ],
             maximized: None,
         }
     }
@@ -769,29 +1188,57 @@ mod tests {
     fn st_con(tabs: Vec<(&str, &str, Option<LayoutState>)>) -> State {
         let mut st = State::default();
         for (p, s, l) in tabs {
-            st.tabs.push(crate::state::TabState { project: p.into(), cwd: format!("/{p}"), origin: format!("/{p}"), session: s.into(), cmd: "claude".into(), layout: l, file: None, split: None });
+            st.tabs.push(crate::state::TabState {
+                project: p.into(),
+                cwd: format!("/{p}"),
+                origin: format!("/{p}"),
+                session: s.into(),
+                cmd: "claude".into(),
+                layout: l,
+                file: None,
+                split: None,
+            });
         }
         st
     }
 
     #[test]
     fn layout_valido_se_conserva_y_ida_y_vuelta_con_ventana() {
-        let mut st = st_con(vec![("p", "p-0", Some(lay2("p-0", "p-1"))), ("q", "q-0", None)]);
+        let mut st = st_con(vec![
+            ("p", "p-0", Some(lay2("p-0", "p-1"))),
+            ("q", "q-0", None),
+        ]);
         st.tree_hidden = true;
         st.active = 1;
         st.tree_w = Some(300.);
         st.tabs[0].split = Some(0.4);
-        st.window = Some(WindowState { x: 10, y: 20, w: 1000, h: 700, maximized: false, phys: false });
+        st.window = Some(WindowState {
+            x: 10,
+            y: 20,
+            w: 1000,
+            h: 700,
+            maximized: false,
+            phys: false,
+        });
         let (ws, warns) = Workspace::from_state_checked(&st);
         assert!(warns.is_empty(), "{warns:?}");
-        assert_eq!(ws.to_state(""), State { socket: String::new(), ..st.clone() });
+        assert_eq!(
+            ws.to_state(""),
+            State {
+                socket: String::new(),
+                ..st.clone()
+            }
+        );
         assert!(ws.tree_hidden && ws.window == st.window && ws.active == 1);
     }
 
     #[test]
     fn sesiones_de_panel_se_validan_al_cargar() {
         // inválida, repetida y colisionando con la de otra pestaña
-        let st = st_con(vec![("p", "p-0", Some(lay2("p-0", "#(touch /tmp/x)-1"))), ("q", "q-0", Some(lay2("q-0", "p-0")))]);
+        let st = st_con(vec![
+            ("p", "p-0", Some(lay2("p-0", "#(touch /tmp/x)-1"))),
+            ("q", "q-0", Some(lay2("q-0", "p-0"))),
+        ]);
         let (ws, warns) = Workspace::from_state_checked(&st);
         assert_eq!(warns.len(), 2, "{warns:?}");
         let mut all = vec![];
@@ -822,14 +1269,31 @@ mod tests {
 
     #[test]
     fn ventana_absurda_se_descarta() {
-        let mut st = State::default();
-        st.window = Some(WindowState { x: 0, y: 0, w: 5, h: 700, maximized: false, phys: false });
+        let st = State {
+            window: Some(WindowState {
+                x: 0,
+                y: 0,
+                w: 5,
+                h: 700,
+                maximized: false,
+                phys: false,
+            }),
+            ..State::default()
+        };
         assert!(Workspace::from_state_checked(&st).0.window.is_none());
     }
 
     #[test]
     fn valores_de_cli_no_se_persisten() {
-        let l = plan_launch(&Cli { cmd: Some("bash".into()), ..Cli::default() }, &State::default(), &Config::default(), false);
+        let l = plan_launch(
+            &Cli {
+                cmd: Some("bash".into()),
+                ..Cli::default()
+            },
+            &State::default(),
+            &Config::default(),
+            false,
+        );
         assert!(!l.persist);
     }
 
@@ -840,9 +1304,13 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let mut t = r#"{"t":"leaf","id":0}"#.to_string();
         for i in 1..=300 {
-            t = format!(r#"{{"t":"split","axis":"h","ratio":500000,"a":{t},"b":{{"t":"leaf","id":{i}}}}}"#);
+            t = format!(
+                r#"{{"t":"split","axis":"h","ratio":500000,"a":{t},"b":{{"t":"leaf","id":{i}}}}}"#
+            );
         }
-        let layout = format!(r#"{{"root":{t},"focus":0,"next":301,"panes":[{{"id":0,"session":"a-0","kind":"bash"}}]}}"#);
+        let layout = format!(
+            r#"{{"root":{t},"focus":0,"next":301,"panes":[{{"id":0,"session":"a-0","kind":"bash"}}]}}"#
+        );
         let json = format!(
             r#"{{"version":3,"active":1,"tabs":[{{"project":"a","session":"a-0","cwd":"/a","origin":"/a","cmd":"claude","layout":{layout}}},{{"project":"b","session":"b-0","cwd":"/b","origin":"/b","cmd":"claude"}}]}}"#
         );
@@ -861,7 +1329,11 @@ mod tests {
         let d = std::env::temp_dir().join(format!("agm-model-fx40-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let lay = |p: &str| format!(r#"{{"root":{{"t":"split","axis":"h","ratio":500000,"a":{{"t":"leaf","id":0}},"b":{{"t":"leaf","id":1}}}},"focus":0,"next":2,"panes":[{p}]}}"#);
+        let lay = |p: &str| {
+            format!(
+                r#"{{"root":{{"t":"split","axis":"h","ratio":500000,"a":{{"t":"leaf","id":0}},"b":{{"t":"leaf","id":1}}}},"focus":0,"next":2,"panes":[{p}]}}"#
+            )
+        };
         // sin layout / layout con `kind` ausente / v1.1 mixto (shell + claude) / pestaña nueva de shell
         let json = format!(
             r#"{{"version":3,"active":0,"tabs":[
@@ -870,7 +1342,9 @@ mod tests {
               {{"project":"c","session":"c-0","cwd":"/c","origin":"/c","cmd":"bash","layout":{}}},
               {{"project":"d","session":"d-0","cwd":"/d","origin":"/d","cmd":"bash"}}]}}"#,
             lay(r#"{"id":0,"session":"b-0"},{"id":1,"session":"b-1"}"#),
-            lay(r#"{"id":0,"session":"c-0","kind":"bash"},{"id":1,"session":"c-1","kind":"claude"}"#),
+            lay(
+                r#"{"id":0,"session":"c-0","kind":"bash"},{"id":1,"session":"c-1","kind":"claude"}"#
+            ),
         );
         std::fs::write(crate::state::state_path(&d), json).unwrap();
         let l = crate::state::load(&d);
@@ -878,22 +1352,47 @@ mod tests {
         assert!(warns.is_empty(), "{warns:?}");
         assert_eq!(ws.tabs.len(), 4);
         assert!(ws.tabs[0].layout.is_none() && ws.tabs[0].cmd == "claude");
-        let kinds = |i: usize| ws.tabs[i].layout.as_ref().unwrap().panes.iter().map(|p| p.kind.clone()).collect::<Vec<_>>();
+        let kinds = |i: usize| {
+            ws.tabs[i]
+                .layout
+                .as_ref()
+                .unwrap()
+                .panes
+                .iter()
+                .map(|p| p.kind.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(kinds(1), ["claude", "claude"]);
         assert_eq!(kinds(2), ["bash", "claude"]);
         assert_eq!(ws.tabs[3].cmd, "bash");
         // reguardar y recargar: idéntico
         crate::state::save(&d, &ws.to_state("agm")).unwrap();
         let (ws2, _) = Workspace::from_state_checked(&crate::state::load(&d).state);
-        assert_eq!(ws2.tabs.iter().map(|t| (t.cmd.clone(), t.layout.clone())).collect::<Vec<_>>(), ws.tabs.iter().map(|t| (t.cmd.clone(), t.layout.clone())).collect::<Vec<_>>());
+        assert_eq!(
+            ws2.tabs
+                .iter()
+                .map(|t| (t.cmd.clone(), t.layout.clone()))
+                .collect::<Vec<_>>(),
+            ws.tabs
+                .iter()
+                .map(|t| (t.cmd.clone(), t.layout.clone()))
+                .collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn la_pestana_por_defecto_es_un_shell() {
-        let l = plan_launch(&Cli::default(), &State::default(), &Config::default(), false);
+        let l = plan_launch(
+            &Cli::default(),
+            &State::default(),
+            &Config::default(),
+            false,
+        );
         assert_eq!(l.ws.tabs[0].cmd, "bash");
-        assert_eq!(l.cmd, "claude", "WorkspaceConfig.cmd sigue siendo el comando de Claude");
+        assert_eq!(
+            l.cmd, "claude",
+            "WorkspaceConfig.cmd sigue siendo el comando de Claude"
+        );
     }
-
 }
