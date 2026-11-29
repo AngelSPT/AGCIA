@@ -682,3 +682,28 @@ diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.ori
                      paths: ExternalPaths(paths),
                  });
                  self.handle_drag_drop(input);
+diff -ruN '--exclude=Cargo.lock' '--exclude=.cargo-ok' '--exclude=Cargo.toml.orig' a/gpui-pre-windows/src/dispatcher.rs gpui-pre-windows/src/dispatcher.rs
+--- a/gpui-pre-windows/src/dispatcher.rs	2026-11-24 11:32:03.390000000 -0400
++++ gpui-pre-windows/src/dispatcher.rs	2026-11-29 12:00:00.000000000 -0400
+@@ -177,7 +177,10 @@
+     context: *mut c_void,
+ ) {
+     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
+-    WindowsDispatcher::execute_runnable(runnable);
++    // AGM PATCH (S87): un pánico no puede cruzar un `extern "system"` (abortaría el proceso); el hook ya dejó la traza.
++    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        WindowsDispatcher::execute_runnable(runnable)
++    }));
+ }
+ 
+ unsafe extern "system" fn run_timer_callback(
+@@ -186,6 +189,8 @@
+     timer: PTP_TIMER,
+ ) {
+     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
+-    WindowsDispatcher::execute_runnable(runnable);
++    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        WindowsDispatcher::execute_runnable(runnable)
++    }));
+     unsafe { CloseThreadpoolTimer(timer) };
+ }

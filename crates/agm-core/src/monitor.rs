@@ -6,6 +6,7 @@
 //!
 //! La UI no interviene: recibe [`Event`] por canal (el core nunca llama a GPUI).
 use crate::claude::{parse_agents, AgentSession, GitState};
+use crate::diag::LockOk;
 use crate::tree::{HelperPool, Root};
 use agm_git::GitFail;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -159,7 +160,7 @@ impl GitMonitor {
     pub fn toucher(&self) -> Arc<dyn Fn() + Send + Sync> {
         let tx = std::sync::Mutex::new(self.tx.clone());
         Arc::new(move || {
-            let _ = tx.lock().unwrap().send(Cmd::Touch);
+            let _ = tx.lock_ok().send(Cmd::Touch);
         })
     }
 }

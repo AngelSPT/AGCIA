@@ -7,6 +7,7 @@
 //! está la fontanería Win32. `OpenClipboard` se reintenta un número ACOTADO de veces (otro proceso puede tenerlo
 //! abierto un instante) y se cierra siempre (guarda RAII): nunca se bloquea el hilo de UI más de unos milisegundos.
 use agm_core::clipimg::{RawImage, RawKind, MAX_RAW_BYTES};
+use agm_core::diag::LockOk;
 use agm_core::treeops::{self, ClipItem, FileClip, FileClipboard, HDROP_MAX_BYTES};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -129,7 +130,7 @@ impl FileClipboard for WinClipboard {
             let _ = put(effect_format(), &effect.to_le_bytes());
         }
         let seq = unsafe { GetClipboardSequenceNumber() } as u64;
-        *self.ours.lock().unwrap() = Some(FileClip {
+        *self.ours.lock_ok() = Some(FileClip {
             items,
             cut,
             seq,
@@ -183,11 +184,11 @@ impl FileClipboard for WinClipboard {
         if let Some(_open) = Open::new() {
             let _ = unsafe { EmptyClipboard() };
         }
-        *self.ours.lock().unwrap() = None;
+        *self.ours.lock_ok() = None;
     }
 
     fn cut_pending(&self) -> Option<FileClip> {
-        let g = self.ours.lock().unwrap();
+        let g = self.ours.lock_ok();
         let c = g.as_ref().filter(|c| c.cut)?;
         (unsafe { GetClipboardSequenceNumber() } as u64 == c.seq).then(|| c.clone())
     }

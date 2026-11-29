@@ -1,4 +1,5 @@
 use super::{pad, TermView};
+use agm_core::diag::LockOk;
 use agm_core::term::Listener;
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
@@ -87,8 +88,7 @@ impl Drop for TputGuard<'_> {
     fn drop(&mut self) {
         if let Some(t0) = self.t0 {
             self.tput
-                .lock()
-                .unwrap()
+                .lock_ok()
                 .durs
                 .push(t0.elapsed().as_secs_f64() * 1000.);
         }
@@ -155,7 +155,7 @@ impl TermView {
                 let ch = letters[i % 26] as char;
                 let ok = this
                     .update(cx, |v, _| {
-                        *v.probe.lock().unwrap() = Probe {
+                        *v.probe.lock_ok() = Probe {
                             armed: true,
                             ch,
                             t0: Some(Instant::now()),
@@ -171,14 +171,14 @@ impl TermView {
                 loop {
                     exec.timer(Duration::from_millis(1)).await;
                     let fin = this
-                        .update(cx, |v, _| v.probe.lock().unwrap().t2p.is_some())
+                        .update(cx, |v, _| v.probe.lock_ok().t2p.is_some())
                         .unwrap_or(true);
                     if fin || t_start.elapsed() > Duration::from_secs(1) {
                         break;
                     }
                 }
                 let _ = this.update(cx, |v, _| {
-                    let mut p = v.probe.lock().unwrap();
+                    let mut p = v.probe.lock_ok();
                     p.armed = false;
                     match (p.t0, p.t1, p.t2p) {
                         (Some(t0), Some(t1), Some(t2p)) => {
@@ -239,7 +239,7 @@ impl TermView {
                         .unwrap_or(0);
                     let t0 = Instant::now();
                     {
-                        let mut t = tput.lock().unwrap();
+                        let mut t = tput.lock_ok();
                         t.frames.clear();
                         t.durs.clear();
                         t.active = true;
@@ -265,15 +265,14 @@ impl TermView {
                     if let Some(tm) = t_mark {
                         for _ in 0..100 {
                             exec.timer(Duration::from_millis(2)).await;
-                            if let Some(f) = tput.lock().unwrap().frames.iter().find(|f| **f >= tm)
-                            {
+                            if let Some(f) = tput.lock_ok().frames.iter().find(|f| **f >= tm) {
                                 t_end = Some(*f);
                                 break;
                             }
                         }
                     }
                     let (frames, durs): (Vec<Instant>, Vec<f64>) = {
-                        let mut t = tput.lock().unwrap();
+                        let mut t = tput.lock_ok();
                         t.active = false;
                         (std::mem::take(&mut t.frames), std::mem::take(&mut t.durs))
                     };
@@ -371,9 +370,9 @@ impl TermView {
         } else if let Some(p) = l.strip_prefix("dump ") {
             let d = self
                 .with_session(|s| {
-                    let ts = s.term.lock().unwrap();
+                    let ts = s.term.lock_ok();
                     let g = ts.term.grid();
-                    let l = self.layout.lock().unwrap();
+                    let l = self.layout.lock_ok();
                     format!(
                         "ALT_SCREEN={}\nSIZE={}x{} GEOM={},{},{},{},{}\nOFFSET={}\nCURSOR={},{}\nMODE={:?}\nSELECTED={:?}\n---\n{}",
                         ts.is_alt_screen(),
@@ -401,7 +400,7 @@ impl TermView {
                 .collect();
             if n.len() == 4 {
                 self.with_session(|s| {
-                    let mut ts = s.term.lock().unwrap();
+                    let mut ts = s.term.lock_ok();
                     let off = ts.term.grid().display_offset() as i32;
                     let mut sel = Selection::new(
                         SelectionType::Simple,
@@ -414,7 +413,7 @@ impl TermView {
                     );
                     ts.term.selection = Some(sel);
                 });
-                self.cache.lock().unwrap().force_full = true;
+                self.cache.lock_ok().force_full = true;
                 cx.notify();
             }
         } else if l == "paste" {
@@ -444,17 +443,11 @@ impl TermView {
             let _ = std::fs::write(p, t);
         } else if let Some(n) = l.strip_prefix("scrollup ") {
             let n: i32 = n.trim().parse().unwrap_or(1);
-            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(n)));
+            self.with_session(|s| s.term.lock_ok().term.scroll_display(Scroll::Delta(n)));
             cx.notify();
         } else if let Some(n) = l.strip_prefix("scrolldown ") {
             let n: i32 = n.trim().parse().unwrap_or(1);
-            self.with_session(|s| {
-                s.term
-                    .lock()
-                    .unwrap()
-                    .term
-                    .scroll_display(Scroll::Delta(-n))
-            });
+            self.with_session(|s| s.term.lock_ok().term.scroll_display(Scroll::Delta(-n)));
             cx.notify();
         }
     }

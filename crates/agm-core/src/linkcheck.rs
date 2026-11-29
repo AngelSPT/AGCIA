@@ -13,6 +13,7 @@
 //!
 //! Adaptador para la 82: de cada `termlink::Resolved` se hace una [`Variant`] (`Abs` si ya es absoluta; `Home` con la parte tras
 //! `~/`; `Cwd`/`Root` con la relativa) en el orden de prioridad de `variants`.
+use crate::diag::LockOk;
 use crate::tmuxscroll::CwdFn;
 use crate::tree::{HelperPool, TmuxFail};
 use agm_proto::{StatItem, STAT_DIR, STAT_FILE, STAT_MAX_PATHS, STAT_NONE, STAT_TIMEOUT_MS};
@@ -360,12 +361,12 @@ impl LinkResolver {
 
     /// Descarta el cwd cacheado (la 82 lo llama al pulsar Intro en el panel: el cwd puede haber cambiado).
     pub fn invalidate_cwd(&self) {
-        self.inner.lock().unwrap().cwd = None;
+        self.inner.lock_ok().cwd = None;
     }
 
     /// Story 82: la ruta POSIX absoluta concreta de `v` con el cwd cacheado (la que `lookup` comprobó). `None` si no aplica.
     pub fn path_of(&self, v: &Variant) -> Option<String> {
-        let g = self.inner.lock().unwrap();
+        let g = self.inner.lock_ok();
         match concretize(v, g.cwd_fresh(Instant::now()), &self.root) {
             Conc::Path(p) => Some(p),
             _ => None,
@@ -378,7 +379,7 @@ impl LinkResolver {
     }
 
     pub fn lookup_at(&self, variants: &[Variant], now: Instant) -> Verdict {
-        let g = self.inner.lock().unwrap();
+        let g = self.inner.lock_ok();
         let cwd = g.cwd_fresh(now);
         for (i, v) in variants.iter().enumerate() {
             match concretize(v, cwd, &self.root) {
@@ -405,7 +406,7 @@ impl LinkResolver {
     /// ya hay uno en vuelo, este lo sustituye en la cola. Repetir la misma petición no hace nada (el puntero se mueve y se
     /// vuelve a preguntar por la misma ruta).
     pub fn submit(&self, variants: &[Variant]) -> u64 {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock_ok();
         if let Some((s, v)) = g.queued.as_ref().or(g.inflight.as_ref()) {
             if v == variants && *s == g.latest {
                 return *s;
@@ -426,13 +427,13 @@ impl LinkResolver {
 
     /// ¿Hay un trabajo en vuelo? (tests y diagnóstico)
     pub fn busy(&self) -> bool {
-        self.inner.lock().unwrap().inflight.is_some()
+        self.inner.lock_ok().inflight.is_some()
     }
 
     /// Bucle del hilo de fondo: ejecuta el trabajo en vuelo y, mientras haya uno en cola, el siguiente.
     fn run(&self) {
         loop {
-            let (seq, variants) = match self.inner.lock().unwrap().inflight.clone() {
+            let (seq, variants) = match self.inner.lock_ok().inflight.clone() {
                 Some(j) => j,
                 None => return,
             };
@@ -440,20 +441,13 @@ impl LinkResolver {
             let needs_cwd = variants
                 .iter()
                 .any(|v| matches!(v.anchor, Anchor::Cwd | Anchor::Home));
-            if needs_cwd
-                && self
-                    .inner
-                    .lock()
-                    .unwrap()
-                    .cwd_fresh(Instant::now())
-                    .is_none()
-            {
+            if needs_cwd && self.inner.lock_ok().cwd_fresh(Instant::now()).is_none() {
                 let c = self.backend.cwd();
-                self.inner.lock().unwrap().cwd = Some((c, Instant::now()));
+                self.inner.lock_ok().cwd = Some((c, Instant::now()));
             }
             // 2. lote de rutas aún sin veredicto fresco (sin duplicados, ≤ 64, en orden de prioridad)
             let todo: Vec<String> = {
-                let g = self.inner.lock().unwrap();
+                let g = self.inner.lock_ok();
                 let now = Instant::now();
                 let cwd = g.cwd_fresh(now);
                 let mut v: Vec<String> = Vec::new();
@@ -473,7 +467,7 @@ impl LinkResolver {
             if !todo.is_empty() {
                 let r = self.backend.stat(&todo);
                 let now = Instant::now();
-                let mut g = self.inner.lock().unwrap();
+                let mut g = self.inner.lock_ok();
                 match r {
                     Ok(kinds) => {
                         for (i, p) in todo.into_iter().enumerate() {
@@ -490,7 +484,7 @@ impl LinkResolver {
             }
             // 4. entrega solo si sigue vigente; si hay uno en cola, el siguiente
             let (deliver, next) = {
-                let mut g = self.inner.lock().unwrap();
+                let mut g = self.inner.lock_ok();
                 let deliver = seq == g.latest;
                 g.inflight = g.queued.take();
                 (deliver, g.inflight.is_some())
@@ -525,28 +519,27 @@ mod tests {
         fn with(files: &[(&str, Kind)]) -> Arc<Fake> {
             let f = Fake::default();
             f.files
-                .lock()
-                .unwrap()
+                .lock_ok()
                 .extend(files.iter().map(|(p, k)| (p.to_string(), *k)));
             Arc::new(f)
         }
         fn stat_calls(&self) -> usize {
-            self.stats.lock().unwrap().len()
+            self.stats.lock_ok().len()
         }
     }
     impl Backend for Fake {
         fn cwd(&self) -> Option<(String, String)> {
             self.cwds.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(self.delay);
-            self.cwd.lock().unwrap().clone()
+            self.cwd.lock_ok().clone()
         }
         fn stat(&self, paths: &[String]) -> Result<Vec<Option<Kind>>, String> {
-            self.stats.lock().unwrap().push(paths.to_vec());
-            if let Some(g) = self.gate.lock().unwrap().as_ref() {
+            self.stats.lock_ok().push(paths.to_vec());
+            if let Some(g) = self.gate.lock_ok().as_ref() {
                 let _ = g.recv_timeout(Duration::from_secs(5));
             }
             std::thread::sleep(self.delay);
-            let f = self.files.lock().unwrap();
+            let f = self.files.lock_ok();
             Ok(paths.iter().map(|p| f.get(p).copied()).collect())
         }
     }
@@ -564,7 +557,7 @@ mod tests {
         let tx = Mutex::new(tx);
         (
             LinkResolver::new(Arc::new(f.clone()), "/p", move |s| {
-                tx.lock().unwrap().send(s).unwrap()
+                tx.lock_ok().send(s).unwrap()
             }),
             rx,
         )
@@ -584,7 +577,7 @@ mod tests {
     #[test]
     fn path_of_da_la_ruta_concreta() {
         let f = Fake::with(&[("/w/q/a.rs", Kind::File)]);
-        *f.cwd.lock().unwrap() = Some(("/w/q".into(), "/home/u".into()));
+        *f.cwd.lock_ok() = Some(("/w/q".into(), "/home/u".into()));
         let (r, rx) = resolver(&f);
         let v = rel("a.rs", "src/a.rs");
         assert_eq!(r.path_of(&v[0]), None, "sin cwd consultado aún");
@@ -606,7 +599,7 @@ mod tests {
     #[test]
     fn gana_el_cwd_y_luego_la_raiz() {
         let f = Fake::with(&[("/w/q/a.rs", Kind::File), ("/p/src/a.rs", Kind::File)]);
-        *f.cwd.lock().unwrap() = Some(("/w/q".into(), "/home/u".into()));
+        *f.cwd.lock_ok() = Some(("/w/q".into(), "/home/u".into()));
         let (r, rx) = resolver(&f);
         let v = rel("a.rs", "src/a.rs");
         assert_eq!(r.lookup(&v), Verdict::Pending);
@@ -655,7 +648,7 @@ mod tests {
     #[test]
     fn home_y_sin_cwd_solo_raiz() {
         let f = Fake::with(&[("/home/u/n.txt", Kind::File), ("/p/n.txt", Kind::File)]);
-        *f.cwd.lock().unwrap() = Some(("/w".into(), "/home/u".into()));
+        *f.cwd.lock_ok() = Some(("/w".into(), "/home/u".into()));
         let (r, rx) = resolver(&f);
         let v = vec![Variant::new(Anchor::Home, "n.txt")];
         r.check(&v);
@@ -674,7 +667,7 @@ mod tests {
         assert_eq!(r.lookup(&v), Verdict::Known(Kind::File, 2));
         // cwd sin home (degradado por wsl.exe)
         let f = Fake::with(&[]);
-        *f.cwd.lock().unwrap() = Some(("/w".into(), String::new()));
+        *f.cwd.lock_ok() = Some(("/w".into(), String::new()));
         let (r, rx) = resolver(&f);
         let v = vec![Variant::new(Anchor::Home, "n.txt")];
         r.check(&v);
@@ -711,7 +704,7 @@ mod tests {
             delay: Duration::from_secs(2),
             ..Default::default()
         };
-        f.files.lock().unwrap().insert("/p/a.rs".into(), Kind::File);
+        f.files.lock_ok().insert("/p/a.rs".into(), Kind::File);
         let f = Arc::new(f);
         let (r, rx) = resolver(&f);
         let v = [Variant::new(Anchor::Root, "a.rs")];
@@ -739,7 +732,7 @@ mod tests {
             ("/p/c", Kind::File),
         ]);
         let (gate_tx, gate_rx): (Sender<()>, Receiver<()>) = channel();
-        *f.gate.lock().unwrap() = Some(gate_rx);
+        *f.gate.lock_ok() = Some(gate_rx);
         let (r, rx) = resolver(&f);
         let q = |n: &str| vec![Variant::new(Anchor::Root, n)];
         let sa = r.submit(&q("a"));
@@ -770,7 +763,7 @@ mod tests {
     #[test]
     fn ttl_de_cache_y_cwd() {
         let f = Fake::with(&[("/w/a", Kind::File)]);
-        *f.cwd.lock().unwrap() = Some(("/w".into(), "/h".into()));
+        *f.cwd.lock_ok() = Some(("/w".into(), "/h".into()));
         let (r, rx) = resolver(&f);
         let v = [
             Variant::new(Anchor::Cwd, "a"),
@@ -825,24 +818,22 @@ mod tests {
         let (r, rx) = resolver(&f);
         for i in 0..CACHE_MAX {
             r.inner
-                .lock()
-                .unwrap()
+                .lock_ok()
                 .put(format!("/x/{i}"), None, Instant::now());
         }
-        assert_eq!(r.inner.lock().unwrap().cache.len(), CACHE_MAX);
+        assert_eq!(r.inner.lock_ok().cache.len(), CACHE_MAX);
         let v = [Variant::new(Anchor::Abs, "/nuevo")];
         r.check(&v);
         wait(&rx);
-        let g = r.inner.lock().unwrap();
+        let g = r.inner.lock_ok();
         assert_eq!(g.cache.len(), 1, "se vació al llenarse");
         assert!(g.cache.contains_key("/nuevo"));
         drop(g);
         for i in 0..1000 {
             r.inner
-                .lock()
-                .unwrap()
+                .lock_ok()
                 .put(format!("/y/{i}"), None, Instant::now());
-            assert!(r.inner.lock().unwrap().cache.len() <= CACHE_MAX);
+            assert!(r.inner.lock_ok().cache.len() <= CACHE_MAX);
         }
     }
 
@@ -850,21 +841,18 @@ mod tests {
     #[test]
     fn lote_unico_sin_duplicados() {
         let f = Fake::with(&[]);
-        *f.cwd.lock().unwrap() = Some(("/p".into(), "/h".into()));
+        *f.cwd.lock_ok() = Some(("/p".into(), "/h".into()));
         let (r, rx) = resolver(&f);
         let v = rel("a", "a");
         r.check(&v);
         wait(&rx);
-        assert_eq!(
-            f.stats.lock().unwrap().as_slice(),
-            [vec!["/p/a".to_string()]]
-        );
+        assert_eq!(f.stats.lock_ok().as_slice(), [vec!["/p/a".to_string()]]);
         let muchas: Vec<Variant> = (0..100)
             .map(|i| Variant::new(Anchor::Abs, format!("/m/{i}")))
             .collect();
         r.check(&muchas);
         wait(&rx);
-        assert_eq!(f.stats.lock().unwrap()[1].len(), STAT_MAX_PATHS);
+        assert_eq!(f.stats.lock_ok()[1].len(), STAT_MAX_PATHS);
     }
 
     /// Un fallo del backend no deja el veredicto en `Pending` para siempre.
@@ -881,9 +869,7 @@ mod tests {
         }
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
-        let r = LinkResolver::new(Arc::new(Roto), "/p", move |s| {
-            tx.lock().unwrap().send(s).unwrap()
-        });
+        let r = LinkResolver::new(Arc::new(Roto), "/p", move |s| tx.lock_ok().send(s).unwrap());
         let v = [Variant::new(Anchor::Root, "a")];
         r.check(&v);
         wait(&rx);
@@ -933,7 +919,7 @@ mod tests {
             }
             fn stat(&self, p: &[String]) -> Result<Vec<Option<Kind>>, String> {
                 legacy_stat(p, |x| {
-                    self.0.lock().unwrap().push(x.into());
+                    self.0.lock_ok().push(x.into());
                     Ok(if x == "/m/0" { Probe::Ok } else { Probe::NoEnt })
                 })
             }
@@ -941,7 +927,7 @@ mod tests {
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
         let r = LinkResolver::new(Arc::new(Viejo(Mutex::new(vec![]))), "/p", move |s| {
-            tx.lock().unwrap().send(s).unwrap()
+            tx.lock_ok().send(s).unwrap()
         });
         let v: Vec<Variant> = (0..8)
             .map(|i| Variant::new(Anchor::Abs, format!("/m/{i}")))

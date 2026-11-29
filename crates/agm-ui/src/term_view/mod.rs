@@ -13,6 +13,7 @@ use self::links::{Hover, LinkPaint, PendingOpen};
 use self::rows::RowCache;
 use crate::input_gate::{InputGate, ModalText};
 use crate::scrollbar::ScrollbarState;
+use agm_core::diag::LockOk;
 use agm_core::linkcheck::LinkResolver;
 use agm_core::pty::{Command, Event};
 use agm_core::session::TermSession;
@@ -441,7 +442,7 @@ impl TermView {
     fn check_dead(&mut self, cx: &mut Context<Self>) {
         let found = self
             .with_session(|s| {
-                agm_core::empty::parse_dead(&s.term.lock().unwrap().bottom_text(2), &self.nonce)
+                agm_core::empty::parse_dead(&s.term.lock_ok().bottom_text(2), &self.nonce)
             })
             .flatten();
         let step = self.watch.grid(found, Instant::now());
@@ -683,7 +684,7 @@ impl TermView {
             return;
         };
         let (cols, rows) = {
-            let l = self.layout.lock().unwrap();
+            let l = self.layout.lock_ok();
             if l.cols == 0 {
                 self.start_dims
             } else {
@@ -708,7 +709,7 @@ impl TermView {
     /// Celdas (columnas, filas) de la última medición del panel (0,0 si aún no se pintó). Diagnóstico y pruebas.
     #[cfg(feature = "test-hooks")]
     pub fn grid_size(&self) -> (u16, u16) {
-        let l = self.layout.lock().unwrap();
+        let l = self.layout.lock_ok();
         (l.cols, l.rows)
     }
 
@@ -752,7 +753,7 @@ impl TermView {
     pub fn start(&mut self, cx: &mut Context<Self>) {
         let Some(cfg) = self.cfg.take() else { return };
         let (cols, rows) = {
-            let l = self.layout.lock().unwrap();
+            let l = self.layout.lock_ok();
             if l.cols == 0 {
                 (120, 30)
             } else {
@@ -760,7 +761,7 @@ impl TermView {
             }
         };
         self.start_dims = (cols, rows);
-        *self.status.lock().unwrap() = "Iniciando…".into();
+        *self.status.lock_ok() = "Iniciando…".into();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
         let tx2 = tx.clone();
         self.input_tx = Some(tx.clone());
@@ -839,8 +840,8 @@ impl TermView {
             }
             Msg::Opened(Ok(s)) => {
                 self.log(format!("pty: abierta a {:.1} ms de main", self.ms()));
-                *self.slot.lock().unwrap() = Some(s);
-                self.status.lock().unwrap().clear();
+                *self.slot.lock_ok() = Some(s);
+                self.status.lock_ok().clear();
                 // Story 52: reenganche tras morir el cliente: la banda de «Sesión terminada» ya no vale.
                 if std::mem::take(&mut self.client_exited) {
                     self.ended = None;
@@ -849,21 +850,20 @@ impl TermView {
                 }
                 // el tamaño pudo cambiar mientras se abría
                 let (cols, rows) = {
-                    let l = self.layout.lock().unwrap();
+                    let l = self.layout.lock_ok();
                     (l.cols, l.rows)
                 };
                 if (cols, rows) != self.start_dims && cols > 0 {
-                    if let Some(s) = self.slot.lock().unwrap().as_ref() {
+                    if let Some(s) = self.slot.lock_ok().as_ref() {
                         s.send(Command::Resize { cols, rows });
                     }
                 }
-                self.cache.lock().unwrap().force_full = true;
+                self.cache.lock_ok().force_full = true;
                 self.drain();
                 if let Some((w, h)) = self.metrics {
                     self.with_session(|s| {
                         s.term
-                            .lock()
-                            .unwrap()
+                            .lock_ok()
                             .set_cell_px(w.round() as u16, h.round() as u16)
                     });
                 }
@@ -887,7 +887,7 @@ impl TermView {
             Msg::LinkReady => self.on_link_ready(cx),
             Msg::Opened(Err(e)) => {
                 self.log(format!("pty: error al abrir: {e}"));
-                *self.status.lock().unwrap() = format!("No se pudo abrir el terminal: {e}");
+                *self.status.lock_ok() = format!("No se pudo abrir el terminal: {e}");
                 self.ended = Some(format!("No se pudo abrir la sesión: {e}"));
                 cx.notify();
             }
@@ -897,16 +897,16 @@ impl TermView {
     /// Vacía los eventos del core y hace ack ANTES de que el paint lea la rejilla (QA 04 obs. 2): la salida que llegue
     /// después genera un nuevo `Wakeup`.
     fn drain(&mut self) {
-        let g = self.slot.lock().unwrap();
+        let g = self.slot.lock_ok();
         let Some(s) = g.as_ref() else { return };
         while let Ok(ev) = s.events.try_recv() {
             if let Event::Exit(code) = ev {
-                *self.status.lock().unwrap() = format!("[proceso terminado con código {code}]");
+                *self.status.lock_ok() = format!("[proceso terminado con código {code}]");
                 // El código de `Event::Exit` es el del cliente `tmux attach` (siempre 0): no es fiable y no se muestra (QA 24 D3).
                 let _ = code;
                 self.ended = Some("Sesión terminada".to_string());
                 self.client_exited = true;
-                self.status.lock().unwrap().clear();
+                self.status.lock_ok().clear();
             }
         }
         s.ack_wakeup();
@@ -918,7 +918,7 @@ impl TermView {
     fn after_output(&mut self, cx: &mut Context<Self>) {
         let (clips, dl) = self
             .with_session(|s| {
-                let mut ts = s.term.lock().unwrap();
+                let mut ts = s.term.lock_ok();
                 (ts.take_clipboard(), ts.sync_deadline())
             })
             .unwrap_or_default();
@@ -934,7 +934,7 @@ impl TermView {
                     cx.background_executor().timer(wait).await;
                     let _ = this.update(cx, |v, cx| {
                         v.sync_timer = None;
-                        v.with_session(|s| s.term.lock().unwrap().poll_sync());
+                        v.with_session(|s| s.term.lock_ok().poll_sync());
                         cx.notify();
                     });
                 })
@@ -944,11 +944,11 @@ impl TermView {
     }
 
     fn with_session<R>(&self, f: impl FnOnce(&TermSession) -> R) -> Option<R> {
-        self.slot.lock().unwrap().as_ref().map(f)
+        self.slot.lock_ok().as_ref().map(f)
     }
 
     fn mode(&self) -> TermMode {
-        self.with_session(|s| *s.term.lock().unwrap().term.mode())
+        self.with_session(|s| *s.term.lock_ok().term.mode())
             .unwrap_or(TermMode::empty())
     }
 
@@ -1013,7 +1013,7 @@ impl TermView {
 
     fn scroll_bottom(&self) {
         self.with_session(|s| {
-            let mut ts = s.term.lock().unwrap();
+            let mut ts = s.term.lock_ok();
             if ts.term.grid().display_offset() != 0 {
                 ts.term.scroll_display(Scroll::Bottom);
             }

@@ -1,5 +1,6 @@
 use super::{Msg, TermView};
 use crate::scrollbar::ScrollSource;
+use agm_core::diag::LockOk;
 use agm_core::session::TermSession;
 use agm_core::tmuxscroll::{BarCtl, TmuxOp, TmuxScroll};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -55,8 +56,8 @@ impl ScrollSource for TermSource {
                 (m, on)
             }
             TermSource::Local { slot, on } => {
-                let m = slot.lock().unwrap().as_ref().and_then(|s| {
-                    let ts = s.term.lock().unwrap();
+                let m = slot.lock_ok().as_ref().and_then(|s| {
+                    let ts = s.term.lock_ok();
                     let g = ts.term.grid();
                     let (h, v, d) = (g.history_size(), g.screen_lines(), g.display_offset());
                     (h > 0).then(|| agm_core::scrollbar::Metrics {
@@ -95,8 +96,8 @@ impl ScrollSource for TermSource {
                 Self::kick(tx);
             }
             TermSource::Local { slot, .. } => {
-                if let Some(s) = slot.lock().unwrap().as_ref() {
-                    let mut ts = s.term.lock().unwrap();
+                if let Some(s) = slot.lock_ok().as_ref() {
+                    let mut ts = s.term.lock_ok();
                     let g = ts.term.grid();
                     let (h, d) = (g.history_size(), g.display_offset());
                     let to = h.saturating_sub(o as usize);
@@ -252,7 +253,7 @@ impl TermView {
 
     /// Fuente de la barra para este fotograma (`None` = sin sesión o panel sin sesión).
     pub(super) fn bar_source(&self) -> Option<TermSource> {
-        if self.ended.is_some() || self.slot.lock().unwrap().is_none() {
+        if self.ended.is_some() || self.slot.lock_ok().is_none() {
             return None;
         }
         let on = self.bar_on.clone();

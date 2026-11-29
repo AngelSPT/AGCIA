@@ -1,6 +1,7 @@
 //! Sesión de terminal headless: PTY + emulador + hilo lector bajo lock + canal de eventos tipado.
 //! Instrumentación NFR-2/3: reloj monotónico (en Windows `Instant` es QueryPerformanceCounter); se mide la latencia
 //! "última escritura a la PTY → primer byte de salida" y se acumulan muestras.
+use crate::diag::LockOk;
 use crate::pty::{Command, Event, OnData, OnExit, SharedPty};
 use crate::term::{Listener, TermState};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -72,11 +73,11 @@ impl TermSession {
             let now = s2.base.elapsed().as_nanos() as u64 + 1;
             let w = s2.pending_write.swap(0, Ordering::AcqRel);
             if w != 0 {
-                s2.samples.lock().unwrap().push(now.saturating_sub(w));
+                s2.samples.lock_ok().push(now.saturating_sub(w));
             }
             s2.bytes_total
                 .fetch_add(bytes.len() as u64, Ordering::Relaxed);
-            t2.lock().unwrap().advance(bytes);
+            t2.lock_ok().advance(bytes);
             s2.last_data
                 .store(s2.base.elapsed().as_nanos() as u64 + 1, Ordering::Release);
             if !s2.wake_pending.swap(true, Ordering::AcqRel) {
@@ -105,7 +106,7 @@ impl TermSession {
             Command::Input(b) => self.write(&b),
             Command::Resize { cols, rows } => {
                 let (cols, rows) = (clamp_dim(cols), clamp_dim(rows));
-                self.term.lock().unwrap().resize(cols, rows);
+                self.term.lock_ok().resize(cols, rows);
                 self.pty.resize(cols, rows);
             }
             Command::Close => self.pty.close(),
@@ -142,14 +143,14 @@ impl TermSession {
 
     /// Latencias (ns) escritura→eco acumuladas desde la última llamada.
     pub fn take_latency_samples(&self) -> Vec<u64> {
-        std::mem::take(&mut *self.shared.samples.lock().unwrap())
+        std::mem::take(&mut *self.shared.samples.lock_ok())
     }
 
     pub fn screen_text(&self) -> String {
-        self.term.lock().unwrap().screen_text()
+        self.term.lock_ok().screen_text()
     }
     pub fn is_alt_screen(&self) -> bool {
-        self.term.lock().unwrap().is_alt_screen()
+        self.term.lock_ok().is_alt_screen()
     }
     pub fn close(&self) {
         self.pty.close();

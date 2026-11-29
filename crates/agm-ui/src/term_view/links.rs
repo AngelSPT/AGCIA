@@ -1,5 +1,6 @@
 use super::{TermEvent, TermView};
 use crate::term_links::{self, LCell, Span};
+use agm_core::diag::LockOk;
 use agm_core::linkcheck::Verdict;
 use agm_core::termlink::{self, Cand, Target};
 use alacritty_terminal::grid::Dimensions;
@@ -57,7 +58,7 @@ impl TermView {
         }
         let (col, row) = self.cell_at(pos);
         self.with_session(|s| {
-            let ts = s.term.lock().unwrap();
+            let ts = s.term.lock_ok();
             let g = ts.term.grid();
             let off = g.display_offset() as i32;
             let (rows, cols) = (g.screen_lines(), g.columns());
@@ -170,7 +171,7 @@ impl TermView {
             self.clear_hover(cx);
             return;
         };
-        let stale = std::mem::take(&mut self.link_paint.lock().unwrap().stale);
+        let stale = std::mem::take(&mut self.link_paint.lock_ok().stale);
         if stale {
             self.link_hover = None;
             self.hover_cell = None;
@@ -191,8 +192,7 @@ impl TermView {
         {
             return;
         }
-        self.link_paint.lock().unwrap().spans =
-            new.as_ref().map(|h| h.spans.clone()).unwrap_or_default();
+        self.link_paint.lock_ok().spans = new.as_ref().map(|h| h.spans.clone()).unwrap_or_default();
         self.link_hover = new;
         cx.notify();
     }
@@ -200,7 +200,7 @@ impl TermView {
     pub(super) fn clear_hover(&mut self, cx: &mut Context<Self>) {
         self.hover_cell = None;
         let had = self.link_hover.take().is_some();
-        let mut lp = self.link_paint.lock().unwrap();
+        let mut lp = self.link_paint.lock_ok();
         let had_spans = !lp.spans.is_empty();
         lp.spans.clear();
         lp.stale = false;

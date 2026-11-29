@@ -10,6 +10,7 @@
 //! (Windows local: cualquier ruta absoluta; helper: `/mnt/<unidad>/…` o `allow_src`), WSL→Windows y Windows→WSL por
 //! rutas `/mnt/<unidad>/…` (el helper copia desde ellas) o `\\wsl.localhost\…` (el motor local las lee), y WSL↔WSL
 //! entre proyectos de la misma distro con `allow_src`.
+use crate::diag::LockOk;
 pub use agm_fsops::{display_path, valid_windows_name, Opts, Queue, Sink, PROGRESS_EVERY};
 pub use agm_proto::{FsConflict, FsError, FsItem, FsOpKind, FsOpReq, FsProgress, FsResult};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -57,7 +58,7 @@ pub fn run_local(opts: Opts, req: FsOpReq) -> FsResult {
     let fs = LocalFs::new(
         opts,
         Arc::new(move |_, r| {
-            let _ = tx.lock().unwrap().send(r);
+            let _ = tx.lock_ok().send(r);
         }),
     );
     fs.submit(req);

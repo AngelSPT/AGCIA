@@ -7,6 +7,7 @@
 //! - Planes de operación ([`Job`]): pegar (copiar/mover, también entre proyectos y entre WSL y Windows), arrastrar,
 //!   eliminar, renombrar y crear; con las rutas traducidas al sistema de cada lado.
 //! - [`OpsRunner`]: cola FIFO con un hilo trabajador (duerme en `recv`; cero coste en reposo), progreso y cancelación.
+use crate::diag::LockOk;
 use crate::tree::{HelperPool, Root, Row};
 use agm_proto::{
     FsConflict, FsError, FsFailure, FsItem, FsOpKind, FsOpReq, FsProgress, FS_CANCELLED,
@@ -263,7 +264,7 @@ pub struct InternalClipboard {
 impl FileClipboard for InternalClipboard {
     fn set(&self, items: Vec<ClipItem>, cut: bool) -> u64 {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.cur.lock().unwrap() = Some(FileClip {
+        *self.cur.lock_ok() = Some(FileClip {
             items,
             cut,
             seq,
@@ -272,10 +273,10 @@ impl FileClipboard for InternalClipboard {
         seq
     }
     fn get(&self) -> Option<FileClip> {
-        self.cur.lock().unwrap().clone()
+        self.cur.lock_ok().clone()
     }
     fn clear(&self) {
-        *self.cur.lock().unwrap() = None;
+        *self.cur.lock_ok() = None;
     }
 }
 
@@ -365,11 +366,11 @@ static OUR_DISTRO: Mutex<Option<String>> = Mutex::new(None);
 
 /// Registra la distro con la que trabaja la aplicación (la de las pestañas WSL): las rutas UNC de OTRA distro se rechazan.
 pub fn note_distro(d: &str) {
-    *OUR_DISTRO.lock().unwrap() = Some(d.to_string());
+    *OUR_DISTRO.lock_ok() = Some(d.to_string());
 }
 
 fn our_distro() -> Option<String> {
-    OUR_DISTRO.lock().unwrap().clone()
+    OUR_DISTRO.lock_ok().clone()
 }
 
 // ---------------------------------------------------------------- portapapeles de Windows: formato y clasificación (story 48)
@@ -1445,7 +1446,7 @@ impl OpsRunner {
                         }),
                         ..Default::default()
                     });
-                    map.lock().unwrap().remove(&id);
+                    map.lock_ok().remove(&id);
                     let _ = sink.send(OpMsg::Done {
                         id,
                         job: Box::new(job),
@@ -1465,14 +1466,14 @@ impl OpsRunner {
     pub fn submit(&self, job: Job) -> u32 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let c = Arc::new(AtomicBool::new(false));
-        self.cancels.lock().unwrap().insert(id, c.clone());
+        self.cancels.lock_ok().insert(id, c.clone());
         let _ = self.tx.send((id, job, c));
         id
     }
 
     /// Cancela un trabajo en cola o en curso (termina con `cancelled`, dejando lo ya copiado).
     pub fn cancel(&self, id: u32) -> bool {
-        match self.cancels.lock().unwrap().get(&id) {
+        match self.cancels.lock_ok().get(&id) {
             Some(c) => {
                 c.store(true, Ordering::Relaxed);
                 true

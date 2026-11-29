@@ -6,6 +6,7 @@ use super::{font_size, hairline, marker, pad, Layout, MouseEv, TermView};
 use crate::scrollbar::scrollbar;
 use crate::term_links::{link_gate, LinkEv};
 use crate::theme::{self as th, ActiveTheme};
+use agm_core::diag::LockOk;
 use agm_core::pty::Command;
 use agm_core::session::TermSession;
 use agm_core::term::{def_bg, def_fg, rgb3};
@@ -44,13 +45,13 @@ impl Render for TermView {
             self.font_family = fam;
             self.font = font(fam);
             self.metrics = None;
-            self.cache.lock().unwrap().force_full = true;
+            self.cache.lock_ok().force_full = true;
         }
         let (cw, ch) = *self
             .metrics
             .get_or_insert_with(|| measure(window, &self.font));
         {
-            let mut l = self.layout.lock().unwrap();
+            let mut l = self.layout.lock_ok();
             l.cell_w = cw;
             l.cell_h = ch;
         }
@@ -63,7 +64,7 @@ impl Render for TermView {
         let probe = self.probe.clone();
         #[cfg(feature = "test-hooks")]
         let tput = self.tput.clone();
-        let status = self.status.lock().unwrap().clone();
+        let status = self.status.lock_ok().clone();
         let preedit = self.preedit.clone();
         let focused = self.focused;
         let font = self.font.clone();
@@ -267,7 +268,7 @@ impl Render for TermView {
                         let rows = (((f32::from(b.size.height) - 2. * pad()) / ch).floor() as i32)
                             .clamp(1, 32767) as u16;
                         let changed = {
-                            let mut l = layout.lock().unwrap();
+                            let mut l = layout.lock_ok();
                             l.origin = b.origin;
                             let c = (l.cols, l.rows) != (cols, rows);
                             l.cols = cols;
@@ -275,10 +276,10 @@ impl Render for TermView {
                             c
                         };
                         if changed {
-                            if let Some(s) = slot.lock().unwrap().as_ref() {
+                            if let Some(s) = slot.lock_ok().as_ref() {
                                 s.send(Command::Resize { cols, rows });
                             }
-                            cache.lock().unwrap().force_full = true;
+                            cache.lock_ok().force_full = true;
                         }
                         b
                     },
@@ -469,7 +470,7 @@ pub(super) fn paint(
     let mut _tput_guard = TputGuard { tput, t0: None };
     #[cfg(feature = "test-hooks")]
     {
-        let mut t = tput.lock().unwrap();
+        let mut t = tput.lock_ok();
         if t.active {
             t.frames.push(Instant::now());
             _tput_guard.t0 = Some(Instant::now());
@@ -478,7 +479,7 @@ pub(super) fn paint(
     let origin = bounds.origin + point(px(pad()), px(pad()));
     window.paint_quad(fill(bounds, rgb_h(def_bg())));
     let fsize = px(font_size());
-    let guard = slot.lock().unwrap();
+    let guard = slot.lock_ok();
     let Some(sess) = guard.as_ref() else {
         if !status.is_empty() {
             let run = TextRun {
@@ -504,13 +505,13 @@ pub(super) fn paint(
     #[cfg(feature = "test-hooks")]
     let mut echo_seen = false;
     {
-        let mut ts = sess.term.lock().unwrap();
+        let mut ts = sess.term.lock_ok();
         ts.poll_sync();
         let term = &mut ts.term;
         let nrows = term.screen_lines();
         let ncols = term.columns();
         let off = term.grid().display_offset() as i32;
-        let mut c = cache.lock().unwrap();
+        let mut c = cache.lock_ok();
         let sel = term.selection.as_ref().and_then(|s| s.to_range(term));
         let full = c.force_full || c.offset != off || c.rows.len() != nrows || c.sel != sel;
         c.sel = sel;
@@ -531,7 +532,7 @@ pub(super) fn paint(
         // Story 82 (S190): si el bucle de filas sucias toca una fila subrayada, el subrayado se descarta (la rejilla cambió);
         // el siguiente evento de ratón vuelve a detectar.
         {
-            let mut lp = links.lock().unwrap();
+            let mut lp = links.lock_ok();
             if !lp.spans.is_empty() && dirty.iter().any(|r| lp.spans.iter().any(|sp| sp.0 == *r)) {
                 lp.spans.clear();
                 lp.stale = true;
@@ -556,14 +557,14 @@ pub(super) fn paint(
             cursor = Some((cur_row, cur_col, shape, cell_c));
         }
         #[cfg(feature = "test-hooks")]
-        let pr = probe.lock().unwrap();
+        let pr = probe.lock_ok();
         #[cfg(feature = "test-hooks")]
         if pr.armed && pr.t2.is_none() {
             echo_seen = echo_in_grid(term, pr.ch, nrows, ncols);
         }
     }
 
-    let c = cache.lock().unwrap();
+    let c = cache.lock_ok();
     // fondos
     for (row, rd) in c.rows.iter().enumerate() {
         for (c0, c1, color) in &rd.bgs {
@@ -617,7 +618,7 @@ pub(super) fn paint(
     drop(c);
     // Story 82 (S197): subrayado hairline del enlace bajo el puntero, con el acento del tema.
     {
-        let lp = links.lock().unwrap();
+        let lp = links.lock_ok();
         if !lp.spans.is_empty() {
             let accent = th::color(agm_theme::dark().accent.base);
             for (row, c0, c1) in &lp.spans {
@@ -710,7 +711,7 @@ pub(super) fn paint(
     }
     if !status.is_empty() {
         // p. ej. "[proceso terminado con código N]" en la última fila
-        let rows = layout.lock().unwrap().rows as f32;
+        let rows = layout.lock_ok().rows as f32;
         let run = TextRun {
             len: status.len(),
             font: font_base.clone(),
@@ -735,7 +736,7 @@ pub(super) fn paint(
     // --- sonda de latencia: el eco ya está en este frame
     #[cfg(feature = "test-hooks")]
     if echo_seen {
-        let mut pr = probe.lock().unwrap();
+        let mut pr = probe.lock_ok();
         if pr.armed && pr.t2.is_none() {
             pr.t1 = sess.last_output_at();
             pr.t2 = Some(Instant::now());
@@ -743,7 +744,7 @@ pub(super) fn paint(
             let p2 = probe.clone();
             // los callbacks de on_next_frame corren al inicio del siguiente tick: aproximación a Present
             window.on_next_frame(move |_, _| {
-                let mut p = p2.lock().unwrap();
+                let mut p = p2.lock_ok();
                 if p.armed && p.t2p.is_none() {
                     p.t2p = Some(Instant::now());
                 }

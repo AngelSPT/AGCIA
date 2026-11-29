@@ -4,6 +4,7 @@
 //!
 //! El parser es tolerante: si faltan los dos campos, o el formato es raro, no hay estado (`None`) ni error. Nunca se
 //! escribe en el archivo del usuario.
+use crate::diag::LockOk;
 use crate::monitor::Event;
 use crate::tree::{HelperPool, Root};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -322,7 +323,7 @@ impl AgfMonitor {
         let root = self.root.clone();
         Arc::new(move |paths: &[String]| {
             if touches_state(&root, paths) {
-                let _ = tx.lock().unwrap().send(Cmd::Touch);
+                let _ = tx.lock_ok().send(Cmd::Touch);
             }
         })
     }

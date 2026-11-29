@@ -3,6 +3,7 @@
 //! visores abiertos; el visor aplica un [`Debounce`], sondea UNA vez en un hilo de fondo ([`observe`]) y decide con la
 //! lógica pura de [`decide`] (eco del propio guardado, búfer limpio/sucio, borrado). Todo lo de este módulo es comprobable
 //! sin GPUI.
+use crate::diag::LockOk;
 use crate::tree::{HelperPool, OnPaths, Root};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
@@ -373,12 +374,12 @@ impl FileWatchHub {
 
     /// Cierre que despierta a la UI cuando hay rutas pendientes (un envío por canal: barato).
     pub fn set_wake(&self, f: Arc<dyn Fn() + Send + Sync>) {
-        *self.inner.wake.lock().unwrap() = Some(f);
+        *self.inner.wake.lock_ok() = Some(f);
     }
 
     /// El dueño `owner` (un visor) pasa a mostrar `path` (`None` = ya no muestra nada).
     pub fn set(&self, owner: u64, path: Option<&str>) {
-        let mut o = self.inner.open.lock().unwrap();
+        let mut o = self.inner.open.lock_ok();
         o.retain(|(id, _, _)| *id != owner);
         if let Some(p) = path {
             o.push((owner, norm_path(p, self.inner.ci), p.to_string()));
@@ -386,7 +387,7 @@ impl FileWatchHub {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.inner.open.lock().unwrap().is_empty()
+        self.inner.open.lock_ok().is_empty()
     }
 
     /// Receptor para `tree::spawn_tree_full(.., on_paths)` (se compone con el de `agf` con [`both`]).
@@ -397,7 +398,7 @@ impl FileWatchHub {
 
     fn feed(&self, paths: &[String]) {
         let hits: Vec<String> = {
-            let open = self.inner.open.lock().unwrap();
+            let open = self.inner.open.lock_ok();
             if open.is_empty() {
                 return;
             }
@@ -411,14 +412,14 @@ impl FileWatchHub {
             return;
         }
         {
-            let mut p = self.inner.pending.lock().unwrap();
+            let mut p = self.inner.pending.lock_ok();
             for h in hits {
                 if !p.contains(&h) {
                     p.push(h);
                 }
             }
         }
-        let wake = self.inner.wake.lock().unwrap().clone();
+        let wake = self.inner.wake.lock_ok().clone();
         if let Some(w) = wake {
             w();
         }
@@ -426,7 +427,7 @@ impl FileWatchHub {
 
     /// Rutas abiertas tocadas desde la última vez (sin duplicados).
     pub fn take(&self) -> Vec<String> {
-        std::mem::take(&mut *self.inner.pending.lock().unwrap())
+        std::mem::take(&mut *self.inner.pending.lock_ok())
     }
 }
 

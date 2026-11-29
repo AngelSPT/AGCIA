@@ -177,7 +177,10 @@ unsafe extern "system" fn run_work_callback(
     context: *mut c_void,
 ) {
     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
-    WindowsDispatcher::execute_runnable(runnable);
+    // AGM PATCH (S87): un pánico no puede cruzar un `extern "system"` (abortaría el proceso); el hook ya dejó la traza.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        WindowsDispatcher::execute_runnable(runnable)
+    }));
 }
 
 unsafe extern "system" fn run_timer_callback(
@@ -186,6 +189,8 @@ unsafe extern "system" fn run_timer_callback(
     timer: PTP_TIMER,
 ) {
     let runnable = unsafe { RunnableVariant::from_raw(NonNull::new_unchecked(context as *mut ())) };
-    WindowsDispatcher::execute_runnable(runnable);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        WindowsDispatcher::execute_runnable(runnable)
+    }));
     unsafe { CloseThreadpoolTimer(timer) };
 }
