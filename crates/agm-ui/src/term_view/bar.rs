@@ -108,6 +108,9 @@ impl ScrollSource for TermSource {
             }
         }
     }
+    fn follows_tail(&self) -> bool {
+        true
+    }
     fn drag_start(&self, _axis: Axis) {
         if let TermSource::Tmux { ctl, .. } = self {
             ctl.borrow_mut().press();

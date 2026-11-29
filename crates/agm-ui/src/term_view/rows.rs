@@ -8,6 +8,8 @@ use gpui::*;
 
 pub(super) struct Run {
     pub(super) col: usize,
+    /// Columna (exclusiva) donde acaba el texto del tramo; se mantiene al añadir (P4: sin `chars().count()` por celda).
+    pub(super) end_col: usize,
     pub(super) text: String,
     pub(super) fg: Hsla,
     pub(super) bold: bool,
@@ -17,9 +19,17 @@ pub(super) struct Run {
     pub(super) wide: bool,
 }
 
+/// Tramo ya formado (FR-73 P3): la línea de GPUI y su columna inicial.
+pub(super) struct ShapedRun {
+    pub(super) col: usize,
+    pub(super) line: ShapedLine,
+}
+
 #[derive(Default)]
 pub(super) struct RowData {
     pub(super) runs: Vec<Run>,
+    /// `None` = hay que formar la fila; `Some` = reutilizable tal cual mientras no cambie `RowCache::shape_key`.
+    pub(super) lines: Option<Vec<ShapedRun>>,
     /// (col inicial, col final exclusivo, color)
     pub(super) bgs: Vec<(usize, usize, Hsla)>,
 }
@@ -33,6 +43,86 @@ pub(super) struct RowCache {
     pub(super) rebuilt_last: usize,
     /// selección con la que se construyeron las filas (si cambia, se reconstruye todo)
     pub(super) sel: Option<SelectionRange>,
+    /// Con qué se formaron las líneas: si cambia, todas las filas se vuelven a formar (una vez).
+    pub(super) shape_key: Option<ShapeKey>,
+    /// Filas pedidas a `plan_shape` en total y en el último frame (tests/diagnóstico; NO es medición de rendimiento).
+    pub(super) shape_requests: usize,
+    pub(super) shaped_last: usize,
+}
+
+/// Todo lo que, además del contenido de la fila, cambia el resultado de dar forma al texto.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct ShapeKey {
+    pub(super) font_px: u32,
+    pub(super) cell_w: u32,
+    pub(super) scale: u32,
+    pub(super) theme_gen: u64,
+    pub(super) family: &'static str,
+}
+
+impl ShapeKey {
+    pub(super) fn new(font_px: f32, cell_w: f32, scale: f32, family: &'static str) -> Self {
+        Self {
+            font_px: font_px.to_bits(),
+            cell_w: cell_w.to_bits(),
+            scale: scale.to_bits(),
+            theme_gen: theme_gen(),
+            family,
+        }
+    }
+}
+
+/// «Generación» del tema: huella de los colores que el terminal usa al formar texto (el tema es estático hoy, pero así un
+/// cambio futuro de tema invalida la caché sin tocar este código).
+fn theme_gen() -> u64 {
+    let t = agm_theme::dark();
+    let tm = &t.terminal;
+    [tm.fg, tm.bg, tm.selection, tm.cursor, t.fg.muted]
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, c| {
+            (h ^ *c as u64).wrapping_mul(0x100_0000_01b3)
+        })
+}
+
+/// Plan puro de FR-73 P3: qué filas hay que formar este frame. Si la clave cambió, descarta todas las líneas; devuelve las
+/// filas sin línea formada (sucias por damage/force_full/selección/resize llegan con `lines: None`). Cuenta las peticiones.
+pub(super) fn plan_shape(c: &mut RowCache, key: ShapeKey) -> Vec<usize> {
+    if c.shape_key != Some(key) {
+        c.shape_key = Some(key);
+        for r in &mut c.rows {
+            r.lines = None;
+        }
+    }
+    let plan: Vec<usize> = c
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.lines.is_none())
+        .map(|(i, _)| i)
+        .collect();
+    c.shape_requests += plan.len();
+    c.shaped_last = plan.len();
+    plan
+}
+
+/// Forma las filas del plan con `shape` (en el pintado, `shape_line` de GPUI; en los tests, un doble).
+pub(super) fn shape_rows(
+    c: &mut RowCache,
+    plan: &[usize],
+    mut shape: impl FnMut(&Run) -> ShapedLine,
+) {
+    for &r in plan {
+        let rd = &mut c.rows[r];
+        let lines = rd
+            .runs
+            .iter()
+            .map(|run| ShapedRun {
+                col: run.col,
+                line: shape(run),
+            })
+            .collect();
+        rd.lines = Some(lines);
+    }
 }
 
 pub(super) fn build_row(
@@ -105,13 +195,16 @@ pub(super) fn build_row(
                     && r.italic == italic
                     && r.ul == ul
                     && r.strike == strike
-                    && r.col + r.text.chars().count() == col
+                    && r.end_col == col
             });
         if can_join {
-            rd.runs.last_mut().unwrap().text.push_str(&text);
+            let l = rd.runs.last_mut().unwrap();
+            l.text.push_str(&text);
+            l.end_col = col + 1;
         } else {
             rd.runs.push(Run {
                 col,
+                end_col: col + if wide { 2 } else { 1 },
                 text,
                 fg: fgh,
                 bold,

@@ -33,6 +33,11 @@ pub trait ScrollSource: 'static {
     fn drag_start(&self, _axis: Axis) {}
     /// Termina el arrastre (soltar, o se perdió el soltar). Por defecto, nada.
     fn drag_end(&self, _axis: Axis) {}
+    /// Fuente cuyo contenido crece por el final (terminal): si la vista estaba y sigue al fondo, el historial nuevo NO
+    /// cuenta como desplazamiento (la barra no se enciende con salida continua; story 89, FR-73 P6). Por defecto, no.
+    fn follows_tail(&self) -> bool {
+        false
+    }
 }
 
 fn along(p: Point<Pixels>, axis: Axis) -> f32 {
@@ -109,6 +114,8 @@ struct Inner {
     bar_hover: bool,
     /// Último desplazamiento visto en `prepaint` (detecta rueda, teclado, revelar…).
     last_offset: Option<f32>,
+    /// La vista estaba al fondo en el último pintado (solo importa a las fuentes que `follows_tail`).
+    last_at_bottom: bool,
     /// Botón izquierdo pulsado fuera de la franja pero dentro de la vista (p. ej. seleccionando texto): hasta soltar,
     /// la franja deja pasar el ratón a lo de debajo (story 70, FR-53 AC3).
     foreign_press: bool,
@@ -123,6 +130,7 @@ impl ScrollbarState {
             grab: None,
             bar_hover: false,
             last_offset: None,
+            last_at_bottom: false,
             foreign_press: false,
         })))
     }
@@ -140,9 +148,21 @@ impl Inner {
     }
 
     /// Nota el desplazamiento visto al pintar: si cambió, la barra se muestra plena (y hay que armar la espera).
+    #[cfg(test)]
     fn see_offset(&mut self, offset: Option<f32>, now: Instant) -> bool {
-        let moved = matches!((self.last_offset, offset), (Some(a), Some(b)) if (a - b).abs() > 0.5);
+        self.see_metrics(offset.map(|o| (o, false)), false, now)
+    }
+
+    /// Como `see_offset`, con `(offset, al_fondo)`: si `tail` y estaba y sigue al fondo, el cambio es historial nuevo y no
+    /// enciende la barra ni reinicia el fundido (FR-73 P6, histéresis: solo cuentan gestos, hover y arrastre).
+    fn see_metrics(&mut self, cur: Option<(f32, bool)>, tail: bool, now: Instant) -> bool {
+        let offset = cur.map(|c| c.0);
+        let at_bottom = cur.is_some_and(|c| c.1);
+        let grew = tail && self.last_at_bottom && at_bottom;
+        let moved = !grew
+            && matches!((self.last_offset, offset), (Some(a), Some(b)) if (a - b).abs() > 0.5);
         self.last_offset = offset;
+        self.last_at_bottom = at_bottom;
         if moved {
             self.fade.poke(now);
         }
@@ -279,7 +299,8 @@ impl Element for ScrollbarElement {
         let view = window.current_view();
         let (vis, animating, wide, foreign) = {
             let mut s = self.state.0.borrow_mut();
-            if s.see_offset(m.map(|m| m.offset), now) {
+            let cur = m.map(|m| (m.offset, m.offset >= m.max_offset() - 0.5));
+            if s.see_metrics(cur, self.source.follows_tail(), now) {
                 drop(s);
                 schedule(&self.state, view, cx);
                 s = self.state.0.borrow_mut();
@@ -563,12 +584,38 @@ mod tests {
             grab: None,
             bar_hover: false,
             last_offset: None,
+            last_at_bottom: false,
             foreign_press: false,
         }
     }
 
     /// S148/R41: en reposo (tenue u oculta) no se pide ningún fotograma ni queda espera viva; tras un desplazamiento hay
     /// UNA espera, unos pocos fotogramas de transición (≤ 150 ms) y vuelve a cero.
+    /// FR-73 P6: con salida continua estando al fondo (el offset crece con el historial) la barra no se enciende; si se
+    /// despega del fondo (gesto) o vuelve a él, sí.
+    #[test]
+    fn historial_nuevo_al_fondo_no_enciende_la_barra() {
+        let t0 = Instant::now();
+        let mut s = inner();
+        // al fondo: offset == max
+        assert!(!s.see_metrics(Some((100.0, true)), true, t0));
+        for i in 1..200u32 {
+            let now = t0 + Duration::from_millis(i as u64 * 16);
+            let o = 100.0 + i as f32;
+            assert!(!s.see_metrics(Some((o, true)), true, now), "frame {i}");
+            assert_eq!(s.fade.vis(now, true), Vis::Dim);
+            assert_eq!(s.fade.arm(now), None, "sin espera armada");
+        }
+        // el usuario sube con la rueda: deja de estar al fondo, plena
+        let t1 = t0 + Duration::from_secs(5);
+        assert!(s.see_metrics(Some((250.0, false)), true, t1));
+        assert_eq!(s.fade.vis(t1, true), Vis::Full);
+        // sin la opción de seguir cola (listas), el crecimiento sí cuenta
+        let mut l = inner();
+        l.see_metrics(Some((100.0, true)), false, t0);
+        assert!(l.see_metrics(Some((101.0, true)), false, t0));
+    }
+
     #[test]
     fn en_reposo_cero_fotogramas_y_cero_temporizadores() {
         agm_core::motion::set_reduce(false);
