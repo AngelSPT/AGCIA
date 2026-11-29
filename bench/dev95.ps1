@@ -52,8 +52,9 @@ function Close-App($p) {
 }
 # Reconstruye del log el orden y la ocupacion del pool.
 function Analyze([string]$tag) {
+  $script:seq = 0
   $ev = @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'arranque escalonado: panel (\S+)#(\d+) (arranca|listo)' } | ForEach-Object {
-    if ($_ -match '^\[(\d+)\].*arranque escalonado: panel (\S+)#(\d+) (arranca|listo).*?(activa=(true|false))?') { [pscustomobject]@{ t = [int64]$Matches[1]; key = "$($Matches[2])#$($Matches[3])"; tab = $Matches[2]; what = $Matches[4]; line = $_ } } })
+    if ($_ -match '^\[(\d+)\].*arranque escalonado: panel (\S+)#(\d+) (arranca|listo).*?(activa=(true|false))?') { [pscustomobject]@{ n = $script:seq++; t = [int64]$Matches[1]; key = "$($Matches[2])#$($Matches[3])"; tab = $Matches[2]; what = $Matches[4]; line = $_ } } })
   $starts = @($ev | Where-Object what -eq 'arranca'); $listos = @($ev | Where-Object what -eq 'listo')
   Write-Host ("[$tag] arranca={0} listo={1}" -f $starts.Count, $listos.Count)
   if ($starts.Count -ne 10) { Fail "[$tag] arrancaron $($starts.Count)/10 paneles" }
@@ -67,7 +68,7 @@ function Analyze([string]$tag) {
   if ($firstOther -and $idxFirstOther -lt $idxLastActive) { Fail "[$tag] un panel de otra pestana arranco antes que uno de la activa" }
   # ocupacion: replay en orden temporal (los empates: primero 'listo' si el panel ya estaba)
   $inflight = @{}; $max = 0
-  foreach ($e in ($ev | Sort-Object t)) {
+  foreach ($e in ($ev | Sort-Object t, n)) {  # n: orden del log (Sort-Object no es estable con empates de ms)
     if ($e.what -eq 'arranca') { $inflight[$e.key] = ($e.line -match 'activa=true') } else { $inflight.Remove($e.key) }
     $others = @($inflight.GetEnumerator() | Where-Object { -not $_.Value }).Count
     if ($others -gt $max) { $max = $others }
