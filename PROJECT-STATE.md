@@ -130,6 +130,7 @@
 | 115 | pestanas-terminales-nombres (docs/stories/115-pestanas-terminales-nombres.md) | pendiente | FR-91; depende de 100, 103; paralelo con 108 |
 | 116 | manual-configuracion (docs/stories/116-manual-configuracion.md) | pendiente | FR-91 (manual); depende de 104, 105, 107, 109, 110, 112, 114, 115; paralelo con 111 |
 | 117 | cierre-v1-7-nfr (docs/stories/117-cierre-v1-7-nfr.md) | pendiente | FR-94; depende de 99–116; paralelo con — |
+| 118 | arbol-orden-natural-deseleccion (docs/stories/118-arbol-orden-natural-deseleccion.md) | en curso | Petición del usuario 2026-11-29: orden natural (100 tras 99) y clic en el vacío deselecciona → Ctrl+V pega en la raíz. S291–S293. Dev en curso (sin Windows hasta que 97 acabe de medir) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -251,7 +252,9 @@
 ## Última sesión
 
 - Fecha: 2026-11-29
-- Resumen: análisis de mejoras (docs/investigacion/analisis-mejoras-2026-11-29.md) → PRD v1.6–v1.9 (FR-71…113) + FR-114 «Abrir con» (petición del usuario); arquitectura §14 (v1.6) y §15 (98); stories 84–98. Fusionadas en master: 84, 85, 86, 87, 88, 89, 90, 92, 98. Arreglos del orquestador: scripts/sync-win.sh excluye .claude; cargo fmt en edit.rs.
+- Resumen: v1.6 fusionada en master salvo 96/97 (84–95, 87b, 98). Arquitectura v1.7 y stories 99–117 listas. En curso: Dev 97 (cierre v1.6, mediciones NFR, en solitario) y Dev 118 (orden natural + deselección en el árbol, petición del usuario; espera a que 97 termine de medir antes de usar Windows).
+- Siguiente paso: QA 97 y QA 118 → merge; luego v1.7 W1 (99 ∥ 101).
+- Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
   - Story 91: Dev terminado (rama worktree-agent-aad3ada5d8bc97051, 4d8b357, check.sh verde). QA 91 detenido a medias (rama qa91 en .claude/worktrees/agent-a9fcabeb561ca77b2, puede tener commits parciales) → relanzar QA 91 desde 4d8b357. Riesgo principal a revisar: salir del modo copia «al teclear» no debe romper la navegación vi/emacs ni la búsqueda del modo copia de tmux cuando el usuario entra a propósito.
   - Story 94: Dev detenido a medias (rama worktree-agent-a8db61de5d11d89ec) → revisar sus commits y relanzar el Dev.
