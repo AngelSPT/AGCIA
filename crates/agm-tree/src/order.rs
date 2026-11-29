@@ -4,16 +4,64 @@
 use agm_proto::TreeEntry;
 use std::cmp::Ordering;
 
-/// Comparador de hermanos: carpeta < archivo; luego nombre en minúsculas (Unicode, sin asignar); luego bytes (`A` < `a`).
+/// Trozo de un nombre para el orden natural: tramo de dígitos ASCII o carácter suelto.
+enum Chunk<'a> {
+    Num(&'a str),
+    Ch(char),
+}
+
+fn chunks(s: &str) -> impl Iterator<Item = Chunk<'_>> {
+    let mut i = 0;
+    std::iter::from_fn(move || {
+        let rest = &s[i..];
+        let c = rest.chars().next()?;
+        if c.is_ascii_digit() {
+            let n = rest.bytes().take_while(u8::is_ascii_digit).count();
+            i += n;
+            Some(Chunk::Num(&rest[..n]))
+        } else {
+            i += c.len_utf8();
+            Some(Chunk::Ch(c))
+        }
+    })
+}
+
+/// Compara dos tramos de dígitos por valor (sin desbordar): sin ceros a la izquierda, más largo = mayor; si iguala,
+/// menos ceros a la izquierda primero (`8` < `08`).
+fn cmp_num(a: &str, b: &str) -> Ordering {
+    let (ta, tb) = (a.trim_start_matches('0'), b.trim_start_matches('0'));
+    ta.len()
+        .cmp(&tb.len())
+        .then_with(|| ta.cmp(tb))
+        .then_with(|| a.len().cmp(&b.len()))
+}
+
+/// Orden natural sin distinguir mayúsculas: los dígitos se comparan por valor; el resto, por minúscula Unicode.
+/// Orden lexicográfico sobre trozos (número < carácter), por lo que es total y transitivo.
+fn cmp_natural(a: &str, b: &str) -> Ordering {
+    let mut ia = chunks(a);
+    let mut ib = chunks(b);
+    loop {
+        let o = match (ia.next(), ib.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(Chunk::Num(x)), Some(Chunk::Num(y))) => cmp_num(x, y),
+            (Some(Chunk::Num(_)), Some(Chunk::Ch(_))) => Ordering::Less,
+            (Some(Chunk::Ch(_)), Some(Chunk::Num(_))) => Ordering::Greater,
+            (Some(Chunk::Ch(x)), Some(Chunk::Ch(y))) => x.to_lowercase().cmp(y.to_lowercase()),
+        };
+        if o != Ordering::Equal {
+            return o;
+        }
+    }
+}
+
+/// Comparador de hermanos: carpeta < archivo; luego orden natural (`9` < `10`, sin distinguir mayúsculas); luego bytes (`A` < `a`).
 pub fn cmp_entry(a_dir: bool, a_name: &str, b_dir: bool, b_name: &str) -> Ordering {
     b_dir
         .cmp(&a_dir)
-        .then_with(|| {
-            a_name
-                .chars()
-                .flat_map(char::to_lowercase)
-                .cmp(b_name.chars().flat_map(char::to_lowercase))
-        })
+        .then_with(|| cmp_natural(a_name, b_name))
         .then_with(|| a_name.as_bytes().cmp(b_name.as_bytes()))
 }
 
@@ -142,9 +190,35 @@ mod tests {
     }
 
     #[test]
+    fn orden_natural_de_numeros() {
+        let mut v: Vec<TreeEntry> = [
+            "100-a", "9-a", "117-a", "08-a", "10-a", "99-a", "11-a", "09-a",
+        ]
+        .iter()
+        .map(|n| te(0, false, n))
+        .collect();
+        v.push(te(0, true, "zdir"));
+        order(&mut v);
+        let n: Vec<&str> = v.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(
+            n,
+            ["zdir", "08-a", "9-a", "09-a", "10-a", "11-a", "99-a", "100-a", "117-a"]
+        );
+        assert_eq!(cmp_entry(false, "a2", false, "a10"), Ordering::Less);
+        assert_eq!(cmp_entry(false, "a10", false, "A11"), Ordering::Less);
+        assert_eq!(cmp_entry(false, "8", false, "08"), Ordering::Less);
+        assert_eq!(
+            cmp_entry(false, "99999999999999999999999", false, "100000000000000000000000"),
+            Ordering::Less
+        );
+    }
+
+    #[test]
     fn cmp_antisimetrico_y_transitivo() {
         let nombres = [
-            "", "a", "A", "b", "B", "ñ", "Ñ", ".git", "z.rs", "Z.rs", "a b",
+            "", "a", "A", "b", "B", "ñ", "Ñ", ".git", "z.rs", "Z.rs", "a b", "8", "08", "008", "9", "10", "a2",
+            "a10", "A11", "a1b", "a1", "1a", "01a", "99999999999999999999999", "100000000000000000000000",
+            "99999999999999999999998-x", "x0", "x00y",
         ];
         let mut all = Vec::new();
         for d in [false, true] {
