@@ -130,7 +130,7 @@
 | 115 | pestanas-terminales-nombres (docs/stories/115-pestanas-terminales-nombres.md) | pendiente | FR-91; depende de 100, 103; paralelo con 108 |
 | 116 | manual-configuracion (docs/stories/116-manual-configuracion.md) | pendiente | FR-91 (manual); depende de 104, 105, 107, 109, 110, 112, 114, 115; paralelo con 111 |
 | 117 | cierre-v1-7-nfr (docs/stories/117-cierre-v1-7-nfr.md) | pendiente | FR-94; depende de 99–116; paralelo con — |
-| 118 | arbol-orden-natural-deseleccion (docs/stories/118-arbol-orden-natural-deseleccion.md) | en curso | Petición del usuario 2026-11-29: orden natural (100 tras 99) y clic en el vacío deselecciona → Ctrl+V pega en la raíz. S291–S293. Dev en curso (sin Windows hasta que 97 acabe de medir) |
+| 118 | arbol-orden-natural-deseleccion (docs/stories/118-arbol-orden-natural-deseleccion.md) | en curso | Petición del usuario 2026-11-29: orden natural (100 tras 99) y clic en el vacío deselecciona → Ctrl+V pega en la raíz. S291–S293. Dev hecho: rama worktree-agent-a7c9d6861f40030f5 d2003fb (agm-tree/agm-core tests OK en WSL); falta check.sh Windows → lo hará QA 118 cuando 97 acabe de medir |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -252,7 +252,7 @@
 ## Última sesión
 
 - Fecha: 2026-11-29
-- Resumen: v1.6 fusionada en master salvo 96/97 (84–95, 87b, 98). Arquitectura v1.7 y stories 99–117 listas. En curso: Dev 97 (cierre v1.6, mediciones NFR, en solitario) y Dev 118 (orden natural + deselección en el árbol, petición del usuario; espera a que 97 termine de medir antes de usar Windows).
+- Resumen: v1.6 fusionada en master salvo 96/97 (84–95, 87b, 98). Arquitectura v1.7 y stories 99–117 listas. En curso: Dev 97 (cierre v1.6, mediciones NFR, en solitario) y story 118 (orden natural + deselección en el árbol): Dev hecho (d2003fb), pendiente QA con Windows cuando 97 termine de medir.
 - Siguiente paso: QA 97 y QA 118 → merge; luego v1.7 W1 (99 ∥ 101).
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
