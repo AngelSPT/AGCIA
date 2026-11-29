@@ -276,6 +276,8 @@ impl TreeView {
                 Some(rel) => self.start_rename(&rel, w, cx),
                 None => self.notice("Selecciona un archivo o una carpeta", false, cx),
             },
+            // Story 98: lo despacha el menú (submenú), nunca llega aquí con efecto.
+            Op::OpenWith => {}
             Op::NewFile | Op::NewDir => {
                 let dir = self.dir_for(&target);
                 self.start_new(&dir, op == Op::NewDir, w, cx);

@@ -446,6 +446,19 @@ fn main_hwnd(visible_only: bool) -> Option<windows::Win32::Foundation::HWND> {
     (!st.0 .0.is_null()).then_some(st.0)
 }
 
+/// Story 98: `HWND` de la ventana principal como `isize` (0 si no hay o no es Windows), propietario de los diálogos nativos.
+/// Llamar desde el hilo de UI.
+pub(crate) fn main_hwnd_raw() -> isize {
+    #[cfg(windows)]
+    {
+        main_hwnd(true).map_or(0, |h| h.0 as isize)
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
 /// `WM_SYSCOMMAND` en cola hacia la ventana: pasa por `DefWindowProc` igual que la barra nativa (`SC_CLOSE` -> `WM_CLOSE`
 /// -> diálogo de S42 con `claude` en primer plano).
 fn post_syscommand(cmd: Sys) {

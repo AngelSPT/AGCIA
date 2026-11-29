@@ -22,6 +22,7 @@ pub mod model;
 pub mod monitor;
 pub mod motion;
 pub mod notify;
+pub mod openwith;
 pub mod panel;
 pub mod panel_driver;
 pub mod pastedir;

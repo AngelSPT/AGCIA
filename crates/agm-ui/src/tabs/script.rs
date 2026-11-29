@@ -512,6 +512,19 @@ impl WorkspaceView {
                 };
                 t.update(cx, |t, cx| t.script_sel(op, arg, window, cx));
             }
+            // Story 98: «Abrir con» del menú contextual del árbol (ver `TreeView::script_ow`).
+            "owmenu" | "owsub" | "owkey" | "owpick" | "owclose" | "owstate" => {
+                let Some(t) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.trees.get(&t.session))
+                    .cloned()
+                else {
+                    return;
+                };
+                t.update(cx, |t, cx| t.script_ow(op, arg, window, cx));
+            }
             "expand" | "treeopen" => {
                 let Some(t) = self
                     .ws

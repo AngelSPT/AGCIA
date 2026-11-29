@@ -110,7 +110,7 @@
 | 95 | arranque-escalonado (docs/stories/95-arranque-escalonado.md) | pendiente | FR-74 (b); depende de 94; paralelo con 96 si se abrió |
 | 96 | toast-plan-b-condicional (docs/stories/96-toast-plan-b-condicional.md) | pendiente | FR-76 (R6, plan B); depende de 87 (solo si falla el clic en Windows real); paralelo con 95 |
 | 97 | cierre-v1-6-nfr (docs/stories/97-cierre-v1-6-nfr.md) | pendiente | FR-80 (y FR-71…79); depende de 84–95 (y 96); paralelo con — |
-| 98 | abrir-con-arbol (docs/stories/98-abrir-con-arbol.md) | pendiente | FR-114; petición del usuario 2026-11-29; independiente de v1.6 (zona tree_view/menu); se implementa en el primer hueco libre |
+| 98 | abrir-con-arbol (docs/stories/98-abrir-con-arbol.md) | completada | FR-114 (petición del usuario 2026-11-29). 3a8fa80 (dev) + 6b2a599 (QA), merge en master; QA focalizada APROBADA CONDICIONADA (docs/qa/98.md). agm-core::openwith (SHAssocEnumHandlers + IAssocHandler::Invoke, SHOpenWithDialog OAIF_EXEC, predeterminada ShellExecuteEx; hilo STA corto por llamada), submenú «Abrir con ›» en tree_view/menu.rs (solo archivos, deshabilitado con ≥2, Cargando/Listo/error, descarte por generation, teclado), WSL por UNC. QA corrigió D1 seguridad: «predeterminada» ejecutaba .exe/.bat/.cmd/.lnk/.url/.ps1/.msi → is_executable_ext excluye la predeterminada (quedan recomendadas y «Elegir otra»). Desviación aceptada: «Abrir con» al final del menú. D2 menor: junto al borde derecho el menú se desplaza al abrir el submenú. Paint abre vacío con UNC = limitación de Paint (Fotos OK). Incidente: el Dev abrió el Notepad del usuario (restauró sus pestañas) y lo cerró con WM_CLOSE → prohibido en pruebas. Pendiente usuario: submenú junto a bordes, clic dentro/fuera, foco tras cancelar el diálogo, Fotos con proyecto WSL, distro apagada |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -230,7 +230,12 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-28
-- Resumen: v1.5 completa (stories 80–83 fusionadas; 83 cierre NFR aprobada): Ctrl+clic en la terminal abre rutas (con :línea:col), carpetas y URL/OSC 8, estilo VS Code. Instalación de Windows actualizada (2026-11-28): agcia.exe = release de master b2940d2; la v1.4 queda como agcia.old.exe; tmux/agm.conf copiado (hyperlinks, tmux ≥ 3.4); agm-session, conpty.dll y OpenConsole.exe sin cambios. Helper WSL reinstalado (STAT/Cwd). Copia de compilación y target/ de worktrees borrados.
-- Siguiente paso: usuario — reiniciar AGCIA (y servidores tmux nuevos para OSC 8) y checklist manual docs/v1-5-resultados.md §7. Deuda v1.5: D1 NFR-2 +0,24 ms (re-medir en reposo / bisecar), E1 NFR-7 ~2,3 s (entorno), D2 cursor de mano al soltar Ctrl, D3 sin contador de comprobaciones; deuda v1.3/v1.4 sigue en docs/stories/README.md. Pendiente del usuario: cerrar Edge (example.com) para borrar C:\Users\angel\dev\agm-d80-run; agm-qa09h con acceso denegado.
+- Fecha: 2026-11-29
+- Resumen: análisis de mejoras (docs/investigacion/analisis-mejoras-2026-11-29.md) → PRD v1.6–v1.9 (FR-71…113) + FR-114 «Abrir con» (petición del usuario); arquitectura §14 (v1.6) y §15 (98); stories 84–98. Fusionadas en master: 84, 85, 86, 87, 88, 89, 90, 92, 98. Arreglos del orquestador: scripts/sync-win.sh excluye .claude; cargo fmt en edit.rs.
+- Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
+  - Story 91: Dev terminado (rama worktree-agent-aad3ada5d8bc97051, 4d8b357, check.sh verde). QA 91 detenido a medias (rama qa91 en .claude/worktrees/agent-a9fcabeb561ca77b2, puede tener commits parciales) → relanzar QA 91 desde 4d8b357. Riesgo principal a revisar: salir del modo copia «al teclear» no debe romper la navegación vi/emacs ni la búsqueda del modo copia de tmux cuando el usuario entra a propósito.
+  - Story 94: Dev detenido a medias (rama worktree-agent-a8db61de5d11d89ec) → revisar sus commits y relanzar el Dev.
+  - Comprobar y borrar copias Windows C:\Users\angel\dev\agm-dev94 / agm-qa91 si quedaron.
+- Siguiente paso: QA 91 → Dev 94 → 93 → 95 → 87b → (96 solo si falla el clic del toast) → 97 cierre v1.6 (reinstalar helper antes de medir). Después Architect v1.7.
+- Pendiente del usuario: permiso para borrar worktrees/ramas fusionadas (bloqueado por el clasificador); comprobar pestañas del Bloc de notas (el Dev 98 lo abrió y cerró con WM_CLOSE); pruebas manuales: clic en toast (`toast:0`, decide la 96), barra sin parpadeo con salida continua + combinantes (89), «Abrir con» junto a bordes/foco/Fotos WSL/distro apagada (98).
 - Nota: ERROR.png, «Captura de pantalla 2026-11-23 224428.png» y photo_*.jpg (raíz, sin versionar, en .git/info/exclude) son del usuario.

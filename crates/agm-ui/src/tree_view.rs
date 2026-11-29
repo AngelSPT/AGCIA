@@ -141,6 +141,8 @@ pub struct TreeView {
     /// Entrada de nombre en curso (renombrar / nuevo), menú contextual, diálogo de confirmación y trabajos.
     editing: Option<ops::Editing>,
     menu: Option<menu::CtxMenu>,
+    /// Story 98: contador de enumeraciones de «Abrir con» (descarta resultados obsoletos).
+    ow_gen: u64,
     dialog: Option<ops::TreeDialog>,
     runner: Option<OpsRunner>,
     ops_tx: std::sync::mpsc::Sender<OpMsg>,
@@ -244,6 +246,7 @@ impl TreeView {
             notify: notify2,
             editing: None,
             menu: None,
+            ow_gen: 0,
             dialog: None,
             runner: None,
             ops_tx,
