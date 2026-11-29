@@ -29,10 +29,9 @@ mod window_frame;
 pub use input_gate::{InputGate, ModalGuard};
 pub use panes::SHELL_CMD;
 pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
-pub use term_view::{
-    pct, BenchResult, BenchSpec, Opener, TermConfig, ThroughputCase, ThroughputSpec,
-};
-pub use term_view::{DeadProbe, LinkCfg, Reopen, TermEvent, TmuxOps};
+#[cfg(feature = "test-hooks")]
+pub use term_view::{pct, BenchResult, BenchSpec, ThroughputCase, ThroughputSpec};
+pub use term_view::{DeadProbe, LinkCfg, Opener, Reopen, TermConfig, TermEvent, TmuxOps};
 pub use toast::{register as register_notifications, unregister as unregister_notifications};
 pub use tree_view::{TreeEvent, TreeView};
 pub use window::{run, Marks, UiOptions};

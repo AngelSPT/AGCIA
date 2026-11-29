@@ -90,7 +90,8 @@ fn print_info(text: &str) {
     let _ = std::io::stdout().write_all(text.as_bytes());
 }
 
-/// Opciones de `--bench throughput` y del modo remoto.
+/// Opciones de `--bench throughput` y del modo remoto (el bench y el modo remoto solo existen con `test-hooks`).
+#[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
 struct Tp {
     reps: usize,
     file: String,
@@ -275,6 +276,7 @@ fn resolve_launch(
     (l, persist_dir)
 }
 
+#[cfg(feature = "test-hooks")]
 fn pct(v: &[f64], p: f64) -> f64 {
     if v.is_empty() {
         return f64::NAN;
@@ -286,6 +288,7 @@ fn pct(v: &[f64], p: f64) -> f64 {
     s[lo] + (s[hi] - s[lo]) * (r - lo as f64)
 }
 
+#[cfg(feature = "test-hooks")]
 fn arr(v: &[f64]) -> String {
     format!(
         "[{}]",
@@ -465,6 +468,10 @@ fn term_config(
         !no_tmux
     );
     // Benchmarks y modo remoto (story 06) solo aplican a la primera pestaña que se abra.
+    // Sin `test-hooks` el binario no incluye el bench: `--bench`/`--n`/`--out` se aceptan pero se ignoran.
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = (bench, bench_n, out, tp);
+    #[cfg(feature = "test-hooks")]
     let first = Arc::new(Mutex::new(Some((bench, bench_n, out, tp))));
     let sock = socket.clone();
     // Story 11: una sola consulta `list-sessions` compartida por todos los paneles restaurados (las aperturas corren
@@ -486,12 +493,14 @@ fn term_config(
         let drop_dir = cwd.clone();
         let (socket, conf) = (sock.clone(), conf.clone());
         log!("terminal: cmd={cmd} cwd={cwd:?} sesion={session}");
+        #[cfg(feature = "test-hooks")]
         let cmd_name = cmd.clone();
         // QA 24 D8: marca única de este lanzamiento para la línea de «proceso terminado» de tmux.
         let nonce = agm_core::empty::new_nonce();
         let nonce_cfg = nonce.clone();
         let restored = !no_tmux && take_restored(&session);
         let (live_once, sock2) = (live_once.clone(), sock.clone());
+        #[cfg(feature = "test-hooks")]
         let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
         // Story 19: un arrastre iniciado en este terminal que acaba fuera lo deja en modo copia de tmux; el core lo cancela
         // (`send-keys -X cancel` por wsl.rs, solo si `#{pane_in_mode}`=1). Sin tmux no hay nada que cancelar.
@@ -603,6 +612,7 @@ fn term_config(
                 reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),
             }
         });
+        #[cfg(feature = "test-hooks")]
         let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
             return agm_ui::TermConfig {
                 open,
@@ -620,7 +630,9 @@ fn term_config(
                 link: link.clone(),
             };
         };
+        #[cfg(feature = "test-hooks")]
         let (cmd_name_t, out_t) = (cmd_name.clone(), out.clone());
+        #[cfg(feature = "test-hooks")]
         let bench_spec = match bench.as_deref() {
             Some("latency") => Some(agm_ui::BenchSpec {
                 n: bench_n,
@@ -641,6 +653,7 @@ fn term_config(
         };
         // NFR-5: `cat` de 100 MB (`--file`, por defecto /tmp/agm100m.txt) y `seq 1 5000000`. `__DO""NE__` evita que el eco del
         // comando coincida con el marcador. Un JSON por caso: `<out sin .json>-<caso>[-variant].json`.
+        #[cfg(feature = "test-hooks")]
         let throughput_spec = (bench.as_deref() == Some("throughput")).then(|| {
         let (file, variant) = (tp.file.clone(), tp.variant.clone());
         let (out, cmd_name) = (out_t, cmd_name_t);
@@ -672,7 +685,9 @@ fn term_config(
             open,
             t_main,
             log: Arc::new(|s| log!("{s}")),
+            #[cfg(feature = "test-hooks")]
             bench: bench_spec,
+            #[cfg(feature = "test-hooks")]
             throughput: throughput_spec,
             #[cfg(feature = "test-hooks")]
             remote: tp.remote,

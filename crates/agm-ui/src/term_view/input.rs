@@ -1,0 +1,480 @@
+use super::{pad, sep_gate, MouseEv, TermView};
+use crate::input_gate::ModalText;
+use crate::keys::{encode_key, is_text_key};
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::TermMode;
+use gpui::*;
+
+impl TermView {
+    // ------------------------------------------------------------ entrada
+    pub(super) fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        self.swallow_menu_char = false;
+        // Story 82 (§13.3): el cwd del panel puede cambiar con la orden que acaba de lanzarse.
+        if ks.key == "enter" {
+            if let Some(r) = &self.resolver {
+                r.invalidate_cwd();
+            }
+        }
+        if self.ctx_menu.is_some() {
+            self.menu_key(ks.key.as_str(), cx);
+            self.swallow_menu_char = self.ctx_menu.is_none() && is_text_key(ks);
+            return;
+        }
+        // Story 60 (FR-41 b): Ctrl+Shift+V / Shift+Insert pegan siempre (archivos, texto o imagen) y avisan si no hay nada.
+        if (m.control && m.shift && ks.key == "v")
+            || (m.shift && !m.control && !m.alt && ks.key == "insert")
+        {
+            self.paste_clipboard(true, cx);
+            cx.notify();
+            return;
+        }
+        // Ctrl+V pega lo mismo; solo con el portapapeles sin archivos, texto ni imagen envía 0x16 (readline/vim) como siempre.
+        if m.control
+            && !m.shift
+            && !m.alt
+            && !m.platform
+            && ks.key == "v"
+            && self.paste_clipboard(false, cx)
+        {
+            cx.notify();
+            return;
+        }
+        if (m.control && m.shift && ks.key == "c")
+            || (m.control && !m.shift && !m.alt && ks.key == "insert")
+        {
+            self.copy_selection(cx);
+            return;
+        }
+        // Historial local (fuera de pantalla alterna): Shift+RePág/AvPág/Inicio/Fin
+        if m.shift
+            && !m.control
+            && !m.alt
+            && matches!(ks.key.as_str(), "pageup" | "pagedown" | "home" | "end")
+            && !self.mode().contains(TermMode::ALT_SCREEN)
+        {
+            let sc = match ks.key.as_str() {
+                "pageup" => Scroll::PageUp,
+                "pagedown" => Scroll::PageDown,
+                "home" => Scroll::Top,
+                _ => Scroll::Bottom,
+            };
+            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(sc));
+            cx.notify();
+            return;
+        }
+        if self.copy_mode {
+            self.arm_mode_probe(cx); // Esc/q sacan a tmux del modo copia: la banda se retira tras la consulta
+        }
+        if is_text_key(ks) {
+            return; // llega por replace_text_in_range (WM_CHAR / IME)
+        }
+        if ks.key == "space" && ks.modifiers.control {
+            self.swallow_space = true;
+        }
+        if let Some(b) = encode_key(ks, self.mode()) {
+            if self.clear_selection() {
+                cx.notify();
+            }
+            self.scroll_bottom();
+            self.write(&b);
+        }
+    }
+
+    // ------------------------------------------------------------ selección y copiado
+    /// (punto de la rejilla, lado de la celda) bajo una posición de ventana, teniendo en cuenta el desplazamiento del historial.
+    pub(super) fn grid_point(&self, pos: Point<Pixels>) -> (GridPoint, Side) {
+        let (x, y) = self.cell_at(pos);
+        let off = self
+            .with_session(|s| s.term.lock().unwrap().term.grid().display_offset() as i32)
+            .unwrap_or(0);
+        let l = self.layout.lock().unwrap();
+        let fx = (f32::from(pos.x - l.origin.x) - pad()) / l.cell_w - x as f32;
+        (
+            GridPoint::new(Line(y as i32 - off), Column(x)),
+            if fx < 0.5 { Side::Left } else { Side::Right },
+        )
+    }
+
+    pub(super) fn start_selection(
+        &mut self,
+        pos: Point<Pixels>,
+        clicks: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let (pt, side) = self.grid_point(pos);
+        let ty = match clicks {
+            0 | 1 => SelectionType::Simple,
+            2 => SelectionType::Semantic,
+            _ => SelectionType::Lines,
+        };
+        self.with_session(|s| {
+            s.term.lock().unwrap().term.selection = Some(Selection::new(ty, pt, side))
+        });
+        self.selecting = true;
+        self.cache.lock().unwrap().force_full = true;
+        cx.notify();
+    }
+
+    pub(super) fn update_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        // arrastre fuera de la ventana: desplaza el historial
+        let (top, bottom) = {
+            let l = self.layout.lock().unwrap();
+            (
+                l.origin.y,
+                l.origin.y + px(l.rows as f32 * l.cell_h + 2. * pad()),
+            )
+        };
+        if pos.y < top {
+            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(1)));
+        } else if pos.y > bottom {
+            self.with_session(|s| {
+                s.term
+                    .lock()
+                    .unwrap()
+                    .term
+                    .scroll_display(Scroll::Delta(-1))
+            });
+        }
+        let (pt, side) = self.grid_point(pos);
+        self.with_session(|s| {
+            if let Some(sel) = s.term.lock().unwrap().term.selection.as_mut() {
+                sel.update(pt, side);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Termina el arrastre: copia lo seleccionado (copiar al seleccionar); un clic simple sin arrastre solo limpia.
+    pub(super) fn finish_selection(&mut self, cx: &mut Context<Self>) {
+        self.selecting = false;
+        let empty = self
+            .with_session(|s| {
+                s.term
+                    .lock()
+                    .unwrap()
+                    .term
+                    .selection
+                    .as_ref()
+                    .is_none_or(|x| x.is_empty())
+            })
+            .unwrap_or(true);
+        if empty {
+            self.clear_selection();
+        } else {
+            self.copy_selection(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn selected_text(&self) -> Option<String> {
+        self.with_session(|s| s.term.lock().unwrap().term.selection_to_string())
+            .flatten()
+            .filter(|t| !t.is_empty())
+    }
+
+    pub(super) fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = self.selected_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(t));
+        }
+    }
+
+    /// Quita la selección; true si había una.
+    pub(super) fn clear_selection(&mut self) -> bool {
+        self.selecting = false;
+        let had = self
+            .with_session(|s| s.term.lock().unwrap().term.selection.take().is_some())
+            .unwrap_or(false);
+        if had {
+            self.cache.lock().unwrap().force_full = true;
+        }
+        had
+    }
+
+    pub(super) fn cell_at(&self, pos: Point<Pixels>) -> (usize, usize) {
+        let l = self.layout.lock().unwrap();
+        let x = ((f32::from(pos.x - l.origin.x) - pad()) / l.cell_w)
+            .floor()
+            .max(0.) as usize;
+        let y = ((f32::from(pos.y - l.origin.y) - pad()) / l.cell_h)
+            .floor()
+            .max(0.) as usize;
+        (
+            x.min((l.cols as usize).saturating_sub(1)),
+            y.min((l.rows as usize).saturating_sub(1)),
+        )
+    }
+
+    /// true si el evento debe ignorarse porque pertenece al arrastre de un separador (ver `sep_gate`).
+    /// El botón izquierdo se pulsó en este terminal y se soltó FUERA de él (otro panel, un separador, la barra, el
+    /// árbol o fuera de la ventana), o se soltó y el puntero ha vuelto con el botón ya libre: el `mouse_up` nunca
+    /// llegaría a este terminal y tmux se quedaría en modo copia hasta pulsar `q` (QA 09 obs. 1). Se cierra el
+    /// arrastre aquí: informe de soltar a la PTY, o fin de la selección local.
+    /// Story 72: `on_bar` = se soltó DENTRO del terminal pero sobre la franja de la barra (que tapa al terminal y se comería
+    /// el «up»): se cierra igual que un soltar normal (informe a la PTY o fin de la selección), sin la cancelación del core.
+    pub(super) fn release_outside(
+        &mut self,
+        pos: Point<Pixels>,
+        m: &Modifiers,
+        on_bar: bool,
+        cx: &mut Context<Self>,
+    ) {
+        // Story 82: una pulsación Ctrl consumida que acaba fuera no tiene «up» que la cierre aquí; no hay nada que enviar a tmux.
+        self.link_down = None;
+        if !self.down_here {
+            return;
+        }
+        self.down_here = false;
+        if self.selecting {
+            self.finish_selection(cx);
+        } else {
+            self.mouse_report(1, Some(MouseButton::Left), pos, m, false);
+        }
+        // Red de seguridad (story 19, architecture §8.4): si tmux sigue en modo copia, el core lo cancela por `wsl.rs`
+        // (nunca con teclas al panel). Va en un hilo: `wsl.exe` tarda ~100-200 ms.
+        if let (Some(c), false) = (self.cancel_copy.clone(), on_bar) {
+            std::thread::spawn(move || c());
+        }
+        self.arm_mode_probe(cx);
+    }
+
+    /// true si hay contenido visible (alguna celda no vacía): marca de la restauración (NFR-7).
+    pub(super) fn has_content(&self) -> bool {
+        self.with_session(|s| {
+            let ts = s.term.lock().unwrap();
+            let g = ts.term.grid();
+            (0..g.screen_lines())
+                .any(|y| (0..g.columns()).any(|x| g[Line(y as i32)][Column(x)].c > ' '))
+        })
+        .unwrap_or(false)
+    }
+
+    pub(super) fn gate(&mut self, ev: MouseEv, cx: &App) -> bool {
+        let (suppress, flag) = sep_gate(cx.has_active_drag(), self.down_here, ev);
+        self.down_here = flag;
+        suppress
+    }
+
+    /// Informe de ratón SGR/X10. `kind`: 0 down, 1 up, 2 move, 3 wheel. true si lo consumió el modo ratón.
+    pub(super) fn mouse_report(
+        &self,
+        kind: u8,
+        button: Option<MouseButton>,
+        pos: Point<Pixels>,
+        m: &Modifiers,
+        wheel_up: bool,
+    ) -> bool {
+        let mode = self.mode();
+        // Shift fuerza la selección local aunque la aplicación pida ratón (convención xterm)
+        if !mode.intersects(TermMode::MOUSE_MODE) || m.shift {
+            return false;
+        }
+        if kind == 2
+            && !(mode.contains(TermMode::MOUSE_MOTION)
+                || (mode.contains(TermMode::MOUSE_DRAG) && button.is_some()))
+        {
+            return true;
+        }
+        let (x, y) = self.cell_at(pos);
+        let mut b: u32 = match (kind, button) {
+            (3, _) => {
+                if wheel_up {
+                    64
+                } else {
+                    65
+                }
+            }
+            (_, Some(MouseButton::Left)) => 0,
+            (_, Some(MouseButton::Middle)) => 1,
+            (_, Some(MouseButton::Right)) => 2,
+            _ => 3,
+        };
+        if kind == 2 {
+            b += 32;
+        }
+        if m.shift {
+            b += 4;
+        }
+        if m.alt {
+            b += 8;
+        }
+        if m.control {
+            b += 16;
+        }
+        if mode.contains(TermMode::SGR_MOUSE) {
+            let end = if kind == 1 { 'm' } else { 'M' };
+            self.write(format!("\x1b[<{};{};{}{}", b, x + 1, y + 1, end).as_bytes());
+        } else {
+            let b = if kind == 1 { 3 } else { b };
+            if x < 223 && y < 223 {
+                self.write(&[
+                    0x1b,
+                    b'[',
+                    b'M',
+                    (32 + b) as u8,
+                    (33 + x) as u8,
+                    (33 + y) as u8,
+                ]);
+            }
+        }
+        true
+    }
+
+    pub(super) fn scroll_wheel(&self, lines: i32, pos: Point<Pixels>, m: &Modifiers) {
+        if lines == 0 {
+            return;
+        }
+        let up = lines > 0;
+        let mut reported = false;
+        for _ in 0..lines.abs() {
+            if self.mouse_report(3, None, pos, m, up) {
+                reported = true;
+                continue;
+            }
+            let mode = self.mode();
+            if mode.contains(TermMode::ALT_SCREEN) && mode.contains(TermMode::ALTERNATE_SCROLL) {
+                self.write(if up { b"\x1b[A" } else { b"\x1b[B" });
+            } else {
+                self.with_session(|s| {
+                    s.term
+                        .lock()
+                        .unwrap()
+                        .term
+                        .scroll_display(Scroll::Delta(if up { 1 } else { -1 }))
+                });
+            }
+        }
+        // Story 72: con tmux la rueda la mueve tmux (modo copia); el pulgar se adelanta ±5 líneas y la consulta corrige.
+        if reported && self.tmux.is_some() {
+            self.bar.borrow_mut().wheel(lines);
+        }
+    }
+
+    // ------------------------------------------------------------ enlaces de ruta (story 82)
+    /// ¿`pos` cae dentro de la rejilla (no en el relleno ni bajo la última fila)?
+    pub(super) fn in_grid(&self, pos: Point<Pixels>) -> bool {
+        let l = self.layout.lock().unwrap();
+        let (x, y) = (
+            f32::from(pos.x - l.origin.x) - pad(),
+            f32::from(pos.y - l.origin.y) - pad(),
+        );
+        x >= 0. && y >= 0. && x < l.cell_w * l.cols as f32 && y < l.cell_h * l.rows as f32
+    }
+}
+
+// ------------------------------------------------------------------ entrada de texto (WM_CHAR / IME)
+pub(super) fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+impl EntityInputHandler for TermView {
+    fn text_for_range(
+        &mut self,
+        _r: std::ops::Range<usize>,
+        adj: &mut Option<std::ops::Range<usize>>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        *adj = None;
+        None
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore: bool,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let n = utf16_len(&self.preedit);
+        Some(UTF16Selection {
+            range: n..n,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<std::ops::Range<usize>> {
+        if self.preedit.is_empty() {
+            None
+        } else {
+            Some(0..utf16_len(&self.preedit))
+        }
+    }
+
+    fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        self.preedit.clear();
+        if self.gate.blocked() {
+            self.gate.deliver(ModalText::Preedit(""), cx);
+        }
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _r: Option<std::ops::Range<usize>>,
+        text: &str,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let had_preedit = !self.preedit.is_empty();
+        self.route_text(text, cx);
+        if had_preedit {
+            cx.notify(); // solo hay que repintar si desaparece el texto en composición
+        }
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _r: Option<std::ops::Range<usize>>,
+        new_text: &str,
+        _sel: Option<std::ops::Range<usize>>,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.gate.blocked() {
+            self.preedit.clear();
+            self.gate.deliver(ModalText::Preedit(new_text), cx);
+        } else {
+            self.preedit = new_text.to_string();
+        }
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _r: std::ops::Range<usize>,
+        _eb: Bounds<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let (row, col) = self
+            .with_session(|s| {
+                let c = s.term.lock().unwrap().term.grid().cursor.point;
+                (c.line.0.max(0) as usize, c.column.0)
+            })
+            .unwrap_or((0, 0));
+        let l = self.layout.lock().unwrap();
+        Some(Bounds::new(
+            point(
+                l.origin.x + px(pad() + col as f32 * l.cell_w),
+                l.origin.y + px(pad() + row as f32 * l.cell_h),
+            ),
+            size(px(l.cell_w), px(l.cell_h)),
+        ))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _p: Point<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
+    }
+}
