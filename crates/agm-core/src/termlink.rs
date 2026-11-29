@@ -590,12 +590,12 @@ pub fn variants(c: &Cand, bases: &Bases) -> Vec<Resolved> {
                 paths.push(norm_posix(&format!("{}/{}", h, &c.raw[2..])));
             }
         }
-        Form::Win => paths.extend(model::to_wsl(&c.raw)),
+        Form::Win => paths.extend(model::to_wsl(&bases.distro, &c.raw)),
         Form::Unc => {
             let rest = c.raw[2..].split_once('\\').map_or("", |x| x.1);
             let distro = rest.split('\\').next().unwrap_or("");
             if bases.distro.is_empty() || distro.eq_ignore_ascii_case(&bases.distro) {
-                paths.extend(model::to_wsl(&c.raw));
+                paths.extend(model::to_wsl(&bases.distro, &c.raw));
             }
         }
         Form::Rel => {
@@ -638,12 +638,12 @@ pub fn link_variants(c: &Cand, distro: &str, with_root: bool) -> Vec<crate::link
     match form {
         Form::Abs => out.push(Variant::new(Anchor::Abs, norm_posix(&c.raw))),
         Form::Home => out.push(Variant::new(Anchor::Home, c.raw[2..].to_string())),
-        Form::Win => out.extend(model::to_wsl(&c.raw).map(|p| Variant::new(Anchor::Abs, p))),
+        Form::Win => out.extend(model::to_wsl("", &c.raw).map(|p| Variant::new(Anchor::Abs, p))),
         Form::Unc => {
             let rest = c.raw[2..].split_once('\\').map_or("", |x| x.1);
             let d = rest.split('\\').next().unwrap_or("");
             if distro.is_empty() || d.eq_ignore_ascii_case(distro) {
-                out.extend(model::to_wsl(&c.raw).map(|p| Variant::new(Anchor::Abs, p)));
+                out.extend(model::to_wsl("", &c.raw).map(|p| Variant::new(Anchor::Abs, p)));
             }
         }
         Form::Rel => {
@@ -694,7 +694,7 @@ pub fn target_for(r: &Resolved, is_dir: bool, tab: Option<&Root>, distro: &str) 
             (root.clone(), r.path.clone())
         }
         Some(root @ Root::Local { path })
-            if model::to_wsl(path).is_some_and(|pp| under(&r.path, &pp, true)) =>
+            if model::to_wsl("", path).is_some_and(|pp| under(&r.path, &pp, true)) =>
         {
             (root.clone(), model::to_windows(&r.path, distro))
         }

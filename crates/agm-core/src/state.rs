@@ -386,6 +386,130 @@ pub fn save(dir: &Path, st: &State) -> std::io::Result<()> {
     write_atomic(dir, "state.json", &json)
 }
 
+/// Escritor de `state.json` en segundo plano (story 93, FR-77 AC4/AC5). La UI entrega un [`State`] ya clonado con
+/// [`StateWriter::submit`] (sin E/S ni serialización en su hilo); un hilo propio lo serializa y lo escribe de forma
+/// atómica ([`save`]). Coalescencia: si llegan varios estados mientras se escribe, solo se escribe el último. Nunca retiene
+/// un `Mutex` de UI: solo toca su propio `Mutex` de relevo, y solo para intercambiar el estado pendiente.
+pub struct StateWriter {
+    inner: std::sync::Arc<WriterInner>,
+}
+
+struct WriterInner {
+    dir: PathBuf,
+    slot: std::sync::Mutex<WriterSlot>,
+    cv: std::sync::Condvar,
+    log: Box<dyn Fn(String) + Send + Sync>,
+}
+
+#[derive(Default)]
+struct WriterSlot {
+    pending: Option<State>,
+    busy: bool,
+    closed: bool,
+    started: bool,
+}
+
+/// Tope de espera del guardado final al cerrar (story 93).
+pub const FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl StateWriter {
+    pub fn new(dir: &Path, log: impl Fn(String) + Send + Sync + 'static) -> Self {
+        StateWriter {
+            inner: std::sync::Arc::new(WriterInner {
+                dir: dir.to_path_buf(),
+                slot: Default::default(),
+                cv: Default::default(),
+                log: Box::new(log),
+            }),
+        }
+    }
+
+    /// Encola `st` (sustituye a cualquier estado aún no escrito). No bloquea en E/S.
+    pub fn submit(&self, st: State) {
+        use crate::diag::LockOk;
+        let mut g = self.inner.slot.lock_ok();
+        g.pending = Some(st);
+        if !g.started {
+            g.started = true;
+            let inner = self.inner.clone();
+            if std::thread::Builder::new()
+                .name("agm-state-writer".into())
+                .spawn(move || inner.run())
+                .is_err()
+            {
+                g.started = false;
+                // Sin hilo: último recurso, escribir aquí (nunca perder el estado).
+                if let Some(st) = g.pending.take() {
+                    drop(g);
+                    self.inner.write(&st);
+                }
+                return;
+            }
+        }
+        drop(g);
+        self.inner.cv.notify_all();
+    }
+
+    /// Espera (hasta `timeout`) a que no quede nada pendiente ni en escritura. `true` = todo en disco.
+    pub fn flush(&self, timeout: std::time::Duration) -> bool {
+        use crate::diag::LockOk;
+        let deadline = std::time::Instant::now() + timeout;
+        let mut g = self.inner.slot.lock_ok();
+        while g.pending.is_some() || g.busy {
+            let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
+                return false;
+            };
+            g = match self.inner.cv.wait_timeout(g, left) {
+                Ok((g, _)) => g,
+                Err(p) => p.into_inner().0,
+            };
+        }
+        true
+    }
+}
+
+impl Drop for StateWriter {
+    fn drop(&mut self) {
+        use crate::diag::LockOk;
+        self.flush(FLUSH_TIMEOUT);
+        self.inner.slot.lock_ok().closed = true;
+        self.inner.cv.notify_all();
+    }
+}
+
+impl WriterInner {
+    fn write(&self, st: &State) {
+        if let Err(e) = save(&self.dir, st) {
+            (self.log)(format!("no se pudo guardar state.json: {e}"));
+        }
+    }
+
+    fn run(&self) {
+        use crate::diag::LockOk;
+        loop {
+            let st = {
+                let mut g = self.slot.lock_ok();
+                loop {
+                    if let Some(st) = g.pending.take() {
+                        g.busy = true;
+                        break st;
+                    }
+                    if g.closed {
+                        return;
+                    }
+                    g = match self.cv.wait(g) {
+                        Ok(g) => g,
+                        Err(p) => p.into_inner(),
+                    };
+                }
+            };
+            self.write(&st);
+            self.slot.lock_ok().busy = false;
+            self.cv.notify_all();
+        }
+    }
+}
+
 /// Carga `config.toml`; ausente o inválido = valores por defecto (no es fatal).
 pub fn load_config(dir: &Path) -> Config {
     std::fs::read_to_string(dir.join("config.toml"))
@@ -403,6 +527,73 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn writer_coalesce_gana_el_ultimo_y_flush_garantiza_disco() {
+        let d = tmpdir("writer");
+        let w = StateWriter::new(&d, |_| {});
+        for i in 0..200usize {
+            w.submit(State {
+                active: i,
+                ..Default::default()
+            });
+        }
+        assert!(w.flush(FLUSH_TIMEOUT));
+        assert_eq!(load(&d).state.active, 199, "gana el último");
+        assert!(!d.join("state.json.tmp").exists());
+        // cierre inmediato: Drop espera el último estado
+        w.submit(State {
+            active: 7,
+            ..Default::default()
+        });
+        drop(w);
+        assert_eq!(load(&d).state.active, 7);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn submit_de_un_layout_grande_no_hace_io_en_el_hilo_llamador() {
+        let d = tmpdir("writer-big");
+        let w = StateWriter::new(&d, |_| {});
+        let big = State {
+            tabs: (0..400)
+                .map(|i| TabState {
+                    session: format!("s-{i}"),
+                    cwd: format!("/home/u/{i}"),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        w.submit(big.clone()); // arranca el hilo (no se mide)
+        w.flush(FLUSH_TIMEOUT);
+        let t = std::time::Instant::now();
+        w.submit(big);
+        let el = t.elapsed();
+        assert!(el.as_millis() < 16, "submit tardó {el:?}");
+        assert!(w.flush(FLUSH_TIMEOUT));
+        assert_eq!(load(&d).state.tabs.len(), 400);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn los_desacoplados_sobreviven_al_reinicio_via_escritor() {
+        use crate::model::{Tab, Workspace};
+        let d = tmpdir("detached");
+        let mut w = Workspace::default();
+        w.remember_detached(&Tab {
+            session: "p-1".into(),
+            cwd: "/home/u/p".into(),
+            ..Default::default()
+        });
+        let sw = StateWriter::new(&d, |_| {});
+        sw.submit(w.to_state("agm"));
+        drop(sw); // cierre: espera con tope
+        let mut w2 = Workspace::from_state(&load(&d).state);
+        assert_eq!(w2.detached.len(), 1);
+        assert!(w2.take_detached("/home/u/p").is_some());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

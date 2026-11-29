@@ -102,7 +102,7 @@ pub fn posix_paths(items: &[ClipItem]) -> (Vec<String>, usize) {
     let mut bad = 0;
     for it in items {
         let p = match &it.root {
-            Root::Local { .. } => to_wsl(&it.full),
+            Root::Local { .. } => to_wsl("", &it.full),
             Root::Wsl { .. } => Some(it.full.clone()),
         };
         match p {

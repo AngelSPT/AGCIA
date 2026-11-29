@@ -34,13 +34,13 @@ pub struct Recent {
     pub at_ms: u64,
 }
 
-/// Clave de identidad de una carpeta: `to_wsl(origin)`, con minúsculas ASCII solo bajo `/mnt/<unidad>/` (Windows no
+/// Clave de identidad de una carpeta: `to_wsl("", origin)`, con minúsculas ASCII solo bajo `/mnt/<unidad>/` (Windows no
 /// distingue mayúsculas; en Linux sí). `None` = ruta no válida (o con caracteres de control).
 pub fn key(origin: &str) -> Option<String> {
     if crate::wsl::has_control(origin) {
         return None;
     }
-    let w = to_wsl(origin)?;
+    let w = to_wsl("", origin)?;
     Some(if drive_of(&w).is_some() {
         w.to_ascii_lowercase()
     } else {
