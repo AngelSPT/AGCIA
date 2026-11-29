@@ -142,9 +142,16 @@ impl WorkspaceView {
     ) {
         // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
         let extra = self.used_sessions();
+        let distro = self
+            .cfg
+            .panel
+            .as_ref()
+            .map(|p| p.distro.clone())
+            .unwrap_or_default();
+        // Story 93 (AC3): con la distro real, un UNC de otra distro se rechaza (no abre una ruta equivocada).
         match self
             .ws
-            .open_folder_excluding(path, panes::SHELL_CMD, live, &extra)
+            .open_folder_in(&distro, path, panes::SHELL_CMD, live, &extra)
         {
             Ok(i) => {
                 if let Some(a) = keep_active {

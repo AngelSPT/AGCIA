@@ -590,12 +590,12 @@ pub fn variants(c: &Cand, bases: &Bases) -> Vec<Resolved> {
                 paths.push(norm_posix(&format!("{}/{}", h, &c.raw[2..])));
             }
         }
-        Form::Win => paths.extend(model::to_wsl("", &c.raw)),
+        Form::Win => paths.extend(model::to_wsl(&bases.distro, &c.raw)),
         Form::Unc => {
             let rest = c.raw[2..].split_once('\\').map_or("", |x| x.1);
             let distro = rest.split('\\').next().unwrap_or("");
             if bases.distro.is_empty() || distro.eq_ignore_ascii_case(&bases.distro) {
-                paths.extend(model::to_wsl("", &c.raw));
+                paths.extend(model::to_wsl(&bases.distro, &c.raw));
             }
         }
         Form::Rel => {

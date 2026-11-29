@@ -338,7 +338,20 @@ impl Workspace {
         live: &[LiveSession],
         extra: &[String],
     ) -> Result<usize, String> {
-        let cwd = to_wsl("", input).ok_or_else(|| format!("ruta no válida: {input}"))?;
+        self.open_folder_in("", input, cmd, live, extra)
+    }
+
+    /// Como [`Workspace::open_folder_excluding`] con la distro real: un UNC de OTRA distro se rechaza (story 93, FR-77 AC3)
+    /// en vez de abrir esa ruta Linux en la distro predeterminada. `""` = distro desconocida.
+    pub fn open_folder_in(
+        &mut self,
+        distro: &str,
+        input: &str,
+        cmd: &str,
+        live: &[LiveSession],
+        extra: &[String],
+    ) -> Result<usize, String> {
+        let cwd = to_wsl(distro, input).ok_or_else(|| format!("ruta no válida: {input}"))?;
         let project = project_name(&cwd);
         let session = self.pick_session_excluding(&session_slug(&project), &cwd, live, extra);
         self.tabs.push(Tab {
@@ -824,6 +837,16 @@ mod tests {
     fn agf_no_se_lista_como_del_proyecto() {
         let listed = ["agf-1", "agf", "AGF-mio-2", "proy-0", "proy-1", "raro"];
         assert_eq!(managed_sessions(&listed), vec!["proy-0", "proy-1"]);
+    }
+
+    #[test]
+    fn open_folder_in_rechaza_unc_de_otra_distro() {
+        let mut w = Workspace::default();
+        let deb = r"\\wsl.localhost\Debian\home\u\p";
+        assert!(w.open_folder_in("Ubuntu", deb, "c", &[], &[]).is_err());
+        assert!(w.tabs.is_empty(), "no se abre una ruta equivocada");
+        let i = w.open_folder_in("debian", deb, "c", &[], &[]).unwrap();
+        assert_eq!(w.tabs[i].cwd, "/home/u/p");
     }
 
     #[test]
