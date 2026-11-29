@@ -547,7 +547,19 @@ pub(super) fn paint(
         let off = term.grid().display_offset() as i32;
         let mut c = cache.lock_ok();
         let sel = term.selection.as_ref().and_then(|s| s.to_range(term));
-        let full = c.force_full || c.offset != off || c.rows.len() != nrows || c.sel != sel;
+        // QA 89 D1: un cambio de la clave de forma (tema, familia, fuente, DPI) reconstruye también los tramos: llevan los
+        // colores ya resueltos, no basta con descartar las líneas formadas.
+        let key = ShapeKey::new(
+            f32::from(fsize),
+            cw,
+            window.scale_factor(),
+            crate::fonts::terminal_family(),
+        );
+        let full = c.force_full
+            || c.offset != off
+            || c.rows.len() != nrows
+            || c.sel != sel
+            || c.shape_key.is_some_and(|k| k != key);
         c.sel = sel;
         let mut dirty: Vec<usize> = Vec::new();
         match term.damage() {
