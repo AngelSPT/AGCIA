@@ -155,6 +155,7 @@ pub fn force_fail() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agm_core::diag::LockOk;
     use std::sync::Mutex;
 
     static LOCK: Mutex<()> = Mutex::new(());
@@ -172,7 +173,7 @@ mod tests {
     fn registro_correcto_activa_la_nerd_font() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let logs = Mutex::new(Vec::new());
-        let log = |s: String| logs.lock().unwrap().push(s);
+        let log = |s: String| logs.lock_ok().push(s);
         let ok: Adder = &|v| {
             if v.is_empty() {
                 Err("vacío".into())
@@ -186,14 +187,14 @@ mod tests {
             agm_theme::dark().fonts.mono
         );
         assert_eq!(terminal_family(), agm_theme::dark().fonts.mono);
-        assert!(logs.lock().unwrap().iter().all(|l| !l.starts_with("aviso")));
+        assert!(logs.lock_ok().iter().all(|l| !l.starts_with("aviso")));
     }
 
     #[test]
     fn fallo_forzado_arranca_con_cascadia_y_avisa() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let logs = Mutex::new(Vec::new());
-        let log = |s: String| logs.lock().unwrap().push(s);
+        let log = |s: String| logs.lock_ok().push(s);
         let ok: Adder = &|_| Ok(());
         assert!(!register_ui(ok, &bytes(), true, &log));
         assert_eq!(
@@ -201,7 +202,7 @@ mod tests {
             FALLBACK_MONO
         );
         assert_eq!(terminal_family(), FALLBACK_MONO);
-        let l = logs.lock().unwrap();
+        let l = logs.lock_ok();
         assert!(
             l.iter().filter(|s| s.starts_with("aviso")).count() >= 2,
             "{l:?}"
@@ -212,7 +213,7 @@ mod tests {
     fn error_del_sistema_de_texto_o_familia_irresoluble_dan_cascadia() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let logs = Mutex::new(Vec::new());
-        let log = |s: String| logs.lock().unwrap().push(s);
+        let log = |s: String| logs.lock_ok().push(s);
         let bad: Adder = &|_| Err("DirectWrite".into());
         assert_eq!(
             register_mono(bad, &|_| true, &bytes(), true, false, &log),
@@ -225,8 +226,7 @@ mod tests {
         );
         assert_eq!(terminal_family(), FALLBACK_MONO);
         assert_eq!(
-            logs.lock()
-                .unwrap()
+            logs.lock_ok()
                 .iter()
                 .filter(|s| s.starts_with("aviso"))
                 .count(),
@@ -239,13 +239,13 @@ mod tests {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let n = Mutex::new(0usize);
         let counting: Adder = &|v| {
-            *n.lock().unwrap() += v.len();
+            *n.lock_ok() += v.len();
             Ok(())
         };
         assert_eq!(
             register_mono(counting, &|_| true, &bytes(), false, false, &|_| {}),
             FALLBACK_MONO
         );
-        assert_eq!(*n.lock().unwrap(), 1); // solo ui_late
+        assert_eq!(*n.lock_ok(), 1); // solo ui_late
     }
 }

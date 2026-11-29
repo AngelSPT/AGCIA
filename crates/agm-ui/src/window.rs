@@ -2,6 +2,7 @@
 //! Marcas con `Instant` (QPC en Windows), como en el spike.
 use crate::fonts::{self, FontConfig};
 use crate::tabs::{WorkspaceConfig, WorkspaceView};
+use agm_core::diag::LockOk;
 use gpui::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -61,12 +62,12 @@ impl Render for Root {
         if !self.rendered {
             self.rendered = true;
             let term = self.term.clone();
-            self.shared.marks.lock().unwrap().first_render_ms = self.shared.ms();
+            self.shared.marks.lock_ok().first_render_ms = self.shared.ms();
             let sh = self.shared.clone();
             // El callback del siguiente frame corre cuando el primero ya se ha presentado.
             window.on_next_frame(move |_w, _cx| {
                 let m = {
-                    let mut m = sh.marks.lock().unwrap();
+                    let mut m = sh.marks.lock_ok();
                     m.first_frame_ms = sh.ms();
                     *m
                 };
@@ -75,7 +76,7 @@ impl Render for Root {
                 crate::motion::watch_system_setting();
                 // El primer frame ya está presentado: la Nerd Font se registra en un hilo de fondo y, solo cuando
                 // termina (éxito o fallo => Cascadia), se crea la ConPTY: la fuente queda lista antes del primer byte.
-                let fonts_cfg = sh.fonts.lock().unwrap().take();
+                let fonts_cfg = sh.fonts.lock_ok().take();
                 let ts = _cx.text_system().clone();
                 _cx.spawn(async move |cx| {
                     if let Some(f) = fonts_cfg {
@@ -187,8 +188,7 @@ pub fn run(opts: UiOptions) {
             },
             move |window, cx| {
                 let term = term_cfg
-                    .lock()
-                    .unwrap()
+                    .lock_ok()
                     .take()
                     .map(|cfg| cx.new(|cx| WorkspaceView::new(cfg, window, cx)));
                 cx.new(|_| Root {
@@ -199,7 +199,7 @@ pub fn run(opts: UiOptions) {
             },
         )
         .expect("open_window");
-        shared.marks.lock().unwrap().window_created_ms = shared.ms();
+        shared.marks.lock_ok().window_created_ms = shared.ms();
         #[cfg(windows)]
         set_window_icons();
         // Story 38 (S54): esquinas y borde DWM de la ventana sin marco nativo.

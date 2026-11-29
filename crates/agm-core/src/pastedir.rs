@@ -4,6 +4,7 @@
 //! ([`remove_mine`]; otra instancia de AGCIA no pierde los suyos) y al arrancar los de más de 24 h ([`remove_older`], hilo de
 //! fondo). Nunca se recorre más allá de la propia carpeta ni se sigue un enlace simbólico.
 use crate::clipimg::{capture_name, save_unique, Create};
+use crate::diag::LockOk;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -53,7 +54,7 @@ pub fn save_png_in(dir: &Path, png: &[u8], track: bool) -> Result<PathBuf, Strin
         Ok(())
     })?;
     if track {
-        MINE.lock().unwrap().push(made.clone());
+        MINE.lock_ok().push(made.clone());
     }
     Ok(made)
 }
@@ -70,7 +71,7 @@ pub fn canonical(p: &Path) -> PathBuf {
 
 /// Borra los PNG que este proceso guardó. Devuelve cuántos. Idempotente.
 pub fn remove_mine() -> usize {
-    let list = std::mem::take(&mut *MINE.lock().unwrap());
+    let list = std::mem::take(&mut *MINE.lock_ok());
     let n = list
         .iter()
         .filter(|p| std::fs::remove_file(p).is_ok())

@@ -13,6 +13,7 @@
 #[macro_use]
 mod logging;
 
+use agm_core::diag::LockOk;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -129,7 +130,7 @@ static RESTORED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new(
 
 /// `true` (y la olvida) si la sesión venía de `state.json` en este arranque.
 fn take_restored(session: &str) -> bool {
-    let mut r = RESTORED.lock().unwrap();
+    let mut r = RESTORED.lock_ok();
     match r.iter().position(|s| s == session) {
         Some(i) => {
             r.swap_remove(i);
@@ -222,7 +223,7 @@ fn resolve_launch(
     }
     if l.persist && loaded.existed {
         // Story 11: sesiones que vienen de `state.json` (pestañas y paneles). Solo estas se recuperan con `--continue`.
-        let mut r = RESTORED.lock().unwrap();
+        let mut r = RESTORED.lock_ok();
         for t in &l.ws.tabs {
             r.push(t.session.clone());
             r.extend(
@@ -302,6 +303,8 @@ fn arr(v: &[f64]) -> String {
 fn main() {
     let t_main = Instant::now();
     logging::init();
+    // Story 87 (FR-76): todo pánico (hilos, `Task` de GPUI) deja traza en agm.log; antes de crear la ventana.
+    agm_core::diag::install_panic_hook(|t| log!("{t}"));
     let mut ready_file: Option<PathBuf> = None;
     let (mut cmd, mut cwd, mut socket, mut session) = (
         None::<String>,
@@ -529,7 +532,7 @@ fn term_config(
             // comando tmux encadenado: la ruta nunca entra en una línea de shell (`line` solo lleva el `cmd` del usuario).
             // `alive`: la sesión sigue en tmux (solo se consulta si el panel viene de state.json).
             let (recover, alive) = if restored {
-                let mut g = live_once.lock().unwrap();
+                let mut g = live_once.lock_ok();
                 let live = g.get_or_insert_with(|| list_live(&sock2));
                 (
                     agm_core::recover::needs_recovery(true, &cmd, &session, live),
@@ -613,7 +616,7 @@ fn term_config(
             }
         });
         #[cfg(feature = "test-hooks")]
-        let Some((bench, bench_n, out, tp)) = first.lock().unwrap().take() else {
+        let Some((bench, bench_n, out, tp)) = first.lock_ok().take() else {
             return agm_ui::TermConfig {
                 open,
                 t_main,
@@ -713,7 +716,7 @@ fn term_config(
         agm_core::folders::ExistCache::default(),
     ));
     let exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync> =
-        Arc::new(move |paths: &[String]| exist_cache.lock().unwrap().check_real(distro(), paths));
+        Arc::new(move |paths: &[String]| exist_cache.lock_ok().check_real(distro(), paths));
     let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
         if let Some(d) = &persist_dir {
             if let Err(e) = agm_core::state::save(d, &w.to_state(&sock)) {
@@ -750,7 +753,7 @@ fn term_config(
         agm_core::sessions::foreground_commands(distro(), &fg_sock, sessions, &|s| log!("{s}"))
     });
     let mark_restored: Arc<dyn Fn(&[String])> =
-        Arc::new(|s: &[String]| RESTORED.lock().unwrap().extend(s.iter().cloned()));
+        Arc::new(|s: &[String]| RESTORED.lock_ok().extend(s.iter().cloned()));
     // S47: relanza el proceso de un panel muerto (tmux lo conserva con su salida, `remain-on-exit`).
     let respawn_sock = socket.clone();
     let respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync> =

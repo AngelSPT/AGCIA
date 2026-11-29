@@ -64,6 +64,26 @@ impl WorkspaceView {
             // Story 52 (solo verificación, AC2): `orphan` filtra un `ModalGuard` sin dueño (simula un diálogo huérfano que retiene el
             // teclado), `gate52` registra guards/epoch del gate y `recover` ejecuta «Recuperar terminal» (lo mismo que Ctrl+Shift+R).
             "orphan" => std::mem::forget(self.gate.block()),
+            // Story 87 (R66, solo verificación): pánico inducido en un `Task` de GPUI. `panic_bg`: ejecutor de fondo (la app
+            // sigue); `panic_task`: Task del hilo de UI (deja traza en agm.log y luego el pánico sigue su curso normal).
+            // Story 87 (R6, solo verificación): `toast:<n>` muestra un toast REAL de Windows cuyo clic debe llevar a la pestaña `n`.
+            "toast" => {
+                if let (Some(host), Some(t)) = (&self.toasts, self.ws.tabs.get(idx(arg))) {
+                    host.show(agm_core::notify::ToastRequest {
+                        project: Some(t.session.clone()),
+                        session_id: format!("{}-0", t.session),
+                        state: SessionState::WaitingPermission,
+                        title: "AGCIA prueba 87".into(),
+                        body: format!("clic: debe enfocar la pestaña {}", t.project),
+                    });
+                }
+            }
+            "panic_bg" => cx
+                .background_spawn(async { panic!("pánico inducido (story 87, fondo)") })
+                .detach(),
+            "panic_task" => cx
+                .spawn(async move |_, _| panic!("pánico inducido (story 87, Task de UI)"))
+                .detach(),
             "gate52" => (self.cfg.log)(format!(
                 "gate52: bloqueado={} guards={} epoch={}",
                 self.gate.blocked(),

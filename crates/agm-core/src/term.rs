@@ -1,5 +1,6 @@
 //! Emulación headless sobre `alacritty_terminal` (Apache-2.0). Los bytes se parsean bajo lock en el hilo lector;
 //! `vte` conserva el estado del decodificador UTF-8 entre llamadas, así que los cortes de lectura son seguros.
+use crate::diag::LockOk;
 use crate::pty::SharedPty;
 use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
@@ -84,13 +85,9 @@ impl EventListener for Listener {
                     p.write(s.as_bytes());
                 }
             }
-            TermEvent::ColorRequest(i, f) => {
-                self.pending.lock().unwrap().push(Pending::Color(i, f))
-            }
-            TermEvent::TextAreaSizeRequest(f) => {
-                self.pending.lock().unwrap().push(Pending::Size(f))
-            }
-            TermEvent::ClipboardStore(_, text) => self.clipboard.lock().unwrap().push(text),
+            TermEvent::ColorRequest(i, f) => self.pending.lock_ok().push(Pending::Color(i, f)),
+            TermEvent::TextAreaSizeRequest(f) => self.pending.lock_ok().push(Pending::Size(f)),
+            TermEvent::ClipboardStore(_, text) => self.clipboard.lock_ok().push(text),
             _ => {}
         }
     }
@@ -136,7 +133,7 @@ impl TermState {
         self.answer_pending();
     }
     fn answer_pending(&mut self) {
-        let items: Vec<Pending> = std::mem::take(&mut *self.listener.pending.lock().unwrap());
+        let items: Vec<Pending> = std::mem::take(&mut *self.listener.pending.lock_ok());
         for it in items {
             let reply = match it {
                 Pending::Color(i, f) => {
@@ -164,7 +161,7 @@ impl TermState {
     }
     /// Textos que la aplicación pidió copiar al portapapeles (OSC 52), vaciados.
     pub fn take_clipboard(&mut self) -> Vec<String> {
-        std::mem::take(&mut *self.listener.clipboard.lock().unwrap())
+        std::mem::take(&mut *self.listener.clipboard.lock_ok())
     }
     /// Vencimiento de la actualización sincronizada (DEC 2026) abierta, si la hay. La UI debe repintar entonces aunque no
     /// llegue más salida.
@@ -263,7 +260,7 @@ mod tests {
     struct Rec(Mutex<Vec<u8>>);
     impl crate::pty::PtyIo for Rec {
         fn write(&self, d: &[u8]) {
-            self.0.lock().unwrap().extend_from_slice(d);
+            self.0.lock_ok().extend_from_slice(d);
         }
         fn resize(&self, _: u16, _: u16) {}
         fn close(&self) {}
@@ -278,7 +275,7 @@ mod tests {
         (TermState::new(40, 5, l), rec)
     }
     fn sent(r: &Rec) -> String {
-        String::from_utf8_lossy(&r.0.lock().unwrap()).into_owned()
+        String::from_utf8_lossy(&r.0.lock_ok()).into_owned()
     }
 
     #[test]

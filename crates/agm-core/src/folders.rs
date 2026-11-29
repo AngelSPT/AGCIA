@@ -5,6 +5,7 @@
 //! carpeta no se duplican. `FolderBook` es puro (sin disco ni reloj); `FolderStore` lo persiste con el
 //! `write_atomic` de `state.rs` desde un hilo de fondo que solo existe tras el primer guardado y bloquea en `recv`
 //! (sin temporizadores).
+use crate::diag::LockOk;
 use crate::model::to_wsl;
 use crate::state::{free_bad_path_for, write_atomic};
 use serde::{Deserialize, Serialize};
@@ -248,12 +249,12 @@ impl FolderStore {
     }
 
     pub fn snapshot(&self) -> FolderBook {
-        self.book.lock().unwrap().clone()
+        self.book.lock_ok().clone()
     }
 
     fn mutate(&self, f: impl FnOnce(&mut FolderBook) -> bool) -> bool {
         let (changed, bytes) = {
-            let mut b = self.book.lock().unwrap();
+            let mut b = self.book.lock_ok();
             let c = f(&mut b);
             (c, c.then(|| b.to_json()))
         };

@@ -70,6 +70,7 @@ impl WorkspaceView {
         });
         let (ev_tx, ev_rx) = std::sync::mpsc::channel::<Event>();
         self.panel_notify = Some(notify.clone());
+        agm_core::diag::set_panic_notify(notify.clone());
         let driver = PanelDriver::spawn(
             DriverConfig::real(pc.pool.clone(), &pc.distro),
             ev_tx,
@@ -111,6 +112,9 @@ impl WorkspaceView {
     /// Recoge lo que emitió el driver (`Event::Sessions` y `Event::Panel`).
     fn drain_panel(&mut self, cx: &mut Context<Self>) {
         let mut any = false;
+        if let Some(msg) = agm_core::diag::take_panic_notice() {
+            self.toast_panic(msg);
+        }
         for (project, pane) in self.focus_rx.try_iter().collect::<Vec<_>>() {
             self.apply_pane_focus(&project, pane.as_deref(), cx);
         }
@@ -151,6 +155,18 @@ impl WorkspaceView {
         if any {
             cx.notify();
         }
+    }
+
+    /// Aviso de un pánico (story 87): toast de Windows con el mensaje; el detalle y la traza están en agm.log.
+    fn toast_panic(&self, msg: String) {
+        let Some(host) = &self.toasts else { return };
+        host.show(agm_core::notify::ToastRequest {
+            project: None,
+            session_id: "agcia-panic".into(),
+            state: SessionState::Error,
+            title: "AGCIA: error interno".into(),
+            body: format!("{msg} (ver agm.log)"),
+        });
     }
 
     /// Avisos de Windows de lo que cambió en esta instantánea (story 31): solo entradas a Permiso/Espera/Error, sin repetir y

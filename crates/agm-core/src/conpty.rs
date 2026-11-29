@@ -1,5 +1,6 @@
 //! ConPTY (ruta a) con el par empaquetado `conpty.dll` + `OpenConsole.exe` (S12, no versionados: `scripts/fetch-conpty.sh`).
 //! Lanza `wsl.exe -d <distro> --exec [bash -c cd…] <argv>` dentro de la pseudoconsola (ver `wsl.rs`). Código propio (spike), no del terminal de Zed.
+use crate::diag::LockOk;
 use crate::pty::{OnData, OnExit, PtyIo, SharedPty, Spec};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -104,7 +105,7 @@ impl ConPty {
 
 impl PtyIo for ConPty {
     fn write(&self, d: &[u8]) {
-        if let Some(f) = self.input.lock().unwrap().as_mut() {
+        if let Some(f) = self.input.lock_ok().as_mut() {
             let _ = f.write_all(d);
         }
     }
@@ -124,17 +125,17 @@ impl PtyIo for ConPty {
         }
     }
     fn close(&self) {
-        if let Some(h) = *self.process.lock().unwrap() {
+        if let Some(h) = *self.process.lock_ok() {
             unsafe {
                 let _ = TerminateProcess(HANDLE(h as *mut _), 1);
             }
         }
         // cerrar la entrada y la pseudoconsola; el hilo lector sigue drenando hasta EOF
-        self.input.lock().unwrap().take();
+        self.input.lock_ok().take();
         self.close_hpc();
     }
     fn exit_code(&self) -> Option<i64> {
-        *self.exit.lock().unwrap()
+        *self.exit.lock_ok()
     }
 }
 
@@ -321,8 +322,8 @@ impl ConPty {
                 let mut code = 0u32;
                 WaitForSingleObject(HANDLE(ph as *mut _), INFINITE);
                 let _ = GetExitCodeProcess(HANDLE(ph as *mut _), &mut code);
-                *w.exit.lock().unwrap() = Some(code as i64);
-                let mut g = w.process.lock().unwrap();
+                *w.exit.lock_ok() = Some(code as i64);
+                let mut g = w.process.lock_ok();
                 *g = None;
                 let _ = CloseHandle(HANDLE(ph as *mut _));
                 drop(g);
@@ -340,12 +341,12 @@ impl ConPty {
                 }
                 // el vigilante puede ir un instante por detrás del EOF
                 for _ in 0..200 {
-                    if r.exit.lock().unwrap().is_some() {
+                    if r.exit.lock_ok().is_some() {
                         break;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
-                let code = r.exit.lock().unwrap().unwrap_or(-1);
+                let code = r.exit.lock_ok().unwrap_or(-1);
                 on_exit(code);
             });
             Ok(pty)

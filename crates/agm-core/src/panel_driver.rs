@@ -13,6 +13,7 @@
 //! nunca bloquea y un `PermissionRequest` se aplica en cuanto llega (latencia: helper -> pool -> driver -> UI, < 1 s).
 //! `wakeups()` cuenta las vueltas del hilo (verificación de NFR-6: en reposo no crece).
 use crate::claude::{parse, AgentSession};
+use crate::diag::LockOk;
 use crate::monitor::{fetch_agents, Event};
 use crate::panel::{ProjectRoot, SessionBook};
 use crate::tree::{HelperPool, PoolHook};
@@ -221,7 +222,7 @@ impl PanelDriver {
                 PoolHook::Connected { hooks, busy } => Msg::Connected { hooks, busy },
                 PoolHook::Down => Msg::Down,
             };
-            let _ = txh.lock().unwrap().send(m);
+            let _ = txh.lock_ok().send(m);
         }));
         let (w, tx2) = (wakeups.clone(), tx.clone());
         std::thread::spawn(move || run(cfg, rx, tx2, sink, notify, w));

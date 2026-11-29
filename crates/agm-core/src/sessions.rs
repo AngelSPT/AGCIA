@@ -9,6 +9,7 @@
 //!   (solo lo anotado por la propia app, nunca "toda sesión sin pestaña": podrían ser del usuario o de `agf`).
 //! - [`cancel_copy_mode`]: si un arrastre termina fuera del terminal y tmux sigue en modo copia (`#{pane_in_mode}`=1),
 //!   el core lo cancela con `send-keys -X cancel` (no se envían teclas al panel).
+use crate::diag::LockOk;
 use crate::model::valid_session;
 use crate::wsl::{exec_command, tmux_arg};
 use serde::{Deserialize, Serialize};
@@ -649,17 +650,11 @@ impl KillTracker {
 
     /// Nombres que no pueden reutilizarse ahora mismo.
     pub fn reserved(&self) -> Vec<String> {
-        self.inner
-            .lock()
-            .unwrap()
-            .inflight
-            .iter()
-            .cloned()
-            .collect()
+        self.inner.lock_ok().inflight.iter().cloned().collect()
     }
 
     pub fn is_reserved(&self, session: &str) -> bool {
-        self.inner.lock().unwrap().inflight.contains(session)
+        self.inner.lock_ok().inflight.contains(session)
     }
 
     fn save(&self, g: &Inner) {
@@ -678,7 +673,7 @@ impl KillTracker {
         if !valid_session(session) {
             return false;
         }
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock_ok();
         g.inflight.insert(session.to_string());
         let e = PendingEntry {
             socket: self.socket.clone(),
@@ -696,7 +691,7 @@ impl KillTracker {
         if !gone {
             return;
         }
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock_ok();
         g.inflight.remove(session);
         let (socket, before) = (self.socket.clone(), g.pending.len());
         g.pending
@@ -709,8 +704,7 @@ impl KillTracker {
     /// Entradas anotadas para este socket (reintento al arrancar).
     fn pending_for_socket(&self) -> Vec<String> {
         self.inner
-            .lock()
-            .unwrap()
+            .lock_ok()
             .pending
             .iter()
             .filter(|e| e.socket == self.socket)
@@ -936,7 +930,7 @@ mod tests {
 
     fn killer_ok(log: Arc<Mutex<Vec<String>>>) -> Killer {
         Arc::new(move |s| {
-            log.lock().unwrap().push(s.to_string());
+            log.lock_ok().push(s.to_string());
             true
         })
     }
@@ -949,8 +943,8 @@ mod tests {
         let go_rx = Arc::new(Mutex::new(go_rx));
         let started_tx = Mutex::new(started_tx);
         let killer: Killer = Arc::new(move |_| {
-            started_tx.lock().unwrap().send(()).unwrap();
-            go_rx.lock().unwrap().recv().unwrap(); // el kill "sigue en vuelo" hasta que el test lo suelte
+            started_tx.lock_ok().send(()).unwrap();
+            go_rx.lock_ok().recv().unwrap(); // el kill "sigue en vuelo" hasta que el test lo suelte
             true
         });
         let c = close_sessions(
@@ -999,7 +993,7 @@ mod tests {
         for h in c.handles {
             h.join().unwrap();
         }
-        assert_eq!(*log.lock().unwrap(), vec!["ok-1".to_string()]);
+        assert_eq!(*log.lock_ok(), vec!["ok-1".to_string()]);
     }
 
     #[test]
@@ -1030,11 +1024,7 @@ mod tests {
         for h in retry_pending(&t2, &["a-1".to_string()], killer_ok(log.clone())) {
             h.join().unwrap();
         }
-        assert_eq!(
-            *log.lock().unwrap(),
-            vec!["a-0".to_string()],
-            "solo la huérfana"
-        );
+        assert_eq!(*log.lock_ok(), vec!["a-0".to_string()], "solo la huérfana");
         assert!(t2.reserved().is_empty());
         let on_disk: Vec<PendingEntry> =
             serde_json::from_slice(&std::fs::read(d.path().join(PENDING_FILE)).unwrap()).unwrap();
@@ -1057,6 +1047,6 @@ mod tests {
         for h in retry_pending(&t, &[], killer_ok(log.clone())) {
             h.join().unwrap();
         }
-        assert!(log.lock().unwrap().is_empty());
+        assert!(log.lock_ok().is_empty());
     }
 }

@@ -12,6 +12,7 @@ use crate::dialog::{Choice, DialogEvent, DialogView, Tone};
 use crate::edit::{self, EditState};
 use crate::input_gate::{InputGate, ModalGuard};
 use crate::theme::{self as th, ActiveTheme};
+use agm_core::diag::LockOk;
 use agm_core::editor::{self, Document, Encoding, Eol, Prepared, SaveError, SaveOpts};
 use agm_core::filewatch::{Debounce, DiskStamp, ExtState, FileWatchHub};
 use agm_core::tree::{HelperPool, Root};
@@ -498,10 +499,7 @@ impl CodeView {
         cx.spawn(async move |this, cx| {
             while nrx.next().await.is_some() {
                 let rx = rx.clone();
-                if this
-                    .update(cx, |v, cx| v.drain(&rx.lock().unwrap(), cx))
-                    .is_err()
-                {
+                if this.update(cx, |v, cx| v.drain(&rx.lock_ok(), cx)).is_err() {
                     break;
                 }
             }

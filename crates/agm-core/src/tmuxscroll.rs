@@ -10,6 +10,7 @@
 //! - [`ScrollRoute`]: ejecuta un [`TmuxOp`] por el helper de la distro (feature `tmux`, ~ms) y, si el helper es antiguo o no
 //!   está, por `wsl.exe` en modo degradado (0,1–0,5 s por orden) con un aviso de una sola vez. Nunca envía teclas al
 //!   programa del panel (solo comandos del modo copia) ni pasa nada por un shell.
+use crate::diag::LockOk;
 use crate::tree::{HelperPool, TmuxFail};
 pub use agm_proto::TmuxOp;
 use agm_proto::{tmux_scroll_args, TmuxReq};
@@ -206,8 +207,7 @@ impl ScrollRoute {
             || self.old.load(Ordering::SeqCst)
             || self
                 .down_at
-                .lock()
-                .unwrap()
+                .lock_ok()
                 .is_some_and(|t| t.elapsed() < FAST_RETRY)
     }
 
@@ -223,13 +223,13 @@ impl ScrollRoute {
             };
             match fast(&req) {
                 Ok(out) => {
-                    *self.down_at.lock().unwrap() = None;
+                    *self.down_at.lock_ok() = None;
                     return parse_scroll(&out);
                 }
                 // El helper respondió: tmux falló o la sesión no existe; `wsl.exe` no daría otra cosa.
                 Err(TmuxFail::Remote(..)) => return None,
                 Err(TmuxFail::Old(_)) => self.old.store(true, Ordering::SeqCst),
-                Err(TmuxFail::Down(_)) => *self.down_at.lock().unwrap() = Some(Instant::now()),
+                Err(TmuxFail::Down(_)) => *self.down_at.lock_ok() = Some(Instant::now()),
             }
         }
         if !self.warned.swap(true, Ordering::SeqCst) {
@@ -252,7 +252,7 @@ impl ScrollRoute {
             };
             match fast(&req) {
                 Ok(out) => {
-                    *self.down_at.lock().unwrap() = None;
+                    *self.down_at.lock_ok() = None;
                     return agm_proto::parse_tmux_cwd(&out);
                 }
                 Err(TmuxFail::Remote(code, _)) => {
@@ -264,7 +264,7 @@ impl ScrollRoute {
                     return None;
                 }
                 Err(TmuxFail::Old(_)) => self.old.store(true, Ordering::SeqCst),
-                Err(TmuxFail::Down(_)) => *self.down_at.lock().unwrap() = Some(Instant::now()),
+                Err(TmuxFail::Down(_)) => *self.down_at.lock_ok() = Some(Instant::now()),
             }
         }
         agm_proto::parse_tmux_cwd(&(self.slow)(&args)?)
@@ -644,14 +644,14 @@ mod tests {
     ) -> Arc<ScrollRoute> {
         let c = calls.clone();
         let slow: SlowFn = Box::new(move |a| {
-            c.lock().unwrap().push(format!("slow {}", a.join(" ")));
+            c.lock_ok().push(format!("slow {}", a.join(" ")));
             slow_out.map(String::from)
         });
         ScrollRoute::new(
             "agm",
             fast,
             slow,
-            Box::new(move |_| *notices.lock().unwrap() += 1),
+            Box::new(move |_| *notices.lock_ok() += 1),
         )
     }
 
@@ -661,17 +661,17 @@ mod tests {
         let n = Arc::new(Mutex::new(0));
         let c = calls.clone();
         let fast: FastFn = Box::new(move |r| {
-            c.lock().unwrap().push(format!("fast {:?}", r.op));
+            c.lock_ok().push(format!("fast {:?}", r.op));
             Ok("1 %2 50 9 0 10\n".into())
         });
         let r = route(Some(fast), None, calls.clone(), n.clone());
         assert_eq!(r.run("s-1", TmuxOp::Goto { n: 9 }).unwrap().pos, 9);
         assert!(!r.degraded());
-        assert_eq!(*n.lock().unwrap(), 0);
-        assert_eq!(calls.lock().unwrap().as_slice(), ["fast Goto { n: 9 }"]);
+        assert_eq!(*n.lock_ok(), 0);
+        assert_eq!(calls.lock_ok().as_slice(), ["fast Goto { n: 9 }"]);
         // nombres no válidos: no se ejecuta nada
         assert_eq!(r.run("a;b", TmuxOp::Query), None);
-        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert_eq!(calls.lock_ok().len(), 1);
     }
 
     #[test]
@@ -680,7 +680,7 @@ mod tests {
         let n = Arc::new(Mutex::new(0));
         let c = calls.clone();
         let fast: FastFn = Box::new(move |_| {
-            c.lock().unwrap().push("fast".into());
+            c.lock_ok().push("fast".into());
             Err(TmuxFail::Old("viejo".into()))
         });
         let r = route(
@@ -693,8 +693,8 @@ mod tests {
             assert_eq!(r.run("s-1", TmuxOp::Query).unwrap().history, 50);
         }
         assert!(r.degraded());
-        assert_eq!(*n.lock().unwrap(), 1, "aviso único");
-        let v = calls.lock().unwrap().clone();
+        assert_eq!(*n.lock_ok(), 1, "aviso único");
+        let v = calls.lock_ok().clone();
         assert_eq!(
             v.iter().filter(|s| *s == "fast").count(),
             1,
@@ -725,7 +725,7 @@ mod tests {
             Some(("/home/u/p".into(), "/home/u".into()))
         );
         assert_eq!(r.cwd("a;b"), None);
-        assert!(calls.lock().unwrap().is_empty());
+        assert!(calls.lock_ok().is_empty());
         // helper con tmux pero sin Cwd: `ERROR invalid` -> None, sin wsl.exe, sin toast
         let c = Arc::new(Mutex::new(vec![]));
         let fast: FastFn = Box::new(|_| {
@@ -736,18 +736,14 @@ mod tests {
         });
         let r = route(Some(fast), Some("/x\n"), c.clone(), n.clone());
         assert_eq!((r.cwd("s-1"), r.cwd("s-1")), (None, None));
-        assert!(
-            c.lock().unwrap().is_empty()
-                && *n.lock().unwrap() == 0
-                && r.cwd_warned.load(Ordering::SeqCst)
-        );
+        assert!(c.lock_ok().is_empty() && *n.lock_ok() == 0 && r.cwd_warned.load(Ordering::SeqCst));
         // helper sin `tmux`: wsl.exe, sin home
         let c = Arc::new(Mutex::new(vec![]));
         let fast: FastFn = Box::new(|_| Err(TmuxFail::Old("viejo".into())));
         let r = route(Some(fast), Some("/mnt/c/p\n"), c.clone(), n.clone());
         assert_eq!(r.cwd("s-1"), Some(("/mnt/c/p".into(), String::new())));
         assert_eq!(
-            c.lock().unwrap().as_slice(),
+            c.lock_ok().as_slice(),
             ["slow -L agm display-message -p -t =s-1: #{pane_current_path}"]
         );
         // sin helper y sin respuesta: None
@@ -766,7 +762,7 @@ mod tests {
         assert!(r.run("s", TmuxOp::Cancel).is_some());
         assert!(r.degraded());
         // pasada la espera, se vuelve a probar el helper
-        *r.down_at.lock().unwrap() = Some(Instant::now() - FAST_RETRY - Duration::from_millis(1));
+        *r.down_at.lock_ok() = Some(Instant::now() - FAST_RETRY - Duration::from_millis(1));
         assert!(!r.degraded());
         // error remoto (sesión inexistente): ni degradado ni `wsl.exe`
         let fast: FastFn = Box::new(|_| {
@@ -776,9 +772,9 @@ mod tests {
             ))
         });
         let r2 = route(Some(fast), Some("0 %2 5  0 10"), calls.clone(), n.clone());
-        let before = calls.lock().unwrap().len();
+        let before = calls.lock_ok().len();
         assert_eq!(r2.run("s", TmuxOp::Query), None);
-        assert_eq!(calls.lock().unwrap().len(), before);
+        assert_eq!(calls.lock_ok().len(), before);
         // sin helper en absoluto: siempre degradado
         let r3 = route(None, None, calls, n);
         assert!(r3.degraded() && r3.run("s", TmuxOp::Query).is_none());

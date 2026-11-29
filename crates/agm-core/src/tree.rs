@@ -7,6 +7,7 @@
 //! En ambos casos el resultado es una lista plana en orden DFS de [`TreeEntry`] que respeta `.gitignore`
 //! (excluye `.git`), y un hilo por árbol la republica entera cuando algo cambia (debounce ~40 ms).
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
+use crate::diag::lock_ok;
 use crate::helper_client::{HelperClient, HelperError};
 use agm_git::GitFail;
 use agm_proto::{
@@ -19,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ChildStdin;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Espera tras el último evento antes de relistar (agrupa ráfagas: `git checkout`, `pnpm install`).
@@ -74,12 +75,6 @@ impl Root {
             ),
         }
     }
-}
-
-/// `lock()` sin pánico por envenenamiento (story 88; la 87 define el helper compartido en `diag`, aquí uno propio
-/// para no cruzar zonas): un hilo que murió con el cerrojo tomado no debe tumbar el árbol.
-fn lock_ok<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Contadores de la story 88 (FR-72), solo para pruebas (`test-hooks`): globales y monótonos; los tests miden deltas.

@@ -1,6 +1,7 @@
 use super::{pad, sep_gate, MouseEv, TermView};
 use crate::input_gate::ModalText;
 use crate::keys::{encode_key, is_text_key};
+use agm_core::diag::LockOk;
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
@@ -62,7 +63,7 @@ impl TermView {
                 "home" => Scroll::Top,
                 _ => Scroll::Bottom,
             };
-            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(sc));
+            self.with_session(|s| s.term.lock_ok().term.scroll_display(sc));
             cx.notify();
             return;
         }
@@ -89,9 +90,9 @@ impl TermView {
     pub(super) fn grid_point(&self, pos: Point<Pixels>) -> (GridPoint, Side) {
         let (x, y) = self.cell_at(pos);
         let off = self
-            .with_session(|s| s.term.lock().unwrap().term.grid().display_offset() as i32)
+            .with_session(|s| s.term.lock_ok().term.grid().display_offset() as i32)
             .unwrap_or(0);
-        let l = self.layout.lock().unwrap();
+        let l = self.layout.lock_ok();
         let fx = (f32::from(pos.x - l.origin.x) - pad()) / l.cell_w - x as f32;
         (
             GridPoint::new(Line(y as i32 - off), Column(x)),
@@ -111,37 +112,29 @@ impl TermView {
             2 => SelectionType::Semantic,
             _ => SelectionType::Lines,
         };
-        self.with_session(|s| {
-            s.term.lock().unwrap().term.selection = Some(Selection::new(ty, pt, side))
-        });
+        self.with_session(|s| s.term.lock_ok().term.selection = Some(Selection::new(ty, pt, side)));
         self.selecting = true;
-        self.cache.lock().unwrap().force_full = true;
+        self.cache.lock_ok().force_full = true;
         cx.notify();
     }
 
     pub(super) fn update_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
         // arrastre fuera de la ventana: desplaza el historial
         let (top, bottom) = {
-            let l = self.layout.lock().unwrap();
+            let l = self.layout.lock_ok();
             (
                 l.origin.y,
                 l.origin.y + px(l.rows as f32 * l.cell_h + 2. * pad()),
             )
         };
         if pos.y < top {
-            self.with_session(|s| s.term.lock().unwrap().term.scroll_display(Scroll::Delta(1)));
+            self.with_session(|s| s.term.lock_ok().term.scroll_display(Scroll::Delta(1)));
         } else if pos.y > bottom {
-            self.with_session(|s| {
-                s.term
-                    .lock()
-                    .unwrap()
-                    .term
-                    .scroll_display(Scroll::Delta(-1))
-            });
+            self.with_session(|s| s.term.lock_ok().term.scroll_display(Scroll::Delta(-1)));
         }
         let (pt, side) = self.grid_point(pos);
         self.with_session(|s| {
-            if let Some(sel) = s.term.lock().unwrap().term.selection.as_mut() {
+            if let Some(sel) = s.term.lock_ok().term.selection.as_mut() {
                 sel.update(pt, side);
             }
         });
@@ -154,8 +147,7 @@ impl TermView {
         let empty = self
             .with_session(|s| {
                 s.term
-                    .lock()
-                    .unwrap()
+                    .lock_ok()
                     .term
                     .selection
                     .as_ref()
@@ -171,7 +163,7 @@ impl TermView {
     }
 
     pub(super) fn selected_text(&self) -> Option<String> {
-        self.with_session(|s| s.term.lock().unwrap().term.selection_to_string())
+        self.with_session(|s| s.term.lock_ok().term.selection_to_string())
             .flatten()
             .filter(|t| !t.is_empty())
     }
@@ -186,16 +178,16 @@ impl TermView {
     pub(super) fn clear_selection(&mut self) -> bool {
         self.selecting = false;
         let had = self
-            .with_session(|s| s.term.lock().unwrap().term.selection.take().is_some())
+            .with_session(|s| s.term.lock_ok().term.selection.take().is_some())
             .unwrap_or(false);
         if had {
-            self.cache.lock().unwrap().force_full = true;
+            self.cache.lock_ok().force_full = true;
         }
         had
     }
 
     pub(super) fn cell_at(&self, pos: Point<Pixels>) -> (usize, usize) {
-        let l = self.layout.lock().unwrap();
+        let l = self.layout.lock_ok();
         let x = ((f32::from(pos.x - l.origin.x) - pad()) / l.cell_w)
             .floor()
             .max(0.) as usize;
@@ -244,7 +236,7 @@ impl TermView {
     /// true si hay contenido visible (alguna celda no vacía): marca de la restauración (NFR-7).
     pub(super) fn has_content(&self) -> bool {
         self.with_session(|s| {
-            let ts = s.term.lock().unwrap();
+            let ts = s.term.lock_ok();
             let g = ts.term.grid();
             (0..g.screen_lines())
                 .any(|y| (0..g.columns()).any(|x| g[Line(y as i32)][Column(x)].c > ' '))
@@ -340,8 +332,7 @@ impl TermView {
             } else {
                 self.with_session(|s| {
                     s.term
-                        .lock()
-                        .unwrap()
+                        .lock_ok()
                         .term
                         .scroll_display(Scroll::Delta(if up { 1 } else { -1 }))
                 });
@@ -356,7 +347,7 @@ impl TermView {
     // ------------------------------------------------------------ enlaces de ruta (story 82)
     /// ¿`pos` cae dentro de la rejilla (no en el relleno ni bajo la última fila)?
     pub(super) fn in_grid(&self, pos: Point<Pixels>) -> bool {
-        let l = self.layout.lock().unwrap();
+        let l = self.layout.lock_ok();
         let (x, y) = (
             f32::from(pos.x - l.origin.x) - pad(),
             f32::from(pos.y - l.origin.y) - pad(),
@@ -455,11 +446,11 @@ impl EntityInputHandler for TermView {
     ) -> Option<Bounds<Pixels>> {
         let (row, col) = self
             .with_session(|s| {
-                let c = s.term.lock().unwrap().term.grid().cursor.point;
+                let c = s.term.lock_ok().term.grid().cursor.point;
                 (c.line.0.max(0) as usize, c.column.0)
             })
             .unwrap_or((0, 0));
-        let l = self.layout.lock().unwrap();
+        let l = self.layout.lock_ok();
         Some(Bounds::new(
             point(
                 l.origin.x + px(pad() + col as f32 * l.cell_w),
