@@ -439,30 +439,26 @@ impl Render for WorkspaceView {
                 let panes_el = panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx);
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
-            None if manual_body.is_some() => div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .flex()
-                .child(manual_body.unwrap()),
-            None if usage_body.is_some() => {
-                div().flex_1().min_h_0().w_full().child(usage_body.unwrap())
-            }
-            None if panel_body.is_some() => {
-                div().flex_1().min_h_0().w_full().child(panel_body.unwrap())
-            }
             None => {
-                // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
-                let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(true, w, cx));
-                let action: crate::empty_state::Action =
-                    std::rc::Rc::new(move |w, app| open(&(), w, app));
-                div().flex_1().w_full().child(crate::empty_state::render(
-                    &crate::empty_state::Empty::NoProjects,
-                    "sin-proyectos",
-                    Some(action),
-                    window,
-                    cx,
-                ))
+                if let Some(m) = manual_body {
+                    div().flex_1().min_h_0().w_full().flex().child(m)
+                } else if let Some(u) = usage_body {
+                    div().flex_1().min_h_0().w_full().child(u)
+                } else if let Some(p) = panel_body {
+                    div().flex_1().min_h_0().w_full().child(p)
+                } else {
+                    // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
+                    let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(true, w, cx));
+                    let action: crate::empty_state::Action =
+                        std::rc::Rc::new(move |w, app| open(&(), w, app));
+                    div().flex_1().w_full().child(crate::empty_state::render(
+                        &crate::empty_state::Empty::NoProjects,
+                        "sin-proyectos",
+                        Some(action),
+                        window,
+                        cx,
+                    ))
+                }
             }
         };
         // Barra de estado (UX §5, maqueta `Workspace`): ruta del proyecto (mono), rama y recuentos de git, fase/feature de

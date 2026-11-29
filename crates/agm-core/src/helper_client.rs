@@ -3,7 +3,11 @@
 use agm_proto::*;
 use std::io::{self, BufReader, Read, Write};
 use std::process::{Child, Stdio};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+/// Tiempo máximo para recibir el `HelloOk` (story 90): un WSL colgado no retiene al llamante más que esto.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Comando que ejecuta bash dentro de WSL (la tilde la expande bash, sin comillas que escapar).
 pub const WSL_HELPER_CMD: &str = "exec ~/.local/bin/agm-helper --stdio";
@@ -19,6 +23,10 @@ pub enum HelperError {
     },
     /// El helper cerró antes del `HelloOk` o respondió otra cosa.
     NoHello,
+    /// El helper no contestó al `Hello` dentro del tope (story 90); el proceso se mata.
+    HelloTimeout(Duration),
+    /// Otro hilo hacía la misma conexión y falló (se comparte su mensaje); story 90.
+    Shared(String),
 }
 impl std::fmt::Display for HelperError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -27,6 +35,8 @@ impl std::fmt::Display for HelperError {
             HelperError::ProtoMismatch { app, helper, helper_version } => {
                 write!(f, "helper {helper_version} habla protocolo {helper}, la app {app}: helper ignorado (reinstálalo con scripts/install-helper.sh)")
             }
+            HelperError::Shared(m) => write!(f, "{m}"),
+            HelperError::HelloTimeout(d) => write!(f, "el helper no respondió al Hello en {} s (sin conexión; se reintentará)", d.as_secs_f32()),
             HelperError::NoHello => write!(f, "el helper no respondió al Hello (¿falta o es antiguo? instálalo con scripts/install-helper.sh)"),
         }
     }
@@ -52,11 +62,19 @@ pub struct HelperClient<W: Write> {
 }
 
 impl<W: Write> HelperClient<W> {
-    /// Handshake síncrono y luego un hilo lector que alimenta `rx`.
-    pub fn connect<R: Read + Send + 'static>(
+    /// Handshake con tope [`HANDSHAKE_TIMEOUT`] y luego un hilo lector que alimenta `rx`.
+    pub fn connect<R: Read + Send + 'static>(r: R, w: W, app: &str) -> Result<Self, HelperError> {
+        Self::connect_timeout(r, w, app, HANDSHAKE_TIMEOUT)
+    }
+
+    /// Como [`connect`](Self::connect) con tope explícito. La lectura va en un hilo propio (la lectura de una tubería no
+    /// admite timeout): si vence, devuelve `HelloTimeout` y el hilo termina solo cuando el llamante cierra/mata el proceso
+    /// (en `spawn_with` se mata al volver con error, lo que da EOF al hilo).
+    pub fn connect_timeout<R: Read + Send + 'static>(
         r: R,
         mut w: W,
         app: &str,
+        timeout: Duration,
     ) -> Result<Self, HelperError> {
         let mut r = BufReader::new(r);
         Frame::json(
@@ -68,22 +86,6 @@ impl<W: Write> HelperClient<W> {
             },
         )
         .write_to(&mut w)?;
-        let ok = loop {
-            match Frame::read_from(&mut r)? {
-                None => return Err(HelperError::NoHello),
-                Some(f) => match Msg::from_frame(&f) {
-                    Msg::HelloOk(ok) => break ok,
-                    _ => continue, // basura previa al HelloOk: se descarta
-                },
-            }
-        };
-        if ok.proto != PROTO_VERSION {
-            return Err(HelperError::ProtoMismatch {
-                app: PROTO_VERSION,
-                helper: ok.proto,
-                helper_version: ok.helper_version,
-            });
-        }
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             while let Ok(Some(f)) = Frame::read_from(&mut r) {
@@ -97,6 +99,22 @@ impl<W: Write> HelperClient<W> {
                 }
             }
         });
+        let end = Instant::now() + timeout;
+        let ok = loop {
+            match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(Msg::HelloOk(ok)) => break ok,
+                Ok(_) => continue, // basura previa al HelloOk: se descarta
+                Err(RecvTimeoutError::Timeout) => return Err(HelperError::HelloTimeout(timeout)),
+                Err(RecvTimeoutError::Disconnected) => return Err(HelperError::NoHello),
+            }
+        };
+        if ok.proto != PROTO_VERSION {
+            return Err(HelperError::ProtoMismatch {
+                app: PROTO_VERSION,
+                helper: ok.proto,
+                helper_version: ok.helper_version,
+            });
+        }
         Ok(Self {
             w,
             helper_version: ok.helper_version,
@@ -417,20 +435,37 @@ impl HelperClient<std::process::ChildStdin> {
     }
     /// Lanza un programa arbitrario que hable el protocolo por stdio (tests, otros transportes).
     pub fn spawn_with(program: &str, args: &[&str], app: &str) -> Result<Self, HelperError> {
+        Self::spawn_with_timeout(program, args, app, HANDSHAKE_TIMEOUT)
+    }
+    /// Como [`spawn_with`](Self::spawn_with) con tope de handshake explícito (tests). Si vence, el proceso se mata y recoge.
+    pub fn spawn_with_timeout(
+        program: &str,
+        args: &[&str],
+        app: &str,
+        timeout: Duration,
+    ) -> Result<Self, HelperError> {
         let mut child = agm_git::proc::command(program)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-        match Self::connect(stdout, stdin, app) {
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(HelperError::Io(io::Error::other(
+                "el helper no abrió stdio",
+            )));
+        };
+        match Self::connect_timeout(stdout, stdin, app, timeout) {
             Ok(mut c) => {
                 c.child = Some(child);
                 Ok(c)
             }
             Err(e) => {
+                // Handshake fallido o vencido: se mata Y se recoge el proceso (sin `wsl.exe` huérfano ni zombi).
                 let _ = child.kill();
+                let _ = child.wait();
                 Err(e)
             }
         }
@@ -462,7 +497,7 @@ pub(crate) mod tests {
         bin
     }
 
-    fn fake_reply(proto: u32) -> Vec<u8> {
+    pub(crate) fn fake_reply(proto: u32) -> Vec<u8> {
         let mut b = Frame::new(0x7E, 0, vec![1]).encode(); // desconocido previo
         b.extend(
             Frame::json(
@@ -503,6 +538,51 @@ pub(crate) mod tests {
         let c =
             HelperClient::connect(std::io::Cursor::new(fake_reply(1)), Vec::new(), "t").unwrap();
         assert_eq!(c.helper_version, "9.9.9");
+    }
+
+    /// Story 90: un helper que no contesta al Hello devuelve `HelloTimeout` a tiempo y su proceso queda terminado.
+    #[cfg(unix)]
+    #[test]
+    fn helper_mudo_vence_el_timeout_y_se_mata_el_proceso() {
+        let d = std::env::temp_dir().join(format!("agm-t90-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let pidf = d.join("pid");
+        let cmd = format!("echo $$ > {}; exec sleep 60", pidf.display());
+        let t0 = Instant::now();
+        let r =
+            HelperClient::spawn_with_timeout("sh", &["-c", &cmd], "t", Duration::from_millis(400));
+        let dt = t0.elapsed();
+        assert!(
+            matches!(r, Err(HelperError::HelloTimeout(_))),
+            "{:?}",
+            r.err()
+        );
+        assert!(
+            dt >= Duration::from_millis(350) && dt < Duration::from_secs(3),
+            "{dt:?}"
+        );
+        let pid = std::fs::read_to_string(&pidf).unwrap().trim().to_string();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+            "el helper mudo sigue vivo (pid {pid})"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Story 90: un helper lento pero dentro del tope conecta.
+    #[cfg(unix)]
+    #[test]
+    fn helper_lento_dentro_del_tope_conecta() {
+        let d = std::env::temp_dir().join(format!("agm-t90b-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("reply.bin");
+        std::fs::write(&f, fake_reply(1)).unwrap();
+        let cmd = format!("sleep 0.3; cat {}; exec sleep 5", f.display());
+        let r = HelperClient::spawn_with_timeout("sh", &["-c", &cmd], "t", Duration::from_secs(3));
+        assert!(r.is_ok(), "{:?}", r.err());
+        drop(r);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

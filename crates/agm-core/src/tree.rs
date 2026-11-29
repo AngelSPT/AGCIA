@@ -608,11 +608,79 @@ struct Conn {
     dead: std::sync::atomic::AtomicBool,
 }
 
+/// Estado de la conexión de una distro dentro del pool.
+enum Slot {
+    Ready(Arc<Conn>),
+    /// Alguien está lanzando el helper; los demás peticionarios de ESA distro esperan su resultado.
+    Connecting(Arc<Pending>),
+}
+
+/// Resultado compartido de una conexión en curso (story 90).
+struct Pending {
+    res: Mutex<Option<Result<Arc<Conn>, String>>>,
+    cv: std::sync::Condvar,
+}
+
+/// Tope de espera de quien comparte una conexión ajena: handshake (5 s) + margen para el `spawn`.
+const PENDING_WAIT: Duration = Duration::from_secs(10);
+
+impl Pending {
+    fn publish(&self, r: Result<Arc<Conn>, String>) {
+        let mut g = lock_ok(&self.res);
+        if g.is_none() {
+            *g = Some(r);
+        }
+        self.cv.notify_all();
+    }
+    fn wait(&self) -> Result<Arc<Conn>, HelperError> {
+        let end = Instant::now() + PENDING_WAIT;
+        let mut g = lock_ok(&self.res);
+        loop {
+            if let Some(r) = g.as_ref() {
+                return r.clone().map_err(HelperError::Shared);
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(HelperError::Shared(
+                    "el helper tarda demasiado en conectar (sin conexión; se reintentará)".into(),
+                ));
+            }
+            g = match self.cv.wait_timeout(g, left) {
+                Ok((g, _)) => g,
+                Err(p) => p.into_inner().0,
+            };
+        }
+    }
+}
+
+/// Garantiza que la entrada `Connecting` se resuelve aunque el spawner haga pánico (los demás no quedan esperando).
+struct ConnectGuard<'a> {
+    pool: &'a HelperPool,
+    distro: &'a str,
+    pending: Arc<Pending>,
+    done: bool,
+}
+impl Drop for ConnectGuard<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            let mut m = lock_ok(&self.pool.conns);
+            if matches!(m.get(self.distro), Some(Slot::Connecting(p)) if Arc::ptr_eq(p, &self.pending))
+            {
+                m.remove(self.distro);
+            }
+            drop(m);
+            self.pending
+                .publish(Err("la conexión con el helper se interrumpió".into()));
+        }
+    }
+}
+
 /// Un helper por distro, lanzado perezosamente en la primera pestaña WSL y reutilizado por todas (A4/S18).
 /// Un hilo reparte las respuestas por id a quien hizo la petición.
 pub struct HelperPool {
     spawn: Box<Spawner>,
-    conns: Mutex<HashMap<String, Arc<Conn>>>,
+    /// Una entrada por distro: lista o «conectando». El cerrojo solo protege el mapa; el `spawn`+`Hello` van FUERA (story 90).
+    conns: Mutex<HashMap<String, Slot>>,
     /// Cuántos helpers se han lanzado (verificación de A4/S18).
     spawned: Arc<std::sync::atomic::AtomicUsize>,
     /// Quien recibe los hooks y los cambios de conexión (el driver del panel, story 29).
@@ -668,9 +736,10 @@ impl HelperPool {
     ) -> Result<bool, String> {
         let c = {
             let m = lock_ok(&self.conns);
-            m.get(distro)
-                .cloned()
-                .ok_or_else(|| "sin helper".to_string())?
+            match m.get(distro) {
+                Some(Slot::Ready(c)) => c.clone(),
+                _ => return Err("sin helper".to_string()),
+            }
         };
         if c.gen != gen || c.dead.load(std::sync::atomic::Ordering::SeqCst) {
             return Err("el helper que pidió el permiso ya no está".into());
@@ -681,13 +750,65 @@ impl HelperPool {
     pub fn spawned(&self) -> usize {
         self.spawned.load(std::sync::atomic::Ordering::SeqCst)
     }
+    /// Conexión con el helper de `distro`. El cerrojo de `conns` solo cubre consultar/anotar el mapa: el `spawn` + `Hello` (con
+    /// timeout) corren fuera, en el hilo de quien llama; las demás peticiones a la MISMA distro esperan ese resultado y las de
+    /// otras distros no esperan nada (story 90, FR-75 R1). Un fallo no se cachea: el siguiente llamante reintenta.
     fn conn(&self, distro: &str) -> Result<Arc<Conn>, HelperError> {
-        let mut m = lock_ok(&self.conns);
-        if let Some(c) = m.get(distro) {
-            if !c.dead.load(std::sync::atomic::Ordering::SeqCst) {
-                return Ok(c.clone());
+        let pending = {
+            let mut m = lock_ok(&self.conns);
+            match m.get(distro) {
+                Some(Slot::Ready(c)) if !c.is_dead() => return Ok(c.clone()),
+                Some(Slot::Connecting(p)) => {
+                    let p = p.clone();
+                    drop(m);
+                    return p.wait();
+                }
+                _ => {}
+            }
+            let p = Arc::new(Pending {
+                res: Mutex::new(None),
+                cv: std::sync::Condvar::new(),
+            });
+            m.insert(distro.to_string(), Slot::Connecting(p.clone()));
+            p
+        };
+        let mut guard = ConnectGuard {
+            pool: self,
+            distro,
+            pending: pending.clone(),
+            done: false,
+        };
+        // Sin ningún cerrojo del pool tomado: aquí se bloquea en `wsl.exe`/`Hello` (hasta HANDSHAKE_TIMEOUT).
+        let r = self.connect_new(distro);
+        {
+            let mut m = lock_ok(&self.conns);
+            match &r {
+                Ok((conn, _)) => {
+                    m.insert(distro.to_string(), Slot::Ready(conn.clone()));
+                }
+                Err(_) => {
+                    m.remove(distro);
+                }
             }
         }
+        guard.done = true;
+        match r {
+            Ok((conn, (hooks, busy))) => {
+                pending.publish(Ok(conn.clone()));
+                let f = lock_ok(&self.hook_sink).clone();
+                if let Some(f) = f {
+                    f(PoolHook::Connected { hooks, busy });
+                }
+                Ok(conn)
+            }
+            Err(e) => {
+                pending.publish(Err(e.to_string()));
+                Err(e)
+            }
+        }
+    }
+    /// Lanza el helper y su hilo repartidor; NO toca `conns` ni avisa al sumidero (lo hace `conn`).
+    fn connect_new(&self, distro: &str) -> Result<(Arc<Conn>, (bool, bool)), HelperError> {
         let mut client = (self.spawn)(distro)?;
         let gen = self
             .spawned
@@ -748,13 +869,7 @@ impl HelperPool {
                 }
             }
         });
-        m.insert(distro.to_string(), conn.clone());
-        drop(m);
-        let f = lock_ok(&self.hook_sink).clone();
-        if let Some(f) = f {
-            f(PoolHook::Connected { hooks, busy });
-        }
-        Ok(conn)
+        Ok((conn, (hooks, busy)))
     }
 }
 
@@ -3379,5 +3494,101 @@ mod tests {
         }
         fs::remove_dir_all(r.join("burst2")).unwrap();
         settle(&mut cur, "ráfaga");
+    }
+}
+
+/// Story 90: el handshake del helper sale del cerrojo global y lleva timeout.
+#[cfg(all(test, unix))]
+mod pool90_tests {
+    use super::*;
+    use crate::helper_client::tests::fake_reply;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    /// Pool con una distro «mudo» (nunca responde al Hello; tope 600 ms) y otra «bueno» (responde al instante).
+    fn pool(calls_mudo: Arc<AtomicUsize>) -> (Arc<HelperPool>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("agm-t90p-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let reply = dir.join("reply.bin");
+        std::fs::write(&reply, fake_reply(1)).unwrap();
+        let p = HelperPool::with_spawner(Box::new(move |d| {
+            if d == "mudo" {
+                calls_mudo.fetch_add(1, SeqCst);
+                HelperClient::spawn_with_timeout(
+                    "sh",
+                    &["-c", "exec sleep 60"],
+                    "t",
+                    Duration::from_millis(600),
+                )
+            } else {
+                let cmd = format!("cat {}; exec sleep 60", reply.display());
+                HelperClient::spawn_with_timeout("sh", &["-c", &cmd], "t", Duration::from_secs(3))
+            }
+        }));
+        (p, dir)
+    }
+
+    #[test]
+    fn distro_colgada_no_bloquea_a_otra_ni_a_la_misma_mas_alla_del_tope() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (p, dir) = pool(calls.clone());
+        let t0 = Instant::now();
+        let hs: Vec<_> = (0..3)
+            .map(|_| {
+                let p = p.clone();
+                std::thread::spawn(move || {
+                    let r = p.conn("mudo").map(|_| ());
+                    (r, t0.elapsed())
+                })
+            })
+            .collect();
+        std::thread::sleep(Duration::from_millis(150)); // el handshake de «mudo» sigue en curso
+        let t1 = Instant::now();
+        assert!(p.conn("bueno").is_ok(), "otra distro debió conectar");
+        assert!(
+            t1.elapsed() < Duration::from_millis(300),
+            "otra distro esperó al colgado: {:?}",
+            t1.elapsed()
+        );
+        let t2 = Instant::now();
+        assert!(p.ensure("bueno").is_ok());
+        assert!(t2.elapsed() < Duration::from_millis(300));
+        for h in hs {
+            let (r, dt) = h.join().unwrap();
+            assert!(r.is_err());
+            assert!(
+                dt >= Duration::from_millis(500) && dt < Duration::from_secs(3),
+                "{dt:?}"
+            );
+        }
+        assert_eq!(
+            calls.load(SeqCst),
+            1,
+            "las peticiones concurrentes comparten la conexión"
+        );
+        // El fallo no se cachea: el siguiente intento vuelve a lanzar (reintento).
+        assert!(p.conn("mudo").is_err());
+        assert_eq!(calls.load(SeqCst), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn spawner_que_hace_panico_no_deja_esperando_a_los_demas() {
+        let n = Arc::new(AtomicUsize::new(0));
+        let n2 = n.clone();
+        let p = HelperPool::with_spawner(Box::new(move |_| {
+            if n2.fetch_add(1, SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(200));
+                panic!("spawner roto");
+            }
+            Err(HelperError::NoHello)
+        }));
+        let p2 = p.clone();
+        let h = std::thread::spawn(move || p2.conn("x").map(|_| ()));
+        std::thread::sleep(Duration::from_millis(50));
+        let t = Instant::now();
+        assert!(p.conn("x").is_err());
+        assert!(t.elapsed() < Duration::from_secs(2));
+        assert!(h.join().is_err()); // el hilo líder hizo pánico
+        assert!(p.conn("x").is_err()); // la entrada se limpió: se reintenta
     }
 }
