@@ -89,7 +89,11 @@ Antes de cada medición con tmux conviene `wsl.exe -d Ubuntu -- tmux -L agm kill
 ## Ganchos de test (story 15)
 `--remote-file` y `AGM_TEST_SCRIPT` (usados por `compat.ps1`, `visual.ps1`, `altscreen.ps1`, `ime-test.ps1` y los QA) solo existen si
 AGCIA (paquete `agm-app`, ejecutable `agcia.exe` desde la story 17) se compila con la feature `test-hooks`: `cargo.exe build --release -p agm-app --features test-hooks`. El build release normal
-(`startup/ram/idle/throughput/latencia` y el binario de uso diario) no los incluye. Las capturas (`shot.ps1`) se hacen por PID
+(`startup/ram/idle` y el binario de uso diario) no los incluye. Desde la story 86 tampoco incluye el arnés de medición del
+terminal: `--bench latency`, `--bench throughput` (`--n`, `--out`, `--reps`, `--file`, `--variant`) y las sondas `Probe`/`Tput`
+de `paint` (`crates/agm-ui/src/term_view/bench.rs`) solo existen con `--features test-hooks`; los scripts que los usan
+(`latencia`, `throughput.ps1`, `gate36/38/45…`, `s83-*`) deben apuntar (`-Exe`/`-Base`/`-New`) a un `agcia.exe` compilado con
+`cargo.exe build --release -p agm-app --features test-hooks`. Sin la feature, `--bench` se acepta pero se ignora. Las capturas (`shot.ps1`) se hacen por PID
 (`-ProcessId`) y `compat.ps1` cuenta como FAIL cualquier excepción o error no terminal; `startup.ps1` sale con código 1 y `FAIL:`
 si algún arranque no produce ventana que responda.
 

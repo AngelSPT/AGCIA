@@ -127,7 +127,7 @@ pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
     ("code_view/editing.rs", 1, "CodeView::dismiss_dialog (recuperar y al ocultarse el visor)"),
     ("tree_view/ops.rs", 1, "TreeView::dismiss_modals (recuperar y al ocultarse el árbol)"),
     ("tree_view/menu.rs", 1, "TreeView::dismiss_modals (cierra el menú contextual)"),
-    ("term_view.rs", 1, "TermView::recover (menú contextual del terminal, story 60; también Esc, clic fuera y perder el foco)"),
+    ("term_view/paste.rs", 1, "TermView::recover (menú contextual del terminal, story 60; también Esc, clic fuera y perder el foco)"),
     ("tabs.rs", 7, "WorkspaceView::recover_overlays: paleta, selector de carpeta (pick_guard, con tope), 2 confirmaciones, menú Archivo y menú Ayuda (story 67); el 7.º es el hook de test `orphan` (AC2), que libera `InputGate::reset`"),
 ];
 
