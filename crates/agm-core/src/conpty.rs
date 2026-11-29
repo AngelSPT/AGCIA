@@ -2,7 +2,8 @@
 //! Lanza `wsl.exe -d <distro> --exec [bash -c cd…] <argv>` dentro de la pseudoconsola (ver `wsl.rs`). Código propio (spike), no del terminal de Zed.
 use crate::diag::LockOk;
 use crate::pty::{OnData, OnExit, PtyIo, SharedPty, Spec};
-use std::io::{Read, Write};
+use crate::ptywriter::WriteQueue;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once};
 use windows::core::{PCSTR, PCWSTR, PWSTR};
@@ -87,7 +88,8 @@ impl ConptyApi {
 pub struct ConPty {
     api: Arc<ConptyApi>,
     hpc: isize,
-    input: Mutex<Option<std::fs::File>>,
+    /// Cola hacia el hilo escritor (story 91): `write` nunca bloquea (el `File` de entrada es del hilo escritor).
+    writer: Arc<WriteQueue>,
     /// Handle del proceso hijo; `None` cuando ya terminó y se cerró (protege TerminateProcess tras el cierre).
     process: Mutex<Option<isize>>,
     exit: Mutex<Option<i64>>,
@@ -105,9 +107,13 @@ impl ConPty {
 
 impl PtyIo for ConPty {
     fn write(&self, d: &[u8]) {
-        if let Some(f) = self.input.lock_ok().as_mut() {
-            let _ = f.write_all(d);
-        }
+        self.writer.push_key(d);
+    }
+    fn try_write_paste(&self, d: &[u8]) -> bool {
+        self.writer.try_push_paste(d)
+    }
+    fn write_paste(&self, d: &[u8]) {
+        self.writer.push_paste(d);
     }
     fn resize(&self, c: u16, r: u16) {
         if !self.hpc_closed.is_completed() {
@@ -130,8 +136,9 @@ impl PtyIo for ConPty {
                 let _ = TerminateProcess(HANDLE(h as *mut _), 1);
             }
         }
-        // cerrar la entrada y la pseudoconsola; el hilo lector sigue drenando hasta EOF
-        self.input.lock_ok().take();
+        // cerrar la cola (el hilo escritor termina; un `write_all` bloqueado falla al cerrarse la pseudoconsola) y la
+        // pseudoconsola; el hilo lector sigue drenando hasta EOF
+        self.writer.close();
         self.close_hpc();
     }
     fn exit_code(&self) -> Option<i64> {
@@ -306,10 +313,12 @@ impl ConPty {
 
             let mut reader = std::fs::File::from_raw_handle(out_r.0 as RawHandle);
             let input = std::fs::File::from_raw_handle(in_w.0 as RawHandle);
+            let writer = crate::ptywriter::global_queue();
+            writer.spawn_writer(input);
             let pty = Arc::new(ConPty {
                 api: api.clone(),
                 hpc,
-                input: Mutex::new(Some(input)),
+                writer,
                 process: Mutex::new(Some(pi.hProcess.0 as isize)),
                 exit: Mutex::new(None),
                 hpc_closed: Once::new(),

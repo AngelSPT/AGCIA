@@ -323,6 +323,8 @@ fn main() {
     logging::init();
     // Story 87 (FR-76): todo pánico (hilos, `Task` de GPUI) deja traza en agm.log; antes de crear la ventana.
     agm_core::diag::install_panic_hook(|t| log!("{t}"));
+    agm_core::ptywriter::set_log(|t| log!("{t}"));
+    agm_core::term::set_clipboard_log(|t| log!("{t}"));
     let mut ready_file: Option<PathBuf> = None;
     let (mut cmd, mut cwd, mut socket, mut session) = (
         None::<String>,
@@ -579,9 +581,11 @@ fn term_config(
             };
             let mut spec = Spec::new(cols, rows, cwd.clone(), argv);
             spec.distro = distro().to_string();
-            TermSession::open_notify(
+            // Story 91 (P8): con tmux el scrollback es el de tmux; el historial de alacritty es 0.
+            TermSession::open_with(
                 cols,
                 rows,
+                (!no_tmux).then_some(0),
                 notify,
                 Box::new(move |d, e| ConPty::open(&api, &spec, d, e)),
             )

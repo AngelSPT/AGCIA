@@ -29,6 +29,7 @@ pub mod panel_driver;
 pub mod pastedir;
 pub mod pathfmt;
 pub mod pty;
+pub mod ptywriter;
 pub mod recover;
 pub mod scrollbar;
 pub mod session;

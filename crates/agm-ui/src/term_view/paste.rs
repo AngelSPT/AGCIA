@@ -31,7 +31,7 @@ impl TermView {
     pub(super) fn paste_text(&self, text: &str) {
         let v =
             agm_core::termpaste::text_bytes(text, self.mode().contains(TermMode::BRACKETED_PASTE));
-        self.write(&v);
+        self.write_paste(&v);
     }
 
     // ------------------------------------------------------------ pegar (story 60, FR-41 b/c)
