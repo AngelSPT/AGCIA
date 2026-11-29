@@ -8,6 +8,8 @@ use gpui::*;
 
 pub(super) struct Run {
     pub(super) col: usize,
+    /// Columna (exclusiva) donde acaba el texto del tramo; se mantiene al añadir (P4: sin `chars().count()` por celda).
+    pub(super) end_col: usize,
     pub(super) text: String,
     pub(super) fg: Hsla,
     pub(super) bold: bool,
@@ -17,9 +19,17 @@ pub(super) struct Run {
     pub(super) wide: bool,
 }
 
+/// Tramo ya formado (FR-73 P3): la línea de GPUI y su columna inicial.
+pub(super) struct ShapedRun {
+    pub(super) col: usize,
+    pub(super) line: ShapedLine,
+}
+
 #[derive(Default)]
 pub(super) struct RowData {
     pub(super) runs: Vec<Run>,
+    /// `None` = hay que formar la fila; `Some` = reutilizable tal cual mientras no cambie `RowCache::shape_key`.
+    pub(super) lines: Option<Vec<ShapedRun>>,
     /// (col inicial, col final exclusivo, color)
     pub(super) bgs: Vec<(usize, usize, Hsla)>,
 }
@@ -33,6 +43,86 @@ pub(super) struct RowCache {
     pub(super) rebuilt_last: usize,
     /// selección con la que se construyeron las filas (si cambia, se reconstruye todo)
     pub(super) sel: Option<SelectionRange>,
+    /// Con qué se formaron las líneas: si cambia, todas las filas se vuelven a formar (una vez).
+    pub(super) shape_key: Option<ShapeKey>,
+    /// Filas pedidas a `plan_shape` en total y en el último frame (tests/diagnóstico; NO es medición de rendimiento).
+    pub(super) shape_requests: usize,
+    pub(super) shaped_last: usize,
+}
+
+/// Todo lo que, además del contenido de la fila, cambia el resultado de dar forma al texto.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct ShapeKey {
+    pub(super) font_px: u32,
+    pub(super) cell_w: u32,
+    pub(super) scale: u32,
+    pub(super) theme_gen: u64,
+    pub(super) family: &'static str,
+}
+
+impl ShapeKey {
+    pub(super) fn new(font_px: f32, cell_w: f32, scale: f32, family: &'static str) -> Self {
+        Self {
+            font_px: font_px.to_bits(),
+            cell_w: cell_w.to_bits(),
+            scale: scale.to_bits(),
+            theme_gen: theme_gen(),
+            family,
+        }
+    }
+}
+
+/// «Generación» del tema: huella de los colores que el terminal usa al formar texto (el tema es estático hoy, pero así un
+/// cambio futuro de tema invalida la caché sin tocar este código).
+fn theme_gen() -> u64 {
+    let t = agm_theme::dark();
+    let tm = &t.terminal;
+    [tm.fg, tm.bg, tm.selection, tm.cursor, t.fg.muted]
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, c| {
+            (h ^ *c as u64).wrapping_mul(0x100_0000_01b3)
+        })
+}
+
+/// Plan puro de FR-73 P3: qué filas hay que formar este frame. Si la clave cambió, descarta todas las líneas; devuelve las
+/// filas sin línea formada (sucias por damage/force_full/selección/resize llegan con `lines: None`). Cuenta las peticiones.
+pub(super) fn plan_shape(c: &mut RowCache, key: ShapeKey) -> Vec<usize> {
+    if c.shape_key != Some(key) {
+        c.shape_key = Some(key);
+        for r in &mut c.rows {
+            r.lines = None;
+        }
+    }
+    let plan: Vec<usize> = c
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.lines.is_none())
+        .map(|(i, _)| i)
+        .collect();
+    c.shape_requests += plan.len();
+    c.shaped_last = plan.len();
+    plan
+}
+
+/// Forma las filas del plan con `shape` (en el pintado, `shape_line` de GPUI; en los tests, un doble).
+pub(super) fn shape_rows(
+    c: &mut RowCache,
+    plan: &[usize],
+    mut shape: impl FnMut(&Run) -> ShapedLine,
+) {
+    for &r in plan {
+        let rd = &mut c.rows[r];
+        let lines = rd
+            .runs
+            .iter()
+            .map(|run| ShapedRun {
+                col: run.col,
+                line: shape(run),
+            })
+            .collect();
+        rd.lines = Some(lines);
+    }
 }
 
 pub(super) fn build_row(
@@ -97,6 +187,9 @@ pub(super) fn build_row(
         if let Some(z) = cell.zerowidth() {
             text.extend(z.iter());
         }
+        // QA 89 D2: tras una celda con combinantes el tramo se cierra (como antes de `end_col`): la forma de la línea
+        // con `force_width` no garantiza que el combinante no avance una celda y desplazaría a las siguientes.
+        let closed = cell.zerowidth().is_some();
         let can_join = !wide
             && rd.runs.last().is_some_and(|r| {
                 !r.wide
@@ -105,13 +198,20 @@ pub(super) fn build_row(
                     && r.italic == italic
                     && r.ul == ul
                     && r.strike == strike
-                    && r.col + r.text.chars().count() == col
+                    && r.end_col == col
             });
         if can_join {
-            rd.runs.last_mut().unwrap().text.push_str(&text);
+            let l = rd.runs.last_mut().unwrap();
+            l.text.push_str(&text);
+            l.end_col = if closed { usize::MAX } else { col + 1 };
         } else {
             rd.runs.push(Run {
                 col,
+                end_col: if closed {
+                    usize::MAX
+                } else {
+                    col + if wide { 2 } else { 1 }
+                },
                 text,
                 fg: fgh,
                 bold,
@@ -193,4 +293,128 @@ pub(super) fn dim(c: Rgb3) -> Rgb3 {
 
 pub fn rgb_h(c: Rgb3) -> Hsla {
     rgb((c.0 as u32) << 16 | (c.1 as u32) << 8 | c.2 as u32).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_row, plan_shape, shape_rows, RowCache, RowData, ShapeKey};
+    use agm_core::term::Listener;
+    use agm_core::term::TermState;
+    use gpui::ShapedLine;
+
+    fn grid(cols: u16, rows: u16, bytes: &[u8]) -> TermState {
+        let mut ts = TermState::new(cols, rows, Listener::default());
+        ts.advance(bytes);
+        ts
+    }
+
+    fn row_texts(ts: &TermState, r: usize, ncols: usize) -> Vec<(usize, String)> {
+        build_row(&ts.term, r, 0, ncols, None)
+            .runs
+            .into_iter()
+            .map(|r| (r.col, r.text))
+            .collect()
+    }
+
+    fn key(font: f32) -> ShapeKey {
+        ShapeKey::new(font, 8.0, 1.0, "Mono")
+    }
+
+    fn cache_con_filas(n: usize) -> RowCache {
+        let mut c = RowCache::default();
+        c.rows.resize_with(n, RowData::default);
+        c
+    }
+
+    /// QA 89 / FR-73 AC1: dos frames seguidos sin filas sucias no vuelven a dar forma a nada; solo las sucias (lines None).
+    #[test]
+    fn filas_limpias_no_se_vuelven_a_formar() {
+        let mut c = cache_con_filas(5);
+        let p = plan_shape(&mut c, key(14.0));
+        assert_eq!(p, vec![0, 1, 2, 3, 4]);
+        shape_rows(&mut c, &p, |_| ShapedLine::default());
+        // frame 2: nada sucio
+        assert!(plan_shape(&mut c, key(14.0)).is_empty());
+        assert_eq!(c.shaped_last, 0);
+        // una fila sucia (reconstruida con lines None): solo esa
+        c.rows[2] = RowData::default();
+        assert_eq!(plan_shape(&mut c, key(14.0)), vec![2]);
+        assert_eq!(c.shape_requests, 6);
+    }
+
+    /// R61: cada eje de la clave (fuente, ancho de celda, DPI, familia, tema) invalida todas las líneas, una vez.
+    #[test]
+    fn cada_eje_de_la_clave_invalida() {
+        let base = key(14.0);
+        let variantes = [
+            ShapeKey::new(15.0, 8.0, 1.0, "Mono"),
+            ShapeKey::new(14.0, 9.0, 1.0, "Mono"),
+            ShapeKey::new(14.0, 8.0, 1.5, "Mono"),
+            ShapeKey::new(14.0, 8.0, 1.0, "Otra"),
+            ShapeKey {
+                theme_gen: base.theme_gen ^ 1,
+                ..base
+            },
+        ];
+        for v in variantes {
+            let mut c = cache_con_filas(3);
+            let p = plan_shape(&mut c, base);
+            shape_rows(&mut c, &p, |_| ShapedLine::default());
+            assert!(plan_shape(&mut c, base).is_empty());
+            assert_eq!(plan_shape(&mut c, v).len(), 3, "{v:?}");
+            shape_rows(&mut c, &[0, 1, 2], |_| ShapedLine::default());
+            assert!(plan_shape(&mut c, v).is_empty(), "solo una vez");
+        }
+    }
+
+    /// QA 89 (2): las posiciones de los tramos coinciden con las columnas reales tras diacríticos, CJK y emoji: el tramo
+    /// se cierra tras una celda con combinantes (igual que antes de `end_col`) y nada se desplaza.
+    #[test]
+    fn columnas_de_tramos_con_combinantes_y_anchos() {
+        let ts = grid(20, 2, "e\u{301}xy".as_bytes());
+        assert_eq!(
+            row_texts(&ts, 0, 20),
+            vec![(0, "e\u{301}".to_string()), (1, "xy".to_string())]
+        );
+        let ts = grid(20, 2, "a漢b".as_bytes());
+        assert_eq!(
+            row_texts(&ts, 0, 20),
+            vec![
+                (0, "a".to_string()),
+                (1, "漢".to_string()),
+                (3, "b".to_string())
+            ]
+        );
+        let ts = grid(20, 2, "o\u{308}\u{301} z\u{300}w".as_bytes());
+        assert_eq!(
+            row_texts(&ts, 0, 20),
+            vec![
+                (0, "o\u{308}\u{301}".to_string()),
+                (2, "z\u{300}".to_string()),
+                (3, "w".to_string())
+            ]
+        );
+        // emoji con VS16 (celda estrecha en alacritty): lo siguiente arranca en su columna exacta
+        let ts = grid(20, 2, "x\u{2764}\u{fe0f}y".as_bytes());
+        let r = row_texts(&ts, 0, 20);
+        assert_eq!(r.last().unwrap(), &(2, "y".to_string()));
+        // sin combinantes se sigue uniendo (un tramo)
+        let ts = grid(20, 2, "abcdef".as_bytes());
+        assert_eq!(row_texts(&ts, 0, 20), vec![(0, "abcdef".to_string())]);
+    }
+
+    /// FR-73 AC2: `build_row` con 500 columnas y 250 runs; el resultado es exacto (el tiempo es cosa del bench).
+    #[test]
+    fn build_row_500_runs() {
+        let mut s = String::new();
+        for i in 0..250 {
+            s.push_str(&format!("\x1b[{}mab", 31 + i % 2));
+        }
+        let ts = grid(500, 1, s.as_bytes());
+        let t = std::time::Instant::now();
+        let rd = build_row(&ts.term, 0, 0, 500, None);
+        assert_eq!(rd.runs.len(), 250);
+        assert!(rd.runs.iter().all(|r| r.end_col - r.col == 2));
+        assert!(t.elapsed().as_millis() < 50, "lineal, holgado para debug");
+    }
 }

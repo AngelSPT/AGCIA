@@ -1,7 +1,7 @@
 #[cfg(feature = "test-hooks")]
 use super::bench::{echo_in_grid, Probe, Tput, TputGuard};
 use super::links::{link_mod, LinkPaint};
-use super::rows::{build_row, rgb_h, RowCache, RowData};
+use super::rows::{build_row, plan_shape, rgb_h, shape_rows, RowCache, RowData, ShapeKey};
 use super::{font_size, hairline, marker, pad, Layout, MouseEv, TermView};
 use crate::scrollbar::scrollbar;
 use crate::term_links::{link_gate, LinkEv};
@@ -448,6 +448,40 @@ impl Render for TermView {
     }
 }
 
+/// Da forma a un tramo (una vez por fila sucia; las limpias lo reutilizan desde `RowCache`).
+fn shape_run(
+    ts: &std::rc::Rc<WindowTextSystem>,
+    font_base: &Font,
+    fsize: Pixels,
+    cw: f32,
+    r: &super::rows::Run,
+) -> ShapedLine {
+    let mut f = font_base.clone();
+    if r.bold {
+        f.weight = FontWeight::BOLD;
+    }
+    if r.italic {
+        f.style = FontStyle::Italic;
+    }
+    let run = TextRun {
+        len: r.text.len(),
+        font: f,
+        color: r.fg,
+        background_color: None,
+        underline: r.ul.then(|| UnderlineStyle {
+            thickness: hairline(),
+            color: Some(r.fg),
+            wavy: false,
+        }),
+        strikethrough: r.strike.then(|| StrikethroughStyle {
+            thickness: hairline(),
+            color: Some(r.fg),
+        }),
+    };
+    let fw = if r.wide { px(cw * 2.) } else { px(cw) };
+    ts.shape_line(r.text.clone().into(), fsize, &[run], Some(fw))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint(
     slot: &Mutex<Option<TermSession>>,
@@ -513,7 +547,19 @@ pub(super) fn paint(
         let off = term.grid().display_offset() as i32;
         let mut c = cache.lock_ok();
         let sel = term.selection.as_ref().and_then(|s| s.to_range(term));
-        let full = c.force_full || c.offset != off || c.rows.len() != nrows || c.sel != sel;
+        // QA 89 D1: un cambio de la clave de forma (tema, familia, fuente, DPI) reconstruye también los tramos: llevan los
+        // colores ya resueltos, no basta con descartar las líneas formadas.
+        let key = ShapeKey::new(
+            f32::from(fsize),
+            cw,
+            window.scale_factor(),
+            crate::fonts::terminal_family(),
+        );
+        let full = c.force_full
+            || c.offset != off
+            || c.rows.len() != nrows
+            || c.sel != sel
+            || c.shape_key.is_some_and(|k| k != key);
         c.sel = sel;
         let mut dirty: Vec<usize> = Vec::new();
         match term.damage() {
@@ -564,7 +610,7 @@ pub(super) fn paint(
         }
     }
 
-    let c = cache.lock_ok();
+    let mut c = cache.lock_ok();
     // fondos
     for (row, rd) in c.rows.iter().enumerate() {
         for (c0, c1, color) in &rd.bgs {
@@ -578,41 +624,25 @@ pub(super) fn paint(
             window.paint_quad(fill(b, *color));
         }
     }
-    // texto
+    // texto: solo se forman las filas sin línea (FR-73 P3); las limpias reutilizan la de la caché
+    let key = ShapeKey::new(
+        f32::from(fsize),
+        cw,
+        window.scale_factor(),
+        crate::fonts::terminal_family(),
+    );
+    let plan = plan_shape(&mut c, key);
+    if !plan.is_empty() {
+        let ts = window.text_system().clone();
+        shape_rows(&mut c, &plan, |r| shape_run(&ts, font_base, fsize, cw, r));
+    }
     for (row, rd) in c.rows.iter().enumerate() {
-        for r in &rd.runs {
-            let mut f = font_base.clone();
-            if r.bold {
-                f.weight = FontWeight::BOLD;
-            }
-            if r.italic {
-                f.style = FontStyle::Italic;
-            }
-            let run = TextRun {
-                len: r.text.len(),
-                font: f,
-                color: r.fg,
-                background_color: None,
-                underline: r.ul.then(|| UnderlineStyle {
-                    thickness: hairline(),
-                    color: Some(r.fg),
-                    wavy: false,
-                }),
-                strikethrough: r.strike.then(|| StrikethroughStyle {
-                    thickness: hairline(),
-                    color: Some(r.fg),
-                }),
-            };
-            let fw = if r.wide { px(cw * 2.) } else { px(cw) };
-            let line =
-                window
-                    .text_system()
-                    .shape_line(r.text.clone().into(), fsize, &[run], Some(fw));
+        for sr in rd.lines.iter().flatten() {
             let p = point(
-                origin.x + px(r.col as f32 * cw),
+                origin.x + px(sr.col as f32 * cw),
                 origin.y + px(row as f32 * ch),
             );
-            let _ = line.paint(p, px(ch), TextAlign::Left, None, window, cx);
+            let _ = sr.line.paint(p, px(ch), TextAlign::Left, None, window, cx);
         }
     }
     drop(c);
