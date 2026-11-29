@@ -3,22 +3,153 @@
 use super::*;
 
 impl WorkspaceView {
-    /// Abre una pestaña por carpeta (ruta Windows o Linux).
+    /// Abre una pestaña por carpeta (ruta Windows o Linux) SIN tocar `wsl.exe` ni el disco en el hilo de UI (story 94,
+    /// FR-71): aparece al instante una pestaña «abriendo…»; el sondeo (carpeta + sesiones vivas, una sola llamada a WSL) corre
+    /// en segundo plano y [`Self::finish_open`] la resuelve al llegar. Misma carpeta ya abriéndose: se enfoca esa pestaña.
     pub fn open_folder(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Err(e) = (self.cfg.check)(path) {
-            self.notice = Some(e);
-            cx.notify();
-            return;
-        }
+        let path = path.trim();
         self.set_panel_active(false, cx);
-        let live = (self.cfg.live)();
+        self.notice = None;
+        match self.openings.begin(path) {
+            Begin::Existing(gen) => {
+                (self.cfg.log)(format!("apertura de {path}: ya en curso (gen {gen})"));
+                self.opening_view = Some(gen);
+            }
+            Begin::Started(gen) => {
+                (self.cfg.log)(format!(
+                    "apertura de {path}: sondeo en segundo plano (gen {gen})"
+                ));
+                self.opening_view = Some(gen);
+                self.spawn_probe(gen, path, window, cx);
+            }
+        }
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Lanza el sondeo de `gen` en el ejecutor de fondo; el resultado se aplica en el hilo de UI. Un segundo temporizador
+    /// (`OPEN_MAX`) cubre un sondeo colgado (p. ej. una unidad de red muerta): la pestaña pasa a error, nunca queda «abriendo…».
+    fn spawn_probe(&mut self, gen: u64, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let probe = self.cfg.probe.clone();
+        let p = path.to_string();
+        cx.spawn_in(window, async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move { probe(&p) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| this.finish_open(gen, r, window, cx));
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(OPEN_MAX).await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .openings
+                    .fail(gen, "la apertura tardó demasiado".into())
+                {
+                    (this.cfg.log)(format!("apertura gen {gen}: sin respuesta tras el tope"));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Llegó el resultado del sondeo de `gen`. Un `gen` que ya no está en curso (pestaña cerrada, reintento) se descarta.
+    pub(super) fn finish_open(
+        &mut self,
+        gen: u64,
+        res: Result<agm_core::wslprobe::OpenProbe, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(o) = self
+            .openings
+            .get(gen)
+            .filter(|o| o.state == OpenState::Probing)
+            .cloned()
+        else {
+            (self.cfg.log)(format!(
+                "apertura gen {gen}: resultado descartado (cerrada o reintentada)"
+            ));
+            return;
+        };
+        let probe = match res {
+            Ok(p) if p.dir_ok => p,
+            Ok(_) => {
+                let e = format!("la carpeta no existe: {}", o.path);
+                (self.cfg.log)(format!("apertura de {}: {e}", o.path));
+                self.openings.fail(gen, e);
+                cx.notify();
+                return;
+            }
+            Err(e) => {
+                (self.cfg.log)(format!("apertura de {}: {e}", o.path));
+                self.openings.fail(gen, e);
+                cx.notify();
+                return;
+            }
+        };
+        self.openings.complete(gen);
+        // Si el usuario sigue mirando la pestaña «abriendo…», la nueva pestaña toma su sitio; si cambió de pestaña durante la
+        // espera, su vista no se le quita (la pestaña nueva queda al final).
+        let viewing = self.opening_view == Some(gen);
+        let keep = (!viewing).then_some(self.ws.active);
+        if viewing {
+            self.opening_view = None;
+        }
+        self.finish_open_tab(&o.path, &probe.live, keep, window, cx);
+    }
+
+    /// Reintentar una apertura fallida.
+    pub(super) fn retry_open(&mut self, gen: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(o) = self.openings.get(gen).cloned() {
+            self.open_folder(&o.path, window, cx);
+        }
+    }
+
+    /// Cierra una pestaña «abriendo…» o fallida: el resultado que llegue después se descarta.
+    pub(super) fn close_opening(&mut self, gen: u64, cx: &mut Context<Self>) {
+        if let Some(o) = self.openings.cancel(gen) {
+            (self.cfg.log)(format!("apertura de {} cancelada (gen {gen})", o.path));
+        }
+        if self.opening_view == Some(gen) {
+            self.opening_view = None;
+        }
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Muestra una pestaña «abriendo…» en el área principal.
+    pub(super) fn show_opening(&mut self, gen: u64, cx: &mut Context<Self>) {
+        if self.openings.get(gen).is_some() {
+            self.set_panel_active(false, cx);
+            self.opening_view = Some(gen);
+            self.focus_pending = true;
+            cx.notify();
+        }
+    }
+
+    /// Crea la pestaña real de `path` con las sesiones vivas ya sondeadas. `keep_active`: índice de la pestaña que debe seguir
+    /// activa (la apertura se resolvió mientras el usuario miraba otra).
+    fn finish_open_tab(
+        &mut self,
+        path: &str,
+        live: &[LiveSession],
+        keep_active: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
         let extra = self.used_sessions();
         match self
             .ws
-            .open_folder_excluding(path, panes::SHELL_CMD, &live, &extra)
+            .open_folder_excluding(path, panes::SHELL_CMD, live, &extra)
         {
             Ok(i) => {
+                if let Some(a) = keep_active {
+                    self.ws.active = a;
+                }
                 (self.cfg.log)(format!(
                     "pestaña abierta: {} cwd={} sesion={} reservadas={:?}",
                     path,
@@ -69,6 +200,7 @@ impl WorkspaceView {
             self.focus_pending = true;
             return;
         }
+        // Story 94: si esa carpeta ya se está abriendo, `open_folder` enfoca su pestaña «abriendo…» (sin segundo sondeo).
         self.open_folder(path, window, cx);
     }
 
@@ -220,6 +352,10 @@ impl WorkspaceView {
 
     /// `Ctrl+Shift+W`: igual que el `×` de la pestaña activa.
     pub(super) fn close_active(&mut self, cx: &mut Context<Self>) {
+        if let Some(g) = self.opening_shown() {
+            self.close_opening(g, cx);
+            return;
+        }
         self.request_close(self.ws.active, cx);
     }
 

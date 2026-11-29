@@ -182,6 +182,23 @@ impl WorkspaceView {
                 return;
             }
         }
+        // Story 94 (QA D1): con una pestaña «abriendo…»/con error en el área principal, los atajos de proyecto (dividir,
+        // cerrar panel, Ctrl+Shift+K, árbol, Claude…) actuarían sobre la pestaña activa que NO se está viendo. Solo se
+        // admiten abrir carpeta, cambiar de pestaña y Ctrl+Shift+W (cierra la apertura).
+        if self.opening_shown().is_some() {
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true)
+                    | ("o", true)
+                    | ("w", true)
+                    | ("pageup", false)
+                    | ("pagedown", false)
+                    | ("tab", _)
+            );
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
         // Alt+Shift+flechas: foco entre paneles (sin Ctrl: AltGr llega como Ctrl+Alt y no debe interceptarse).
         if m.alt && m.shift && !m.control && !m.platform {
             let d = match ks.key.as_str() {

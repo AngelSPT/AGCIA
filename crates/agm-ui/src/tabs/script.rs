@@ -158,6 +158,27 @@ impl WorkspaceView {
             "confirm" => self.confirm_key(arg, false, cx),
             "open" => self.open_folder(arg, window, cx),
             "openfocus" => self.open_or_focus(arg, window, cx),
+            // Story 94 (solo verificación): `openstate` registra las aperturas en curso y las pestañas; `closeopening:<n>` cierra
+            // la n-ésima pestaña «abriendo…»/fallida (carrera «cerrar mientras abre»).
+            "openstate" => {
+                let o: Vec<String> = self
+                    .openings
+                    .iter()
+                    .map(|o| format!("{}:{}:{:?}", o.gen, o.path, o.state))
+                    .collect();
+                (self.cfg.log)(format!(
+                    "script: openstate aperturas={o:?} pestañas={} activa={} vista={:?}",
+                    self.ws.tabs.len(),
+                    self.ws.active,
+                    self.opening_view
+                ));
+            }
+            "closeopening" => {
+                let g = self.openings.iter().nth(idx(arg)).map(|o| o.gen);
+                if let Some(g) = g {
+                    self.close_opening(g, cx);
+                }
+            }
             // Paneles: split:h|v[:bash] · closepane[:id] · focus:<id>|left|right|up|down · ratio:<ruta 0/1 o ->:<0..1>
             // · type:<texto con \r> (al panel con foco) · sizes (log de columnas x filas de cada panel)
             "split" => {

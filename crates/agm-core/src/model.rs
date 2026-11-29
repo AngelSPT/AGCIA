@@ -572,6 +572,9 @@ pub struct Launch {
     pub persist: bool,
     /// Avisos de validación (nombres de sesión descartados) para el log.
     pub warnings: Vec<String>,
+    /// Story 94 (FR-71): carpetas de `--open` pendientes de abrir. `resolve_launch` no las valida ni consulta WSL: la UI
+    /// las abre (en segundo plano) tras el primer fotograma.
+    pub pending_open: Vec<String>,
 }
 
 /// Decide con qué pestañas arranca la app. Precedencia: CLI > state.json > config.toml > defecto.
@@ -639,6 +642,7 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
             cmd,
             persist: false,
             warnings,
+            pending_open: Vec::new(),
         };
     }
     let socket = Some(state.socket.clone())
@@ -672,6 +676,7 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
         cmd: cfg_cmd,
         persist: true,
         warnings,
+        pending_open: Vec::new(),
     }
 }
 

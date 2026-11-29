@@ -49,6 +49,12 @@ impl Render for WorkspaceView {
                 }
             }
         }
+        // Story 94: las carpetas de `--open` se abren (en segundo plano) con la ventana ya presentada.
+        if self.live && !self.start_open.is_empty() {
+            for p in std::mem::take(&mut self.start_open) {
+                self.open_folder(&p, window, cx);
+            }
+        }
         #[cfg(feature = "test-hooks")]
         if self.live {
             if let Some(sc) = self.script.take() {
@@ -245,7 +251,11 @@ impl Render for WorkspaceView {
             );
         for (i, tab) in self.ws.tabs.iter().enumerate() {
             let label = title(tab);
-            let on = i == active && !panel_on && !usage_on && !manual_on;
+            let on = i == active
+                && !panel_on
+                && !usage_on
+                && !manual_on
+                && self.opening_shown().is_none();
             let pstate = self
                 .snapshot
                 .as_ref()
@@ -336,6 +346,77 @@ impl Render for WorkspaceView {
                     }),
             );
         }
+        // Story 94: aperturas en curso («abriendo…») o fallidas, tras las pestañas reales; cada una con su «×».
+        let shown_opening = self.opening_shown();
+        for o in self.openings.iter() {
+            let (gen, on) = (o.gen, shown_opening == Some(o.gen));
+            let failed = matches!(o.state, OpenState::Failed(_));
+            let label = agm_core::opening::label(&o.path);
+            let tip = match &o.state {
+                OpenState::Probing => format!("{}  ·  abriendo…", o.path),
+                OpenState::Failed(e) => format!("{}  ·  {e}", o.path),
+            };
+            let mut el = div()
+                .id(("abriendo", gen as usize))
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .min_w(px_(t.widths.tab_min))
+                .max_w(px_(t.widths.tab_max))
+                .pl(px_(t.space.s3))
+                .pr(px_(t.space.s2))
+                .rounded_t(px_(t.radii.sm))
+                .cursor_pointer()
+                .text_color(c(if failed {
+                    t.status.warn.fg
+                } else if on {
+                    t.fg.primary
+                } else {
+                    t.fg.secondary
+                }))
+                .font_weight(th::weight(if on {
+                    t.text.md.weight
+                } else {
+                    t.text.base.weight
+                }));
+            el = if on {
+                el.bg(c(t.bg.raised))
+                    .border_b(px_(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            } else {
+                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+            };
+            tabs_bar =
+                tabs_bar.child(
+                    el.tooltip(move |_w, cx| cx.new(|_| DragGhost(tip.clone())).into())
+                        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                            this.show_opening(gen, cx)
+                        }))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(format!(
+                                    "{label} · {}",
+                                    if failed { "error" } else { "abriendo…" }
+                                )),
+                        )
+                        .child(
+                            th::control_icon(("abriendo-cerrar", gen as usize), t)
+                                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                    cx.stop_propagation();
+                                    this.close_opening(gen, cx)
+                                }))
+                                .child("×"),
+                        ),
+                );
+        }
         let mut bar = th::text(div(), t.text.base)
             .flex()
             .flex_row()
@@ -413,11 +494,17 @@ impl Render for WorkspaceView {
             let vw = f32::from(window.viewport_size().width);
             m.update(cx, |m, _| m.set_avail_w(vw));
         }
-        let body = match self
-            .views
-            .get(active)
-            .filter(|_| panel_body.is_none() && usage_body.is_none() && manual_body.is_none())
-        {
+        // Story 94: la pestaña «abriendo…»/con error ocupa el área principal (estado vacío con «Reintentar/Cerrar»).
+        let opening_body = self
+            .opening_shown()
+            .and_then(|g| self.openings.get(g).cloned())
+            .filter(|_| panel_body.is_none() && usage_body.is_none() && manual_body.is_none());
+        let body = match self.views.get(active).filter(|_| {
+            panel_body.is_none()
+                && usage_body.is_none()
+                && manual_body.is_none()
+                && opening_body.is_none()
+        }) {
             Some(tp) => {
                 let viewer = self
                     .ws
@@ -446,6 +533,31 @@ impl Render for WorkspaceView {
                     div().flex_1().min_h_0().w_full().child(u)
                 } else if let Some(p) = panel_body {
                     div().flex_1().min_h_0().w_full().child(p)
+                } else if let Some(o) = opening_body {
+                    let gen = o.gen;
+                    let retry = cx.listener(move |this, _: &(), w, cx| this.retry_open(gen, w, cx));
+                    let retry: crate::empty_state::Action =
+                        std::rc::Rc::new(move |w, app| retry(&(), w, app));
+                    let close =
+                        cx.listener(move |this, _: &(), _w, cx| this.close_opening(gen, cx));
+                    let close: crate::empty_state::Action =
+                        std::rc::Rc::new(move |w, app| close(&(), w, app));
+                    let err = match &o.state {
+                        OpenState::Failed(e) => Some(e.as_str()),
+                        OpenState::Probing => None,
+                    };
+                    div()
+                        .flex_1()
+                        .w_full()
+                        .child(crate::empty_state::render_opening(
+                            &o.path,
+                            err,
+                            &format!("abriendo-{gen}"),
+                            retry,
+                            close,
+                            window,
+                            cx,
+                        ))
                 } else {
                     // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
                     let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(true, w, cx));
