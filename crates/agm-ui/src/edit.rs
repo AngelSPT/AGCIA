@@ -1023,8 +1023,9 @@ mod tests {
         ];
         for (ini_i, ini) in inicios.iter().enumerate() {
             for seed0 in 1..=10u64 {
-                let mut seed =
-                    0x9e37_79b9_7f4a_7c15u64 ^ seed0.wrapping_mul(0x1234_5678_9abc_def1) ^ ini_i as u64;
+                let mut seed = 0x9e37_79b9_7f4a_7c15u64
+                    ^ seed0.wrapping_mul(0x1234_5678_9abc_def1)
+                    ^ ini_i as u64;
                 let mut rnd = |n: usize| {
                     seed ^= seed << 13;
                     seed ^= seed >> 7;

@@ -115,13 +115,68 @@ pub enum Choose {
     Cancelled,
 }
 
+/// QA 98 (D1): extensiones que el shell EJECUTA con el verbo «open» (programas, scripts, accesos directos, instaladores).
+/// «Abrir con» no debe lanzar «la predeterminada» sobre ellas (un clic en un archivo del árbol no ejecuta código); se
+/// pueden seguir abriendo con una aplicación recomendada o con «Elegir otra aplicación…» (eligiéndola el usuario).
+pub fn is_executable_ext(ext: &str) -> bool {
+    const EXEC: &[&str] = &[
+        ".exe",
+        ".com",
+        ".bat",
+        ".cmd",
+        ".scr",
+        ".pif",
+        ".msi",
+        ".msp",
+        ".mst",
+        ".vbs",
+        ".vbe",
+        ".js",
+        ".jse",
+        ".wsf",
+        ".wsh",
+        ".hta",
+        ".cpl",
+        ".lnk",
+        ".url",
+        ".reg",
+        ".jar",
+        ".ps1",
+        ".psm1",
+        ".msc",
+        ".appref-ms",
+        ".application",
+        ".gadget",
+        ".scf",
+        ".settingcontent-ms",
+        ".appx",
+        ".msix",
+        ".appxbundle",
+        ".msixbundle",
+        ".diagcab",
+        ".inf",
+        ".sct",
+        ".chm",
+    ];
+    EXEC.contains(&ext.to_lowercase().as_str())
+}
+
 /// Enumera las aplicaciones de `t` (predeterminada + recomendadas). Bloqueante: llamar desde un hilo de fondo.
 pub fn list_handlers(t: &OpenTarget) -> Result<Vec<Handler>, OpenWithError> {
-    imp::list(t)
+    let mut v = imp::list(t)?;
+    if is_executable_ext(&t.ext) {
+        v.retain(|h| !h.is_default);
+    }
+    Ok(v)
 }
 
 /// Abre `t` con el manejador `id` ([`DEFAULT_ID`] = predeterminada). Bloqueante.
 pub fn invoke(t: &OpenTarget, id: &str) -> Result<(), OpenWithError> {
+    if id == DEFAULT_ID && is_executable_ext(&t.ext) {
+        return Err(OpenWithError::NotAFile(
+            "no se ejecutan programas ni scripts desde «Abrir con»".into(),
+        ));
+    }
     imp::invoke(t, id)
 }
 
@@ -456,6 +511,26 @@ mod tests {
             Err(OpenWithError::NotAFile(_))
         ));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn qa98_ejecutables_no_se_lanzan_con_la_predeterminada() {
+        for e in [
+            ".exe", ".BAT", ".lnk", ".url", ".ps1", ".msi", ".cmd", ".js",
+        ] {
+            assert!(is_executable_ext(e), "{e}");
+        }
+        for e in [".txt", ".png", ".md", "", ".rs"] {
+            assert!(!is_executable_ext(e), "{e}");
+        }
+        let t = OpenTarget {
+            path: r"C:\p\x.exe".into(),
+            ext: ".exe".into(),
+        };
+        assert!(matches!(
+            invoke(&t, DEFAULT_ID),
+            Err(OpenWithError::NotAFile(_))
+        ));
     }
 
     #[test]
