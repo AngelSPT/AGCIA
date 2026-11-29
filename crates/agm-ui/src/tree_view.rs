@@ -438,7 +438,7 @@ impl TreeView {
             .sel
             .focus
             .as_deref()
-            .and_then(|f| self.model.rows().iter().position(|r| r.path == f))
+            .and_then(|f| self.model.rows().iter().position(|r| &*r.path == f))
         {
             self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
         }
@@ -447,7 +447,7 @@ impl TreeView {
     /// Selecciona `rel`; si es un fichero, emite `OpenFile`. Si `rel` está en una carpeta sin expandir (no hay fila
     /// visible) se despliegan sus carpetas, como en la paleta (`treeopen:` del arnés, backlog 14).
     pub fn open(&mut self, rel: &str, cx: &mut Context<Self>) {
-        match self.model.rows().iter().find(|r| r.path == rel).cloned() {
+        match self.model.rows().iter().find(|r| &*r.path == rel).cloned() {
             Some(r) => self.activate(&r, false, cx),
             None if self.model.file_paths().iter().any(|f| f == rel) => self.open_path(rel, cx),
             None => {}
@@ -495,7 +495,7 @@ impl TreeView {
             self.model.set_expanded(&dir, true);
         }
         self.sel.select_only(rel);
-        if let Some(i) = self.model.rows().iter().position(|r| r.path == rel) {
+        if let Some(i) = self.model.rows().iter().position(|r| &*r.path == rel) {
             self.scroll.scroll_to_item(i, ScrollStrategy::Center);
         }
     }
@@ -644,7 +644,7 @@ impl TreeView {
         }
         let cur = self
             .selected()
-            .and_then(|s| self.model.rows().iter().find(|r| r.path == s).cloned());
+            .and_then(|s| self.model.rows().iter().find(|r| &*r.path == s).cloned());
         match key {
             "down" => self.move_sel(1, cx),
             "up" => self.move_sel(-1, cx),
@@ -701,14 +701,14 @@ impl TreeView {
         let t = cx.theme();
         let c = th::color;
         let sel = self.sel.contains(&r.path);
-        let is_focus = self.sel.focus() == Some(r.path.as_str());
+        let is_focus = self.sel.focus() == Some(&*r.path);
         let rr = r.clone();
         let git_mark: Option<Deco> = self.marks.get(&r.path);
         // Fondo `selection` en cada fila seleccionada; la barra de acento solo en la fila de foco (aunque Esc haya quitado el resaltado).
         let marked = sel && has_focus;
         let bar = is_focus && has_focus;
         let nerd = crate::fonts::nerd_active();
-        let kind = icons::kind(&r.name, r.is_dir, r.expanded);
+        let kind = icons::kind(r.name(), r.is_dir, r.expanded);
         // FR-40: el icono lleva el color de su familia (tokens `icon.*`); una fila «cortada» lo atenúa a `fg.muted`.
         let glyph_color = c(if cut {
             t.fg.muted
@@ -739,7 +739,7 @@ impl TreeView {
             .text_color(glyph_color)
             .when(nerd, |d| d.child(icons::glyph(kind).to_string()));
         let renaming = match &self.editing {
-            Some(ops::Editing::Rename { rel, input, .. }) if *rel == r.path => Some(input.clone()),
+            Some(ops::Editing::Rename { rel, input, .. }) if *rel == *r.path => Some(input.clone()),
             _ => None,
         };
         let name_el: AnyElement = match renaming {
@@ -759,7 +759,7 @@ impl TreeView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(r.name.clone());
+                    .child(r.name().to_string());
                 match git_mark {
                     Some(d) if !cut => el.text_color(c(crate::git_deco::color(t, d.mark))),
                     _ => el,
@@ -768,14 +768,18 @@ impl TreeView {
             }
         };
         let (drag_rel, drag_root, drag_name, tree) = (
-            r.path.clone(),
+            r.path.to_string(),
             self.root.clone(),
-            r.name.clone(),
+            r.name().to_string(),
             cx.entity(),
         );
-        let (over_root, over_rel) = (self.root.clone(), r.path.clone());
-        let (drop_rel, drop_ext_rel, ctx_rel, over_dir) =
-            (r.path.clone(), r.path.clone(), r.path.clone(), r.is_dir);
+        let (over_root, over_rel) = (self.root.clone(), r.path.to_string());
+        let (drop_rel, drop_ext_rel, ctx_rel, over_dir) = (
+            r.path.to_string(),
+            r.path.to_string(),
+            r.path.to_string(),
+            r.is_dir,
+        );
         // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que
         // el contenido no se mueva); sin foco: `bg.raised` sin barra (UX §5). Una fila «cortada» se atenúa (`fg.muted`).
         th::text(div().id(("fila", i)), t.text.base)
@@ -1010,7 +1014,7 @@ impl Render for TreeView {
                     .map(|i| match this.vrow(i) {
                         VRow::Input => this.render_input_row(i, cx),
                         VRow::Real(Some(r)) => {
-                            let is_cut = cut.contains(&r.path);
+                            let is_cut = cut.contains(&*r.path);
                             this.render_row(i, &r, has_focus, is_cut, cx)
                         }
                         VRow::Real(None) => div().into_any_element(),

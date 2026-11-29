@@ -293,6 +293,7 @@ fn git_colgado_responde_error_a_los_2s_y_el_helper_sigue_atendiendo() {
             path: work.to_str().unwrap().into(),
             hidden: true,
             batch: 100,
+            max_depth: None,
         },
     )
     .write_to(&mut h.w)

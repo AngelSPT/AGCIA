@@ -33,7 +33,7 @@ pub enum SelKey {
 }
 
 fn index_of(rows: &[Row], path: &str) -> Option<usize> {
-    rows.iter().position(|r| r.path == path)
+    rows.iter().position(|r| &*r.path == path)
 }
 
 impl Selection {
@@ -102,7 +102,7 @@ impl Selection {
         }
         let (lo, hi) = if from <= to { (from, to) } else { (to, from) };
         self.set
-            .extend(rows[lo..=hi].iter().map(|r| r.path.clone()));
+            .extend(rows[lo..=hi].iter().map(|r| r.path.to_string()));
         self.focus = Some(path.to_string());
     }
 
@@ -116,7 +116,7 @@ impl Selection {
             return;
         };
         let next = (cur as isize + delta).clamp(0, rows.len() as isize - 1) as usize;
-        let path = rows[next].path.clone();
+        let path = rows[next].path.to_string();
         self.range(rows, &path, false);
     }
 
@@ -129,7 +129,7 @@ impl Selection {
             None => 0,
             Some(i) => (i as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
         };
-        let path = rows[next].path.clone();
+        let path = rows[next].path.to_string();
         self.select_only(&path);
     }
 
@@ -138,14 +138,14 @@ impl Selection {
         if rows.is_empty() {
             return;
         }
-        self.set = rows.iter().map(|r| r.path.clone()).collect();
+        self.set = rows.iter().map(|r| r.path.to_string()).collect();
         if self
             .focus
             .as_deref()
             .and_then(|f| index_of(rows, f))
             .is_none()
         {
-            self.focus = Some(rows[0].path.clone());
+            self.focus = Some(rows[0].path.to_string());
         }
         if self
             .anchor
@@ -187,7 +187,7 @@ impl Selection {
     /// tienen siguen cubiertos por él). Anula el ancla si deja de ser visible. Devuelve `true` si el FOCO quedó oculto
     /// (la UI lo pasa a la carpeta colapsada).
     pub fn prune_hidden(&mut self, rows: &[Row]) -> bool {
-        let visible: HashSet<&str> = rows.iter().map(|r| r.path.as_str()).collect();
+        let visible: HashSet<&str> = rows.iter().map(|r| &*r.path).collect();
         let snapshot = self.set.clone();
         self.set
             .retain(|p| visible.contains(p.as_str()) || has_selected_ancestor(&snapshot, p));
@@ -201,8 +201,8 @@ impl Selection {
     /// seleccionado. Única fuente de borrar/mover/copiar/cortar/arrastrar.
     pub fn minimal_roots(&self, rows: &[Row]) -> Vec<String> {
         rows.iter()
-            .filter(|r| self.set.contains(&r.path) && !has_selected_ancestor(&self.set, &r.path))
-            .map(|r| r.path.clone())
+            .filter(|r| self.set.contains(&*r.path) && !has_selected_ancestor(&self.set, &r.path))
+            .map(|r| r.path.to_string())
             .collect()
     }
 }
@@ -264,13 +264,7 @@ mod tests {
 
     /// a/, a/b.rs, a/c.rs, d/, d/e.rs, f.md  (a y d expandidas)
     fn rows() -> Vec<Row> {
-        let r = |p: &str, dir: bool| Row {
-            path: p.into(),
-            name: p.rsplit('/').next().unwrap().into(),
-            depth: p.matches('/').count() as u16,
-            is_dir: dir,
-            expanded: dir,
-        };
+        let r = |p: &str, dir: bool| Row::new(p, p.matches('/').count() as u16, dir, dir);
         vec![
             r("a", true),
             r("a/b.rs", false),

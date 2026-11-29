@@ -125,7 +125,18 @@ impl<W: Write> HelperClient<W> {
     }
     /// Pide el árbol; devuelve el id de la petición (llegan TreeBatch/TreeDone con ese id).
     pub fn list_tree(&mut self, path: &str, hidden: bool) -> io::Result<u32> {
+        self.list_tree_depth(path, hidden, None)
+    }
+    /// Como `list_tree` con `max_depth` (story 88, FR-72: `Some(1)` = solo los hijos directos). Sin la feature
+    /// `tree_depth` el campo NO se envía (un helper antiguo devolvería el árbol entero): se pide sin límite.
+    pub fn list_tree_depth(
+        &mut self,
+        path: &str,
+        hidden: bool,
+        max_depth: Option<u32>,
+    ) -> io::Result<u32> {
         let id = self.id();
+        let max_depth = max_depth.filter(|_| self.has_tree_depth());
         Frame::json(
             LIST_TREE,
             id,
@@ -133,10 +144,14 @@ impl<W: Write> HelperClient<W> {
                 path: path.into(),
                 hidden,
                 batch: 4000,
+                max_depth,
             },
         )
         .write_to(&mut self.w)?;
         Ok(id)
+    }
+    pub fn has_tree_depth(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_TREE_DEPTH)
     }
     /// Suscribe cambios; devuelve el id de la suscripción.
     pub fn watch(&mut self, path: &str) -> io::Result<u32> {

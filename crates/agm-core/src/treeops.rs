@@ -107,7 +107,7 @@ pub fn insertion_index(rows: &[Row], parent: &str, name: &str, is_dir: bool) -> 
     let (base_depth, start) = if parent.is_empty() {
         (0u16, 0usize)
     } else {
-        match rows.iter().position(|r| r.is_dir && r.path == parent) {
+        match rows.iter().position(|r| r.is_dir && &*r.path == parent) {
             Some(i) if rows[i].expanded => (rows[i].depth + 1, i + 1),
             _ => return rows.len(),
         }
@@ -116,7 +116,7 @@ pub fn insertion_index(rows: &[Row], parent: &str, name: &str, is_dir: bool) -> 
     while i < rows.len() && (parent.is_empty() || rows[i].depth >= base_depth) {
         let r = &rows[i];
         if r.depth == base_depth
-            && agm_tree::cmp_entry(is_dir, name, r.is_dir, &r.name) == std::cmp::Ordering::Less
+            && agm_tree::cmp_entry(is_dir, name, r.is_dir, r.name()) == std::cmp::Ordering::Less
         {
             return i;
         }

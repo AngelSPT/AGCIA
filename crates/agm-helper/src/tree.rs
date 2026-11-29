@@ -3,10 +3,16 @@ use crate::{send, send_error, Out};
 use agm_proto::*;
 
 /// Llama a `f(profundidad, es_dir, nombre)` por entrada (profundidad 0 = hijos directos).
-pub fn walk_tree(path: &str, hidden: bool, mut f: impl FnMut(u16, bool, &str)) -> u64 {
+/// `max_depth` (story 88): `Some(1)` = solo los hijos directos de `path`.
+pub fn walk_tree(
+    path: &str,
+    hidden: bool,
+    max_depth: Option<u32>,
+    mut f: impl FnMut(u16, bool, &str),
+) -> u64 {
     // FR-33: el walker ya no ordena; se recoge y se ordena con el comparador único (carpetas primero, sin mayúsculas).
     let mut v = Vec::new();
-    for r in agm_tree::walker(path, hidden, None) {
+    for r in agm_tree::walker(path, hidden, max_depth.map(|d| d as usize)) {
         let Ok(e) = r else { continue };
         if e.depth() == 0 {
             continue;
@@ -36,7 +42,7 @@ pub fn list_tree(out: &Out, id: u32, req: ListTreeReq) {
     let batch = req.batch.max(1) as usize;
     let mut buf = Vec::with_capacity(128 * 1024);
     let mut in_batch = 0usize;
-    let n = walk_tree(&req.path, req.hidden, |d, dir, name| {
+    let n = walk_tree(&req.path, req.hidden, req.max_depth, |d, dir, name| {
         push_entry(&mut buf, d, dir, name);
         in_batch += 1;
         if in_batch >= batch {
@@ -59,7 +65,7 @@ pub fn cli_list(args: &[String]) {
     let reps: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10);
     for _ in 0..reps {
         let t0 = std::time::Instant::now();
-        let n = walk_tree(&args[0], true, |_, _, _| {});
+        let n = walk_tree(&args[0], true, None, |_, _, _| {});
         println!(
             "{} entradas {:.3} ms",
             n,

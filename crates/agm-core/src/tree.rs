@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ChildStdin;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Espera tras el último evento antes de relistar (agrupa ráfagas: `git checkout`, `pnpm install`).
@@ -76,6 +76,55 @@ impl Root {
     }
 }
 
+/// `lock()` sin pánico por envenenamiento (story 88; la 87 define el helper compartido en `diag`, aquí uno propio
+/// para no cruzar zonas): un hilo que murió con el cerrojo tomado no debe tumbar el árbol.
+fn lock_ok<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Contadores de la story 88 (FR-72), solo para pruebas (`test-hooks`): globales y monótonos; los tests miden deltas.
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod counters {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    use std::sync::Mutex;
+    /// Por raíz (los tests en paralelo usan raíces distintas y no se pisan).
+    static RELIST_CALLS: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+    static ROWS_BUILT: AtomicUsize = AtomicUsize::new(0);
+    static SNAPSHOT_CLONES: AtomicUsize = AtomicUsize::new(0);
+    /// Peticiones `ListTree` emitidas por el hilo WSL del árbol de `root` (completas, de una carpeta o de una carpeta nueva).
+    pub fn relist_calls(root: &str) -> usize {
+        let g = super::lock_ok(&RELIST_CALLS);
+        g.as_ref().and_then(|m| m.get(root)).copied().unwrap_or(0)
+    }
+    /// Filas (`Row`) materializadas por `TreeModel::rebuild`.
+    pub fn rows_built() -> usize {
+        ROWS_BUILT.load(Relaxed)
+    }
+    /// Copias profundas de la lista de entradas (no cuenta los `Arc::clone`).
+    pub fn snapshot_clones() -> usize {
+        SNAPSHOT_CLONES.load(Relaxed)
+    }
+    pub(crate) fn relist(root: &str) {
+        *super::lock_ok(&RELIST_CALLS)
+            .get_or_insert_with(HashMap::new)
+            .entry(root.to_string())
+            .or_default() += 1;
+    }
+    pub(crate) fn rows(n: usize) {
+        ROWS_BUILT.fetch_add(n, Relaxed);
+    }
+    pub(crate) fn clone_snapshot() {
+        SNAPSHOT_CLONES.fetch_add(1, Relaxed);
+    }
+}
+#[cfg(not(any(test, feature = "test-hooks")))]
+mod counters {
+    pub(crate) fn relist(_: &str) {}
+    pub(crate) fn rows(_: usize) {}
+    pub(crate) fn clone_snapshot() {}
+}
+
 // ---------------------------------------------------------------------------------------------
 // Modelo: filas visibles con expandir/colapsar perezoso
 // ---------------------------------------------------------------------------------------------
@@ -83,23 +132,46 @@ impl Root {
 /// Una fila visible.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    /// Ruta relativa a la raíz, con `/`.
-    pub path: String,
-    pub name: String,
+    /// Ruta relativa a la raíz, con `/` (compartida: clonar una fila no copia la ruta).
+    pub path: Arc<str>,
+    /// Inicio del nombre dentro de `path` (el nombre no se guarda aparte: sin `String` por fila).
+    name_at: u32,
     pub depth: u16,
     pub is_dir: bool,
     pub expanded: bool,
 }
 
+impl Row {
+    pub fn new(path: &str, depth: u16, is_dir: bool, expanded: bool) -> Self {
+        Self {
+            path: Arc::from(path),
+            name_at: path.rfind('/').map_or(0, |i| i + 1) as u32,
+            depth,
+            is_dir,
+            expanded,
+        }
+    }
+    /// Último componente de `path`.
+    pub fn name(&self) -> &str {
+        &self.path[self.name_at as usize..]
+    }
+}
+
 #[derive(Default)]
 pub struct TreeModel {
-    entries: Vec<TreeEntry>,
+    entries: Arc<[TreeEntry]>,
     expanded: HashSet<String>,
     rows: Vec<Row>,
 }
 
 impl TreeModel {
-    pub fn set_entries(&mut self, e: Vec<TreeEntry>) {
+    /// Sustituye las entradas (un `Vec` o el `Arc` compartido del hilo del árbol, sin copiarlo). Si es el mismo `Arc`
+    /// (o una lista igual) las filas ya están al día y no se reconstruye nada.
+    pub fn set_entries(&mut self, e: impl Into<Arc<[TreeEntry]>>) {
+        let e = e.into();
+        if same_entries(&self.entries, &e) {
+            return;
+        }
         self.entries = e;
         self.rebuild();
     }
@@ -136,7 +208,7 @@ impl TreeModel {
     pub fn file_paths(&self) -> Vec<String> {
         let mut out = Vec::new();
         let mut stack: Vec<&str> = Vec::new();
-        for e in &self.entries {
+        for e in self.entries.iter() {
             stack.truncate(e.depth as usize);
             stack.push(&e.name);
             if !e.is_dir {
@@ -153,7 +225,7 @@ impl TreeModel {
             return out;
         }
         let mut stack: Vec<&str> = Vec::new();
-        for e in &self.entries {
+        for e in self.entries.iter() {
             stack.truncate(e.depth as usize);
             stack.push(&e.name);
             let path = stack.join("/");
@@ -164,40 +236,54 @@ impl TreeModel {
         out
     }
     fn entries_has_dir(&self, path: &str) -> bool {
-        self.rows.iter().any(|r| r.is_dir && r.path == path)
+        self.rows.iter().any(|r| r.is_dir && &*r.path == path)
     }
-    /// Recorre las entradas (DFS) y materializa solo las filas cuyas carpetas ancestro están expandidas.
+    /// Recorre las entradas (DFS) y materializa solo las filas cuyas carpetas ancestro están expandidas. Un único búfer
+    /// de ruta (con las longitudes por nivel); lo único que se asigna por fila es su `Arc<str>` de ruta.
     fn rebuild(&mut self) {
         let mut rows = Vec::new();
-        let mut stack: Vec<&str> = Vec::new();
+        let mut buf = String::new();
+        let mut ends: Vec<usize> = Vec::new();
         // profundidad bajo la que se oculta todo (carpeta colapsada)
         let mut hide: Option<u16> = None;
-        for e in &self.entries {
-            stack.truncate(e.depth as usize);
+        for e in self.entries.iter() {
+            let d = e.depth as usize;
             if let Some(h) = hide {
                 if e.depth > h {
-                    // oculta, pero hay que mantener la pila de nombres coherente
-                    stack.push(&e.name);
-                    continue;
+                    continue; // oculta: ni siquiera se construye su ruta
                 }
                 hide = None;
             }
-            stack.push(&e.name);
-            let path = stack.join("/");
-            let expanded = e.is_dir && self.expanded.contains(&path);
+            // `ends[k]` = longitud de la ruta hasta el nivel `k` incluido; los niveles ocultos nunca se apilan,
+            // así que `ends.len() >= d` siempre que la fila es visible.
+            ends.truncate(d);
+            buf.truncate(ends.last().copied().unwrap_or(0));
+            if !buf.is_empty() {
+                buf.push('/');
+            }
+            let name_at = buf.len();
+            buf.push_str(&e.name);
+            ends.push(buf.len());
+            let expanded = e.is_dir && self.expanded.contains(buf.as_str());
             if e.is_dir && !expanded {
                 hide = Some(e.depth);
             }
             rows.push(Row {
-                path,
-                name: e.name.clone(),
+                path: Arc::from(buf.as_str()),
+                name_at: name_at as u32,
                 depth: e.depth,
                 is_dir: e.is_dir,
                 expanded,
             });
         }
+        counters::rows(rows.len());
         self.rows = rows;
     }
+}
+
+/// ¿Son las mismas entradas? `Arc::ptr_eq` y longitud antes de la igualdad profunda.
+fn same_entries(a: &Arc<[TreeEntry]>, b: &Arc<[TreeEntry]>) -> bool {
+    Arc::ptr_eq(a, b) || (a.len() == b.len() && **a == **b)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -240,6 +326,24 @@ fn list_children(dir: &Path) -> Vec<TreeEntry> {
     v
 }
 
+/// De dónde salen los listados que necesita un empalme (story 88): en proceso (`ignore`) o por el helper WSL.
+pub(crate) trait DirSource {
+    /// Hijos directos de la carpeta (profundidad 0). `None` = no se pudo listar (carpeta desaparecida o helper caído).
+    fn children(&mut self) -> Option<Vec<TreeEntry>>;
+    /// Contenido completo de la subcarpeta nueva `name` (profundidad 0 = sus hijos directos).
+    fn subtree(&mut self, name: &str) -> Option<Vec<TreeEntry>>;
+}
+
+struct LocalSource<'a>(&'a Path);
+impl DirSource for LocalSource<'_> {
+    fn children(&mut self) -> Option<Vec<TreeEntry>> {
+        Some(list_children(self.0))
+    }
+    fn subtree(&mut self, name: &str) -> Option<Vec<TreeEntry>> {
+        Some(list_local(&self.0.join(name)))
+    }
+}
+
 /// Refresco incremental en proceso: vuelve a leer solo los hijos directos de `dir` (carpeta bajo `root`) y
 /// reutiliza los tramos de las subcarpetas que ya estaban; solo recorre enteras las carpetas nuevas. `false` si
 /// `dir` no está en la lista (hay que relistar todo). El resultado es el mismo que un listado completo, porque
@@ -252,6 +356,16 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
+    splice_with(entries, &comps, &mut LocalSource(dir))
+}
+
+/// Núcleo de [`splice_dir`] (también lo usa la ruta WSL): `comps` = componentes de la carpeta bajo la raíz (vacío = la
+/// raíz). `false` si la carpeta no está en `entries` o si `src` no pudo listar; en ese caso `entries` no se toca.
+pub(crate) fn splice_with(
+    entries: &mut Vec<TreeEntry>,
+    comps: &[String],
+    src: &mut dyn DirSource,
+) -> bool {
     // tramo [start, end) de los descendientes de `dir` y profundidad de sus hijos
     let (start, end, child_depth) = if comps.is_empty() {
         (0, entries.len(), 0u16)
@@ -263,7 +377,7 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
             stack.push(&e.name);
             if e.is_dir
                 && e.depth as usize + 1 == comps.len()
-                && stack.iter().zip(&comps).all(|(a, b)| *a == b)
+                && stack.iter().zip(comps).all(|(a, b)| *a == b)
             {
                 at = Some(i);
                 break;
@@ -276,6 +390,9 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
             .position(|e| e.depth <= d)
             .map_or(entries.len(), |k| i + 1 + k);
         (i + 1, end, d + 1)
+    };
+    let Some(children) = src.children() else {
+        return false;
     };
     // subárboles antiguos por nombre de hijo directo
     let mut old: HashMap<&str, (usize, usize)> = HashMap::new();
@@ -290,14 +407,21 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
         k = n;
     }
     let mut out: Vec<TreeEntry> = Vec::with_capacity(end - start);
-    for c in list_children(dir) {
+    for c in children {
         let reuse = old
             .get(c.name.as_str())
             .filter(|(k, _)| entries[*k].is_dir == c.is_dir);
         match reuse {
             Some(&(a, b)) => out.extend_from_slice(&entries[a..b]),
             None => {
-                let sub = (c.is_dir).then(|| list_local(&dir.join(&c.name)));
+                let sub = if c.is_dir {
+                    match src.subtree(&c.name) {
+                        Some(v) => Some(v),
+                        None => return false,
+                    }
+                } else {
+                    None
+                };
                 out.push(TreeEntry {
                     depth: child_depth,
                     ..c
@@ -311,6 +435,140 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
     }
     entries.splice(start..end, out);
     true
+}
+
+/// Más carpetas afectadas que esto en un solo refresco ⇒ se relista la raíz (igual que la ruta local).
+const MAX_DIRTY: usize = 16;
+
+/// Por qué no se pudo listar una carpeta por el helper.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ListFail {
+    /// La carpeta ya no existe (o no es una carpeta): el llamante sube a su padre.
+    Missing,
+    /// El helper no responde o murió.
+    Down,
+    /// Se pidió parar el hilo.
+    Stop,
+}
+
+/// Fuente de listados WSL: `list(ruta_absoluta, max_depth)`.
+struct WslSource<'a, F> {
+    dir: String,
+    list: &'a mut F,
+    /// Primer fallo que no es «carpeta desaparecida» (se propaga tal cual).
+    fatal: &'a mut Option<ListFail>,
+    /// Subcarpetas nuevas listadas enteras (rutas absolutas): ya están al día.
+    fresh: &'a mut Vec<String>,
+}
+impl<F: FnMut(&str, Option<u32>) -> Result<Vec<TreeEntry>, ListFail>> WslSource<'_, F> {
+    fn run(&mut self, path: &str, depth: Option<u32>) -> Option<Vec<TreeEntry>> {
+        match (self.list)(path, depth) {
+            Ok(v) => Some(v),
+            Err(ListFail::Missing) => None,
+            Err(e) => {
+                self.fatal.get_or_insert(e);
+                None
+            }
+        }
+    }
+}
+impl<F: FnMut(&str, Option<u32>) -> Result<Vec<TreeEntry>, ListFail>> DirSource
+    for WslSource<'_, F>
+{
+    fn children(&mut self) -> Option<Vec<TreeEntry>> {
+        let d = self.dir.clone();
+        self.run(&d, Some(1))
+    }
+    fn subtree(&mut self, name: &str) -> Option<Vec<TreeEntry>> {
+        let p = join_abs(&self.dir, name);
+        let v = self.run(&p, None)?;
+        self.fresh.push(p);
+        Some(v)
+    }
+}
+
+fn join_abs(dir: &str, name: &str) -> String {
+    format!("{}/{}", dir.trim_end_matches('/'), name)
+}
+
+/// Componentes de `dir` (ruta absoluta con `/`) bajo `root`; `None` si no está bajo la raíz.
+fn rel_comps(root: &str, dir: &str) -> Option<Vec<String>> {
+    let root = root.trim_end_matches('/');
+    let rest = dir.strip_prefix(root)?;
+    if !rest.is_empty() && !rest.starts_with('/') {
+        return None;
+    }
+    Some(
+        rest.split('/')
+            .filter(|c| !c.is_empty())
+            .map(String::from)
+            .collect(),
+    )
+}
+
+/// Carpeta que contiene la ruta de un evento (la que hay que relistar).
+fn parent_dir(p: &str) -> Option<String> {
+    let t = p.trim_end_matches('/');
+    match t.rsplit_once('/') {
+        Some(("", _)) => Some("/".into()),
+        Some((d, _)) => Some(d.into()),
+        None => None,
+    }
+}
+
+/// Refresco incremental por carpetas (FR-72): para cada carpeta de `dirty` (rutas absolutas bajo `root`) relista solo sus
+/// hijos directos (`max_depth = 1`) y empalma; una carpeta nueva se lista entera una vez. Se procesa de la más
+/// superficial a la más profunda; una carpeta que ya no está en `entries` (nueva o borrada) se sustituye por su padre
+/// (así una carpeta nueva con eventos dentro cuesta un solo listado de ella, no de la raíz) y las ya listadas enteras
+/// se saltan (dedup por ancestro). El resultado es idéntico al de un listado completo. `Err(Missing)` = no se pudo
+/// empalmar (la raíz desapareció o una ruta no cuelga de ella): el llamante relista todo.
+pub(crate) fn refresh_dirs(
+    entries: &mut Vec<TreeEntry>,
+    root: &str,
+    dirty: &HashSet<String>,
+    list: &mut impl FnMut(&str, Option<u32>) -> Result<Vec<TreeEntry>, ListFail>,
+) -> Result<(), ListFail> {
+    let mut todo: Vec<Vec<String>> = Vec::new();
+    for d in dirty {
+        todo.push(rel_comps(root, d).ok_or(ListFail::Missing)?);
+    }
+    let mut done: HashSet<Vec<String>> = HashSet::new();
+    let mut fresh: Vec<String> = Vec::new();
+    let mut fatal = None;
+    while let Some(i) = (0..todo.len()).min_by_key(|&i| todo[i].len()) {
+        let comps = todo.swap_remove(i);
+        if !done.insert(comps.clone()) {
+            continue;
+        }
+        let abs = comps.iter().fold(root.to_string(), |a, c| join_abs(&a, c));
+        // ya listada entera tras el evento (carpeta nueva o dentro de una)
+        if fresh.iter().any(|f| {
+            abs == *f
+                || abs
+                    .strip_prefix(f.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+        }) {
+            continue;
+        }
+        let mut src = WslSource {
+            dir: abs,
+            list: &mut *list,
+            fatal: &mut fatal,
+            fresh: &mut fresh,
+        };
+        if !splice_with(entries, &comps, &mut src) {
+            if let Some(f) = fatal {
+                return Err(f);
+            }
+            // no estaba (o desapareció): su padre lo sabrá
+            let mut up = comps;
+            if up.pop().is_none() {
+                return Err(ListFail::Missing); // la propia raíz
+            }
+            todo.push(up);
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -369,12 +627,12 @@ impl HelperPool {
     /// Registra quien recibe los hooks (un solo suscriptor: el driver del panel). Los hooks que lleguen antes se pierden: la
     /// reconciliación (`on_connect`) cubre ese hueco.
     pub fn subscribe_hooks(&self, sink: HookSink) {
-        *self.hook_sink.lock().unwrap() = Some(sink);
+        *lock_ok(&self.hook_sink) = Some(sink);
     }
     /// Asegura el helper de `distro` (lo lanza si hace falta) y dice si es el receptor de hooks. Bloqueante: hilo de fondo.
     pub fn ensure(&self, distro: &str) -> Result<(bool, bool), String> {
         let c = self.conn(distro).map_err(|e| e.to_string())?;
-        let g = c.client.lock().unwrap();
+        let g = lock_ok(&c.client);
         Ok((g.has_hooks(), g.hooks_busy()))
     }
     /// Story 30: entrega la decisión de un `PermissionRequest` SOLO al helper de la generación `gen` (el que asignó ese `seq`). Nunca lanza
@@ -389,7 +647,7 @@ impl HelperPool {
         reason: Option<&str>,
     ) -> Result<bool, String> {
         let c = {
-            let m = self.conns.lock().unwrap();
+            let m = lock_ok(&self.conns);
             m.get(distro)
                 .cloned()
                 .ok_or_else(|| "sin helper".to_string())?
@@ -397,14 +655,14 @@ impl HelperPool {
         if c.gen != gen || c.dead.load(std::sync::atomic::Ordering::SeqCst) {
             return Err("el helper que pidió el permiso ya no está".into());
         }
-        let r = c.client.lock().unwrap().hook_decide(seq, decision, reason);
+        let r = lock_ok(&c.client).hook_decide(seq, decision, reason);
         r.map_err(|e| e.to_string())
     }
     pub fn spawned(&self) -> usize {
         self.spawned.load(std::sync::atomic::Ordering::SeqCst)
     }
     fn conn(&self, distro: &str) -> Result<Arc<Conn>, HelperError> {
-        let mut m = self.conns.lock().unwrap();
+        let mut m = lock_ok(&self.conns);
         if let Some(c) = m.get(distro) {
             if !c.dead.load(std::sync::atomic::Ordering::SeqCst) {
                 return Ok(c.clone());
@@ -429,7 +687,7 @@ impl HelperPool {
         std::thread::spawn(move || {
             while let Ok(msg) = rx.recv() {
                 if let Msg::HookEvent(ev) = &msg {
-                    let f = sink.lock().unwrap().clone();
+                    let f = lock_ok(&sink).clone();
                     if let Some(f) = f {
                         f(PoolHook::Event(ev.clone(), gen));
                     }
@@ -451,7 +709,7 @@ impl HelperPool {
                     | Msg::StatData { id, .. } => *id,
                     _ => continue,
                 };
-                let routes = c2.routes.lock().unwrap();
+                let routes = lock_ok(&c2.routes);
                 if let Some(tx) = routes.get(&id) {
                     let _ = tx.send(msg);
                 }
@@ -459,12 +717,12 @@ impl HelperPool {
             // El helper murió (EOF o error de lectura): se marca y se AVISA explícitamente a cada suscriptor
             // (`Unknown{ty:1}`), porque los hilos de árbol conservan su propio `Sender` y `recv()` nunca fallaría.
             c2.dead.store(true, std::sync::atomic::Ordering::SeqCst);
-            for (_, tx) in c2.routes.lock().unwrap().drain() {
+            for (_, tx) in lock_ok(&c2.routes).drain() {
                 let _ = tx.send(Msg::Unknown { ty: HELPER_DIED });
             }
             // Solo el helper VIGENTE avisa de su caída (uno desplazado por una reconexión ya no cuenta).
             if latest.load(std::sync::atomic::Ordering::SeqCst) == gen {
-                let f = sink.lock().unwrap().clone();
+                let f = lock_ok(&sink).clone();
                 if let Some(f) = f {
                     f(PoolHook::Down);
                 }
@@ -472,7 +730,7 @@ impl HelperPool {
         });
         m.insert(distro.to_string(), conn.clone());
         drop(m);
-        let f = self.hook_sink.lock().unwrap().clone();
+        let f = lock_ok(&self.hook_sink).clone();
         if let Some(f) = f {
             f(PoolHook::Connected { hooks, busy });
         }
@@ -502,7 +760,7 @@ impl HelperPool {
         let conn = self.conn(distro).map_err(|e| (None, e.to_string()))?;
         // Un helper anterior a la story 14 no declara `read_file` en su Hello: aviso inmediato, sin esperar.
         {
-            let c = conn.client.lock().unwrap();
+            let c = lock_ok(&conn.client);
             if !c.features.iter().any(|f| f == FEATURE_READ_FILE) {
                 return Err((None, format!("el helper instalado ({}) es anterior a la story 14 y no lee ficheros: reinstálalo con scripts/install-helper.sh", c.helper_version)));
             }
@@ -539,7 +797,7 @@ impl HelperPool {
     ) -> Result<Vec<u8>, Ask> {
         let conn = self.conn(distro).map_err(|e| Ask::Down(e.to_string()))?;
         {
-            let c = conn.client.lock().unwrap();
+            let c = lock_ok(&conn.client);
             if !c.features.iter().any(|f| f == feature) {
                 return Err(Ask::Old(format!("el helper instalado ({}) no soporta «{feature}»: reinstálalo con scripts/install-helper.sh", c.helper_version)));
             }
@@ -647,7 +905,7 @@ impl HelperPool {
             Err(e) => return fail(FS_IO, e.to_string()),
         };
         {
-            let c = conn.client.lock().unwrap();
+            let c = lock_ok(&conn.client);
             if !c.features.iter().any(|f| f == FEATURE_FSOPS) {
                 return fail(FS_UNSUPPORTED, format!("el helper instalado ({}) no soporta operaciones de archivo: reinstálalo con scripts/install-helper.sh", c.helper_version));
             }
@@ -661,7 +919,7 @@ impl HelperPool {
         let r = loop {
             if cancel.load(std::sync::atomic::Ordering::Relaxed) && !cancel_sent {
                 cancel_sent = true;
-                let _ = conn.client.lock().unwrap().fs_cancel(id);
+                let _ = lock_ok(&conn.client).fs_cancel(id);
             }
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Msg::FsResult { res, .. }) if res.done => break res,
@@ -804,7 +1062,7 @@ impl HelperPool {
             .conn(distro)
             .map_err(|e| UsageFail::Failed(e.to_string()))?;
         {
-            let c = conn.client.lock().unwrap();
+            let c = lock_ok(&conn.client);
             if !c.has_usage() {
                 return Err(UsageFail::Old(format!("el helper instalado ({}) es antiguo y no calcula el uso de IA: reinstálalo con scripts/install-helper.sh", c.helper_version)));
             }
@@ -817,7 +1075,7 @@ impl HelperPool {
         let r = loop {
             if cancel.load(std::sync::atomic::Ordering::Relaxed) && !cancel_sent {
                 cancel_sent = true;
-                let _ = conn.client.lock().unwrap().usage_cancel(id);
+                let _ = lock_ok(&conn.client).usage_cancel(id);
             }
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Msg::UsageData { data, .. }) => break Ok(*data),
@@ -909,8 +1167,8 @@ impl Conn {
         tx: &Sender<Msg>,
         f: impl FnOnce(&mut HelperClient<ChildStdin>) -> std::io::Result<u32>,
     ) -> std::io::Result<u32> {
-        let mut routes = self.routes.lock().unwrap();
-        let r = f(&mut self.client.lock().unwrap());
+        let mut routes = lock_ok(&self.routes);
+        let r = f(&mut lock_ok(&self.client));
         let id = match r {
             Ok(id) => id,
             Err(e) => {
@@ -925,18 +1183,18 @@ impl Conn {
     /// Marca la conexión como muerta, suelta sus rutas (sin avisar: quien llama ya lo sabe) y mata el proceso.
     fn kill(&self) {
         self.dead.store(true, std::sync::atomic::Ordering::SeqCst);
-        self.routes.lock().unwrap().clear();
-        self.client.lock().unwrap().shutdown();
+        lock_ok(&self.routes).clear();
+        lock_ok(&self.client).shutdown();
     }
     fn is_dead(&self) -> bool {
         self.dead.load(std::sync::atomic::Ordering::SeqCst)
     }
     fn forget(&self, id: u32) {
-        self.routes.lock().unwrap().remove(&id);
+        lock_ok(&self.routes).remove(&id);
     }
     fn unwatch(&self, id: u32) {
         self.forget(id);
-        let _ = self.client.lock().unwrap().unwatch(id);
+        let _ = lock_ok(&self.client).unwatch(id);
     }
 }
 
@@ -950,7 +1208,8 @@ pub enum TreeMsg {
     /// Árbol completo. `refresh` = no es el primero (lo disparó un cambio); `ms` = duración del listado;
     /// `since_event_ms` = desde el primer evento de cambio hasta publicar (solo en refrescos).
     Snapshot {
-        entries: Vec<TreeEntry>,
+        /// Compartido con el hilo del árbol (que guarda el mismo `Arc` como `last`): ninguna copia de la lista.
+        entries: Arc<[TreeEntry]>,
         ms: f64,
         refresh: bool,
         since_event_ms: f64,
@@ -1159,7 +1418,7 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
         }
     };
     let mut watcher = start_watch(sink);
-    let mut last: Option<Vec<TreeEntry>> = None;
+    let mut last: Option<Arc<[TreeEntry]>> = None;
     let mut deb = Debounce::new();
     let mut first_event: Option<Instant> = None;
     let mut refresh = false;
@@ -1189,14 +1448,25 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
             watcher = start_watch(sink);
         }
         let t0 = Instant::now();
-        let mut entries = last.clone().unwrap_or_default();
-        if full || dirty.len() > 16 || !dirty.iter().all(|d| splice_dir(&mut entries, &root, d)) {
+        let mut entries = match (&last, full || dirty.len() > MAX_DIRTY) {
+            (Some(l), false) => {
+                counters::clone_snapshot();
+                l.to_vec()
+            }
+            _ => Vec::new(),
+        };
+        if full
+            || dirty.len() > MAX_DIRTY
+            || last.is_none()
+            || !dirty.iter().all(|d| splice_dir(&mut entries, &root, d))
+        {
             entries = list_local(&root);
         }
+        let entries: Arc<[TreeEntry]> = entries.into();
         full = false;
         dirty.clear();
         let ms = t0.elapsed().as_secs_f64() * 1000.;
-        if last.as_ref() != Some(&entries) {
+        if !last.as_ref().is_some_and(|l| same_entries(l, &entries)) {
             let since = first_event.map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
             last = Some(entries.clone());
             if !sink.send(TreeMsg::Snapshot {
@@ -1245,6 +1515,152 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     }
 }
 
+/// Cuánto se espera la respuesta de un listado por carpeta (el helper vivo responde en milisegundos).
+const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Cambios pendientes del hilo WSL (story 88): debounce y carpetas afectadas.
+struct Pend {
+    deb: Debounce,
+    first_event: Option<Instant>,
+    /// Carpetas (absolutas) cuyo contenido cambió desde el último listado.
+    dirty: HashSet<String>,
+    /// Hay que relistar la raíz entera (rename, archivo de reglas, evento sin rutas utilizables).
+    full: bool,
+    /// El helper no re-registra un directorio renombrado (limitación v1) y, si cambian las reglas, el conjunto de
+    /// carpetas vigiladas cambia: se renueva el `Watch`.
+    need_rewatch: bool,
+}
+impl Pend {
+    fn new() -> Self {
+        Self {
+            deb: Debounce::new(),
+            first_event: None,
+            dirty: HashSet::new(),
+            full: false,
+            need_rewatch: false,
+        }
+    }
+    /// Anota un evento del helper (las señales `on_fs`/`on_paths` las da quien llama).
+    fn on_event(&mut self, event: &agm_proto::FsEvent, root: &str) {
+        if !changes_tree(&event.kind, &event.paths) {
+            return;
+        }
+        self.first_event.get_or_insert_with(Instant::now);
+        self.deb.hit();
+        let rules = event.paths.iter().any(|p| is_rules_file(Path::new(p)));
+        if event.kind == "rename" || rules {
+            self.need_rewatch = true;
+            self.full = true;
+        }
+        if event.paths.is_empty() {
+            self.full = true;
+        }
+        for p in &event.paths {
+            match parent_dir(p) {
+                Some(d) if rel_comps(root, &d).is_some() => {
+                    self.dirty.insert(d);
+                }
+                _ => self.full = true,
+            }
+        }
+    }
+}
+
+/// Lo que necesita un listado síncrono por carpeta.
+struct Fetch<'a> {
+    conn: &'a Conn,
+    tx: &'a Sender<Msg>,
+    rx: &'a Receiver<Msg>,
+    watch_id: u32,
+    sink: &'a Sink,
+    root: &'a str,
+}
+
+/// Pide `ListTree{path, max_depth}` y espera su respuesta; los eventos que llegan mientras tanto se anotan en `pend`.
+fn fetch(
+    cx: &Fetch<'_>,
+    pend: &mut Pend,
+    path: &str,
+    depth: Option<u32>,
+) -> Result<Vec<TreeEntry>, ListFail> {
+    let Fetch {
+        conn,
+        tx,
+        rx,
+        watch_id,
+        sink,
+        root,
+    } = *cx;
+    counters::relist(root);
+    let id = conn
+        .request(tx, |c| c.list_tree_depth(path, true, depth))
+        .map_err(|_| ListFail::Down)?;
+    let mut acc: Vec<TreeEntry> = Vec::new();
+    let end = Instant::now() + FETCH_TIMEOUT;
+    loop {
+        let m = match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok(m) => m,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                conn.forget(id);
+                return Err(ListFail::Down);
+            }
+            Err(_) => return Err(ListFail::Stop),
+        };
+        if is_stop(&m) {
+            conn.forget(id);
+            return Err(ListFail::Stop);
+        }
+        match m {
+            Msg::Unknown { ty: HELPER_DIED } if conn.is_dead() => return Err(ListFail::Down),
+            Msg::TreeBatch { id: i, entries } if i == id => acc.extend(entries),
+            Msg::TreeDone { id: i, .. } if i == id => {
+                conn.forget(id);
+                agm_tree::order(&mut acc);
+                return Ok(acc);
+            }
+            Msg::Error { id: i, .. } if i == id => {
+                conn.forget(id);
+                return Err(ListFail::Missing);
+            }
+            Msg::FsEvent { id: i, event } if i == watch_id => {
+                if let Some(f) = &sink.on_fs {
+                    f();
+                }
+                if let Some(f) = &sink.on_paths {
+                    f(&event.paths);
+                }
+                pend.on_event(&event, root);
+            }
+            Msg::Error { id: i, message, .. } if i == watch_id => {
+                sink.send(TreeMsg::Error(message));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Publica `entries` si difieren de `last` (`Arc::ptr_eq` + longitud antes de la igualdad profunda). `false` si la UI
+/// ya no escucha.
+fn publish(
+    sink: &Sink,
+    last: &mut Option<Arc<[TreeEntry]>>,
+    entries: Arc<[TreeEntry]>,
+    ms: f64,
+    refresh: bool,
+    since_event_ms: f64,
+) -> bool {
+    if last.as_ref().is_some_and(|l| same_entries(l, &entries)) {
+        return true;
+    }
+    *last = Some(entries.clone());
+    sink.send(TreeMsg::Snapshot {
+        entries,
+        ms,
+        refresh,
+        since_event_ms,
+    })
+}
+
 fn run_wsl(
     pool: &HelperPool,
     distro: &str,
@@ -1279,15 +1695,16 @@ fn run_wsl(
             backoff = (backoff * 2).min(BACKOFF_MAX);
             continue 'connect;
         };
+        // Helper con `tree_depth` ⇒ refresco por carpetas; sin ella (helper antiguo, R60) se relista la raíz.
+        let incremental_ok = lock_ok(&conn.client).has_tree_depth();
         let mut list_id: Option<u32>;
         let mut acc: Vec<TreeEntry> = Vec::new();
-        let mut last: Option<Vec<TreeEntry>> = None;
-        let mut deb = Debounce::new();
-        let mut first_event: Option<Instant> = None;
+        let mut last: Option<Arc<[TreeEntry]>> = None;
+        let mut pend = Pend::new();
         let mut pending_since: Option<Instant> = None;
         let mut refresh = false;
-        let mut need_rewatch = false;
         // primer listado
+        counters::relist(path);
         match conn.request(&tx, |c| c.list_tree(path, true)) {
             Ok(id) => list_id = Some(id),
             Err(_) => {
@@ -1303,28 +1720,73 @@ fn run_wsl(
         loop {
             // ¿toca relistar?
             if list_id.is_none() {
-                if let Some(d) = deb.wait() {
+                if let Some(d) = pend.deb.wait() {
                     if d.is_zero() {
-                        deb = Debounce::new();
-                        pending_since = first_event.take();
-                        acc.clear();
+                        let dirty = std::mem::take(&mut pend.dirty);
+                        let full = std::mem::take(&mut pend.full);
+                        let rewatch = std::mem::take(&mut pend.need_rewatch);
+                        pend.deb = Debounce::new();
+                        pending_since = pend.first_event.take();
                         list_started = Instant::now();
-                        if need_rewatch {
-                            need_rewatch = false;
-                            conn.unwatch(watch_id);
-                            match conn.request(&tx, |c| c.watch(path)) {
-                                Ok(id) => watch_id = id,
-                                Err(_) => break,
+                        let mut done_incremental = false;
+                        let base = last.clone().filter(|_| {
+                            incremental_ok && !full && !dirty.is_empty() && dirty.len() <= MAX_DIRTY
+                        });
+                        if let Some(l) = base {
+                            counters::clone_snapshot();
+                            let mut v = l.to_vec();
+                            let cx = Fetch {
+                                conn: &conn,
+                                tx: &tx,
+                                rx: &rx,
+                                watch_id,
+                                sink,
+                                root: path,
+                            };
+                            let r = refresh_dirs(&mut v, path, &dirty, &mut |p, depth| {
+                                fetch(&cx, &mut pend, p, depth)
+                            });
+                            match r {
+                                Ok(()) => {
+                                    done_incremental = true;
+                                    let ms = list_started.elapsed().as_secs_f64() * 1000.;
+                                    let since = pending_since
+                                        .map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
+                                    if !publish(sink, &mut last, v.into(), ms, true, since) {
+                                        conn.unwatch(watch_id);
+                                        return;
+                                    }
+                                    pending_since = None;
+                                }
+                                Err(ListFail::Stop) => {
+                                    conn.unwatch(watch_id);
+                                    return;
+                                }
+                                Err(ListFail::Down) => break,
+                                // no se pudo empalmar: relista la raíz
+                                Err(ListFail::Missing) => {}
                             }
                         }
-                        match conn.request(&tx, |c| c.list_tree(path, true)) {
-                            Ok(id) => list_id = Some(id),
-                            Err(_) => break,
+                        if !done_incremental {
+                            acc.clear();
+                            list_started = Instant::now();
+                            if rewatch {
+                                conn.unwatch(watch_id);
+                                match conn.request(&tx, |c| c.watch(path)) {
+                                    Ok(id) => watch_id = id,
+                                    Err(_) => break,
+                                }
+                            }
+                            counters::relist(path);
+                            match conn.request(&tx, |c| c.list_tree(path, true)) {
+                                Ok(id) => list_id = Some(id),
+                                Err(_) => break,
+                            }
                         }
                     }
                 }
             }
-            let m = match (list_id, deb.wait()) {
+            let m = match (list_id, pend.deb.wait()) {
                 (None, Some(d)) if !d.is_zero() => match rx.recv_timeout(d) {
                     Ok(m) => m,
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
@@ -1357,19 +1819,11 @@ fn run_wsl(
                     backoff = BACKOFF_START; // la conexión funciona
                     let mut entries = std::mem::take(&mut acc);
                     agm_tree::order(&mut entries); // FR-33: defensivo, un helper antiguo ordena distinto
-                    if last.as_ref() != Some(&entries) {
-                        let since = pending_since.map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
-                        last = Some(entries.clone());
-                        let ms = list_started.elapsed().as_secs_f64() * 1000.;
-                        if !sink.send(TreeMsg::Snapshot {
-                            entries,
-                            ms,
-                            refresh,
-                            since_event_ms: since,
-                        }) {
-                            conn.unwatch(watch_id);
-                            return;
-                        }
+                    let since = pending_since.map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
+                    let ms = list_started.elapsed().as_secs_f64() * 1000.;
+                    if !publish(sink, &mut last, entries.into(), ms, refresh, since) {
+                        conn.unwatch(watch_id);
+                        return;
                     }
                     refresh = true;
                     pending_since = None;
@@ -1381,17 +1835,7 @@ fn run_wsl(
                     if let Some(f) = &sink.on_paths {
                         f(&event.paths);
                     }
-                    if changes_tree(&event.kind, &event.paths) {
-                        first_event.get_or_insert_with(Instant::now);
-                        deb.hit();
-                        // El helper no re-registra un directorio renombrado (limitación v1) y, si cambian las
-                        // reglas, el conjunto de carpetas vigiladas cambia: se renueva el Watch.
-                        if event.kind == "rename"
-                            || event.paths.iter().any(|p| is_rules_file(Path::new(p)))
-                        {
-                            need_rewatch = true;
-                        }
-                    }
+                    pend.on_event(&event, path);
                 }
                 Msg::Error { id, message, .. } if Some(id) == list_id || id == watch_id => {
                     sink.send(TreeMsg::Error(message));
@@ -1442,7 +1886,7 @@ mod tests {
     fn model_colapsado_solo_muestra_la_raiz() {
         let mut m = TreeModel::default();
         m.set_entries(sample());
-        let names: Vec<_> = m.rows().iter().map(|r| r.name.as_str()).collect();
+        let names: Vec<_> = m.rows().iter().map(|r| r.name()).collect();
         assert_eq!(names, ["a", "z.md"]);
         assert_eq!(m.len(), 5);
     }
@@ -1452,10 +1896,10 @@ mod tests {
         let mut m = TreeModel::default();
         m.set_entries(sample());
         assert!(m.toggle("a"));
-        let paths: Vec<_> = m.rows().iter().map(|r| r.path.as_str()).collect();
+        let paths: Vec<_> = m.rows().iter().map(|r| &*r.path).collect();
         assert_eq!(paths, ["a", "a/x.rs", "a/b", "z.md"]);
         assert!(m.toggle("a/b"));
-        let paths: Vec<_> = m.rows().iter().map(|r| r.path.as_str()).collect();
+        let paths: Vec<_> = m.rows().iter().map(|r| &*r.path).collect();
         assert_eq!(paths, ["a", "a/x.rs", "a/b", "a/b/y.rs", "z.md"]);
         // colapsar el padre oculta los hijos pero recuerda `a/b` expandido
         assert!(m.toggle("a"));
@@ -1474,7 +1918,7 @@ mod tests {
         let mut n = sample();
         n.insert(2, e(1, false, "nuevo.rs"));
         m.set_entries(n);
-        assert!(m.rows().iter().any(|r| r.path == "a/nuevo.rs"));
+        assert!(m.rows().iter().any(|r| &*r.path == "a/nuevo.rs"));
         assert!(m.is_expanded("a"));
     }
 
@@ -1490,7 +1934,7 @@ mod tests {
         ]);
         m.toggle("$(touch pwn)");
         m.toggle("$(touch pwn)/a b\"c\\d");
-        let paths: Vec<_> = m.rows().iter().map(|r| r.path.clone()).collect();
+        let paths: Vec<_> = m.rows().iter().map(|r| &*r.path).collect();
         assert_eq!(
             paths,
             [
@@ -1646,7 +2090,7 @@ mod tests {
                     ms,
                     refresh: r,
                     since_event_ms,
-                } if r == refresh => return (entries, ms, since_event_ms),
+                } if r == refresh => return (entries.to_vec(), ms, since_event_ms),
                 TreeMsg::Snapshot { .. } | TreeMsg::Warn(_) => {}
                 TreeMsg::Error(e) => panic!("{e}"),
             }
@@ -1770,7 +2214,9 @@ mod tests {
         let end = Instant::now() + Duration::from_secs(secs);
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             match h.rx.recv_timeout(left) {
-                Ok(TreeMsg::Snapshot { entries, .. }) if ok(&entries) => return Some(entries),
+                Ok(TreeMsg::Snapshot { entries, .. }) if ok(&entries) => {
+                    return Some(entries.to_vec())
+                }
                 Ok(_) => {}
                 Err(_) => break,
             }
@@ -2460,5 +2906,365 @@ mod tests {
             "los recuentos son completos aunque `files` se trunque"
         );
         assert!(m.len() <= 2000 + 50 + 1);
+    }
+
+    // ---- Story 88 (FR-72): árbol WSL incremental ------------------------------------------------
+
+    /// Lista desde el disco como lo haría el helper (`max_depth = 1` ⇒ hijos directos) y anota cada petición.
+    fn fs_lister<'a>(
+        calls: &'a std::cell::RefCell<Vec<(String, Option<u32>)>>,
+    ) -> impl FnMut(&str, Option<u32>) -> Result<Vec<TreeEntry>, ListFail> + 'a {
+        move |p, d| {
+            calls.borrow_mut().push((p.to_string(), d));
+            let path = Path::new(p);
+            if !path.is_dir() {
+                return Err(ListFail::Missing);
+            }
+            Ok(if d == Some(1) {
+                list_children(path)
+            } else {
+                list_local(path)
+            })
+        }
+    }
+
+    fn dirty_of(root: &str, rels: &[&str]) -> HashSet<String> {
+        rels.iter()
+            .map(|r| {
+                if r.is_empty() {
+                    root.to_string()
+                } else {
+                    format!("{root}/{r}")
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn incremental_un_evento_en_a_b_solo_relista_a_b() {
+        let d = tmp();
+        let root = d.path().to_str().unwrap().to_string();
+        fs::create_dir_all(d.path().join("a/b/c")).unwrap();
+        fs::create_dir_all(d.path().join("z")).unwrap();
+        fs::write(d.path().join("a/b/f.rs"), "").unwrap();
+        fs::write(d.path().join("a/b/c/deep.rs"), "").unwrap();
+        let mut e = list_local(d.path());
+        fs::write(d.path().join("a/b/g.rs"), "").unwrap();
+        let calls = std::cell::RefCell::new(Vec::new());
+        refresh_dirs(
+            &mut e,
+            &root,
+            &dirty_of(&root, &["a/b"]),
+            &mut fs_lister(&calls),
+        )
+        .unwrap();
+        assert_eq!(*calls.borrow(), [(format!("{root}/a/b"), Some(1))]);
+        assert_eq!(e, list_local(d.path()));
+        // carpeta nueva con eventos dentro: se lista entera UNA vez (no la raíz) y los eventos de dentro se saltan
+        fs::create_dir_all(d.path().join("a/b/n/m")).unwrap();
+        fs::write(d.path().join("a/b/n/m/x.rs"), "").unwrap();
+        calls.borrow_mut().clear();
+        refresh_dirs(
+            &mut e,
+            &root,
+            &dirty_of(&root, &["a/b", "a/b/n", "a/b/n/m"]),
+            &mut fs_lister(&calls),
+        )
+        .unwrap();
+        assert_eq!(
+            *calls.borrow(),
+            [
+                (format!("{root}/a/b"), Some(1)),
+                (format!("{root}/a/b/n"), None)
+            ]
+        );
+        assert_eq!(e, list_local(d.path()));
+        // eventos solo dentro de una carpeta nueva: sube al padre que sí está y lista la nueva entera
+        fs::create_dir_all(d.path().join("z/new")).unwrap();
+        fs::write(d.path().join("z/new/q.rs"), "").unwrap();
+        calls.borrow_mut().clear();
+        refresh_dirs(
+            &mut e,
+            &root,
+            &dirty_of(&root, &["z/new"]),
+            &mut fs_lister(&calls),
+        )
+        .unwrap();
+        assert_eq!(
+            *calls.borrow(),
+            [
+                (format!("{root}/z"), Some(1)),
+                (format!("{root}/z/new"), None)
+            ]
+        );
+        assert_eq!(e, list_local(d.path()));
+        // carpeta borrada: el evento de dentro (padre desaparecido) sube a su padre y se limpia
+        fs::remove_dir_all(d.path().join("a/b")).unwrap();
+        refresh_dirs(
+            &mut e,
+            &root,
+            &dirty_of(&root, &["a/b", "a"]),
+            &mut fs_lister(&calls),
+        )
+        .unwrap();
+        assert_eq!(e, list_local(d.path()));
+    }
+
+    /// Generador pseudoaleatorio determinista (sin dependencias).
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 33) as usize) % n
+        }
+    }
+
+    /// FR-72 AC4: tras secuencias aleatorias de ráfagas (crear/borrar/mover carpetas con hijos, ficheros y carpetas
+    /// ignoradas) el árbol incremental es idéntico a la relista completa.
+    #[test]
+    #[cfg(unix)]
+    fn incremental_equivale_al_listado_completo_en_secuencias_aleatorias() {
+        const NAMES: [&str; 6] = ["a", "b", "c", "ign", "x.rs", "y"];
+        fn pick(rng: &mut Lcg) -> String {
+            let n = 1 + rng.next(3);
+            (0..n)
+                .map(|_| NAMES[rng.next(NAMES.len())])
+                .collect::<Vec<_>>()
+                .join("/")
+        }
+        for seed in 1..=12u64 {
+            let d = tmp();
+            let root = d.path().to_str().unwrap().to_string();
+            fs::write(d.path().join(".gitignore"), "ign/\n").unwrap();
+            let mut rng = Lcg(seed * 7919);
+            let mut e = list_local(d.path());
+            for step in 0..60 {
+                let mut dirty: HashSet<String> = HashSet::new();
+                let mut log: Vec<String> = Vec::new();
+                let mut full = false;
+                for _ in 0..1 + rng.next(4) {
+                    let rel = pick(&mut rng);
+                    let p = d.path().join(&rel);
+                    let mut touched = vec![rel.clone()];
+                    let op = rng.next(6);
+                    // `mkdir -p`: cada nivel creado avisa a su padre
+                    let prefixes = |r: &str| -> Vec<String> {
+                        let c: Vec<&str> = r.split('/').collect();
+                        (1..c.len()).map(|n| c[..n].join("/")).collect()
+                    };
+                    if matches!(op, 0 | 1 | 4) {
+                        touched.extend(prefixes(&rel));
+                    }
+                    log.push(format!("op{op} {rel}"));
+                    match op {
+                        0 => {
+                            let _ = fs::create_dir_all(&p);
+                            let _ = fs::write(p.join("hijo.rs"), "");
+                            touched.push(format!("{rel}/hijo.rs")); // el vigilante avisa también de lo de dentro
+                        }
+                        1 => {
+                            if let Some(par) = p.parent() {
+                                let _ = fs::create_dir_all(par);
+                            }
+                            let _ = fs::write(&p, "");
+                        }
+                        2 => {
+                            // `rm -r`: el vigilante avisa de cada descendiente que desaparece
+                            for r in walker(&p, true, None).flatten() {
+                                if let Ok(sub) = r.path().strip_prefix(d.path()) {
+                                    touched.push(sub.to_string_lossy().into_owned());
+                                }
+                            }
+                            let _ = fs::remove_dir_all(&p).or_else(|_| fs::remove_file(&p));
+                        }
+                        3 => {
+                            // mover/renombrar (carpeta con hijos): cambian el padre de origen y el de destino
+                            let to = pick(&mut rng);
+                            log.push(format!("  -> {to}"));
+                            let q = d.path().join(&to);
+                            if let Some(par) = q.parent() {
+                                let _ = fs::create_dir_all(par);
+                            }
+                            touched.extend(prefixes(&to));
+                            // un `rename` relista la raíz entera (el hilo no empalma)
+                            full = true;
+                            if fs::rename(&p, &q).is_ok() {
+                                touched.push(to);
+                            }
+                        }
+                        4 => {
+                            let _ = fs::create_dir_all(p.join("sub/hondo"));
+                            let _ = fs::write(p.join("sub/hondo/z.md"), "");
+                            touched.extend([
+                                format!("{rel}/sub"),
+                                format!("{rel}/sub/hondo"),
+                                format!("{rel}/sub/hondo/z.md"),
+                            ]);
+                        }
+                        _ => {
+                            let _ = fs::remove_file(&p);
+                        }
+                    }
+                    for t in touched {
+                        dirty.insert(parent_dir(&format!("{root}/{t}")).unwrap());
+                    }
+                }
+                let calls = std::cell::RefCell::new(Vec::new());
+                if full || refresh_dirs(&mut e, &root, &dirty, &mut fs_lister(&calls)).is_err() {
+                    e = list_local(d.path()); // el hilo relistaría la raíz
+                }
+                assert_eq!(
+                    e,
+                    list_local(d.path()),
+                    "semilla {seed}, paso {step}: incremental != completo; {log:?}; dirty {dirty:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pend_decide_relista_raiz_con_rename_reglas_o_sin_rutas() {
+        let root = "/r";
+        let ev = |kind: &str, paths: &[&str]| agm_proto::FsEvent {
+            kind: kind.into(),
+            paths: paths.iter().map(|p| p.to_string()).collect(),
+        };
+        let mut p = Pend::new();
+        p.on_event(&ev("modify", &["/r/a/f.rs"]), root);
+        assert!(p.dirty.is_empty() && !p.full && p.first_event.is_none());
+        p.on_event(
+            &ev("create", &["/r/a/b/f.rs", "/r/a/b/g.rs", "/r/h.rs"]),
+            root,
+        );
+        let mut d: Vec<_> = p.dirty.iter().cloned().collect();
+        d.sort();
+        assert_eq!(d, ["/r", "/r/a/b"]);
+        assert!(!p.full && !p.need_rewatch);
+        p.on_event(&ev("rename", &["/r/a/b"]), root);
+        assert!(p.full && p.need_rewatch);
+        let mut p = Pend::new();
+        p.on_event(&ev("modify", &["/r/a/.gitignore"]), root);
+        assert!(p.full && p.need_rewatch);
+        let mut p = Pend::new();
+        p.on_event(&ev("create", &[]), root);
+        assert!(p.full);
+        let mut p = Pend::new();
+        p.on_event(&ev("create", &["/otra/f"]), root);
+        assert!(p.full, "una ruta fuera de la raíz no se puede empalmar");
+    }
+
+    #[test]
+    fn rebuild_comparte_las_rutas_y_no_reconstruye_si_no_cambia() {
+        let mut m = TreeModel::default();
+        let arc: Arc<[TreeEntry]> = sample().into();
+        m.set_entries(arc.clone());
+        m.toggle("a");
+        let rows_ptr = m.rows().as_ptr();
+        let path_a = m.rows()[0].path.clone();
+        m.set_entries(arc.clone()); // mismo Arc: nada que hacer
+        assert_eq!(m.rows().as_ptr(), rows_ptr);
+        m.set_entries(sample()); // igual en contenido: tampoco
+        assert_eq!(m.rows().as_ptr(), rows_ptr);
+        assert!(Arc::ptr_eq(&path_a, &m.rows()[0].path));
+        let r = &m.rows()[1];
+        assert_eq!((&*r.path, r.name()), ("a/x.rs", "x.rs"));
+        // clonar una fila no copia la ruta
+        assert!(Arc::ptr_eq(&r.path, &r.clone().path));
+        // reconstruido con cambios: se conservan los expandidos y las rutas de varios niveles
+        let mut n = sample();
+        n.push(e(0, true, "w"));
+        n.push(e(1, true, "q"));
+        n.push(e(2, false, "deep.rs"));
+        m.set_entries(n);
+        m.toggle("w");
+        m.toggle("w/q");
+        let paths: Vec<_> = m.rows().iter().map(|r| &*r.path).collect();
+        assert_eq!(
+            paths,
+            ["a", "a/x.rs", "a/b", "z.md", "w", "w/q", "w/q/deep.rs"]
+        );
+        assert_eq!(m.rows()[6].name(), "deep.rs");
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local")]
+    fn wsl_evento_local_no_relista_la_raiz_y_equivale_al_completo() {
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let root = d.path().to_string_lossy().to_string();
+        fs::create_dir_all(d.path().join("a/b")).unwrap();
+        fs::create_dir_all(d.path().join("otra")).unwrap();
+        fs::write(d.path().join("a/b/f.rs"), "").unwrap();
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: root.clone(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
+        let (v, _, _) = collect_snapshot(&h, false);
+        assert_eq!(v, list_local(d.path()));
+        assert_eq!(counters::relist_calls(&root), 1, "listado inicial");
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(d.path().join("a/b/g.rs"), "").unwrap();
+        let (v, _, _) = collect_snapshot(&h, true);
+        assert_eq!(v, list_local(d.path()));
+        assert!(v.iter().any(|e| e.name == "g.rs"));
+        assert_eq!(
+            counters::relist_calls(&root),
+            2,
+            "un evento en a/b relista solo a/b (una petición), no la raíz"
+        );
+        // carpeta nueva con hijos: converge al listado completo
+        fs::create_dir_all(d.path().join("otra/n/m")).unwrap();
+        fs::write(d.path().join("otra/n/m/z.rs"), "").unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            let (v, _, _) = collect_snapshot(&h, true);
+            if v == list_local(d.path()) && v.iter().any(|e| e.name == "z.rs") {
+                break;
+            }
+            assert!(Instant::now() < end, "no convergió");
+        }
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local")]
+    fn wsl_helper_antiguo_sin_tree_depth_relista_la_raiz() {
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let root = d.path().to_string_lossy().to_string();
+        fs::create_dir_all(d.path().join("a/b")).unwrap();
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            let mut c = HelperClient::spawn_isolated(&bin, "test")?;
+            c.features.retain(|f| f != agm_proto::FEATURE_TREE_DEPTH);
+            Ok(c)
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: root.clone(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
+        collect_snapshot(&h, false);
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(d.path().join("a/b/g.rs"), "").unwrap();
+        let (v, _, _) = collect_snapshot(&h, true);
+        assert_eq!(v, list_local(d.path()));
+        assert_eq!(
+            counters::relist_calls(&root),
+            2,
+            "inicial + relista de la raíz entera, sin error"
+        );
     }
 }

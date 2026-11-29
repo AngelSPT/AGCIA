@@ -11,18 +11,17 @@ fn win(p: &str) -> Root {
     Root::Local { path: p.into() }
 }
 fn row(path: &str, is_dir: bool, expanded: bool) -> Row {
-    let (d, n) = split_rel(path);
-    Row {
-        path: path.into(),
-        name: n.into(),
-        depth: if d.is_empty() {
+    let (d, _) = split_rel(path);
+    Row::new(
+        path,
+        if d.is_empty() {
             0
         } else {
             d.split('/').count() as u16
         },
         is_dir,
         expanded,
-    }
+    )
 }
 
 #[test]
