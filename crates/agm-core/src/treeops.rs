@@ -1405,6 +1405,19 @@ pub fn run_job(
     out
 }
 
+/// Ejecuta un trabajo capturando un pánico (story 92, FR-74 AC2: el perfil release NO usa `panic="abort"`): el hilo
+/// trabajador sigue vivo y el trabajo termina con un error en vez de tumbar la app.
+fn guard_job(f: impl FnOnce() -> JobResult) -> JobResult {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| JobResult {
+        error: Some(FsError {
+            code: FS_IO.into(),
+            message: "Fallo interno al operar con archivos".into(),
+            conflicts: vec![],
+        }),
+        ..Default::default()
+    })
+}
+
 /// Cola FIFO de trabajos con un hilo trabajador. El hilo vive mientras viva el `OpsRunner` y duerme en `recv`.
 pub struct OpsRunner {
     tx: Sender<(u32, Job, Arc<AtomicBool>)>,
@@ -1427,7 +1440,7 @@ impl OpsRunner {
             .spawn(move || {
                 while let Ok((id, job, cancel)) = rx.recv() {
                     let steps = job.steps.len();
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let result = guard_job(|| {
                         run_job(&pool, &job, &cancel, &mut |step, p| {
                             let _ = sink.send(OpMsg::Progress {
                                 id,
@@ -1437,14 +1450,6 @@ impl OpsRunner {
                             });
                             notify();
                         })
-                    }))
-                    .unwrap_or_else(|_| JobResult {
-                        error: Some(FsError {
-                            code: FS_IO.into(),
-                            message: "Fallo interno al operar con archivos".into(),
-                            conflicts: vec![],
-                        }),
-                        ..Default::default()
                     });
                     map.lock_ok().remove(&id);
                     let _ = sink.send(OpMsg::Done {

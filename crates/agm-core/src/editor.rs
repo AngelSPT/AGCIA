@@ -15,6 +15,7 @@ pub use agm_proto::WriteOk;
 use encoding_rs::WINDOWS_1252;
 use ropey::Rope;
 use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -179,7 +180,7 @@ pub struct Document {
     pub read_only: Option<ReadOnly>,
     pub warnings: Vec<Warning>,
     revision: u64,
-    undo: Vec<Edit>,
+    undo: VecDeque<Edit>,
     redo: Vec<Edit>,
 }
 
@@ -252,7 +253,7 @@ impl Document {
             read_only: None,
             warnings: vec![],
             revision: 0,
-            undo: vec![],
+            undo: VecDeque::new(),
             redo: vec![],
         }
     }
@@ -371,11 +372,12 @@ impl Document {
     /// Línea `i` (sin su salto).
     pub fn line(&self, i: usize) -> Option<String> {
         (i < self.buffer.len_lines()).then(|| {
-            self.buffer
-                .line(i)
-                .to_string()
-                .trim_end_matches('\n')
-                .to_string()
+            // una sola asignación: se recorta el salto sobre el `String` ya creado (story 92, FR-74c)
+            let mut s = self.buffer.line(i).to_string();
+            while s.ends_with('\n') {
+                s.pop();
+            }
+            s
         })
     }
     pub fn revision(&self) -> u64 {
@@ -431,7 +433,7 @@ impl Document {
     /// retroceso/suprimir seguidos forman un solo paso de deshacer.
     fn record(&mut self, ed: Edit) {
         self.redo.clear();
-        if let Some(last) = self.undo.last_mut() {
+        if let Some(last) = self.undo.back_mut() {
             let typing = last.removed.is_empty()
                 && ed.removed.is_empty()
                 && !last.inserted.ends_with('\n')
@@ -459,9 +461,9 @@ impl Document {
                 return;
             }
         }
-        self.undo.push(ed);
+        self.undo.push_back(ed);
         if self.undo.len() > UNDO_MAX {
-            self.undo.remove(0);
+            self.undo.pop_front();
         }
     }
 
@@ -471,7 +473,7 @@ impl Document {
         if self.read_only.is_some() {
             return None;
         }
-        let ed = self.undo.pop()?;
+        let ed = self.undo.pop_back()?;
         let end = ed.at + ed.inserted.chars().count();
         self.apply(ed.at, end, &ed.removed);
         let (at, cur) = (ed.at, ed.at + ed.removed.chars().count());
@@ -488,7 +490,7 @@ impl Document {
         let end = ed.at + ed.removed.chars().count();
         self.apply(ed.at, end, &ed.inserted);
         let (at, cur) = (ed.at, ed.at + ed.inserted.chars().count());
-        self.undo.push(ed);
+        self.undo.push_back(ed);
         Some((at, cur))
     }
     pub fn can_undo(&self) -> bool {

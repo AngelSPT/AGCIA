@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+rust-version.workspace = true
 
 [features]
 # Ganchos de verificación automática (AGM_TEST_SCRIPT, --remote-file). No se compilan en el release normal.

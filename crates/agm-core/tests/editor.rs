@@ -1089,3 +1089,40 @@ fn abrir_sin_modificar_no_marca_sucio() {
         assert!(!d.dirty, "{data:?}");
     }
 }
+
+/// QA 92 (riesgo 4): el historial de deshacer (`VecDeque`) descarta lo más antiguo al pasar de 5000 pasos y
+/// conserva el orden: se deshace del más reciente al más antiguo y se rehace en el orden inverso.
+#[test]
+fn qa92_undo_limite_y_orden_con_vecdeque() {
+    let mut d = Document::new_file();
+    let n = 5010usize;
+    for i in 0..n {
+        let at = d.len_chars();
+        d.replace(at..at, &format!("{i}\n")).unwrap(); // acaba en «\n»: no se fusiona con el paso anterior
+    }
+    let completo = d.slice(0..d.len_chars());
+    let mut pasos = 0;
+    while d.undo().is_some() {
+        pasos += 1;
+        if pasos == 1 {
+            let t = d.slice(0..d.len_chars());
+            assert!(t.ends_with("5008\n"), "primero se deshace el último paso");
+        }
+    }
+    assert_eq!(pasos, 5000, "tope UNDO_MAX");
+    let restante = d.slice(0..d.len_chars());
+    assert!(
+        restante.starts_with("0\n1\n") && restante.ends_with("9\n"),
+        "quedan los 10 pasos más antiguos"
+    );
+    assert!(!d.can_undo());
+    for _ in 0..5000 {
+        assert!(d.redo().is_some());
+    }
+    assert_eq!(
+        d.slice(0..d.len_chars()),
+        completo,
+        "rehacer reconstruye el texto en orden"
+    );
+    assert!(d.redo().is_none());
+}

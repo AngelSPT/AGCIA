@@ -18,6 +18,8 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
+# QA 84 D2: `as_chunks`/`is_multiple_of` exigen Rust >= 1.88 y `Mutex::try_lock` (helper/hook.rs) >= 1.89 (toolchain `stable` flotante; WSL 1.96, Windows 1.100).
+rust-version = "1.89"
 
 [workspace.dependencies]
 # Versiones fijadas con `=` (arquitectura §1).
@@ -33,9 +35,15 @@ agm-git = { path = "crates/agm-git" }
 agm-theme = { path = "crates/agm-theme" }
 agm-fsops = { path = "crates/agm-fsops" }
 
+# Story 92 (FR-74a, S206): LTO fina + una unidad de codegen para un .exe mas ajustado; `debug = 1` + `packed` deja el
+# PDB junto al .exe (diagnostico). SIN `panic = "abort"`: hay `catch_unwind` en treeops, imgview, input_gate y
+# fsops/queue. (`[profile.dev.package."*"] opt-level = 2` se descarta: encarece cada build de dev/check.sh.)
 [profile.release]
 opt-level = 3
+lto = "thin"
+codegen-units = 1
 debug = 1
+split-debuginfo = "packed"
 
 # S21: parche minimo del hilo vsync de gpui-pre-windows (ver vendor/README.md). Apache-2.0.
 [patch.crates-io]

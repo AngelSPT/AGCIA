@@ -17,6 +17,20 @@ struct Job {
     cancel: Arc<AtomicBool>,
 }
 
+/// Ejecuta una petición capturando un pánico (story 92, FR-74 AC2: el perfil release NO usa `panic="abort"`): el
+/// trabajador sigue vivo y la petición termina con error en vez de tumbar el helper.
+fn guard_run(f: impl FnOnce() -> FsResult) -> FsResult {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| FsResult {
+        done: true,
+        error: Some(FsError {
+            code: FS_IO.into(),
+            message: "fallo interno del motor de archivos".into(),
+            conflicts: vec![],
+        }),
+        ..Default::default()
+    })
+}
+
 pub struct Queue {
     tx: Sender<Job>,
     cancels: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>>,
@@ -44,7 +58,7 @@ impl Queue {
                     } else {
                         let s = sink.clone();
                         let id = job.id;
-                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        guard_run(|| {
                             run(&job.req, &opts, &job.cancel, &mut |p| {
                                 s(
                                     id,
@@ -55,15 +69,6 @@ impl Queue {
                                     },
                                 )
                             })
-                        }));
-                        r.unwrap_or_else(|_| FsResult {
-                            done: true,
-                            error: Some(FsError {
-                                code: FS_IO.into(),
-                                message: "fallo interno del motor de archivos".into(),
-                                conflicts: vec![],
-                            }),
-                            ..Default::default()
                         })
                     };
                     map.lock().unwrap().remove(&job.id);
@@ -112,5 +117,24 @@ impl Queue {
             }
             None => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_panico_en_el_trabajador_se_captura_y_se_informa() {
+        let r = guard_run(|| panic!("pánico inducido (story 92)"));
+        assert!(r.done);
+        assert_eq!(r.error.expect("error").code, FS_IO);
+        // sin pánico, el resultado pasa tal cual
+        assert!(guard_run(|| FsResult {
+            done: true,
+            ..Default::default()
+        })
+        .error
+        .is_none());
     }
 }
