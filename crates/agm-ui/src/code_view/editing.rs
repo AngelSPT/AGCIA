@@ -127,7 +127,10 @@ impl CodeView {
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(async move { Document::load(&root, &path, &pool) })
+                .spawn(async move {
+                    agm_core::diag::catch_task(|| Document::load(&root, &path, &pool))
+                        .and_then(|r| r)
+                })
                 .await;
             let _ = this.update(cx, |v, cx| v.edit_loaded(r, t0, cx));
         })
@@ -466,7 +469,12 @@ impl CodeView {
                     let r = cx
                         .background_executor()
                         .spawn(async move {
-                            editor::commit(&root, &path, &pool, &p2, base.as_deref(), overwrite)
+                            // un pánico en el guardado no debe dejar «guardando…» para siempre (async_task no lo propaga)
+                            agm_core::diag::catch_task(|| {
+                                editor::commit(&root, &path, &pool, &p2, base.as_deref(), overwrite)
+                            })
+                            .map_err(SaveError::Io)
+                            .and_then(|r| r)
                         })
                         .await;
                     let _ = this.update(cx, |v, cx| v.save_done(p, r, t0, cx));
@@ -575,7 +583,10 @@ impl CodeView {
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(async move { Document::load(&root, &path, &pool) })
+                .spawn(async move {
+                    agm_core::diag::catch_task(|| Document::load(&root, &path, &pool))
+                        .and_then(|r| r)
+                })
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.busy = Busy::No;

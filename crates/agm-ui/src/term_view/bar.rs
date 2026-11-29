@@ -160,7 +160,10 @@ impl TermView {
         }
         let f = ops.scroll.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { f(op) }).await;
+            let res = cx
+                .background_executor()
+                .spawn(async move { agm_core::diag::catch_task(|| f(op)).unwrap_or(None) })
+                .await;
             let _ = this.update(cx, |v, cx| v.bar_done(res, cx));
         })
         .detach();
