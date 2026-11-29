@@ -67,10 +67,14 @@ impl TermView {
             cx.notify();
             return;
         }
-        if self.copy_mode {
-            self.arm_mode_probe(cx); // Esc/q sacan a tmux del modo copia: la banda se retira tras la consulta
+        let text_key = is_text_key(ks);
+        if super::leaves_copy_mode(self.copy_mode, ks.key.as_str(), text_key) {
+            // Story 91 (R4): texto/Intro en modo copia: primero se sale (cancel en segundo plano); la tecla espera en `held`.
+            self.leave_copy_mode(cx);
+        } else if self.copy_mode {
+            self.arm_mode_probe(cx); // Esc sale de tmux del modo copia: la banda se retira tras la consulta
         }
-        if is_text_key(ks) {
+        if text_key {
             return; // llega por replace_text_in_range (WM_CHAR / IME)
         }
         if ks.key == "space" && ks.modifiers.control {

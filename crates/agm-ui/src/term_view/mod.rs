@@ -232,6 +232,8 @@ pub struct TermView {
     bar_on: Rc<Cell<bool>>,
     /// Bytes retenidos mientras viaja el `cancel` de la barra (ver `BarCtl::holding`).
     held: RefCell<Vec<u8>>,
+    /// Story 91 (R4): se está sacando a tmux del modo copia antes de entregar una tecla; lo tecleado espera en `held`.
+    leaving_copy: Cell<bool>,
     /// Story 60 (FR-41 b/c): menú contextual propio (Copiar/Pegar), aviso discreto de pegado y captura en curso.
     ctx_menu: Option<CtxMenu>,
     paste_note: Option<String>,
@@ -402,6 +404,7 @@ impl TermView {
             bar_out_armed: false,
             bar_on: Rc::new(Cell::new(false)),
             held: RefCell::new(Vec::new()),
+            leaving_copy: Cell::new(false),
             client_exited: false,
             content_logged: false,
             sync_timer: None,
@@ -733,10 +736,9 @@ impl TermView {
             self.gate.deliver(ModalText::Commit(text), cx);
             return;
         }
+        // Story 91 (R4): un commit de texto (WM_CHAR/IME) en modo copia primero sale del modo (la tecla espera al `cancel`).
+        self.leave_copy_mode(cx);
         self.input_text(text);
-        if self.copy_mode {
-            self.arm_mode_probe(cx); // `q` sale del modo copia: la banda se retira tras la consulta
-        }
     }
 
     fn log(&self, s: String) {
@@ -953,6 +955,16 @@ impl TermView {
     }
 
     fn write(&self, d: &[u8]) {
+        self.write_kind(d, false);
+    }
+
+    /// Pegado: como `write`, pero un pegado grande no bloquea la UI (story 91, R3): si no cabe en la cola de pegado, un hilo de
+    /// fondo lo entrega con backpressure (en trozos).
+    pub(super) fn write_paste(&self, d: &[u8]) {
+        self.write_kind(d, true);
+    }
+
+    fn write_kind(&self, d: &[u8], paste: bool) {
         // Una orden enviada (Enter) arma una única comprobación diferida de «¿murió el panel?» (ver `arm_probe`).
         if d.iter().any(|b| matches!(b, b'\r' | b'\n')) {
             if let Some(tx) = &self.input_tx {
@@ -960,8 +972,11 @@ impl TermView {
             }
         }
         // Story 72: mientras viaja el `cancel` de la barra (soltar en el fondo) lo tecleado espera a que tmux salga del modo
-        // copia, para que no caiga en él; como mucho `HOLD_MAX` y `HELD_MAX` bytes.
-        if self.tmux.is_some() && self.bar.borrow().holding(Instant::now()) {
+        // copia, para que no caiga en él; como mucho `HOLD_MAX` y `HELD_MAX` bytes. Story 91 (R4): lo mismo mientras se sale
+        // del modo copia por teclear (`leaving_copy`): la tecla nunca se adelanta a la salida del modo.
+        if (self.tmux.is_some() && self.bar.borrow().holding(Instant::now()))
+            || self.leaving_copy.get()
+        {
             let mut h = self.held.borrow_mut();
             if h.len() + d.len() <= HELD_MAX {
                 h.extend_from_slice(d);
@@ -969,15 +984,54 @@ impl TermView {
             }
         }
         self.flush_held();
-        self.with_session(|s| s.write(d));
+        self.with_session(|s| {
+            if !paste {
+                s.write(d);
+            } else if !s.try_write_paste(d) {
+                let (pty, d) = (s.pty.clone(), d.to_vec());
+                std::thread::spawn(move || pty.write_paste(&d));
+            }
+        });
     }
 
-    /// Entrega lo retenido durante el `cancel` de la barra (en orden, antes de cualquier escritura nueva).
+    /// Entrega lo retenido durante el `cancel` de la barra (en orden, antes de cualquier escritura nueva). Mientras se sale del
+    /// modo copia por teclear no entrega nada: lo hace `leave_copy_mode` al terminar el `cancel`.
     fn flush_held(&self) {
+        if self.leaving_copy.get() {
+            return;
+        }
         let held = std::mem::take(&mut *self.held.borrow_mut());
         if !held.is_empty() {
             self.with_session(|s| s.write(&held));
         }
+    }
+
+    /// Story 91 (R4, FR-77): teclear en modo copia de tmux sale del modo ANTES de entregar la tecla. `copy_mode` se limpia de
+    /// forma optimista; el `cancel` (`send-keys -X cancel` por `wsl.exe`, ~100-200 ms) va en un hilo de fondo y lo tecleado
+    /// espera en `held` hasta que termina (orden estricto, la UI no se bloquea).
+    fn leave_copy_mode(&mut self, cx: &mut Context<Self>) {
+        let Some(cancel) = self.cancel_copy.clone() else {
+            return;
+        };
+        if !self.copy_mode || self.leaving_copy.get() {
+            return;
+        }
+        self.log("modo copia de tmux: se sale al teclear".into());
+        self.copy_mode = false;
+        self.leaving_copy.set(true);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .spawn(async move { cancel() })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                v.leaving_copy.set(false);
+                v.flush_held();
+                v.arm_mode_probe(cx); // resincroniza la banda con lo que diga tmux
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1021,11 +1075,33 @@ impl TermView {
     }
 }
 
+/// Story 91 (R4): ¿una pulsación saca a tmux del modo copia antes de entregarse? Texto imprimible o Intro; Esc, flechas,
+/// RePág, etc. siguen siendo órdenes del propio modo copia.
+pub(super) fn leaves_copy_mode(copy_mode: bool, key: &str, text_key: bool) -> bool {
+    copy_mode && (text_key || key == "enter")
+}
+
 #[cfg(test)]
 mod tests {
     use super::rows::{dim, selected_fg};
-    use super::{mode_probe_remaining, sep_gate, MouseEv::*, MODE_PROBE_WAIT};
+    use super::{leaves_copy_mode, mode_probe_remaining, sep_gate, MouseEv::*, MODE_PROBE_WAIT};
     use std::time::Duration;
+
+    #[test]
+    fn teclear_en_modo_copia_lo_abandona_solo_con_texto_o_intro() {
+        assert!(leaves_copy_mode(true, "l", true));
+        assert!(leaves_copy_mode(true, "enter", false));
+        assert!(
+            !leaves_copy_mode(true, "escape", false),
+            "Esc: lo gestiona tmux"
+        );
+        assert!(!leaves_copy_mode(true, "pageup", false));
+        assert!(
+            !leaves_copy_mode(false, "l", true),
+            "fuera del modo copia no hay nada que cancelar"
+        );
+        assert!(!leaves_copy_mode(false, "enter", false));
+    }
 
     /// Story 52 (S95): la consulta de modo copia espera a que cese la actividad de ratón/teclas y es UNA sola (sin sondeo).
     #[test]
