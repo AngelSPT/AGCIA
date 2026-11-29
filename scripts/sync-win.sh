@@ -12,7 +12,8 @@ if [ -z "${AGM_WIN_DST:-}" ] && [ "$(git -C "$SRC" rev-parse --git-dir 2>/dev/nu
 fi
 case "$DST" in /mnt/*) ;; *) echo "ERROR: AGM_WIN_DST debe ser una ruta WSL (/mnt/c/...): $DST" >&2; exit 2;; esac
 mkdir -p "$DST/bench/results"
-rsync -a --delete --exclude target --exclude node_modules --exclude .git --exclude spike \
+# .claude: worktrees de agentes (cientos de copias del repo) y skills; nunca deben viajar a Windows.
+rsync -a --delete --exclude target --exclude node_modules --exclude .git --exclude .claude --exclude spike \
   --include docs/manual-usuario.md --exclude 'docs/*' --exclude _bmad --exclude _bmad-output --exclude 'bench/results' --exclude 'vendor/conpty/*.exe' --exclude 'vendor/conpty/*.dll' \
   "$SRC/${1:-}" "$DST/${1:+$(dirname "$1")/}"
 # vendor/conpty/*.exe|dll no están versionados (.gitignore): se copian del checkout principal (o de SRC) para
