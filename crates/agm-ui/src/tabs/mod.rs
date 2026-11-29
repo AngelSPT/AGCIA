@@ -1,0 +1,532 @@
+//! Espacio de trabajo con pestañas de proyecto (story 08): barra de pestañas + un `TermView` por pestaña.
+//! El modelo (orden, sesiones, rutas) vive en `agm_core::model`; aquí solo se pinta y se cablean los atajos.
+//!
+//! Atajos (se interceptan en fase de captura, antes de que el terminal los reciba):
+//! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` y `×` cerrar pestaña (mata las sesiones tmux de TODOS sus paneles; con un
+//! proceso distinto del shell en primer plano piden confirmación, story 23/S42; cerrar la ventana no mata nada) ·
+//! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+P` paleta de archivos (`Ctrl+P` solo con el foco
+//! fuera del terminal; en el terminal sigue a readline/claude, story 20) · `Ctrl+Shift+K` cierra la pestaña SIN terminar sus sesiones (siguen vivas en tmux; sin confirmación, S43) · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
+//! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
+//!
+//! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (S82: TODA terminal
+//! nueva es un shell, también `Ctrl+Shift+B`/`N`, sus alias, y el «+» de la story 41) · `Ctrl+Shift+X` cerrar el panel
+//! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
+//! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
+mod close_recover;
+mod keys;
+mod links_palette;
+mod menus;
+mod panes_ops;
+mod render;
+mod restart;
+#[cfg(feature = "test-hooks")]
+mod script;
+mod startup;
+mod tree_editor;
+mod usage_manual;
+
+use crate::code_view::{CodeEvent, CodeView, Gone, Next};
+use crate::divider::{self, DivDrag, DividerId};
+use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
+use crate::manual_view;
+use crate::palette::{PaletteEvent, PaletteView};
+use crate::panel_view::{self, Badge, CardData, PanelData};
+use crate::panes::{self, TabPanes};
+use crate::term_view::{TermConfig, TermEvent, TermView};
+use crate::theme::{self as th, ActiveTheme};
+use crate::toast::ToastHost;
+use crate::tree_view::{TreeEvent, TreeView};
+use crate::usage_view::{UsageEvent, UsageView};
+use agm_core::claude::GitState;
+use agm_core::file_menu::{self, Cmd, Row};
+use agm_core::layout::{Axis, Dir, PaneKind};
+use agm_core::model::{self, LiveSession, Tab, Workspace};
+use agm_core::monitor::Event;
+use agm_core::notify::{Notifier, WindowCtx};
+use agm_core::panel::{ProjectRoot, SessionState, Snapshot};
+use agm_core::panel_driver::{DriverConfig, HooksState, Link, PanelDriver, PanelStatus};
+use agm_core::sessions::{self, KillTracker, Killer, PaneProc};
+use agm_core::state::WindowState;
+use agm_core::termlink::Target;
+use agm_core::tree::{HelperPool, Root};
+use futures::StreamExt;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Árbol de archivos (story 13): qué carpeta muestra cada pestaña y el helper compartido por distro.
+pub struct TreeConfig {
+    pub pool: Arc<HelperPool>,
+    /// Raíz del árbol de una pestaña (`None` = sin carpeta, sin árbol).
+    pub root_for: Arc<dyn Fn(&Tab) -> Option<Root>>,
+}
+
+/// Panel global (story 29): el helper compartido y la distro cuyos hooks y agentes alimentan el modelo de sesiones.
+pub struct PanelConfig {
+    pub pool: Arc<HelperPool>,
+    pub distro: String,
+    /// Socket tmux de la app (`-L`): casa cada sesión de Claude con su panel por pid (story 30, QA 29 D5).
+    pub socket: String,
+}
+
+/// Lo que aporta la app (el crate de UI no conoce wsl/tmux ni el disco).
+pub struct WorkspaceConfig {
+    pub ws: Workspace,
+    /// Comando por defecto de las pestañas nuevas.
+    pub cmd: String,
+    /// Cómo abrir el terminal de una pestaña.
+    pub make_term: Box<dyn Fn(&Tab) -> TermConfig>,
+    /// Se llama tras cada cambio de pestañas/orden/activa (la app persiste `state.json`).
+    pub persist: Arc<dyn Fn(&Workspace)>,
+    /// Mata una sesión tmux por nombre (`true` = ya no existe). Se llama en hilos de fondo al cerrar una pestaña o un panel.
+    pub kill: Killer,
+    /// Conjunto de sesiones con el kill en vuelo (no se reutiliza su nombre) y anotación de los fallidos (story 19).
+    pub tracker: Arc<KillTracker>,
+    /// Valida una carpeta elegida (p.ej. que exista); `Err` = mensaje para la barra.
+    pub check: Arc<dyn Fn(&str) -> Result<(), String>>,
+    /// Sesiones vivas del servidor tmux (nombre + carpeta), para no reenganchar la de otra carpeta homónima.
+    pub live: Arc<dyn Fn() -> Vec<LiveSession> + Send + Sync>,
+    pub log: Arc<dyn Fn(String) + Send + Sync>,
+    pub tree: Option<TreeConfig>,
+    /// Procesos en primer plano de las sesiones dadas (tmux `pane_current_command`); corre en un hilo de fondo. `Err` =
+    /// no se pudo comprobar. Lo usa la confirmación al cerrar una pestaña (story 23, S42).
+    pub fg: Arc<dyn Fn(&[String]) -> Result<Vec<PaneProc>, String> + Send + Sync>,
+    /// Marca sesiones como «restauradas» (si ya no existen en tmux se recuperan con `--continue`, story 11): lo usa la
+    /// reapertura de una pestaña cerrada con `Ctrl+Shift+K` (story 23, S43).
+    pub mark_restored: Arc<dyn Fn(&[String])>,
+    /// `respawn-pane -k` de la sesión dada con el comando del panel (`true` = continuar la conversación: `--continue`).
+    /// Corre en un hilo de fondo (S47).
+    /// El último argumento es la marca única del nuevo lanzamiento (QA 24 D8).
+    pub respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync>,
+    /// Panel global (story 29); `None` = sin driver (pruebas).
+    pub panel: Option<PanelConfig>,
+    /// Favoritas y recientes (story 43); `None` = no se alimentan (CLI efímeras, pruebas).
+    pub folders: Option<Arc<agm_core::folders::FolderStore>>,
+    /// ¿Existe cada carpeta (rutas originales, mismo orden)? Corre en un hilo de fondo al abrir el menú «Archivo»
+    /// (story 44, AC3); la app lo implementa con `ExistCache` (Windows con `fs::metadata`, WSL en un lote).
+    pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
+}
+
+/// Story 80: destino de una apertura por enlace pendiente de que el editor actual resuelva sus cambios.
+struct LinkOpen {
+    full: String,
+    root: Root,
+    inside: bool,
+    goto: Option<(u32, u32)>,
+}
+
+pub struct WorkspaceView {
+    ws: Workspace,
+    views: Vec<TabPanes>,
+    cfg: WorkspaceConfig,
+    /// Enfocar el terminal activo en el siguiente render (hace falta `Window`).
+    focus_pending: bool,
+    /// Dónde devolver el foco al cerrar la paleta (el que tenía al abrirla; tras Enter con resultado, el visor).
+    restore: Restore,
+    /// Foco que tenía al abrir la paleta (se copia a `restore` al cerrarla con Esc/Enter).
+    prev_focus: Restore,
+    /// Si el primer frame ya se presentó (antes de eso no se crea ninguna ConPTY, architecture §5).
+    live: bool,
+    notice: Option<String>,
+    /// Story 80: apertura desde un enlace de la terminal que espera a que el visor con cambios sin guardar se resuelva
+    /// (`Next::Open` solo lleva la ruta; la raíz y la posición se recuperan aquí en `open_file`).
+    link_open: Option<LinkOpen>,
+    /// Foco del contenedor raíz: lo toma cuando no hay pestañas, para que `Ctrl+Shift+T` siga funcionando.
+    focus: FocusHandle,
+    /// Desplazamiento horizontal de la barra (muchas pestañas) y última pestaña activa mostrada.
+    bar_scroll: ScrollHandle,
+    /// Fotogramas restantes en que se reclama el desplazamiento a la pestaña activa.
+    scroll_retry: u8,
+    shown_active: Option<usize>,
+    /// Gancho de pruebas (`AGM_TEST_SCRIPT`): acciones separadas por `,` que se ejecutan una vez tras el primer
+    /// frame, p.ej. `activate:1,move:1:0,close:2,kill:0,open:/tmp/x`. Permite verificar sin teclado sintético.
+    #[cfg(feature = "test-hooks")]
+    script: Option<String>,
+    /// Árboles de archivos por sesión (clave única por pestaña); se crean al mostrar la pestaña y se podan al cerrarla.
+    trees: HashMap<String, Entity<TreeView>>,
+    tree_visible: bool,
+    /// Visores de código por sesión de pestaña (story 14): se crean al abrir un archivo o al restaurar `Tab::file`.
+    viewers: HashMap<String, Entity<CodeView>>,
+    /// Búsqueda rápida de archivos por nombre (Ctrl+Shift+P, story 14/20).
+    palette: Option<PaletteSlot>,
+    /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
+    win: Option<WindowState>,
+    /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
+    save_gen: u64,
+    /// Puerta de entrada de ESTA ventana (story 19): la comparten sus terminales y la cierra el modal abierto.
+    gate: InputGate,
+    /// Diálogo «¿Cerrar «proyecto»?» abierto (story 23, S42).
+    confirm: Option<CloseConfirm>,
+    /// Hay una comprobación de procesos en primer plano en vuelo (no se encadenan cierres).
+    checking: bool,
+    /// Escala de la ventana: si cambia (otro monitor) se recargan los iconos (QA 17 obs. 3).
+    scale: f32,
+    /// Separador que se está arrastrando (ruta en el árbol): se pinta en acento hasta soltar (QA 23 D4).
+    sep_drag: Option<Vec<bool>>,
+    /// Divisor de la story 57 que se está arrastrando (se pinta en acento hasta soltar).
+    div_drag: Option<DividerId>,
+    /// La pestaña fija «Panel» (S43) es la activa: el cuerpo es el panel global y no un proyecto.
+    panel_active: bool,
+    /// Story 64 (S122): la vista especial «Uso de IA y trabajo» está abierta sobre el área principal (tiene prioridad sobre el
+    /// Panel y los proyectos; Esc o cualquier cambio de pestaña vuelve). La entidad se crea al abrir por primera vez.
+    usage_active: bool,
+    usage: Option<Entity<UsageView>>,
+    _usage_sub: Option<Subscription>,
+    /// Story 67 (FR-49, S128): la vista especial del manual de usuario está abierta sobre el área principal (prioridad sobre el
+    /// Panel, la vista de uso y los proyectos; Esc, × o cualquier cambio de pestaña vuelven). La entidad se crea al abrir por primera
+    /// vez y se reutiliza (reabrir no duplica). `manual_prev` = quién tenía el foco al abrirla. No se persiste.
+    manual_active: bool,
+    manual: Option<Entity<CodeView>>,
+    _manual_sub: Option<Subscription>,
+    manual_prev: Restore,
+    /// Desplegable «Ayuda» abierto (story 67); nunca a la vez que el de «Archivo».
+    help_menu: Option<HelpMenu>,
+    /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
+    panel_driver: Option<PanelDriver>,
+    panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
+    snapshot: Option<Snapshot>,
+    panel_status: PanelStatus,
+    /// Fila del panel seleccionada con el teclado (índice en `panel_view::targets`).
+    panel_sel: Option<usize>,
+    /// Story 70: desplazamiento y barra del Panel (persisten entre fotogramas).
+    panel_scroll: panel_view::PanelScroll,
+    /// Rama y fase `agf` de los proyectos SIN árbol creado (D4, QA 29): lectura puntual al arrancar y al mostrar el Panel, sin
+    /// vigilantes ni temporizadores; los proyectos con árbol usan lo vivo de su vigilante.
+    proj_info: HashMap<String, (Option<String>, Option<agm_core::agf::AgfState>)>,
+    info_tx: std::sync::mpsc::Sender<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
+    info_rx: std::sync::mpsc::Receiver<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
+    panel_notify: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Resultado de casar una sesión de Claude con su panel (`(proyecto, sesión tmux del panel)`; `None` = no se pudo casar).
+    focus_tx: std::sync::mpsc::Sender<(String, Option<String>)>,
+    focus_rx: std::sync::mpsc::Receiver<(String, Option<String>)>,
+    /// Avisos de Windows (story 31): deduplicación, anfitrión WinRT y si la ventana tiene el foco (evento, sin sondeo).
+    notifier: Notifier,
+    toasts: Option<ToastHost>,
+    window_active: bool,
+    /// Desplegable «Archivo» abierto (story 44, FR-29/30, S70).
+    file_menu: Option<FileMenu>,
+    /// Story 52 (FR-37, §10.1 3b): guard del selector nativo de carpeta, en un CAMPO (no en el futuro) para poder soltarlo
+    /// por tope de tiempo o con «Recuperar terminal» si el selector queda oculto o no responde. `pick_gen` identifica el selector vigente.
+    pick_guard: Option<ModalGuard>,
+    pick_gen: u64,
+}
+
+/// Tope del `ModalGuard` del selector nativo de carpeta (story 52).
+const PICK_GUARD_MAX: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Aspecto de una fila de carpeta del desplegable.
+struct FolderRowState {
+    favorite_row: bool,
+    fav: bool,
+    missing: bool,
+    on: bool,
+}
+
+/// Desplegable «Archivo»: filas, selección de teclado y qué carpetas no existen (llega tras el lote en segundo plano).
+/// Soltarlo suelta su `ModalGuard`: el terminal vuelve a recibir texto.
+struct FileMenu {
+    rows: Vec<Row>,
+    sel: usize,
+    missing: HashSet<String>,
+    scroll: ScrollHandle,
+    prev_focus: Restore,
+    _guard: ModalGuard,
+}
+
+/// Desplegable «Ayuda» (story 67): una sola fila («Manual de usuario»); soltarlo suelta su `ModalGuard`.
+struct HelpMenu {
+    prev_focus: Restore,
+    _guard: ModalGuard,
+}
+
+/// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
+struct CloseConfirm {
+    session: String,
+    project: String,
+    /// Sesiones de terminal que se terminarían (todos los paneles).
+    sessions: usize,
+    /// Programas en primer plano (uno por panel que no está en el shell).
+    procs: Vec<String>,
+    /// Algún panel de claude está en primer plano: la conversación se puede reanudar con `claude --continue`.
+    claude: bool,
+    /// No se pudo comprobar qué corre: se pregunta por precaución.
+    unknown: bool,
+    dont_ask: bool,
+    /// Variante «terminal» (story 42): cierra solo este panel (id y etiqueta visible) en vez de toda la pestaña.
+    pane: Option<(agm_core::layout::PaneId, String)>,
+    /// Control con el foco: 0 Cancelar (inicial), 1 casilla, 2 confirmar.
+    focus: usize,
+    _guard: ModalGuard,
+}
+
+/// Paleta abierta: la vista (consulta, índice, resultados), la pestaña a la que pertenece y lo que la mantiene viva.
+/// Soltar el slot (Esc, Enter, cambio/cierre de pestaña, destrucción de la vista) suelta su `ModalGuard`: el terminal
+/// vuelve a recibir texto y se retira el receptor del texto desviado.
+#[derive(Clone, Copy, PartialEq)]
+enum Restore {
+    Terminal,
+    Tree,
+    Viewer,
+}
+
+struct PaletteSlot {
+    view: Entity<PaletteView>,
+    session: String,
+    _guard: ModalGuard,
+    _sub: Subscription,
+}
+
+#[derive(Clone)]
+struct DragTab(usize, String);
+pub(crate) struct DragGhost(pub(crate) String);
+impl Render for DragGhost {
+    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        th::text(div(), t.text.base)
+            .font_family(crate::fonts::ui_family())
+            .px(px(t.space.s3))
+            .py(px(t.space.s1))
+            .bg(th::color(t.bg.overlay))
+            .text_color(th::color(t.fg.primary))
+            .rounded(px(t.radii.sm))
+            .child(self.0.clone())
+    }
+}
+
+/// Título de la pestaña: el nombre del proyecto (nunca el sufijo de la sesión: al cerrar el panel 0 la sesión de la
+/// pestaña pasa a ser la de otro panel y el título no debe cambiar; QA 09 obs. 2).
+fn title(t: &Tab) -> String {
+    t.project.clone()
+}
+
+impl WorkspaceView {
+    pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut ws = std::mem::take(&mut cfg.ws);
+        let gate = InputGate::new();
+        // Story 10: cada pestaña recupera sus paneles y divisiones (las vistas se crean ya, pero ninguna PTY hasta `go_live`).
+        let views = ws
+            .tabs
+            .iter()
+            .map(|t| {
+                TabPanes::restore(t, &cfg.cmd, |pt| {
+                    Self::new_term((cfg.make_term)(pt), gate.clone(), window, cx)
+                })
+            })
+            .collect();
+        for t in ws.tabs.iter_mut() {
+            t.layout = None; // el layout vivo es el de `views`
+        }
+        let tree_visible = !ws.tree_hidden;
+        let win = Some(win_state(window));
+        // Al cerrar la ventana se guarda el estado (además del guardado en cada cambio).
+        let me = cx.weak_entity();
+        window.on_window_should_close(cx, move |_w, cx| {
+            // Story 34: con cambios sin guardar en el editor, cerrar la ventana pide confirmación (no se cierra aún).
+            let blocked = me.update(cx, |this, cx| {
+                this.save_now();
+                // Story 44 (QA 43 D2): el hilo de guardado de `folders.json` se vacía antes de cerrar (última apertura incluida).
+                if let Some(f) = &this.cfg.folders {
+                    f.flush();
+                }
+                this.guard_window(cx)
+            });
+            !blocked.unwrap_or(false)
+        });
+        // Mover/redimensionar la ventana: guardado con retardo.
+        cx.observe_window_bounds(window, |this, window, cx| {
+            // Otro monitor con otro DPI: los iconos de ventana/barra de tareas se recargan al tamaño nuevo (QA 17 obs. 3).
+            let sf = window.scale_factor();
+            if (sf - this.scale).abs() > f32::EPSILON {
+                this.scale = sf;
+                crate::window::refresh_window_icons();
+            }
+            // Story 38: el glifo de la barra de título alterna maximizar/restaurar.
+            if crate::window_frame::maximized_changed(window) {
+                cx.notify();
+            }
+            let w = win_state(window);
+            if this.win != Some(w) {
+                this.win = Some(w);
+                this.save_soon(cx);
+            }
+        })
+        .detach();
+        // Story 31: el foco de la ventana decide si un aviso sobra (el usuario ya está mirando); solo cambia por eventos.
+        cx.observe_window_activation(window, |this, window, cx| {
+            this.window_active = window.is_window_active();
+            // Story 64 (S108): la vista de uso solo refresca con la ventana activa; al volver se recarga si sus datos ya son viejos.
+            if let Some(u) = this.usage.clone().filter(|_| this.usage_active) {
+                let on = this.window_active;
+                u.update(cx, |u, cx| u.set_visible(on, cx));
+            }
+            // Story 38: la barra de título propia atenúa marca y nombre con la ventana inactiva.
+            cx.notify();
+        })
+        .detach();
+        let (info_tx, info_rx) = std::sync::mpsc::channel();
+        let (focus_tx, focus_rx) = std::sync::mpsc::channel();
+        WorkspaceView {
+            ws,
+            views,
+            cfg,
+            focus_pending: true,
+            restore: Restore::Terminal,
+            prev_focus: Restore::Terminal,
+            live: false,
+            notice: None,
+            link_open: None,
+            focus: cx.focus_handle(),
+            bar_scroll: ScrollHandle::new(),
+            scroll_retry: 0,
+            shown_active: None,
+            #[cfg(feature = "test-hooks")]
+            script: std::env::var("AGM_TEST_SCRIPT")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            trees: HashMap::new(),
+            tree_visible,
+            viewers: HashMap::new(),
+            palette: None,
+            win,
+            save_gen: 0,
+            gate,
+            confirm: None,
+            checking: false,
+            scale: window.scale_factor(),
+            sep_drag: None,
+            div_drag: None,
+            panel_active: false,
+            usage_active: false,
+            usage: None,
+            _usage_sub: None,
+            manual_active: false,
+            manual: None,
+            _manual_sub: None,
+            manual_prev: Restore::Terminal,
+            help_menu: None,
+            panel_driver: None,
+            panel_rx: None,
+            snapshot: None,
+            panel_status: PanelStatus {
+                link: Link::Connecting,
+                hooks: HooksState::Unknown,
+            },
+            panel_sel: None,
+            panel_scroll: panel_view::PanelScroll::new(cx),
+            proj_info: HashMap::new(),
+            info_tx,
+            info_rx,
+            panel_notify: None,
+            focus_tx,
+            focus_rx,
+            notifier: Notifier::new(),
+            toasts: None,
+            window_active: window.is_window_active(),
+            file_menu: None,
+            pick_guard: None,
+            pick_gen: 0,
+        }
+    }
+}
+
+/// Tamaño y posición actuales de la ventana en píxeles físicos (GPUI da lógicos con la escala de la ventana);
+/// maximizada guarda los de restauración.
+fn win_state(w: &Window) -> WindowState {
+    let (b, maximized) = match w.window_bounds() {
+        WindowBounds::Windowed(b) => (b, false),
+        WindowBounds::Maximized(b) => (b, true),
+        WindowBounds::Fullscreen(b) => (b, false),
+    };
+    let f = |p: Pixels| f32::from(p);
+    agm_core::winplace::to_state(
+        [
+            f(b.origin.x),
+            f(b.origin.y),
+            f(b.size.width),
+            f(b.size.height),
+        ],
+        w.scale_factor(),
+        maximized,
+    )
+}
+
+trait TabExt {
+    fn origin_or_cwd(&self) -> &str;
+}
+impl TabExt for Tab {
+    fn origin_or_cwd(&self) -> &str {
+        if self.origin.is_empty() {
+            &self.cwd
+        } else {
+            &self.origin
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{title, WorkspaceView};
+    use agm_core::layout::{Axis, Layout, MAX_DEPTH};
+    use agm_core::model::Tab;
+
+    /// QA 41 D2: con el foco en una hoja a `MAX_DEPTH`, «+» (sin eje) sigue permitido si hay otra hoja divisible; la
+    /// división explícita de la hoja enfocada no.
+    #[test]
+    fn mas_no_se_rechaza_por_la_profundidad_de_la_hoja_enfocada() {
+        let mut l = Layout::new();
+        while l.can_split() {
+            l.split(Axis::Horizontal);
+        }
+        assert!(!WorkspaceView::can_add(&l, Some(Axis::Horizontal)));
+        assert!(WorkspaceView::can_add(&l, None));
+        let (rects, _) = l.rects(4000., 3000.);
+        assert!(
+            l.add_balanced(&rects).is_some(),
+            "otra hoja menos profunda admite la división (MAX_DEPTH={MAX_DEPTH})"
+        );
+    }
+
+    /// QA 09 obs. 2 (story 19): el título no se deriva del sufijo de `session`: al cerrar el panel 0 la sesión de la
+    /// pestaña pasa a ser otra (`p3-0` -> `p3-2`) y el título no cambia (`p3`, nunca `p3 #2`).
+    #[test]
+    fn el_titulo_no_depende_de_la_sesion() {
+        let mut t = Tab {
+            project: "p3".into(),
+            session: "p3-0".into(),
+            ..Default::default()
+        };
+        assert_eq!(title(&t), "p3");
+        t.session = "p3-2".into();
+        assert_eq!(title(&t), "p3");
+    }
+}
+
+/// Sesiones cuyo árbol tiene un diálogo o menú abierto sin ser el árbol visible (QA 47 D1): hay que cancelarlos.
+pub(crate) fn stale_modal_sessions(shown: Option<&str>, with_modal: &[String]) -> Vec<String> {
+    with_modal
+        .iter()
+        .filter(|s| Some(s.as_str()) != shown)
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod modal_tests {
+    use super::stale_modal_sessions;
+    #[test]
+    fn los_modales_de_arboles_no_visibles_se_cancelan() {
+        let open = vec!["a".to_string(), "b".to_string()];
+        assert_eq!(
+            stale_modal_sessions(Some("a"), &open),
+            vec!["b".to_string()]
+        );
+        assert_eq!(
+            stale_modal_sessions(None, &open),
+            open,
+            "Panel u árbol oculto: todos"
+        );
+        assert!(stale_modal_sessions(Some("a"), &["a".to_string()]).is_empty());
+        assert!(stale_modal_sessions(Some("a"), &[]).is_empty());
+    }
+}

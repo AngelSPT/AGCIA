@@ -1,0 +1,313 @@
+//! Enlaces de terminal, abrir archivos y paleta de archivos.
+
+use super::*;
+
+impl WorkspaceView {
+    /// Story 80 (FR-65/67/69, §13.5): abre lo que resolvió un enlace de la terminal. Archivo => `open_at`; carpeta => la
+    /// despliega y selecciona en el árbol (sin `OpenFile` ni cambiar el visor); URL => navegador de Windows.
+    pub fn open_target(&mut self, t: Target, cx: &mut Context<Self>) {
+        match t {
+            Target::File {
+                root,
+                full,
+                line,
+                col,
+            } => self.open_at(root, full, line.map(|l| (l, col.unwrap_or(1))), cx),
+            Target::Dir { root, full } => self.reveal_dir(&root, &full, cx),
+            Target::Url(u) => {
+                // Solo verificación: `AGM_TEST_URL_LOG=1` anota la llamada y NO abre el navegador.
+                #[cfg(feature = "test-hooks")]
+                if std::env::var("AGM_TEST_URL_LOG").is_ok_and(|v| v == "1") {
+                    (self.cfg.log)(format!(
+                        "enlace: open_url({u:?}) interceptada (AGM_TEST_URL_LOG), no se abre"
+                    ));
+                    return;
+                }
+                if let Err(e) = agm_core::shellopen::open_url(&u) {
+                    (self.cfg.log)(format!("enlace: no se pudo abrir la URL: {e}"));
+                    self.notice = Some(format!("No se puede abrir el enlace: {e}"));
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    /// Raíz de la pestaña activa.
+    pub(super) fn active_root(&self) -> Option<Root> {
+        let tc = self.cfg.tree.as_ref()?;
+        (tc.root_for)(self.ws.tabs.get(self.ws.active)?)
+    }
+
+    /// Carpeta de un enlace: si cuelga de la raíz del proyecto, `TreeView::reveal` + árbol visible + foco (como
+    /// `CodeEvent::Reveal`); fuera, aviso informativo (S187). No emite `OpenFile` ni toca el visor.
+    fn reveal_dir(&mut self, root: &Root, full: &str, cx: &mut Context<Self>) {
+        let tab = self.active_root();
+        let session = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .map(|t| t.session.clone())
+            .unwrap_or_default();
+        let tree = (tab.as_ref() == Some(root))
+            .then(|| self.trees.get(&session).cloned())
+            .flatten();
+        let shown = tree.is_some_and(|tree| tree.update(cx, |t, cx| t.reveal(full, cx)));
+        if shown {
+            self.notice = None;
+            if !self.tree_visible {
+                self.toggle_tree(cx);
+            }
+            self.restore = Restore::Tree;
+            self.focus_pending = true;
+            self.focus_now(Restore::Tree, cx);
+        } else {
+            self.notice = Some(format!("La carpeta está fuera del proyecto: {full}"));
+        }
+        cx.notify();
+    }
+
+    /// Story 80 (FR-67, S200): abre `full` (en el sistema de `root`) y lleva el cursor a `goto` (línea, columna; 1-based;
+    /// sin posición, la línea 1). Si el visor ya muestra ese archivo, solo mueve el cursor y da el foco (el búfer sin
+    /// guardar se conserva, sin duplicar). Dentro del proyecto igual que abrir desde el árbol; fuera, se lee desde su
+    /// propia raíz, sin tocar el árbol ni el archivo persistido de la pestaña.
+    pub fn open_at(
+        &mut self,
+        root: Root,
+        full: String,
+        goto: Option<(u32, u32)>,
+        cx: &mut Context<Self>,
+    ) {
+        let a = self.ws.active;
+        let Some(session) = self.ws.tabs.get(a).map(|t| t.session.clone()) else {
+            return;
+        };
+        let inside = self.active_root().as_ref() == Some(&root);
+        let (l, c) = goto.unwrap_or((1, 1));
+        if let Some(v) = self.viewers.get(&session).cloned() {
+            if v.read(cx).shows(&root, &full) {
+                self.notice = None;
+                v.update(cx, |v, cx| v.goto(l, c, cx));
+                self.focus_viewer(cx);
+                cx.notify();
+                return;
+            }
+        }
+        if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
+            self.link_open = Some(LinkOpen {
+                full,
+                root,
+                inside,
+                goto,
+            });
+            return;
+        }
+        self.notice = None;
+        if inside {
+            self.ws.tabs[a].file = Some(full.clone());
+        }
+        self.make_viewer_in(
+            full,
+            true,
+            Some((if inside { None } else { Some(root) }, Some((l, c)))),
+            cx,
+        );
+        self.focus_viewer(cx);
+        if inside {
+            self.save_now();
+        }
+        cx.notify();
+    }
+
+    pub(super) fn close_file(&mut self, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        let Some(t) = self.ws.tabs.get_mut(a) else {
+            return;
+        };
+        t.file = None;
+        let s = t.session.clone();
+        self.viewers.remove(&s);
+        self.focus_pending = true;
+        self.save_now();
+        cx.notify();
+    }
+
+    /// Restaura el archivo abierto de la pestaña activa (al arrancar o al activarla).
+    pub(super) fn ensure_viewer(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
+        let Some(f) = tab.file.clone().filter(|f| !f.is_empty()) else {
+            return;
+        };
+        if !self.viewers.contains_key(&tab.session) {
+            self.make_viewer(f, false, cx);
+        }
+    }
+
+    /// Abre la paleta de la pestaña activa. El foco pasa al terminal (si estaba en el árbol/visor): es el que tiene el
+    /// `EntityInputHandler` registrado y desvía a la paleta el texto WM_CHAR/IME mientras el gate esté cerrado.
+    pub(super) fn open_palette(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            return;
+        }
+        let Some(t) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
+        self.prev_focus = if self
+            .trees
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
+            Restore::Tree
+        } else if self
+            .viewers
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
+            Restore::Viewer
+        } else {
+            Restore::Terminal
+        };
+
+        let Some(tree) = self.trees.get(&t.session) else {
+            return;
+        };
+        let files = tree.read(cx).files();
+        let session = t.session.clone();
+        let log = self.cfg.log.clone();
+        (log)(format!("paleta: abierta ({} rutas)", files.len()));
+        let view = cx.new(|cx| PaletteView::new(files, log, cx));
+        // Story 44: fuente `Commands` (prefijo `>`) según el estado de la pestaña activa.
+        let pinned = self
+            .cfg
+            .folders
+            .as_ref()
+            .is_some_and(|f| f.snapshot().is_favorite(t.origin_or_cwd()));
+        let has_recents = self
+            .cfg
+            .folders
+            .as_ref()
+            .is_some_and(|f| !f.snapshot().recents.is_empty());
+        let has_viewer = self.viewers.contains_key(&t.session);
+        let cmds = file_menu::commands(!self.special(), pinned, has_recents, has_viewer);
+        view.update(cx, |v, _| v.set_commands(cmds));
+        let weak = view.downgrade();
+        let sink: ModalSink = std::rc::Rc::new(move |t: ModalText<'_>, cx: &mut App| {
+            let _ = weak.update(cx, |p, cx| match t {
+                ModalText::Commit(s) => p.commit(s, cx),
+                ModalText::Preedit(s) => p.preedit(s, cx),
+            });
+        });
+        let _guard = self.gate.block_with(sink);
+        let _sub = cx.subscribe_in(&view, window, |this, _v, ev: &PaletteEvent, window, cx| {
+            let session = this.palette.as_ref().map(|p| p.session.clone());
+            (this.cfg.log)(match ev {
+                PaletteEvent::Close => "paleta: cerrada".to_string(),
+                PaletteEvent::Pick(r) => format!("paleta: elegida {r}"),
+                PaletteEvent::Command(c) => format!("paleta: comando {c:?}"),
+            });
+            this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
+            this.restore = this.prev_focus;
+            this.focus_pending = true;
+            this.focus_now(this.prev_focus, cx); // O5 (QA 34): devuelve el foco a quien lo tenía antes de abrir la paleta
+            if let PaletteEvent::Command(c) = ev {
+                this.run_command(*c, window, cx);
+            }
+            if let (PaletteEvent::Pick(rel), Some(s)) = (ev, session) {
+                if let Some(tree) = this.trees.get(&s).cloned() {
+                    tree.update(cx, |t, cx| t.open_path(rel, cx));
+                    this.restore = Restore::Viewer;
+                }
+            }
+            cx.notify();
+        });
+        self.palette = Some(PaletteSlot {
+            view,
+            session,
+            _guard,
+            _sub,
+        });
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Pide el foco de teclado para el árbol o el visor de la pestaña activa en cuanto acaben los efectos pendientes
+    /// (con entrada real, el `focus()` hecho solo durante el render no dejaba el teclado en el visor). El terminal sigue
+    /// el camino de `focus_pending`.
+    pub(super) fn focus_now(&mut self, who: Restore, cx: &mut Context<Self>) {
+        let Some(s) = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()) else {
+            return;
+        };
+        let h = match who {
+            Restore::Tree => self.trees.get(&s).map(|v| v.read(cx).focus_handle()),
+            Restore::Viewer => self.viewers.get(&s).map(|v| v.read(cx).focus_handle()),
+            Restore::Terminal if !self.special() => self
+                .views
+                .get(self.ws.active)
+                .and_then(|tp| tp.focused())
+                .map(|p| p.view.read(cx).focus_handle()),
+            Restore::Terminal => None,
+        };
+        let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else {
+            return;
+        };
+        let log = self.cfg.log.clone();
+        cx.spawn(async move |_this, cx| {
+            // varios intentos: algo desenfoca la ventana justo tras mostrarse/ocultarse el diálogo
+            for ms in [10u64, 60, 200] {
+                cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+                let h = h.clone();
+                let log = log.clone();
+                // Story 36 (telemetría): solo se anota cuando el intento realmente tuvo que enfocar. Medido (focusreal, 5 casos):
+                // el de 10 ms enfoca siempre (visor desenfocado con la ventana activa) y los de 60/200 ms ya no hacían nada; sin
+                // `focus_now` el teclado real se pierde (gate34 focusreal: 2 de 2 FALLOS). El desenfoque ocurre tras el render de
+                // restauración (`focus_pending`), con la ventana activa y otro elemento enfocado; causa no hallada en el lado app.
+                let _ = cx.update(|cx| {
+                    w.update(cx, |_, window, cx| {
+                        if !h.is_focused(window) {
+                            log(format!("foco-ahora: tras esperar {ms} ms el destino no tenía el foco (ventana_activa={}); se reenfoca", window.is_window_active()));
+                        }
+                        h.focus(window, cx)
+                    })
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Cierra la paleta por un clic fuera de su caja (D1): el clic sigue su curso y el foco lo decide él.
+    pub(super) fn dismiss_palette(&mut self, cx: &mut Context<Self>) {
+        if self.palette.take().is_some() {
+            (self.cfg.log)("paleta: cerrada".to_string());
+            cx.notify();
+        }
+    }
+
+    /// ¿Algún terminal de la pestaña activa tiene el foco? (Ctrl+P solo abre la paleta si NO lo tiene.)
+    pub(super) fn terminal_focused(&self, window: &Window, cx: &App) -> bool {
+        self.views.get(self.ws.active).is_some_and(|tp| {
+            tp.panes
+                .values()
+                .any(|p| p.view.read(cx).focus_handle().is_focused(window))
+        })
+    }
+
+    pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
+        // La paleta es de una pestaña: si esa pestaña ya no es la activa (cerrada, otra activada), la paleta se descarta
+        // y con ella su ModalGuard (otro camino de cierre distinto de Esc/Enter).
+        if self.palette.as_ref().is_some_and(|p| {
+            self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&p.session)
+        }) {
+            self.palette = None;
+        }
+        // Story 56: el maximizado sigue al foco y desaparece con < 2 paneles (cerrar/crear con uno maximizado).
+        for tp in &mut self.views {
+            tp.sync_zoom();
+        }
+        self.save_now();
+        self.ensure_started(cx);
+        self.sync_projects();
+        self.focus_pending = true;
+        cx.notify();
+    }
+}

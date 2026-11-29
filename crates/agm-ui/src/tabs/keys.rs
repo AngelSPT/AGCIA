@@ -1,0 +1,330 @@
+//! Atajos de teclado (`on_key`).
+
+use super::*;
+
+impl WorkspaceView {
+    pub(super) fn toggle_tree(&mut self, cx: &mut Context<Self>) {
+        self.tree_visible = !self.tree_visible;
+        self.save_now();
+        cx.notify();
+    }
+
+    pub(super) fn on_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Story 38: Alt+Espacio abre el menú del sistema (el terminal lo enviaba a tmux como ESC+espacio, nunca llegaba a Windows).
+        if crate::window_frame::is_system_menu_chord(&ev.keystroke) {
+            crate::window_frame::open_system_menu();
+            cx.stop_propagation();
+            return;
+        }
+        if self.confirm.is_some() {
+            // Diálogo abierto: nada llega al terminal ni a los atajos (el texto WM_CHAR/IME lo descarta el `InputGate`).
+            self.confirm_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Story 67: con el desplegable «Ayuda» abierto recibe todas las teclas.
+        if self.help_menu.is_some() {
+            self.help_menu_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Story 44: con el desplegable «Archivo» abierto recibe todas las teclas (nada llega al terminal ni a los atajos).
+        if self.file_menu.is_some() {
+            self.file_menu_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Story 47: diálogo del árbol abierto (eliminar, reemplazar...): recibe todas las teclas.
+        if let Some(t) = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .and_then(|t| self.trees.get(&t.session))
+            .cloned()
+        {
+            if t.read(cx).has_dialog() {
+                t.update(cx, |t, cx| {
+                    t.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx)
+                });
+                cx.stop_propagation();
+                return;
+            }
+        }
+        // Story 34: diálogo del editor abierto (conflicto, salir sin guardar...): recibe todas las teclas.
+        if let Some(v) = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .and_then(|t| self.viewers.get(&t.session))
+            .cloned()
+        {
+            if v.read(cx).has_dialog() {
+                v.update(cx, |v, cx| {
+                    v.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx)
+                });
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if let Some(p) = &self.palette {
+            // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
+            // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
+            let v = p.view.clone();
+            if v.update(cx, |v, cx| v.key(ev, cx)) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        // Story 44 (S81): Alt+F abre «Archivo» SOLO con el foco fuera del terminal; en el terminal sigue a readline
+        // (`forward-word`) y no se consume.
+        if ks.key == "f"
+            && m.alt
+            && !m.control
+            && !m.shift
+            && !m.platform
+            && !self.terminal_focused(window, cx)
+        {
+            self.toggle_file_menu(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Story 67 (S127): Alt+H abre «Ayuda» SOLO con el foco fuera del terminal (en el terminal sigue a readline) y F1 desde
+        // cualquier foco (el terminal no lo usa; capturarlo aquí evita que llegue como ESC O P al TUI).
+        if (ks.key == "h"
+            && m.alt
+            && !m.control
+            && !m.shift
+            && !m.platform
+            && !self.terminal_focused(window, cx))
+            || (ks.key == "f1" && !m.control && !m.alt && !m.shift && !m.platform)
+        {
+            self.toggle_help_menu(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Story 64 (S122): Ctrl+Alt+U abre/cierra «Uso de IA y trabajo» desde cualquier foco (libre: no hay otro atajo con esa
+        // combinación; en el terminal no se reenvía). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro, vuelve;
+        // ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
+        // QA 64: si la combinación produce un carácter (AltGr+U en US-Internacional = «ú») es texto y no se intercepta.
+        if ks.key == "u"
+            && m.control
+            && m.alt
+            && !m.shift
+            && !m.platform
+            && ks.key_char.as_deref().is_none_or(str::is_empty)
+        {
+            self.toggle_usage(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.usage_active {
+            if !m.control && !m.alt && !m.platform {
+                match ks.key.as_str() {
+                    "escape" => {
+                        let cleared = self
+                            .usage
+                            .clone()
+                            .is_some_and(|u| u.update(cx, |u, cx| u.escape(cx)));
+                        if !cleared {
+                            self.close_usage(cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    k @ ("left" | "right") if !m.shift => {
+                        if let Some(u) = self.usage.clone() {
+                            u.update(cx, |u, cx| u.step_tab(if k == "left" { -1 } else { 1 }, cx));
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+            );
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
+        // Story 67: con el manual abierto las teclas llegan a su visor (flechas, RePág/AvPág, Alt+Z, Esc); solo se admiten abrir
+        // carpeta, el menú «Archivo» y cambiar de pestaña, como en la vista de uso.
+        if self.manual_active {
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+            );
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
+        // Pestaña «Panel» activa: Arriba/Abajo/Intro navegan por las sesiones; con Ctrl solo se admiten abrir carpeta y cambiar
+        // de pestaña (los atajos de panel/árbol/cierre actúan sobre un proyecto que no se está viendo).
+        if self.panel_active {
+            if !m.control && !m.alt && !m.platform && self.panel_key(ks.key.as_str(), cx) {
+                cx.stop_propagation();
+                return;
+            }
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+            );
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
+        // Alt+Shift+flechas: foco entre paneles (sin Ctrl: AltGr llega como Ctrl+Alt y no debe interceptarse).
+        if m.alt && m.shift && !m.control && !m.platform {
+            let d = match ks.key.as_str() {
+                "left" => Some(Dir::Left),
+                "right" => Some(Dir::Right),
+                "up" => Some(Dir::Up),
+                "down" => Some(Dir::Down),
+                _ => None,
+            };
+            // con un solo panel no hay a dónde mover el foco: la combinación sigue a la PTY
+            let multi = self
+                .views
+                .get(self.ws.active)
+                .is_some_and(|tp| tp.layout.len() > 1);
+            if let (Some(d), true) = (d, multi) {
+                self.focus_dir(d, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        // Story 57 (S90): Ctrl+Alt+←/→ mueve el divisor con el foco FUERA del terminal (en el terminal sigue a la PTY).
+        if m.control && m.alt && !m.platform && !self.special() {
+            let dir = match ks.key.as_str() {
+                "left" => -1,
+                "right" => 1,
+                _ => 0,
+            };
+            if dir != 0 && self.divider_key(dir, m.shift, window, cx) {
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if !m.control || m.alt || m.platform {
+            return;
+        }
+        let n = self.ws.tabs.len();
+        let a = self.ws.active;
+        let handled = match (ks.key.as_str(), m.shift) {
+            ("t", true) => {
+                self.pick_folder(false, window, cx);
+                true
+            }
+            // Story 44 (S81): menú «Archivo» desde cualquier foco (el terminal no usa Ctrl+Shift+O).
+            ("o", true) => {
+                self.toggle_file_menu(window, cx);
+                true
+            }
+            ("f", true) => {
+                self.toggle_tree(cx);
+                true
+            }
+            // Ctrl+Shift+P (S38): buscar archivo por nombre, desde cualquier foco. Ctrl+P a secas solo abre la paleta si el
+            // foco está FUERA del terminal (árbol/visor); con el foco en el terminal sigue a readline/claude (historial).
+            // Sin modelo de árbol (arranque con `tree_hidden` y aún no mostrado) no hay índice de archivos: la tecla
+            // NO se consume y sigue al terminal; tras mostrar el árbol una vez, la paleta funciona.
+            ("p", shift)
+                if n > 0
+                    && self.cfg.tree.is_some()
+                    && self
+                        .ws
+                        .tabs
+                        .get(a)
+                        .is_some_and(|t| self.trees.contains_key(&t.session))
+                    && (shift || !self.terminal_focused(window, cx)) =>
+            {
+                self.open_palette(window, cx);
+                true
+            }
+            ("w", true) => {
+                self.close_active(cx);
+                true
+            }
+            ("d", true) | ("e", true) | ("b", true) | ("n", true) if n > 0 => {
+                let axis = if matches!(ks.key.as_str(), "d" | "b") {
+                    Axis::Horizontal
+                } else {
+                    Axis::Vertical
+                };
+                // S82: toda terminal nueva es un shell (también d/e); `claude` solo con «Abrir Claude aquí» (Ctrl+Shift+L).
+                self.split_pane(axis, PaneKind::Bash, window, cx);
+                true
+            }
+            ("l", true) if n > 0 => {
+                self.open_claude_here(window, cx);
+                true
+            }
+            // Story 56 (FR-36): maximizar/restaurar el panel activo y navegar entre terminales. Libres: el terminal no usa
+            // Ctrl+Shift+M ni Ctrl+Shift+RePág/AvPág (Shift+RePág sin Ctrl es el historial local). Con un solo panel no se
+            // consumen y siguen a la PTY.
+            ("m", true) if n > 0 && self.views.get(a).is_some_and(|tp| tp.layout.len() > 1) => {
+                self.toggle_maximize(cx);
+                true
+            }
+            ("pageup", true) | ("pagedown", true)
+                if n > 0 && self.views.get(a).is_some_and(|tp| tp.layout.len() > 1) =>
+            {
+                self.cycle_terminal(ks.key == "pagedown", cx);
+                true
+            }
+            // Story 52 (FR-37): «Recuperar terminal» desde cualquier foco (libre: el terminal no usa Ctrl+Shift+R).
+            ("r", true) => {
+                self.recover_terminal(None, window, cx);
+                true
+            }
+            ("x", true) if n > 0 => {
+                if let Some(tp) = self.views.get(a) {
+                    let id = tp.layout.focus();
+                    // varios terminales: con la confirmación S42 (como «×»); el único se queda con su aviso
+                    if tp.layout.len() > 1 {
+                        self.request_close_pane(id, cx)
+                    } else {
+                        self.close_pane(id, cx)
+                    }
+                }
+                true
+            }
+            ("k", true) if n > 0 => {
+                let session = self.ws.tabs[a].session.clone();
+                if !self.guard_viewer(&session, Next::DetachTab(session.clone()), cx) {
+                    self.detach_at(a, cx);
+                }
+                true
+            }
+            ("left", true) if n > 1 => {
+                self.move_tab(a, if a == 0 { n - 1 } else { a - 1 }, cx);
+                true
+            }
+            ("right", true) if n > 1 => {
+                self.move_tab(a, (a + 1) % n, cx);
+                true
+            }
+            ("pageup", false) | ("tab", true) if n >= 1 => {
+                self.cycle_tab(true, cx);
+                true
+            }
+            ("pagedown", false) | ("tab", false) if n >= 1 => {
+                self.cycle_tab(false, cx);
+                true
+            }
+            _ => false,
+        };
+        if handled {
+            cx.stop_propagation();
+        }
+    }
+}

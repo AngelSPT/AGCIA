@@ -128,7 +128,11 @@ pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
     ("tree_view/ops.rs", 1, "TreeView::dismiss_modals (recuperar y al ocultarse el árbol)"),
     ("tree_view/menu.rs", 1, "TreeView::dismiss_modals (cierra el menú contextual)"),
     ("term_view.rs", 1, "TermView::recover (menú contextual del terminal, story 60; también Esc, clic fuera y perder el foco)"),
-    ("tabs.rs", 7, "WorkspaceView::recover_overlays: paleta, selector de carpeta (pick_guard, con tope), 2 confirmaciones, menú Archivo y menú Ayuda (story 67); el 7.º es el hook de test `orphan` (AC2), que libera `InputGate::reset`"),
+    ("tabs/close_recover.rs", 2, "WorkspaceView::recover_overlays: selector de carpeta (pick_guard, con tope) y confirmación de cierre (story 67)"),
+    ("tabs/menus.rs", 2, "WorkspaceView::recover_overlays: menú Archivo y menú Ayuda (story 67)"),
+    ("tabs/links_palette.rs", 1, "WorkspaceView::recover_overlays: paleta (story 67)"),
+    ("tabs/panes_ops.rs", 1, "WorkspaceView::recover_overlays: confirmación de cierre de panel (story 67)"),
+    ("tabs/script.rs", 1, "hook de test `orphan` (AC2), que libera `InputGate::reset`"),
 ];
 
 #[cfg(test)]
