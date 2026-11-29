@@ -516,6 +516,20 @@ fn parent_dir(p: &str) -> Option<String> {
     }
 }
 
+/// ¿`comps` o algún ancestro suyo es una entrada que no es carpeta (p. ej. un symlink a carpeta)?
+fn has_non_dir_ancestor(entries: &[TreeEntry], comps: &[String]) -> bool {
+    let mut stack: Vec<&str> = Vec::new();
+    for e in entries {
+        stack.truncate(e.depth as usize);
+        stack.push(&e.name);
+        if !e.is_dir && stack.len() <= comps.len() && stack.iter().zip(comps).all(|(a, b)| *a == b)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Refresco incremental por carpetas (FR-72): para cada carpeta de `dirty` (rutas absolutas bajo `root`) relista solo sus
 /// hijos directos (`max_depth = 1`) y empalma; una carpeta nueva se lista entera una vez. Se procesa de la más
 /// superficial a la más profunda; una carpeta que ya no está en `entries` (nueva o borrada) se sustituye por su padre
@@ -559,6 +573,12 @@ pub(crate) fn refresh_dirs(
         if !splice_with(entries, &comps, &mut src) {
             if let Some(f) = fatal {
                 return Err(f);
+            }
+            // QA 88 (D1): el vigilante también avisa de lo que cambia bajo un symlink a carpeta (`a/lnk/f` aunque el
+            // fichero viva en `z/f`), y el recorrido no sigue symlinks: un ancestro que no es carpeta ⇒ no se puede
+            // saber qué carpeta cambió de verdad, se relista la raíz.
+            if has_non_dir_ancestor(entries, &comps) {
+                return Err(ListFail::Missing);
             }
             // no estaba (o desapareció): su padre lo sabrá
             let mut up = comps;
@@ -3270,5 +3290,94 @@ mod tests {
             2,
             "inicial + relista de la raíz entera, sin error"
         );
+    }
+
+    /// QA 88 (riesgo 1): eventos inotify REALES del helper (no modelados) sobre un árbol temporal; tras cada operación el
+    /// árbol publicado debe quedar idéntico al listado completo (crear/borrar/mover carpetas con hijos, borrar y recrear
+    /// con el mismo nombre, mover desde/hacia fuera de la raíz, carpetas ignoradas, symlinks a carpetas, reglas).
+    #[test]
+    #[cfg(unix)]
+    fn qa88_wsl_eventos_reales_convergen_al_listado_completo() {
+        use std::os::unix::fs::symlink;
+        let Some(bin) = helper_bin() else { return };
+        let d = tmp();
+        let fuera = tmp();
+        let root = d.path().to_string_lossy().to_string();
+        let r = d.path();
+        fs::create_dir_all(r.join("a/b")).unwrap();
+        fs::create_dir_all(r.join("z")).unwrap();
+        fs::write(r.join("a/b/f.rs"), "").unwrap();
+        fs::write(r.join(".gitignore"), "ign/\n*.log\n").unwrap();
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: root.clone(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
+        let (mut cur, _, _) = collect_snapshot(&h, false);
+        let settle = |cur: &mut Vec<TreeEntry>, what: &str| {
+            // espera a que el árbol se quede quieto y compara con el listado completo
+            while let Ok(m) = h.rx.recv_timeout(Duration::from_millis(1500)) {
+                if let TreeMsg::Snapshot { entries, .. } = m {
+                    *cur = entries.to_vec();
+                }
+            }
+            assert_eq!(*cur, list_local(r), "QA88 divergencia tras: {what}");
+        };
+        std::thread::sleep(Duration::from_millis(400));
+        // 1) carpeta nueva con hijos
+        fs::create_dir_all(r.join("n1/m/k")).unwrap();
+        fs::write(r.join("n1/m/k/x.rs"), "").unwrap();
+        settle(&mut cur, "crear carpeta con hijos");
+        // 2) borrar carpeta con hijos
+        fs::remove_dir_all(r.join("n1")).unwrap();
+        settle(&mut cur, "borrar carpeta con hijos");
+        // 3) mover carpeta entre dos subcarpetas
+        fs::rename(r.join("a/b"), r.join("z/b")).unwrap();
+        settle(&mut cur, "mover a/b -> z/b");
+        // 4) borrar y recrear con el mismo nombre
+        fs::remove_dir_all(r.join("z/b")).unwrap();
+        fs::create_dir_all(r.join("z/b/otro")).unwrap();
+        fs::write(r.join("z/b/otro/nuevo.rs"), "").unwrap();
+        settle(&mut cur, "borrar y recrear z/b");
+        // 5) mover desde fuera hacia dentro y al revés
+        fs::create_dir_all(fuera.path().join("ext/sub")).unwrap();
+        fs::write(fuera.path().join("ext/sub/e.rs"), "").unwrap();
+        fs::rename(fuera.path().join("ext"), r.join("a/ext")).unwrap();
+        settle(&mut cur, "mover desde fuera de la raíz");
+        fs::write(r.join("a/ext/sub/despues.rs"), "").unwrap();
+        settle(&mut cur, "fichero nuevo dentro de lo movido desde fuera");
+        fs::rename(r.join("a/ext"), fuera.path().join("ext2")).unwrap();
+        settle(&mut cur, "mover hacia fuera de la raíz");
+        // 6) carpetas ignoradas
+        fs::create_dir_all(r.join("ign/q")).unwrap();
+        fs::write(r.join("ign/q/i.rs"), "").unwrap();
+        fs::write(r.join("z/t.log"), "").unwrap();
+        fs::create_dir_all(r.join("z/ign")).unwrap();
+        settle(&mut cur, "carpetas y ficheros ignorados");
+        // 7) symlinks a carpetas
+        symlink(r.join("z"), r.join("a/lnk")).unwrap();
+        symlink(fuera.path(), r.join("lnk_fuera")).unwrap();
+        settle(&mut cur, "symlinks a carpetas");
+        fs::write(r.join("a/lnk/dentro_del_link.rs"), "").unwrap();
+        settle(&mut cur, "escribir a través de un symlink");
+        fs::remove_file(r.join("a/lnk")).unwrap();
+        settle(&mut cur, "borrar symlink");
+        // 8) cambio de reglas
+        fs::write(r.join(".gitignore"), "*.log\n").unwrap();
+        settle(&mut cur, "des-ignorar ign/");
+        assert!(cur.iter().any(|e| e.name == "i.rs"));
+        // 9) ráfaga mixta
+        for i in 0..5 {
+            fs::create_dir_all(r.join(format!("burst{i}/s"))).unwrap();
+            fs::write(r.join(format!("burst{i}/s/f.rs")), "").unwrap();
+        }
+        fs::remove_dir_all(r.join("burst2")).unwrap();
+        settle(&mut cur, "ráfaga");
     }
 }
