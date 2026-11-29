@@ -3571,6 +3571,89 @@ mod pool90_tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// QA 90 (riesgo 1): estrés de `conn()` con caídas del helper en paralelo. Invariantes: nunca dos `spawn` simultáneos de la
+    /// misma distro; cada helper lanzado lleva una `gen` distinta; tras apagar todo, el siguiente `conn` devuelve una conexión
+    /// viva (nadie se queda con una `Conn` muerta publicada) y el nº de lanzamientos coincide con `spawned()`.
+    #[test]
+    fn qa90_estres_conn_con_caidas_no_duplica_ni_deja_muertas() {
+        let dir = std::env::temp_dir().join(format!("agm-t90s-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let reply = dir.join("reply.bin");
+        std::fs::write(&reply, fake_reply(1)).unwrap();
+        let inflight = Arc::new(AtomicUsize::new(0));
+        let overlap = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (i2, o2, c2) = (inflight.clone(), overlap.clone(), calls.clone());
+        let p = HelperPool::with_spawner(Box::new(move |_| {
+            if i2.fetch_add(1, SeqCst) > 0 {
+                o2.fetch_add(1, SeqCst);
+            }
+            let n = c2.fetch_add(1, SeqCst);
+            std::thread::sleep(Duration::from_millis(5));
+            let r = if n % 7 == 3 {
+                // algunos intentos fallan (helper mudo, tope corto)
+                HelperClient::spawn_with_timeout(
+                    "sh",
+                    &["-c", "exec sleep 30"],
+                    "t",
+                    Duration::from_millis(80),
+                )
+            } else {
+                let cmd = format!("cat {}; exec sleep 30", reply.display());
+                HelperClient::spawn_with_timeout("sh", &["-c", &cmd], "t", Duration::from_secs(5))
+            };
+            i2.fetch_sub(1, SeqCst);
+            r
+        }));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gens = Arc::new(Mutex::new(Vec::<usize>::new()));
+        let mut hs = vec![];
+        for t in 0..8 {
+            let (p, stop, gens) = (p.clone(), stop.clone(), gens.clone());
+            hs.push(std::thread::spawn(move || {
+                let mut i = 0usize;
+                while !stop.load(SeqCst) {
+                    if let Ok(c) = p.conn("d") {
+                        lock_ok(&gens).push(c.gen);
+                        // una de cada pocas veces el consumidor mata la conexión (helper caído)
+                        if (i + t) % 5 == 0 {
+                            c.kill();
+                        }
+                    }
+                    i += 1;
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }));
+        }
+        std::thread::sleep(Duration::from_millis(2500));
+        stop.store(true, SeqCst);
+        for h in hs {
+            h.join().unwrap();
+        }
+        assert_eq!(overlap.load(SeqCst), 0, "dos spawn simultáneos de la misma distro");
+        // reposo: mata lo que quede y comprueba que se recupera una conexión viva
+        let mut vivo = None;
+        for _ in 0..20 {
+            if let Ok(c) = p.conn("d") {
+                if !c.is_dead() {
+                    vivo = Some(c);
+                    break;
+                }
+            }
+        }
+        let c = vivo.expect("tras el estrés no hay conexión viva");
+        c.kill();
+        let c2 = p.conn("d").expect("reconecta tras matar");
+        assert!(!c2.is_dead() && c2.gen != c.gen);
+        let g = lock_ok(&gens);
+        assert!(g.len() > 20, "poca actividad: {}", g.len());
+        // gen publicada ≤ nº de helpers lanzados; los lanzamientos con éxito = spawned()
+        assert!(g.iter().all(|&x| x >= 1 && x <= p.spawned()));
+        assert!(calls.load(SeqCst) >= p.spawned());
+        c2.kill();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn spawner_que_hace_panico_no_deja_esperando_a_los_demas() {
         let n = Arc::new(AtomicUsize::new(0));
