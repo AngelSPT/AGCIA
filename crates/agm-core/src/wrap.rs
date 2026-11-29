@@ -174,6 +174,55 @@ impl WrapMap {
         }
     }
 
+    /// Story 92 (FR-74c): cambia el número de líneas lógicas SIN reconstruir el mapa. Con `delta > 0` inserta `delta`
+    /// líneas de una fila justo después de `line`; con `delta < 0` quita `-delta` líneas desde `line + 1`. Las líneas
+    /// nuevas son provisionales: quien llama debe recalcular con `update_line` las afectadas. Coste O(líneas), sin leer texto.
+    pub fn splice_lines(&mut self, line: usize, delta: isize) {
+        let n = self.lines();
+        if delta == 0 || line >= n {
+            return;
+        }
+        let at = line + 1;
+        if delta > 0 {
+            let k = delta as usize;
+            // las filas de la línea `line` no cambian: las nuevas empiezan donde acababa la anterior (1 fila cada una)
+            let base = self.first[at];
+            self.first.splice(at..at, (0..k).map(|j| base + j));
+            for f in &mut self.first[at + k..] {
+                *f += k;
+            }
+            self.rekey(|l| if l >= at { Some(l + k) } else { Some(l) });
+        } else {
+            let k = delta.unsigned_abs().min(n - at);
+            let (lo, hi) = (at, at + k);
+            let rows_removed = self.first[hi] - self.first[lo];
+            self.first.drain(lo..hi);
+            for f in &mut self.first[lo..] {
+                *f -= rows_removed;
+            }
+            self.rekey(|l| {
+                if l < lo {
+                    Some(l)
+                } else if l < hi {
+                    None
+                } else {
+                    Some(l - k)
+                }
+            });
+        }
+    }
+
+    fn rekey(&mut self, f: impl Fn(usize) -> Option<usize>) {
+        if self.brk.is_empty() {
+            return;
+        }
+        let old = std::mem::take(&mut self.brk);
+        self.brk = old
+            .into_iter()
+            .filter_map(|(l, b)| f(l).map(|n| (n, b)))
+            .collect();
+    }
+
     /// Recalcula solo la línea `line` (la edición no cambió el número de líneas) y desplaza las filas siguientes.
     pub fn update_line(&mut self, line: usize, len: usize, text: &dyn Fn() -> String) {
         if line >= self.lines() {
@@ -331,6 +380,43 @@ mod tests {
         let m = map(10, &[big.as_str(), "a b c d e f g h i j k l m n o p"]);
         assert_eq!(m.rows_of(0), 1);
         assert!(m.rows_of(1) > 1);
+    }
+
+    /// Story 92 (FR-74c): insertar/quitar líneas con `splice_lines` + `update_line` de las tocadas equivale a reconstruir.
+    #[test]
+    fn splice_lines_equivale_a_reconstruir() {
+        let base = [
+            "uno dos tres cuatro cinco seis",
+            "corta",
+            "otra línea larga para ajustar bien en varias filas",
+            "x",
+            "última línea bastante larga también para ajustar",
+        ];
+        let build =
+            |l: &[String]| WrapMap::new(8, l.len(), &|i| l[i].chars().count(), &|i| l[i].clone());
+        // (primera línea editada, líneas viejas reemplazadas, líneas que quedan en su lugar)
+        let casos: [(usize, usize, Vec<&str>); 7] = [
+            (0, 1, vec!["uno dos tres", "cuatro cinco seis"]), // Enter en medio de una línea larga
+            (1, 1, vec!["co", "rta"]),
+            (2, 1, vec!["a b c d e f g h", "", "i j k l m n o p q r s"]), // inserción multilínea
+            (4, 1, vec!["fin", "", ""]),
+            (1, 3, vec!["fusion de varias lineas en una"]), // borrar saltos
+            (0, 5, vec!["z"]),
+            (3, 2, vec!["p", "q"]),
+        ];
+        for (at, viejas, nuevas) in casos {
+            let mut lines: Vec<String> = base.iter().map(|s| s.to_string()).collect();
+            let mut m = build(&lines);
+            let delta = nuevas.len() as isize - viejas as isize;
+            lines.splice(at..at + viejas, nuevas.iter().map(|s| s.to_string()));
+            m.splice_lines(at, delta);
+            assert_eq!(m.lines(), lines.len(), "caso {at} {nuevas:?}");
+            for l in at..(at + nuevas.len()).min(lines.len()) {
+                let l2 = lines.clone();
+                m.update_line(l, l2[l].chars().count(), &|| l2[l].clone());
+            }
+            assert_eq!(m, build(&lines), "caso {at} {nuevas:?}");
+        }
     }
 
     #[test]

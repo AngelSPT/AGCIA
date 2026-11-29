@@ -1445,3 +1445,11 @@ fn s79_reduce_rels_equivale_a_la_comparacion_por_pares_y_escala() {
         t.elapsed()
     );
 }
+
+/// Story 92 (FR-74 AC2): un pánico dentro del trabajo se captura (el perfil release no usa `panic="abort"`).
+#[test]
+fn un_panico_en_el_trabajador_de_treeops_se_captura() {
+    let r = guard_job(|| panic!("pánico inducido (story 92)"));
+    assert_eq!(r.error.expect("error").code, FS_IO);
+    assert!(guard_job(JobResult::default).error.is_none());
+}
