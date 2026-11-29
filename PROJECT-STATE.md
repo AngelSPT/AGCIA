@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.6–v1.9 — paquete de mejoras del análisis 2026-11-29 (docs/investigacion/analisis-mejoras-2026-11-29.md): rendimiento, robustez y salud del proyecto; temas (Oscuro/Claro/VS Code), ajustes y calidad de vida, manual con Markdown renderizado; editor completo; panel de sesiones y terminal. (v1.5 completada e instalada 2026-11-28; checklist manual en docs/v1-5-resultados.md)
-**Fase:** prd
+**Fase:** implementacion
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -95,6 +95,20 @@
 | 81 | enlaces-stat-cwd-helper (docs/stories/81-enlaces-stat-cwd-helper.md) | completada | 0a1d968 + 59f7665 (QA); QA focalizada APROBADA (docs/qa/81.md). STAT_REQ 0x13/STAT_DATA 0x93 feature stat (solo metadata, ≤64 rutas, timeout 2 s, ≤4 en vuelo), TmuxOp::Cwd con $HOME, HelperClient/HelperPool::stat/cwd, ScrollRoute::cwd_for_session, agm-core::linkcheck LinkResolver (caché 10 s/3 s ≤256, cwd 5 s, 1 en vuelo + 1 en cola, fallbacks helper antiguo READ_FILE max:0 ≤4 y fs::metadata), QA añadió tope global de hilos en LocalBackend. Pendiente para la 82: cablear TmuxOps::cwd y mapear termlink→Variant. Requiere reinstalar helper |
 | 82 | enlaces-gesto-terminal (docs/stories/82-enlaces-gesto-terminal.md) | completada | c681a0c + c72f26e + b44085e (QA); QA focalizada APROBADA (docs/qa/82.md, Windows real). agm-ui::term_links (logical_line por WRAPLINE/última columna ≤4 filas, osc8_span, link_gate), hover solo con Ctrl (0 wakeups), Ctrl consumido sin up huérfano (0 informes SGR con Ctrl), subrayado accent.base + mano solo con veredicto Known (salvo http(s)/OSC 8), OpenLink→open_target, TmuxOps::cwd cableado e invalidado por Intro, tmux/agm.conf hyperlinks con guarda ≥3.4 (if-shell síncrono, +4–5 ms por servidor nuevo), atajo terminal.open_link. Menor aceptado: cursor de mano persiste tras soltar Ctrl hasta mover el ratón (GPUI WM_SETCURSOR). No cubierto: claude real, helper lento |
 | 83 | cierre-v1-5-nfr (docs/stories/83-cierre-v1-5-nfr.md) | completada | v1.5; FR-70; QA aprobada (docs/qa/83.md); NFR en docs/v1-5-resultados.md; D1 NFR-2 +15 % a vigilar; E1 NFR-7 ~2,3 s de entorno |
+| 84 | check-fmt-lints (docs/stories/84-check-fmt-lints.md) | pendiente | FR-78; depende de —; paralelo con — (sola) |
+| 85 | dividir-tabs (docs/stories/85-dividir-tabs.md) | pendiente | FR-79 (a); depende de 84; paralelo con 86 |
+| 86 | dividir-term-view (docs/stories/86-dividir-term-view.md) | pendiente | FR-79 (a, b); depende de 84; paralelo con 85 |
+| 87 | panico-mutex-toast (docs/stories/87-panico-mutex-toast.md) | pendiente | FR-76; depende de 85, 86; paralelo con 88 |
+| 88 | arbol-wsl-incremental (docs/stories/88-arbol-wsl-incremental.md) | pendiente | FR-72; depende de 84; paralelo con 87 |
+| 89 | terminal-pintado-cache (docs/stories/89-terminal-pintado-cache.md) | pendiente | FR-73 (P3, P4, P6); depende de 86, 87; paralelo con 90 |
+| 90 | helper-conexion-robusta (docs/stories/90-helper-conexion-robusta.md) | pendiente | FR-75 (R1, R7); depende de 88; paralelo con 89 |
+| 91 | terminal-io-robusto (docs/stories/91-terminal-io-robusto.md) | pendiente | FR-73 (P8, P9), FR-75 (R3), FR-77 (R4, OSC 52); depende de 87, 89; paralelo con 92 |
+| 92 | build-perfil-y-editor (docs/stories/92-build-perfil-y-editor.md) | pendiente | FR-74 (a, c); depende de 84; paralelo con 91 |
+| 93 | persistencia-robusta (docs/stories/93-persistencia-robusta.md) | pendiente | FR-77 (R5); depende de 85; paralelo con 94 (si se solapan en `tabs/`, rebase del segundo) |
+| 94 | apertura-asincrona (docs/stories/94-apertura-asincrona.md) | pendiente | FR-71; depende de 85, 87; paralelo con 93 |
+| 95 | arranque-escalonado (docs/stories/95-arranque-escalonado.md) | pendiente | FR-74 (b); depende de 94; paralelo con 96 si se abrió |
+| 96 | toast-plan-b-condicional (docs/stories/96-toast-plan-b-condicional.md) | pendiente | FR-76 (R6, plan B); depende de 87 (solo si falla el clic en Windows real); paralelo con 95 |
+| 97 | cierre-v1-6-nfr (docs/stories/97-cierre-v1-6-nfr.md) | pendiente | FR-80 (y FR-71…79); depende de 84–95 (y 96); paralelo con — |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -197,6 +211,7 @@
 - S213–S227 (PM, FR-81…94, docs/prd.md §2h): v1.7 «Temas, ajustes y calidad de vida»: 3 temas (Oscuro por defecto, Claro, VS Code #007ACC) en caliente y persistidos con NFR-8/no_literals por tema (sustituye S32(b)), Ajustes, zoom, paleta completa, diagnóstico, helper embebido, notificaciones/no molestar, árbol (filtro/ignorados/patrones), UX de atajos (Ctrl+B árbol, Ctrl+1…9), pestañas renombrables/color, intérprete `agm-md` y manual renderizado. Sin papelera WSL.
 - S228–S236 (PM, FR-95…103, docs/prd.md §2i): v1.8 «Editor»: buscar/reemplazar, ir a línea, búsqueda global (ripgrep vía helper, Ctrl+Shift+F), varios archivos + historial + reabrir, diff git y marcas, vista previa MD con `agm-md`, edición asistida, multicursor, barra horizontal (revierte S142) y deshacer tras recarga.
 - S237–S247 (PM, FR-104…113, docs/prd.md §2j): v1.9 «Sesiones y terminal»: tokens/contexto en vivo (recupera FR-14), historial y `--resume <id>`, plantillas de prompt, envío múltiple y cola, Codex/Gemini en panel, búsqueda en scrollback, tareas por proyecto, plantillas de layout, pegado seguro (completa backlog S134) y rutas relativas al cwd. Sin integración AGF.
+- S248–S259 (Architect, docs/architecture.md §14): v1.6 en 14 stories 84–97 (96 condicional): 84 `cargo fmt` único + `[workspace.lints]` + `check.sh` completo (tests de agm-ui/agm-app en Windows, clippy, fmt, release); 85 ∥ 86 división de `tabs.rs`/`term_view.rs` (bench tras `test-hooks`, sin feature nueva); 87 ∥ 88 hook de pánico/`parking_lot` + prueba real del toast ∥ árbol WSL incremental (`ListTreeReq.max_depth` + feature `tree_depth` aditivos, sin subir PROTO_VERSION); 89 ∥ 90 línea formada en `RowData` ∥ handshake con timeout fuera del lock; 91 ∥ 92 escritura ConPTY en cola, historial 0 con tmux, `advance` en trozos de 16 KiB, salir del modo copia, tope OSC 52 ∥ LTO thin sin `panic=abort` y editor; 93 ∥ 94 persistencia (distro, `save_now` asíncrono, `dead_pane`) ∥ apertura asíncrona con una sola llamada `wsl.exe` posicional; 95 arranque con pool de 4 (revertible a 10); 96 plan B `agcia://` solo si falla el clic; 97 cierre con helper reinstalado antes de medir.
 
 ## Bloqueos
 

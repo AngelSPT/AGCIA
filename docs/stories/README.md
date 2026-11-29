@@ -1,54 +1,54 @@
 # Stories del MVP
-Orden = ejecución (A3: workspace → 1 terminal con `claude` → persistencia → pestañas/paneles → helper/árbol → visor). Estado: `pendiente`.
+Orden = ejecución (A3: workspace → 1 terminal con `claude` → persistencia → pestañas/paneles → helper/árbol → visor). Estado: ver la tabla de PROJECT-STATE.md (fuente de verdad); aquí `completada`.
 
 | # | Story | Cubre | Depende de | Estado |
 |---|---|---|---|---|
-| 01 | [workspace-crates](01-workspace-crates.md) | §6, licencias | — | pendiente |
-| 02 | [fase-cero-tmux](02-fase-cero-tmux.md) | FR-1,2,3 | — | pendiente |
-| 03 | [ventana-primer-frame](03-ventana-primer-frame.md) | NFR-1,6 | 01 | pendiente |
-| 04 | [core-ptyio-conpty](04-core-ptyio-conpty.md) | FR-8 base | 01,02 | pendiente |
-| 05 | [terminal-claude-gpui](05-terminal-claude-gpui.md) | FR-7,8, NFR-1,2,3 | 02,03,04 | pendiente |
-| 06 | [compat-tui-rendimiento-terminal](06-compat-tui-rendimiento-terminal.md) | FR-8, NFR-5 | 05 | pendiente |
-| 07 | [estado-reenganche](07-estado-reenganche.md) | FR-9 parcial | 05 | pendiente |
-| 08 | [pestanas-proyecto](08-pestanas-proyecto.md) | FR-4 | 07 | pendiente |
-| 09 | [paneles-divisiones](09-paneles-divisiones.md) | FR-7, NFR-4 | 08 | pendiente |
-| 10 | [persistencia-layout](10-persistencia-layout.md) | FR-9, NFR-7 | 09 | pendiente |
-| 11 | [recuperar-claude-continue](11-recuperar-claude-continue.md) | FR-10 | 10 | pendiente |
-| 12 | [helper-listtree-watch](12-helper-listtree-watch.md) | FR-5 base (A1) | 01 | pendiente |
-| 13 | [arbol-archivos](13-arbol-archivos.md) | FR-5 | 08,12 | pendiente |
-| 14 | [visor-codigo](14-visor-codigo.md) | FR-6 | 10,13 | pendiente |
-| 15 | [cierre-mvp-nfr](15-cierre-mvp-nfr.md) | NFR-1..7 | 01–14 | pendiente |
-| 16 | [cierre-defectos-qa15](16-cierre-defectos-qa15.md) | defectos QA 15, backlog v1 | 15 | pendiente |
+| 01 | [workspace-crates](01-workspace-crates.md) | §6, licencias | — | completada |
+| 02 | [fase-cero-tmux](02-fase-cero-tmux.md) | FR-1,2,3 | — | completada |
+| 03 | [ventana-primer-frame](03-ventana-primer-frame.md) | NFR-1,6 | 01 | completada |
+| 04 | [core-ptyio-conpty](04-core-ptyio-conpty.md) | FR-8 base | 01,02 | completada |
+| 05 | [terminal-claude-gpui](05-terminal-claude-gpui.md) | FR-7,8, NFR-1,2,3 | 02,03,04 | completada |
+| 06 | [compat-tui-rendimiento-terminal](06-compat-tui-rendimiento-terminal.md) | FR-8, NFR-5 | 05 | completada |
+| 07 | [estado-reenganche](07-estado-reenganche.md) | FR-9 parcial | 05 | completada |
+| 08 | [pestanas-proyecto](08-pestanas-proyecto.md) | FR-4 | 07 | completada |
+| 09 | [paneles-divisiones](09-paneles-divisiones.md) | FR-7, NFR-4 | 08 | completada |
+| 10 | [persistencia-layout](10-persistencia-layout.md) | FR-9, NFR-7 | 09 | completada |
+| 11 | [recuperar-claude-continue](11-recuperar-claude-continue.md) | FR-10 | 10 | completada |
+| 12 | [helper-listtree-watch](12-helper-listtree-watch.md) | FR-5 base (A1) | 01 | completada |
+| 13 | [arbol-archivos](13-arbol-archivos.md) | FR-5 | 08,12 | completada |
+| 14 | [visor-codigo](14-visor-codigo.md) | FR-6 | 10,13 | completada |
+| 15 | [cierre-mvp-nfr](15-cierre-mvp-nfr.md) | NFR-1..7 | 01–14 | completada |
+| 16 | [cierre-defectos-qa15](16-cierre-defectos-qa15.md) | defectos QA 15, backlog v1 | 15 | completada |
 
 La 12 es independiente y puede adelantarse en paralelo a 03–11.
 
 ## Stories v1 (18–38)
-Partición del Architect con 4 divisiones del PM (ver abajo). Máximo 2 stories a la vez. Estado: `pendiente`. Reglas comunes: toda story que pase datos a tmux/wsl añade casos a `tests/wsl_hostile.rs`; todo lo visual cumple NFR-8/9 y QA lo verifica con capturas; nada obliga a migrar el estado del usuario (`agm` interno se queda, S30); FR-14 fuera (v2); las pruebas de hooks/instalador nunca tocan el `~/.claude/settings.json` real.
+Partición del Architect con 4 divisiones del PM (ver abajo). Máximo 2 stories a la vez. Estado: ver PROJECT-STATE.md (fuente de verdad). Reglas comunes: toda story que pase datos a tmux/wsl añade casos a `tests/wsl_hostile.rs`; todo lo visual cumple NFR-8/9 y QA lo verifica con capturas; nada obliga a migrar el estado del usuario (`agm` interno se queda, S30); FR-14 fuera (v2); las pruebas de hooks/instalador nunca tocan el `~/.claude/settings.json` real.
 
 | # | Story | Hito | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|---|
-| 18 | [spike-a2-permisos-stdout](18-spike-a2-permisos-stdout.md) | v1-01 | A2/A8, R7 | — | 19 | pendiente |
-| 19 | [deuda-ux-sesiones-gate](19-deuda-ux-sesiones-gate.md) | v1-01 | FR-25 a,b,(c) gate | 16 | 18 | pendiente |
-| 20 | [deuda-ux-paleta-teclado](20-deuda-ux-paleta-teclado.md) | v1-01 | FR-25 c | 19 | 18 (si aún corre) | pendiente |
-| 21 | [agm-theme-tokens](21-agm-theme-tokens.md) | v1-02 | FR-21, NFR-8/9 | 20 | 18 (si aún corre) | pendiente |
-| 22 | [fuentes-syntect-latencia](22-fuentes-syntect-latencia.md) | v1-02 | FR-21, FR-23 (syntect), A10 | 21 | — | pendiente |
-| 23 | [marco-rediseno-migracion](23-marco-rediseno-migracion.md) | v1-02 | FR-22, NFR-9 | 21, 22 | — | pendiente |
-| 24 | [estados-vacios-movimiento](24-estados-vacios-movimiento.md) | v1-02 | FR-22, NFR-6/10 | 22, 23 | — | pendiente |
-| 25 | [arbol-visor-paleta-rediseno](25-arbol-visor-paleta-rediseno.md) | v1-03 | FR-23 | 20, 22, 23 | 26 o 27 | pendiente |
-| 26 | [helper-hooks-receptor](26-helper-hooks-receptor.md) | v1-03 | FR-11 hooks, R9/R10 | 12 (y 18 para fixtures) | 25 | pendiente |
-| 27 | [helper-git-agents](27-helper-git-agents.md) | v1-03 | FR-11 git/agents | 12 | 25 | pendiente |
-| 28 | [estado-sesiones-panel-modelo](28-estado-sesiones-panel-modelo.md) | v1-04 | FR-12 modelo | 26, 27 | 24/25 (backend, sin UI) | pendiente |
-| — | **Puerta estética (no es código)** | v1-04 | S32c, S40 | 21–24 | — | pendiente |
-| 29 | [panel-global-ui](29-panel-global-ui.md) | v1-04 | FR-12 UI, FR-24 | 28, 24, puerta | — | pendiente |
-| 30 | [bandeja-permisos](30-bandeja-permisos.md) | v1-05 | FR-13 | 29, 18 | — | pendiente |
-| 31 | [notificaciones-windows](31-notificaciones-windows.md) | v1-06 | FR-15, A12 | 29 | 30 solo si no comparten ficheros | implementada (Dev); pendiente QA y verificación manual del toast |
-| 32 | [integracion-agf](32-integracion-agf.md) | v1-07 | FR-16, git en UI | 27, 23, 25 | 33 | pendiente |
-| 33 | [editor-core](33-editor-core.md) | v1-08 | FR-17 núcleo, R11 | 12, 14 | cualquiera (backend) | pendiente |
-| 34 | [editor-ui](34-editor-ui.md) | v1-08 | FR-17 UI | 33, 25, 20 | — | pendiente |
-| 35 | [vigilante-arbol-windows](35-vigilante-arbol-windows.md) | v1-09 | FR-19 | 12, 13 | 36 | pendiente |
-| 36 | [rendimiento-vsync-frio](36-rendimiento-vsync-frio.md) | v1-09 | FR-19 (A11) | 22, 23 | 35 | pendiente |
-| 38 | [barra-titulo-personalizada](38-barra-titulo-personalizada.md) | v1-08b | FR-26 (S54) | 23, 30 (31 ya integrada) | — | pendiente |
-| 37 | [cierre-v1-nfr](37-cierre-v1-nfr.md) | v1-09 | NFR-1/4/6/8/9/10, capturas | 18–36, 38 | — | pendiente |
+| 18 | [spike-a2-permisos-stdout](18-spike-a2-permisos-stdout.md) | v1-01 | A2/A8, R7 | — | 19 | completada |
+| 19 | [deuda-ux-sesiones-gate](19-deuda-ux-sesiones-gate.md) | v1-01 | FR-25 a,b,(c) gate | 16 | 18 | completada |
+| 20 | [deuda-ux-paleta-teclado](20-deuda-ux-paleta-teclado.md) | v1-01 | FR-25 c | 19 | 18 (si aún corre) | completada |
+| 21 | [agm-theme-tokens](21-agm-theme-tokens.md) | v1-02 | FR-21, NFR-8/9 | 20 | 18 (si aún corre) | completada |
+| 22 | [fuentes-syntect-latencia](22-fuentes-syntect-latencia.md) | v1-02 | FR-21, FR-23 (syntect), A10 | 21 | — | completada |
+| 23 | [marco-rediseno-migracion](23-marco-rediseno-migracion.md) | v1-02 | FR-22, NFR-9 | 21, 22 | — | completada |
+| 24 | [estados-vacios-movimiento](24-estados-vacios-movimiento.md) | v1-02 | FR-22, NFR-6/10 | 22, 23 | — | completada |
+| 25 | [arbol-visor-paleta-rediseno](25-arbol-visor-paleta-rediseno.md) | v1-03 | FR-23 | 20, 22, 23 | 26 o 27 | completada |
+| 26 | [helper-hooks-receptor](26-helper-hooks-receptor.md) | v1-03 | FR-11 hooks, R9/R10 | 12 (y 18 para fixtures) | 25 | completada |
+| 27 | [helper-git-agents](27-helper-git-agents.md) | v1-03 | FR-11 git/agents | 12 | 25 | completada |
+| 28 | [estado-sesiones-panel-modelo](28-estado-sesiones-panel-modelo.md) | v1-04 | FR-12 modelo | 26, 27 | 24/25 (backend, sin UI) | completada |
+| — | **Puerta estética (no es código)** | v1-04 | S32c, S40 | 21–24 | — | completada |
+| 29 | [panel-global-ui](29-panel-global-ui.md) | v1-04 | FR-12 UI, FR-24 | 28, 24, puerta | — | completada |
+| 30 | [bandeja-permisos](30-bandeja-permisos.md) | v1-05 | FR-13 | 29, 18 | — | completada |
+| 31 | [notificaciones-windows](31-notificaciones-windows.md) | v1-06 | FR-15, A12 | 29 | 30 solo si no comparten ficheros | completada |
+| 32 | [integracion-agf](32-integracion-agf.md) | v1-07 | FR-16, git en UI | 27, 23, 25 | 33 | completada |
+| 33 | [editor-core](33-editor-core.md) | v1-08 | FR-17 núcleo, R11 | 12, 14 | cualquiera (backend) | completada |
+| 34 | [editor-ui](34-editor-ui.md) | v1-08 | FR-17 UI | 33, 25, 20 | — | completada |
+| 35 | [vigilante-arbol-windows](35-vigilante-arbol-windows.md) | v1-09 | FR-19 | 12, 13 | 36 | completada |
+| 36 | [rendimiento-vsync-frio](36-rendimiento-vsync-frio.md) | v1-09 | FR-19 (A11) | 22, 23 | 35 | completada |
+| 38 | [barra-titulo-personalizada](38-barra-titulo-personalizada.md) | v1-08b | FR-26 (S54) | 23, 30 (31 ya integrada) | — | completada |
+| 37 | [cierre-v1-nfr](37-cierre-v1-nfr.md) | v1-09 | NFR-1/4/6/8/9/10, capturas | 18–36, 38 | — | completada |
 
 **Puerta estética (v1-04, previa a la 29):** el UX produce maqueta/capturas del panel global sobre los tokens de las 21–24; el usuario las aprueba antes de empezar la 29. La 28 (backend) no espera la puerta.
 
@@ -120,18 +120,18 @@ Observaciones de uso (PRD §2b, architecture §9, S56–S81). Orden: (39 ∥ 40)
 
 | # | Story | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 39 | [bugs-consola-insignia-orden](39-bugs-consola-insignia-orden.md) | FR-31,32,33 | — | 40 | pendiente |
-| 40 | [shell-por-defecto-abrir-claude](40-shell-por-defecto-abrir-claude.md) | FR-27 | — | 39 | pendiente |
-| 41 | [terminales-lista-y-mas](41-terminales-lista-y-mas.md) | FR-28 | 40 | 43 | pendiente |
-| 42 | [terminales-cierre-confirmado](42-terminales-cierre-confirmado.md) | FR-28 | 41 | 44 | pendiente |
-| 43 | [folders-store-recientes](43-folders-store-recientes.md) | FR-29/30 (núcleo) | 39 | 41 | pendiente |
-| 44 | [menu-archivo-favoritos](44-menu-archivo-favoritos.md) | FR-29,30,27 | 40, 43 | 42 | pendiente |
-| 45 | [externas-operables-sin-obsoletas](45-externas-operables-sin-obsoletas.md) | FR-34 | — (tras 39 si tocan `panel_view.rs`) | 46 | pendiente |
-| 46 | [fsops-helper-y-local](46-fsops-helper-y-local.md) | FR-35 (núcleo) | — | 45 | pendiente |
-| 47 | [arbol-operaciones-ui](47-arbol-operaciones-ui.md) | FR-35 | 46, 39 | — | pendiente |
-| 48 | [portapapeles-windows-y-drop-externo](48-portapapeles-windows-y-drop-externo.md) | FR-35 | 47 | — | pendiente |
-| 49 | [spike-arrastre-hacia-explorador (opcional)](49-spike-arrastre-hacia-explorador.md) | FR-35 | 48 | — | pendiente |
-| 50 | [cierre-v1-1-nfr](50-cierre-v1-1-nfr.md) | FR-27…35, NFR | 39–48 | — | pendiente |
+| 39 | [bugs-consola-insignia-orden](39-bugs-consola-insignia-orden.md) | FR-31,32,33 | — | 40 | completada |
+| 40 | [shell-por-defecto-abrir-claude](40-shell-por-defecto-abrir-claude.md) | FR-27 | — | 39 | completada |
+| 41 | [terminales-lista-y-mas](41-terminales-lista-y-mas.md) | FR-28 | 40 | 43 | completada |
+| 42 | [terminales-cierre-confirmado](42-terminales-cierre-confirmado.md) | FR-28 | 41 | 44 | completada |
+| 43 | [folders-store-recientes](43-folders-store-recientes.md) | FR-29/30 (núcleo) | 39 | 41 | completada |
+| 44 | [menu-archivo-favoritos](44-menu-archivo-favoritos.md) | FR-29,30,27 | 40, 43 | 42 | completada |
+| 45 | [externas-operables-sin-obsoletas](45-externas-operables-sin-obsoletas.md) | FR-34 | — (tras 39 si tocan `panel_view.rs`) | 46 | completada |
+| 46 | [fsops-helper-y-local](46-fsops-helper-y-local.md) | FR-35 (núcleo) | — | 45 | completada |
+| 47 | [arbol-operaciones-ui](47-arbol-operaciones-ui.md) | FR-35 | 46, 39 | — | completada |
+| 48 | [portapapeles-windows-y-drop-externo](48-portapapeles-windows-y-drop-externo.md) | FR-35 | 47 | — | completada |
+| 49 | [spike-arrastre-hacia-explorador (opcional)](49-spike-arrastre-hacia-explorador.md) | FR-35 | 48 | — | completada |
+| 50 | [cierre-v1-1-nfr](50-cierre-v1-1-nfr.md) | FR-27…35, NFR | 39–48 | — | completada |
 
 ## Stories v1.2 (51–68)
 Mejoras de uso (PRD §2c, architecture §10, S85–S140). Máximo 2 cadenas a la vez; QA focalizado y SIN NFR por story (S84); la 66 (cierre, FR-45) es la única que mide. Reglas comunes: limpieza de residuos de Windows (CLAUDE.md).
@@ -152,24 +152,24 @@ Mejoras de uso (PRD §2c, architecture §10, S85–S140). Máximo 2 cadenas a la
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 51 | [tokens-boton-y-controles](51-tokens-boton-y-controles.md) | FR-44 | — | 52 (cadena Y) | pendiente |
-| 52 | [recuperar-terminal](52-recuperar-terminal.md) | FR-37 | — | 51 (tabs.rs: regiones distintas) | pendiente |
-| 53 | [iconos-color-por-tipo](53-iconos-color-por-tipo.md) | FR-40 | 51 (tokens de tema; solo regiones nuevas) | 54, 56 (cadena Y) | pendiente |
-| 54 | [resaltado-lenguajes](54-resaltado-lenguajes.md) | FR-42 | — | 53, 55 (cadena X) | pendiente |
-| 55 | [editor-siempre-edicion-e-ibeam](55-editor-siempre-edicion-e-ibeam.md) | FR-38, FR-39 | 53 | 52 (cadena Y) | pendiente |
-| 56 | [maximizar-y-navegar-terminales](56-maximizar-y-navegar-terminales.md) | FR-36 | 51 (estilo de botón), 52 (misma zona de tabs.rs) | 55 (cadena X) | pendiente |
-| 57 | [divisores-redimensionables](57-divisores-redimensionables.md) | FR-43 (a, c) | 55 (zona del visor), 56 si ya fusionada (body de tabs.rs) | 58 solo después; con cadena Y sí | pendiente |
-| 58 | [soft-wrap-editor](58-soft-wrap-editor.md) | FR-43 (b) | 57, 55 | 54 (otra cadena); no con 57 en la misma sesión | pendiente |
-| 59 | [pegar-imagen-nucleo-y-arbol](59-pegar-imagen-nucleo-y-arbol.md) | FR-41 (a), base de FR-47 | 52 | 60 no; con cadena X sí (56/57/58 no tocan winclip) | pendiente |
-| 60 | [pegar-en-terminal-y-editor](60-pegar-en-terminal-y-editor.md) | FR-41 (b, c) | 52, 59 | 61 no (mismo term_view.rs); cadena X sí | pendiente |
-| 61 | [arrastrar-archivos-a-terminal](61-arrastrar-archivos-a-terminal.md) | FR-47 | 59, 60 | 62 (cadena X) | pendiente |
-| 62 | [decoracion-git-arbol-y-visor](62-decoracion-git-arbol-y-visor.md) | FR-48 | 53 (tokens/iconos), 55 (cabecera del visor) | 61 (cadena Y) | pendiente |
-| 63 | [uso-ia-helper-y-cache](63-uso-ia-helper-y-cache.md) | FR-46 (datos) | — | cualquier story de la cadena Y (no toca UI; solo `agm-helper`/`agm-proto`) | pendiente |
-| 64 | [uso-ia-panel-tab-uso](64-uso-ia-panel-tab-uso.md) | FR-46 (tab Uso) | 63, 51, 62 (tokens y botones; tabs.rs) | 65 no; cadena Y | pendiente |
-| 65 | [uso-ia-tab-trabajo](65-uso-ia-tab-trabajo.md) | FR-46 (tab Trabajo) | 64 | — (última de la cadena X antes del cierre) | pendiente |
-| 68 | [recarga-externa-editor](68-recarga-externa-editor.md) | FR-50 | 55, 58, 62 | cadena Y (no toca term_view/winclip); no con otra story de code_view | pendiente |
-| 67 | [menu-ayuda-manual-usuario](67-menu-ayuda-manual-usuario.md) | FR-49 | 51–65, 68 (contenido definitivo tras 65 y 68) | — (toca tabs.rs) | pendiente |
-| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…50) | 51–65, 67, 68 | — | dev hecho (QA pendiente) |
+| 51 | [tokens-boton-y-controles](51-tokens-boton-y-controles.md) | FR-44 | — | 52 (cadena Y) | completada |
+| 52 | [recuperar-terminal](52-recuperar-terminal.md) | FR-37 | — | 51 (tabs.rs: regiones distintas) | completada |
+| 53 | [iconos-color-por-tipo](53-iconos-color-por-tipo.md) | FR-40 | 51 (tokens de tema; solo regiones nuevas) | 54, 56 (cadena Y) | completada |
+| 54 | [resaltado-lenguajes](54-resaltado-lenguajes.md) | FR-42 | — | 53, 55 (cadena X) | completada |
+| 55 | [editor-siempre-edicion-e-ibeam](55-editor-siempre-edicion-e-ibeam.md) | FR-38, FR-39 | 53 | 52 (cadena Y) | completada |
+| 56 | [maximizar-y-navegar-terminales](56-maximizar-y-navegar-terminales.md) | FR-36 | 51 (estilo de botón), 52 (misma zona de tabs.rs) | 55 (cadena X) | completada |
+| 57 | [divisores-redimensionables](57-divisores-redimensionables.md) | FR-43 (a, c) | 55 (zona del visor), 56 si ya fusionada (body de tabs.rs) | 58 solo después; con cadena Y sí | completada |
+| 58 | [soft-wrap-editor](58-soft-wrap-editor.md) | FR-43 (b) | 57, 55 | 54 (otra cadena); no con 57 en la misma sesión | completada |
+| 59 | [pegar-imagen-nucleo-y-arbol](59-pegar-imagen-nucleo-y-arbol.md) | FR-41 (a), base de FR-47 | 52 | 60 no; con cadena X sí (56/57/58 no tocan winclip) | completada |
+| 60 | [pegar-en-terminal-y-editor](60-pegar-en-terminal-y-editor.md) | FR-41 (b, c) | 52, 59 | 61 no (mismo term_view.rs); cadena X sí | completada |
+| 61 | [arrastrar-archivos-a-terminal](61-arrastrar-archivos-a-terminal.md) | FR-47 | 59, 60 | 62 (cadena X) | completada |
+| 62 | [decoracion-git-arbol-y-visor](62-decoracion-git-arbol-y-visor.md) | FR-48 | 53 (tokens/iconos), 55 (cabecera del visor) | 61 (cadena Y) | completada |
+| 63 | [uso-ia-helper-y-cache](63-uso-ia-helper-y-cache.md) | FR-46 (datos) | — | cualquier story de la cadena Y (no toca UI; solo `agm-helper`/`agm-proto`) | completada |
+| 64 | [uso-ia-panel-tab-uso](64-uso-ia-panel-tab-uso.md) | FR-46 (tab Uso) | 63, 51, 62 (tokens y botones; tabs.rs) | 65 no; cadena Y | completada |
+| 65 | [uso-ia-tab-trabajo](65-uso-ia-tab-trabajo.md) | FR-46 (tab Trabajo) | 64 | — (última de la cadena X antes del cierre) | completada |
+| 68 | [recarga-externa-editor](68-recarga-externa-editor.md) | FR-50 | 55, 58, 62 | cadena Y (no toca term_view/winclip); no con otra story de code_view | completada |
+| 67 | [menu-ayuda-manual-usuario](67-menu-ayuda-manual-usuario.md) | FR-49 | 51–65, 68 (contenido definitivo tras 65 y 68) | — (toca tabs.rs) | completada |
+| 66 | [cierre-v1-2-nfr](66-cierre-v1-2-nfr.md) | FR-45 (y FR-36…50) | 51–65, 67, 68 | — | completada |
 
 ## Deuda residual de v1.2 (story 66)
 Detalle, causas y fuentes (`docs/qa/51…68.md`) en `docs/v1-2-resultados.md` §4; checklist manual del usuario en §6. Sin trocear:
@@ -182,13 +182,13 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 69 ∥ 71; ola 2 = 70 �
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 69 | [barra-nucleo-y-arbol](69-barra-nucleo-y-arbol.md) | FR-51, FR-52 | — | 71 | completada (QA aprobada, `docs/qa/69.md`) |
-| 70 | [barra-editor-manual-uso](70-barra-editor-manual-uso.md) | FR-53 | 69 | 73 | completada (QA aprobada, `docs/qa/70.md`) |
-| 71 | [tmux-scroll-helper-y-core](71-tmux-scroll-helper-y-core.md) | FR-54 (base) | — | 69 | completada (QA aprobada, `docs/qa/71.md`) |
-| 72 | [barra-terminal](72-barra-terminal.md) | FR-54 | 69, 71 | 74 | completada (QA aprobada, `docs/qa/72.md`) |
-| 73 | [imagen-nucleo-decodificacion](73-imagen-nucleo-decodificacion.md) | FR-55/56 (base) | — | 70 | completada (QA aprobada, `docs/qa/73.md`) |
-| 74 | [visor-imagenes-ui](74-visor-imagenes-ui.md) | FR-55, FR-56 | 69, 70, 73 | 72 | completada (QA aprobada, `docs/qa/74.md`) |
-| 75 | [cierre-v1-3-nfr](75-cierre-v1-3-nfr.md) | FR-57 (y FR-51…56) | 69–74 | — | dev hecho (QA pendiente) |
+| 69 | [barra-nucleo-y-arbol](69-barra-nucleo-y-arbol.md) | FR-51, FR-52 | — | 71 | completada |
+| 70 | [barra-editor-manual-uso](70-barra-editor-manual-uso.md) | FR-53 | 69 | 73 | completada |
+| 71 | [tmux-scroll-helper-y-core](71-tmux-scroll-helper-y-core.md) | FR-54 (base) | — | 69 | completada |
+| 72 | [barra-terminal](72-barra-terminal.md) | FR-54 | 69, 71 | 74 | completada |
+| 73 | [imagen-nucleo-decodificacion](73-imagen-nucleo-decodificacion.md) | FR-55/56 (base) | — | 70 | completada |
+| 74 | [visor-imagenes-ui](74-visor-imagenes-ui.md) | FR-55, FR-56 | 69, 70, 73 | 72 | completada |
+| 75 | [cierre-v1-3-nfr](75-cierre-v1-3-nfr.md) | FR-57 (y FR-51…56) | 69–74 | — | completada |
 
 ## Deuda residual de v1.3 (story 75)
 Detalle, cifras y fuentes (`docs/qa/69…74.md`) en `docs/v1-3-resultados.md` §5; checklist manual del usuario en §7. Sin trocear:
@@ -202,10 +202,10 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 76 ∥ 77 (la 76 toca `
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 76 | [seleccion-modelo-y-gestos](76-seleccion-modelo-y-gestos.md) | FR-58, FR-62 (poda), FR-63 (ámbito) | — | 77 | completada (QA aprobada, `docs/qa/76.md`) |
-| 77 | [lotes-motor-y-planes](77-lotes-motor-y-planes.md) | FR-59/60/62 (núcleo) | — | 76 | completada (QA aprobada, `docs/qa/77.md`) |
-| 78 | [lotes-ui-menu-arrastre](78-lotes-ui-menu-arrastre.md) | FR-59…63 | 76, 77 | — | completada (QA aprobada, `docs/qa/78.md`) |
-| 79 | [cierre-v1-4-nfr](79-cierre-v1-4-nfr.md) | FR-64 (y FR-58…63) | 76–78 | — | completada (QA aprobada, `docs/qa/79.md`) |
+| 76 | [seleccion-modelo-y-gestos](76-seleccion-modelo-y-gestos.md) | FR-58, FR-62 (poda), FR-63 (ámbito) | — | 77 | completada |
+| 77 | [lotes-motor-y-planes](77-lotes-motor-y-planes.md) | FR-59/60/62 (núcleo) | — | 76 | completada |
+| 78 | [lotes-ui-menu-arrastre](78-lotes-ui-menu-arrastre.md) | FR-59…63 | 76, 77 | — | completada |
+| 79 | [cierre-v1-4-nfr](79-cierre-v1-4-nfr.md) | FR-64 (y FR-58…63) | 76–78 | — | completada |
 
 ## Deuda residual de v1.4 (story 79)
 Detalle, cifras y fuentes (`docs/qa/76…78.md`) en `docs/v1-4-resultados.md` §5; checklist manual del usuario en §7. Sin trocear:
@@ -223,10 +223,10 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 80 ∥ 81 (la 80 toca `
 
 | Story | Título | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 80 | [enlaces-detector-y-apertura](80-enlaces-detector-y-apertura.md) | FR-65 (núcleo), FR-67, FR-69 (URLs) | — | 81 | completada (QA aprobada, `docs/qa/80.md`) |
-| 81 | [enlaces-stat-cwd-helper](81-enlaces-stat-cwd-helper.md) | FR-65 (existencia y cwd) | — | 80 | completada (QA aprobada, `docs/qa/81.md`) |
-| 82 | [enlaces-gesto-terminal](82-enlaces-gesto-terminal.md) | FR-66, FR-68, FR-69 (OSC 8) | 80, 81 | — | completada (QA aprobada, `docs/qa/82.md`) |
-| 83 | [cierre-v1-5-nfr](83-cierre-v1-5-nfr.md) | FR-70 (y FR-65…69) | 80–82 | — | completada (pendiente de QA focalizada) |
+| 80 | [enlaces-detector-y-apertura](80-enlaces-detector-y-apertura.md) | FR-65 (núcleo), FR-67, FR-69 (URLs) | — | 81 | completada |
+| 81 | [enlaces-stat-cwd-helper](81-enlaces-stat-cwd-helper.md) | FR-65 (existencia y cwd) | — | 80 | completada |
+| 82 | [enlaces-gesto-terminal](82-enlaces-gesto-terminal.md) | FR-66, FR-68, FR-69 (OSC 8) | 80, 81 | — | completada |
+| 83 | [cierre-v1-5-nfr](83-cierre-v1-5-nfr.md) | FR-70 (y FR-65…69) | 80–82 | — | completada |
 
 ## Deuda residual de v1.5 (story 83)
 Detalle, cifras y fuentes (`docs/qa/80…82.md`) en `docs/v1-5-resultados.md` §5; checklist manual del usuario en §7. Sin trocear:
@@ -236,3 +236,23 @@ Detalle, cifras y fuentes (`docs/qa/80…82.md`) en `docs/v1-5-resultados.md` §
 - De QA 80–82: `claude` real, helper lento en real, carpeta/PNG en real, modo copia/scrollback en real, tmux < 3.4, OSC 8 con destino distinto del texto (propio del estándar), `~` sin resolver en modo `wsl.exe` / helper antiguo.
 - Heredados de v1.3/v1.4: D1 barra con salida continua, D2 reinstalar el helper, D3 RAM por D3D11, D4 cabecera de imagen estrecha, E3/E4 de la 79, ámbito con dos pestañas, DPI ≠ 100 %.
 - Estado: la 83 está **hecha** (pendiente de QA focalizada); v1.5 completa a falta del checklist manual del usuario.
+
+## v1.6 — fluidez, robustez y salud (FR-71…80; `docs/prd.md` §2g, `docs/architecture.md` §14)
+Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 84 (sola: `cargo fmt` único); ola 2 = 85 ∥ 86 (división de archivos, sin cambio de comportamiento); ola 3 = 87 ∥ 88; ola 4 = 89 ∥ 90; ola 5 = 91 ∥ 92; ola 6 = 93 ∥ 94; ola 7 = 95 (∥ 96 si aplica); ola 8 = 97. QA focalizado y SIN NFR por story (S84); la 97 (cierre, FR-80) es la única que mide y reinstala antes el helper (B3). La 96 es condicional: solo si la prueba real del toast (87) falla. Estado real: tabla de PROJECT-STATE.md.
+
+| # | Story | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 84 | [check-fmt-lints](84-check-fmt-lints.md) | FR-78 | — | — (sola) | pendiente |
+| 85 | [dividir-tabs](85-dividir-tabs.md) | FR-79 (a) | 84 | 86 | pendiente |
+| 86 | [dividir-term-view](86-dividir-term-view.md) | FR-79 (a, b) | 84 | 85 | pendiente |
+| 87 | [panico-mutex-toast](87-panico-mutex-toast.md) | FR-76 | 85, 86 | 88 | pendiente |
+| 88 | [arbol-wsl-incremental](88-arbol-wsl-incremental.md) | FR-72 | 84 | 87 | pendiente |
+| 89 | [terminal-pintado-cache](89-terminal-pintado-cache.md) | FR-73 (P3, P4, P6) | 86, 87 | 90 | pendiente |
+| 90 | [helper-conexion-robusta](90-helper-conexion-robusta.md) | FR-75 (R1, R7) | 88 | 89 | pendiente |
+| 91 | [terminal-io-robusto](91-terminal-io-robusto.md) | FR-73 (P8, P9), FR-75 (R3), FR-77 (R4, OSC 52) | 87, 89 | 92 | pendiente |
+| 92 | [build-perfil-y-editor](92-build-perfil-y-editor.md) | FR-74 (a, c) | 84 | 91 | pendiente |
+| 93 | [persistencia-robusta](93-persistencia-robusta.md) | FR-77 (R5) | 85 | 94 (si se solapan en `tabs/`, rebase del segundo) | pendiente |
+| 94 | [apertura-asincrona](94-apertura-asincrona.md) | FR-71 | 85, 87 | 93 | pendiente |
+| 95 | [arranque-escalonado](95-arranque-escalonado.md) | FR-74 (b) | 94 | 96 si se abrió | pendiente |
+| 96 | [toast-plan-b-condicional](96-toast-plan-b-condicional.md) | FR-76 (R6, plan B) | 87 (solo si falla el clic en Windows real) | 95 | pendiente |
+| 97 | [cierre-v1-6-nfr](97-cierre-v1-6-nfr.md) | FR-80 (y FR-71…79) | 84–95 (y 96) | — | pendiente |
