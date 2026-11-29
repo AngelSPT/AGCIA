@@ -257,3 +257,22 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 84 (sola: `cargo fmt` �
 | 96 | [toast-plan-b-condicional](96-toast-plan-b-condicional.md) | FR-76 (R6, plan B) | 87 (solo si falla el clic en Windows real) | 95 | pendiente |
 | 97 | [cierre-v1-6-nfr](97-cierre-v1-6-nfr.md) | FR-80 (y FR-71…79) | 84–95 (y 96) | — | pendiente |
 | 98 | [abrir-con-arbol](98-abrir-con-arbol.md) | FR-114 | — | cualquiera que no toque `tree_view/menu` | pendiente |
+| 99 | [tema-activo-migracion](99-tema-activo-migracion.md) | FR-81 (núcleo) | — | 101 | pendiente |
+| 100 | [temas-claro-vscode](100-temas-claro-vscode.md) | FR-82 | 99 | 102 | pendiente |
+| 101 | [agm-md-analisis](101-agm-md-analisis.md) | FR-92 (a) | — | 99 | pendiente |
+| 102 | [agm-md-render](102-agm-md-render.md) | FR-92 (b) | 99, 101 | 100 | pendiente |
+| 103 | [config-validada](103-config-validada.md) | FR-83 (núcleo) | — | 106 | pendiente |
+| 104 | [ajustes-ui](104-ajustes-ui.md) | FR-83 (UI) | 100, 103 | 105 | pendiente |
+| 105 | [zoom-fuente](105-zoom-fuente.md) | FR-84 | 99, 103 | 104 | pendiente |
+| 106 | [atajos-coherentes](106-atajos-coherentes.md) | FR-90 (a) | — | 103 | pendiente |
+| 107 | [atajos-reasignables](107-atajos-reasignables.md) | FR-90 (b) | 104, 106 | 113 | pendiente |
+| 108 | [paleta-completa](108-paleta-completa.md) | FR-85 | 100, 106 | 115 | pendiente |
+| 109 | [manual-renderizado](109-manual-renderizado.md) | FR-93 | 102, 106 | 114 | pendiente |
+| 110 | [helper-autoinstalable](110-helper-autoinstalable.md) | FR-87 | — | 112 | pendiente |
+| 111 | [diagnostico](111-diagnostico.md) | FR-86 | 110 | 116 | pendiente |
+| 112 | [notificaciones-dnd](112-notificaciones-dnd.md) | FR-88 | 103 | 110 | pendiente |
+| 113 | [arbol-ignorados-protocolo](113-arbol-ignorados-protocolo.md) | FR-89 (a) | — | 107 | pendiente |
+| 114 | [arbol-filtro-patrones](114-arbol-filtro-patrones.md) | FR-89 (b) | 103, 104, 113 | 109 | pendiente |
+| 115 | [pestanas-terminales-nombres](115-pestanas-terminales-nombres.md) | FR-91 | 100, 103 | 108 | pendiente |
+| 116 | [manual-configuracion](116-manual-configuracion.md) | FR-91 (manual) | 104, 105, 107, 109, 110, 112, 114, 115 | 111 | pendiente |
+| 117 | [cierre-v1-7-nfr](117-cierre-v1-7-nfr.md) | FR-94 | 99–116 | — | pendiente |
