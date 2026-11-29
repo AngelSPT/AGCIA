@@ -300,7 +300,7 @@ pub struct SessionBook {
 /// Clave de comparación de rutas: Linux normalizado; las de unidad Windows (`/mnt/<x>/…`) sin distinguir mayúsculas.
 /// No se resuelven symlinks. `None` si la ruta no es absoluta/válida.
 fn path_key(p: &str) -> Option<String> {
-    let w = collapse_dots(&to_wsl(p)?);
+    let w = collapse_dots(&to_wsl("", p)?);
     let drive = w.strip_prefix("/mnt/").is_some_and(|r| {
         let d = r.split('/').next().unwrap_or("");
         d.len() == 1 && d.chars().all(|c| c.is_ascii_alphabetic())

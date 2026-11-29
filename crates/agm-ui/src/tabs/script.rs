@@ -401,7 +401,7 @@ impl WorkspaceView {
                         .unwrap_or_default();
                     let base = match &tab {
                         Some(Root::Wsl { path, .. }) => Some(path.clone()),
-                        Some(Root::Local { path }) => agm_core::model::to_wsl(path),
+                        Some(Root::Local { path }) => agm_core::model::to_wsl(&distro, path),
                         None => None,
                     };
                     let bases = agm_core::termlink::Bases {
