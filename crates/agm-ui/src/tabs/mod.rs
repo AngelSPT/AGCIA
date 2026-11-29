@@ -43,6 +43,7 @@ use agm_core::layout::{Axis, Dir, PaneKind};
 use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::monitor::Event;
 use agm_core::notify::{Notifier, WindowCtx};
+use agm_core::opening::{Begin, OpenState, Openings};
 use agm_core::panel::{ProjectRoot, SessionState, Snapshot};
 use agm_core::panel_driver::{DriverConfig, HooksState, Link, PanelDriver, PanelStatus};
 use agm_core::sessions::{self, KillTracker, Killer, PaneProc};
@@ -85,8 +86,11 @@ pub struct WorkspaceConfig {
     pub kill: Killer,
     /// Conjunto de sesiones con el kill en vuelo (no se reutiliza su nombre) y anotación de los fallidos (story 19).
     pub tracker: Arc<KillTracker>,
-    /// Valida una carpeta elegida (p.ej. que exista); `Err` = mensaje para la barra.
-    pub check: Arc<dyn Fn(&str) -> Result<(), String>>,
+    /// Sondeo de apertura (story 94, FR-71): comprueba la carpeta y trae las sesiones tmux vivas con UNA sola llamada a WSL.
+    /// SIEMPRE corre en un hilo de fondo; `Err` = mensaje que la pestaña «abriendo…» muestra con «Reintentar/Cerrar».
+    pub probe: Arc<dyn Fn(&str) -> Result<agm_core::wslprobe::OpenProbe, String> + Send + Sync>,
+    /// Carpetas de `--open` por abrir tras el primer fotograma (en segundo plano; no retrasan la ventana).
+    pub open_on_start: Vec<String>,
     /// Sesiones vivas del servidor tmux (nombre + carpeta), para no reenganchar la de otra carpeta homónima.
     pub live: Arc<dyn Fn() -> Vec<LiveSession> + Send + Sync>,
     pub log: Arc<dyn Fn(String) + Send + Sync>,
@@ -212,10 +216,19 @@ pub struct WorkspaceView {
     /// por tope de tiempo o con «Recuperar terminal» si el selector queda oculto o no responde. `pick_gen` identifica el selector vigente.
     pick_guard: Option<ModalGuard>,
     pick_gen: u64,
+    /// Story 94 (FR-71, R65): aperturas de proyecto en curso (pestañas «abriendo…» o con error). No son pestañas de `ws`
+    /// hasta que llega el sondeo; `opening_view` = la que ocupa el área principal.
+    openings: Openings,
+    opening_view: Option<u64>,
+    /// `--open` pendientes de lanzar (se abren en el primer render posterior a `go_live`, ya con la ventana visible).
+    start_open: Vec<String>,
 }
 
 /// Tope del `ModalGuard` del selector nativo de carpeta (story 52).
 const PICK_GUARD_MAX: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Tope de una apertura de proyecto (story 94): por encima del timeout de 10 s del sondeo de WSL; cubre un sondeo colgado.
+const OPEN_MAX: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Aspecto de una fila de carpeta del desplegable.
 struct FolderRowState {
@@ -305,6 +318,7 @@ fn title(t: &Tab) -> String {
 impl WorkspaceView {
     pub fn new(mut cfg: WorkspaceConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut ws = std::mem::take(&mut cfg.ws);
+        let start_open = std::mem::take(&mut cfg.open_on_start);
         let gate = InputGate::new();
         // Story 10: cada pestaña recupera sus paneles y divisiones (las vistas se crean ya, pero ninguna PTY hasta `go_live`).
         let views = ws
@@ -429,6 +443,9 @@ impl WorkspaceView {
             file_menu: None,
             pick_guard: None,
             pick_gen: 0,
+            openings: Openings::default(),
+            opening_view: None,
+            start_open,
         }
     }
 }

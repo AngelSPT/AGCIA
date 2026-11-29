@@ -167,24 +167,64 @@ fn list_live(_: &str) -> Vec<agm_core::model::LiveSession> {
     Vec::new()
 }
 
-/// Comprueba que una carpeta (Windows o Linux) existe. Las rutas Linux se validan con `--exec test -d` (sin shell).
-fn check_dir(p: &str) -> Result<(), String> {
-    let nf = || Err(format!("la carpeta no existe: {p}"));
+/// Sondeo de apertura de una carpeta (story 94, FR-71): comprueba que existe y trae las sesiones tmux vivas con UNA sola
+/// invocación de `wsl.exe` (`agm_core::wslprobe`). Corre SIEMPRE en un hilo de fondo (nunca en el de UI).
+/// Ruta Linux: directorio y sesiones en WSL; WSL caído o lento = `Err` (la pestaña muestra el error). Ruta de Windows:
+/// `is_dir` local y WSL solo para las sesiones (para no reenganchar la de otra carpeta homónima); si WSL falla se abre
+/// igualmente con la lista vacía (como antes: lo validará la ConPTY).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn probe_open(socket: &str, path: &str) -> Result<agm_core::wslprobe::OpenProbe, String> {
+    use agm_core::wslprobe::{open_probe, OpenProbe, RealWsl};
+    // Solo con `test-hooks`: simula un WSL lento (prueba real de la story 94).
+    #[cfg(feature = "test-hooks")]
+    if let Some(ms) = std::env::var("AGM_TEST_PROBE_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    let p = path.trim();
+    let runner = RealWsl {
+        distro: distro().to_string(),
+    };
     if p.starts_with('/') {
-        #[cfg(windows)]
-        return match agm_core::conpty::validate_cwd(distro(), p) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => nf(),
-            Err(_) => Ok(()), // si wsl no responde, no se bloquea: lo validará `ConPty::open` al abrir
+        let r = open_probe(&runner, distro(), socket, Some(p))?;
+        return if r.dir_ok {
+            Ok(r)
+        } else {
+            Err(format!("la carpeta no existe: {p}"))
         };
-        #[cfg(not(windows))]
-        return Ok(());
     }
     if agm_core::wsl::has_control(p) || !std::path::Path::new(p).is_dir() {
-        nf()
-    } else {
-        Ok(())
+        return Err(format!("la carpeta no existe: {p}"));
     }
+    Ok(
+        open_probe(&runner, distro(), socket, None).unwrap_or_else(|e| {
+            log!("sondeo de apertura de {p}: {e}; se abre sin lista de sesiones");
+            OpenProbe {
+                dir_ok: true,
+                live: Vec::new(),
+            }
+        }),
+    )
+}
+
+/// Carpetas de `--open` a abrir: recortadas, sin vacías ni repetidas (misma carpeta canónica, `folders::key`).
+fn pending_open_paths(open: &[String]) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for f in open {
+        let f = f.trim();
+        if f.is_empty() {
+            continue;
+        }
+        let k = agm_core::folders::key(f).unwrap_or_else(|| f.to_string());
+        if !seen.contains(&k) {
+            seen.push(k);
+            out.push(f.to_string());
+        }
+    }
+    out
 }
 
 /// Arranque (stories 07/08): lee `state.json` y `config.toml`, decide las pestañas (`model::plan_launch`:
@@ -236,22 +276,9 @@ fn resolve_launch(
     if !open.is_empty() && l.persist && l.ws.tabs.len() == 1 && !loaded.existed {
         l.ws.tabs.clear(); // la pestaña por defecto sobra si el usuario pide carpetas concretas
     }
-    let live = if open.is_empty() || !l.persist {
-        Vec::new()
-    } else {
-        list_live(&l.socket)
-    };
-    let mut opened: Vec<&String> = Vec::new();
-    for f in open {
-        if let Err(e) = check_dir(f.trim()) {
-            log!("--open {f}: {e}");
-            continue;
-        }
-        match l.ws.open_folder(f, agm_ui::SHELL_CMD, &live) {
-            Ok(_) => opened.push(f),
-            Err(e) => log!("--open {f}: {e}"),
-        }
-    }
+    // Story 94 (FR-71): ni `check_dir` ni `list_live` aquí (ejecutarían `wsl.exe` antes de la ventana). Las carpetas de
+    // `--open` quedan pendientes; la UI las valida y las abre en segundo plano tras el primer fotograma.
+    l.pending_open = pending_open_paths(open);
     log!(
         "estado: dir={dir:?} pestañas={} activa={} socket={} persistir={}",
         l.ws.tabs.len(),
@@ -263,15 +290,6 @@ fn resolve_launch(
     if let Some(d) = &persist_dir {
         if let Err(e) = state::save(d, &l.ws.to_state(&l.socket)) {
             log!("no se pudo guardar state.json: {e}");
-        }
-        // Story 44 (QA 43 D4): una carpeta abierta por la CLI en una sesión persistente es una apertura explícita y
-        // alimenta «Recientes» (una CLI efímera no tiene almacén). Se vacía el hilo de guardado antes de seguir.
-        if !opened.is_empty() {
-            let store = agm_core::folders::FolderStore::open(d);
-            for f in &opened {
-                store.touch(f.trim());
-            }
-            store.flush();
         }
     }
     (l, persist_dir)
@@ -464,7 +482,11 @@ fn term_config(
     use agm_core::session::TermSession;
     use std::sync::{Arc, Mutex};
     let agm_core::model::Launch {
-        ws, socket, cmd, ..
+        ws,
+        socket,
+        cmd,
+        pending_open: open_on_start,
+        ..
     } = launch;
     let conf = find_tmux_conf();
     log!(
@@ -757,7 +779,9 @@ fn term_config(
         agm_core::sessions::kill_session(distro(), &kill_sock, session, &|s| log!("{s}"))
     });
     let tracker = agm_core::sessions::KillTracker::new(&socket, persist_dir_for_tracker.as_deref());
-    let check: Arc<dyn Fn(&str) -> Result<(), String>> = Arc::new(|p: &str| check_dir(p.trim()));
+    let probe_sock = socket.clone();
+    let probe: Arc<dyn Fn(&str) -> Result<agm_core::wslprobe::OpenProbe, String> + Send + Sync> =
+        Arc::new(move |p: &str| probe_open(&probe_sock, p));
     let tree = Some(agm_ui::TreeConfig {
         // un único helper por distro y sesión de app (A4/S18), lanzado al abrir el primer árbol WSL
         pool,
@@ -799,7 +823,8 @@ fn term_config(
         flush,
         kill,
         tracker,
-        check,
+        probe,
+        open_on_start,
         live,
         log: Arc::new(|s| log!("{s}")),
         tree,
@@ -895,6 +920,28 @@ mod tests {
         ] {
             assert!(THIRD_PARTY_LICENSES.contains(needle), "falta {needle}");
         }
+    }
+
+    /// Story 94 (FR-71 AC2): `--open` no valida ni consulta WSL al resolver el arranque (ventana primero): las carpetas
+    /// quedan pendientes, recortadas y sin repetidas por ruta canónica, aunque no existan.
+    #[test]
+    fn open_queda_pendiente_sin_validar_ni_repetir() {
+        let o: Vec<String> = [
+            "/no/existe/uno",
+            " /no/existe/uno ",
+            r"C:\no\existe\Dos",
+            r"c:\NO\existe\dos",
+            "",
+            "/mas/uno",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            pending_open_paths(&o),
+            vec!["/no/existe/uno", r"C:\no\existe\Dos", "/mas/uno"]
+        );
+        assert!(pending_open_paths(&[]).is_empty());
     }
 
     #[test]

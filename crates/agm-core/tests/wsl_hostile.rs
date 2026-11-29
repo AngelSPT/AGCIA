@@ -1558,3 +1558,74 @@ fn recuperar_reengancha_el_cliente_muerto_a_la_misma_sesion_con_el_mismo_pid() {
         "no se creó otra sesión"
     );
 }
+
+/// Story 94 (FR-71, S251): el sondeo de apertura REAL (una sola invocación de `wsl.exe`, ruta por argumento posicional)
+/// acepta las carpetas hostiles, rechaza las inexistentes, no ejecuta nada de la ruta y devuelve las sesiones vivas.
+#[test]
+fn sondeo_de_apertura_real_con_rutas_hostiles() {
+    use agm_core::wslprobe::{open_probe, RealWsl};
+    let pid = std::process::id();
+    let base = Base {
+        dir: format!("/tmp/agm-probe-{pid}"),
+        sock: format!("agm-test-{pid}-p"),
+    };
+    let sent = format!("{}/sentinelas", base.dir);
+    assert!(run(&["mkdir", "-p", &sent]).0);
+    let real = RealWsl {
+        distro: DISTRO.to_string(),
+    };
+    let mut names = names(&sent);
+    names.push("salto\nde linea".into());
+    names.push("comilla\"doble'simple".into());
+    for n in &names {
+        let dir = format!("{}/{n}", base.dir);
+        assert!(run(&["mkdir", "-p", "--", &dir]).0, "mkdir {dir:?}");
+        let r = open_probe(&real, DISTRO, &base.sock, Some(&dir))
+            .unwrap_or_else(|e| panic!("sondeo de {dir:?}: {e}"));
+        assert!(r.dir_ok, "{dir:?} debe existir");
+        let no = open_probe(&real, DISTRO, &base.sock, Some(&format!("{dir}/no-existe"))).unwrap();
+        assert!(!no.dir_ok, "{dir:?}/no-existe");
+    }
+    // nada de lo que parece shell en las rutas se ejecutó
+    let (ok, ls) = run(&["ls", "-A", &sent]);
+    assert!(ok && ls.trim().is_empty(), "sentinelas creadas: {ls:?}");
+    // sesiones vivas: una con @agm_cwd con espacios y no ASCII
+    let dir = format!("{}/ñandú 日本", base.dir);
+    assert!(
+        run(&[
+            "tmux",
+            "-L",
+            &base.sock,
+            "new-session",
+            "-d",
+            "-s",
+            "vivo",
+            "-c",
+            &dir,
+            ";",
+            "set-option",
+            "-t",
+            "=vivo:",
+            "@agm_cwd",
+            &dir
+        ])
+        .0
+    );
+    let r = open_probe(&real, DISTRO, &base.sock, Some(&dir)).unwrap();
+    assert!(r.dir_ok);
+    assert!(
+        r.live.iter().any(|l| l.name == "vivo" && l.cwd == dir),
+        "{:?}",
+        r.live
+    );
+    // sin ruta de Linux (carpeta de Windows): solo sesiones
+    assert!(open_probe(&real, DISTRO, &base.sock, None).unwrap().dir_ok);
+    // distro inexistente: error rápido y legible, sin pánico
+    let t = Instant::now();
+    let bad = RealWsl {
+        distro: "AgmNoExiste94".into(),
+    };
+    let e = open_probe(&bad, "AgmNoExiste94", &base.sock, Some("/tmp")).unwrap_err();
+    assert!(e.contains("AgmNoExiste94"), "{e}");
+    assert!(t.elapsed() < Duration::from_secs(10));
+}

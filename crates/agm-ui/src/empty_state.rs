@@ -400,6 +400,88 @@ pub fn render<T: 'static>(
     }
 }
 
+/// Story 94 (FR-71): estado de una apertura de proyecto en curso (`error = None`: «Abriendo…», solo «Cerrar») o fallida
+/// («Reintentar» primaria y «Cerrar»). Sin animaciones propias: no pide frames mientras espera.
+pub fn render_opening<T: 'static>(
+    path: &str,
+    error: Option<&str>,
+    id: &str,
+    retry: Action,
+    close: Action,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> AnyElement {
+    let t = cx.theme();
+    let c = th::color;
+    let closer = button(
+        &format!("{id}-cerrar"),
+        if error.is_some() {
+            "Cerrar"
+        } else {
+            "Cancelar"
+        },
+        Kind::Secondary,
+        None,
+        Some(close),
+        window,
+        cx,
+    );
+    let mut row = div().flex().flex_row().items_center().gap(px(t.space.s2));
+    if error.is_some() {
+        row = row.child(button(
+            &format!("{id}-reintentar"),
+            "Reintentar",
+            Kind::Primary,
+            None,
+            Some(retry),
+            window,
+            cx,
+        ));
+    }
+    row = row.child(closer);
+    let column = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .text_center()
+        .gap(px(t.space.s3))
+        .w_full()
+        .max_w(px(t.empty.column))
+        .px(px(t.space.s3))
+        .child(
+            th::text(div(), t.text.lg)
+                .text_color(c(if error.is_some() {
+                    t.status.warn.fg
+                } else {
+                    t.fg.primary
+                }))
+                .child(if error.is_some() {
+                    "No se pudo abrir la carpeta"
+                } else {
+                    "Abriendo…"
+                }),
+        )
+        .child(
+            th::text(div(), t.text.sm)
+                .font_family(crate::fonts::terminal_family())
+                .text_color(c(t.fg.secondary))
+                .child(path.to_string()),
+        )
+        .children(error.map(|e| {
+            th::text(div(), t.text.sm)
+                .text_color(c(t.fg.secondary))
+                .child(e.to_string())
+        }))
+        .child(row);
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(column)
+        .into_any_element()
+}
+
 /// Una línea `muted` (árbol vacío o ilegible).
 fn line(t: &agm_theme::Theme, s: &str) -> Div {
     th::text(div(), t.text.sm)

@@ -5,7 +5,17 @@ use super::*;
 impl WorkspaceView {
     /// El área principal no muestra un proyecto: Panel o «Uso de IA y trabajo» (story 64).
     pub(super) fn special(&self) -> bool {
-        self.panel_active || self.usage_active || self.manual_active
+        self.panel_active
+            || self.usage_active
+            || self.manual_active
+            || self.opening_shown().is_some()
+    }
+
+    /// Story 94: la apertura en curso que ocupa el área principal (si no la tapa el Panel ni una vista especial).
+    pub(super) fn opening_shown(&self) -> Option<u64> {
+        self.opening_view
+            .filter(|g| self.openings.get(*g).is_some())
+            .filter(|_| !self.panel_active && !self.overlay_view())
     }
 
     /// Una vista especial (uso de IA o manual) tapa al Panel y a los proyectos.
@@ -16,6 +26,7 @@ impl WorkspaceView {
     /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
     /// Cualquier cambio de pestaña (Panel o proyecto) cierra la vista de uso que estuviera encima (story 64).
     pub(super) fn set_panel_active(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.opening_view = None; // cualquier cambio de pestaña sale de la apertura en curso (que sigue en la barra)
         let was_usage = self.usage_active;
         if was_usage {
             self.close_usage(cx);

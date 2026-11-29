@@ -376,7 +376,7 @@ impl WorkspaceView {
 
     /// Fila externa del Panel (story 45, FR-34): «Abrir» = `open_or_focus` de su carpeta (`to_windows(cwd)`): una pestaña con shell
     /// (AGCIA no puede adjuntar un `claude` que corre en otro terminal, FR-27) o, si ya hay una de esa carpeta, la activa; al haber
-    /// pestaña, `project_of(cwd)` reasigna la sesión a su tarjeta. Carpeta inexistente: aviso (`cfg.check`), sin pestaña.
+    /// pestaña, `project_of(cwd)` reasigna la sesión a su tarjeta. Carpeta inexistente: pestaña de error accionable (sondeo de la story 94).
     pub(crate) fn open_external(&mut self, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
         let distro = self
             .cfg
