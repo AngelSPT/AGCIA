@@ -7,6 +7,9 @@ publish.workspace = true
 
 # Story 27: `git status` con exec directo (nunca shell), timeout y tope de salida; parser de `--porcelain=v2 --branch -z`.
 # Compartido por agm-helper (WSL) y agm-core (carpetas Windows con git local). Sin UI; compila en Windows y Linux.
+[lints]
+workspace = true
+
 [dependencies]
 agm-proto.workspace = true
 

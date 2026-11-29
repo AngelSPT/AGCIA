@@ -9,6 +9,9 @@ publish.workspace = true
 # Verificación (story 34): permite `AGM_HELPER_BIN`. Fuera del binario de producción.
 test-hooks = []
 
+[lints]
+workspace = true
+
 [dependencies]
 agm-proto.workspace = true
 agm-tree.workspace = true
