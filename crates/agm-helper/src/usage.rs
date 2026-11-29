@@ -16,6 +16,7 @@ use crate::{send, send_error_code, Out};
 use agm_proto::*;
 use memchr::memmem;
 use serde::Deserialize;
+use crate::lockok::LockOk;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -579,7 +580,7 @@ struct Shared<'a> {
 
 impl Shared<'_> {
     fn report(&self, force: bool) {
-        let mut l = self.last_report.lock().unwrap();
+        let mut l = self.last_report.lock_ok();
         if force || l.elapsed() >= Duration::from_millis(250) {
             *l = Instant::now();
             (self.progress)(UsageProgress {
@@ -725,7 +726,7 @@ pub fn refresh(
                         if i >= cells.len() || cancel.load(Ordering::Relaxed) {
                             break;
                         }
-                        let mut w = cells[i].lock().unwrap();
+                        let mut w = cells[i].lock_ok();
                         let src = srcs[w.src];
                         match index_file(src, &mut w, &sh) {
                             Ok(n) => {
@@ -1171,7 +1172,7 @@ pub fn usage_req(out: &Out, id: u32, payload: &[u8]) {
         return send_error_code(out, id, "USAGE_REQ: HOME no está definido".into(), CODE_IO);
     };
     let flag = Arc::new(AtomicBool::new(false));
-    if cancels().lock().unwrap().insert(id, flag.clone()).is_some() {
+    if cancels().lock_ok().insert(id, flag.clone()).is_some() {
         return send_error_code(
             out,
             id,
@@ -1225,14 +1226,14 @@ pub fn usage_req(out: &Out, id: u32, payload: &[u8]) {
                 }
             }
         }
-        cancels().lock().unwrap().remove(&id);
+        cancels().lock_ok().remove(&id);
     });
 }
 
 /// `USAGE_CANCEL`: un id desconocido se ignora.
 pub fn usage_cancel(payload: &[u8]) {
     if let Ok(c) = serde_json::from_slice::<UsageCancel>(payload) {
-        if let Some(f) = cancels().lock().unwrap().get(&c.id) {
+        if let Some(f) = cancels().lock_ok().get(&c.id) {
             f.store(true, Ordering::Relaxed);
         }
     }
@@ -1240,11 +1241,11 @@ pub fn usage_cancel(payload: &[u8]) {
 
 /// Cierre del helper: cancela lo pendiente y espera ≤ 1 s a que las peticiones terminen (la caché se guarda de forma atómica).
 pub fn shutdown() {
-    for f in cancels().lock().unwrap().values() {
+    for f in cancels().lock_ok().values() {
         f.store(true, Ordering::Relaxed);
     }
     let t = Instant::now();
-    while !cancels().lock().unwrap().is_empty() && t.elapsed() < Duration::from_secs(1) {
+    while !cancels().lock_ok().is_empty() && t.elapsed() < Duration::from_secs(1) {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
