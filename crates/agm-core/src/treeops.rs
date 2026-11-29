@@ -30,6 +30,8 @@ pub enum Op {
     Rename,
     NewFile,
     NewDir,
+    /// Story 98 (FR-114): «Abrir con ▸»; lo despacha solo el menú, no entra en el lote de operaciones.
+    OpenWith,
 }
 
 /// Resuelve una tecla del árbol. Pura: solo actúa con el foco en el árbol y sin una entrada de nombre activa (que
