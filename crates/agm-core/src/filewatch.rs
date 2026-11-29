@@ -32,12 +32,19 @@ pub struct DiskStamp {
 impl DiskStamp {
     /// Sello de contenido conocido sin `mtime` (recién abierto o guardado).
     pub fn of_sha(sha256: &str, size: u64) -> Self {
-        DiskStamp { mtime: None, size, sha256: sha256.to_ascii_lowercase() }
+        DiskStamp {
+            mtime: None,
+            size,
+            sha256: sha256.to_ascii_lowercase(),
+        }
     }
 }
 
 pub fn sha_hex(data: &[u8]) -> String {
-    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Qué vio una comprobación del disco.
@@ -46,13 +53,23 @@ pub enum Observed {
     /// El archivo no existe (borrado o renombrado).
     Gone,
     /// Existe. `data` = bytes leídos (hasta el tope), `None` si el `stat` coincidía con el sello y no hizo falta leer.
-    Present { stamp: DiskStamp, data: Option<Vec<u8>>, truncated: bool },
+    Present {
+        stamp: DiskStamp,
+        data: Option<Vec<u8>>,
+        truncated: bool,
+    },
 }
 
 /// Comprueba el estado de `path`. `known` = último sello; `cap` = tope de lectura (el mismo con el que se leyó `known`,
 /// para que el hash sea comparable). Bloqueante: hilo de fondo. WSL: lectura por el helper (no hay `stat` en el
 /// protocolo; el sello va sin `mtime` y se decide por hash). Windows: `stat` y, solo si mtime/tamaño difieren, lectura.
-pub fn observe(root: &Root, path: &str, pool: &HelperPool, known: Option<&DiskStamp>, cap: u64) -> Result<Observed, String> {
+pub fn observe(
+    root: &Root,
+    path: &str,
+    pool: &HelperPool,
+    known: Option<&DiskStamp>,
+    cap: u64,
+) -> Result<Observed, String> {
     match observe_once(root, path, pool, known, cap)? {
         Observed::Gone => {
             std::thread::sleep(GONE_RECHECK);
@@ -62,12 +79,28 @@ pub fn observe(root: &Root, path: &str, pool: &HelperPool, known: Option<&DiskSt
     }
 }
 
-fn observe_once(root: &Root, path: &str, pool: &HelperPool, known: Option<&DiskStamp>, cap: u64) -> Result<Observed, String> {
+fn observe_once(
+    root: &Root,
+    path: &str,
+    pool: &HelperPool,
+    known: Option<&DiskStamp>,
+    cap: u64,
+) -> Result<Observed, String> {
     match root {
         Root::Wsl { distro, .. } => match pool.read_file_code(distro, path, cap) {
-            Ok((data, truncated, total)) => Ok(Observed::Present { stamp: DiskStamp { mtime: None, size: total, sha256: sha_hex(&data) }, data: Some(data), truncated }),
+            Ok((data, truncated, total)) => Ok(Observed::Present {
+                stamp: DiskStamp {
+                    mtime: None,
+                    size: total,
+                    sha256: sha_hex(&data),
+                },
+                data: Some(data),
+                truncated,
+            }),
             Err((Some(c), _)) if c == agm_proto::CODE_NOENT => Ok(Observed::Gone),
-            Err((None, m)) if m.contains("No such file") || m.contains("os error 2") => Ok(Observed::Gone),
+            Err((None, m)) if m.contains("No such file") || m.contains("os error 2") => {
+                Ok(Observed::Gone)
+            }
             Err((_, m)) => Err(m),
         },
         Root::Local { .. } => observe_local(std::path::Path::new(path), known, cap),
@@ -75,7 +108,11 @@ fn observe_once(root: &Root, path: &str, pool: &HelperPool, known: Option<&DiskS
 }
 
 /// Parte local de [`observe`] (también en Linux: pruebas).
-pub fn observe_local(path: &std::path::Path, known: Option<&DiskStamp>, cap: u64) -> Result<Observed, String> {
+pub fn observe_local(
+    path: &std::path::Path,
+    known: Option<&DiskStamp>,
+    cap: u64,
+) -> Result<Observed, String> {
     use std::io::Read;
     let f = match std::fs::File::open(path) {
         Ok(f) => f,
@@ -89,12 +126,26 @@ pub fn observe_local(path: &std::path::Path, known: Option<&DiskStamp>, cap: u64
     let (mtime, size) = (meta.modified().ok(), meta.len());
     if let Some(k) = known {
         if mtime.is_some() && k.mtime == mtime && k.size == size {
-            return Ok(Observed::Present { stamp: k.clone(), data: None, truncated: size > cap });
+            return Ok(Observed::Present {
+                stamp: k.clone(),
+                data: None,
+                truncated: size > cap,
+            });
         }
     }
     let mut buf = Vec::with_capacity(size.min(cap) as usize);
-    f.take(cap).read_to_end(&mut buf).map_err(|e| e.to_string())?;
-    Ok(Observed::Present { stamp: DiskStamp { mtime, size, sha256: sha_hex(&buf) }, truncated: size > buf.len() as u64, data: Some(buf) })
+    f.take(cap)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    Ok(Observed::Present {
+        stamp: DiskStamp {
+            mtime,
+            size,
+            sha256: sha_hex(&buf),
+        },
+        truncated: size > buf.len() as u64,
+        data: Some(buf),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -134,12 +185,29 @@ pub enum Apply {
 /// Política única (hay que llamarla en el hilo de la UI, con `dirty` de ESE instante: R33). `known` = hash que el visor
 /// cree que hay en disco (última lectura o guardado propio: así el eco del guardado no cuenta); `ignored` = hash de la
 /// versión de disco que el usuario descartó con «Mantener los míos».
-pub fn decide(dirty: bool, known: &str, ignored: Option<&str>, prev: &ExtState, obs: Obs) -> (ExtState, Apply) {
+pub fn decide(
+    dirty: bool,
+    known: &str,
+    ignored: Option<&str>,
+    prev: &ExtState,
+    obs: Obs,
+) -> (ExtState, Apply) {
     match obs {
-        Obs::Gone => (ExtState::Deleted, if *prev == ExtState::Deleted { Apply::Nothing } else { Apply::Gone }),
-        Obs::Present(s) if s.sha256.eq_ignore_ascii_case(known) => (ExtState::Clean, Apply::Nothing),
+        Obs::Gone => (
+            ExtState::Deleted,
+            if *prev == ExtState::Deleted {
+                Apply::Nothing
+            } else {
+                Apply::Gone
+            },
+        ),
+        Obs::Present(s) if s.sha256.eq_ignore_ascii_case(known) => {
+            (ExtState::Clean, Apply::Nothing)
+        }
         Obs::Present(_) if !dirty => (ExtState::Clean, Apply::Reload),
-        Obs::Present(s) if ignored.is_some_and(|i| i.eq_ignore_ascii_case(&s.sha256)) => (ExtState::Clean, Apply::Nothing),
+        Obs::Present(s) if ignored.is_some_and(|i| i.eq_ignore_ascii_case(&s.sha256)) => {
+            (ExtState::Clean, Apply::Nothing)
+        }
         Obs::Present(s) => (ExtState::Changed(s.clone()), Apply::Banner),
     }
 }
@@ -175,7 +243,12 @@ impl Default for Debounce {
 
 impl Debounce {
     pub fn new(wait: Duration, max: Duration) -> Self {
-        Debounce { first: None, last: None, wait, max }
+        Debounce {
+            first: None,
+            last: None,
+            wait,
+            max,
+        }
     }
     /// Anota un evento. `true` = es el primero de la ráfaga (quien llama arma el temporizador).
     pub fn hit(&mut self, now: Instant) -> bool {
@@ -188,7 +261,9 @@ impl Debounce {
         self.first.is_some()
     }
     pub fn due(&mut self, now: Instant) -> Due {
-        let (Some(first), Some(last)) = (self.first, self.last) else { return Due::Idle };
+        let (Some(first), Some(last)) = (self.first, self.last) else {
+            return Due::Idle;
+        };
         let at = (last + self.wait).min(first + self.max);
         if now >= at {
             self.first = None;
@@ -206,7 +281,12 @@ impl Debounce {
 
 /// `(línea, columna)` de antes aplicada a un texto nuevo de `n_lines` líneas (`len_of(l)` = caracteres de la línea `l`):
 /// la línea se acota a la última y la columna a la longitud de la línea. El tercer valor es `true` si no hubo que acotar.
-pub fn keep_line_col(line: usize, col: usize, n_lines: usize, len_of: impl Fn(usize) -> usize) -> (usize, usize, bool) {
+pub fn keep_line_col(
+    line: usize,
+    col: usize,
+    n_lines: usize,
+    len_of: impl Fn(usize) -> usize,
+) -> (usize, usize, bool) {
     let last = n_lines.saturating_sub(1);
     let l = line.min(last);
     let c = col.min(len_of(l));
@@ -220,7 +300,13 @@ pub type PosMemo = (usize, usize, usize, usize, usize);
 /// Un escritor no atómico trunca y reescribe: una lectura a mitad deja el archivo corto y acota la posición. Si desde la
 /// recarga anterior el usuario no movió ni el cursor ni el scroll (`cur_char`/`top_now` siguen siendo los resultantes), se
 /// parte de la posición ORIGINAL guardada en `memo`; si no, de la actual `(line, col, top_now)`.
-pub fn origin(memo: Option<PosMemo>, cur_char: usize, top_now: usize, line: usize, col: usize) -> (usize, usize, usize) {
+pub fn origin(
+    memo: Option<PosMemo>,
+    cur_char: usize,
+    top_now: usize,
+    line: usize,
+    col: usize,
+) -> (usize, usize, usize) {
     match memo {
         Some((l, c, t, at, top_after)) if at == cur_char && top_after == top_now => (l, c, t),
         _ => (line, col, top_now),
@@ -248,7 +334,8 @@ pub fn norm_path(p: &str, ci: bool) -> String {
 
 /// ¿Un evento sobre `ev` afecta al archivo `open`? (el propio archivo o una carpeta que lo contiene: rename/borrado de carpeta).
 pub fn touches(open: &str, ev: &str) -> bool {
-    open == ev || (open.len() > ev.len() && open.starts_with(ev) && open.as_bytes()[ev.len()] == b'/')
+    open == ev
+        || (open.len() > ev.len() && open.starts_with(ev) && open.as_bytes()[ev.len()] == b'/')
 }
 
 struct HubInner {
@@ -269,7 +356,14 @@ pub struct FileWatchHub {
 impl FileWatchHub {
     /// `ci` = comparar sin distinguir mayúsculas (rutas de Windows).
     pub fn new(ci: bool) -> Self {
-        FileWatchHub { inner: Arc::new(HubInner { ci, open: Mutex::new(Vec::new()), pending: Mutex::new(Vec::new()), wake: Mutex::new(None) }) }
+        FileWatchHub {
+            inner: Arc::new(HubInner {
+                ci,
+                open: Mutex::new(Vec::new()),
+                pending: Mutex::new(Vec::new()),
+                wake: Mutex::new(None),
+            }),
+        }
     }
 
     /// Para qué raíz: Windows no distingue mayúsculas.
@@ -308,7 +402,10 @@ impl FileWatchHub {
                 return;
             }
             let evs: Vec<String> = paths.iter().map(|p| norm_path(p, self.inner.ci)).collect();
-            open.iter().filter(|(_, n, _)| evs.iter().any(|e| touches(n, e))).map(|(_, _, orig)| orig.clone()).collect()
+            open.iter()
+                .filter(|(_, n, _)| evs.iter().any(|e| touches(n, e)))
+                .map(|(_, _, orig)| orig.clone())
+                .collect()
         };
         if hits.is_empty() {
             return;
@@ -355,42 +452,87 @@ mod tests {
         // tras guardar, `known` = hash guardado: el evento del propio guardado trae el mismo hash
         for dirty in [false, true] {
             let s = st("aa");
-            assert_eq!(decide(dirty, "aa", None, &ExtState::Clean, Obs::Present(&s)), (ExtState::Clean, Apply::Nothing));
+            assert_eq!(
+                decide(dirty, "aa", None, &ExtState::Clean, Obs::Present(&s)),
+                (ExtState::Clean, Apply::Nothing)
+            );
         }
     }
 
     #[test]
     fn limpio_recarga_y_sucio_avisa() {
         let s = st("bb");
-        assert_eq!(decide(false, "aa", None, &ExtState::Clean, Obs::Present(&s)), (ExtState::Clean, Apply::Reload));
-        assert_eq!(decide(true, "aa", None, &ExtState::Clean, Obs::Present(&s)), (ExtState::Changed(s.clone()), Apply::Banner));
+        assert_eq!(
+            decide(false, "aa", None, &ExtState::Clean, Obs::Present(&s)),
+            (ExtState::Clean, Apply::Reload)
+        );
+        assert_eq!(
+            decide(true, "aa", None, &ExtState::Clean, Obs::Present(&s)),
+            (ExtState::Changed(s.clone()), Apply::Banner)
+        );
     }
 
     #[test]
     fn mantener_ignora_ese_cambio_pero_no_uno_posterior() {
         let (b, c) = (st("bb"), st("cc"));
-        assert_eq!(decide(true, "aa", Some("bb"), &ExtState::Clean, Obs::Present(&b)), (ExtState::Clean, Apply::Nothing));
-        assert_eq!(decide(true, "aa", Some("bb"), &ExtState::Clean, Obs::Present(&c)), (ExtState::Changed(c.clone()), Apply::Banner));
+        assert_eq!(
+            decide(true, "aa", Some("bb"), &ExtState::Clean, Obs::Present(&b)),
+            (ExtState::Clean, Apply::Nothing)
+        );
+        assert_eq!(
+            decide(true, "aa", Some("bb"), &ExtState::Clean, Obs::Present(&c)),
+            (ExtState::Changed(c.clone()), Apply::Banner)
+        );
         // con la banda ya visible y otro cambio: solo se actualiza el pendiente (un único Banner, sin apilar)
-        assert_eq!(decide(true, "aa", None, &ExtState::Changed(b), Obs::Present(&c)), (ExtState::Changed(c), Apply::Banner));
+        assert_eq!(
+            decide(true, "aa", None, &ExtState::Changed(b), Obs::Present(&c)),
+            (ExtState::Changed(c), Apply::Banner)
+        );
     }
 
     #[test]
     fn si_el_disco_vuelve_a_lo_conocido_la_banda_se_quita() {
         let a = st("aa");
-        assert_eq!(decide(true, "aa", None, &ExtState::Changed(st("bb")), Obs::Present(&a)), (ExtState::Clean, Apply::Nothing));
-        assert_eq!(decide(true, "aa", None, &ExtState::Deleted, Obs::Present(&a)), (ExtState::Clean, Apply::Nothing));
+        assert_eq!(
+            decide(
+                true,
+                "aa",
+                None,
+                &ExtState::Changed(st("bb")),
+                Obs::Present(&a)
+            ),
+            (ExtState::Clean, Apply::Nothing)
+        );
+        assert_eq!(
+            decide(true, "aa", None, &ExtState::Deleted, Obs::Present(&a)),
+            (ExtState::Clean, Apply::Nothing)
+        );
     }
 
     #[test]
     fn borrado_conserva_y_se_avisa_una_vez() {
-        assert_eq!(decide(false, "aa", None, &ExtState::Clean, Obs::Gone), (ExtState::Deleted, Apply::Gone));
-        assert_eq!(decide(true, "aa", None, &ExtState::Clean, Obs::Gone), (ExtState::Deleted, Apply::Gone));
-        assert_eq!(decide(true, "aa", None, &ExtState::Deleted, Obs::Gone), (ExtState::Deleted, Apply::Nothing));
+        assert_eq!(
+            decide(false, "aa", None, &ExtState::Clean, Obs::Gone),
+            (ExtState::Deleted, Apply::Gone)
+        );
+        assert_eq!(
+            decide(true, "aa", None, &ExtState::Clean, Obs::Gone),
+            (ExtState::Deleted, Apply::Gone)
+        );
+        assert_eq!(
+            decide(true, "aa", None, &ExtState::Deleted, Obs::Gone),
+            (ExtState::Deleted, Apply::Nothing)
+        );
         // reaparece distinto: limpio recarga, sucio avisa
         let s = st("bb");
-        assert_eq!(decide(false, "aa", None, &ExtState::Deleted, Obs::Present(&s)).1, Apply::Reload);
-        assert_eq!(decide(true, "aa", None, &ExtState::Deleted, Obs::Present(&s)).1, Apply::Banner);
+        assert_eq!(
+            decide(false, "aa", None, &ExtState::Deleted, Obs::Present(&s)).1,
+            Apply::Reload
+        );
+        assert_eq!(
+            decide(true, "aa", None, &ExtState::Deleted, Obs::Present(&s)).1,
+            Apply::Banner
+        );
     }
 
     #[test]
@@ -405,9 +547,16 @@ mod tests {
         }
         assert_eq!(timers, 1, "un solo temporizador por ráfaga");
         // aún dentro de la ventana: espera lo que falte (último evento a 99 ms + 150 ms)
-        assert_eq!(d.due(t0 + Duration::from_millis(120)), Due::Wait(Duration::from_millis(99 + 150 - 120)));
+        assert_eq!(
+            d.due(t0 + Duration::from_millis(120)),
+            Due::Wait(Duration::from_millis(99 + 150 - 120))
+        );
         assert_eq!(d.due(t0 + Duration::from_millis(250)), Due::Fire);
-        assert_eq!(d.due(t0 + Duration::from_millis(900)), Due::Idle, "tras disparar no queda nada pendiente");
+        assert_eq!(
+            d.due(t0 + Duration::from_millis(900)),
+            Due::Idle,
+            "tras disparar no queda nada pendiente"
+        );
         assert!(!d.pending());
     }
 
@@ -425,8 +574,16 @@ mod tests {
     fn la_posicion_se_conserva_acotada() {
         let len = |l: usize| [10, 3, 0][l];
         assert_eq!(keep_line_col(1, 2, 3, len), (1, 2, true));
-        assert_eq!(keep_line_col(1, 9, 3, len), (1, 3, false), "columna acotada a la línea");
-        assert_eq!(keep_line_col(50, 0, 3, len), (2, 0, false), "el archivo se acortó: la última línea");
+        assert_eq!(
+            keep_line_col(1, 9, 3, len),
+            (1, 3, false),
+            "columna acotada a la línea"
+        );
+        assert_eq!(
+            keep_line_col(50, 0, 3, len),
+            (2, 0, false),
+            "el archivo se acortó: la última línea"
+        );
         assert_eq!(keep_line_col(0, 0, 0, |_| 0), (0, 0, true));
     }
 
@@ -465,14 +622,22 @@ mod tests {
         }));
         let f = hub.on_paths();
         f(&["/p/a.rs".to_string()]);
-        assert_eq!(n.load(Ordering::SeqCst), 0, "sin visores abiertos no hace nada");
+        assert_eq!(
+            n.load(Ordering::SeqCst),
+            0,
+            "sin visores abiertos no hace nada"
+        );
         hub.set(1, Some("/p/src/a.rs"));
         f(&["/p/otro.rs".to_string(), "/p/src/b.rs".to_string()]);
         assert_eq!(n.load(Ordering::SeqCst), 0);
         f(&["/p/src/a.rs".to_string()]);
         f(&["/p/src".to_string()]);
         assert_eq!(n.load(Ordering::SeqCst), 2);
-        assert_eq!(hub.take(), vec!["/p/src/a.rs".to_string()], "sin duplicados");
+        assert_eq!(
+            hub.take(),
+            vec!["/p/src/a.rs".to_string()],
+            "sin duplicados"
+        );
         assert!(hub.take().is_empty());
         hub.set(1, None);
         assert!(hub.is_empty());
@@ -486,21 +651,43 @@ mod tests {
         let p = dir.path().join("a.txt");
         assert_eq!(observe_local(&p, None, 1 << 20).unwrap(), Observed::Gone);
         std::fs::write(&p, "uno").unwrap();
-        let Observed::Present { stamp, data, .. } = observe_local(&p, None, 1 << 20).unwrap() else { panic!() };
+        let Observed::Present { stamp, data, .. } = observe_local(&p, None, 1 << 20).unwrap()
+        else {
+            panic!()
+        };
         assert_eq!(data.as_deref(), Some(&b"uno"[..]));
         assert_eq!(stamp.sha256, sha_hex(b"uno"));
         // mismo mtime y tamaño: atajo sin leer
-        let Observed::Present { data, .. } = observe_local(&p, Some(&stamp), 1 << 20).unwrap() else { panic!() };
+        let Observed::Present { data, .. } = observe_local(&p, Some(&stamp), 1 << 20).unwrap()
+        else {
+            panic!()
+        };
         assert!(data.is_none());
         // «temporal + rename» (escritura atómica de otros programas) = modificación, nunca borrado
         let tmp = dir.path().join(".a.txt.tmp");
         std::fs::write(&tmp, "dos!").unwrap();
         std::fs::rename(&tmp, &p).unwrap();
-        let Observed::Present { stamp: s2, .. } = observe_local(&p, Some(&stamp), 1 << 20).unwrap() else { panic!() };
+        let Observed::Present { stamp: s2, .. } = observe_local(&p, Some(&stamp), 1 << 20).unwrap()
+        else {
+            panic!()
+        };
         assert_eq!(s2.sha256, sha_hex(b"dos!"));
-        assert_eq!(decide(false, &stamp.sha256, None, &ExtState::Clean, Obs::Present(&s2)).1, Apply::Reload);
+        assert_eq!(
+            decide(
+                false,
+                &stamp.sha256,
+                None,
+                &ExtState::Clean,
+                Obs::Present(&s2)
+            )
+            .1,
+            Apply::Reload
+        );
         std::fs::remove_file(&p).unwrap();
-        assert_eq!(observe_local(&p, Some(&s2), 1 << 20).unwrap(), Observed::Gone);
+        assert_eq!(
+            observe_local(&p, Some(&s2), 1 << 20).unwrap(),
+            Observed::Gone
+        );
     }
 
     #[test]
@@ -508,7 +695,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("big.txt");
         std::fs::write(&p, vec![b'x'; 100]).unwrap();
-        let Observed::Present { truncated, data, .. } = observe_local(&p, None, 10).unwrap() else { panic!() };
+        let Observed::Present {
+            truncated, data, ..
+        } = observe_local(&p, None, 10).unwrap()
+        else {
+            panic!()
+        };
         assert!(truncated);
         assert_eq!(data.unwrap().len(), 10);
     }

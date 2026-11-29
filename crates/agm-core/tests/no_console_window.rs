@@ -62,30 +62,48 @@ fn offenders(src: &str) -> Vec<String> {
 
 #[test]
 fn offenders_detecta_command_new() {
-    assert_eq!(offenders("fn a() {\n    let c = Command::new(\"x\");\n}\n"), vec!["let c = Command::new(\"x\");".to_string()]);
+    assert_eq!(
+        offenders("fn a() {\n    let c = Command::new(\"x\");\n}\n"),
+        vec!["let c = Command::new(\"x\");".to_string()]
+    );
     assert_eq!(offenders("let c = std::process::Command::new(p);").len(), 1);
     assert!(offenders("// Command::new(\"x\")\nlet c = proc::command(\"x\");").is_empty());
-    assert!(offenders("fn a() {}\n#[cfg(test)]\nmod t { fn b() { Command::new(\"x\"); } }").is_empty());
+    assert!(
+        offenders("fn a() {}\n#[cfg(test)]\nmod t { fn b() { Command::new(\"x\"); } }").is_empty()
+    );
     // QA 39 D2: un #[cfg(test)] sangrado sobre un método no corta el archivo; el código posterior sigue vigilado.
     let src = "impl A {\n    #[cfg(test)]\n    pub fn t(&self) -> usize {\n        Command::new(\"t\");\n        1\n    }\n    fn p() {\n        Command::new(\"x\");\n    }\n}\n";
     assert_eq!(offenders(src), vec!["Command::new(\"x\");".to_string()]);
     assert!(offenders("    #[cfg(test)]\n    fn t();\n").is_empty());
     // alias de la importación y espacio antes del paréntesis
-    assert_eq!(offenders("use std::process::Command as C;\nfn a() { C::new(\"x\"); }").len(), 1);
+    assert_eq!(
+        offenders("use std::process::Command as C;\nfn a() { C::new(\"x\"); }").len(),
+        1
+    );
     assert_eq!(offenders("let c = Command::new (\"x\");").len(), 1);
 }
 
 #[test]
 fn todo_spawn_pasa_por_proc_command() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let allow_txt = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/console-allow.txt")).unwrap_or_default();
+    let allow_txt = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/console-allow.txt"),
+    )
+    .unwrap_or_default();
     let allow: Vec<(String, String)> = allow_txt
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
         .map(|l| {
             let mut it = l.splitn(3, '|').map(str::trim);
-            let (f, t, motivo) = (it.next().unwrap_or(""), it.next().unwrap_or(""), it.next().unwrap_or(""));
-            assert!(!motivo.is_empty(), "excepción sin motivo en console-allow.txt: {l}");
+            let (f, t, motivo) = (
+                it.next().unwrap_or(""),
+                it.next().unwrap_or(""),
+                it.next().unwrap_or(""),
+            );
+            assert!(
+                !motivo.is_empty(),
+                "excepción sin motivo en console-allow.txt: {l}"
+            );
             (f.to_string(), t.to_string())
         })
         .collect();
@@ -96,18 +114,29 @@ fn todo_spawn_pasa_por_proc_command() {
             rs_files(&src, &mut files);
         }
     }
-    assert!(files.len() > 20, "no se encontraron los fuentes de los crates");
+    assert!(
+        files.len() > 20,
+        "no se encontraron los fuentes de los crates"
+    );
     let mut bad = Vec::new();
     for f in files {
         if f.file_name().is_some_and(|n| n == "proc.rs") {
             continue;
         }
-        let rel = f.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = f
+            .strip_prefix(crates)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         for line in offenders(&std::fs::read_to_string(&f).unwrap()) {
             if !allow.iter().any(|(af, at)| *af == rel && *at == line) {
                 bad.push(format!("{rel}: {line}"));
             }
         }
     }
-    assert!(bad.is_empty(), "Command::new fuera de agm_git::proc::command (abre consola en Windows, FR-32):\n{}", bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "Command::new fuera de agm_git::proc::command (abre consola en Windows, FR-32):\n{}",
+        bad.join("\n")
+    );
 }

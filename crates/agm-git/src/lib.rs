@@ -73,7 +73,11 @@ struct Drain {
     done: Arc<std::sync::atomic::AtomicBool>,
 }
 fn drain<R: Read + Send + 'static>(mut r: R, cap: usize) -> Drain {
-    let d = Drain { buf: Arc::default(), over: Arc::default(), done: Arc::default() };
+    let d = Drain {
+        buf: Arc::default(),
+        over: Arc::default(),
+        done: Arc::default(),
+    };
     let (buf, over, done) = (d.buf.clone(), d.over.clone(), d.done.clone());
     std::thread::spawn(move || {
         let mut chunk = [0u8; 64 * 1024];
@@ -117,7 +121,11 @@ fn kill_tree(child: &mut Child) {
     }
     #[cfg(windows)]
     {
-        let _ = proc::command("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = proc::command("taskkill")
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
     let _ = child.kill();
 }
@@ -131,8 +139,16 @@ pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured,
         use std::os::unix::process::CommandExt;
         cmd.process_group(0); // grupo propio: al vencer el timeout se mata todo el grupo (git/claude y sus hijos)
     }
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child: Child = cmd.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { ExecError::NotFound } else { ExecError::Io(e.to_string()) })?;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child: Child = cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            ExecError::NotFound
+        } else {
+            ExecError::Io(e.to_string())
+        }
+    })?;
     let out = drain(child.stdout.take().expect("stdout"), cap);
     let err = drain(child.stderr.take().expect("stderr"), 64 * 1024);
     let end = Instant::now() + timeout;
@@ -150,7 +166,12 @@ pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured,
     };
     let (stdout, truncated) = out.finish();
     let (stderr, _) = err.finish();
-    Ok(Captured { status, stdout, truncated, stderr })
+    Ok(Captured {
+        status,
+        stdout,
+        truncated,
+        stderr,
+    })
 }
 
 /// Tope de entradas ignoradas que se devuelven (el resto no se atenúa).
@@ -164,17 +185,32 @@ pub fn status(root: &Path) -> Result<GitInfo, GitFail> {
 /// Igual que [`status`] con el ejecutable y el timeout elegidos (tests).
 pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo, GitFail> {
     if !root.is_absolute() || !root.is_dir() {
-        return Err(GitFail::BadRoot(format!("la raíz no es una carpeta absoluta existente: {}", root.display().to_string().chars().take(200).collect::<String>())));
+        return Err(GitFail::BadRoot(format!(
+            "la raíz no es una carpeta absoluta existente: {}",
+            root.display()
+                .to_string()
+                .chars()
+                .take(200)
+                .collect::<String>()
+        )));
     }
     let mut cmd = proc::command(git);
-    cmd.args(["-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "--ignored=matching", "-z"])
-        .current_dir(root)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
+    cmd.args([
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--ignored=matching",
+        "-z",
+    ])
+    .current_dir(root)
+    .env("GIT_OPTIONAL_LOCKS", "0")
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .env("LC_ALL", "C")
+    .env_remove("GIT_DIR")
+    .env_remove("GIT_WORK_TREE")
+    .env_remove("GIT_INDEX_FILE");
     let out = exec(cmd, timeout, OUTPUT_CAP).map_err(|e| match e {
         ExecError::NotFound => GitFail::NoGit,
         ExecError::Timeout => GitFail::Timeout,
@@ -185,7 +221,14 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
         if msg.contains("not a git repository") {
             return Err(GitFail::NoRepo);
         }
-        return Err(GitFail::Failed(msg.lines().next().unwrap_or("git falló").chars().take(300).collect()));
+        return Err(GitFail::Failed(
+            msg.lines()
+                .next()
+                .unwrap_or("git falló")
+                .chars()
+                .take(300)
+                .collect(),
+        ));
     }
     // Story 32 (QA 32 D3): si `root` es un subdirectorio del repo, las rutas de git son relativas a la raíz del repo;
     // se queda solo lo de dentro de `root` y se recortan. Sin prefijo (o si rev-parse falla) = comportamiento anterior.
@@ -200,15 +243,20 @@ pub fn status_with(root: &Path, git: &str, timeout: Duration) -> Result<GitInfo,
 /// Comando `git` de solo lectura sobre `root` (exec directo, sin shell; el entorno es el de `status`).
 fn read_cmd(root: &Path, git: &str, args: &[&str]) -> Command {
     let mut cmd = proc::command(git);
-    cmd.args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"])
-        .args(args)
-        .current_dir(root)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
+    cmd.args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "log.showSignature=false",
+    ])
+    .args(args)
+    .current_dir(root)
+    .env("GIT_OPTIONAL_LOCKS", "0")
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .env("LC_ALL", "C")
+    .env_remove("GIT_DIR")
+    .env_remove("GIT_WORK_TREE")
+    .env_remove("GIT_INDEX_FILE");
     cmd
 }
 
@@ -228,8 +276,16 @@ pub fn work_repo(root: &Path, since_secs: u64) -> agm_proto::WorkRepo {
     work_repo_with(root, "git", GIT_TIMEOUT, since_secs)
 }
 
-pub fn work_repo_with(root: &Path, git: &str, timeout: Duration, since_secs: u64) -> agm_proto::WorkRepo {
-    let mut w = agm_proto::WorkRepo { root: root.to_string_lossy().into_owned(), ..Default::default() };
+pub fn work_repo_with(
+    root: &Path,
+    git: &str,
+    timeout: Duration,
+    since_secs: u64,
+) -> agm_proto::WorkRepo {
+    let mut w = agm_proto::WorkRepo {
+        root: root.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
     match day_log(root, git, timeout, since_secs, &mut w) {
         Ok(()) => w.state = "ok".into(),
         Err(f) => w.state = f.code().into(),
@@ -237,24 +293,47 @@ pub fn work_repo_with(root: &Path, git: &str, timeout: Duration, since_secs: u64
     w
 }
 
-fn day_log(root: &Path, git: &str, timeout: Duration, since_secs: u64, w: &mut agm_proto::WorkRepo) -> Result<(), GitFail> {
+fn day_log(
+    root: &Path,
+    git: &str,
+    timeout: Duration,
+    since_secs: u64,
+    w: &mut agm_proto::WorkRepo,
+) -> Result<(), GitFail> {
     if !root.is_absolute() || !root.is_dir() {
-        return Err(GitFail::BadRoot("la raíz no es una carpeta absoluta existente".into()));
+        return Err(GitFail::BadRoot(
+            "la raíz no es una carpeta absoluta existente".into(),
+        ));
     }
     let fail = |o: &Captured| {
         let msg = String::from_utf8_lossy(&o.stderr);
         if msg.contains("not a git repository") {
             GitFail::NoRepo
         } else {
-            GitFail::Failed(msg.lines().next().unwrap_or("git falló").chars().take(300).collect())
+            GitFail::Failed(
+                msg.lines()
+                    .next()
+                    .unwrap_or("git falló")
+                    .chars()
+                    .take(300)
+                    .collect(),
+            )
         }
     };
     // Rama: `symbolic-ref` funciona también en un repo sin commits; HEAD desacoplado => hash corto.
-    let o = run_ok(read_cmd(root, git, &["symbolic-ref", "--short", "-q", "HEAD"]), timeout)?;
+    let o = run_ok(
+        read_cmd(root, git, &["symbolic-ref", "--short", "-q", "HEAD"]),
+        timeout,
+    )?;
     if o.status.success() {
-        w.branch = String::from_utf8_lossy(&o.stdout).trim_end_matches(['\r', '\n']).to_string();
+        w.branch = String::from_utf8_lossy(&o.stdout)
+            .trim_end_matches(['\r', '\n'])
+            .to_string();
     } else if o.stderr.is_empty() && o.status.code() == Some(1) {
-        let o = run_ok(read_cmd(root, git, &["rev-parse", "--short", "HEAD"]), timeout)?;
+        let o = run_ok(
+            read_cmd(root, git, &["rev-parse", "--short", "HEAD"]),
+            timeout,
+        )?;
         if o.status.success() {
             w.branch = String::from_utf8_lossy(&o.stdout).trim().to_string();
             w.detached = true;
@@ -263,7 +342,14 @@ fn day_log(root: &Path, git: &str, timeout: Duration, since_secs: u64, w: &mut a
         return Err(fail(&o));
     }
     let since = format!("--since={since_secs}");
-    let o = run_ok(read_cmd(root, git, &["log", "-z", "--format=%s", "-n", "1000", &since, "HEAD"]), timeout)?;
+    let o = run_ok(
+        read_cmd(
+            root,
+            git,
+            &["log", "-z", "--format=%s", "-n", "1000", &since, "HEAD"],
+        ),
+        timeout,
+    )?;
     if !o.status.success() {
         let msg = String::from_utf8_lossy(&o.stderr);
         if msg.contains("does not have any commits") || msg.contains("unknown revision") {
@@ -274,7 +360,13 @@ fn day_log(root: &Path, git: &str, timeout: Duration, since_secs: u64, w: &mut a
     for sub in o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
         w.commits += 1;
         if w.subjects.len() < agm_proto::WORK_MAX_SUBJECTS {
-            w.subjects.push(String::from_utf8_lossy(sub).trim().chars().take(agm_proto::WORK_SUBJECT_CHARS).collect());
+            w.subjects.push(
+                String::from_utf8_lossy(sub)
+                    .trim()
+                    .chars()
+                    .take(agm_proto::WORK_SUBJECT_CHARS)
+                    .collect(),
+            );
         }
     }
     Ok(())
@@ -283,9 +375,17 @@ fn day_log(root: &Path, git: &str, timeout: Duration, since_secs: u64, w: &mut a
 /// `git rev-parse --show-prefix`: ruta de `root` dentro del repo (`"proj/"`), vacía en la raíz o si falla.
 fn show_prefix(root: &Path, git: &str, timeout: Duration) -> String {
     let mut cmd = proc::command(git);
-    cmd.args(["rev-parse", "--show-prefix"]).current_dir(root).env("GIT_OPTIONAL_LOCKS", "0").env("LC_ALL", "C").env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE");
+    cmd.args(["rev-parse", "--show-prefix"])
+        .current_dir(root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
     match exec(cmd, timeout, 4096) {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim_end_matches(['\r', '\n']).to_string(),
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .trim_end_matches(['\r', '\n'])
+            .to_string(),
         _ => String::new(),
     }
 }
@@ -339,8 +439,12 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
             }
             _ => continue, // lo desconocido
         };
-        let (Some(xy), Some(path)) = (xy, path) else { continue };
-        let Some(path) = path.strip_prefix(prefix) else { continue };
+        let (Some(xy), Some(path)) = (xy, path) else {
+            continue;
+        };
+        let Some(path) = path.strip_prefix(prefix) else {
+            continue;
+        };
         let (x, y) = (&xy[..1], &xy[1..]);
         info.total += 1;
         match t.as_bytes()[0] {
@@ -356,7 +460,11 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
             }
         }
         if info.files.len() < GIT_MAX_FILES {
-            info.files.push(GitFile { p: path.to_string(), x: x.to_string(), y: y.to_string() });
+            info.files.push(GitFile {
+                p: path.to_string(),
+                x: x.to_string(),
+                y: y.to_string(),
+            });
         } else {
             info.truncated = true;
         }
@@ -364,7 +472,8 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
     // QA 62: el tope se aplica tras ordenar por profundidad (estable): si hay más de IGNORED_MAX, caen los más hondos y no
     // un `target/` o `node_modules/` de la raíz que el estado lista después en orden alfabético.
     if info.ignored_dirs.len() > IGNORED_MAX {
-        info.ignored_dirs.sort_by_key(|p| p.trim_end_matches('/').matches('/').count());
+        info.ignored_dirs
+            .sort_by_key(|p| p.trim_end_matches('/').matches('/').count());
         info.ignored_dirs.truncate(IGNORED_MAX);
     }
     info
@@ -385,14 +494,38 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
 ? sin seguimiento\nsalto.txt\0\
 ! ignorado.o\0";
         let i = parse_porcelain_v2(raw);
-        assert_eq!((i.branch.as_str(), i.upstream.as_deref(), i.ahead, i.behind), ("main", Some("origin/main"), 3, 1));
-        assert_eq!((i.staged, i.modified, i.untracked, i.conflicted, i.total), (3, 2, 1, 1, 6));
+        assert_eq!(
+            (i.branch.as_str(), i.upstream.as_deref(), i.ahead, i.behind),
+            ("main", Some("origin/main"), 3, 1)
+        );
+        assert_eq!(
+            (i.staged, i.modified, i.untracked, i.conflicted, i.total),
+            (3, 2, 1, 1, 6)
+        );
         assert!(!i.truncated);
-        assert_eq!(i.files[0], GitFile { p: "a b.rs".into(), x: "M".into(), y: ".".into() });
+        assert_eq!(
+            i.files[0],
+            GitFile {
+                p: "a b.rs".into(),
+                x: "M".into(),
+                y: ".".into()
+            }
+        );
         assert_eq!(i.files[3].p, "nuevo.rs"); // el origen del renombrado no es un registro aparte
         assert_eq!(i.files[4].p, "conflicto con espacio.rs");
-        assert_eq!(i.files[5], GitFile { p: "sin seguimiento\nsalto.txt".into(), x: "?".into(), y: "?".into() });
-        assert_eq!(i.ignored_dirs, vec!["ignorado.o".to_string()], "ignorados aparte: no cuentan en `total`");
+        assert_eq!(
+            i.files[5],
+            GitFile {
+                p: "sin seguimiento\nsalto.txt".into(),
+                x: "?".into(),
+                y: "?".into()
+            }
+        );
+        assert_eq!(
+            i.ignored_dirs,
+            vec!["ignorado.o".to_string()],
+            "ignorados aparte: no cuentan en `total`"
+        );
     }
 
     #[test]
@@ -404,14 +537,20 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         raw.extend_from_slice(b"! target/\0");
         let i = parse_porcelain_v2(&raw);
         assert_eq!(i.ignored_dirs.len(), IGNORED_MAX);
-        assert_eq!(i.ignored_dirs[0], "target/", "la raíz no se pierde por el tope");
+        assert_eq!(
+            i.ignored_dirs[0], "target/",
+            "la raíz no se pierde por el tope"
+        );
     }
 
     #[test]
     fn ignorados_con_prefijo_y_carpetas() {
         let raw = b"! proj/target/\0! proj/a.log\0! otro/x/\0? proj/n.txt\0";
         let i = parse_porcelain_v2_in(raw, "proj/");
-        assert_eq!(i.ignored_dirs, vec!["target/".to_string(), "a.log".to_string()]);
+        assert_eq!(
+            i.ignored_dirs,
+            vec!["target/".to_string(), "a.log".to_string()]
+        );
         assert_eq!((i.total, i.files.len()), (1, 1));
     }
 
@@ -422,20 +561,34 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
             raw.extend_from_slice(format!("? f{n}.txt\0").as_bytes());
         }
         let i = parse_porcelain_v2(&raw);
-        assert_eq!((i.files.len(), i.untracked, i.total, i.truncated), (2000, 5000, 5000, true));
+        assert_eq!(
+            (i.files.len(), i.untracked, i.total, i.truncated),
+            (2000, 5000, 5000, true)
+        );
     }
 
     #[test]
     fn rama_suelta_sin_upstream_y_basura() {
-        let i = parse_porcelain_v2(b"# branch.oid (initial)\0# branch.head (detached)\0\xff\xfe\0basura\0");
-        assert_eq!((i.branch.as_str(), i.upstream, i.ahead, i.total), ("(detached)", None, 0, 0));
+        let i = parse_porcelain_v2(
+            b"# branch.oid (initial)\0# branch.head (detached)\0\xff\xfe\0basura\0",
+        );
+        assert_eq!(
+            (i.branch.as_str(), i.upstream, i.ahead, i.total),
+            ("(detached)", None, 0, 0)
+        );
         assert_eq!(parse_porcelain_v2(b""), GitInfo::default());
     }
 
     #[test]
     fn raiz_no_absoluta_o_inexistente() {
-        assert!(matches!(status(Path::new("relativa")), Err(GitFail::BadRoot(_))));
-        assert!(matches!(status(Path::new("/no/existe/agm")), Err(GitFail::BadRoot(_))));
+        assert!(matches!(
+            status(Path::new("relativa")),
+            Err(GitFail::BadRoot(_))
+        ));
+        assert!(matches!(
+            status(Path::new("/no/existe/agm")),
+            Err(GitFail::BadRoot(_))
+        ));
         assert_eq!(GitFail::NoRepo.code(), "norepo");
     }
 
@@ -456,7 +609,15 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
     fn proyecto_en_subdirectorio_de_un_repo_real() {
         let d = tempfile::tempdir().unwrap();
         let g = |args: &[&str], dir: &Path| {
-            let o = Command::new("git").args(args).current_dir(dir).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d").output().unwrap();
+            let o = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .env("GIT_AUTHOR_NAME", "d")
+                .env("GIT_AUTHOR_EMAIL", "d@d")
+                .env("GIT_COMMITTER_NAME", "d")
+                .env("GIT_COMMITTER_EMAIL", "d@d")
+                .output()
+                .unwrap();
             assert!(o.status.success(), "{args:?}");
         };
         g(&["init", "-q"], d.path());
@@ -483,7 +644,15 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
     fn ignorados_de_un_repo_real() {
         let d = tempfile::tempdir().unwrap();
         let g = |args: &[&str]| {
-            let o = Command::new("git").args(args).current_dir(d.path()).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d").output().unwrap();
+            let o = Command::new("git")
+                .args(args)
+                .current_dir(d.path())
+                .env("GIT_AUTHOR_NAME", "d")
+                .env("GIT_AUTHOR_EMAIL", "d@d")
+                .env("GIT_COMMITTER_NAME", "d")
+                .env("GIT_COMMITTER_EMAIL", "d@d")
+                .output()
+                .unwrap();
             assert!(o.status.success(), "{args:?}");
         };
         g(&["init", "-q"]);
@@ -499,17 +668,30 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         let mut ig = i.ignored_dirs.clone();
         ig.sort();
         assert_eq!(ig, ["build/", "x.log"], "{i:?}");
-        assert_eq!((i.total, i.untracked), (1, 1), "los ignorados no cuentan como cambios");
+        assert_eq!(
+            (i.total, i.untracked),
+            (1, 1),
+            "los ignorados no cuentan como cambios"
+        );
     }
 
     fn g_in(dir: &Path, args: &[&str], date: Option<&str>) {
         let mut c = Command::new("git");
-        c.args(args).current_dir(dir).env("GIT_AUTHOR_NAME", "d").env("GIT_AUTHOR_EMAIL", "d@d").env("GIT_COMMITTER_NAME", "d").env("GIT_COMMITTER_EMAIL", "d@d");
+        c.args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "d")
+            .env("GIT_AUTHOR_EMAIL", "d@d")
+            .env("GIT_COMMITTER_NAME", "d")
+            .env("GIT_COMMITTER_EMAIL", "d@d");
         if let Some(d) = date {
             c.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);
         }
         let o = c.output().unwrap();
-        assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     }
 
     /// Story 65: commits del día = posteriores a la medianoche que pasa la UI (zona local de la UI, no la del proceso).
@@ -521,19 +703,47 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         let midnight: u64 = 1_773_118_800;
         std::fs::write(d.path().join("a"), "1").unwrap();
         g_in(d.path(), &["add", "."], None);
-        g_in(d.path(), &["commit", "-q", "-m", "ayer 23:59 local"], Some("2026-03-10T04:59:00+00:00"));
-        g_in(d.path(), &["commit", "-q", "--allow-empty", "-m", "hoy 00:01 local"], Some("2026-03-10T05:01:00+00:00"));
-        g_in(d.path(), &["commit", "-q", "--allow-empty", "-m", "fix: \"comillas\" y `tildes` $(no)"], Some("2026-03-10T15:00:00+00:00"));
+        g_in(
+            d.path(),
+            &["commit", "-q", "-m", "ayer 23:59 local"],
+            Some("2026-03-10T04:59:00+00:00"),
+        );
+        g_in(
+            d.path(),
+            &["commit", "-q", "--allow-empty", "-m", "hoy 00:01 local"],
+            Some("2026-03-10T05:01:00+00:00"),
+        );
+        g_in(
+            d.path(),
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "fix: \"comillas\" y `tildes` $(no)",
+            ],
+            Some("2026-03-10T15:00:00+00:00"),
+        );
         let w = work_repo(d.path(), midnight);
-        assert_eq!((w.state.as_str(), w.branch.as_str(), w.detached, w.commits), ("ok", "main", false, 2), "{w:?}");
-        assert_eq!(w.subjects, ["fix: \"comillas\" y `tildes` $(no)", "hoy 00:01 local"]);
+        assert_eq!(
+            (w.state.as_str(), w.branch.as_str(), w.detached, w.commits),
+            ("ok", "main", false, 2),
+            "{w:?}"
+        );
+        assert_eq!(
+            w.subjects,
+            ["fix: \"comillas\" y `tildes` $(no)", "hoy 00:01 local"]
+        );
         // un limite una hora mas tarde deja solo el ultimo; uno anterior los incluye a los tres
         assert_eq!(work_repo(d.path(), midnight + 3600 * 2).commits, 1);
         assert_eq!(work_repo(d.path(), midnight - 3600).commits, 3);
         // HEAD desacoplado: el hash corto va como rama
         g_in(d.path(), &["checkout", "-q", "--detach"], None);
         let w = work_repo(d.path(), midnight);
-        assert!(w.detached && w.branch.len() >= 7 && w.state == "ok", "{w:?}");
+        assert!(
+            w.detached && w.branch.len() >= 7 && w.state == "ok",
+            "{w:?}"
+        );
     }
 
     #[test]
@@ -545,14 +755,25 @@ u UU N... 1 2 3 4 a b c conflicto con espacio.rs\0\
         assert_eq!(work_repo(&plain, 0).state, "norepo");
         assert_eq!(work_repo(&d.path().join("no existe"), 0).state, "noroot");
         assert_eq!(work_repo(Path::new("relativa"), 0).state, "noroot");
-        assert_eq!(work_repo_with(&plain, "git-que-no-existe-agm", GIT_TIMEOUT, 0).state, "nogit");
+        assert_eq!(
+            work_repo_with(&plain, "git-que-no-existe-agm", GIT_TIMEOUT, 0).state,
+            "nogit"
+        );
         // repo sin commits: rama conocida, 0 commits, sin error
         let hostile = d.path().join("-x 'y\"z;$(id)\n");
         std::fs::create_dir_all(&hostile).unwrap();
         g_in(&hostile, &["init", "-q", "-b", "main"], None);
         let w = work_repo(&hostile, 0);
-        assert_eq!((w.state.as_str(), w.branch.as_str(), w.commits), ("ok", "main", 0), "{w:?}");
-        g_in(&hostile, &["commit", "-q", "--allow-empty", "-m", "uno"], None);
+        assert_eq!(
+            (w.state.as_str(), w.branch.as_str(), w.commits),
+            ("ok", "main", 0),
+            "{w:?}"
+        );
+        g_in(
+            &hostile,
+            &["commit", "-q", "--allow-empty", "-m", "uno"],
+            None,
+        );
         let w = work_repo(&hostile, 0);
         assert_eq!((w.state.as_str(), w.commits), ("ok", 1), "{w:?}");
         assert!(!d.path().join("pwned").exists());

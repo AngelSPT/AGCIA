@@ -6,10 +6,12 @@
 //! Los syntaxes/temas se cargan una sola vez (`preload`, desde un hilo tras el primer frame, NFR-1).
 use crate::tree::{HelperPool, Root};
 use std::ops::Range;
+use std::str::FromStr;
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
-use std::str::FromStr;
-use syntect::highlighting::{Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings};
+use syntect::highlighting::{
+    Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
+};
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 /// Tope de lectura: por encima se trunca y se avisa (un archivo de 1 MB entra entero).
@@ -35,14 +37,26 @@ pub struct Loaded {
 pub fn decode(mut data: Vec<u8>, truncated: bool, total: u64) -> Loaded {
     let sha256 = crate::filewatch::sha_hex(&data);
     if data.iter().take(8192).any(|&b| b == 0) {
-        return Loaded { text: String::new(), truncated, total, binary: true, sha256 };
+        return Loaded {
+            text: String::new(),
+            truncated,
+            total,
+            binary: true,
+            sha256,
+        };
     }
     if truncated {
         if let Some(i) = data.iter().rposition(|&b| b == b'\n') {
             data.truncate(i + 1);
         }
     }
-    Loaded { text: String::from_utf8_lossy(&data).into_owned(), truncated, total, binary: false, sha256 }
+    Loaded {
+        text: String::from_utf8_lossy(&data).into_owned(),
+        truncated,
+        total,
+        binary: false,
+        sha256,
+    }
 }
 
 /// Lee `full` (ruta en el sistema de `root`). Bloqueante: llamar desde un hilo de fondo.
@@ -53,18 +67,26 @@ pub fn load(root: &Root, full: &str, pool: &HelperPool) -> Result<Loaded, String
 
 /// Lee hasta `max` bytes de `full`: WSL con el helper compartido (`READ_FILE`), Windows con `std::fs`. Devuelve
 /// `(datos, truncado, tamaño total)`. Story 74: también la usa el visor de imágenes (64 KiB y luego completo).
-pub fn read_bytes(root: &Root, full: &str, pool: &HelperPool, max: u64) -> Result<(Vec<u8>, bool, u64), String> {
+pub fn read_bytes(
+    root: &Root,
+    full: &str,
+    pool: &HelperPool,
+    max: u64,
+) -> Result<(Vec<u8>, bool, u64), String> {
     match root {
         Root::Wsl { distro, .. } => pool.read_file(distro, full, max),
         Root::Local { .. } => {
             use std::io::Read;
-            let f = std::fs::File::open(full).map_err(|e| format!("no se pudo abrir {full}: {e}"))?;
+            let f =
+                std::fs::File::open(full).map_err(|e| format!("no se pudo abrir {full}: {e}"))?;
             let meta = f.metadata().map_err(|e| e.to_string())?;
             if !meta.is_file() {
                 return Err("no es un fichero regular".into());
             }
             let mut buf = Vec::with_capacity(meta.len().min(max) as usize);
-            f.take(max).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+            f.take(max)
+                .read_to_end(&mut buf)
+                .map_err(|e| e.to_string())?;
             let truncated = meta.len() > buf.len() as u64;
             Ok((buf, truncated, meta.len()))
         }
@@ -110,12 +132,20 @@ static ASSETS: OnceLock<Assets> = OnceLock::new();
 fn assets() -> &'static Assets {
     ASSETS.get_or_init(|| {
         let ss = two_face::syntax::extra_newlines();
-        Assets { ss, theme: theme_from_tokens(agm_theme::dark()) }
+        Assets {
+            ss,
+            theme: theme_from_tokens(agm_theme::dark()),
+        }
     })
 }
 
 fn rgb_color(c: u32) -> Color {
-    Color { r: (c >> 16) as u8, g: (c >> 8) as u8, b: c as u8, a: 0xFF }
+    Color {
+        r: (c >> 16) as u8,
+        g: (c >> 8) as u8,
+        b: c as u8,
+        a: 0xFF,
+    }
 }
 
 /// Tema de `syntect` construido en memoria desde los tokens `syntax.*`, `terminal.{fg,bg,cursor,selection}` (story 22,
@@ -144,7 +174,11 @@ pub fn theme_from_tokens(t: &agm_theme::Theme) -> Theme {
         .iter()
         .map(|(sel, c)| ThemeItem {
             scope: ScopeSelectors::from_str(sel).expect("selector de scope válido"),
-            style: StyleModifier { foreground: Some(rgb_color(*c)), background: None, font_style: None },
+            style: StyleModifier {
+                foreground: Some(rgb_color(*c)),
+                background: None,
+                font_style: None,
+            },
         })
         .collect();
     Theme {
@@ -198,7 +232,11 @@ const SHEBANGS: &[(&str, &str)] = &[
 
 /// Elige la sintaxis: tabla de nombre/extensión, extensión del volcado (también en minúsculas), nombre completo,
 /// `Dockerfile.*`/`*.dockerfile` y, al final, primera línea / shebang. `None` => texto plano.
-pub fn detect_syntax(ss: &'static SyntaxSet, path: &str, first_line: &str) -> Option<&'static SyntaxReference> {
+pub fn detect_syntax(
+    ss: &'static SyntaxSet,
+    path: &str,
+    first_line: &str,
+) -> Option<&'static SyntaxReference> {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let lname = name.to_lowercase();
     let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("");
@@ -208,15 +246,41 @@ pub fn detect_syntax(ss: &'static SyntaxSet, path: &str, first_line: &str) -> Op
         .iter()
         .find(|(k, _)| *k == lname)
         .and_then(|(_, n)| by_name(n))
-        .or_else(|| EXT_OVERRIDES.iter().find(|(k, _)| *k == lext).and_then(|(_, n)| by_name(n)))
-        .or_else(|| if lname.starts_with("dockerfile") || lname.starts_with("containerfile") { by_name("Dockerfile") } else { None })
-        .or_else(|| if ext.is_empty() { None } else { ss.find_syntax_by_extension(ext) })
-        .or_else(|| if lext.is_empty() { None } else { ss.find_syntax_by_extension(&lext) })
+        .or_else(|| {
+            EXT_OVERRIDES
+                .iter()
+                .find(|(k, _)| *k == lext)
+                .and_then(|(_, n)| by_name(n))
+        })
+        .or_else(|| {
+            if lname.starts_with("dockerfile") || lname.starts_with("containerfile") {
+                by_name("Dockerfile")
+            } else {
+                None
+            }
+        })
+        .or_else(|| {
+            if ext.is_empty() {
+                None
+            } else {
+                ss.find_syntax_by_extension(ext)
+            }
+        })
+        .or_else(|| {
+            if lext.is_empty() {
+                None
+            } else {
+                ss.find_syntax_by_extension(&lext)
+            }
+        })
         .or_else(|| ss.find_syntax_by_extension(name))
         .or_else(|| {
             let fl = first_line.trim_start();
             if fl.starts_with("#!") {
-                let interp = fl.split_whitespace().flat_map(|w| w.rsplit('/').next()).find(|w| *w != "env" && !w.starts_with('-'));
+                let interp = fl
+                    .split_whitespace()
+                    .flat_map(|w| w.rsplit('/').next())
+                    .find(|w| *w != "env" && !w.starts_with('-'));
                 if let Some(i) = interp {
                     if let Some((_, n)) = SHEBANGS.iter().find(|(k, _)| i.starts_with(k)) {
                         return by_name(n);
@@ -245,14 +309,22 @@ impl Highlighter {
         let a = assets();
         let syn = detect_syntax(&a.ss, path, first_line);
         match syn {
-            Some(s) => Highlighter { hl: Some(HighlightLines::new(s, &a.theme)), language: s.name.clone() },
-            None => Highlighter { hl: None, language: "Texto".into() },
+            Some(s) => Highlighter {
+                hl: Some(HighlightLines::new(s, &a.theme)),
+                language: s.name.clone(),
+            },
+            None => Highlighter {
+                hl: None,
+                language: "Texto".into(),
+            },
         }
     }
 
     /// Spans de la siguiente línea (sin salto de línea). Texto plano => vacío (se pinta con el color por defecto).
     pub fn line(&mut self, text: &str) -> Vec<Span> {
-        let Some(hl) = self.hl.as_mut() else { return Vec::new() };
+        let Some(hl) = self.hl.as_mut() else {
+            return Vec::new();
+        };
         // Una línea cortada por `MAX_LINE_CHARS` no se analiza: evita el coste de minificados.
         if text.ends_with('…') && text.chars().count() > MAX_LINE_CHARS {
             return Vec::new();
@@ -260,14 +332,19 @@ impl Highlighter {
         let mut with_nl = String::with_capacity(text.len() + 1);
         with_nl.push_str(text);
         with_nl.push('\n');
-        let Ok(parts) = hl.highlight_line(&with_nl, &assets().ss) else { return Vec::new() };
+        let Ok(parts) = hl.highlight_line(&with_nl, &assets().ss) else {
+            return Vec::new();
+        };
         let mut out = Vec::with_capacity(parts.len());
         let mut pos = 0;
         for (st, s) in parts {
             let end = (pos + s.len()).min(text.len());
             if end > pos {
                 let c = st.foreground;
-                out.push((pos..end, (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32));
+                out.push((
+                    pos..end,
+                    (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32,
+                ));
             }
             pos += s.len();
         }
@@ -288,9 +365,15 @@ pub struct IncHighlighter {
     pub language: String,
     spans: Vec<Vec<Span>>,
     /// `ck[k]` = estado al empezar la línea `k * CHECKPOINT_EVERY`.
-    ck: Vec<(syntect::parsing::ParseState, syntect::highlighting::HighlightState)>,
+    ck: Vec<(
+        syntect::parsing::ParseState,
+        syntect::highlighting::HighlightState,
+    )>,
     /// Estado al empezar la línea `spans.len()`.
-    cur: Option<(syntect::parsing::ParseState, syntect::highlighting::HighlightState)>,
+    cur: Option<(
+        syntect::parsing::ParseState,
+        syntect::highlighting::HighlightState,
+    )>,
 }
 
 impl IncHighlighter {
@@ -300,13 +383,33 @@ impl IncHighlighter {
         let syntax = detect_syntax(&a.ss, path, first_line);
         let hl = syntect::highlighting::Highlighter::new(&a.theme);
         let language = syntax.map_or_else(|| "Texto".to_string(), |s| s.name.clone());
-        let mut h = IncHighlighter { syntax, hl, language, spans: Vec::new(), ck: Vec::new(), cur: None };
+        let mut h = IncHighlighter {
+            syntax,
+            hl,
+            language,
+            spans: Vec::new(),
+            ck: Vec::new(),
+            cur: None,
+        };
         h.reset();
         h
     }
 
-    fn fresh(&self) -> Option<(syntect::parsing::ParseState, syntect::highlighting::HighlightState)> {
-        self.syntax.map(|s| (syntect::parsing::ParseState::new(s), syntect::highlighting::HighlightState::new(&self.hl, syntect::parsing::ScopeStack::new())))
+    fn fresh(
+        &self,
+    ) -> Option<(
+        syntect::parsing::ParseState,
+        syntect::highlighting::HighlightState,
+    )> {
+        self.syntax.map(|s| {
+            (
+                syntect::parsing::ParseState::new(s),
+                syntect::highlighting::HighlightState::new(
+                    &self.hl,
+                    syntect::parsing::ScopeStack::new(),
+                ),
+            )
+        })
     }
 
     fn reset(&mut self) {
@@ -351,7 +454,12 @@ impl IncHighlighter {
 
     /// Calcula líneas desde `valid()` hasta `until` (exclusiva) mientras quede `budget`. Devuelve `true` si llegó a
     /// `until` o se acabó el texto (`line_of` devuelve `None`). Las líneas se piden por número (sin copiar el texto entero).
-    pub fn advance(&mut self, line_of: &mut dyn FnMut(usize) -> Option<String>, until: usize, budget: std::time::Duration) -> bool {
+    pub fn advance(
+        &mut self,
+        line_of: &mut dyn FnMut(usize) -> Option<String>,
+        until: usize,
+        budget: std::time::Duration,
+    ) -> bool {
         if self.syntax.is_none() {
             return true;
         }
@@ -360,7 +468,9 @@ impl IncHighlighter {
         while self.spans.len() < until {
             let i = self.spans.len();
             let Some(text) = line_of(i) else { return true };
-            let Some((ps, hs)) = self.cur.as_mut() else { return true };
+            let Some((ps, hs)) = self.cur.as_mut() else {
+                return true;
+            };
             let sp = if text.chars().count() > MAX_LINE_CHARS {
                 Vec::new() // minificados: ni se analizan (el estado sigue por la línea siguiente)
             } else {
@@ -371,11 +481,16 @@ impl IncHighlighter {
                     Ok(ops) => {
                         let mut out = Vec::new();
                         let mut pos = 0;
-                        for (st, s) in syntect::highlighting::HighlightIterator::new(hs, &ops, &with_nl, &self.hl) {
+                        for (st, s) in syntect::highlighting::HighlightIterator::new(
+                            hs, &ops, &with_nl, &self.hl,
+                        ) {
                             let end = (pos + s.len()).min(text.len());
                             if end > pos {
                                 let c = st.foreground;
-                                out.push((pos..end, (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32));
+                                out.push((
+                                    pos..end,
+                                    (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32,
+                                ));
                             }
                             pos += s.len();
                         }
@@ -415,10 +530,14 @@ pub fn fold_char(c: char) -> char {
         'À'..='Å' | 'à'..='å' | 'Ā' | 'ā' | 'Ă' | 'ă' | 'Ą' | 'ą' => 'a',
         'Ç' | 'ç' | 'Ć' | 'ć' | 'Ĉ' | 'ĉ' | 'Ċ' | 'ċ' | 'Č' | 'č' => 'c',
         'Ď' | 'ď' | 'Đ' | 'đ' | 'Ð' | 'ð' => 'd',
-        'È'..='Ë' | 'è'..='ë' | 'Ē' | 'ē' | 'Ĕ' | 'ĕ' | 'Ė' | 'ė' | 'Ę' | 'ę' | 'Ě' | 'ě' => 'e',
+        'È'..='Ë' | 'è'..='ë' | 'Ē' | 'ē' | 'Ĕ' | 'ĕ' | 'Ė' | 'ė' | 'Ę' | 'ę' | 'Ě' | 'ě' => {
+            'e'
+        }
         'Ĝ' | 'ĝ' | 'Ğ' | 'ğ' | 'Ġ' | 'ġ' | 'Ģ' | 'ģ' => 'g',
         'Ĥ' | 'ĥ' | 'Ħ' | 'ħ' => 'h',
-        'Ì'..='Ï' | 'ì'..='ï' | 'Ĩ' | 'ĩ' | 'Ī' | 'ī' | 'Ĭ' | 'ĭ' | 'Į' | 'į' | 'İ' | 'ı' => 'i',
+        'Ì'..='Ï' | 'ì'..='ï' | 'Ĩ' | 'ĩ' | 'Ī' | 'ī' | 'Ĭ' | 'ĭ' | 'Į' | 'į' | 'İ' | 'ı' => {
+            'i'
+        }
         'Ĵ' | 'ĵ' => 'j',
         'Ķ' | 'ķ' => 'k',
         'Ĺ' | 'ĺ' | 'Ļ' | 'ļ' | 'Ľ' | 'ľ' | 'Ŀ' | 'ŀ' | 'Ł' | 'ł' => 'l',
@@ -427,7 +546,20 @@ pub fn fold_char(c: char) -> char {
         'Ŕ' | 'ŕ' | 'Ŗ' | 'ŗ' | 'Ř' | 'ř' => 'r',
         'Ś' | 'ś' | 'Ŝ' | 'ŝ' | 'Ş' | 'ş' | 'Š' | 'š' => 's',
         'Ţ' | 'ţ' | 'Ť' | 'ť' | 'Ŧ' | 'ŧ' => 't',
-        'Ù'..='Ü' | 'ù'..='ü' | 'Ũ' | 'ũ' | 'Ū' | 'ū' | 'Ŭ' | 'ŭ' | 'Ů' | 'ů' | 'Ű' | 'ű' | 'Ų' | 'ų' => 'u',
+        'Ù'..='Ü'
+        | 'ù'..='ü'
+        | 'Ũ'
+        | 'ũ'
+        | 'Ū'
+        | 'ū'
+        | 'Ŭ'
+        | 'ŭ'
+        | 'Ů'
+        | 'ů'
+        | 'Ű'
+        | 'ű'
+        | 'Ų'
+        | 'ų' => 'u',
         'Ŵ' | 'ŵ' => 'w',
         'Ý' | 'ý' | 'ÿ' | 'Ŷ' | 'ŷ' | 'Ÿ' => 'y',
         'Ź' | 'ź' | 'Ż' | 'ż' | 'Ž' | 'ž' => 'z',
@@ -487,7 +619,9 @@ fn score_key(p: &[char], name_start: usize, q: &[char]) -> Option<i64> {
 }
 
 fn name_start_of(p: &[char]) -> usize {
-    p.iter().rposition(|&c| c == '/' || c == '\\').map_or(0, |i| i + 1)
+    p.iter()
+        .rposition(|&c| c == '/' || c == '\\')
+        .map_or(0, |i| i + 1)
 }
 
 /// Puntuación de `query` (subsecuencia, sin distinguir mayúsculas ni acentos) sobre la ruta `path`; `None` si no coincide.
@@ -507,7 +641,12 @@ pub fn fuzzy_positions(path: &str, query: &str) -> Vec<usize> {
         return Vec::new();
     }
     let chars: Vec<char> = path.chars().collect();
-    let keys: Vec<(usize, char)> = chars.iter().enumerate().filter(|(_, c)| !('\u{300}'..='\u{36f}').contains(c)).map(|(i, &c)| (i, fold_char(c))).collect();
+    let keys: Vec<(usize, char)> = chars
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|(i, &c)| (i, fold_char(c)))
+        .collect();
     let ns = name_start_of(&chars);
     let from = |start: usize| -> Option<Vec<usize>> {
         let mut out = Vec::with_capacity(q.len());
@@ -523,7 +662,9 @@ pub fn fuzzy_positions(path: &str, query: &str) -> Vec<usize> {
 
 /// Los `limit` mejores resultados (índices en `paths`), de mayor a menor puntuación.
 pub fn fuzzy_filter(paths: &[String], query: &str, limit: usize) -> Vec<usize> {
-    FuzzyIndex::new(paths).filter(query, limit, &|| false).unwrap_or_default()
+    FuzzyIndex::new(paths)
+        .filter(query, limit, &|| false)
+        .unwrap_or_default()
 }
 
 /// Índice de búsqueda: la clave normalizada (minúsculas, sin acentos) de cada ruta se calcula UNA vez al listar, así cada
@@ -555,7 +696,12 @@ impl FuzzyIndex {
 
     /// Los `limit` mejores índices; `None` si `cancelled()` devuelve `true` a mitad de la búsqueda (se consulta cada
     /// 1024 rutas: una pulsación nueva descarta la búsqueda anterior sin esperar a que termine).
-    pub fn filter(&self, query: &str, limit: usize, cancelled: &dyn Fn() -> bool) -> Option<Vec<usize>> {
+    pub fn filter(
+        &self,
+        query: &str,
+        limit: usize,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<Vec<usize>> {
         let q = fold_key(query, true);
         let mut v: Vec<(i64, usize)> = Vec::new();
         for (i, k) in self.keys.iter().enumerate() {
@@ -582,20 +728,46 @@ mod tests {
     /// recalcula desde el punto de reanudación anterior a la edición.
     #[test]
     fn el_resaltado_incremental_coincide_con_el_completo() {
-        let mut lines: Vec<String> = (0..300).map(|i| if i % 50 == 7 { format!("let s = \"cadena {i}\"; // fin") } else { format!("fn f{i}(x: u32) -> u32 {{ x + {i} }}") }).collect();
+        let mut lines: Vec<String> = (0..300)
+            .map(|i| {
+                if i % 50 == 7 {
+                    format!("let s = \"cadena {i}\"; // fin")
+                } else {
+                    format!("fn f{i}(x: u32) -> u32 {{ x + {i} }}")
+                }
+            })
+            .collect();
         let full = |ls: &Vec<String>| {
             let mut h = IncHighlighter::new("a.rs", &ls[0]);
-            h.advance(&mut |i| ls.get(i).cloned(), usize::MAX, std::time::Duration::from_secs(60));
-            (0..ls.len()).map(|i| h.spans(i).unwrap().clone()).collect::<Vec<_>>()
+            h.advance(
+                &mut |i| ls.get(i).cloned(),
+                usize::MAX,
+                std::time::Duration::from_secs(60),
+            );
+            (0..ls.len())
+                .map(|i| h.spans(i).unwrap().clone())
+                .collect::<Vec<_>>()
         };
         let mut h = IncHighlighter::new("a.rs", &lines[0]);
-        h.advance(&mut |i| lines.get(i).cloned(), usize::MAX, std::time::Duration::from_secs(60));
+        h.advance(
+            &mut |i| lines.get(i).cloned(),
+            usize::MAX,
+            std::time::Duration::from_secs(60),
+        );
         assert_eq!(h.valid(), 300);
         // abre un comentario de bloque en la línea 100: afecta a todo lo de debajo
         lines[100] = "/* abierto".to_string();
         h.invalidate_from(100);
-        assert_eq!(h.valid(), 64, "se conserva todo lo anterior al punto de reanudación (línea 64)");
-        h.advance(&mut |i| lines.get(i).cloned(), usize::MAX, std::time::Duration::from_secs(60));
+        assert_eq!(
+            h.valid(),
+            64,
+            "se conserva todo lo anterior al punto de reanudación (línea 64)"
+        );
+        h.advance(
+            &mut |i| lines.get(i).cloned(),
+            usize::MAX,
+            std::time::Duration::from_secs(60),
+        );
         let want = full(&lines);
         for i in 0..300 {
             assert_eq!(h.spans(i).unwrap(), &want[i], "línea {i}");
@@ -604,14 +776,22 @@ mod tests {
         lines.insert(3, "let a = 1;".to_string());
         h.invalidate_from(3);
         assert_eq!(h.valid(), 0);
-        h.advance(&mut |i| lines.get(i).cloned(), 200, std::time::Duration::from_secs(60));
+        h.advance(
+            &mut |i| lines.get(i).cloned(),
+            200,
+            std::time::Duration::from_secs(60),
+        );
         let want = full(&lines);
         for i in 0..200 {
             assert_eq!(h.spans(i).unwrap(), &want[i], "línea {i} tras insertar");
         }
         // presupuesto: con 0 s avanza una línea por llamada y dice que no llegó
         h.invalidate_from(0);
-        assert!(!h.advance(&mut |i| lines.get(i).cloned(), 50, std::time::Duration::ZERO));
+        assert!(!h.advance(
+            &mut |i| lines.get(i).cloned(),
+            50,
+            std::time::Duration::ZERO
+        ));
         assert_eq!(h.valid(), 1);
     }
 
@@ -626,7 +806,10 @@ mod tests {
 
     #[test]
     fn posiciones_de_coincidencia_para_resaltar() {
-        assert_eq!(fuzzy_positions("src/canción.rs", "cancion"), vec![4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(
+            fuzzy_positions("src/canción.rs", "cancion"),
+            vec![4, 5, 6, 7, 8, 9, 10]
+        );
         assert_eq!(fuzzy_positions("a/b/main.rs", "mr"), vec![4, 9]);
         // no cabe en el nombre: cae a la ruta entera
         assert_eq!(fuzzy_positions("src/main.rs", "sm"), vec![0, 4]);
@@ -636,7 +819,10 @@ mod tests {
 
     #[test]
     fn lenguajes_rs_py_xml() {
-        let (l, s) = hl_all("src/main.rs", "fn main() {\n    let x = \"hola\"; // c\n}\n");
+        let (l, s) = hl_all(
+            "src/main.rs",
+            "fn main() {\n    let x = \"hola\"; // c\n}\n",
+        );
         assert_eq!(l, "Rust");
         assert!(s[1].len() > 3, "{:?}", s[1]);
         let (l, s) = hl_all("a/b.py", "def f(x):\n    return 'a' + str(x)\n");
@@ -646,7 +832,10 @@ mod tests {
         assert_eq!(l, "XML");
         assert!(s[1].len() > 2);
         // distintos colores en una misma línea (palabra clave vs cadena)
-        let cols: std::collections::HashSet<u32> = hl_all("m.rs", "let s = \"x\";\n").1[0].iter().map(|x| x.1).collect();
+        let cols: std::collections::HashSet<u32> = hl_all("m.rs", "let s = \"x\";\n").1[0]
+            .iter()
+            .map(|x| x.1)
+            .collect();
         assert!(cols.len() >= 2, "{cols:?}");
     }
 
@@ -660,7 +849,17 @@ mod tests {
         assert_eq!(hex(th.settings.background.unwrap()), t.terminal.bg);
         assert_eq!(hex(th.settings.selection.unwrap()), t.terminal.selection);
         assert_eq!(hex(th.settings.caret.unwrap()), t.terminal.cursor);
-        let allowed = [t.terminal.fg, s.comment, s.keyword, s.string, s.number, s.function, s.r#type, s.constant, s.punct];
+        let allowed = [
+            t.terminal.fg,
+            s.comment,
+            s.keyword,
+            s.string,
+            s.number,
+            s.function,
+            s.r#type,
+            s.constant,
+            s.punct,
+        ];
         // Ningún token de sintaxis usa el acento (solo cursor/selección).
         assert!(allowed.iter().all(|c| *c != t.accent.base));
         let srcs = [
@@ -673,14 +872,21 @@ mod tests {
             let (_, spans) = hl_all(path, src);
             for line in spans {
                 for (_, c) in line {
-                    assert!(allowed.contains(&c), "{path}: color {c:06x} no viene de los tokens");
+                    assert!(
+                        allowed.contains(&c),
+                        "{path}: color {c:06x} no viene de los tokens"
+                    );
                     used.insert(c);
                 }
             }
         }
         for c in &used {
             for bg in [t.terminal.bg, t.bg.base, t.bg.surface, t.terminal.selection] {
-                assert!(contrast(*c, bg) >= 4.5, "{c:06x} sobre {bg:06x}: {:.2}", contrast(*c, bg));
+                assert!(
+                    contrast(*c, bg) >= 4.5,
+                    "{c:06x} sobre {bg:06x}: {:.2}",
+                    contrast(*c, bg)
+                );
             }
         }
         // Neutros + matices: al menos 5 colores distintos en uso entre los tres lenguajes (incl. el texto por defecto).
@@ -702,7 +908,10 @@ mod tests {
 
     #[test]
     fn lenguaje_por_primera_linea_y_texto_plano() {
-        assert_eq!(hl_all("script", "#!/usr/bin/env python3\nprint(1)\n").0, "Python");
+        assert_eq!(
+            hl_all("script", "#!/usr/bin/env python3\nprint(1)\n").0,
+            "Python"
+        );
         let (l, s) = hl_all("notas.zzz", "nada\n");
         assert_eq!(l, "Texto");
         assert!(s[0].is_empty());
@@ -732,10 +941,19 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("big.txt");
         std::fs::write(&p, "linea de relleno 0123456789\n".repeat(120_000)).unwrap(); // ~3,2 MB
-        let pool = HelperPool::with_spawner(Box::new(|_| Err(crate::helper_client::HelperError::NoHello)));
-        let root = Root::Local { path: d.path().to_string_lossy().into_owned() };
+        let pool = HelperPool::with_spawner(Box::new(|_| {
+            Err(crate::helper_client::HelperError::NoHello)
+        }));
+        let root = Root::Local {
+            path: d.path().to_string_lossy().into_owned(),
+        };
         let l = load(&root, &p.to_string_lossy(), &pool).unwrap();
-        assert!(l.truncated && l.total > MAX_BYTES && l.text.len() as u64 <= MAX_BYTES && l.text.ends_with('\n'));
+        assert!(
+            l.truncated
+                && l.total > MAX_BYTES
+                && l.text.len() as u64 <= MAX_BYTES
+                && l.text.ends_with('\n')
+        );
         assert!(load(&root, &d.path().to_string_lossy(), &pool).is_err());
         assert!(load(&root, &d.path().join("no").to_string_lossy(), &pool).is_err());
     }
@@ -748,19 +966,38 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("f.rs");
         std::fs::write(&p, "fn main() {}\n".repeat(200_000)).unwrap(); // ~2,6 MB
-        let pool = HelperPool::with_spawner(Box::new(move |_| crate::helper_client::HelperClient::spawn_isolated(bin, "t")));
-        let root = Root::Wsl { distro: "x".into(), path: d.path().to_string_lossy().into_owned() };
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            crate::helper_client::HelperClient::spawn_isolated(bin, "t")
+        }));
+        let root = Root::Wsl {
+            distro: "x".into(),
+            path: d.path().to_string_lossy().into_owned(),
+        };
         let l = load(&root, &p.to_string_lossy(), &pool).unwrap();
-        assert!(l.truncated && l.total > MAX_BYTES && l.text.len() as u64 <= MAX_BYTES && !l.binary);
+        assert!(
+            l.truncated && l.total > MAX_BYTES && l.text.len() as u64 <= MAX_BYTES && !l.binary
+        );
         assert!(load(&root, &d.path().to_string_lossy(), &pool).is_err());
         std::fs::write(d.path().join("b.bin"), [0u8, 1, 2]).unwrap();
-        assert!(load(&root, &d.path().join("b.bin").to_string_lossy(), &pool).unwrap().binary);
+        assert!(
+            load(&root, &d.path().join("b.bin").to_string_lossy(), &pool)
+                .unwrap()
+                .binary
+        );
         assert_eq!(pool.spawned(), 1);
     }
 
     #[test]
     fn fuzzy_prefiere_nombre_y_exige_subsecuencia() {
-        let v: Vec<String> = ["src/main.rs", "src/domain/model.rs", "docs/maintenance.md", "README.md", "ñandú/mañana.txt"].map(String::from).to_vec();
+        let v: Vec<String> = [
+            "src/main.rs",
+            "src/domain/model.rs",
+            "docs/maintenance.md",
+            "README.md",
+            "ñandú/mañana.txt",
+        ]
+        .map(String::from)
+        .to_vec();
         assert_eq!(v[fuzzy_filter(&v, "main", 5)[0]], "src/main.rs");
         assert_eq!(fuzzy_filter(&v, "readme", 5), vec![3]);
         assert!(fuzzy_filter(&v, "zzz", 5).is_empty());
@@ -771,29 +1008,56 @@ mod tests {
 
     #[test]
     fn fuzzy_ignora_acentos_y_mayusculas() {
-        let v: Vec<String> = ["src/canción.rs", "src/cancion.rs", "docs/CANCIÓN-ñandú.md", "src/otro.rs"].iter().map(|s| s.to_string()).collect();
+        let v: Vec<String> = [
+            "src/canción.rs",
+            "src/cancion.rs",
+            "docs/CANCIÓN-ñandú.md",
+            "src/otro.rs",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         for q in ["cancion", "canción", "CANCION", "CANCIÓN", "cancio\u{301}n"] {
             let r = fuzzy_filter(&v, q, 10);
-            assert!(r.contains(&0) && r.contains(&1) && r.contains(&2) && !r.contains(&3), "{q:?} -> {r:?}");
+            assert!(
+                r.contains(&0) && r.contains(&1) && r.contains(&2) && !r.contains(&3),
+                "{q:?} -> {r:?}"
+            );
         }
         assert_eq!(fuzzy_filter(&v, "nandu", 10), vec![2]);
         assert_eq!(fuzzy_filter(&v, "ñandú", 10), vec![2]);
         // ruta en NFD (macOS/WSL con marcas sueltas) también coincide con la consulta sin marcas
-        let nfd = vec!["src/canci\u{f3}n.rs".to_string(), "src/cancio\u{301}n.rs".to_string()];
+        let nfd = vec![
+            "src/canci\u{f3}n.rs".to_string(),
+            "src/cancio\u{301}n.rs".to_string(),
+        ];
         assert_eq!(fuzzy_filter(&nfd, "cancion", 10).len(), 2);
-        assert_eq!(fold_key("ÁÉÍÓÚÜÑ", false).into_iter().collect::<String>(), "aeiouun");
+        assert_eq!(
+            fold_key("ÁÉÍÓÚÜÑ", false).into_iter().collect::<String>(),
+            "aeiouun"
+        );
     }
 
     #[test]
     fn el_indice_se_cancela_y_coincide_con_fuzzy_filter() {
-        let v: Vec<String> = (0..5000).map(|i| format!("src/m{i}/archivo_{i}.rs")).collect();
+        let v: Vec<String> = (0..5000)
+            .map(|i| format!("src/m{i}/archivo_{i}.rs"))
+            .collect();
         let idx = FuzzyIndex::new(&v);
-        assert_eq!(idx.filter("archivo_42", 5, &|| false).unwrap(), fuzzy_filter(&v, "archivo_42", 5));
+        assert_eq!(
+            idx.filter("archivo_42", 5, &|| false).unwrap(),
+            fuzzy_filter(&v, "archivo_42", 5)
+        );
         // cancelada desde el principio: no devuelve resultado
         assert!(idx.filter("archivo", 5, &|| true).is_none());
         // y si se cancela a mitad (tras unas cuantas consultas) tampoco
         let n = std::cell::Cell::new(0);
-        assert!(idx.filter("archivo", 5, &|| { n.set(n.get() + 1); n.get() > 2 }).is_none());
+        assert!(idx
+            .filter("archivo", 5, &|| {
+                n.set(n.get() + 1);
+                n.get() > 2
+            })
+            .is_none());
         assert_eq!(idx.len(), 5000);
     }
 
@@ -805,7 +1069,9 @@ mod tests {
         preload();
         eprintln!("preload syntect: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
         let rs = "use std::collections::HashMap;\n\n/// Doc\npub fn f(x: &str) -> Option<u32> {\n    let m: HashMap<String, u32> = HashMap::new();\n    for (k, v) in &m { println!(\"{k}={v}\"); }\n    x.parse().ok() // fin\n}\n".repeat(4500);
-        let py = "def f(x):\n    return [i for i in range(x) if i % 2]  # c\n\nclass A:\n    pass\n".repeat(8000);
+        let py =
+            "def f(x):\n    return [i for i in range(x) if i % 2]  # c\n\nclass A:\n    pass\n"
+                .repeat(8000);
         let xml = "<a b=\"c\"><d>texto</d><!-- c --></a>\n".repeat(25000);
         for (name, src) in [("m.rs", rs), ("m.py", py), ("m.xml", xml)] {
             let t = Instant::now();
@@ -826,7 +1092,15 @@ mod tests {
     #[test]
     #[ignore = "medida, no regresion"]
     fn bench_fuzzy_21k() {
-        let v: Vec<String> = (0..21_000).map(|i| format!("crates/modulo{}/src/sub{}/archivo_{i}_canción.rs", i % 40, i % 300)).collect();
+        let v: Vec<String> = (0..21_000)
+            .map(|i| {
+                format!(
+                    "crates/modulo{}/src/sub{}/archivo_{i}_canción.rs",
+                    i % 40,
+                    i % 300
+                )
+            })
+            .collect();
         let t = std::time::Instant::now();
         let idx = FuzzyIndex::new(&v);
         eprintln!("indice 21k: {:.2} ms", t.elapsed().as_secs_f64() * 1000.);
@@ -840,7 +1114,11 @@ mod tests {
             }
             let t = std::time::Instant::now();
             let r2 = fuzzy_filter(&v, q, 12); // construye el índice en cada llamada: coste de la ruta antigua sin precalcular
-            eprintln!("consulta {q:>12}: indexada {best:.2} ms; sin precalcular {:.2} ms ({} res)", t.elapsed().as_secs_f64() * 1000., r2.len());
+            eprintln!(
+                "consulta {q:>12}: indexada {best:.2} ms; sin precalcular {:.2} ms ({} res)",
+                t.elapsed().as_secs_f64() * 1000.,
+                r2.len()
+            );
         }
     }
 
@@ -883,8 +1161,17 @@ mod tests {
         for (path, lang, src) in MUESTRAS {
             let (l, spans) = hl_all(path, src);
             assert_eq!(l, *lang, "{path}: lenguaje detectado");
-            let cols: std::collections::HashSet<u32> = spans.iter().flatten().map(|x| x.1).filter(|c| *c != fg).collect();
-            assert!(cols.len() >= 3, "{path} ({lang}): solo {} clases de color distintas del texto: {cols:06x?}", cols.len());
+            let cols: std::collections::HashSet<u32> = spans
+                .iter()
+                .flatten()
+                .map(|x| x.1)
+                .filter(|c| *c != fg)
+                .collect();
+            assert!(
+                cols.len() >= 3,
+                "{path} ({lang}): solo {} clases de color distintas del texto: {cols:06x?}",
+                cols.len()
+            );
         }
     }
 
@@ -892,12 +1179,17 @@ mod tests {
     #[test]
     fn html_y_xml_distinguen_etiqueta_atributo_y_texto() {
         let t = agm_theme::dark();
-        for (path, src) in [("a.html", "<div class=\"a\">texto</div>\n"), ("a.xml", "<div class=\"a\">texto</div>\n")] {
+        for (path, src) in [
+            ("a.html", "<div class=\"a\">texto</div>\n"),
+            ("a.xml", "<div class=\"a\">texto</div>\n"),
+        ] {
             let (_, spans) = hl_all(path, src);
             let line = &spans[0];
             let at = |needle: &str| {
                 let b = src.find(needle).unwrap();
-                line.iter().find(|(r, _)| r.start <= b && b < r.end).map_or(t.terminal.fg, |x| x.1)
+                line.iter()
+                    .find(|(r, _)| r.start <= b && b < r.end)
+                    .map_or(t.terminal.fg, |x| x.1)
             };
             let (tag, attr, text) = (at("div"), at("class"), at("texto"));
             assert_eq!(tag, t.syntax.keyword, "{path}: etiqueta");
@@ -912,11 +1204,23 @@ mod tests {
     fn nombres_y_shebang() {
         assert_eq!(hl_all("proyecto/dockerfile", "FROM a\n").0, "Dockerfile");
         assert_eq!(hl_all("C:\\x\\Dockerfile.dev", "FROM a\n").0, "Dockerfile");
-        assert_eq!(hl_all("x/.zshrc", "alias a=b\n").0, "Bourne Again Shell (bash)");
+        assert_eq!(
+            hl_all("x/.zshrc", "alias a=b\n").0,
+            "Bourne Again Shell (bash)"
+        );
         assert_eq!(hl_all("X.PS1", "$a = 1\n").0, "PowerShell");
-        assert_eq!(hl_all("run", "#!/usr/bin/env pwsh\nWrite-Host 1\n").0, "PowerShell");
-        assert_eq!(hl_all("run", "#!/bin/zsh\necho 1\n").0, "Bourne Again Shell (bash)");
-        assert_eq!(hl_all("run", "#!/bin/bash\necho 1\n").0, "Bourne Again Shell (bash)");
+        assert_eq!(
+            hl_all("run", "#!/usr/bin/env pwsh\nWrite-Host 1\n").0,
+            "PowerShell"
+        );
+        assert_eq!(
+            hl_all("run", "#!/bin/zsh\necho 1\n").0,
+            "Bourne Again Shell (bash)"
+        );
+        assert_eq!(
+            hl_all("run", "#!/bin/bash\necho 1\n").0,
+            "Bourne Again Shell (bash)"
+        );
     }
 
     #[test]
@@ -926,7 +1230,10 @@ mod tests {
         let new = &assets().ss;
         let mut faltan = Vec::new();
         for ext in ["ps1", "toml", "ts", "tsx", "Dockerfile", "ini", "scss"] {
-            assert!(new.find_syntax_by_extension(ext).is_some(), "two-face debe traer {ext}");
+            assert!(
+                new.find_syntax_by_extension(ext).is_some(),
+                "two-face debe traer {ext}"
+            );
             if old.find_syntax_by_extension(ext).is_none() {
                 faltan.push(ext);
             }
@@ -951,7 +1258,22 @@ mod tests {
         assert!(!ack.for_syntaxes().is_empty());
         for lic in ack.for_syntaxes() {
             // El enum es no exhaustivo: cualquier tipo nuevo (p. ej. GPL) hace fallar el test hasta revisarlo.
-            assert!(matches!(lic.ty, L::Sublime | L::Mit | L::Bsd2Clause | L::Bsd2ClauseFreeBsd | L::Bsd3Clause | L::Unlicense | L::Apache2 | L::Wtfpl), "{:?} {}", lic.ty, lic.rel_path.display());
+            assert!(
+                matches!(
+                    lic.ty,
+                    L::Sublime
+                        | L::Mit
+                        | L::Bsd2Clause
+                        | L::Bsd2ClauseFreeBsd
+                        | L::Bsd3Clause
+                        | L::Unlicense
+                        | L::Apache2
+                        | L::Wtfpl
+                ),
+                "{:?} {}",
+                lic.ty,
+                lic.rel_path.display()
+            );
         }
     }
 
@@ -976,21 +1298,30 @@ mod tests {
         let t = std::time::Instant::now();
         let mut h = Highlighter::new("a.ps1", "");
         let _ = h.line("Write-Host 1");
-        eprintln!("primer resaltado ps1 tras preload: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+        eprintln!(
+            "primer resaltado ps1 tras preload: {:.1} ms",
+            t.elapsed().as_secs_f64() * 1e3
+        );
     }
 
     /// Volcado de spans reales para la captura de QA (`AGM_DUMP_SPANS=<salida.json> cargo test ... -- --ignored`).
     #[test]
     #[ignore]
     fn volcado_de_spans_ps1_para_captura() {
-        let Ok(out) = std::env::var("AGM_DUMP_SPANS") else { return };
+        let Ok(out) = std::env::var("AGM_DUMP_SPANS") else {
+            return;
+        };
         let src = "# Backup de logs\nparam([string]$Ruta = \"C:\\logs\")\n\nfunction Get-Antiguos {\n    param($Dias)\n    Get-ChildItem -Path $Ruta | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$Dias) }\n}\n\n$total = 0\nforeach ($f in Get-Antiguos -Dias 30) {\n    Write-Host \"Borrando $($f.Name)\" -ForegroundColor Yellow\n    $total += 1\n}\nif ($total -gt 0) { Write-Output 'listo' } else { Write-Output \"nada\" }\n$env:PATH\n";
         let lines = split_lines(src);
         let mut h = Highlighter::new("backup.ps1", &lines[0]);
         let rows: Vec<String> = lines
             .iter()
             .map(|l| {
-                let sp: Vec<String> = h.line(l).iter().map(|(r, c)| format!("[{},{},{}]", r.start, r.end, c)).collect();
+                let sp: Vec<String> = h
+                    .line(l)
+                    .iter()
+                    .map(|(r, c)| format!("[{},{},{}]", r.start, r.end, c))
+                    .collect();
                 format!("{{\"t\":{:?},\"s\":[{}]}}", l, sp.join(","))
             })
             .collect();

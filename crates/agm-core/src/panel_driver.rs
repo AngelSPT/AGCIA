@@ -31,7 +31,12 @@ pub fn wakeups_total() -> u64 {
 }
 
 /// Reintentos de reconexión tras una caída del helper.
-pub const RECONNECT: [Duration; 4] = [Duration::from_secs(1), Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(60)];
+pub const RECONNECT: [Duration; 4] = [
+    Duration::from_secs(1),
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(60),
+];
 
 /// ¿Están instalados los hooks de AGCIA en `~/.claude/settings.json` de la distro?
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +53,10 @@ pub enum HooksState {
 pub enum Link {
     Connecting,
     /// Helper vivo; `hooks` = es el receptor del socket; `busy` = otra instancia de AGCIA ya lo es (S34).
-    Up { hooks: bool, busy: bool },
+    Up {
+        hooks: bool,
+        busy: bool,
+    },
     /// Sin helper (no instalado, antiguo, caído): mensaje del origen.
     Down(String),
 }
@@ -60,7 +68,8 @@ pub struct PanelStatus {
 }
 
 /// Entrega de una decisión de permiso al helper `(gen, seq, decisión, motivo)`; `Ok(true)` = la trama salió.
-pub type DecideFn = Arc<dyn Fn(usize, u64, Decision, Option<&str>) -> Result<bool, String> + Send + Sync>;
+pub type DecideFn =
+    Arc<dyn Fn(usize, u64, Decision, Option<&str>) -> Result<bool, String> + Send + Sync>;
 
 /// Cómo obtiene el driver lo que no es el modelo (sustituible en pruebas).
 pub struct DriverConfig {
@@ -80,7 +89,13 @@ pub struct DriverConfig {
 impl DriverConfig {
     /// Configuración real: reloj del sistema, `AgentsList` del helper y comprobación por `wsl.exe`.
     pub fn real(pool: Arc<HelperPool>, distro: &str) -> Self {
-        let (p, d, d2, d3, p3) = (pool.clone(), distro.to_string(), distro.to_string(), distro.to_string(), pool.clone());
+        let (p, d, d2, d3, p3) = (
+            pool.clone(),
+            distro.to_string(),
+            distro.to_string(),
+            distro.to_string(),
+            pool.clone(),
+        );
         DriverConfig {
             pool,
             distro: distro.to_string(),
@@ -99,22 +114,38 @@ impl DriverConfig {
 /// con tope de 8 s. Solo con `test-hooks`, `AGM_HOOKS_SETTINGS=<ruta Linux>` apunta a otro fichero (verificación aislada).
 pub fn check_hooks_installed(distro: &str) -> HooksState {
     #[cfg_attr(not(feature = "test-hooks"), allow(unused_mut))]
-    let mut argv: Vec<String> = ["sh", "-c", "grep -qs agm-managed \"${1:-$HOME/.claude/settings.json}\" && echo si || echo no", "sh"].map(String::from).to_vec();
+    let mut argv: Vec<String> = [
+        "sh",
+        "-c",
+        "grep -qs agm-managed \"${1:-$HOME/.claude/settings.json}\" && echo si || echo no",
+        "sh",
+    ]
+    .map(String::from)
+    .to_vec();
     #[cfg(feature = "test-hooks")]
     if let Ok(p) = std::env::var("AGM_HOOKS_SETTINGS") {
-        if p.starts_with('/') && p.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)) {
+        if p.starts_with('/')
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))
+        {
             argv.push(p);
         }
     }
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
     let mut cmd = crate::wsl::exec_command(distro, &refs);
-    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).stdin(std::process::Stdio::null());
-    let Ok(mut c) = cmd.spawn() else { return HooksState::Unknown };
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .stdin(std::process::Stdio::null());
+    let Ok(mut c) = cmd.spawn() else {
+        return HooksState::Unknown;
+    };
     let t0 = Instant::now();
     loop {
         match c.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if t0.elapsed() < Duration::from_secs(8) => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if t0.elapsed() < Duration::from_secs(8) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             _ => {
                 let _ = c.kill();
                 let _ = c.wait();
@@ -140,9 +171,20 @@ pub const DENY_REASON: &str = "Denegado desde AGCIA";
 enum Msg {
     Hook(Box<HookEvent>, usize),
     /// Acción EXPLÍCITA del usuario en la bandeja (clic en Permitir/Denegar). Único camino por el que sale una decisión.
-    Decide { session_id: String, seq: u64, decision: Decision },
-    Decided { session_id: String, seq: u64, sent: bool },
-    Connected { hooks: bool, busy: bool },
+    Decide {
+        session_id: String,
+        seq: u64,
+        decision: Decision,
+    },
+    Decided {
+        session_id: String,
+        seq: u64,
+        sent: bool,
+    },
+    Connected {
+        hooks: bool,
+        busy: bool,
+    },
     Down,
     Ensured(Result<(bool, bool), String>),
     Agents(Result<Vec<AgentSession>, String>),
@@ -165,7 +207,11 @@ pub struct PanelDriver {
 impl PanelDriver {
     /// Pone en marcha el driver: se suscribe a los hooks del pool, asegura el helper y empieza a alimentar el modelo.
     /// `sink` recibe `Event::Sessions` y `Event::Panel`; `notify` se llama (desde otro hilo) tras cada envío.
-    pub fn spawn(cfg: DriverConfig, sink: Sender<Event>, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn spawn(
+        cfg: DriverConfig,
+        sink: Sender<Event>,
+        notify: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         let (tx, rx) = channel::<Msg>();
         let wakeups = Arc::new(AtomicU64::new(0));
         let txh = std::sync::Mutex::new(tx.clone());
@@ -197,7 +243,11 @@ impl PanelDriver {
     /// `Decision::Ask` no es una respuesta: se ignora.
     pub fn decide(&self, session_id: &str, seq: u64, decision: Decision) {
         if matches!(decision, Decision::Allow | Decision::Deny) {
-            let _ = self.tx.send(Msg::Decide { session_id: session_id.to_string(), seq, decision });
+            let _ = self.tx.send(Msg::Decide {
+                session_id: session_id.to_string(),
+                seq,
+                decision,
+            });
         }
     }
 
@@ -233,9 +283,19 @@ impl Drop for PanelDriver {
     }
 }
 
-fn run(cfg: DriverConfig, rx: std::sync::mpsc::Receiver<Msg>, tx: Sender<Msg>, sink: Sender<Event>, notify: Arc<dyn Fn() + Send + Sync>, wakeups: Arc<AtomicU64>) {
+fn run(
+    cfg: DriverConfig,
+    rx: std::sync::mpsc::Receiver<Msg>,
+    tx: Sender<Msg>,
+    sink: Sender<Event>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+    wakeups: Arc<AtomicU64>,
+) {
     let mut book = SessionBook::new();
-    let mut status = PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown };
+    let mut status = PanelStatus {
+        link: Link::Connecting,
+        hooks: HooksState::Unknown,
+    };
     let (mut fetching, mut ensuring, mut hook_seen) = (false, true, false);
     // `seq` con una decisión ya enviada o en vuelo: un doble clic no manda dos tramas.
     let mut deciding: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -335,19 +395,34 @@ fn run(cfg: DriverConfig, rx: std::sync::mpsc::Receiver<Msg>, tx: Sender<Msg>, s
                 }
                 changed_status = true;
             }
-            Ok(Msg::Decide { session_id, seq, decision }) => {
+            Ok(Msg::Decide {
+                session_id,
+                seq,
+                decision,
+            }) => {
                 // Solo la petición vigente de esa sesión, sin caducar, de un helper conocido y no enviada ya.
-                let ok = book.pending_of(&session_id).filter(|p| p.seq == seq && seq != 0 && !p.expired && p.gen != 0).map(|p| p.gen);
+                let ok = book
+                    .pending_of(&session_id)
+                    .filter(|p| p.seq == seq && seq != 0 && !p.expired && p.gen != 0)
+                    .map(|p| p.gen);
                 if let Some(gen) = ok.filter(|_| deciding.insert(seq)) {
                     let (f, tx) = (cfg.decide.clone(), tx.clone());
                     let reason = (decision == Decision::Deny).then_some(DENY_REASON);
                     std::thread::spawn(move || {
                         let sent = matches!(f(gen, seq, decision, reason), Ok(true));
-                        let _ = tx.send(Msg::Decided { session_id, seq, sent });
+                        let _ = tx.send(Msg::Decided {
+                            session_id,
+                            seq,
+                            sent,
+                        });
                     });
                 }
             }
-            Ok(Msg::Decided { session_id, seq, sent }) => {
+            Ok(Msg::Decided {
+                session_id,
+                seq,
+                sent,
+            }) => {
                 deciding.remove(&seq);
                 if sent {
                     book.decision_applied(&session_id, seq, now);

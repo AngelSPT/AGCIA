@@ -25,8 +25,16 @@ fn guide_rows(text: &str) -> Vec<(String, String, String)> {
     body.lines()
         .filter(|l| l.starts_with("| `"))
         .map(|l| {
-            let cells: Vec<&str> = l.trim().trim_matches('|').split('|').map(str::trim).collect();
-            assert!(cells.len() >= 4, "fila de la guía con menos de 4 columnas: {l}");
+            let cells: Vec<&str> = l
+                .trim()
+                .trim_matches('|')
+                .split('|')
+                .map(str::trim)
+                .collect();
+            assert!(
+                cells.len() >= 4,
+                "fila de la guía con menos de 4 columnas: {l}"
+            );
             let keys = cells[0].trim_matches('`').to_string();
             (keys, cells[1].to_string(), cells[2].to_string())
         })
@@ -61,11 +69,18 @@ mod tests {
     fn el_manual_tiene_todas_las_secciones_en_orden() {
         let mut from = 0;
         for h in EXPECTED {
-            let at = TEXT[from..].find(&format!("\n{h}\n")).or_else(|| TEXT[from..].starts_with(&format!("{h}\n")).then_some(0));
-            let Some(at) = at else { panic!("falta el encabezado «{h}» (o está fuera de orden)") };
+            let at = TEXT[from..]
+                .find(&format!("\n{h}\n"))
+                .or_else(|| TEXT[from..].starts_with(&format!("{h}\n")).then_some(0));
+            let Some(at) = at else {
+                panic!("falta el encabezado «{h}» (o está fuera de orden)")
+            };
             from += at + h.len();
         }
-        assert!(TEXT.contains(INFO), "falta el apartado informativo de readline/shell");
+        assert!(
+            TEXT.contains(INFO),
+            "falta el apartado informativo de readline/shell"
+        );
     }
 
     #[test]
@@ -75,15 +90,34 @@ mod tests {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }
         // FR-50: recarga de archivos cambiados en disco
-        for needle in ["El archivo cambió en disco", "Recargar", "Mantener los míos", "Borrado en disco · Guardar lo recrea"] {
+        for needle in [
+            "El archivo cambió en disco",
+            "Recargar",
+            "Mantener los míos",
+            "Borrado en disco · Guardar lo recrea",
+        ] {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }
         // menú Ayuda y solución de problemas citada por el orquestador
-        for needle in ["Ayuda", "Manual de usuario", "install-helper.sh", ".inputrc"] {
+        for needle in [
+            "Ayuda",
+            "Manual de usuario",
+            "install-helper.sh",
+            ".inputrc",
+        ] {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }
         // v1.3 (story 75, FR-57): barras (terminal con historial y modo lento) e imágenes (formatos, límites y zoom)
-        for needle in ["### Barra en las terminales", "modo copia", "Modo lento", agm_core::tmuxscroll::DEGRADED_NOTICE, "### Imágenes", "100 megapíxeles", "50 MB", "Ajustar"] {
+        for needle in [
+            "### Barra en las terminales",
+            "modo copia",
+            "Modo lento",
+            agm_core::tmuxscroll::DEGRADED_NOTICE,
+            "### Imágenes",
+            "100 megapíxeles",
+            "50 MB",
+            "Ajustar",
+        ] {
             assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
         }
     }
@@ -130,7 +164,11 @@ mod tests {
     fn cada_atajo_del_registro_esta_en_la_guia_con_su_tecla_ambito_y_descripcion() {
         let rows = guide_rows(TEXT);
         for s in SHORTCUTS {
-            let want = (s.keys.to_string(), s.scope.label().to_string(), s.desc.to_string());
+            let want = (
+                s.keys.to_string(),
+                s.scope.label().to_string(),
+                s.desc.to_string(),
+            );
             assert!(rows.contains(&want), "el atajo `{}` ({}) «{}» del registro no está en la guía del manual (o su ámbito/descripción difieren)", s.keys, s.scope.label(), s.desc);
         }
     }
@@ -141,30 +179,53 @@ mod tests {
         assert!(rows.len() >= SHORTCUTS.len());
         for (keys, scope, desc) in &rows {
             assert!(
-                SHORTCUTS.iter().any(|s| s.keys == keys && s.scope.label() == scope && s.desc == desc),
+                SHORTCUTS
+                    .iter()
+                    .any(|s| s.keys == keys && s.scope.label() == scope && s.desc == desc),
                 "la guía lista `{keys}` ({scope}) «{desc}», que no está en agm_core::shortcuts"
             );
         }
         // sin filas duplicadas
         let mut seen = std::collections::HashSet::new();
         for (k, sc, _) in &rows {
-            assert!(seen.insert((k.clone(), sc.clone())), "fila repetida en la guía: `{k}` ({sc})");
+            assert!(
+                seen.insert((k.clone(), sc.clone())),
+                "fila repetida en la guía: `{k}` ({sc})"
+            );
         }
     }
 
     #[test]
     fn toda_tecla_de_la_guia_tiene_una_explicacion() {
         let start = TEXT.find(GUIDE).unwrap();
-        for l in TEXT[start..].split(INFO).next().unwrap().lines().filter(|l| l.starts_with("| `")) {
-            let cells: Vec<&str> = l.trim().trim_matches('|').split('|').map(str::trim).collect();
-            assert!(cells[3].chars().count() >= 20, "explicación demasiado corta (o vacía) en: {l}");
+        for l in TEXT[start..]
+            .split(INFO)
+            .next()
+            .unwrap()
+            .lines()
+            .filter(|l| l.starts_with("| `"))
+        {
+            let cells: Vec<&str> = l
+                .trim()
+                .trim_matches('|')
+                .split('|')
+                .map(str::trim)
+                .collect();
+            assert!(
+                cells[3].chars().count() >= 20,
+                "explicación demasiado corta (o vacía) en: {l}"
+            );
         }
     }
 
     #[test]
     fn el_manual_es_un_markdown_razonable() {
         assert!(TEXT.starts_with("# Manual de usuario de AGCIA"));
-        assert!(TEXT.len() > 8_000 && TEXT.len() < 400_000, "tamaño inesperado: {}", TEXT.len());
+        assert!(
+            TEXT.len() > 8_000 && TEXT.len() < 400_000,
+            "tamaño inesperado: {}",
+            TEXT.len()
+        );
         // sin enlaces web (S128: texto plano, sin red)
         assert!(!TEXT.contains("http://") && !TEXT.contains("https://"));
     }

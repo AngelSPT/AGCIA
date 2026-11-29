@@ -185,9 +185,13 @@ impl fmt::Display for ImgError {
                     max / 1_000_000
                 )
             }
-            ImgError::TooLarge(LimitReason::Alloc) => f.write_str("necesita demasiada memoria para decodificarse"),
+            ImgError::TooLarge(LimitReason::Alloc) => {
+                f.write_str("necesita demasiada memoria para decodificarse")
+            }
             ImgError::SvgInvalid(d) => write!(f, "SVG no válido ({d})"),
-            ImgError::SvgTooComplex => f.write_str("el SVG es demasiado costoso de dibujar (filtros)"),
+            ImgError::SvgTooComplex => {
+                f.write_str("el SVG es demasiado costoso de dibujar (filtros)")
+            }
             ImgError::Panic => f.write_str("el decodificador falló de forma inesperada"),
         }
     }
@@ -204,7 +208,11 @@ pub fn check_limits(total: u64, w: u32, h: u32) -> Result<(), ImgError> {
         }));
     }
     if (w as u64) * (h as u64) > MAX_PIXELS {
-        return Err(ImgError::TooLarge(LimitReason::Pixels { w, h, max: MAX_PIXELS }));
+        return Err(ImgError::TooLarge(LimitReason::Pixels {
+            w,
+            h,
+            max: MAX_PIXELS,
+        }));
     }
     Ok(())
 }
@@ -333,7 +341,8 @@ fn limits() -> Limits {
 }
 
 fn reader(kind: ImgKind, bytes: &[u8]) -> ImageReader<Cursor<&[u8]>> {
-    let mut r = ImageReader::with_format(Cursor::new(bytes), kind.format().expect("formato ráster"));
+    let mut r =
+        ImageReader::with_format(Cursor::new(bytes), kind.format().expect("formato ráster"));
     r.limits(limits());
     r
 }
@@ -345,8 +354,12 @@ fn dimensions(kind: ImgKind, bytes: &[u8]) -> Result<(u32, u32), ImgError> {
 fn map_err(e: ImageError) -> ImgError {
     match e {
         ImageError::Limits(_) => ImgError::TooLarge(LimitReason::Alloc),
-        ImageError::IoError(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => ImgError::Truncated,
-        ImageError::Unsupported(u) => ImgError::Unsupported { format: u.to_string() },
+        ImageError::IoError(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => {
+            ImgError::Truncated
+        }
+        ImageError::Unsupported(u) => ImgError::Unsupported {
+            format: u.to_string(),
+        },
         other => {
             let s = other.to_string();
             let low = s.to_ascii_lowercase();
@@ -458,7 +471,9 @@ fn decode_raster(kind: ImgKind, bytes: &[u8], caps: TexCaps) -> Result<Decoded, 
     if dec.total_bytes() > MAX_ALLOC {
         return Err(ImgError::TooLarge(LimitReason::Alloc));
     }
-    let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let orientation = dec
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = DynamicImage::from_decoder(dec).map_err(map_err)?;
     img.apply_orientation(orientation);
     let (ow, oh) = (img.width(), img.height());
@@ -504,9 +519,11 @@ pub fn system_fonts() -> Arc<usvg::fontdb::Database> {
 /// Lanza la carga perezosa de fuentes en segundo plano (para que el primer SVG no la pague en su tiempo).
 pub fn preload_fonts() {
     if FONTDB.get().is_none() {
-        let _ = std::thread::Builder::new().name("agm-svg-fonts".into()).spawn(|| {
-            let _ = system_fonts();
-        });
+        let _ = std::thread::Builder::new()
+            .name("agm-svg-fonts".into())
+            .spawn(|| {
+                let _ = system_fonts();
+            });
     }
 }
 
@@ -521,11 +538,18 @@ fn embedded_kind(mime: &str, data: Arc<Vec<u8>>) -> Option<usvg::ImageKind> {
         _ => return None,
     };
     // La firma debe coincidir con el tipo declarado.
-    if image::guess_format(&data).ok().and_then(ImgKind::from_format) != Some(kind) {
+    if image::guess_format(&data)
+        .ok()
+        .and_then(ImgKind::from_format)
+        != Some(kind)
+    {
         return None;
     }
     let (w, h) = guarded(|| dimensions(kind, &data)).ok()?;
-    if w > SVG_EMBED_MAX_SIDE || h > SVG_EMBED_MAX_SIDE || (w as u64) * (h as u64) > SVG_EMBED_MAX_PIXELS {
+    if w > SVG_EMBED_MAX_SIDE
+        || h > SVG_EMBED_MAX_SIDE
+        || (w as u64) * (h as u64) > SVG_EMBED_MAX_PIXELS
+    {
         return None;
     }
     Some(match kind {
@@ -573,9 +597,12 @@ pub fn decode_svg_with(
         }));
     }
     if !looks_like_svg(bytes) {
-        return Err(ImgError::NotImage { expected: ImgKind::Svg });
+        return Err(ImgError::NotImage {
+            expected: ImgKind::Svg,
+        });
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| ImgError::SvgInvalid("no es UTF-8".into()))?;
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| ImgError::SvgInvalid("no es UTF-8".into()))?;
     let scale = if scale.is_finite() && scale > 0.0 {
         scale.min(8.0)
     } else {
@@ -591,7 +618,8 @@ pub fn decode_svg_with(
         let doc = usvg::roxmltree::Document::parse_with_options(text, xml_opt)
             .map_err(|e| ImgError::SvgInvalid(e.to_string()))?;
         let opt = svg_options(fontdb.unwrap_or_else(system_fonts));
-        let tree = usvg::Tree::from_xmltree(&doc, &opt).map_err(|e| ImgError::SvgInvalid(e.to_string()))?;
+        let tree = usvg::Tree::from_xmltree(&doc, &opt)
+            .map_err(|e| ImgError::SvgInvalid(e.to_string()))?;
         drop(doc);
         let size = tree.size();
         let (iw, ih) = (size.width(), size.height());
@@ -603,7 +631,8 @@ pub fn decode_svg_with(
         let downscaled = k < 1.0;
         let pw = ((want_w * k).round() as u32).clamp(1, SVG_MAX_SIDE);
         let ph = ((want_h * k).round() as u32).clamp(1, SVG_MAX_SIDE);
-        let mut pixmap = tiny_skia::Pixmap::new(pw, ph).ok_or_else(|| ImgError::SvgInvalid("tamaño nulo".into()))?;
+        let mut pixmap = tiny_skia::Pixmap::new(pw, ph)
+            .ok_or_else(|| ImgError::SvgInvalid("tamaño nulo".into()))?;
         let tf = tiny_skia::Transform::from_scale(pw as f32 / iw, ph as f32 / ih);
         if !filters_within_budget(tree.root(), tf) {
             return Err(ImgError::SvgTooComplex);
@@ -615,7 +644,8 @@ pub fn decode_svg_with(
             let c = p.demultiply();
             out.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
         }
-        let bgra = RgbaImage::from_raw(pw, ph, out).ok_or_else(|| ImgError::SvgInvalid("búfer".into()))?;
+        let bgra =
+            RgbaImage::from_raw(pw, ph, out).ok_or_else(|| ImgError::SvgInvalid("búfer".into()))?;
         Ok(Decoded {
             kind: ImgKind::Svg,
             bgra,
@@ -635,7 +665,8 @@ fn filters_within_budget(root: &usvg::Group, base: tiny_skia::Transform) -> bool
             let (sx, sy) = ts.get_scale();
             for f in g.filters() {
                 let area = |r: usvg::NonZeroRect| -> f64 {
-                    r.transform(ts).map_or(0.0, |r| r.width() as f64 * r.height() as f64)
+                    r.transform(ts)
+                        .map_or(0.0, |r| r.width() as f64 * r.height() as f64)
                 };
                 let region = area(f.rect());
                 if !region.is_finite() || region > SVG_FILTER_MAX_REGION {

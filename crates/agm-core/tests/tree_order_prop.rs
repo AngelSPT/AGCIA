@@ -19,7 +19,29 @@ impl Rng {
     }
 }
 
-const NAMES: &[&str] = &["a", "A", "b", "B", "z", "Z", "ñ", "Ñ", "n", "a b", "A b", "b.txt", "B.TXT", "a.rs", ".gitignore", ".env", "src", "Src", "lib", "x_y", "X-Y"];
+const NAMES: &[&str] = &[
+    "a",
+    "A",
+    "b",
+    "B",
+    "z",
+    "Z",
+    "ñ",
+    "Ñ",
+    "n",
+    "a b",
+    "A b",
+    "b.txt",
+    "B.TXT",
+    "a.rs",
+    ".gitignore",
+    ".env",
+    "src",
+    "Src",
+    "lib",
+    "x_y",
+    "X-Y",
+];
 
 fn all_dirs(root: &Path) -> Vec<PathBuf> {
     let mut v = vec![root.to_path_buf()];
@@ -79,14 +101,26 @@ fn run(seed: u64, ops: usize) {
                 let to_dir = dirs[rng.below(dirs.len())].clone();
                 let to = to_dir.join(NAMES[rng.below(NAMES.len())]);
                 // no mover una carpeta dentro de sí misma ni pisar un destino existente
-                if target.exists() && !to.exists() && !to_dir.starts_with(&target) && std::fs::rename(&target, &to).is_ok() {
+                if target.exists()
+                    && !to.exists()
+                    && !to_dir.starts_with(&target)
+                    && std::fs::rename(&target, &to).is_ok()
+                {
                     dirty.push(to_dir);
-                    full |= name == ".gitignore" || to.file_name().is_some_and(|n| n == ".gitignore");
+                    full |=
+                        name == ".gitignore" || to.file_name().is_some_and(|n| n == ".gitignore");
                 }
             }
             _ => {
                 // regla de ignore que cambia lo visible (forma parte del refresco completo)
-                let _ = std::fs::write(root.join(".gitignore"), if rng.below(2) == 0 { "Src/\n*.TXT\n" } else { "lib\nx_y\n" });
+                let _ = std::fs::write(
+                    root.join(".gitignore"),
+                    if rng.below(2) == 0 {
+                        "Src/\n*.TXT\n"
+                    } else {
+                        "lib\nx_y\n"
+                    },
+                );
                 full = true;
             }
         }
@@ -94,14 +128,22 @@ fn run(seed: u64, ops: usize) {
             tree = list_local(&root);
         }
         let expected = list_local(&root);
-        assert_eq!(tree, expected, "semilla {seed}, paso {step}: refresco incremental != listado completo");
+        assert_eq!(
+            tree, expected,
+            "semilla {seed}, paso {step}: refresco incremental != listado completo"
+        );
         assert_sorted(&expected, &format!("semilla {seed}, paso {step}"));
     }
 }
 
 #[test]
 fn incremental_igual_a_completo_con_operaciones_aleatorias() {
-    for seed in [0x9E37_79B9_7F4A_7C15u64, 0xDEAD_BEEF_CAFE_F00D, 0x1234_5678_9ABC_DEF1, 42] {
+    for seed in [
+        0x9E37_79B9_7F4A_7C15u64,
+        0xDEAD_BEEF_CAFE_F00D,
+        0x1234_5678_9ABC_DEF1,
+        42,
+    ] {
         run(seed, 150);
     }
 }

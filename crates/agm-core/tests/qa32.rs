@@ -26,7 +26,10 @@ fn wait_phase(rx: &Receiver<Event>, secs: f32) -> Option<(String, u128)> {
     let t = Instant::now();
     while t.elapsed().as_secs_f32() < secs {
         if let Ok(Event::Agf { state, .. }) = rx.recv_timeout(Duration::from_millis(50)) {
-            return Some((state.and_then(|s: AgfState| s.phase).unwrap_or_default(), t.elapsed().as_millis()));
+            return Some((
+                state.and_then(|s: AgfState| s.phase).unwrap_or_default(),
+                t.elapsed().as_millis(),
+            ));
         }
     }
     None
@@ -53,11 +56,21 @@ fn rig(root: Root, pool: Arc<HelperPool>) -> Rig {
         Arc::new(|| {}),
     );
     let h = spawn_tree_full(root, pool, Arc::new(|| {}), None, Some(m.on_paths()));
-    Rig { _m: m, _h: h, rx, reads }
+    Rig {
+        _m: m,
+        _h: h,
+        rx,
+        reads,
+    }
 }
 
 fn local(d: &Path) -> (Root, Arc<HelperPool>) {
-    (Root::Local { path: d.to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())))
+    (
+        Root::Local {
+            path: d.to_string_lossy().into(),
+        },
+        HelperPool::with_spawner(Box::new(|_| unreachable!())),
+    )
 }
 
 fn edit(d: &Path, phase: &str) {
@@ -74,7 +87,10 @@ fn gitignored(d: &Path, root: Root, pool: Arc<HelperPool>, label: &str) {
     std::thread::sleep(Duration::from_millis(1500));
     edit(d, "qa");
     let t = wait_phase(&r.rx, 4.0);
-    println!("[{label}] gitignored: tras editar PROJECT-STATE.md (ignorado) -> {t:?}  lecturas={}", r.reads.load(Ordering::SeqCst));
+    println!(
+        "[{label}] gitignored: tras editar PROJECT-STATE.md (ignorado) -> {t:?}  lecturas={}",
+        r.reads.load(Ordering::SeqCst)
+    );
     // Control: sin ignorar.
     std::fs::write(d.join(".gitignore"), "otra-cosa\n").unwrap();
     std::thread::sleep(Duration::from_millis(1500));
@@ -87,7 +103,16 @@ fn gitignored(d: &Path, root: Root, pool: Arc<HelperPool>, label: &str) {
 fn qa_gitignore_local() {
     let d = tmp("gi");
     let (root, pool) = local(&d);
-    gitignored(&d, root, pool, if cfg!(windows) { "Local-Windows" } else { "Local-Linux" });
+    gitignored(
+        &d,
+        root,
+        pool,
+        if cfg!(windows) {
+            "Local-Windows"
+        } else {
+            "Local-Linux"
+        },
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -97,8 +122,18 @@ fn qa_gitignore_local() {
 fn qa_gitignore_wsl() {
     let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper").to_string();
     let d = tmp("giw");
-    let pool = HelperPool::with_spawner(Box::new(move |_| agm_core::helper_client::HelperClient::spawn_isolated(&bin, "qa32")));
-    gitignored(&d, Root::Wsl { distro: "X".into(), path: d.to_string_lossy().into() }, pool, "WSL-helper");
+    let pool = HelperPool::with_spawner(Box::new(move |_| {
+        agm_core::helper_client::HelperClient::spawn_isolated(&bin, "qa32")
+    }));
+    gitignored(
+        &d,
+        Root::Wsl {
+            distro: "X".into(),
+            path: d.to_string_lossy().into(),
+        },
+        pool,
+        "WSL-helper",
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -137,7 +172,10 @@ fn qa_degradado_sin_bucle() {
     std::thread::sleep(Duration::from_secs(8));
     let reposo = r.reads.load(Ordering::SeqCst);
     std::thread::sleep(Duration::from_secs(9));
-    println!("[degradado] reposo 9 s: lecturas nuevas = {}", r.reads.load(Ordering::SeqCst) - reposo);
+    println!(
+        "[degradado] reposo 9 s: lecturas nuevas = {}",
+        r.reads.load(Ordering::SeqCst) - reposo
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -158,7 +196,10 @@ fn qa_normal_actividad_ajena_no_relee() {
         n += 1;
         std::thread::sleep(Duration::from_millis(100));
     }
-    println!("[normal] {n} ficheros ajenos en 8 s: lecturas nuevas = {}", r.reads.load(Ordering::SeqCst) - before);
+    println!(
+        "[normal] {n} ficheros ajenos en 8 s: lecturas nuevas = {}",
+        r.reads.load(Ordering::SeqCst) - before
+    );
     // Ráfaga de ediciones del propio archivo: ¿cuántas lecturas?
     let before = r.reads.load(Ordering::SeqCst);
     for i in 0..50 {
@@ -166,7 +207,10 @@ fn qa_normal_actividad_ajena_no_relee() {
         std::thread::sleep(Duration::from_millis(20));
     }
     std::thread::sleep(Duration::from_secs(2));
-    println!("[normal] 50 ediciones en 1 s: lecturas = {}", r.reads.load(Ordering::SeqCst) - before);
+    println!(
+        "[normal] 50 ediciones en 1 s: lecturas = {}",
+        r.reads.load(Ordering::SeqCst) - before
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -176,7 +220,15 @@ fn ignorado_ronda2(d: &Path, root: Root, pool: Arc<HelperPool>, label: &str) {
     std::fs::write(d.join(".gitignore"), "PROJECT-STATE.md\n").unwrap();
     edit(d, "prd");
     let (tx, rx) = channel();
-    let m = AgfMonitor::spawn_with(root.clone(), Arc::new({ let (r, p) = (root.clone(), pool.clone()); move || agf::read(&r, &p) }), tx, Arc::new(|| {}));
+    let m = AgfMonitor::spawn_with(
+        root.clone(),
+        Arc::new({
+            let (r, p) = (root.clone(), pool.clone());
+            move || agf::read(&r, &p)
+        }),
+        tx,
+        Arc::new(|| {}),
+    );
     let h = spawn_tree_full(root, pool, Arc::new(|| {}), None, Some(m.on_paths()));
     let _ = wait_phase(&rx, 8.0);
     std::thread::sleep(Duration::from_millis(1500));
@@ -209,7 +261,16 @@ fn ignorado_ronda2(d: &Path, root: Root, pool: Arc<HelperPool>, label: &str) {
 fn qa_ronda2_ignorado_local() {
     let d = tmp("r2");
     let (root, pool) = local(&d);
-    ignorado_ronda2(&d, root, pool, if cfg!(windows) { "Local-Windows" } else { "Local-Linux" });
+    ignorado_ronda2(
+        &d,
+        root,
+        pool,
+        if cfg!(windows) {
+            "Local-Windows"
+        } else {
+            "Local-Linux"
+        },
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -219,8 +280,18 @@ fn qa_ronda2_ignorado_local() {
 fn qa_ronda2_ignorado_wsl() {
     let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper").to_string();
     let d = tmp("r2w");
-    let pool = HelperPool::with_spawner(Box::new(move |_| agm_core::helper_client::HelperClient::spawn_isolated(&bin, "qa32")));
-    ignorado_ronda2(&d, Root::Wsl { distro: "X".into(), path: d.to_string_lossy().into() }, pool, "WSL-helper");
+    let pool = HelperPool::with_spawner(Box::new(move |_| {
+        agm_core::helper_client::HelperClient::spawn_isolated(&bin, "qa32")
+    }));
+    ignorado_ronda2(
+        &d,
+        Root::Wsl {
+            distro: "X".into(),
+            path: d.to_string_lossy().into(),
+        },
+        pool,
+        "WSL-helper",
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -241,6 +312,14 @@ fn qa_parser_extra() {
     ];
     for (n, t) in casos {
         let r = parse(&t);
-        println!("[parser] {n}: {:?}", r.as_ref().map(|s| (s.phase.clone(), s.feature.clone(), s.stories.clone(), s.label())));
+        println!(
+            "[parser] {n}: {:?}",
+            r.as_ref().map(|s| (
+                s.phase.clone(),
+                s.feature.clone(),
+                s.stories.clone(),
+                s.label()
+            ))
+        );
     }
 }

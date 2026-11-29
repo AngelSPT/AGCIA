@@ -55,7 +55,11 @@ pub fn exec_args(distro: &str, cwd: &str, argv: &[String]) -> Vec<String> {
 
 /// Línea de comandos Windows completa (para `CreateProcessW`) de [`exec_args`].
 pub fn exec_cmdline(distro: &str, cwd: &str, argv: &[String]) -> String {
-    std::iter::once("wsl.exe".to_string()).chain(exec_args(distro, cwd, argv)).map(|a| quote_win_arg(&a)).collect::<Vec<_>>().join(" ")
+    std::iter::once("wsl.exe".to_string())
+        .chain(exec_args(distro, cwd, argv))
+        .map(|a| quote_win_arg(&a))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `Command` de `wsl.exe -d <distro> --exec <argv…>` (std aplica las reglas de MSVC por sí mismo).
@@ -95,7 +99,10 @@ const HEX_PREFIX: &str = "hex:";
 /// `$`, `|` o caracteres de control se guarda como `hex:<utf-8 en hexadecimal>`; el resto, tal cual.
 pub fn encode_cwd(p: &str) -> String {
     if p.chars().any(|c| c == '$' || c == '|' || c.is_control()) {
-        format!("{HEX_PREFIX}{}", p.bytes().map(|b| format!("{b:02x}")).collect::<String>())
+        format!(
+            "{HEX_PREFIX}{}",
+            p.bytes().map(|b| format!("{b:02x}")).collect::<String>()
+        )
     } else {
         p.to_string()
     }
@@ -103,9 +110,15 @@ pub fn encode_cwd(p: &str) -> String {
 
 /// Inversa de [`encode_cwd`]; un valor sin prefijo (o un hex mal formado) se devuelve como está.
 pub fn decode_cwd(v: &str) -> String {
-    let Some(h) = v.strip_prefix(HEX_PREFIX) else { return v.to_string() };
-    let b: Option<Vec<u8>> = (0..h.len()).step_by(2).map(|i| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok())).collect();
-    b.and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| v.to_string())
+    let Some(h) = v.strip_prefix(HEX_PREFIX) else {
+        return v.to_string();
+    };
+    let b: Option<Vec<u8>> = (0..h.len())
+        .step_by(2)
+        .map(|i| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()))
+        .collect();
+    b.and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_else(|| v.to_string())
 }
 
 #[cfg(test)]
@@ -152,30 +165,67 @@ mod tests {
     }
 
     pub const HOSTILE: &[&str] = &[
-        "/tmp/a b", "/tmp/c$(touch /tmp/X) d", "/tmp/`touch /tmp/X`", "/tmp/$HOME", "/tmp/q\"uo", "/tmp/back\\slash", "/tmp/trail\\", "/tmp/two\\\\",
-        "/tmp/s'q", "/tmp/semi;colon", "/tmp/pipe|x", "/tmp/amp&x", "/tmp/ha#sh", "/tmp/ñandú", "/tmp/日本", "/tmp/a\\\"b c\\", "", "/tmp/end;", "/tmp/end\\;", "/tmp/p|q", "/tmp/dol$a",
+        "/tmp/a b",
+        "/tmp/c$(touch /tmp/X) d",
+        "/tmp/`touch /tmp/X`",
+        "/tmp/$HOME",
+        "/tmp/q\"uo",
+        "/tmp/back\\slash",
+        "/tmp/trail\\",
+        "/tmp/two\\\\",
+        "/tmp/s'q",
+        "/tmp/semi;colon",
+        "/tmp/pipe|x",
+        "/tmp/amp&x",
+        "/tmp/ha#sh",
+        "/tmp/ñandú",
+        "/tmp/日本",
+        "/tmp/a\\\"b c\\",
+        "",
+        "/tmp/end;",
+        "/tmp/end\\;",
+        "/tmp/p|q",
+        "/tmp/dol$a",
     ];
 
     #[test]
     fn quote_ida_y_vuelta() {
         for h in HOSTILE {
             let line = format!("wsl.exe {} {}", quote_win_arg(h), quote_win_arg("fin"));
-            assert_eq!(parse(&line), vec!["wsl.exe".to_string(), h.to_string(), "fin".to_string()], "{h:?} -> {line}");
+            assert_eq!(
+                parse(&line),
+                vec!["wsl.exe".to_string(), h.to_string(), "fin".to_string()],
+                "{h:?} -> {line}"
+            );
         }
     }
 
     #[test]
     fn cmdline_usa_exec_y_nunca_deja_la_ruta_suelta() {
-        let argv: Vec<String> = ["tmux", "-L", "s", "new", "-A", "-s", "x"].iter().map(|s| s.to_string()).collect();
+        let argv: Vec<String> = ["tmux", "-L", "s", "new", "-A", "-s", "x"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         for h in HOSTILE.iter().filter(|h| !h.is_empty()) {
             let l = exec_cmdline("Ubuntu", h, &argv);
             let p = parse(&l);
-            assert_eq!(&p[..8], ["wsl.exe", "-d", "Ubuntu", "--exec", "bash", "-c", CD_SCRIPT, "agm-cd"], "{l}");
+            assert_eq!(
+                &p[..8],
+                ["wsl.exe", "-d", "Ubuntu", "--exec", "bash", "-c", CD_SCRIPT, "agm-cd"],
+                "{l}"
+            );
             assert_eq!(p[8], *h, "{l}");
             assert_eq!(&p[9..], &argv[..]);
             assert!(!p.contains(&"--".to_string()) && !p.contains(&"--cd".to_string()));
         }
-        assert_eq!(parse(&exec_cmdline("Ubuntu", "", &argv))[3..], ["--exec".to_string()].iter().chain(argv.iter()).cloned().collect::<Vec<_>>()[..]);
+        assert_eq!(
+            parse(&exec_cmdline("Ubuntu", "", &argv))[3..],
+            ["--exec".to_string()]
+                .iter()
+                .chain(argv.iter())
+                .cloned()
+                .collect::<Vec<_>>()[..]
+        );
     }
 
     #[test]
@@ -184,7 +234,10 @@ mod tests {
             assert_eq!(decode_cwd(&encode_cwd(h)), *h);
         }
         assert_eq!(encode_cwd("/tmp/a b"), "/tmp/a b");
-        assert!(encode_cwd("/tmp/x$HOME").starts_with("hex:") && !encode_cwd("/tmp/x$HOME").contains('$'));
+        assert!(
+            encode_cwd("/tmp/x$HOME").starts_with("hex:")
+                && !encode_cwd("/tmp/x$HOME").contains('$')
+        );
         assert!(!encode_cwd("/tmp/a|b").contains('|'));
     }
 

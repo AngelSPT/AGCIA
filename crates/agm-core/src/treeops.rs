@@ -8,7 +8,10 @@
 //!   eliminar, renombrar y crear; con las rutas traducidas al sistema de cada lado.
 //! - [`OpsRunner`]: cola FIFO con un hilo trabajador (duerme en `recv`; cero coste en reposo), progreso y cancelación.
 use crate::tree::{HelperPool, Root, Row};
-use agm_proto::{FsConflict, FsError, FsFailure, FsItem, FsOpKind, FsOpReq, FsProgress, FS_CANCELLED, FS_CONFLICT, FS_IO, FS_NORECYCLE, FS_UNSUPPORTED};
+use agm_proto::{
+    FsConflict, FsError, FsFailure, FsItem, FsOpKind, FsOpReq, FsProgress, FS_CANCELLED,
+    FS_CONFLICT, FS_IO, FS_NORECYCLE, FS_UNSUPPORTED,
+};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -30,7 +33,15 @@ pub enum Op {
 
 /// Resuelve una tecla del árbol. Pura: solo actúa con el foco en el árbol y sin una entrada de nombre activa (que
 /// consume sus propias teclas). Con Alt (AltGr llega como Ctrl+Alt) o la tecla de Windows nunca actúa.
-pub fn tree_key_action(key: &str, ctrl: bool, shift: bool, alt: bool, platform: bool, tree_focused: bool, editing: bool) -> Option<Op> {
+pub fn tree_key_action(
+    key: &str,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    platform: bool,
+    tree_focused: bool,
+    editing: bool,
+) -> Option<Op> {
     if !tree_focused || editing || alt || platform {
         return None;
     }
@@ -53,7 +64,12 @@ fn is_windows(root: &Root) -> bool {
 
 /// Valida el nombre de un elemento nuevo o renombrado. `siblings` = nombres de los hermanos; `renaming` = nombre actual
 /// (no cuenta como duplicado de sí mismo). Insensible a mayúsculas en Windows. El mensaje es para el usuario.
-pub fn check_name(name: &str, siblings: &[&str], windows: bool, renaming: Option<&str>) -> Result<(), String> {
+pub fn check_name(
+    name: &str,
+    siblings: &[&str],
+    windows: bool,
+    renaming: Option<&str>,
+) -> Result<(), String> {
     if name.is_empty() {
         return Err("El nombre no puede estar vacío".into());
     }
@@ -66,9 +82,19 @@ pub fn check_name(name: &str, siblings: &[&str], windows: bool, renaming: Option
     if windows && !agm_fsops::valid_windows_name(name) {
         return Err("Nombre no válido en Windows (sin < > : \" \\ | ? *, sin punto o espacio al final ni nombres reservados como CON o NUL)".into());
     }
-    let same = |a: &str, b: &str| if windows { a.to_lowercase() == b.to_lowercase() } else { a == b };
+    let same = |a: &str, b: &str| {
+        if windows {
+            a.to_lowercase() == b.to_lowercase()
+        } else {
+            a == b
+        }
+    };
     let own_case_only = windows && renaming.is_some_and(|r| r != name && same(r, name));
-    if !own_case_only && siblings.iter().any(|s| same(s, name) && Some(*s) != renaming) {
+    if !own_case_only
+        && siblings
+            .iter()
+            .any(|s| same(s, name) && Some(*s) != renaming)
+    {
         return Err(format!("Ya existe «{name}» en esta carpeta"));
     }
     Ok(())
@@ -89,7 +115,9 @@ pub fn insertion_index(rows: &[Row], parent: &str, name: &str, is_dir: bool) -> 
     let mut i = start;
     while i < rows.len() && (parent.is_empty() || rows[i].depth >= base_depth) {
         let r = &rows[i];
-        if r.depth == base_depth && agm_tree::cmp_entry(is_dir, name, r.is_dir, &r.name) == std::cmp::Ordering::Less {
+        if r.depth == base_depth
+            && agm_tree::cmp_entry(is_dir, name, r.is_dir, &r.name) == std::cmp::Ordering::Less
+        {
             return i;
         }
         i += 1;
@@ -128,7 +156,10 @@ pub fn join_full(root: &Root, dir: &str, name: &str) -> String {
 
 /// Último componente de una ruta (Linux o Windows).
 pub fn base_name(p: &str) -> &str {
-    p.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(p)
+    p.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(p)
 }
 
 fn norm(p: &str, windows: bool) -> String {
@@ -164,7 +195,11 @@ pub fn under(path: &str, base: &str) -> Option<String> {
 pub fn retarget(path: &str, from: &str, to: &str) -> Option<String> {
     let rest = under(path, from)?;
     let sep = if to.contains('\\') { '\\' } else { '/' };
-    Some(format!("{}{}", to.trim_end_matches(['/', '\\']), rest.replace('/', &sep.to_string())))
+    Some(format!(
+        "{}{}",
+        to.trim_end_matches(['/', '\\']),
+        rest.replace('/', &sep.to_string())
+    ))
 }
 
 // ---------------------------------------------------------------- portapapeles interno
@@ -200,7 +235,8 @@ pub trait FileClipboard: Send + Sync {
     }
     /// ¿Hay algo pegable? (barato: menú contextual).
     fn has_items(&self) -> bool {
-        self.get().is_some_and(|c| !c.items.is_empty() || !c.rejected.is_empty())
+        self.get()
+            .is_some_and(|c| !c.items.is_empty() || !c.rejected.is_empty())
     }
     /// Story 59 (FR-41): ¿hay una IMAGEN pegable (recorte de pantalla: `"PNG"`, `CF_DIBV5`, `CF_DIB`)? Barato (menú).
     fn has_image(&self) -> bool {
@@ -227,7 +263,12 @@ pub struct InternalClipboard {
 impl FileClipboard for InternalClipboard {
     fn set(&self, items: Vec<ClipItem>, cut: bool) -> u64 {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.cur.lock().unwrap() = Some(FileClip { items, cut, seq, rejected: vec![] });
+        *self.cur.lock().unwrap() = Some(FileClip {
+            items,
+            cut,
+            seq,
+            rejected: vec![],
+        });
         seq
     }
     fn get(&self) -> Option<FileClip> {
@@ -244,15 +285,26 @@ const HELPER_WRITE_CAP: usize = 16 * 1024 * 1024;
 /// Guarda `png` como archivo NUEVO en la carpeta `dir_rel` del árbol con el nombre `captura-…png` (si existe, sufijo
 /// ` copia`, S72: nunca se sobrescribe). Windows: `create_new` exclusivo; WSL: `write_file{create}` del helper. Devuelve
 /// el nombre creado. Bloqueante: llamar desde un hilo de fondo.
-pub fn save_capture(root: &Root, dir_rel: &str, png: &[u8], pool: &HelperPool) -> Result<String, String> {
+pub fn save_capture(
+    root: &Root,
+    dir_rel: &str,
+    png: &[u8],
+    pool: &HelperPool,
+) -> Result<String, String> {
     use crate::clipimg::{save_unique, Create};
     let base = crate::clipimg::capture_name();
     match root {
         Root::Local { .. } => save_unique(&base, |name| {
             let path = root.join(&join_rel(dir_rel, name));
-            let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            let mut f = match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
                 Ok(f) => f,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(Create::Exists),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(Create::Exists)
+                }
                 Err(e) => return Err(Create::Fail(format!("No se pudo crear «{name}»: {e}"))),
             };
             std::io::Write::write_all(&mut f, png).map_err(|e| {
@@ -263,14 +315,34 @@ pub fn save_capture(root: &Root, dir_rel: &str, png: &[u8], pool: &HelperPool) -
         }),
         Root::Wsl { distro, .. } => {
             if png.len() > HELPER_WRITE_CAP {
-                return Err(format!("La imagen codificada pesa {} MB: el helper de WSL admite hasta 16 MB", png.len() >> 20));
+                return Err(format!(
+                    "La imagen codificada pesa {} MB: el helper de WSL admite hasta 16 MB",
+                    png.len() >> 20
+                ));
             }
-            save_unique(&base, |name| match pool.write_file(distro, &root.join(&join_rel(dir_rel, name)), None, true, png) {
-                Ok(_) => Ok(()),
-                Err(crate::tree::WriteFail::Conflict(_)) => Err(Create::Exists),
-                Err(crate::tree::WriteFail::Perm(m)) => Err(Create::Fail(format!("Sin permiso para crear «{name}»: {m}"))),
-                Err(crate::tree::WriteFail::Io(m)) if m.contains("write_file") => Err(Create::Fail("El helper de WSL es antiguo y no sabe escribir archivos: reinstálalo".into())),
-                Err(crate::tree::WriteFail::Io(m)) => Err(Create::Fail(format!("No se pudo crear «{name}»: {m}"))),
+            save_unique(&base, |name| {
+                match pool.write_file(
+                    distro,
+                    &root.join(&join_rel(dir_rel, name)),
+                    None,
+                    true,
+                    png,
+                ) {
+                    Ok(_) => Ok(()),
+                    Err(crate::tree::WriteFail::Conflict(_)) => Err(Create::Exists),
+                    Err(crate::tree::WriteFail::Perm(m)) => Err(Create::Fail(format!(
+                        "Sin permiso para crear «{name}»: {m}"
+                    ))),
+                    Err(crate::tree::WriteFail::Io(m)) if m.contains("write_file") => {
+                        Err(Create::Fail(
+                            "El helper de WSL es antiguo y no sabe escribir archivos: reinstálalo"
+                                .into(),
+                        ))
+                    }
+                    Err(crate::tree::WriteFail::Io(m)) => {
+                        Err(Create::Fail(format!("No se pudo crear «{name}»: {m}")))
+                    }
+                }
             })
         }
     }
@@ -280,7 +352,8 @@ static CLIP: OnceLock<Box<dyn FileClipboard>> = OnceLock::new();
 
 /// El portapapeles de archivos de la aplicación (uno por proceso: sirve entre pestañas y proyectos).
 pub fn clipboard() -> &'static dyn FileClipboard {
-    CLIP.get_or_init(|| Box::new(InternalClipboard::default())).as_ref()
+    CLIP.get_or_init(|| Box::new(InternalClipboard::default()))
+        .as_ref()
 }
 
 /// Instala otro portapapeles (el de Windows) antes del primer uso. `false` si ya había uno.
@@ -338,9 +411,14 @@ pub fn hdrop_decode(b: &[u8]) -> Result<Vec<String>, String> {
         return Err("El portapapeles tiene una lista de archivos mal formada".into());
     }
     if wide == 0 {
-        return Err("El portapapeles tiene una lista de archivos en formato ANSI (no admitido)".into());
+        return Err(
+            "El portapapeles tiene una lista de archivos en formato ANSI (no admitido)".into(),
+        );
     }
-    let units: Vec<u16> = b[pfiles..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = b[pfiles..]
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
     let mut out = Vec::new();
     for part in units.split(|u| *u == 0) {
         if part.is_empty() {
@@ -349,7 +427,9 @@ pub fn hdrop_decode(b: &[u8]) -> Result<Vec<String>, String> {
         if out.len() >= HDROP_MAX_PATHS {
             return Err("La lista de archivos del portapapeles tiene demasiados elementos".into());
         }
-        out.push(String::from_utf16(part).map_err(|_| "El portapapeles contiene una ruta con caracteres no válidos".to_string())?);
+        out.push(String::from_utf16(part).map_err(|_| {
+            "El portapapeles contiene una ruta con caracteres no válidos".to_string()
+        })?);
     }
     Ok(out)
 }
@@ -358,12 +438,21 @@ pub fn hdrop_decode(b: &[u8]) -> Result<Vec<String>, String> {
 /// `\\wsl.localhost\<distro>\…` o `\\wsl$\<distro>\…` de nuestra distro => elemento WSL con ruta Linux; cualquier
 /// otro UNC, ruta relativa, con `..` o con NUL => rechazo con mensaje. La «raíz» del elemento es su carpeta contenedora.
 pub fn classify_win_path(path: &str) -> Result<ClipItem, String> {
-    let bad = |why: &str| Err(format!("{why}: {}", path.chars().take(120).collect::<String>()));
+    let bad = |why: &str| {
+        Err(format!(
+            "{why}: {}",
+            path.chars().take(120).collect::<String>()
+        ))
+    };
     if path.is_empty() || path.contains('\0') {
         return bad("Ruta vacía o no válida");
     }
     let p = path.replace('/', "\\");
-    let p = p.strip_prefix(r"\\?\").filter(|r| r.as_bytes().get(1) == Some(&b':')).unwrap_or(&p).to_string();
+    let p = p
+        .strip_prefix(r"\\?\")
+        .filter(|r| r.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(&p)
+        .to_string();
     let p = p.trim_end_matches('\\').to_string();
     if p.split('\\').any(|c| c == "..") {
         return bad("Ruta con «..» no admitida");
@@ -378,13 +467,24 @@ pub fn classify_win_path(path: &str) -> Result<ClipItem, String> {
             Some((d, _)) => d.to_string(),
             None => return bad("Ruta no admitida"),
         };
-        return Ok(ClipItem { root: Root::Local { path: parent }, full: p });
+        return Ok(ClipItem {
+            root: Root::Local { path: parent },
+            full: p,
+        });
     }
     if let Some(unc) = p.strip_prefix(r"\\") {
         let mut it = unc.splitn(3, '\\');
-        let (server, share, rest) = (it.next().unwrap_or(""), it.next().unwrap_or(""), it.next().unwrap_or(""));
-        if !(server.eq_ignore_ascii_case("wsl.localhost") || server.eq_ignore_ascii_case("wsl$")) || share.is_empty() {
-            return bad("Ruta de red no admitida (solo se admiten unidades y la distribución WSL actual)");
+        let (server, share, rest) = (
+            it.next().unwrap_or(""),
+            it.next().unwrap_or(""),
+            it.next().unwrap_or(""),
+        );
+        if !(server.eq_ignore_ascii_case("wsl.localhost") || server.eq_ignore_ascii_case("wsl$"))
+            || share.is_empty()
+        {
+            return bad(
+                "Ruta de red no admitida (solo se admiten unidades y la distribución WSL actual)",
+            );
         }
         let distro = match our_distro() {
             Some(d) if d.eq_ignore_ascii_case(share) => d,
@@ -399,7 +499,13 @@ pub fn classify_win_path(path: &str) -> Result<ClipItem, String> {
             Some(("", _)) | None => "/".to_string(),
             Some((d, _)) => d.to_string(),
         };
-        return Ok(ClipItem { root: Root::Wsl { distro, path: parent }, full });
+        return Ok(ClipItem {
+            root: Root::Wsl {
+                distro,
+                path: parent,
+            },
+            full,
+        });
     }
     bad("Ruta no absoluta")
 }
@@ -409,7 +515,11 @@ pub fn classify_win_path(path: &str) -> Result<ClipItem, String> {
 pub fn to_windows_path(it: &ClipItem) -> String {
     match &it.root {
         Root::Local { .. } => it.full.clone(),
-        Root::Wsl { distro, .. } => format!(r"\\wsl.localhost\{}\{}", distro, it.full.trim_start_matches('/').replace('/', "\\")),
+        Root::Wsl { distro, .. } => format!(
+            r"\\wsl.localhost\{}\{}",
+            distro,
+            it.full.trim_start_matches('/').replace('/', "\\")
+        ),
     }
 }
 
@@ -422,7 +532,12 @@ pub fn clip_from_paths(paths: &[String], cut: bool, seq: u64) -> FileClip {
             Err(m) => rejected.push(m),
         }
     }
-    FileClip { items, cut, seq, rejected }
+    FileClip {
+        items,
+        cut,
+        seq,
+        rejected,
+    }
 }
 
 /// Ruta relativa de un elemento del portapapeles dentro del árbol `root` (si cuelga de él y es del mismo sistema).
@@ -435,7 +550,9 @@ pub fn item_rel_in(it: &ClipItem, root: &Root) -> Option<String> {
     if !same_kind {
         return None;
     }
-    under(&it.full, root.path()).map(|r| r.trim_start_matches('/').to_string()).filter(|r| !r.is_empty())
+    under(&it.full, root.path())
+        .map(|r| r.trim_start_matches('/').to_string())
+        .filter(|r| !r.is_empty())
 }
 
 // ---------------------------------------------------------------- traducción de rutas entre proyectos
@@ -448,15 +565,29 @@ pub fn translate(dst: &Root, src_root: &Root, full: &str) -> Result<String, Stri
             if a == b {
                 Ok(full.to_string())
             } else {
-                Err(format!("No se puede copiar entre las distribuciones «{b}» y «{a}»"))
+                Err(format!(
+                    "No se puede copiar entre las distribuciones «{b}» y «{a}»"
+                ))
             }
         }
         (Root::Local { .. }, Root::Local { .. }) => Ok(full.to_string()),
-        (Root::Local { .. }, Root::Wsl { distro, .. }) => Ok(format!("\\\\wsl.localhost\\{}\\{}", distro, full.trim_start_matches('/').replace('/', "\\"))),
+        (Root::Local { .. }, Root::Wsl { distro, .. }) => Ok(format!(
+            "\\\\wsl.localhost\\{}\\{}",
+            distro,
+            full.trim_start_matches('/').replace('/', "\\")
+        )),
         (Root::Wsl { .. }, Root::Local { .. }) => {
             let b = full.as_bytes();
-            if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
-                Ok(format!("/mnt/{}/{}", (b[0] as char).to_ascii_lowercase(), full[3..].replace('\\', "/")))
+            if b.len() >= 3
+                && b[0].is_ascii_alphabetic()
+                && b[1] == b':'
+                && (b[2] == b'\\' || b[2] == b'/')
+            {
+                Ok(format!(
+                    "/mnt/{}/{}",
+                    (b[0] as char).to_ascii_lowercase(),
+                    full[3..].replace('\\', "/")
+                ))
             } else if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
                 Ok(format!("/mnt/{}", (b[0] as char).to_ascii_lowercase()))
             } else {
@@ -481,7 +612,11 @@ pub struct Step {
 
 impl Step {
     pub fn new(root: Root, req: FsOpReq) -> Step {
-        Step { root, req, after_copy: false }
+        Step {
+            root,
+            req,
+            after_copy: false,
+        }
     }
 }
 
@@ -533,7 +668,14 @@ impl Job {
     /// Elementos de primer nivel que el trabajo procesa (N de «K de N»): los orígenes de los pasos de copiar, mover y
     /// borrar, sin contar el borrado `after_copy` (es el mismo elemento que ya cuenta su copia).
     pub fn item_count(&self) -> usize {
-        self.steps.iter().filter(|s| !s.after_copy && matches!(s.req.op, FsOpKind::Copy | FsOpKind::Move | FsOpKind::Delete)).map(|s| s.req.src.len()).sum()
+        self.steps
+            .iter()
+            .filter(|s| {
+                !s.after_copy
+                    && matches!(s.req.op, FsOpKind::Copy | FsOpKind::Move | FsOpKind::Delete)
+            })
+            .map(|s| s.req.src.len())
+            .sum()
     }
 }
 
@@ -542,7 +684,8 @@ impl Job {
 fn reduce_rels<'a>(rels: &[&'a str]) -> Vec<&'a str> {
     // Story 79 (FR-64): O(n·profundidad) con un conjunto. La versión anterior comparaba cada par con `under` (O(n²) con dos
     // `format!` por par): ~850 ms en el hilo de UI con 2 000 elementos (medido en la 79).
-    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::with_capacity(rels.len());
+    let mut seen: std::collections::HashSet<&str> =
+        std::collections::HashSet::with_capacity(rels.len());
     let mut out: Vec<&str> = Vec::with_capacity(rels.len());
     for r in rels {
         if r.is_empty() || !seen.insert(*r) {
@@ -564,7 +707,16 @@ fn reduce_rels<'a>(rels: &[&'a str]) -> Vec<&'a str> {
 }
 
 fn req(op: FsOpKind, root: &Root, src: Vec<String>, dst: String, conflict: FsConflict) -> FsOpReq {
-    FsOpReq { op, src, dst, conflict, root: root.path().to_string(), allow_src: vec![], permanent: false, keep_going: false }
+    FsOpReq {
+        op,
+        src,
+        dst,
+        conflict,
+        root: root.path().to_string(),
+        allow_src: vec![],
+        permanent: false,
+        keep_going: false,
+    }
 }
 
 /// Un lote de más de un elemento sigue con el resto si uno falla (`keep_going`); con uno solo nada cambia.
@@ -582,7 +734,9 @@ struct Group {
 
 /// Raíces desde las que el motor puede COPIAR hacia `dst` (la de cada proyecto de origen, traducida).
 fn allow_for(dst: &Root, src: &Root) -> Vec<String> {
-    translate(dst, src, src.path()).map(|p| vec![p]).unwrap_or_default()
+    translate(dst, src, src.path())
+        .map(|p| vec![p])
+        .unwrap_or_default()
 }
 
 /// Pegar `clip` dentro de la carpeta `dst_dir_rel` del proyecto `dst`. Copiar = «nombre copia» ante un duplicado;
@@ -603,7 +757,9 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
         .iter()
         .enumerate()
         .filter(|(i, it)| {
-            !clip.items.iter().enumerate().any(|(j, o)| j != *i && (under(&it.full, &o.full).is_some() && (o.full != it.full || j < *i)))
+            !clip.items.iter().enumerate().any(|(j, o)| {
+                j != *i && (under(&it.full, &o.full).is_some() && (o.full != it.full || j < *i))
+            })
         })
         .map(|(_, it)| it)
         .collect();
@@ -625,7 +781,11 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
             }
             let mut r = req(FsOpKind::Move, dst, vec![], dir.clone(), FsConflict::Fail);
             r.keep_going = kg;
-            let g = group_for(&mut groups, &mut index, format!("move|{dir}"), || Group { root: dst.clone(), req: r, cut_from: None });
+            let g = group_for(&mut groups, &mut index, format!("move|{dir}"), || Group {
+                root: dst.clone(),
+                req: r,
+                cut_from: None,
+            });
             groups[g].req.src.push(src);
             moves.push((it.full.clone(), join_full(dst, &dir, base_name(&it.full))));
             moved_same += 1;
@@ -643,11 +803,23 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
                     if our_distro().is_some_and(|d| !d.eq_ignore_ascii_case(distro)) {
                         return Err(format!("La distribución «{distro}» no es la de AGCIA: no se puede copiar entre distribuciones"));
                     }
-                    let stub = Root::Wsl { distro: distro.clone(), path: String::new() };
+                    let stub = Root::Wsl {
+                        distro: distro.clone(),
+                        path: String::new(),
+                    };
                     let mnt_root = translate(&stub, dst, dst.path())?;
                     let mnt_dir = translate(&stub, dst, &dir)?;
-                    step_root = Root::Wsl { distro: distro.clone(), path: mnt_root };
-                    r = req(FsOpKind::Copy, &step_root, vec![], mnt_dir, FsConflict::Copy);
+                    step_root = Root::Wsl {
+                        distro: distro.clone(),
+                        path: mnt_root,
+                    };
+                    r = req(
+                        FsOpKind::Copy,
+                        &step_root,
+                        vec![],
+                        mnt_dir,
+                        FsConflict::Copy,
+                    );
                     r.allow_src = vec![it.root.path().to_string()];
                     step_src = it.full.clone();
                 }
@@ -659,9 +831,18 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
                 }
             }
             r.keep_going = kg;
-            let key = format!("copy|{step_root:?}|{}|{:?}|{:?}", r.dst, r.allow_src, if clip.cut { Some(&it.root) } else { None });
+            let key = format!(
+                "copy|{step_root:?}|{}|{:?}|{:?}",
+                r.dst,
+                r.allow_src,
+                if clip.cut { Some(&it.root) } else { None }
+            );
             let cut_from = clip.cut.then(|| (it.root.clone(), Vec::new()));
-            let g = group_for(&mut groups, &mut index, key, || Group { root: step_root, req: r, cut_from });
+            let g = group_for(&mut groups, &mut index, key, || Group {
+                root: step_root,
+                req: r,
+                cut_from,
+            });
             groups[g].req.src.push(step_src);
             if let Some((_, o)) = groups[g].cut_from.as_mut() {
                 o.push(it.full.clone());
@@ -676,17 +857,43 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
     for g in groups {
         steps.push(Step::new(g.root, g.req));
         if let Some((oroot, osrc)) = g.cut_from {
-            let mut d = req(FsOpKind::Delete, &oroot, osrc, String::new(), FsConflict::Fail);
+            let mut d = req(
+                FsOpKind::Delete,
+                &oroot,
+                osrc,
+                String::new(),
+                FsConflict::Fail,
+            );
             d.keep_going = kg;
-            steps.push(Step { root: oroot, req: d, after_copy: true });
+            steps.push(Step {
+                root: oroot,
+                req: d,
+                after_copy: true,
+            });
         }
     }
-    let kind = if clip.cut && moved_same > 0 { JobKind::CutPaste } else { JobKind::Paste };
+    let kind = if clip.cut && moved_same > 0 {
+        JobKind::CutPaste
+    } else {
+        JobKind::Paste
+    };
     let label = if clip.cut { "Moviendo" } else { "Copiando" };
-    Ok(Job { kind, label: label.into(), steps, target_dir: dst_dir_rel.to_string(), moves, deletes })
+    Ok(Job {
+        kind,
+        label: label.into(),
+        steps,
+        target_dir: dst_dir_rel.to_string(),
+        moves,
+        deletes,
+    })
 }
 
-fn group_for(groups: &mut Vec<Group>, index: &mut HashMap<String, usize>, key: String, make: impl FnOnce() -> Group) -> usize {
+fn group_for(
+    groups: &mut Vec<Group>,
+    index: &mut HashMap<String, usize>,
+    key: String,
+    make: impl FnOnce() -> Group,
+) -> usize {
     *index.entry(key).or_insert_with(|| {
         groups.push(make());
         groups.len() - 1
@@ -695,12 +902,18 @@ fn group_for(groups: &mut Vec<Group>, index: &mut HashMap<String, usize>, key: S
 
 fn parent_of(full: &str) -> String {
     let t = full.trim_end_matches(['/', '\\']);
-    t.rsplit_once(['/', '\\']).map_or(String::new(), |(d, _)| d.to_string())
+    t.rsplit_once(['/', '\\'])
+        .map_or(String::new(), |(d, _)| d.to_string())
 }
 
 /// Arrastrar y soltar dentro del árbol: mover (o copiar con Ctrl) `src_rel` a la carpeta `dst_dir_rel`.
 /// `Ok(None)` = soltar donde ya está (no hace nada).
-pub fn plan_drop(root: &Root, src_rel: &str, dst_dir_rel: &str, copy: bool) -> Result<Option<Job>, String> {
+pub fn plan_drop(
+    root: &Root,
+    src_rel: &str,
+    dst_dir_rel: &str,
+    copy: bool,
+) -> Result<Option<Job>, String> {
     plan_drop_many(root, &[src_rel], dst_dir_rel, copy)
 }
 
@@ -708,26 +921,64 @@ pub fn plan_drop(root: &Root, src_rel: &str, dst_dir_rel: &str, copy: bool) -> R
 /// los elementos o desciende de una carpeta del lote; al mover se omiten los que ya están en el destino y `Ok(None)` si no
 /// queda ninguno. Las rutas deberían venir reducidas con `minimal_roots`; aquí también se ignoran, por defensa, los
 /// elementos contenidos en otro (S170). Un único `FsOpReq`.
-pub fn plan_drop_many(root: &Root, rels: &[&str], dst_dir_rel: &str, copy: bool) -> Result<Option<Job>, String> {
+pub fn plan_drop_many(
+    root: &Root,
+    rels: &[&str],
+    dst_dir_rel: &str,
+    copy: bool,
+) -> Result<Option<Job>, String> {
     let rels = reduce_rels(rels);
     if rels.is_empty() {
         return Ok(None);
     }
     for r in &rels {
         if dst_dir_rel == *r || under(&format!("/{dst_dir_rel}"), &format!("/{r}")).is_some() {
-            return Err(if copy { "No se puede copiar una carpeta dentro de sí misma".into() } else { "No se puede mover una carpeta dentro de sí misma".into() });
+            return Err(if copy {
+                "No se puede copiar una carpeta dentro de sí misma".into()
+            } else {
+                "No se puede mover una carpeta dentro de sí misma".into()
+            });
         }
     }
-    let sel: Vec<&str> = if copy { rels } else { rels.into_iter().filter(|r| split_rel(r).0 != dst_dir_rel).collect() };
+    let sel: Vec<&str> = if copy {
+        rels
+    } else {
+        rels.into_iter()
+            .filter(|r| split_rel(r).0 != dst_dir_rel)
+            .collect()
+    };
     if sel.is_empty() {
         return Ok(None);
     }
     let dir = dir_full(root, dst_dir_rel);
-    let (op, conflict, label) = if copy { (FsOpKind::Copy, FsConflict::Copy, "Copiando") } else { (FsOpKind::Move, FsConflict::Fail, "Moviendo") };
-    let mut r = req(op, root, sel.iter().map(|r| root.join(r)).collect(), dir.clone(), conflict);
+    let (op, conflict, label) = if copy {
+        (FsOpKind::Copy, FsConflict::Copy, "Copiando")
+    } else {
+        (FsOpKind::Move, FsConflict::Fail, "Moviendo")
+    };
+    let mut r = req(
+        op,
+        root,
+        sel.iter().map(|r| root.join(r)).collect(),
+        dir.clone(),
+        conflict,
+    );
     r.keep_going = keep_going(sel.len());
-    let moves = if copy { vec![] } else { sel.iter().map(|r| (root.join(r), join_full(root, &dir, split_rel(r).1))).collect() };
-    Ok(Some(Job { kind: if copy { JobKind::Paste } else { JobKind::Move }, label: label.into(), steps: vec![Step::new(root.clone(), r)], target_dir: dst_dir_rel.to_string(), moves, deletes: vec![] }))
+    let moves = if copy {
+        vec![]
+    } else {
+        sel.iter()
+            .map(|r| (root.join(r), join_full(root, &dir, split_rel(r).1)))
+            .collect()
+    };
+    Ok(Some(Job {
+        kind: if copy { JobKind::Paste } else { JobKind::Move },
+        label: label.into(),
+        steps: vec![Step::new(root.clone(), r)],
+        target_dir: dst_dir_rel.to_string(),
+        moves,
+        deletes: vec![],
+    }))
 }
 
 pub fn plan_delete(root: &Root, rel: &str) -> Job {
@@ -738,29 +989,80 @@ pub fn plan_delete(root: &Root, rel: &str) -> Job {
 /// elementos contenidos en otro del lote (S170); el llamador pasa las rutas ya reducidas con `minimal_roots`.
 pub fn plan_delete_many(root: &Root, rels: &[&str]) -> Job {
     let rels = reduce_rels(rels);
-    let mut r = req(FsOpKind::Delete, root, rels.iter().map(|r| root.join(r)).collect(), String::new(), FsConflict::Fail);
+    let mut r = req(
+        FsOpKind::Delete,
+        root,
+        rels.iter().map(|r| root.join(r)).collect(),
+        String::new(),
+        FsConflict::Fail,
+    );
     r.keep_going = keep_going(rels.len());
-    let target = rels.first().map_or(String::new(), |r| split_rel(r).0.to_string());
-    Job { kind: JobKind::Delete, label: "Eliminando".into(), steps: vec![Step::new(root.clone(), r)], target_dir: target, moves: vec![], deletes: rels.iter().map(|r| root.join(r)).collect() }
+    let target = rels
+        .first()
+        .map_or(String::new(), |r| split_rel(r).0.to_string());
+    Job {
+        kind: JobKind::Delete,
+        label: "Eliminando".into(),
+        steps: vec![Step::new(root.clone(), r)],
+        target_dir: target,
+        moves: vec![],
+        deletes: rels.iter().map(|r| root.join(r)).collect(),
+    }
 }
 
 pub fn plan_rename(root: &Root, rel: &str, new_name: &str) -> Job {
-    let step = Step::new(root.clone(), req(FsOpKind::Rename, root, vec![root.join(rel)], new_name.to_string(), FsConflict::Fail));
+    let step = Step::new(
+        root.clone(),
+        req(
+            FsOpKind::Rename,
+            root,
+            vec![root.join(rel)],
+            new_name.to_string(),
+            FsConflict::Fail,
+        ),
+    );
     let to = root.join(&join_rel(split_rel(rel).0, new_name));
-    Job { kind: JobKind::Rename, label: "Renombrando".into(), steps: vec![step], target_dir: split_rel(rel).0.to_string(), moves: vec![(root.join(rel), to)], deletes: vec![] }
+    Job {
+        kind: JobKind::Rename,
+        label: "Renombrando".into(),
+        steps: vec![step],
+        target_dir: split_rel(rel).0.to_string(),
+        moves: vec![(root.join(rel), to)],
+        deletes: vec![],
+    }
 }
 
 pub fn plan_create(root: &Root, parent_rel: &str, name: &str, dir: bool) -> Job {
     let full = root.join(&join_rel(parent_rel, name));
-    let op = if dir { FsOpKind::Mkdir } else { FsOpKind::Touch };
+    let op = if dir {
+        FsOpKind::Mkdir
+    } else {
+        FsOpKind::Touch
+    };
     let step = Step::new(root.clone(), req(op, root, vec![], full, FsConflict::Fail));
-    Job { kind: JobKind::Create, label: if dir { "Creando carpeta" } else { "Creando archivo" }.into(), steps: vec![step], target_dir: parent_rel.to_string(), moves: vec![], deletes: vec![] }
+    Job {
+        kind: JobKind::Create,
+        label: if dir {
+            "Creando carpeta"
+        } else {
+            "Creando archivo"
+        }
+        .into(),
+        steps: vec![step],
+        target_dir: parent_rel.to_string(),
+        moves: vec![],
+        deletes: vec![],
+    }
 }
 
 /// Textos de la confirmación de eliminar: (título, cuerpo, etiqueta del botón, `true` si es definitivo).
 /// S73: Windows = papelera; WSL = borrado definitivo, dicho de forma explícita.
 pub fn delete_prompt(root: &Root, name: &str, is_dir: bool) -> (String, String, String, bool) {
-    let what = if is_dir { format!("la carpeta «{name}» y todo su contenido") } else { format!("«{name}»") };
+    let what = if is_dir {
+        format!("la carpeta «{name}» y todo su contenido")
+    } else {
+        format!("«{name}»")
+    };
     match root {
         Root::Wsl { .. } => (format!("Eliminar «{name}»"), format!("Se eliminará definitivamente {what}. WSL no tiene papelera: esta acción no se puede deshacer."), "Eliminar definitivamente".into(), true),
         Root::Local { .. } => (format!("Eliminar «{name}»"), format!("Se enviará {what} a la papelera de Windows."), "Eliminar".into(), false),
@@ -770,17 +1072,29 @@ pub fn delete_prompt(root: &Root, name: &str, is_dir: bool) -> (String, String, 
 /// Story 77 (FR-60, S171): confirmación única de eliminar un LOTE. `names` = nombres de los elementos (ya reducidos con
 /// `minimal_roots`), `any_dir` = hay alguna carpeta. Con uno solo es la de [`delete_prompt`]. Recuento, hasta 5 nombres y
 /// «y M más»; WSL avisa del borrado definitivo; Windows envía a la papelera. (título, cuerpo, botón, definitivo).
-pub fn delete_prompt_many<S: AsRef<str>>(root: &Root, names: &[S], any_dir: bool) -> (String, String, String, bool) {
+pub fn delete_prompt_many<S: AsRef<str>>(
+    root: &Root,
+    names: &[S],
+    any_dir: bool,
+) -> (String, String, String, bool) {
     if names.len() == 1 {
         return delete_prompt(root, names[0].as_ref(), any_dir);
     }
     let n = names.len();
-    let mut lista: Vec<String> = names.iter().take(5).map(|s| format!("«{}»", s.as_ref())).collect();
+    let mut lista: Vec<String> = names
+        .iter()
+        .take(5)
+        .map(|s| format!("«{}»", s.as_ref()))
+        .collect();
     if n > 5 {
         lista.push(format!("y {} más", n - 5));
     }
     let lista = lista.join("\n");
-    let con = if any_dir { " (las carpetas, con todo su contenido)" } else { "" };
+    let con = if any_dir {
+        " (las carpetas, con todo su contenido)"
+    } else {
+        ""
+    };
     let title = format!("Eliminar {n} elementos");
     match root {
         Root::Wsl { .. } => (title, format!("Se eliminarán definitivamente {n} elementos{con}. WSL no tiene papelera: esta acción no se puede deshacer.\n{lista}"), "Eliminar definitivamente".into(), true),
@@ -799,7 +1113,11 @@ pub fn norecycle_prompt_many<S: AsRef<str>>(names: &[S]) -> (String, String, Str
         return norecycle_prompt(names[0].as_ref());
     }
     let n = names.len();
-    let mut lista: Vec<String> = names.iter().take(5).map(|s| format!("«{}»", s.as_ref())).collect();
+    let mut lista: Vec<String> = names
+        .iter()
+        .take(5)
+        .map(|s| format!("«{}»", s.as_ref()))
+        .collect();
     if n > 5 {
         lista.push(format!("y {} más", n - 5));
     }
@@ -872,19 +1190,37 @@ impl JobResult {
 #[derive(Clone, Debug, PartialEq)]
 pub enum OpMsg {
     /// `step` de `steps` (empezando en 1) y el progreso del paso.
-    Progress { id: u32, step: usize, steps: usize, p: FsProgress },
-    Done { id: u32, job: Box<Job>, result: Box<JobResult> },
+    Progress {
+        id: u32,
+        step: usize,
+        steps: usize,
+        p: FsProgress,
+    },
+    Done {
+        id: u32,
+        job: Box<Job>,
+        result: Box<JobResult>,
+    },
 }
 
 /// Ejecuta un paso y espera su resultado final (bloqueante: hilo de fondo). WSL por el helper; Windows con el motor local.
-pub fn run_step(pool: &HelperPool, step: &Step, cancel: &AtomicBool, on_progress: &mut dyn FnMut(&FsProgress)) -> agm_proto::FsResult {
+pub fn run_step(
+    pool: &HelperPool,
+    step: &Step,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(&FsProgress),
+) -> agm_proto::FsResult {
     match &step.root {
         Root::Wsl { distro, .. } => pool.fs_op(distro, &step.req, cancel, |p| on_progress(p)),
         Root::Local { .. } => {
             #[cfg(windows)]
             let opts = agm_fsops::Opts::windows_local();
             #[cfg(not(windows))]
-            let opts = agm_fsops::Opts { windows_names: false, any_src: true, trash: false };
+            let opts = agm_fsops::Opts {
+                windows_names: false,
+                any_src: true,
+                trash: false,
+            };
             agm_fsops::run(&step.req, &opts, cancel, &mut |p| on_progress(&p))
         }
     }
@@ -917,7 +1253,8 @@ fn copied_flags(req_src: &[String], items: &[FsItem], clean: bool) -> Vec<bool> 
             }
             let name = base_name(s);
             let same_name = |o: &str| base_name(o) == name;
-            req_src.iter().filter(|o| same_name(o)).count() == 1 && items.iter().filter(|i| same_name(&i.src)).count() == 1
+            req_src.iter().filter(|o| same_name(o)).count() == 1
+                && items.iter().filter(|i| same_name(&i.src)).count() == 1
         })
         .collect()
 }
@@ -928,22 +1265,44 @@ fn summarize(out: &mut JobResult) {
     if n < 2 {
         return;
     }
-    let name_of = |f: &FsFailure| format!("{} — {}", base_name(&f.src), crate::fsops::describe(&FsError { code: f.code.clone(), message: f.message.clone(), conflicts: vec![] }));
+    let name_of = |f: &FsFailure| {
+        format!(
+            "{} — {}",
+            base_name(&f.src),
+            crate::fsops::describe(&FsError {
+                code: f.code.clone(),
+                message: f.message.clone(),
+                conflicts: vec![]
+            })
+        )
+    };
     if out.cancelled() {
-        out.summary = Some(format!("Cancelado: {k} de {n} completados; lo ya hecho se conserva y el resto no se ha tocado"));
+        out.summary = Some(format!(
+            "Cancelado: {k} de {n} completados; lo ya hecho se conserva y el resto no se ha tocado"
+        ));
     } else if out.partial() && out.error.is_none() {
         let all: Vec<String> = out.failures.iter().map(name_of).collect();
-        let mut s = format!("{k} de {n} completados; fallaron: {}", all.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
+        let mut s = format!(
+            "{k} de {n} completados; fallaron: {}",
+            all.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
+        );
         if all.len() > 3 {
             s.push_str(&format!(" y {} más (ver el registro)", all.len() - 3));
             out.log_extra = all[3..].to_vec();
         }
-        out.error = Some(FsError { code: PARTIAL.into(), message: s.clone(), conflicts: vec![] });
+        out.error = Some(FsError {
+            code: PARTIAL.into(),
+            message: s.clone(),
+            conflicts: vec![],
+        });
         out.summary = Some(s);
     } else if let Some(e) = &out.error {
         // Helper antiguo (se detiene en el primer error) o error duro a mitad de lote: degrada a «K de N» con `items`.
         if !matches!(e.code.as_str(), FS_CONFLICT | FS_NORECYCLE) {
-            out.summary = Some(format!("{k} de {n} completados; se detuvo: {}", describe_error(e)));
+            out.summary = Some(format!(
+                "{k} de {n} completados; se detuvo: {}",
+                describe_error(e)
+            ));
         }
     }
 }
@@ -951,26 +1310,51 @@ fn summarize(out: &mut JobResult) {
 /// Ejecuta un trabajo (todos sus pasos, deteniéndose en el primer error) sin cola: base del trabajador y de las pruebas.
 /// Con `keep_going` un elemento que falla no detiene el lote: queda en `failures` y el resultado lleva el informe
 /// agregado (error `partial`); lo completado no se revierte. Cancelar conserva lo hecho y lo informa.
-pub fn run_job(pool: &HelperPool, job: &Job, cancel: &AtomicBool, on_progress: &mut dyn FnMut(usize, &FsProgress)) -> JobResult {
-    let mut out = JobResult { total: job.item_count(), ..Default::default() };
+pub fn run_job(
+    pool: &HelperPool,
+    job: &Job,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(usize, &FsProgress),
+) -> JobResult {
+    let mut out = JobResult {
+        total: job.item_count(),
+        ..Default::default()
+    };
     // Paso anterior (para el borrado `after_copy`): sus orígenes pedidos, lo copiado, si terminó limpio y si omitió algo.
     let mut prev: Option<(Vec<String>, Vec<FsItem>, bool, bool)> = None;
     for (i, st) in job.steps.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
-            out.error = Some(FsError { code: FS_CANCELLED.into(), message: "Operación cancelada".into(), conflicts: vec![] });
+            out.error = Some(FsError {
+                code: FS_CANCELLED.into(),
+                message: "Operación cancelada".into(),
+                conflicts: vec![],
+            });
             out.failed_step = i;
             break;
         }
         let mut step = st.clone();
         if st.after_copy {
-            let Some((psrc, pitems, clean, skipped)) = prev.take() else { continue };
+            let Some((psrc, pitems, clean, skipped)) = prev.take() else {
+                continue;
+            };
             if skipped {
                 // QA 48 D1: la copia omitió algo (enlaces simbólicos hacia Windows): su origen se conserva entero.
                 out.kept_origin = true;
                 continue;
             }
-            let flags = if psrc.len() == st.req.src.len() { copied_flags(&psrc, &pitems, clean) } else { vec![false; st.req.src.len()] };
-            step.req.src = st.req.src.iter().zip(flags).filter(|(_, f)| *f).map(|(s, _)| s.clone()).collect();
+            let flags = if psrc.len() == st.req.src.len() {
+                copied_flags(&psrc, &pitems, clean)
+            } else {
+                vec![false; st.req.src.len()]
+            };
+            step.req.src = st
+                .req
+                .src
+                .iter()
+                .zip(flags)
+                .filter(|(_, f)| *f)
+                .map(|(s, _)| s.clone())
+                .collect();
             if step.req.src.is_empty() {
                 continue; // nada se copió: no se borra nada
             }
@@ -985,11 +1369,25 @@ pub fn run_job(pool: &HelperPool, job: &Job, cancel: &AtomicBool, on_progress: &
             out.completed = out.completed.saturating_sub(r.failures.len());
         } else {
             // K: los elementos hechos de verdad (un parcial por cancelación consta en `items` Y en `failures`).
-            out.completed += r.items.iter().filter(|it| !r.failures.iter().any(|f| f.src == it.src)).count();
+            out.completed += r
+                .items
+                .iter()
+                .filter(|it| !r.failures.iter().any(|f| f.src == it.src))
+                .count();
         }
-        out.failures.extend(r.failures.iter().filter(|f| f.code != FS_CANCELLED).cloned());
+        out.failures.extend(
+            r.failures
+                .iter()
+                .filter(|f| f.code != FS_CANCELLED)
+                .cloned(),
+        );
         if step.req.op == FsOpKind::Copy {
-            prev = Some((step.req.src.clone(), r.items.clone(), clean, !r.skipped.is_empty()));
+            prev = Some((
+                step.req.src.clone(),
+                r.items.clone(),
+                clean,
+                !r.skipped.is_empty(),
+            ));
         }
         if let Some(e) = r.error {
             out.error = Some(e);
@@ -1013,7 +1411,11 @@ pub struct OpsRunner {
 
 impl OpsRunner {
     /// `sink` recibe los mensajes; `notify` se llama tras cada uno (despierta a la UI por evento, sin temporizadores).
-    pub fn new(pool: Arc<HelperPool>, sink: Sender<OpMsg>, notify: Arc<dyn Fn() + Send + Sync>) -> OpsRunner {
+    pub fn new(
+        pool: Arc<HelperPool>,
+        sink: Sender<OpMsg>,
+        notify: Arc<dyn Fn() + Send + Sync>,
+    ) -> OpsRunner {
         let (tx, rx) = channel::<(u32, Job, Arc<AtomicBool>)>();
         let cancels: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>> = Arc::default();
         let map = cancels.clone();
@@ -1024,18 +1426,38 @@ impl OpsRunner {
                     let steps = job.steps.len();
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         run_job(&pool, &job, &cancel, &mut |step, p| {
-                            let _ = sink.send(OpMsg::Progress { id, step, steps, p: *p });
+                            let _ = sink.send(OpMsg::Progress {
+                                id,
+                                step,
+                                steps,
+                                p: *p,
+                            });
                             notify();
                         })
                     }))
-                    .unwrap_or_else(|_| JobResult { error: Some(FsError { code: FS_IO.into(), message: "Fallo interno al operar con archivos".into(), conflicts: vec![] }), ..Default::default() });
+                    .unwrap_or_else(|_| JobResult {
+                        error: Some(FsError {
+                            code: FS_IO.into(),
+                            message: "Fallo interno al operar con archivos".into(),
+                            conflicts: vec![],
+                        }),
+                        ..Default::default()
+                    });
                     map.lock().unwrap().remove(&id);
-                    let _ = sink.send(OpMsg::Done { id, job: Box::new(job), result: Box::new(result) });
+                    let _ = sink.send(OpMsg::Done {
+                        id,
+                        job: Box::new(job),
+                        result: Box::new(result),
+                    });
                     notify();
                 }
             })
             .expect("hilo agm-treeops");
-        OpsRunner { tx, cancels, next: AtomicU32::new(1) }
+        OpsRunner {
+            tx,
+            cancels,
+            next: AtomicU32::new(1),
+        }
     }
 
     pub fn submit(&self, job: Job) -> u32 {

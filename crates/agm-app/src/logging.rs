@@ -27,7 +27,10 @@ pub fn init() {
         std::fs::create_dir_all(&d).ok()?;
         let p = d.join("agm.log");
         // Rotación simple: si supera 1 MB, se conserva el anterior como agm.log.1
-        if std::fs::metadata(&p).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        if std::fs::metadata(&p)
+            .map(|m| m.len() > 1_000_000)
+            .unwrap_or(false)
+        {
             let _ = std::fs::rename(&p, d.join("agm.log.1"));
         }
         Some(p)
@@ -37,11 +40,17 @@ pub fn init() {
 
 pub fn write(line: std::fmt::Arguments) {
     if let Some(Some(p)) = PATH.get() {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
-            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+        {
+            let ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
             // Una sola escritura: `writeln!` sobre un File hace varias y, con paneles abriéndose en hilos, las líneas se entremezclaban.
             let _ = f.write_all(format!("[{ms}] {line}\n").as_bytes());
         }
     }
 }
-

@@ -8,7 +8,10 @@
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::helper_client::{HelperClient, HelperError};
 use agm_git::GitFail;
-use agm_proto::{GitInfo, HookEvent, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS, FEATURE_GIT, FEATURE_READ_FILE, FEATURE_WRITE_FILE};
+use agm_proto::{
+    GitInfo, HookEvent, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS,
+    FEATURE_GIT, FEATURE_READ_FILE, FEATURE_WRITE_FILE,
+};
 use agm_tree::watch::{TreeWatcher, WatchEvent, MAX_DIRS};
 use agm_tree::{is_rules_file, walker};
 use std::collections::{HashMap, HashSet};
@@ -42,12 +45,17 @@ impl Root {
         let o = origin.trim();
         let b = o.as_bytes();
         if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-            return Some(Root::Local { path: o.to_string() });
+            return Some(Root::Local {
+                path: o.to_string(),
+            });
         }
         if cwd.is_empty() {
             return None;
         }
-        Some(Root::Wsl { distro: distro.to_string(), path: cwd.to_string() })
+        Some(Root::Wsl {
+            distro: distro.to_string(),
+            path: cwd.to_string(),
+        })
     }
     pub fn path(&self) -> &str {
         match self {
@@ -58,7 +66,11 @@ impl Root {
     pub fn join(&self, rel: &str) -> String {
         match self {
             Root::Wsl { path, .. } => format!("{}/{}", path.trim_end_matches('/'), rel),
-            Root::Local { path } => format!("{}\\{}", path.trim_end_matches(['\\', '/']), rel.replace('/', "\\")),
+            Root::Local { path } => format!(
+                "{}\\{}",
+                path.trim_end_matches(['\\', '/']),
+                rel.replace('/', "\\")
+            ),
         }
     }
 }
@@ -177,7 +189,13 @@ impl TreeModel {
                     hide = Some(e.depth);
                 }
             }
-            rows.push(Row { path, name: e.name.clone(), depth: e.depth, is_dir: e.is_dir, expanded });
+            rows.push(Row {
+                path,
+                name: e.name.clone(),
+                depth: e.depth,
+                is_dir: e.is_dir,
+                expanded,
+            });
         }
         self.rows = rows;
     }
@@ -195,7 +213,11 @@ pub fn list_local(path: &Path) -> Vec<TreeEntry> {
         if e.depth() == 0 {
             continue;
         }
-        v.push(TreeEntry { is_dir: e.file_type().is_some_and(|t| t.is_dir()), depth: (e.depth() - 1) as u16, name: e.file_name().to_string_lossy().into_owned() });
+        v.push(TreeEntry {
+            is_dir: e.file_type().is_some_and(|t| t.is_dir()),
+            depth: (e.depth() - 1) as u16,
+            name: e.file_name().to_string_lossy().into_owned(),
+        });
     }
     agm_tree::order(&mut v);
     v
@@ -204,12 +226,16 @@ pub fn list_local(path: &Path) -> Vec<TreeEntry> {
 /// Hijos directos de `dir` (profundidad 0 en el resultado), con el mismo filtro y orden que `list_local`.
 fn list_children(dir: &Path) -> Vec<TreeEntry> {
     let mut v = Vec::new();
-    for r in walker(dir, true, Some(1))    {
+    for r in walker(dir, true, Some(1)) {
         let Ok(e) = r else { continue };
         if e.depth() == 0 {
             continue;
         }
-        v.push(TreeEntry { is_dir: e.file_type().is_some_and(|t| t.is_dir()), depth: 0, name: e.file_name().to_string_lossy().into_owned() });
+        v.push(TreeEntry {
+            is_dir: e.file_type().is_some_and(|t| t.is_dir()),
+            depth: 0,
+            name: e.file_name().to_string_lossy().into_owned(),
+        });
     }
     agm_tree::order(&mut v);
     v
@@ -220,8 +246,13 @@ fn list_children(dir: &Path) -> Vec<TreeEntry> {
 /// `dir` no está en la lista (hay que relistar todo). El resultado es el mismo que un listado completo, porque
 /// `ignore` aplica los `.gitignore` de los ancestros también al recorrer una subcarpeta.
 pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool {
-    let Ok(rel) = dir.strip_prefix(root) else { return false };
-    let comps: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let Ok(rel) = dir.strip_prefix(root) else {
+        return false;
+    };
+    let comps: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
     // tramo [start, end) de los descendientes de `dir` y profundidad de sus hijos
     let (start, end, child_depth) = if comps.is_empty() {
         (0, entries.len(), 0u16)
@@ -231,14 +262,20 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
         for (i, e) in entries.iter().enumerate() {
             stack.truncate(e.depth as usize);
             stack.push(&e.name);
-            if e.is_dir && e.depth as usize + 1 == comps.len() && stack.iter().zip(&comps).all(|(a, b)| *a == b) {
+            if e.is_dir
+                && e.depth as usize + 1 == comps.len()
+                && stack.iter().zip(&comps).all(|(a, b)| *a == b)
+            {
                 at = Some(i);
                 break;
             }
         }
         let Some(i) = at else { return false };
         let d = entries[i].depth;
-        let end = entries[i + 1..].iter().position(|e| e.depth <= d).map_or(entries.len(), |k| i + 1 + k);
+        let end = entries[i + 1..]
+            .iter()
+            .position(|e| e.depth <= d)
+            .map_or(entries.len(), |k| i + 1 + k);
         (i + 1, end, d + 1)
     };
     // subárboles antiguos por nombre de hijo directo
@@ -255,12 +292,17 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
     }
     let mut out: Vec<TreeEntry> = Vec::with_capacity(end - start);
     for c in list_children(dir) {
-        let reuse = old.get(c.name.as_str()).filter(|(k, _)| entries[*k].is_dir == c.is_dir);
+        let reuse = old
+            .get(c.name.as_str())
+            .filter(|(k, _)| entries[*k].is_dir == c.is_dir);
         match reuse {
             Some(&(a, b)) => out.extend_from_slice(&entries[a..b]),
             None => {
                 let sub = (c.is_dir).then(|| list_local(&dir.join(&c.name)));
-                out.push(TreeEntry { depth: child_depth, ..c });
+                out.push(TreeEntry {
+                    depth: child_depth,
+                    ..c
+                });
                 for mut e in sub.into_iter().flatten() {
                     e.depth += child_depth + 1;
                     out.push(e);
@@ -318,7 +360,12 @@ impl HelperPool {
         Self::with_spawner(Box::new(|d| HelperClient::spawn_wsl(Some(d), "agm")))
     }
     pub fn with_spawner(spawn: Box<Spawner>) -> Arc<Self> {
-        Arc::new(Self { spawn, conns: Mutex::new(HashMap::new()), spawned: Arc::new(0.into()), hook_sink: Arc::new(Mutex::new(None)) })
+        Arc::new(Self {
+            spawn,
+            conns: Mutex::new(HashMap::new()),
+            spawned: Arc::new(0.into()),
+            hook_sink: Arc::new(Mutex::new(None)),
+        })
     }
     /// Registra quien recibe los hooks (un solo suscriptor: el driver del panel). Los hooks que lleguen antes se pierden: la
     /// reconciliación (`on_connect`) cubre ese hueco.
@@ -334,10 +381,19 @@ impl HelperPool {
     /// Story 30: entrega la decisión de un `PermissionRequest` SOLO al helper de la generación `gen` (el que asignó ese `seq`). Nunca lanza
     /// un helper nuevo ni usa otro: con un `seq` de otro helper se respondería otra petición. `Ok(true)` = la trama salió hacia el helper
     /// (el helper no confirma: una decisión tardía no tiene efecto); `Ok(false)`/`Err` = no se envió nada.
-    pub fn decide(&self, distro: &str, gen: usize, seq: u64, decision: agm_proto::Decision, reason: Option<&str>) -> Result<bool, String> {
+    pub fn decide(
+        &self,
+        distro: &str,
+        gen: usize,
+        seq: u64,
+        decision: agm_proto::Decision,
+        reason: Option<&str>,
+    ) -> Result<bool, String> {
         let c = {
             let m = self.conns.lock().unwrap();
-            m.get(distro).cloned().ok_or_else(|| "sin helper".to_string())?
+            m.get(distro)
+                .cloned()
+                .ok_or_else(|| "sin helper".to_string())?
         };
         if c.gen != gen || c.dead.load(std::sync::atomic::Ordering::SeqCst) {
             return Err("el helper que pidió el permiso ya no está".into());
@@ -356,10 +412,18 @@ impl HelperPool {
             }
         }
         let mut client = (self.spawn)(distro)?;
-        let gen = self.spawned.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let gen = self
+            .spawned
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
         let (hooks, busy) = (client.has_hooks(), client.hooks_busy());
         let rx = std::mem::replace(&mut client.rx, channel().1);
-        let conn = Arc::new(Conn { gen, client: Mutex::new(client), routes: Mutex::new(HashMap::new()), dead: false.into() });
+        let conn = Arc::new(Conn {
+            gen,
+            client: Mutex::new(client),
+            routes: Mutex::new(HashMap::new()),
+            dead: false.into(),
+        });
         let c2 = conn.clone();
         let sink = self.hook_sink.clone();
         let latest = self.spawned.clone();
@@ -373,7 +437,19 @@ impl HelperPool {
                     continue;
                 }
                 let id = match &msg {
-                    Msg::TreeBatch { id, .. } | Msg::TreeDone { id, .. } | Msg::FsEvent { id, .. } | Msg::Error { id, .. } | Msg::FileData { id, .. } | Msg::WriteOk { id, .. } | Msg::GitInfo { id, .. } | Msg::AgentsData { id, .. } | Msg::FsResult { id, .. } | Msg::UsageData { id, .. } | Msg::UsageProgress { id, .. } | Msg::TmuxState { id, .. } | Msg::StatData { id, .. } => *id,
+                    Msg::TreeBatch { id, .. }
+                    | Msg::TreeDone { id, .. }
+                    | Msg::FsEvent { id, .. }
+                    | Msg::Error { id, .. }
+                    | Msg::FileData { id, .. }
+                    | Msg::WriteOk { id, .. }
+                    | Msg::GitInfo { id, .. }
+                    | Msg::AgentsData { id, .. }
+                    | Msg::FsResult { id, .. }
+                    | Msg::UsageData { id, .. }
+                    | Msg::UsageProgress { id, .. }
+                    | Msg::TmuxState { id, .. }
+                    | Msg::StatData { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = c2.routes.lock().unwrap();
@@ -408,12 +484,22 @@ impl HelperPool {
 impl HelperPool {
     /// Lee un fichero de la distro con el helper compartido (story 14; sin `wsl.exe` por lectura: ~ms en vez de
     /// ~190 ms). Bloqueante: llamar desde un hilo de fondo. Devuelve `(datos, truncado, tamaño total)`.
-    pub fn read_file(&self, distro: &str, path: &str, max: u64) -> Result<(Vec<u8>, bool, u64), String> {
+    pub fn read_file(
+        &self,
+        distro: &str,
+        path: &str,
+        max: u64,
+    ) -> Result<(Vec<u8>, bool, u64), String> {
         self.read_file_code(distro, path, max).map_err(|(_, m)| m)
     }
 
     /// Como [`read_file`](Self::read_file) pero conserva el `code` del helper (`noent` = la ruta no existe; story 34, O5).
-    pub fn read_file_code(&self, distro: &str, path: &str, max: u64) -> Result<(Vec<u8>, bool, u64), (Option<String>, String)> {
+    pub fn read_file_code(
+        &self,
+        distro: &str,
+        path: &str,
+        max: u64,
+    ) -> Result<(Vec<u8>, bool, u64), (Option<String>, String)> {
         let conn = self.conn(distro).map_err(|e| (None, e.to_string()))?;
         // Un helper anterior a la story 14 no declara `read_file` en su Hello: aviso inmediato, sin esperar.
         {
@@ -423,7 +509,9 @@ impl HelperPool {
             }
         }
         let (tx, rx) = channel();
-        let id = conn.request(&tx, |c| c.read_file(path, max)).map_err(|e| (None, e.to_string()))?;
+        let id = conn
+            .request(&tx, |c| c.read_file(path, max))
+            .map_err(|e| (None, e.to_string()))?;
         // Un helper anterior a la 14 descarta el tipo sin responder: tope de espera y aviso claro.
         let r = loop {
             match rx.recv_timeout(Duration::from_secs(10)) {
@@ -442,7 +530,14 @@ impl HelperPool {
 impl HelperPool {
     /// Pregunta algo al helper de `distro` si declara `feature` (helper antiguo = `Err(Old)` al instante, sin emitir la
     /// trama: degradación con aviso, nunca bloqueo). Espera como mucho `wait`. Bloqueante: hilo de fondo.
-    fn ask(&self, distro: &str, feature: &str, wait: Duration, send: impl FnOnce(&mut HelperClient<ChildStdin>) -> std::io::Result<u32>, mut take: impl FnMut(Msg) -> Option<Result<Vec<u8>, (Option<String>, String)>>) -> Result<Vec<u8>, Ask> {
+    fn ask(
+        &self,
+        distro: &str,
+        feature: &str,
+        wait: Duration,
+        send: impl FnOnce(&mut HelperClient<ChildStdin>) -> std::io::Result<u32>,
+        mut take: impl FnMut(Msg) -> Option<Result<Vec<u8>, (Option<String>, String)>>,
+    ) -> Result<Vec<u8>, Ask> {
         let conn = self.conn(distro).map_err(|e| Ask::Down(e.to_string()))?;
         {
             let c = conn.client.lock().unwrap();
@@ -451,18 +546,27 @@ impl HelperPool {
             }
         }
         let (tx, rx) = channel();
-        let id = conn.request(&tx, send).map_err(|e| Ask::Down(e.to_string()))?;
+        let id = conn
+            .request(&tx, send)
+            .map_err(|e| Ask::Down(e.to_string()))?;
         let end = Instant::now() + wait;
         let r = loop {
             match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err(Ask::Down("el helper se desconectó".into())),
+                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => {
+                    break Err(Ask::Down("el helper se desconectó".into()))
+                }
                 Ok(Msg::Error { message, code, .. }) => break Err(Ask::Remote(code, message)),
                 Ok(m) => {
                     if let Some(r) = take(m) {
                         break r.map_err(|(c, m)| Ask::Remote(c, m));
                     }
                 }
-                Err(_) => break Err(Ask::Down(format!("el helper no respondió en {} s", wait.as_secs()))),
+                Err(_) => {
+                    break Err(Ask::Down(format!(
+                        "el helper no respondió en {} s",
+                        wait.as_secs()
+                    )))
+                }
             }
         };
         conn.forget(id);
@@ -472,13 +576,19 @@ impl HelperPool {
     /// Estado de git de `root` (ruta Linux dentro de la distro) con el helper compartido (story 27).
     pub fn git_status(&self, distro: &str, root: &str) -> Result<GitInfo, GitFail> {
         let mut info = None;
-        let r = self.ask(distro, FEATURE_GIT, Duration::from_secs(5), |c| c.git_status(root), |m| match m {
-            Msg::GitInfo { info: i, .. } => {
-                info = Some(i);
-                Some(Ok(vec![]))
-            }
-            _ => None,
-        });
+        let r = self.ask(
+            distro,
+            FEATURE_GIT,
+            Duration::from_secs(5),
+            |c| c.git_status(root),
+            |m| match m {
+                Msg::GitInfo { info: i, .. } => {
+                    info = Some(i);
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
         match r {
             Ok(_) => info.ok_or_else(|| GitFail::Failed("respuesta vacía".into())),
             Err(Ask::Remote(code, m)) => Err(match code.as_deref() {
@@ -495,10 +605,16 @@ impl HelperPool {
     /// stdout crudo de `claude agents --json` en la distro (story 27); `Err` = comando ausente/fallido/helper antiguo.
     /// El adaptador `claude::parse_agents` lo interpreta.
     pub fn agents_list(&self, distro: &str) -> Result<Vec<u8>, String> {
-        self.ask(distro, FEATURE_AGENTS, Duration::from_secs(15), |c| c.agents_list(), |m| match m {
-            Msg::AgentsData { raw, .. } => Some(Ok(raw)),
-            _ => None,
-        })
+        self.ask(
+            distro,
+            FEATURE_AGENTS,
+            Duration::from_secs(15),
+            |c| c.agents_list(),
+            |m| match m {
+                Msg::AgentsData { raw, .. } => Some(Ok(raw)),
+                _ => None,
+            },
+        )
         .map_err(|e| match e {
             Ask::Old(m) | Ask::Down(m) | Ask::Remote(_, m) => m,
         })
@@ -510,9 +626,23 @@ impl HelperPool {
     /// `on_progress` recibe los eventos de progreso (≤ 5/s); `cancel` se vigila cada 100 ms y manda `FS_CANCEL`.
     /// Devuelve siempre un resultado final: si el helper es antiguo (sin `fsops`), no responde o muere, `error` lo dice
     /// (`unsupported` + «reinstala el helper», o `io`) y no se envía ninguna trama desconocida.
-    pub fn fs_op(&self, distro: &str, req: &agm_proto::FsOpReq, cancel: &std::sync::atomic::AtomicBool, mut on_progress: impl FnMut(&agm_proto::FsProgress)) -> agm_proto::FsResult {
+    pub fn fs_op(
+        &self,
+        distro: &str,
+        req: &agm_proto::FsOpReq,
+        cancel: &std::sync::atomic::AtomicBool,
+        mut on_progress: impl FnMut(&agm_proto::FsProgress),
+    ) -> agm_proto::FsResult {
         use agm_proto::{FsError, FsResult, FEATURE_FSOPS, FS_IO, FS_UNSUPPORTED};
-        let fail = |code: &str, message: String| FsResult { done: true, error: Some(FsError { code: code.into(), message, conflicts: vec![] }), ..Default::default() };
+        let fail = |code: &str, message: String| FsResult {
+            done: true,
+            error: Some(FsError {
+                code: code.into(),
+                message,
+                conflicts: vec![],
+            }),
+            ..Default::default()
+        };
         let conn = match self.conn(distro) {
             Ok(c) => c,
             Err(e) => return fail(FS_IO, e.to_string()),
@@ -570,13 +700,19 @@ impl HelperPool {
     pub fn tmux(&self, distro: &str, req: &agm_proto::TmuxReq) -> Result<String, TmuxFail> {
         let mut out = None;
         let wait = Duration::from_millis(agm_proto::TMUX_TIMEOUT_MS + 1000);
-        let r = self.ask(distro, agm_proto::FEATURE_TMUX, wait, |c| c.tmux(req), |m| match m {
-            Msg::TmuxState { st, .. } => {
-                out = Some(st.out);
-                Some(Ok(vec![]))
-            }
-            _ => None,
-        });
+        let r = self.ask(
+            distro,
+            agm_proto::FEATURE_TMUX,
+            wait,
+            |c| c.tmux(req),
+            |m| match m {
+                Msg::TmuxState { st, .. } => {
+                    out = Some(st.out);
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
         match r {
             Ok(_) => Ok(out.unwrap_or_default()),
             Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
@@ -589,20 +725,33 @@ impl HelperPool {
 impl HelperPool {
     /// Story 81 (v1.5, FR-65, S192): existencia/tipo (`StatItem::k`, mismo orden) de hasta 64 rutas POSIX absolutas de `distro` por
     /// el helper. Sin la feature `stat` = `Old` (no se envió nada: el llamante usa `READ_FILE{max: 0}`). Bloqueante: hilo de fondo.
-    pub fn stat(&self, distro: &str, paths: &[String]) -> Result<Vec<agm_proto::StatItem>, TmuxFail> {
+    pub fn stat(
+        &self,
+        distro: &str,
+        paths: &[String],
+    ) -> Result<Vec<agm_proto::StatItem>, TmuxFail> {
         let mut items = None;
         let wait = Duration::from_millis(agm_proto::STAT_TIMEOUT_MS + 1000);
-        let r = self.ask(distro, agm_proto::FEATURE_STAT, wait, |c| c.stat(paths), |m| match m {
-            Msg::StatData { data, .. } => {
-                items = Some(data.items);
-                Some(Ok(vec![]))
-            }
-            _ => None,
-        });
+        let r = self.ask(
+            distro,
+            agm_proto::FEATURE_STAT,
+            wait,
+            |c| c.stat(paths),
+            |m| match m {
+                Msg::StatData { data, .. } => {
+                    items = Some(data.items);
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
         match r {
             Ok(_) => match items {
                 Some(i) if i.len() == paths.len() => Ok(i),
-                _ => Err(TmuxFail::Remote(None, "STAT_DATA con un número de elementos distinto al pedido".into())),
+                _ => Err(TmuxFail::Remote(
+                    None,
+                    "STAT_DATA con un número de elementos distinto al pedido".into(),
+                )),
             },
             Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
             Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
@@ -612,10 +761,21 @@ impl HelperPool {
 
     /// Story 81 (S193): `(pane_current_path, $HOME)` del panel activo de la sesión por el `tmux` local del helper. Un helper con
     /// `tmux` pero sin `Cwd` responde `ERROR invalid` (`Remote(Some("invalid"), _)`): el llamante degrada a la raíz del proyecto.
-    pub fn cwd(&self, distro: &str, socket: &str, session: &str) -> Result<(String, String), TmuxFail> {
-        let req = agm_proto::TmuxReq { socket: socket.into(), session: session.into(), op: agm_proto::TmuxOp::Cwd };
+    pub fn cwd(
+        &self,
+        distro: &str,
+        socket: &str,
+        session: &str,
+    ) -> Result<(String, String), TmuxFail> {
+        let req = agm_proto::TmuxReq {
+            socket: socket.into(),
+            session: session.into(),
+            op: agm_proto::TmuxOp::Cwd,
+        };
         let out = self.tmux(distro, &req)?;
-        agm_proto::parse_tmux_cwd(&out).ok_or_else(|| TmuxFail::Remote(None, "pane_current_path no es una ruta absoluta".into()))
+        agm_proto::parse_tmux_cwd(&out).ok_or_else(|| {
+            TmuxFail::Remote(None, "pane_current_path no es una ruta absoluta".into())
+        })
     }
 }
 
@@ -634,8 +794,16 @@ impl HelperPool {
     /// Métricas de uso de IA de la distro (story 63/64). Bloqueante: llamar desde un hilo de fondo. `on_progress` recibe el
     /// avance de la indexación (≤ 5/s); `cancel` se vigila cada 100 ms y manda `USAGE_CANCEL` (la petición termina con
     /// `UsageFail::Cancelled`). Un helper sin la feature `usage` no recibe ninguna trama (`Old`).
-    pub fn usage(&self, distro: &str, req: &agm_proto::UsageReq, cancel: &std::sync::atomic::AtomicBool, mut on_progress: impl FnMut(&agm_proto::UsageProgress)) -> Result<agm_proto::UsageData, UsageFail> {
-        let conn = self.conn(distro).map_err(|e| UsageFail::Failed(e.to_string()))?;
+    pub fn usage(
+        &self,
+        distro: &str,
+        req: &agm_proto::UsageReq,
+        cancel: &std::sync::atomic::AtomicBool,
+        mut on_progress: impl FnMut(&agm_proto::UsageProgress),
+    ) -> Result<agm_proto::UsageData, UsageFail> {
+        let conn = self
+            .conn(distro)
+            .map_err(|e| UsageFail::Failed(e.to_string()))?;
         {
             let c = conn.client.lock().unwrap();
             if !c.has_usage() {
@@ -643,7 +811,9 @@ impl HelperPool {
             }
         }
         let (tx, rx) = channel();
-        let id = conn.request(&tx, |c| c.usage(req)).map_err(|e| UsageFail::Failed(e.to_string()))?;
+        let id = conn
+            .request(&tx, |c| c.usage(req))
+            .map_err(|e| UsageFail::Failed(e.to_string()))?;
         let mut cancel_sent = false;
         let r = loop {
             if cancel.load(std::sync::atomic::Ordering::Relaxed) && !cancel_sent {
@@ -653,8 +823,16 @@ impl HelperPool {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Msg::UsageData { data, .. }) => break Ok(*data),
                 Ok(Msg::UsageProgress { p, .. }) => on_progress(&p),
-                Ok(Msg::Error { code, message, .. }) => break Err(if code.as_deref() == Some("cancelled") { UsageFail::Cancelled } else { UsageFail::Failed(message) }),
-                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => break Err(UsageFail::Failed("el helper se desconectó".into())),
+                Ok(Msg::Error { code, message, .. }) => {
+                    break Err(if code.as_deref() == Some("cancelled") {
+                        UsageFail::Cancelled
+                    } else {
+                        UsageFail::Failed(message)
+                    })
+                }
+                Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => {
+                    break Err(UsageFail::Failed("el helper se desconectó".into()))
+                }
                 Ok(_) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(_) => break Err(UsageFail::Failed("el helper dejó de responder".into())),
@@ -680,15 +858,28 @@ impl HelperPool {
     /// Escribe `data` en `path` (ruta Linux) con el helper compartido, de forma atómica (story 33; architecture §8.3).
     /// `expect_sha256` = hash del contenido leído (`None` = el fichero no debe existir). Devuelve el tamaño y hash que
     /// quedaron en disco. Bloqueante: llamar desde un hilo de fondo. Sin `write_file` en el helper = `Io` con aviso.
-    pub fn write_file(&self, distro: &str, path: &str, expect_sha256: Option<&str>, create: bool, data: &[u8]) -> Result<WriteOk, WriteFail> {
+    pub fn write_file(
+        &self,
+        distro: &str,
+        path: &str,
+        expect_sha256: Option<&str>,
+        create: bool,
+        data: &[u8],
+    ) -> Result<WriteOk, WriteFail> {
         let mut ok = None;
-        let r = self.ask(distro, FEATURE_WRITE_FILE, Duration::from_secs(30), |c| c.write_file(path, expect_sha256, create, data), |m| match m {
-            Msg::WriteOk { ok: o, .. } => {
-                ok = Some(o);
-                Some(Ok(vec![]))
-            }
-            _ => None,
-        });
+        let r = self.ask(
+            distro,
+            FEATURE_WRITE_FILE,
+            Duration::from_secs(30),
+            |c| c.write_file(path, expect_sha256, create, data),
+            |m| match m {
+                Msg::WriteOk { ok: o, .. } => {
+                    ok = Some(o);
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
         match r {
             Ok(_) => ok.ok_or_else(|| WriteFail::Io("respuesta vacía del helper".into())),
             Err(Ask::Remote(code, m)) => Err(match code.as_deref() {
@@ -714,7 +905,11 @@ enum Ask {
 impl Conn {
     /// Envía una petición y registra la ruta de sus respuestas ANTES de soltar el cerrojo de rutas, para que
     /// una respuesta rápida no se pierda.
-    fn request(&self, tx: &Sender<Msg>, f: impl FnOnce(&mut HelperClient<ChildStdin>) -> std::io::Result<u32>) -> std::io::Result<u32> {
+    fn request(
+        &self,
+        tx: &Sender<Msg>,
+        f: impl FnOnce(&mut HelperClient<ChildStdin>) -> std::io::Result<u32>,
+    ) -> std::io::Result<u32> {
         let mut routes = self.routes.lock().unwrap();
         let r = f(&mut self.client.lock().unwrap());
         let id = match r {
@@ -755,7 +950,12 @@ impl Conn {
 pub enum TreeMsg {
     /// Árbol completo. `refresh` = no es el primero (lo disparó un cambio); `ms` = duración del listado;
     /// `since_event_ms` = desde el primer evento de cambio hasta publicar (solo en refrescos).
-    Snapshot { entries: Vec<TreeEntry>, ms: f64, refresh: bool, since_event_ms: f64 },
+    Snapshot {
+        entries: Vec<TreeEntry>,
+        ms: f64,
+        refresh: bool,
+        since_event_ms: f64,
+    },
     Error(String),
     /// Aviso no fatal (p. ej. más de 8000 directorios: solo se vigila el primer nivel).
     Warn(String),
@@ -774,13 +974,22 @@ impl Drop for TreeHandle {
 }
 
 /// Pone en marcha el árbol de `root`. `notify` se llama (desde otro hilo) cada vez que hay algo en `rx`.
-pub fn spawn_tree(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send + Sync>) -> TreeHandle {
+pub fn spawn_tree(
+    root: Root,
+    pool: Arc<HelperPool>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+) -> TreeHandle {
     spawn_tree_with(root, pool, notify, None)
 }
 
 /// Como [`spawn_tree`], y `on_fs` se llama (desde otro hilo, barato: un envío por canal) por cada evento de cambio
 /// del sistema de ficheros, también los `modify` que no cambian el árbol: es la señal del monitor de git (story 27).
-pub fn spawn_tree_with(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send + Sync>, on_fs: Option<Arc<dyn Fn() + Send + Sync>>) -> TreeHandle {
+pub fn spawn_tree_with(
+    root: Root,
+    pool: Arc<HelperPool>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+    on_fs: Option<Arc<dyn Fn() + Send + Sync>>,
+) -> TreeHandle {
     spawn_tree_full(root, pool, notify, on_fs, None)
 }
 
@@ -789,18 +998,32 @@ pub fn spawn_tree_with(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() +
 pub type OnPaths = Arc<dyn Fn(&[String]) + Send + Sync>;
 
 /// Como [`spawn_tree_with`] y además `on_paths` recibe las rutas de cada evento (sin tramas nuevas ni watches nuevos).
-pub fn spawn_tree_full(root: Root, pool: Arc<HelperPool>, notify: Arc<dyn Fn() + Send + Sync>, on_fs: Option<Arc<dyn Fn() + Send + Sync>>, on_paths: Option<OnPaths>) -> TreeHandle {
+pub fn spawn_tree_full(
+    root: Root,
+    pool: Arc<HelperPool>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+    on_fs: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_paths: Option<OnPaths>,
+) -> TreeHandle {
     let (out_tx, out_rx) = channel();
     let (tx, rx) = channel::<Msg>();
     let tx2 = tx.clone();
     std::thread::spawn(move || {
-        let sink = Sink { tx: out_tx, notify, on_fs, on_paths };
+        let sink = Sink {
+            tx: out_tx,
+            notify,
+            on_fs,
+            on_paths,
+        };
         match root {
             Root::Local { path } => run_local(&path, tx2, rx, &sink),
             Root::Wsl { distro, path } => run_wsl(&pool, &distro, &path, tx2, rx, &sink),
         }
     });
-    TreeHandle { rx: out_rx, wake: tx }
+    TreeHandle {
+        rx: out_rx,
+        wake: tx,
+    }
 }
 
 struct Sink {
@@ -827,7 +1050,10 @@ struct Debounce {
 }
 impl Debounce {
     fn new() -> Self {
-        Self { first: None, last: Instant::now() }
+        Self {
+            first: None,
+            last: Instant::now(),
+        }
     }
     fn hit(&mut self) {
         let now = Instant::now();
@@ -887,7 +1113,11 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
                 f();
             }
             if let Some(f) = &on_paths {
-                let ps: Vec<String> = e.paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                let ps: Vec<String> = e
+                    .paths
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
                 f(&ps);
             }
             // Cualquier evento sobre un fichero de reglas cambia qué se ve (relistado completo); `modify`/`access`
@@ -902,8 +1132,18 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
             } else {
                 return;
             };
-            let paths = e.paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-            let _ = tx3.send(Msg::FsEvent { id: 0, event: agm_proto::FsEvent { kind: kind.into(), paths } });
+            let paths = e
+                .paths
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            let _ = tx3.send(Msg::FsEvent {
+                id: 0,
+                event: agm_proto::FsEvent {
+                    kind: kind.into(),
+                    paths,
+                },
+            });
         });
         let (wtx, wnotify) = (sink.tx.clone(), sink.notify.clone());
         let on_warn = Arc::new(move |m: String| {
@@ -960,7 +1200,12 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
         if last.as_ref() != Some(&entries) {
             let since = first_event.map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
             last = Some(entries.clone());
-            if !sink.send(TreeMsg::Snapshot { entries, ms, refresh, since_event_ms: since }) {
+            if !sink.send(TreeMsg::Snapshot {
+                entries,
+                ms,
+                refresh,
+                since_event_ms: since,
+            }) {
                 return;
             }
         }
@@ -1001,7 +1246,14 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     }
 }
 
-fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
+fn run_wsl(
+    pool: &HelperPool,
+    distro: &str,
+    path: &str,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    sink: &Sink,
+) {
     let mut announced_err = false;
     let mut backoff = BACKOFF_START;
     'connect: loop {
@@ -1110,7 +1362,12 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                         let since = pending_since.map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
                         last = Some(entries.clone());
                         let ms = list_started.elapsed().as_secs_f64() * 1000.;
-                        if !sink.send(TreeMsg::Snapshot { entries, ms, refresh, since_event_ms: since }) {
+                        if !sink.send(TreeMsg::Snapshot {
+                            entries,
+                            ms,
+                            refresh,
+                            since_event_ms: since,
+                        }) {
                             conn.unwatch(watch_id);
                             return;
                         }
@@ -1130,7 +1387,9 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
                         deb.hit();
                         // El helper no re-registra un directorio renombrado (limitación v1) y, si cambian las
                         // reglas, el conjunto de carpetas vigiladas cambia: se renueva el Watch.
-                        if event.kind == "rename" || event.paths.iter().any(|p| is_rules_file(Path::new(p))) {
+                        if event.kind == "rename"
+                            || event.paths.iter().any(|p| is_rules_file(Path::new(p)))
+                        {
                             need_rewatch = true;
                         }
                     }
@@ -1147,7 +1406,9 @@ fn run_wsl(pool: &HelperPool, distro: &str, path: &str, tx: Sender<Msg>, rx: Rec
         // El helper se cayó (EOF, `kill -9`, reinicio de WSL): aviso y relanzado con backoff; al volver se hace
         // otra vez `Watch` + `ListTree`. El pool no reutiliza la conexión muerta.
         conn.kill();
-        sink.send(TreeMsg::Error("el helper se desconectó; reintentando…".into()));
+        sink.send(TreeMsg::Error(
+            "el helper se desconectó; reintentando…".into(),
+        ));
         if pause(&rx, backoff) {
             return;
         }
@@ -1161,11 +1422,21 @@ mod tests {
     use std::fs;
 
     fn e(depth: u16, is_dir: bool, name: &str) -> TreeEntry {
-        TreeEntry { is_dir, depth, name: name.into() }
+        TreeEntry {
+            is_dir,
+            depth,
+            name: name.into(),
+        }
     }
 
     fn sample() -> Vec<TreeEntry> {
-        vec![e(0, true, "a"), e(1, false, "x.rs"), e(1, true, "b"), e(2, false, "y.rs"), e(0, false, "z.md")]
+        vec![
+            e(0, true, "a"),
+            e(1, false, "x.rs"),
+            e(1, true, "b"),
+            e(2, false, "y.rs"),
+            e(0, false, "z.md"),
+        ]
     }
 
     #[test]
@@ -1211,21 +1482,66 @@ mod tests {
     #[test]
     fn model_nombres_hostiles() {
         let mut m = TreeModel::default();
-        m.set_entries(vec![e(0, true, "$(touch pwn)"), e(1, false, "`id`; rm -rf *"), e(1, true, "a b\"c\\d"), e(2, false, "ñandú #(x)#{y}.rs"), e(0, false, "-rf")]);
+        m.set_entries(vec![
+            e(0, true, "$(touch pwn)"),
+            e(1, false, "`id`; rm -rf *"),
+            e(1, true, "a b\"c\\d"),
+            e(2, false, "ñandú #(x)#{y}.rs"),
+            e(0, false, "-rf"),
+        ]);
         m.toggle("$(touch pwn)");
         m.toggle("$(touch pwn)/a b\"c\\d");
         let paths: Vec<_> = m.rows().iter().map(|r| r.path.clone()).collect();
-        assert_eq!(paths, ["$(touch pwn)", "$(touch pwn)/`id`; rm -rf *", "$(touch pwn)/a b\"c\\d", "$(touch pwn)/a b\"c\\d/ñandú #(x)#{y}.rs", "-rf"]);
+        assert_eq!(
+            paths,
+            [
+                "$(touch pwn)",
+                "$(touch pwn)/`id`; rm -rf *",
+                "$(touch pwn)/a b\"c\\d",
+                "$(touch pwn)/a b\"c\\d/ñandú #(x)#{y}.rs",
+                "-rf"
+            ]
+        );
     }
 
     #[test]
     fn root_segun_origen() {
-        assert_eq!(Root::for_tab("U", "/mnt/c/x", r"C:\x"), Some(Root::Local { path: r"C:\x".into() }));
-        assert_eq!(Root::for_tab("U", "/home/a/p", "/home/a/p"), Some(Root::Wsl { distro: "U".into(), path: "/home/a/p".into() }));
-        assert_eq!(Root::for_tab("U", "/home/a/p", r"\\wsl.localhost\U\home\a\p"), Some(Root::Wsl { distro: "U".into(), path: "/home/a/p".into() }));
+        assert_eq!(
+            Root::for_tab("U", "/mnt/c/x", r"C:\x"),
+            Some(Root::Local {
+                path: r"C:\x".into()
+            })
+        );
+        assert_eq!(
+            Root::for_tab("U", "/home/a/p", "/home/a/p"),
+            Some(Root::Wsl {
+                distro: "U".into(),
+                path: "/home/a/p".into()
+            })
+        );
+        assert_eq!(
+            Root::for_tab("U", "/home/a/p", r"\\wsl.localhost\U\home\a\p"),
+            Some(Root::Wsl {
+                distro: "U".into(),
+                path: "/home/a/p".into()
+            })
+        );
         assert_eq!(Root::for_tab("U", "", ""), None);
-        assert_eq!(Root::Local { path: r"C:\x\".into() }.join("a/b c"), r"C:\x\a\b c");
-        assert_eq!(Root::Wsl { distro: "U".into(), path: "/h/".into() }.join("a/b"), "/h/a/b");
+        assert_eq!(
+            Root::Local {
+                path: r"C:\x\".into()
+            }
+            .join("a/b c"),
+            r"C:\x\a\b c"
+        );
+        assert_eq!(
+            Root::Wsl {
+                distro: "U".into(),
+                path: "/h/".into()
+            }
+            .join("a/b"),
+            "/h/a/b"
+        );
     }
 
     fn tmp() -> tempfile::TempDir {
@@ -1235,9 +1551,21 @@ mod tests {
     #[test]
     fn paths_present_incluye_ocultas_y_descarta_inexistentes() {
         let mut m = TreeModel::default();
-        let e = |d: u16, dir: bool, n: &str| TreeEntry { is_dir: dir, depth: d, name: n.into() };
-        m.set_entries(vec![e(0, true, "a"), e(1, true, "b"), e(2, false, "x.rs"), e(0, false, "z.md")]);
-        let want: HashSet<String> = ["a/b/x.rs", "z.md", "a", "gone.rs", "a/x.rs", "b"].iter().map(|s| s.to_string()).collect();
+        let e = |d: u16, dir: bool, n: &str| TreeEntry {
+            is_dir: dir,
+            depth: d,
+            name: n.into(),
+        };
+        m.set_entries(vec![
+            e(0, true, "a"),
+            e(1, true, "b"),
+            e(2, false, "x.rs"),
+            e(0, false, "z.md"),
+        ]);
+        let want: HashSet<String> = ["a/b/x.rs", "z.md", "a", "gone.rs", "a/x.rs", "b"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let mut got: Vec<_> = m.paths_present(&want).into_iter().collect();
         got.sort();
         assert_eq!(got, ["a", "a/b/x.rs", "z.md"]);
@@ -1247,8 +1575,18 @@ mod tests {
     #[test]
     fn file_paths_incluye_carpetas_colapsadas() {
         let mut m = TreeModel::default();
-        let e = |d: u16, dir: bool, n: &str| TreeEntry { is_dir: dir, depth: d, name: n.into() };
-        m.set_entries(vec![e(0, true, "a"), e(1, true, "b"), e(2, false, "x.rs"), e(1, false, "y.rs"), e(0, false, "z.md")]);
+        let e = |d: u16, dir: bool, n: &str| TreeEntry {
+            is_dir: dir,
+            depth: d,
+            name: n.into(),
+        };
+        m.set_entries(vec![
+            e(0, true, "a"),
+            e(1, true, "b"),
+            e(2, false, "x.rs"),
+            e(1, false, "y.rs"),
+            e(0, false, "z.md"),
+        ]);
         assert_eq!(m.rows().len(), 2); // `a` colapsada + `z.md`
         assert_eq!(m.file_paths(), vec!["a/b/x.rs", "a/y.rs", "z.md"]);
     }
@@ -1265,13 +1603,31 @@ mod tests {
         fs::write(p.join("a.log"), "").unwrap();
         fs::create_dir_all(p.join("src")).unwrap();
         // en Windows `|` no es válido en nombres de fichero
-        let hostile: Vec<&str> = ["main.rs", "con espacio.rs", "ñandú.rs", "$(touch pwn).rs", "`id`.rs", "a;b|c&d.rs", "#(x).rs", "q'uote.rs"].into_iter().filter(|n| !(cfg!(windows) && n.contains('|'))).collect();
+        let hostile: Vec<&str> = [
+            "main.rs",
+            "con espacio.rs",
+            "ñandú.rs",
+            "$(touch pwn).rs",
+            "`id`.rs",
+            "a;b|c&d.rs",
+            "#(x).rs",
+            "q'uote.rs",
+        ]
+        .into_iter()
+        .filter(|n| !(cfg!(windows) && n.contains('|')))
+        .collect();
         for n in &hostile {
             fs::write(p.join("src").join(n), "").unwrap();
         }
         let v = list_local(p);
         let names: Vec<_> = v.iter().map(|e| (e.depth, e.name.as_str())).collect();
-        assert!(!names.iter().any(|(_, n)| *n == "node_modules" || *n == "a.log" || *n == ".git" || *n == "i.js"), "{names:?}");
+        assert!(
+            !names.iter().any(|(_, n)| *n == "node_modules"
+                || *n == "a.log"
+                || *n == ".git"
+                || *n == "i.js"),
+            "{names:?}"
+        );
         assert!(names.contains(&(0, ".gitignore")));
         for n in &hostile {
             assert!(names.contains(&(1, *n)), "falta {n}");
@@ -1281,8 +1637,17 @@ mod tests {
 
     fn collect_snapshot(h: &TreeHandle, refresh: bool) -> (Vec<TreeEntry>, f64, f64) {
         loop {
-            match h.rx.recv_timeout(Duration::from_secs(10)).expect("sin snapshot") {
-                TreeMsg::Snapshot { entries, ms, refresh: r, since_event_ms } if r == refresh => return (entries, ms, since_event_ms),
+            match h
+                .rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("sin snapshot")
+            {
+                TreeMsg::Snapshot {
+                    entries,
+                    ms,
+                    refresh: r,
+                    since_event_ms,
+                } if r == refresh => return (entries, ms, since_event_ms),
                 TreeMsg::Snapshot { .. } | TreeMsg::Warn(_) => {}
                 TreeMsg::Error(e) => panic!("{e}"),
             }
@@ -1297,7 +1662,14 @@ mod tests {
         for dir in ["a/b/c", "a/z", "m", "target/x"] {
             fs::create_dir_all(p.join(dir)).unwrap();
         }
-        for f in ["a/1.rs", "a/b/2.rs", "a/b/c/3.rs", "m/4.rs", "top.rs", "target/x/5"] {
+        for f in [
+            "a/1.rs",
+            "a/b/2.rs",
+            "a/b/c/3.rs",
+            "m/4.rs",
+            "top.rs",
+            "target/x/5",
+        ] {
             fs::write(p.join(f), "").unwrap();
         }
         let mut v = list_local(p);
@@ -1330,7 +1702,13 @@ mod tests {
         fs::create_dir_all(d.path().join("src")).unwrap();
         fs::write(d.path().join("src/a.rs"), "").unwrap();
         fs::write(d.path().join(".gitignore"), "target/\n").unwrap();
-        let h = spawn_tree(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), Arc::new(|| {}));
+        let h = spawn_tree(
+            Root::Local {
+                path: d.path().to_string_lossy().into(),
+            },
+            HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            Arc::new(|| {}),
+        );
         let (first, _, _) = collect_snapshot(&h, false);
         assert!(first.iter().any(|e| e.name == "a.rs"));
         std::thread::sleep(Duration::from_millis(300));
@@ -1338,14 +1716,20 @@ mod tests {
         fs::write(d.path().join("src/nuevo ñ.rs"), "").unwrap();
         let (v, _, _) = collect_snapshot(&h, true);
         assert!(v.iter().any(|e| e.name == "nuevo ñ.rs"));
-        assert!(t.elapsed() < Duration::from_secs(1), "refresco {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "refresco {:?}",
+            t.elapsed()
+        );
         // un dir ignorado nuevo no provoca republicación (el siguiente refresco es el del borrado)
         fs::create_dir_all(d.path().join("target/debug")).unwrap();
         fs::write(d.path().join("target/debug/x"), "").unwrap();
         std::thread::sleep(Duration::from_millis(300));
         fs::remove_file(d.path().join("src/nuevo ñ.rs")).unwrap();
         let (v, _, _) = collect_snapshot(&h, true);
-        assert!(!v.iter().any(|e| e.name == "nuevo ñ.rs" || e.name == "target"));
+        assert!(!v
+            .iter()
+            .any(|e| e.name == "nuevo ñ.rs" || e.name == "target"));
         drop(h);
     }
 
@@ -1356,19 +1740,34 @@ mod tests {
         let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper");
         if !std::path::Path::new(bin).exists() {
             let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-            let st = std::process::Command::new(cargo).args(["build", "-p", "agm-helper"]).current_dir(env!("CARGO_MANIFEST_DIR")).status();
-            assert!(st.is_ok_and(|s| s.success()) && std::path::Path::new(bin).exists(), "no se pudo compilar agm-helper para los tests");
+            let st = std::process::Command::new(cargo)
+                .args(["build", "-p", "agm-helper"])
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .status();
+            assert!(
+                st.is_ok_and(|s| s.success()) && std::path::Path::new(bin).exists(),
+                "no se pudo compilar agm-helper para los tests"
+            );
         }
         Some(bin.to_string())
     }
 
     fn append(p: &Path, s: &str) {
         use std::io::Write;
-        std::fs::OpenOptions::new().append(true).open(p).unwrap().write_all(s.as_bytes()).unwrap();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(p)
+            .unwrap()
+            .write_all(s.as_bytes())
+            .unwrap();
     }
 
     /// Espera un snapshot (de cualquier tipo) que cumpla `ok`; los `Error` se ignoran salvo `fail_on_error`.
-    fn wait_snapshot(h: &TreeHandle, secs: u64, ok: impl Fn(&[TreeEntry]) -> bool) -> Option<Vec<TreeEntry>> {
+    fn wait_snapshot(
+        h: &TreeHandle,
+        secs: u64,
+        ok: impl Fn(&[TreeEntry]) -> bool,
+    ) -> Option<Vec<TreeEntry>> {
         let end = Instant::now() + Duration::from_secs(secs);
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             match h.rx.recv_timeout(left) {
@@ -1390,7 +1789,9 @@ mod tests {
             Root::Local { .. } => HelperPool::with_spawner(Box::new(|_| unreachable!())),
             Root::Wsl { .. } => {
                 let Some(bin) = helper_bin() else { return };
-                HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")))
+                HelperPool::with_spawner(Box::new(move |_| {
+                    HelperClient::spawn_isolated(&bin, "test")
+                }))
             }
         };
         let h = spawn_tree(root, pool, Arc::new(|| {}));
@@ -1399,24 +1800,39 @@ mod tests {
         std::thread::sleep(Duration::from_millis(400));
         // `echo 'dir/' >> .gitignore`: escritura en sitio (modify), sin rename ni create
         append(&dir.join(".gitignore"), "dir/\n");
-        let v = wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir" || e.name == "f.rs")).expect("`.gitignore` modificado en sitio no se reflejó");
+        let v = wait_snapshot(&h, 5, |v| {
+            !v.iter().any(|e| e.name == "dir" || e.name == "f.rs")
+        })
+        .expect("`.gitignore` modificado en sitio no se reflejó");
         assert!(v.iter().any(|e| e.name == ".gitignore"));
         // y al revés: quitar la regla vuelve a mostrar la carpeta (reescritura en sitio)
         fs::write(dir.join(".gitignore"), "otro/\n").unwrap();
-        wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == "f.rs")).expect("quitar la regla no se reflejó");
+        wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == "f.rs"))
+            .expect("quitar la regla no se reflejó");
     }
 
     #[test]
     fn local_gitignore_modificado_en_sitio_se_refleja() {
         let d = tmp();
-        gitignore_en_sitio(Root::Local { path: d.path().to_string_lossy().into() }, d.path());
+        gitignore_en_sitio(
+            Root::Local {
+                path: d.path().to_string_lossy().into(),
+            },
+            d.path(),
+        );
     }
 
     #[test]
     #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
     fn wsl_gitignore_modificado_en_sitio_se_refleja() {
         let d = tmp();
-        gitignore_en_sitio(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, d.path());
+        gitignore_en_sitio(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            d.path(),
+        );
     }
 
     #[test]
@@ -1429,12 +1845,22 @@ mod tests {
         fs::write(p.join(".git/info/exclude"), "# nada\n").unwrap();
         fs::create_dir_all(p.join("dir")).unwrap();
         fs::write(p.join("dir/f.rs"), "").unwrap();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        let h = spawn_tree(Root::Wsl { distro: "X".into(), path: p.to_string_lossy().into() }, pool, Arc::new(|| {}));
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: p.to_string_lossy().into(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
         wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "dir")).expect("sin snapshot");
         std::thread::sleep(Duration::from_millis(400));
         append(&p.join(".git/info/exclude"), "dir/\n");
-        wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir")).expect(".git/info/exclude modificado no se reflejó");
+        wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir"))
+            .expect(".git/info/exclude modificado no se reflejó");
     }
 
     /// Story 46: `HelperPool::fs_op` por el helper real: copia con progreso, conflicto y cancelación.
@@ -1448,22 +1874,55 @@ mod tests {
         let p = d.path();
         fs::create_dir_all(p.join("d")).unwrap();
         fs::write(p.join("a"), vec![1u8; 120_000_000]).unwrap();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        let rq = |op, src: &[&str], dst: &str, conflict| FsOpReq { op, src: src.iter().map(|s| p.join(s).to_string_lossy().into()).collect(), dst: dst.into(), conflict, root: p.to_string_lossy().into(), allow_src: vec![], permanent: false, keep_going: false };
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        let rq = |op, src: &[&str], dst: &str, conflict| FsOpReq {
+            op,
+            src: src
+                .iter()
+                .map(|s| p.join(s).to_string_lossy().into())
+                .collect(),
+            dst: dst.into(),
+            conflict,
+            root: p.to_string_lossy().into(),
+            allow_src: vec![],
+            permanent: false,
+            keep_going: false,
+        };
         let dd = p.join("d").to_string_lossy().into_owned();
         let mut n = 0;
-        let r = pool.fs_op("X", &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail), &AtomicBool::new(false), |_| n += 1);
+        let r = pool.fs_op(
+            "X",
+            &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail),
+            &AtomicBool::new(false),
+            |_| n += 1,
+        );
         assert!(r.done && r.error.is_none(), "{:?}", r.error);
         assert_eq!(fs::metadata(p.join("d/a")).unwrap().len(), 120_000_000);
         assert!(n >= 1, "llegó progreso");
-        let r = pool.fs_op("X", &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail), &AtomicBool::new(false), |_| {});
+        let r = pool.fs_op(
+            "X",
+            &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail),
+            &AtomicBool::new(false),
+            |_| {},
+        );
         assert_eq!(r.error.unwrap().code, FS_CONFLICT);
         // cancelar desde el primer progreso
         fs::remove_file(p.join("d/a")).unwrap();
         let cancel = AtomicBool::new(false);
-        let r = pool.fs_op("X", &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail), &cancel, |_| cancel.store(true, Ordering::Relaxed));
+        let r = pool.fs_op(
+            "X",
+            &rq(FsOpKind::Copy, &["a"], &dd, FsConflict::Fail),
+            &cancel,
+            |_| cancel.store(true, Ordering::Relaxed),
+        );
         assert_eq!(r.error.unwrap().code, FS_CANCELLED);
-        assert!(!p.join("d/a").exists(), "ni truncado ni temporal: {:?}", fs::read_dir(p.join("d")).unwrap().count());
+        assert!(
+            !p.join("d/a").exists(),
+            "ni truncado ni temporal: {:?}",
+            fs::read_dir(p.join("d")).unwrap().count()
+        );
     }
 
     #[test]
@@ -1474,11 +1933,18 @@ mod tests {
         fs::write(p.join(".git/info/exclude"), "# nada\n").unwrap();
         fs::create_dir_all(p.join("dir")).unwrap();
         fs::write(p.join("dir/f.rs"), "").unwrap();
-        let h = spawn_tree(Root::Local { path: p.to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), Arc::new(|| {}));
+        let h = spawn_tree(
+            Root::Local {
+                path: p.to_string_lossy().into(),
+            },
+            HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            Arc::new(|| {}),
+        );
         wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "dir")).expect("sin snapshot");
         std::thread::sleep(Duration::from_millis(400));
         append(&p.join(".git/info/exclude"), "dir/\n");
-        wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir")).expect(".git/info/exclude modificado no se reflejó");
+        wait_snapshot(&h, 5, |v| !v.iter().any(|e| e.name == "dir"))
+            .expect(".git/info/exclude modificado no se reflejó");
     }
 
     #[test]
@@ -1487,13 +1953,22 @@ mod tests {
         let p = d.path().join("raiz");
         fs::create_dir_all(p.join("a")).unwrap();
         fs::write(p.join("a/x"), "").unwrap();
-        let h = spawn_tree(Root::Local { path: p.to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), Arc::new(|| {}));
+        let h = spawn_tree(
+            Root::Local {
+                path: p.to_string_lossy().into(),
+            },
+            HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            Arc::new(|| {}),
+        );
         wait_snapshot(&h, 10, |v| !v.is_empty()).expect("sin snapshot");
         std::thread::sleep(Duration::from_millis(300));
         fs::remove_dir_all(&p).unwrap();
         let end = Instant::now() + Duration::from_secs(5);
         loop {
-            match h.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            match h
+                .rx
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+            {
                 Ok(TreeMsg::Error(m)) => {
                     assert!(m.contains("inexistente"), "{m}");
                     break;
@@ -1505,7 +1980,8 @@ mod tests {
         // si reaparece, el árbol se recupera
         fs::create_dir_all(p.join("b")).unwrap();
         fs::write(p.join("b/y"), "").unwrap();
-        wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == "y")).expect("raíz recreada sin recuperar");
+        wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == "y"))
+            .expect("raíz recreada sin recuperar");
     }
 
     /// Bloqueante 1: el helper muere a mitad de sesión (`kill -9`): aviso, relanzado con backoff, `ListTree` +
@@ -1516,20 +1992,44 @@ mod tests {
         let Some(bin) = helper_bin() else { return };
         let d = tmp();
         fs::write(d.path().join("a.rs"), "").unwrap();
-        let pidf = d.path().join("..").join(format!("agm-pid-{}", std::process::id()));
+        let pidf = d
+            .path()
+            .join("..")
+            .join(format!("agm-pid-{}", std::process::id()));
         let xdg = tmp(); // runtime propio: no tomar el hook.sock real (S26-D1)
-        let script = format!("echo $$ > '{}'; XDG_RUNTIME_DIR='{}' AGM_NO_CLAUDE_VERSION=1 exec '{}' --stdio", pidf.display(), xdg.path().display(), bin);
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_with("sh", &["-c", &script], "test")));
-        let h = spawn_tree(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool.clone(), Arc::new(|| {}));
+        let script = format!(
+            "echo $$ > '{}'; XDG_RUNTIME_DIR='{}' AGM_NO_CLAUDE_VERSION=1 exec '{}' --stdio",
+            pidf.display(),
+            xdg.path().display(),
+            bin
+        );
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_with("sh", &["-c", &script], "test")
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            pool.clone(),
+            Arc::new(|| {}),
+        );
         wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "a.rs")).expect("sin snapshot");
         for round in 1..=2 {
             let pid = fs::read_to_string(&pidf).unwrap().trim().to_string();
-            assert!(std::process::Command::new("kill").args(["-9", &pid]).status().unwrap().success());
+            assert!(std::process::Command::new("kill")
+                .args(["-9", &pid])
+                .status()
+                .unwrap()
+                .success());
             let t = Instant::now();
             // aviso
             let end = Instant::now() + Duration::from_secs(5);
             loop {
-                match h.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                match h
+                    .rx
+                    .recv_timeout(end.saturating_duration_since(Instant::now()))
+                {
                     Ok(TreeMsg::Error(m)) => {
                         assert!(m.contains("desconect"), "{m}");
                         break;
@@ -1541,14 +2041,16 @@ mod tests {
             // recuperación: un fichero creado ahora aparece (la lista nueva o el Watch nuevo)
             let name = format!("despues{round}.rs");
             fs::write(d.path().join(&name), "").unwrap();
-            wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == name)).unwrap_or_else(|| panic!("ronda {round}: sin recuperación"));
+            wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == name))
+                .unwrap_or_else(|| panic!("ronda {round}: sin recuperación"));
             assert_eq!(pool.spawned(), 1 + round);
             eprintln!("ronda {round}: recuperado en {:?}", t.elapsed());
             // y el Watch nuevo funciona: otro fichero posterior también llega
             std::thread::sleep(Duration::from_millis(400));
             let name2 = format!("watch{round}.rs");
             fs::write(d.path().join(&name2), "").unwrap();
-            wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == name2)).unwrap_or_else(|| panic!("ronda {round}: el Watch nuevo no avisa"));
+            wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == name2))
+                .unwrap_or_else(|| panic!("ronda {round}: el Watch nuevo no avisa"));
         }
         drop(h);
         let _ = fs::remove_file(&pidf);
@@ -1560,8 +2062,13 @@ mod tests {
     #[test]
     fn windows_wsl_gitignore_en_sitio_con_helper_instalado() {
         fn sh(cmd: &str) -> Option<String> {
-            let o = std::process::Command::new("wsl.exe").args(["--exec", "sh", "-c", cmd]).output().ok()?;
-            o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            let o = std::process::Command::new("wsl.exe")
+                .args(["--exec", "sh", "-c", cmd])
+                .output()
+                .ok()?;
+            o.status
+                .success()
+                .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
         }
         let Some(dir) = sh("mktemp -d /tmp/agm-t13-XXXXXX") else {
             let why = "SALTADO: wsl.exe no disponible";
@@ -1572,7 +2079,14 @@ mod tests {
         };
         assert!(sh(&format!("cd {dir} && mkdir dir otro && echo otro/ > .gitignore && : > dir/f.rs && : > otro/g.rs")).is_some());
         let pool = HelperPool::with_spawner(Box::new(|_| HelperClient::spawn_wsl(None, "test")));
-        let h = spawn_tree(Root::Wsl { distro: String::new(), path: dir.clone() }, pool, Arc::new(|| {}));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: String::new(),
+                path: dir.clone(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
         let first = wait_snapshot(&h, 20, |_| true);
         let ok = (|| {
             let first = first?;
@@ -1581,11 +2095,16 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(500));
             sh(&format!("echo 'dir/' >> {dir}/.gitignore"))?;
-            wait_snapshot(&h, 8, |v| !v.iter().any(|e| e.name == "dir" || e.name == "f.rs"))
+            wait_snapshot(&h, 8, |v| {
+                !v.iter().any(|e| e.name == "dir" || e.name == "f.rs")
+            })
         })();
         drop(h);
         let _ = sh(&format!("rm -rf {dir}"));
-        assert!(ok.is_some(), "el helper instalado no reflejó el .gitignore modificado en sitio");
+        assert!(
+            ok.is_some(),
+            "el helper instalado no reflejó el .gitignore modificado en sitio"
+        );
     }
 
     #[test]
@@ -1599,12 +2118,26 @@ mod tests {
         fs::write(d1.path().join("ign/x"), "").unwrap();
         fs::write(d1.path().join("$(touch pwn) `x`.rs"), "").unwrap();
         fs::write(d2.path().join("b.rs"), "").unwrap();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        let mk = |d: &tempfile::TempDir| spawn_tree(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool.clone(), Arc::new(|| {}));
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        let mk = |d: &tempfile::TempDir| {
+            spawn_tree(
+                Root::Wsl {
+                    distro: "X".into(),
+                    path: d.path().to_string_lossy().into(),
+                },
+                pool.clone(),
+                Arc::new(|| {}),
+            )
+        };
         let (h1, h2) = (mk(&d1), mk(&d2));
         let (v1, _, _) = collect_snapshot(&h1, false);
         let (v2, _, _) = collect_snapshot(&h2, false);
-        assert!(v1.iter().any(|e| e.name == "$(touch pwn) `x`.rs") && !v1.iter().any(|e| e.name == "ign" || e.name == "x"));
+        assert!(
+            v1.iter().any(|e| e.name == "$(touch pwn) `x`.rs")
+                && !v1.iter().any(|e| e.name == "ign" || e.name == "x")
+        );
         assert!(v2.iter().any(|e| e.name == "b.rs"));
         assert_eq!(pool.spawned(), 1);
         std::thread::sleep(Duration::from_millis(300));
@@ -1612,7 +2145,11 @@ mod tests {
         fs::write(d2.path().join("nuevo.rs"), "").unwrap();
         let (v, _, _) = collect_snapshot(&h2, true);
         assert!(v.iter().any(|e| e.name == "nuevo.rs"));
-        assert!(t.elapsed() < Duration::from_secs(1), "refresco {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "refresco {:?}",
+            t.elapsed()
+        );
         fs::remove_file(d2.path().join("nuevo.rs")).unwrap();
         let (v, _, _) = collect_snapshot(&h2, true);
         assert!(!v.iter().any(|e| e.name == "nuevo.rs"));
@@ -1626,8 +2163,17 @@ mod tests {
     #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
     fn wsl_ruta_inexistente_da_error() {
         let Some(bin) = helper_bin() else { return };
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        let h = spawn_tree(Root::Wsl { distro: "X".into(), path: "/no/existe/agm".into() }, pool, Arc::new(|| {}));
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: "/no/existe/agm".into(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
         match h.rx.recv_timeout(Duration::from_secs(5)).unwrap() {
             TreeMsg::Error(m) => assert!(m.contains("inexistente") || m.contains("existe"), "{m}"),
             o => panic!("{o:?}"),
@@ -1638,12 +2184,23 @@ mod tests {
 
     fn git_cmd(dir: &Path, args: &[&str]) {
         let o = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(args)
             .current_dir(dir)
             .output()
             .unwrap();
-        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     }
 
     #[test]
@@ -1655,14 +2212,29 @@ mod tests {
         git_cmd(d.path(), &["init", "-q"]);
         fs::write(d.path().join("a b.txt"), "x").unwrap();
         let sin = tmp();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
         let i = pool.git_status("X", d.path().to_str().unwrap()).unwrap();
-        assert_eq!((i.untracked, i.total, i.files[0].p.as_str()), (1, 1, "a b.txt"));
-        assert_eq!(pool.git_status("X", sin.path().to_str().unwrap()), Err(GitFail::NoRepo));
-        assert!(matches!(pool.git_status("X", "/no/existe/agm"), Err(GitFail::BadRoot(_))));
+        assert_eq!(
+            (i.untracked, i.total, i.files[0].p.as_str()),
+            (1, 1, "a b.txt")
+        );
+        assert_eq!(
+            pool.git_status("X", sin.path().to_str().unwrap()),
+            Err(GitFail::NoRepo)
+        );
+        assert!(matches!(
+            pool.git_status("X", "/no/existe/agm"),
+            Err(GitFail::BadRoot(_))
+        ));
         // agentes: depende de que `claude` esté instalado; en cualquier caso no bloquea ni falla: Ok interpretable o Err
         match pool.agents_list("X") {
-            Ok(raw) => assert!(parse_agents(&raw).is_ok(), "{}", String::from_utf8_lossy(&raw)),
+            Ok(raw) => assert!(
+                parse_agents(&raw).is_ok(),
+                "{}",
+                String::from_utf8_lossy(&raw)
+            ),
             Err(m) => assert!(!m.is_empty()),
         }
         assert_eq!(pool.spawned(), 1);
@@ -1683,7 +2255,10 @@ mod tests {
             let end = Instant::now() + Duration::from_secs(8);
             loop {
                 match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-                    Ok(Event::Git { state: GitState::Repo(i), .. }) if ok(&i) => return i,
+                    Ok(Event::Git {
+                        state: GitState::Repo(i),
+                        ..
+                    }) if ok(&i) => return i,
                     Ok(_) => {}
                     Err(_) => panic!("el monitor no informó del cambio"),
                 }
@@ -1704,14 +2279,29 @@ mod tests {
     fn wsl_monitor_de_git_sigue_los_cambios() {
         let Some(bin) = helper_bin() else { return };
         let d = tmp();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        monitor_sigue_cambios(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool, d.path());
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        monitor_sigue_cambios(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            pool,
+            d.path(),
+        );
     }
 
     #[test]
     fn local_monitor_de_git_sigue_los_cambios() {
         let d = tmp();
-        monitor_sigue_cambios(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path());
+        monitor_sigue_cambios(
+            Root::Local {
+                path: d.path().to_string_lossy().into(),
+            },
+            HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            d.path(),
+        );
     }
 
     /// Story 32: editar `PROJECT-STATE.md` (copia en carpeta temporal) llega como `Event::Agf` por el `FsEvent` del árbol
@@ -1734,7 +2324,9 @@ mod tests {
         let h = spawn_tree_full(root, pool, Arc::new(|| {}), None, Some(m.on_paths()));
         let phase = |secs: u64| -> Option<String> {
             match rx.recv_timeout(Duration::from_secs(secs)) {
-                Ok(Event::Agf { state, .. }) => Some(state.and_then(|s| s.phase).unwrap_or_default()),
+                Ok(Event::Agf { state, .. }) => {
+                    Some(state.and_then(|s| s.phase).unwrap_or_default())
+                }
                 _ => None,
             }
         };
@@ -1742,7 +2334,11 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500)); // el vigilante ya está activo
         let t = Instant::now();
         fs::write(&f, "**Feature activa:** a\n**Fase:** qa\n").unwrap();
-        assert_eq!(phase(2).as_deref(), Some("qa"), "la insignia no se actualizó en 2 s");
+        assert_eq!(
+            phase(2).as_deref(),
+            Some("qa"),
+            "la insignia no se actualizó en 2 s"
+        );
         println!("agf: edicion -> insignia en {} ms", t.elapsed().as_millis());
         // Edición que no cambia el estado: nada. Otro archivo: nada.
         fs::write(dir.join("otro.txt"), "x").unwrap();
@@ -1751,8 +2347,15 @@ mod tests {
         fs::write(dir.join("tmp.agf"), "**Fase:** completado\n").unwrap();
         let t = Instant::now();
         fs::rename(dir.join("tmp.agf"), &f).unwrap();
-        assert_eq!(phase(2).as_deref(), Some("completado"), "rename atómico no releído");
-        println!("agf: rename atomico -> insignia en {} ms", t.elapsed().as_millis());
+        assert_eq!(
+            phase(2).as_deref(),
+            Some("completado"),
+            "rename atómico no releído"
+        );
+        println!(
+            "agf: rename atomico -> insignia en {} ms",
+            t.elapsed().as_millis()
+        );
         // Formato raro: la insignia desaparece sin error.
         fs::write(&f, "# nada\n").unwrap();
         assert_eq!(phase(2).as_deref(), Some(""));
@@ -1764,8 +2367,17 @@ mod tests {
     fn wsl_agf_sigue_el_archivo() {
         let Some(bin) = helper_bin() else { return };
         let d = tmp();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        agf_sigue_el_archivo(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool, d.path());
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        agf_sigue_el_archivo(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            pool,
+            d.path(),
+        );
     }
 
     #[test]
@@ -1773,20 +2385,43 @@ mod tests {
     fn wsl_agf_sigue_el_archivo_ignorado() {
         let Some(bin) = helper_bin() else { return };
         let d = tmp();
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
-        agf_sigue_el_archivo_ign(Root::Wsl { distro: "X".into(), path: d.path().to_string_lossy().into() }, pool, d.path(), true);
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        agf_sigue_el_archivo_ign(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            pool,
+            d.path(),
+            true,
+        );
     }
 
     #[test]
     fn local_agf_sigue_el_archivo_ignorado() {
         let d = tmp();
-        agf_sigue_el_archivo_ign(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path(), true);
+        agf_sigue_el_archivo_ign(
+            Root::Local {
+                path: d.path().to_string_lossy().into(),
+            },
+            HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            d.path(),
+            true,
+        );
     }
 
     #[test]
     fn local_agf_sigue_el_archivo() {
         let d = tmp();
-        agf_sigue_el_archivo(Root::Local { path: d.path().to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), d.path());
+        agf_sigue_el_archivo(
+            Root::Local {
+                path: d.path().to_string_lossy().into(),
+            },
+            HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            d.path(),
+        );
     }
 
     /// Story 32: coste de git y de las marcas con más de 2000 rutas modificadas (tope de `files`, contadores completos).
@@ -1807,7 +2442,9 @@ mod tests {
         for i in 0..2500 {
             fs::write(dir.join(format!("d{}/f{i}.txt", i % 50)), "bb").unwrap();
         }
-        let pool = HelperPool::with_spawner(Box::new(move |_| HelperClient::spawn_isolated(&bin, "test")));
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
         let t = Instant::now();
         let info = pool.git_status("X", dir.to_str().unwrap()).unwrap();
         let q = t.elapsed();
@@ -1815,8 +2452,14 @@ mod tests {
         let (m, c) = (GitMarks::from_info(&info), Counts::from_info(&info));
         let b = t.elapsed();
         println!("git 2500 modificados: consulta por el helper {q:?}; marcas+recuentos {b:?}; files={} truncated={} total={} marcas={}", info.files.len(), info.truncated, info.total, m.len());
-        assert_eq!((info.files.len(), info.truncated, info.total), (2000, true, 2500));
-        assert_eq!(c.modified, 2500, "los recuentos son completos aunque `files` se trunque");
+        assert_eq!(
+            (info.files.len(), info.truncated, info.total),
+            (2000, true, 2500)
+        );
+        assert_eq!(
+            c.modified, 2500,
+            "los recuentos son completos aunque `files` se trunque"
+        );
         assert!(m.len() <= 2000 + 50 + 1);
     }
 }

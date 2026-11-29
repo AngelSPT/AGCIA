@@ -11,7 +11,10 @@ const DISTRO: &str = "Ubuntu";
 
 fn run(args: &[&str]) -> (bool, String) {
     let o = exec_command(DISTRO, args).output().expect("wsl.exe");
-    (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())
+    (
+        o.status.success(),
+        String::from_utf8_lossy(&o.stdout).to_string(),
+    )
 }
 
 struct Base {
@@ -44,7 +47,14 @@ impl Base {
         assert!(run(&a).0, "tmux new {session:?}");
     }
     fn sessions(&self) -> Vec<String> {
-        let (_, o) = run(&["tmux", "-L", &self.sock, "list-sessions", "-F", "#{session_name}"]);
+        let (_, o) = run(&[
+            "tmux",
+            "-L",
+            &self.sock,
+            "list-sessions",
+            "-F",
+            "#{session_name}",
+        ]);
         o.lines().map(|l| l.trim().to_string()).collect()
     }
     fn assert_clean(&self) {
@@ -62,18 +72,33 @@ impl Drop for Base {
 }
 
 fn hostiles(b: &Base) -> Vec<String> {
-    vec![format!("#(touch {}/pwnI)-0", b.dir), "#{host}-0".into(), "a#{session_name}b".into(), "x:y".into(), "a.b".into(), "sp ace".into(), "".into()]
+    vec![
+        format!("#(touch {}/pwnI)-0", b.dir),
+        "#{host}-0".into(),
+        "a#{session_name}b".into(),
+        "x:y".into(),
+        "a.b".into(),
+        "sp ace".into(),
+        "".into(),
+    ]
 }
 
 /// Lanza el plan y crea realmente la sesión elegida: el nombre efectivo debe ser válido y no debe ejecutarse nada.
 fn check(b: &Base, name: &str, how: &str, plan: impl Fn(&str) -> agm_core::model::Launch) {
     let l = plan(name);
     let s = l.ws.tabs[0].session.clone();
-    assert!(agm_core::model::valid_session(&s), "{how} {name:?} -> {s:?}");
+    assert!(
+        agm_core::model::valid_session(&s),
+        "{how} {name:?} -> {s:?}"
+    );
     assert!(!l.warnings.is_empty(), "{how} {name:?}: sin aviso");
     let _ = run(&["tmux", "-L", &b.sock, "kill-server"]);
     b.create(&s);
-    assert!(b.sessions().contains(&s), "{how} {name:?}: la sesión debía llamarse {s:?}: {:?}", b.sessions());
+    assert!(
+        b.sessions().contains(&s),
+        "{how} {name:?}: la sesión debía llamarse {s:?}: {:?}",
+        b.sessions()
+    );
     b.assert_clean();
     let _ = b.sent();
 }
@@ -82,11 +107,31 @@ fn check(b: &Base, name: &str, how: &str, plan: impl Fn(&str) -> agm_core::model
 fn state_json_hostil() {
     let b = Base::new("s");
     for n in hostiles(&b) {
-        let st = State { version: state::SCHEMA_VERSION, socket: b.sock.clone(), active: 0, tabs: vec![TabState { project: "proy".into(), cwd: "/tmp".into(), origin: "/tmp".into(), session: n.clone(), cmd: "bash".into(), ..Default::default() }], ..Default::default() };
+        let st = State {
+            version: state::SCHEMA_VERSION,
+            socket: b.sock.clone(),
+            active: 0,
+            tabs: vec![TabState {
+                project: "proy".into(),
+                cwd: "/tmp".into(),
+                origin: "/tmp".into(),
+                session: n.clone(),
+                cmd: "bash".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
         // por el fichero real
         std::fs::write(state::state_path(&b.win), serde_json::to_vec(&st).unwrap()).unwrap();
         let loaded = state::load(&b.win);
-        check(&b, &n, "state.json", |_| plan_launch(&Cli::default(), &loaded.state, &state::Config::default(), loaded.existed));
+        check(&b, &n, "state.json", |_| {
+            plan_launch(
+                &Cli::default(),
+                &loaded.state,
+                &state::Config::default(),
+                loaded.existed,
+            )
+        });
     }
 }
 
@@ -94,10 +139,19 @@ fn state_json_hostil() {
 fn config_toml_hostil() {
     let b = Base::new("c");
     for n in hostiles(&b) {
-        std::fs::write(b.win.join("config.toml"), format!("session = {}\ncwd = \"/tmp\"\n", serde_json::to_string(&n).unwrap())).unwrap();
+        std::fs::write(
+            b.win.join("config.toml"),
+            format!(
+                "session = {}\ncwd = \"/tmp\"\n",
+                serde_json::to_string(&n).unwrap()
+            ),
+        )
+        .unwrap();
         let cfg = state::load_config(&b.win);
         assert_eq!(cfg.session.as_deref(), Some(n.as_str()));
-        check(&b, &n, "config.toml", |_| plan_launch(&Cli::default(), &State::default(), &cfg, false));
+        check(&b, &n, "config.toml", |_| {
+            plan_launch(&Cli::default(), &State::default(), &cfg, false)
+        });
     }
 }
 
@@ -105,7 +159,17 @@ fn config_toml_hostil() {
 fn cli_session_hostil() {
     let b = Base::new("l");
     for n in hostiles(&b) {
-        check(&b, &n, "--session", |n| plan_launch(&Cli { session: Some(n.to_string()), ..Cli::default() }, &State::default(), &state::Config::default(), false));
+        check(&b, &n, "--session", |n| {
+            plan_launch(
+                &Cli {
+                    session: Some(n.to_string()),
+                    ..Cli::default()
+                },
+                &State::default(),
+                &state::Config::default(),
+                false,
+            )
+        });
     }
 }
 
@@ -122,11 +186,32 @@ fn tmux_argv_escapa_formatos() {
 #[test]
 fn nombre_valido_se_conserva() {
     let b = Base::new("v");
-    let st = State { version: state::SCHEMA_VERSION, socket: b.sock.clone(), active: 0, tabs: vec![TabState { project: "proy".into(), cwd: "/tmp".into(), origin: "/tmp".into(), session: "mi_Sesion-3".into(), cmd: "bash".into(), ..Default::default() }], ..Default::default() };
+    let st = State {
+        version: state::SCHEMA_VERSION,
+        socket: b.sock.clone(),
+        active: 0,
+        tabs: vec![TabState {
+            project: "proy".into(),
+            cwd: "/tmp".into(),
+            origin: "/tmp".into(),
+            session: "mi_Sesion-3".into(),
+            cmd: "bash".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
     let l = plan_launch(&Cli::default(), &st, &state::Config::default(), true);
     assert_eq!(l.ws.tabs[0].session, "mi_Sesion-3");
     assert!(l.warnings.is_empty());
-    let l = plan_launch(&Cli { session: Some("ok-1".into()), ..Cli::default() }, &State::default(), &state::Config::default(), false);
+    let l = plan_launch(
+        &Cli {
+            session: Some("ok-1".into()),
+            ..Cli::default()
+        },
+        &State::default(),
+        &state::Config::default(),
+        false,
+    );
     assert_eq!(l.ws.tabs[0].session, "ok-1");
     b.create("mi_Sesion-3");
     assert_eq!(b.sessions(), vec!["mi_Sesion-3".to_string()]);

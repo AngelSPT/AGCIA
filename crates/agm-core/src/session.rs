@@ -45,7 +45,12 @@ impl TermSession {
     }
 
     /// Como `open`, con un aviso que se invoca (desde el hilo lector) cada vez que se encola un `Wakeup` o un `Exit`.
-    pub fn open_notify(cols: u16, rows: u16, notify: Arc<dyn Fn() + Send + Sync>, opener: Box<Opener>) -> std::io::Result<Self> {
+    pub fn open_notify(
+        cols: u16,
+        rows: u16,
+        notify: Arc<dyn Fn() + Send + Sync>,
+        opener: Box<Opener>,
+    ) -> std::io::Result<Self> {
         let (cols, rows) = (clamp_dim(cols), clamp_dim(rows));
         let (tx, events) = channel();
         let shared = Arc::new(Shared {
@@ -69,9 +74,11 @@ impl TermSession {
             if w != 0 {
                 s2.samples.lock().unwrap().push(now.saturating_sub(w));
             }
-            s2.bytes_total.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            s2.bytes_total
+                .fetch_add(bytes.len() as u64, Ordering::Relaxed);
             t2.lock().unwrap().advance(bytes);
-            s2.last_data.store(s2.base.elapsed().as_nanos() as u64 + 1, Ordering::Release);
+            s2.last_data
+                .store(s2.base.elapsed().as_nanos() as u64 + 1, Ordering::Release);
             if !s2.wake_pending.swap(true, Ordering::AcqRel) {
                 let _ = s2.tx.send(Event::Wakeup);
                 (s2.notify)();
@@ -84,7 +91,12 @@ impl TermSession {
         });
         let pty = opener(on_data, on_exit)?;
         let _ = slot.set(pty.clone());
-        Ok(TermSession { pty, term, events, shared })
+        Ok(TermSession {
+            pty,
+            term,
+            events,
+            shared,
+        })
     }
 
     /// Aplica un `Command` de la UI.
@@ -102,7 +114,10 @@ impl TermSession {
 
     pub fn write(&self, data: &[u8]) {
         let now = self.shared.base.elapsed().as_nanos() as u64 + 1;
-        let _ = self.shared.pending_write.compare_exchange(0, now, Ordering::AcqRel, Ordering::Acquire);
+        let _ =
+            self.shared
+                .pending_write
+                .compare_exchange(0, now, Ordering::AcqRel, Ordering::Acquire);
         self.pty.write(data);
     }
 
@@ -140,7 +155,6 @@ impl TermSession {
         self.pty.close();
     }
 }
-
 
 impl Drop for TermSession {
     fn drop(&mut self) {

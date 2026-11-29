@@ -15,7 +15,11 @@ pub const START: &str = "Iniciar sesión";
 pub const CLAUDE_HERE: &str = "Abrir Claude aquí";
 
 pub fn session_actions(bash: bool) -> Vec<&'static str> {
-    if bash { vec![START, CLAUDE_HERE] } else { vec![CONTINUE, NEW_CHAT] }
+    if bash {
+        vec![START, CLAUDE_HERE]
+    } else {
+        vec![CONTINUE, NEW_CHAT]
+    }
 }
 
 /// Marca única por lanzamiento (QA 24 D8): 16 hex aleatorios, distintos en cada spawn/respawn de un panel. La app solo
@@ -23,7 +27,12 @@ pub fn session_actions(bash: bool) -> Vec<&'static str> {
 pub fn new_nonce() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
     format!("{:016x}", h.finish())
 }
 
@@ -159,7 +168,11 @@ impl DeadWatch {
             self.again = true;
             return Step::Idle;
         }
-        if let Some(el) = self.last.map(|t| now.saturating_duration_since(t)).filter(|e| *e < MIN_GAP) {
+        if let Some(el) = self
+            .last
+            .map(|t| now.saturating_duration_since(t))
+            .filter(|e| *e < MIN_GAP)
+        {
             if self.recheck {
                 return Step::Idle;
             }
@@ -180,10 +193,18 @@ impl DeadWatch {
     }
 
     /// Resultado de la consulta (`Some((muerto, código))`, `None` si falló).
-    pub fn result(&mut self, r: Option<(bool, Option<i32>)>, found: Option<Option<i32>>) -> Resolved {
+    pub fn result(
+        &mut self,
+        r: Option<(bool, Option<i32>)>,
+        found: Option<Option<i32>>,
+    ) -> Resolved {
         self.pending = false;
         let regrid = std::mem::take(&mut self.again);
-        let mut out = Resolved { outcome: Outcome::None, retry_after: None, regrid };
+        let mut out = Resolved {
+            outcome: Outcome::None,
+            retry_after: None,
+            regrid,
+        };
         match r {
             Some((true, status)) if !self.dead => {
                 self.retried = false;
@@ -220,12 +241,24 @@ mod tests {
     #[test]
     fn la_linea_de_tmux_da_el_codigo_real() {
         let n = "abc123";
-        assert_eq!(parse_dead("ERROR-FINAL\n[agm:abc123] proceso terminado (codigo 3)", n), Some(Some(3)));
-        assert_eq!(parse_dead("[agm:abc123] proceso terminado (codigo 0)   ", n), Some(Some(0)));
-        assert_eq!(parse_dead("[agm:abc123] proceso terminado (codigo , senal 9)", n), Some(None));
+        assert_eq!(
+            parse_dead("ERROR-FINAL\n[agm:abc123] proceso terminado (codigo 3)", n),
+            Some(Some(3))
+        );
+        assert_eq!(
+            parse_dead("[agm:abc123] proceso terminado (codigo 0)   ", n),
+            Some(Some(0))
+        );
+        assert_eq!(
+            parse_dead("[agm:abc123] proceso terminado (codigo , senal 9)", n),
+            Some(None)
+        );
         assert_eq!(parse_dead("linea normal", n), None);
         // D8: otra marca (programa o lanzamiento anterior) no cuenta.
-        assert_eq!(parse_dead("[agm:otra] proceso terminado (codigo 3)", n), None);
+        assert_eq!(
+            parse_dead("[agm:otra] proceso terminado (codigo 3)", n),
+            None
+        );
         assert_eq!(parse_dead("[agm] proceso terminado (codigo 3)", n), None);
         assert_ne!(new_nonce(), new_nonce());
         assert!(dead_format(n).starts_with("[agm:abc123] proceso terminado"));
@@ -241,15 +274,26 @@ mod tests {
     #[test]
     fn el_error_de_helper_ausente_se_reconoce() {
         let e = HelperError::NoHello.to_string();
-        assert_eq!(tree_state(Some(&e), false, 0), Some(TreeState::HelperMissing));
-        let p = HelperError::ProtoMismatch { app: 1, helper: 2, helper_version: "0.0.1".into() }.to_string();
+        assert_eq!(
+            tree_state(Some(&e), false, 0),
+            Some(TreeState::HelperMissing)
+        );
+        let p = HelperError::ProtoMismatch {
+            app: 1,
+            helper: 2,
+            helper_version: "0.0.1".into(),
+        }
+        .to_string();
         assert!(helper_missing(&p));
     }
 
     #[test]
     fn otros_errores_son_carpeta_ilegible() {
         let s = tree_state(Some("carpeta inexistente: /tmp/x"), false, 0);
-        assert_eq!(s, Some(TreeState::Unreadable("carpeta inexistente: /tmp/x".into())));
+        assert_eq!(
+            s,
+            Some(TreeState::Unreadable("carpeta inexistente: /tmp/x".into()))
+        );
     }
 
     #[test]
@@ -262,8 +306,14 @@ mod tests {
     /// QA 24 D2: un error pasajero con entradas cargadas conserva la lista.
     #[test]
     fn un_error_con_entradas_no_borra_la_lista() {
-        assert_eq!(tree_state(Some("el helper se desconectó; reintentando…"), true, 50), None);
-        assert_eq!(tree_state(Some("sin vigilancia de cambios: x"), true, 1), None);
+        assert_eq!(
+            tree_state(Some("el helper se desconectó; reintentando…"), true, 50),
+            None
+        );
+        assert_eq!(
+            tree_state(Some("sin vigilancia de cambios: x"), true, 1),
+            None
+        );
         let e = HelperError::NoHello.to_string();
         assert_eq!(tree_state(Some(&e), true, 5), None);
         assert!(tree_state(Some("carpeta inexistente: /x"), true, 0).is_some());
@@ -273,9 +323,18 @@ mod tests {
     /// «helper no instalado», no a «carpeta ilegible».
     #[test]
     fn el_helper_real_ausente_lleva_a_helper_no_instalado() {
-        let e = crate::helper_client::HelperClient::spawn_isolated("/nonexistent/agm-helper-qa24", "qa24").err().expect("debe fallar");
+        let e = crate::helper_client::HelperClient::spawn_isolated(
+            "/nonexistent/agm-helper-qa24",
+            "qa24",
+        )
+        .err()
+        .expect("debe fallar");
         let msg = e.to_string();
-        assert_eq!(tree_state(Some(&msg), false, 0), Some(TreeState::HelperMissing), "error real: {msg}");
+        assert_eq!(
+            tree_state(Some(&msg), false, 0),
+            Some(TreeState::HelperMissing),
+            "error real: {msg}"
+        );
     }
 
     use std::time::{Duration, Instant};
@@ -288,17 +347,29 @@ mod tests {
         let mut w = DeadWatch::default();
         assert_eq!(w.query(t0), Step::Query, "consulta de enganche");
         // La línea llega mientras la consulta (lenta: wsl.exe en frío) sigue en vuelo.
-        assert_eq!(w.grid(Some(Some(0)), t0 + Duration::from_millis(200)), Step::Idle);
+        assert_eq!(
+            w.grid(Some(Some(0)), t0 + Duration::from_millis(200)),
+            Step::Idle
+        );
         // La consulta vuelve (antes de morir el panel -> «vivo»): hay que volver a mirar la rejilla.
         let r = w.result(Some((false, None)), None);
         assert!(r.regrid, "el evento pendiente se re-evalúa");
         // Re-evaluación: la consulta anterior fue hace < 1 s -> se reprograma una vez (no se pierde).
         let now = t0 + Duration::from_millis(400);
-        let Step::RecheckAfter(d) = w.grid(Some(Some(0)), now) else { panic!("debía reprogramar") };
-        assert_eq!(w.grid(Some(Some(0)), now), Step::Idle, "una sola reprogramación");
+        let Step::RecheckAfter(d) = w.grid(Some(Some(0)), now) else {
+            panic!("debía reprogramar")
+        };
+        assert_eq!(
+            w.grid(Some(Some(0)), now),
+            Step::Idle,
+            "una sola reprogramación"
+        );
         w.recheck_fired();
         assert_eq!(w.grid(Some(Some(0)), now + d), Step::Query);
-        assert_eq!(w.result(Some((true, Some(0))), Some(Some(0))).outcome, Outcome::Died(Some(0)));
+        assert_eq!(
+            w.result(Some((true, Some(0))), Some(Some(0))).outcome,
+            Outcome::Died(Some(0))
+        );
         assert!(w.dead);
     }
 
@@ -330,7 +401,10 @@ mod tests {
         let r = w.result(None, Some(Some(3)));
         assert_eq!(r.retry_after, Some(Duration::from_secs(1)));
         w.retry_fired();
-        assert_eq!(w.grid(Some(Some(3)), t0 + Duration::from_secs(1)), Step::Query);
+        assert_eq!(
+            w.grid(Some(Some(3)), t0 + Duration::from_secs(1)),
+            Step::Query
+        );
         let r = w.result(None, Some(Some(3)));
         assert_eq!(r.retry_after, None, "solo un reintento");
     }
@@ -340,13 +414,29 @@ mod tests {
         let t0 = Instant::now();
         let mut w = DeadWatch::default();
         assert_eq!(w.grid(Some(None), t0), Step::Query);
-        assert_eq!(w.result(Some((false, None)), Some(None)).outcome, Outcome::None);
-        assert_eq!(w.grid(Some(None), t0 + Duration::from_secs(5)), Step::Idle, "ya se sabe que está vivo");
+        assert_eq!(
+            w.result(Some((false, None)), Some(None)).outcome,
+            Outcome::None
+        );
+        assert_eq!(
+            w.grid(Some(None), t0 + Duration::from_secs(5)),
+            Step::Idle,
+            "ya se sabe que está vivo"
+        );
         // Muerto de verdad y luego revive (respawn externo): la línea sale de pantalla.
         w.grid(None, t0 + Duration::from_secs(6));
-        assert_eq!(w.grid(Some(Some(1)), t0 + Duration::from_secs(7)), Step::Query);
-        assert_eq!(w.result(Some((true, Some(1))), Some(Some(1))).outcome, Outcome::Died(Some(1)));
+        assert_eq!(
+            w.grid(Some(Some(1)), t0 + Duration::from_secs(7)),
+            Step::Query
+        );
+        assert_eq!(
+            w.result(Some((true, Some(1))), Some(Some(1))).outcome,
+            Outcome::Died(Some(1))
+        );
         assert_eq!(w.grid(None, t0 + Duration::from_secs(9)), Step::Query);
-        assert_eq!(w.result(Some((false, None)), None).outcome, Outcome::Revived);
+        assert_eq!(
+            w.result(Some((false, None)), None).outcome,
+            Outcome::Revived
+        );
     }
 }

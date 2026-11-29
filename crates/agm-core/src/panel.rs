@@ -127,7 +127,12 @@ impl SessionState {
             SessionState::Done => if n == 1 { "terminada" } else { "terminadas" }.to_string(),
             SessionState::Error => if n == 1 { "error" } else { "errores" }.to_string(),
             SessionState::Ended => if n == 1 { "cerrada" } else { "cerradas" }.to_string(),
-            SessionState::Unknown => if n == 1 { "desconocida" } else { "desconocidas" }.to_string(),
+            SessionState::Unknown => if n == 1 {
+                "desconocida"
+            } else {
+                "desconocidas"
+            }
+            .to_string(),
         };
         format!("{n} {s}")
     }
@@ -262,7 +267,10 @@ pub struct Snapshot {
 impl Snapshot {
     /// Todas las sesiones no terminadas (proyectos + externas).
     pub fn live(&self) -> impl Iterator<Item = &SessionView> {
-        self.projects.iter().flat_map(|p| p.live()).chain(self.external.iter().filter(|s| s.is_live()))
+        self.projects
+            .iter()
+            .flat_map(|p| p.live())
+            .chain(self.external.iter().filter(|s| s.is_live()))
     }
     /// Recuento de sesiones vivas en un estado (p. ej. «1 esperando permiso»); `Ended` nunca cuenta.
     pub fn count(&self, st: SessionState) -> usize {
@@ -332,16 +340,28 @@ fn clip(s: &str) -> String {
 
 /// Resumen legible de la herramienta pendiente.
 fn summarize(tool: &str, input: Option<&Value>) -> String {
-    let get = |k: &str| input.and_then(|i| i.get(k)).and_then(Value::as_str).map(clip);
+    let get = |k: &str| {
+        input
+            .and_then(|i| i.get(k))
+            .and_then(Value::as_str)
+            .map(clip)
+    };
     let by_tool = match tool {
         "Bash" => get("command"),
-        "Edit" | "Write" | "Read" | "MultiEdit" | "NotebookEdit" => get("file_path").or_else(|| get("notebook_path")),
+        "Edit" | "Write" | "Read" | "MultiEdit" | "NotebookEdit" => {
+            get("file_path").or_else(|| get("notebook_path"))
+        }
         "WebFetch" => get("url"),
         "WebSearch" => get("query"),
         _ => None,
     };
     by_tool
-        .or_else(|| input.and_then(Value::as_object).and_then(|o| o.values().find_map(Value::as_str)).map(clip))
+        .or_else(|| {
+            input
+                .and_then(Value::as_object)
+                .and_then(|o| o.values().find_map(Value::as_str))
+                .map(clip)
+        })
         .unwrap_or_default()
 }
 
@@ -418,7 +438,11 @@ impl SessionBook {
     /// Fija las raíces de proyecto (pestañas abiertas) y vuelve a mapear todas las sesiones.
     pub fn set_projects(&mut self, projects: Vec<ProjectRoot>) {
         self.projects = projects;
-        let map: Vec<(String, Option<String>)> = self.sessions.values().map(|s| (s.session_id.clone(), self.project_of(&s.cwd))).collect();
+        let map: Vec<(String, Option<String>)> = self
+            .sessions
+            .values()
+            .map(|s| (s.session_id.clone(), self.project_of(&s.cwd)))
+            .collect();
         for (id, p) in map {
             if let Some(s) = self.sessions.get_mut(&id) {
                 s.project = p;
@@ -432,7 +456,9 @@ impl SessionBook {
         let k = path_key(cwd)?;
         let mut best: Option<(usize, &ProjectRoot)> = None;
         for r in &self.projects {
-            let Some(rk) = path_key(&r.path) else { continue };
+            let Some(rk) = path_key(&r.path) else {
+                continue;
+            };
             if within(&k, &rk) && best.is_none_or(|(l, _)| rk.len() > l) {
                 best = Some((rk.len(), r));
             }
@@ -493,7 +519,10 @@ impl SessionBook {
             return false;
         }
         let is_new = existing.is_none();
-        let mut s = self.sessions.remove(&id).unwrap_or_else(|| Session::new(&id, &p.input.cwd, now));
+        let mut s = self
+            .sessions
+            .remove(&id)
+            .unwrap_or_else(|| Session::new(&id, &p.input.cwd, now));
         if !p.input.cwd.is_empty() && p.input.cwd != s.cwd {
             s.cwd = p.input.cwd.clone();
         }
@@ -502,7 +531,11 @@ impl SessionBook {
             s.last_seq = p.seq;
         }
         s.last_seen_ms = now;
-        s.last_event = p.raw.get("hook_event_name").and_then(Value::as_str).map_or_else(|| format!("{:?}", p.kind), str::to_string);
+        s.last_event = p
+            .raw
+            .get("hook_event_name")
+            .and_then(Value::as_str)
+            .map_or_else(|| format!("{:?}", p.kind), str::to_string);
         s.last_event_ms = now;
         s.events += 1;
         s.stale = false; // un hook nuevo es señal de vida: el «Permiso» (si lo hay) vuelve a ser fiable
@@ -550,7 +583,14 @@ impl SessionBook {
             }
             Kind::PermissionRequest => {
                 let tool = p.input.tool_name.clone().unwrap_or_default();
-                s.pending = Some(Pending { summary: summarize(&tool, p.input.tool_input.as_ref()), tool, requested_ms: now, seq: p.seq, gen: 0, expired: false });
+                s.pending = Some(Pending {
+                    summary: summarize(&tool, p.input.tool_input.as_ref()),
+                    tool,
+                    requested_ms: now,
+                    seq: p.seq,
+                    gen: 0,
+                    expired: false,
+                });
                 s.pending_key = p.call_key();
                 s.enter(St::WaitingPermission, now);
             }
@@ -558,7 +598,10 @@ impl SessionBook {
                 // S44: `idle_prompt` llega ~60 s tras cada `Stop`; no es una petición al usuario: la sesión sigue `Done`.
                 NotificationKind::IdlePrompt => {}
                 NotificationKind::Other(t) if t.contains("input") || t.contains("elicitation") => {
-                    if matches!(s.state, St::Working | St::Done | St::Unknown | St::WaitingInput) {
+                    if matches!(
+                        s.state,
+                        St::Working | St::Done | St::Unknown | St::WaitingInput
+                    ) {
                         s.enter(St::WaitingInput, now);
                     }
                 }
@@ -572,7 +615,12 @@ impl SessionBook {
             Kind::StopFailure => {
                 s.enter(St::Error, now);
                 s.clear_pending();
-                s.detail = p.input.last_assistant_message.as_deref().or(p.raw.get("error").and_then(Value::as_str)).map(clip);
+                s.detail = p
+                    .input
+                    .last_assistant_message
+                    .as_deref()
+                    .or(p.raw.get("error").and_then(Value::as_str))
+                    .map(clip);
             }
             Kind::SessionEnd => {
                 s.enter(St::Ended, now);
@@ -630,8 +678,18 @@ impl SessionBook {
         if self.want_reconcile {
             return Some(now);
         }
-        let active = self.sessions.values().any(|s| matches!(s.state, SessionState::Working | SessionState::WaitingPermission | SessionState::WaitingInput));
-        (self.panel_visible && active).then(|| self.last_reconcile_ms.map_or(now, |t| t + RECONCILE_EVERY_MS))
+        let active = self.sessions.values().any(|s| {
+            matches!(
+                s.state,
+                SessionState::Working
+                    | SessionState::WaitingPermission
+                    | SessionState::WaitingInput
+            )
+        });
+        (self.panel_visible && active).then(|| {
+            self.last_reconcile_ms
+                .map_or(now, |t| t + RECONCILE_EVERY_MS)
+        })
     }
 
     /// Próximo despertar del driver: el plazo de la reconciliación ([`next_due`](Self::next_due)) o, con el Panel visible, el instante en
@@ -639,12 +697,29 @@ impl SessionBook {
     /// sin periodicidad; con el Panel oculto no hay plazo de caducidad de 55 s (se aplica con [`tick`](Self::tick) al siguiente mensaje y
     /// al mostrar el Panel), pero sí el disparo único de 120 s de una sesión en «Permiso» (S83).
     pub fn next_wake(&self, now: u64) -> Option<u64> {
-        let expiry = if self.panel_visible { self.sessions.values().filter_map(|s| s.pending.as_ref()).filter(|p| !p.expired).map(|p| p.requested_ms + PERMISSION_WAIT_MS).min() } else { None };
+        let expiry = if self.panel_visible {
+            self.sessions
+                .values()
+                .filter_map(|s| s.pending.as_ref())
+                .filter(|p| !p.expired)
+                .map(|p| p.requested_ms + PERMISSION_WAIT_MS)
+                .min()
+        } else {
+            None
+        };
         // Story 45 + S83: plazo ÚNICO en que una sesión en «Permiso» sin hooks nuevos se degrada a `Unknown` (S77). Existe también con el
         // Panel oculto (para que la insignia y la barra no cuenten un permiso caducado), pero solo mientras haya alguna en «Permiso»;
         // no es sondeo (0 consultas) y desaparece al aplicarse.
-        let stale = self.sessions.values().filter(|s| s.state == SessionState::WaitingPermission && !s.stale && !s.hidden()).map(|s| s.last_event_ms + PERMISSION_STALE_MS).min();
-        [self.next_due(now), expiry, stale].into_iter().flatten().min()
+        let stale = self
+            .sessions
+            .values()
+            .filter(|s| s.state == SessionState::WaitingPermission && !s.stale && !s.hidden())
+            .map(|s| s.last_event_ms + PERMISSION_STALE_MS)
+            .min();
+        [self.next_due(now), expiry, stale]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// «Descartar» una fila (story 45, S77): acción LOCAL de la UI; no toca la sesión de `claude`. La fila se oculta hasta que llegue un
@@ -661,12 +736,19 @@ impl SessionBook {
 
     /// Petición pendiente de una sesión.
     pub fn pending_of(&self, session_id: &str) -> Option<&Pending> {
-        self.sessions.get(session_id).and_then(|s| s.pending.as_ref())
+        self.sessions
+            .get(session_id)
+            .and_then(|s| s.pending.as_ref())
     }
 
     /// Anota la generación del helper en la petición `seq` de la sesión (el driver la conoce, el modelo no).
     pub fn tag_pending(&mut self, session_id: &str, seq: u64, gen: usize) {
-        if let Some(p) = self.sessions.get_mut(session_id).and_then(|s| s.pending.as_mut()).filter(|p| p.seq == seq) {
+        if let Some(p) = self
+            .sessions
+            .get_mut(session_id)
+            .and_then(|s| s.pending.as_mut())
+            .filter(|p| p.seq == seq)
+        {
             p.gen = gen;
         }
     }
@@ -674,14 +756,23 @@ impl SessionBook {
     /// El helper cambió (conexión nueva o caída): ninguna petición actual se puede decidir ya (sus hooks murieron con el helper y el
     /// `seq` de uno nuevo empezaría de cero). `claude` conserva su diálogo.
     pub fn invalidate_pending(&mut self) {
-        for p in self.sessions.values_mut().filter_map(|s| s.pending.as_mut()) {
+        for p in self
+            .sessions
+            .values_mut()
+            .filter_map(|s| s.pending.as_mut())
+        {
             p.expired = true;
         }
     }
 
     /// Marca la petición `seq` de la sesión como no decidible (envío fallido). `true` si cambió algo.
     pub fn mark_expired(&mut self, session_id: &str, seq: u64) -> bool {
-        match self.sessions.get_mut(session_id).and_then(|s| s.pending.as_mut()).filter(|p| p.seq == seq && !p.expired) {
+        match self
+            .sessions
+            .get_mut(session_id)
+            .and_then(|s| s.pending.as_mut())
+            .filter(|p| p.seq == seq && !p.expired)
+        {
             Some(p) => {
                 p.expired = true;
                 true
@@ -693,7 +784,9 @@ impl SessionBook {
     /// La decisión de la petición `seq` salió hacia el helper: se retira de la bandeja y la sesión vuelve a `Working` (denegar o permitir,
     /// `claude` sigue el turno). Si la petición ya no es esa (el usuario respondió en el terminal y llegó un hook), no hace nada.
     pub fn decision_applied(&mut self, session_id: &str, seq: u64, now: u64) -> bool {
-        let Some(s) = self.sessions.get_mut(session_id) else { return false };
+        let Some(s) = self.sessions.get_mut(session_id) else {
+            return false;
+        };
         if s.pending.as_ref().is_none_or(|p| p.seq != seq) {
             return false;
         }
@@ -715,7 +808,14 @@ impl SessionBook {
         let before = self.views();
         let mut seen = std::collections::HashSet::new();
         for a in list {
-            let Some(id) = a.session_id.as_deref().map(str::trim).filter(|i| !i.is_empty()) else { continue };
+            let Some(id) = a
+                .session_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|i| !i.is_empty())
+            else {
+                continue;
+            };
             seen.insert(id.to_string());
             let input = a.waits_for_input();
             let declared = match a.state {
@@ -745,29 +845,46 @@ impl SessionBook {
                             s.enter(declared, now);
                         }
                     } else if s.source == Source::Hooks {
-                        let stuck = matches!(s.state, SessionState::Working | SessionState::WaitingPermission) || (s.state == SessionState::WaitingInput && s.from_listing);
+                        let stuck = matches!(
+                            s.state,
+                            SessionState::Working | SessionState::WaitingPermission
+                        ) || (s.state == SessionState::WaitingInput && s.from_listing);
                         let quiet = now.saturating_sub(s.last_event_ms) >= STUCK_GRACE_MS;
-                        if stuck && quiet && matches!(a.state, AgentState::Idle | AgentState::Done) {
+                        if stuck && quiet && matches!(a.state, AgentState::Idle | AgentState::Done)
+                        {
                             // Denegar/Esc en el diálogo o Ctrl-C no emiten hook: el listado dice reposo, así que terminó.
                             s.enter(SessionState::Done, now);
                             s.clear_pending();
                             s.from_listing = false;
                             s.detail = Some("reconciliado".into());
-                        } else if s.stale && s.state == SessionState::Unknown && matches!(a.state, AgentState::Idle | AgentState::Done) {
+                        } else if s.stale
+                            && s.state == SessionState::Unknown
+                            && matches!(a.state, AgentState::Idle | AgentState::Done)
+                        {
                             // Story 45: el «Permiso» caducado y el listado dice reposo: terminó (no hay diálogo).
                             s.stale = false;
                             s.enter(SessionState::Done, now);
                         } else if a.state == AgentState::Blocked && input {
                             // O2 (QA 28): `waitingFor: "input needed"` (p. ej. `AskUserQuestion`) es una pregunta, no un permiso,
                             // aunque Claude emita también un `PermissionRequest`.
-                            if matches!(s.state, SessionState::Working | SessionState::WaitingPermission) {
+                            if matches!(
+                                s.state,
+                                SessionState::Working | SessionState::WaitingPermission
+                            ) {
                                 s.enter(SessionState::WaitingInput, now);
                                 s.clear_pending();
                                 s.from_listing = true;
                             }
-                        } else if s.state == SessionState::Working && s.pending.is_none() && a.state == AgentState::Blocked {
+                        } else if s.state == SessionState::Working
+                            && s.pending.is_none()
+                            && a.state == AgentState::Blocked
+                        {
                             s.enter(SessionState::WaitingPermission, now); // diálogo abierto del que no llegó hook (sin datos)
-                        } else if a.state == AgentState::Working && quiet && (s.state == SessionState::WaitingPermission || (s.state == SessionState::WaitingInput && s.from_listing)) {
+                        } else if a.state == AgentState::Working
+                            && quiet
+                            && (s.state == SessionState::WaitingPermission
+                                || (s.state == SessionState::WaitingInput && s.from_listing))
+                        {
                             // O1 (QA 28): permiso aceptado en el TUI con una herramienta larga: ya no hay diálogo (el listado pasó de
                             // `waiting` a `busy`) pero el siguiente hook (`PostToolUse`) tardará lo que dure la herramienta.
                             s.enter(SessionState::Working, now);
@@ -790,7 +907,10 @@ impl SessionBook {
             }
         }
         for s in self.sessions.values_mut() {
-            if !seen.contains(&s.session_id) && s.state != SessionState::Ended && now.saturating_sub(s.last_seen_ms) > ABSENT_GRACE_MS {
+            if !seen.contains(&s.session_id)
+                && s.state != SessionState::Ended
+                && now.saturating_sub(s.last_seen_ms) > ABSENT_GRACE_MS
+            {
                 s.enter(SessionState::Ended, now);
                 s.end_cause = Some(EndCause::Reconcile);
                 s.clear_pending();
@@ -803,14 +923,25 @@ impl SessionBook {
     /// También caduca las peticiones de permiso con [`PERMISSION_WAIT_MS`] cumplidos (story 30).
     pub fn tick(&mut self, now: u64) -> bool {
         let n = self.sessions.len();
-        self.sessions.retain(|_, s| !(s.state == SessionState::Ended && now.saturating_sub(s.since_ms) >= PURGE_ENDED_MS));
+        self.sessions.retain(|_, s| {
+            !(s.state == SessionState::Ended && now.saturating_sub(s.since_ms) >= PURGE_ENDED_MS)
+        });
         let mut changed = n != self.sessions.len();
-        for p in self.sessions.values_mut().filter_map(|s| s.pending.as_mut()).filter(|p| !p.expired && now.saturating_sub(p.requested_ms) >= PERMISSION_WAIT_MS) {
+        for p in self
+            .sessions
+            .values_mut()
+            .filter_map(|s| s.pending.as_mut())
+            .filter(|p| !p.expired && now.saturating_sub(p.requested_ms) >= PERMISSION_WAIT_MS)
+        {
             p.expired = true;
             changed = true;
         }
         // Story 45 (S77): «Permiso» sin hooks nuevos durante `PERMISSION_STALE_MS` -> `Unknown` («sin confirmar»), sin repromoción.
-        for s in self.sessions.values_mut().filter(|s| s.state == SessionState::WaitingPermission && !s.stale && now.saturating_sub(s.last_event_ms) >= PERMISSION_STALE_MS) {
+        for s in self.sessions.values_mut().filter(|s| {
+            s.state == SessionState::WaitingPermission
+                && !s.stale
+                && now.saturating_sub(s.last_event_ms) >= PERMISSION_STALE_MS
+        }) {
             s.enter(SessionState::Unknown, now);
             s.clear_pending();
             s.stale = true;
@@ -822,20 +953,40 @@ impl SessionBook {
     }
 
     fn views(&self) -> (Vec<ProjectView>, Vec<SessionView>) {
-        let order = |a: &&Session, b: &&Session| b.state.rank().cmp(&a.state.rank()).then(a.since_ms.cmp(&b.since_ms)).then(a.session_id.cmp(&b.session_id));
+        let order = |a: &&Session, b: &&Session| {
+            b.state
+                .rank()
+                .cmp(&a.state.rank())
+                .then(a.since_ms.cmp(&b.since_ms))
+                .then(a.session_id.cmp(&b.session_id))
+        };
         let projects = self
             .projects
             .iter()
             .map(|r| {
-                let mut ss: Vec<&Session> = self.sessions.values().filter(|s| !s.hidden() && s.project.as_deref() == Some(r.id.as_str())).collect();
+                let mut ss: Vec<&Session> = self
+                    .sessions
+                    .values()
+                    .filter(|s| !s.hidden() && s.project.as_deref() == Some(r.id.as_str()))
+                    .collect();
                 ss.sort_by(order);
                 let live = ss.iter().filter(|s| s.state != SessionState::Ended);
                 let top = live.clone().map(|s| s.state).max_by_key(|s| s.rank());
-                let since_ms = top.and_then(|t| live.filter(|s| s.state == t).map(|s| s.since_ms).min());
-                ProjectView { id: r.id.clone(), state: top, since_ms, sessions: ss.iter().map(|s| s.view()).collect() }
+                let since_ms =
+                    top.and_then(|t| live.filter(|s| s.state == t).map(|s| s.since_ms).min());
+                ProjectView {
+                    id: r.id.clone(),
+                    state: top,
+                    since_ms,
+                    sessions: ss.iter().map(|s| s.view()).collect(),
+                }
             })
             .collect();
-        let mut ext: Vec<&Session> = self.sessions.values().filter(|s| !s.hidden() && s.project.is_none()).collect();
+        let mut ext: Vec<&Session> = self
+            .sessions
+            .values()
+            .filter(|s| !s.hidden() && s.project.is_none())
+            .collect();
         ext.sort_by(order);
         (projects, ext.iter().map(|s| s.view()).collect())
     }
@@ -843,7 +994,11 @@ impl SessionBook {
     /// Instantánea actual (sin consumirla ni avanzar `rev`).
     pub fn snapshot(&self) -> Snapshot {
         let (projects, external) = self.views();
-        Snapshot { rev: self.rev, projects, external }
+        Snapshot {
+            rev: self.rev,
+            projects,
+            external,
+        }
     }
 
     /// Instantánea solo si lo visible cambió desde la última entregada (la primera siempre se entrega).
@@ -853,7 +1008,11 @@ impl SessionBook {
             return None;
         }
         self.rev += 1;
-        let snap = Snapshot { rev: self.rev, projects: v.0.clone(), external: v.1.clone() };
+        let snap = Snapshot {
+            rev: self.rev,
+            projects: v.0.clone(),
+            external: v.1.clone(),
+        };
         self.emitted = Some(v);
         Some(snap)
     }
@@ -869,8 +1028,12 @@ mod tests {
     const T0: u64 = 1_790_000_000_000;
 
     fn fixture(name: &str) -> Value {
-        let p = format!("{}/tests/fixtures/hooks/{name}.json", env!("CARGO_MANIFEST_DIR"));
-        serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}"))).unwrap()
+        let p = format!(
+            "{}/tests/fixtures/hooks/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}")))
+            .unwrap()
     }
     /// Evento a partir de un fixture real, con sesión y cwd forzados (los fixtures traen UUID/cwd de prueba).
     fn ev_cwd(seq: u64, fx: &str, sid: &str, cwd: &str) -> Parsed {
@@ -878,7 +1041,14 @@ mod tests {
         raw["session_id"] = sid.into();
         raw["cwd"] = cwd.into();
         let event = raw["hook_event_name"].as_str().unwrap().to_string();
-        parse(&HookEvent { seq, event, session_id: sid.into(), cwd: cwd.into(), transcript: None, raw })
+        parse(&HookEvent {
+            seq,
+            event,
+            session_id: sid.into(),
+            cwd: cwd.into(),
+            transcript: None,
+            raw,
+        })
     }
     fn ev(seq: u64, fx: &str, sid: &str) -> Parsed {
         ev_cwd(seq, fx, sid, "/home/a/p")
@@ -889,7 +1059,14 @@ mod tests {
         let mut raw = fixture("PostToolUse.write");
         raw["session_id"] = sid.into();
         raw["tool_input"] = fixture("PermissionRequest.write")["tool_input"].clone();
-        parse(&HookEvent { seq, event: "PostToolUse".into(), session_id: sid.into(), cwd: "/home/a/p".into(), transcript: None, raw })
+        parse(&HookEvent {
+            seq,
+            event: "PostToolUse".into(),
+            session_id: sid.into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            raw,
+        })
     }
     /// Notificación de entrada/elicitation (la única que da `WaitingInput`).
     fn notif_input(seq: u64, sid: &str) -> Parsed {
@@ -897,11 +1074,21 @@ mod tests {
         raw["session_id"] = sid.into();
         raw["cwd"] = "/home/a/p".into();
         raw["notification_type"] = "elicitation_dialog".into();
-        parse(&HookEvent { seq, event: "Notification".into(), session_id: sid.into(), cwd: "/home/a/p".into(), transcript: None, raw })
+        parse(&HookEvent {
+            seq,
+            event: "Notification".into(),
+            session_id: sid.into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            raw,
+        })
     }
     fn book() -> SessionBook {
         let mut b = SessionBook::new();
-        b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }]);
+        b.set_projects(vec![ProjectRoot {
+            id: "p".into(),
+            path: "/home/a/p".into(),
+        }]);
         b.panel_visible = true; // los escenarios de sondeo suponen el Panel visible; la política oculto/visible se prueba aparte
         b
     }
@@ -919,33 +1106,73 @@ mod tests {
             .collect()
     }
     fn agent(sid: &str, cwd: &str, state: AgentState) -> AgentSession {
-        AgentSession { id: None, session_id: Some(sid.into()), pid: Some(7), cwd: cwd.into(), kind: "interactive".into(), name: Some("n".into()), state, started_at_ms: Some(T0 - 5000), extra: Default::default() }
+        AgentSession {
+            id: None,
+            session_id: Some(sid.into()),
+            pid: Some(7),
+            cwd: cwd.into(),
+            kind: "interactive".into(),
+            name: Some("n".into()),
+            state,
+            started_at_ms: Some(T0 - 5000),
+            extra: Default::default(),
+        }
     }
 
     #[test]
     fn criterio_secuencia_prompt_permiso_pretool_stop() {
         let mut b = book();
-        let evs = [ev(1, "UserPromptSubmit", "s"), ev(2, "PermissionRequest.bash", "s"), ev(3, "PreToolUse.bash", "s"), ev(4, "Stop", "s")];
+        let evs = [
+            ev(1, "UserPromptSubmit", "s"),
+            ev(2, "PermissionRequest.bash", "s"),
+            ev(3, "PreToolUse.bash", "s"),
+            ev(4, "Stop", "s"),
+        ];
         let mut out = vec![];
         for (i, e) in evs.iter().enumerate() {
             b.apply_hook(e, T0 + i as u64);
             out.push((st(&b, "s"), b.get("s").unwrap().pending.is_some()));
         }
-        assert_eq!(out, vec![(St::Working, false), (St::WaitingPermission, true), (St::Working, false), (St::Done, false)]);
+        assert_eq!(
+            out,
+            vec![
+                (St::Working, false),
+                (St::WaitingPermission, true),
+                (St::Working, false),
+                (St::Done, false)
+            ]
+        );
     }
 
     #[test]
     fn orden_real_pretool_permiso_posttool_y_resumen_del_pendiente() {
         let mut b = book();
-        let evs = [ev(1, "SessionStart", "s"), ev(2, "UserPromptSubmit", "s"), ev(3, "PreToolUse.write", "s"), ev(4, "PermissionRequest.write", "s")];
-        assert_eq!(run(&mut b, &evs), vec![St::Done, St::Working, St::Working, St::WaitingPermission]);
+        let evs = [
+            ev(1, "SessionStart", "s"),
+            ev(2, "UserPromptSubmit", "s"),
+            ev(3, "PreToolUse.write", "s"),
+            ev(4, "PermissionRequest.write", "s"),
+        ];
+        assert_eq!(
+            run(&mut b, &evs),
+            vec![St::Done, St::Working, St::Working, St::WaitingPermission]
+        );
         let pe = b.get("s").unwrap().pending.clone().unwrap();
         assert_eq!((pe.tool.as_str(), pe.seq), ("Write", 4));
-        assert!(pe.summary.contains('/') && pe.summary.len() <= SUMMARY_MAX, "{pe:?}");
+        assert!(
+            pe.summary.contains('/') && pe.summary.len() <= SUMMARY_MAX,
+            "{pe:?}"
+        );
         assert_eq!(b.get("s").unwrap().since_ms, T0 + 3000);
         // PostToolUse de OTRA llamada (otra entrada): el permiso sigue pendiente
-        assert_eq!(run(&mut b, &[ev(5, "PostToolUse.write", "s")]), vec![St::WaitingPermission]);
-        assert_eq!(run(&mut b, &[post_same_call(6, "s"), ev(7, "Stop", "s")]), vec![St::Working, St::Done]);
+        assert_eq!(
+            run(&mut b, &[ev(5, "PostToolUse.write", "s")]),
+            vec![St::WaitingPermission]
+        );
+        assert_eq!(
+            run(&mut b, &[post_same_call(6, "s"), ev(7, "Stop", "s")]),
+            vec![St::Working, St::Done]
+        );
         assert!(b.get("s").unwrap().pending.is_none());
     }
 
@@ -953,7 +1180,14 @@ mod tests {
     fn pendiente_de_bash_muestra_el_comando() {
         let mut b = book();
         b.apply_hook(&ev(1, "PermissionRequest.bash", "s"), T0);
-        assert!(b.get("s").unwrap().pending.as_ref().unwrap().summary.starts_with("touch /tmp/spike18/proj/bash-ok.txt"));
+        assert!(b
+            .get("s")
+            .unwrap()
+            .pending
+            .as_ref()
+            .unwrap()
+            .summary
+            .starts_with("touch /tmp/spike18/proj/bash-ok.txt"));
     }
 
     #[test]
@@ -971,20 +1205,49 @@ mod tests {
     #[test]
     fn dos_sesiones_en_un_proyecto_muestra_el_de_mayor_prioridad() {
         let mut b = book();
-        run(&mut b, &[ev(1, "UserPromptSubmit", "a"), ev(2, "PermissionRequest.bash", "a"), ev(3, "UserPromptSubmit", "b")]);
+        run(
+            &mut b,
+            &[
+                ev(1, "UserPromptSubmit", "a"),
+                ev(2, "PermissionRequest.bash", "a"),
+                ev(3, "UserPromptSubmit", "b"),
+            ],
+        );
         let s = b.snapshot();
         let p = &s.projects[0];
         assert_eq!(p.state, Some(St::WaitingPermission));
-        assert_eq!(p.sessions.iter().map(|v| v.session_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(
+            p.sessions
+                .iter()
+                .map(|v| v.session_id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
         assert_eq!(p.since_ms, Some(T0 + 1000));
     }
 
     #[test]
     fn prioridad_permiso_error_espera_trabajando_terminado() {
-        let order = [St::WaitingPermission, St::Error, St::WaitingInput, St::Working, St::Unknown, St::Done, St::Ended];
+        let order = [
+            St::WaitingPermission,
+            St::Error,
+            St::WaitingInput,
+            St::Working,
+            St::Unknown,
+            St::Done,
+            St::Ended,
+        ];
         assert!(order.windows(2).all(|w| w[0].rank() > w[1].rank()));
         let mut b = book();
-        run(&mut b, &[ev(1, "UserPromptSubmit", "w"), ev(2, "Stop", "d"), ev(3, "StopFailure", "e"), ev(4, "SessionEnd", "x")]);
+        run(
+            &mut b,
+            &[
+                ev(1, "UserPromptSubmit", "w"),
+                ev(2, "Stop", "d"),
+                ev(3, "StopFailure", "e"),
+                ev(4, "SessionEnd", "x"),
+            ],
+        );
         assert_eq!(b.snapshot().projects[0].state, Some(St::Error));
         b.apply_hook(&notif_input(5, "d"), T0 + 5000);
         // espera (d) < error (e)
@@ -993,31 +1256,81 @@ mod tests {
         assert_eq!(b.snapshot().projects[0].state, Some(St::WaitingInput));
         run(&mut b, &[ev(7, "UserPromptSubmit", "d")]);
         assert_eq!(b.snapshot().projects[0].state, Some(St::Working));
-        run(&mut b, &[ev(8, "Stop", "d"), ev(9, "Stop", "e"), ev(10, "Stop", "w")]);
-        assert_eq!(b.snapshot().projects[0].state, Some(St::Done), "Ended no cuenta");
+        run(
+            &mut b,
+            &[ev(8, "Stop", "d"), ev(9, "Stop", "e"), ev(10, "Stop", "w")],
+        );
+        assert_eq!(
+            b.snapshot().projects[0].state,
+            Some(St::Done),
+            "Ended no cuenta"
+        );
         let n = b.snapshot();
         assert_eq!((n.live_count(), n.count(St::Done)), (3, 3));
-        run(&mut b, &[ev(11, "SessionEnd", "d"), ev(12, "SessionEnd", "e"), ev(13, "SessionEnd", "w")]);
+        run(
+            &mut b,
+            &[
+                ev(11, "SessionEnd", "d"),
+                ev(12, "SessionEnd", "e"),
+                ev(13, "SessionEnd", "w"),
+            ],
+        );
         let n = b.snapshot();
         assert_eq!(n.projects[0].state, None);
-        assert_eq!((n.projects[0].sessions.len(), n.projects[0].live().count(), n.live_count()), (4, 0, 0), "Ended listada pero sin contar");
+        assert_eq!(
+            (
+                n.projects[0].sessions.len(),
+                n.projects[0].live().count(),
+                n.live_count()
+            ),
+            (4, 0, 0),
+            "Ended listada pero sin contar"
+        );
     }
 
     #[test]
     fn mapeo_por_prefijo_de_cwd_mas_largo() {
         let mut b = SessionBook::new();
         b.set_projects(vec![
-            ProjectRoot { id: "win".into(), path: r"C:\Users\x\proy".into() },
-            ProjectRoot { id: "sub".into(), path: "/mnt/c/Users/x/proy/sub".into() },
-            ProjectRoot { id: "lin".into(), path: "/home/a/p".into() },
+            ProjectRoot {
+                id: "win".into(),
+                path: r"C:\Users\x\proy".into(),
+            },
+            ProjectRoot {
+                id: "sub".into(),
+                path: "/mnt/c/Users/x/proy/sub".into(),
+            },
+            ProjectRoot {
+                id: "lin".into(),
+                path: "/home/a/p".into(),
+            },
         ]);
-        assert_eq!(b.project_of("/mnt/c/Users/x/proy/otra/cosa").as_deref(), Some("win"));
-        assert_eq!(b.project_of("/mnt/c/Users/x/proy/sub/deep").as_deref(), Some("sub"), "gana el prefijo más largo");
+        assert_eq!(
+            b.project_of("/mnt/c/Users/x/proy/otra/cosa").as_deref(),
+            Some("win")
+        );
+        assert_eq!(
+            b.project_of("/mnt/c/Users/x/proy/sub/deep").as_deref(),
+            Some("sub"),
+            "gana el prefijo más largo"
+        );
         assert_eq!(b.project_of("/mnt/c/Users/x/proy").as_deref(), Some("win"));
-        assert_eq!(b.project_of(r"c:\users\X\PROY\sub").as_deref(), Some("sub"), "unidades Windows sin mayúsculas");
-        assert_eq!(b.project_of("/mnt/c/Users/x/proy2"), None, "frontera de componente: proy2 no es proy");
+        assert_eq!(
+            b.project_of(r"c:\users\X\PROY\sub").as_deref(),
+            Some("sub"),
+            "unidades Windows sin mayúsculas"
+        );
+        assert_eq!(
+            b.project_of("/mnt/c/Users/x/proy2"),
+            None,
+            "frontera de componente: proy2 no es proy"
+        );
         assert_eq!(b.project_of("/home/a/otro"), None, "externa");
-        assert_eq!(b.project_of("/home/A/p"), None, "Linux distingue mayúsculas");
+        assert_eq!(
+            b.project_of("/home/A/p"),
+            None,
+            "Linux distingue mayúsculas"
+        );
         assert_eq!(b.project_of("/home/a/p/./x//y").as_deref(), Some("lin"));
         assert_eq!(b.project_of("relativa/ruta"), None);
         assert_eq!(b.project_of(""), None);
@@ -1026,7 +1339,10 @@ mod tests {
         assert!(b.get("e").unwrap().project.is_none());
         assert_eq!(b.snapshot().external.len(), 1);
         assert!(b.snapshot().external[0].external);
-        b.set_projects(vec![ProjectRoot { id: "otro".into(), path: "/home/a/otro".into() }]);
+        b.set_projects(vec![ProjectRoot {
+            id: "otro".into(),
+            path: "/home/a/otro".into(),
+        }]);
         assert_eq!(b.get("e").unwrap().project.as_deref(), Some("otro"));
         assert!(b.snapshot().external.is_empty());
     }
@@ -1043,23 +1359,45 @@ mod tests {
     #[test]
     fn notification_idle_y_permiso() {
         let mut b = book();
-        run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "Stop", "s")]);
+        run(
+            &mut b,
+            &[ev(1, "UserPromptSubmit", "s"), ev(2, "Stop", "s")],
+        );
         // S44: `idle_prompt` tras un Stop NO cambia el estado (sigue Done) pero sí cuenta como evento
-        assert_eq!(run(&mut b, &[ev(3, "Notification.idle", "s")]), vec![St::Done]);
+        assert_eq!(
+            run(&mut b, &[ev(3, "Notification.idle", "s")]),
+            vec![St::Done]
+        );
         assert_eq!(b.get("s").unwrap().last_event, "Notification");
         // WaitingInput solo con notificaciones de entrada/elicitation
         assert_eq!(run(&mut b, &[notif_input(4, "s")]), vec![St::WaitingInput]);
-        assert_eq!(run(&mut b, &[ev(5, "Notification.idle", "s")]), vec![St::WaitingInput], "idle_prompt no lo cambia");
+        assert_eq!(
+            run(&mut b, &[ev(5, "Notification.idle", "s")]),
+            vec![St::WaitingInput],
+            "idle_prompt no lo cambia"
+        );
         // idle mientras trabaja: contradictorio, gana Working
         run(&mut b, &[ev(6, "UserPromptSubmit", "s")]);
-        assert_eq!(run(&mut b, &[ev(7, "Notification.idle", "s")]), vec![St::Working]);
+        assert_eq!(
+            run(&mut b, &[ev(7, "Notification.idle", "s")]),
+            vec![St::Working]
+        );
         // la notificación de permiso no mueve el estado (lo hace el PermissionRequest)
-        assert_eq!(run(&mut b, &[ev(8, "Notification", "s")]), vec![St::Working]);
-        assert_eq!(run(&mut b, &[ev(9, "Notification.webfetch-permission", "s")]), vec![St::Working]);
+        assert_eq!(
+            run(&mut b, &[ev(8, "Notification", "s")]),
+            vec![St::Working]
+        );
+        assert_eq!(
+            run(&mut b, &[ev(9, "Notification.webfetch-permission", "s")]),
+            vec![St::Working]
+        );
         assert_eq!(b.get("s").unwrap().last_event, "Notification");
         // idle tras un error no lo tapa
         run(&mut b, &[ev(10, "StopFailure", "s")]);
-        assert_eq!(run(&mut b, &[ev(11, "Notification.idle", "s")]), vec![St::Error]);
+        assert_eq!(
+            run(&mut b, &[ev(11, "Notification.idle", "s")]),
+            vec![St::Error]
+        );
     }
 
     #[test]
@@ -1068,7 +1406,14 @@ mod tests {
         let mut raw = fixture("Notification.idle");
         raw["session_id"] = "s".into();
         raw["notification_type"] = "elicitation_dialog".into();
-        let p = parse(&HookEvent { seq: 1, event: "Notification".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw });
+        let p = parse(&HookEvent {
+            seq: 1,
+            event: "Notification".into(),
+            session_id: "s".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            raw,
+        });
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
         let mut p = p;
         p.seq = 2;
@@ -1079,18 +1424,43 @@ mod tests {
     #[test]
     fn stopfailure_es_error_y_se_recupera() {
         let mut b = book();
-        assert_eq!(run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "StopFailure", "s")]), vec![St::Working, St::Error]);
-        assert!(b.get("s").unwrap().detail.as_deref().unwrap().contains("Connection refused"));
-        assert_eq!(run(&mut b, &[ev(3, "UserPromptSubmit", "s")]), vec![St::Working]);
+        assert_eq!(
+            run(
+                &mut b,
+                &[ev(1, "UserPromptSubmit", "s"), ev(2, "StopFailure", "s")]
+            ),
+            vec![St::Working, St::Error]
+        );
+        assert!(b
+            .get("s")
+            .unwrap()
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("Connection refused"));
+        assert_eq!(
+            run(&mut b, &[ev(3, "UserPromptSubmit", "s")]),
+            vec![St::Working]
+        );
         assert!(b.get("s").unwrap().detail.is_none());
     }
 
     #[test]
     fn sessionend_termina_ignora_tardios_y_se_purga() {
         let mut b = book();
-        run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "PermissionRequest.bash", "s"), ev(3, "SessionEnd", "s")]);
+        run(
+            &mut b,
+            &[
+                ev(1, "UserPromptSubmit", "s"),
+                ev(2, "PermissionRequest.bash", "s"),
+                ev(3, "SessionEnd", "s"),
+            ],
+        );
         let s = b.get("s").unwrap();
-        assert_eq!((s.state, s.pending.is_none(), s.end_cause), (St::Ended, true, Some(EndCause::Hook)));
+        assert_eq!(
+            (s.state, s.pending.is_none(), s.end_cause),
+            (St::Ended, true, Some(EndCause::Hook))
+        );
         assert_eq!(s.detail.as_deref(), Some("other"));
         // evento tardío (p. ej. Stop o PreToolUse con seq mayor) no la resucita
         assert!(!b.apply_hook(&ev(4, "PreToolUse.bash", "s"), T0 + 4000));
@@ -1107,23 +1477,36 @@ mod tests {
         run(&mut b, &[ev(1, "SessionEnd", "s")]);
         assert_eq!(run(&mut b, &[ev(2, "SessionStart", "s")]), vec![St::Done]);
         run(&mut b, &[ev(3, "SessionEnd", "s")]);
-        assert_eq!(run(&mut b, &[ev(4, "UserPromptSubmit", "s")]), vec![St::Working]);
+        assert_eq!(
+            run(&mut b, &[ev(4, "UserPromptSubmit", "s")]),
+            vec![St::Working]
+        );
     }
 
     #[test]
     fn sessionstart_no_pisa_un_working() {
         let mut b = book();
         run(&mut b, &[ev(1, "UserPromptSubmit", "s")]);
-        assert_eq!(run(&mut b, &[ev(2, "SessionStart", "s")]), vec![St::Working], "p. ej. source=compact");
+        assert_eq!(
+            run(&mut b, &[ev(2, "SessionStart", "s")]),
+            vec![St::Working],
+            "p. ej. source=compact"
+        );
     }
 
     #[test]
     fn duplicados_y_fuera_de_orden_se_descartan_por_seq() {
         let mut b = book();
         assert!(b.apply_hook(&ev(5, "UserPromptSubmit", "s"), T0));
-        assert!(!b.apply_hook(&ev(5, "UserPromptSubmit", "s"), T0 + 1), "duplicado");
+        assert!(
+            !b.apply_hook(&ev(5, "UserPromptSubmit", "s"), T0 + 1),
+            "duplicado"
+        );
         assert!(b.apply_hook(&ev(7, "Stop", "s"), T0 + 2));
-        assert!(!b.apply_hook(&ev(6, "PermissionRequest.bash", "s"), T0 + 3), "llega tarde: seq 6 < 7");
+        assert!(
+            !b.apply_hook(&ev(6, "PermissionRequest.bash", "s"), T0 + 3),
+            "llega tarde: seq 6 < 7"
+        );
         assert_eq!(st(&b, "s"), St::Done);
         assert!(b.get("s").unwrap().pending.is_none());
         // otra sesión no se ve afectada por el seq de ésta
@@ -1134,26 +1517,52 @@ mod tests {
     fn evento_sin_orden_sobre_sesion_nueva_la_crea_por_el_estado_del_evento() {
         // hooks instalados con claude ya en marcha: el primer evento visto es mitad del turno
         let mut b = book();
-        assert_eq!(run(&mut b, &[ev(1, "PostToolUse.write", "s")]), vec![St::Working]);
+        assert_eq!(
+            run(&mut b, &[ev(1, "PostToolUse.write", "s")]),
+            vec![St::Working]
+        );
         let mut b = book();
         assert_eq!(run(&mut b, &[ev(1, "Stop", "s")]), vec![St::Done]);
         let mut b = book();
-        assert_eq!(run(&mut b, &[ev(1, "PermissionRequest.edit", "s")]), vec![St::WaitingPermission]);
+        assert_eq!(
+            run(&mut b, &[ev(1, "PermissionRequest.edit", "s")]),
+            vec![St::WaitingPermission]
+        );
     }
 
     #[test]
     fn posttool_tardio_no_revive_una_sesion_terminada_de_turno() {
         let mut b = book();
-        run(&mut b, &[ev(1, "UserPromptSubmit", "s"), ev(2, "Stop", "s")]);
-        assert_eq!(run(&mut b, &[ev(3, "PostToolUse.write", "s")]), vec![St::Done]);
+        run(
+            &mut b,
+            &[ev(1, "UserPromptSubmit", "s"), ev(2, "Stop", "s")],
+        );
+        assert_eq!(
+            run(&mut b, &[ev(3, "PostToolUse.write", "s")]),
+            vec![St::Done]
+        );
     }
 
     #[test]
     fn sin_session_id_se_descarta_y_se_cuenta() {
         let mut b = book();
-        let p = parse(&HookEvent { seq: 1, event: "Stop".into(), session_id: String::new(), cwd: "/x".into(), transcript: None, raw: serde_json::json!({"hook_event_name":"Stop"}) });
+        let p = parse(&HookEvent {
+            seq: 1,
+            event: "Stop".into(),
+            session_id: String::new(),
+            cwd: "/x".into(),
+            transcript: None,
+            raw: serde_json::json!({"hook_event_name":"Stop"}),
+        });
         assert!(!b.apply_hook(&p, T0));
-        let p = parse(&HookEvent { seq: 2, event: "Stop".into(), session_id: "  ".into(), cwd: "/x".into(), transcript: None, raw: serde_json::json!(null) });
+        let p = parse(&HookEvent {
+            seq: 2,
+            event: "Stop".into(),
+            session_id: "  ".into(),
+            cwd: "/x".into(),
+            transcript: None,
+            raw: serde_json::json!(null),
+        });
         assert!(!b.apply_hook(&p, T0));
         assert_eq!((b.len(), b.dropped()), (0, 2));
     }
@@ -1161,9 +1570,19 @@ mod tests {
     #[test]
     fn session_id_y_cwd_de_la_cabecera_cuando_el_raw_no_los_trae() {
         let mut b = book();
-        let p = parse(&HookEvent { seq: 1, event: "UserPromptSubmit".into(), session_id: "h".into(), cwd: "/home/a/p/z".into(), transcript: None, raw: serde_json::json!({"hook_event_name":"UserPromptSubmit"}) });
+        let p = parse(&HookEvent {
+            seq: 1,
+            event: "UserPromptSubmit".into(),
+            session_id: "h".into(),
+            cwd: "/home/a/p/z".into(),
+            transcript: None,
+            raw: serde_json::json!({"hook_event_name":"UserPromptSubmit"}),
+        });
         assert!(b.apply_hook(&p, T0));
-        assert_eq!((b.get("h").unwrap().project.as_deref(), st(&b, "h")), (Some("p"), St::Working));
+        assert_eq!(
+            (b.get("h").unwrap().project.as_deref(), st(&b, "h")),
+            (Some("p"), St::Working)
+        );
     }
 
     #[test]
@@ -1172,21 +1591,52 @@ mod tests {
         let mut raw = fixture("UserPromptSubmit");
         raw["session_id"] = "s".into();
         raw["campo_inventado"] = serde_json::json!({"a": [1, 2]});
-        let p = parse(&HookEvent { seq: 1, event: "UserPromptSubmit".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw });
+        let p = parse(&HookEvent {
+            seq: 1,
+            event: "UserPromptSubmit".into(),
+            session_id: "s".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            raw,
+        });
         assert!(b.apply_hook(&p, T0));
         assert_eq!(st(&b, "s"), St::Working);
         // evento desconocido: no cambia el estado de una sesión conocida (sí cuenta como señal de vida)...
-        let u = parse(&HookEvent { seq: 2, event: "EventoDelFuturo".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw: serde_json::json!({"session_id":"s"}) });
+        let u = parse(&HookEvent {
+            seq: 2,
+            event: "EventoDelFuturo".into(),
+            session_id: "s".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            raw: serde_json::json!({"session_id":"s"}),
+        });
         assert!(b.apply_hook(&u, T0 + 9));
-        assert_eq!((st(&b, "s"), b.get("s").unwrap().last_seen_ms), (St::Working, T0 + 9));
+        assert_eq!(
+            (st(&b, "s"), b.get("s").unwrap().last_seen_ms),
+            (St::Working, T0 + 9)
+        );
         // ...y no crea sesiones nuevas
-        let u2 = parse(&HookEvent { seq: 3, event: "EventoDelFuturo".into(), session_id: "otra".into(), cwd: "/x".into(), transcript: None, raw: serde_json::json!({"session_id":"otra"}) });
+        let u2 = parse(&HookEvent {
+            seq: 3,
+            event: "EventoDelFuturo".into(),
+            session_id: "otra".into(),
+            cwd: "/x".into(),
+            transcript: None,
+            raw: serde_json::json!({"session_id":"otra"}),
+        });
         assert!(!b.apply_hook(&u2, T0 + 10));
         assert!(b.get("otra").is_none());
         // tipo de campo inesperado: se recupera la cabecera
         let mut raw = fixture("Stop");
         raw["stop_hook_active"] = "no-es-bool".into();
-        let p = parse(&HookEvent { seq: 4, event: "Stop".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw });
+        let p = parse(&HookEvent {
+            seq: 4,
+            event: "Stop".into(),
+            session_id: "s".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            raw,
+        });
         assert!(b.apply_hook(&p, T0 + 11));
         assert_eq!(st(&b, "s"), St::Done);
     }
@@ -1194,7 +1644,17 @@ mod tests {
     #[test]
     fn todos_los_fixtures_de_hooks_se_aplican_sin_panico() {
         let dir = format!("{}/tests/fixtures/hooks", env!("CARGO_MANIFEST_DIR"));
-        let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().trim_end_matches(".json").to_string()).filter(|n| !n.starts_with("out.")).collect();
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .trim_end_matches(".json")
+                    .to_string()
+            })
+            .filter(|n| !n.starts_with("out."))
+            .collect();
         names.sort();
         assert!(names.len() >= 15);
         let mut b = book();
@@ -1208,29 +1668,75 @@ mod tests {
     #[test]
     fn reconciliacion_descubre_sesiones_sin_hooks() {
         let mut b = book();
-        let r = Ok(vec![agent("x", "/home/a/p/sub", AgentState::Working), agent("y", "/home/a/otro", AgentState::Blocked), agent("z", "/home/a/p", AgentState::Idle), agent("q", "/home/a/p", AgentState::Other("rarísimo".into()))]);
+        let r = Ok(vec![
+            agent("x", "/home/a/p/sub", AgentState::Working),
+            agent("y", "/home/a/otro", AgentState::Blocked),
+            agent("z", "/home/a/p", AgentState::Idle),
+            agent("q", "/home/a/p", AgentState::Other("rarísimo".into())),
+        ]);
         assert!(b.apply_agents(&r, T0));
         let x = b.get("x").unwrap();
-        assert_eq!((x.state, x.source, x.project.as_deref(), x.name.as_deref(), x.pid, x.since_ms), (St::Working, Source::Reconciled, Some("p"), Some("n"), Some(7), T0 - 5000));
-        assert_eq!((st(&b, "y"), b.get("y").unwrap().project.clone()), (St::WaitingPermission, None));
+        assert_eq!(
+            (
+                x.state,
+                x.source,
+                x.project.as_deref(),
+                x.name.as_deref(),
+                x.pid,
+                x.since_ms
+            ),
+            (
+                St::Working,
+                Source::Reconciled,
+                Some("p"),
+                Some("n"),
+                Some(7),
+                T0 - 5000
+            )
+        );
+        assert_eq!(
+            (st(&b, "y"), b.get("y").unwrap().project.clone()),
+            (St::WaitingPermission, None)
+        );
         assert_eq!((st(&b, "z"), st(&b, "q")), (St::Done, St::Unknown));
         assert!(!b.apply_agents(&r, T0 + 1), "idempotente");
         // un evento de hook pasa a mandar sobre el estado declarado
         b.apply_hook(&ev(1, "Stop", "x"), T0 + 2);
-        assert_eq!((st(&b, "x"), b.get("x").unwrap().source), (St::Done, Source::Hooks));
-        b.apply_agents(&Ok(vec![agent("x", "/home/a/p", AgentState::Working)]), T0 + 3);
-        assert_eq!(st(&b, "x"), St::Done, "el listado no pisa lo que dicen los hooks");
+        assert_eq!(
+            (st(&b, "x"), b.get("x").unwrap().source),
+            (St::Done, Source::Hooks)
+        );
+        b.apply_agents(
+            &Ok(vec![agent("x", "/home/a/p", AgentState::Working)]),
+            T0 + 3,
+        );
+        assert_eq!(
+            st(&b, "x"),
+            St::Done,
+            "el listado no pisa lo que dicen los hooks"
+        );
     }
 
     #[test]
     fn reconciliacion_con_el_fixture_real_de_agentes() {
-        let raw = std::fs::read(format!("{}/tests/fixtures/agents/agents.2.1.330.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let raw = std::fs::read(format!(
+            "{}/tests/fixtures/agents/agents.2.1.330.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
         let mut b = SessionBook::new();
-        b.set_projects(vec![ProjectRoot { id: "a".into(), path: "/home/user/proyecto-a".into() }]);
+        b.set_projects(vec![ProjectRoot {
+            id: "a".into(),
+            path: "/home/user/proyecto-a".into(),
+        }]);
         assert!(b.apply_agents(&parse_agents(&raw), T0));
         assert_eq!(b.len(), 3);
         let s = b.snapshot();
-        assert_eq!(s.projects[0].state, Some(St::WaitingPermission), "background `blocked`");
+        assert_eq!(
+            s.projects[0].state,
+            Some(St::WaitingPermission),
+            "background `blocked`"
+        );
         assert_eq!(s.external.len(), 2);
         assert!(s.external.iter().all(|v| v.state == St::Done));
     }
@@ -1241,22 +1747,34 @@ mod tests {
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
         b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 10);
         let vacio = Ok(vec![]);
-        assert!(!b.apply_agents(&vacio, T0 + ABSENT_GRACE_MS + 9), "justo en el límite (120 s sin eventos): aún no");
+        assert!(
+            !b.apply_agents(&vacio, T0 + ABSENT_GRACE_MS + 9),
+            "justo en el límite (120 s sin eventos): aún no"
+        );
         assert_eq!(st(&b, "s"), St::WaitingPermission);
         assert!(b.apply_agents(&vacio, T0 + 10 + ABSENT_GRACE_MS + 1));
         let s = b.get("s").unwrap();
-        assert_eq!((s.state, s.end_cause, s.pending.is_none()), (St::Ended, Some(EndCause::Reconcile), true));
+        assert_eq!(
+            (s.state, s.end_cause, s.pending.is_none()),
+            (St::Ended, Some(EndCause::Reconcile), true)
+        );
         // presente en el listado: nunca se termina, aunque no haya eventos
         let mut b = book();
         b.apply_hook(&ev(1, "Stop", "s"), T0);
-        b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Idle)]), T0 + 3_000_000);
+        b.apply_agents(
+            &Ok(vec![agent("s", "/home/a/p", AgentState::Idle)]),
+            T0 + 3_000_000,
+        );
         assert_eq!(st(&b, "s"), St::Done);
         // si reaparece tras terminar por reconciliación, vuelve
         let mut b = book();
         b.apply_hook(&ev(1, "Stop", "s"), T0);
         b.apply_agents(&Ok(vec![]), T0 + ABSENT_GRACE_MS + 1);
         assert_eq!(st(&b, "s"), St::Ended);
-        b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Working)]), T0 + ABSENT_GRACE_MS + 2);
+        b.apply_agents(
+            &Ok(vec![agent("s", "/home/a/p", AgentState::Working)]),
+            T0 + ABSENT_GRACE_MS + 2,
+        );
         assert_eq!(st(&b, "s"), St::Working);
     }
 
@@ -1290,19 +1808,31 @@ mod tests {
         assert!(!b.reconcile_due(T0 + 1000));
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 1000);
         assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS - 1));
-        assert!(b.reconcile_due(T0 + RECONCILE_EVERY_MS), "cada 30 s con el Panel visible y una sesión trabajando");
+        assert!(
+            b.reconcile_due(T0 + RECONCILE_EVERY_MS),
+            "cada 30 s con el Panel visible y una sesión trabajando"
+        );
         b.apply_agents(&Err("x".into()), T0 + RECONCILE_EVERY_MS);
-        assert!(!b.reconcile_due(T0 + RECONCILE_EVERY_MS + 1), "un fallo no provoca insistencia inmediata");
+        assert!(
+            !b.reconcile_due(T0 + RECONCILE_EVERY_MS + 1),
+            "un fallo no provoca insistencia inmediata"
+        );
         // un hueco de eventos ya no provoca consulta (S51: por eventos)
         b.apply_hook(&ev(5, "Stop", "s"), T0 + RECONCILE_EVERY_MS + 2);
-        assert!(!b.reconcile_due(T0 + 10 * RECONCILE_EVERY_MS), "en reposo (Done) no hay sondeo");
+        assert!(
+            !b.reconcile_due(T0 + 10 * RECONCILE_EVERY_MS),
+            "en reposo (Done) no hay sondeo"
+        );
     }
 
     #[test]
     fn on_connect_olvida_el_orden_del_helper_anterior() {
         let mut b = book();
         b.apply_hook(&ev(50, "UserPromptSubmit", "s"), T0);
-        assert!(!b.apply_hook(&ev(1, "Stop", "s"), T0 + 1), "seq menor: descartado");
+        assert!(
+            !b.apply_hook(&ev(1, "Stop", "s"), T0 + 1),
+            "seq menor: descartado"
+        );
         b.on_connect(); // helper nuevo: seq empieza de 1
         assert!(b.apply_hook(&ev(1, "Stop", "s"), T0 + 2));
         assert_eq!(st(&b, "s"), St::Done);
@@ -1313,7 +1843,10 @@ mod tests {
     fn snapshot_incremental_solo_si_cambia_lo_visible() {
         let mut b = book();
         let s1 = b.take_changed().expect("la primera siempre se entrega");
-        assert_eq!((s1.rev, s1.projects.len(), s1.projects[0].state), (1, 1, None));
+        assert_eq!(
+            (s1.rev, s1.projects.len(), s1.projects[0].state),
+            (1, 1, None)
+        );
         assert!(b.take_changed().is_none());
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
         let s2 = b.take_changed().unwrap();
@@ -1324,7 +1857,10 @@ mod tests {
         assert!(b.take_changed().is_none());
         b.apply_hook(&ev(4, "PermissionRequest.bash", "s"), T0 + 7);
         let s3 = b.take_changed().unwrap();
-        assert_eq!(s3.projects[0].sessions[0].pending.as_ref().unwrap().tool, "Bash");
+        assert_eq!(
+            s3.projects[0].sessions[0].pending.as_ref().unwrap().tool,
+            "Bash"
+        );
         assert_eq!(b.snapshot().rev, 3);
     }
 
@@ -1334,20 +1870,44 @@ mod tests {
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
         b.apply_hook(&ev(2, "PreToolUse.bash", "s"), T0 + 60_000);
         b.apply_hook(&ev(3, "PostToolUse.write", "s"), T0 + 90_000);
-        assert_eq!(b.get("s").unwrap().since_ms, T0, "los eventos que siguen en Working no mueven la hora");
+        assert_eq!(
+            b.get("s").unwrap().since_ms,
+            T0,
+            "los eventos que siguen en Working no mueven la hora"
+        );
         assert_eq!(b.snapshot().projects[0].since_ms, Some(T0));
     }
 
     #[test]
     fn varios_proyectos_y_orden_estable() {
         let mut b = SessionBook::new();
-        b.set_projects(vec![ProjectRoot { id: "b".into(), path: "/b".into() }, ProjectRoot { id: "a".into(), path: "/a".into() }]);
+        b.set_projects(vec![
+            ProjectRoot {
+                id: "b".into(),
+                path: "/b".into(),
+            },
+            ProjectRoot {
+                id: "a".into(),
+                path: "/a".into(),
+            },
+        ]);
         b.apply_hook(&ev_cwd(1, "UserPromptSubmit", "s1", "/a"), T0);
         b.apply_hook(&ev_cwd(2, "Stop", "s2", "/a"), T0 + 1);
         let s = b.snapshot();
-        assert_eq!(s.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["b", "a"], "orden de pestañas");
+        assert_eq!(
+            s.projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["b", "a"],
+            "orden de pestañas"
+        );
         assert_eq!(s.projects[0].state, None);
-        assert_eq!(s.projects[1].sessions.iter().map(|v| v.session_id.as_str()).collect::<Vec<_>>(), ["s1", "s2"]);
+        assert_eq!(
+            s.projects[1]
+                .sessions
+                .iter()
+                .map(|v| v.session_id.as_str())
+                .collect::<Vec<_>>(),
+            ["s1", "s2"]
+        );
     }
 
     // ---- Ronda 2 (QA 28): secuencias REALES de claude 2.1.330 con reconciliación simulada y reloj inyectado ----
@@ -1359,7 +1919,13 @@ mod tests {
     /// Simulador: avanza el reloj en pasos de 500 ms desde `T0`, entrega los hooks `(t_ms, evento)` en su instante y
     /// ejecuta la reconciliación (`apply_agents` con `agents(t)`) cada vez que `reconcile_due` lo pide.
     /// `obs(t, &book)` se llama tras cada paso.
-    fn simulate(b: &mut SessionBook, evs: &[(u64, Parsed)], agents: impl Fn(u64) -> Vec<AgentSession>, end: u64, mut obs: impl FnMut(u64, &SessionBook)) {
+    fn simulate(
+        b: &mut SessionBook,
+        evs: &[(u64, Parsed)],
+        agents: impl Fn(u64) -> Vec<AgentSession>,
+        end: u64,
+        mut obs: impl FnMut(u64, &SessionBook),
+    ) {
         let (mut t, mut next) = (0, 0);
         while t <= end {
             while next < evs.len() && evs[next].0 <= t {
@@ -1374,7 +1940,13 @@ mod tests {
         }
     }
     /// Línea de tiempo del estado de `sid`.
-    fn timeline(b: &mut SessionBook, evs: &[(u64, Parsed)], agents: impl Fn(u64) -> Vec<AgentSession>, end: u64, sid: &str) -> Vec<(u64, St)> {
+    fn timeline(
+        b: &mut SessionBook,
+        evs: &[(u64, Parsed)],
+        agents: impl Fn(u64) -> Vec<AgentSession>,
+        end: u64,
+        sid: &str,
+    ) -> Vec<(u64, St)> {
         let mut tl = vec![];
         simulate(b, evs, agents, end, |t, b| {
             if let Some(s) = b.get(sid) {
@@ -1396,27 +1968,67 @@ mod tests {
     #[test]
     fn real_3_permiso_denegado_en_tui_no_queda_atascado_d1() {
         // UserPromptSubmit, PreToolUse, PermissionRequest, Notification(permission_prompt) y nada más.
-        let evs = [(0, ev(1, "UserPromptSubmit", "s")), (1_000, ev(2, "PreToolUse.write", "s")), (1_025, ev(3, "PermissionRequest.write", "s")), (7_000, ev(4, "Notification", "s"))];
+        let evs = [
+            (0, ev(1, "UserPromptSubmit", "s")),
+            (1_000, ev(2, "PreToolUse.write", "s")),
+            (1_025, ev(3, "PermissionRequest.write", "s")),
+            (7_000, ev(4, "Notification", "s")),
+        ];
         let deny = 20_000;
-        let listing = |t: u64| one("s", if t < 1_000 { AgentState::Working } else if t < deny { AgentState::Blocked } else { AgentState::Idle });
+        let listing = |t: u64| {
+            one(
+                "s",
+                if t < 1_000 {
+                    AgentState::Working
+                } else if t < deny {
+                    AgentState::Blocked
+                } else {
+                    AgentState::Idle
+                },
+            )
+        };
         let mut b = book();
         let tl = timeline(&mut b, &evs, listing, deny + 60_000, "s");
         assert_eq!(at(&tl, 3_000), St::WaitingPermission);
-        assert_eq!(at(&tl, deny - 500), St::WaitingPermission, "el listado `waiting` no limpia un permiso vivo");
+        assert_eq!(
+            at(&tl, deny - 500),
+            St::WaitingPermission,
+            "el listado `waiting` no limpia un permiso vivo"
+        );
         let done = first(&tl, St::Done, deny).expect("debe salir de WaitingPermission");
         assert!(done - deny <= MAX_STUCK, "atascada {} ms", done - deny);
-        assert!(tl.iter().filter(|(t, _)| *t >= done).all(|(_, s)| *s == St::Done));
+        assert!(tl
+            .iter()
+            .filter(|(t, _)| *t >= done)
+            .all(|(_, s)| *s == St::Done));
         let s = b.get("s").unwrap();
-        assert_eq!((s.pending.is_none(), s.detail.as_deref()), (true, Some("reconciliado")));
+        assert_eq!(
+            (s.pending.is_none(), s.detail.as_deref()),
+            (true, Some("reconciliado"))
+        );
         assert_eq!(b.snapshot().projects[0].state, Some(St::Done));
     }
 
     #[test]
     fn real_4b_esc_en_el_dialogo_no_queda_atascado_d1() {
         // Esc cierra el diálogo a los 12 s sin más eventos; el listado pasa de `waiting` a `idle`.
-        let evs = [(0, ev(1, "UserPromptSubmit", "s")), (1_000, ev(2, "PreToolUse.bash", "s")), (1_030, ev(3, "PermissionRequest.bash", "s")), (7_000, ev(4, "Notification", "s"))];
+        let evs = [
+            (0, ev(1, "UserPromptSubmit", "s")),
+            (1_000, ev(2, "PreToolUse.bash", "s")),
+            (1_030, ev(3, "PermissionRequest.bash", "s")),
+            (7_000, ev(4, "Notification", "s")),
+        ];
         let esc = 12_000;
-        let listing = |t: u64| one("s", if t < esc { AgentState::Blocked } else { AgentState::Idle });
+        let listing = |t: u64| {
+            one(
+                "s",
+                if t < esc {
+                    AgentState::Blocked
+                } else {
+                    AgentState::Idle
+                },
+            )
+        };
         let mut b = book();
         let tl = timeline(&mut b, &evs, listing, esc + 40_000, "s");
         let done = first(&tl, St::Done, esc).unwrap();
@@ -1429,12 +2041,24 @@ mod tests {
         // UserPromptSubmit y nada más (sin Stop); el listado dice `idle` justo tras la interrupción.
         let evs = [(0, ev(1, "UserPromptSubmit", "s"))];
         let ctrl_c = 5_000;
-        let listing = |t: u64| one("s", if t < ctrl_c { AgentState::Working } else { AgentState::Idle });
+        let listing = |t: u64| {
+            one(
+                "s",
+                if t < ctrl_c {
+                    AgentState::Working
+                } else {
+                    AgentState::Idle
+                },
+            )
+        };
         let mut b = book();
         let tl = timeline(&mut b, &evs, listing, 90_000, "s");
         assert_eq!(at(&tl, ctrl_c - 500), St::Working, "busy no limpia nada");
         let done = first(&tl, St::Done, 0).unwrap();
-        assert!(done >= STUCK_GRACE_MS && done - ctrl_c <= MAX_STUCK, "Done a los {done} ms");
+        assert!(
+            done >= STUCK_GRACE_MS && done - ctrl_c <= MAX_STUCK,
+            "Done a los {done} ms"
+        );
         assert_eq!(b.get("s").unwrap().detail.as_deref(), Some("reconciliado"));
     }
 
@@ -1443,7 +2067,11 @@ mod tests {
         let mut b = book();
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
         b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + STUCK_GRACE_MS - 1);
-        assert_eq!(st(&b, "s"), St::Working, "< 10 s desde el último evento: puede ser la carrera con el siguiente hook");
+        assert_eq!(
+            st(&b, "s"),
+            St::Working,
+            "< 10 s desde el último evento: puede ser la carrera con el siguiente hook"
+        );
         b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + STUCK_GRACE_MS);
         assert_eq!(st(&b, "s"), St::Done);
         // un hook posterior lo revive (el listado nunca es la última palabra frente a un evento nuevo)
@@ -1452,9 +2080,15 @@ mod tests {
         // `waiting` con permiso vivo no limpia nada; `busy` < 10 s tras el evento tampoco (carrera con el siguiente hook)
         b.apply_hook(&ev(3, "PermissionRequest.bash", "s"), T0 + 20_000);
         b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 60_000);
-        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 20_000 + STUCK_GRACE_MS - 1);
+        b.apply_agents(
+            &Ok(one("s", AgentState::Working)),
+            T0 + 20_000 + STUCK_GRACE_MS - 1,
+        );
         let s = b.get("s").unwrap();
-        assert_eq!((s.state, s.pending.is_some()), (St::WaitingPermission, true));
+        assert_eq!(
+            (s.state, s.pending.is_some()),
+            (St::WaitingPermission, true)
+        );
     }
 
     /// O1 (QA 28): permiso aceptado en el TUI con una herramienta larga: el listado pasa de `waiting` a `busy` y, pasado el
@@ -1466,10 +2100,20 @@ mod tests {
         b.apply_hook(&ev(2, "PermissionRequest.bash", "s"), T0 + 1_000);
         assert_eq!(st(&b, "s"), St::WaitingPermission);
         b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 3_000);
-        assert_eq!(st(&b, "s"), St::WaitingPermission, "mientras el listado diga `waiting`, permiso");
-        b.apply_agents(&Ok(one("s", AgentState::Working)), T0 + 1_000 + STUCK_GRACE_MS);
+        assert_eq!(
+            st(&b, "s"),
+            St::WaitingPermission,
+            "mientras el listado diga `waiting`, permiso"
+        );
+        b.apply_agents(
+            &Ok(one("s", AgentState::Working)),
+            T0 + 1_000 + STUCK_GRACE_MS,
+        );
         let s = b.get("s").unwrap();
-        assert_eq!((s.state, s.pending.is_none(), s.since_ms), (St::Working, true, T0 + 1_000 + STUCK_GRACE_MS));
+        assert_eq!(
+            (s.state, s.pending.is_none(), s.since_ms),
+            (St::Working, true, T0 + 1_000 + STUCK_GRACE_MS)
+        );
         // el PostToolUse tardío no rompe nada y el Stop cierra
         b.apply_hook(&post_same_call(3, "s"), T0 + 40_000);
         b.apply_hook(&ev(4, "Stop", "s"), T0 + 41_000);
@@ -1529,10 +2173,17 @@ mod tests {
     #[test]
     fn live_count_excluye_ended_y_la_purga_no_tiene_plazo() {
         let mut b = book();
-        run(&mut b, &[ev(1, "SessionStart", "s"), ev(2, "UserPromptSubmit", "s")]);
+        run(
+            &mut b,
+            &[ev(1, "SessionStart", "s"), ev(2, "UserPromptSubmit", "s")],
+        );
         b.apply_hook(&ev(4, "SessionEnd", "s"), T0 + 7);
         assert_eq!(b.snapshot().live_count(), 0, "Ended no cuenta");
-        assert_eq!(b.next_due(T0 + 7), None, "la purga no programa plazos: se hace con tick en el siguiente mensaje");
+        assert_eq!(
+            b.next_due(T0 + 7),
+            None,
+            "la purga no programa plazos: se hace con tick en el siguiente mensaje"
+        );
         assert!(b.tick(T0 + 7 + PURGE_ENDED_MS) && b.is_empty());
     }
 
@@ -1542,7 +2193,10 @@ mod tests {
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
         assert!(b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 1_000));
         let s = b.get("s").unwrap();
-        assert_eq!((s.state, s.pending.is_none(), s.since_ms), (St::WaitingPermission, true, T0 + 1_000));
+        assert_eq!(
+            (s.state, s.pending.is_none(), s.since_ms),
+            (St::WaitingPermission, true, T0 + 1_000)
+        );
         // ese mismo estado se mantiene mientras el listado diga `waiting`
         b.apply_agents(&Ok(one("s", AgentState::Blocked)), T0 + 30_000);
         assert_eq!(st(&b, "s"), St::WaitingPermission);
@@ -1569,7 +2223,11 @@ mod tests {
         a.extra.insert("waitingFor".into(), "input needed".into());
         b.apply_agents(&Ok(vec![a]), T0 + 2_000);
         assert_eq!(st(&b, "s"), St::WaitingInput);
-        assert_eq!(b.next_due(T0 + 2_500), Some(T0 + 2_000 + every), "Panel visible + Espera: se programa la reconciliación");
+        assert_eq!(
+            b.next_due(T0 + 2_500),
+            Some(T0 + 2_000 + every),
+            "Panel visible + Espera: se programa la reconciliación"
+        );
         // Esc en «Espera» no emite hook: el listado `idle` la cura
         b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 2_000 + every);
         assert_eq!(st(&b, "s"), St::Done);
@@ -1588,7 +2246,7 @@ mod tests {
         let every = RECONCILE_EVERY_MS;
         let mut b = book();
         b.apply_agents(&Ok(vec![]), T0); // consulta de conexión ya hecha
-        // visible + sin sesiones: nada
+                                         // visible + sin sesiones: nada
         assert_eq!(b.next_due(T0 + 1), None);
         // visible + sesión trabajando: 30 s después de la última consulta
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0 + 2);
@@ -1610,7 +2268,10 @@ mod tests {
         assert_eq!(b.next_due(T0 + 7), Some(T0 + 7));
         b.apply_agents(&Ok(vec![]), T0 + 7);
         b.set_panel_visible(true);
-        assert!(!b.reconcile_due(T0 + 8), "enfocar un Panel ya visible no repite la consulta");
+        assert!(
+            !b.reconcile_due(T0 + 8),
+            "enfocar un Panel ya visible no repite la consulta"
+        );
         // «Actualizar»
         b.request_refresh();
         assert!(b.reconcile_due(T0 + 9));
@@ -1632,7 +2293,10 @@ mod tests {
         b.apply_hook(&ev(1, "SessionStart", "nueva"), T0 + 60_000);
         assert_eq!(b.snapshot().live_count(), 1);
         // cualquier hook de una sesión desconocida la crea
-        b.apply_hook(&ev_cwd(2, "PostToolUse.write", "otra", "/home/a/p"), T0 + 61_000);
+        b.apply_hook(
+            &ev_cwd(2, "PostToolUse.write", "otra", "/home/a/p"),
+            T0 + 61_000,
+        );
         b.apply_hook(&ev(3, "Stop", "tercera"), T0 + 62_000);
         assert_eq!(b.snapshot().live_count(), 3);
     }
@@ -1654,13 +2318,32 @@ mod tests {
 
     #[test]
     fn real_1_turno_sin_herramientas_idle_prompt_no_cambia_done_s44() {
-        let evs = [(0, ev(1, "SessionStart", "s")), (100, ev(2, "UserPromptSubmit", "s")), (900, ev(3, "Stop", "s")), (60_500, ev(4, "Notification.idle", "s"))];
-        let listing = |t: u64| one("s", if (100..900).contains(&t) { AgentState::Working } else { AgentState::Idle });
+        let evs = [
+            (0, ev(1, "SessionStart", "s")),
+            (100, ev(2, "UserPromptSubmit", "s")),
+            (900, ev(3, "Stop", "s")),
+            (60_500, ev(4, "Notification.idle", "s")),
+        ];
+        let listing = |t: u64| {
+            one(
+                "s",
+                if (100..900).contains(&t) {
+                    AgentState::Working
+                } else {
+                    AgentState::Idle
+                },
+            )
+        };
         let mut b = book();
         let tl = timeline(&mut b, &evs, listing, 120_000, "s");
         assert_eq!(at(&tl, 0), St::Done);
         assert_eq!(at(&tl, 500), St::Working);
-        assert!(tl.iter().filter(|(t, _)| *t >= 1_000).all(|(_, s)| *s == St::Done), "nunca WaitingInput tras idle_prompt");
+        assert!(
+            tl.iter()
+                .filter(|(t, _)| *t >= 1_000)
+                .all(|(_, s)| *s == St::Done),
+            "nunca WaitingInput tras idle_prompt"
+        );
         assert_eq!(b.get("s").unwrap().last_event, "Notification");
     }
 
@@ -1675,13 +2358,32 @@ mod tests {
             (12_600, ev(6, "Stop", "s")),
         ];
         // `busy` -> `waiting` mientras el diálogo (1 s..12 s) -> `busy` -> `idle`
-        let listing = |t: u64| one("s", if (1_000..12_000).contains(&t) { AgentState::Blocked } else if t < 12_600 { AgentState::Working } else { AgentState::Idle });
+        let listing = |t: u64| {
+            one(
+                "s",
+                if (1_000..12_000).contains(&t) {
+                    AgentState::Blocked
+                } else if t < 12_600 {
+                    AgentState::Working
+                } else {
+                    AgentState::Idle
+                },
+            )
+        };
         let mut b = book();
         let tl = timeline(&mut b, &evs, listing, 60_000, "s");
         assert_eq!(at(&tl, 8_000), St::WaitingPermission);
         assert_eq!(at(&tl, 12_500), St::Working);
-        assert!(tl.iter().filter(|(t, _)| *t < 12_600).all(|(_, s)| *s != St::Done), "no se pisa un turno vivo");
-        assert!(tl.iter().filter(|(t, _)| *t >= 12_600).all(|(_, s)| *s == St::Done));
+        assert!(
+            tl.iter()
+                .filter(|(t, _)| *t < 12_600)
+                .all(|(_, s)| *s != St::Done),
+            "no se pisa un turno vivo"
+        );
+        assert!(tl
+            .iter()
+            .filter(|(t, _)| *t >= 12_600)
+            .all(|(_, s)| *s == St::Done));
         assert!(b.get("s").unwrap().pending.is_none());
     }
 
@@ -1701,7 +2403,11 @@ mod tests {
         let mut b = book();
         let tl = timeline(&mut b, &evs, listing, 90_000, "s");
         assert_eq!(at(&tl, 6_000), St::Ended);
-        assert_eq!(at(&tl, 59_500), St::Ended, "el listado no revive una sesión terminada por hook");
+        assert_eq!(
+            at(&tl, 59_500),
+            St::Ended,
+            "el listado no revive una sesión terminada por hook"
+        );
         assert_eq!(at(&tl, 60_000), St::Done);
         assert_eq!(at(&tl, 61_000), St::Working);
         assert_eq!(at(&tl, 63_000), St::Done);
@@ -1725,16 +2431,32 @@ mod tests {
             (26_000, ev(11, "SessionEnd", "b")),
         ];
         let listing = |t: u64| {
-            let a = if (3_000..14_000).contains(&t) { AgentState::Blocked } else if t < 14_500 { AgentState::Working } else { AgentState::Idle };
-            let bb = if (2_000..9_000).contains(&t) || (16_000..20_000).contains(&t) { AgentState::Working } else { AgentState::Idle };
+            let a = if (3_000..14_000).contains(&t) {
+                AgentState::Blocked
+            } else if t < 14_500 {
+                AgentState::Working
+            } else {
+                AgentState::Idle
+            };
+            let bb = if (2_000..9_000).contains(&t) || (16_000..20_000).contains(&t) {
+                AgentState::Working
+            } else {
+                AgentState::Idle
+            };
             vec![agent("a", "/home/a/p", a), agent("b", "/home/a/p", bb)]
         };
         let mut b = book();
         let mut proj = vec![];
-        simulate(&mut b, &evs, listing, 40_000, |t, b| proj.push((t, b.snapshot().projects[0].state, b.snapshot().live_count())));
+        simulate(&mut b, &evs, listing, 40_000, |t, b| {
+            proj.push((t, b.snapshot().projects[0].state, b.snapshot().live_count()))
+        });
         let p = |t: u64| proj.iter().rev().find(|x| x.0 <= t).unwrap().clone();
         assert_eq!(p(8_000).1, Some(St::WaitingPermission));
-        assert_eq!(p(12_000).1, Some(St::WaitingPermission), "B pasa a Done pero A sigue pidiendo permiso");
+        assert_eq!(
+            p(12_000).1,
+            Some(St::WaitingPermission),
+            "B pasa a Done pero A sigue pidiendo permiso"
+        );
         assert_eq!(p(15_000).1, Some(St::Done));
         assert_eq!(p(17_000).1, Some(St::Working));
         assert_eq!(p(21_000).1, Some(St::Done));
@@ -1760,7 +2482,10 @@ mod tests {
         assert!(b.decision_applied("s", 5, T0 + 1));
         assert_eq!(st(&b, "s"), St::Working);
         assert!(b.pending_of("s").is_none());
-        assert!(!b.decision_applied("s", 5, T0 + 2), "una segunda aplicación no hace nada");
+        assert!(
+            !b.decision_applied("s", 5, T0 + 2),
+            "una segunda aplicación no hace nada"
+        );
     }
 
     #[test]
@@ -1769,13 +2494,29 @@ mod tests {
         pedir(&mut b, 1, "s", 1);
         assert!(!b.tick(T0 + PERMISSION_WAIT_MS - 1));
         assert!(!b.pending_of("s").unwrap().expired);
-        assert!(b.tick(T0 + PERMISSION_WAIT_MS), "a los 55 s la petición caduca");
+        assert!(
+            b.tick(T0 + PERMISSION_WAIT_MS),
+            "a los 55 s la petición caduca"
+        );
         assert!(b.pending_of("s").unwrap().expired);
-        assert_eq!(st(&b, "s"), St::WaitingPermission, "caducar no cambia el estado: el diálogo de claude sigue vivo");
-        assert!(!b.tick(T0 + PERMISSION_WAIT_MS + 1), "ya caducada: sin más cambios");
+        assert_eq!(
+            st(&b, "s"),
+            St::WaitingPermission,
+            "caducar no cambia el estado: el diálogo de claude sigue vivo"
+        );
+        assert!(
+            !b.tick(T0 + PERMISSION_WAIT_MS + 1),
+            "ya caducada: sin más cambios"
+        );
         // la caducidad no es una decisión: `decision_applied` con la petición caducada solo la retiraría si el driver la enviara,
         // y el driver descarta las caducadas (ver tests/panel_driver.rs)
-        assert!(b.snapshot().projects[0].sessions[0].pending.as_ref().unwrap().expired);
+        assert!(
+            b.snapshot().projects[0].sessions[0]
+                .pending
+                .as_ref()
+                .unwrap()
+                .expired
+        );
     }
 
     #[test]
@@ -1785,12 +2526,24 @@ mod tests {
         b.last_reconcile_ms = Some(T0);
         b.want_reconcile = false;
         let sondeo = T0 + RECONCILE_EVERY_MS;
-        assert_eq!(b.next_wake(T0), Some(sondeo), "30 s de sondeo < 55 s de caducidad");
+        assert_eq!(
+            b.next_wake(T0),
+            Some(sondeo),
+            "30 s de sondeo < 55 s de caducidad"
+        );
         b.last_reconcile_ms = Some(T0 + 40_000);
-        assert_eq!(b.next_wake(T0 + 40_000), Some(T0 + PERMISSION_WAIT_MS), "la caducidad llega antes que el siguiente sondeo");
+        assert_eq!(
+            b.next_wake(T0 + 40_000),
+            Some(T0 + PERMISSION_WAIT_MS),
+            "la caducidad llega antes que el siguiente sondeo"
+        );
         b.set_panel_visible(false);
         b.want_reconcile = false;
-        assert_eq!(b.next_wake(T0 + 40_000), Some(T0 + PERMISSION_STALE_MS), "Panel oculto: ni sondeo ni plazo de 55 s; solo el disparo único de 120 s (S83)");
+        assert_eq!(
+            b.next_wake(T0 + 40_000),
+            Some(T0 + PERMISSION_STALE_MS),
+            "Panel oculto: ni sondeo ni plazo de 55 s; solo el disparo único de 120 s (S83)"
+        );
         assert!(b.tick(T0 + PERMISSION_WAIT_MS + 5), "la caducidad de 55 s con el Panel oculto se aplica al siguiente mensaje o al mostrarlo");
         // una vez caducada ya no hay plazo
         b.set_panel_visible(true);
@@ -1805,7 +2558,10 @@ mod tests {
         pedir(&mut b, 1, "s", 1);
         b.on_connect();
         let p = b.pending_of("s").unwrap();
-        assert!(p.expired, "el seq de un helper nuevo empezaría de cero: decidir respondería otra petición");
+        assert!(
+            p.expired,
+            "el seq de un helper nuevo empezaría de cero: decidir respondería otra petición"
+        );
         assert_eq!(st(&b, "s"), St::WaitingPermission);
         // una petición NUEVA del helper nuevo sí es decidible
         pedir(&mut b, 1, "s", 2);
@@ -1821,13 +2577,24 @@ mod tests {
         for fin in ["Stop", "PostToolUse"] {
             let mut b = book();
             pedir(&mut b, 1, "s", 1);
-            let e = if fin == "Stop" { ev(2, "Stop", "s") } else { post_same_call(2, "s") };
+            let e = if fin == "Stop" {
+                ev(2, "Stop", "s")
+            } else {
+                post_same_call(2, "s")
+            };
             let e = if fin == "PostToolUse" {
                 // el PermissionRequest.bash y el PostToolUse.write son de capturas distintas: misma llamada = misma entrada
                 let mut raw = e.raw.clone();
                 raw["tool_name"] = fixture("PermissionRequest.bash")["tool_name"].clone();
                 raw["tool_input"] = fixture("PermissionRequest.bash")["tool_input"].clone();
-                parse(&HookEvent { seq: 2, event: "PostToolUse".into(), session_id: "s".into(), cwd: "/home/a/p".into(), transcript: None, raw })
+                parse(&HookEvent {
+                    seq: 2,
+                    event: "PostToolUse".into(),
+                    session_id: "s".into(),
+                    cwd: "/home/a/p".into(),
+                    transcript: None,
+                    raw,
+                })
             } else {
                 e
             };
@@ -1840,13 +2607,29 @@ mod tests {
     fn cwd_con_puntos_se_normaliza_antes_del_mapeo() {
         let b = {
             let mut b = SessionBook::new();
-            b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/mnt/c/x/proy".into() }, ProjectRoot { id: "p2".into(), path: r"C:\x\proy2".into() }]);
+            b.set_projects(vec![
+                ProjectRoot {
+                    id: "p".into(),
+                    path: "/mnt/c/x/proy".into(),
+                },
+                ProjectRoot {
+                    id: "p2".into(),
+                    path: r"C:\x\proy2".into(),
+                },
+            ]);
             b
         };
-        assert_eq!(b.project_of("/mnt/c/x/proy/../proy2/q").as_deref(), Some("p2"));
+        assert_eq!(
+            b.project_of("/mnt/c/x/proy/../proy2/q").as_deref(),
+            Some("p2")
+        );
         assert_eq!(b.project_of("/mnt/c/x/./proy/sub/..").as_deref(), Some("p"));
         assert_eq!(b.project_of("/mnt/c/x/proy/../../y"), None);
-        assert_eq!(b.project_of("/mnt/c/x/proy/../../../../proy"), None, "`..` sobre la raíz se queda en la raíz");
+        assert_eq!(
+            b.project_of("/mnt/c/x/proy/../../../../proy"),
+            None,
+            "`..` sobre la raíz se queda en la raíz"
+        );
         assert_eq!(b.project_of(r"C:\x\proy2\a\..\b").as_deref(), Some("p2"));
     }
 
@@ -1862,14 +2645,23 @@ mod tests {
         let mut b = book();
         pedir_ext(&mut b, 1, "x", T0);
         assert!(b.get("x").unwrap().project.is_none(), "sesión externa");
-        assert!(!b.tick(T0 + PERMISSION_STALE_MS - 1) || b.pending_of("x").is_some_and(|p| p.expired), "antes del plazo solo cambia la caducidad de 55 s");
+        assert!(
+            !b.tick(T0 + PERMISSION_STALE_MS - 1) || b.pending_of("x").is_some_and(|p| p.expired),
+            "antes del plazo solo cambia la caducidad de 55 s"
+        );
         assert_eq!(st(&b, "x"), St::WaitingPermission);
         assert!(b.tick(T0 + PERMISSION_STALE_MS));
         let s = b.get("x").unwrap();
-        assert_eq!((s.state, s.pending.is_none(), s.detail.as_deref()), (St::Unknown, true, Some(STALE_DETAIL)));
+        assert_eq!(
+            (s.state, s.pending.is_none(), s.detail.as_deref()),
+            (St::Unknown, true, Some(STALE_DETAIL))
+        );
         // el listado dice «waiting» (diálogo que parece abierto): sin hook nuevo NO vuelve a «Permiso»
         for k in 1..5 {
-            b.apply_agents(&Ok(vec![agent("x", EXT, AgentState::Blocked)]), T0 + PERMISSION_STALE_MS + k * 30_000);
+            b.apply_agents(
+                &Ok(vec![agent("x", EXT, AgentState::Blocked)]),
+                T0 + PERMISSION_STALE_MS + k * 30_000,
+            );
             b.tick(T0 + PERMISSION_STALE_MS + k * 30_000);
             assert_eq!(st(&b, "x"), St::Unknown, "ronda {k}");
         }
@@ -1886,7 +2678,11 @@ mod tests {
         b.tick(T0 + PERMISSION_STALE_MS);
         assert_eq!(st(&b, "x"), St::Unknown);
         pedir_ext(&mut b, 2, "x", T0 + 200_000);
-        assert_eq!(st(&b, "x"), St::WaitingPermission, "un PermissionRequest nuevo SÍ es señal de vida");
+        assert_eq!(
+            st(&b, "x"),
+            St::WaitingPermission,
+            "un PermissionRequest nuevo SÍ es señal de vida"
+        );
         assert!(b.pending_of("x").is_some());
         b.tick(T0 + 200_000 + PERMISSION_STALE_MS);
         assert_eq!(st(&b, "x"), St::Unknown, "y vuelve a caducar");
@@ -1909,7 +2705,11 @@ mod tests {
         b.apply_hook(&ev_cwd(2, "Stop", "x", EXT), T0 + 20_000);
         assert_eq!(st(&b, "x"), St::Done);
         b.tick(T0 + PERMISSION_STALE_MS + 1);
-        assert_eq!(st(&b, "x"), St::Done, "la caducidad solo afecta a «Permiso»");
+        assert_eq!(
+            st(&b, "x"),
+            St::Done,
+            "la caducidad solo afecta a «Permiso»"
+        );
     }
 
     #[test]
@@ -1919,18 +2719,36 @@ mod tests {
         b.want_reconcile = false;
         b.tick(T0 + PERMISSION_WAIT_MS); // la petición ya caducó (55 s): queda solo el plazo de 120 s
         b.last_reconcile_ms = Some(T0 + 100_000);
-        assert_eq!(b.next_wake(T0 + 100_000), Some(T0 + PERMISSION_STALE_MS), "antes que el siguiente sondeo (130 s)");
+        assert_eq!(
+            b.next_wake(T0 + 100_000),
+            Some(T0 + PERMISSION_STALE_MS),
+            "antes que el siguiente sondeo (130 s)"
+        );
         b.tick(T0 + PERMISSION_STALE_MS);
         // ya degradada: ni plazo de caducidad ni sondeo (Unknown no es activa) -> el hilo del driver duerme sin plazo
-        assert_eq!(b.next_wake(T0 + PERMISSION_STALE_MS), None, "disparo único: nada periódico después");
+        assert_eq!(
+            b.next_wake(T0 + PERMISSION_STALE_MS),
+            None,
+            "disparo único: nada periódico después"
+        );
         // Panel oculto en reposo: cero plazos
         let mut h = book();
         pedir_ext(&mut h, 1, "y", T0);
         h.set_panel_visible(false);
         h.want_reconcile = false;
-        assert_eq!(h.next_wake(T0), Some(T0 + PERMISSION_STALE_MS), "S83: un único disparo a 120 s también con el Panel oculto");
-        assert!(!h.reconcile_due(T0 + 10 * PERMISSION_STALE_MS), "Panel oculto: cero consultas (S51)");
-        assert!(h.tick(T0 + PERMISSION_STALE_MS), "se aplica al siguiente mensaje / al mostrar el Panel");
+        assert_eq!(
+            h.next_wake(T0),
+            Some(T0 + PERMISSION_STALE_MS),
+            "S83: un único disparo a 120 s también con el Panel oculto"
+        );
+        assert!(
+            !h.reconcile_due(T0 + 10 * PERMISSION_STALE_MS),
+            "Panel oculto: cero consultas (S51)"
+        );
+        assert!(
+            h.tick(T0 + PERMISSION_STALE_MS),
+            "se aplica al siguiente mensaje / al mostrar el Panel"
+        );
         assert_eq!(st(&h, "y"), St::Unknown);
     }
 
@@ -1940,7 +2758,11 @@ mod tests {
         let mut b = book();
         b.set_panel_visible(false);
         b.want_reconcile = false;
-        assert_eq!(b.next_wake(T0), None, "0 sesiones en Permiso: 0 despertares (S51)");
+        assert_eq!(
+            b.next_wake(T0),
+            None,
+            "0 sesiones en Permiso: 0 despertares (S51)"
+        );
         pedir_ext(&mut b, 1, "x", T0 + 10_000);
         pedir_ext(&mut b, 2, "y", T0 + 40_000);
         b.take_changed();
@@ -1949,7 +2771,9 @@ mod tests {
         let due = b.next_wake(T0 + 40_000).unwrap();
         assert_eq!(due, T0 + 10_000 + PERMISSION_STALE_MS);
         assert!(b.tick(due));
-        let snap = b.take_changed().expect("la instantánea cambia: insignia y barra se refrescan");
+        let snap = b
+            .take_changed()
+            .expect("la instantánea cambia: insignia y barra se refrescan");
         assert_eq!(snap.count(St::WaitingPermission), 1);
         assert!(!b.reconcile_due(due), "ninguna consulta a claude agents");
         // 2.º disparo para la otra; luego nada
@@ -1957,28 +2781,47 @@ mod tests {
         assert_eq!(due2, T0 + 40_000 + PERMISSION_STALE_MS);
         assert!(b.tick(due2));
         assert_eq!(b.take_changed().unwrap().count(St::WaitingPermission), 0);
-        assert_eq!(b.next_wake(due2), None, "sin sesiones en Permiso vuelve a 0 despertares");
+        assert_eq!(
+            b.next_wake(due2),
+            None,
+            "sin sesiones en Permiso vuelve a 0 despertares"
+        );
         assert!(!b.reconcile_due(due2 + 10 * PERMISSION_STALE_MS));
     }
 
     #[test]
-    fn d3_al_abrir_una_fila_externa_degradada_su_tarjeta_conserva_sin_confirmar_y_se_puede_descartar() {
+    fn d3_al_abrir_una_fila_externa_degradada_su_tarjeta_conserva_sin_confirmar_y_se_puede_descartar(
+    ) {
         let mut b = book();
         pedir_ext(&mut b, 1, "x", T0);
         b.tick(T0 + PERMISSION_STALE_MS);
-        assert_eq!(b.snapshot().external[0].detail.as_deref(), Some(STALE_DETAIL));
+        assert_eq!(
+            b.snapshot().external[0].detail.as_deref(),
+            Some(STALE_DETAIL)
+        );
         // «Abrir»: la carpeta pasa a ser un proyecto (pestaña) y la sesión a su tarjeta
-        b.set_projects(vec![ProjectRoot { id: "alicia".into(), path: EXT.into() }]);
+        b.set_projects(vec![ProjectRoot {
+            id: "alicia".into(),
+            path: EXT.into(),
+        }]);
         let snap = b.snapshot();
         assert!(snap.external.is_empty());
         let s = &snap.projects[0].sessions[0];
-        assert_eq!((s.state, s.detail.as_deref()), (St::Unknown, Some(STALE_DETAIL)), "la tarjeta conserva «sin confirmar»");
+        assert_eq!(
+            (s.state, s.detail.as_deref()),
+            (St::Unknown, Some(STALE_DETAIL)),
+            "la tarjeta conserva «sin confirmar»"
+        );
         // «Descartar» desde la tarjeta: la oculta hasta un hook posterior
         assert!(b.dismiss("x"));
         assert!(b.snapshot().projects[0].sessions.is_empty());
         b.apply_hook(&ev_cwd(2, "PreToolUse.bash", "x", EXT), T0 + 200_000);
         assert_eq!(b.snapshot().projects[0].sessions[0].state, St::Working);
-        assert_eq!(b.snapshot().projects[0].sessions[0].detail, None, "un hook nuevo borra «sin confirmar»");
+        assert_eq!(
+            b.snapshot().projects[0].sessions[0].detail,
+            None,
+            "un hook nuevo borra «sin confirmar»"
+        );
     }
 
     #[test]
@@ -1993,16 +2836,40 @@ mod tests {
         assert!(!b.dismiss("x"), "ya oculta");
         assert!(!b.dismiss("nadie"));
         let snap = b.take_changed().expect("la fila desaparece del Panel");
-        assert_eq!(snap.external.iter().map(|s| s.session_id.as_str()).collect::<Vec<_>>(), ["y"]);
-        assert_eq!(b.get("x").unwrap().state, St::Unknown, "el modelo conserva la sesión (acción local)");
+        assert_eq!(
+            snap.external
+                .iter()
+                .map(|s| s.session_id.as_str())
+                .collect::<Vec<_>>(),
+            ["y"]
+        );
+        assert_eq!(
+            b.get("x").unwrap().state,
+            St::Unknown,
+            "el modelo conserva la sesión (acción local)"
+        );
         // ni el listado ni el paso del tiempo la devuelven
-        b.apply_agents(&Ok(vec![agent("x", EXT, AgentState::Blocked), agent("y", EXT, AgentState::Working)]), T0 + 300_000);
+        b.apply_agents(
+            &Ok(vec![
+                agent("x", EXT, AgentState::Blocked),
+                agent("y", EXT, AgentState::Working),
+            ]),
+            T0 + 300_000,
+        );
         b.tick(T0 + 900_000);
         assert!(b.snapshot().external.iter().all(|s| s.session_id != "x"));
-        assert_eq!(b.snapshot().live_count(), 1, "los recuentos tampoco la cuentan");
+        assert_eq!(
+            b.snapshot().live_count(),
+            1,
+            "los recuentos tampoco la cuentan"
+        );
         // un evento nuevo de esa sesión la hace reaparecer
         b.apply_hook(&ev_cwd(3, "UserPromptSubmit", "x", EXT), T0 + 1_000_000);
-        assert!(b.snapshot().external.iter().any(|s| s.session_id == "x" && s.state == St::Working));
+        assert!(b
+            .snapshot()
+            .external
+            .iter()
+            .any(|s| s.session_id == "x" && s.state == St::Working));
         // y se puede volver a descartar
         assert!(b.dismiss("x"));
         assert!(b.snapshot().external.iter().all(|s| s.session_id != "x"));
@@ -2013,9 +2880,24 @@ mod tests {
         let mut b = book();
         pedir_ext(&mut b, 7, "x", T0);
         let v = &b.snapshot().external[0];
-        assert!(v.external && v.pending.as_ref().is_some_and(|p| p.seq == 7 && p.gen == 1 && !p.expired), "la bandeja decide por session_id+seq aunque no haya proyecto");
+        assert!(
+            v.external
+                && v.pending
+                    .as_ref()
+                    .is_some_and(|p| p.seq == 7 && p.gen == 1 && !p.expired),
+            "la bandeja decide por session_id+seq aunque no haya proyecto"
+        );
         // al abrir su carpeta como pestaña, project_of la reasigna a su tarjeta
-        b.set_projects(vec![ProjectRoot { id: "p".into(), path: "/home/a/p".into() }, ProjectRoot { id: "alicia".into(), path: EXT.into() }]);
+        b.set_projects(vec![
+            ProjectRoot {
+                id: "p".into(),
+                path: "/home/a/p".into(),
+            },
+            ProjectRoot {
+                id: "alicia".into(),
+                path: EXT.into(),
+            },
+        ]);
         assert_eq!(b.get("x").unwrap().project.as_deref(), Some("alicia"));
         assert!(b.snapshot().external.is_empty() && b.snapshot().projects[1].sessions.len() == 1);
     }
@@ -2023,19 +2905,41 @@ mod tests {
     // ---- QA 45: ronda 1 (tarjetas de proyecto con la caducidad de 120 s; decisión del orquestador: aplica a TODA sesión en Permiso) ----
     #[test]
     fn qa45_en_una_tarjeta_de_proyecto_cualquier_hook_nuevo_saca_de_desconocido_de_inmediato() {
-        for (nombre, fx) in [("PreToolUse", "PreToolUse.bash"), ("Stop", "Stop"), ("PermissionRequest", "PermissionRequest.bash"), ("UserPromptSubmit", "UserPromptSubmit"), ("SessionStart", "SessionStart")] {
+        for (nombre, fx) in [
+            ("PreToolUse", "PreToolUse.bash"),
+            ("Stop", "Stop"),
+            ("PermissionRequest", "PermissionRequest.bash"),
+            ("UserPromptSubmit", "UserPromptSubmit"),
+            ("SessionStart", "SessionStart"),
+        ] {
             let mut b = book();
             b.apply_hook(&ev(1, "PermissionRequest.bash", "s"), T0);
             b.tag_pending("s", 1, 1);
             assert_eq!(st(&b, "s"), St::WaitingPermission);
-            assert!(!b.tick(T0 + PERMISSION_STALE_MS - 1) || b.pending_of("s").is_some_and(|p| p.expired), "{nombre}: antes de 120 s solo caduca la bandeja");
+            assert!(
+                !b.tick(T0 + PERMISSION_STALE_MS - 1)
+                    || b.pending_of("s").is_some_and(|p| p.expired),
+                "{nombre}: antes de 120 s solo caduca la bandeja"
+            );
             assert!(b.tick(T0 + PERMISSION_STALE_MS));
             assert_eq!(st(&b, "s"), St::Unknown, "{nombre}: degradada");
-            assert_eq!(b.snapshot().projects[0].state, Some(St::Unknown), "{nombre}: la tarjeta lo refleja");
+            assert_eq!(
+                b.snapshot().projects[0].state,
+                Some(St::Unknown),
+                "{nombre}: la tarjeta lo refleja"
+            );
             b.apply_hook(&ev(2, fx, "s"), T0 + PERMISSION_STALE_MS + 1_000);
             let s = b.get("s").unwrap();
-            assert_ne!(s.state, St::Unknown, "{nombre}: un hook nuevo la saca de Desconocido en el mismo mensaje");
-            assert_ne!(s.detail.as_deref(), Some(STALE_DETAIL), "{nombre}: sin el texto «sin confirmar»");
+            assert_ne!(
+                s.state,
+                St::Unknown,
+                "{nombre}: un hook nuevo la saca de Desconocido en el mismo mensaje"
+            );
+            assert_ne!(
+                s.detail.as_deref(),
+                Some(STALE_DETAIL),
+                "{nombre}: sin el texto «sin confirmar»"
+            );
         }
         // PostToolUse de la MISMA llamada (el usuario aceptó en el TUI a los 3 min)
         let mut b = book();
@@ -2049,14 +2953,18 @@ mod tests {
     }
 
     #[test]
-    fn qa45_tarjeta_con_listado_no_repromueve_y_fila_solo_listado_reciente_caduca_desde_su_arranque() {
+    fn qa45_tarjeta_con_listado_no_repromueve_y_fila_solo_listado_reciente_caduca_desde_su_arranque(
+    ) {
         // sesión con hooks degradada en una tarjeta: el listado `waiting` no la vuelve a «Permiso»
         let mut b = book();
         b.apply_hook(&ev(1, "PermissionRequest.bash", "s"), T0);
         b.tag_pending("s", 1, 1);
         b.tick(T0 + PERMISSION_STALE_MS);
         for k in 1..4 {
-            b.apply_agents(&Ok(vec![agent("s", "/home/a/p", AgentState::Blocked)]), T0 + PERMISSION_STALE_MS + k * 30_000);
+            b.apply_agents(
+                &Ok(vec![agent("s", "/home/a/p", AgentState::Blocked)]),
+                T0 + PERMISSION_STALE_MS + k * 30_000,
+            );
             b.tick(T0 + PERMISSION_STALE_MS + k * 30_000);
             assert_eq!(st(&b, "s"), St::Unknown);
         }
@@ -2075,7 +2983,8 @@ mod tests {
     /// QA 45b: simula el bucle del driver (`next_wake` -> dormir -> `tick`) con N sesiones en «Permiso» (Panel oculto): como mucho N
     /// disparos, ninguno en bucle; una descartada, una degradada y una `Working` no arman plazo.
     #[test]
-    fn qa45b_next_wake_n_sesiones_n_disparos_como_mucho_sin_bucle_y_sin_plazo_para_descartada_degradada_o_sin_permiso() {
+    fn qa45b_next_wake_n_sesiones_n_disparos_como_mucho_sin_bucle_y_sin_plazo_para_descartada_degradada_o_sin_permiso(
+    ) {
         let mut b = book();
         b.set_panel_visible(false);
         b.want_reconcile = false;
@@ -2088,7 +2997,10 @@ mod tests {
         while let Some(due) = b.next_wake(now) {
             assert!(disparos < n, "bucle: mas disparos que sesiones");
             now = now.max(due);
-            assert!(b.tick(now), "un disparo de next_wake debe producir cambio (si no, el driver girara en bucle)");
+            assert!(
+                b.tick(now),
+                "un disparo de next_wake debe producir cambio (si no, el driver girara en bucle)"
+            );
             disparos += 1;
         }
         assert_eq!(disparos, n);
@@ -2104,7 +3016,11 @@ mod tests {
         assert_eq!(c.next_wake(T0 + 1_000), None, "Working: sin plazo");
         pedir_ext(&mut c, 3, "e", T0);
         c.tick(T0 + PERMISSION_STALE_MS);
-        assert_eq!(c.next_wake(T0 + PERMISSION_STALE_MS), None, "degradada: sin plazo");
+        assert_eq!(
+            c.next_wake(T0 + PERMISSION_STALE_MS),
+            None,
+            "degradada: sin plazo"
+        );
         // plazo vencido de hace mucho (reposo del PC): un solo tick lo resuelve, sin re-armar
         let mut d = book();
         d.set_panel_visible(false);
@@ -2120,6 +3036,9 @@ mod tests {
         e.want_reconcile = false;
         pedir_ext(&mut e, 1, "k", T0);
         e.apply_hook(&ev_cwd(2, "PermissionRequest.bash", "k", EXT), T0 + 100_000);
-        assert_eq!(e.next_wake(T0 + 100_000), Some(T0 + 100_000 + PERMISSION_STALE_MS));
+        assert_eq!(
+            e.next_wake(T0 + 100_000),
+            Some(T0 + 100_000 + PERMISSION_STALE_MS)
+        );
     }
 }

@@ -70,7 +70,11 @@ fn short(s: &str, max: usize) -> String {
 /// Valor de un campo `**Nombre:** valor` (o `**Nombre**: valor`, con o sin viñeta) en una línea.
 fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     let l = line.trim_start();
-    let l = l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")).unwrap_or(l).trim_start();
+    let l = l
+        .strip_prefix("- ")
+        .or_else(|| l.strip_prefix("* "))
+        .unwrap_or(l)
+        .trim_start();
     let r = l.strip_prefix("**")?.strip_prefix(name)?;
     r.strip_prefix(":**").or_else(|| r.strip_prefix("**:"))
 }
@@ -78,10 +82,27 @@ fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
 /// Limpia un valor: sin espacios, comillas invertidas ni cursivas de borde; vacío o marcador («(ninguna)», «—»,
 /// `<...>`) = sin valor.
 fn clean(v: &str) -> Option<String> {
-    let v = v.trim().trim_matches('`').trim_matches('*').trim_matches('_').trim();
+    let v = v
+        .trim()
+        .trim_matches('`')
+        .trim_matches('*')
+        .trim_matches('_')
+        .trim();
     let lower = v.to_lowercase();
     let empty = v.is_empty()
-        || matches!(lower.as_str(), "(ninguna)" | "(ninguno)" | "ninguna" | "ninguno" | "—" | "-" | "n/a" | "none" | "(none)" | "tbd")
+        || matches!(
+            lower.as_str(),
+            "(ninguna)"
+                | "(ninguno)"
+                | "ninguna"
+                | "ninguno"
+                | "—"
+                | "-"
+                | "n/a"
+                | "none"
+                | "(none)"
+                | "tbd"
+        )
         || (v.starts_with('<') && v.ends_with('>'));
     (!empty).then(|| v.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -96,7 +117,9 @@ fn cells(line: &str) -> Option<Vec<&str>> {
 }
 
 fn is_separator(c: &[&str]) -> bool {
-    !c.is_empty() && c.iter().all(|x| !x.is_empty() && x.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+    !c.is_empty()
+        && c.iter()
+            .all(|x| !x.is_empty() && x.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
 }
 
 /// Parser tolerante. `None` si no hay ni fase ni feature (archivo ajeno, vacío o con otro formato).
@@ -159,14 +182,26 @@ pub fn parse(text: &str) -> Option<AgfState> {
     if feature.is_none() && phase.is_none() {
         return None;
     }
-    Some(AgfState { feature, phase, stories: counts })
+    Some(AgfState {
+        feature,
+        phase,
+        stories: counts,
+    })
 }
 
 /// Lee y parsea `PROJECT-STATE.md` de la raíz. Bloqueante: hilo de fondo. Cualquier fallo (no existe, helper
 /// antiguo, no UTF-8…) es `None`: sin insignia y sin error visible.
 pub fn read(root: &Root, pool: &HelperPool) -> Option<AgfState> {
     let bytes = match root {
-        Root::Wsl { distro, path } => pool.read_file(distro, &format!("{}/{STATE_FILE}", path.trim_end_matches('/')), MAX_READ).ok()?.0,
+        Root::Wsl { distro, path } => {
+            pool.read_file(
+                distro,
+                &format!("{}/{STATE_FILE}", path.trim_end_matches('/')),
+                MAX_READ,
+            )
+            .ok()?
+            .0
+        }
         Root::Local { path } => {
             use std::io::Read;
             let mut f = std::fs::File::open(std::path::Path::new(path).join(STATE_FILE)).ok()?;
@@ -184,7 +219,13 @@ pub fn touches_state(root: &Root, paths: &[String]) -> bool {
     let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_string();
     let r = norm(root.path());
     let file = format!("{r}/{STATE_FILE}");
-    let same = |a: &str, b: &str| if matches!(root, Root::Local { .. }) { a.eq_ignore_ascii_case(b) } else { a == b };
+    let same = |a: &str, b: &str| {
+        if matches!(root, Root::Local { .. }) {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    };
     paths.iter().any(|p| {
         let p = norm(p);
         same(&p, &file) || same(&p, &r)
@@ -207,7 +248,12 @@ pub struct AgfMonitor {
 
 impl AgfMonitor {
     /// Monitor con una lectura arbitraria (tests).
-    pub fn spawn_with(root: Root, read: Arc<Read>, sink: Sender<Event>, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn spawn_with(
+        root: Root,
+        read: Arc<Read>,
+        sink: Sender<Event>,
+        notify: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         let (tx, rx) = channel::<Cmd>();
         let label = root.path().to_string();
         std::thread::spawn(move || {
@@ -218,7 +264,12 @@ impl AgfMonitor {
                     return true;
                 }
                 *last = state.clone();
-                let ok = sink.send(Event::Agf { root: label.clone(), state }).is_ok();
+                let ok = sink
+                    .send(Event::Agf {
+                        root: label.clone(),
+                        state,
+                    })
+                    .is_ok();
                 if ok {
                     notify();
                 }
@@ -250,9 +301,19 @@ impl AgfMonitor {
     }
 
     /// Monitor de la raíz de una pestaña: `ReadFile` por el helper (WSL) o `fs` (Windows).
-    pub fn spawn(root: &Root, pool: Arc<HelperPool>, sink: Sender<Event>, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn spawn(
+        root: &Root,
+        pool: Arc<HelperPool>,
+        sink: Sender<Event>,
+        notify: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         let r = root.clone();
-        Self::spawn_with(root.clone(), Arc::new(move || read(&r, &pool)), sink, notify)
+        Self::spawn_with(
+            root.clone(),
+            Arc::new(move || read(&r, &pool)),
+            sink,
+            notify,
+        )
     }
 
     /// Cierre para `tree::spawn_tree_full(.., on_paths)`: relee solo si el evento toca `PROJECT-STATE.md`.
@@ -286,24 +347,50 @@ mod tests {
         let s = parse(REAL).expect("el PROJECT-STATE.md del repo se entiende");
         // La fase cambia al cerrar cada feature: basta con que sea una fase válida.
         let fase = s.phase.clone().expect("fase");
-        assert!(["idea", "prd", "arquitectura", "stories", "implementacion", "qa", "completado"].contains(&fase.as_str()), "{fase}");
-        assert!(s.feature.as_deref().unwrap().starts_with("v1"), "{:?}", s.feature);
+        assert!(
+            [
+                "idea",
+                "prd",
+                "arquitectura",
+                "stories",
+                "implementacion",
+                "qa",
+                "completado"
+            ]
+            .contains(&fase.as_str()),
+            "{fase}"
+        );
+        assert!(
+            s.feature.as_deref().unwrap().starts_with("v1"),
+            "{:?}",
+            s.feature
+        );
         let c = &s.stories;
         assert!(c.total() >= 30, "{c:?}");
         // Sin exigir pendientes/en progreso: al cerrar v1 todas las stories pueden estar completadas.
         assert!(c.completada > 20, "{c:?}");
         assert_eq!(c.otras, 0, "{c:?}");
         // El recuento coincide con un conteo independiente de las filas `| NN |`.
-        let filas = REAL.lines().filter(|l| l.starts_with("| ") && l.chars().nth(2).is_some_and(|c| c.is_ascii_digit())).count() as u32;
+        let filas = REAL
+            .lines()
+            .filter(|l| l.starts_with("| ") && l.chars().nth(2).is_some_and(|c| c.is_ascii_digit()))
+            .count() as u32;
         assert_eq!(c.total(), filas);
-        assert!(s.label().starts_with(&format!("{fase} · v1")), "{}", s.label());
+        assert!(
+            s.label().starts_with(&format!("{fase} · v1")),
+            "{}",
+            s.label()
+        );
         assert!(s.label().chars().count() <= fase.len() + 3 + FEATURE_MAX);
     }
 
     #[test]
     fn plantilla_vacia_ninguna_feature() {
         let s = parse(TEMPLATE).unwrap();
-        assert_eq!((s.feature.as_deref(), s.phase.as_deref()), (None, Some("idea")));
+        assert_eq!(
+            (s.feature.as_deref(), s.phase.as_deref()),
+            (None, Some("idea"))
+        );
         assert_eq!(s.stories, StoryCounts::default());
         assert_eq!(s.progress(), None);
     }
@@ -312,14 +399,34 @@ mod tests {
     fn recuento_por_estado() {
         let t = "**Feature activa:** login\n**Fase:** qa\n\n| # | Story | Estado | Notas |\n|---|---|---|---|\n| 01 | a | completada | x \\| y |\n| 02 | b | en-progreso | |\n| 03 | c | pendiente | |\n| 04 | d | bloqueada | |\n| 05 | e | rara | |\n\n## Otra\n| Estado |\n|---|\n| pendiente |\n";
         let s = parse(t).unwrap();
-        assert_eq!(s.stories, StoryCounts { pendiente: 1, en_progreso: 1, completada: 1, bloqueada: 1, otras: 1 });
+        assert_eq!(
+            s.stories,
+            StoryCounts {
+                pendiente: 1,
+                en_progreso: 1,
+                completada: 1,
+                bloqueada: 1,
+                otras: 1
+            }
+        );
         assert_eq!(s.progress().as_deref(), Some("1/5"));
         assert_eq!(s.label(), "qa · login");
     }
 
     #[test]
     fn malformados_no_dan_insignia_ni_panico() {
-        for t in ["", "\n\n", "# solo titulo\n", "**Fase:**\n**Feature activa:**   \n", "Fase: qa\nFeature activa: x\n", "**Fase** qa\n", "| a | b |\n|--|--|\n| 1 | 2 |\n", "\u{0}\u{1}binario\u{fffd}", "```\n**Fase:** qa\n```\n", "**Fase:** <fase>\n**Feature activa:** —\n"] {
+        for t in [
+            "",
+            "\n\n",
+            "# solo titulo\n",
+            "**Fase:**\n**Feature activa:**   \n",
+            "Fase: qa\nFeature activa: x\n",
+            "**Fase** qa\n",
+            "| a | b |\n|--|--|\n| 1 | 2 |\n",
+            "\u{0}\u{1}binario\u{fffd}",
+            "```\n**Fase:** qa\n```\n",
+            "**Fase:** <fase>\n**Feature activa:** —\n",
+        ] {
             assert_eq!(parse(t), None, "{t:?}");
         }
     }
@@ -328,9 +435,15 @@ mod tests {
     fn tolerancias() {
         // BOM, CRLF, viñeta, solo un campo, sin tabla, tabla sin columna Estado, columnas en otro orden, fila corta.
         let s = parse("\u{feff}# t\r\n\r\n- **Fase:** `implementacion`\r\n").unwrap();
-        assert_eq!((s.phase.as_deref(), s.feature.as_deref()), (Some("implementacion"), None));
+        assert_eq!(
+            (s.phase.as_deref(), s.feature.as_deref()),
+            (Some("implementacion"), None)
+        );
         let s = parse("**Feature activa**: pagos\n").unwrap();
-        assert_eq!((s.feature.as_deref(), s.phase.as_deref()), (Some("pagos"), None));
+        assert_eq!(
+            (s.feature.as_deref(), s.phase.as_deref()),
+            (Some("pagos"), None)
+        );
         let s = parse("**Fase:** prd\n| a | b |\n|---|---|\n| 1 | 2 |\n").unwrap();
         assert_eq!(s.stories, StoryCounts::default());
         let s = parse("**Fase:** prd\n| # | Estado | Story |\n|---|---|---|\n| 1 | pendiente | x |\n| 2 | COMPLETADA | y |\n").unwrap();
@@ -341,18 +454,33 @@ mod tests {
 
     #[test]
     fn feature_larga_se_acorta_y_no_parte_utf8() {
-        let s = parse(&format!("**Feature activa:** {}\n**Fase:** qa\n", "ñandú ".repeat(30))).unwrap();
+        let s = parse(&format!(
+            "**Feature activa:** {}\n**Fase:** qa\n",
+            "ñandú ".repeat(30)
+        ))
+        .unwrap();
         assert!(s.label().ends_with('…'));
         assert!(s.label().chars().count() <= 2 + 3 + FEATURE_MAX);
     }
 
     #[test]
     fn rutas_que_tocan_el_archivo() {
-        let w = Root::Wsl { distro: "U".into(), path: "/home/a/p".into() };
+        let w = Root::Wsl {
+            distro: "U".into(),
+            path: "/home/a/p".into(),
+        };
         assert!(touches_state(&w, &["/home/a/p/PROJECT-STATE.md".into()]));
-        assert!(!touches_state(&w, &["/home/a/p/src/PROJECT-STATE.md".into(), "/home/a/p/otro.md".into()]));
+        assert!(!touches_state(
+            &w,
+            &[
+                "/home/a/p/src/PROJECT-STATE.md".into(),
+                "/home/a/p/otro.md".into()
+            ]
+        ));
         assert!(touches_state(&w, &["/home/a/p".into()]), "`full` degradado");
-        let l = Root::Local { path: "C:\\dev\\p".into() };
+        let l = Root::Local {
+            path: "C:\\dev\\p".into(),
+        };
         assert!(touches_state(&l, &["c:\\dev\\p\\PROJECT-STATE.md".into()]));
         assert!(!touches_state(&l, &["C:\\dev\\p\\x\\a.rs".into()]));
     }
@@ -364,7 +492,9 @@ mod tests {
     #[test]
     fn lectura_local_ausente_o_raro_es_none() {
         let d = tmp();
-        let root = Root::Local { path: d.path().to_string_lossy().into() };
+        let root = Root::Local {
+            path: d.path().to_string_lossy().into(),
+        };
         let pool = HelperPool::wsl();
         assert_eq!(read(&root, &pool), None);
         std::fs::write(d.path().join(STATE_FILE), [0xff, 0xfe, 0x00]).unwrap();
@@ -379,21 +509,43 @@ mod tests {
         let d = tmp();
         let f = d.path().join(STATE_FILE);
         // Fase fijada para no depender de la del repo real.
-        let base: String = REAL.lines().map(|l| if l.starts_with("**Fase:**") { "**Fase:** implementacion" } else { l }).collect::<Vec<_>>().join("\n");
+        let base: String = REAL
+            .lines()
+            .map(|l| {
+                if l.starts_with("**Fase:**") {
+                    "**Fase:** implementacion"
+                } else {
+                    l
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         std::fs::write(&f, &base).unwrap();
-        let root = Root::Local { path: d.path().to_string_lossy().into() };
+        let root = Root::Local {
+            path: d.path().to_string_lossy().into(),
+        };
         let (tx, rx) = channel();
         let m = AgfMonitor::spawn(&root, HelperPool::wsl(), tx, Arc::new(|| {}));
-        let Event::Agf { state: Some(s), .. } = rx.recv_timeout(Duration::from_secs(2)).unwrap() else { panic!("sin estado inicial") };
+        let Event::Agf { state: Some(s), .. } = rx.recv_timeout(Duration::from_secs(2)).unwrap()
+        else {
+            panic!("sin estado inicial")
+        };
         assert_eq!(s.phase.as_deref(), Some("implementacion"));
         let touch = m.on_paths();
         // Un evento ajeno no relee.
         touch(&[d.path().join("otro.rs").to_string_lossy().into()]);
         assert!(rx.recv_timeout(Duration::from_millis(600)).is_err());
         let t = Instant::now();
-        std::fs::write(&f, base.replacen("**Fase:** implementacion", "**Fase:** qa", 1)).unwrap();
+        std::fs::write(
+            &f,
+            base.replacen("**Fase:** implementacion", "**Fase:** qa", 1),
+        )
+        .unwrap();
         touch(&[f.to_string_lossy().into()]);
-        let Event::Agf { state: Some(s), .. } = rx.recv_timeout(Duration::from_secs(2)).unwrap() else { panic!() };
+        let Event::Agf { state: Some(s), .. } = rx.recv_timeout(Duration::from_secs(2)).unwrap()
+        else {
+            panic!()
+        };
         assert_eq!(s.phase.as_deref(), Some("qa"));
         let ms = t.elapsed().as_millis();
         println!("agf: relectura y emision en {ms} ms");
@@ -401,13 +553,21 @@ mod tests {
         // Borrar el archivo quita la insignia.
         std::fs::remove_file(&f).unwrap();
         touch(&[f.to_string_lossy().into()]);
-        assert!(matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Event::Agf { state: None, .. }));
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Event::Agf { state: None, .. }
+        ));
     }
 
     #[test]
     fn proyecto_sin_archivo_no_emite_nada() {
         let (tx, rx) = channel();
-        let _m = AgfMonitor::spawn_with(Root::Local { path: "x".into() }, Arc::new(|| None), tx, Arc::new(|| {}));
+        let _m = AgfMonitor::spawn_with(
+            Root::Local { path: "x".into() },
+            Arc::new(|| None),
+            tx,
+            Arc::new(|| {}),
+        );
         assert!(rx.recv_timeout(Duration::from_millis(400)).is_err());
     }
 }

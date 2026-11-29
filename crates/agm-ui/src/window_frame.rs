@@ -51,7 +51,11 @@ pub fn custom() -> bool {
 
 /// Opciones de barra de título para `open_window`: con la barra propia, `appears_transparent` (sin marco nativo).
 pub fn titlebar_options(title: String) -> TitlebarOptions {
-    TitlebarOptions { title: Some(title.into()), appears_transparent: custom(), ..Default::default() }
+    TitlebarOptions {
+        title: Some(title.into()),
+        appears_transparent: custom(),
+        ..Default::default()
+    }
 }
 
 /// Título del sistema (barra de tareas, Alt+Tab): «AGCIA — {proyecto}», o «AGCIA» sin proyecto activo (Panel).
@@ -142,19 +146,43 @@ fn glyph(button: Button, maximized: bool, t: &'static Theme) -> AnyElement {
             let sf = window.scale_factor();
             // Origen en píxeles físicos enteros: los trazos rectos quedan nítidos en cualquier escala.
             let snap = |v: Pixels| px((f32::from(v) * sf).round() / sf);
-            let o = point(snap(b.origin.x + (b.size.width - side) / 2.), snap(b.origin.y + (b.size.height - side) / 2.));
-            let rect = |x: Pixels, y: Pixels, w: Pixels, h: Pixels| Bounds { origin: point(o.x + x, o.y + y), size: size(w, h) };
+            let o = point(
+                snap(b.origin.x + (b.size.width - side) / 2.),
+                snap(b.origin.y + (b.size.height - side) / 2.),
+            );
+            let rect = |x: Pixels, y: Pixels, w: Pixels, h: Pixels| Bounds {
+                origin: point(o.x + x, o.y + y),
+                size: size(w, h),
+            };
             match button {
-                Button::Minimize => window.paint_quad(fill(rect(Pixels::ZERO, (side - stroke) / 2., side, stroke), color)),
-                Button::Maximize if !maximized => {
-                    window.paint_quad(quad(rect(Pixels::ZERO, Pixels::ZERO, side, side), Pixels::ZERO, clear(t), stroke, color, BorderStyle::Solid))
-                }
+                Button::Minimize => window.paint_quad(fill(
+                    rect(Pixels::ZERO, (side - stroke) / 2., side, stroke),
+                    color,
+                )),
+                Button::Maximize if !maximized => window.paint_quad(quad(
+                    rect(Pixels::ZERO, Pixels::ZERO, side, side),
+                    Pixels::ZERO,
+                    clear(t),
+                    stroke,
+                    color,
+                    BorderStyle::Solid,
+                )),
                 Button::Maximize => {
                     // Restaurar: cuadrado delantero y el borde superior/derecho del trasero (sin relleno: vale en cualquier fondo).
                     let (front, off) = (side * 0.8, side * 0.2);
-                    window.paint_quad(quad(rect(Pixels::ZERO, off, front, front), Pixels::ZERO, clear(t), stroke, color, BorderStyle::Solid));
+                    window.paint_quad(quad(
+                        rect(Pixels::ZERO, off, front, front),
+                        Pixels::ZERO,
+                        clear(t),
+                        stroke,
+                        color,
+                        BorderStyle::Solid,
+                    ));
                     window.paint_quad(fill(rect(off, Pixels::ZERO, front, stroke), color));
-                    window.paint_quad(fill(rect(side - stroke, Pixels::ZERO, stroke, front), color));
+                    window.paint_quad(fill(
+                        rect(side - stroke, Pixels::ZERO, stroke, front),
+                        color,
+                    ));
                 }
                 Button::Close => {}
             }
@@ -170,7 +198,13 @@ fn glyph(button: Button, maximized: bool, t: &'static Theme) -> AnyElement {
 fn button(b: Button, maximized: bool, label: &'static str, t: &'static Theme) -> Stateful<Div> {
     let c = th::color;
     let (hover_bg, hover_fg, press_bg, press_fg, ring) = match b {
-        Button::Close => (t.status.error.tint, t.status.error.fg, t.status.error.tint, t.status.error.fg, Some(t.status.error.fg)),
+        Button::Close => (
+            t.status.error.tint,
+            t.status.error.fg,
+            t.status.error.tint,
+            t.status.error.fg,
+            Some(t.status.error.fg),
+        ),
         _ => (t.bg.raised, t.fg.primary, t.bg.surface, t.fg.primary, None),
     };
     div()
@@ -225,14 +259,27 @@ pub(crate) struct BarMenu {
 }
 
 /// La barra de 32 px: marca «<A>», botón «Archivo», nombre del proyecto (zona arrastrable) y tres botones. `project` = `None` en «Panel».
-pub(crate) fn titlebar(project: Option<&str>, file: BarMenu, help: BarMenu, window: &Window, cx: &App) -> impl IntoElement {
+pub(crate) fn titlebar(
+    project: Option<&str>,
+    file: BarMenu,
+    help: BarMenu,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
     let t = cx.theme();
     let c = th::color;
     let active = window.is_window_active();
     let maximized = window.is_maximized();
-    let name = project.filter(|p| !p.is_empty()).unwrap_or("AGCIA").to_string();
+    let name = project
+        .filter(|p| !p.is_empty())
+        .unwrap_or("AGCIA")
+        .to_string();
     // Ventana inactiva: marca y nombre atenuados a `fg.muted` (los glifos ya están en reposo en `fg.muted`).
-    let (bracket, letter, text) = if active { (t.fg.muted, t.accent.base, t.fg.secondary) } else { (t.fg.muted, t.fg.muted, t.fg.muted) };
+    let (bracket, letter, text) = if active {
+        (t.fg.muted, t.accent.base, t.fg.secondary)
+    } else {
+        (t.fg.muted, t.fg.muted, t.fg.muted)
+    };
     let logo = th::text(div(), t.text.md)
         .id("titlebar-logo")
         .flex_none()
@@ -255,8 +302,20 @@ pub(crate) fn titlebar(project: Option<&str>, file: BarMenu, help: BarMenu, wind
         .child(div().text_color(c(letter)).child("A"))
         .child(div().text_color(c(bracket)).child(">"));
     let menu_button = |m: BarMenu| {
-        let BarMenu { id, label, open, on_toggle, menu } = m;
-        let (fg, bg) = if open { (t.fg.primary, t.bg.surface) } else if active { (t.fg.secondary, t.bg.base) } else { (t.fg.muted, t.bg.base) };
+        let BarMenu {
+            id,
+            label,
+            open,
+            on_toggle,
+            menu,
+        } = m;
+        let (fg, bg) = if open {
+            (t.fg.primary, t.bg.surface)
+        } else if active {
+            (t.fg.secondary, t.bg.base)
+        } else {
+            (t.fg.muted, t.bg.base)
+        };
         div()
             .id(SharedString::from(format!("{id}-anchor")))
             .relative()
@@ -295,7 +354,14 @@ pub(crate) fn titlebar(project: Option<&str>, file: BarMenu, help: BarMenu, wind
         .items_center()
         .px(px(t.space.s2))
         .text_color(c(text))
-        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name));
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(name),
+        );
     div()
         .id("titlebar")
         .flex_none()
@@ -312,12 +378,21 @@ pub(crate) fn titlebar(project: Option<&str>, file: BarMenu, help: BarMenu, wind
         .child(archivo)
         .child(ayuda)
         .child(drag)
-        .child(div().flex_none().flex().flex_row().h_full().child(button(Button::Minimize, maximized, "Minimizar", t)).child(button(
-            Button::Maximize,
-            maximized,
-            if maximized { "Restaurar" } else { "Maximizar" },
-            t,
-        )).child(button(Button::Close, maximized, "Cerrar", t)))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .h_full()
+                .child(button(Button::Minimize, maximized, "Minimizar", t))
+                .child(button(
+                    Button::Maximize,
+                    maximized,
+                    if maximized { "Restaurar" } else { "Maximizar" },
+                    t,
+                ))
+                .child(button(Button::Close, maximized, "Cerrar", t)),
+        )
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -362,7 +437,11 @@ fn main_hwnd(visible_only: bool) -> Option<windows::Win32::Foundation::HWND> {
     }
     let mut st = (HWND::default(), visible_only);
     unsafe {
-        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(cb), LPARAM(&mut st as *mut _ as isize));
+        let _ = EnumThreadWindows(
+            GetCurrentThreadId(),
+            Some(cb),
+            LPARAM(&mut st as *mut _ as isize),
+        );
     }
     (!st.0 .0.is_null()).then_some(st.0)
 }
@@ -373,7 +452,9 @@ fn post_syscommand(cmd: Sys) {
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::{LPARAM, WPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_CLOSE, SC_KEYMENU, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, WM_SYSCOMMAND};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            PostMessageW, SC_CLOSE, SC_KEYMENU, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, WM_SYSCOMMAND,
+        };
         let Some(h) = main_hwnd(true) else { return };
         let (sc, lp) = match cmd {
             Sys::Minimize => (SC_MINIMIZE, 0),
@@ -396,18 +477,32 @@ fn post_syscommand(cmd: Sys) {
 pub(crate) fn configure_window() {
     #[cfg(windows)]
     {
-        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        };
         if !custom() {
             return;
         }
         let Some(h) = main_hwnd(false) else { return };
         let rgb = agm_theme::dark().border.default;
         // COLORREF = 0x00BBGGRR.
-        let colorref: u32 = ((rgb & u32::from(u8::MAX)) << 16) | (rgb & (u32::from(u8::MAX) << 8)) | ((rgb >> 16) & u32::from(u8::MAX));
+        let colorref: u32 = ((rgb & u32::from(u8::MAX)) << 16)
+            | (rgb & (u32::from(u8::MAX) << 8))
+            | ((rgb >> 16) & u32::from(u8::MAX));
         let round = DWMWCP_ROUND;
         unsafe {
-            let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &colorref as *const _ as _, std::mem::size_of::<u32>() as u32);
-            let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, std::mem::size_of_val(&round) as u32);
+            let _ = DwmSetWindowAttribute(
+                h,
+                DWMWA_BORDER_COLOR,
+                &colorref as *const _ as _,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                h,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &round as *const _ as _,
+                std::mem::size_of_val(&round) as u32,
+            );
         }
     }
 }

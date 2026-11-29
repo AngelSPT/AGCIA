@@ -12,7 +12,11 @@ use gpui::*;
 /// Etiqueta de una fila: tipo + (sufijo `n` de la sesión `<slug>-<n>` + 1) (`bash 1`, `claude 2`; numeración desde 1 como
 /// una lista de VS Code, QA 41 D1; el nombre de la sesión tmux no cambia). Sin sufijo reconocible se muestra el nombre tal cual.
 pub fn label(kind: PaneKind, session: &str) -> String {
-    let name = if kind == PaneKind::Bash { "bash" } else { "claude" };
+    let name = if kind == PaneKind::Bash {
+        "bash"
+    } else {
+        "claude"
+    };
     match agm_core::model::parse_session(session) {
         Some((_, n)) => format!("{name} {}", n + 1),
         None => format!("{name} {session}"),
@@ -33,13 +37,28 @@ pub fn rows(tp: &TabPanes) -> Vec<Row> {
     let mut ids = tp.layout.panes();
     ids.sort_unstable();
     let focus = tp.layout.focus();
-    ids.into_iter().filter_map(|id| tp.panes.get(&id).map(|p| Row { id, kind: p.kind, label: label(p.kind, &p.session), active: id == focus })).collect()
+    ids.into_iter()
+        .filter_map(|id| {
+            tp.panes.get(&id).map(|p| Row {
+                id,
+                kind: p.kind,
+                label: label(p.kind, &p.session),
+                active: id == focus,
+            })
+        })
+        .collect()
 }
 
 /// Botón con aspecto de botón (QA 40 D3: descubrible, no texto mudo): fondo `bg.raised`, borde `border.strong`.
-pub fn action_button(id: impl Into<ElementId>, text: &'static str, cx: &Context<WorkspaceView>) -> Stateful<Div> {
+pub fn action_button(
+    id: impl Into<ElementId>,
+    text: &'static str,
+    cx: &Context<WorkspaceView>,
+) -> Stateful<Div> {
     let t = cx.theme();
-    th::text(th::control_button(id, t), t.text.xs).px(px(t.space.s2)).child(text)
+    th::text(th::control_button(id, t), t.text.xs)
+        .px(px(t.space.s2))
+        .child(text)
 }
 
 /// «+» y «Claude» (acciones de la pestaña; no dependen del panel). `scope` distingue los ids de cada sitio.
@@ -51,13 +70,23 @@ pub fn actions(scope: usize, cx: &mut Context<WorkspaceView>) -> Div {
         .flex_none()
         .items_center()
         .gap(px(t.space.s1))
-        .child(action_button(("terminal-mas", scope), "+", cx).on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.add_terminal(w, cx))))
-        .child(action_button(("claude-aqui", scope), agm_core::empty::CLAUDE_HERE, cx).on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx))))
+        .child(
+            action_button(("terminal-mas", scope), "+", cx)
+                .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.add_terminal(w, cx))),
+        )
+        .child(
+            action_button(("claude-aqui", scope), agm_core::empty::CLAUDE_HERE, cx)
+                .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx))),
+        )
 }
 
 /// Columna fija a la derecha (con ≥ 2 terminales). `agg`: estado agregado de la pestaña para el glifo de las filas
 /// `claude` (el listado de agentes no dice qué panel es cuál: nunca se casa por `pid` en reposo).
-pub fn column(tp: &TabPanes, agg: Option<SessionState>, cx: &mut Context<WorkspaceView>) -> AnyElement {
+pub fn column(
+    tp: &TabPanes,
+    agg: Option<SessionState>,
+    cx: &mut Context<WorkspaceView>,
+) -> AnyElement {
     let t = cx.theme();
     let list = rows(tp).into_iter().map(|r| {
         let id = r.id;
@@ -75,9 +104,17 @@ pub fn column(tp: &TabPanes, agg: Option<SessionState>, cx: &mut Context<Workspa
             .h(px(t.heights.tree_row))
             .px(px(t.space.s3))
             .border_l(px(t.borders.marker))
-            .border_color(th::color(if r.active { t.accent.base } else { t.bg.surface }))
+            .border_color(th::color(if r.active {
+                t.accent.base
+            } else {
+                t.bg.surface
+            }))
             .when(r.active, |d| d.bg(th::color(t.bg.raised)))
-            .text_color(th::color(if r.active { t.fg.primary } else { t.fg.secondary }))
+            .text_color(th::color(if r.active {
+                t.fg.primary
+            } else {
+                t.fg.secondary
+            }))
             .cursor_pointer()
             .hover(|s| s.bg(th::color(t.bg.raised)))
             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.focus_pane(id, cx)))

@@ -78,7 +78,9 @@ pub fn wraps_by_default(path: &str, code_pref: bool) -> bool {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     match name.rsplit_once('.') {
         None | Some(("", _)) => true, // sin extensión (`LICENSE`, `.env`)
-        Some((_, ext)) => matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt") || code_pref,
+        Some((_, ext)) => {
+            matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt") || code_pref
+        }
     }
 }
 
@@ -103,7 +105,12 @@ fn line_breaks(cols: usize, len: usize, text: &dyn Fn() -> String) -> Vec<usize>
 impl WrapMap {
     /// Mapa de `n` líneas ajustadas a `cols` celdas. `len(i)` = caracteres de la línea `i`; `text(i)` = su texto
     /// (solo se pide para las líneas que podrían no caber).
-    pub fn new(cols: usize, n: usize, len: &dyn Fn(usize) -> usize, text: &dyn Fn(usize) -> String) -> Self {
+    pub fn new(
+        cols: usize,
+        n: usize,
+        len: &dyn Fn(usize) -> usize,
+        text: &dyn Fn(usize) -> String,
+    ) -> Self {
         let cols = cols.max(1);
         let mut first = Vec::with_capacity(n + 1);
         let mut brk = HashMap::new();
@@ -145,7 +152,9 @@ impl WrapMap {
             return (0, 0);
         }
         let row = row.min(self.rows().saturating_sub(1));
-        let line = self.first[..n].partition_point(|f| *f <= row).saturating_sub(1);
+        let line = self.first[..n]
+            .partition_point(|f| *f <= row)
+            .saturating_sub(1);
         (line, row - self.first[line])
     }
 
@@ -154,7 +163,11 @@ impl WrapMap {
         match self.brk.get(&line) {
             None => 0..len,
             Some(b) => {
-                let s = if k == 0 { 0 } else { b[(k - 1).min(b.len() - 1)] };
+                let s = if k == 0 {
+                    0
+                } else {
+                    b[(k - 1).min(b.len() - 1)]
+                };
                 let e = b.get(k).copied().unwrap_or(len);
                 s..e.max(s)
             }
@@ -183,10 +196,17 @@ impl WrapMap {
 
     /// (fila visual, columna en celdas) de la posición `col` (caracteres) de la línea `line` cuyo texto es `text`.
     pub fn to_visual(&self, line: usize, col: usize, text: &str) -> (usize, usize) {
-        let k = self.brk.get(&line).map_or(0, |b| b.partition_point(|s| *s <= col));
+        let k = self
+            .brk
+            .get(&line)
+            .map_or(0, |b| b.partition_point(|s| *s <= col));
         let len = text.chars().count();
         let seg = self.segment(line, k, len);
-        let chars: Vec<char> = text.chars().skip(seg.start).take(col.min(len).saturating_sub(seg.start)).collect();
+        let chars: Vec<char> = text
+            .chars()
+            .skip(seg.start)
+            .take(col.min(len).saturating_sub(seg.start))
+            .collect();
         (self.first_row(line) + k, cells_of(&chars))
     }
 
@@ -198,7 +218,11 @@ impl WrapMap {
         let seg = self.segment(line, k, all.len());
         let idx = char_at_cells(&all[seg.clone()], cells.max(0.));
         let last_row = k + 1 == self.rows_of(line);
-        let max = if last_row { seg.len() } else { seg.len().saturating_sub(1) };
+        let max = if last_row {
+            seg.len()
+        } else {
+            seg.len().saturating_sub(1)
+        };
         (line, seg.start + idx.min(max))
     }
 }
@@ -208,7 +232,9 @@ mod tests {
     use super::*;
 
     fn map(cols: usize, lines: &[&str]) -> WrapMap {
-        WrapMap::new(cols, lines.len(), &|i| lines[i].chars().count(), &|i| lines[i].to_string())
+        WrapMap::new(cols, lines.len(), &|i| lines[i].chars().count(), &|i| {
+            lines[i].to_string()
+        })
     }
 
     fn rows_text(text: &str, cols: usize) -> Vec<String> {
@@ -216,18 +242,27 @@ mod tests {
         let mut starts = vec![0];
         starts.extend(wrap_line(text, cols));
         starts.push(chars.len());
-        starts.windows(2).map(|w| chars[w[0]..w[1]].iter().collect()).collect()
+        starts
+            .windows(2)
+            .map(|w| chars[w[0]..w[1]].iter().collect())
+            .collect()
     }
 
     #[test]
     fn corta_en_espacio_si_cabe_y_en_duro_si_no() {
-        assert_eq!(rows_text("hola mundo cruel", 10), ["hola ", "mundo ", "cruel"]);
+        assert_eq!(
+            rows_text("hola mundo cruel", 10),
+            ["hola ", "mundo ", "cruel"]
+        );
         assert_eq!(rows_text("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert_eq!(rows_text("ab abcdefghij", 6), ["ab ", "abcdef", "ghij"]);
         assert_eq!(rows_text("corto", 80), ["corto"]);
         assert_eq!(rows_text("", 5), [""]);
         // cada fila cabe en `cols` celdas
-        for r in rows_text("una línea bastante larga con palabras y     espacios sueltos", 9) {
+        for r in rows_text(
+            "una línea bastante larga con palabras y     espacios sueltos",
+            9,
+        ) {
             assert!(cells_of(&r.chars().collect::<Vec<_>>()) <= 9, "{r:?}");
         }
     }
@@ -245,23 +280,43 @@ mod tests {
 
     #[test]
     fn ajuste_por_defecto_segun_extension_y_preferencia() {
-        for p in ["/a/notas.md", "C:\\x\\LEEME.TXT", "/a/LICENSE", "/a/.env", "a.markdown"] {
+        for p in [
+            "/a/notas.md",
+            "C:\\x\\LEEME.TXT",
+            "/a/LICENSE",
+            "/a/.env",
+            "a.markdown",
+        ] {
             assert!(wraps_by_default(p, false), "{p}");
         }
         for p in ["/a/main.rs", "x.json", "run.sh", "/a.b/Dockerfile.dev"] {
             assert!(!wraps_by_default(p, false), "{p}");
             assert!(wraps_by_default(p, true), "{p} con wrap_default_code=true");
         }
-        assert!(wraps_by_default("/a.d/README", false), "el punto de la carpeta no es extensión");
+        assert!(
+            wraps_by_default("/a.d/README", false),
+            "el punto de la carpeta no es extensión"
+        );
     }
 
     #[test]
     fn filas_y_localizacion() {
         let m = map(4, &["abcdefgh", "", "xy", "123456789"]);
         assert_eq!(m.lines(), 4);
-        assert_eq!((m.rows_of(0), m.rows_of(1), m.rows_of(2), m.rows_of(3)), (2, 1, 1, 3));
+        assert_eq!(
+            (m.rows_of(0), m.rows_of(1), m.rows_of(2), m.rows_of(3)),
+            (2, 1, 1, 3)
+        );
         assert_eq!(m.rows(), 7);
-        assert_eq!((m.first_row(0), m.first_row(1), m.first_row(2), m.first_row(3)), (0, 2, 3, 4));
+        assert_eq!(
+            (
+                m.first_row(0),
+                m.first_row(1),
+                m.first_row(2),
+                m.first_row(3)
+            ),
+            (0, 2, 3, 4)
+        );
         assert_eq!(m.locate(0), (0, 0));
         assert_eq!(m.locate(1), (0, 1));
         assert_eq!(m.locate(2), (1, 0));
@@ -280,10 +335,24 @@ mod tests {
 
     #[test]
     fn update_line_equivale_a_reconstruir() {
-        let mut lines: Vec<String> = ["uno dos tres cuatro", "corta", "otra línea larga para ajustar bien", "x"].iter().map(|s| s.to_string()).collect();
-        let build = |l: &[String]| WrapMap::new(8, l.len(), &|i| l[i].chars().count(), &|i| l[i].clone());
+        let mut lines: Vec<String> = [
+            "uno dos tres cuatro",
+            "corta",
+            "otra línea larga para ajustar bien",
+            "x",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let build =
+            |l: &[String]| WrapMap::new(8, l.len(), &|i| l[i].chars().count(), &|i| l[i].clone());
         let mut m = build(&lines);
-        for (i, new) in [(1usize, "ahora esta línea es muy larga y se ajusta"), (0, "c"), (2, ""), (3, "a b c d e f g h i j k")] {
+        for (i, new) in [
+            (1usize, "ahora esta línea es muy larga y se ajusta"),
+            (0, "c"),
+            (2, ""),
+            (3, "a b c d e f g h i j k"),
+        ] {
             lines[i] = new.to_string();
             let l = lines.clone();
             m.update_line(i, l[i].chars().count(), &|| l[i].clone());
@@ -316,7 +385,11 @@ mod tests {
                     let (row, x) = m.to_visual(l, p, text);
                     assert_eq!(m.locate(row).0, l, "cols {cols} línea {l} pos {p}");
                     let (l2, p2) = m.to_logical(row, x as f32, text);
-                    assert_eq!((l2, p2), (l, p), "cols {cols} línea {l} pos {p}: fila {row} x {x}");
+                    assert_eq!(
+                        (l2, p2),
+                        (l, p),
+                        "cols {cols} línea {l} pos {p}: fila {row} x {x}"
+                    );
                 }
             }
         }
@@ -343,13 +416,19 @@ mod tests {
         let mut lines: Vec<String> = Vec::new();
         let mut total = 0usize;
         while total < 1_048_576 {
-            let l = if lines.len() % 50 == 49 { prosa.repeat(40) } else { format!("{prosa}ñandú {}", lines.len()) };
+            let l = if lines.len() % 50 == 49 {
+                prosa.repeat(40)
+            } else {
+                format!("{prosa}ñandú {}", lines.len())
+            };
             total += l.len() + 1;
             lines.push(l);
         }
         for cols in [100usize, 60] {
             let t = std::time::Instant::now();
-            let m = WrapMap::new(cols, lines.len(), &|i| lines[i].chars().count(), &|i| lines[i].clone());
+            let m = WrapMap::new(cols, lines.len(), &|i| lines[i].chars().count(), &|i| {
+                lines[i].clone()
+            });
             let t_all = t.elapsed();
             let t2 = std::time::Instant::now();
             let mut m2 = m;

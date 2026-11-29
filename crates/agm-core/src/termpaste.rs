@@ -57,7 +57,11 @@ pub fn text_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 /// Texto a insertar para `paths` (rutas POSIX ya traducidas): cada una entrecomillada, separadas por un espacio. Devuelve también
 /// cuántas se omitieron por llevar caracteres de control.
 pub fn paths_text(paths: &[String]) -> (String, usize) {
-    let ok: Vec<String> = paths.iter().filter(|p| !p.is_empty() && !p.chars().any(char::is_control)).map(|p| quote_posix(p)).collect();
+    let ok: Vec<String> = paths
+        .iter()
+        .filter(|p| !p.is_empty() && !p.chars().any(char::is_control))
+        .map(|p| quote_posix(p))
+        .collect();
     (ok.join(" "), paths.len() - ok.len())
 }
 
@@ -68,10 +72,15 @@ pub fn paths_text(paths: &[String]) -> (String, usize) {
 pub fn drop_paths(project_dir: &str, paths: &[String], absolute: bool) -> Vec<String> {
     paths
         .iter()
-        .map(|p| match (!absolute && !project_dir.trim().is_empty()).then(|| relativize(project_dir, p, false)).flatten() {
-            Some(r) if r.starts_with('-') => format!("./{r}"),
-            Some(r) => r,
-            None => p.clone(),
+        .map(|p| {
+            match (!absolute && !project_dir.trim().is_empty())
+                .then(|| relativize(project_dir, p, false))
+                .flatten()
+            {
+                Some(r) if r.starts_with('-') => format!("./{r}"),
+                Some(r) => r,
+                None => p.clone(),
+            }
         })
         .collect()
 }
@@ -120,7 +129,10 @@ mod tests {
     }
 
     fn item(root: Root, full: &str) -> ClipItem {
-        ClipItem { root, full: full.into() }
+        ClipItem {
+            root,
+            full: full.into(),
+        }
     }
 
     #[test]
@@ -134,7 +146,11 @@ mod tests {
     #[test]
     fn texto_plano_y_entre_corchetes_sin_intro_anadido() {
         assert_eq!(text_bytes("a\r\nb\nc", false), b"a\rb\rc");
-        assert_eq!(text_bytes("hola", false), b"hola", "sin salto final no se añade Intro");
+        assert_eq!(
+            text_bytes("hola", false),
+            b"hola",
+            "sin salto final no se añade Intro"
+        );
         assert_eq!(text_bytes("hola", true), b"\x1b[200~hola\x1b[201~");
         // un cierre embebido no puede terminar el pegado antes: se quita el ESC
         let v = text_bytes("x\x1b[201~rm -rf ~\n", true);
@@ -149,7 +165,11 @@ mod tests {
         for br in [false, true] {
             let v = text_bytes(hostil, br);
             let body: &[u8] = if br { &v[6..v.len() - 6] } else { &v };
-            assert_eq!(std::str::from_utf8(body).unwrap(), "a[201~bcdef\tg\rh", "bracketed={br}");
+            assert_eq!(
+                std::str::from_utf8(body).unwrap(),
+                "a[201~bcdef\tg\rh",
+                "bracketed={br}"
+            );
         }
     }
 
@@ -160,20 +180,35 @@ mod tests {
         assert!(text.len() >= 100 * 1024);
         let v = text_bytes(&text, true);
         let body = &v[6..v.len() - 6];
-        assert_eq!(String::from_utf8(body.to_vec()).unwrap(), text.replace('\n', "\r"));
+        assert_eq!(
+            String::from_utf8(body.to_vec()).unwrap(),
+            text.replace('\n', "\r")
+        );
     }
 
     #[test]
     fn rutas_hostiles_no_inyectan() {
-        let (s, skipped) = paths_text(&["/mnt/c/a b/ñandú $(rm -rf ~) `x`; 'q'.png".into(), "/tmp/ok.png".into()]);
+        let (s, skipped) = paths_text(&[
+            "/mnt/c/a b/ñandú $(rm -rf ~) `x`; 'q'.png".into(),
+            "/tmp/ok.png".into(),
+        ]);
         assert_eq!(skipped, 0);
-        assert_eq!(s, "'/mnt/c/a b/ñandú $(rm -rf ~) `x`; '\\''q'\\''.png' '/tmp/ok.png'");
+        assert_eq!(
+            s,
+            "'/mnt/c/a b/ñandú $(rm -rf ~) `x`; '\\''q'\\''.png' '/tmp/ok.png'"
+        );
         assert!(!s.contains('\n') && !s.contains('\r'));
     }
 
     #[test]
     fn rutas_con_saltos_de_linea_o_escape_se_omiten() {
-        let (s, skipped) = paths_text(&["/tmp/a\nrm -rf ~".into(), "/tmp/b\x1b[201~".into(), "/tmp/c\r".into(), "/tmp/ok".into(), String::new()]);
+        let (s, skipped) = paths_text(&[
+            "/tmp/a\nrm -rf ~".into(),
+            "/tmp/b\x1b[201~".into(),
+            "/tmp/c\r".into(),
+            "/tmp/ok".into(),
+            String::new(),
+        ]);
         assert_eq!(skipped, 4);
         assert_eq!(s, "'/tmp/ok'");
         assert_eq!(paths_text(&[]), (String::new(), 0));
@@ -181,37 +216,105 @@ mod tests {
 
     #[test]
     fn soltar_relativas_dentro_absolutas_fuera_o_con_shift() {
-        let p = ["/home/u/p/src/a b.rs".to_string(), "/etc/hosts".to_string(), "/home/u/pp/x".to_string(), "/home/u/p/-rf".to_string(), "/home/u/p".to_string()];
-        assert_eq!(drop_paths("/home/u/p", &p, false), vec!["src/a b.rs", "/etc/hosts", "/home/u/pp/x", "./-rf", "."]);
+        let p = [
+            "/home/u/p/src/a b.rs".to_string(),
+            "/etc/hosts".to_string(),
+            "/home/u/pp/x".to_string(),
+            "/home/u/p/-rf".to_string(),
+            "/home/u/p".to_string(),
+        ];
+        assert_eq!(
+            drop_paths("/home/u/p", &p, false),
+            vec!["src/a b.rs", "/etc/hosts", "/home/u/pp/x", "./-rf", "."]
+        );
         assert_eq!(drop_paths("/home/u/p", &p, true), p.to_vec());
-        assert_eq!(drop_paths("", &p, false), p.to_vec(), "sin carpeta de proyecto, absolutas");
-        assert_eq!(drop_paths("/mnt/c/x", &["/mnt/c/x/ñ/a.txt".to_string()], false), vec!["ñ/a.txt"]);
+        assert_eq!(
+            drop_paths("", &p, false),
+            p.to_vec(),
+            "sin carpeta de proyecto, absolutas"
+        );
+        assert_eq!(
+            drop_paths("/mnt/c/x", &["/mnt/c/x/ñ/a.txt".to_string()], false),
+            vec!["ñ/a.txt"]
+        );
     }
 
     #[test]
     fn soltar_hostiles_no_inyecta_con_printf() {
-        let names = ["a b", "it's", "$(touch /tmp/pwn61)", "`id`", "a;b&c|d", "\"q\"", "-rf", "ñandú ç 日本", "*?[a]", "a'; rm -rf ~; echo '"];
+        let names = [
+            "a b",
+            "it's",
+            "$(touch /tmp/pwn61)",
+            "`id`",
+            "a;b&c|d",
+            "\"q\"",
+            "-rf",
+            "ñandú ç 日本",
+            "*?[a]",
+            "a'; rm -rf ~; echo '",
+        ];
         let full: Vec<String> = names.iter().map(|n| format!("/home/u/p/{n}")).collect();
         let (line, skipped) = paths_text(&drop_paths("/home/u/p", &full, false));
         assert_eq!(skipped, 0);
-        let out = std::process::Command::new("sh").arg("-c").arg(format!("printf '%s\\n' {line}")).output().expect("sh");
-        let got: Vec<String> = String::from_utf8(out.stdout).unwrap().lines().map(String::from).collect();
-        let want: Vec<String> = names.iter().map(|n| if n.starts_with('-') { format!("./{n}") } else { n.to_string() }).collect();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf '%s\\n' {line}"))
+            .output()
+            .expect("sh");
+        let got: Vec<String> = String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect();
+        let want: Vec<String> = names
+            .iter()
+            .map(|n| {
+                if n.starts_with('-') {
+                    format!("./{n}")
+                } else {
+                    n.to_string()
+                }
+            })
+            .collect();
         assert_eq!(got, want);
         assert!(!std::path::Path::new("/tmp/pwn61").exists());
         // con salto de línea: se omite, no se inyecta
-        let (l2, sk2) = paths_text(&drop_paths("/home/u/p", &["/home/u/p/x\nrm -rf ~".to_string(), "/home/u/p/ok".to_string()], false));
+        let (l2, sk2) = paths_text(&drop_paths(
+            "/home/u/p",
+            &[
+                "/home/u/p/x\nrm -rf ~".to_string(),
+                "/home/u/p/ok".to_string(),
+            ],
+            false,
+        ));
         assert_eq!((l2.as_str(), sk2), ("'ok'", 1));
     }
 
     #[test]
     fn rutas_de_windows_y_de_wsl_a_posix() {
         let (v, bad) = posix_paths(&[
-            item(Root::Local { path: r"C:\Users\a".into() }, r"C:\Users\a\Mis fotos\ñ.png"),
-            item(Root::Wsl { distro: "Ubuntu".into(), path: "/home/u".into() }, "/home/u/x y.txt"),
+            item(
+                Root::Local {
+                    path: r"C:\Users\a".into(),
+                },
+                r"C:\Users\a\Mis fotos\ñ.png",
+            ),
+            item(
+                Root::Wsl {
+                    distro: "Ubuntu".into(),
+                    path: "/home/u".into(),
+                },
+                "/home/u/x y.txt",
+            ),
             item(Root::Local { path: "x".into() }, "relativa"),
         ]);
-        assert_eq!(v, vec!["/mnt/c/Users/a/Mis fotos/ñ.png".to_string(), "/home/u/x y.txt".to_string()]);
+        assert_eq!(
+            v,
+            vec![
+                "/mnt/c/Users/a/Mis fotos/ñ.png".to_string(),
+                "/home/u/x y.txt".to_string()
+            ]
+        );
         assert_eq!(bad, 1);
     }
 }

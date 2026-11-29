@@ -69,7 +69,11 @@ pub fn expand_line(raw: &str, spans: &[Span]) -> (String, Vec<Span>) {
         }
     }
     map[raw.len()] = out.len();
-    let sp = spans.iter().map(|(r, c)| (map[r.start.min(raw.len())]..map[r.end.min(raw.len())], *c)).filter(|(r, _)| r.start < r.end).collect();
+    let sp = spans
+        .iter()
+        .map(|(r, c)| (map[r.start.min(raw.len())]..map[r.end.min(raw.len())], *c))
+        .filter(|(r, _)| r.start < r.end)
+        .collect();
     (out, sp)
 }
 
@@ -101,7 +105,11 @@ pub fn row_display(raw: &str, spans: &[Span], seg: Range<usize>) -> (String, Vec
             break;
         }
     }
-    let clipped: Vec<Span> = spans.iter().map(|(r, c)| (r.start.max(b0).min(b1) - b0..r.end.max(b0).min(b1) - b0, *c)).filter(|(r, _)| r.start < r.end).collect();
+    let clipped: Vec<Span> = spans
+        .iter()
+        .map(|(r, c)| (r.start.max(b0).min(b1) - b0..r.end.max(b0).min(b1) - b0, *c))
+        .filter(|(r, _)| r.start < r.end)
+        .collect();
     expand_line(&raw[b0..b1], &clipped)
 }
 
@@ -143,7 +151,19 @@ impl EditState {
         }
         let first = doc.line(0).unwrap_or_default();
         let hl = IncHighlighter::new(path, &first);
-        Ok(EditState { doc, hl, cursor: 0, anchor: 0, want_col: None, preedit: String::new(), max_cols, wrap: None, wrap_dirty: None, want_x: None, caret_up: None })
+        Ok(EditState {
+            doc,
+            hl,
+            cursor: 0,
+            anchor: 0,
+            want_col: None,
+            preedit: String::new(),
+            max_cols,
+            wrap: None,
+            wrap_dirty: None,
+            want_x: None,
+            caret_up: None,
+        })
     }
 
     // ----- selección y posiciones -----
@@ -184,7 +204,11 @@ impl EditState {
             let s = self.sel().start;
             return self.set_cursor(s, false);
         }
-        let to = if word { self.word_left(self.cursor) } else { self.cursor.saturating_sub(1) };
+        let to = if word {
+            self.word_left(self.cursor)
+        } else {
+            self.cursor.saturating_sub(1)
+        };
         self.set_cursor(to, extend);
     }
     pub fn right(&mut self, word: bool, extend: bool) {
@@ -192,7 +216,11 @@ impl EditState {
             let e = self.sel().end;
             return self.set_cursor(e, false);
         }
-        let to = if word { self.word_right(self.cursor) } else { (self.cursor + 1).min(self.len()) };
+        let to = if word {
+            self.word_right(self.cursor)
+        } else {
+            (self.cursor + 1).min(self.len())
+        };
         self.set_cursor(to, extend);
     }
     fn word_left(&self, from: usize) -> usize {
@@ -200,7 +228,12 @@ impl EditState {
         if i > 0 && self.doc.char_at(i - 1) == Some('\n') {
             return i - 1; // el salto de línea es un paso por sí solo
         }
-        while i > 0 && self.doc.char_at(i - 1).is_some_and(|c| class(c) == Class::Space && c != '\n') {
+        while i > 0
+            && self
+                .doc
+                .char_at(i - 1)
+                .is_some_and(|c| class(c) == Class::Space && c != '\n')
+        {
             i -= 1;
         }
         if i > 0 && self.doc.char_at(i - 1) != Some('\n') {
@@ -222,7 +255,12 @@ impl EditState {
                 }
             }
         }
-        while i < n && self.doc.char_at(i).is_some_and(|c| class(c) == Class::Space && c != '\n') {
+        while i < n
+            && self
+                .doc
+                .char_at(i)
+                .is_some_and(|c| class(c) == Class::Space && c != '\n')
+        {
             i += 1;
         }
         if i == from && i < n {
@@ -249,8 +287,18 @@ impl EditState {
             let l = self.cursor_line();
             let s = self.doc.line_to_char(l);
             // Inicio inteligente: primero tras la sangría; si ya está ahí, columna 0
-            let ind = self.doc.line(l).unwrap_or_default().chars().take_while(|c| *c == ' ' || *c == '\t').count();
-            if self.cursor == s + ind { s } else { s + ind }
+            let ind = self
+                .doc
+                .line(l)
+                .unwrap_or_default()
+                .chars()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .count();
+            if self.cursor == s + ind {
+                s
+            } else {
+                s + ind
+            }
         };
         self.set_cursor(to, extend);
     }
@@ -271,13 +319,29 @@ impl EditState {
     }
     pub fn select_word_at(&mut self, ch: usize) {
         let ch = ch.min(self.len());
-        let k = self.doc.char_at(ch).map(class).or_else(|| ch.checked_sub(1).and_then(|p| self.doc.char_at(p)).map(class));
-        let Some(k) = k else { return self.set_cursor(ch, false) };
+        let k = self.doc.char_at(ch).map(class).or_else(|| {
+            ch.checked_sub(1)
+                .and_then(|p| self.doc.char_at(p))
+                .map(class)
+        });
+        let Some(k) = k else {
+            return self.set_cursor(ch, false);
+        };
         let (mut s, mut e) = (ch, ch);
-        while s > 0 && self.doc.char_at(s - 1).is_some_and(|c| class(c) == k && c != '\n') {
+        while s > 0
+            && self
+                .doc
+                .char_at(s - 1)
+                .is_some_and(|c| class(c) == k && c != '\n')
+        {
             s -= 1;
         }
-        while e < self.len() && self.doc.char_at(e).is_some_and(|c| class(c) == k && c != '\n') {
+        while e < self.len()
+            && self
+                .doc
+                .char_at(e)
+                .is_some_and(|c| class(c) == k && c != '\n')
+        {
             e += 1;
         }
         self.anchor = s;
@@ -331,14 +395,22 @@ impl EditState {
         if self.has_sel() {
             return self.insert("");
         }
-        let from = if word { self.word_left(self.cursor) } else { self.cursor.saturating_sub(1) };
+        let from = if word {
+            self.word_left(self.cursor)
+        } else {
+            self.cursor.saturating_sub(1)
+        };
         self.replace(from..self.cursor, "")
     }
     pub fn delete(&mut self, word: bool) -> Result<(), SaveError> {
         if self.has_sel() {
             return self.insert("");
         }
-        let to = if word { self.word_right(self.cursor) } else { (self.cursor + 1).min(self.len()) };
+        let to = if word {
+            self.word_right(self.cursor)
+        } else {
+            (self.cursor + 1).min(self.len())
+        };
         self.replace(self.cursor..to, "")
     }
     pub fn undo(&mut self) -> bool {
@@ -378,12 +450,21 @@ impl EditState {
         };
         let n = self.doc.len_lines();
         let doc = &self.doc;
-        let stale = self.wrap.as_ref().is_none_or(|w| w.cols() != cols.max(1) || w.lines() != n);
+        let stale = self
+            .wrap
+            .as_ref()
+            .is_none_or(|w| w.cols() != cols.max(1) || w.lines() != n);
         if stale {
-            self.wrap = Some(WrapMap::new(cols, n, &|i| doc.line_len(i), &|i| doc.line(i).unwrap_or_default()));
+            self.wrap = Some(WrapMap::new(cols, n, &|i| doc.line_len(i), &|i| {
+                doc.line(i).unwrap_or_default()
+            }));
             self.wrap_dirty = None;
         } else if let (Some(lo), Some(w)) = (self.wrap_dirty.take(), self.wrap.as_mut()) {
-            let hi = doc.char_to_line(self.cursor).max(doc.char_to_line(self.anchor)).max(lo).min(n.saturating_sub(1));
+            let hi = doc
+                .char_to_line(self.cursor)
+                .max(doc.char_to_line(self.anchor))
+                .max(lo)
+                .min(n.saturating_sub(1));
             for l in lo..=hi {
                 w.update_line(l, doc.line_len(l), &|| doc.line(l).unwrap_or_default());
             }
@@ -422,14 +503,26 @@ impl EditState {
         let spans = self.hl.spans(line).map_or(&[][..], |v| v.as_slice());
         let (text, spans) = row_display(&raw, spans, seg.clone());
         let chars = raw.chars().skip(seg.start).take(seg.len()).collect();
-        Some(RowView { line, first: k == 0, last: k + 1 == w.rows_of(line), seg, chars, text, spans })
+        Some(RowView {
+            line,
+            first: k == 0,
+            last: k + 1 == w.rows_of(line),
+            seg,
+            chars,
+            text,
+            spans,
+        })
     }
 
     /// Mueve `n` FILAS visuales (flechas, RePág) conservando la celda. `false` si no hay ajuste.
     pub fn vertical_visual(&mut self, n: isize, extend: bool) -> bool {
-        let Some((row, x)) = self.cursor_visual() else { return false };
+        let Some((row, x)) = self.cursor_visual() else {
+            return false;
+        };
         let want = *self.want_x.get_or_insert(x);
-        let Some(w) = self.wrap.as_ref() else { return false };
+        let Some(w) = self.wrap.as_ref() else {
+            return false;
+        };
         let t = (row as isize + n).clamp(0, w.rows().saturating_sub(1) as isize) as usize;
         let (l, _) = w.locate(t);
         let (_, col) = w.to_logical(t, want as f32, &self.doc.line(l).unwrap_or_default());
@@ -444,8 +537,12 @@ impl EditState {
 
     /// `Inicio` sobre filas ajustadas: inicio de la fila visual (en la primera, el Inicio inteligente de siempre).
     pub fn home_visual(&mut self, extend: bool) -> bool {
-        let Some((row, _)) = self.cursor_visual() else { return false };
-        let Some(w) = self.wrap.as_ref() else { return false };
+        let Some((row, _)) = self.cursor_visual() else {
+            return false;
+        };
+        let Some(w) = self.wrap.as_ref() else {
+            return false;
+        };
         let (l, k) = w.locate(row);
         if k == 0 {
             self.home(false, extend);
@@ -459,8 +556,12 @@ impl EditState {
 
     /// `Fin` sobre filas ajustadas: final de la fila visual (se dibuja al final de esa fila, no al inicio de la siguiente).
     pub fn end_visual(&mut self, extend: bool) -> bool {
-        let Some((row, _)) = self.cursor_visual() else { return false };
-        let Some(w) = self.wrap.as_ref() else { return false };
+        let Some((row, _)) = self.cursor_visual() else {
+            return false;
+        };
+        let Some(w) = self.wrap.as_ref() else {
+            return false;
+        };
         let (l, k) = w.locate(row);
         let seg = w.segment(l, k, self.doc.line_len(l));
         let to = self.doc.line_to_char(l) + seg.end;
@@ -476,7 +577,8 @@ impl EditState {
     /// Resalta hasta `until` (exclusiva) con presupuesto de tiempo. `true` = completo hasta ahí.
     pub fn highlight(&mut self, until: usize, budget: Duration) -> bool {
         let doc = &self.doc;
-        self.hl.advance(&mut |i| doc.line(i), until.min(doc.len_lines()), budget)
+        self.hl
+            .advance(&mut |i| doc.line(i), until.min(doc.len_lines()), budget)
     }
 
     /// Línea `i` lista para pintar (tabuladores expandidos y spans reubicados).
@@ -492,7 +594,11 @@ mod tests {
     use super::*;
 
     fn st(t: &str) -> EditState {
-        EditState::new(Document::from_bytes(t.as_bytes(), false, t.len() as u64), "a.txt").unwrap()
+        EditState::new(
+            Document::from_bytes(t.as_bytes(), false, t.len() as u64),
+            "a.txt",
+        )
+        .unwrap()
     }
 
     #[test]
@@ -520,13 +626,25 @@ mod tests {
         s.home(false, false);
         assert_eq!(s.line_col(s.cursor), (1, 0));
         s.right(true, false);
-        assert_eq!(s.line_col(s.cursor).1, 2, "desde un blanco salta hasta la palabra");
+        assert_eq!(
+            s.line_col(s.cursor).1,
+            2,
+            "desde un blanco salta hasta la palabra"
+        );
         s.right(true, false);
-        assert_eq!(s.line_col(s.cursor).1, 2 + "otra_linea ".len(), "salta la palabra y los blancos que la siguen");
+        assert_eq!(
+            s.line_col(s.cursor).1,
+            2 + "otra_linea ".len(),
+            "salta la palabra y los blancos que la siguen"
+        );
         s.vertical(1, false); // línea vacía
         assert_eq!(s.line_col(s.cursor), (2, 0));
         s.vertical(1, false);
-        assert_eq!(s.line_col(s.cursor), (3, 3), "conserva la columna deseada (13) acotada a la línea");
+        assert_eq!(
+            s.line_col(s.cursor),
+            (3, 3),
+            "conserva la columna deseada (13) acotada a la línea"
+        );
         s.vertical(-1, false);
         s.vertical(-1, false);
         assert_eq!(s.line_col(s.cursor).0, 1);
@@ -575,20 +693,32 @@ mod tests {
     #[test]
     fn lineas_gigantes_y_solo_lectura_no_se_editan() {
         let big = "x".repeat(MAX_EDIT_COLS + 1);
-        assert!(EditState::new(Document::from_bytes(big.as_bytes(), false, big.len() as u64), "a.txt").is_err());
+        assert!(EditState::new(
+            Document::from_bytes(big.as_bytes(), false, big.len() as u64),
+            "a.txt"
+        )
+        .is_err());
         assert!(EditState::new(Document::from_bytes(b"\0\0\0", false, 3), "a.bin").is_err());
     }
 
     #[test]
     fn el_resaltado_se_invalida_desde_la_linea_editada() {
         let src: String = (0..200).map(|i| format!("fn f{i}() {{}}\n")).collect();
-        let mut s = EditState::new(Document::from_bytes(src.as_bytes(), false, src.len() as u64), "a.rs").unwrap();
+        let mut s = EditState::new(
+            Document::from_bytes(src.as_bytes(), false, src.len() as u64),
+            "a.rs",
+        )
+        .unwrap();
         assert!(s.highlight(200, Duration::from_secs(30)));
         assert_eq!(s.hl.valid(), 200);
         let p = s.doc.line_to_char(100);
         s.set_cursor(p, false);
         s.insert("// ").unwrap();
-        assert_eq!(s.hl.valid(), 64, "se conserva hasta el punto de reanudación anterior a la línea 100");
+        assert_eq!(
+            s.hl.valid(),
+            64,
+            "se conserva hasta el punto de reanudación anterior a la línea 100"
+        );
         assert!(s.highlight(120, Duration::from_secs(30)));
         let (txt, sp) = s.display_line(100);
         assert!(txt.starts_with("// fn"));
@@ -607,7 +737,10 @@ mod tests {
         let mut s = wrapped("uno dos tres cuatro\ncorta", 8);
         assert_eq!(s.wrap.as_ref().unwrap().rows(), 4);
         let rv = s.display_row(1).unwrap();
-        assert_eq!((rv.line, rv.first, rv.last, rv.text.as_str()), (0, false, false, "tres "));
+        assert_eq!(
+            (rv.line, rv.first, rv.last, rv.text.as_str()),
+            (0, false, false, "tres ")
+        );
         assert_eq!(s.display_row(3).unwrap().text, "corta");
         s.set_cursor(0, false);
         s.vertical_visual(1, false); // misma celda 0 en la fila 1
@@ -617,7 +750,10 @@ mod tests {
         s.vertical_visual(1, false);
         assert_eq!(s.cursor_line(), 1);
         s.vertical_visual(99, false);
-        assert_eq!(s.cursor, 20, "no pasa de la última fila (celda 0 de \"corta\")");
+        assert_eq!(
+            s.cursor, 20,
+            "no pasa de la última fila (celda 0 de \"corta\")"
+        );
         // sin ajuste no se atiende (el llamador cae a `vertical`)
         s.sync_wrap(None);
         assert!(!s.vertical_visual(1, false));
@@ -631,7 +767,11 @@ mod tests {
         assert_eq!(s.cursor, 8);
         s.end_visual(false);
         assert_eq!(s.cursor, 13, "fin de la fila = inicio de la siguiente...");
-        assert_eq!(s.cursor_visual(), Some((1, 5)), "...pero se dibuja al final de la fila de arriba");
+        assert_eq!(
+            s.cursor_visual(),
+            Some((1, 5)),
+            "...pero se dibuja al final de la fila de arriba"
+        );
         s.right(false, false);
         assert_eq!(s.cursor_visual().map(|v| v.0), Some(2));
         s.end_visual(false); // última fila: fin de la línea
@@ -653,7 +793,10 @@ mod tests {
         assert_eq!(s.cursor_line(), 1);
         assert_eq!(s.line_col(s.cursor).1, 4, "celda 4 sobre ASCII = columna 4");
         s.vertical_visual(-2, false);
-        assert_eq!(s.cursor, 5, "de vuelta a la celda 4 de la fila 2 (sin saltarse caracteres)");
+        assert_eq!(
+            s.cursor, 5,
+            "de vuelta a la celda 4 de la fila 2 (sin saltarse caracteres)"
+        );
     }
 
     #[test]
@@ -691,9 +834,21 @@ mod tests {
             seed ^= seed << 17;
             (seed % n as u64) as usize
         };
-        let frags = ["x", "palabra larga de prueba ", "\n", "日本語", "a\nb\nc", "  ", "é ñ", "una linea sin espacios ni cortes....................."];
+        let frags = [
+            "x",
+            "palabra larga de prueba ",
+            "\n",
+            "日本語",
+            "a\nb\nc",
+            "  ",
+            "é ñ",
+            "una linea sin espacios ni cortes.....................",
+        ];
         for cols in [5usize, 8, 13] {
-            let mut s = wrapped("uno dos tres cuatro cinco\n\nseis siete ocho nueve diez once\nfin", cols);
+            let mut s = wrapped(
+                "uno dos tres cuatro cinco\n\nseis siete ocho nueve diez once\nfin",
+                cols,
+            );
             let mut model: Vec<char> = s.doc.slice(0..s.doc.len_chars()).chars().collect();
             let mut hist: Vec<Vec<char>> = vec![model.clone()];
             let mut pos = 0usize;
@@ -704,7 +859,11 @@ mod tests {
                     0 | 1 => {
                         let f = frags[rnd(frags.len())];
                         let a = s.cursor;
-                        let b = if rnd(4) == 0 { (a + rnd(6)).min(len) } else { a };
+                        let b = if rnd(4) == 0 {
+                            (a + rnd(6)).min(len)
+                        } else {
+                            a
+                        };
                         s.set_cursor(a, false);
                         s.set_cursor(b, true);
                         let (lo, hi) = (a.min(b), a.max(b));
@@ -748,8 +907,16 @@ mod tests {
                 }
                 s.sync_wrap(Some(cols));
                 let text = s.doc.slice(0..s.doc.len_chars());
-                assert_eq!(text, model.iter().collect::<String>(), "texto (cols {cols}, paso {step})");
-                assert_eq!(s.wrap, wrapped(&text, cols).wrap, "mapa (cols {cols}, paso {step})");
+                assert_eq!(
+                    text,
+                    model.iter().collect::<String>(),
+                    "texto (cols {cols}, paso {step})"
+                );
+                assert_eq!(
+                    s.wrap,
+                    wrapped(&text, cols).wrap,
+                    "mapa (cols {cols}, paso {step})"
+                );
             }
         }
     }

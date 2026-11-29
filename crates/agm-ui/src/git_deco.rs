@@ -31,15 +31,33 @@ mod tests {
     fn colores_y_letras() {
         let t = agm_theme::dark();
         let d = |mark, inherited| Deco { mark, inherited };
-        assert_eq!(letter(t, d(Mark::Modified, false)), Some((t.git.modified, 'M')));
+        assert_eq!(
+            letter(t, d(Mark::Modified, false)),
+            Some((t.git.modified, 'M'))
+        );
         assert_eq!(letter(t, d(Mark::Untracked, false)), Some((t.git.new, 'U')));
-        assert_eq!(letter(t, d(Mark::Deleted, true)), Some((t.git.ignored, '•')), "carpeta heredada: punto atenuado, sin letra");
+        assert_eq!(
+            letter(t, d(Mark::Deleted, true)),
+            Some((t.git.ignored, '•')),
+            "carpeta heredada: punto atenuado, sin letra"
+        );
         assert_eq!(letter(t, d(Mark::Ignored, false)), None);
-        let todos = [Mark::Untracked, Mark::Modified, Mark::Deleted, Mark::Renamed, Mark::Conflict, Mark::Ignored];
+        let todos = [
+            Mark::Untracked,
+            Mark::Modified,
+            Mark::Deleted,
+            Mark::Renamed,
+            Mark::Conflict,
+            Mark::Ignored,
+        ];
         let mut cols: Vec<u32> = todos.iter().map(|m| color(t, *m)).collect();
         cols.sort_unstable();
         cols.dedup();
         assert_eq!(cols.len(), todos.len(), "cada estado con su color");
-        assert_eq!(color(t, Mark::Added), color(t, Mark::Untracked), "nuevo y sin seguimiento: ambos verdes");
+        assert_eq!(
+            color(t, Mark::Added),
+            color(t, Mark::Untracked),
+            "nuevo y sin seguimiento: ambos verdes"
+        );
     }
 }

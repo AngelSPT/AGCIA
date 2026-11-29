@@ -5,7 +5,9 @@
 //! La variante con el helper WSL real es `#[ignore]` (necesita target/debug/agm-helper):
 //!   cargo test -p agm-core --test filewatch_flow -- --include-ignored
 use agm_core::editor::{self, Document};
-use agm_core::filewatch::{self, Apply, Debounce, DiskStamp, Due, ExtState, FileWatchHub, Obs, Observed};
+use agm_core::filewatch::{
+    self, Apply, Debounce, DiskStamp, Due, ExtState, FileWatchHub, Obs, Observed,
+};
 use agm_core::tree::{spawn_tree_full, HelperPool, Root};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,8 +35,23 @@ struct Sim {
 
 impl Sim {
     fn open(path: &Path) -> Self {
-        let doc = Document::load(&Root::Local { path: path.parent().unwrap().to_string_lossy().into() }, &path.to_string_lossy(), &HelperPool::with_spawner(Box::new(|_| unreachable!()))).unwrap();
-        Sim { path: path.into(), known: DiskStamp::of_sha(doc.base_sha256.as_deref().unwrap(), 0), ext: ExtState::Clean, ignored: None, dirty: false, text: doc.text(), probes: 0 }
+        let doc = Document::load(
+            &Root::Local {
+                path: path.parent().unwrap().to_string_lossy().into(),
+            },
+            &path.to_string_lossy(),
+            &HelperPool::with_spawner(Box::new(|_| unreachable!())),
+        )
+        .unwrap();
+        Sim {
+            path: path.into(),
+            known: DiskStamp::of_sha(doc.base_sha256.as_deref().unwrap(), 0),
+            ext: ExtState::Clean,
+            ignored: None,
+            dirty: false,
+            text: doc.text(),
+            probes: 0,
+        }
     }
 
     /// Una comprobación (hilo de fondo) y su aplicación (hilo de UI) con el `dirty` de ese instante.
@@ -53,9 +70,20 @@ impl Sim {
             Observed::Gone => Obs::Gone,
             Observed::Present { stamp, .. } => Obs::Present(stamp),
         };
-        let (state, apply) = filewatch::decide(dirty_now, &self.known.sha256, self.ignored.as_deref(), &self.ext, o);
+        let (state, apply) = filewatch::decide(
+            dirty_now,
+            &self.known.sha256,
+            self.ignored.as_deref(),
+            &self.ext,
+            o,
+        );
         self.ext = state;
-        if let Observed::Present { stamp, data, truncated } = obs {
+        if let Observed::Present {
+            stamp,
+            data,
+            truncated,
+        } = obs
+        {
             match apply {
                 Apply::Reload => {
                     let d = Document::from_bytes(data.as_ref().unwrap(), truncated, stamp.size);
@@ -72,7 +100,8 @@ impl Sim {
 
     /// Guardado propio (camino atómico real del editor): su sello pasa a ser lo conocido.
     fn save(&mut self, text: &str) {
-        let ok = editor::save_local(&self.path, text.as_bytes(), Some(&self.known.sha256), false).unwrap();
+        let ok = editor::save_local(&self.path, text.as_bytes(), Some(&self.known.sha256), false)
+            .unwrap();
         self.known = DiskStamp::of_sha(&ok.sha256, ok.size);
         self.text = text.into();
         self.dirty = false;
@@ -117,11 +146,18 @@ fn con_cambios_sin_guardar_no_se_pisa_y_mantener_ignora_solo_ese_cambio() {
         s.ignored = Some(c.sha256.clone());
     }
     s.ext = ExtState::Clean;
-    assert_eq!(s.check(), Apply::Nothing, "el mismo cambio no vuelve a avisar");
+    assert_eq!(
+        s.check(),
+        Apply::Nothing,
+        "el mismo cambio no vuelve a avisar"
+    );
     std::fs::write(&f, "externo 2\n").unwrap();
     assert_eq!(s.check(), Apply::Banner, "uno posterior sí");
     // y guardar sin confirmar chocaría: el hash esperado es el viejo (el guardado real da Conflict)
-    assert!(matches!(editor::save_local(&f, b"mio\n", Some(&s.known.sha256), false), Err(editor::SaveError::Conflict(_))));
+    assert!(matches!(
+        editor::save_local(&f, b"mio\n", Some(&s.known.sha256), false),
+        Err(editor::SaveError::Conflict(_))
+    ));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -135,7 +171,11 @@ fn carrera_editar_mientras_llega_la_lectura_no_pierde_datos() {
     let obs = s.probe(); // la lectura se hizo con el búfer limpio...
     s.dirty = true; // ...y el usuario tecleó antes de que llegue a la UI
     s.text = "uno + mi cambio\n".into();
-    assert_eq!(s.apply(obs, s.dirty), Apply::Banner, "se decide con el dirty de aplicar, no el de leer");
+    assert_eq!(
+        s.apply(obs, s.dirty),
+        Apply::Banner,
+        "se decide con el dirty de aplicar, no el de leer"
+    );
     assert_eq!(s.text, "uno + mi cambio\n");
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -149,11 +189,21 @@ fn el_eco_del_propio_guardado_no_recarga_ni_avisa() {
     s.dirty = true;
     s.save("guardado por mi\n");
     for _ in 0..3 {
-        assert_eq!(s.check(), Apply::Nothing, "el evento del guardado se descarta por hash");
+        assert_eq!(
+            s.check(),
+            Apply::Nothing,
+            "el evento del guardado se descarta por hash"
+        );
         assert_eq!(s.ext, ExtState::Clean);
     }
-    assert!(s.known.mtime.is_some(), "tras la primera comprobación ya hay atajo por mtime/tamaño");
-    assert!(matches!(filewatch::observe_local(&f, Some(&s.known), CAP).unwrap(), Observed::Present { data: None, .. }));
+    assert!(
+        s.known.mtime.is_some(),
+        "tras la primera comprobación ya hay atajo por mtime/tamaño"
+    );
+    assert!(matches!(
+        filewatch::observe_local(&f, Some(&s.known), CAP).unwrap(),
+        Observed::Present { data: None, .. }
+    ));
     // un cambio externo con el MISMO contenido tampoco produce nada visible
     std::fs::write(&f, "guardado por mi\n").unwrap();
     assert_eq!(s.check(), Apply::Nothing);
@@ -252,7 +302,13 @@ fn eventos_reales(root: Root, pool: Arc<HelperPool>, dir: &Path) {
 #[test]
 fn el_vigilante_local_entrega_modificacion_rename_y_borrado_al_hub() {
     let d = tmp("g");
-    eventos_reales(Root::Local { path: d.to_string_lossy().into() }, HelperPool::with_spawner(Box::new(|_| unreachable!())), &d);
+    eventos_reales(
+        Root::Local {
+            path: d.to_string_lossy().into(),
+        },
+        HelperPool::with_spawner(Box::new(|_| unreachable!())),
+        &d,
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -262,7 +318,16 @@ fn el_vigilante_local_entrega_modificacion_rename_y_borrado_al_hub() {
 fn el_helper_wsl_entrega_modificacion_rename_y_borrado_al_hub() {
     let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/debug/agm-helper").to_string();
     let d = tmp("h");
-    let pool = HelperPool::with_spawner(Box::new(move |_| agm_core::helper_client::HelperClient::spawn_isolated(&bin, "s68")));
-    eventos_reales(Root::Wsl { distro: "X".into(), path: d.to_string_lossy().into() }, pool, &d);
+    let pool = HelperPool::with_spawner(Box::new(move |_| {
+        agm_core::helper_client::HelperClient::spawn_isolated(&bin, "s68")
+    }));
+    eventos_reales(
+        Root::Wsl {
+            distro: "X".into(),
+            path: d.to_string_lossy().into(),
+        },
+        pool,
+        &d,
+    );
     let _ = std::fs::remove_dir_all(&d);
 }

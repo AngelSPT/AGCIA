@@ -63,7 +63,10 @@ pub struct Variant {
 
 impl Variant {
     pub fn new(anchor: Anchor, path: impl Into<String>) -> Self {
-        Variant { anchor, path: path.into() }
+        Variant {
+            anchor,
+            path: path.into(),
+        }
     }
 }
 
@@ -109,7 +112,10 @@ pub enum Probe {
 
 /// Respaldo para un helper sin `stat`: en serie y como mucho [`LEGACY_MAX`] candidatos, en orden de prioridad; se detiene
 /// en el primero que existe (los demás no pueden ganarle). `noent` → no existe; `io` → carpeta; OK → archivo.
-pub fn legacy_stat(paths: &[String], mut probe: impl FnMut(&str) -> Result<Probe, String>) -> Result<Vec<Option<Kind>>, String> {
+pub fn legacy_stat(
+    paths: &[String],
+    mut probe: impl FnMut(&str) -> Result<Probe, String>,
+) -> Result<Vec<Option<Kind>>, String> {
     let mut v = Vec::new();
     for p in paths.iter().take(LEGACY_MAX) {
         let k = match probe(p)? {
@@ -136,7 +142,12 @@ pub struct HelperBackend {
 impl HelperBackend {
     /// `cwd` = `ScrollRoute::cwd_for_session(sesión)`; `None` (terminal sin tmux) = solo la raíz del proyecto.
     pub fn new(pool: Arc<HelperPool>, distro: &str, cwd: Option<CwdFn>) -> Self {
-        HelperBackend { pool, distro: distro.into(), cwd, warned: false.into() }
+        HelperBackend {
+            pool,
+            distro: distro.into(),
+            cwd,
+            warned: false.into(),
+        }
     }
 }
 
@@ -151,11 +162,13 @@ impl Backend for HelperBackend {
                 if !self.warned.swap(true, Ordering::SeqCst) {
                     eprintln!("agm: {m}; los enlaces de ruta usan el método lento (≤ {LEGACY_MAX} candidatos)");
                 }
-                legacy_stat(paths, |p| match self.pool.read_file_code(&self.distro, p, 0) {
-                    Ok(_) => Ok(Probe::Ok),
-                    Err((Some(c), _)) if c == agm_proto::CODE_NOENT => Ok(Probe::NoEnt),
-                    Err((Some(c), _)) if c == agm_proto::CODE_IO => Ok(Probe::Io),
-                    Err((_, m)) => Err(m),
+                legacy_stat(paths, |p| {
+                    match self.pool.read_file_code(&self.distro, p, 0) {
+                        Ok(_) => Ok(Probe::Ok),
+                        Err((Some(c), _)) if c == agm_proto::CODE_NOENT => Ok(Probe::NoEnt),
+                        Err((Some(c), _)) if c == agm_proto::CODE_IO => Ok(Probe::Io),
+                        Err((_, m)) => Err(m),
+                    }
                 })
             }
             Err(TmuxFail::Down(m) | TmuxFail::Remote(_, m)) => Err(m),
@@ -173,7 +186,10 @@ pub struct LocalBackend {
 impl LocalBackend {
     /// `to_native`: ruta POSIX → ruta del sistema local.
     pub fn new(to_native: impl Fn(&str) -> std::path::PathBuf + Send + Sync + 'static) -> Self {
-        LocalBackend { to_native: Arc::new(to_native), timeout: Duration::from_millis(STAT_TIMEOUT_MS) }
+        LocalBackend {
+            to_native: Arc::new(to_native),
+            timeout: Duration::from_millis(STAT_TIMEOUT_MS),
+        }
     }
     /// Windows: `/mnt/c/x` → `C:\x`, otras rutas POSIX → `\\wsl.localhost\<distro>\…` (`model::to_windows`).
     pub fn windows(distro: &str) -> Self {
@@ -223,7 +239,12 @@ impl Backend for LocalBackend {
                 .collect();
             let _ = tx.send(r);
         });
-        rx.recv_timeout(self.timeout).map_err(|_| format!("el sistema de archivos no respondió en {} ms", self.timeout.as_millis()))
+        rx.recv_timeout(self.timeout).map_err(|_| {
+            format!(
+                "el sistema de archivos no respondió en {} ms",
+                self.timeout.as_millis()
+            )
+        })
     }
 }
 
@@ -248,7 +269,10 @@ struct Inner {
 
 impl Inner {
     fn cwd_fresh(&self, now: Instant) -> Option<&Option<(String, String)>> {
-        self.cwd.as_ref().filter(|(_, t)| now.saturating_duration_since(*t) < TTL_CWD).map(|(c, _)| c)
+        self.cwd
+            .as_ref()
+            .filter(|(_, t)| now.saturating_duration_since(*t) < TTL_CWD)
+            .map(|(c, _)| c)
     }
     fn cached(&self, path: &str, now: Instant) -> Option<Option<Kind>> {
         let (k, t) = self.cache.get(path)?;
@@ -321,8 +345,17 @@ pub struct LinkResolver {
 impl LinkResolver {
     /// `root`: raíz del proyecto (POSIX absoluta). `ready(seq)` se llama DESDE EL HILO DE FONDO cuando un trabajo vigente
     /// (su `seq` es el último pedido) deja resultados en la caché; la 82 lo usa para hacer `cx.spawn` y repintar.
-    pub fn new(backend: Arc<dyn Backend>, root: &str, ready: impl Fn(u64) + Send + Sync + 'static) -> Self {
-        LinkResolver { inner: Arc::new(Mutex::new(Inner::default())), backend, root: norm(root).into(), ready: Arc::new(ready) }
+    pub fn new(
+        backend: Arc<dyn Backend>,
+        root: &str,
+        ready: impl Fn(u64) + Send + Sync + 'static,
+    ) -> Self {
+        LinkResolver {
+            inner: Arc::new(Mutex::new(Inner::default())),
+            backend,
+            root: norm(root).into(),
+            ready: Arc::new(ready),
+        }
     }
 
     /// Descarta el cwd cacheado (la 82 lo llama al pulsar Intro en el panel: el cwd puede haber cambiado).
@@ -404,8 +437,17 @@ impl LinkResolver {
                 None => return,
             };
             // 1. cwd, si alguna variante lo necesita y no está fresco
-            let needs_cwd = variants.iter().any(|v| matches!(v.anchor, Anchor::Cwd | Anchor::Home));
-            if needs_cwd && self.inner.lock().unwrap().cwd_fresh(Instant::now()).is_none() {
+            let needs_cwd = variants
+                .iter()
+                .any(|v| matches!(v.anchor, Anchor::Cwd | Anchor::Home));
+            if needs_cwd
+                && self
+                    .inner
+                    .lock()
+                    .unwrap()
+                    .cwd_fresh(Instant::now())
+                    .is_none()
+            {
                 let c = self.backend.cwd();
                 self.inner.lock().unwrap().cwd = Some((c, Instant::now()));
             }
@@ -417,7 +459,10 @@ impl LinkResolver {
                 let mut v: Vec<String> = Vec::new();
                 for var in &variants {
                     if let Conc::Path(p) = concretize(var, cwd, &self.root) {
-                        if g.cached(&p, now).is_none() && !v.contains(&p) && v.len() < STAT_MAX_PATHS {
+                        if g.cached(&p, now).is_none()
+                            && !v.contains(&p)
+                            && v.len() < STAT_MAX_PATHS
+                        {
                             v.push(p);
                         }
                     }
@@ -479,7 +524,10 @@ mod tests {
     impl Fake {
         fn with(files: &[(&str, Kind)]) -> Arc<Fake> {
             let f = Fake::default();
-            f.files.lock().unwrap().extend(files.iter().map(|(p, k)| (p.to_string(), *k)));
+            f.files
+                .lock()
+                .unwrap()
+                .extend(files.iter().map(|(p, k)| (p.to_string(), *k)));
             Arc::new(f)
         }
         fn stat_calls(&self) -> usize {
@@ -514,13 +562,22 @@ mod tests {
     fn resolver(f: &Arc<Fake>) -> (LinkResolver, Receiver<u64>) {
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
-        (LinkResolver::new(Arc::new(f.clone()), "/p", move |s| tx.lock().unwrap().send(s).unwrap()), rx)
+        (
+            LinkResolver::new(Arc::new(f.clone()), "/p", move |s| {
+                tx.lock().unwrap().send(s).unwrap()
+            }),
+            rx,
+        )
     }
     fn wait(rx: &Receiver<u64>) -> u64 {
-        rx.recv_timeout(Duration::from_secs(5)).expect("resultado listo")
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("resultado listo")
     }
     fn rel(cwd: &str, root: &str) -> Vec<Variant> {
-        vec![Variant::new(Anchor::Cwd, cwd), Variant::new(Anchor::Root, root)]
+        vec![
+            Variant::new(Anchor::Cwd, cwd),
+            Variant::new(Anchor::Root, root),
+        ]
     }
 
     /// Story 82: `path_of` da la ruta concreta que `lookup` comprobó (cwd cacheado), y `None` si no aplica.
@@ -535,8 +592,14 @@ mod tests {
         r.submit(&v);
         wait(&rx);
         assert_eq!(r.path_of(&v[0]).as_deref(), Some("/w/q/a.rs"));
-        assert_eq!(r.path_of(&Variant::new(Anchor::Home, "x/y.rs")).as_deref(), Some("/home/u/x/y.rs"));
-        assert_eq!(r.path_of(&Variant::new(Anchor::Abs, "/a/../b")).as_deref(), Some("/b"));
+        assert_eq!(
+            r.path_of(&Variant::new(Anchor::Home, "x/y.rs")).as_deref(),
+            Some("/home/u/x/y.rs")
+        );
+        assert_eq!(
+            r.path_of(&Variant::new(Anchor::Abs, "/a/../b")).as_deref(),
+            Some("/b")
+        );
     }
 
     /// FR-65 AC3: existe en el cwd del panel y en la raíz → gana el cwd. Solo en la raíz → la raíz.
@@ -561,9 +624,17 @@ mod tests {
     /// FR-65 AC2: inexistente → Unknown; carpeta → Known(Dir) (no se marca como archivo); `..` y `.` se normalizan.
     #[test]
     fn inexistente_carpeta_y_normalizacion() {
-        let f = Fake::with(&[("/p/src", Kind::Dir), ("/etc/hosts", Kind::File), ("/tmp/p", Kind::Other)]);
+        let f = Fake::with(&[
+            ("/p/src", Kind::Dir),
+            ("/etc/hosts", Kind::File),
+            ("/tmp/p", Kind::Other),
+        ]);
         let (r, rx) = resolver(&f);
-        let v = vec![Variant::new(Anchor::Root, "nada.rs"), Variant::new(Anchor::Root, "./x/../src"), Variant::new(Anchor::Abs, "/etc/./hosts")];
+        let v = vec![
+            Variant::new(Anchor::Root, "nada.rs"),
+            Variant::new(Anchor::Root, "./x/../src"),
+            Variant::new(Anchor::Abs, "/etc/./hosts"),
+        ];
         assert_eq!(r.check(&v).0, Verdict::Pending);
         wait(&rx);
         assert_eq!(r.lookup(&v), Verdict::Known(Kind::Dir, 1));
@@ -574,7 +645,10 @@ mod tests {
         wait(&rx);
         assert_eq!(r.lookup(&o), Verdict::Known(Kind::Other, 0));
         // una Abs que no es absoluta no se consulta
-        assert_eq!(r.lookup(&[Variant::new(Anchor::Abs, "rel")]), Verdict::Unknown);
+        assert_eq!(
+            r.lookup(&[Variant::new(Anchor::Abs, "rel")]),
+            Verdict::Unknown
+        );
     }
 
     /// `~`: la parte tras `~/` se ancla en `$HOME` del helper; sin `$HOME` (modo degradado) no aplica.
@@ -590,7 +664,11 @@ mod tests {
         // sin cwd (R56: helper sin Cwd o sin tmux): Cwd/Home se saltan y se usa la raíz
         let f = Fake::with(&[("/p/n.txt", Kind::File)]);
         let (r, rx) = resolver(&f);
-        let v = vec![Variant::new(Anchor::Cwd, "n.txt"), Variant::new(Anchor::Home, "n.txt"), Variant::new(Anchor::Root, "n.txt")];
+        let v = vec![
+            Variant::new(Anchor::Cwd, "n.txt"),
+            Variant::new(Anchor::Home, "n.txt"),
+            Variant::new(Anchor::Root, "n.txt"),
+        ];
         r.check(&v);
         wait(&rx);
         assert_eq!(r.lookup(&v), Verdict::Known(Kind::File, 2));
@@ -612,8 +690,15 @@ mod tests {
         let (r, rx) = resolver(&f);
         r.check(&[Variant::new(Anchor::Root, "b")]);
         wait(&rx);
-        let v = vec![Variant::new(Anchor::Abs, "/a"), Variant::new(Anchor::Root, "b")];
-        assert_eq!(r.lookup(&v), Verdict::Pending, "falta /a: no se devuelve la segunda");
+        let v = vec![
+            Variant::new(Anchor::Abs, "/a"),
+            Variant::new(Anchor::Root, "b"),
+        ];
+        assert_eq!(
+            r.lookup(&v),
+            Verdict::Pending,
+            "falta /a: no se devuelve la segunda"
+        );
         r.check(&v);
         wait(&rx);
         assert_eq!(r.lookup(&v), Verdict::Known(Kind::File, 0));
@@ -622,7 +707,10 @@ mod tests {
     /// FR-65 AC6 / R52: con un helper lento (2 s) `lookup` y `submit` vuelven al instante; luego llega el aviso.
     #[test]
     fn helper_lento_no_bloquea_al_llamante() {
-        let f = Fake { delay: Duration::from_secs(2), ..Default::default() };
+        let f = Fake {
+            delay: Duration::from_secs(2),
+            ..Default::default()
+        };
         f.files.lock().unwrap().insert("/p/a.rs".into(), Kind::File);
         let f = Arc::new(f);
         let (r, rx) = resolver(&f);
@@ -631,7 +719,11 @@ mod tests {
         assert_eq!(r.lookup(&v), Verdict::Pending);
         r.submit(&v);
         assert_eq!(r.lookup(&v), Verdict::Pending);
-        assert!(t0.elapsed() < Duration::from_millis(100), "{:?}", t0.elapsed());
+        assert!(
+            t0.elapsed() < Duration::from_millis(100),
+            "{:?}",
+            t0.elapsed()
+        );
         assert!(rx.try_recv().is_err());
         wait(&rx);
         assert!(t0.elapsed() >= Duration::from_secs(2));
@@ -641,7 +733,11 @@ mod tests {
     /// FR-70 AC4 y `seq`: con un trabajo bloqueado, lo nuevo sustituye a lo encolado; el viejo solo calienta la caché.
     #[test]
     fn un_trabajo_en_vuelo_y_el_ultimo_en_cola_con_seq() {
-        let f = Fake::with(&[("/p/a", Kind::File), ("/p/b", Kind::File), ("/p/c", Kind::File)]);
+        let f = Fake::with(&[
+            ("/p/a", Kind::File),
+            ("/p/b", Kind::File),
+            ("/p/c", Kind::File),
+        ]);
         let (gate_tx, gate_rx): (Sender<()>, Receiver<()>) = channel();
         *f.gate.lock().unwrap() = Some(gate_rx);
         let (r, rx) = resolver(&f);
@@ -658,7 +754,10 @@ mod tests {
         gate_tx.send(()).unwrap(); // libera `a`; luego `c` (la cola) pasa sin compuerta
         gate_tx.send(()).unwrap();
         assert_eq!(wait(&rx), sc, "solo se avisa del trabajo vigente");
-        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "el viejo no avisa");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(300)).is_err(),
+            "el viejo no avisa"
+        );
         assert_eq!(f.stat_calls(), 2, "a y c; b se descartó");
         // el viejo calentó la caché sin entregarse
         assert_eq!(r.lookup(&q("a")), Verdict::Known(Kind::File, 0));
@@ -673,21 +772,42 @@ mod tests {
         let f = Fake::with(&[("/w/a", Kind::File)]);
         *f.cwd.lock().unwrap() = Some(("/w".into(), "/h".into()));
         let (r, rx) = resolver(&f);
-        let v = [Variant::new(Anchor::Cwd, "a"), Variant::new(Anchor::Root, "z")];
+        let v = [
+            Variant::new(Anchor::Cwd, "a"),
+            Variant::new(Anchor::Root, "z"),
+        ];
         r.check(&v);
         wait(&rx);
         let t = Instant::now();
         assert_eq!(r.lookup_at(&v, t), Verdict::Known(Kind::File, 0));
-        assert_eq!(r.lookup_at(&v, t + Duration::from_secs(4)), Verdict::Known(Kind::File, 0));
+        assert_eq!(
+            r.lookup_at(&v, t + Duration::from_secs(4)),
+            Verdict::Known(Kind::File, 0)
+        );
         // cwd caducado (> 5 s): hay que renovarlo aunque la caché de /w/a siga viva
-        assert_eq!(r.lookup_at(&v, t + Duration::from_secs(6)), Verdict::Pending);
+        assert_eq!(
+            r.lookup_at(&v, t + Duration::from_secs(6)),
+            Verdict::Pending
+        );
         // solo Root: «no existe» caduca a los 3 s, «existe» a los 10 s
         let z = [Variant::new(Anchor::Root, "z")];
-        assert_eq!(r.lookup_at(&z, t + Duration::from_secs(2)), Verdict::Unknown);
-        assert_eq!(r.lookup_at(&z, t + Duration::from_secs(4)), Verdict::Pending);
+        assert_eq!(
+            r.lookup_at(&z, t + Duration::from_secs(2)),
+            Verdict::Unknown
+        );
+        assert_eq!(
+            r.lookup_at(&z, t + Duration::from_secs(4)),
+            Verdict::Pending
+        );
         let a = [Variant::new(Anchor::Abs, "/w/a")];
-        assert_eq!(r.lookup_at(&a, t + Duration::from_secs(9)), Verdict::Known(Kind::File, 0));
-        assert_eq!(r.lookup_at(&a, t + Duration::from_secs(11)), Verdict::Pending);
+        assert_eq!(
+            r.lookup_at(&a, t + Duration::from_secs(9)),
+            Verdict::Known(Kind::File, 0)
+        );
+        assert_eq!(
+            r.lookup_at(&a, t + Duration::from_secs(11)),
+            Verdict::Pending
+        );
         // invalidate_cwd: la siguiente consulta con cwd vuelve a Pending y el trabajo vuelve a pedir el cwd
         assert_eq!(r.lookup(&v), Verdict::Known(Kind::File, 0));
         r.invalidate_cwd();
@@ -704,7 +824,10 @@ mod tests {
         let f = Fake::with(&[]);
         let (r, rx) = resolver(&f);
         for i in 0..CACHE_MAX {
-            r.inner.lock().unwrap().put(format!("/x/{i}"), None, Instant::now());
+            r.inner
+                .lock()
+                .unwrap()
+                .put(format!("/x/{i}"), None, Instant::now());
         }
         assert_eq!(r.inner.lock().unwrap().cache.len(), CACHE_MAX);
         let v = [Variant::new(Anchor::Abs, "/nuevo")];
@@ -715,7 +838,10 @@ mod tests {
         assert!(g.cache.contains_key("/nuevo"));
         drop(g);
         for i in 0..1000 {
-            r.inner.lock().unwrap().put(format!("/y/{i}"), None, Instant::now());
+            r.inner
+                .lock()
+                .unwrap()
+                .put(format!("/y/{i}"), None, Instant::now());
             assert!(r.inner.lock().unwrap().cache.len() <= CACHE_MAX);
         }
     }
@@ -729,8 +855,13 @@ mod tests {
         let v = rel("a", "a");
         r.check(&v);
         wait(&rx);
-        assert_eq!(f.stats.lock().unwrap().as_slice(), [vec!["/p/a".to_string()]]);
-        let muchas: Vec<Variant> = (0..100).map(|i| Variant::new(Anchor::Abs, format!("/m/{i}"))).collect();
+        assert_eq!(
+            f.stats.lock().unwrap().as_slice(),
+            [vec!["/p/a".to_string()]]
+        );
+        let muchas: Vec<Variant> = (0..100)
+            .map(|i| Variant::new(Anchor::Abs, format!("/m/{i}")))
+            .collect();
         r.check(&muchas);
         wait(&rx);
         assert_eq!(f.stats.lock().unwrap()[1].len(), STAT_MAX_PATHS);
@@ -750,7 +881,9 @@ mod tests {
         }
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
-        let r = LinkResolver::new(Arc::new(Roto), "/p", move |s| tx.lock().unwrap().send(s).unwrap());
+        let r = LinkResolver::new(Arc::new(Roto), "/p", move |s| {
+            tx.lock().unwrap().send(s).unwrap()
+        });
         let v = [Variant::new(Anchor::Root, "a")];
         r.check(&v);
         wait(&rx);
@@ -807,8 +940,12 @@ mod tests {
         }
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
-        let r = LinkResolver::new(Arc::new(Viejo(Mutex::new(vec![]))), "/p", move |s| tx.lock().unwrap().send(s).unwrap());
-        let v: Vec<Variant> = (0..8).map(|i| Variant::new(Anchor::Abs, format!("/m/{i}"))).collect();
+        let r = LinkResolver::new(Arc::new(Viejo(Mutex::new(vec![]))), "/p", move |s| {
+            tx.lock().unwrap().send(s).unwrap()
+        });
+        let v: Vec<Variant> = (0..8)
+            .map(|i| Variant::new(Anchor::Abs, format!("/m/{i}")))
+            .collect();
         r.check(&v);
         wait(&rx);
         assert_eq!(r.lookup(&v), Verdict::Known(Kind::File, 0));
@@ -823,7 +960,9 @@ mod tests {
         std::fs::create_dir(d.path().join("sub")).unwrap();
         let base = d.path().to_path_buf();
         let b = LocalBackend::new(move |p| base.join(p.trim_start_matches('/')));
-        let r = b.stat(&["/f.txt".into(), "/sub".into(), "/nada".into()]).unwrap();
+        let r = b
+            .stat(&["/f.txt".into(), "/sub".into(), "/nada".into()])
+            .unwrap();
         assert_eq!(r, [Some(Kind::File), Some(Kind::Dir), None]);
         assert_eq!(b.cwd(), None);
         let lento = LocalBackend::new(|_| {
@@ -836,6 +975,9 @@ mod tests {
         assert!(t0.elapsed() < Duration::from_millis(400));
         // la conversión de Windows usa model::to_windows
         let w = LocalBackend::windows("Ubuntu");
-        assert_eq!((w.to_native)("/mnt/c/a/b"), std::path::PathBuf::from("C:\\a\\b"));
+        assert_eq!(
+            (w.to_native)("/mnt/c/a/b"),
+            std::path::PathBuf::from("C:\\a\\b")
+        );
     }
 }

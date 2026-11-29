@@ -23,7 +23,9 @@ pub struct PaneState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum NodeState {
-    Leaf { id: u32 },
+    Leaf {
+        id: u32,
+    },
     Split {
         axis: String,
         #[serde(deserialize_with = "lenient_ratio")]
@@ -37,7 +39,11 @@ pub enum NodeState {
 /// todo el `state.json`.
 fn lenient_ratio<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     let v = f64::deserialize(d)?;
-    Ok(if v.is_nan() { 500_000 } else { v.clamp(0., 1_000_000.).round() as u32 })
+    Ok(if v.is_nan() {
+        500_000
+    } else {
+        v.clamp(0., 1_000_000.).round() as u32
+    })
 }
 
 /// Layout tolerante: se lee como JSON en bruto (sin recursión, así un árbol absurdamente profundo no tumba la
@@ -46,7 +52,15 @@ fn lenient_ratio<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error
 /// único panel y un aviso, y el resto del estado se conserva.
 fn lenient_layout<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<LayoutState>, D::Error> {
     let raw: Option<Box<serde_json::value::RawValue>> = Option::deserialize(d)?;
-    Ok(raw.map(|r| serde_json::from_str::<LayoutState>(r.get()).unwrap_or_else(|_| LayoutState { root: NodeState::Leaf { id: 0 }, focus: 0, next: 0, panes: vec![], maximized: None })))
+    Ok(raw.map(|r| {
+        serde_json::from_str::<LayoutState>(r.get()).unwrap_or_else(|_| LayoutState {
+            root: NodeState::Leaf { id: 0 },
+            focus: 0,
+            next: 0,
+            panes: vec![],
+            maximized: None,
+        })
+    }))
 }
 
 /// `file` tolerante (story 14): un valor que no sea cadena (a mano, de otra versión) se descarta en vez de invalidar
@@ -59,13 +73,17 @@ fn lenient_file<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>
 /// `split` tolerante (story 57): solo se acepta un número finito dentro de (0, 1); otra cosa se descarta.
 fn lenient_frac<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
-    Ok(v.as_f64().filter(|x| x.is_finite() && *x > 0. && *x < 1.).map(|x| x as f32))
+    Ok(v.as_f64()
+        .filter(|x| x.is_finite() && *x > 0. && *x < 1.)
+        .map(|x| x as f32))
 }
 
 /// `tree_w` tolerante (story 57): número finito y positivo (px lógicos); la UI lo acota a [160, 50 % de la ventana].
 fn lenient_px<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
-    Ok(v.as_f64().filter(|x| x.is_finite() && *x > 0. && *x < 100_000.).map(|x| x as f32))
+    Ok(v.as_f64()
+        .filter(|x| x.is_finite() && *x > 0. && *x < 100_000.)
+        .map(|x| x as f32))
 }
 
 /// `maximized` tolerante (story 56): solo un entero sin signo; cualquier otra cosa se descarta (no invalida el layout).
@@ -83,7 +101,11 @@ pub struct LayoutState {
     pub panes: Vec<PaneState>,
     /// Story 56 (FR-36): panel maximizado (zoom de la UI; el árbol no cambia). Aditivo: ausente = ninguno; un id que no
     /// existe o un valor no numérico se ignoran. Sin subir `SCHEMA_VERSION`.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_id")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_id"
+    )]
     pub maximized: Option<u32>,
 }
 
@@ -111,14 +133,23 @@ pub struct TabState {
     pub session: String,
     pub cmd: String,
     /// v3: paneles y divisiones. `None` = un único panel (la sesión de la pestaña).
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_layout")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_layout"
+    )]
     pub layout: Option<LayoutState>,
     /// v3: archivo abierto en el visor (hueco que usa la story 14), ruta en el sistema de la pestaña.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_file")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_file"
+    )]
     pub file: Option<String>,
     /// Story 57 (S90): proporción visor↔terminal de la pestaña (fracción del ancho para el visor, 0..1). Aditivo:
     /// ausente = proporción por defecto; un valor no numérico o fuera de rango se descarta.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_frac")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_frac"
+    )]
     pub split: Option<f32>,
 }
 
@@ -133,8 +164,18 @@ pub struct UsagePrefs {
 
 fn lenient_usage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<UsagePrefs>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
-    let get = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").chars().take(16).collect::<String>();
-    Ok(v.is_object().then(|| UsagePrefs { tab: get("tab"), range: get("range") }))
+    let get = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .chars()
+            .take(16)
+            .collect::<String>()
+    };
+    Ok(v.is_object().then(|| UsagePrefs {
+        tab: get("tab"),
+        range: get("range"),
+    }))
 }
 
 /// Terminal único del formato v1 (story 07); solo se lee, para migrar a `tabs` (v2).
@@ -170,10 +211,16 @@ pub struct State {
     pub detached: Vec<TabState>,
     /// Story 57 (S93): ancho del árbol de archivos en px lógicos, global por ventana. Solo se escribe si se ha
     /// cambiado: un `state.json` anterior se lee y se vuelve a guardar igual.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_px")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_px"
+    )]
     pub tree_w: Option<f32>,
     /// Story 64 (S122): tab y rango de la vista «Uso de IA y trabajo». Solo se escribe si el usuario la ha usado.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient_usage")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_usage"
+    )]
     pub usage: Option<UsagePrefs>,
     /// Solo v1: se migra a `tabs` al cargar y no se vuelve a escribir.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -182,7 +229,19 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { version: SCHEMA_VERSION, socket: String::new(), tabs: Vec::new(), active: 0, tree_hidden: false, window: None, skip_close_confirm: false, detached: Vec::new(), tree_w: None, usage: None, term: None }
+        State {
+            version: SCHEMA_VERSION,
+            socket: String::new(),
+            tabs: Vec::new(),
+            active: 0,
+            tree_hidden: false,
+            window: None,
+            skip_close_confirm: false,
+            detached: Vec::new(),
+            tree_w: None,
+            usage: None,
+            term: None,
+        }
     }
 }
 
@@ -234,14 +293,26 @@ pub struct Loaded {
 pub fn load(dir: &Path) -> Loaded {
     let p = state_path(dir);
     let Ok(bytes) = std::fs::read(&p) else {
-        return Loaded { state: State::default(), existed: false, bad_copy: None };
+        return Loaded {
+            state: State::default(),
+            existed: false,
+            bad_copy: None,
+        };
     };
     match serde_json::from_slice::<State>(&bytes) {
-        Ok(s) if s.version <= SCHEMA_VERSION => Loaded { state: migrate(s), existed: true, bad_copy: None },
+        Ok(s) if s.version <= SCHEMA_VERSION => Loaded {
+            state: migrate(s),
+            existed: true,
+            bad_copy: None,
+        },
         _ => {
             let bad = free_bad_path(dir);
             let bad_copy = std::fs::rename(&p, &bad).ok().map(|_| bad);
-            Loaded { state: State::default(), existed: false, bad_copy }
+            Loaded {
+                state: State::default(),
+                existed: false,
+                bad_copy,
+            }
         }
     }
 }
@@ -252,9 +323,22 @@ pub fn migrate(mut s: State) -> State {
     if s.version < 2 {
         if let Some(t) = s.term.take() {
             if s.tabs.is_empty() && !t.session.is_empty() {
-                let project = t.session.rsplit_once('-').map(|x| x.0).filter(|p| !p.is_empty()).unwrap_or(&t.session).to_string();
+                let project = t
+                    .session
+                    .rsplit_once('-')
+                    .map(|x| x.0)
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or(&t.session)
+                    .to_string();
                 let origin = t.cwd.clone();
-                s.tabs.push(TabState { project, cwd: t.cwd, origin, session: t.session, cmd: t.cmd, ..Default::default() });
+                s.tabs.push(TabState {
+                    project,
+                    cwd: t.cwd,
+                    origin,
+                    session: t.session,
+                    cmd: t.cmd,
+                    ..Default::default()
+                });
             }
             if s.socket.is_empty() {
                 s.socket = t.socket;
@@ -277,7 +361,10 @@ pub fn free_bad_path_for(dir: &Path, name: &str) -> PathBuf {
     if !first.exists() {
         return first;
     }
-    (1..).map(|i| dir.join(format!("{name}.bad.{i}"))).find(|p| !p.exists()).unwrap()
+    (1..)
+        .map(|i| dir.join(format!("{name}.bad.{i}")))
+        .find(|p| !p.exists())
+        .unwrap()
 }
 
 /// Escritura atómica compartida (`state.json`, `folders.json`): escribe `<nombre>.tmp`, sincroniza a disco y
@@ -301,7 +388,10 @@ pub fn save(dir: &Path, st: &State) -> std::io::Result<()> {
 
 /// Carga `config.toml`; ausente o inválido = valores por defecto (no es fatal).
 pub fn load_config(dir: &Path) -> Config {
-    std::fs::read_to_string(dir.join("config.toml")).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+    std::fs::read_to_string(dir.join("config.toml"))
+        .ok()
+        .and_then(|s| toml::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -332,7 +422,14 @@ mod tests {
         State {
             version: SCHEMA_VERSION,
             socket: "agm".into(),
-            tabs: vec![TabState { project: "p".into(), cwd: "/x".into(), origin: "/x".into(), session: "p-0".into(), cmd: "claude".into(), ..Default::default() }],
+            tabs: vec![TabState {
+                project: "p".into(),
+                cwd: "/x".into(),
+                origin: "/x".into(),
+                session: "p-0".into(),
+                cmd: "claude".into(),
+                ..Default::default()
+            }],
             active: 0,
             tree_hidden: false,
             window: None,
@@ -348,9 +445,21 @@ mod tests {
     fn story64_usage_es_aditivo_y_tolerante() {
         let s: State = serde_json::from_str(r#"{"version":3}"#).unwrap();
         assert!(s.usage.is_none());
-        assert!(!serde_json::to_string(&s).unwrap().contains("usage"), "un estado sin uso no escribe el campo");
-        let s: State = serde_json::from_str(r#"{"version":3,"usage":{"tab":"work","range":"90d","futuro":1}}"#).unwrap();
-        assert_eq!(s.usage, Some(UsagePrefs { tab: "work".into(), range: "90d".into() }));
+        assert!(
+            !serde_json::to_string(&s).unwrap().contains("usage"),
+            "un estado sin uso no escribe el campo"
+        );
+        let s: State = serde_json::from_str(
+            r#"{"version":3,"usage":{"tab":"work","range":"90d","futuro":1}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            s.usage,
+            Some(UsagePrefs {
+                tab: "work".into(),
+                range: "90d".into()
+            })
+        );
         let back: State = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.usage, s.usage);
         // basura: no invalida el estado
@@ -380,7 +489,9 @@ mod tests {
         assert_eq!((back.tree_w, back.tabs[0].split), (Some(300.), Some(0.35)));
         // valores hostiles: se descartan sin invalidar el fichero
         for bad in [r#""ancho""#, "-5", "0", "1.5", "null", "[1]"] {
-            let j = format!(r#"{{"version":3,"tree_w":{bad},"tabs":[{{"session":"p-0","split":{bad}}}]}}"#);
+            let j = format!(
+                r#"{{"version":3,"tree_w":{bad},"tabs":[{{"session":"p-0","split":{bad}}}]}}"#
+            );
             let s: State = serde_json::from_str(&j).unwrap();
             assert!(s.tabs[0].split.is_none(), "split {bad}");
             if bad != "1.5" {
@@ -410,10 +521,16 @@ mod tests {
         assert!(!l.state.skip_close_confirm);
         let back = serde_json::to_value(&l.state).unwrap();
         let orig: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(back, orig, "el estado del MVP debe volver a serializarse sin cambios");
+        assert_eq!(
+            back, orig,
+            "el estado del MVP debe volver a serializarse sin cambios"
+        );
         let mut st = l.state.clone();
         st.skip_close_confirm = true;
-        assert_eq!(serde_json::to_value(&st).unwrap()["skip_close_confirm"], true);
+        assert_eq!(
+            serde_json::to_value(&st).unwrap()["skip_close_confirm"],
+            true
+        );
     }
 
     #[test]
@@ -427,7 +544,11 @@ mod tests {
     #[test]
     fn campos_desconocidos_se_toleran() {
         let d = tmpdir("unk");
-        std::fs::write(state_path(&d), r#"{"version":3,"futuro":{"a":1},"tabs":[{"session":"s","extra":true}]}"#).unwrap();
+        std::fs::write(
+            state_path(&d),
+            r#"{"version":3,"futuro":{"a":1},"tabs":[{"session":"s","extra":true}]}"#,
+        )
+        .unwrap();
         let l = load(&d);
         assert_eq!(l.state.tabs[0].session, "s");
         assert!(l.bad_copy.is_none());
@@ -450,7 +571,11 @@ mod tests {
     #[test]
     fn version_futura_deja_bad() {
         let d = tmpdir("fut");
-        std::fs::write(state_path(&d), format!(r#"{{"version":{},"tabs":[]}}"#, SCHEMA_VERSION + 1)).unwrap();
+        std::fs::write(
+            state_path(&d),
+            format!(r#"{{"version":{},"tabs":[]}}"#, SCHEMA_VERSION + 1),
+        )
+        .unwrap();
         let l = load(&d);
         assert_eq!(l.state, State::default());
         assert!(l.bad_copy.is_some() && d.join("state.json.bad").exists());
@@ -481,11 +606,22 @@ mod tests {
         assert_eq!(l.state.socket, "agm");
         assert_eq!(l.state.tabs.len(), 1);
         let t = &l.state.tabs[0];
-        assert_eq!((t.project.as_str(), t.session.as_str(), t.cwd.as_str(), t.cmd.as_str()), ("mi-proy", "mi-proy-0", "/mnt/c/x", "claude"));
+        assert_eq!(
+            (
+                t.project.as_str(),
+                t.session.as_str(),
+                t.cwd.as_str(),
+                t.cmd.as_str()
+            ),
+            ("mi-proy", "mi-proy-0", "/mnt/c/x", "claude")
+        );
         // al guardar queda en v3 y sin `term`
         save(&d, &l.state).unwrap();
         let txt = std::fs::read_to_string(state_path(&d)).unwrap();
-        assert!(txt.contains("\"version\": 3") && !txt.contains("\"term\""), "{txt}");
+        assert!(
+            txt.contains("\"version\": 3") && !txt.contains("\"term\""),
+            "{txt}"
+        );
         assert_eq!(load(&d).state, l.state);
         // v1 sin term: vacío pero v2
         std::fs::write(state_path(&d), r#"{"version":1,"term":null}"#).unwrap();
@@ -498,14 +634,31 @@ mod tests {
                 axis: "h".into(),
                 ratio: 423_700,
                 a: Box::new(NodeState::Leaf { id: 0 }),
-                b: Box::new(NodeState::Split { axis: "v".into(), ratio: 500_000, a: Box::new(NodeState::Leaf { id: 1 }), b: Box::new(NodeState::Leaf { id: 3 }) }),
+                b: Box::new(NodeState::Split {
+                    axis: "v".into(),
+                    ratio: 500_000,
+                    a: Box::new(NodeState::Leaf { id: 1 }),
+                    b: Box::new(NodeState::Leaf { id: 3 }),
+                }),
             },
             focus: 3,
             next: 4,
             panes: vec![
-                PaneState { id: 0, session: "p-0".into(), kind: "claude".into() },
-                PaneState { id: 1, session: "p-1".into(), kind: "bash".into() },
-                PaneState { id: 3, session: "p-2".into(), kind: "claude".into() },
+                PaneState {
+                    id: 0,
+                    session: "p-0".into(),
+                    kind: "claude".into(),
+                },
+                PaneState {
+                    id: 1,
+                    session: "p-1".into(),
+                    kind: "bash".into(),
+                },
+                PaneState {
+                    id: 3,
+                    session: "p-2".into(),
+                    kind: "claude".into(),
+                },
             ],
             maximized: None,
         }
@@ -518,16 +671,31 @@ mod tests {
         s.tabs[0].layout = Some(layout_ejemplo());
         s.tabs[0].file = Some("/x/src/main.rs".into());
         s.tree_hidden = true;
-        s.window = Some(WindowState { x: -20, y: 30, w: 1280, h: 720, maximized: true, phys: false });
+        s.window = Some(WindowState {
+            x: -20,
+            y: 30,
+            w: 1280,
+            h: 720,
+            maximized: true,
+            phys: false,
+        });
         save(&d, &s).unwrap();
         assert_eq!(load(&d).state, s);
     }
 
     #[test]
     fn file_tolerante_a_tipos_erroneos() {
-        let j = |f: &str| format!(r#"{{"version":3,"tabs":[{{"project":"p","session":"s","file":{f}}}]}}"#);
+        let j = |f: &str| {
+            format!(r#"{{"version":3,"tabs":[{{"project":"p","session":"s","file":{f}}}]}}"#)
+        };
         let d = tempfile::tempdir().unwrap();
-        for (f, want) in [("\"/a/b.rs\"", Some("/a/b.rs")), ("5", None), ("null", None), ("{\"x\":1}", None), ("\"\"", None)] {
+        for (f, want) in [
+            ("\"/a/b.rs\"", Some("/a/b.rs")),
+            ("5", None),
+            ("null", None),
+            ("{\"x\":1}", None),
+            ("\"\"", None),
+        ] {
             std::fs::write(state_path(d.path()), j(f)).unwrap();
             let l = load(d.path());
             assert_eq!(l.state.tabs.len(), 1, "{f}");
@@ -547,12 +715,25 @@ mod tests {
         let l = load(&d);
         assert!(l.bad_copy.is_none() && l.existed);
         let s = &l.state;
-        assert_eq!((s.version, s.active, s.tabs.len(), s.tree_hidden), (SCHEMA_VERSION, 1, 2, false));
-        assert!(s.window.is_none() && s.tabs.iter().all(|t| t.layout.is_none() && t.file.is_none()));
-        assert_eq!((s.tabs[0].origin.as_str(), s.tabs[1].session.as_str()), ("C:\\x", "q-1"));
+        assert_eq!(
+            (s.version, s.active, s.tabs.len(), s.tree_hidden),
+            (SCHEMA_VERSION, 1, 2, false)
+        );
+        assert!(
+            s.window.is_none()
+                && s.tabs
+                    .iter()
+                    .all(|t| t.layout.is_none() && t.file.is_none())
+        );
+        assert_eq!(
+            (s.tabs[0].origin.as_str(), s.tabs[1].session.as_str()),
+            ("C:\\x", "q-1")
+        );
         save(&d, s).unwrap();
         assert_eq!(load(&d).state, *s);
-        assert!(std::fs::read_to_string(state_path(&d)).unwrap().contains("\"version\": 3"));
+        assert!(std::fs::read_to_string(state_path(&d))
+            .unwrap()
+            .contains("\"version\": 3"));
     }
 
     #[test]
@@ -561,7 +742,11 @@ mod tests {
         for (i, c) in ["uno", "dos", "tres"].iter().enumerate() {
             std::fs::write(state_path(&d), c).unwrap();
             let l = load(&d);
-            let want = if i == 0 { "state.json.bad".to_string() } else { format!("state.json.bad.{i}") };
+            let want = if i == 0 {
+                "state.json.bad".to_string()
+            } else {
+                format!("state.json.bad.{i}")
+            };
             assert_eq!(l.bad_copy.unwrap(), d.join(&want));
         }
         assert_eq!(std::fs::read(d.join("state.json.bad")).unwrap(), b"uno");
@@ -588,10 +773,18 @@ mod tests {
     fn anidado(n: usize) -> String {
         let mut t = r#"{"t":"leaf","id":0}"#.to_string();
         for i in 1..=n {
-            t = format!(r#"{{"t":"split","axis":"h","ratio":500000,"a":{t},"b":{{"t":"leaf","id":{i}}}}}"#);
+            t = format!(
+                r#"{{"t":"split","axis":"h","ratio":500000,"a":{t},"b":{{"t":"leaf","id":{i}}}}}"#
+            );
         }
-        let panes: Vec<String> = (0..=n).map(|i| format!(r#"{{"id":{i},"session":"a-{i}","kind":"bash"}}"#)).collect();
-        format!(r#"{{"root":{t},"focus":0,"next":{},"panes":[{}]}}"#, n + 1, panes.join(","))
+        let panes: Vec<String> = (0..=n)
+            .map(|i| format!(r#"{{"id":{i},"session":"a-{i}","kind":"bash"}}"#))
+            .collect();
+        format!(
+            r#"{{"root":{t},"focus":0,"next":{},"panes":[{}]}}"#,
+            n + 1,
+            panes.join(",")
+        )
     }
 
     #[test]
@@ -599,19 +792,40 @@ mod tests {
         let d = tmpdir("hostil");
         let negativo = anidado(1).replace("500000", "-5");
         let decimal = anidado(1).replace("500000", "1e9");
-        for (nombre, json) in [("prof64", anidado(64)), ("prof200", anidado(200)), ("prof5000", anidado(5000)), ("ratio-5", negativo), ("ratio-1e9", decimal), ("tipos", r#"{"root":3}"#.to_string())] {
+        for (nombre, json) in [
+            ("prof64", anidado(64)),
+            ("prof200", anidado(200)),
+            ("prof5000", anidado(5000)),
+            ("ratio-5", negativo),
+            ("ratio-1e9", decimal),
+            ("tipos", r#"{"root":3}"#.to_string()),
+        ] {
             std::fs::write(state_path(&d), con_layout(&json)).unwrap();
             let l = load(&d);
-            assert!(l.bad_copy.is_none() && l.existed, "{nombre}: el estado no debe descartarse");
+            assert!(
+                l.bad_copy.is_none() && l.existed,
+                "{nombre}: el estado no debe descartarse"
+            );
             assert_eq!(l.state.tabs.len(), 2, "{nombre}: se conservan las pestañas");
             assert_eq!(l.state.active, 1, "{nombre}");
             assert_eq!(l.state.tabs[1].project, "b");
-            assert!(l.state.tabs[0].layout.is_some(), "{nombre}: el layout llega como cadena a validar");
+            assert!(
+                l.state.tabs[0].layout.is_some(),
+                "{nombre}: el layout llega como cadena a validar"
+            );
         }
         // ratio negativo/enorme se acota, no invalida el layout
-        std::fs::write(state_path(&d), con_layout(&anidado(1).replace("500000", "-5"))).unwrap();
+        std::fs::write(
+            state_path(&d),
+            con_layout(&anidado(1).replace("500000", "-5")),
+        )
+        .unwrap();
         let l = load(&d);
-        let crate::state::NodeState::Split { ratio, .. } = &l.state.tabs[0].layout.as_ref().unwrap().root else { panic!() };
+        let crate::state::NodeState::Split { ratio, .. } =
+            &l.state.tabs[0].layout.as_ref().unwrap().root
+        else {
+            panic!()
+        };
         assert_eq!(*ratio, 0);
     }
 }

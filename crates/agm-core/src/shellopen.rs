@@ -47,7 +47,11 @@ pub fn validate_url(url: &str) -> Result<(), OpenError> {
     } else {
         return Err(OpenError::Scheme);
     };
-    if !url.bytes().all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'"' | b'<' | b'>' | b'`' | b'\\')) || lower.contains("%00") {
+    if !url
+        .bytes()
+        .all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'"' | b'<' | b'>' | b'`' | b'\\'))
+        || lower.contains("%00")
+    {
         return Err(OpenError::BadChar);
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -63,9 +67,18 @@ pub fn validate_url(url: &str) -> Result<(), OpenError> {
             None => authority,
         }
     };
-    let ok = host.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric() || authority.starts_with('['))
-        && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'));
-    if ok { Ok(()) } else { Err(OpenError::Host) }
+    let ok = host
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphanumeric() || authority.starts_with('['))
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'));
+    if ok {
+        Ok(())
+    } else {
+        Err(OpenError::Host)
+    }
 }
 
 /// Abre `url` en el navegador predeterminado. Fuera de Windows devuelve `Unsupported` (compila y pasa en WSL).
@@ -82,9 +95,25 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     pub fn open(url: &str) -> Result<(), OpenError> {
-        let h = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+        let h = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                &HSTRING::from(url),
+                None,
+                None,
+                SW_SHOWNORMAL,
+            )
+        };
         // ShellExecuteW devuelve un valor > 32 si tuvo éxito
-        if h.0 as isize > 32 { Ok(()) } else { Err(OpenError::Os(format!("ShellExecuteW devolvió {}", h.0 as isize))) }
+        if h.0 as isize > 32 {
+            Ok(())
+        } else {
+            Err(OpenError::Os(format!(
+                "ShellExecuteW devolvió {}",
+                h.0 as isize
+            )))
+        }
     }
 }
 
@@ -102,7 +131,14 @@ mod tests {
 
     #[test]
     fn acepta_http_y_https() {
-        for u in ["http://example.com", "https://example.com/a?b=1#c", "HTTPS://Example.com:8080/x", "https://[::1]:80/", "https://a-b.c_d.example.com/%C3%B1", "https://es.wikipedia.org/wiki/Rust_(x)"] {
+        for u in [
+            "http://example.com",
+            "https://example.com/a?b=1#c",
+            "HTTPS://Example.com:8080/x",
+            "https://[::1]:80/",
+            "https://a-b.c_d.example.com/%C3%B1",
+            "https://es.wikipedia.org/wiki/Rust_(x)",
+        ] {
             assert_eq!(validate_url(u), Ok(()), "{u}");
         }
     }
@@ -111,14 +147,40 @@ mod tests {
     fn rechaza_esquemas_y_formas_peligrosas_r53() {
         assert_eq!(validate_url("file:///etc/passwd"), Err(OpenError::Scheme));
         assert_eq!(validate_url("javascript:alert(1)"), Err(OpenError::Scheme));
-        assert_eq!(validate_url("ms-msdt:/id PCWDiagnostic"), Err(OpenError::Scheme));
+        assert_eq!(
+            validate_url("ms-msdt:/id PCWDiagnostic"),
+            Err(OpenError::Scheme)
+        );
         assert_eq!(validate_url("\\\\host\\x"), Err(OpenError::Scheme));
         assert_eq!(validate_url("ftp://example.com"), Err(OpenError::Scheme));
         assert_eq!(validate_url(""), Err(OpenError::Scheme));
-        for bad in ["https://example.com/\r\nx", "https://example.com/\n", "https://exa mple.com", "https://example.com/%00", "https://example.com/%00x", "https://ex\u{e9}.com", "https://example.com/\"", "https://example.com/<", "https://example.com/>", "https://example.com/`", "https://example.com\\x", "https://example.com/\u{7f}"] {
+        for bad in [
+            "https://example.com/\r\nx",
+            "https://example.com/\n",
+            "https://exa mple.com",
+            "https://example.com/%00",
+            "https://example.com/%00x",
+            "https://ex\u{e9}.com",
+            "https://example.com/\"",
+            "https://example.com/<",
+            "https://example.com/>",
+            "https://example.com/`",
+            "https://example.com\\x",
+            "https://example.com/\u{7f}",
+        ] {
             assert_eq!(validate_url(bad), Err(OpenError::BadChar), "{bad:?}");
         }
-        for bad in ["https://", "http://", "https:///x", "https://?x", "https://:80/", "https://user@evil.com/", "https://@/x", "https://-a.com", "https://a.com:/x"] {
+        for bad in [
+            "https://",
+            "http://",
+            "https:///x",
+            "https://?x",
+            "https://:80/",
+            "https://user@evil.com/",
+            "https://@/x",
+            "https://-a.com",
+            "https://a.com:/x",
+        ] {
             assert_eq!(validate_url(bad), Err(OpenError::Host), "{bad:?}");
         }
         let long = format!("https://e.com/{}", "a".repeat(MAX_URL));

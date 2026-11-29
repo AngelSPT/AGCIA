@@ -12,22 +12,21 @@
 mod menu;
 mod name_input;
 mod ops;
+use crate::icons;
+use crate::input_gate::InputGate;
+use crate::theme::{self as th, ActiveTheme};
 use agm_core::agf::{AgfMonitor, AgfState};
 use agm_core::claude::GitState;
 use agm_core::filewatch::{self, FileWatchHub};
 use agm_core::gitmarks::{Counts, Deco, GitMarks};
 use agm_core::monitor::{Event, GitMonitor};
-use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeMsg, TreeModel};
+use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeModel, TreeMsg};
 use agm_core::treeops::{self, OpMsg, OpsRunner};
 use agm_core::treesel::{self, Mods, SelKey, Selection};
 use futures::StreamExt;
-use crate::icons;
-use crate::input_gate::InputGate;
-use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::Arc;
 use std::time::Instant;
-
 
 /// Evento hacia quien aloja el árbol.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,7 +79,13 @@ impl DragRow {
 
     /// Un `ClipItem` por elemento arrastrado (rutas completas del sistema de la raíz).
     pub(crate) fn items(&self, cx: &App) -> Vec<agm_core::treeops::ClipItem> {
-        self.rels(cx).iter().map(|r| agm_core::treeops::ClipItem { root: self.root.clone(), full: self.root.join(r) }).collect()
+        self.rels(cx)
+            .iter()
+            .map(|r| agm_core::treeops::ClipItem {
+                root: self.root.clone(),
+                full: self.root.join(r),
+            })
+            .collect()
     }
 }
 
@@ -97,7 +102,11 @@ pub(crate) fn ghost_label(n: usize, name: &str) -> String {
 /// trabajo (se consulta en cada fotograma con el puntero encima): no sobre uno de los elementos ni sobre un descendiente de
 /// ellos; al mover, que algún elemento no esté ya en `dst`.
 pub(crate) fn drop_admits(rels: &[String], dst: &str, copy: bool) -> bool {
-    if rels.is_empty() || rels.iter().any(|r| dst == r || treeops::under(&format!("/{dst}"), &format!("/{r}")).is_some()) {
+    if rels.is_empty()
+        || rels
+            .iter()
+            .any(|r| dst == r || treeops::under(&format!("/{dst}"), &format!("/{r}")).is_some())
+    {
         return false;
     }
     copy || rels.iter().any(|r| treeops::split_rel(r).0 != dst)
@@ -168,7 +177,12 @@ impl TreeView {
         self.focus.clone()
     }
 
-    pub fn new(root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        root: Root,
+        pool: Arc<HelperPool>,
+        log: Arc<dyn Fn(String)>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = tx.unbounded_send(());
@@ -189,7 +203,13 @@ impl TreeView {
         let files = FileWatchHub::for_root(&root);
         let wake = notify.clone();
         files.set_wake(Arc::new(move || wake()));
-        let handle = spawn_tree_full(root.clone(), pool, notify, Some(git.toucher()), Some(filewatch::both(agf.on_paths(), files.on_paths())));
+        let handle = spawn_tree_full(
+            root.clone(),
+            pool,
+            notify,
+            Some(git.toucher()),
+            Some(filewatch::both(agf.on_paths(), files.on_paths())),
+        );
         let (ops_tx, ops_rx) = std::sync::mpsc::channel();
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
@@ -280,7 +300,11 @@ impl TreeView {
     /// Decoración git de un archivo por su ruta COMPLETA (cabecera del visor, FR-48); `None` si cae fuera de la raíz,
     /// está limpio o el proyecto no es un repositorio.
     pub fn deco_of(&self, full: &str) -> Option<Deco> {
-        let rel = rel_of(self.root.path(), full, matches!(self.root, Root::Local { .. }))?;
+        let rel = rel_of(
+            self.root.path(),
+            full,
+            matches!(self.root, Root::Local { .. }),
+        )?;
         self.marks.get(&rel)
     }
 
@@ -294,7 +318,15 @@ impl TreeView {
                             let t = Instant::now();
                             self.marks = GitMarks::from_info(i);
                             self.counts = Counts::from_info(i);
-                            (self.log)(format!("git: {} M{} A{} ?{}; {} marcas en {:.2} ms", i.branch, self.counts.modified, self.counts.added, self.counts.untracked, self.marks.len(), t.elapsed().as_secs_f64() * 1000.));
+                            (self.log)(format!(
+                                "git: {} M{} A{} ?{}; {} marcas en {:.2} ms",
+                                i.branch,
+                                self.counts.modified,
+                                self.counts.added,
+                                self.counts.untracked,
+                                self.marks.len(),
+                                t.elapsed().as_secs_f64() * 1000.
+                            ));
                         }
                         other => {
                             self.marks = GitMarks::default();
@@ -332,10 +364,17 @@ impl TreeView {
         let Some(h) = &self.handle else { return };
         let msgs: Vec<TreeMsg> = h.rx.try_iter().collect();
         // Con varios snapshots en cola basta el último: solo ese reconstruye el modelo (backlog 13).
-        let last_snap = msgs.iter().rposition(|m| matches!(m, TreeMsg::Snapshot { .. }));
+        let last_snap = msgs
+            .iter()
+            .rposition(|m| matches!(m, TreeMsg::Snapshot { .. }));
         for (i, m) in msgs.into_iter().enumerate() {
             match m {
-                TreeMsg::Snapshot { entries, ms, refresh, since_event_ms } => {
+                TreeMsg::Snapshot {
+                    entries,
+                    ms,
+                    refresh,
+                    since_event_ms,
+                } => {
                     let n = entries.len();
                     if Some(i) == last_snap {
                         self.model.set_entries(entries);
@@ -395,7 +434,12 @@ impl TreeView {
 
     /// Hace visible la fila de foco (flechas y Mayús+flechas).
     fn scroll_focus(&mut self) {
-        if let Some(i) = self.sel.focus.as_deref().and_then(|f| self.model.rows().iter().position(|r| r.path == f)) {
+        if let Some(i) = self
+            .sel
+            .focus
+            .as_deref()
+            .and_then(|f| self.model.rows().iter().position(|r| r.path == f))
+        {
             self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
         }
     }
@@ -426,7 +470,13 @@ impl TreeView {
 
     /// Story 74: «Mostrar en el árbol» (imagen demasiado grande): despliega sus carpetas y selecciona `full` SIN abrirlo.
     pub fn reveal(&mut self, full: &str, cx: &mut Context<Self>) -> bool {
-        let Some(rel) = rel_of(self.root.path(), full, matches!(self.root, Root::Local { .. })) else { return false };
+        let Some(rel) = rel_of(
+            self.root.path(),
+            full,
+            matches!(self.root, Root::Local { .. }),
+        ) else {
+            return false;
+        };
         self.select_rel(&rel);
         cx.notify();
         true
@@ -434,7 +484,10 @@ impl TreeView {
 
     fn select_rel(&mut self, rel: &str) {
         let mut dir = String::new();
-        for part in rel.split('/').take(rel.split('/').count().saturating_sub(1)) {
+        for part in rel
+            .split('/')
+            .take(rel.split('/').count().saturating_sub(1))
+        {
             if !dir.is_empty() {
                 dir.push('/');
             }
@@ -473,8 +526,15 @@ impl TreeView {
             }
         } else {
             let full = self.root.join(&r.path);
-            (self.log)(format!("arbol: abrir {full}{}", if preview { " (vista previa)" } else { "" }));
-            cx.emit(if preview { TreeEvent::PreviewFile(full) } else { TreeEvent::OpenFile(full) });
+            (self.log)(format!(
+                "arbol: abrir {full}{}",
+                if preview { " (vista previa)" } else { "" }
+            ));
+            cx.emit(if preview {
+                TreeEvent::PreviewFile(full)
+            } else {
+                TreeEvent::OpenFile(full)
+            });
         }
         cx.notify();
     }
@@ -484,12 +544,23 @@ impl TreeView {
     fn begin_drag(&mut self, rel: &str, name: &str, cx: &mut Context<Self>) -> String {
         let rels = if self.sel.contains(rel) {
             let r = self.sel.minimal_roots(self.model.rows());
-            if r.is_empty() { vec![rel.to_string()] } else { r }
+            if r.is_empty() {
+                vec![rel.to_string()]
+            } else {
+                r
+            }
         } else {
             self.sel.select_only(rel);
             vec![rel.to_string()]
         };
-        let label = ghost_label(rels.len(), if rels.len() == 1 { treeops::base_name(&rels[0]) } else { name });
+        let label = ghost_label(
+            rels.len(),
+            if rels.len() == 1 {
+                treeops::base_name(&rels[0])
+            } else {
+                name
+            },
+        );
         (self.log)(format!("arbol-ops: arrastre de {} elemento(s)", rels.len()));
         self.drag = Some(Arc::new(DragSet { rels }));
         cx.notify();
@@ -519,7 +590,15 @@ impl TreeView {
         // Story 47: atajos de archivo, SOLO con el foco en el árbol (función pura con test); el terminal y el editor
         // tienen su propio foco y jamás pasan por aquí.
         // Story 76 (FR-58): Ctrl+A, Mayús+↑/↓ y Esc con varios seleccionados (misma guarda de foco que las operaciones).
-        match treesel::key_action(key, m.control, m.shift, m.alt, m.platform, self.focus.is_focused(w), false) {
+        match treesel::key_action(
+            key,
+            m.control,
+            m.shift,
+            m.alt,
+            m.platform,
+            self.focus.is_focused(w),
+            false,
+        ) {
             Some(SelKey::SelectAll) => {
                 self.sel.select_all(self.model.rows());
                 cx.notify();
@@ -542,7 +621,15 @@ impl TreeView {
             }
             _ => {}
         }
-        if let Some(op) = treeops::tree_key_action(key, m.control, m.shift, m.alt, m.platform, self.focus.is_focused(w), false) {
+        if let Some(op) = treeops::tree_key_action(
+            key,
+            m.control,
+            m.shift,
+            m.alt,
+            m.platform,
+            self.focus.is_focused(w),
+            false,
+        ) {
             // Con varios seleccionados F2 no hace nada (FR-61 AC4); el resto actúa sobre el lote (story 78).
             if op == treeops::Op::Rename && self.sel.len() >= 2 {
                 cx.stop_propagation();
@@ -555,7 +642,9 @@ impl TreeView {
         if m.control || m.alt || m.platform {
             return;
         }
-        let cur = self.selected().and_then(|s| self.model.rows().iter().find(|r| r.path == s).cloned());
+        let cur = self
+            .selected()
+            .and_then(|s| self.model.rows().iter().find(|r| r.path == s).cloned());
         match key {
             "down" => self.move_sel(1, cx),
             "up" => self.move_sel(-1, cx),
@@ -601,7 +690,14 @@ impl TreeView {
     }
 
     /// Una fila real del árbol.
-    fn render_row(&self, i: usize, r: &Row, has_focus: bool, cut: bool, cx: &mut Context<TreeView>) -> AnyElement {
+    fn render_row(
+        &self,
+        i: usize,
+        r: &Row,
+        has_focus: bool,
+        cut: bool,
+        cx: &mut Context<TreeView>,
+    ) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
         let sel = self.sel.contains(&r.path);
@@ -614,11 +710,25 @@ impl TreeView {
         let nerd = crate::fonts::nerd_active();
         let kind = icons::kind(&r.name, r.is_dir, r.expanded);
         // FR-40: el icono lleva el color de su familia (tokens `icon.*`); una fila «cortada» lo atenúa a `fg.muted`.
-        let glyph_color = c(if cut { t.fg.muted } else { icons::color(kind, t) });
+        let glyph_color = c(if cut {
+            t.fg.muted
+        } else {
+            icons::color(kind, t)
+        });
         // Sangría: una columna de `s3` por nivel, sin guías (la maqueta aprobada no las dibuja, S46).
         let guides = (0..r.depth).map(|_| div().w(px(t.space.s3)).h_full().flex_none());
         // Caja del chevron (solo carpetas; en ficheros queda vacía para alinear los iconos) y del icono de tipo.
-        let chevron = div().w(px(t.space.s3)).flex_none().flex().justify_center().font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(t.fg.muted)).when(r.is_dir, |d| d.child(icons::chevron(r.expanded, nerd).to_string()));
+        let chevron = div()
+            .w(px(t.space.s3))
+            .flex_none()
+            .flex()
+            .justify_center()
+            .font_family(crate::fonts::terminal_family())
+            .text_size(px(t.text.xs.size))
+            .text_color(c(t.fg.muted))
+            .when(r.is_dir, |d| {
+                d.child(icons::chevron(r.expanded, nerd).to_string())
+            });
         let icon = div()
             .w(px(t.widths.icon))
             .flex_none()
@@ -633,10 +743,23 @@ impl TreeView {
             _ => None,
         };
         let name_el: AnyElement = match renaming {
-            Some(input) => div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input).into_any_element(),
+            Some(input) => div()
+                .ml(px(t.space.s2))
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(input)
+                .into_any_element(),
             None => {
                 // FR-48: el nombre lleva el color git (carpetas: el heredado); el icono conserva el de FR-40.
-                let el = div().ml(px(t.space.s2)).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(r.name.clone());
+                let el = div()
+                    .ml(px(t.space.s2))
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(r.name.clone());
                 match git_mark {
                     Some(d) if !cut => el.text_color(c(crate::git_deco::color(t, d.mark))),
                     _ => el,
@@ -644,9 +767,15 @@ impl TreeView {
                 .into_any_element()
             }
         };
-        let (drag_rel, drag_root, drag_name, tree) = (r.path.clone(), self.root.clone(), r.name.clone(), cx.entity());
+        let (drag_rel, drag_root, drag_name, tree) = (
+            r.path.clone(),
+            self.root.clone(),
+            r.name.clone(),
+            cx.entity(),
+        );
         let (over_root, over_rel) = (self.root.clone(), r.path.clone());
-        let (drop_rel, drop_ext_rel, ctx_rel, over_dir) = (r.path.clone(), r.path.clone(), r.path.clone(), r.is_dir);
+        let (drop_rel, drop_ext_rel, ctx_rel, over_dir) =
+            (r.path.clone(), r.path.clone(), r.path.clone(), r.is_dir);
         // Seleccionada con foco: `selection` + barra de 2 px de acento (el relleno izquierdo la compensa para que
         // el contenido no se mueva); sin foco: `bg.raised` sin barra (UX §5). Una fila «cortada» se atenúa (`fg.muted`).
         th::text(div().id(("fila", i)), t.text.base)
@@ -655,12 +784,25 @@ impl TreeView {
             .flex()
             .flex_row()
             .items_center()
-            .pl(px(if bar { t.space.s2 - t.borders.marker } else { t.space.s2 }))
+            .pl(px(if bar {
+                t.space.s2 - t.borders.marker
+            } else {
+                t.space.s2
+            }))
             .whitespace_nowrap()
             .overflow_hidden()
-            .text_color(c(if cut { t.fg.muted } else if sel || r.is_dir { t.fg.primary } else { t.fg.secondary }))
+            .text_color(c(if cut {
+                t.fg.muted
+            } else if sel || r.is_dir {
+                t.fg.primary
+            } else {
+                t.fg.secondary
+            }))
             .when(marked, |d| d.bg(c(t.selection)))
-            .when(bar, |d| d.border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+            .when(bar, |d| {
+                d.border_l(px(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            })
             .when(sel && !has_focus, |d| d.bg(c(t.selection_dim)))
             // QA 76: una fila seleccionada bajo el puntero sigue viéndose seleccionada (como VS Code); el hover solo en las demás.
             .when(!sel, |d| d.hover(|s| s.bg(c(t.bg.raised))))
@@ -668,7 +810,15 @@ impl TreeView {
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 this.focus.focus(w, cx);
                 let m = e.modifiers();
-                this.click_row(&rr, Mods { ctrl: m.control, shift: m.shift }, e.click_count(), cx)
+                this.click_row(
+                    &rr,
+                    Mods {
+                        ctrl: m.control,
+                        shift: m.shift,
+                    },
+                    e.click_count(),
+                    cx,
+                )
             }))
             // Clic derecho: selecciona la fila y abre el menú contextual en el cursor.
             .on_mouse_down(
@@ -679,22 +829,41 @@ impl TreeView {
                 }),
             )
             // Arrastrar y soltar dentro del árbol (S75): mover; Ctrl al soltar = copiar.
-            .on_drag(DragRow { root: drag_root, rel: drag_rel, name: drag_name, tree }, |d, _off, _w, cx| {
-                let (tree, rel, name) = (d.tree.clone(), d.rel.clone(), d.name.clone());
-                let label = tree.update(cx, |t, cx| t.begin_drag(&rel, &name, cx));
-                cx.new(|_| crate::tabs::DragGhost(label))
-            })
+            .on_drag(
+                DragRow {
+                    root: drag_root,
+                    rel: drag_rel,
+                    name: drag_name,
+                    tree,
+                },
+                |d, _off, _w, cx| {
+                    let (tree, rel, name) = (d.tree.clone(), d.rel.clone(), d.name.clone());
+                    let label = tree.update(cx, |t, cx| t.begin_drag(&rel, &name, cx));
+                    cx.new(|_| crate::tabs::DragGhost(label))
+                },
+            )
             // Story 49 (FR-35, S79): al salir el arrastre de la ventana se ofrece a Windows como CF_HDROP (copiar; el origen no se
             // toca). Dentro de la ventana sigue siendo el arrastre interno de la 47. WSL viaja como `\\wsl.localhost\<distro>\…`.
             // Story 78 (S182): el lote entero (N rutas CF_HDROP; solo copia).
             .external_drag_payload(|d: &DragRow, _w, cx| {
-                let paths = d.items(cx).iter().map(|it| (std::path::PathBuf::from(agm_core::treeops::to_windows_path(it)), false)).collect::<Vec<_>>();
+                let paths = d
+                    .items(cx)
+                    .iter()
+                    .map(|it| {
+                        (
+                            std::path::PathBuf::from(agm_core::treeops::to_windows_path(it)),
+                            false,
+                        )
+                    })
+                    .collect::<Vec<_>>();
                 Some(ExternalDragPayload::Files(FileDragPaths::new(paths)))
             })
             // La carpeta solo se pinta como destino si el lote la admite (no sobre un elemento del lote ni sobre su contenedor al mover).
             .when(over_dir, |d| {
                 d.drag_over::<DragRow>(move |s, dr, w, cx| {
-                    if dr.root == over_root && drop_admits(&dr.rels(cx), &over_rel, w.modifiers().control) {
+                    if dr.root == over_root
+                        && drop_admits(&dr.rels(cx), &over_rel, w.modifiers().control)
+                    {
                         s.bg(th::color(cx.theme().selection))
                     } else {
                         s
@@ -706,7 +875,11 @@ impl TreeView {
                 cx.stop_propagation();
             }))
             // Story 48: soltar desde el Explorador (copia) en la carpeta bajo el cursor (en un archivo, su carpeta).
-            .when(over_dir, |d| d.drag_over::<ExternalPaths>(move |s, _d, _w, cx| s.bg(th::color(cx.theme().selection))))
+            .when(over_dir, |d| {
+                d.drag_over::<ExternalPaths>(move |s, _d, _w, cx| {
+                    s.bg(th::color(cx.theme().selection))
+                })
+            })
             .on_drop(cx.listener(move |this, d: &ExternalPaths, w, cx| {
                 this.drop_external(d, Some(drop_ext_rel.clone()), w, cx);
                 cx.stop_propagation();
@@ -715,10 +888,21 @@ impl TreeView {
             .child(chevron)
             .child(icon)
             .child(name_el)
-            .when_some(git_mark.and_then(|d| crate::git_deco::letter(t, d)), |d, (col, g)| {
-                // FR-48: letra git (U/A/M/D/R/C) a la derecha en el color del estado; carpeta con cambios: punto atenuado.
-                d.child(div().flex_none().px(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_size(px(t.text.xs.size)).text_color(c(col)).child(g.to_string()))
-            })
+            .when_some(
+                git_mark.and_then(|d| crate::git_deco::letter(t, d)),
+                |d, (col, g)| {
+                    // FR-48: letra git (U/A/M/D/R/C) a la derecha en el color del estado; carpeta con cambios: punto atenuado.
+                    d.child(
+                        div()
+                            .flex_none()
+                            .px(px(t.space.s2))
+                            .font_family(crate::fonts::terminal_family())
+                            .text_size(px(t.text.xs.size))
+                            .text_color(c(col))
+                            .child(g.to_string()),
+                    )
+                },
+            )
             .into_any_element()
     }
 
@@ -726,8 +910,17 @@ impl TreeView {
     fn render_input_row(&self, i: usize, cx: &mut Context<TreeView>) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
-        let Some(ops::Editing::New { parent, dir, input, .. }) = &self.editing else { return div().into_any_element() };
-        let depth = if parent.is_empty() { 0 } else { parent.split('/').count() };
+        let Some(ops::Editing::New {
+            parent, dir, input, ..
+        }) = &self.editing
+        else {
+            return div().into_any_element();
+        };
+        let depth = if parent.is_empty() {
+            0
+        } else {
+            parent.split('/').count()
+        };
         let nerd = crate::fonts::nerd_active();
         let kind = icons::kind("", *dir, false);
         th::text(div().id(("fila-nueva", i)), t.text.base)
@@ -750,7 +943,14 @@ impl TreeView {
                     .text_color(c(icons::color(kind, t)))
                     .when(nerd, |d| d.child(icons::glyph(kind).to_string())),
             )
-            .child(div().ml(px(t.space.s2)).flex_1().min_w_0().h_full().child(input.clone()))
+            .child(
+                div()
+                    .ml(px(t.space.s2))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(input.clone()),
+            )
             .into_any_element()
     }
 }
@@ -762,7 +962,11 @@ fn rel_of(root: &str, full: &str, ci: bool) -> Option<String> {
     let (r, f) = (norm(root), norm(full));
     let r = r.trim_end_matches('/');
     let head = f.get(..r.len())?;
-    let same = if ci { head.eq_ignore_ascii_case(r) } else { head == r };
+    let same = if ci {
+        head.eq_ignore_ascii_case(r)
+    } else {
+        head == r
+    };
     let rest = f[r.len()..].strip_prefix('/')?;
     (same && !rest.is_empty()).then(|| rest.to_string())
 }
@@ -774,7 +978,13 @@ enum VRow {
 
 impl Render for TreeView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = self.root.path().rsplit(['/', '\\']).find(|c| !c.is_empty()).unwrap_or("/").to_string();
+        let name = self
+            .root
+            .path()
+            .rsplit(['/', '\\'])
+            .find(|c| !c.is_empty())
+            .unwrap_or("/")
+            .to_string();
         let status = match (&self.error, self.loaded) {
             (Some(_), _) => "sin acceso".to_string(),
             (None, false) => "cargando…".to_string(),
@@ -818,10 +1028,22 @@ impl Render for TreeView {
         .min_h_0();
         // Story 24: árbol vacío, ilegible o sin helper -> estado vacío en lugar de la lista.
         // Story 69 (FR-52): con lista, la barra va superpuesta como último hijo de la zona (sin hueco reservado).
-        let (list, bar): (AnyElement, _) = match agm_core::empty::tree_state(self.error.as_deref(), self.loaded, self.model.len()) {
-            Some(s) => (crate::empty_state::render(&s.into(), "arbol-vacio", None, w, cx), None),
-            None => (list.into_any_element(), Some(crate::scrollbar::scrollbar(&self.scrollbar, self.scroll.clone(), Axis::Vertical))),
-        };
+        let (list, bar): (AnyElement, _) =
+            match agm_core::empty::tree_state(self.error.as_deref(), self.loaded, self.model.len())
+            {
+                Some(s) => (
+                    crate::empty_state::render(&s.into(), "arbol-vacio", None, w, cx),
+                    None,
+                ),
+                None => (
+                    list.into_any_element(),
+                    Some(crate::scrollbar::scrollbar(
+                        &self.scrollbar,
+                        self.scroll.clone(),
+                        Axis::Vertical,
+                    )),
+                ),
+            };
         let footer = self.render_footer(cx);
         let menu = self.render_menu(cx);
         let t = cx.theme();
@@ -866,7 +1088,9 @@ impl Render for TreeView {
                         }),
                     )
                     .on_drop(cx.listener(|this, d: &DragRow, w, cx| this.drop_on(d, None, w, cx)))
-                    .on_drop(cx.listener(|this, d: &ExternalPaths, w, cx| this.drop_external(d, None, w, cx)))
+                    .on_drop(cx.listener(|this, d: &ExternalPaths, w, cx| {
+                        this.drop_external(d, None, w, cx)
+                    }))
                     .child(list)
                     .children(bar),
             )
@@ -895,24 +1119,66 @@ mod tests {
     fn el_destino_se_admite_solo_si_el_lote_lo_permite() {
         let lote = v(&["src/a.rs", "src/b.rs", "docs"]);
         assert!(drop_admits(&lote, "otra", false), "carpeta ajena");
-        assert!(drop_admits(&lote, "", false), "raíz: src/a.rs no está en ella");
-        assert!(!drop_admits(&lote, "docs", false), "sobre un elemento del lote");
-        assert!(!drop_admits(&lote, "docs/sub", true), "descendiente de una carpeta del lote (también al copiar)");
-        assert!(!drop_admits(&v(&["src/a.rs", "src/b.rs"]), "src", false), "mover donde ya están todos: nada");
-        assert!(drop_admits(&v(&["src/a.rs", "src/b.rs"]), "src", true), "copiar en la misma carpeta sí (sufijo «copia»)");
-        assert!(drop_admits(&v(&["src/a.rs", "x.rs"]), "src", false), "basta que uno no esté ya");
+        assert!(
+            drop_admits(&lote, "", false),
+            "raíz: src/a.rs no está en ella"
+        );
+        assert!(
+            !drop_admits(&lote, "docs", false),
+            "sobre un elemento del lote"
+        );
+        assert!(
+            !drop_admits(&lote, "docs/sub", true),
+            "descendiente de una carpeta del lote (también al copiar)"
+        );
+        assert!(
+            !drop_admits(&v(&["src/a.rs", "src/b.rs"]), "src", false),
+            "mover donde ya están todos: nada"
+        );
+        assert!(
+            drop_admits(&v(&["src/a.rs", "src/b.rs"]), "src", true),
+            "copiar en la misma carpeta sí (sufijo «copia»)"
+        );
+        assert!(
+            drop_admits(&v(&["src/a.rs", "x.rs"]), "src", false),
+            "basta que uno no esté ya"
+        );
         assert!(!drop_admits(&[], "src", false));
-        assert!(drop_admits(&v(&["docs2"]), "docs", false), "prefijo de nombre no es contención");
+        assert!(
+            drop_admits(&v(&["docs2"]), "docs", false),
+            "prefijo de nombre no es contención"
+        );
     }
 
     #[test]
     fn ruta_relativa_a_la_raiz() {
-        assert_eq!(rel_of("/home/a/p", "/home/a/p/src/x.rs", false).as_deref(), Some("src/x.rs"));
-        assert_eq!(rel_of("/home/a/p/", "/home/a/p/x.rs", false).as_deref(), Some("x.rs"));
-        assert_eq!(rel_of("C:\\dev\\p", "C:\\dev\\p\\src\\x.rs", true).as_deref(), Some("src/x.rs"));
-        assert_eq!(rel_of("C:\\dev\\p", "c:\\DEV\\p\\x.rs", true).as_deref(), Some("x.rs"), "Windows no distingue mayúsculas");
-        assert_eq!(rel_of("/home/a/p", "/home/a/P/x.rs", false), None, "Linux sí");
-        assert_eq!(rel_of("/home/a/p", "/home/a/pp/x.rs", false), None, "prefijo de nombre no es carpeta");
+        assert_eq!(
+            rel_of("/home/a/p", "/home/a/p/src/x.rs", false).as_deref(),
+            Some("src/x.rs")
+        );
+        assert_eq!(
+            rel_of("/home/a/p/", "/home/a/p/x.rs", false).as_deref(),
+            Some("x.rs")
+        );
+        assert_eq!(
+            rel_of("C:\\dev\\p", "C:\\dev\\p\\src\\x.rs", true).as_deref(),
+            Some("src/x.rs")
+        );
+        assert_eq!(
+            rel_of("C:\\dev\\p", "c:\\DEV\\p\\x.rs", true).as_deref(),
+            Some("x.rs"),
+            "Windows no distingue mayúsculas"
+        );
+        assert_eq!(
+            rel_of("/home/a/p", "/home/a/P/x.rs", false),
+            None,
+            "Linux sí"
+        );
+        assert_eq!(
+            rel_of("/home/a/p", "/home/a/pp/x.rs", false),
+            None,
+            "prefijo de nombre no es carpeta"
+        );
         assert_eq!(rel_of("/home/a/p", "/otro/x.rs", false), None);
         assert_eq!(rel_of("/home/a/p", "/home/a/p", false), None);
     }

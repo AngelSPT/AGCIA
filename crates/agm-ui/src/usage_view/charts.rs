@@ -53,7 +53,11 @@ fn sparkline(t: &Theme, series: &[u64], color: u32) -> Div {
         .children(series.iter().map(|v| {
             let h = bar_h(*v, max, t.usage.spark_h, t.borders.marker);
             // día sin actividad: una marca tenue en la línea base
-            div().flex_1().min_w(Pixels::ZERO).h(px(if h > 0. { h } else { t.borders.hairline })).bg(th::color(if h > 0. { color } else { t.usage.heat[1] }))
+            div()
+                .flex_1()
+                .min_w(Pixels::ZERO)
+                .h(px(if h > 0. { h } else { t.borders.hairline }))
+                .bg(th::color(if h > 0. { color } else { t.usage.heat[1] }))
         }))
 }
 
@@ -66,7 +70,10 @@ fn delta_chip(t: &Theme, d: Option<i32>, unavailable: bool) -> Option<AnyElement
                 .flex_none()
                 .px(px(t.space.s2))
                 .text_color(th::color(t.fg.muted))
-                .tooltip(tip("sin datos del periodo anterior (los transcripts antiguos ya no existen)".into()))
+                .tooltip(tip(
+                    "sin datos del periodo anterior (los transcripts antiguos ya no existen)"
+                        .into(),
+                ))
                 .child("—")
                 .into_any_element(),
         );
@@ -86,7 +93,17 @@ fn delta_chip(t: &Theme, d: Option<i32>, unavailable: bool) -> Option<AnyElement
 }
 
 #[allow(clippy::too_many_arguments)]
-fn card(t: &Theme, id: &'static str, label: &'static str, value: String, sub: String, chip: Option<AnyElement>, series: Vec<u64>, color: u32, hint: Option<String>) -> AnyElement {
+fn card(
+    t: &Theme,
+    id: &'static str,
+    label: &'static str,
+    value: String,
+    sub: String,
+    chip: Option<AnyElement>,
+    series: Vec<u64>,
+    color: u32,
+    hint: Option<String>,
+) -> AnyElement {
     let c = th::color;
     div()
         .id(id)
@@ -107,11 +124,24 @@ fn card(t: &Theme, id: &'static str, label: &'static str, value: String, sub: St
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child(label))
+                .child(
+                    th::text(div(), t.text.xs)
+                        .text_color(c(t.fg.muted))
+                        .child(label),
+                )
                 .children(chip),
         )
-        .child(th::text(div(), t.text.xl).text_color(c(t.fg.primary)).child(value))
-        .child(th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).min_h(px(t.text.sm.line)).child(sub))
+        .child(
+            th::text(div(), t.text.xl)
+                .text_color(c(t.fg.primary))
+                .child(value),
+        )
+        .child(
+            th::text(div(), t.text.sm)
+                .text_color(c(t.fg.secondary))
+                .min_h(px(t.text.sm.line))
+                .child(sub),
+        )
         .child(sparkline(t, &series, color))
         .into_any_element()
 }
@@ -122,8 +152,12 @@ pub fn kpi_cards(t: &Theme, s: &Summary, d: &Deltas) -> AnyElement {
     let tot: &Totals = &s.totals;
     let ser = |f: fn(&um::Day) -> u64| -> Vec<u64> { s.days.iter().map(f).collect() };
     let approx = if tot.approx { "≈ " } else { "" };
-    let input_sub = tot.cache_pct().map_or("sin datos".to_string(), |p| format!("{} desde caché", um::fmt_pct(p)));
-    let out_sub = tot.out_per_turn().map_or("sin datos".to_string(), |o| format!("{} por turno", um::fmt_tokens(o)));
+    let input_sub = tot.cache_pct().map_or("sin datos".to_string(), |p| {
+        format!("{} desde caché", um::fmt_pct(p))
+    });
+    let out_sub = tot.out_per_turn().map_or("sin datos".to_string(), |o| {
+        format!("{} por turno", um::fmt_tokens(o))
+    });
     let time_sub = match (tot.wall_ms, tot.max_conc) {
         (Some(w), Some(n)) => format!("{} reales · máx. {} en paralelo", um::fmt_dur(w), n),
         _ => "estimado (sin reloj real por agente)".to_string(),
@@ -151,12 +185,25 @@ pub(super) fn section_title(t: &Theme, title: &'static str, right: Option<String
         .pb(px(t.space.s2))
         .border_b(px(t.borders.hairline))
         .border_color(c(t.border.subtle))
-        .child(th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child(title))
-        .children(right.map(|r| th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child(r)))
+        .child(
+            th::text(div(), t.text.xs)
+                .text_color(c(t.fg.muted))
+                .child(title),
+        )
+        .children(right.map(|r| {
+            th::text(div(), t.text.xs)
+                .text_color(c(t.fg.muted))
+                .child(r)
+        }))
 }
 
 pub(super) fn section(t: &Theme) -> Div {
-    div().flex_1().min_w(px(t.usage.section_min)).flex().flex_col().gap(px(t.space.s3))
+    div()
+        .flex_1()
+        .min_w(px(t.usage.section_min))
+        .flex()
+        .flex_col()
+        .gap(px(t.space.s3))
 }
 
 /// «Tokens por día»: entrada hacia arriba y salida hacia abajo de un eje central, cada una con su escala.
@@ -167,11 +214,24 @@ pub fn tokens_by_day(t: &Theme, s: &Summary) -> AnyElement {
     let n = s.days.len();
     let active = s.active_days;
     let tot = s.totals.input + s.totals.output;
-    let right = if active > 0 { format!("{active} de {n} días con actividad · {}/día", um::fmt_tokens(tot / u64::from(active))) } else { format!("0 de {n} días con actividad") };
+    let right = if active > 0 {
+        format!(
+            "{active} de {n} días con actividad · {}/día",
+            um::fmt_tokens(tot / u64::from(active))
+        )
+    } else {
+        format!("0 de {n} días con actividad")
+    };
     let cols = s.days.iter().enumerate().map(|(i, d)| {
         let hi = bar_h(d.input, max_in, top_h, t.borders.marker);
         let ho = bar_h(d.output, max_out, bot_h, t.borders.marker);
-        let text = format!("{} · entrada {} · salida {} · {} turnos", um::fmt_day(d.day), um::fmt_tokens(d.input), um::fmt_tokens(d.output), um::fmt_int(d.turns));
+        let text = format!(
+            "{} · entrada {} · salida {} · {} turnos",
+            um::fmt_day(d.day),
+            um::fmt_tokens(d.input),
+            um::fmt_tokens(d.output),
+            um::fmt_int(d.turns)
+        );
         div()
             .id(("dia", i))
             .flex_1()
@@ -180,11 +240,32 @@ pub fn tokens_by_day(t: &Theme, s: &Summary) -> AnyElement {
             .flex()
             .flex_col()
             .tooltip(tip(text))
-            .child(div().h(px(top_h)).flex().flex_col().justify_end().child(div().w_full().h(px(hi)).bg(c(t.usage.input))))
-            .child(div().h(px(bot_h)).flex().flex_col().child(div().w_full().h(px(ho)).bg(c(t.usage.output))))
+            .child(
+                div()
+                    .h(px(top_h))
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .child(div().w_full().h(px(hi)).bg(c(t.usage.input))),
+            )
+            .child(
+                div()
+                    .h(px(bot_h))
+                    .flex()
+                    .flex_col()
+                    .child(div().w_full().h(px(ho)).bg(c(t.usage.output))),
+            )
     });
-    let mid = s.days.get(n / 2).map(|d| um::fmt_day(d.day)).unwrap_or_default();
-    let label = |txt: String| th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child(txt);
+    let mid = s
+        .days
+        .get(n / 2)
+        .map(|d| um::fmt_day(d.day))
+        .unwrap_or_default();
+    let label = |txt: String| {
+        th::text(div(), t.text.xs)
+            .text_color(c(t.fg.muted))
+            .child(txt)
+    };
     section(t)
         .child(section_title(t, "TOKENS POR DÍA", Some(right)))
         .child(
@@ -200,10 +281,31 @@ pub fn tokens_by_day(t: &Theme, s: &Summary) -> AnyElement {
                         .flex()
                         .flex_col()
                         .justify_between()
-                        .child(div().child(label(um::fmt_tokens(max_in))).child(th::text(div(), t.text.xs).text_color(c(t.usage.input)).child("entrada")))
-                        .child(div().child(label(um::fmt_tokens(max_out))).child(th::text(div(), t.text.xs).text_color(c(t.usage.output)).child("salida"))),
+                        .child(
+                            div().child(label(um::fmt_tokens(max_in))).child(
+                                th::text(div(), t.text.xs)
+                                    .text_color(c(t.usage.input))
+                                    .child("entrada"),
+                            ),
+                        )
+                        .child(
+                            div().child(label(um::fmt_tokens(max_out))).child(
+                                th::text(div(), t.text.xs)
+                                    .text_color(c(t.usage.output))
+                                    .child("salida"),
+                            ),
+                        ),
                 )
-                .child(div().flex_1().min_w(Pixels::ZERO).h(px(t.usage.chart_h)).flex().flex_row().gap(px(t.borders.hairline)).children(cols)),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(Pixels::ZERO)
+                        .h(px(t.usage.chart_h))
+                        .flex()
+                        .flex_row()
+                        .gap(px(t.borders.hairline))
+                        .children(cols),
+                ),
         )
         .child(
             div()
@@ -211,7 +313,12 @@ pub fn tokens_by_day(t: &Theme, s: &Summary) -> AnyElement {
                 .flex_row()
                 .justify_between()
                 .pl(px(t.usage.num_w + t.space.s2))
-                .child(label(s.days.first().map(|d| um::fmt_day(d.day)).unwrap_or_default()))
+                .child(label(
+                    s.days
+                        .first()
+                        .map(|d| um::fmt_day(d.day))
+                        .unwrap_or_default(),
+                ))
                 .child(label(mid))
                 .child(label("hoy".into())),
         )
@@ -226,37 +333,96 @@ pub fn heatmap(t: &Theme, s: &Summary) -> AnyElement {
         let cells = (0..24).map(move |h| {
             let v = s.heat[wd][h];
             let lvl = um::heat_level(v, max);
-            let text = if v == 0 { format!("{} {h} h · sin actividad", um::WEEKDAYS[wd]) } else { format!("{} {h} h · {} turnos", um::WEEKDAYS[wd], um::fmt_int(v)) };
-            div().id(("celda", wd * 24 + h)).flex_1().min_w(Pixels::ZERO).h(px(t.usage.heat_row_h)).bg(c(t.usage.heat[lvl])).tooltip(tip(text))
+            let text = if v == 0 {
+                format!("{} {h} h · sin actividad", um::WEEKDAYS[wd])
+            } else {
+                format!("{} {h} h · {} turnos", um::WEEKDAYS[wd], um::fmt_int(v))
+            };
+            div()
+                .id(("celda", wd * 24 + h))
+                .flex_1()
+                .min_w(Pixels::ZERO)
+                .h(px(t.usage.heat_row_h))
+                .bg(c(t.usage.heat[lvl]))
+                .tooltip(tip(text))
         });
         div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(t.borders.hairline))
-            .child(th::text(div(), t.text.xs).flex_none().w(px(t.usage.heat_label_w)).text_color(c(t.fg.muted)).child(um::WEEKDAY_INITIALS[wd]))
+            .child(
+                th::text(div(), t.text.xs)
+                    .flex_none()
+                    .w(px(t.usage.heat_label_w))
+                    .text_color(c(t.fg.muted))
+                    .child(um::WEEKDAY_INITIALS[wd]),
+            )
             .children(cells)
     });
-    let hours = div().flex().flex_row().pl(px(t.usage.heat_label_w + t.borders.hairline)).children([0, 6, 12, 18].map(|h| th::text(div(), t.text.xs).flex_1().text_color(c(t.fg.muted)).child(h.to_string())));
+    let hours = div()
+        .flex()
+        .flex_row()
+        .pl(px(t.usage.heat_label_w + t.borders.hairline))
+        .children([0, 6, 12, 18].map(|h| {
+            th::text(div(), t.text.xs)
+                .flex_1()
+                .text_color(c(t.fg.muted))
+                .child(h.to_string())
+        }));
     let legend = div()
         .flex()
         .flex_row()
         .items_center()
         .justify_end()
         .gap(px(t.space.s1))
-        .child(th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child("menos"))
-        .children(t.usage.heat[1..].iter().map(|col| div().size(px(t.usage.heat_row_h)).bg(c(*col))))
-        .child(th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child("más"));
+        .child(
+            th::text(div(), t.text.xs)
+                .text_color(c(t.fg.muted))
+                .child("menos"),
+        )
+        .children(
+            t.usage.heat[1..]
+                .iter()
+                .map(|col| div().size(px(t.usage.heat_row_h)).bg(c(*col))),
+        )
+        .child(
+            th::text(div(), t.text.xs)
+                .text_color(c(t.fg.muted))
+                .child("más"),
+        );
     section(t)
-        .child(section_title(t, "CUÁNDO TRABAJAS", s.peak_label().map(|p| format!("más activo {p}"))))
-        .child(div().flex().flex_col().gap(px(t.borders.hairline)).children(rows))
+        .child(section_title(
+            t,
+            "CUÁNDO TRABAJAS",
+            s.peak_label().map(|p| format!("más activo {p}")),
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(t.borders.hairline))
+                .children(rows),
+        )
         .child(hours)
         .child(legend)
         .into_any_element()
 }
 
 fn proportion_bar(t: &Theme, parts: &[(u32, f32)]) -> Div {
-    div().flex().flex_row().w_full().h(px(t.usage.bar_h)).rounded(px(t.radii.sm)).overflow_hidden().bg(th::color(t.bg.raised)).children(parts.iter().map(|(col, f)| div().w(relative(*f)).h_full().bg(th::color(*col))))
+    div()
+        .flex()
+        .flex_row()
+        .w_full()
+        .h(px(t.usage.bar_h))
+        .rounded(px(t.radii.sm))
+        .overflow_hidden()
+        .bg(th::color(t.bg.raised))
+        .children(
+            parts
+                .iter()
+                .map(|(col, f)| div().w(relative(*f)).h_full().bg(th::color(*col))),
+        )
 }
 
 /// Cabecera de columnas numéricas de una tabla.
@@ -268,64 +434,155 @@ pub fn num_head(t: &Theme, cols: &[&'static str]) -> Div {
         .gap(px(t.space.s3))
         .child(div().flex_1())
         .child(div().flex_none().w(px(t.usage.bar_w)))
-        .children(cols.iter().map(|h| th::text(div(), t.text.xs).flex_none().w(px(t.usage.num_w)).text_right().text_color(c(t.fg.muted)).child(*h)))
+        .children(cols.iter().map(|h| {
+            th::text(div(), t.text.xs)
+                .flex_none()
+                .w(px(t.usage.num_w))
+                .text_right()
+                .text_color(c(t.fg.muted))
+                .child(*h)
+        }))
 }
 
 /// Celda numérica alineada a la derecha.
 pub fn num_cell(t: &Theme, text: String, dim: bool) -> Div {
-    th::text(div(), t.text.sm).flex_none().w(px(t.usage.num_w)).text_right().text_color(th::color(if dim { t.fg.muted } else { t.fg.secondary })).child(text)
+    th::text(div(), t.text.sm)
+        .flex_none()
+        .w(px(t.usage.num_w))
+        .text_right()
+        .text_color(th::color(if dim { t.fg.muted } else { t.fg.secondary }))
+        .child(text)
 }
 
 /// Barra de proporción de una fila (ancho fijo de columna; relleno proporcional al máximo de la tabla).
 pub fn row_bar(t: &Theme, v: u64, max: u64, color: u32) -> Div {
-    let f = if max == 0 { 0. } else { (v as f32 / max as f32).clamp(0., 1.) };
-    let fill = if v > 0 { f.max(t.borders.hairline / t.usage.bar_w) } else { 0. };
-    div().flex_none().w(px(t.usage.bar_w)).h(px(t.usage.bar_h)).rounded(px(t.radii.sm)).bg(th::color(t.bg.raised)).overflow_hidden().child(div().w(relative(fill)).h_full().bg(th::color(color)))
+    let f = if max == 0 {
+        0.
+    } else {
+        (v as f32 / max as f32).clamp(0., 1.)
+    };
+    let fill = if v > 0 {
+        f.max(t.borders.hairline / t.usage.bar_w)
+    } else {
+        0.
+    };
+    div()
+        .flex_none()
+        .w(px(t.usage.bar_w))
+        .h(px(t.usage.bar_h))
+        .rounded(px(t.radii.sm))
+        .bg(th::color(t.bg.raised))
+        .overflow_hidden()
+        .child(div().w(relative(fill)).h_full().bg(th::color(color)))
 }
 
 pub fn dot(t: &Theme, color: u32) -> Div {
-    div().flex_none().size(px(t.usage.dot)).rounded(px(t.radii.lg)).bg(th::color(color))
+    div()
+        .flex_none()
+        .size(px(t.usage.dot))
+        .rounded(px(t.radii.lg))
+        .bg(th::color(color))
 }
 
 /// «Modelos»: barra de proporción por proveedor (por entrada), leyenda y tabla con los 6 primeros y «N más».
 pub fn models(t: &Theme, s: &Summary) -> AnyElement {
     let c = th::color;
     let total: u64 = s.providers.iter().map(|(_, v)| *v).sum();
-    let parts: Vec<(u32, f32)> = s.providers.iter().map(|(p, v)| (provider_color(t, *p), *v as f32 / total.max(1) as f32)).collect();
+    let parts: Vec<(u32, f32)> = s
+        .providers
+        .iter()
+        .map(|(p, v)| (provider_color(t, *p), *v as f32 / total.max(1) as f32))
+        .collect();
     let (top, more) = s.models_top(um::MODEL_ROWS);
     let max = top.first().map_or(0, |m| m.input);
     let count = s.models.len();
-    let row = |label: String, color: u32, m_in: u64, m_out: u64, turns: u64, bar: u64, dim: bool| {
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(t.space.s3))
-            .h(px(t.heights.session_row))
-            .child(div().flex_1().min_w(Pixels::ZERO).flex().flex_row().items_center().gap(px(t.space.s2)).child(dot(t, color)).child(th::text(div(), t.text.base).min_w(Pixels::ZERO).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(if dim { t.fg.muted } else { t.fg.primary })).child(label)))
-            .child(row_bar(t, bar, max, color))
-            .child(num_cell(t, um::fmt_tokens(m_in), dim))
-            .child(num_cell(t, um::fmt_tokens(m_out), dim))
-            .child(num_cell(t, um::fmt_int(turns), dim))
-    };
-    section(t)
-        .child(section_title(t, "MODELOS", Some(if count == 1 { "1 modelo".into() } else { format!("{count} modelos") })))
-        .when(total > 0, |d| {
-            d.child(proportion_bar(t, &parts)).child(
-                div().flex().flex_row().flex_wrap().gap(px(t.space.s3)).children(s.providers.iter().map(|(p, v)| {
+    let row =
+        |label: String, color: u32, m_in: u64, m_out: u64, turns: u64, bar: u64, dim: bool| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(t.space.s3))
+                .h(px(t.heights.session_row))
+                .child(
                     div()
+                        .flex_1()
+                        .min_w(Pixels::ZERO)
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(t.space.s1))
-                        .child(dot(t, provider_color(t, *p)))
-                        .child(th::text(div(), t.text.xs).text_color(c(t.fg.secondary)).child(format!("{} {}", p.name(), um::fmt_pct(*v as f64 / total as f64 * 100.))))
-                })),
+                        .gap(px(t.space.s2))
+                        .child(dot(t, color))
+                        .child(
+                            th::text(div(), t.text.base)
+                                .min_w(Pixels::ZERO)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_color(c(if dim { t.fg.muted } else { t.fg.primary }))
+                                .child(label),
+                        ),
+                )
+                .child(row_bar(t, bar, max, color))
+                .child(num_cell(t, um::fmt_tokens(m_in), dim))
+                .child(num_cell(t, um::fmt_tokens(m_out), dim))
+                .child(num_cell(t, um::fmt_int(turns), dim))
+        };
+    section(t)
+        .child(section_title(
+            t,
+            "MODELOS",
+            Some(if count == 1 {
+                "1 modelo".into()
+            } else {
+                format!("{count} modelos")
+            }),
+        ))
+        .when(total > 0, |d| {
+            d.child(proportion_bar(t, &parts)).child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(t.space.s3))
+                    .children(s.providers.iter().map(|(p, v)| {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(t.space.s1))
+                            .child(dot(t, provider_color(t, *p)))
+                            .child(
+                                th::text(div(), t.text.xs)
+                                    .text_color(c(t.fg.secondary))
+                                    .child(format!(
+                                        "{} {}",
+                                        p.name(),
+                                        um::fmt_pct(*v as f64 / total as f64 * 100.)
+                                    )),
+                            )
+                    })),
             )
         })
         .child(num_head(t, &["entrada", "salida", "turnos"]))
-        .children(top.iter().map(|m| row(m.label.clone(), provider_color(t, m.provider), m.input, m.output, m.turns, m.input, false)))
+        .children(top.iter().map(|m| {
+            row(
+                m.label.clone(),
+                provider_color(t, m.provider),
+                m.input,
+                m.output,
+                m.turns,
+                m.input,
+                false,
+            )
+        }))
         .children(more.map(|m| row(m.label, t.fg.muted, m.input, m.output, m.turns, 0, true)))
-        .when(count == 0, |d| d.child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child("Sin modelos en este periodo")))
+        .when(count == 0, |d| {
+            d.child(
+                th::text(div(), t.text.sm)
+                    .text_color(c(t.fg.muted))
+                    .child("Sin modelos en este periodo"),
+            )
+        })
         .into_any_element()
 }

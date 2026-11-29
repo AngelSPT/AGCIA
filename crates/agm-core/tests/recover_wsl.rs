@@ -15,7 +15,10 @@ const DISTRO: &str = "Ubuntu";
 
 fn run(args: &[&str]) -> (bool, String) {
     let o = exec_command(DISTRO, args).output().expect("wsl.exe");
-    (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())
+    (
+        o.status.success(),
+        String::from_utf8_lossy(&o.stdout).to_string(),
+    )
 }
 
 struct Base {
@@ -39,7 +42,10 @@ fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
         if let Some(v) = f() {
             return v;
         }
-        assert!(t.elapsed() < Duration::from_secs(40), "timeout esperando {what}");
+        assert!(
+            t.elapsed() < Duration::from_secs(40),
+            "timeout esperando {what}"
+        );
         std::thread::sleep(Duration::from_millis(150));
     }
 }
@@ -47,15 +53,33 @@ fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 #[test]
 fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
     let pid = std::process::id();
-    let base = Base { dir: format!("/tmp/agm-rec-{pid}"), sock: format!("agm-test-{pid}-rec") };
-    let (log, fake) = (format!("{}/log", base.dir), format!("{}/fakeclaude", base.dir));
+    let base = Base {
+        dir: format!("/tmp/agm-rec-{pid}"),
+        sock: format!("agm-test-{pid}-rec"),
+    };
+    let (log, fake) = (
+        format!("{}/log", base.dir),
+        format!("{}/fakeclaude", base.dir),
+    );
     assert!(run(&["mkdir", "-p", &base.dir]).0);
     // claude falso: anota "<cwd>|<args>"; con `--continue` falla si la carpeta tiene `.noconv` (sin conversación previa)
     let script = format!("#!/bin/sh\necho \"$PWD|$*\" >> {log}\nif [ \"$1\" = --continue ] && [ -f .noconv ]; then exit 1; fi\nexec sleep 600\n");
-    assert!(run(&["bash", "-c", &format!("printf '%s' \"$1\" > {fake} && chmod +x {fake}"), "x", &script]).0);
+    assert!(
+        run(&[
+            "bash",
+            "-c",
+            &format!("printf '%s' \"$1\" > {fake} && chmod +x {fake}"),
+            "x",
+            &script
+        ])
+        .0
+    );
     let api = ConptyApi::load().expect("conpty.dll (scripts/fetch-conpty.sh)");
 
-    let dirs: Vec<String> = ["uno", "dos tres", "cu$atro", "cin\"co", "seis;", "ñandú"].iter().map(|n| format!("{}/{n}", base.dir)).collect();
+    let dirs: Vec<String> = ["uno", "dos tres", "cu$atro", "cin\"co", "seis;", "ñandú"]
+        .iter()
+        .map(|n| format!("{}/{n}", base.dir))
+        .collect();
     for d in &dirs {
         assert!(run(&["mkdir", "-p", "--", d]).0, "mkdir {d}");
     }
@@ -68,17 +92,32 @@ fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
         let argv = tmux_argv_cwd(&base.sock, None, sess, dir, &["bash", "-lc", &line]);
         let spec = Spec::new(100, 30, dir.to_string(), argv);
         let api = api.clone();
-        TermSession::open(100, 30, Box::new(move |d, e| ConPty::open(&api, &spec, d, e))).expect("abrir")
+        TermSession::open(
+            100,
+            30,
+            Box::new(move |d, e| ConPty::open(&api, &spec, d, e)),
+        )
+        .expect("abrir")
     };
 
     // 1) estado "normal": 6 sesiones vivas (claude nuevo, sin --continue) + un panel bash
-    let first: Vec<_> = sessions.iter().zip(&dirs).map(|(s, d)| open(s, d, &fake, false)).collect();
+    let first: Vec<_> = sessions
+        .iter()
+        .zip(&dirs)
+        .map(|(s, d)| open(s, d, &fake, false))
+        .collect();
     let bash0 = open("rec-bash", &dirs[0], "bash", false);
-    wait("6 sesiones iniciales", || (live(&base.sock).len() == 7).then_some(()));
-    wait("log inicial", || (run(&["wc", "-l", &log]).1.trim_start().starts_with('6')).then_some(()));
+    wait("6 sesiones iniciales", || {
+        (live(&base.sock).len() == 7).then_some(())
+    });
+    wait("log inicial", || {
+        (run(&["wc", "-l", &log]).1.trim_start().starts_with('6')).then_some(())
+    });
     // al reabrir con las sesiones vivas NO se recupera nada (se reengancha)
     let l = live(&base.sock);
-    assert!(sessions.iter().all(|s| !needs_recovery(true, "claude", s, &l)));
+    assert!(sessions
+        .iter()
+        .all(|s| !needs_recovery(true, "claude", s, &l)));
     for s in first.iter().chain(std::iter::once(&bash0)) {
         s.send(Command::Close);
     }
@@ -87,13 +126,21 @@ fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
 
     // 2) "wsl --shutdown": el servidor tmux muere y con él todas las sesiones
     run(&["tmux", "-L", &base.sock, "kill-server"]);
-    wait("servidor muerto", || live(&base.sock).is_empty().then_some(()));
+    wait("servidor muerto", || {
+        live(&base.sock).is_empty().then_some(())
+    });
     run(&["rm", "-f", &log]);
     let l = live(&base.sock);
     for s in &sessions {
-        assert!(needs_recovery(true, "claude", s, &l), "{s} debe detectarse como muerta");
+        assert!(
+            needs_recovery(true, "claude", s, &l),
+            "{s} debe detectarse como muerta"
+        );
     }
-    assert!(!needs_recovery(true, "bash", "rec-bash", &l), "bash muerto: sin recuperacion");
+    assert!(
+        !needs_recovery(true, "bash", "rec-bash", &l),
+        "bash muerto: sin recuperacion"
+    );
 
     // 3) reapertura simultánea de las 6 + el bash muerto
     let t0 = Instant::now();
@@ -107,13 +154,20 @@ fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
                 let line = launch_line(&fake, true);
                 let argv = tmux_argv_cwd(&sock, None, &s, &d, &["bash", "-lc", &line]);
                 let spec = Spec::new(100, 30, d.clone(), argv);
-                TermSession::open(100, 30, Box::new(move |dd, e| ConPty::open(&api, &spec, dd, e))).expect("abrir")
+                TermSession::open(
+                    100,
+                    30,
+                    Box::new(move |dd, e| ConPty::open(&api, &spec, dd, e)),
+                )
+                .expect("abrir")
             })
         })
         .collect();
     let bash = open("rec-bash", &dirs[0], "bash", false);
     let panes: Vec<TermSession> = handles.into_iter().map(|h| h.join().unwrap()).collect();
-    wait("6+1 sesiones recreadas", || (live(&base.sock).len() == 7).then_some(()));
+    wait("6+1 sesiones recreadas", || {
+        (live(&base.sock).len() == 7).then_some(())
+    });
     let elapsed = t0.elapsed();
 
     // cada panel claude lanzó `--continue` en su cwd (la 2.ª además cayó a claude limpio)
@@ -123,9 +177,16 @@ fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
         (v.len() >= 7).then_some(v)
     });
     for (i, d) in dirs.iter().enumerate() {
-        assert!(lines.contains(&format!("{d}|--continue")), "falta --continue en {d}: {lines:?}");
+        assert!(
+            lines.contains(&format!("{d}|--continue")),
+            "falta --continue en {d}: {lines:?}"
+        );
         let clean = lines.contains(&format!("{d}|"));
-        assert_eq!(clean, i == 1, "claude limpio solo donde no hay conversacion ({d}): {lines:?}");
+        assert_eq!(
+            clean,
+            i == 1,
+            "claude limpio solo donde no hay conversacion ({d}): {lines:?}"
+        );
     }
     assert_eq!(lines.len(), 7, "{lines:?}");
     // sin colisiones: 6 nombres distintos + bash, cada uno con su cwd
@@ -139,13 +200,37 @@ fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
     }
     // aviso discreto visible en el panel
     for (i, p) in panes.iter().enumerate() {
-        wait(&format!("aviso en panel {i}"), || p.screen_text().contains("sesion tmux recreada").then_some(()));
+        wait(&format!("aviso en panel {i}"), || {
+            p.screen_text()
+                .contains("sesion tmux recreada")
+                .then_some(())
+        });
     }
     // el panel bash es un shell vacío: sin aviso, sin claude, comando de panel = bash
-    let cmd = run(&["tmux", "-L", &base.sock, "display-message", "-p", "-t", "=rec-bash:", "#{pane_current_command}"]).1;
-    assert!(cmd.trim().ends_with("bash"), "pane_current_command = {cmd:?}");
-    assert!(!bash.screen_text().contains("[agm]"), "{}", bash.screen_text());
-    println!("recuperacion de 6 sesiones + bash: {} ms hasta 7 sesiones vivas", elapsed.as_millis());
+    let cmd = run(&[
+        "tmux",
+        "-L",
+        &base.sock,
+        "display-message",
+        "-p",
+        "-t",
+        "=rec-bash:",
+        "#{pane_current_command}",
+    ])
+    .1;
+    assert!(
+        cmd.trim().ends_with("bash"),
+        "pane_current_command = {cmd:?}"
+    );
+    assert!(
+        !bash.screen_text().contains("[agm]"),
+        "{}",
+        bash.screen_text()
+    );
+    println!(
+        "recuperacion de 6 sesiones + bash: {} ms hasta 7 sesiones vivas",
+        elapsed.as_millis()
+    );
     for p in panes.iter().chain(std::iter::once(&bash)) {
         p.send(Command::Close);
     }

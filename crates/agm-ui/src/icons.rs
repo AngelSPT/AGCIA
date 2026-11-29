@@ -45,9 +45,34 @@ pub enum Kind {
 /// Todos los tipos (para tests).
 #[cfg(test)]
 pub const ALL: [Kind; 28] = [
-    Kind::Dir, Kind::DirOpen, Kind::DirGit, Kind::DirNode, Kind::File, Kind::Text, Kind::Rust, Kind::Python, Kind::Xml,
-    Kind::Markdown, Kind::Json, Kind::Toml, Kind::Yaml, Kind::Shell, Kind::PowerShell, Kind::JavaScript, Kind::TypeScript,
-    Kind::Html, Kind::Css, Kind::Image, Kind::Lock, Kind::Sql, Kind::C, Kind::Cpp, Kind::Go, Kind::Java, Kind::Docker, Kind::Git,
+    Kind::Dir,
+    Kind::DirOpen,
+    Kind::DirGit,
+    Kind::DirNode,
+    Kind::File,
+    Kind::Text,
+    Kind::Rust,
+    Kind::Python,
+    Kind::Xml,
+    Kind::Markdown,
+    Kind::Json,
+    Kind::Toml,
+    Kind::Yaml,
+    Kind::Shell,
+    Kind::PowerShell,
+    Kind::JavaScript,
+    Kind::TypeScript,
+    Kind::Html,
+    Kind::Css,
+    Kind::Image,
+    Kind::Lock,
+    Kind::Sql,
+    Kind::C,
+    Kind::Cpp,
+    Kind::Go,
+    Kind::Java,
+    Kind::Docker,
+    Kind::Git,
 ];
 
 /// Tipo de icono por nombre (nombre exacto o extensión, sin distinguir mayúsculas) y si es carpeta.
@@ -75,9 +100,25 @@ fn by_name(name: &str) -> Option<Kind> {
         return None;
     }
     let is = |s: &str| name.eq_ignore_ascii_case(s);
-    if is("dockerfile") || is("containerfile") || is(".dockerignore") || is("docker-compose.yml") || is("docker-compose.yaml") || is("compose.yaml") || is("compose.yml") {
+    if is("dockerfile")
+        || is("containerfile")
+        || is(".dockerignore")
+        || is("docker-compose.yml")
+        || is("docker-compose.yaml")
+        || is("compose.yaml")
+        || is("compose.yml")
+    {
         Some(Kind::Docker)
-    } else if is("cargo.lock") || is("package-lock.json") || is("pnpm-lock.yaml") || is("yarn.lock") || is("poetry.lock") || is("go.sum") || is("gemfile.lock") || is("composer.lock") || is("uv.lock") {
+    } else if is("cargo.lock")
+        || is("package-lock.json")
+        || is("pnpm-lock.yaml")
+        || is("yarn.lock")
+        || is("poetry.lock")
+        || is("go.sum")
+        || is("gemfile.lock")
+        || is("composer.lock")
+        || is("uv.lock")
+    {
         Some(Kind::Lock)
     } else if is(".gitignore") || is(".gitattributes") || is(".gitmodules") || is(".gitkeep") {
         Some(Kind::Git)
@@ -113,7 +154,8 @@ fn by_ext(ext: &str) -> Kind {
         "ts" | "mts" | "cts" | "tsx" => Kind::TypeScript,
         "html" | "htm" | "xhtml" | "vue" | "svelte" => Kind::Html,
         "css" | "scss" | "sass" | "less" => Kind::Css,
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" | "avif" | "tif" | "tiff" => Kind::Image,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" | "avif" | "tif"
+        | "tiff" => Kind::Image,
         "lock" => Kind::Lock,
         "sql" | "db" | "sqlite" => Kind::Sql,
         "c" | "h" => Kind::C,
@@ -240,10 +282,23 @@ mod tests {
         assert_eq!(kind("src", true, false), Kind::Dir);
         assert_eq!(kind("src", true, true), Kind::DirOpen);
         for (n, k) in [
-            ("app.js", Kind::JavaScript), ("App.TSX", Kind::TypeScript), ("index.html", Kind::Html), ("a.scss", Kind::Css),
-            ("ci.yml", Kind::Yaml), ("logo.PNG", Kind::Image), ("Cargo.lock", Kind::Lock), ("pnpm-lock.yaml", Kind::Lock),
-            ("setup.ps1", Kind::PowerShell), ("q.sql", Kind::Sql), ("a.c", Kind::C), ("a.hpp", Kind::Cpp), ("main.go", Kind::Go),
-            ("A.java", Kind::Java), ("Dockerfile", Kind::Docker), ("notes.txt", Kind::Text), (".env", Kind::File),
+            ("app.js", Kind::JavaScript),
+            ("App.TSX", Kind::TypeScript),
+            ("index.html", Kind::Html),
+            ("a.scss", Kind::Css),
+            ("ci.yml", Kind::Yaml),
+            ("logo.PNG", Kind::Image),
+            ("Cargo.lock", Kind::Lock),
+            ("pnpm-lock.yaml", Kind::Lock),
+            ("setup.ps1", Kind::PowerShell),
+            ("q.sql", Kind::Sql),
+            ("a.c", Kind::C),
+            ("a.hpp", Kind::Cpp),
+            ("main.go", Kind::Go),
+            ("A.java", Kind::Java),
+            ("Dockerfile", Kind::Docker),
+            ("notes.txt", Kind::Text),
+            (".env", Kind::File),
         ] {
             assert_eq!(kind(n, false, false), k, "{n}");
         }
@@ -271,7 +326,10 @@ mod tests {
         cols.dedup();
         assert!(cols.len() >= 15, "solo {} colores distintos", cols.len());
         for dir in [Kind::Dir, Kind::DirOpen, Kind::DirGit, Kind::DirNode] {
-            for f in ALL.iter().filter(|k| !matches!(k, Kind::Dir | Kind::DirOpen | Kind::DirGit | Kind::DirNode)) {
+            for f in ALL
+                .iter()
+                .filter(|k| !matches!(k, Kind::Dir | Kind::DirOpen | Kind::DirGit | Kind::DirNode))
+            {
                 assert_ne!(color(dir, t), color(*f, t), "{dir:?} vs {f:?}");
             }
         }
@@ -284,8 +342,13 @@ mod tests {
 
     #[test]
     fn kind_no_asigna_memoria_con_21k_nombres() {
-        let exts = ["rs", "PY", "ts", "tsx", "json", "lock", "md", "toml", "png", "xyz", "html", "c", "go", "ps1", "sql", "yaml"];
-        let names: Vec<String> = (0..21_000).map(|i| format!("archivo_{i}.{}", exts[i % exts.len()])).collect();
+        let exts = [
+            "rs", "PY", "ts", "tsx", "json", "lock", "md", "toml", "png", "xyz", "html", "c", "go",
+            "ps1", "sql", "yaml",
+        ];
+        let names: Vec<String> = (0..21_000)
+            .map(|i| format!("archivo_{i}.{}", exts[i % exts.len()]))
+            .collect();
         let before = ALLOCS.with(|a| a.get());
         let mut acc = 0usize;
         for (i, n) in names.iter().enumerate() {

@@ -15,7 +15,16 @@ const AGENTS_TIMEOUT: Duration = Duration::from_secs(10);
 const AGENTS_CAP: usize = 8 << 20;
 
 fn error(out: &Out, id: u32, code: &str, message: String) {
-    send(out, ERROR, id, &serde_json::to_vec(&ErrorMsg { message, code: Some(code.into()) }).unwrap());
+    send(
+        out,
+        ERROR,
+        id,
+        &serde_json::to_vec(&ErrorMsg {
+            message,
+            code: Some(code.into()),
+        })
+        .unwrap(),
+    );
 }
 
 struct Slot;
@@ -41,7 +50,14 @@ pub fn git_status(out: &Out, id: u32, payload: &[u8]) {
     let Ok(req) = serde_json::from_slice::<GitStatusReq>(payload) else {
         return error(out, id, "failed", "GIT_STATUS: JSON inválido".into());
     };
-    let Some(slot) = Slot::take() else { return error(out, id, "busy", "demasiadas consultas de git en curso".into()) };
+    let Some(slot) = Slot::take() else {
+        return error(
+            out,
+            id,
+            "busy",
+            "demasiadas consultas de git en curso".into(),
+        );
+    };
     let o = out.clone();
     std::thread::spawn(move || {
         let _slot = slot;
@@ -54,7 +70,9 @@ pub fn git_status(out: &Out, id: u32, payload: &[u8]) {
 
 /// `AGENTS_LIST`: stdout crudo de `claude agents --json` o `Error` (`noclaude`, `timeout`, `failed`, `busy`).
 pub fn agents_list(out: &Out, id: u32) {
-    let Some(slot) = Slot::take() else { return error(out, id, "busy", "demasiadas consultas en curso".into()) };
+    let Some(slot) = Slot::take() else {
+        return error(out, id, "busy", "demasiadas consultas en curso".into());
+    };
     let o = out.clone();
     std::thread::spawn(move || {
         let _slot = slot;
@@ -68,11 +86,16 @@ pub fn agents_list(out: &Out, id: u32) {
 /// `claude` en los directorios del PATH que NO son de Windows (`/mnt/..`), en orden.
 fn path_claude(path: Option<&std::ffi::OsStr>) -> Vec<std::path::PathBuf> {
     let Some(p) = path else { return vec![] };
-    std::env::split_paths(p).filter(|d| !d.starts_with("/mnt")).map(|d| d.join("claude")).filter(|c| c.is_file()).collect()
+    std::env::split_paths(p)
+        .filter(|d| !d.starts_with("/mnt"))
+        .map(|d| d.join("claude"))
+        .filter(|c| c.is_file())
+        .collect()
 }
 
 fn run_claude_agents() -> Result<Vec<u8>, (&'static str, String)> {
-    let local = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/claude"));
+    let local =
+        std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/claude"));
     // Story 29: se resuelve `claude` en el PATH A MANO y se descartan las rutas de Windows (`/mnt/..`): con `wsl.exe --exec` el
     // PATH hereda el de Windows y `claude` puede ser la envoltura npm de Windows (`/mnt/c/.../npm/claude`), que lista las
     // sesiones de WINDOWS (`[]`): el panel creería que todas las sesiones de WSL ya no existen y las daría por terminadas.
@@ -83,14 +106,41 @@ fn run_claude_agents() -> Result<Vec<u8>, (&'static str, String)> {
         cmd.args(["agents", "--json"]);
         match exec(cmd, AGENTS_TIMEOUT, AGENTS_CAP) {
             Err(ExecError::NotFound) => continue,
-            Err(ExecError::Timeout) => return Err(("timeout", format!("claude agents --json no respondió en {} s", AGENTS_TIMEOUT.as_secs()))),
+            Err(ExecError::Timeout) => {
+                return Err((
+                    "timeout",
+                    format!(
+                        "claude agents --json no respondió en {} s",
+                        AGENTS_TIMEOUT.as_secs()
+                    ),
+                ))
+            }
             Err(ExecError::Io(e)) => return Err(("failed", e)),
             Ok(o) if !o.status.success() => {
                 let e = String::from_utf8_lossy(&o.stderr);
-                return Err(("failed", format!("claude agents --json salió con {}: {}", o.status, e.lines().next().unwrap_or("").chars().take(200).collect::<String>())));
+                return Err((
+                    "failed",
+                    format!(
+                        "claude agents --json salió con {}: {}",
+                        o.status,
+                        e.lines()
+                            .next()
+                            .unwrap_or("")
+                            .chars()
+                            .take(200)
+                            .collect::<String>()
+                    ),
+                ));
             }
-            Ok(o) if o.truncated => return Err(("failed", "la salida de claude agents --json supera el tope".into())),
-            Ok(o) if o.stdout.iter().all(u8::is_ascii_whitespace) => return Err(("failed", "claude agents --json no devolvió nada".into())),
+            Ok(o) if o.truncated => {
+                return Err((
+                    "failed",
+                    "la salida de claude agents --json supera el tope".into(),
+                ))
+            }
+            Ok(o) if o.stdout.iter().all(u8::is_ascii_whitespace) => {
+                return Err(("failed", "claude agents --json no devolvió nada".into()))
+            }
             Ok(o) => return Ok(o.stdout),
         }
     }
@@ -111,12 +161,18 @@ mod tests {
         std::fs::write(linux.join("claude"), "x").unwrap();
         std::fs::write(win.join("claude"), "x").unwrap();
         let p = std::env::join_paths([&linux, &win]).unwrap();
-        assert_eq!(path_claude(Some(&p)), vec![linux.join("claude"), win.join("claude")], "fuera de /mnt valen todos, en orden del PATH");
+        assert_eq!(
+            path_claude(Some(&p)),
+            vec![linux.join("claude"), win.join("claude")],
+            "fuera de /mnt valen todos, en orden del PATH"
+        );
         assert!(path_claude(None).is_empty());
         let vacio: OsString = "".into();
         assert!(path_claude(Some(&vacio)).is_empty());
         // la regla es sobre el prefijo `/mnt`: una ruta como /mnt/c/... nunca se usa, exista o no
-        assert!(path_claude(Some(std::ffi::OsStr::new("/mnt/c/Users/x/npm:/mnt/d/bin"))).is_empty());
+        assert!(
+            path_claude(Some(std::ffi::OsStr::new("/mnt/c/Users/x/npm:/mnt/d/bin"))).is_empty()
+        );
         let _ = std::fs::remove_dir_all(d);
     }
 }

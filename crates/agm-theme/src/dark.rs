@@ -6,10 +6,28 @@ const fn sc(fg: u32, tint: u32) -> StatusColor {
 
 /// Tema oscuro de v1 (valores de `docs/ux-direccion-visual.md` §2–§4).
 pub static DARK: Theme = Theme {
-    bg: Bg { base: 0x111111, surface: 0x171717, raised: 0x1E1E1E, overlay: 0x262626 },
-    fg: Fg { primary: 0xEDEDED, secondary: 0xB4B4B4, muted: 0x909090 },
-    border: Border { subtle: 0x222222, default: 0x2E2E2E, strong: 0x6E6E6E },
-    accent: Accent { base: 0xD9A07A, hover: 0xE6B895, on_accent: 0x111111, text: 0xD9A07A },
+    bg: Bg {
+        base: 0x111111,
+        surface: 0x171717,
+        raised: 0x1E1E1E,
+        overlay: 0x262626,
+    },
+    fg: Fg {
+        primary: 0xEDEDED,
+        secondary: 0xB4B4B4,
+        muted: 0x909090,
+    },
+    border: Border {
+        subtle: 0x222222,
+        default: 0x2E2E2E,
+        strong: 0x6E6E6E,
+    },
+    accent: Accent {
+        base: 0xD9A07A,
+        hover: 0xE6B895,
+        on_accent: 0x111111,
+        text: 0xD9A07A,
+    },
     focus: 0xD9A07A,
     // FR-44 (S102): superficie un escalón MÁS CLARA que overlay (#262626) y trazo ≥ 3:1 sobre todas las superficies.
     control: Control {
@@ -45,7 +63,14 @@ pub static DARK: Theme = Theme {
         docker: 0x1FA8F0,
     },
     // FR-48 (S125): estado git estilo VS Code; texto >= 4,5:1 sobre surface, raised (hover) y selection.
-    git: GitColors { new: 0x73C991, modified: 0xE5A04B, deleted: 0xE5786D, renamed: 0x5FC8D0, conflict: 0xF0749E, ignored: 0x949494 },
+    git: GitColors {
+        new: 0x73C991,
+        modified: 0xE5A04B,
+        deleted: 0xE5786D,
+        renamed: 0x5FC8D0,
+        conflict: 0xF0749E,
+        ignored: 0x949494,
+    },
     // FR-46 (S92): series y mapa de calor del panel de uso; barras >= 3:1 sobre surface y base (heat 0 y 1: decorativos).
     usage: UsageColors {
         input: 0x7A7A7A,
@@ -85,8 +110,10 @@ pub static DARK: Theme = Theme {
         // Antes #3D3028: dejaba fg.muted/syntax.comment/punct a 3,98:1; misma familia, 18 % más oscuro (4,54:1).
         selection: 0x322721,
         ansi: [
-            0x3A3A3A, 0xE07A6E, 0x8DB48E, 0xD8B45C, 0x7FA6CC, 0xB99BC9, 0x7FB5B0, 0xC8C8C8, // 0-7
-            0x737373, 0xEE9488, 0xA6C9A6, 0xE6C77E, 0x9BBCDB, 0xCDB4DA, 0x9CCBC6, 0xEDEDED, // 8-15
+            0x3A3A3A, 0xE07A6E, 0x8DB48E, 0xD8B45C, 0x7FA6CC, 0xB99BC9, 0x7FB5B0,
+            0xC8C8C8, // 0-7
+            0x737373, 0xEE9488, 0xA6C9A6, 0xE6C77E, 0x9BBCDB, 0xCDB4DA, 0x9CCBC6,
+            0xEDEDED, // 8-15
         ],
     },
     syntax: Syntax {
@@ -105,20 +132,71 @@ pub static DARK: Theme = Theme {
     scrollbar_active: 0x8C8C8C,
     scrollbar_track: 0x1F1F1F,
     // Story 74 (FR-55): ajedrezado tenue bajo las transparencias (decorativo; la imagen es el contenido).
-    image: ImageColors { checker_a: 0x262626, checker_b: 0x333333, checker: 16.0 },
-    scrim: Alpha { rgb: 0x000000, a: 0.55 },
-    fonts: Fonts { ui: "Space Grotesk", mono: "JetBrainsMonoNL Nerd Font Mono", mono_advance: 0.6 },
-    text: TypeScale {
-        xs: TextStyle { size: 11.0, line: 16.0, weight: 400 },
-        sm: TextStyle { size: 12.0, line: 18.0, weight: 400 },
-        base: TextStyle { size: 13.0, line: 20.0, weight: 400 },
-        md: TextStyle { size: 14.0, line: 22.0, weight: 500 },
-        lg: TextStyle { size: 16.0, line: 24.0, weight: 500 },
-        xl: TextStyle { size: 20.0, line: 28.0, weight: 700 },
-        terminal: TextStyle { size: 13.0, line: 18.0, weight: 400 },
+    image: ImageColors {
+        checker_a: 0x262626,
+        checker_b: 0x333333,
+        checker: 16.0,
     },
-    space: Space { s1: 4.0, s2: 8.0, s3: 12.0, s4: 16.0, s5: 24.0, s6: 32.0 },
-    radii: Radii { sm: 4.0, md: 6.0, lg: 10.0, thumb: 3.0 },
+    scrim: Alpha {
+        rgb: 0x000000,
+        a: 0.55,
+    },
+    fonts: Fonts {
+        ui: "Space Grotesk",
+        mono: "JetBrainsMonoNL Nerd Font Mono",
+        mono_advance: 0.6,
+    },
+    text: TypeScale {
+        xs: TextStyle {
+            size: 11.0,
+            line: 16.0,
+            weight: 400,
+        },
+        sm: TextStyle {
+            size: 12.0,
+            line: 18.0,
+            weight: 400,
+        },
+        base: TextStyle {
+            size: 13.0,
+            line: 20.0,
+            weight: 400,
+        },
+        md: TextStyle {
+            size: 14.0,
+            line: 22.0,
+            weight: 500,
+        },
+        lg: TextStyle {
+            size: 16.0,
+            line: 24.0,
+            weight: 500,
+        },
+        xl: TextStyle {
+            size: 20.0,
+            line: 28.0,
+            weight: 700,
+        },
+        terminal: TextStyle {
+            size: 13.0,
+            line: 18.0,
+            weight: 400,
+        },
+    },
+    space: Space {
+        s1: 4.0,
+        s2: 8.0,
+        s3: 12.0,
+        s4: 16.0,
+        s5: 24.0,
+        s6: 32.0,
+    },
+    radii: Radii {
+        sm: 4.0,
+        md: 6.0,
+        lg: 10.0,
+        thumb: 3.0,
+    },
     heights: Heights {
         tab_bar: 36.0,
         tab: 28.0,
@@ -137,14 +215,65 @@ pub static DARK: Theme = Theme {
         menu_max: 420.0,
         scrollbar_thumb_min: 24.0,
     },
-    widths: Widths { tab_min: 120.0, tab_max: 200.0, tree: 240.0, palette: 560.0, dialog: 400.0, palette_top: 0.15, icon: 14.0, icon_glyph: 18.0, card_min: 320.0, card_max: 420.0, badge_min: 48.0, badge_max: 200.0, window_button: 46.0, window_glyph: 10.0, term_list: 176.0, menu: 380.0, menu_name: 0.4, ctx_menu: 232.0, scrollbar: 6.0, scrollbar_hover: 10.0 },
-    borders: Borders { hairline: 1.0, marker: 2.0, glyph: 1.5 },
-    elevation: Elevation {
-        level1: Shadow { y: 8.0, blur: 24.0, color: Alpha { rgb: 0x000000, a: 0.45 } },
-        level2: Shadow { y: 16.0, blur: 48.0, color: Alpha { rgb: 0x000000, a: 0.55 } },
+    widths: Widths {
+        tab_min: 120.0,
+        tab_max: 200.0,
+        tree: 240.0,
+        palette: 560.0,
+        dialog: 400.0,
+        palette_top: 0.15,
+        icon: 14.0,
+        icon_glyph: 18.0,
+        card_min: 320.0,
+        card_max: 420.0,
+        badge_min: 48.0,
+        badge_max: 200.0,
+        window_button: 46.0,
+        window_glyph: 10.0,
+        term_list: 176.0,
+        menu: 380.0,
+        menu_name: 0.4,
+        ctx_menu: 232.0,
+        scrollbar: 6.0,
+        scrollbar_hover: 10.0,
     },
-    motion: Motion { fast_ms: 90, base_ms: 150, ease_out: (0.0, 0.0, 0.2, 1.0), fade_delay_ms: 1000 },
-    empty: EmptyState { column: 360.0, mark: 48.0, dim: Alpha { rgb: 0x000000, a: 0.45 } },
+    borders: Borders {
+        hairline: 1.0,
+        marker: 2.0,
+        glyph: 1.5,
+    },
+    elevation: Elevation {
+        level1: Shadow {
+            y: 8.0,
+            blur: 24.0,
+            color: Alpha {
+                rgb: 0x000000,
+                a: 0.45,
+            },
+        },
+        level2: Shadow {
+            y: 16.0,
+            blur: 48.0,
+            color: Alpha {
+                rgb: 0x000000,
+                a: 0.55,
+            },
+        },
+    },
+    motion: Motion {
+        fast_ms: 90,
+        base_ms: 150,
+        ease_out: (0.0, 0.0, 0.2, 1.0),
+        fade_delay_ms: 1000,
+    },
+    empty: EmptyState {
+        column: 360.0,
+        mark: 48.0,
+        dim: Alpha {
+            rgb: 0x000000,
+            a: 0.45,
+        },
+    },
 };
 
 /// El único tema de v1.

@@ -98,7 +98,9 @@ impl Render for Root {
             });
         }
         // Fondo de ventana = `bg.base` = fondo del terminal (`terminal.bg`): sin destello al aparecer la vista.
-        let mut root = div().size_full().bg(crate::theme::color(agm_theme::dark().bg.base));
+        let mut root = div()
+            .size_full()
+            .bg(crate::theme::color(agm_theme::dark().bg.base));
         if let Some(t) = &self.term {
             root = root.child(t.clone());
         }
@@ -142,33 +144,58 @@ pub fn run(opts: UiOptions) {
         // y se convierte con la escala de ESE monitor; si ya no existe, ventana centrada en el principal.
         let restored = saved_win.and_then(|w| agm_core::winplace::place(&w, &monitors()));
         let (bounds, display_id) = match restored {
-            Some(p) => (Bounds { origin: point(px(p.x), px(p.y)), size: size(px(p.w), px(p.h)) }, Some(DisplayId::new(p.display))),
+            Some(p) => (
+                Bounds {
+                    origin: point(px(p.x), px(p.y)),
+                    size: size(px(p.w), px(p.h)),
+                },
+                Some(DisplayId::new(p.display)),
+            ),
             None => (Bounds::centered(None, size(px(1200.), px(800.)), cx), None),
         };
-        let wb = if restored.is_some_and(|r| r.maximized) { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) };
+        let wb = if restored.is_some_and(|r| r.maximized) {
+            WindowBounds::Maximized(bounds)
+        } else {
+            WindowBounds::Windowed(bounds)
+        };
         // Space Grotesk 400/500 ANTES del primer frame (NFR-1: presupuesto +5 ms; se anota el coste).
         if let Some(f) = &fonts_cfg {
             let t0 = Instant::now();
             let ts = cx.text_system().clone();
-            let adder = |b: Vec<std::borrow::Cow<'static, [u8]>>| ts.add_fonts(b).map_err(|e| e.to_string());
+            let adder = |b: Vec<std::borrow::Cow<'static, [u8]>>| {
+                ts.add_fonts(b).map_err(|e| e.to_string())
+            };
             let ok = fonts::register_ui(&adder, &f.bytes, fonts::force_fail(), &*f.log);
-            (f.log)(format!("fuentes: Space Grotesk 400/500 {} en {:.2} ms (antes del primer frame)", if ok { "registradas" } else { "NO registradas" }, t0.elapsed().as_secs_f64() * 1000.));
+            (f.log)(format!(
+                "fuentes: Space Grotesk 400/500 {} en {:.2} ms (antes del primer frame)",
+                if ok { "registradas" } else { "NO registradas" },
+                t0.elapsed().as_secs_f64() * 1000.
+            ));
         }
         let sh = shared.clone();
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(wb),
                 // Tamaño mínimo (story 56, QA 57 D2): por debajo no caben las cabeceras de visor y terminal.
-                window_min_size: Some(size(px(crate::divider::WINDOW_MIN.0), px(crate::divider::WINDOW_MIN.1))),
+                window_min_size: Some(size(
+                    px(crate::divider::WINDOW_MIN.0),
+                    px(crate::divider::WINDOW_MIN.1),
+                )),
                 display_id,
                 titlebar: Some(crate::window_frame::titlebar_options(title)),
                 ..Default::default()
             },
             move |window, cx| {
-                let term = term_cfg.lock().unwrap().take().map(|cfg| {
-                    cx.new(|cx| WorkspaceView::new(cfg, window, cx))
-                });
-                cx.new(|_| Root { shared: sh, rendered: false, term })
+                let term = term_cfg
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .map(|cfg| cx.new(|cx| WorkspaceView::new(cfg, window, cx)));
+                cx.new(|_| Root {
+                    shared: sh,
+                    rendered: false,
+                    term,
+                })
             },
         )
         .expect("open_window");
@@ -199,17 +226,37 @@ fn set_window_icons() {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumThreadWindows, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXICON, SM_CXSMICON, SM_CYICON,
-        SM_CYSMICON, WM_SETICON,
+        EnumThreadWindows, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED,
+        SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
     };
     unsafe extern "system" fn cb(hwnd: HWND, _: LPARAM) -> BOOL {
         unsafe {
-            let Ok(module) = GetModuleHandleW(None) else { return BOOL(1) };
+            let Ok(module) = GetModuleHandleW(None) else {
+                return BOOL(1);
+            };
             let dpi = GetDpiForWindow(hwnd).max(96);
-            for (kind, cx, cy) in [(ICON_BIG, SM_CXICON, SM_CYICON), (ICON_SMALL, SM_CXSMICON, SM_CYSMICON)] {
-                let (w, h) = (GetSystemMetricsForDpi(cx, dpi), GetSystemMetricsForDpi(cy, dpi));
-                if let Ok(icon) = LoadImageW(Some(module.into()), windows::core::PCWSTR(1 as _), IMAGE_ICON, w, h, LR_SHARED) {
-                    SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
+            for (kind, cx, cy) in [
+                (ICON_BIG, SM_CXICON, SM_CYICON),
+                (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
+            ] {
+                let (w, h) = (
+                    GetSystemMetricsForDpi(cx, dpi),
+                    GetSystemMetricsForDpi(cy, dpi),
+                );
+                if let Ok(icon) = LoadImageW(
+                    Some(module.into()),
+                    windows::core::PCWSTR(1 as _),
+                    IMAGE_ICON,
+                    w,
+                    h,
+                    LR_SHARED,
+                ) {
+                    SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        Some(WPARAM(kind as usize)),
+                        Some(LPARAM(icon.0 as isize)),
+                    );
                 }
             }
         }
@@ -231,16 +278,27 @@ pub(crate) fn refresh_window_icons() {
 fn monitors() -> Vec<agm_core::winplace::Monitor> {
     use windows::core::BOOL;
     use windows::Win32::Foundation::{LPARAM, RECT};
-    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     unsafe extern "system" fn cb(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         let out = unsafe { &mut *(data.0 as *mut Vec<agm_core::winplace::Monitor>) };
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         if unsafe { GetMonitorInfoW(h, &mut info) }.as_bool() {
             let (mut dx, mut dy) = (96u32, 96u32);
             let _ = unsafe { GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
             let r = |r: RECT| [r.left, r.top, r.right, r.bottom];
-            out.push(agm_core::winplace::Monitor { id: h.0 as u64, rect: r(info.rcMonitor), work: r(info.rcWork), scale: dx.max(48) as f32 / 96., primary: info.dwFlags & 1 != 0 });
+            out.push(agm_core::winplace::Monitor {
+                id: h.0 as u64,
+                rect: r(info.rcMonitor),
+                work: r(info.rcWork),
+                scale: dx.max(48) as f32 / 96.,
+                primary: info.dwFlags & 1 != 0,
+            });
         }
         true.into()
     }
@@ -262,7 +320,10 @@ pub(crate) fn raise_main_window() {
         use windows::core::BOOL;
         use windows::Win32::Foundation::{HWND, LPARAM};
         use windows::Win32::System::Threading::GetCurrentThreadId;
-        use windows::Win32::UI::WindowsAndMessaging::{EnumThreadWindows, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumThreadWindows, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+            SW_RESTORE,
+        };
         unsafe extern "system" fn cb(hwnd: HWND, found: LPARAM) -> BOOL {
             unsafe {
                 if IsWindowVisible(hwnd).as_bool() {
@@ -274,7 +335,11 @@ pub(crate) fn raise_main_window() {
         }
         unsafe {
             let mut h = HWND::default();
-            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(cb), LPARAM(&mut h as *mut HWND as isize));
+            let _ = EnumThreadWindows(
+                GetCurrentThreadId(),
+                Some(cb),
+                LPARAM(&mut h as *mut HWND as isize),
+            );
             if !h.0.is_null() {
                 if IsIconic(h).as_bool() {
                     let _ = ShowWindow(h, SW_RESTORE);

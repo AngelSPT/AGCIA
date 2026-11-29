@@ -42,7 +42,14 @@ fn joins(cell: &dyn Fn(usize, usize) -> LCell, cols: usize, r: usize) -> bool {
     last.wrap || (!blank(last.ch) && !last.spacer && !blank(first.ch) && !first.spacer)
 }
 
-fn build(cell: &dyn Fn(usize, usize) -> LCell, cols: usize, top: usize, bottom: usize, row: usize, col: usize) -> Joined {
+fn build(
+    cell: &dyn Fn(usize, usize) -> LCell,
+    cols: usize,
+    top: usize,
+    bottom: usize,
+    row: usize,
+    col: usize,
+) -> Joined {
     let (mut chars, mut pos, mut width) = (Vec::new(), Vec::new(), Vec::new());
     let mut at = None;
     for r in top..=bottom {
@@ -50,7 +57,11 @@ fn build(cell: &dyn Fn(usize, usize) -> LCell, cols: usize, top: usize, bottom: 
             let x = cell(r, c);
             if x.spacer {
                 // el puntero sobre la mitad derecha de un carácter ancho cuenta como ese carácter
-                if r == row && c == col && !chars.is_empty() && pos.last() == Some(&(r, c.wrapping_sub(1))) {
+                if r == row
+                    && c == col
+                    && !chars.is_empty()
+                    && pos.last() == Some(&(r, c.wrapping_sub(1)))
+                {
                     at = Some(chars.len() - 1);
                 }
                 continue;
@@ -58,19 +69,34 @@ fn build(cell: &dyn Fn(usize, usize) -> LCell, cols: usize, top: usize, bottom: 
             if r == row && c == col {
                 at = Some(chars.len());
             }
-            chars.push(if x.ch == '\0' || x.ch == '\t' { ' ' } else { x.ch });
+            chars.push(if x.ch == '\0' || x.ch == '\t' {
+                ' '
+            } else {
+                x.ch
+            });
             pos.push((r, c));
             width.push(if x.wide { 2 } else { 1 });
         }
     }
     let at = at.unwrap_or(chars.len());
-    Joined { chars, pos, width, at }
+    Joined {
+        chars,
+        pos,
+        width,
+        at,
+    }
 }
 
 /// Línea(s) lógica(s) bajo la celda `(row, col)` de una rejilla de `rows` x `cols` (filas visibles; con scrollback o modo copia
 /// `cell` lee `Line(y - display_offset)`). Primero la variante unida (si hubo unión) y luego la de solo la fila: vale la
 /// primera que exista (R49: una unión espuria nunca enlaza algo inexistente).
-pub(crate) fn logical_line(rows: usize, cols: usize, cell: &dyn Fn(usize, usize) -> LCell, row: usize, col: usize) -> Vec<Joined> {
+pub(crate) fn logical_line(
+    rows: usize,
+    cols: usize,
+    cell: &dyn Fn(usize, usize) -> LCell,
+    row: usize,
+    col: usize,
+) -> Vec<Joined> {
     if row >= rows || cols == 0 || col >= cols {
         return Vec::new();
     }
@@ -104,7 +130,13 @@ pub(crate) fn spans_of(j: &Joined, start: usize, end: usize) -> Vec<Span> {
 }
 
 /// OSC 8 bajo `(row, col)`: URI y tramos de las celdas contiguas con el MISMO `uri` (hasta `MAX_ROWS` filas desde la del puntero).
-pub(crate) fn osc8_span(rows: usize, cols: usize, link: &dyn Fn(usize, usize) -> Option<Hyperlink>, row: usize, col: usize) -> Option<(String, Vec<Span>)> {
+pub(crate) fn osc8_span(
+    rows: usize,
+    cols: usize,
+    link: &dyn Fn(usize, usize) -> Option<Hyperlink>,
+    row: usize,
+    col: usize,
+) -> Option<(String, Vec<Span>)> {
     if row >= rows || cols == 0 || col >= cols {
         return None;
     }
@@ -114,14 +146,26 @@ pub(crate) fn osc8_span(rows: usize, cols: usize, link: &dyn Fn(usize, usize) ->
     let hi_row = (row + MAX_ROWS - 1).min(rows - 1);
     let (mut a, mut b) = ((row, col), (row, col));
     loop {
-        let prev = if a.1 > 0 { Some((a.0, a.1 - 1)) } else if a.0 > lo_row { Some((a.0 - 1, cols - 1)) } else { None };
+        let prev = if a.1 > 0 {
+            Some((a.0, a.1 - 1))
+        } else if a.0 > lo_row {
+            Some((a.0 - 1, cols - 1))
+        } else {
+            None
+        };
         match prev {
             Some((r, c)) if same(r, c) => a = (r, c),
             _ => break,
         }
     }
     loop {
-        let next = if b.1 + 1 < cols { Some((b.0, b.1 + 1)) } else if b.0 < hi_row { Some((b.0 + 1, 0)) } else { None };
+        let next = if b.1 + 1 < cols {
+            Some((b.0, b.1 + 1))
+        } else if b.0 < hi_row {
+            Some((b.0 + 1, 0))
+        } else {
+            None
+        };
         match next {
             Some((r, c)) if same(r, c) => b = (r, c),
             _ => break,
@@ -140,9 +184,14 @@ pub(crate) fn osc8_span(rows: usize, cols: usize, link: &dyn Fn(usize, usize) ->
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LinkEv {
     /// Botón izquierdo pulsado; `ctrl` = Ctrl SIN Mayús ni Alt.
-    Down { ctrl: bool },
+    Down {
+        ctrl: bool,
+    },
     Up,
-    Move { ctrl: bool, pressed: bool },
+    Move {
+        ctrl: bool,
+        pressed: bool,
+    },
 }
 
 /// Decisión del gesto (S195, R48). `link_down`: hay una pulsación consumida en curso. Devuelve `(consumir, link_down_nuevo)`:
@@ -168,7 +217,12 @@ mod tests {
         move |r, c| {
             let ch = rows[r].chars().nth(c).unwrap_or(' ');
             let last = c + 1 == rows[r].chars().count();
-            LCell { ch, wrap: last && wrap.contains(&r), spacer: ch == '\u{1}', wide: ch as u32 > 0x2e80 }
+            LCell {
+                ch,
+                wrap: last && wrap.contains(&r),
+                spacer: ch == '\u{1}',
+                wide: ch as u32 > 0x2e80,
+            }
         }
     }
     fn text(j: &Joined) -> String {
@@ -220,12 +274,17 @@ mod tests {
         let v = logical_line(3, 16, &grid(&g, &[]), 1, 4);
         assert_eq!(v.len(), 2);
         assert_eq!(text(&v[1]), "│ src/b.rs     │");
-        assert!(text(&v[0]).contains("││"), "la unión espuria existe, pero la simple va después");
+        assert!(
+            text(&v[0]).contains("││"),
+            "la unión espuria existe, pero la simple va después"
+        );
     }
 
     #[test]
     fn tope_de_cuatro_filas() {
-        let g = ["aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee", "ffffffff"];
+        let g = [
+            "aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee", "ffffffff",
+        ];
         let v = logical_line(6, 8, &grid(&g, &[]), 3, 2);
         assert_eq!(v[0].chars.len(), 4 * 8);
         let rows: std::collections::BTreeSet<usize> = v[0].pos.iter().map(|p| p.0).collect();
@@ -293,7 +352,9 @@ mod tests {
 
     #[test]
     fn osc8_cruza_filas_con_el_mismo_uri() {
-        let link = |r: usize, c: usize| -> Option<Hyperlink> { ((r == 0 && c >= 6) || (r == 1 && c < 3)).then(|| hl("https://a.example/largo")) };
+        let link = |r: usize, c: usize| -> Option<Hyperlink> {
+            ((r == 0 && c >= 6) || (r == 1 && c < 3)).then(|| hl("https://a.example/largo"))
+        };
         let (_, s) = osc8_span(2, 10, &link, 1, 1).unwrap();
         assert_eq!(s, vec![(0, 6, 10), (1, 0, 3)]);
     }
@@ -308,13 +369,62 @@ mod tests {
             (true, Down { ctrl: false }, (false, false)),
             (true, Up, (true, false)),
             (false, Up, (false, false)),
-            (false, Move { ctrl: true, pressed: false }, (true, false)),
-            (false, Move { ctrl: false, pressed: false }, (false, false)),
-            (false, Move { ctrl: true, pressed: true }, (false, false)),
-            (false, Move { ctrl: false, pressed: true }, (false, false)),
-            (true, Move { ctrl: true, pressed: true }, (true, true)),
-            (true, Move { ctrl: false, pressed: true }, (true, true)),
-            (true, Move { ctrl: true, pressed: false }, (true, true)),
+            (
+                false,
+                Move {
+                    ctrl: true,
+                    pressed: false,
+                },
+                (true, false),
+            ),
+            (
+                false,
+                Move {
+                    ctrl: false,
+                    pressed: false,
+                },
+                (false, false),
+            ),
+            (
+                false,
+                Move {
+                    ctrl: true,
+                    pressed: true,
+                },
+                (false, false),
+            ),
+            (
+                false,
+                Move {
+                    ctrl: false,
+                    pressed: true,
+                },
+                (false, false),
+            ),
+            (
+                true,
+                Move {
+                    ctrl: true,
+                    pressed: true,
+                },
+                (true, true),
+            ),
+            (
+                true,
+                Move {
+                    ctrl: false,
+                    pressed: true,
+                },
+                (true, true),
+            ),
+            (
+                true,
+                Move {
+                    ctrl: true,
+                    pressed: false,
+                },
+                (true, true),
+            ),
         ];
         for (ld, ev, want) in t {
             assert_eq!(link_gate(ld, ev), want, "link_down={ld} {ev:?}");
@@ -367,7 +477,11 @@ mod tests {
 
     #[test]
     fn ctrl_clic_no_envia_down_up_ni_move() {
-        let mut s = Sim { down_here: false, link_down: false, reports: vec![] };
+        let mut s = Sim {
+            down_here: false,
+            link_down: false,
+            reports: vec![],
+        };
         s.mv(true, false); // hover con Ctrl
         s.down(true);
         s.mv(true, true); // Ctrl+arrastre
@@ -380,12 +494,20 @@ mod tests {
     #[test]
     fn ctrl_se_suelta_o_se_pulsa_entre_down_y_up_mantiene_el_par() {
         // down con Ctrl, up sin Ctrl: el up se consume igual
-        let mut s = Sim { down_here: false, link_down: false, reports: vec![] };
+        let mut s = Sim {
+            down_here: false,
+            link_down: false,
+            reports: vec![],
+        };
         s.down(true);
         s.up();
         assert!(s.reports.is_empty());
         // down SIN Ctrl, Ctrl pulsado antes del up: el par completo llega a tmux
-        let mut s = Sim { down_here: false, link_down: false, reports: vec![] };
+        let mut s = Sim {
+            down_here: false,
+            link_down: false,
+            reports: vec![],
+        };
         s.down(false);
         s.mv(true, true);
         s.up();
@@ -394,7 +516,11 @@ mod tests {
 
     #[test]
     fn clic_normal_arrastre_y_movimiento_sin_ctrl_van_a_tmux() {
-        let mut s = Sim { down_here: false, link_down: false, reports: vec![] };
+        let mut s = Sim {
+            down_here: false,
+            link_down: false,
+            reports: vec![],
+        };
         s.mv(false, false);
         s.down(false);
         s.mv(false, true);
@@ -415,10 +541,19 @@ mod tests {
         while row.chars().count() < COLS - 1 {
             row.push_str(unit);
         }
-        let row: String = row.chars().take(COLS - 1).chain(std::iter::once('x')).collect();
+        let row: String = row
+            .chars()
+            .take(COLS - 1)
+            .chain(std::iter::once('x'))
+            .collect();
         // Rejilla precalculada (acceso O(1) a la celda, como `Grid` de alacritty): el cierre `grid` de los otros tests es O(columna).
         let cells: Vec<Vec<char>> = (0..4).map(|_| row.chars().collect()).collect();
-        let g = |r: usize, c: usize| LCell { ch: cells[r][c], wrap: false, spacer: false, wide: false };
+        let g = |r: usize, c: usize| LCell {
+            ch: cells[r][c],
+            wrap: false,
+            spacer: false,
+            wide: false,
+        };
         let medir = |nrows: usize, fila: usize| -> (f64, f64, f64, usize) {
             let (mut tot, mut n, mut chars) = (0f64, 0usize, 0usize);
             let mut v: Vec<f64> = Vec::new();

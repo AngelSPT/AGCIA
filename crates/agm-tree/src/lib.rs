@@ -46,7 +46,11 @@ pub struct Filter {
 
 impl Filter {
     pub fn new(root: &Path) -> Self {
-        Self { root: root.to_path_buf(), cache: Mutex::new(HashMap::new()), dirs: Mutex::new(HashMap::new()) }
+        Self {
+            root: root.to_path_buf(),
+            cache: Mutex::new(HashMap::new()),
+            dirs: Mutex::new(HashMap::new()),
+        }
     }
     /// Invalida lo cacheado (cambió algún `.gitignore` o `.git/info/exclude`).
     pub fn reset(&self) {
@@ -58,11 +62,17 @@ impl Filter {
         c.entry(dir.to_path_buf())
             .or_insert_with(|| {
                 let mut b = GitignoreBuilder::new(dir);
-                let mut any = b.add(dir.join(".gitignore")).is_none() && dir.join(".gitignore").is_file();
+                let mut any =
+                    b.add(dir.join(".gitignore")).is_none() && dir.join(".gitignore").is_file();
                 if dir == self.root {
-                    any |= b.add(dir.join(".git/info/exclude")).is_none() && dir.join(".git/info/exclude").is_file();
+                    any |= b.add(dir.join(".git/info/exclude")).is_none()
+                        && dir.join(".git/info/exclude").is_file();
                 }
-                if any { b.build().ok().map(Arc::new) } else { None }
+                if any {
+                    b.build().ok().map(Arc::new)
+                } else {
+                    None
+                }
             })
             .clone()
     }
@@ -71,9 +81,13 @@ impl Filter {
         if path.file_name().is_some_and(|n| n == ".git") {
             return true;
         }
-        let Some(parent) = path.parent() else { return false };
+        let Some(parent) = path.parent() else {
+            return false;
+        };
         // matchers de root..=parent (el más profundo, al final)
-        let Ok(rel) = parent.strip_prefix(&self.root) else { return false };
+        let Ok(rel) = parent.strip_prefix(&self.root) else {
+            return false;
+        };
         let mut cur = self.root.clone();
         let mut ms: Vec<Arc<Gitignore>> = self.matcher(&cur).into_iter().collect();
         for c in rel.components() {
@@ -153,4 +167,3 @@ mod tests {
         assert!(!f.is_ignored(&p.join("target/deep/x.rs"), false));
     }
 }
-

@@ -7,11 +7,11 @@
 //! - Búsqueda: el índice (claves sin acentos ni mayúsculas) se construye en un hilo de fondo al abrir; cada pulsación
 //!   lanza una búsqueda en segundo plano con un número de generación y una pulsación nueva cancela la anterior
 //!   (comprobación cada 1024 rutas), sin bloquear el hilo de UI.
+use crate::icons;
+use crate::theme::{self as th, ActiveTheme};
 use agm_core::file_menu::{self, Cmd, CmdItem};
 use agm_core::viewer::FuzzyIndex;
 use gpui::prelude::FluentBuilder;
-use crate::icons;
-use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -59,16 +59,32 @@ impl PaletteView {
         let results: Vec<usize> = (0..files.len().min(PALETTE_ROWS)).collect();
         let (f2, t0) = (files.clone(), Instant::now());
         cx.spawn(async move |this, cx| {
-            let idx = cx.background_executor().spawn(async move { Arc::new(FuzzyIndex::new(&f2)) }).await;
+            let idx = cx
+                .background_executor()
+                .spawn(async move { Arc::new(FuzzyIndex::new(&f2)) })
+                .await;
             let ms = t0.elapsed().as_secs_f64() * 1000.;
             let _ = this.update(cx, |p, cx| {
-                (p.log)(format!("paleta: indice de {} rutas listo en {ms:.1} ms", idx.len()));
+                (p.log)(format!(
+                    "paleta: indice de {} rutas listo en {ms:.1} ms",
+                    idx.len()
+                ));
                 p.index = Some(idx);
                 p.search(cx);
             });
         })
         .detach();
-        PaletteView { query: String::new(), preedit: String::new(), files, index: None, results, sel: 0, gen: Arc::new(AtomicU64::new(0)), log, commands: Vec::new() }
+        PaletteView {
+            query: String::new(),
+            preedit: String::new(),
+            files,
+            index: None,
+            results,
+            sel: 0,
+            gen: Arc::new(AtomicU64::new(0)),
+            log,
+            commands: Vec::new(),
+        }
     }
 
     /// Fija los comandos de la fuente `Commands` (story 44).
@@ -81,7 +97,14 @@ impl PaletteView {
     }
 
     pub fn selected_command(&self) -> Option<Cmd> {
-        self.command_mode().then(|| self.results.get(self.sel).and_then(|i| self.commands.get(*i)).map(|c| c.cmd)).flatten()
+        self.command_mode()
+            .then(|| {
+                self.results
+                    .get(self.sel)
+                    .and_then(|i| self.commands.get(*i))
+                    .map(|c| c.cmd)
+            })
+            .flatten()
     }
 
     #[cfg(feature = "test-hooks")]
@@ -90,7 +113,10 @@ impl PaletteView {
     }
 
     pub fn selected_path(&self) -> Option<String> {
-        self.results.get(self.sel).and_then(|i| self.files.get(*i)).cloned()
+        self.results
+            .get(self.sel)
+            .and_then(|i| self.files.get(*i))
+            .cloned()
     }
 
     /// Fija la consulta entera (gancho de pruebas `palette:`) y busca.
@@ -128,7 +154,9 @@ impl PaletteView {
             cx.notify();
             return;
         }
-        let Some(idx) = self.index.clone() else { return }; // al estar listo el índice se vuelve a buscar
+        let Some(idx) = self.index.clone() else {
+            return;
+        }; // al estar listo el índice se vuelve a buscar
         if self.query.chars().all(char::is_whitespace) {
             self.results = (0..self.files.len().min(PALETTE_ROWS)).collect();
             self.sel = 0;
@@ -219,7 +247,10 @@ fn match_ranges(text: &str, char_off: usize, pos: &[usize]) -> Vec<std::ops::Ran
 
 /// Texto con las letras coincidentes en `accent.text` y peso 500 (UX §5).
 fn highlighted(text: &str, char_off: usize, pos: &[usize], on: HighlightStyle) -> StyledText {
-    let hl: Vec<(std::ops::Range<usize>, HighlightStyle)> = match_ranges(text, char_off, pos).into_iter().map(|r| (r, on)).collect();
+    let hl: Vec<(std::ops::Range<usize>, HighlightStyle)> = match_ranges(text, char_off, pos)
+        .into_iter()
+        .map(|r| (r, on))
+        .collect();
     StyledText::new(text.to_string()).with_highlights(hl)
 }
 
@@ -228,14 +259,20 @@ impl Render for PaletteView {
         let t = cx.theme();
         let c = th::color;
         // Coincidencias: `accent.text` solo en la fila activa; en las demás `fg.primary` (maqueta, S46); ambas en peso 500.
-        let style_with = |col: u32| HighlightStyle { color: Some(c(col)), font_weight: Some(th::weight(t.text.md.weight)), ..Default::default() };
+        let style_with = |col: u32| HighlightStyle {
+            color: Some(c(col)),
+            font_weight: Some(th::weight(t.text.md.weight)),
+            ..Default::default()
+        };
         let (on_style, off_style) = (style_with(t.accent.text), style_with(t.fg.primary));
         let query = self.query.clone();
         let mut list = div().py(px(t.space.s1)).flex().flex_col();
         let cmd_mode = self.command_mode();
         for (k, i) in self.results.iter().enumerate().filter(|_| !cmd_mode) {
             let path = self.files.get(*i).cloned().unwrap_or_default();
-            let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (d, n));
+            let (dir, name) = path
+                .rsplit_once('/')
+                .map_or(("", path.as_str()), |(d, n)| (d, n));
             let on = k == self.sel;
             let hl = if on { on_style } else { off_style };
             let pos = agm_core::viewer::fuzzy_positions(&path, &query);
@@ -244,100 +281,198 @@ impl Render for PaletteView {
             list = list.child(
                 th::text(div(), t.text.base)
                     .h(px(t.heights.palette_row))
-                    .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+                    .pl(px(if on {
+                        t.space.s3 - t.borders.marker
+                    } else {
+                        t.space.s3
+                    }))
                     .pr(px(t.space.s3))
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(t.space.s3))
-                    .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
-                    .child(div().flex_none().whitespace_nowrap().text_color(c(if on { t.fg.primary } else { t.fg.secondary })).child(highlighted(name, name_off, &pos, hl)))
-                    .child(div().flex_1().min_w_0().flex().justify_end().child(th::text(div(), t.text.xs).min_w_0().overflow_hidden().whitespace_nowrap().font_family(crate::fonts::terminal_family()).text_color(c(t.fg.muted)).child(highlighted(dir, 0, &pos, hl)))),
+                    .when(on, |d| {
+                        d.bg(c(t.selection))
+                            .border_l(px(t.borders.marker))
+                            .border_color(c(t.accent.base))
+                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+                            .child(highlighted(name, name_off, &pos, hl)),
+                    )
+                    .child(
+                        div().flex_1().min_w_0().flex().justify_end().child(
+                            th::text(div(), t.text.xs)
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .font_family(crate::fonts::terminal_family())
+                                .text_color(c(t.fg.muted))
+                                .child(highlighted(dir, 0, &pos, hl)),
+                        ),
+                    ),
             );
         }
         // Fuente `Commands` (prefijo `>`): una fila por comando, con el mismo aspecto que las de archivos.
         for (k, i) in self.results.iter().enumerate().filter(|_| cmd_mode) {
-            let (label, hint) = self.commands.get(*i).map(|c| (c.label.clone(), c.hint)).unwrap_or_default();
+            let (label, hint) = self
+                .commands
+                .get(*i)
+                .map(|c| (c.label.clone(), c.hint))
+                .unwrap_or_default();
             let on = k == self.sel;
             list = list.child(
                 th::text(div(), t.text.base)
                     .h(px(t.heights.palette_row))
-                    .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+                    .pl(px(if on {
+                        t.space.s3 - t.borders.marker
+                    } else {
+                        t.space.s3
+                    }))
                     .pr(px(t.space.s3))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+                    .when(on, |d| {
+                        d.bg(c(t.selection))
+                            .border_l(px(t.borders.marker))
+                            .border_color(c(t.accent.base))
+                    })
                     .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
                     .child(div().flex_1().child(label))
                     // atajo del comando, del registro único `agm_core::shortcuts` (story 67)
-                    .when(!hint.is_empty(), |d| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(hint))),
+                    .when(!hint.is_empty(), |d| {
+                        d.child(
+                            th::text(div(), t.text.xs)
+                                .flex_none()
+                                .text_color(c(t.fg.muted))
+                                .child(hint),
+                        )
+                    }),
             );
         }
         if self.results.is_empty() {
             // Sin resultados: mensaje centrado en una fila (UX §5); mientras indexa, otro distinto.
-            let msg = if cmd_mode || self.index.is_some() { "Sin coincidencias" } else { "Indexando…" };
-            list = list.child(th::text(div(), t.text.sm).h(px(t.heights.palette_row)).px(px(t.space.s3)).flex().items_center().justify_center().text_color(c(t.fg.secondary)).child(msg));
+            let msg = if cmd_mode || self.index.is_some() {
+                "Sin coincidencias"
+            } else {
+                "Indexando…"
+            };
+            list = list.child(
+                th::text(div(), t.text.sm)
+                    .h(px(t.heights.palette_row))
+                    .px(px(t.space.s3))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(c(t.fg.secondary))
+                    .child(msg),
+            );
         }
         let shown = if self.query.is_empty() && self.preedit.is_empty() {
-            div().text_color(c(t.fg.muted)).child("Buscar archivo… (> para comandos)")
+            div()
+                .text_color(c(t.fg.muted))
+                .child("Buscar archivo… (> para comandos)")
         } else {
-            div().flex().flex_row().items_center().child(self.query.clone()).when(!self.preedit.is_empty(), |d| d.child(div().underline().child(self.preedit.clone()))).child(div().ml(px(t.borders.hairline)).w(px(t.borders.marker)).h(px(t.text.md.size)).bg(c(t.accent.base)))
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .child(self.query.clone())
+                .when(!self.preedit.is_empty(), |d| {
+                    d.child(div().underline().child(self.preedit.clone()))
+                })
+                .child(
+                    div()
+                        .ml(px(t.borders.hairline))
+                        .w(px(t.borders.marker))
+                        .h(px(t.text.md.size))
+                        .bg(c(t.accent.base)),
+                )
         };
         // «N resultados» solo con consulta, índice listo y algún resultado (a la derecha del campo, maqueta); sin ellos
         // basta el mensaje «Sin coincidencias» de la lista.
-        let count = (self.index.is_some() && !self.query.trim().is_empty() && !self.results.is_empty()).then(|| match self.results.len() {
-            1 => "1 resultado".to_string(),
-            n => format!("{n} resultados"),
-        });
+        let count =
+            (self.index.is_some() && !self.query.trim().is_empty() && !self.results.is_empty())
+                .then(|| match self.results.len() {
+                    1 => "1 resultado".to_string(),
+                    n => format!("{n} resultados"),
+                });
         let nerd = crate::fonts::nerd_active();
         // Overlay de nivel 2: `bg.overlay` + borde `default` + sombra; sin velo (UX §5).
-        div().absolute().top(relative(t.widths.palette_top)).left_0().right_0().flex().justify_center().child(
-            div()
-                .w(px(t.widths.palette))
-                .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .bg(c(t.bg.overlay))
-                .border(px(t.borders.hairline))
-                .border_color(c(t.border.default))
-                .rounded(px(t.radii.lg))
-                .shadow(vec![th::shadow(t.elevation.level2)])
-                .child(
-                    th::text(div(), t.text.md)
-                        .h(px(t.heights.palette_field))
-                        .flex_none()
-                        .px(px(t.space.s4))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(t.space.s2))
-                        .border_b(px(t.borders.hairline))
-                        .border_color(c(t.border.default))
-                        .text_color(c(t.fg.primary))
-                        .when(nerd, |d| d.child(div().w(px(t.widths.icon)).flex_none().font_family(crate::fonts::terminal_family()).text_size(px(t.text.base.size)).text_color(c(t.fg.muted)).child(icons::SEARCH.to_string())))
-                        .child(div().flex_1().min_w_0().child(shown))
-                        .when_some(count, |d, n| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(n))),
-                )
-                .child(list)
-                .child(
-                    th::text(div(), t.text.xs)
-                        .h(px(t.heights.palette_row))
-                        .flex_none()
-                        .px(px(t.space.s4))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(t.space.s4))
-                        .border_t(px(t.borders.hairline))
-                        .border_color(c(t.border.default))
-                        .text_color(c(t.fg.muted))
-                        .child("↑↓ moverse")
-                        .child("Enter abrir")
-                        .child("Esc cerrar"),
-                ),
-        )
+        div()
+            .absolute()
+            .top(relative(t.widths.palette_top))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(t.widths.palette))
+                    .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .bg(c(t.bg.overlay))
+                    .border(px(t.borders.hairline))
+                    .border_color(c(t.border.default))
+                    .rounded(px(t.radii.lg))
+                    .shadow(vec![th::shadow(t.elevation.level2)])
+                    .child(
+                        th::text(div(), t.text.md)
+                            .h(px(t.heights.palette_field))
+                            .flex_none()
+                            .px(px(t.space.s4))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(t.space.s2))
+                            .border_b(px(t.borders.hairline))
+                            .border_color(c(t.border.default))
+                            .text_color(c(t.fg.primary))
+                            .when(nerd, |d| {
+                                d.child(
+                                    div()
+                                        .w(px(t.widths.icon))
+                                        .flex_none()
+                                        .font_family(crate::fonts::terminal_family())
+                                        .text_size(px(t.text.base.size))
+                                        .text_color(c(t.fg.muted))
+                                        .child(icons::SEARCH.to_string()),
+                                )
+                            })
+                            .child(div().flex_1().min_w_0().child(shown))
+                            .when_some(count, |d, n| {
+                                d.child(
+                                    th::text(div(), t.text.xs)
+                                        .flex_none()
+                                        .text_color(c(t.fg.muted))
+                                        .child(n),
+                                )
+                            }),
+                    )
+                    .child(list)
+                    .child(
+                        th::text(div(), t.text.xs)
+                            .h(px(t.heights.palette_row))
+                            .flex_none()
+                            .px(px(t.space.s4))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(t.space.s4))
+                            .border_t(px(t.borders.hairline))
+                            .border_color(c(t.border.default))
+                            .text_color(c(t.fg.muted))
+                            .child("↑↓ moverse")
+                            .child("Enter abrir")
+                            .child("Esc cerrar"),
+                    ),
+            )
     }
 }
 
@@ -348,7 +483,10 @@ mod tests {
     #[test]
     fn los_rangos_de_resaltado_son_bytes_validos() {
         // `canción`: la `ó` ocupa 2 bytes; posiciones en caracteres de la ruta `src/canción.rs` (nombre desde el 4).
-        assert_eq!(super::match_ranges("canción.rs", 4, &[4, 9]), vec![0..1, 5..7]);
+        assert_eq!(
+            super::match_ranges("canción.rs", 4, &[4, 9]),
+            vec![0..1, 5..7]
+        );
         assert!(super::match_ranges("a", 0, &[]).is_empty());
     }
 

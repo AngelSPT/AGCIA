@@ -84,9 +84,17 @@ impl std::fmt::Display for ReadOnly {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ReadOnly::Binary => write!(f, "archivo binario: solo lectura"),
-            ReadOnly::Truncated => write!(f, "lectura truncada: solo lectura (guardar perdería el resto del fichero)"),
-            ReadOnly::TooLarge(n) => write!(f, "{n} B superan el tope editable de {EDIT_MAX} B: solo lectura"),
-            ReadOnly::Undecodable(m) => write!(f, "no se puede decodificar sin pérdida ({m}): solo lectura"),
+            ReadOnly::Truncated => write!(
+                f,
+                "lectura truncada: solo lectura (guardar perdería el resto del fichero)"
+            ),
+            ReadOnly::TooLarge(n) => write!(
+                f,
+                "{n} B superan el tope editable de {EDIT_MAX} B: solo lectura"
+            ),
+            ReadOnly::Undecodable(m) => {
+                write!(f, "no se puede decodificar sin pérdida ({m}): solo lectura")
+            }
         }
     }
 }
@@ -187,7 +195,10 @@ struct Edit {
 const UNDO_MAX: usize = 5000;
 
 fn sha_hex(data: &[u8]) -> String {
-    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Normaliza `\r\n` y `\r` a `\n` contando cada tipo. Devuelve (texto, crlf, lf, cr).
@@ -217,7 +228,12 @@ fn normalize_eols(s: &str) -> (String, usize, usize, usize) {
         i += 1;
     }
     // solo se sustituyen bytes ASCII por ASCII: sigue siendo UTF-8 válido
-    (String::from_utf8(out).expect("UTF-8 conservado"), crlf, lf, cr)
+    (
+        String::from_utf8(out).expect("UTF-8 conservado"),
+        crlf,
+        lf,
+        cr,
+    )
 }
 
 impl Document {
@@ -225,13 +241,29 @@ impl Document {
     pub fn new_file() -> Self {
         // O7 (QA 33): un fichero nuevo termina con salto de línea (convención POSIX); un documento nuevo VACÍO sigue
         // guardándose como 0 bytes (ver `to_bytes`). Un fichero existente conserva el suyo (se detecta al abrirlo).
-        Document { buffer: Rope::new(), encoding: Encoding::Utf8, eol: Eol::Lf, final_newline: true, base_sha256: None, dirty: false, mixed_eol: false, read_only: None, warnings: vec![], revision: 0, undo: vec![], redo: vec![] }
+        Document {
+            buffer: Rope::new(),
+            encoding: Encoding::Utf8,
+            eol: Eol::Lf,
+            final_newline: true,
+            base_sha256: None,
+            dirty: false,
+            mixed_eol: false,
+            read_only: None,
+            warnings: vec![],
+            revision: 0,
+            undo: vec![],
+            redo: vec![],
+        }
     }
 
     /// Interpreta bytes leídos del disco. `truncated` = la lectura no abarca todo el fichero; `total` = tamaño real.
     /// Nunca falla: lo que no se puede editar sin perder datos queda en `read_only`.
     pub fn from_bytes(data: &[u8], truncated: bool, total: u64) -> Self {
-        let mut d = Document { base_sha256: Some(sha_hex(data)), ..Document::new_file() };
+        let mut d = Document {
+            base_sha256: Some(sha_hex(data)),
+            ..Document::new_file()
+        };
         if truncated {
             d.read_only = Some(ReadOnly::Truncated);
         } else if total > EDIT_MAX || data.len() as u64 > EDIT_MAX {
@@ -256,7 +288,8 @@ impl Document {
                 Ok(s) => s.to_string(),
                 Err(_) if enc == Encoding::Utf8Bom => {
                     if !lossy_ok {
-                        d.read_only = Some(ReadOnly::Undecodable("UTF-8 inválido tras el BOM".into()));
+                        d.read_only =
+                            Some(ReadOnly::Undecodable("UTF-8 inválido tras el BOM".into()));
                     }
                     String::from_utf8_lossy(body).into_owned()
                 }
@@ -273,12 +306,19 @@ impl Document {
             },
             Encoding::Windows1252 => unreachable!("solo se asigna tras decodificar"),
             Encoding::Utf16Le | Encoding::Utf16Be => {
-                let e = if enc == Encoding::Utf16Le { encoding_rs::UTF_16LE } else { encoding_rs::UTF_16BE };
+                let e = if enc == Encoding::Utf16Le {
+                    encoding_rs::UTF_16LE
+                } else {
+                    encoding_rs::UTF_16BE
+                };
                 match e.decode_without_bom_handling_and_without_replacement(body) {
                     Some(t) => t.into_owned(),
                     None => {
                         if !lossy_ok {
-                            d.read_only = Some(ReadOnly::Undecodable(format!("{} mal formado (sustituto suelto o longitud impar)", enc.label())));
+                            d.read_only = Some(ReadOnly::Undecodable(format!(
+                                "{} mal formado (sustituto suelto o longitud impar)",
+                                enc.label()
+                            )));
                         }
                         e.decode_without_bom_handling(body).0.into_owned()
                     }
@@ -330,14 +370,22 @@ impl Document {
     }
     /// Línea `i` (sin su salto).
     pub fn line(&self, i: usize) -> Option<String> {
-        (i < self.buffer.len_lines()).then(|| self.buffer.line(i).to_string().trim_end_matches('\n').to_string())
+        (i < self.buffer.len_lines()).then(|| {
+            self.buffer
+                .line(i)
+                .to_string()
+                .trim_end_matches('\n')
+                .to_string()
+        })
     }
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
     fn editable(&self) -> Result<(), SaveError> {
-        self.read_only.clone().map_or(Ok(()), |r| Err(SaveError::ReadOnly(r)))
+        self.read_only
+            .clone()
+            .map_or(Ok(()), |r| Err(SaveError::ReadOnly(r)))
     }
     fn touched(&mut self) {
         self.revision += 1;
@@ -350,10 +398,18 @@ impl Document {
         let n = self.buffer.len_chars();
         let (s, e) = (range.start.min(n), range.end.min(n));
         let (text, ..) = normalize_eols(text);
-        let removed = if s < e { self.buffer.slice(s..e).to_string() } else { String::new() };
+        let removed = if s < e {
+            self.buffer.slice(s..e).to_string()
+        } else {
+            String::new()
+        };
         self.apply(s, e, &text);
         if s < e || !text.is_empty() {
-            self.record(Edit { at: s, removed, inserted: text });
+            self.record(Edit {
+                at: s,
+                removed,
+                inserted: text,
+            });
         }
         Ok(())
     }
@@ -376,9 +432,21 @@ impl Document {
     fn record(&mut self, ed: Edit) {
         self.redo.clear();
         if let Some(last) = self.undo.last_mut() {
-            let typing = last.removed.is_empty() && ed.removed.is_empty() && !last.inserted.ends_with('\n') && !ed.inserted.contains('\n') && ed.at == last.at + last.inserted.chars().count();
-            let back = last.inserted.is_empty() && ed.inserted.is_empty() && !ed.removed.contains('\n') && !last.removed.contains('\n') && ed.at + ed.removed.chars().count() == last.at;
-            let fwd = last.inserted.is_empty() && ed.inserted.is_empty() && !ed.removed.contains('\n') && !last.removed.contains('\n') && ed.at == last.at;
+            let typing = last.removed.is_empty()
+                && ed.removed.is_empty()
+                && !last.inserted.ends_with('\n')
+                && !ed.inserted.contains('\n')
+                && ed.at == last.at + last.inserted.chars().count();
+            let back = last.inserted.is_empty()
+                && ed.inserted.is_empty()
+                && !ed.removed.contains('\n')
+                && !last.removed.contains('\n')
+                && ed.at + ed.removed.chars().count() == last.at;
+            let fwd = last.inserted.is_empty()
+                && ed.inserted.is_empty()
+                && !ed.removed.contains('\n')
+                && !last.removed.contains('\n')
+                && ed.at == last.at;
             if typing {
                 last.inserted.push_str(&ed.inserted);
                 return;
@@ -440,7 +508,8 @@ impl Document {
         self.buffer.slice(r.start.min(n)..r.end.min(n)).to_string()
     }
     pub fn line_to_char(&self, line: usize) -> usize {
-        self.buffer.line_to_char(line.min(self.buffer.len_lines().saturating_sub(1)))
+        self.buffer
+            .line_to_char(line.min(self.buffer.len_lines().saturating_sub(1)))
     }
     pub fn char_to_line(&self, ch: usize) -> usize {
         self.buffer.char_to_line(ch.min(self.buffer.len_chars()))
@@ -452,13 +521,19 @@ impl Document {
         }
         let l = self.buffer.line(i);
         let n = l.len_chars();
-        if n > 0 && l.char(n - 1) == '\n' { n - 1 } else { n }
+        if n > 0 && l.char(n - 1) == '\n' {
+            n - 1
+        } else {
+            n
+        }
     }
     pub fn char_to_utf16(&self, ch: usize) -> usize {
-        self.buffer.char_to_utf16_cu(ch.min(self.buffer.len_chars()))
+        self.buffer
+            .char_to_utf16_cu(ch.min(self.buffer.len_chars()))
     }
     pub fn utf16_to_char(&self, u: usize) -> usize {
-        self.buffer.utf16_cu_to_char(u.min(self.buffer.len_utf16_cu()))
+        self.buffer
+            .utf16_cu_to_char(u.min(self.buffer.len_utf16_cu()))
     }
     pub fn len_utf16(&self) -> usize {
         self.buffer.len_utf16_cu()
@@ -508,7 +583,9 @@ impl Document {
             return Err(SaveError::MixedEol);
         }
         let eol = self.eol.as_str();
-        let mut text = String::with_capacity(self.buffer.len_bytes() + self.buffer.len_lines() * eol.len() + 2);
+        let mut text = String::with_capacity(
+            self.buffer.len_bytes() + self.buffer.len_lines() * eol.len() + 2,
+        );
         for chunk in self.buffer.chunks() {
             if eol == "\n" {
                 text.push_str(chunk);
@@ -528,13 +605,22 @@ impl Document {
         Ok(match self.encoding {
             Encoding::Utf8 => text.into_bytes(),
             Encoding::Utf8Bom => [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat(),
-            Encoding::Utf16Le => std::iter::once(0xFEFFu16).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect(),
-            Encoding::Utf16Be => std::iter::once(0xFEFFu16).chain(text.encode_utf16()).flat_map(u16::to_be_bytes).collect(),
+            Encoding::Utf16Le => std::iter::once(0xFEFFu16)
+                .chain(text.encode_utf16())
+                .flat_map(u16::to_le_bytes)
+                .collect(),
+            Encoding::Utf16Be => std::iter::once(0xFEFFu16)
+                .chain(text.encode_utf16())
+                .flat_map(u16::to_be_bytes)
+                .collect(),
             Encoding::Windows1252 => {
                 let (bytes, _, unmappable) = WINDOWS_1252.encode(&text);
                 if unmappable {
                     // el primer carácter que no cabe (encode lo sustituiría por `&#N;`, corrompiendo el fichero)
-                    let bad = text.chars().find(|c| WINDOWS_1252.encode(c.encode_utf8(&mut [0; 4])).2).unwrap_or('\u{FFFD}');
+                    let bad = text
+                        .chars()
+                        .find(|c| WINDOWS_1252.encode(c.encode_utf8(&mut [0; 4])).2)
+                        .unwrap_or('\u{FFFD}');
                     return Err(SaveError::Unmappable(bad));
                 }
                 bytes.into_owned()
@@ -543,19 +629,27 @@ impl Document {
     }
 
     pub fn prepare_save(&self, opts: SaveOpts) -> Result<Prepared, SaveError> {
-        Ok(Prepared { bytes: self.to_bytes(opts)?, revision: self.revision, normalized: self.mixed_eol })
+        Ok(Prepared {
+            bytes: self.to_bytes(opts)?,
+            revision: self.revision,
+            normalized: self.mixed_eol,
+        })
     }
 
     /// Registra el `WriteOk` del helper/disco. Solo si describe exactamente los bytes enviados se actualiza
     /// `base_sha256`; el documento queda limpio únicamente si no se editó mientras se guardaba.
     pub fn mark_saved(&mut self, p: &Prepared, ok: &WriteOk) -> Result<(), SaveError> {
         if ok.size != p.bytes.len() as u64 || !ok.sha256.eq_ignore_ascii_case(&sha_hex(&p.bytes)) {
-            return Err(SaveError::Io("el WriteOk no coincide con los bytes enviados: el documento sigue sin guardar".into()));
+            return Err(SaveError::Io(
+                "el WriteOk no coincide con los bytes enviados: el documento sigue sin guardar"
+                    .into(),
+            ));
         }
         self.base_sha256 = Some(ok.sha256.to_ascii_lowercase());
         if p.normalized {
             self.mixed_eol = false;
-            self.warnings.retain(|w| !matches!(w, Warning::MixedEol { .. }));
+            self.warnings
+                .retain(|w| !matches!(w, Warning::MixedEol { .. }));
         }
         if p.revision == self.revision {
             self.dirty = false;
@@ -564,9 +658,22 @@ impl Document {
     }
 
     /// Guarda en `full` (ruta en el sistema de `root`). Bloqueante: hilo de fondo. Solo `Ok` deja el documento limpio.
-    pub fn save(&mut self, root: &Root, full: &str, pool: &HelperPool, opts: SaveOpts) -> Result<(), SaveError> {
+    pub fn save(
+        &mut self,
+        root: &Root,
+        full: &str,
+        pool: &HelperPool,
+        opts: SaveOpts,
+    ) -> Result<(), SaveError> {
         let p = self.prepare_save(opts)?;
-        let ok = commit(root, full, pool, &p, self.base_sha256.as_deref(), opts.overwrite)?;
+        let ok = commit(
+            root,
+            full,
+            pool,
+            &p,
+            self.base_sha256.as_deref(),
+            opts.overwrite,
+        )?;
         self.mark_saved(&p, &ok)
     }
 
@@ -579,11 +686,24 @@ impl Document {
 /// Escribe los bytes ya preparados (sin tocar el documento): para hilos de fondo. `base` = hash esperado en disco;
 /// `overwrite` = usar el hash ACTUAL del disco (el usuario eligió sobrescribir). El llamador aplica el resultado con
 /// [`Document::mark_saved`] en el hilo del documento.
-pub fn commit(root: &Root, full: &str, pool: &HelperPool, p: &Prepared, base: Option<&str>, overwrite: bool) -> Result<WriteOk, SaveError> {
-    let expect = if overwrite { disk_sha(root, full, pool)? } else { base.map(str::to_string) };
+pub fn commit(
+    root: &Root,
+    full: &str,
+    pool: &HelperPool,
+    p: &Prepared,
+    base: Option<&str>,
+    overwrite: bool,
+) -> Result<WriteOk, SaveError> {
+    let expect = if overwrite {
+        disk_sha(root, full, pool)?
+    } else {
+        base.map(str::to_string)
+    };
     let create = expect.is_none();
     let r = match root {
-        Root::Wsl { distro, .. } => pool.write_file(distro, full, expect.as_deref(), create, &p.bytes).map_err(SaveError::from),
+        Root::Wsl { distro, .. } => pool
+            .write_file(distro, full, expect.as_deref(), create, &p.bytes)
+            .map_err(SaveError::from),
         Root::Local { .. } => save_local(Path::new(full), &p.bytes, expect.as_deref(), create),
     };
     match r {
@@ -592,7 +712,10 @@ pub fn commit(root: &Root, full: &str, pool: &HelperPool, p: &Prepared, base: Op
         // siguiente guardado vería «cambió en disco». Si el disco ya contiene EXACTAMENTE los bytes que íbamos a
         // escribir, ese guardado anterior terminó bien: se acepta con el hash real leído (no se inventa un WriteOk).
         Err(SaveError::Conflict(m)) => match disk_sha(root, full, pool) {
-            Ok(Some(h)) if h == sha_hex(&p.bytes) => Ok(WriteOk { size: p.bytes.len() as u64, sha256: h }),
+            Ok(Some(h)) if h == sha_hex(&p.bytes) => Ok(WriteOk {
+                size: p.bytes.len() as u64,
+                sha256: h,
+            }),
             _ => Err(SaveError::Conflict(m)),
         },
         Err(e) => Err(e),
@@ -607,7 +730,9 @@ fn disk_sha(root: &Root, full: &str, pool: &HelperPool) -> Result<Option<String>
             // O5 (QA 33): «no existe» se reconoce por el `code` del helper, no por el texto del error
             Err((Some(c), _)) if c == agm_proto::CODE_NOENT => return Ok(None),
             // D3 (QA 34): un helper anterior no envía `code`; respaldo por el texto del error (ENOENT)
-            Err((None, m)) if m.contains("No such file") || m.contains("os error 2") => return Ok(None),
+            Err((None, m)) if m.contains("No such file") || m.contains("os error 2") => {
+                return Ok(None)
+            }
             Err((_, m)) => Err(m),
             Ok(v) => Ok(v),
         },
@@ -618,20 +743,25 @@ fn disk_sha(root: &Root, full: &str, pool: &HelperPool) -> Result<Option<String>
     };
     match r {
         Ok((data, false, _)) => Ok(Some(sha_hex(&data))),
-        Ok(_) => Err(SaveError::Io("el fichero en disco es demasiado grande para sobrescribirlo".into())),
+        Ok(_) => Err(SaveError::Io(
+            "el fichero en disco es demasiado grande para sobrescribirlo".into(),
+        )),
         Err(m) => Err(SaveError::Io(m)),
     }
 }
 
 /// Lee hasta `max` bytes de un fichero local regular (sigue symlinks). Devuelve (datos, truncado, tamaño total).
 fn read_local(path: &Path, max: u64) -> Result<(Vec<u8>, bool, u64), String> {
-    let f = std::fs::File::open(path).map_err(|e| format!("no se pudo abrir {}: {e}", path.display()))?;
+    let f = std::fs::File::open(path)
+        .map_err(|e| format!("no se pudo abrir {}: {e}", path.display()))?;
     let meta = f.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err("no es un fichero regular".into());
     }
     let mut buf = Vec::with_capacity(meta.len().min(max) as usize);
-    f.take(max).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    f.take(max)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
     Ok((buf, meta.len() > max.min(meta.len()), meta.len()))
 }
 
@@ -649,105 +779,185 @@ fn local_err(ctx: &str, e: io::Error) -> SaveError {
 }
 
 /// Escritura atómica local (ver el módulo). Sin simulación de fallos: ver [`save_local_with`].
-pub fn save_local(path: &Path, data: &[u8], expect: Option<&str>, create: bool) -> Result<WriteOk, SaveError> {
+pub fn save_local(
+    path: &Path,
+    data: &[u8],
+    expect: Option<&str>,
+    create: bool,
+) -> Result<WriteOk, SaveError> {
     save_local_with(path, data, expect, create, &|| Ok(()))
 }
 
 /// Como [`save_local`], con un gancho que se ejecuta con el temporal ya escrito y antes del reemplazo (las pruebas lo
 /// usan para simular una caída o un cambio concurrente).
-pub fn save_local_with(path: &Path, data: &[u8], expect: Option<&str>, create: bool, before_replace: &dyn Fn() -> io::Result<()>) -> Result<WriteOk, SaveError> {
+pub fn save_local_with(
+    path: &Path,
+    data: &[u8],
+    expect: Option<&str>,
+    create: bool,
+    before_replace: &dyn Fn() -> io::Result<()>,
+) -> Result<WriteOk, SaveError> {
     // símbolos: se escribe el destino y el enlace se conserva (misma política que el helper y el visor)
     let target: PathBuf = match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(path).map_err(|e| local_err("el enlace simbólico no se puede resolver", e))?,
+        Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(path)
+            .map_err(|e| local_err("el enlace simbólico no se puede resolver", e))?,
         Ok(_) => path.to_path_buf(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             if create {
                 return create_local(path, data, before_replace);
             }
-            return Err(if expect.is_some() { SaveError::Conflict("el fichero ya no existe (lo borró otro proceso)".into()) } else { SaveError::Io("el fichero no existe y no se pidió crearlo".into()) });
+            return Err(if expect.is_some() {
+                SaveError::Conflict("el fichero ya no existe (lo borró otro proceso)".into())
+            } else {
+                SaveError::Io("el fichero no existe y no se pidió crearlo".into())
+            });
         }
         Err(e) => return Err(local_err("no se pudo consultar la ruta", e)),
     };
-    let meta = std::fs::metadata(&target).map_err(|e| local_err("no se pudo consultar el destino", e))?;
+    let meta =
+        std::fs::metadata(&target).map_err(|e| local_err("no se pudo consultar el destino", e))?;
     if !meta.is_file() {
-        return Err(SaveError::Io(if meta.is_dir() { "es un directorio".into() } else { "no es un fichero regular".into() }));
+        return Err(SaveError::Io(if meta.is_dir() {
+            "es un directorio".into()
+        } else {
+            "no es un fichero regular".into()
+        }));
     }
     let cur = std::fs::read(&target).map_err(|e| local_err("no se pudo leer el destino", e))?;
     match expect {
-        None => return Err(SaveError::Conflict("el fichero ya existe en disco y no se esperaba".into())),
-        Some(h) if !h.eq_ignore_ascii_case(&sha_hex(&cur)) => return Err(SaveError::Conflict("el fichero cambió en disco desde que se abrió".into())),
+        None => {
+            return Err(SaveError::Conflict(
+                "el fichero ya existe en disco y no se esperaba".into(),
+            ))
+        }
+        Some(h) if !h.eq_ignore_ascii_case(&sha_hex(&cur)) => {
+            return Err(SaveError::Conflict(
+                "el fichero cambió en disco desde que se abrió".into(),
+            ))
+        }
         Some(_) => {}
     }
     // solo lectura (atributo de Windows o modo Unix): error claro; ReplaceFileW/rename lo reemplazarían igualmente
     if meta.permissions().readonly() {
         return Err(SaveError::Perm("el fichero es de solo lectura".into()));
     }
-    std::fs::OpenOptions::new().write(true).open(&target).map_err(|e| local_err("sin permiso de escritura en el fichero", e))?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&target)
+        .map_err(|e| local_err("sin permiso de escritura en el fichero", e))?;
     let (tmp_path, tmp) = make_temp(&target)?;
     let tp = &tmp_path;
     let r = (move || -> Result<(), SaveError> {
         let mut tmp = tmp;
-        tmp.write_all(data).map_err(|e| local_err("escritura del temporal", e))?;
+        tmp.write_all(data)
+            .map_err(|e| local_err("escritura del temporal", e))?;
         #[cfg(unix)]
-        tmp.set_permissions(meta.permissions()).map_err(|e| local_err("chmod del temporal", e))?;
-        tmp.sync_all().map_err(|e| local_err("fsync del temporal", e))?;
+        tmp.set_permissions(meta.permissions())
+            .map_err(|e| local_err("chmod del temporal", e))?;
+        tmp.sync_all()
+            .map_err(|e| local_err("fsync del temporal", e))?;
         drop(tmp); // cierra el handle antes de reemplazar (Windows)
         before_replace().map_err(|e| local_err("fallo simulado antes del reemplazo", e))?;
         // el original no debe haber cambiado desde la comparación
         match std::fs::metadata(&target) {
             Ok(now) if now.len() == meta.len() && now.modified().ok() == meta.modified().ok() => {}
-            _ => return Err(SaveError::Conflict("el fichero cambió en disco mientras se guardaba".into())),
+            _ => {
+                return Err(SaveError::Conflict(
+                    "el fichero cambió en disco mientras se guardaba".into(),
+                ))
+            }
         }
         replace_file(tp, &target)
     })();
     finish_local(r, &tmp_path, data)
 }
 
-fn create_local(path: &Path, data: &[u8], before_replace: &dyn Fn() -> io::Result<()>) -> Result<WriteOk, SaveError> {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).ok_or_else(|| SaveError::Io("la ruta no tiene directorio".into()))?;
+fn create_local(
+    path: &Path,
+    data: &[u8],
+    before_replace: &dyn Fn() -> io::Result<()>,
+) -> Result<WriteOk, SaveError> {
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .ok_or_else(|| SaveError::Io("la ruta no tiene directorio".into()))?;
     match std::fs::metadata(dir) {
         Ok(m) if m.is_dir() => {}
-        Ok(_) => return Err(SaveError::Io("el directorio padre no es un directorio".into())),
+        Ok(_) => {
+            return Err(SaveError::Io(
+                "el directorio padre no es un directorio".into(),
+            ))
+        }
         Err(e) => return Err(local_err("el directorio padre no es accesible", e)),
     }
     let (tmp_path, tmp) = make_temp(path)?;
     let tp = &tmp_path;
     let r = (move || -> Result<(), SaveError> {
         let mut tmp = tmp;
-        tmp.write_all(data).map_err(|e| local_err("escritura del temporal", e))?;
-        tmp.sync_all().map_err(|e| local_err("fsync del temporal", e))?;
+        tmp.write_all(data)
+            .map_err(|e| local_err("escritura del temporal", e))?;
+        tmp.sync_all()
+            .map_err(|e| local_err("fsync del temporal", e))?;
         drop(tmp);
         before_replace().map_err(|e| local_err("fallo simulado antes del reemplazo", e))?;
         // `hard_link` no pisa un destino existente; si el sistema de ficheros no lo soporta, se recurre a comprobar + rename
         match std::fs::hard_link(tp, path) {
             Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(SaveError::Conflict("el fichero apareció en disco mientras se guardaba".into())),
-            Err(_) if path.exists() => Err(SaveError::Conflict("el fichero apareció en disco mientras se guardaba".into())),
-            Err(_) => std::fs::rename(tp, path).map_err(|e| local_err("no se pudo crear el fichero", e)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(SaveError::Conflict(
+                "el fichero apareció en disco mientras se guardaba".into(),
+            )),
+            Err(_) if path.exists() => Err(SaveError::Conflict(
+                "el fichero apareció en disco mientras se guardaba".into(),
+            )),
+            Err(_) => {
+                std::fs::rename(tp, path).map_err(|e| local_err("no se pudo crear el fichero", e))
+            }
         }
     })();
     finish_local(r, &tmp_path, data)
 }
 
-fn finish_local(r: Result<(), SaveError>, tmp_path: &Path, data: &[u8]) -> Result<WriteOk, SaveError> {
+fn finish_local(
+    r: Result<(), SaveError>,
+    tmp_path: &Path,
+    data: &[u8],
+) -> Result<WriteOk, SaveError> {
     let _ = std::fs::remove_file(tmp_path); // tras el reemplazo ya no existe; si falló, no debe quedar
     if r.is_ok() {
         sweep_orphans(tmp_path);
     }
-    r.map(|()| WriteOk { size: data.len() as u64, sha256: sha_hex(data) })
+    r.map(|()| WriteOk {
+        size: data.len() as u64,
+        sha256: sha_hex(data),
+    })
 }
 
 /// O6 (QA 33): barre los temporales `.<nombre>.agm-<pid>-<n>.tmp` del MISMO nombre que dejó una caída real (el
 /// temporal vive hasta el reemplazo). Sin comprobar procesos (Windows): solo los de más de 1 h, que ningún guardado
 /// en vuelo puede ser.
 fn sweep_orphans(keep: &Path) {
-    let (Some(dir), Some(name)) = (keep.parent(), keep.file_name().map(|n| n.to_string_lossy().into_owned())) else { return };
+    let (Some(dir), Some(name)) = (
+        keep.parent(),
+        keep.file_name().map(|n| n.to_string_lossy().into_owned()),
+    ) else {
+        return;
+    };
     let Some(i) = name.rfind(".agm-") else { return };
     let prefix = &name[..i + 5];
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
-        if n != name && n.starts_with(prefix) && n.ends_with(".tmp") && e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() >= 3600) {
+        if n != name
+            && n.starts_with(prefix)
+            && n.ends_with(".tmp")
+            && e.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|d| d.as_secs() >= 3600)
+        {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -756,19 +966,39 @@ fn sweep_orphans(keep: &Path) {
 /// Temporal `.<nombre>.agm-<pid>-<n>.tmp` junto al destino (mismo directorio => mismo volumen), con `create_new`.
 fn make_temp(target: &Path) -> Result<(PathBuf, std::fs::File), SaveError> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = target.parent().ok_or_else(|| SaveError::Io("el destino no tiene directorio".into()))?;
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "x".into());
-    let base: String = name.chars().take(60).filter(|c| !matches!(c, '/' | '\\' | '\0')).collect();
+    let dir = target
+        .parent()
+        .ok_or_else(|| SaveError::Io("el destino no tiene directorio".into()))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "x".into());
+    let base: String = name
+        .chars()
+        .take(60)
+        .filter(|c| !matches!(c, '/' | '\\' | '\0'))
+        .collect();
     for _ in 0..100 {
         let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let p = dir.join(format!(".{base}.agm-{}-{n}.tmp", std::process::id()));
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&p)
+        {
             Ok(f) => return Ok((p, f)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(local_err("no se pudo crear el temporal en el directorio del fichero", e)),
+            Err(e) => {
+                return Err(local_err(
+                    "no se pudo crear el temporal en el directorio del fichero",
+                    e,
+                ))
+            }
         }
     }
-    Err(SaveError::Io("no se pudo elegir un nombre de temporal".into()))
+    Err(SaveError::Io(
+        "no se pudo elegir un nombre de temporal".into(),
+    ))
 }
 
 /// Reemplaza `dst` por `tmp` conservando los atributos de `dst`.
@@ -777,10 +1007,25 @@ fn replace_file(tmp: &Path, dst: &Path) -> Result<(), SaveError> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{ReplaceFileW, REPLACE_FILE_FLAGS};
-    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(std::iter::once(0)).collect() };
+    let wide = |p: &Path| -> Vec<u16> {
+        p.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
     let (d, t) = (wide(dst), wide(tmp));
     // Flags 0: si no se pueden trasladar atributos/ACL, falla (el original queda intacto) en vez de perderlos en silencio.
-    unsafe { ReplaceFileW(PCWSTR(d.as_ptr()), PCWSTR(t.as_ptr()), PCWSTR::null(), REPLACE_FILE_FLAGS(0), None, None) }.map_err(|e| {
+    unsafe {
+        ReplaceFileW(
+            PCWSTR(d.as_ptr()),
+            PCWSTR(t.as_ptr()),
+            PCWSTR::null(),
+            REPLACE_FILE_FLAGS(0),
+            None,
+            None,
+        )
+    }
+    .map_err(|e| {
         let code = e.code().0 as u32 & 0xFFFF;
         let m = format!("ReplaceFileW: {e}");
         if code == 5 {

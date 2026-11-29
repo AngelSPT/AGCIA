@@ -31,27 +31,71 @@ pub struct TabPanes {
 impl TabPanes {
     pub fn new(view: Entity<TermView>, session: &str, cmd: &str) -> TabPanes {
         let mut panes = HashMap::new();
-        panes.insert(0, Pane { view, started: false, session: session.to_string(), kind: kind_of(cmd) });
-        TabPanes { layout: Layout::new(), panes, maximized: None }
+        panes.insert(
+            0,
+            Pane {
+                view,
+                started: false,
+                session: session.to_string(),
+                kind: kind_of(cmd),
+            },
+        );
+        TabPanes {
+            layout: Layout::new(),
+            panes,
+            maximized: None,
+        }
     }
 
     /// Reconstruye los paneles de una pestaña desde su layout guardado (ya validado por `Workspace::from_state_checked`);
     /// sin layout, o si `Layout::import` lo rechaza, un único panel con la sesión de la pestaña.
-    pub fn restore(tab: &Tab, claude_cmd: &str, mut make: impl FnMut(&Tab) -> Entity<TermView>) -> TabPanes {
-        if let Some((l, layout)) = tab.layout.as_ref().and_then(|l| Layout::import(l).map(|x| (l, x))) {
+    pub fn restore(
+        tab: &Tab,
+        claude_cmd: &str,
+        mut make: impl FnMut(&Tab) -> Entity<TermView>,
+    ) -> TabPanes {
+        if let Some((l, layout)) = tab
+            .layout
+            .as_ref()
+            .and_then(|l| Layout::import(l).map(|x| (l, x)))
+        {
             let mut panes = HashMap::new();
             for p in &l.panes {
-                let kind = if p.kind == "bash" { PaneKind::Bash } else { PaneKind::Claude };
-                let pane_tab = Tab { session: p.session.clone(), cmd: cmd_for(kind, claude_cmd), layout: None, file: None, ..tab.clone() };
-                panes.insert(p.id, Pane { view: make(&pane_tab), started: false, session: p.session.clone(), kind });
+                let kind = if p.kind == "bash" {
+                    PaneKind::Bash
+                } else {
+                    PaneKind::Claude
+                };
+                let pane_tab = Tab {
+                    session: p.session.clone(),
+                    cmd: cmd_for(kind, claude_cmd),
+                    layout: None,
+                    file: None,
+                    ..tab.clone()
+                };
+                panes.insert(
+                    p.id,
+                    Pane {
+                        view: make(&pane_tab),
+                        started: false,
+                        session: p.session.clone(),
+                        kind,
+                    },
+                );
             }
             // Zoom persistido (aditivo): un id que no existe se ignora; uno válido pasa a ser también el foco.
             let mut layout = layout;
-            let maximized = l.maximized.filter(|m| layout.panes().contains(m) && layout.len() > 1);
+            let maximized = l
+                .maximized
+                .filter(|m| layout.panes().contains(m) && layout.len() > 1);
             if let Some(m) = maximized {
                 layout.set_focus(m);
             }
-            return TabPanes { layout, panes, maximized };
+            return TabPanes {
+                layout,
+                panes,
+                maximized,
+            };
         }
         TabPanes::new(make(tab), &tab.session, &tab.cmd)
     }
@@ -62,9 +106,23 @@ impl TabPanes {
             .layout
             .panes()
             .into_iter()
-            .filter_map(|id| self.panes.get(&id).map(|p| PaneState { id, session: p.session.clone(), kind: if p.kind == PaneKind::Bash { "bash" } else { "claude" }.into() }))
+            .filter_map(|id| {
+                self.panes.get(&id).map(|p| PaneState {
+                    id,
+                    session: p.session.clone(),
+                    kind: if p.kind == PaneKind::Bash {
+                        "bash"
+                    } else {
+                        "claude"
+                    }
+                    .into(),
+                })
+            })
             .collect();
-        LayoutState { maximized: self.zoomed(), ..self.layout.export(panes) }
+        LayoutState {
+            maximized: self.zoomed(),
+            ..self.layout.export(panes)
+        }
     }
 
     /// Panel maximizado vigente (coherente con el layout: ≥ 2 paneles y es el que tiene el foco).
@@ -84,14 +142,21 @@ impl TabPanes {
             self.maximized = None;
             return false;
         }
-        self.maximized = if self.maximized.is_some() { None } else { Some(self.layout.focus()) };
+        self.maximized = if self.maximized.is_some() {
+            None
+        } else {
+            Some(self.layout.focus())
+        };
         true
     }
 
     pub fn sessions(&self) -> Vec<String> {
         let mut ids = self.layout.panes();
         ids.sort();
-        ids.iter().filter_map(|i| self.panes.get(i)).map(|p| p.session.clone()).collect()
+        ids.iter()
+            .filter_map(|i| self.panes.get(i))
+            .map(|p| p.session.clone())
+            .collect()
     }
 
     pub fn focused(&self) -> Option<&Pane> {
@@ -104,14 +169,24 @@ pub const SHELL_CMD: &str = "bash";
 
 /// `bash` -> panel de bash; cualquier otra cosa (`claude`…) -> panel de claude.
 pub fn kind_of(cmd: &str) -> PaneKind {
-    if matches!(cmd.trim(), "bash" | "sh" | "zsh") { PaneKind::Bash } else { PaneKind::Claude }
+    if matches!(cmd.trim(), "bash" | "sh" | "zsh") {
+        PaneKind::Bash
+    } else {
+        PaneKind::Claude
+    }
 }
 
 /// Comando de un panel: `bash`, o el comando de Claude de `WorkspaceConfig.cmd` (`claude` por defecto; story 40, S62).
 pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
     match kind {
         PaneKind::Bash => "bash".into(),
-        PaneKind::Claude => if kind_of(claude_cmd) == PaneKind::Bash { "claude".into() } else { claude_cmd.to_string() },
+        PaneKind::Claude => {
+            if kind_of(claude_cmd) == PaneKind::Bash {
+                "claude".into()
+            } else {
+                claude_cmd.to_string()
+            }
+        }
     }
 }
 
@@ -128,18 +203,51 @@ fn zoom_controls(tp: &TabPanes, id: PaneId, cx: &mut Context<WorkspaceView>) -> 
     let pos = tp.layout.position_of(id);
     // QA 56 D1: la fila puede encogerse (`min_w_0`) y solo el indicador se recorta con elipsis; los botones son `flex_none`
     // y quedan siempre enteros, también con el terminal en su ancho mínimo (visor abierto).
-    let row = div().flex().flex_row().flex_shrink(1.).min_w_0().overflow_hidden().items_center().gap(px(t.space.s1));
+    let row = div()
+        .flex()
+        .flex_row()
+        .flex_shrink(1.)
+        .min_w_0()
+        .overflow_hidden()
+        .items_center()
+        .gap(px(t.space.s1));
     if zoomed {
-        let btn = |scope: &'static str, text: &'static str, cx: &Context<WorkspaceView>| crate::term_list::action_button((scope, id as usize), text, cx);
-        row.when_some(pos, |d, (n, m)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).flex_shrink(1.).min_w_0().truncate().child(zoom_label(n, m))))
-            .child(btn("term-ant", "‹", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(false, cx))))
-            .child(btn("term-sig", "›", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(true, cx))))
-            .child(btn("term-restaurar", "Restaurar", cx).flex_none().on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_maximize(cx))))
+        let btn = |scope: &'static str, text: &'static str, cx: &Context<WorkspaceView>| {
+            crate::term_list::action_button((scope, id as usize), text, cx)
+        };
+        row.when_some(pos, |d, (n, m)| {
+            d.child(
+                th::text(div(), t.text.xs)
+                    .text_color(th::color(t.fg.muted))
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .truncate()
+                    .child(zoom_label(n, m)),
+            )
+        })
+        .child(
+            btn("term-ant", "‹", cx).flex_none().on_click(
+                cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(false, cx)),
+            ),
+        )
+        .child(
+            btn("term-sig", "›", cx).flex_none().on_click(
+                cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(true, cx)),
+            ),
+        )
+        .child(
+            btn("term-restaurar", "Restaurar", cx)
+                .flex_none()
+                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_maximize(cx))),
+        )
     } else {
-        row.child(crate::term_list::action_button(("term-maximizar", id as usize), "Maximizar", cx).on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-            this.focus_pane(id, cx);
-            this.toggle_maximize(cx)
-        })))
+        row.child(
+            crate::term_list::action_button(("term-maximizar", id as usize), "Maximizar", cx)
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    this.focus_pane(id, cx);
+                    this.toggle_maximize(cx)
+                })),
+        )
     }
 }
 
@@ -154,28 +262,70 @@ impl Render for SepGhost {
 }
 
 fn path_id(prefix: &str, path: &[bool]) -> SharedString {
-    format!("{prefix}{}", path.iter().map(|b| if *b { '1' } else { '0' }).collect::<String>()).into()
+    format!(
+        "{prefix}{}",
+        path.iter()
+            .map(|b| if *b { '1' } else { '0' })
+            .collect::<String>()
+    )
+    .into()
 }
 
 /// Pinta el árbol de la pestaña activa.
 /// `pstate`: estado de la sesión de Claude del proyecto (cabecera de los paneles `claude`, story 29).
 /// `agg`: estado agregado de la pestaña para el glifo de las filas `claude` de la lista (story 41).
-pub fn render_panes(tp: &TabPanes, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, agg: Option<SessionState>, cx: &mut Context<WorkspaceView>) -> AnyElement {
+pub fn render_panes(
+    tp: &TabPanes,
+    dragging: Option<&[bool]>,
+    pstate: Option<(SessionState, u64)>,
+    agg: Option<SessionState>,
+    cx: &mut Context<WorkspaceView>,
+) -> AnyElement {
     let multi = tp.layout.len() > 1;
     // Maximizado (story 56): solo se pinta esa hoja, a toda el área; el árbol del layout no se toca y los demás paneles
     // (sus sesiones) siguen vivos fuera de pantalla.
     let tree = match tp.zoomed() {
-        Some(id) => node(tp, &Node::Leaf(id), &mut vec![], multi, dragging, pstate, cx),
-        None => node(tp, tp.layout.root(), &mut vec![], multi, dragging, pstate, cx),
+        Some(id) => node(
+            tp,
+            &Node::Leaf(id),
+            &mut vec![],
+            multi,
+            dragging,
+            pstate,
+            cx,
+        ),
+        None => node(
+            tp,
+            tp.layout.root(),
+            &mut vec![],
+            multi,
+            dragging,
+            pstate,
+            cx,
+        ),
     };
     if !multi {
         return tree;
     }
     // Con ≥ 2 terminales: columna de lista fija a la derecha (story 41, S63).
-    div().size_full().flex().flex_row().child(div().flex_1().min_w_0().h_full().child(tree)).child(crate::term_list::column(tp, agg, cx)).into_any_element()
+    div()
+        .size_full()
+        .flex()
+        .flex_row()
+        .child(div().flex_1().min_w_0().h_full().child(tree))
+        .child(crate::term_list::column(tp, agg, cx))
+        .into_any_element()
 }
 
-fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Option<&[bool]>, pstate: Option<(SessionState, u64)>, cx: &mut Context<WorkspaceView>) -> AnyElement {
+fn node(
+    tp: &TabPanes,
+    n: &Node,
+    path: &mut Vec<bool>,
+    multi: bool,
+    dragging: Option<&[bool]>,
+    pstate: Option<(SessionState, u64)>,
+    cx: &mut Context<WorkspaceView>,
+) -> AnyElement {
     match n {
         Node::Leaf(id) => {
             let id = *id;
@@ -183,24 +333,40 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
             let view = tp.panes.get(&id).map(|p| p.view.clone());
             // Story 24: «Iniciar sesión» del estado vacío de un panel sin sesión recrea este panel.
             if let Some(v) = &view {
-                let resume = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, true, w, cx));
-                let fresh = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
+                let resume =
+                    cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, true, w, cx));
+                let fresh =
+                    cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
                 let bash = tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash);
                 // Panel de claude: «Continuar conversación» (`claude --continue`, primaria) y «Nueva conversación»; bash: una sola acción.
-                let claude_here = cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
+                let claude_here =
+                    cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
                 let acts = if bash {
                     vec![
-                        crate::empty_state::BandAction::new(agm_core::empty::START, std::rc::Rc::new(move |w, app| fresh(&(), w, app))),
-                        crate::empty_state::BandAction::new(agm_core::empty::CLAUDE_HERE, std::rc::Rc::new(move |w, app| claude_here(&(), w, app))),
+                        crate::empty_state::BandAction::new(
+                            agm_core::empty::START,
+                            std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
+                        ),
+                        crate::empty_state::BandAction::new(
+                            agm_core::empty::CLAUDE_HERE,
+                            std::rc::Rc::new(move |w, app| claude_here(&(), w, app)),
+                        ),
                     ]
                 } else {
                     vec![
-                        crate::empty_state::BandAction::new(agm_core::empty::CONTINUE, std::rc::Rc::new(move |w, app| resume(&(), w, app))),
-                        crate::empty_state::BandAction::new(agm_core::empty::NEW_CHAT, std::rc::Rc::new(move |w, app| fresh(&(), w, app))),
+                        crate::empty_state::BandAction::new(
+                            agm_core::empty::CONTINUE,
+                            std::rc::Rc::new(move |w, app| resume(&(), w, app)),
+                        ),
+                        crate::empty_state::BandAction::new(
+                            agm_core::empty::NEW_CHAT,
+                            std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
+                        ),
                     ]
                 };
                 // Story 52: «Recuperar» de la banda de modo copia de este panel.
-                let recover = cx.listener(move |this, _: &(), w, cx| this.recover_terminal(Some(id), w, cx));
+                let recover =
+                    cx.listener(move |this, _: &(), w, cx| this.recover_terminal(Some(id), w, cx));
                 v.update(cx, |v, _| {
                     v.set_actions(acts);
                     v.set_recover_action(std::rc::Rc::new(move |w, app| recover(&(), w, app)));
@@ -208,7 +374,11 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
             }
             let kind = tp.panes.get(&id).map(|p| p.kind);
             let t = cx.theme();
-            let name = if kind == Some(PaneKind::Bash) { "bash" } else { "claude" };
+            let name = if kind == Some(PaneKind::Bash) {
+                "bash"
+            } else {
+                "claude"
+            };
             // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo de estado + nombre y, a la
             // derecha del nombre, «Trabajando · desde 18:42» (story 29; solo paneles `claude`). Panel con foco: borde de 1 px
             // `border.strong` (gris, no acento).
@@ -224,14 +394,39 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .bg(th::color(t.bg.surface))
                 .border_b(px(t.borders.hairline))
                 .border_color(th::color(t.border.subtle))
-                .text_color(th::color(if focused { t.fg.primary } else { t.fg.secondary }))
-                .child(div().text_color(th::color(state.map_or(t.fg.muted, |(st, _)| crate::panel_view::state_colors(t, st).0))).child(state.map_or("–", |(st, _)| st.glyph())))
+                .text_color(th::color(if focused {
+                    t.fg.primary
+                } else {
+                    t.fg.secondary
+                }))
+                .child(
+                    div()
+                        .text_color(th::color(state.map_or(t.fg.muted, |(st, _)| {
+                            crate::panel_view::state_colors(t, st).0
+                        })))
+                        .child(state.map_or("–", |(st, _)| st.glyph())),
+                )
                 .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
-                .when_some(state, |d, (st, since)| d.child(th::text(div(), t.text.xs).text_color(th::color(t.fg.muted)).child(format!("{} · {}", st.label(), crate::panel_view::since_label(st, since)))))
+                .when_some(state, |d, (st, since)| {
+                    d.child(
+                        th::text(div(), t.text.xs)
+                            .text_color(th::color(t.fg.muted))
+                            .child(format!(
+                                "{} · {}",
+                                st.label(),
+                                crate::panel_view::since_label(st, since)
+                            )),
+                    )
+                })
                 // Con un solo terminal no hay lista: «+» y «Claude» en la cabecera (story 41; QA 40 D3: con aspecto de botón).
-                .when(!multi, |d| d.child(div().flex_1()).child(crate::term_list::actions(id as usize, cx)))
+                .when(!multi, |d| {
+                    d.child(div().flex_1())
+                        .child(crate::term_list::actions(id as usize, cx))
+                })
                 // Con ≥ 2 terminales (story 56): indicador «maximizado (n de m)» y botones ‹ › / Maximizar|Restaurar.
-                .when(multi, |d| d.child(div().flex_1()).child(zoom_controls(tp, id, cx)));
+                .when(multi, |d| {
+                    d.child(div().flex_1()).child(zoom_controls(tp, id, cx))
+                });
             div()
                 .id(("pane", id as usize))
                 .size_full()
@@ -239,7 +434,10 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .flex_col()
                 .border(px(t.borders.hairline))
                 .border_color(th::color(if focused { t.border.strong } else { t.bg.base }))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)),
+                )
                 .child(header)
                 .child(div().flex_1().min_h_0().when_some(view, |d, v| d.child(v)))
                 .into_any_element()
@@ -248,7 +446,12 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
             let here = path.clone();
             let horiz = *axis == Axis::Horizontal;
             let side = |grow: f32| {
-                div().flex_grow(grow).flex_basis(Pixels::ZERO).min_w_0().min_h_0().overflow_hidden()
+                div()
+                    .flex_grow(grow)
+                    .flex_basis(Pixels::ZERO)
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_hidden()
             };
             path.push(false);
             let ea = node(tp, a, path, multi, dragging, pstate, cx);
@@ -263,7 +466,11 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
             let group: SharedString = path_id("sepg", &here);
             let line = div()
                 .id(path_id("sepl", &here))
-                .bg(th::color(if dragging == Some(here.as_slice()) { t.accent.base } else { t.border.default }))
+                .bg(th::color(if dragging == Some(here.as_slice()) {
+                    t.accent.base
+                } else {
+                    t.border.default
+                }))
                 .group_hover(group.clone(), |s| s.bg(th::color(t.border.strong)))
                 .when(horiz, |d| d.w(px(t.borders.hairline)).h_full())
                 .when(!horiz, |d| d.h(px(t.borders.hairline)).w_full());
@@ -278,24 +485,34 @@ fn node(tp: &TabPanes, n: &Node, path: &mut Vec<bool>, multi: bool, dragging: Op
                 .when(horiz, |d| d.w(px(SEP)).h_full().cursor_col_resize())
                 .when(!horiz, |d| d.h(px(SEP)).w_full().cursor_row_resize())
                 .child(line)
-                .on_drag(SepDrag(here.clone()), |_d, _pos, _w, cx| cx.new(|_| SepGhost));
+                .on_drag(SepDrag(here.clone()), |_d, _pos, _w, cx| {
+                    cx.new(|_| SepGhost)
+                });
             div()
                 .id(path_id("split", &here))
                 .size_full()
                 .flex()
                 .when(horiz, |d| d.flex_row())
                 .when(!horiz, |d| d.flex_col())
-                .on_drag_move::<SepDrag>(cx.listener(move |this, ev: &DragMoveEvent<SepDrag>, _w, cx| {
-                    if ev.drag(cx).0 != p_drag {
-                        return;
-                    }
-                    let (pos, size) = if horiz {
-                        (f32::from(ev.event.position.x - ev.bounds.origin.x), f32::from(ev.bounds.size.width))
-                    } else {
-                        (f32::from(ev.event.position.y - ev.bounds.origin.y), f32::from(ev.bounds.size.height))
-                    };
-                    this.drag_sep(&p_drag, pos, size, cx);
-                }))
+                .on_drag_move::<SepDrag>(cx.listener(
+                    move |this, ev: &DragMoveEvent<SepDrag>, _w, cx| {
+                        if ev.drag(cx).0 != p_drag {
+                            return;
+                        }
+                        let (pos, size) = if horiz {
+                            (
+                                f32::from(ev.event.position.x - ev.bounds.origin.x),
+                                f32::from(ev.bounds.size.width),
+                            )
+                        } else {
+                            (
+                                f32::from(ev.event.position.y - ev.bounds.origin.y),
+                                f32::from(ev.bounds.size.height),
+                            )
+                        };
+                        this.drag_sep(&p_drag, pos, size, cx);
+                    },
+                ))
                 .child(side((ratio * 1000.).max(1.)).child(div().size_full().child(ea)))
                 .child(sep)
                 .child(side(((1. - ratio) * 1000.).max(1.)).child(div().size_full().child(eb)))
@@ -313,8 +530,15 @@ mod tests {
         // story 40: el de Claude sale de WorkspaceConfig.cmd, nunca de Tab.cmd (que en pestañas nuevas es `bash`)
         assert_eq!(cmd_for(PaneKind::Bash, "claude"), "bash");
         assert_eq!(cmd_for(PaneKind::Claude, "claude"), "claude");
-        assert_eq!(cmd_for(PaneKind::Claude, "claude --model x"), "claude --model x");
-        assert_eq!(cmd_for(PaneKind::Claude, "bash"), "claude", "config absurda: no un shell como claude");
+        assert_eq!(
+            cmd_for(PaneKind::Claude, "claude --model x"),
+            "claude --model x"
+        );
+        assert_eq!(
+            cmd_for(PaneKind::Claude, "bash"),
+            "claude",
+            "config absurda: no un shell como claude"
+        );
         assert_eq!(kind_of(SHELL_CMD), PaneKind::Bash);
         assert_eq!(kind_of("claude"), PaneKind::Claude);
     }
@@ -322,7 +546,15 @@ mod tests {
     #[test]
     fn un_shell_nunca_se_recupera_con_continue() {
         let sh = cmd_for(PaneKind::Bash, "claude");
-        assert!(!agm_core::recover::needs_recovery(true, &sh, "p-1", &[]), "{sh}");
-        assert!(agm_core::recover::needs_recovery(true, &cmd_for(PaneKind::Claude, "claude"), "p-1", &[]));
+        assert!(
+            !agm_core::recover::needs_recovery(true, &sh, "p-1", &[]),
+            "{sh}"
+        );
+        assert!(agm_core::recover::needs_recovery(
+            true,
+            &cmd_for(PaneKind::Claude, "claude"),
+            "p-1",
+            &[]
+        ));
     }
 }

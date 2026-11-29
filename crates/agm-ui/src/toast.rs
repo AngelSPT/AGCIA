@@ -48,11 +48,12 @@ mod imp {
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::Foundation::TypedEventHandler;
-    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
     };
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
     const KEY: PCWSTR = w!("Software\\Classes\\AppUserModelId\\AGCIA");
     const ICON_PNG: &[u8] = include_bytes!("../../../brand/icons/agcia-128.png");
@@ -65,8 +66,11 @@ mod imp {
 
     fn set_sz(k: HKEY, name: PCWSTR, v: &str) -> Result<(), String> {
         let wide: Vec<u16> = v.encode_utf16().chain(std::iter::once(0)).collect();
-        let bytes = unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) };
-        unsafe { RegSetValueExW(k, name, None, REG_SZ, Some(bytes)) }.ok().map_err(|e| e.to_string())
+        let bytes =
+            unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) };
+        unsafe { RegSetValueExW(k, name, None, REG_SZ, Some(bytes)) }
+            .ok()
+            .map_err(|e| e.to_string())
     }
 
     /// Registra el AUMID en HKCU (idempotente: sobrescribe los mismos valores). Devuelve un resumen de lo escrito.
@@ -79,9 +83,21 @@ mod imp {
         }
         let icon = png.to_string_lossy().to_string();
         let mut k = HKEY::default();
-        unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, KEY, None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut k, None) }
-            .ok()
-            .map_err(|e| e.to_string())?;
+        unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                KEY,
+                None,
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_WRITE,
+                None,
+                &mut k,
+                None,
+            )
+        }
+        .ok()
+        .map_err(|e| e.to_string())?;
         let r = set_sz(k, w!("DisplayName"), "AGCIA").and_then(|_| set_sz(k, w!("IconUri"), &icon));
         unsafe {
             let _ = RegCloseKey(k);
@@ -103,14 +119,21 @@ mod imp {
         Ok(format!("clave HKCU\\Software\\Classes\\AppUserModelId\\{AUMID} y %LOCALAPPDATA%\\AGCIA retirados"))
     }
 
-    fn show_one(r: &ToastRequest, on_activate: &OnActivate, keep: &mut Vec<ToastNotification>) -> windows::core::Result<()> {
+    fn show_one(
+        r: &ToastRequest,
+        on_activate: &OnActivate,
+        keep: &mut Vec<ToastNotification>,
+    ) -> windows::core::Result<()> {
         let xml = XmlDocument::new()?;
         xml.LoadXml(&HSTRING::from(toast_xml(r)))?;
         let toast = ToastNotification::CreateToastNotification(&xml)?;
         toast.SetTag(&HSTRING::from(toast_tag(&r.session_id)))?;
         toast.SetGroup(&HSTRING::from("agcia"))?;
         let (project, session, cb) = (r.project.clone(), r.session_id.clone(), on_activate.clone());
-        toast.Activated(&TypedEventHandler::<ToastNotification, windows::core::IInspectable>::new(move |_, _| {
+        toast.Activated(&TypedEventHandler::<
+            ToastNotification,
+            windows::core::IInspectable,
+        >::new(move |_, _| {
             cb(project.clone(), session.clone());
             Ok(())
         }))?;
@@ -130,24 +153,26 @@ mod imp {
     impl ToastHost {
         pub fn new(on_activate: OnActivate, log: Log) -> Self {
             let (tx, rx) = channel::<ToastRequest>();
-            let _ = std::thread::Builder::new().name("agm-toast".into()).spawn(move || {
-                unsafe {
-                    let _ = RoInitialize(RO_INIT_MULTITHREADED);
-                }
-                let mut keep: Vec<ToastNotification> = Vec::new();
-                let mut registered = false;
-                while let Ok(r) = rx.recv() {
-                    if !registered {
-                        match register() {
-                            Ok(_) => registered = true,
-                            Err(e) => log(format!("toast: no se pudo registrar el AUMID: {e}")),
+            let _ = std::thread::Builder::new()
+                .name("agm-toast".into())
+                .spawn(move || {
+                    unsafe {
+                        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+                    }
+                    let mut keep: Vec<ToastNotification> = Vec::new();
+                    let mut registered = false;
+                    while let Ok(r) = rx.recv() {
+                        if !registered {
+                            match register() {
+                                Ok(_) => registered = true,
+                                Err(e) => log(format!("toast: no se pudo registrar el AUMID: {e}")),
+                            }
+                        }
+                        if let Err(e) = show_one(&r, &on_activate, &mut keep) {
+                            log(format!("toast: no se pudo mostrar: {e}"));
                         }
                     }
-                    if let Err(e) = show_one(&r, &on_activate, &mut keep) {
-                        log(format!("toast: no se pudo mostrar: {e}"));
-                    }
-                }
-            });
+                });
             ToastHost { tx }
         }
 

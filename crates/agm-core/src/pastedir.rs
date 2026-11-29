@@ -22,14 +22,27 @@ pub fn dir() -> PathBuf {
 /// Guarda `png` como archivo NUEVO `captura-….png` en `dir` (si existe, sufijo ` copia`, S72: nunca se sobrescribe ni se sigue
 /// un enlace) y devuelve su ruta. `track` = lo registra para [`remove_mine`]. Bloqueante: llamar desde un hilo de fondo.
 pub fn save_png_in(dir: &Path, png: &[u8], track: bool) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("No se pudo crear la carpeta temporal «{}»: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| {
+        format!(
+            "No se pudo crear la carpeta temporal «{}»: {e}",
+            dir.display()
+        )
+    })?;
     let mut made = PathBuf::new();
     save_unique(&capture_name(), |name| {
         let path = dir.join(name);
-        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        let mut f = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(Create::Exists),
-            Err(e) => return Err(Create::Fail(format!("No se pudo crear «{name}» en la carpeta temporal: {e}"))),
+            Err(e) => {
+                return Err(Create::Fail(format!(
+                    "No se pudo crear «{name}» en la carpeta temporal: {e}"
+                )))
+            }
         };
         if let Err(e) = std::io::Write::write_all(&mut f, png) {
             drop(f);
@@ -58,7 +71,10 @@ pub fn canonical(p: &Path) -> PathBuf {
 /// Borra los PNG que este proceso guardó. Devuelve cuántos. Idempotente.
 pub fn remove_mine() -> usize {
     let list = std::mem::take(&mut *MINE.lock().unwrap());
-    let n = list.iter().filter(|p| std::fs::remove_file(p).is_ok()).count();
+    let n = list
+        .iter()
+        .filter(|p| std::fs::remove_file(p).is_ok())
+        .count();
     // la carpeta se retira si quedó vacía (si otra instancia tiene archivos, `remove_dir` falla y no pasa nada)
     let _ = std::fs::remove_dir(dir());
     n
@@ -72,15 +88,23 @@ pub fn remove_older_in(dir: &Path, max_age: Duration, now: SystemTime) -> usize 
         Ok(md) if md.is_dir() && !md.file_type().is_symlink() => {}
         _ => return 0,
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
     let mut n = 0;
     for e in rd.flatten() {
         let p = e.path();
-        let Ok(md) = std::fs::symlink_metadata(&p) else { continue };
+        let Ok(md) = std::fs::symlink_metadata(&p) else {
+            continue;
+        };
         if !md.is_file() || p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("png")) {
             continue;
         }
-        let old = md.modified().ok().and_then(|m| now.duration_since(m).ok()).is_some_and(|age| age > max_age);
+        let old = md
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .is_some_and(|age| age > max_age);
         if old && std::fs::remove_file(&p).is_ok() {
             n += 1;
         }
@@ -112,7 +136,11 @@ mod tests {
         assert_ne!(a, b, "el segundo no pisa al primero");
         assert_eq!(std::fs::read(&a).unwrap(), b"\x89PNGa");
         assert_eq!(std::fs::read(&b).unwrap(), b"\x89PNGb");
-        assert!(a.file_name().unwrap().to_string_lossy().starts_with("captura-"));
+        assert!(a
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("captura-"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -123,11 +151,18 @@ mod tests {
         std::fs::write(d.join("viejo.png"), b"x").unwrap();
         std::fs::write(d.join("otro.txt"), b"x").unwrap();
         let now = SystemTime::now();
-        assert_eq!(remove_older_in(&d, MAX_AGE, now), 0, "recién creado: se conserva");
+        assert_eq!(
+            remove_older_in(&d, MAX_AGE, now),
+            0,
+            "recién creado: se conserva"
+        );
         let later = now + Duration::from_secs(25 * 3600);
         assert_eq!(remove_older_in(&d, MAX_AGE, later), 1);
         assert!(!d.join("viejo.png").exists());
-        assert!(d.join("otro.txt").exists() && d.join("sub.png").is_dir(), "ni .txt ni subcarpetas");
+        assert!(
+            d.join("otro.txt").exists() && d.join("sub.png").is_dir(),
+            "ni .txt ni subcarpetas"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

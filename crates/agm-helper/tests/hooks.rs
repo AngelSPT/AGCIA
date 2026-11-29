@@ -7,10 +7,14 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_agm-helper");
-const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../agm-core/tests/fixtures/hooks");
+const FIX: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../agm-core/tests/fixtures/hooks"
+);
 
 fn fixture(name: &str) -> String {
-    std::fs::read_to_string(format!("{FIX}/{name}")).unwrap_or_else(|e| panic!("fixture {name}: {e}"))
+    std::fs::read_to_string(format!("{FIX}/{name}"))
+        .unwrap_or_else(|e| panic!("fixture {name}: {e}"))
 }
 
 struct Helper {
@@ -45,22 +49,52 @@ fn spawn_helper(xdg: &std::path::Path) -> Helper {
             }
         }
     });
-    Frame::json(HELLO, 0, &Hello { proto: 1, app: "test".into() }).write_to(&mut w).unwrap();
+    Frame::json(
+        HELLO,
+        0,
+        &Hello {
+            proto: 1,
+            app: "test".into(),
+        },
+    )
+    .write_to(&mut w)
+    .unwrap();
     let f = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    let Msg::HelloOk(ok) = Msg::from_frame(&f) else { panic!("sin HelloOk") };
-    Helper { child, w, rx, xdg: xdg.to_path_buf(), features: ok.features }
+    let Msg::HelloOk(ok) = Msg::from_frame(&f) else {
+        panic!("sin HelloOk")
+    };
+    Helper {
+        child,
+        w,
+        rx,
+        xdg: xdg.to_path_buf(),
+        features: ok.features,
+    }
 }
 impl Helper {
     fn next_event(&self) -> HookEvent {
         loop {
-            let f = self.rx.recv_timeout(Duration::from_secs(5)).expect("sin HookEvent");
+            let f = self
+                .rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("sin HookEvent");
             if let Msg::HookEvent(e) = Msg::from_frame(&f) {
                 return e;
             }
         }
     }
     fn decide(&mut self, seq: u64, decision: Decision, reason: Option<&str>) {
-        Frame::json(HOOK_DECISION, 0, &HookDecision { seq, decision, reason: reason.map(Into::into) }).write_to(&mut self.w).unwrap();
+        Frame::json(
+            HOOK_DECISION,
+            0,
+            &HookDecision {
+                seq,
+                decision,
+                reason: reason.map(Into::into),
+            },
+        )
+        .write_to(&mut self.w)
+        .unwrap();
     }
     /// Lanza `agm-helper hook <evento>` con `stdin` y devuelve el hijo (stdout capturado).
     fn hook(&self, event: &str, stdin: &str, wait_ms: Option<u64>) -> Child {
@@ -69,7 +103,11 @@ impl Helper {
 }
 fn spawn_hook(xdg: &std::path::Path, event: &str, stdin: &str, wait_ms: Option<u64>) -> Child {
     let mut c = Command::new(BIN);
-    c.args(["hook", event]).env("XDG_RUNTIME_DIR", xdg).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(["hook", event])
+        .env("XDG_RUNTIME_DIR", xdg)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(w) = wait_ms {
         c.env("AGM_HOOK_WAIT_MS", w.to_string());
     }
@@ -85,7 +123,11 @@ fn tmp() -> tempfile::TempDir {
 fn out_of(c: Child) -> (bool, String, Duration) {
     let t = Instant::now();
     let o = c.wait_with_output().unwrap();
-    (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), t.elapsed())
+    (
+        o.status.success(),
+        String::from_utf8_lossy(&o.stdout).into_owned(),
+        t.elapsed(),
+    )
 }
 fn json(s: &str) -> serde_json::Value {
     serde_json::from_str(s).unwrap()
@@ -96,8 +138,19 @@ fn hello_declara_hooks_y_socket_con_permisos() {
     use std::os::unix::fs::PermissionsExt;
     let d = tmp();
     let h = spawn_helper(d.path());
-    assert!(h.features.iter().any(|f| f == FEATURE_HOOKS) && h.features.iter().any(|f| f == FEATURE_READ_FILE), "{:?}", h.features);
-    let mode = |p: &str| std::fs::metadata(d.path().join(p)).unwrap().permissions().mode() & 0o777;
+    assert!(
+        h.features.iter().any(|f| f == FEATURE_HOOKS)
+            && h.features.iter().any(|f| f == FEATURE_READ_FILE),
+        "{:?}",
+        h.features
+    );
+    let mode = |p: &str| {
+        std::fs::metadata(d.path().join(p))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
     assert_eq!(mode("agm"), 0o700);
     assert_eq!(mode("agm/hook.sock"), 0o600);
 }
@@ -115,7 +168,10 @@ fn evento_con_campos_desconocidos_llega_con_raw_integro() {
     assert_eq!(ev.event, "Notification");
     assert_eq!(ev.seq, 1);
     assert_eq!(ev.cwd, "/tmp/spike18/proj");
-    assert_eq!(ev.raw, raw, "raw debe ser íntegro, también con campos desconocidos");
+    assert_eq!(
+        ev.raw, raw,
+        "raw debe ser íntegro, también con campos desconocidos"
+    );
     assert!(ev.transcript.unwrap().ends_with(".jsonl"));
 }
 
@@ -126,7 +182,10 @@ fn todos_los_fixtures_reales_se_entregan() {
     let mut n = 0;
     for e in std::fs::read_dir(FIX).unwrap().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("out.") || !name.ends_with(".json") || name.starts_with("PermissionRequest") {
+        if name.starts_with("out.")
+            || !name.ends_with(".json")
+            || name.starts_with("PermissionRequest")
+        {
             continue;
         }
         let event = name.split('.').next().unwrap().to_string();
@@ -134,7 +193,11 @@ fn todos_los_fixtures_reales_se_entregan() {
         let (ok, out, _) = out_of(h.hook(&event, &raw.to_string(), None));
         assert!(ok && out.is_empty(), "{name}");
         let ev = h.next_event();
-        assert_eq!((ev.event.as_str(), &ev.raw), (event.as_str(), &raw), "{name}");
+        assert_eq!(
+            (ev.event.as_str(), &ev.raw),
+            (event.as_str(), &raw),
+            "{name}"
+        );
         n += 1;
     }
     assert!(n >= 5, "pocos fixtures: {n}");
@@ -143,7 +206,11 @@ fn todos_los_fixtures_reales_se_entregan() {
 fn permission_case(decision: Decision, reason: Option<&str>, expected_fixture: Option<&str>) {
     let d = tmp();
     let mut h = spawn_helper(d.path());
-    let c = h.hook("PermissionRequest", &fixture("PermissionRequest.bash.json"), None);
+    let c = h.hook(
+        "PermissionRequest",
+        &fixture("PermissionRequest.bash.json"),
+        None,
+    );
     let ev = h.next_event();
     assert_eq!(ev.event, "PermissionRequest");
     h.decide(ev.seq, decision, reason);
@@ -155,8 +222,14 @@ fn permission_case(decision: Decision, reason: Option<&str>, expected_fixture: O
             let want = json(&fixture(f));
             if decision == Decision::Deny {
                 // el fixture real usa su propio mensaje; el formato (claves) es lo que se contrasta
-                assert_eq!(got["hookSpecificOutput"]["decision"]["behavior"], want["hookSpecificOutput"]["decision"]["behavior"]);
-                assert_eq!(got["hookSpecificOutput"]["decision"]["message"], reason.unwrap());
+                assert_eq!(
+                    got["hookSpecificOutput"]["decision"]["behavior"],
+                    want["hookSpecificOutput"]["decision"]["behavior"]
+                );
+                assert_eq!(
+                    got["hookSpecificOutput"]["decision"]["message"],
+                    reason.unwrap()
+                );
             } else {
                 assert_eq!(got, want);
             }
@@ -171,7 +244,11 @@ fn permission_allow_imprime_la_salida_real() {
 }
 #[test]
 fn permission_deny_con_mensaje() {
-    permission_case(Decision::Deny, Some("Denegado desde AGCIA"), Some("out.deny.json"));
+    permission_case(
+        Decision::Deny,
+        Some("Denegado desde AGCIA"),
+        Some("out.deny.json"),
+    );
 }
 #[test]
 fn permission_ask_no_imprime_nada() {
@@ -182,11 +259,18 @@ fn permission_ask_no_imprime_nada() {
 fn permission_sin_decision_sale_0_sin_salida_al_expirar() {
     let d = tmp();
     let h = spawn_helper(d.path());
-    let c = h.hook("PermissionRequest", &fixture("PermissionRequest.write.json"), Some(700));
+    let c = h.hook(
+        "PermissionRequest",
+        &fixture("PermissionRequest.write.json"),
+        Some(700),
+    );
     h.next_event();
     let (ok, out, dur) = out_of(c);
     assert!(ok && out.is_empty());
-    assert!(dur >= Duration::from_millis(650) && dur < Duration::from_secs(3), "{dur:?}");
+    assert!(
+        dur >= Duration::from_millis(650) && dur < Duration::from_secs(3),
+        "{dur:?}"
+    );
 }
 
 /// Criterio literal de la story: a los 55 s (valor por defecto, sin override) sale 0 sin salida. Tarda ~55 s.
@@ -195,25 +279,40 @@ fn permission_sin_decision_sale_0_sin_salida_al_expirar() {
 fn permission_sin_decision_a_los_55_s_real() {
     let d = tmp();
     let h = spawn_helper(d.path());
-    let c = h.hook("PermissionRequest", &fixture("PermissionRequest.bash.json"), None);
+    let c = h.hook(
+        "PermissionRequest",
+        &fixture("PermissionRequest.bash.json"),
+        None,
+    );
     h.next_event();
     let (ok, out, dur) = out_of(c);
     assert!(ok && out.is_empty());
-    assert!(dur >= Duration::from_secs(54) && dur < Duration::from_secs(58), "{dur:?}");
+    assert!(
+        dur >= Duration::from_secs(54) && dur < Duration::from_secs(58),
+        "{dur:?}"
+    );
 }
 
 #[test]
 fn decision_tardia_tras_salir_el_hook_no_tiene_efecto_y_el_helper_sigue_sano() {
     let d = tmp();
     let mut h = spawn_helper(d.path());
-    let c = h.hook("PermissionRequest", &fixture("PermissionRequest.bash.json"), Some(300));
+    let c = h.hook(
+        "PermissionRequest",
+        &fixture("PermissionRequest.bash.json"),
+        Some(300),
+    );
     let ev = h.next_event();
     let (ok, out, _) = out_of(c);
     assert!(ok && out.is_empty());
     h.decide(ev.seq, Decision::Allow, None); // llega tarde
     h.decide(9999, Decision::Deny, None); // seq inexistente
-    // el helper sigue sirviendo: un hook nuevo recibe seq siguiente y su decisión se entrega
-    let c2 = h.hook("PermissionRequest", &fixture("PermissionRequest.write.json"), None);
+                                          // el helper sigue sirviendo: un hook nuevo recibe seq siguiente y su decisión se entrega
+    let c2 = h.hook(
+        "PermissionRequest",
+        &fixture("PermissionRequest.write.json"),
+        None,
+    );
     let ev2 = h.next_event();
     assert_eq!(ev2.seq, ev.seq + 1);
     h.decide(ev2.seq, Decision::Deny, Some("x"));
@@ -231,7 +330,10 @@ fn hook_vivo_tras_responder_en_el_tui_sale_al_llegar_post_tool_use() {
     let perm = json(&fixture("PermissionRequest.bash.json"));
     let c = h.hook("PermissionRequest", &perm.to_string(), None);
     let ev = h.next_event();
-    assert!(perm.get("tool_use_id").is_none(), "el fixture real no trae tool_use_id");
+    assert!(
+        perm.get("tool_use_id").is_none(),
+        "el fixture real no trae tool_use_id"
+    );
     let mut post = serde_json::json!({"hook_event_name":"PostToolUse","tool_use_id":"toolu_1","tool_response":{"ok":true}});
     for k in ["session_id", "cwd", "tool_name", "tool_input"] {
         post[k] = perm[k].clone();
@@ -276,7 +378,10 @@ fn app_cerrada_el_hook_sale_0_en_menos_de_100_ms() {
     }
     tiempos.sort();
     let (max, mediana) = (*tiempos.last().unwrap(), tiempos[tiempos.len() / 2]);
-    eprintln!("app cerrada: mediana {mediana:?}, máx {max:?} ({} ejecuciones)", tiempos.len());
+    eprintln!(
+        "app cerrada: mediana {mediana:?}, máx {max:?} ({} ejecuciones)",
+        tiempos.len()
+    );
     assert!(max < Duration::from_millis(100), "máx {max:?}");
 }
 
@@ -286,7 +391,10 @@ fn un_unico_receptor_por_socket_el_segundo_helper_avisa() {
     let a = spawn_helper(d.path());
     let b = spawn_helper(d.path());
     assert!(a.features.iter().any(|f| f == FEATURE_HOOKS));
-    assert!(!b.features.iter().any(|f| f == FEATURE_HOOKS), "el segundo no debe declarar hooks");
+    assert!(
+        !b.features.iter().any(|f| f == FEATURE_HOOKS),
+        "el segundo no debe declarar hooks"
+    );
     assert!(b.features.iter().any(|f| f == FEATURE_HOOKS_BUSY));
     // los eventos van al primero
     out_of(a.hook("Stop", &fixture("Stop.json"), None));
@@ -341,7 +449,11 @@ fn cwd_y_rutas_hostiles_viajan_literales_y_no_ejecutan_nada() {
         assert_eq!(ev.cwd, cwd);
         assert_eq!(ev.raw, raw);
     }
-    assert_eq!(std::fs::read_dir(&sent).unwrap().count(), 0, "no debe ejecutarse nada de las rutas");
+    assert_eq!(
+        std::fs::read_dir(&sent).unwrap().count(),
+        0,
+        "no debe ejecutarse nada de las rutas"
+    );
 }
 
 #[test]
@@ -353,7 +465,13 @@ fn instalador_cli_sobre_home_de_prueba() {
     let orig = r#"{"theme":"dark","statusLine":{"type":"command","command":"x"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/bin/mio"}]}]}}"#;
     std::fs::write(&st, orig).unwrap();
     let run = |cmd: &str, extra: &[&str]| {
-        Command::new(BIN).arg(cmd).args(extra).env("HOME", d.path()).env_remove("CLAUDE_CONFIG_DIR").output().unwrap()
+        Command::new(BIN)
+            .arg(cmd)
+            .args(extra)
+            .env("HOME", d.path())
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .output()
+            .unwrap()
     };
     // por defecto: $HOME/.claude/settings.json (HOME de prueba)
     let o = run("install-hooks", &[]);
@@ -365,12 +483,20 @@ fn instalador_cli_sobre_home_de_prueba() {
     assert_eq!(std::fs::read(&st).unwrap(), once);
     let v = json(&String::from_utf8(once).unwrap());
     assert_eq!(v["hooks"]["Stop"].as_array().unwrap().len(), 2);
-    assert!(v["hooks"]["PermissionRequest"][0]["hooks"][0]["command"].as_str().unwrap().contains(BIN));
+    assert!(v["hooks"]["PermissionRequest"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .contains(BIN));
     assert!(run("uninstall-hooks", &[]).status.success());
     assert_eq!(std::fs::read_to_string(&st).unwrap(), orig);
     // CLAUDE_CONFIG_DIR manda sobre HOME
     let other = d.path().join("otro");
-    let o = Command::new(BIN).arg("install-hooks").env("HOME", d.path()).env("CLAUDE_CONFIG_DIR", &other).output().unwrap();
+    let o = Command::new(BIN)
+        .arg("install-hooks")
+        .env("HOME", d.path())
+        .env("CLAUDE_CONFIG_DIR", &other)
+        .output()
+        .unwrap();
     assert!(o.status.success() && other.join("settings.json").exists());
     // hostil: falla con código != 0, mensaje en stderr y original intacto
     std::fs::write(&st, "{\"hooks\": 3}").unwrap();

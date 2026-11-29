@@ -11,6 +11,7 @@
 use crate::dialog::{Choice, DialogEvent, DialogView, Tone};
 use crate::edit::{self, EditState};
 use crate::input_gate::{InputGate, ModalGuard};
+use crate::theme::{self as th, ActiveTheme};
 use agm_core::editor::{self, Document, Encoding, Eol, Prepared, SaveError, SaveOpts};
 use agm_core::filewatch::{Debounce, DiskStamp, ExtState, FileWatchHub};
 use agm_core::tree::{HelperPool, Root};
@@ -18,7 +19,6 @@ use agm_core::viewer::{self, Span};
 use agm_core::wrap::{self, WrapMap};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
-use crate::theme::{self as th, ActiveTheme};
 use gpui::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -116,9 +116,21 @@ struct Notice {
 }
 
 enum CodeMsg {
-    Loaded { lines: Arc<Vec<String>>, spans: Vec<Vec<Span>>, language: String, truncated: bool, total: u64, binary: bool, read_ms: f64, first_ms: f64, sha256: String },
+    Loaded {
+        lines: Arc<Vec<String>>,
+        spans: Vec<Vec<Span>>,
+        language: String,
+        truncated: bool,
+        total: u64,
+        binary: bool,
+        read_ms: f64,
+        first_ms: f64,
+        sha256: String,
+    },
     Chunk(Vec<Vec<Span>>),
-    Done { ms: f64 },
+    Done {
+        ms: f64,
+    },
     Error(String),
 }
 
@@ -256,7 +268,14 @@ impl CodeView {
         }
         if self.truncated {
             self.auto_edit = false;
-            self.set_notice(format!("solo lectura: el archivo supera {} MiB", viewer::MAX_BYTES / (1024 * 1024)), false, cx);
+            self.set_notice(
+                format!(
+                    "solo lectura: el archivo supera {} MiB",
+                    viewer::MAX_BYTES / (1024 * 1024)
+                ),
+                false,
+                cx,
+            );
             return;
         }
         self.begin_edit(cx);
@@ -267,7 +286,16 @@ impl CodeView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn new(path: String, root: Root, pool: Arc<HelperPool>, log: Arc<dyn Fn(String)>, gate: InputGate, focus_on_open: bool, hub: Option<FileWatchHub>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        path: String,
+        root: Root,
+        pool: Arc<HelperPool>,
+        log: Arc<dyn Fn(String)>,
+        gate: InputGate,
+        focus_on_open: bool,
+        hub: Option<FileWatchHub>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let root_path = root.path().to_string();
         let cancel = Arc::new(AtomicBool::new(false));
         // Story 74: png/jpg/gif/webp/bmp/ico/svg ⇒ modo imagen (la carga arranca en el primer pintado); el resto, texto.
@@ -276,7 +304,8 @@ impl CodeView {
             Self::start_worker(&path, &root, &pool, &cancel, cx);
         }
         // La textura de la imagen sale del atlas al soltarse el visor (cerrar, vista previa sustituida).
-        cx.on_release(|this: &mut CodeView, cx: &mut App| this.image_release(cx)).detach();
+        cx.on_release(|this: &mut CodeView, cx: &mut App| this.image_release(cx))
+            .detach();
         (log)(format!("visor: abriendo {path}"));
         let dir = header_dir(&path, root_path);
         let path_for_wrap = path.clone();
@@ -359,11 +388,21 @@ impl CodeView {
 
     /// Story 67 (FR-49, S128): visor de solo lectura de un texto embebido (el manual): resaltado de Markdown y ajuste de línea
     /// activos, sin lectura de disco, sin edición (`Ctrl+E` y «Editar» no existen) y sin ruta que guardar.
-    pub fn new_static(title: &'static str, syntax_name: &str, text: &str, log: Arc<dyn Fn(String)>, gate: InputGate, cx: &mut Context<Self>) -> Self {
+    pub fn new_static(
+        title: &'static str,
+        syntax_name: &str,
+        text: &str,
+        log: Arc<dyn Fn(String)>,
+        gate: InputGate,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let lines = Arc::new(viewer::split_lines(text));
-        let mut hl = viewer::Highlighter::new(syntax_name, lines.first().map_or("", |l| l.as_str()));
+        let mut hl =
+            viewer::Highlighter::new(syntax_name, lines.first().map_or("", |l| l.as_str()));
         let spans: Vec<Vec<Span>> = lines.iter().map(|l| hl.line(l)).collect();
-        let pool = HelperPool::with_spawner(Box::new(|_| Err(agm_core::helper_client::HelperError::NoHello)));
+        let pool = HelperPool::with_spawner(Box::new(|_| {
+            Err(agm_core::helper_client::HelperError::NoHello)
+        }));
         CodeView {
             path: syntax_name.to_string(),
             git: None,
@@ -385,7 +424,9 @@ impl CodeView {
             cancel: Arc::new(AtomicBool::new(false)),
             opened: Instant::now(),
             log,
-            root: Root::Local { path: String::new() },
+            root: Root::Local {
+                path: String::new(),
+            },
             pool,
             gate,
             edit: None,
@@ -439,7 +480,13 @@ impl CodeView {
     }
 
     /// Lanza el hilo de lectura/resaltado del visor y la tarea que recoge sus mensajes.
-    fn start_worker(path: &str, root: &Root, pool: &Arc<HelperPool>, cancel: &Arc<AtomicBool>, cx: &mut Context<Self>) {
+    fn start_worker(
+        path: &str,
+        root: &Root,
+        pool: &Arc<HelperPool>,
+        cancel: &Arc<AtomicBool>,
+        cx: &mut Context<Self>,
+    ) {
         let (ntx, mut nrx) = futures::channel::mpsc::unbounded::<()>();
         let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = ntx.unbounded_send(());
@@ -451,7 +498,10 @@ impl CodeView {
         cx.spawn(async move |this, cx| {
             while nrx.next().await.is_some() {
                 let rx = rx.clone();
-                if this.update(cx, |v, cx| v.drain(&rx.lock().unwrap(), cx)).is_err() {
+                if this
+                    .update(cx, |v, cx| v.drain(&rx.lock().unwrap(), cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -470,7 +520,17 @@ impl CodeView {
     fn drain(&mut self, rx: &Receiver<CodeMsg>, cx: &mut Context<Self>) {
         for m in rx.try_iter() {
             match m {
-                CodeMsg::Loaded { lines, spans, language, truncated, total, binary, read_ms, first_ms, sha256 } => {
+                CodeMsg::Loaded {
+                    lines,
+                    spans,
+                    language,
+                    truncated,
+                    total,
+                    binary,
+                    read_ms,
+                    first_ms,
+                    sha256,
+                } => {
                     (self.log)(format!(
                         "visor: {} {} ({} lineas, {} KB{}{}); lectura {read_ms:.1} ms, primer resaltado {first_ms:.1} ms; listo para pintar a los {:.1} ms de abrir",
                         self.path,
@@ -504,10 +564,17 @@ impl CodeView {
                     self.ext_resume(cx);
                 }
                 CodeMsg::Chunk(c) => self.spans.extend(c),
-                CodeMsg::Done { ms } => (self.log)(format!("visor: resaltado completo en {ms:.0} ms ({} lineas)", self.lines.len())),
+                CodeMsg::Done { ms } => (self.log)(format!(
+                    "visor: resaltado completo en {ms:.0} ms ({} lineas)",
+                    self.lines.len()
+                )),
                 CodeMsg::Error(e) => {
                     // Rutas enormes: se recorta el mensaje (cabecera y log).
-                    let e = if e.chars().count() > 300 { format!("{}…", e.chars().take(300).collect::<String>()) } else { e };
+                    let e = if e.chars().count() > 300 {
+                        format!("{}…", e.chars().take(300).collect::<String>())
+                    } else {
+                        e
+                    };
                     (self.log)(format!("visor: error: {e}"));
                     if self.announce_fail {
                         cx.emit(CodeEvent::LoadFailed(self.path.clone()));
@@ -524,7 +591,12 @@ impl CodeView {
 /// completa. Vacía si el fichero está en la propia raíz.
 /// Story 80: (línea, columna) 0-based a partir de la pedida (1-based; 0 cuenta como 1), acotada al final del archivo
 /// (`n_lines` líneas) y al final de la línea (`line_len`).
-pub(crate) fn clamp_goto(n_lines: usize, line_len: impl Fn(usize) -> usize, line: u32, col: u32) -> (usize, usize) {
+pub(crate) fn clamp_goto(
+    n_lines: usize,
+    line_len: impl Fn(usize) -> usize,
+    line: u32,
+    col: u32,
+) -> (usize, usize) {
     let l = (line.max(1) as usize - 1).min(n_lines.saturating_sub(1));
     let c = (col.max(1) as usize - 1).min(line_len(l));
     (l, c)
@@ -545,7 +617,9 @@ fn header_dir(path: &str, root: String) -> String {
     let parent = p.rsplit_once('/').map_or("", |(d, _)| d).to_string();
     let r = r.trim_end_matches('/');
     match parent.strip_prefix(r) {
-        Some(rest) if !r.is_empty() && (rest.is_empty() || rest.starts_with('/')) => rest.trim_start_matches('/').to_string(),
+        Some(rest) if !r.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            rest.trim_start_matches('/').to_string()
+        }
         _ => parent,
     }
 }
@@ -576,7 +650,10 @@ impl CodeView {
     /// Devuelve `true` si la tecla se atendió.
     fn nav_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         let m = &ev.keystroke.modifiers;
-        if m.alt || m.platform || (m.control && !matches!(ev.keystroke.key.as_str(), "home" | "end")) {
+        if m.alt
+            || m.platform
+            || (m.control && !matches!(ev.keystroke.key.as_str(), "home" | "end"))
+        {
             return false;
         }
         let n = self.lines.len();
@@ -598,11 +675,14 @@ impl CodeView {
             "home" => self.hscroll = 0.,
             "end" => self.hscroll = self.max_hscroll(),
             "left" => self.hscroll = (self.hscroll - H_STEP_COLS as f32 * col_w()).max(0.),
-            "right" => self.hscroll = (self.hscroll + H_STEP_COLS as f32 * col_w()).min(self.max_hscroll()),
+            "right" => {
+                self.hscroll = (self.hscroll + H_STEP_COLS as f32 * col_w()).min(self.max_hscroll())
+            }
             _ => return false,
         }
         self.top_anchor = None;
-        self.scroll.scroll_to_item(self.vrow_of_line(self.cursor), ScrollStrategy::Nearest);
+        self.scroll
+            .scroll_to_item(self.vrow_of_line(self.cursor), ScrollStrategy::Nearest);
         cx.notify();
         true
     }
@@ -611,7 +691,12 @@ impl CodeView {
 /// Preferencia global `wrap_default_code` de `config.toml` (se lee una vez): ajuste por defecto también en código.
 fn wrap_code_pref() -> bool {
     static PREF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *PREF.get_or_init(|| agm_core::state::state_dir().map(|d| agm_core::state::load_config(&d)).and_then(|c| c.wrap_default_code).unwrap_or(false))
+    *PREF.get_or_init(|| {
+        agm_core::state::state_dir()
+            .map(|d| agm_core::state::load_config(&d))
+            .and_then(|c| c.wrap_default_code)
+            .unwrap_or(false)
+    })
 }
 
 impl CodeView {
@@ -623,7 +708,11 @@ impl CodeView {
             return None;
         }
         let t = agm_theme::dark();
-        let w = if self.avail_w > 0. { self.avail_w } else { f32::from(self.body_bounds.get().size.width) };
+        let w = if self.avail_w > 0. {
+            self.avail_w
+        } else {
+            f32::from(self.body_bounds.get().size.width)
+        };
         if w <= 0. {
             return None;
         }
@@ -643,7 +732,9 @@ impl CodeView {
     }
 
     fn active_wrap(&self) -> Option<&WrapMap> {
-        self.edit.as_ref().map_or(self.vwrap.as_ref(), |st| st.wrap.as_ref())
+        self.edit
+            .as_ref()
+            .map_or(self.vwrap.as_ref(), |st| st.wrap.as_ref())
     }
 
     fn wrap_key(&self) -> (bool, Option<usize>) {
@@ -658,7 +749,8 @@ impl CodeView {
     /// Fila visual de la primera fila (entera o parcial) que se ve arriba.
     fn top_row(&self) -> usize {
         let (_, line_h) = self.metrics();
-        (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / line_h + TOP_EPS).max(0.) as usize
+        (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / line_h + TOP_EPS).max(0.)
+            as usize
     }
 
     /// Línea lógica que debe quedar arriba al reajustar: la pedida y aún pendiente, o la que dé el mapa anterior, o la pista.
@@ -689,7 +781,8 @@ impl CodeView {
         }
         let top_line = self.anchor_line(self.vwrap.as_ref().map(|w| w.locate(self.top_row()).0));
         let lines = self.lines.clone();
-        self.vwrap = cols.map(|c| WrapMap::new(c, n, &|i| lines[i].chars().count(), &|i| lines[i].clone()));
+        self.vwrap =
+            cols.map(|c| WrapMap::new(c, n, &|i| lines[i].chars().count(), &|i| lines[i].clone()));
         if old != self.vwrap.as_ref().map(|w| w.cols()) {
             self.pin_top(top_line, self.vrow_of_line(top_line));
         }
@@ -699,7 +792,15 @@ impl CodeView {
     pub(super) fn toggle_wrap(&mut self, cx: &mut Context<Self>) {
         self.wrap_on = !self.wrap_on;
         self.hscroll = 0.;
-        (self.log)(format!("editor: ajuste de línea {} en {}", if self.wrap_on { "activado" } else { "desactivado" }, self.path));
+        (self.log)(format!(
+            "editor: ajuste de línea {} en {}",
+            if self.wrap_on {
+                "activado"
+            } else {
+                "desactivado"
+            },
+            self.path
+        ));
         if self.edit.is_some() {
             self.sync_edit_wrap(); // conserva la línea lógica de arriba; cursor y selección son posiciones del documento
         }
@@ -717,7 +818,14 @@ impl Drop for CodeView {
 }
 
 /// Hilo de apertura: lee, trocea, resalta las primeras líneas, publica `Loaded` y sigue con el resto por tandas.
-fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Sender<CodeMsg>, notify: &Arc<dyn Fn() + Send + Sync>, cancel: &AtomicBool) {
+fn worker(
+    root: &Root,
+    path: &str,
+    pool: &HelperPool,
+    tx: &std::sync::mpsc::Sender<CodeMsg>,
+    notify: &Arc<dyn Fn() + Send + Sync>,
+    cancel: &AtomicBool,
+) {
     let send = |m: CodeMsg| {
         let ok = tx.send(m).is_ok();
         if ok {
@@ -735,7 +843,17 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
     };
     let read_ms = t0.elapsed().as_secs_f64() * 1000.;
     if loaded.binary {
-        send(CodeMsg::Loaded { lines: Arc::new(Vec::new()), spans: Vec::new(), language: String::new(), truncated: loaded.truncated, total: loaded.total, binary: true, read_ms, first_ms: 0., sha256: loaded.sha256.clone() });
+        send(CodeMsg::Loaded {
+            lines: Arc::new(Vec::new()),
+            spans: Vec::new(),
+            language: String::new(),
+            truncated: loaded.truncated,
+            total: loaded.total,
+            binary: true,
+            read_ms,
+            first_ms: 0.,
+            sha256: loaded.sha256.clone(),
+        });
         return;
     }
     let lines = Arc::new(viewer::split_lines(&loaded.text));
@@ -745,7 +863,17 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
     let first: Vec<Vec<Span>> = lines.iter().take(FIRST_CHUNK).map(|l| hl.line(l)).collect();
     let first_ms = t1.elapsed().as_secs_f64() * 1000.;
     let mut done = first.len();
-    if !send(CodeMsg::Loaded { lines: lines.clone(), spans: first, language: hl.language.clone(), truncated: loaded.truncated, total: loaded.total, binary: false, read_ms, first_ms, sha256: loaded.sha256.clone() }) {
+    if !send(CodeMsg::Loaded {
+        lines: lines.clone(),
+        spans: first,
+        language: hl.language.clone(),
+        truncated: loaded.truncated,
+        total: loaded.total,
+        binary: false,
+        read_ms,
+        first_ms,
+        sha256: loaded.sha256.clone(),
+    }) {
         return;
     }
     while done < lines.len() {
@@ -759,7 +887,9 @@ fn worker(root: &Root, path: &str, pool: &HelperPool, tx: &std::sync::mpsc::Send
             return;
         }
     }
-    send(CodeMsg::Done { ms: t1.elapsed().as_secs_f64() * 1000. });
+    send(CodeMsg::Done {
+        ms: t1.elapsed().as_secs_f64() * 1000.,
+    });
 }
 
 impl CodeView {
@@ -797,7 +927,12 @@ impl CodeView {
         }
         let (l, c) = match &self.edit {
             Some(st) => clamp_goto(st.doc.len_lines(), |i| st.doc.line_len(i), line, col),
-            None => clamp_goto(self.lines.len(), |i| self.lines.get(i).map_or(0, |s| s.chars().count()), line, col),
+            None => clamp_goto(
+                self.lines.len(),
+                |i| self.lines.get(i).map_or(0, |s| s.chars().count()),
+                line,
+                col,
+            ),
         };
         self.top_anchor = None;
         if let Some(st) = self.edit.as_mut() {
@@ -809,7 +944,8 @@ impl CodeView {
             self.cursor = l;
             self.goto_col = Some(c);
             self.pending_center = true;
-            self.scroll.scroll_to_item(self.vrow_of_line(l), ScrollStrategy::Center);
+            self.scroll
+                .scroll_to_item(self.vrow_of_line(l), ScrollStrategy::Center);
         }
         cx.notify();
     }
@@ -817,7 +953,9 @@ impl CodeView {
     /// Centra verticalmente la fila del cursor del editor (tras `reveal_cursor`, que solo la hace visible).
     fn center_cursor(&mut self) {
         let Some(st) = self.edit.as_ref() else { return };
-        let row = st.cursor_visual().map_or_else(|| st.line_col(st.cursor).0, |(r, _)| r);
+        let row = st
+            .cursor_visual()
+            .map_or_else(|| st.line_col(st.cursor).0, |(r, _)| r);
         self.scroll.scroll_to_item(row, ScrollStrategy::Center);
     }
 
@@ -849,7 +987,14 @@ impl crate::scrollbar::ScrollSource for CodeScroll {
 impl CodeView {
     /// Barra de la lista de líneas (último hijo de un contenedor `relative()` que envuelve solo la lista).
     pub(super) fn scrollbar(&self) -> crate::scrollbar::ScrollbarElement {
-        crate::scrollbar::scrollbar(&self.scrollbar, CodeScroll { list: self.scroll.clone(), moved: self.bar_moved.clone() }, Axis::Vertical)
+        crate::scrollbar::scrollbar(
+            &self.scrollbar,
+            CodeScroll {
+                list: self.scroll.clone(),
+                moved: self.bar_moved.clone(),
+            },
+            Axis::Vertical,
+        )
     }
 }
 
@@ -860,7 +1005,11 @@ fn header_fit(width: f32, dirty: bool) -> (bool, bool, bool) {
     if width <= 0. {
         return (true, true, true);
     }
-    (width >= 360., width >= 640., width >= 520. || (!dirty && width >= 440.))
+    (
+        width >= 360.,
+        width >= 640.,
+        width >= 520. || (!dirty && width >= 440.),
+    )
 }
 
 impl Render for CodeView {
@@ -881,32 +1030,61 @@ impl Render for CodeView {
         let t = cx.theme();
         let c = th::color;
         let line_h = t.text.base.line;
-        let name = self.static_title.map_or_else(|| self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path).to_string(), str::to_string);
+        let name = self.static_title.map_or_else(
+            || {
+                self.path
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&self.path)
+                    .to_string()
+            },
+            str::to_string,
+        );
         let nerd = crate::fonts::nerd_active();
         let kind = crate::icons::kind(&name, false, false);
         let editing = self.edit.is_some();
         let dirty = self.is_dirty();
         let gone = self.is_gone();
         let image = self.is_image();
-        let can_edit = matches!(self.status, Status::Ready) && !self.binary && !image && !editing && self.busy == Busy::No && self.static_title.is_none();
+        let can_edit = matches!(self.status, Status::Ready)
+            && !self.binary
+            && !image
+            && !editing
+            && self.busy == Busy::No
+            && self.static_title.is_none();
         let mut info = String::new();
         if let Some(e) = self.edit_info() {
             info = e;
         } else if let Some(i) = self.image_info() {
             info = i;
         } else if matches!(self.status, Status::Ready) && !self.binary && !image {
-            info = format!("{} · {} líneas · solo lectura{}", if self.static_title.is_some() { "Markdown" } else { &self.language }, self.lines.len(), if self.wrap_on { " · ajuste" } else { "" });
+            info = format!(
+                "{} · {} líneas · solo lectura{}",
+                if self.static_title.is_some() {
+                    "Markdown"
+                } else {
+                    &self.language
+                },
+                self.lines.len(),
+                if self.wrap_on { " · ajuste" } else { "" }
+            );
         }
         self.measure(_w);
         if self.wrap_key() == self.hint_key {
             // el desplazamiento se midió con el mapa actual: la pista vale (salvo si hay ancla)
-            self.top_hint = self.top_anchor.unwrap_or_else(|| self.line_at_row(self.top_row()));
+            self.top_hint = self
+                .top_anchor
+                .unwrap_or_else(|| self.line_at_row(self.top_row()));
         }
         let viewing = matches!(self.status, Status::Ready) && !self.binary && !editing && !image;
         if viewing {
             self.sync_view_wrap();
         }
-        let n = if viewing { self.vwrap.as_ref().map_or(self.lines.len(), |w| w.rows()) } else { 0 };
+        let n = if viewing {
+            self.vwrap.as_ref().map_or(self.lines.len(), |w| w.rows())
+        } else {
+            0
+        };
         let width_digits = self.lines.len().max(1).to_string().len().max(3);
         // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
         let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
@@ -917,38 +1095,106 @@ impl Render for CodeView {
         let list = uniform_list(
             "codigo-lineas",
             n,
-            cx.processor(move |this: &mut CodeView, range: std::ops::Range<usize>, _w: &mut Window, _cx: &mut Context<CodeView>| {
-                range
-                    .map(|i| {
-                        // con ajuste, `i` es una fila visual: línea lógica, tramo (en caracteres) y número solo en el primer tramo
-                        let (line, seg) = match &this.vwrap {
-                            Some(w) => {
-                                let (l, k) = w.locate(i);
-                                (l, Some((k, w.segment(l, k, this.lines[l].chars().count()))))
-                            }
-                            None => (i, None),
-                        };
-                        let spans = this.spans.get(line);
-                        let (text, hl): (SharedString, Vec<(std::ops::Range<usize>, HighlightStyle)>) = match &seg {
-                            Some((_, r)) => {
-                                let (t, sp) = crate::edit::row_display(&this.lines[line], spans.map_or(&[][..], |v| v.as_slice()), r.clone());
-                                (t.into(), sp.iter().map(|(r, c)| (r.clone(), HighlightStyle { color: Some(rgb(*c).into()), ..Default::default() })).collect())
-                            }
-                            None => (this.lines[line].clone().into(), spans.map(|v| v.iter().map(|(r, c)| (r.clone(), HighlightStyle { color: Some(rgb(*c).into()), ..Default::default() })).collect()).unwrap_or_default()),
-                        };
-                        let number = if seg.as_ref().is_none_or(|(k, _)| *k == 0) { (line + 1).to_string() } else { String::new() };
-                        div()
-                            .h(px(line_h))
-                            .w_full()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .pl(px(t.space.s3))
-                            .child(th::text(div(), t.text.sm).w(px(gutter)).flex_none().pr(px(t.space.s4)).flex().justify_end().text_color(c(t.fg.muted)).child(number))
-                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().cursor_text().child(div().relative().left(px(-hscroll)).child(StyledText::new(text).with_highlights(hl))))
-                    })
-                    .collect()
-            }),
+            cx.processor(
+                move |this: &mut CodeView,
+                      range: std::ops::Range<usize>,
+                      _w: &mut Window,
+                      _cx: &mut Context<CodeView>| {
+                    range
+                        .map(|i| {
+                            // con ajuste, `i` es una fila visual: línea lógica, tramo (en caracteres) y número solo en el primer tramo
+                            let (line, seg) = match &this.vwrap {
+                                Some(w) => {
+                                    let (l, k) = w.locate(i);
+                                    (l, Some((k, w.segment(l, k, this.lines[l].chars().count()))))
+                                }
+                                None => (i, None),
+                            };
+                            let spans = this.spans.get(line);
+                            let (text, hl): (
+                                SharedString,
+                                Vec<(std::ops::Range<usize>, HighlightStyle)>,
+                            ) = match &seg {
+                                Some((_, r)) => {
+                                    let (t, sp) = crate::edit::row_display(
+                                        &this.lines[line],
+                                        spans.map_or(&[][..], |v| v.as_slice()),
+                                        r.clone(),
+                                    );
+                                    (
+                                        t.into(),
+                                        sp.iter()
+                                            .map(|(r, c)| {
+                                                (
+                                                    r.clone(),
+                                                    HighlightStyle {
+                                                        color: Some(rgb(*c).into()),
+                                                        ..Default::default()
+                                                    },
+                                                )
+                                            })
+                                            .collect(),
+                                    )
+                                }
+                                None => (
+                                    this.lines[line].clone().into(),
+                                    spans
+                                        .map(|v| {
+                                            v.iter()
+                                                .map(|(r, c)| {
+                                                    (
+                                                        r.clone(),
+                                                        HighlightStyle {
+                                                            color: Some(rgb(*c).into()),
+                                                            ..Default::default()
+                                                        },
+                                                    )
+                                                })
+                                                .collect()
+                                        })
+                                        .unwrap_or_default(),
+                                ),
+                            };
+                            let number = if seg.as_ref().is_none_or(|(k, _)| *k == 0) {
+                                (line + 1).to_string()
+                            } else {
+                                String::new()
+                            };
+                            div()
+                                .h(px(line_h))
+                                .w_full()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .pl(px(t.space.s3))
+                                .child(
+                                    th::text(div(), t.text.sm)
+                                        .w(px(gutter))
+                                        .flex_none()
+                                        .pr(px(t.space.s4))
+                                        .flex()
+                                        .justify_end()
+                                        .text_color(c(t.fg.muted))
+                                        .child(number),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .cursor_text()
+                                        .child(
+                                            div()
+                                                .relative()
+                                                .left(px(-hscroll))
+                                                .child(StyledText::new(text).with_highlights(hl)),
+                                        ),
+                                )
+                        })
+                        .collect()
+                },
+            ),
         )
         .track_scroll(&self.scroll)
         .flex_1()
@@ -956,12 +1202,43 @@ impl Render for CodeView {
         // Cuerpo: `s3` de aire sobre la primera línea (maqueta); los avisos de estado van en `fg.muted/secondary` o `status.error`.
         let body = match &self.status {
             _ if image => self.render_image_body(_w, cx),
-            Status::Loading => div().p(px(t.space.s3)).text_color(c(t.fg.muted)).child("Abriendo…").into_any_element(),
-            Status::Error(e) => div().p(px(t.space.s3)).text_color(c(t.status.error.fg)).child(e.clone()).into_any_element(),
-            Status::Ready if self.binary => div().p(px(t.space.s3)).text_color(c(t.fg.secondary)).child(format!("Archivo binario ({} KB): no se muestra", self.total / 1024)).into_any_element(),
+            Status::Loading => div()
+                .p(px(t.space.s3))
+                .text_color(c(t.fg.muted))
+                .child("Abriendo…")
+                .into_any_element(),
+            Status::Error(e) => div()
+                .p(px(t.space.s3))
+                .text_color(c(t.status.error.fg))
+                .child(e.clone())
+                .into_any_element(),
+            Status::Ready if self.binary => div()
+                .p(px(t.space.s3))
+                .text_color(c(t.fg.secondary))
+                .child(format!(
+                    "Archivo binario ({} KB): no se muestra",
+                    self.total / 1024
+                ))
+                .into_any_element(),
             Status::Ready if editing => self.render_edit_body(cx),
             // Story 70: la barra va superpuesta sobre la zona de la lista (bajo el `s3` de aire, fuera de cabecera y bandas).
-            Status::Ready => div().flex_1().min_h_0().flex().flex_col().pt(px(t.space.s3)).child(div().relative().flex_1().min_h_0().flex().flex_col().child(list).child(self.scrollbar())).into_any_element(),
+            Status::Ready => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .pt(px(t.space.s3))
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(list)
+                        .child(self.scrollbar()),
+                )
+                .into_any_element(),
         };
         self.hint_key = self.wrap_key();
         if std::mem::take(&mut self.pin_dirty) {
@@ -997,7 +1274,8 @@ impl Render for CodeView {
                 if ev.keystroke.key == "z" && m.alt && !m.control && !m.platform {
                     this.toggle_wrap(cx); // Alt+Z: ajuste de línea (story 58)
                     cx.stop_propagation();
-                } else if ev.keystroke.key == "e" && m.control && !m.shift && !m.alt && !m.platform {
+                } else if ev.keystroke.key == "e" && m.control && !m.shift && !m.alt && !m.platform
+                {
                     this.begin_edit(cx); // modo edición explícito (Ctrl+E con el foco en el visor)
                     cx.stop_propagation();
                 } else if ev.keystroke.key == "escape" {
@@ -1014,15 +1292,30 @@ impl Render for CodeView {
                 }
                 this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
                 let d = ev.delta.pixel_delta(px(agm_theme::dark().text.base.line));
-                let dx = if f32::from(d.x) != 0. { f32::from(d.x) } else if ev.modifiers.shift { f32::from(d.y) } else { 0. };
+                let dx = if f32::from(d.x) != 0. {
+                    f32::from(d.x)
+                } else if ev.modifiers.shift {
+                    f32::from(d.y)
+                } else {
+                    0.
+                };
                 if dx != 0. {
                     this.hscroll = (this.hscroll - dx).clamp(0., this.max_hscroll());
                     cx.notify();
                 }
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e: &MouseDownEvent, w, cx| this.focus.focus(w, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseDownEvent, w, cx| this.focus.focus(w, cx)),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false),
+            )
             .child(
                 // Cabecera (UX §5, maqueta): `bg.surface`, borde inferior `subtle`; nombre `primary` 500 (ui), carpeta en mono `xs`
                 // `muted`, y a la derecha lenguaje · líneas · solo lectura (`xs muted`) y «×».
@@ -1055,11 +1348,43 @@ impl Render for CodeView {
                                 .child(crate::icons::glyph(kind).to_string()),
                         )
                     })
-                    .child(th::text(div(), t.text.base).flex_shrink(1.).min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_weight(th::weight(t.text.md.weight)).text_color(c(self.git.map_or(t.fg.primary, |d| crate::git_deco::color(t, d.mark)))).child(name))
-                    .when_some(self.git.and_then(|d| crate::git_deco::letter(t, d)), |d, (col, g)| {
-                        d.child(div().flex_none().ml(px(t.space.s2)).font_family(crate::fonts::terminal_family()).text_color(c(col)).child(g.to_string()))
-                    })
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().ml(px(t.space.s3)).font_family(crate::fonts::terminal_family()).child(self.dir.clone()))
+                    .child(
+                        th::text(div(), t.text.base)
+                            .flex_shrink(1.)
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .font_weight(th::weight(t.text.md.weight))
+                            .text_color(c(self
+                                .git
+                                .map_or(t.fg.primary, |d| crate::git_deco::color(t, d.mark))))
+                            .child(name),
+                    )
+                    .when_some(
+                        self.git.and_then(|d| crate::git_deco::letter(t, d)),
+                        |d, (col, g)| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .ml(px(t.space.s2))
+                                    .font_family(crate::fonts::terminal_family())
+                                    .text_color(c(col))
+                                    .child(g.to_string()),
+                            )
+                        },
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .ml(px(t.space.s3))
+                            .font_family(crate::fonts::terminal_family())
+                            .child(self.dir.clone()),
+                    )
                     .child(
                         div()
                             .flex()
@@ -1068,34 +1393,66 @@ impl Render for CodeView {
                             .gap(px(t.space.s3))
                             .flex_none() // O2 (QA 51): los metadatos no ceden; la carpeta (flex_1) es la que se recorta
                             .ml(px(t.space.s3))
-                            .when(show_info, |d| d.child(div().flex_none().whitespace_nowrap().child(info)))
-                            .when(dirty, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.accent.text)).child(if long_dirty { "● modificado" } else { "●" })))
-                            .when(self.busy == Busy::Saving, |d| d.child(div().flex_none().whitespace_nowrap().text_color(c(t.fg.secondary)).child("guardando…")))
+                            .when(show_info, |d| {
+                                d.child(div().flex_none().whitespace_nowrap().child(info))
+                            })
+                            .when(dirty, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .whitespace_nowrap()
+                                        .text_color(c(t.accent.text))
+                                        .child(if long_dirty { "● modificado" } else { "●" }),
+                                )
+                            })
+                            .when(self.busy == Busy::Saving, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .whitespace_nowrap()
+                                        .text_color(c(t.fg.secondary))
+                                        .child("guardando…"),
+                                )
+                            })
                             .when(img_buttons, |d| d.child(self.image_buttons(cx)))
                             .when(can_edit, |d| {
                                 d.child(
-                                    th::control_button("editar", t).whitespace_nowrap().px(px(t.space.s2))
-                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.begin_edit(cx)))
+                                    th::control_button("editar", t)
+                                        .whitespace_nowrap()
+                                        .px(px(t.space.s2))
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                            this.begin_edit(cx)
+                                        }))
                                         .child("Editar"),
                                 )
                             })
                             .when(editing && (dirty || gone), |d| {
                                 d.child(
-                                    th::control_button("guardar", t).whitespace_nowrap().px(px(t.space.s2))
-                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.save(SaveOpts::default(), None, cx)))
+                                    th::control_button("guardar", t)
+                                        .whitespace_nowrap()
+                                        .px(px(t.space.s2))
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                            this.save(SaveOpts::default(), None, cx)
+                                        }))
                                         .child("Guardar"),
                                 )
                             })
                             .when(editing && show_ro, |d| {
                                 d.child(
-                                    th::control_button("solo-lectura", t).whitespace_nowrap().px(px(t.space.s2))
-                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.request(Next::ExitEdit, cx)))
+                                    th::control_button("solo-lectura", t)
+                                        .whitespace_nowrap()
+                                        .px(px(t.space.s2))
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                            this.request(Next::ExitEdit, cx)
+                                        }))
                                         .child("Solo lectura"),
                                 )
                             })
                             .child(
                                 th::control_icon("cerrar-visor", t)
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.request(Next::Close, cx)))
+                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                        this.request(Next::Close, cx)
+                                    }))
                                     .child("×"),
                             ),
                     ),
@@ -1110,13 +1467,30 @@ impl Render for CodeView {
                         .bg(c(t.status.warn.tint))
                         .font_family(crate::fonts::ui_family())
                         .text_color(c(t.status.warn.fg))
-                        .child(format!("Archivo truncado: se muestran {} de {} KB", viewer::MAX_BYTES / 1024, self.total / 1024)),
+                        .child(format!(
+                            "Archivo truncado: se muestran {} de {} KB",
+                            viewer::MAX_BYTES / 1024,
+                            self.total / 1024
+                        )),
                 )
             })
             .children(ext_band)
             .when_some(self.notice.as_ref(), |d, n| {
-                let (bg, fg) = if n.error { (t.status.error.tint, t.status.error.fg) } else { (t.status.info.tint, t.status.info.fg) };
-                d.child(th::text(div(), t.text.sm).flex_none().px(px(t.space.s4)).py(px(t.space.s1)).bg(c(bg)).font_family(crate::fonts::ui_family()).text_color(c(fg)).child(n.text.clone()))
+                let (bg, fg) = if n.error {
+                    (t.status.error.tint, t.status.error.fg)
+                } else {
+                    (t.status.info.tint, t.status.info.fg)
+                };
+                d.child(
+                    th::text(div(), t.text.sm)
+                        .flex_none()
+                        .px(px(t.space.s4))
+                        .py(px(t.space.s1))
+                        .bg(c(bg))
+                        .font_family(crate::fonts::ui_family())
+                        .text_color(c(fg))
+                        .child(n.text.clone()),
+                )
             })
             .child(body)
     }
@@ -1133,8 +1507,16 @@ mod tests {
         let len = |i: usize| lens[i];
         assert_eq!(clamp_goto(3, len, 1, 1), (0, 0));
         assert_eq!(clamp_goto(3, len, 3, 4), (2, 3));
-        assert_eq!(clamp_goto(3, len, 3, 99), (2, 12), "columna pasada del final: fin de línea");
-        assert_eq!(clamp_goto(3, len, 99, 5), (2, 4), "línea pasada del final: última línea");
+        assert_eq!(
+            clamp_goto(3, len, 3, 99),
+            (2, 12),
+            "columna pasada del final: fin de línea"
+        );
+        assert_eq!(
+            clamp_goto(3, len, 99, 5),
+            (2, 4),
+            "línea pasada del final: última línea"
+        );
         assert_eq!(clamp_goto(3, len, 2, 7), (1, 0), "línea vacía");
         assert_eq!(clamp_goto(3, len, 0, 0), (0, 0), "0 cuenta como 1");
         assert_eq!(clamp_goto(3, len, u32::MAX, u32::MAX), (2, 12));
@@ -1151,31 +1533,52 @@ mod tests {
         use std::cell::Cell;
         use std::rc::Rc;
         let list = UniformListScrollHandle::new();
-        let src = CodeScroll { list: list.clone(), moved: Rc::new(Cell::new(false)) };
-        assert!(src.metrics(Axis::Vertical).is_none(), "sin pintar no hay barra");
+        let src = CodeScroll {
+            list: list.clone(),
+            moved: Rc::new(Cell::new(false)),
+        };
+        assert!(
+            src.metrics(Axis::Vertical).is_none(),
+            "sin pintar no hay barra"
+        );
         // 300 filas visuales (líneas envueltas incluidas) de 20 px en 400 px visibles
-        list.0.borrow_mut().last_item_size = Some(ItemSize { item: size(px(800.), px(400.)), contents: size(px(800.), px(6000.)) });
+        list.0.borrow_mut().last_item_size = Some(ItemSize {
+            item: size(px(800.), px(400.)),
+            contents: size(px(800.), px(6000.)),
+        });
         let m = src.metrics(Axis::Vertical).unwrap();
         assert_eq!((m.content, m.viewport, m.offset), (6000., 400., 0.));
         assert!(m.overflows());
         list.scroll_to_item(10, ScrollStrategy::Top);
         assert!(list.0.borrow().deferred_scroll_to_item.is_some());
         src.scroll_to(Axis::Vertical, 1200.);
-        assert!(list.0.borrow().deferred_scroll_to_item.is_none(), "el arrastre gana a la subida pendiente");
+        assert!(
+            list.0.borrow().deferred_scroll_to_item.is_none(),
+            "el arrastre gana a la subida pendiente"
+        );
         assert!(src.moved.get());
         assert_eq!(src.metrics(Axis::Vertical).unwrap().offset, 1200.);
         // archivo corto: sin desbordamiento, sin barra
-        list.0.borrow_mut().last_item_size = Some(ItemSize { item: size(px(800.), px(400.)), contents: size(px(800.), px(200.)) });
+        list.0.borrow_mut().last_item_size = Some(ItemSize {
+            item: size(px(800.), px(400.)),
+            contents: size(px(800.), px(200.)),
+        });
         assert!(!src.metrics(Axis::Vertical).unwrap().overflows());
     }
 
     #[test]
     fn la_carpeta_de_la_cabecera_es_relativa_a_la_raiz() {
-        assert_eq!(header_dir("/home/a/p/crates/x/lib.rs", "/home/a/p".into()), "crates/x");
+        assert_eq!(
+            header_dir("/home/a/p/crates/x/lib.rs", "/home/a/p".into()),
+            "crates/x"
+        );
         assert_eq!(header_dir("/home/a/p/lib.rs", "/home/a/p/".into()), "");
         assert_eq!(header_dir("C:\\w\\p\\src\\a.rs", "C:\\w\\p".into()), "src");
         // fuera de la raíz (o prefijo que no es carpeta): la carpeta completa
-        assert_eq!(header_dir("/home/a/pp/lib.rs", "/home/a/p".into()), "/home/a/pp");
+        assert_eq!(
+            header_dir("/home/a/pp/lib.rs", "/home/a/p".into()),
+            "/home/a/pp"
+        );
         assert_eq!(header_dir("/etc/x.conf", "/home/a/p".into()), "/etc");
     }
 }

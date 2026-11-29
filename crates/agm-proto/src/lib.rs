@@ -103,11 +103,18 @@ impl Frame {
         let id = u32::from_le_bytes(h[1..5].try_into().unwrap());
         let len = u32::from_le_bytes(h[5..9].try_into().unwrap()) as usize;
         if len > MAX_PAYLOAD {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "trama demasiado grande"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "trama demasiado grande",
+            ));
         }
         let mut payload = vec![0u8; len];
         r.read_exact(&mut payload)?;
-        Ok(Some(Frame { ty: h[0], id, payload }))
+        Ok(Some(Frame {
+            ty: h[0],
+            id,
+            payload,
+        }))
     }
     pub fn write_to<W: Write>(&self, w: &mut W) -> io::Result<()> {
         w.write_all(&self.encode())?;
@@ -224,9 +231,18 @@ pub fn encode_write_file(req: &WriteFileReq, data: &[u8]) -> Vec<u8> {
 
 /// Decodifica un `WRITE_FILE`: `Err` con el motivo si está truncado o el JSON no es válido.
 pub fn decode_write_file(p: &[u8]) -> Result<(WriteFileReq, &[u8]), String> {
-    let hlen = u32::from_le_bytes(p.get(..4).ok_or("WRITE_FILE truncado (sin longitud de cabecera)")?.try_into().unwrap()) as usize;
-    let end = 4usize.checked_add(hlen).filter(|e| *e <= p.len()).ok_or("WRITE_FILE truncado (cabecera incompleta)")?;
-    let req = serde_json::from_slice::<WriteFileReq>(&p[4..end]).map_err(|e| format!("WRITE_FILE: JSON inválido: {e}"))?;
+    let hlen = u32::from_le_bytes(
+        p.get(..4)
+            .ok_or("WRITE_FILE truncado (sin longitud de cabecera)")?
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    let end = 4usize
+        .checked_add(hlen)
+        .filter(|e| *e <= p.len())
+        .ok_or("WRITE_FILE truncado (cabecera incompleta)")?;
+    let req = serde_json::from_slice::<WriteFileReq>(&p[4..end])
+        .map_err(|e| format!("WRITE_FILE: JSON inválido: {e}"))?;
     Ok((req, &p[end..]))
 }
 
@@ -244,7 +260,11 @@ pub fn decode_file_data(p: &[u8]) -> Option<(bool, u64, &[u8])> {
     if p.len() < 9 {
         return None;
     }
-    Some((p[0] & 1 != 0, u64::from_le_bytes(p[1..9].try_into().ok()?), &p[9..]))
+    Some((
+        p[0] & 1 != 0,
+        u64::from_le_bytes(p[1..9].try_into().ok()?),
+        &p[9..],
+    ))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -298,12 +318,17 @@ pub fn permission_output(d: &HookDecision) -> Option<String> {
     let decision = match d.decision {
         Decision::Allow => r#"{"behavior":"allow"}"#.to_string(),
         Decision::Deny => match d.reason.as_deref().filter(|r| !r.is_empty()) {
-            Some(r) => format!(r#"{{"behavior":"deny","message":{}}}"#, serde_json::to_string(r).expect("cadena JSON")),
+            Some(r) => format!(
+                r#"{{"behavior":"deny","message":{}}}"#,
+                serde_json::to_string(r).expect("cadena JSON")
+            ),
             None => r#"{"behavior":"deny"}"#.to_string(),
         },
         Decision::Ask => return None,
     };
-    Some(format!(r#"{{"hookSpecificOutput":{{"hookEventName":"PermissionRequest","decision":{decision}}}}}"#))
+    Some(format!(
+        r#"{{"hookSpecificOutput":{{"hookEventName":"PermissionRequest","decision":{decision}}}}}"#
+    ))
 }
 
 /// Clave de correlación de un `PermissionRequest` con otros eventos de la misma llamada: `PermissionRequest` NO
@@ -612,7 +637,8 @@ pub const USAGE_MAX_SESSIONS: usize = 2000;
 /// Formato de `display-message -p` del estado de scrollback de un panel (story 71, architecture §11.3). Amplía de forma
 /// ADITIVA el de la story 52 (`#{pane_in_mode} #{pane_id}`): los dos primeros campos no cambian de sitio.
 /// `#{scroll_position}` sale vacío fuera del modo copia.
-pub const TMUX_SCROLL_FORMAT: &str = "#{pane_in_mode} #{pane_id} #{history_size} #{scroll_position} #{alternate_on} #{pane_height}";
+pub const TMUX_SCROLL_FORMAT: &str =
+    "#{pane_in_mode} #{pane_id} #{history_size} #{scroll_position} #{alternate_on} #{pane_height}";
 /// Tope de una petición `TMUX_REQ` en el helper (R36): un `tmux` colgado devuelve `ERROR timeout`.
 pub const TMUX_TIMEOUT_MS: u64 = 2000;
 /// `ErrorMsg::code` de `TMUX_REQ` con socket o sesión no válidos (no se ejecuta nada).
@@ -622,7 +648,10 @@ pub const CODE_INVALID: &str = "invalid";
 /// tmux expande formatos en algunos argumentos (`#(cmd)`) y no admite `.`/`:` en nombres: todo lo demás se rechaza.
 /// Es la regla de `agm_core::model::valid_session` (que la reutiliza) y la que aplica el helper a `TmuxReq`.
 pub fn valid_tmux_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 /// Orden de scrollback de `TMUX_REQ` (story 71). Siempre se dirige al panel activo de la sesión exacta (`=<sesión>:`) y
@@ -714,7 +743,14 @@ pub fn parse_tmux_cwd(out: &str) -> Option<(String, String)> {
     if !cwd.starts_with('/') || cwd.contains('\0') {
         return None;
     }
-    Some((cwd.to_string(), if home.starts_with('/') { home.to_string() } else { String::new() }))
+    Some((
+        cwd.to_string(),
+        if home.starts_with('/') {
+            home.to_string()
+        } else {
+            String::new()
+        },
+    ))
 }
 
 /// Máximo de rutas por `STAT_REQ` y longitud máxima de una (story 81, R52).
@@ -791,7 +827,11 @@ pub fn decode_entries(mut p: &[u8]) -> Vec<TreeEntry> {
         if p.len() < 5 + n {
             break;
         }
-        v.push(TreeEntry { is_dir, depth, name: String::from_utf8_lossy(&p[5..5 + n]).into_owned() });
+        v.push(TreeEntry {
+            is_dir,
+            depth,
+            name: String::from_utf8_lossy(&p[5..5 + n]).into_owned(),
+        });
         p = &p[5 + n..];
     }
     v
@@ -801,33 +841,77 @@ pub fn decode_entries(mut p: &[u8]) -> Vec<TreeEntry> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Msg {
     HelloOk(HelloOk),
-    TreeBatch { id: u32, entries: Vec<TreeEntry> },
-    TreeDone { id: u32, done: TreeDone },
-    FsEvent { id: u32, event: FsEvent },
+    TreeBatch {
+        id: u32,
+        entries: Vec<TreeEntry>,
+    },
+    TreeDone {
+        id: u32,
+        done: TreeDone,
+    },
+    FsEvent {
+        id: u32,
+        event: FsEvent,
+    },
     /// Contenido de un fichero pedido con `READ_FILE`.
-    FileData { id: u32, truncated: bool, total: u64, data: Vec<u8> },
+    FileData {
+        id: u32,
+        truncated: bool,
+        total: u64,
+        data: Vec<u8>,
+    },
     /// El helper escribió el fichero de `WRITE_FILE` (story 33).
-    WriteOk { id: u32, ok: WriteOk },
+    WriteOk {
+        id: u32,
+        ok: WriteOk,
+    },
     /// Progreso o final de una operación de archivo (story 46).
-    FsResult { id: u32, res: FsResult },
+    FsResult {
+        id: u32,
+        res: FsResult,
+    },
     /// Evento de hook de Claude (story 26).
     HookEvent(HookEvent),
     /// Estado de git (story 27).
-    GitInfo { id: u32, info: GitInfo },
+    GitInfo {
+        id: u32,
+        info: GitInfo,
+    },
     /// Stdout crudo de `claude agents --json` (story 27).
-    AgentsData { id: u32, raw: Vec<u8> },
+    AgentsData {
+        id: u32,
+        raw: Vec<u8>,
+    },
     /// Métricas de uso (story 63).
-    UsageData { id: u32, data: Box<UsageData> },
+    UsageData {
+        id: u32,
+        data: Box<UsageData>,
+    },
     /// Progreso de la indexación de uso (story 63).
-    UsageProgress { id: u32, p: UsageProgress },
+    UsageProgress {
+        id: u32,
+        p: UsageProgress,
+    },
     /// Estado de scrollback de tmux tras un `TMUX_REQ` (story 71).
-    TmuxState { id: u32, st: TmuxState },
+    TmuxState {
+        id: u32,
+        st: TmuxState,
+    },
     /// Existencia de rutas tras un `STAT_REQ` (story 81).
-    StatData { id: u32, data: StatData },
+    StatData {
+        id: u32,
+        data: StatData,
+    },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
-    Error { id: u32, message: String, code: Option<String> },
+    Error {
+        id: u32,
+        message: String,
+        code: Option<String>,
+    },
     /// Tipo desconocido o payload inválido: se descarta.
-    Unknown { ty: u8 },
+    Unknown {
+        ty: u8,
+    },
 }
 
 impl Msg {
@@ -835,20 +919,50 @@ impl Msg {
         let bad = Msg::Unknown { ty: f.ty };
         match f.ty {
             HELLO_OK => serde_json::from_slice(&f.payload).map_or(bad, Msg::HelloOk),
-            TREE_BATCH => Msg::TreeBatch { id: f.id, entries: decode_entries(&f.payload) },
-            TREE_DONE => serde_json::from_slice(&f.payload).map_or(bad, |done| Msg::TreeDone { id: f.id, done }),
-            FS_EVENT => serde_json::from_slice(&f.payload).map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
-            FILE_DATA => decode_file_data(&f.payload).map_or(bad, |(truncated, total, d)| Msg::FileData { id: f.id, truncated, total, data: d.to_vec() }),
-            WRITE_OK => serde_json::from_slice(&f.payload).map_or(bad, |ok| Msg::WriteOk { id: f.id, ok }),
-            FS_RESULT => serde_json::from_slice(&f.payload).map_or(bad, |res| Msg::FsResult { id: f.id, res }),
+            TREE_BATCH => Msg::TreeBatch {
+                id: f.id,
+                entries: decode_entries(&f.payload),
+            },
+            TREE_DONE => serde_json::from_slice(&f.payload)
+                .map_or(bad, |done| Msg::TreeDone { id: f.id, done }),
+            FS_EVENT => serde_json::from_slice(&f.payload)
+                .map_or(bad, |event| Msg::FsEvent { id: f.id, event }),
+            FILE_DATA => {
+                decode_file_data(&f.payload).map_or(bad, |(truncated, total, d)| Msg::FileData {
+                    id: f.id,
+                    truncated,
+                    total,
+                    data: d.to_vec(),
+                })
+            }
+            WRITE_OK => {
+                serde_json::from_slice(&f.payload).map_or(bad, |ok| Msg::WriteOk { id: f.id, ok })
+            }
+            FS_RESULT => serde_json::from_slice(&f.payload)
+                .map_or(bad, |res| Msg::FsResult { id: f.id, res }),
             HOOK_EVENT => serde_json::from_slice(&f.payload).map_or(bad, Msg::HookEvent),
-            GIT_INFO => serde_json::from_slice(&f.payload).map_or(bad, |info| Msg::GitInfo { id: f.id, info }),
-            AGENTS_DATA => Msg::AgentsData { id: f.id, raw: f.payload.clone() },
-            USAGE_DATA => serde_json::from_slice(&f.payload).map_or(bad, |data| Msg::UsageData { id: f.id, data: Box::new(data) }),
-            USAGE_PROGRESS => serde_json::from_slice(&f.payload).map_or(bad, |p| Msg::UsageProgress { id: f.id, p }),
-            TMUX_STATE => serde_json::from_slice(&f.payload).map_or(bad, |st| Msg::TmuxState { id: f.id, st }),
-            STAT_DATA => serde_json::from_slice(&f.payload).map_or(bad, |data| Msg::StatData { id: f.id, data }),
-            ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error { id: f.id, message: e.message, code: e.code }),
+            GIT_INFO => serde_json::from_slice(&f.payload)
+                .map_or(bad, |info| Msg::GitInfo { id: f.id, info }),
+            AGENTS_DATA => Msg::AgentsData {
+                id: f.id,
+                raw: f.payload.clone(),
+            },
+            USAGE_DATA => serde_json::from_slice(&f.payload).map_or(bad, |data| Msg::UsageData {
+                id: f.id,
+                data: Box::new(data),
+            }),
+            USAGE_PROGRESS => serde_json::from_slice(&f.payload)
+                .map_or(bad, |p| Msg::UsageProgress { id: f.id, p }),
+            TMUX_STATE => {
+                serde_json::from_slice(&f.payload).map_or(bad, |st| Msg::TmuxState { id: f.id, st })
+            }
+            STAT_DATA => serde_json::from_slice(&f.payload)
+                .map_or(bad, |data| Msg::StatData { id: f.id, data }),
+            ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error {
+                id: f.id,
+                message: e.message,
+                code: e.code,
+            }),
             _ => bad,
         }
     }
@@ -875,23 +989,76 @@ mod tests {
     }
     #[test]
     fn tipo_desconocido_se_descarta() {
-        assert_eq!(Msg::from_frame(&Frame::new(0xEE, 1, vec![9])), Msg::Unknown { ty: 0xEE });
-        assert_eq!(Msg::from_frame(&Frame::new(HELLO_OK, 0, b"no json".to_vec())), Msg::Unknown { ty: HELLO_OK });
+        assert_eq!(
+            Msg::from_frame(&Frame::new(0xEE, 1, vec![9])),
+            Msg::Unknown { ty: 0xEE }
+        );
+        assert_eq!(
+            Msg::from_frame(&Frame::new(HELLO_OK, 0, b"no json".to_vec())),
+            Msg::Unknown { ty: HELLO_OK }
+        );
     }
     #[test]
     fn usage_tramas_se_interpretan_y_toleran_campos_ausentes() {
-        let d = UsageData { tasks: 2, buckets: vec![UsageBucket { h: 5, agent: "claude".into(), model: "m".into(), input: 1, ..Default::default() }], ..Default::default() };
-        assert_eq!(Msg::from_frame(&Frame::json(USAGE_DATA, 3, &d)), Msg::UsageData { id: 3, data: Box::new(d) });
-        let p = UsageProgress { files_done: 1, files_total: 4, bytes_done: 10, bytes_total: 40 };
-        assert_eq!(Msg::from_frame(&Frame::json(USAGE_PROGRESS, 3, &p)), Msg::UsageProgress { id: 3, p });
+        let d = UsageData {
+            tasks: 2,
+            buckets: vec![UsageBucket {
+                h: 5,
+                agent: "claude".into(),
+                model: "m".into(),
+                input: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(USAGE_DATA, 3, &d)),
+            Msg::UsageData {
+                id: 3,
+                data: Box::new(d)
+            }
+        );
+        let p = UsageProgress {
+            files_done: 1,
+            files_total: 4,
+            bytes_done: 10,
+            bytes_total: 40,
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(USAGE_PROGRESS, 3, &p)),
+            Msg::UsageProgress { id: 3, p }
+        );
         // un helper futuro puede omitir campos; uno antiguo ignora los desconocidos
-        assert_eq!(serde_json::from_str::<UsageData>(r#"{"tasks":1,"nuevo":true}"#).unwrap().tasks, 1);
-        assert_eq!(serde_json::from_str::<UsageReq>("{}").unwrap(), UsageReq::default());
+        assert_eq!(
+            serde_json::from_str::<UsageData>(r#"{"tasks":1,"nuevo":true}"#)
+                .unwrap()
+                .tasks,
+            1
+        );
+        assert_eq!(
+            serde_json::from_str::<UsageReq>("{}").unwrap(),
+            UsageReq::default()
+        );
     }
     #[test]
     fn hello_ok_se_interpreta() {
-        let f = Frame::json(HELLO_OK, 0, &HelloOk { proto: 1, helper_version: "0.1.0".into(), features: vec![] });
-        assert_eq!(Msg::from_frame(&f), Msg::HelloOk(HelloOk { proto: 1, helper_version: "0.1.0".into(), features: vec![] }));
+        let f = Frame::json(
+            HELLO_OK,
+            0,
+            &HelloOk {
+                proto: 1,
+                helper_version: "0.1.0".into(),
+                features: vec![],
+            },
+        );
+        assert_eq!(
+            Msg::from_frame(&f),
+            Msg::HelloOk(HelloOk {
+                proto: 1,
+                helper_version: "0.1.0".into(),
+                features: vec![]
+            })
+        );
     }
     #[test]
     fn entradas_roundtrip_y_utf8() {
@@ -901,8 +1068,22 @@ mod tests {
         let long = "é".repeat(40000); // 80000 B: se trunca en frontera de carácter
         push_entry(&mut b, 1, false, &long);
         let e = decode_entries(&b);
-        assert_eq!(e[0], TreeEntry { is_dir: true, depth: 0, name: "src".into() });
-        assert_eq!(e[1], TreeEntry { is_dir: false, depth: 3, name: "ñandú.rs".into() });
+        assert_eq!(
+            e[0],
+            TreeEntry {
+                is_dir: true,
+                depth: 0,
+                name: "src".into()
+            }
+        );
+        assert_eq!(
+            e[1],
+            TreeEntry {
+                is_dir: false,
+                depth: 3,
+                name: "ñandú.rs".into()
+            }
+        );
         assert_eq!(e[2].name.len(), 65534);
     }
     #[test]
@@ -911,16 +1092,37 @@ mod tests {
         assert_eq!(decode_file_data(&b), Some((true, 5_000_000, &b"hola"[..])));
         assert_eq!(decode_file_data(&b[..8]), None);
         let m = Msg::from_frame(&Frame::new(FILE_DATA, 3, b));
-        assert_eq!(m, Msg::FileData { id: 3, truncated: true, total: 5_000_000, data: b"hola".to_vec() });
+        assert_eq!(
+            m,
+            Msg::FileData {
+                id: 3,
+                truncated: true,
+                total: 5_000_000,
+                data: b"hola".to_vec()
+            }
+        );
     }
     #[test]
     fn write_file_roundtrip_y_truncados() {
-        let req = WriteFileReq { path: "/tmp/a b".into(), expect_sha256: Some("ab".repeat(32)), create: true, eol_agnostic: true };
+        let req = WriteFileReq {
+            path: "/tmp/a b".into(),
+            expect_sha256: Some("ab".repeat(32)),
+            create: true,
+            eol_agnostic: true,
+        };
         let b = encode_write_file(&req, b"hola\r\n\0");
         let (r, d) = decode_write_file(&b).unwrap();
         assert_eq!((r, d), (req, &b"hola\r\n\0"[..]));
-        let r2 = WriteFileReq { path: "/x".into(), expect_sha256: None, create: false, eol_agnostic: true };
-        assert_eq!(decode_write_file(&encode_write_file(&r2, b"")).unwrap(), (r2, &b""[..]));
+        let r2 = WriteFileReq {
+            path: "/x".into(),
+            expect_sha256: None,
+            create: false,
+            eol_agnostic: true,
+        };
+        assert_eq!(
+            decode_write_file(&encode_write_file(&r2, b"")).unwrap(),
+            (r2, &b""[..])
+        );
         // truncados / inválidos / longitud de cabecera absurda
         assert!(decode_write_file(&[1, 0]).is_err());
         assert!(decode_write_file(&b[..10]).is_err());
@@ -931,13 +1133,31 @@ mod tests {
         let mut v = (h.len() as u32).to_le_bytes().to_vec();
         v.extend_from_slice(h);
         let (r3, d3) = decode_write_file(&v).unwrap();
-        assert_eq!((r3.path.as_str(), r3.create, r3.eol_agnostic, r3.expect_sha256, d3.len()), ("a", false, true, None, 0));
+        assert_eq!(
+            (
+                r3.path.as_str(),
+                r3.create,
+                r3.eol_agnostic,
+                r3.expect_sha256,
+                d3.len()
+            ),
+            ("a", false, true, None, 0)
+        );
     }
     #[test]
     fn write_ok_se_interpreta() {
-        let ok = WriteOk { size: 3, sha256: "00".repeat(32) };
-        assert_eq!(Msg::from_frame(&Frame::json(WRITE_OK, 9, &ok)), Msg::WriteOk { id: 9, ok });
-        assert_eq!(Msg::from_frame(&Frame::new(WRITE_OK, 9, b"x".to_vec())), Msg::Unknown { ty: WRITE_OK });
+        let ok = WriteOk {
+            size: 3,
+            sha256: "00".repeat(32),
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(WRITE_OK, 9, &ok)),
+            Msg::WriteOk { id: 9, ok }
+        );
+        assert_eq!(
+            Msg::from_frame(&Frame::new(WRITE_OK, 9, b"x".to_vec())),
+            Msg::Unknown { ty: WRITE_OK }
+        );
     }
     /// Tipos de trama reservados en architecture §4 (hooks, estado) que ninguna constante puede reutilizar.
     const RESERVADOS: [u8; 1] = [0x8A];
@@ -976,20 +1196,64 @@ mod tests {
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
-            assert!(!RESERVADOS.contains(v), "{n}={v:#04x} reutiliza un tipo reservado (architecture §4)");
+            assert!(
+                !RESERVADOS.contains(v),
+                "{n}={v:#04x} reutiliza un tipo reservado (architecture §4)"
+            );
             for (m, w) in &t[i + 1..] {
                 assert_ne!(v, w, "{n} y {m} comparten tipo {v:#04x}");
             }
             // C->H < 0x80 <= H->C
-            assert_eq!(*v >= 0x80, ["HOOK_EVENT", "TREE_BATCH", "TREE_DONE", "FS_EVENT", "HELLO_OK", "GIT_INFO", "AGENTS_DATA", "FILE_DATA", "WRITE_OK", "FS_RESULT", "USAGE_DATA", "USAGE_PROGRESS", "TMUX_STATE", "STAT_DATA", "ERROR"].contains(n), "{n}: dirección incoherente");
+            assert_eq!(
+                *v >= 0x80,
+                [
+                    "HOOK_EVENT",
+                    "TREE_BATCH",
+                    "TREE_DONE",
+                    "FS_EVENT",
+                    "HELLO_OK",
+                    "GIT_INFO",
+                    "AGENTS_DATA",
+                    "FILE_DATA",
+                    "WRITE_OK",
+                    "FS_RESULT",
+                    "USAGE_DATA",
+                    "USAGE_PROGRESS",
+                    "TMUX_STATE",
+                    "STAT_DATA",
+                    "ERROR"
+                ]
+                .contains(n),
+                "{n}: dirección incoherente"
+            );
         }
     }
     #[test]
     fn fsops_roundtrip_y_defaults() {
-        let req: FsOpReq = serde_json::from_str(r#"{"op":"move","src":["/a/b"],"dst":"/a/c","root":"/a"}"#).unwrap();
+        let req: FsOpReq =
+            serde_json::from_str(r#"{"op":"move","src":["/a/b"],"dst":"/a/c","root":"/a"}"#)
+                .unwrap();
         assert_eq!(req.conflict, FsConflict::Fail);
         assert!(req.allow_src.is_empty());
-        let r = FsResult { done: true, progress: Some(FsProgress { n: 1, total: 2, bytes: 3 }), items: vec![FsItem { src: "a".into(), dst: "b".into() }], error: Some(FsError { code: FS_CONFLICT.into(), message: "x".into(), conflicts: vec!["y".into()] }), skipped: vec![], failures: vec![] };
+        let r = FsResult {
+            done: true,
+            progress: Some(FsProgress {
+                n: 1,
+                total: 2,
+                bytes: 3,
+            }),
+            items: vec![FsItem {
+                src: "a".into(),
+                dst: "b".into(),
+            }],
+            error: Some(FsError {
+                code: FS_CONFLICT.into(),
+                message: "x".into(),
+                conflicts: vec!["y".into()],
+            }),
+            skipped: vec![],
+            failures: vec![],
+        };
         let f = Frame::json(FS_RESULT, 9, &r);
         assert_eq!(Msg::from_frame(&f), Msg::FsResult { id: 9, res: r });
         // campos futuros desconocidos se toleran
@@ -999,65 +1263,162 @@ mod tests {
     #[test]
     fn hook_event_roundtrip_con_campos_desconocidos() {
         let raw = serde_json::json!({"session_id":"s","cwd":"/x","campo_nuevo":{"a":[1,2]},"hook_event_name":"Stop"});
-        let ev = HookEvent { seq: 7, event: "Stop".into(), session_id: "s".into(), cwd: "/x".into(), transcript: None, raw: raw.clone() };
+        let ev = HookEvent {
+            seq: 7,
+            event: "Stop".into(),
+            session_id: "s".into(),
+            cwd: "/x".into(),
+            transcript: None,
+            raw: raw.clone(),
+        };
         let f = Frame::json(HOOK_EVENT, 0, &ev);
         assert_eq!(f.ty, 0x88);
         assert_eq!(Msg::from_frame(&f), Msg::HookEvent(ev));
         // un HookEvent con campos extra de un helper futuro sigue interpretándose
-        let f = Frame::new(HOOK_EVENT, 0, br#"{"seq":1,"event":"X","raw":{},"futuro":true}"#.to_vec());
+        let f = Frame::new(
+            HOOK_EVENT,
+            0,
+            br#"{"seq":1,"event":"X","raw":{},"futuro":true}"#.to_vec(),
+        );
         assert!(matches!(Msg::from_frame(&f), Msg::HookEvent(e) if e.seq == 1 && e.cwd.is_empty()));
     }
     #[test]
     fn hook_decision_roundtrip_y_salida() {
         assert_eq!(HOOK_DECISION, 0x09);
-        let d = HookDecision { seq: 3, decision: Decision::Deny, reason: Some("no".into()) };
+        let d = HookDecision {
+            seq: 3,
+            decision: Decision::Deny,
+            reason: Some("no".into()),
+        };
         let f = Frame::json(HOOK_DECISION, 0, &d);
-        assert_eq!(serde_json::from_slice::<HookDecision>(&f.payload).unwrap(), d);
-        let sin_reason: HookDecision = serde_json::from_str(r#"{"seq":1,"decision":"allow"}"#).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<HookDecision>(&f.payload).unwrap(),
+            d
+        );
+        let sin_reason: HookDecision =
+            serde_json::from_str(r#"{"seq":1,"decision":"allow"}"#).unwrap();
         assert_eq!(sin_reason.reason, None);
-        let o: serde_json::Value = serde_json::from_str(&permission_output(&sin_reason).unwrap()).unwrap();
+        let o: serde_json::Value =
+            serde_json::from_str(&permission_output(&sin_reason).unwrap()).unwrap();
         assert_eq!(o["hookSpecificOutput"]["decision"]["behavior"], "allow");
-        assert!(permission_output(&HookDecision { seq: 1, decision: Decision::Ask, reason: None }).is_none());
+        assert!(permission_output(&HookDecision {
+            seq: 1,
+            decision: Decision::Ask,
+            reason: None
+        })
+        .is_none());
     }
     #[test]
     fn correlacion_sin_tool_use_id() {
         let a = serde_json::json!({"session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"},"hook_event_name":"PermissionRequest"});
         let b = serde_json::json!({"session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t1","hook_event_name":"PostToolUse"});
-        let c = serde_json::json!({"session_id":"s","tool_name":"Bash","tool_input":{"command":"pwd"}});
+        let c =
+            serde_json::json!({"session_id":"s","tool_name":"Bash","tool_input":{"command":"pwd"}});
         assert_eq!(correlation_key(&a), correlation_key(&b));
         assert_ne!(correlation_key(&a), correlation_key(&c));
-        assert_eq!(correlation_key(&serde_json::json!({"session_id":"s"})), None);
+        assert_eq!(
+            correlation_key(&serde_json::json!({"session_id":"s"})),
+            None
+        );
     }
     /// Story 71: `TMUX_REQ`/`TMUX_STATE` hacen ida y vuelta; el JSON es plano (`op` como etiqueta) y tolera campos nuevos.
     #[test]
     fn tmux_tramas_ida_y_vuelta() {
-        for op in [TmuxOp::Query, TmuxOp::Enter, TmuxOp::Goto { n: 42 }, TmuxOp::Cancel, TmuxOp::Cwd] {
-            let req = TmuxReq { socket: "agm".into(), session: "p3-1".into(), op };
+        for op in [
+            TmuxOp::Query,
+            TmuxOp::Enter,
+            TmuxOp::Goto { n: 42 },
+            TmuxOp::Cancel,
+            TmuxOp::Cwd,
+        ] {
+            let req = TmuxReq {
+                socket: "agm".into(),
+                session: "p3-1".into(),
+                op,
+            };
             let f = Frame::json(TMUX_REQ, 9, &req);
             let back = Frame::read_from(&mut &f.encode()[..]).unwrap().unwrap();
             assert_eq!((back.ty, back.id), (TMUX_REQ, 9));
-            assert_eq!(serde_json::from_slice::<TmuxReq>(&back.payload).unwrap(), req);
+            assert_eq!(
+                serde_json::from_slice::<TmuxReq>(&back.payload).unwrap(),
+                req
+            );
         }
-        assert_eq!(serde_json::to_string(&TmuxReq { socket: "s".into(), session: "a".into(), op: TmuxOp::Goto { n: 3 } }).unwrap(), r#"{"socket":"s","session":"a","op":"goto","n":3}"#);
-        let st = TmuxState { out: "1 %3 120 7 0 40\n".into() };
-        assert_eq!(Msg::from_frame(&Frame::json(TMUX_STATE, 4, &st)), Msg::TmuxState { id: 4, st });
-        assert_eq!(serde_json::from_str::<TmuxState>(r#"{"nuevo":1}"#).unwrap(), TmuxState::default());
-        assert_eq!(Msg::from_frame(&Frame::new(TMUX_STATE, 4, b"x".to_vec())), Msg::Unknown { ty: TMUX_STATE });
+        assert_eq!(
+            serde_json::to_string(&TmuxReq {
+                socket: "s".into(),
+                session: "a".into(),
+                op: TmuxOp::Goto { n: 3 }
+            })
+            .unwrap(),
+            r#"{"socket":"s","session":"a","op":"goto","n":3}"#
+        );
+        let st = TmuxState {
+            out: "1 %3 120 7 0 40\n".into(),
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(TMUX_STATE, 4, &st)),
+            Msg::TmuxState { id: 4, st }
+        );
+        assert_eq!(
+            serde_json::from_str::<TmuxState>(r#"{"nuevo":1}"#).unwrap(),
+            TmuxState::default()
+        );
+        assert_eq!(
+            Msg::from_frame(&Frame::new(TMUX_STATE, 4, b"x".to_vec())),
+            Msg::Unknown { ty: TMUX_STATE }
+        );
         // op desconocida (cliente futuro): no se interpreta (el helper responde ERROR)
-        assert!(serde_json::from_str::<TmuxReq>(r#"{"socket":"s","session":"a","op":"borrar"}"#).is_err());
-        assert_eq!(PROTO_VERSION, 1, "la feature tmux es aditiva: no sube PROTO_VERSION");
+        assert!(
+            serde_json::from_str::<TmuxReq>(r#"{"socket":"s","session":"a","op":"borrar"}"#)
+                .is_err()
+        );
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "la feature tmux es aditiva: no sube PROTO_VERSION"
+        );
     }
     /// Story 81 (S193): `TmuxOp::Cwd` es aditivo: JSON plano, un helper anterior lo rechaza como JSON inválido (`ERROR invalid`).
     #[test]
     fn tmux_cwd_aditivo_y_args() {
-        let req = TmuxReq { socket: "s".into(), session: "a".into(), op: TmuxOp::Cwd };
-        assert_eq!(serde_json::to_string(&req).unwrap(), r#"{"socket":"s","session":"a","op":"cwd"}"#);
-        assert_eq!(tmux_scroll_args("agm", "p3-1", TmuxOp::Cwd).unwrap(), ["-L", "agm", "display-message", "-p", "-t", "=p3-1:", "#{pane_current_path}"]);
-        assert!(tmux_scroll_args("a b", "x", TmuxOp::Cwd).is_none() && tmux_scroll_args("x", "a;b", TmuxOp::Cwd).is_none());
+        let req = TmuxReq {
+            socket: "s".into(),
+            session: "a".into(),
+            op: TmuxOp::Cwd,
+        };
+        assert_eq!(
+            serde_json::to_string(&req).unwrap(),
+            r#"{"socket":"s","session":"a","op":"cwd"}"#
+        );
+        assert_eq!(
+            tmux_scroll_args("agm", "p3-1", TmuxOp::Cwd).unwrap(),
+            [
+                "-L",
+                "agm",
+                "display-message",
+                "-p",
+                "-t",
+                "=p3-1:",
+                "#{pane_current_path}"
+            ]
+        );
+        assert!(
+            tmux_scroll_args("a b", "x", TmuxOp::Cwd).is_none()
+                && tmux_scroll_args("x", "a;b", TmuxOp::Cwd).is_none()
+        );
         // un cliente antiguo (sin `cwd` en su enum) rechazaría la etiqueta como `op` desconocida: lo emula la de arriba
-        assert_eq!(parse_tmux_cwd("/home/u/p\t/home/u\n"), Some(("/home/u/p".into(), "/home/u".into())));
-        assert_eq!(parse_tmux_cwd("/home/u/p\n"), Some(("/home/u/p".into(), String::new())));
-        assert_eq!(parse_tmux_cwd("/a\tb\t/home/u"), Some(("/a\tb".into(), "/home/u".into())));
+        assert_eq!(
+            parse_tmux_cwd("/home/u/p\t/home/u\n"),
+            Some(("/home/u/p".into(), "/home/u".into()))
+        );
+        assert_eq!(
+            parse_tmux_cwd("/home/u/p\n"),
+            Some(("/home/u/p".into(), String::new()))
+        );
+        assert_eq!(
+            parse_tmux_cwd("/a\tb\t/home/u"),
+            Some(("/a\tb".into(), "/home/u".into()))
+        );
         for bad in ["", "\n", "rel/ruta\t/home/u", "\t/home/u"] {
             assert_eq!(parse_tmux_cwd(bad), None, "{bad:?}");
         }
@@ -1066,43 +1427,153 @@ mod tests {
     /// con un `HelloOk` anterior (sin `stat`) y con campos futuros.
     #[test]
     fn stat_tramas_ida_y_vuelta_y_compat() {
-        let req = StatReq { paths: vec!["/a".into(), "/b/c".into()] };
+        let req = StatReq {
+            paths: vec!["/a".into(), "/b/c".into()],
+        };
         let f = Frame::json(STAT_REQ, 5, &req);
         let back = Frame::read_from(&mut &f.encode()[..]).unwrap().unwrap();
         assert_eq!((back.ty, back.id), (STAT_REQ, 5));
-        assert_eq!(serde_json::from_slice::<StatReq>(&back.payload).unwrap(), req);
-        let data = StatData { items: vec![StatItem { k: STAT_FILE, size: 7 }, StatItem { k: STAT_NONE, size: 0 }, StatItem { k: STAT_DIR, size: 4096 }] };
-        assert_eq!(Msg::from_frame(&Frame::json(STAT_DATA, 5, &data)), Msg::StatData { id: 5, data: data.clone() });
-        assert_eq!(serde_json::to_string(&data.items[0]).unwrap(), r#"{"k":1,"size":7}"#);
-        assert_eq!(serde_json::from_str::<StatData>(r#"{"items":[{"k":2,"nuevo":1}],"x":1}"#).unwrap().items, [StatItem { k: STAT_DIR, size: 0 }]);
-        assert_eq!(Msg::from_frame(&Frame::new(STAT_DATA, 5, b"x".to_vec())), Msg::Unknown { ty: STAT_DATA });
-        let viejo: HelloOk = serde_json::from_str(r#"{"proto":1,"helper_version":"0.8.0","features":["read_file","tmux"]}"#).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<StatReq>(&back.payload).unwrap(),
+            req
+        );
+        let data = StatData {
+            items: vec![
+                StatItem {
+                    k: STAT_FILE,
+                    size: 7,
+                },
+                StatItem {
+                    k: STAT_NONE,
+                    size: 0,
+                },
+                StatItem {
+                    k: STAT_DIR,
+                    size: 4096,
+                },
+            ],
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(STAT_DATA, 5, &data)),
+            Msg::StatData {
+                id: 5,
+                data: data.clone()
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&data.items[0]).unwrap(),
+            r#"{"k":1,"size":7}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<StatData>(r#"{"items":[{"k":2,"nuevo":1}],"x":1}"#)
+                .unwrap()
+                .items,
+            [StatItem {
+                k: STAT_DIR,
+                size: 0
+            }]
+        );
+        assert_eq!(
+            Msg::from_frame(&Frame::new(STAT_DATA, 5, b"x".to_vec())),
+            Msg::Unknown { ty: STAT_DATA }
+        );
+        let viejo: HelloOk = serde_json::from_str(
+            r#"{"proto":1,"helper_version":"0.8.0","features":["read_file","tmux"]}"#,
+        )
+        .unwrap();
         assert!(!viejo.features.iter().any(|f| f == FEATURE_STAT));
         assert_eq!((STAT_REQ, STAT_DATA, FEATURE_STAT), (0x13, 0x93, "stat"));
-        assert_eq!(PROTO_VERSION, 1, "la feature stat es aditiva: no sube PROTO_VERSION");
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "la feature stat es aditiva: no sube PROTO_VERSION"
+        );
     }
     /// Story 71 (R36): socket y sesión validados; argv separados; cada orden acaba con la consulta del estado.
     #[test]
     fn tmux_args_validados_y_sin_shell() {
         let f = TMUX_SCROLL_FORMAT;
-        assert_eq!(tmux_scroll_args("agm", "p3-1", TmuxOp::Query).unwrap(), ["-L", "agm", "display-message", "-p", "-t", "=p3-1:", f]);
-        assert_eq!(tmux_scroll_args("agm", "a", TmuxOp::Enter).unwrap(), ["-L", "agm", "copy-mode", "-e", "-t", "=a:", ";", "display-message", "-p", "-t", "=a:", f]);
+        assert_eq!(
+            tmux_scroll_args("agm", "p3-1", TmuxOp::Query).unwrap(),
+            ["-L", "agm", "display-message", "-p", "-t", "=p3-1:", f]
+        );
+        assert_eq!(
+            tmux_scroll_args("agm", "a", TmuxOp::Enter).unwrap(),
+            [
+                "-L",
+                "agm",
+                "copy-mode",
+                "-e",
+                "-t",
+                "=a:",
+                ";",
+                "display-message",
+                "-p",
+                "-t",
+                "=a:",
+                f
+            ]
+        );
         assert_eq!(
             tmux_scroll_args("agm", "a", TmuxOp::Goto { n: 17 }).unwrap(),
-            ["-L", "agm", "copy-mode", "-e", "-t", "=a:", ";", "send-keys", "-X", "-t", "=a:", "goto-line", "17", ";", "display-message", "-p", "-t", "=a:", f]
+            [
+                "-L",
+                "agm",
+                "copy-mode",
+                "-e",
+                "-t",
+                "=a:",
+                ";",
+                "send-keys",
+                "-X",
+                "-t",
+                "=a:",
+                "goto-line",
+                "17",
+                ";",
+                "display-message",
+                "-p",
+                "-t",
+                "=a:",
+                f
+            ]
         );
         assert_eq!(
             tmux_scroll_args("agm", "a", TmuxOp::Cancel).unwrap(),
-            ["-L", "agm", "copy-mode", "-t", "=a:", ";", "send-keys", "-X", "-t", "=a:", "cancel", ";", "display-message", "-p", "-t", "=a:", f]
+            [
+                "-L",
+                "agm",
+                "copy-mode",
+                "-t",
+                "=a:",
+                ";",
+                "send-keys",
+                "-X",
+                "-t",
+                "=a:",
+                "cancel",
+                ";",
+                "display-message",
+                "-p",
+                "-t",
+                "=a:",
+                f
+            ]
         );
-        for bad in ["", "a b", "a;b", "a:b", "a.b", "$(id)", "#(id)", "a\n", "ñ", "a\0", "%1", "=a"] {
-            assert!(tmux_scroll_args(bad, "ok", TmuxOp::Query).is_none() && tmux_scroll_args("ok", bad, TmuxOp::Query).is_none(), "{bad:?}");
+        for bad in [
+            "", "a b", "a;b", "a:b", "a.b", "$(id)", "#(id)", "a\n", "ñ", "a\0", "%1", "=a",
+        ] {
+            assert!(
+                tmux_scroll_args(bad, "ok", TmuxOp::Query).is_none()
+                    && tmux_scroll_args("ok", bad, TmuxOp::Query).is_none(),
+                "{bad:?}"
+            );
         }
         assert!(valid_tmux_name("-") && valid_tmux_name("p_agf-Q_9"));
     }
     #[test]
     fn hello_ok_antiguo_sin_features() {
-        let ok: HelloOk = serde_json::from_str("{\"proto\":1,\"helper_version\":\"0.1.0\"}").unwrap();
+        let ok: HelloOk =
+            serde_json::from_str("{\"proto\":1,\"helper_version\":\"0.1.0\"}").unwrap();
         assert!(ok.features.is_empty());
     }
     #[test]
@@ -1114,10 +1585,18 @@ mod tests {
     /// Story 27: números de trama de git/agentes fijados por la arquitectura §4 y roundtrip de cada tipo nuevo.
     #[test]
     fn git_y_agentes_roundtrip() {
-        assert_eq!((GIT_STATUS, AGENTS_LIST, GIT_INFO, AGENTS_DATA), (0x0C, 0x0D, 0x8C, 0x8D));
-        let req = GitStatusReq { root: "/tmp/a b;$x\nz".into() };
+        assert_eq!(
+            (GIT_STATUS, AGENTS_LIST, GIT_INFO, AGENTS_DATA),
+            (0x0C, 0x0D, 0x8C, 0x8D)
+        );
+        let req = GitStatusReq {
+            root: "/tmp/a b;$x\nz".into(),
+        };
         let f = Frame::json(GIT_STATUS, 4, &req);
-        assert_eq!(serde_json::from_slice::<GitStatusReq>(&f.payload).unwrap(), req);
+        assert_eq!(
+            serde_json::from_slice::<GitStatusReq>(&f.payload).unwrap(),
+            req
+        );
         let info = GitInfo {
             branch: "main".into(),
             upstream: Some("origin/main".into()),
@@ -1127,7 +1606,11 @@ mod tests {
             modified: 2,
             untracked: 3,
             conflicted: 0,
-            files: vec![GitFile { p: "a b.rs".into(), x: "M".into(), y: ".".into() }],
+            files: vec![GitFile {
+                p: "a b.rs".into(),
+                x: "M".into(),
+                y: ".".into(),
+            }],
             truncated: true,
             total: 6,
             ignored_dirs: vec!["target/".into(), "x.log".into()],
@@ -1136,13 +1619,45 @@ mod tests {
         assert_eq!(Msg::from_frame(&f), Msg::GitInfo { id: 4, info });
         // tolerante: un GitInfo mínimo o con campos de un helper futuro sigue interpretándose
         let f = Frame::new(GIT_INFO, 5, br#"{"branch":"x","futuro":1}"#.to_vec());
-        assert!(matches!(Msg::from_frame(&f), Msg::GitInfo { info, .. } if info.branch == "x" && info.files.is_empty() && info.ignored_dirs.is_empty()));
+        assert!(
+            matches!(Msg::from_frame(&f), Msg::GitInfo { info, .. } if info.branch == "x" && info.files.is_empty() && info.ignored_dirs.is_empty())
+        );
         let f = Frame::new(AGENTS_DATA, 6, b"[]".to_vec());
-        assert_eq!(Msg::from_frame(&f), Msg::AgentsData { id: 6, raw: b"[]".to_vec() });
-        assert_eq!(Frame::new(AGENTS_LIST, 6, vec![]).encode().len(), HEADER_LEN);
-        let f = Frame::json(ERROR, 7, &ErrorMsg { message: "no".into(), code: Some(CODE_NOREPO.into()) });
-        assert_eq!(Msg::from_frame(&f), Msg::Error { id: 7, message: "no".into(), code: Some("norepo".into()) });
+        assert_eq!(
+            Msg::from_frame(&f),
+            Msg::AgentsData {
+                id: 6,
+                raw: b"[]".to_vec()
+            }
+        );
+        assert_eq!(
+            Frame::new(AGENTS_LIST, 6, vec![]).encode().len(),
+            HEADER_LEN
+        );
+        let f = Frame::json(
+            ERROR,
+            7,
+            &ErrorMsg {
+                message: "no".into(),
+                code: Some(CODE_NOREPO.into()),
+            },
+        );
+        assert_eq!(
+            Msg::from_frame(&f),
+            Msg::Error {
+                id: 7,
+                message: "no".into(),
+                code: Some("norepo".into())
+            }
+        );
         let f = Frame::new(ERROR, 8, br#"{"message":"viejo"}"#.to_vec());
-        assert_eq!(Msg::from_frame(&f), Msg::Error { id: 8, message: "viejo".into(), code: None });
+        assert_eq!(
+            Msg::from_frame(&f),
+            Msg::Error {
+                id: 8,
+                message: "viejo".into(),
+                code: None
+            }
+        );
     }
 }

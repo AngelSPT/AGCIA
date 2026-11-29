@@ -8,7 +8,12 @@ use std::cmp::Ordering;
 pub fn cmp_entry(a_dir: bool, a_name: &str, b_dir: bool, b_name: &str) -> Ordering {
     b_dir
         .cmp(&a_dir)
-        .then_with(|| a_name.chars().flat_map(char::to_lowercase).cmp(b_name.chars().flat_map(char::to_lowercase)))
+        .then_with(|| {
+            a_name
+                .chars()
+                .flat_map(char::to_lowercase)
+                .cmp(b_name.chars().flat_map(char::to_lowercase))
+        })
         .then_with(|| a_name.as_bytes().cmp(b_name.as_bytes()))
 }
 
@@ -42,7 +47,10 @@ pub fn order(entries: &mut Vec<TreeEntry>) {
     let mut idx = Vec::with_capacity(entries.len());
     order_range(entries, 0, entries.len(), &mut idx);
     let mut old: Vec<Option<TreeEntry>> = std::mem::take(entries).into_iter().map(Some).collect();
-    entries.extend(idx.into_iter().map(|i| old[i].take().expect("índice repetido")));
+    entries.extend(
+        idx.into_iter()
+            .map(|i| old[i].take().expect("índice repetido")),
+    );
 }
 
 /// Agrega a `out` los índices de `[start, end)` ordenados: los hermanos son las entradas de la profundidad mínima del tramo.
@@ -74,12 +82,23 @@ mod tests {
     use super::*;
 
     fn te(d: u16, dir: bool, n: &str) -> TreeEntry {
-        TreeEntry { is_dir: dir, depth: d, name: n.into() }
+        TreeEntry {
+            is_dir: dir,
+            depth: d,
+            name: n.into(),
+        }
     }
 
     #[test]
     fn ejemplo_del_prd() {
-        let mut v = vec![te(0, false, "b.txt"), te(0, true, "A"), te(0, false, "a.rs"), te(0, true, "B"), te(0, true, ".git"), te(0, true, "z")];
+        let mut v = vec![
+            te(0, false, "b.txt"),
+            te(0, true, "A"),
+            te(0, false, "a.rs"),
+            te(0, true, "B"),
+            te(0, true, ".git"),
+            te(0, true, "z"),
+        ];
         order(&mut v);
         let n: Vec<&str> = v.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(n, [".git", "A", "B", "z", "a.rs", "b.txt"]);
@@ -87,7 +106,15 @@ mod tests {
 
     #[test]
     fn ñ_espacios_y_desempate_binario() {
-        let mut v = vec![te(0, false, "b"), te(0, false, "a"), te(0, false, "A"), te(0, false, "ñ"), te(0, false, "Ñ"), te(0, false, "a b"), te(0, false, "n")];
+        let mut v = vec![
+            te(0, false, "b"),
+            te(0, false, "a"),
+            te(0, false, "A"),
+            te(0, false, "ñ"),
+            te(0, false, "Ñ"),
+            te(0, false, "a b"),
+            te(0, false, "n"),
+        ];
         order(&mut v);
         let n: Vec<&str> = v.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(n, ["A", "a", "a b", "b", "n", "Ñ", "ñ"]);
@@ -95,10 +122,20 @@ mod tests {
 
     #[test]
     fn conserva_la_jerarquia() {
-        let mut v = vec![te(0, true, "z"), te(1, false, "y"), te(1, true, "B"), te(2, false, "q"), te(0, true, "a"), te(1, false, "k")];
+        let mut v = vec![
+            te(0, true, "z"),
+            te(1, false, "y"),
+            te(1, true, "B"),
+            te(2, false, "q"),
+            te(0, true, "a"),
+            te(1, false, "k"),
+        ];
         order(&mut v);
         let n: Vec<(u16, &str)> = v.iter().map(|e| (e.depth, e.name.as_str())).collect();
-        assert_eq!(n, [(0, "a"), (1, "k"), (0, "z"), (1, "B"), (2, "q"), (1, "y")]);
+        assert_eq!(
+            n,
+            [(0, "a"), (1, "k"), (0, "z"), (1, "B"), (2, "q"), (1, "y")]
+        );
         let w = v.clone();
         order(&mut v);
         assert_eq!(v, w, "idempotente");
@@ -106,7 +143,9 @@ mod tests {
 
     #[test]
     fn cmp_antisimetrico_y_transitivo() {
-        let nombres = ["", "a", "A", "b", "B", "ñ", "Ñ", ".git", "z.rs", "Z.rs", "a b"];
+        let nombres = [
+            "", "a", "A", "b", "B", "ñ", "Ñ", ".git", "z.rs", "Z.rs", "a b",
+        ];
         let mut all = Vec::new();
         for d in [false, true] {
             for n in nombres {
@@ -118,8 +157,13 @@ mod tests {
                 let ab = cmp_entry(a.0, a.1, b.0, b.1);
                 assert_eq!(ab, cmp_entry(b.0, b.1, a.0, a.1).reverse(), "{a:?} {b:?}");
                 for &c in &all {
-                    if ab != Ordering::Greater && cmp_entry(b.0, b.1, c.0, c.1) != Ordering::Greater {
-                        assert_ne!(cmp_entry(a.0, a.1, c.0, c.1), Ordering::Greater, "{a:?} {b:?} {c:?}");
+                    if ab != Ordering::Greater && cmp_entry(b.0, b.1, c.0, c.1) != Ordering::Greater
+                    {
+                        assert_ne!(
+                            cmp_entry(a.0, a.1, c.0, c.1),
+                            Ordering::Greater,
+                            "{a:?} {b:?} {c:?}"
+                        );
                     }
                 }
             }

@@ -65,8 +65,16 @@ pub fn goto_line_for(history: u32, offset: u32) -> u32 {
 
 impl TmuxScroll {
     pub fn metrics(&self) -> Metrics {
-        let pos = if self.in_mode { self.pos.min(self.history) } else { 0 };
-        Metrics { content: self.history.saturating_add(self.height), viewport: self.height, offset: self.history - pos }
+        let pos = if self.in_mode {
+            self.pos.min(self.history)
+        } else {
+            0
+        };
+        Metrics {
+            content: self.history.saturating_add(self.height),
+            viewport: self.height,
+            offset: self.history - pos,
+        }
     }
     pub fn has_bar(&self) -> bool {
         has_bar(self.alt, self.history)
@@ -97,14 +105,24 @@ pub fn parse_scroll(out: &str) -> Option<TmuxScroll> {
     let num = |s: &str| s.parse::<u32>().ok();
     let in_mode = flag(f[0])?;
     let pane_id = f[1];
-    if !pane_id.strip_prefix('%').is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())) {
+    if !pane_id
+        .strip_prefix('%')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+    {
         return None;
     }
     let pos = match f[3] {
         "" => 0,
         s => num(s)?,
     };
-    Some(TmuxScroll { in_mode, pane_id: pane_id.into(), history: num(f[2])?, pos: if in_mode { pos } else { 0 }, alt: flag(f[4])?, height: num(f[5])? })
+    Some(TmuxScroll {
+        in_mode,
+        pane_id: pane_id.into(),
+        history: num(f[2])?,
+        pos: if in_mode { pos } else { 0 },
+        alt: flag(f[4])?,
+        height: num(f[5])?,
+    })
 }
 
 /// Orden por el helper: `Ok(salida)` o el fallo.
@@ -140,26 +158,57 @@ pub struct ScrollRoute {
 
 impl ScrollRoute {
     /// `fast = None`: sin helper (siempre degradado). `notice` recibe [`DEGRADED_NOTICE`] la primera vez que se degrada.
-    pub fn new(socket: &str, fast: Option<FastFn>, slow: SlowFn, notice: Box<dyn Fn(&str) + Send + Sync>) -> Arc<Self> {
-        Arc::new(Self { socket: socket.into(), fast, slow, notice, old: false.into(), down_at: Mutex::new(None), warned: false.into(), cwd_warned: false.into() })
+    pub fn new(
+        socket: &str,
+        fast: Option<FastFn>,
+        slow: SlowFn,
+        notice: Box<dyn Fn(&str) + Send + Sync>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            socket: socket.into(),
+            fast,
+            slow,
+            notice,
+            old: false.into(),
+            down_at: Mutex::new(None),
+            warned: false.into(),
+            cwd_warned: false.into(),
+        })
     }
 
     /// Producción: helper compartido de `distro` y, si no, `wsl.exe -d <distro> --exec tmux …`.
-    pub fn wsl(pool: Arc<HelperPool>, distro: &str, socket: &str, notice: Box<dyn Fn(&str) + Send + Sync>) -> Arc<Self> {
+    pub fn wsl(
+        pool: Arc<HelperPool>,
+        distro: &str,
+        socket: &str,
+        notice: Box<dyn Fn(&str) + Send + Sync>,
+    ) -> Arc<Self> {
         let (d1, d2) = (distro.to_string(), distro.to_string());
         let fast: FastFn = Box::new(move |req| pool.tmux(&d1, req));
         let slow: SlowFn = Box::new(move |args| {
             let mut argv = vec!["tmux".to_string()];
             argv.extend_from_slice(args);
             // El tope de `wsl.exe` es mayor que el del helper: incluye el arranque de `wsl.exe` (0,1–0,5 s).
-            crate::sessions::run_wsl_out(&d2, &argv, Duration::from_millis(agm_proto::TMUX_TIMEOUT_MS * 2)).ok().map(|(_, out)| out)
+            crate::sessions::run_wsl_out(
+                &d2,
+                &argv,
+                Duration::from_millis(agm_proto::TMUX_TIMEOUT_MS * 2),
+            )
+            .ok()
+            .map(|(_, out)| out)
         });
         Self::new(socket, Some(fast), slow, notice)
     }
 
     /// ¿Se está usando `wsl.exe` (sin helper con `tmux`)? La UI aplica entonces el arrastre una sola vez al soltar (§11.3).
     pub fn degraded(&self) -> bool {
-        self.fast.is_none() || self.old.load(Ordering::SeqCst) || self.down_at.lock().unwrap().is_some_and(|t| t.elapsed() < FAST_RETRY)
+        self.fast.is_none()
+            || self.old.load(Ordering::SeqCst)
+            || self
+                .down_at
+                .lock()
+                .unwrap()
+                .is_some_and(|t| t.elapsed() < FAST_RETRY)
     }
 
     /// Ejecuta `op` en la sesión y devuelve el estado posterior; `None` = no se pudo saber (sesión inexistente, nombre no
@@ -167,7 +216,11 @@ impl ScrollRoute {
     pub fn run(&self, session: &str, op: TmuxOp) -> Option<TmuxScroll> {
         let args = tmux_scroll_args(&self.socket, session, op)?;
         if let (Some(fast), false) = (&self.fast, self.degraded()) {
-            let req = TmuxReq { socket: self.socket.clone(), session: session.into(), op };
+            let req = TmuxReq {
+                socket: self.socket.clone(),
+                session: session.into(),
+                op,
+            };
             match fast(&req) {
                 Ok(out) => {
                     *self.down_at.lock().unwrap() = None;
@@ -192,14 +245,20 @@ impl ScrollRoute {
     pub fn cwd(&self, session: &str) -> Option<(String, String)> {
         let args = tmux_scroll_args(&self.socket, session, TmuxOp::Cwd)?;
         if let (Some(fast), false) = (&self.fast, self.degraded()) {
-            let req = TmuxReq { socket: self.socket.clone(), session: session.into(), op: TmuxOp::Cwd };
+            let req = TmuxReq {
+                socket: self.socket.clone(),
+                session: session.into(),
+                op: TmuxOp::Cwd,
+            };
             match fast(&req) {
                 Ok(out) => {
                     *self.down_at.lock().unwrap() = None;
                     return agm_proto::parse_tmux_cwd(&out);
                 }
                 Err(TmuxFail::Remote(code, _)) => {
-                    if code.as_deref() == Some(agm_proto::CODE_INVALID) && !self.cwd_warned.swap(true, Ordering::SeqCst) {
+                    if code.as_deref() == Some(agm_proto::CODE_INVALID)
+                        && !self.cwd_warned.swap(true, Ordering::SeqCst)
+                    {
                         eprintln!("agm: el helper instalado no entiende «cwd» de tmux: los enlaces de ruta solo usan la raíz del proyecto (reinstálalo con scripts/install-helper.sh)");
                     }
                     return None;
@@ -385,7 +444,8 @@ impl BarCtl {
 
     /// ¿Se retienen las teclas? Solo mientras viaja un `Cancel` de la barra y como mucho [`HOLD_MAX`].
     pub fn holding(&self, now: Instant) -> bool {
-        self.hold_since.is_some_and(|t| now.saturating_duration_since(t) < HOLD_MAX)
+        self.hold_since
+            .is_some_and(|t| now.saturating_duration_since(t) < HOLD_MAX)
     }
 
     fn max(&self) -> Option<u32> {
@@ -401,10 +461,16 @@ impl BarCtl {
 
     /// Rueda reenviada a tmux (`lines` > 0 = arriba): el pulgar se mueve ya; la consulta diferida lo corrige.
     pub fn wheel(&mut self, lines: i32) {
-        let (Some(m), false) = (self.metrics(), self.drag) else { return };
+        let (Some(m), false) = (self.metrics(), self.drag) else {
+            return;
+        };
         let d = lines.unsigned_abs().saturating_mul(WHEEL_LINES);
         let n = m.max_offset() - m.offset;
-        self.view = Some(if lines > 0 { n.saturating_add(d).min(m.max_offset()) } else { n.saturating_sub(d) });
+        self.view = Some(if lines > 0 {
+            n.saturating_add(d).min(m.max_offset())
+        } else {
+            n.saturating_sub(d)
+        });
     }
 
     /// Pulsar el pulgar (o Mayús+clic en el canal): empieza un arrastre. No se envía nada todavía.
@@ -416,7 +482,9 @@ impl BarCtl {
     }
     /// Movimiento del arrastre: el pulgar sigue al ratón y, con helper, se pide `goto-line` (la última posición gana).
     pub fn drag_to(&mut self, offset: u32, degraded: bool) {
-        let Some(n) = self.lines_from_bottom(offset).filter(|_| self.drag) else { return };
+        let Some(n) = self.lines_from_bottom(offset).filter(|_| self.drag) else {
+            return;
+        };
         if self.view == Some(n) {
             return;
         }
@@ -455,7 +523,9 @@ impl BarCtl {
     }
     /// Clic en el canal (paginar o saltar sin arrastre): una sola orden.
     pub fn jump(&mut self, offset: u32) {
-        let Some(n) = self.lines_from_bottom(offset).filter(|_| !self.drag) else { return };
+        let Some(n) = self.lines_from_bottom(offset).filter(|_| !self.drag) else {
+            return;
+        };
         if n == 0 {
             if self.in_mode() {
                 self.view = Some(0);
@@ -473,17 +543,54 @@ mod tests {
     use super::*;
 
     fn st(in_mode: bool, history: u32, pos: u32, alt: bool, height: u32) -> TmuxScroll {
-        TmuxScroll { in_mode, pane_id: "%1".into(), history, pos, alt, height }
+        TmuxScroll {
+            in_mode,
+            pane_id: "%1".into(),
+            history,
+            pos,
+            alt,
+            height,
+        }
     }
 
     #[test]
     fn parse_con_y_sin_campos_nuevos() {
-        assert_eq!(parse_scroll("0 %0 184  0 20\n"), Some(st(false, 184, 0, false, 20)).map(|s| TmuxScroll { pane_id: "%0".into(), ..s }));
-        assert_eq!(parse_scroll("1 %7 184 50 0 20\n").unwrap(), TmuxScroll { in_mode: true, pane_id: "%7".into(), history: 184, pos: 50, alt: false, height: 20 });
+        assert_eq!(
+            parse_scroll("0 %0 184  0 20\n"),
+            Some(st(false, 184, 0, false, 20)).map(|s| TmuxScroll {
+                pane_id: "%0".into(),
+                ..s
+            })
+        );
+        assert_eq!(
+            parse_scroll("1 %7 184 50 0 20\n").unwrap(),
+            TmuxScroll {
+                in_mode: true,
+                pane_id: "%7".into(),
+                history: 184,
+                pos: 50,
+                alt: false,
+                height: 20
+            }
+        );
         assert!(parse_scroll("0 %3 0  1 40").unwrap().alt);
         assert_eq!(parse_scroll("1 %3 10 4 0 5\r\n").unwrap().pos, 4);
         // formato viejo de la story 52, vacíos, panel inexistente (tmux imprime campos vacíos) y basura: «desconocido»
-        for raw in ["1 %5", "0 %5\n", "", "\n", "     \n", "x %1 1  0 1", "1 1 1  0 1", "1 %1 -1  0 1", "1 %1 1 a 0 1", "1 %1 1  2 1", "1 %1 1  0 1 extra", "1 %1 99999999999  0 1", "ñ ñ ñ ñ ñ ñ"] {
+        for raw in [
+            "1 %5",
+            "0 %5\n",
+            "",
+            "\n",
+            "     \n",
+            "x %1 1  0 1",
+            "1 1 1  0 1",
+            "1 %1 -1  0 1",
+            "1 %1 1 a 0 1",
+            "1 %1 1  2 1",
+            "1 %1 1  0 1 extra",
+            "1 %1 99999999999  0 1",
+            "ñ ñ ñ ñ ñ ñ",
+        ] {
             assert_eq!(parse_scroll(raw), None, "{raw:?}");
         }
         // fuera del modo copia la posición es la vista viva, aunque tmux imprimiera un número
@@ -499,7 +606,14 @@ mod tests {
         // fondo (vista viva o pos = 0): offset máximo desde arriba = content − viewport, pulgar abajo
         let fondo = st(false, 100, 0, false, 40);
         let m = fondo.metrics();
-        assert_eq!(m, Metrics { content: 140, viewport: 40, offset: 100 });
+        assert_eq!(
+            m,
+            Metrics {
+                content: 140,
+                viewport: 40,
+                offset: 100
+            }
+        );
         assert_eq!(m.offset, m.max_offset());
         assert!(fondo.at_bottom() && st(true, 100, 0, false, 40).at_bottom());
         // extremo superior del historial: offset 0
@@ -515,16 +629,30 @@ mod tests {
             assert_eq!(s.goto_line_for(s.metrics().offset), pos);
         }
         assert_eq!(goto_line_for(100, 1000), 0, "más allá del fondo ⇒ fondo");
-        assert_eq!(st(false, u32::MAX, 0, false, 10).metrics().content, u32::MAX, "sin desbordar");
+        assert_eq!(
+            st(false, u32::MAX, 0, false, 10).metrics().content,
+            u32::MAX,
+            "sin desbordar"
+        );
     }
 
-    fn route(fast: Option<FastFn>, slow_out: Option<&'static str>, calls: Arc<Mutex<Vec<String>>>, notices: Arc<Mutex<u32>>) -> Arc<ScrollRoute> {
+    fn route(
+        fast: Option<FastFn>,
+        slow_out: Option<&'static str>,
+        calls: Arc<Mutex<Vec<String>>>,
+        notices: Arc<Mutex<u32>>,
+    ) -> Arc<ScrollRoute> {
         let c = calls.clone();
         let slow: SlowFn = Box::new(move |a| {
             c.lock().unwrap().push(format!("slow {}", a.join(" ")));
             slow_out.map(String::from)
         });
-        ScrollRoute::new("agm", fast, slow, Box::new(move |_| *notices.lock().unwrap() += 1))
+        ScrollRoute::new(
+            "agm",
+            fast,
+            slow,
+            Box::new(move |_| *notices.lock().unwrap() += 1),
+        )
     }
 
     #[test]
@@ -555,15 +683,30 @@ mod tests {
             c.lock().unwrap().push("fast".into());
             Err(TmuxFail::Old("viejo".into()))
         });
-        let r = route(Some(fast), Some("0 %2 50  0 10\n"), calls.clone(), n.clone());
+        let r = route(
+            Some(fast),
+            Some("0 %2 50  0 10\n"),
+            calls.clone(),
+            n.clone(),
+        );
         for _ in 0..3 {
             assert_eq!(r.run("s-1", TmuxOp::Query).unwrap().history, 50);
         }
         assert!(r.degraded());
         assert_eq!(*n.lock().unwrap(), 1, "aviso único");
         let v = calls.lock().unwrap().clone();
-        assert_eq!(v.iter().filter(|s| *s == "fast").count(), 1, "un helper antiguo no se vuelve a preguntar: {v:?}");
-        assert_eq!(v[1], format!("slow -L agm display-message -p -t =s-1: {}", agm_proto::TMUX_SCROLL_FORMAT));
+        assert_eq!(
+            v.iter().filter(|s| *s == "fast").count(),
+            1,
+            "un helper antiguo no se vuelve a preguntar: {v:?}"
+        );
+        assert_eq!(
+            v[1],
+            format!(
+                "slow -L agm display-message -p -t =s-1: {}",
+                agm_proto::TMUX_SCROLL_FORMAT
+            )
+        );
     }
 
     /// Story 81 (S193, R56): `cwd` por el helper nuevo; helper con `tmux` sin `Cwd` (`invalid`) = solo raíz sin tocar `wsl.exe` y
@@ -577,23 +720,41 @@ mod tests {
             Ok("/home/u/p\t/home/u\n".into())
         });
         let r = route(Some(fast), None, calls.clone(), n.clone());
-        assert_eq!(r.cwd_for_session("s-1")(), Some(("/home/u/p".into(), "/home/u".into())));
+        assert_eq!(
+            r.cwd_for_session("s-1")(),
+            Some(("/home/u/p".into(), "/home/u".into()))
+        );
         assert_eq!(r.cwd("a;b"), None);
         assert!(calls.lock().unwrap().is_empty());
         // helper con tmux pero sin Cwd: `ERROR invalid` -> None, sin wsl.exe, sin toast
         let c = Arc::new(Mutex::new(vec![]));
-        let fast: FastFn = Box::new(|_| Err(TmuxFail::Remote(Some("invalid".into()), "JSON inválido".into())));
+        let fast: FastFn = Box::new(|_| {
+            Err(TmuxFail::Remote(
+                Some("invalid".into()),
+                "JSON inválido".into(),
+            ))
+        });
         let r = route(Some(fast), Some("/x\n"), c.clone(), n.clone());
         assert_eq!((r.cwd("s-1"), r.cwd("s-1")), (None, None));
-        assert!(c.lock().unwrap().is_empty() && *n.lock().unwrap() == 0 && r.cwd_warned.load(Ordering::SeqCst));
+        assert!(
+            c.lock().unwrap().is_empty()
+                && *n.lock().unwrap() == 0
+                && r.cwd_warned.load(Ordering::SeqCst)
+        );
         // helper sin `tmux`: wsl.exe, sin home
         let c = Arc::new(Mutex::new(vec![]));
         let fast: FastFn = Box::new(|_| Err(TmuxFail::Old("viejo".into())));
         let r = route(Some(fast), Some("/mnt/c/p\n"), c.clone(), n.clone());
         assert_eq!(r.cwd("s-1"), Some(("/mnt/c/p".into(), String::new())));
-        assert_eq!(c.lock().unwrap().as_slice(), ["slow -L agm display-message -p -t =s-1: #{pane_current_path}"]);
+        assert_eq!(
+            c.lock().unwrap().as_slice(),
+            ["slow -L agm display-message -p -t =s-1: #{pane_current_path}"]
+        );
         // sin helper y sin respuesta: None
-        assert_eq!(route(None, None, Arc::default(), Arc::default()).cwd("s-1"), None);
+        assert_eq!(
+            route(None, None, Arc::default(), Arc::default()).cwd("s-1"),
+            None
+        );
     }
 
     #[test]
@@ -608,7 +769,12 @@ mod tests {
         *r.down_at.lock().unwrap() = Some(Instant::now() - FAST_RETRY - Duration::from_millis(1));
         assert!(!r.degraded());
         // error remoto (sesión inexistente): ni degradado ni `wsl.exe`
-        let fast: FastFn = Box::new(|_| Err(TmuxFail::Remote(Some("failed".into()), "can't find session".into())));
+        let fast: FastFn = Box::new(|_| {
+            Err(TmuxFail::Remote(
+                Some("failed".into()),
+                "can't find session".into(),
+            ))
+        });
         let r2 = route(Some(fast), Some("0 %2 5  0 10"), calls.clone(), n.clone());
         let before = calls.lock().unwrap().len();
         assert_eq!(r2.run("s", TmuxOp::Query), None);
@@ -665,7 +831,15 @@ mod tests {
         c.jump(0);
         assert_eq!(c.next(Instant::now()), None);
         c.adopt(st(false, 500, 0, false, 20));
-        assert_eq!(c.metrics(), Some(Metrics { content: 520, viewport: 20, offset: 500 }), "pulgar al fondo");
+        assert_eq!(
+            c.metrics(),
+            Some(Metrics {
+                content: 520,
+                viewport: 20,
+                offset: 500
+            }),
+            "pulgar al fondo"
+        );
     }
 
     /// AC2/AC3 de FR-54: arrastrar navega con `goto-line` (una orden en vuelo, la última gana) y soltar en el fondo cancela
@@ -692,7 +866,11 @@ mod tests {
         assert_eq!(c.next(t), None, "una sola orden en vuelo");
         assert_eq!(c.metrics().unwrap().offset, 500, "el pulgar sigue al ratón");
         c.done(Some(apply(&mut tm, first)));
-        assert_eq!(c.metrics().unwrap().offset, 500, "un resultado viejo no mueve el pulgar durante el arrastre");
+        assert_eq!(
+            c.metrics().unwrap().offset,
+            500,
+            "un resultado viejo no mueve el pulgar durante el arrastre"
+        );
         assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Goto { n: 500 }]);
         assert_eq!(tm.pos, 500);
         // al fondo y soltar ⇒ cancel
@@ -734,10 +912,18 @@ mod tests {
         assert_eq!(op, TmuxOp::Goto { n: 0 });
         tm.history += 40;
         c.done(Some(apply(&mut tm, op)));
-        assert_eq!(c.metrics().unwrap().offset, 840, "el pulgar sigue en el fondo aunque crezca el historial");
+        assert_eq!(
+            c.metrics().unwrap().offset,
+            840,
+            "el pulgar sigue en el fondo aunque crezca el historial"
+        );
         tm.history += 25;
         c.release(false);
-        assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Cancel], "soltar en el fondo = vista viva");
+        assert_eq!(
+            pump(&mut c, &mut tm, t),
+            vec![TmuxOp::Cancel],
+            "soltar en el fondo = vista viva"
+        );
         assert!(!tm.in_mode);
         // también en degradado (sin órdenes durante el arrastre)
         let mut c = ctl_con(&tm);
@@ -760,7 +946,11 @@ mod tests {
         c.release(false);
         assert_eq!(pump(&mut c, &mut tm, t), vec![TmuxOp::Goto { n: 200 }]);
         assert!(tm.in_mode && tm.pos == 200);
-        assert_eq!(c.metrics().unwrap().offset, 100, "posición confirmada por tmux, coincide con la de la rueda");
+        assert_eq!(
+            c.metrics().unwrap().offset,
+            100,
+            "posición confirmada por tmux, coincide con la de la rueda"
+        );
         // Esc (tecla al panel) ⇒ la consulta diferida de la 52 lo adopta y el pulgar vuelve al fondo
         tm.in_mode = false;
         tm.pos = 0;
@@ -832,7 +1022,10 @@ mod tests {
             }
             now += Duration::from_millis(16);
         }
-        assert!((4..=6).contains(&fired), "≤ 1 cada 2 s con salida continua: {fired}");
+        assert!(
+            (4..=6).contains(&fired),
+            "≤ 1 cada 2 s con salida continua: {fired}"
+        );
         // la salida para: UNA consulta tras el silencio (y nunca antes de 2 s desde la última) y luego nada
         let w = c.output_wait(now).unwrap();
         assert!(w <= OUTPUT_EVERY, "{w:?}");
@@ -841,7 +1034,11 @@ mod tests {
         c.request_query();
         assert_eq!(pump(&mut c, &mut tm, now), vec![TmuxOp::Query]);
         for i in 0..1000 {
-            assert_eq!(c.output_wait(now + Duration::from_millis(i * 16)), None, "reposo tras la última consulta");
+            assert_eq!(
+                c.output_wait(now + Duration::from_millis(i * 16)),
+                None,
+                "reposo tras la última consulta"
+            );
         }
         assert_eq!(c.sent_ops - before, fired as u64 + 1);
         // una consulta no pisa un arrastre ni una orden pendiente
@@ -851,7 +1048,10 @@ mod tests {
         c.drag_to(0, false);
         c.request_query();
         assert_eq!(c.next(now), Some(TmuxOp::Goto { n: 10 }));
-        assert!(!c.adopt(tm.clone()), "la consulta diferida no pisa un arrastre");
+        assert!(
+            !c.adopt(tm.clone()),
+            "la consulta diferida no pisa un arrastre"
+        );
         // «Recuperar terminal» en mitad de todo: sin gesto, sin retener teclas, pulgar al fondo
         c.reset();
         c.done(None);

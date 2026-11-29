@@ -83,12 +83,19 @@ pub struct ActionButton {
 }
 
 impl ActionButton {
-    fn new(label: &str, kind: Kind, copy: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        label: &str,
+        kind: Kind,
+        copy: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let curve = cx.theme().motion.ease_out;
         let focus = cx.focus_handle();
         // El anillo se decide al pintar con el foco REAL (QA 24 D7: los callbacks de foco llegan un paso tarde y la modalidad
         // de entrada aún es la anterior); aquí solo se pide repintar al ganar o perder el foco.
-        cx.on_focus_in(&focus, window, |_this, _w, cx| cx.notify()).detach();
+        cx.on_focus_in(&focus, window, |_this, _w, cx| cx.notify())
+            .detach();
         cx.on_focus_out(&focus, window, |this, _e, _w, cx| {
             this.mouse_focus = false;
             cx.notify();
@@ -99,7 +106,18 @@ impl ActionButton {
         if kind == Kind::Primary {
             window.focus(&focus, cx);
         }
-        ActionButton { label: label.to_string().into(), kind, copy: copy.map(|c| c.to_string().into()), copied: false, on_click: None, hover: Motion::new(0.0, curve), ring: Motion::new(0.0, curve), focus, mouse_focus: false, peers: Vec::new() }
+        ActionButton {
+            label: label.to_string().into(),
+            kind,
+            copy: copy.map(|c| c.to_string().into()),
+            copied: false,
+            on_click: None,
+            hover: Motion::new(0.0, curve),
+            ring: Motion::new(0.0, curve),
+            focus,
+            mouse_focus: false,
+            peers: Vec::new(),
+        }
     }
 
     fn fire(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -125,7 +143,11 @@ impl Render for ActionButton {
         let t = cx.theme();
         let c = th::color;
         // Anillo: el botón enfocado, salvo que el foco viniera de un clic. Animado (≤ `fast_ms`) y sin retraso: se evalúa aquí.
-        let want = if self.focus.is_focused(window) && !self.mouse_focus { 1.0 } else { 0.0 };
+        let want = if self.focus.is_focused(window) && !self.mouse_focus {
+            1.0
+        } else {
+            0.0
+        };
         if (self.ring.target() - want).abs() > f32::EPSILON {
             self.ring.retarget(want, now, t.motion.fast_ms);
         }
@@ -134,69 +156,122 @@ impl Render for ActionButton {
             motion::next_frame(window);
         }
         let (rest, over, border, text) = match self.kind {
-            Kind::Primary => (c(t.bg.base), c(t.bg.raised), c(t.accent.base), c(t.accent.text)),
-            Kind::Secondary => (c(t.bg.raised), c(t.bg.overlay), c(t.border.strong), c(t.fg.primary)),
+            Kind::Primary => (
+                c(t.bg.base),
+                c(t.bg.raised),
+                c(t.accent.base),
+                c(t.accent.text),
+            ),
+            Kind::Secondary => (
+                c(t.bg.raised),
+                c(t.bg.overlay),
+                c(t.border.strong),
+                c(t.fg.primary),
+            ),
         };
-        let label = if self.copied { SharedString::from("Copiado") } else { self.label.clone() };
-        th::text(div().id(SharedString::from(format!("accion-{}", self.label))), t.text.sm)
-            .font_weight(th::weight(t.text.md.weight))
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(t.heights.button))
-            .px(px(t.space.s3))
-            .rounded(px(t.radii.md))
-            .border(px(t.borders.hairline))
-            .border_color(border)
-            .bg(motion::mix(rest, over, h))
-            .text_color(text)
-            .cursor_pointer()
-            .track_focus(&self.focus)
-            .tab_index(0)
-            .when(r > 0.0, |d| d.shadow(vec![th::ring(c(t.focus).opacity(r), t.borders.marker)]))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _e: &MouseDownEvent, _w, _cx| this.mouse_focus = true))
-            .on_hover(cx.listener(|this, hovered: &bool, _w, cx| {
-                this.hover.retarget(if *hovered { 1.0 } else { 0.0 }, Instant::now(), cx.theme().motion.fast_ms);
-                cx.notify();
-            }))
-            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.fire(w, cx)))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| {
-                match ev.keystroke.key.as_str() {
-                    "enter" | "space" => {
-                        this.fire(w, cx);
-                        cx.stop_propagation();
-                    }
-                    // GPUI no mueve el foco con Tab por sí solo: entre las acciones de la banda, a mano (Shift+Tab hacia atrás).
-                    "tab" => {
-                        let n = this.peers.len();
-                        if let Some(i) = this.peers.iter().position(|h| *h == this.focus).filter(|_| n > 1) {
-                            let next = if ev.keystroke.modifiers.shift { (i + n - 1) % n } else { (i + 1) % n };
-                            w.focus(&this.peers[next], cx);
-                        }
-                        cx.stop_propagation();
-                    }
-                    _ => {}
+        let label = if self.copied {
+            SharedString::from("Copiado")
+        } else {
+            self.label.clone()
+        };
+        th::text(
+            div().id(SharedString::from(format!("accion-{}", self.label))),
+            t.text.sm,
+        )
+        .font_weight(th::weight(t.text.md.weight))
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(t.heights.button))
+        .px(px(t.space.s3))
+        .rounded(px(t.radii.md))
+        .border(px(t.borders.hairline))
+        .border_color(border)
+        .bg(motion::mix(rest, over, h))
+        .text_color(text)
+        .cursor_pointer()
+        .track_focus(&self.focus)
+        .tab_index(0)
+        .when(r > 0.0, |d| {
+            d.shadow(vec![th::ring(c(t.focus).opacity(r), t.borders.marker)])
+        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _e: &MouseDownEvent, _w, _cx| this.mouse_focus = true),
+        )
+        .on_hover(cx.listener(|this, hovered: &bool, _w, cx| {
+            this.hover.retarget(
+                if *hovered { 1.0 } else { 0.0 },
+                Instant::now(),
+                cx.theme().motion.fast_ms,
+            );
+            cx.notify();
+        }))
+        .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.fire(w, cx)))
+        .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| {
+            match ev.keystroke.key.as_str() {
+                "enter" | "space" => {
+                    this.fire(w, cx);
+                    cx.stop_propagation();
                 }
-            }))
-            .child(label)
+                // GPUI no mueve el foco con Tab por sí solo: entre las acciones de la banda, a mano (Shift+Tab hacia atrás).
+                "tab" => {
+                    let n = this.peers.len();
+                    if let Some(i) = this
+                        .peers
+                        .iter()
+                        .position(|h| *h == this.focus)
+                        .filter(|_| n > 1)
+                    {
+                        let next = if ev.keystroke.modifiers.shift {
+                            (i + n - 1) % n
+                        } else {
+                            (i + 1) % n
+                        };
+                        w.focus(&this.peers[next], cx);
+                    }
+                    cx.stop_propagation();
+                }
+                _ => {}
+            }
+        }))
+        .child(label)
     }
 }
 
 /// Botón con estado propio (vive mientras se pinte en frames consecutivos).
-fn button<T: 'static>(id: &str, label: &str, kind: Kind, copy: Option<&str>, on_click: Option<Action>, window: &mut Window, cx: &mut Context<T>) -> Entity<ActionButton> {
-    let b = window.use_keyed_state(SharedString::from(format!("{id}-boton")), cx, |w, cx| ActionButton::new(label, kind, copy, w, cx));
+fn button<T: 'static>(
+    id: &str,
+    label: &str,
+    kind: Kind,
+    copy: Option<&str>,
+    on_click: Option<Action>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> Entity<ActionButton> {
+    let b = window.use_keyed_state(SharedString::from(format!("{id}-boton")), cx, |w, cx| {
+        ActionButton::new(label, kind, copy, w, cx)
+    });
     b.update(cx, |b, _| b.on_click = on_click);
     b
 }
 
 /// Pinta el estado vacío `e`. `id` distingue el sitio (cada uno tiene sus botones y sus animaciones). `action` es la
 /// acción principal (abrir carpeta, iniciar sesión); los estados sin acción la ignoran.
-pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &mut Window, cx: &mut Context<T>) -> AnyElement {
+pub fn render<T: 'static>(
+    e: &Empty,
+    id: &str,
+    action: Option<Action>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> AnyElement {
     let t = cx.theme();
     let c = th::color;
     match e {
         Empty::TreeEmpty => line(t, "Carpeta vacía").into_any_element(),
-        Empty::TreeUnreadable(why) => line(t, &format!("No se puede leer la carpeta: {why}")).into_any_element(),
+        Empty::TreeUnreadable(why) => {
+            line(t, &format!("No se puede leer la carpeta: {why}")).into_any_element()
+        }
         _ => {
             let column = div()
                 .flex()
@@ -207,11 +282,27 @@ pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &
                 .w_full()
                 .max_w(px(t.empty.column))
                 .px(px(t.space.s3));
-            let title = |s: &str| th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(s.to_string());
-            let sentence = |s: &str| th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).child(s.to_string());
+            let title = |s: &str| {
+                th::text(div(), t.text.lg)
+                    .text_color(c(t.fg.primary))
+                    .child(s.to_string())
+            };
+            let sentence = |s: &str| {
+                th::text(div(), t.text.sm)
+                    .text_color(c(t.fg.secondary))
+                    .child(s.to_string())
+            };
             let body = match e {
                 Empty::NoProjects => {
-                    let go = button(id, "Abrir carpeta…", Kind::Primary, None, action, window, cx);
+                    let go = button(
+                        id,
+                        "Abrir carpeta…",
+                        Kind::Primary,
+                        None,
+                        action,
+                        window,
+                        cx,
+                    );
                     column
                         .child(mark(t))
                         .child(title("Abre tu primer proyecto"))
@@ -223,7 +314,15 @@ pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &
                         )
                 }
                 Empty::HelperMissing => {
-                    let copy = button(id, "Copiar", Kind::Secondary, Some(INSTALL_HELPER), None, window, cx);
+                    let copy = button(
+                        id,
+                        "Copiar",
+                        Kind::Secondary,
+                        Some(INSTALL_HELPER),
+                        None,
+                        window,
+                        cx,
+                    );
                     column
                         .child(title("Falta el helper en WSL"))
                         .child(sentence("El árbol y el visor de WSL lo necesitan. Instálalo desde la carpeta del repositorio:"))
@@ -249,8 +348,24 @@ pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &
                         .child(again)
                 }
                 Empty::HooksMissing => {
-                    let copy = button(id, "Copiar", Kind::Secondary, Some(INSTALL_HOOKS), None, window, cx);
-                    let again = button(&format!("{id}-de-nuevo"), "Volver a comprobar", Kind::Primary, None, action, window, cx);
+                    let copy = button(
+                        id,
+                        "Copiar",
+                        Kind::Secondary,
+                        Some(INSTALL_HOOKS),
+                        None,
+                        window,
+                        cx,
+                    );
+                    let again = button(
+                        &format!("{id}-de-nuevo"),
+                        "Volver a comprobar",
+                        Kind::Primary,
+                        None,
+                        action,
+                        window,
+                        cx,
+                    );
                     column
                         .child(title("Faltan los hooks de AGCIA"))
                         .child(sentence("Sin ellos el panel no sabe qué hace cada sesión de Claude. Instálalos con este comando y vuelve a comprobar:"))
@@ -268,17 +383,29 @@ pub fn render<T: 'static>(e: &Empty, id: &str, action: Option<Action>, window: &
                         )
                         .child(div().flex().flex_row().items_center().gap(px(t.space.s2)).child(again).child(copy))
                 }
-                Empty::PanelUnavailable(why) => column.child(title("El panel no puede ver las sesiones")).child(sentence(why)),
+                Empty::PanelUnavailable(why) => column
+                    .child(title("El panel no puede ver las sesiones"))
+                    .child(sentence(why)),
                 Empty::TreeEmpty | Empty::TreeUnreadable(_) => column,
             };
-            div().size_full().flex().items_center().justify_center().child(body).into_any_element()
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(body)
+                .into_any_element()
         }
     }
 }
 
 /// Una línea `muted` (árbol vacío o ilegible).
 fn line(t: &agm_theme::Theme, s: &str) -> Div {
-    th::text(div(), t.text.sm).px(px(t.space.s2)).py(px(t.space.s2)).text_color(th::color(t.fg.muted)).child(s.to_string())
+    th::text(div(), t.text.sm)
+        .px(px(t.space.s2))
+        .py(px(t.space.s2))
+        .text_color(th::color(t.fg.muted))
+        .child(s.to_string())
 }
 
 /// Marca «<A>» de 48 px: los corchetes en `muted`, la A en acento (maqueta `Componentes`, sin ilustraciones).
@@ -299,13 +426,33 @@ fn mark(t: &agm_theme::Theme) -> Div {
 
 /// Banda inferior de un panel sin sesión (QA 24 D3/D5): el terminal con su última salida queda arriba; aquí van el
 /// mensaje y las acciones. Sin acciones solo muestra el mensaje.
-pub fn ended_band<T: 'static>(why: &str, id: &str, actions: Vec<BandAction>, window: &mut Window, cx: &mut Context<T>) -> AnyElement {
+pub fn ended_band<T: 'static>(
+    why: &str,
+    id: &str,
+    actions: Vec<BandAction>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> AnyElement {
     let t = cx.theme();
     let c = th::color;
     let buttons: Vec<Entity<ActionButton>> = actions
         .into_iter()
         .enumerate()
-        .map(|(i, a)| button(&format!("{id}-{}", a.label), a.label, if i == 0 { Kind::Primary } else { Kind::Secondary }, None, Some(a.run), window, cx))
+        .map(|(i, a)| {
+            button(
+                &format!("{id}-{}", a.label),
+                a.label,
+                if i == 0 {
+                    Kind::Primary
+                } else {
+                    Kind::Secondary
+                },
+                None,
+                Some(a.run),
+                window,
+                cx,
+            )
+        })
         .collect();
     let handles: Vec<FocusHandle> = buttons.iter().map(|b| b.read(cx).focus.clone()).collect();
     for b in &buttons {
@@ -325,6 +472,13 @@ pub fn ended_band<T: 'static>(why: &str, id: &str, actions: Vec<BandAction>, win
         .border_color(c(t.border.subtle))
         .text_color(c(t.fg.secondary))
         .child(div().min_w_0().overflow_hidden().child(why.to_string()))
-        .child(div().flex().flex_row().flex_none().gap(px(t.space.s2)).children(buttons))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_none()
+                .gap(px(t.space.s2))
+                .children(buttons),
+        )
         .into_any_element()
 }

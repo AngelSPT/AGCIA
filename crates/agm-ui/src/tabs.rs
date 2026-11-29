@@ -21,25 +21,25 @@ use crate::panel_view::{self, Badge, CardData, PanelData};
 use crate::panes::{self, TabPanes};
 use crate::term_view::{TermConfig, TermEvent, TermView};
 use crate::theme::{self as th, ActiveTheme};
+use crate::toast::ToastHost;
 use crate::tree_view::{TreeEvent, TreeView};
 use crate::usage_view::{UsageEvent, UsageView};
 use agm_core::claude::GitState;
 use agm_core::file_menu::{self, Cmd, Row};
 use agm_core::layout::{Axis, Dir, PaneKind};
+use agm_core::model::{self, LiveSession, Tab, Workspace};
 use agm_core::monitor::Event;
 use agm_core::notify::{Notifier, WindowCtx};
-use crate::toast::ToastHost;
 use agm_core::panel::{ProjectRoot, SessionState, Snapshot};
 use agm_core::panel_driver::{DriverConfig, HooksState, Link, PanelDriver, PanelStatus};
-use agm_core::model::{self, LiveSession, Tab, Workspace};
+use agm_core::sessions::{self, KillTracker, Killer, PaneProc};
+use agm_core::state::WindowState;
 use agm_core::termlink::Target;
 use agm_core::tree::{HelperPool, Root};
-use agm_core::sessions::{self, Killer, KillTracker, PaneProc};
-use agm_core::state::WindowState;
-use std::collections::{HashMap, HashSet};
 use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Árbol de archivos (story 13): qué carpeta muestra cada pestaña y el helper compartido por distro.
@@ -292,7 +292,15 @@ impl WorkspaceView {
         let mut ws = std::mem::take(&mut cfg.ws);
         let gate = InputGate::new();
         // Story 10: cada pestaña recupera sus paneles y divisiones (las vistas se crean ya, pero ninguna PTY hasta `go_live`).
-        let views = ws.tabs.iter().map(|t| TabPanes::restore(t, &cfg.cmd, |pt| Self::new_term((cfg.make_term)(pt), gate.clone(), window, cx))).collect();
+        let views = ws
+            .tabs
+            .iter()
+            .map(|t| {
+                TabPanes::restore(t, &cfg.cmd, |pt| {
+                    Self::new_term((cfg.make_term)(pt), gate.clone(), window, cx)
+                })
+            })
+            .collect();
         for t in ws.tabs.iter_mut() {
             t.layout = None; // el layout vivo es el de `views`
         }
@@ -345,7 +353,67 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
-        WorkspaceView { ws, views, cfg, focus_pending: true, restore: Restore::Terminal, prev_focus: Restore::Terminal, live: false, notice: None, link_open: None, focus: cx.focus_handle(), bar_scroll: ScrollHandle::new(), scroll_retry: 0, shown_active: None, #[cfg(feature = "test-hooks")] script: std::env::var("AGM_TEST_SCRIPT").ok().filter(|s| !s.is_empty()), trees: HashMap::new(), tree_visible, viewers: HashMap::new(), palette: None, win, save_gen: 0, gate, confirm: None, checking: false, scale: window.scale_factor(), sep_drag: None, div_drag: None, panel_active: false, usage_active: false, usage: None, _usage_sub: None, manual_active: false, manual: None, _manual_sub: None, manual_prev: Restore::Terminal, help_menu: None, panel_driver: None, panel_rx: None, snapshot: None, panel_status: PanelStatus { link: Link::Connecting, hooks: HooksState::Unknown }, panel_sel: None, panel_scroll: panel_view::PanelScroll::new(cx), proj_info: HashMap::new(), info_tx, info_rx, panel_notify: None, focus_tx, focus_rx, notifier: Notifier::new(), toasts: None, window_active: window.is_window_active(), file_menu: None, pick_guard: None, pick_gen: 0 }
+        WorkspaceView {
+            ws,
+            views,
+            cfg,
+            focus_pending: true,
+            restore: Restore::Terminal,
+            prev_focus: Restore::Terminal,
+            live: false,
+            notice: None,
+            link_open: None,
+            focus: cx.focus_handle(),
+            bar_scroll: ScrollHandle::new(),
+            scroll_retry: 0,
+            shown_active: None,
+            #[cfg(feature = "test-hooks")]
+            script: std::env::var("AGM_TEST_SCRIPT")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            trees: HashMap::new(),
+            tree_visible,
+            viewers: HashMap::new(),
+            palette: None,
+            win,
+            save_gen: 0,
+            gate,
+            confirm: None,
+            checking: false,
+            scale: window.scale_factor(),
+            sep_drag: None,
+            div_drag: None,
+            panel_active: false,
+            usage_active: false,
+            usage: None,
+            _usage_sub: None,
+            manual_active: false,
+            manual: None,
+            _manual_sub: None,
+            manual_prev: Restore::Terminal,
+            help_menu: None,
+            panel_driver: None,
+            panel_rx: None,
+            snapshot: None,
+            panel_status: PanelStatus {
+                link: Link::Connecting,
+                hooks: HooksState::Unknown,
+            },
+            panel_sel: None,
+            panel_scroll: panel_view::PanelScroll::new(cx),
+            proj_info: HashMap::new(),
+            info_tx,
+            info_rx,
+            panel_notify: None,
+            focus_tx,
+            focus_rx,
+            notifier: Notifier::new(),
+            toasts: None,
+            window_active: window.is_window_active(),
+            file_menu: None,
+            pick_guard: None,
+            pick_gen: 0,
+        }
     }
 
     /// Foto del estado a guardar: pestañas con su layout vivo, árbol visible y ventana.
@@ -370,7 +438,9 @@ impl WorkspaceView {
         self.save_gen += 1;
         let gen = self.save_gen;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(400))
+                .await;
             let _ = this.update(cx, |this, _| {
                 if this.save_gen == gen {
                     this.save_now();
@@ -390,7 +460,9 @@ impl WorkspaceView {
         let protected = self.live_sessions();
         let n = sessions::retry_pending(&self.cfg.tracker, &protected, self.cfg.kill.clone()).len();
         if n > 0 {
-            (self.cfg.log)(format!("kill-session: reintentando {n} sesión(es) huérfana(s) de una ejecución anterior"));
+            (self.cfg.log)(format!(
+                "kill-session: reintentando {n} sesión(es) huérfana(s) de una ejecución anterior"
+            ));
         }
         self.ensure_started(cx);
         self.ensure_tree(cx);
@@ -411,17 +483,27 @@ impl WorkspaceView {
         });
         let (ev_tx, ev_rx) = std::sync::mpsc::channel::<Event>();
         self.panel_notify = Some(notify.clone());
-        let driver = PanelDriver::spawn(DriverConfig::real(pc.pool.clone(), &pc.distro), ev_tx, notify);
+        let driver = PanelDriver::spawn(
+            DriverConfig::real(pc.pool.clone(), &pc.distro),
+            ev_tx,
+            notify,
+        );
         self.panel_driver = Some(driver);
         self.panel_rx = Some(ev_rx);
         // Story 31: clic en un toast (hilo COM) -> canal futuro -> `Command::Focus` + ventana al frente en el hilo de UI.
         let (atx, mut arx) = futures::channel::mpsc::unbounded::<(Option<String>, String)>();
-        self.toasts = Some(ToastHost::new(Arc::new(move |p, s| {
-            let _ = atx.unbounded_send((p, s));
-        }), self.cfg.log.clone()));
+        self.toasts = Some(ToastHost::new(
+            Arc::new(move |p, s| {
+                let _ = atx.unbounded_send((p, s));
+            }),
+            self.cfg.log.clone(),
+        ));
         cx.spawn(async move |this, cx| {
             while let Some((project, session)) = arx.next().await {
-                if this.update(cx, |v, cx| v.activate_from_toast(project, session, cx)).is_err() {
+                if this
+                    .update(cx, |v, cx| v.activate_from_toast(project, session, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -458,13 +540,21 @@ impl WorkspaceView {
         for ev in rx.try_iter().collect::<Vec<_>>() {
             match ev {
                 Event::Sessions(s) => {
-                    (self.cfg.log)(format!("panel: rev {} · {} sesiones vivas · {} esperando permiso", s.rev, s.live_count(), s.count(SessionState::WaitingPermission)));
+                    (self.cfg.log)(format!(
+                        "panel: rev {} · {} sesiones vivas · {} esperando permiso",
+                        s.rev,
+                        s.live_count(),
+                        s.count(SessionState::WaitingPermission)
+                    ));
                     self.toast_new(&s);
                     self.snapshot = Some(s);
                     any = true;
                 }
                 Event::Panel(st) => {
-                    (self.cfg.log)(format!("panel: enlace {:?} · hooks {:?}", st.link, st.hooks));
+                    (self.cfg.log)(format!(
+                        "panel: enlace {:?} · hooks {:?}",
+                        st.link, st.hooks
+                    ));
                     self.panel_status = st;
                     any = true;
                 }
@@ -480,23 +570,51 @@ impl WorkspaceView {
     /// sin avisar si la ventana tiene el foco en la pestaña de ese proyecto.
     fn toast_new(&mut self, snap: &Snapshot) {
         let Some(host) = &self.toasts else { return };
-        let visible = (!self.special()).then(|| self.ws.tabs.get(self.ws.active).map(|t| t.session.as_str())).flatten();
-        let names: HashMap<&str, &str> = self.ws.tabs.iter().map(|t| (t.session.as_str(), t.project.as_str())).collect();
-        let name_of = |id: &str| names.get(id).map(|s| s.to_string()).unwrap_or_else(|| id.to_string());
-        let ctx = WindowCtx { active: self.window_active, visible_project: visible, name_of: &name_of };
+        let visible = (!self.special())
+            .then(|| self.ws.tabs.get(self.ws.active).map(|t| t.session.as_str()))
+            .flatten();
+        let names: HashMap<&str, &str> = self
+            .ws
+            .tabs
+            .iter()
+            .map(|t| (t.session.as_str(), t.project.as_str()))
+            .collect();
+        let name_of = |id: &str| {
+            names
+                .get(id)
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| id.to_string())
+        };
+        let ctx = WindowCtx {
+            active: self.window_active,
+            visible_project: visible,
+            name_of: &name_of,
+        };
         for r in self.notifier.observe(snap, &ctx) {
-            (self.cfg.log)(format!("toast: {} · {:?} · {}", r.session_id, r.state, r.title));
+            (self.cfg.log)(format!(
+                "toast: {} · {:?} · {}",
+                r.session_id, r.state, r.title
+            ));
             host.show(r);
         }
     }
 
     /// Clic en un toast: trae la ventana al frente y va a la pestaña/panel de la sesión (`Command::Focus`); una sesión externa
     /// (sin pestaña) lleva al Panel global.
-    fn activate_from_toast(&mut self, project: Option<String>, session: String, cx: &mut Context<Self>) {
-        (self.cfg.log)(format!("toast: activado · proyecto {project:?} · sesión {session}"));
+    fn activate_from_toast(
+        &mut self,
+        project: Option<String>,
+        session: String,
+        cx: &mut Context<Self>,
+    ) {
+        (self.cfg.log)(format!(
+            "toast: activado · proyecto {project:?} · sesión {session}"
+        ));
         crate::window::raise_main_window();
         match project {
-            Some(p) if self.ws.tabs.iter().any(|t| t.session == p) => self.focus_session(&p, Some(&session), cx),
+            Some(p) if self.ws.tabs.iter().any(|t| t.session == p) => {
+                self.focus_session(&p, Some(&session), cx)
+            }
             _ => self.show_panel(cx),
         }
     }
@@ -504,13 +622,29 @@ impl WorkspaceView {
     /// Lectura PUNTUAL de rama y fase `agf` de los proyectos sin árbol (D4, QA 29): un hilo por proyecto, una sola vez (al arrancar y
     /// al mostrar el Panel). Sin vigilantes, sin watches y sin temporizadores.
     fn refresh_project_info(&self) {
-        let (Some(tc), Some(notify)) = (&self.cfg.tree, &self.panel_notify) else { return };
-        for t in self.ws.tabs.iter().filter(|t| !self.trees.contains_key(&t.session)) {
-            let Some(root) = (tc.root_for)(t) else { continue };
-            let (pool, tx, notify, key) = (tc.pool.clone(), self.info_tx.clone(), notify.clone(), t.session.clone());
+        let (Some(tc), Some(notify)) = (&self.cfg.tree, &self.panel_notify) else {
+            return;
+        };
+        for t in self
+            .ws
+            .tabs
+            .iter()
+            .filter(|t| !self.trees.contains_key(&t.session))
+        {
+            let Some(root) = (tc.root_for)(t) else {
+                continue;
+            };
+            let (pool, tx, notify, key) = (
+                tc.pool.clone(),
+                self.info_tx.clone(),
+                notify.clone(),
+                t.session.clone(),
+            );
             std::thread::spawn(move || {
                 let git = match &root {
-                    Root::Wsl { distro, path } => agm_core::monitor::git_state(pool.git_status(distro, path)),
+                    Root::Wsl { distro, path } => {
+                        agm_core::monitor::git_state(pool.git_status(distro, path))
+                    }
                     Root::Local { path } => agm_core::monitor::local_git_state(path),
                 };
                 let branch = match git {
@@ -583,14 +717,23 @@ impl WorkspaceView {
         };
         self.palette = None; // un solo modal a la vez
         if self.usage.is_none() {
-            let view = cx.new(|_| UsageView::new(pc.pool.clone(), pc.distro.clone(), self.cfg.log.clone(), self.ws.usage.as_ref()));
-            self._usage_sub = Some(cx.subscribe(&view, |this, v, ev: &UsageEvent, cx| match ev {
-                UsageEvent::Close => this.close_usage(cx),
-                UsageEvent::Prefs => {
-                    this.ws.usage = Some(v.read(cx).prefs());
-                    this.save_soon(cx);
-                }
-            }));
+            let view = cx.new(|_| {
+                UsageView::new(
+                    pc.pool.clone(),
+                    pc.distro.clone(),
+                    self.cfg.log.clone(),
+                    self.ws.usage.as_ref(),
+                )
+            });
+            self._usage_sub = Some(
+                cx.subscribe(&view, |this, v, ev: &UsageEvent, cx| match ev {
+                    UsageEvent::Close => this.close_usage(cx),
+                    UsageEvent::Prefs => {
+                        this.ws.usage = Some(v.read(cx).prefs());
+                        this.save_soon(cx);
+                    }
+                }),
+            );
             self.usage = Some(view);
         }
         self.close_manual(false, cx); // Story 67: una sola vista especial a la vez
@@ -618,12 +761,25 @@ impl WorkspaceView {
         }
         if self.manual.is_none() {
             let (log, gate) = (self.cfg.log.clone(), self.gate.clone());
-            let view = cx.new(|cx| CodeView::new_static(manual_view::TITLE, manual_view::SYNTAX_NAME, manual_view::TEXT, log, gate, cx));
-            self._manual_sub = Some(cx.subscribe(&view, |this, _v, ev: &CodeEvent, cx| match ev {
-                // Esc, × (y cualquier salida): cierra la vista y devuelve el foco
-                CodeEvent::Close | CodeEvent::ReturnFocus | CodeEvent::Proceed(_) => this.close_manual(true, cx),
-                CodeEvent::DialogChanged | CodeEvent::Reveal(_) | CodeEvent::LoadFailed(_) => {}
-            }));
+            let view = cx.new(|cx| {
+                CodeView::new_static(
+                    manual_view::TITLE,
+                    manual_view::SYNTAX_NAME,
+                    manual_view::TEXT,
+                    log,
+                    gate,
+                    cx,
+                )
+            });
+            self._manual_sub = Some(
+                cx.subscribe(&view, |this, _v, ev: &CodeEvent, cx| match ev {
+                    // Esc, × (y cualquier salida): cierra la vista y devuelve el foco
+                    CodeEvent::Close | CodeEvent::ReturnFocus | CodeEvent::Proceed(_) => {
+                        this.close_manual(true, cx)
+                    }
+                    CodeEvent::DialogChanged | CodeEvent::Reveal(_) | CodeEvent::LoadFailed(_) => {}
+                }),
+            );
             self.manual = Some(view);
         }
         (self.cfg.log)("manual: abierto".to_string());
@@ -652,8 +808,19 @@ impl WorkspaceView {
 
     /// Proyectos abiertos en AGCIA para el tab «Trabajo» (story 65): su raíz (WSL o Windows) y su nombre visible.
     fn work_projects(&self) -> Vec<agm_core::work::WorkProject> {
-        let Some(tc) = &self.cfg.tree else { return vec![] };
-        self.ws.tabs.iter().filter_map(|t| (tc.root_for)(t).map(|root| agm_core::work::WorkProject { name: t.project.clone(), root })).collect()
+        let Some(tc) = &self.cfg.tree else {
+            return vec![];
+        };
+        self.ws
+            .tabs
+            .iter()
+            .filter_map(|t| {
+                (tc.root_for)(t).map(|root| agm_core::work::WorkProject {
+                    name: t.project.clone(),
+                    root,
+                })
+            })
+            .collect()
     }
 
     /// Cierra la vista de uso: cancela su petición y suelta su temporizador (cerrada = 0 wakeups, S108) y vuelve al área anterior.
@@ -673,7 +840,20 @@ impl WorkspaceView {
     /// Las pestañas abiertas son las raíces de proyecto del modelo (mapeo de sesiones por `cwd`).
     fn sync_projects(&self) {
         if let Some(d) = &self.panel_driver {
-            d.set_projects(self.ws.tabs.iter().map(|t| ProjectRoot { id: t.session.clone(), path: if t.cwd.is_empty() { t.origin.clone() } else { t.cwd.clone() } }).collect());
+            d.set_projects(
+                self.ws
+                    .tabs
+                    .iter()
+                    .map(|t| ProjectRoot {
+                        id: t.session.clone(),
+                        path: if t.cwd.is_empty() {
+                            t.origin.clone()
+                        } else {
+                            t.cwd.clone()
+                        },
+                    })
+                    .collect(),
+            );
         }
     }
 
@@ -681,11 +861,23 @@ impl WorkspaceView {
     /// y enfoca el panel `claude` de ESA sesión. Con un solo panel `claude` es inmediato. Con varios (QA 29 D5) la sesión se casa con su
     /// panel por el `pid` del listado de agentes frente a los procesos de los paneles de tmux, en un hilo de fondo; si no se puede casar
     /// (sin `pid`, `claude` fuera de la app) se enfoca el primer panel `claude`, como antes.
-    pub(crate) fn focus_session(&mut self, project: &str, session: Option<&str>, cx: &mut Context<Self>) {
-        let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
+    pub(crate) fn focus_session(
+        &mut self,
+        project: &str,
+        session: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else {
+            return;
+        };
         self.set_panel_active(false, cx);
         self.ws.activate(i);
-        let claude = self.views.get(i).map_or(0, |tp| tp.panes.values().filter(|p| p.kind == PaneKind::Claude).count());
+        let claude = self.views.get(i).map_or(0, |tp| {
+            tp.panes
+                .values()
+                .filter(|p| p.kind == PaneKind::Claude)
+                .count()
+        });
         match session.filter(|_| claude > 1) {
             Some(sid) => self.locate_session_pane(project, sid),
             None => self.apply_pane_focus(project, None, cx),
@@ -696,15 +888,27 @@ impl WorkspaceView {
     /// Da el foco al panel `claude` cuya sesión tmux es `pane` (o, sin ella, al primero) de la pestaña `project`, si el usuario sigue
     /// en esa pestaña (el casado va en segundo plano y puede llegar tarde).
     fn apply_pane_focus(&mut self, project: &str, pane: Option<&str>, cx: &mut Context<Self>) {
-        let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else { return };
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else {
+            return;
+        };
         if self.special() || self.ws.active != i {
             return;
         }
-        let Some(tp) = self.views.get_mut(i) else { return };
+        let Some(tp) = self.views.get_mut(i) else {
+            return;
+        };
         let mut ids = tp.layout.panes();
         ids.sort_unstable();
-        let claude = |id: &agm_core::layout::PaneId| tp.panes.get(id).is_some_and(|p| p.kind == PaneKind::Claude);
-        let target = pane.and_then(|s| ids.iter().copied().find(|id| claude(id) && tp.panes.get(id).is_some_and(|p| p.session == s))).or_else(|| ids.iter().copied().find(|id| claude(id)));
+        let claude = |id: &agm_core::layout::PaneId| {
+            tp.panes.get(id).is_some_and(|p| p.kind == PaneKind::Claude)
+        };
+        let target = pane
+            .and_then(|s| {
+                ids.iter()
+                    .copied()
+                    .find(|id| claude(id) && tp.panes.get(id).is_some_and(|p| p.session == s))
+            })
+            .or_else(|| ids.iter().copied().find(|id| claude(id)));
         if let Some(id) = target {
             tp.layout.set_focus(id);
         }
@@ -714,13 +918,34 @@ impl WorkspaceView {
     /// Casa la sesión de Claude `sid` con su panel (hilo de fondo): `pid` del modelo o, si falta, del listado de agentes; luego los
     /// procesos de los paneles de tmux. El resultado vuelve por `focus_rx`.
     fn locate_session_pane(&self, project: &str, sid: &str) {
-        let (Some(pc), Some(notify)) = (&self.cfg.panel, &self.panel_notify) else { return };
-        let known = self.snapshot.as_ref().and_then(|s| s.projects.iter().flat_map(|p| p.sessions.iter()).chain(s.external.iter()).find(|x| x.session_id == sid)).and_then(|x| x.pid);
-        let (pool, distro, socket, tx, notify) = (pc.pool.clone(), pc.distro.clone(), pc.socket.clone(), self.focus_tx.clone(), notify.clone());
+        let (Some(pc), Some(notify)) = (&self.cfg.panel, &self.panel_notify) else {
+            return;
+        };
+        let known = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| {
+                s.projects
+                    .iter()
+                    .flat_map(|p| p.sessions.iter())
+                    .chain(s.external.iter())
+                    .find(|x| x.session_id == sid)
+            })
+            .and_then(|x| x.pid);
+        let (pool, distro, socket, tx, notify) = (
+            pc.pool.clone(),
+            pc.distro.clone(),
+            pc.socket.clone(),
+            self.focus_tx.clone(),
+            notify.clone(),
+        );
         let (project, sid) = (project.to_string(), sid.to_string());
         std::thread::spawn(move || {
             let pid = known.or_else(|| match agm_core::monitor::fetch_agents(&pool, &distro) {
-                Event::Agents(Ok(list)) => list.into_iter().find(|a| a.session_id.as_deref() == Some(sid.as_str())).and_then(|a| a.pid),
+                Event::Agents(Ok(list)) => list
+                    .into_iter()
+                    .find(|a| a.session_id.as_deref() == Some(sid.as_str()))
+                    .and_then(|a| a.pid),
                 _ => None,
             });
             let pane = pid.and_then(|p| agm_core::sessions::locate_pane(&distro, &socket, p));
@@ -732,7 +957,12 @@ impl WorkspaceView {
 
     /// Permitir/Denegar desde la bandeja: el ÚNICO camino por el que sale una decisión de permiso (clic explícito en el botón). El
     /// driver la descarta si la petición ya no es la vigente, caducó o cambió el helper.
-    pub(crate) fn decide_pending(&mut self, session: &str, seq: u64, decision: agm_core::panel_driver::Decision) {
+    pub(crate) fn decide_pending(
+        &mut self,
+        session: &str,
+        seq: u64,
+        decision: agm_core::panel_driver::Decision,
+    ) {
         (self.cfg.log)(format!("bandeja: {decision:?} sesión {session} seq {seq}"));
         if let Some(d) = &self.panel_driver {
             d.decide(session, seq, decision);
@@ -743,7 +973,12 @@ impl WorkspaceView {
     /// (AGCIA no puede adjuntar un `claude` que corre en otro terminal, FR-27) o, si ya hay una de esa carpeta, la activa; al haber
     /// pestaña, `project_of(cwd)` reasigna la sesión a su tarjeta. Carpeta inexistente: aviso (`cfg.check`), sin pestaña.
     pub(crate) fn open_external(&mut self, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let distro = self.cfg.panel.as_ref().map(|p| p.distro.clone()).unwrap_or_default();
+        let distro = self
+            .cfg
+            .panel
+            .as_ref()
+            .map(|p| p.distro.clone())
+            .unwrap_or_default();
         let path = agm_core::model::to_windows(cwd, &distro);
         (self.cfg.log)(format!("panel: abrir sesión externa cwd={cwd} -> {path}"));
         self.open_or_focus(&path, window, cx);
@@ -762,10 +997,21 @@ impl WorkspaceView {
     /// las sesiones vivas del proyecto.
     fn pane_state(&self, i: usize) -> Option<(SessionState, u64)> {
         let (tab, tp) = (self.ws.tabs.get(i)?, self.views.get(i)?);
-        if tp.panes.values().filter(|p| p.kind == PaneKind::Claude).count() != 1 {
+        if tp
+            .panes
+            .values()
+            .filter(|p| p.kind == PaneKind::Claude)
+            .count()
+            != 1
+        {
             return None;
         }
-        let p = self.snapshot.as_ref()?.projects.iter().find(|p| p.id == tab.session)?;
+        let p = self
+            .snapshot
+            .as_ref()?
+            .projects
+            .iter()
+            .find(|p| p.id == tab.session)?;
         p.state.zip(p.since_ms)
     }
 
@@ -773,7 +1019,12 @@ impl WorkspaceView {
     /// la lista de terminales (story 41): no se casa cada fila con su sesión por `pid` en reposo (R-S63).
     fn tab_state(&self, i: usize) -> Option<SessionState> {
         let tab = self.ws.tabs.get(i)?;
-        self.snapshot.as_ref()?.projects.iter().find(|p| p.id == tab.session)?.state
+        self.snapshot
+            .as_ref()?
+            .projects
+            .iter()
+            .find(|p| p.id == tab.session)?
+            .state
     }
 
     /// Datos del panel: una tarjeta por pestaña (con rama y fase de `agf` si su árbol ya existe) y las sesiones externas.
@@ -794,14 +1045,37 @@ impl WorkspaceView {
                 };
                 let badge = match (tree, known) {
                     (Some(v), _) => v.agf().map_or(Badge::None, |a| Badge::label(a.label())),
-                    (None, Some(k)) => k.1.as_ref().map_or(Badge::None, |a| Badge::label(a.label())),
+                    (None, Some(k)) => {
+                        k.1.as_ref()
+                            .map_or(Badge::None, |a| Badge::label(a.label()))
+                    }
                     (None, None) => Badge::Unknown,
                 };
-                CardData { project: t.session.clone(), name: title(t), path: t.origin_or_cwd().to_string(), branch, badge, view: self.snapshot.as_ref().and_then(|s| s.projects.iter().find(|p| p.id == t.session).cloned()) }
+                CardData {
+                    project: t.session.clone(),
+                    name: title(t),
+                    path: t.origin_or_cwd().to_string(),
+                    branch,
+                    badge,
+                    view: self
+                        .snapshot
+                        .as_ref()
+                        .and_then(|s| s.projects.iter().find(|p| p.id == t.session).cloned()),
+                }
             })
             .collect();
         panel_view::order_cards(&mut cards);
-        PanelData { cards, external: self.snapshot.as_ref().map(|s| s.external.clone()).unwrap_or_default(), status: self.panel_status.clone(), selected: self.panel_sel, scroll: self.panel_scroll.clone() }
+        PanelData {
+            cards,
+            external: self
+                .snapshot
+                .as_ref()
+                .map(|s| s.external.clone())
+                .unwrap_or_default(),
+            status: self.panel_status.clone(),
+            selected: self.panel_sel,
+            scroll: self.panel_scroll.clone(),
+        }
     }
 
     fn ensure_started(&mut self, cx: &mut Context<Self>) {
@@ -810,9 +1084,12 @@ impl WorkspaceView {
         }
         // Los paneles de la pestaña activa primero y luego los de las demás: así los 10 paneles de una restauración
         // tienen contenido sin esperar a activar cada pestaña (NFR-7). Un panel de una pestaña nueva arranca al crearse.
-        let order = std::iter::once(self.ws.active).chain((0..self.views.len()).filter(|i| *i != self.ws.active));
+        let order = std::iter::once(self.ws.active)
+            .chain((0..self.views.len()).filter(|i| *i != self.ws.active));
         for i in order {
-            let Some(tp) = self.views.get_mut(i) else { continue };
+            let Some(tp) = self.views.get_mut(i) else {
+                continue;
+            };
             let mut ids = tp.layout.panes();
             ids.sort_unstable();
             for id in ids {
@@ -836,12 +1113,16 @@ impl WorkspaceView {
         self.ensure_viewer(cx);
         // QA 32 D1: la entidad del árbol (y con ella el vigilante único y los monitores de git y `agf`) existe también con
         // el árbol oculto; solo se deja de pintar. Así la barra de estado no depende de un ajuste de interfaz.
-        let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
         if self.trees.contains_key(&tab.session) {
             return;
         }
         let Some(tc) = &self.cfg.tree else { return };
-        let Some(root) = (tc.root_for)(tab) else { return };
+        let Some(root) = (tc.root_for)(tab) else {
+            return;
+        };
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let gate = self.gate.clone();
         let tree = cx.new(|cx| {
@@ -872,7 +1153,15 @@ impl WorkspaceView {
                 log(format!("arbol: OpenFile {p}"));
                 this.open_file(p.clone(), cx);
                 // FR-38/S87 (QA 55 D1): apertura a propósito (clic/Intro en el árbol) → el foco va al editor, se puede teclear de inmediato.
-                if this.viewers.contains_key(&this.ws.tabs.get(this.ws.active).map(|t| t.session.clone()).unwrap_or_default()) && !this.viewers.values().any(|v| v.read(cx).has_dialog()) {
+                if this.viewers.contains_key(
+                    &this
+                        .ws
+                        .tabs
+                        .get(this.ws.active)
+                        .map(|t| t.session.clone())
+                        .unwrap_or_default(),
+                ) && !this.viewers.values().any(|v| v.read(cx).has_dialog())
+                {
                     this.restore = Restore::Viewer;
                     this.focus_pending = true;
                     this.focus_now(Restore::Viewer, cx);
@@ -906,7 +1195,11 @@ impl WorkspaceView {
         }
         let mut changed = false;
         for t in self.ws.tabs.iter_mut() {
-            if let Some(n) = t.file.as_deref().and_then(|f| agm_core::treeops::retarget(f, from, to)) {
+            if let Some(n) = t
+                .file
+                .as_deref()
+                .and_then(|f| agm_core::treeops::retarget(f, from, to))
+            {
                 t.file = Some(n);
                 changed = true;
             }
@@ -956,15 +1249,29 @@ impl WorkspaceView {
 
     /// Como `make_viewer`, con la lectura desde otra raíz (`outside`: archivo fuera del proyecto, story 80) y, si viene de
     /// un enlace de la terminal, `link = Some(posición)`: el visor la aplica al cargar y avisa si no puede leer el archivo.
-    fn make_viewer_in(&mut self, full: String, focus_on_open: bool, link: Option<(Option<Root>, Option<(u32, u32)>)>, cx: &mut Context<Self>) {
+    fn make_viewer_in(
+        &mut self,
+        full: String,
+        focus_on_open: bool,
+        link: Option<(Option<Root>, Option<(u32, u32)>)>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tc) = &self.cfg.tree else { return };
-        let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
-        let Some(tab_root) = (tc.root_for)(tab) else { return };
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
+        let Some(tab_root) = (tc.root_for)(tab) else {
+            return;
+        };
         let (outside, goto) = link.clone().unwrap_or((None, None));
         let root = outside.clone().unwrap_or(tab_root);
         let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
         let gate = self.gate.clone();
-        let hub = if outside.is_some() { None } else { self.trees.get(&session).map(|t| t.read(cx).file_hub()) };
+        let hub = if outside.is_some() {
+            None
+        } else {
+            self.trees.get(&session).map(|t| t.read(cx).file_hub())
+        };
         let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, hub, cx));
         if link.is_some() {
             v.update(cx, |v, _| v.open_from_link(goto));
@@ -978,7 +1285,12 @@ impl WorkspaceView {
             CodeEvent::Proceed(next) => this.proceed_editor(next.clone(), cx),
             CodeEvent::Reveal(full) => {
                 // Story 74: «Mostrar en el árbol» de una imagen que no se muestra (árbol visible, archivo seleccionado y foco)
-                let s = this.ws.tabs.get(this.ws.active).map(|t| t.session.clone()).unwrap_or_default();
+                let s = this
+                    .ws
+                    .tabs
+                    .get(this.ws.active)
+                    .map(|t| t.session.clone())
+                    .unwrap_or_default();
                 if let Some(tree) = this.trees.get(&s).cloned() {
                     if tree.update(cx, |t, cx| t.reveal(full, cx)) {
                         if !this.tree_visible {
@@ -1011,7 +1323,9 @@ impl WorkspaceView {
     /// Story 34: ¿el visor de `session` tiene cambios sin guardar? Si los tiene, abre su diálogo «¿Guardar?» (activando
     /// su pestaña) y devuelve `true`: quien llama NO continúa; al resolverse, el visor emite `Proceed(next)`.
     fn guard_viewer(&mut self, session: &str, next: Next, cx: &mut Context<Self>) -> bool {
-        let Some(v) = self.viewers.get(session).cloned() else { return false };
+        let Some(v) = self.viewers.get(session).cloned() else {
+            return false;
+        };
         let blocked = v.update(cx, |v, cx| v.guard(next, cx));
         if blocked {
             if let Some(i) = self.ws.tabs.iter().position(|t| t.session == session) {
@@ -1025,7 +1339,16 @@ impl WorkspaceView {
 
     /// Cerrar la ventana con cambios sin guardar en algún editor: `true` = bloqueado (hay diálogo abierto).
     fn guard_window(&mut self, cx: &mut Context<Self>) -> bool {
-        let dirty = self.ws.tabs.iter().find(|t| self.viewers.get(&t.session).is_some_and(|v| v.read(cx).is_dirty() || v.read(cx).has_dialog())).map(|t| t.session.clone());
+        let dirty = self
+            .ws
+            .tabs
+            .iter()
+            .find(|t| {
+                self.viewers
+                    .get(&t.session)
+                    .is_some_and(|v| v.read(cx).is_dirty() || v.read(cx).has_dialog())
+            })
+            .map(|t| t.session.clone());
         match dirty {
             Some(s) => self.guard_viewer(&s, Next::CloseWindow, cx),
             None => false,
@@ -1074,7 +1397,15 @@ impl WorkspaceView {
                 if l.inside {
                     self.ws.tabs[a].file = Some(full.clone());
                 }
-                self.make_viewer_in(full, true, Some((if l.inside { None } else { Some(l.root) }, Some(l.goto.unwrap_or((1, 1))))), cx);
+                self.make_viewer_in(
+                    full,
+                    true,
+                    Some((
+                        if l.inside { None } else { Some(l.root) },
+                        Some(l.goto.unwrap_or((1, 1))),
+                    )),
+                    cx,
+                );
                 self.focus_viewer(cx);
             }
             None => {
@@ -1088,8 +1419,15 @@ impl WorkspaceView {
 
     /// El foco va al visor/editor (apertura a propósito), salvo que haya un diálogo abierto.
     fn focus_viewer(&mut self, cx: &mut Context<Self>) {
-        let session = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()).unwrap_or_default();
-        if self.viewers.contains_key(&session) && !self.viewers.values().any(|v| v.read(cx).has_dialog()) {
+        let session = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .map(|t| t.session.clone())
+            .unwrap_or_default();
+        if self.viewers.contains_key(&session)
+            && !self.viewers.values().any(|v| v.read(cx).has_dialog())
+        {
             self.restore = Restore::Viewer;
             self.focus_pending = true;
             self.focus_now(Restore::Viewer, cx);
@@ -1097,7 +1435,12 @@ impl WorkspaceView {
     }
 
     /// Story 82: crea un terminal y atiende su `TermEvent::OpenLink` (Ctrl+clic en un enlace) con `open_target`.
-    fn new_term(cfg: TermConfig, gate: InputGate, window: &mut Window, cx: &mut Context<Self>) -> Entity<TermView> {
+    fn new_term(
+        cfg: TermConfig,
+        gate: InputGate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TermView> {
         let view = cx.new(|cx| TermView::new(cfg, gate, window, cx));
         cx.subscribe(&view, |this, _v, ev: &TermEvent, cx| match ev {
             TermEvent::OpenLink(t) => this.open_target(t.clone(), cx),
@@ -1110,13 +1453,20 @@ impl WorkspaceView {
     /// despliega y selecciona en el árbol (sin `OpenFile` ni cambiar el visor); URL => navegador de Windows.
     pub fn open_target(&mut self, t: Target, cx: &mut Context<Self>) {
         match t {
-            Target::File { root, full, line, col } => self.open_at(root, full, line.map(|l| (l, col.unwrap_or(1))), cx),
+            Target::File {
+                root,
+                full,
+                line,
+                col,
+            } => self.open_at(root, full, line.map(|l| (l, col.unwrap_or(1))), cx),
             Target::Dir { root, full } => self.reveal_dir(&root, &full, cx),
             Target::Url(u) => {
                 // Solo verificación: `AGM_TEST_URL_LOG=1` anota la llamada y NO abre el navegador.
                 #[cfg(feature = "test-hooks")]
                 if std::env::var("AGM_TEST_URL_LOG").is_ok_and(|v| v == "1") {
-                    (self.cfg.log)(format!("enlace: open_url({u:?}) interceptada (AGM_TEST_URL_LOG), no se abre"));
+                    (self.cfg.log)(format!(
+                        "enlace: open_url({u:?}) interceptada (AGM_TEST_URL_LOG), no se abre"
+                    ));
                     return;
                 }
                 if let Err(e) = agm_core::shellopen::open_url(&u) {
@@ -1138,8 +1488,15 @@ impl WorkspaceView {
     /// `CodeEvent::Reveal`); fuera, aviso informativo (S187). No emite `OpenFile` ni toca el visor.
     fn reveal_dir(&mut self, root: &Root, full: &str, cx: &mut Context<Self>) {
         let tab = self.active_root();
-        let session = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()).unwrap_or_default();
-        let tree = (tab.as_ref() == Some(root)).then(|| self.trees.get(&session).cloned()).flatten();
+        let session = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .map(|t| t.session.clone())
+            .unwrap_or_default();
+        let tree = (tab.as_ref() == Some(root))
+            .then(|| self.trees.get(&session).cloned())
+            .flatten();
         let shown = tree.is_some_and(|tree| tree.update(cx, |t, cx| t.reveal(full, cx)));
         if shown {
             self.notice = None;
@@ -1159,9 +1516,17 @@ impl WorkspaceView {
     /// sin posición, la línea 1). Si el visor ya muestra ese archivo, solo mueve el cursor y da el foco (el búfer sin
     /// guardar se conserva, sin duplicar). Dentro del proyecto igual que abrir desde el árbol; fuera, se lee desde su
     /// propia raíz, sin tocar el árbol ni el archivo persistido de la pestaña.
-    pub fn open_at(&mut self, root: Root, full: String, goto: Option<(u32, u32)>, cx: &mut Context<Self>) {
+    pub fn open_at(
+        &mut self,
+        root: Root,
+        full: String,
+        goto: Option<(u32, u32)>,
+        cx: &mut Context<Self>,
+    ) {
         let a = self.ws.active;
-        let Some(session) = self.ws.tabs.get(a).map(|t| t.session.clone()) else { return };
+        let Some(session) = self.ws.tabs.get(a).map(|t| t.session.clone()) else {
+            return;
+        };
         let inside = self.active_root().as_ref() == Some(&root);
         let (l, c) = goto.unwrap_or((1, 1));
         if let Some(v) = self.viewers.get(&session).cloned() {
@@ -1174,14 +1539,24 @@ impl WorkspaceView {
             }
         }
         if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
-            self.link_open = Some(LinkOpen { full, root, inside, goto });
+            self.link_open = Some(LinkOpen {
+                full,
+                root,
+                inside,
+                goto,
+            });
             return;
         }
         self.notice = None;
         if inside {
             self.ws.tabs[a].file = Some(full.clone());
         }
-        self.make_viewer_in(full, true, Some((if inside { None } else { Some(root) }, Some((l, c)))), cx);
+        self.make_viewer_in(
+            full,
+            true,
+            Some((if inside { None } else { Some(root) }, Some((l, c)))),
+            cx,
+        );
         self.focus_viewer(cx);
         if inside {
             self.save_now();
@@ -1191,7 +1566,9 @@ impl WorkspaceView {
 
     fn close_file(&mut self, cx: &mut Context<Self>) {
         let a = self.ws.active;
-        let Some(t) = self.ws.tabs.get_mut(a) else { return };
+        let Some(t) = self.ws.tabs.get_mut(a) else {
+            return;
+        };
         t.file = None;
         let s = t.session.clone();
         self.viewers.remove(&s);
@@ -1202,8 +1579,12 @@ impl WorkspaceView {
 
     /// Restaura el archivo abierto de la pestaña activa (al arrancar o al activarla).
     fn ensure_viewer(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.ws.tabs.get(self.ws.active) else { return };
-        let Some(f) = tab.file.clone().filter(|f| !f.is_empty()) else { return };
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
+        let Some(f) = tab.file.clone().filter(|f| !f.is_empty()) else {
+            return;
+        };
         if !self.viewers.contains_key(&tab.session) {
             self.make_viewer(f, false, cx);
         }
@@ -1215,24 +1596,44 @@ impl WorkspaceView {
         if self.palette.is_some() {
             return;
         }
-        let Some(t) = self.ws.tabs.get(self.ws.active) else { return };
-        self.prev_focus = if self.trees.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+        let Some(t) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
+        self.prev_focus = if self
+            .trees
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
             Restore::Tree
-        } else if self.viewers.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+        } else if self
+            .viewers
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
             Restore::Viewer
         } else {
             Restore::Terminal
         };
 
-        let Some(tree) = self.trees.get(&t.session) else { return };
+        let Some(tree) = self.trees.get(&t.session) else {
+            return;
+        };
         let files = tree.read(cx).files();
         let session = t.session.clone();
         let log = self.cfg.log.clone();
         (log)(format!("paleta: abierta ({} rutas)", files.len()));
         let view = cx.new(|cx| PaletteView::new(files, log, cx));
         // Story 44: fuente `Commands` (prefijo `>`) según el estado de la pestaña activa.
-        let pinned = self.cfg.folders.as_ref().is_some_and(|f| f.snapshot().is_favorite(&t.origin_or_cwd().to_string()));
-        let has_recents = self.cfg.folders.as_ref().is_some_and(|f| !f.snapshot().recents.is_empty());
+        let pinned = self
+            .cfg
+            .folders
+            .as_ref()
+            .is_some_and(|f| f.snapshot().is_favorite(&t.origin_or_cwd().to_string()));
+        let has_recents = self
+            .cfg
+            .folders
+            .as_ref()
+            .is_some_and(|f| !f.snapshot().recents.is_empty());
         let has_viewer = self.viewers.contains_key(&t.session);
         let cmds = file_menu::commands(!self.special(), pinned, has_recents, has_viewer);
         view.update(cx, |v, _| v.set_commands(cmds));
@@ -1266,7 +1667,12 @@ impl WorkspaceView {
             }
             cx.notify();
         });
-        self.palette = Some(PaletteSlot { view, session, _guard, _sub });
+        self.palette = Some(PaletteSlot {
+            view,
+            session,
+            _guard,
+            _sub,
+        });
         self.focus_pending = true;
         cx.notify();
     }
@@ -1275,14 +1681,22 @@ impl WorkspaceView {
     /// (con entrada real, el `focus()` hecho solo durante el render no dejaba el teclado en el visor). El terminal sigue
     /// el camino de `focus_pending`.
     fn focus_now(&mut self, who: Restore, cx: &mut Context<Self>) {
-        let Some(s) = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()) else { return };
+        let Some(s) = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()) else {
+            return;
+        };
         let h = match who {
             Restore::Tree => self.trees.get(&s).map(|v| v.read(cx).focus_handle()),
             Restore::Viewer => self.viewers.get(&s).map(|v| v.read(cx).focus_handle()),
-            Restore::Terminal if !self.special() => self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle()),
+            Restore::Terminal if !self.special() => self
+                .views
+                .get(self.ws.active)
+                .and_then(|tp| tp.focused())
+                .map(|p| p.view.read(cx).focus_handle()),
             Restore::Terminal => None,
         };
-        let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else { return };
+        let (Some(h), Some(w)) = (h, cx.windows().into_iter().next()) else {
+            return;
+        };
         let log = self.cfg.log.clone();
         cx.spawn(async move |_this, cx| {
             // varios intentos: algo desenfoca la ventana justo tras mostrarse/ocultarse el diálogo
@@ -1317,13 +1731,19 @@ impl WorkspaceView {
 
     /// ¿Algún terminal de la pestaña activa tiene el foco? (Ctrl+P solo abre la paleta si NO lo tiene.)
     fn terminal_focused(&self, window: &Window, cx: &App) -> bool {
-        self.views.get(self.ws.active).is_some_and(|tp| tp.panes.values().any(|p| p.view.read(cx).focus_handle().is_focused(window)))
+        self.views.get(self.ws.active).is_some_and(|tp| {
+            tp.panes
+                .values()
+                .any(|p| p.view.read(cx).focus_handle().is_focused(window))
+        })
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
         // La paleta es de una pestaña: si esa pestaña ya no es la activa (cerrada, otra activada), la paleta se descarta
         // y con ella su ModalGuard (otro camino de cierre distinto de Esc/Enter).
-        if self.palette.as_ref().is_some_and(|p| self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&p.session)) {
+        if self.palette.as_ref().is_some_and(|p| {
+            self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&p.session)
+        }) {
             self.palette = None;
         }
         // Story 56: el maximizado sigue al foco y desaparece con < 2 paneles (cerrar/crear con uno maximizado).
@@ -1348,9 +1768,18 @@ impl WorkspaceView {
         let live = (self.cfg.live)();
         // sin reutilizar sesiones de paneles de otras pestañas ni nombres con el kill en vuelo (story 19)
         let extra = self.used_sessions();
-        match self.ws.open_folder_excluding(path, panes::SHELL_CMD, &live, &extra) {
+        match self
+            .ws
+            .open_folder_excluding(path, panes::SHELL_CMD, &live, &extra)
+        {
             Ok(i) => {
-                (self.cfg.log)(format!("pestaña abierta: {} cwd={} sesion={} reservadas={:?}", path, self.ws.tabs[i].cwd, self.ws.tabs[i].session, self.cfg.tracker.reserved()));
+                (self.cfg.log)(format!(
+                    "pestaña abierta: {} cwd={} sesion={} reservadas={:?}",
+                    path,
+                    self.ws.tabs[i].cwd,
+                    self.ws.tabs[i].session,
+                    self.cfg.tracker.reserved()
+                ));
                 if let Some(f) = &self.cfg.folders {
                     f.touch(path); // story 43: solo apertura explícita con éxito (no al restaurar)
                 }
@@ -1358,7 +1787,9 @@ impl WorkspaceView {
                     // S43: pestaña cerrada con Ctrl+Shift+K: vuelve con todos sus paneles y divisiones, reenganchados.
                     let gate = self.gate.clone();
                     let make = &self.cfg.make_term;
-                    let tp = TabPanes::restore(&tab, &self.cfg.cmd, |pt| Self::new_term(make(pt), gate.clone(), window, cx));
+                    let tp = TabPanes::restore(&tab, &self.cfg.cmd, |pt| {
+                        Self::new_term(make(pt), gate.clone(), window, cx)
+                    });
                     self.views.push(tp);
                     self.ws.tabs[i].layout = None;
                     self.notice = None;
@@ -1367,7 +1798,11 @@ impl WorkspaceView {
                 }
                 let tc = (self.cfg.make_term)(&self.ws.tabs[i]);
                 let t = &self.ws.tabs[i];
-                self.views.push(TabPanes::new(Self::new_term(tc, self.gate.clone(), window, cx), &t.session, &t.cmd));
+                self.views.push(TabPanes::new(
+                    Self::new_term(tc, self.gate.clone(), window, cx),
+                    &t.session,
+                    &t.cmd,
+                ));
                 self.notice = None;
                 self.changed(cx);
             }
@@ -1396,15 +1831,26 @@ impl WorkspaceView {
     fn reattach_detached(&mut self, i: usize, used: &[String]) -> Option<Tab> {
         let cwd = self.ws.tabs[i].cwd.clone();
         let d = self.ws.take_detached(&cwd)?;
-        let mut sess: Vec<String> = d.layout.iter().flat_map(|l| l.panes.iter().map(|p| p.session.clone())).collect();
+        let mut sess: Vec<String> = d
+            .layout
+            .iter()
+            .flat_map(|l| l.panes.iter().map(|p| p.session.clone()))
+            .collect();
         if !sess.contains(&d.session) {
             sess.push(d.session.clone());
         }
-        if sess.iter().any(|s| !model::valid_session(s) || used.contains(s)) {
-            (self.cfg.log)(format!("pestaña desacoplada de {cwd}: sesiones en conflicto {sess:?}; se abre limpia"));
+        if sess
+            .iter()
+            .any(|s| !model::valid_session(s) || used.contains(s))
+        {
+            (self.cfg.log)(format!(
+                "pestaña desacoplada de {cwd}: sesiones en conflicto {sess:?}; se abre limpia"
+            ));
             return None;
         }
-        (self.cfg.log)(format!("pestaña desacoplada de {cwd}: se restaura con sesiones {sess:?}"));
+        (self.cfg.log)(format!(
+            "pestaña desacoplada de {cwd}: se restaura con sesiones {sess:?}"
+        ));
         (self.cfg.mark_restored)(&sess);
         self.ws.tabs[i] = d.clone();
         Some(d)
@@ -1415,12 +1861,19 @@ impl WorkspaceView {
     /// abriendo pestaña nueva (homónimas, story 08). Story 44 (S71): `IFileOpenDialog` ya no bloquea el hilo de GPUI;
     /// el `gate` queda cerrado mientras espera y se pide el foco al volver (GPUI desenfoca tras el diálogo, deuda 34).
     fn pick_folder(&mut self, focus_existing: bool, window: &mut Window, cx: &mut Context<Self>) {
-        (self.cfg.log)(format!("selector de carpeta: abierto focus_existing={focus_existing}"));
+        (self.cfg.log)(format!(
+            "selector de carpeta: abierto focus_existing={focus_existing}"
+        ));
         let prev = self.focus_kind(window, cx);
         self.pick_gen += 1;
         let gen = self.pick_gen;
         self.pick_guard = Some(self.gate.block());
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Abrir carpeta de proyecto".into()) });
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("Abrir carpeta de proyecto".into()),
+        });
         // Tope (story 52): si el selector queda oculto o no resuelve, el gate se abre a los 60 s (una sola espera, solo con el selector abierto).
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PICK_GUARD_MAX).await;
@@ -1491,9 +1944,16 @@ impl WorkspaceView {
     /// «Recuperar terminal» (menú «Archivo», paleta `>`, `Ctrl+Shift+R`, banda de modo copia): paso 1 en el hilo de UI (overlays,
     /// gate, estado local del terminal, foco) y paso 2 en un hilo de fondo (modo copia de tmux y reenganche del cliente a la
     /// MISMA sesión; ver `TermView::recover`). `target`: el panel de la banda; `None` = el panel con el foco de la pestaña activa.
-    pub(crate) fn recover_terminal(&mut self, target: Option<agm_core::layout::PaneId>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn recover_terminal(
+        &mut self,
+        target: Option<agm_core::layout::PaneId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let leaked = self.recover_overlays(cx);
-        (self.cfg.log)(format!("recuperar terminal: overlays cancelados (fugas: {leaked})"));
+        (self.cfg.log)(format!(
+            "recuperar terminal: overlays cancelados (fugas: {leaked})"
+        ));
         self.restore = Restore::Terminal;
         let view = self.views.get(self.ws.active).and_then(|tp| match target {
             Some(id) => tp.panes.get(&id),
@@ -1516,7 +1976,9 @@ impl WorkspaceView {
     /// del shell (p. ej. `claude`) abre el diálogo de confirmación; si todos están en el shell, cierra sin preguntar. La
     /// consulta a tmux (`wsl.exe`) corre en un hilo de fondo. Con «No volver a preguntar» activado cierra directamente.
     fn request_close(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(session) = self.ws.tabs.get(i).map(|t| t.session.clone()) else { return };
+        let Some(session) = self.ws.tabs.get(i).map(|t| t.session.clone()) else {
+            return;
+        };
         if self.confirm.is_some() || self.checking {
             return;
         }
@@ -1528,41 +1990,98 @@ impl WorkspaceView {
             return;
         }
         let key = session.clone();
-        let mut sessions = self.views.get(i).map(|tp| tp.sessions()).unwrap_or_default();
+        let mut sessions = self
+            .views
+            .get(i)
+            .map(|tp| tp.sessions())
+            .unwrap_or_default();
         if !sessions.contains(&key) {
             sessions.push(key.clone());
         }
-        let claude: Vec<String> = self.views.get(i).map(|tp| tp.panes.values().filter(|p| p.kind == PaneKind::Claude).map(|p| p.session.clone()).collect()).unwrap_or_default();
+        let claude: Vec<String> = self
+            .views
+            .get(i)
+            .map(|tp| {
+                tp.panes
+                    .values()
+                    .filter(|p| p.kind == PaneKind::Claude)
+                    .map(|p| p.session.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
         let fg = self.cfg.fg.clone();
         let list = sessions.clone();
         self.checking = true;
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { fg(&list) }).await;
-            let _ = this.update(cx, |this, cx| this.finish_close_check(key, sessions.len(), claude, res, cx));
+            let res = cx
+                .background_executor()
+                .spawn(async move { fg(&list) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.finish_close_check(key, sessions.len(), claude, res, cx)
+            });
         })
         .detach();
     }
 
     /// Resultado de la consulta de procesos: cierra, o abre el diálogo si hay algo en primer plano (o no se pudo saber).
-    fn finish_close_check(&mut self, key: String, n: usize, claude: Vec<String>, res: Result<Vec<PaneProc>, String>, cx: &mut Context<Self>) {
+    fn finish_close_check(
+        &mut self,
+        key: String,
+        n: usize,
+        claude: Vec<String>,
+        res: Result<Vec<PaneProc>, String>,
+        cx: &mut Context<Self>,
+    ) {
         self.checking = false;
-        let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else { return };
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else {
+            return;
+        };
         let (procs, unknown, has_claude) = match &res {
             Ok(v) => {
-                let busy: Vec<&PaneProc> = v.iter().filter(|p| !sessions::is_shell(&p.command)).collect();
-                let names = busy.iter().map(|p| if claude.contains(&p.session) { "claude".to_string() } else { p.command.clone() }).collect::<Vec<_>>();
-                (names, false, busy.iter().any(|p| claude.contains(&p.session)))
+                let busy: Vec<&PaneProc> = v
+                    .iter()
+                    .filter(|p| !sessions::is_shell(&p.command))
+                    .collect();
+                let names = busy
+                    .iter()
+                    .map(|p| {
+                        if claude.contains(&p.session) {
+                            "claude".to_string()
+                        } else {
+                            p.command.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                (
+                    names,
+                    false,
+                    busy.iter().any(|p| claude.contains(&p.session)),
+                )
             }
             Err(_) => (Vec::new(), true, false),
         };
         if procs.is_empty() && !unknown {
-            (self.cfg.log)(format!("cerrar pestaña {key}: todos los paneles en el shell; sin confirmación"));
+            (self.cfg.log)(format!(
+                "cerrar pestaña {key}: todos los paneles en el shell; sin confirmación"
+            ));
             self.close_at(i, cx);
             return;
         }
         (self.cfg.log)(format!("cerrar pestaña {key}: confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
         let project = self.ws.tabs[i].project.clone();
-        self.confirm = Some(CloseConfirm { session: key, project, sessions: n, procs, claude: has_claude, unknown, dont_ask: false, pane: None, focus: 0, _guard: self.gate.block() });
+        self.confirm = Some(CloseConfirm {
+            session: key,
+            project,
+            sessions: n,
+            procs,
+            claude: has_claude,
+            unknown,
+            dont_ask: false,
+            pane: None,
+            focus: 0,
+            _guard: self.gate.block(),
+        });
         cx.notify();
     }
 
@@ -1576,7 +2095,9 @@ impl WorkspaceView {
         if let Some(i) = self.ws.tabs.iter().position(|t| t.session == c.session) {
             match c.pane {
                 // el último terminal de la pestaña (los demás se cerraron mientras tanto) = cerrar la pestaña
-                Some((id, _)) if self.views.get(i).is_some_and(|tp| tp.layout.len() > 1) => self.close_pane_at(i, id, cx),
+                Some((id, _)) if self.views.get(i).is_some_and(|tp| tp.layout.len() > 1) => {
+                    self.close_pane_at(i, id, cx)
+                }
                 _ => self.close_at(i, cx),
             }
         }
@@ -1594,12 +2115,18 @@ impl WorkspaceView {
 
     /// Teclas con el diálogo abierto: Esc cancela; Tab/flechas mueven el foco; Enter/Espacio activan el control enfocado.
     fn confirm_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) {
-        let Some(c) = self.confirm.as_mut() else { return };
+        let Some(c) = self.confirm.as_mut() else {
+            return;
+        };
         match key {
             "escape" => self.cancel_close(cx),
             "tab" | "left" | "right" => {
                 let back = (key == "tab" && shift) || key == "left";
-                c.focus = if back { (c.focus + 2) % 3 } else { (c.focus + 1) % 3 };
+                c.focus = if back {
+                    (c.focus + 2) % 3
+                } else {
+                    (c.focus + 1) % 3
+                };
                 cx.notify();
             }
             "enter" | "space" => match c.focus {
@@ -1618,13 +2145,19 @@ impl WorkspaceView {
     /// `Ctrl+Shift+K` (S43): cierra la pestaña SIN terminar sus sesiones y sin confirmación. Al soltar las vistas se cierran
     /// las ConPTY (clientes de tmux); las sesiones siguen vivas y se reenganchan al reabrir la carpeta (como al cerrar la ventana).
     fn detach_at(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(mut t) = self.ws.close(i) else { return };
+        let Some(mut t) = self.ws.close(i) else {
+            return;
+        };
         let tp = self.views.remove(i);
         let sessions = tp.sessions();
         t.layout = Some(tp.export());
         self.ws.remember_detached(&t); // layout completo: se restaura al reabrir la carpeta
         drop(tp);
-        (self.cfg.log)(format!("pestaña cerrada sin terminar sesiones: sesion={} paneles={} siguen vivas={sessions:?}", t.session, sessions.len()));
+        (self.cfg.log)(format!(
+            "pestaña cerrada sin terminar sesiones: sesion={} paneles={} siguen vivas={sessions:?}",
+            t.session,
+            sessions.len()
+        ));
         self.changed(cx);
     }
 
@@ -1639,10 +2172,16 @@ impl WorkspaceView {
         if !sessions.contains(&t.session) {
             sessions.push(t.session.clone());
         }
-        (self.cfg.log)(format!("pestaña cerrada: sesion={} paneles={} kill={sessions:?}", t.session, sessions.len()));
+        (self.cfg.log)(format!(
+            "pestaña cerrada: sesion={} paneles={} kill={sessions:?}",
+            t.session,
+            sessions.len()
+        ));
         let c = sessions::close_sessions(&self.cfg.tracker, sessions, self.cfg.kill.clone());
         for r in c.rejected {
-            (self.cfg.log)(format!("kill-session: nombre no válido {r:?}; no se mata nada con él"));
+            (self.cfg.log)(format!(
+                "kill-session: nombre no válido {r:?}; no se mata nada con él"
+            ));
         }
         self.changed(cx);
     }
@@ -1676,8 +2215,16 @@ impl WorkspaceView {
     /// Ctrl+PgUp/PgDn y Ctrl+(Shift+)Tab: la pestaña «Panel» es la primera de la rueda.
     fn cycle_tab(&mut self, back: bool, cx: &mut Context<Self>) {
         let n = self.ws.tabs.len();
-        let pos = if self.panel_active { 0 } else { self.ws.active + 1 }; // 0 = Panel
-        let next = if back { (pos + n) % (n + 1) } else { (pos + 1) % (n + 1) };
+        let pos = if self.panel_active {
+            0
+        } else {
+            self.ws.active + 1
+        }; // 0 = Panel
+        let next = if back {
+            (pos + n) % (n + 1)
+        } else {
+            (pos + 1) % (n + 1)
+        };
         if next == 0 {
             self.show_panel(cx);
         } else {
@@ -1694,7 +2241,9 @@ impl WorkspaceView {
         }
         match key {
             "down" => self.panel_sel = Some(self.panel_sel.map_or(0, |i| (i + 1).min(t.len() - 1))),
-            "up" => self.panel_sel = Some(self.panel_sel.map_or(t.len() - 1, |i| i.saturating_sub(1))),
+            "up" => {
+                self.panel_sel = Some(self.panel_sel.map_or(t.len() - 1, |i| i.saturating_sub(1)))
+            }
             "enter" => match self.panel_sel.and_then(|i| t.get(i)) {
                 Some((p, s)) => {
                     let (p, s) = (p.clone(), s.clone());
@@ -1712,7 +2261,11 @@ impl WorkspaceView {
     // ------------------------------------------------------------ paneles (story 09)
     /// Sesiones de las pestañas y paneles abiertos.
     fn live_sessions(&self) -> Vec<String> {
-        self.views.iter().flat_map(|tp| tp.sessions()).chain(self.ws.tabs.iter().map(|t| t.session.clone())).collect()
+        self.views
+            .iter()
+            .flat_map(|tp| tp.sessions())
+            .chain(self.ws.tabs.iter().map(|t| t.session.clone()))
+            .collect()
     }
 
     /// Todas las sesiones en uso (pestañas y paneles) más las que tienen el kill en vuelo: una pestaña o panel nuevo no
@@ -1725,7 +2278,13 @@ impl WorkspaceView {
 
     /// Divide el panel con foco: el nuevo es una sesión tmux propia `<proyecto>-<n>` en la misma carpeta, toma el foco.
     /// La consulta de sesiones vivas (`wsl.exe`, ~100-200 ms) corre en segundo plano; el hilo de UI no se bloquea.
-    fn split_pane(&mut self, axis: Axis, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
+    fn split_pane(
+        &mut self,
+        axis: Axis,
+        kind: PaneKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.add_pane(Some(axis), kind, window, cx)
     }
 
@@ -1743,11 +2302,20 @@ impl WorkspaceView {
         let v = window.viewport_size();
         let (mut w, h) = (f32::from(v.width), f32::from(v.height));
         let a = self.ws.active;
-        if self.tree_visible && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session)) {
+        if self.tree_visible
+            && self
+                .ws
+                .tabs
+                .get(a)
+                .is_some_and(|t| self.trees.contains_key(&t.session))
+        {
             w -= self.tree_width(w, cx);
         }
         w -= t.widths.term_list;
-        (w.max(1.), (h - t.heights.tab_bar - t.heights.status_bar - t.heights.pane_header).max(1.))
+        (
+            w.max(1.),
+            (h - t.heights.tab_bar - t.heights.status_bar - t.heights.pane_header).max(1.),
+        )
     }
 
     /// Ancho del árbol (px lógicos) con `ws.tree_w` acotado a [160, 50 % de la ventana] (story 57, S93).
@@ -1759,13 +2327,32 @@ impl WorkspaceView {
     /// Ancho (px) del área principal (visor + terminales) a la derecha del árbol, y si hay árbol visible en esta pestaña.
     fn main_width(&self, window_w: f32, cx: &App) -> f32 {
         let a = self.ws.active;
-        let tree = self.tree_visible && !self.special() && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session));
-        if tree { window_w - self.tree_width(window_w, cx) - agm_core::layout::SEP } else { window_w }
+        let tree = self.tree_visible
+            && !self.special()
+            && self
+                .ws
+                .tabs
+                .get(a)
+                .is_some_and(|t| self.trees.contains_key(&t.session));
+        if tree {
+            window_w - self.tree_width(window_w, cx) - agm_core::layout::SEP
+        } else {
+            window_w
+        }
     }
 
-    fn set_divider(&mut self, id: DividerId, px_a: f32, window_w: f32, avail: f32, cx: &mut Context<Self>) {
+    fn set_divider(
+        &mut self,
+        id: DividerId,
+        px_a: f32,
+        window_w: f32,
+        avail: f32,
+        cx: &mut Context<Self>,
+    ) {
         match id {
-            DividerId::Tree => self.ws.tree_w = Some(divider::clamp_tree(px_a, cx.theme().widths.tree, window_w)),
+            DividerId::Tree => {
+                self.ws.tree_w = Some(divider::clamp_tree(px_a, cx.theme().widths.tree, window_w))
+            }
             DividerId::Viewer => {
                 let r = divider::ratio_from_px(px_a, avail, divider::VIEWER_MIN, divider::TERM_MIN);
                 if let Some(t) = self.ws.tabs.get_mut(self.ws.active) {
@@ -1794,23 +2381,47 @@ impl WorkspaceView {
 
     /// Teclado (S90): `Ctrl+Alt+←/→` mueve el divisor del panel con foco (árbol → su divisor; visor u otro foco fuera del
     /// terminal → visor↔terminal si hay visor, si no el del árbol). `false` si no aplica (p. ej. foco en el terminal).
-    fn divider_key(&mut self, dir: i32, big: bool, window: &Window, cx: &mut Context<Self>) -> bool {
+    fn divider_key(
+        &mut self,
+        dir: i32,
+        big: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let a = self.ws.active;
-        let Some(tab) = self.ws.tabs.get(a) else { return false };
+        let Some(tab) = self.ws.tabs.get(a) else {
+            return false;
+        };
         if self.terminal_focused(window, cx) {
             return false;
         }
         let has_viewer = self.viewers.contains_key(&tab.session);
         let tree_here = self.tree_visible && self.trees.contains_key(&tab.session);
-        let tree_focus = self.trees.get(&tab.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window));
+        let tree_focus = self
+            .trees
+            .get(&tab.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window));
         let vw = f32::from(window.viewport_size().width);
         let def = cx.theme().widths.tree;
         if tree_here && (tree_focus || !has_viewer) {
-            self.ws.tree_w = Some(divider::step_tree(self.ws.tree_w.unwrap_or(def), def, vw, dir, big));
+            self.ws.tree_w = Some(divider::step_tree(
+                self.ws.tree_w.unwrap_or(def),
+                def,
+                vw,
+                dir,
+                big,
+            ));
         } else if has_viewer {
             let avail = self.main_width(vw, cx) - agm_core::layout::SEP;
             let cur = self.ws.tabs[a].split.unwrap_or(divider::DEFAULT_SPLIT);
-            self.ws.tabs[a].split = Some(divider::step_key(cur, avail, dir, big, divider::VIEWER_MIN, divider::TERM_MIN));
+            self.ws.tabs[a].split = Some(divider::step_key(
+                cur,
+                avail,
+                dir,
+                big,
+                divider::VIEWER_MIN,
+                divider::TERM_MIN,
+            ));
         } else {
             return false;
         }
@@ -1831,7 +2442,14 @@ impl WorkspaceView {
     /// Cuerpo de una pestaña de proyecto (story 57): `[árbol | divisor] [visor | divisor] terminales`. Los dos divisores
     /// son arrastrables (`divider.rs`); el árbol mide `ws.tree_w` y el visor `split · ancho` (ambos acotados al pintar,
     /// así que cualquier ancho de ventana respeta mínimos/máximos).
-    fn render_body_row(&mut self, tree: Option<Entity<TreeView>>, viewer: Option<Entity<CodeView>>, panes_el: AnyElement, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn render_body_row(
+        &mut self,
+        tree: Option<Entity<TreeView>>,
+        viewer: Option<Entity<CodeView>>,
+        panes_el: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let vw = f32::from(window.viewport_size().width);
         let dragging = self.div_drag;
         let reset = |id: DividerId, cx: &mut Context<Self>| {
@@ -1841,14 +2459,30 @@ impl WorkspaceView {
             }
         };
         let tree_w = self.tree_width(vw, cx);
-        let main_w = if tree.is_some() { vw - tree_w - agm_core::layout::SEP } else { vw };
+        let main_w = if tree.is_some() {
+            vw - tree_w - agm_core::layout::SEP
+        } else {
+            vw
+        };
         let main = match viewer {
             Some(v) => {
                 let avail = (main_w - agm_core::layout::SEP).max(1.);
-                let split = self.ws.tabs.get(self.ws.active).and_then(|t| t.split).unwrap_or(divider::DEFAULT_SPLIT);
-                let viewer_w = divider::clamp_ratio(split, avail, divider::VIEWER_MIN, divider::TERM_MIN) * avail;
+                let split = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| t.split)
+                    .unwrap_or(divider::DEFAULT_SPLIT);
+                let viewer_w =
+                    divider::clamp_ratio(split, avail, divider::VIEWER_MIN, divider::TERM_MIN)
+                        * avail;
                 // Story 62 (FR-48): color y letra git del archivo abierto, según el estado vigente del árbol de la pestaña.
-                let deco = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).and_then(|tr| tr.read(cx).deco_of(v.read(cx).path()));
+                let deco = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.trees.get(&t.session))
+                    .and_then(|tr| tr.read(cx).deco_of(v.read(cx).path()));
                 v.update(cx, |v, _| {
                     v.set_avail_w(viewer_w);
                     v.set_git(deco);
@@ -1859,16 +2493,30 @@ impl WorkspaceView {
                     .h_full()
                     .flex()
                     .flex_row()
-                    .on_drag_move::<DivDrag>(cx.listener(move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
-                        if ev.drag(cx).0 != DividerId::Viewer {
-                            return;
-                        }
-                        let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x) - agm_core::layout::SEP / 2.;
-                        let avail = f32::from(ev.bounds.size.width) - agm_core::layout::SEP;
-                        this.set_divider(DividerId::Viewer, a_px, f32::from(w.viewport_size().width), avail, cx);
-                    }))
+                    .on_drag_move::<DivDrag>(cx.listener(
+                        move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
+                            if ev.drag(cx).0 != DividerId::Viewer {
+                                return;
+                            }
+                            let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x)
+                                - agm_core::layout::SEP / 2.;
+                            let avail = f32::from(ev.bounds.size.width) - agm_core::layout::SEP;
+                            this.set_divider(
+                                DividerId::Viewer,
+                                a_px,
+                                f32::from(w.viewport_size().width),
+                                avail,
+                                cx,
+                            );
+                        },
+                    ))
                     .child(div().w(px(viewer_w)).h_full().flex_none().flex().child(v))
-                    .child(divider::handle(DividerId::Viewer, dragging == Some(DividerId::Viewer), reset(DividerId::Viewer, cx), cx))
+                    .child(divider::handle(
+                        DividerId::Viewer,
+                        dragging == Some(DividerId::Viewer),
+                        reset(DividerId::Viewer, cx),
+                        cx,
+                    ))
                     .child(div().flex_1().min_w_0().h_full().child(panes_el))
             }
             None => div().flex_1().min_w_0().h_full().child(panes_el),
@@ -1879,33 +2527,63 @@ impl WorkspaceView {
             .w_full()
             .flex()
             .flex_row()
-            .on_drag_move::<DivDrag>(cx.listener(move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
-                if ev.drag(cx).0 != DividerId::Tree {
-                    return;
-                }
-                let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x) - agm_core::layout::SEP / 2.;
-                this.set_divider(DividerId::Tree, a_px, f32::from(w.viewport_size().width), 0., cx);
-            }))
+            .on_drag_move::<DivDrag>(cx.listener(
+                move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
+                    if ev.drag(cx).0 != DividerId::Tree {
+                        return;
+                    }
+                    let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x)
+                        - agm_core::layout::SEP / 2.;
+                    this.set_divider(
+                        DividerId::Tree,
+                        a_px,
+                        f32::from(w.viewport_size().width),
+                        0.,
+                        cx,
+                    );
+                },
+            ))
             .when_some(tree, |d, t| {
                 d.child(div().w(px(tree_w)).h_full().flex_none().child(t))
-                    .child(divider::handle(DividerId::Tree, dragging == Some(DividerId::Tree), reset(DividerId::Tree, cx), cx))
+                    .child(divider::handle(
+                        DividerId::Tree,
+                        dragging == Some(DividerId::Tree),
+                        reset(DividerId::Tree, cx),
+                        cx,
+                    ))
             })
             .child(main)
     }
 
     fn can_add(layout: &agm_core::layout::Layout, axis: Option<Axis>) -> bool {
-        if axis.is_some() { layout.can_split() } else { layout.len() < agm_core::layout::MAX_PANES }
+        if axis.is_some() {
+            layout.can_split()
+        } else {
+            layout.len() < agm_core::layout::MAX_PANES
+        }
     }
 
     /// `axis`: `Some` divide el panel con foco; `None` reparte equilibrado (`add_balanced`).
-    fn add_pane(&mut self, axis: Option<Axis>, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
+    fn add_pane(
+        &mut self,
+        axis: Option<Axis>,
+        kind: PaneKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let a = self.ws.active;
-        let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        let Some(tab) = self.ws.tabs.get(a).cloned() else {
+            return;
+        };
         let (aw, ah) = self.pane_area(window, cx);
         // «+» (`axis == None`) elige él mismo la hoja (`add_balanced`, QA 41 D2): solo cuenta el tope de paneles; con un eje
         // explícito se divide la hoja enfocada y también cuenta su profundidad.
         if !Self::can_add(&self.views[a].layout, axis) {
-            self.notice = Some(format!("límite de paneles: máximo {} por pestaña y {} niveles de división", agm_core::layout::MAX_PANES, agm_core::layout::MAX_DEPTH));
+            self.notice = Some(format!(
+                "límite de paneles: máximo {} por pestaña y {} niveles de división",
+                agm_core::layout::MAX_PANES,
+                agm_core::layout::MAX_DEPTH
+            ));
             cx.notify();
             return;
         }
@@ -1971,9 +2649,15 @@ impl WorkspaceView {
     /// `×` de una fila de la lista (story 42, S42, S63): con el último terminal equivale a cerrar la pestaña; un panel
     /// muerto o con «No volver a preguntar» se cierra directo; si no, `fg(&[sesión])` en segundo plano (el hilo de UI no
     /// espera a `wsl.exe`) y, con un proceso distinto del shell en primer plano (o sin poder saberlo), diálogo S42.
-    pub(crate) fn request_close_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
+    pub(crate) fn request_close_pane(
+        &mut self,
+        id: agm_core::layout::PaneId,
+        cx: &mut Context<Self>,
+    ) {
         let a = self.ws.active;
-        let Some(tab) = self.ws.tabs.get(a) else { return };
+        let Some(tab) = self.ws.tabs.get(a) else {
+            return;
+        };
         let Some(tp) = self.views.get(a) else { return };
         if self.confirm.is_some() || self.checking {
             return;
@@ -1983,7 +2667,14 @@ impl WorkspaceView {
         }
         let Some(p) = tp.panes.get(&id) else { return };
         if self.ws.skip_close_confirm || p.view.read(cx).dead_in_tmux() {
-            (self.cfg.log)(format!("cerrar terminal {id}: {}; sin confirmación", if self.ws.skip_close_confirm { "sin preguntar" } else { "panel muerto" }));
+            (self.cfg.log)(format!(
+                "cerrar terminal {id}: {}; sin confirmación",
+                if self.ws.skip_close_confirm {
+                    "sin preguntar"
+                } else {
+                    "panel muerto"
+                }
+            ));
             return self.close_pane_at(a, id, cx);
         }
         let (key, session, kind) = (tab.session.clone(), p.session.clone(), p.kind);
@@ -1991,59 +2682,118 @@ impl WorkspaceView {
         let list = vec![session.clone()];
         self.checking = true;
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { fg(&list) }).await;
-            let _ = this.update(cx, |this, cx| this.finish_close_pane_check(key, id, session, kind, res, cx));
+            let res = cx
+                .background_executor()
+                .spawn(async move { fg(&list) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.finish_close_pane_check(key, id, session, kind, res, cx)
+            });
         })
         .detach();
     }
 
-    fn finish_close_pane_check(&mut self, key: String, id: agm_core::layout::PaneId, session: String, kind: PaneKind, res: Result<Vec<PaneProc>, String>, cx: &mut Context<Self>) {
+    fn finish_close_pane_check(
+        &mut self,
+        key: String,
+        id: agm_core::layout::PaneId,
+        session: String,
+        kind: PaneKind,
+        res: Result<Vec<PaneProc>, String>,
+        cx: &mut Context<Self>,
+    ) {
         self.checking = false;
-        let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else { return };
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else {
+            return;
+        };
         // el panel pudo cerrarse (o reiniciarse con otra sesión) mientras se consultaba tmux
-        if self.views.get(i).and_then(|tp| tp.panes.get(&id)).map(|p| &p.session) != Some(&session) {
+        if self
+            .views
+            .get(i)
+            .and_then(|tp| tp.panes.get(&id))
+            .map(|p| &p.session)
+            != Some(&session)
+        {
             return;
         }
         let (procs, unknown) = match &res {
-            Ok(v) => (v.iter().filter(|p| !sessions::is_shell(&p.command)).map(|p| if kind == PaneKind::Claude { "claude".to_string() } else { p.command.clone() }).collect::<Vec<_>>(), false),
+            Ok(v) => (
+                v.iter()
+                    .filter(|p| !sessions::is_shell(&p.command))
+                    .map(|p| {
+                        if kind == PaneKind::Claude {
+                            "claude".to_string()
+                        } else {
+                            p.command.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+                false,
+            ),
             Err(_) => (Vec::new(), true),
         };
         if procs.is_empty() && !unknown {
-            (self.cfg.log)(format!("cerrar terminal {id} ({session}): en el shell; sin confirmación"));
-            if self.views[i].layout.len() > 1 { self.close_pane_at(i, id, cx) } else { self.close_at(i, cx) }
+            (self.cfg.log)(format!(
+                "cerrar terminal {id} ({session}): en el shell; sin confirmación"
+            ));
+            if self.views[i].layout.len() > 1 {
+                self.close_pane_at(i, id, cx)
+            } else {
+                self.close_at(i, cx)
+            }
             return;
         }
         (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
         let project = self.ws.tabs[i].project.clone();
         let has_claude = kind == PaneKind::Claude && !procs.is_empty();
         let label = crate::term_list::label(kind, &session);
-        self.confirm = Some(CloseConfirm { session: key, project, sessions: 1, procs, claude: has_claude, unknown, dont_ask: false, pane: Some((id, label)), focus: 0, _guard: self.gate.block() });
+        self.confirm = Some(CloseConfirm {
+            session: key,
+            project,
+            sessions: 1,
+            procs,
+            claude: has_claude,
+            unknown,
+            dont_ask: false,
+            pane: Some((id, label)),
+            focus: 0,
+            _guard: self.gate.block(),
+        });
         cx.notify();
     }
 
     fn close_pane_at(&mut self, a: usize, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {
-        let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
+        let Some(tab) = self.ws.tabs.get(a).cloned() else {
+            return;
+        };
         let tp = &mut self.views[a];
         let Some(focus) = tp.layout.close(id) else {
             self.notice = Some("es el único panel: Ctrl+Shift+W cierra la pestaña".into());
             cx.notify();
             return;
         };
-        let Some(p) = tp.panes.remove(&id) else { return };
+        let Some(p) = tp.panes.remove(&id) else {
+            return;
+        };
         let session = p.session.clone();
         drop(p); // suelta la vista: se cierra la ConPTY
-        // La sesión de la pestaña ya no existe si se cerró su panel: pasa a la del panel que recibe el foco,
-        // para que `state.json` no apunte a una sesión muerta.
+                 // La sesión de la pestaña ya no existe si se cerró su panel: pasa a la del panel que recibe el foco,
+                 // para que `state.json` no apunte a una sesión muerta.
         if session == tab.session {
             if let Some(np) = self.views[a].panes.get(&focus) {
                 self.ws.tabs[a].session = np.session.clone();
             }
         }
-        (self.cfg.log)(format!("panel {id} cerrado: sesion={session} foco={focus} paneles={}", self.views[a].layout.len()));
+        (self.cfg.log)(format!(
+            "panel {id} cerrado: sesion={session} foco={focus} paneles={}",
+            self.views[a].layout.len()
+        ));
         // El nombre queda reservado hasta que el `kill-session` termine: una división inmediata no lo reutiliza.
         let c = sessions::close_sessions(&self.cfg.tracker, vec![session], self.cfg.kill.clone());
         for r in c.rejected {
-            (self.cfg.log)(format!("kill-session: nombre no válido {r:?}; no se mata nada con él"));
+            (self.cfg.log)(format!(
+                "kill-session: nombre no válido {r:?}; no se mata nada con él"
+            ));
         }
         self.notice = None;
         self.changed(cx);
@@ -2066,10 +2816,20 @@ impl WorkspaceView {
     /// UI: el `Layout` y las sesiones tmux no cambian; el cambio de tamaño de cada vista llega por su pintado (una sola
     /// resize de ConPTY por transición).
     pub(crate) fn toggle_maximize(&mut self, cx: &mut Context<Self>) {
-        let Some(tp) = self.views.get_mut(self.ws.active) else { return };
+        let Some(tp) = self.views.get_mut(self.ws.active) else {
+            return;
+        };
         if tp.toggle_zoom() {
             let m = tp.zoomed();
-            (self.cfg.log)(format!("terminal {}: {}", tp.layout.focus(), if m.is_some() { "maximizado" } else { "restaurado" }));
+            (self.cfg.log)(format!(
+                "terminal {}: {}",
+                tp.layout.focus(),
+                if m.is_some() {
+                    "maximizado"
+                } else {
+                    "restaurado"
+                }
+            ));
             self.focus_pending = true;
             self.save_now();
             cx.notify();
@@ -2079,7 +2839,9 @@ impl WorkspaceView {
     /// Siguiente/anterior terminal del proyecto en el orden de la lista, con vuelta (story 56; `Ctrl+Shift+AvPág/RePág`).
     /// Con uno maximizado el nuevo activo pasa a ser el maximizado. Con uno solo no hace nada.
     pub(crate) fn cycle_terminal(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some(tp) = self.views.get_mut(self.ws.active) else { return };
+        let Some(tp) = self.views.get_mut(self.ws.active) else {
+            return;
+        };
         if tp.layout.cycle_focus(forward).is_some() {
             tp.sync_zoom();
             self.save_soon(cx);
@@ -2089,7 +2851,9 @@ impl WorkspaceView {
     }
 
     fn focus_dir(&mut self, dir: Dir, cx: &mut Context<Self>) -> bool {
-        let Some(tp) = self.views.get_mut(self.ws.active) else { return false };
+        let Some(tp) = self.views.get_mut(self.ws.active) else {
+            return false;
+        };
         let ok = tp.layout.focus_dir(dir, 1000., 1000.);
         if ok {
             tp.sync_zoom();
@@ -2116,12 +2880,24 @@ impl WorkspaceView {
 
     #[cfg(feature = "test-hooks")]
     fn run_script(&mut self, sc: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let step_ms = std::env::var("AGM_TEST_STEP_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2500u64);
-        let steps: Vec<String> = sc.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        let step_ms = std::env::var("AGM_TEST_STEP_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2500u64);
+        let steps: Vec<String> = sc
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
         cx.spawn_in(window, async move |this, cx| {
             for step in steps {
-                cx.background_executor().timer(std::time::Duration::from_millis(step_ms)).await; // deja arrancar cada sesión
-                if this.update_in(cx, |this, window, cx| this.run_step(&step, window, cx)).is_err() {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(step_ms))
+                    .await; // deja arrancar cada sesión
+                if this
+                    .update_in(cx, |this, window, cx| this.run_step(&step, window, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -2132,7 +2908,18 @@ impl WorkspaceView {
     /// Verificación: decide la primera petición vigente del modelo (equivale al clic). `true` si había una.
     #[cfg(feature = "test-hooks")]
     fn test_decide(&mut self, d: agm_core::panel_driver::Decision) -> bool {
-        let first = self.snapshot.as_ref().and_then(|s| s.projects.iter().flat_map(|p| p.sessions.iter()).chain(s.external.iter()).find_map(|x| x.pending.as_ref().filter(|p| !p.expired && p.seq != 0).map(|p| (x.session_id.clone(), p.seq))));
+        let first = self.snapshot.as_ref().and_then(|s| {
+            s.projects
+                .iter()
+                .flat_map(|p| p.sessions.iter())
+                .chain(s.external.iter())
+                .find_map(|x| {
+                    x.pending
+                        .as_ref()
+                        .filter(|p| !p.expired && p.seq != 0)
+                        .map(|p| (x.session_id.clone(), p.seq))
+                })
+        });
         match first {
             Some((sid, seq)) => {
                 self.decide_pending(&sid, seq, d);
@@ -2152,7 +2939,12 @@ impl WorkspaceView {
             // Story 52 (solo verificación, AC2): `orphan` filtra un `ModalGuard` sin dueño (simula un diálogo huérfano que retiene el
             // teclado), `gate52` registra guards/epoch del gate y `recover` ejecuta «Recuperar terminal» (lo mismo que Ctrl+Shift+R).
             "orphan" => std::mem::forget(self.gate.block()),
-            "gate52" => (self.cfg.log)(format!("gate52: bloqueado={} guards={} epoch={}", self.gate.blocked(), self.gate.holders(), self.gate.epoch())),
+            "gate52" => (self.cfg.log)(format!(
+                "gate52: bloqueado={} guards={} epoch={}",
+                self.gate.blocked(),
+                self.gate.holders(),
+                self.gate.epoch()
+            )),
             "recover" => self.recover_terminal(None, window, cx),
             // `armprobe`: lo que arma la rueda/soltar el ratón sobre el terminal con foco (consulta diferida de modo copia).
             "armprobe" => {
@@ -2170,13 +2962,19 @@ impl WorkspaceView {
             // vigente del modelo. Con la feature `test-hooks` ausente (producción) este camino no existe.
             "decide" => {
                 // Reintenta cada 300 ms hasta 90 s: la petición llega cuando `claude` la pide, no cuando toca el paso del guion.
-                let d = if arg == "allow" { agm_core::panel_driver::Decision::Allow } else { agm_core::panel_driver::Decision::Deny };
+                let d = if arg == "allow" {
+                    agm_core::panel_driver::Decision::Allow
+                } else {
+                    agm_core::panel_driver::Decision::Deny
+                };
                 cx.spawn(async move |this, cx| {
                     for _ in 0..300 {
                         if this.update(cx, |v, _| v.test_decide(d)).unwrap_or(true) {
                             break;
                         }
-                        cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(300))
+                            .await;
                     }
                 })
                 .detach();
@@ -2219,21 +3017,40 @@ impl WorkspaceView {
             // · type:<texto con \r> (al panel con foco) · sizes (log de columnas x filas de cada panel)
             "split" => {
                 let (ax, kind) = arg.split_once(':').unwrap_or((arg, ""));
-                let axis = if ax == "v" { Axis::Vertical } else { Axis::Horizontal };
-                self.split_pane(axis, if kind == "claude" { PaneKind::Claude } else { PaneKind::Bash }, window, cx)
+                let axis = if ax == "v" {
+                    Axis::Vertical
+                } else {
+                    Axis::Horizontal
+                };
+                self.split_pane(
+                    axis,
+                    if kind == "claude" {
+                        PaneKind::Claude
+                    } else {
+                        PaneKind::Bash
+                    },
+                    window,
+                    cx,
+                )
             }
             // Story 41: «+» (terminal nuevo equilibrado) y volcado de las etiquetas de la lista al log.
             "plus" => self.add_terminal(window, cx),
             "labels" => {
                 if let Some(tp) = self.views.get(self.ws.active) {
-                    let l: Vec<String> = crate::term_list::rows(tp).iter().map(|r| format!("{}{}", r.label, if r.active { "*" } else { "" })).collect();
+                    let l: Vec<String> = crate::term_list::rows(tp)
+                        .iter()
+                        .map(|r| format!("{}{}", r.label, if r.active { "*" } else { "" }))
+                        .collect();
                     (self.cfg.log)(format!("script: etiquetas {}", l.join(" | ")));
                 }
             }
             "claude" => self.open_claude_here(window, cx),
             // `closereq[:id]` = «×» de la fila (con la confirmación S42); `closepane` cierra directo (sin confirmar).
             "closepanereq" => {
-                let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
+                let id = arg
+                    .parse()
+                    .ok()
+                    .or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
                 if let Some(id) = id {
                     self.request_close_pane(id, cx)
                 }
@@ -2248,11 +3065,24 @@ impl WorkspaceView {
                 self.open_manual(prev, cx)
             }
             "manualstate" => {
-                let fh = self.manual.as_ref().map(|m| m.read(cx).focus_handle().is_focused(window));
-                (self.cfg.log)(format!("script: manual activo={} ayuda={} archivo={} foco_visor={fh:?} gate={}", self.manual_active, self.help_menu.is_some(), self.file_menu.is_some(), self.gate.blocked()));
+                let fh = self
+                    .manual
+                    .as_ref()
+                    .map(|m| m.read(cx).focus_handle().is_focused(window));
+                (self.cfg.log)(format!(
+                    "script: manual activo={} ayuda={} archivo={} foco_visor={fh:?} gate={}",
+                    self.manual_active,
+                    self.help_menu.is_some(),
+                    self.file_menu.is_some(),
+                    self.gate.blocked()
+                ));
             }
             "menustate" => {
-                let foco = self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle().is_focused(window));
+                let foco = self
+                    .views
+                    .get(self.ws.active)
+                    .and_then(|tp| tp.focused())
+                    .map(|p| p.view.read(cx).focus_handle().is_focused(window));
                 match &self.file_menu {
                     Some(m) => (self.cfg.log)(format!("script: menu abierto sel={} inexistentes={} filas={:?} terminal_con_foco={foco:?} gate={}", m.sel, m.missing.len(), m.rows, self.gate.blocked())),
                     None => (self.cfg.log)(format!("script: menu cerrado terminal_con_foco={foco:?} gate={}", self.gate.blocked())),
@@ -2260,18 +3090,30 @@ impl WorkspaceView {
             }
             "pin" | "unpin" => {
                 if let Some(f) = &self.cfg.folders {
-                    if op == "pin" { f.pin(arg) } else { f.unpin(arg) };
+                    if op == "pin" {
+                        f.pin(arg)
+                    } else {
+                        f.unpin(arg)
+                    };
                 }
             }
             "closepane" => {
-                let id = arg.parse().ok().or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
+                let id = arg
+                    .parse()
+                    .ok()
+                    .or_else(|| self.views.get(self.ws.active).map(|tp| tp.layout.focus()));
                 if let Some(id) = id {
                     self.close_pane(id, cx)
                 }
             }
             "focus" => match arg {
                 "left" | "right" | "up" | "down" => {
-                    let d = match arg { "left" => Dir::Left, "right" => Dir::Right, "up" => Dir::Up, _ => Dir::Down };
+                    let d = match arg {
+                        "left" => Dir::Left,
+                        "right" => Dir::Right,
+                        "up" => Dir::Up,
+                        _ => Dir::Down,
+                    };
                     self.focus_dir(d, cx);
                 }
                 _ => {
@@ -2287,9 +3129,14 @@ impl WorkspaceView {
             "next" | "prev" => self.cycle_terminal(op == "next", cx),
             "ratio" => {
                 let (p, r) = arg.split_once(':').unwrap_or(("-", "0.5"));
-                let path: Vec<bool> = p.chars().filter(|c| *c == '0' || *c == '1').map(|c| c == '1').collect();
+                let path: Vec<bool> = p
+                    .chars()
+                    .filter(|c| *c == '0' || *c == '1')
+                    .map(|c| c == '1')
+                    .collect();
                 if let Some(tp) = self.views.get_mut(self.ws.active) {
-                    tp.layout.set_ratio(&path, r.parse().unwrap_or(0.5), 1000., 1000.);
+                    tp.layout
+                        .set_ratio(&path, r.parse().unwrap_or(0.5), 1000., 1000.);
                     self.save_soon(cx);
                     cx.notify();
                 }
@@ -2306,7 +3153,21 @@ impl WorkspaceView {
                     for id in ids {
                         if let Some(p) = tp.panes.get(&id) {
                             let (c, r) = p.view.read(cx).grid_size();
-                            (self.cfg.log)(format!("panel {id}: sesion={} tipo={:?} {c}x{r}{}{}", p.session, p.kind, if tp.layout.focus() == id { " (foco)" } else { "" }, if tp.zoomed() == Some(id) { " (maximizado)" } else { "" }));
+                            (self.cfg.log)(format!(
+                                "panel {id}: sesion={} tipo={:?} {c}x{r}{}{}",
+                                p.session,
+                                p.kind,
+                                if tp.layout.focus() == id {
+                                    " (foco)"
+                                } else {
+                                    ""
+                                },
+                                if tp.zoomed() == Some(id) {
+                                    " (maximizado)"
+                                } else {
+                                    ""
+                                }
+                            ));
                         }
                     }
                 }
@@ -2331,19 +3192,33 @@ impl WorkspaceView {
                 }
             }
             "termfocus" => {
-                let on = self.views.get(self.ws.active).and_then(|tp| tp.focused()).map(|p| p.view.read(cx).focus_handle().is_focused(window));
+                let on = self
+                    .views
+                    .get(self.ws.active)
+                    .and_then(|tp| tp.focused())
+                    .map(|p| p.view.read(cx).focus_handle().is_focused(window));
                 (self.cfg.log)(format!("script: terminal con foco={on:?}"));
             }
             "palettepick" => {
                 if let (Some(p), Ok(k)) = (self.palette.as_ref(), Keystroke::parse("enter")) {
-                    p.view.update(cx, |v, cx| v.key(&KeyDownEvent { keystroke: k, is_held: false, prefer_character_input: false }, cx));
+                    p.view.update(cx, |v, cx| {
+                        v.key(
+                            &KeyDownEvent {
+                                keystroke: k,
+                                is_held: false,
+                                prefer_character_input: false,
+                            },
+                            cx,
+                        )
+                    });
                 }
             }
             // Story 19: `ime:<texto>` entrega texto por el camino de WM_CHAR/IME (pasa por el InputGate);
             // `palettedrop` destruye la paleta sin pasar por Esc/Enter; `gate` anota el estado del gate en el log.
             "ime" => {
                 if let Some(p) = self.views.get(self.ws.active).and_then(|tp| tp.focused()) {
-                    p.view.update(cx, |t, cx| t.ime_text(&arg.replace("\\r", "\r"), cx));
+                    p.view
+                        .update(cx, |t, cx| t.ime_text(&arg.replace("\\r", "\r"), cx));
                 }
             }
             "palettedrop" => {
@@ -2351,8 +3226,17 @@ impl WorkspaceView {
                 cx.notify();
             }
             "gate" => {
-                let q = self.palette.as_ref().map(|p| p.view.read(cx).query().to_string());
-                (self.cfg.log)(format!("gate: bloqueado={} paleta={} consulta={:?} receptor={}", self.gate.blocked(), self.palette.is_some(), q.unwrap_or_default(), self.gate.has_sink()))
+                let q = self
+                    .palette
+                    .as_ref()
+                    .map(|p| p.view.read(cx).query().to_string());
+                (self.cfg.log)(format!(
+                    "gate: bloqueado={} paleta={} consulta={:?} receptor={}",
+                    self.gate.blocked(),
+                    self.palette.is_some(),
+                    q.unwrap_or_default(),
+                    self.gate.has_sink()
+                ))
             }
             "closefile" => self.close_file(cx),
             "noticestate" => (self.cfg.log)(format!("script: aviso={:?}", self.notice)),
@@ -2364,17 +3248,36 @@ impl WorkspaceView {
                     // `linktext:<texto>`: detecta el enlace al principio del texto y lo abre por el camino real (detect -> variants
                     // -> target_for -> open_target); sin consulta de existencia (la 81): vale la primera variante.
                     let tab = self.active_root();
-                    let distro = self.cfg.panel.as_ref().map(|p| p.distro.clone()).unwrap_or_default();
+                    let distro = self
+                        .cfg
+                        .panel
+                        .as_ref()
+                        .map(|p| p.distro.clone())
+                        .unwrap_or_default();
                     let base = match &tab {
                         Some(Root::Wsl { path, .. }) => Some(path.clone()),
                         Some(Root::Local { path }) => agm_core::model::to_wsl(path),
                         None => None,
                     };
-                    let bases = agm_core::termlink::Bases { home: Some("/home/angel".into()), cwd: base.clone(), root: base, distro: distro.clone() };
+                    let bases = agm_core::termlink::Bases {
+                        home: Some("/home/angel".into()),
+                        cwd: base.clone(),
+                        root: base,
+                        distro: distro.clone(),
+                    };
                     let chars: Vec<char> = arg.chars().collect();
                     let t = agm_core::termlink::detect(&chars, 0).and_then(|c| match c.kind {
                         agm_core::termlink::Kind::Url => Some(Target::Url(c.raw)),
-                        agm_core::termlink::Kind::Path => agm_core::termlink::variants(&c, &bases).first().map(|r| agm_core::termlink::target_for(r, arg.trim_end().ends_with('/'), tab.as_ref(), &distro)),
+                        agm_core::termlink::Kind::Path => {
+                            agm_core::termlink::variants(&c, &bases).first().map(|r| {
+                                agm_core::termlink::target_for(
+                                    r,
+                                    arg.trim_end().ends_with('/'),
+                                    tab.as_ref(),
+                                    &distro,
+                                )
+                            })
+                        }
                     });
                     (self.cfg.log)(format!("script: linktext {arg:?} => {t:?}"));
                     if let Some(t) = t {
@@ -2385,25 +3288,61 @@ impl WorkspaceView {
                 } else {
                     let kind = it.next().unwrap_or("in");
                     let full = it.next().unwrap_or("").to_string();
-                    let distro = self.cfg.panel.as_ref().map(|p| p.distro.clone()).unwrap_or_default();
+                    let distro = self
+                        .cfg
+                        .panel
+                        .as_ref()
+                        .map(|p| p.distro.clone())
+                        .unwrap_or_default();
                     let root = match (kind, self.active_root()) {
-                        ("win", _) => Some(Root::Local { path: String::new() }),
-                        ("wsl", _) => Some(Root::Wsl { distro, path: String::new() }),
+                        ("win", _) => Some(Root::Local {
+                            path: String::new(),
+                        }),
+                        ("wsl", _) => Some(Root::Wsl {
+                            distro,
+                            path: String::new(),
+                        }),
                         (_, r) => r,
                     };
-                    let (line, col) = (it.next().and_then(|v| v.parse().ok()), it.next().and_then(|v| v.parse().ok()));
+                    let (line, col) = (
+                        it.next().and_then(|v| v.parse().ok()),
+                        it.next().and_then(|v| v.parse().ok()),
+                    );
                     match root {
-                        Some(root) if op == "openat" => self.open_target(Target::File { root, full, line, col }, cx),
+                        Some(root) if op == "openat" => self.open_target(
+                            Target::File {
+                                root,
+                                full,
+                                line,
+                                col,
+                            },
+                            cx,
+                        ),
                         Some(root) => self.open_target(Target::Dir { root, full }, cx),
                         None => (self.cfg.log)("script: sin raíz".to_string()),
                     }
                 }
-                let shown = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).map(|v| v.read(cx).path().to_string());
-                (self.cfg.log)(format!("script: openlink aviso={:?} visor={shown:?} arbol_visible={}", self.notice, self.tree_visible));
+                let shown = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .map(|v| v.read(cx).path().to_string());
+                (self.cfg.log)(format!(
+                    "script: openlink aviso={:?} visor={shown:?} arbol_visible={}",
+                    self.notice, self.tree_visible
+                ));
             }
             // Story 34: pasos del editor (ver `CodeView::test_step`) sobre el visor de la pestaña activa.
-            "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave" | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" => {
-                if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
+            "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave"
+            | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" => {
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
                     if op == "edit" {
                         v.read(cx).focus_handle().focus(window, cx); // como un clic en «Editar»: el visor recibe el teclado
                     }
@@ -2415,13 +3354,36 @@ impl WorkspaceView {
                 }
             }
             // Story 79: selección y lotes del árbol (ver `TreeView::script_sel`).
-            "selall" | "selclear" | "selclick" | "selstate" | "seldelete" | "seldrop" | "treedlg" => {
-                let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
+            "selall" | "selclear" | "selclick" | "selstate" | "seldelete" | "seldrop"
+            | "treedlg" => {
+                let Some(t) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.trees.get(&t.session))
+                    .cloned()
+                else {
+                    return;
+                };
                 t.update(cx, |t, cx| t.script_sel(op, arg, window, cx));
             }
             "expand" | "treeopen" => {
-                let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() else { return };
-                t.update(cx, |t, cx| if op == "expand" { t.toggle(arg, cx) } else { t.open(arg, cx) });
+                let Some(t) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.trees.get(&t.session))
+                    .cloned()
+                else {
+                    return;
+                };
+                t.update(cx, |t, cx| {
+                    if op == "expand" {
+                        t.toggle(arg, cx)
+                    } else {
+                        t.open(arg, cx)
+                    }
+                });
             }
             _ => (self.cfg.log)(format!("script: paso desconocido {step}")),
         }
@@ -2459,17 +3421,33 @@ impl WorkspaceView {
             return;
         }
         // Story 47: diálogo del árbol abierto (eliminar, reemplazar...): recibe todas las teclas.
-        if let Some(t) = self.ws.tabs.get(self.ws.active).and_then(|t| self.trees.get(&t.session)).cloned() {
+        if let Some(t) = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .and_then(|t| self.trees.get(&t.session))
+            .cloned()
+        {
             if t.read(cx).has_dialog() {
-                t.update(cx, |t, cx| t.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx));
+                t.update(cx, |t, cx| {
+                    t.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx)
+                });
                 cx.stop_propagation();
                 return;
             }
         }
         // Story 34: diálogo del editor abierto (conflicto, salir sin guardar...): recibe todas las teclas.
-        if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
+        if let Some(v) = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .and_then(|t| self.viewers.get(&t.session))
+            .cloned()
+        {
             if v.read(cx).has_dialog() {
-                v.update(cx, |v, cx| v.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx));
+                v.update(cx, |v, cx| {
+                    v.dialog_key(ev.keystroke.key.as_str(), ev.keystroke.modifiers.shift, cx)
+                });
                 cx.stop_propagation();
                 return;
             }
@@ -2487,14 +3465,27 @@ impl WorkspaceView {
         let m = &ks.modifiers;
         // Story 44 (S81): Alt+F abre «Archivo» SOLO con el foco fuera del terminal; en el terminal sigue a readline
         // (`forward-word`) y no se consume.
-        if ks.key == "f" && m.alt && !m.control && !m.shift && !m.platform && !self.terminal_focused(window, cx) {
+        if ks.key == "f"
+            && m.alt
+            && !m.control
+            && !m.shift
+            && !m.platform
+            && !self.terminal_focused(window, cx)
+        {
             self.toggle_file_menu(window, cx);
             cx.stop_propagation();
             return;
         }
         // Story 67 (S127): Alt+H abre «Ayuda» SOLO con el foco fuera del terminal (en el terminal sigue a readline) y F1 desde
         // cualquier foco (el terminal no lo usa; capturarlo aquí evita que llegue como ESC O P al TUI).
-        if (ks.key == "h" && m.alt && !m.control && !m.shift && !m.platform && !self.terminal_focused(window, cx)) || (ks.key == "f1" && !m.control && !m.alt && !m.shift && !m.platform) {
+        if (ks.key == "h"
+            && m.alt
+            && !m.control
+            && !m.shift
+            && !m.platform
+            && !self.terminal_focused(window, cx))
+            || (ks.key == "f1" && !m.control && !m.alt && !m.shift && !m.platform)
+        {
             self.toggle_help_menu(window, cx);
             cx.stop_propagation();
             return;
@@ -2503,7 +3494,13 @@ impl WorkspaceView {
         // combinación; en el terminal no se reenvía). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro, vuelve;
         // ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
         // QA 64: si la combinación produce un carácter (AltGr+U en US-Internacional = «ú») es texto y no se intercepta.
-        if ks.key == "u" && m.control && m.alt && !m.shift && !m.platform && ks.key_char.as_deref().is_none_or(str::is_empty) {
+        if ks.key == "u"
+            && m.control
+            && m.alt
+            && !m.shift
+            && !m.platform
+            && ks.key_char.as_deref().is_none_or(str::is_empty)
+        {
             self.toggle_usage(window, cx);
             cx.stop_propagation();
             return;
@@ -2512,7 +3509,10 @@ impl WorkspaceView {
             if !m.control && !m.alt && !m.platform {
                 match ks.key.as_str() {
                     "escape" => {
-                        let cleared = self.usage.clone().is_some_and(|u| u.update(cx, |u, cx| u.escape(cx)));
+                        let cleared = self
+                            .usage
+                            .clone()
+                            .is_some_and(|u| u.update(cx, |u, cx| u.escape(cx)));
                         if !cleared {
                             self.close_usage(cx);
                         }
@@ -2529,7 +3529,10 @@ impl WorkspaceView {
                     _ => {}
                 }
             }
-            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+            );
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
             }
@@ -2537,7 +3540,10 @@ impl WorkspaceView {
         // Story 67: con el manual abierto las teclas llegan a su visor (flechas, RePág/AvPág, Alt+Z, Esc); solo se admiten abrir
         // carpeta, el menú «Archivo» y cambiar de pestaña, como en la vista de uso.
         if self.manual_active {
-            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+            );
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
             }
@@ -2549,7 +3555,10 @@ impl WorkspaceView {
                 cx.stop_propagation();
                 return;
             }
-            let nav = matches!((ks.key.as_str(), m.shift), ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _));
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+            );
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
             }
@@ -2564,7 +3573,10 @@ impl WorkspaceView {
                 _ => None,
             };
             // con un solo panel no hay a dónde mover el foco: la combinación sigue a la PTY
-            let multi = self.views.get(self.ws.active).is_some_and(|tp| tp.layout.len() > 1);
+            let multi = self
+                .views
+                .get(self.ws.active)
+                .is_some_and(|tp| tp.layout.len() > 1);
             if let (Some(d), true) = (d, multi) {
                 self.focus_dir(d, cx);
                 cx.stop_propagation();
@@ -2609,7 +3621,11 @@ impl WorkspaceView {
             ("p", shift)
                 if n > 0
                     && self.cfg.tree.is_some()
-                    && self.ws.tabs.get(a).is_some_and(|t| self.trees.contains_key(&t.session))
+                    && self
+                        .ws
+                        .tabs
+                        .get(a)
+                        .is_some_and(|t| self.trees.contains_key(&t.session))
                     && (shift || !self.terminal_focused(window, cx)) =>
             {
                 self.open_palette(window, cx);
@@ -2620,7 +3636,11 @@ impl WorkspaceView {
                 true
             }
             ("d", true) | ("e", true) | ("b", true) | ("n", true) if n > 0 => {
-                let axis = if matches!(ks.key.as_str(), "d" | "b") { Axis::Horizontal } else { Axis::Vertical };
+                let axis = if matches!(ks.key.as_str(), "d" | "b") {
+                    Axis::Horizontal
+                } else {
+                    Axis::Vertical
+                };
                 // S82: toda terminal nueva es un shell (también d/e); `claude` solo con «Abrir Claude aquí» (Ctrl+Shift+L).
                 self.split_pane(axis, PaneKind::Bash, window, cx);
                 true
@@ -2636,7 +3656,9 @@ impl WorkspaceView {
                 self.toggle_maximize(cx);
                 true
             }
-            ("pageup", true) | ("pagedown", true) if n > 0 && self.views.get(a).is_some_and(|tp| tp.layout.len() > 1) => {
+            ("pageup", true) | ("pagedown", true)
+                if n > 0 && self.views.get(a).is_some_and(|tp| tp.layout.len() > 1) =>
+            {
                 self.cycle_terminal(ks.key == "pagedown", cx);
                 true
             }
@@ -2649,7 +3671,11 @@ impl WorkspaceView {
                 if let Some(tp) = self.views.get(a) {
                     let id = tp.layout.focus();
                     // varios terminales: con la confirmación S42 (como «×»); el único se queda con su aviso
-                    if tp.layout.len() > 1 { self.request_close_pane(id, cx) } else { self.close_pane(id, cx) }
+                    if tp.layout.len() > 1 {
+                        self.request_close_pane(id, cx)
+                    } else {
+                        self.close_pane(id, cx)
+                    }
                 }
                 true
             }
@@ -2709,12 +3735,16 @@ impl Render for WorkspaceView {
                     Restore::Terminal => {}
                 }
             }
-            match self.views.get(self.ws.active).filter(|_| !done && !self.special()) {
+            match self
+                .views
+                .get(self.ws.active)
+                .filter(|_| !done && !self.special())
+            {
                 Some(tp) => {
-                if let Some(p) = tp.focused() {
-                    p.view.read(cx).focus_handle().focus(window, cx)
+                    if let Some(p) = tp.focused() {
+                        p.view.read(cx).focus_handle().focus(window, cx)
+                    }
                 }
-            }
                 None => self.focus.focus(window, cx),
             }
         }
@@ -2737,11 +3767,21 @@ impl Render for WorkspaceView {
         let active = self.ws.active;
         // QA 47 D1: los modales del árbol de una pestaña que no se ve (otra pestaña activa, Panel, árbol oculto) se cancelan.
         {
-            let shown = (self.tree_visible && !self.special()).then(|| self.ws.tabs.get(active).map(|t| t.session.as_str())).flatten();
-            let open: Vec<String> = self.trees.iter().filter(|(_, v)| v.read(cx).overlay_open()).map(|(k, _)| k.clone()).collect();
+            let shown = (self.tree_visible && !self.special())
+                .then(|| self.ws.tabs.get(active).map(|t| t.session.as_str()))
+                .flatten();
+            let open: Vec<String> = self
+                .trees
+                .iter()
+                .filter(|(_, v)| v.read(cx).overlay_open())
+                .map(|(k, _)| k.clone())
+                .collect();
             let stale = stale_modal_sessions(shown, &open);
             if !stale.is_empty() {
-                let views: Vec<Entity<TreeView>> = stale.iter().filter_map(|k| self.trees.get(k).cloned()).collect();
+                let views: Vec<Entity<TreeView>> = stale
+                    .iter()
+                    .filter_map(|k| self.trees.get(k).cloned())
+                    .collect();
                 cx.defer(move |cx| {
                     for v in views {
                         v.update(cx, |t, cx| t.dismiss_modals(cx));
@@ -2753,10 +3793,18 @@ impl Render for WorkspaceView {
         // `ModalGuard` cierra el gate de toda la ventana: se cancela (equivale a «Cancelar»; el texto editado se conserva).
         {
             let shown = self.ws.tabs.get(active).map(|t| t.session.as_str());
-            let open: Vec<String> = self.viewers.iter().filter(|(_, v)| v.read(cx).has_dialog()).map(|(k, _)| k.clone()).collect();
+            let open: Vec<String> = self
+                .viewers
+                .iter()
+                .filter(|(_, v)| v.read(cx).has_dialog())
+                .map(|(k, _)| k.clone())
+                .collect();
             let stale = stale_modal_sessions(shown, &open);
             if !stale.is_empty() {
-                let views: Vec<Entity<CodeView>> = stale.iter().filter_map(|k| self.viewers.get(k).cloned()).collect();
+                let views: Vec<Entity<CodeView>> = stale
+                    .iter()
+                    .filter_map(|k| self.viewers.get(k).cloned())
+                    .collect();
                 cx.defer(move |cx| {
                     for v in views {
                         v.update(cx, |v, cx| {
@@ -2780,7 +3828,17 @@ impl Render for WorkspaceView {
         let t = cx.theme();
         let (c, px_) = (th::color, px);
         // Las pestañas se desplazan dentro de su propio contenedor; el `+` y el aviso quedan siempre visibles.
-        let mut tabs_bar = div().id("barra").overflow_x_scroll().track_scroll(&self.bar_scroll).flex().flex_row().items_end().flex_1().min_w_0().h_full().gap(px_(t.space.s1));
+        let mut tabs_bar = div()
+            .id("barra")
+            .overflow_x_scroll()
+            .track_scroll(&self.bar_scroll)
+            .flex()
+            .flex_row()
+            .items_end()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .gap(px_(t.space.s1));
         let attn = self.snapshot.as_ref().map_or(0, panel_view::attention);
         let panel_on = self.panel_active && !self.overlay_view();
         let usage_on = self.usage_active && !self.manual_active;
@@ -2797,10 +3855,20 @@ impl Render for WorkspaceView {
                 .px(px_(t.space.s3))
                 .rounded_t(px_(t.radii.sm))
                 .cursor_pointer()
-                .text_color(c(if panel_on { t.fg.primary } else { t.fg.secondary }))
-                .font_weight(th::weight(if panel_on { t.text.md.weight } else { t.text.base.weight }));
+                .text_color(c(if panel_on {
+                    t.fg.primary
+                } else {
+                    t.fg.secondary
+                }))
+                .font_weight(th::weight(if panel_on {
+                    t.text.md.weight
+                } else {
+                    t.text.base.weight
+                }));
             el = if panel_on {
-                el.bg(c(t.bg.raised)).border_b(px_(t.borders.marker)).border_color(c(t.accent.base))
+                el.bg(c(t.bg.raised))
+                    .border_b(px_(t.borders.marker))
+                    .border_color(c(t.accent.base))
             } else {
                 el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
             };
@@ -2836,39 +3904,70 @@ impl Render for WorkspaceView {
                 .text_color(c(t.fg.primary))
                 .font_weight(th::weight(t.text.md.weight))
                 .child("Uso de IA")
-                .child(th::control_icon("uso-cerrar", t).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_usage(cx))).child("×"))
+                .child(
+                    th::control_icon("uso-cerrar", t)
+                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_usage(cx)))
+                        .child("×"),
+                )
         });
         // Story 67: mientras el manual está abierto aparece su pestaña junto a «Panel» (×/Esc la cierran).
-        let manual_tab = manual_on.then(|| {
-            th::text(div(), t.text.base)
-                .id("tab-manual")
-                .flex_none()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px_(t.space.s2))
-                .h(px_(t.heights.tab))
-                .pl(px_(t.space.s3))
-                .pr(px_(t.space.s2))
-                .rounded_t(px_(t.radii.sm))
-                .bg(c(t.bg.raised))
-                .border_b(px_(t.borders.marker))
-                .border_color(c(t.accent.base))
-                .text_color(c(t.fg.primary))
-                .font_weight(th::weight(t.text.md.weight))
-                .child(manual_view::TITLE)
-                .child(th::control_icon("manual-cerrar", t).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_manual(true, cx))).child("×"))
-        });
-        tabs_bar = tabs_bar.child(panel_tab).children(usage_tab).children(manual_tab).child(div().flex_none().w(px_(t.borders.hairline)).h(px_(t.space.s4)).mx(px_(t.space.s2)).mb(px_(t.space.s2)).bg(c(t.border.default)));
+        let manual_tab =
+            manual_on.then(|| {
+                th::text(div(), t.text.base)
+                    .id("tab-manual")
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px_(t.space.s2))
+                    .h(px_(t.heights.tab))
+                    .pl(px_(t.space.s3))
+                    .pr(px_(t.space.s2))
+                    .rounded_t(px_(t.radii.sm))
+                    .bg(c(t.bg.raised))
+                    .border_b(px_(t.borders.marker))
+                    .border_color(c(t.accent.base))
+                    .text_color(c(t.fg.primary))
+                    .font_weight(th::weight(t.text.md.weight))
+                    .child(manual_view::TITLE)
+                    .child(
+                        th::control_icon("manual-cerrar", t)
+                            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                this.close_manual(true, cx)
+                            }))
+                            .child("×"),
+                    )
+            });
+        tabs_bar = tabs_bar
+            .child(panel_tab)
+            .children(usage_tab)
+            .children(manual_tab)
+            .child(
+                div()
+                    .flex_none()
+                    .w(px_(t.borders.hairline))
+                    .h(px_(t.space.s4))
+                    .mx(px_(t.space.s2))
+                    .mb(px_(t.space.s2))
+                    .bg(c(t.border.default)),
+            );
         for (i, tab) in self.ws.tabs.iter().enumerate() {
             let label = title(tab);
             let on = i == active && !panel_on && !usage_on && !manual_on;
-            let pstate = self.snapshot.as_ref().and_then(|sn| sn.projects.iter().find(|p| p.id == tab.session)).and_then(|p| p.state);
+            let pstate = self
+                .snapshot
+                .as_ref()
+                .and_then(|sn| sn.projects.iter().find(|p| p.id == tab.session))
+                .and_then(|p| p.state);
             let mut tip = format!("{}  ·  {}", tab.origin_or_cwd(), tab.session);
             if let Some(st) = pstate {
                 tip.push_str(&format!("  ·  {}", st.label()));
             }
-            if let Some(a) = self.trees.get(&tab.session).and_then(|t| t.read(cx).agf().cloned()) {
+            if let Some(a) = self
+                .trees
+                .get(&tab.session)
+                .and_then(|t| t.read(cx).agf().cloned())
+            {
                 tip.push_str(&format!("  ·  {}", a.label()));
             }
             let group: SharedString = format!("tab-{i}").into();
@@ -2888,20 +3987,47 @@ impl Render for WorkspaceView {
                 .rounded_t(px_(t.radii.sm))
                 .cursor_pointer()
                 .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
-                .font_weight(th::weight(if on { t.text.md.weight } else { t.text.base.weight }));
+                .font_weight(th::weight(if on {
+                    t.text.md.weight
+                } else {
+                    t.text.base.weight
+                }));
             el = if on {
-                el.bg(c(t.bg.raised)).border_b(px_(t.borders.marker)).border_color(c(t.accent.base))
+                el.bg(c(t.bg.raised))
+                    .border_b(px_(t.borders.marker))
+                    .border_color(c(t.accent.base))
             } else {
                 el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
             };
             tabs_bar = tabs_bar.child(
                 el.tooltip(move |_w, cx| cx.new(|_| DragGhost(tip.clone())).into())
-                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.activate(i, cx)))
-                    .on_drag(DragTab(i, label.clone()), |d, _pos, _w, cx| cx.new(|_| DragGhost(d.1.clone())))
+                    .on_click(
+                        cx.listener(move |this, _e: &ClickEvent, _w, cx| this.activate(i, cx)),
+                    )
+                    .on_drag(DragTab(i, label.clone()), |d, _pos, _w, cx| {
+                        cx.new(|_| DragGhost(d.1.clone()))
+                    })
                     .drag_over::<DragTab>(move |s, _, _, _| s.bg(c(t.bg.overlay)))
-                    .on_drop(cx.listener(move |this, d: &DragTab, _w, cx| this.move_tab(d.0, i, cx)))
-                    .when_some(pstate, |d, st| d.child(th::text(div(), t.text.sm).flex_none().text_color(c(panel_view::state_colors(t, st).0)).child(st.glyph())))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
+                    .on_drop(
+                        cx.listener(move |this, d: &DragTab, _w, cx| this.move_tab(d.0, i, cx)),
+                    )
+                    .when_some(pstate, |d, st| {
+                        d.child(
+                            th::text(div(), t.text.sm)
+                                .flex_none()
+                                .text_color(c(panel_view::state_colors(t, st).0))
+                                .child(st.glyph()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(label),
+                    )
                     .child({
                         // «×»: visible en la activa y al pasar por la pestaña; `muted` -> `primary` al pasar por encima.
                         let x = th::control_icon(("close", i), t)
@@ -2910,7 +4036,11 @@ impl Render for WorkspaceView {
                                 this.request_close(i, cx)
                             }))
                             .child("×");
-                        if on { x } else { x.invisible().group_hover(group, |s| s.visible()) }
+                        if on {
+                            x
+                        } else {
+                            x.invisible().group_hover(group, |s| s.visible())
+                        }
                     }),
             );
         }
@@ -2929,22 +4059,45 @@ impl Render for WorkspaceView {
             .child(
                 th::control_button("nueva", t)
                     .size(px_(t.heights.tab))
-                    .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(false, w, cx)))
+                    .on_click(
+                        cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(false, w, cx)),
+                    )
                     .child("+"),
             );
         if let Some(n) = &self.notice {
-            bar = bar.child(th::text(div(), t.text.sm).flex_none().h(px_(t.heights.tab)).flex().items_center().ml(px_(t.space.s3)).text_color(c(t.status.warn.fg)).child(n.clone()));
+            bar = bar.child(
+                th::text(div(), t.text.sm)
+                    .flex_none()
+                    .h(px_(t.heights.tab))
+                    .flex()
+                    .items_center()
+                    .ml(px_(t.space.s3))
+                    .text_color(c(t.status.warn.fg))
+                    .child(n.clone()),
+            );
         }
         let panel_body = (self.panel_active && !self.overlay_view()).then(|| {
             let data = self.panel_data(cx);
-            let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| this.focus_session(&t.0, t.1.as_deref(), cx));
-            let go: panel_view::Go = std::rc::Rc::new(move |p, s, w, app| go(&(p.to_string(), s.map(str::to_string)), w, app));
-            let dec = cx.listener(|this, t: &(String, u64, agm_core::panel_driver::Decision), _w, _cx| this.decide_pending(&t.0, t.1, t.2));
-            let decide: panel_view::Decide = std::rc::Rc::new(move |sid, seq, d, w, app| dec(&(sid.to_string(), seq, d), w, app));
+            let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| {
+                this.focus_session(&t.0, t.1.as_deref(), cx)
+            });
+            let go: panel_view::Go = std::rc::Rc::new(move |p, s, w, app| {
+                go(&(p.to_string(), s.map(str::to_string)), w, app)
+            });
+            let dec = cx.listener(
+                |this, t: &(String, u64, agm_core::panel_driver::Decision), _w, _cx| {
+                    this.decide_pending(&t.0, t.1, t.2)
+                },
+            );
+            let decide: panel_view::Decide = std::rc::Rc::new(move |sid, seq, d, w, app| {
+                dec(&(sid.to_string(), seq, d), w, app)
+            });
             let open = cx.listener(|this, cwd: &String, w, cx| this.open_external(cwd, w, cx));
-            let open: panel_view::ExtAct = std::rc::Rc::new(move |cwd, w, app| open(&cwd.to_string(), w, app));
+            let open: panel_view::ExtAct =
+                std::rc::Rc::new(move |cwd, w, app| open(&cwd.to_string(), w, app));
             let dis = cx.listener(|this, sid: &String, _w, _cx| this.dismiss_external(sid));
-            let dismiss: panel_view::ExtAct = std::rc::Rc::new(move |sid, w, app| dis(&sid.to_string(), w, app));
+            let dismiss: panel_view::ExtAct =
+                std::rc::Rc::new(move |sid, w, app| dis(&sid.to_string(), w, app));
             let again = cx.listener(|this, _: &(), _w, _cx| {
                 if let Some(d) = &this.panel_driver {
                     d.recheck_hooks();
@@ -2952,11 +4105,15 @@ impl Render for WorkspaceView {
                 }
                 this.refresh_project_info();
             });
-            let again: crate::empty_state::Action = std::rc::Rc::new(move |w, app| again(&(), w, app));
+            let again: crate::empty_state::Action =
+                std::rc::Rc::new(move |w, app| again(&(), w, app));
             panel_view::render(&data, go, decide, open, dismiss, again, window, cx)
         });
         // Story 64: la vista de uso ocupa el área principal con prioridad sobre el Panel y los proyectos.
-        let usage_body = self.usage.clone().filter(|_| self.usage_active && !self.manual_active);
+        let usage_body = self
+            .usage
+            .clone()
+            .filter(|_| self.usage_active && !self.manual_active);
         // Story 67: el manual tiene prioridad sobre todo lo demás.
         let manual_body = self.manual.clone().filter(|_| self.manual_active);
         if let Some(m) = &manual_body {
@@ -2964,111 +4121,213 @@ impl Render for WorkspaceView {
             let vw = f32::from(window.viewport_size().width);
             m.update(cx, |m, _| m.set_avail_w(vw));
         }
-        let body = match self.views.get(active).filter(|_| panel_body.is_none() && usage_body.is_none() && manual_body.is_none()) {
+        let body = match self
+            .views
+            .get(active)
+            .filter(|_| panel_body.is_none() && usage_body.is_none() && manual_body.is_none())
+        {
             Some(tp) => {
-                let viewer = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).cloned();
-                let tree = if self.tree_visible { self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).cloned() } else { None };
+                let viewer = self
+                    .ws
+                    .tabs
+                    .get(active)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned();
+                let tree = if self.tree_visible {
+                    self.ws
+                        .tabs
+                        .get(active)
+                        .and_then(|t| self.trees.get(&t.session))
+                        .cloned()
+                } else {
+                    None
+                };
                 let pstate = self.pane_state(active);
                 let agg = self.tab_state(active);
                 let panes_el = panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx);
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
-            None if manual_body.is_some() => div().flex_1().min_h_0().w_full().flex().child(manual_body.unwrap()),
-            None if usage_body.is_some() => div().flex_1().min_h_0().w_full().child(usage_body.unwrap()),
-            None if panel_body.is_some() => div().flex_1().min_h_0().w_full().child(panel_body.unwrap()),
+            None if manual_body.is_some() => div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .child(manual_body.unwrap()),
+            None if usage_body.is_some() => {
+                div().flex_1().min_h_0().w_full().child(usage_body.unwrap())
+            }
+            None if panel_body.is_some() => {
+                div().flex_1().min_h_0().w_full().child(panel_body.unwrap())
+            }
             None => {
                 // Story 24: sin proyectos -> estado vacío con la acción «Abrir carpeta…».
                 let open = cx.listener(|this, _: &(), w, cx| this.pick_folder(true, w, cx));
-                let action: crate::empty_state::Action = std::rc::Rc::new(move |w, app| open(&(), w, app));
-                div().flex_1().w_full().child(crate::empty_state::render(&crate::empty_state::Empty::NoProjects, "sin-proyectos", Some(action), window, cx))
+                let action: crate::empty_state::Action =
+                    std::rc::Rc::new(move |w, app| open(&(), w, app));
+                div().flex_1().w_full().child(crate::empty_state::render(
+                    &crate::empty_state::Empty::NoProjects,
+                    "sin-proyectos",
+                    Some(action),
+                    window,
+                    cx,
+                ))
             }
         };
         // Barra de estado (UX §5, maqueta `Workspace`): ruta del proyecto (mono), rama y recuentos de git, fase/feature de
         // `agf` y, a la derecha, el nº de sesiones; ninguna sin pestañas.
-        let summary = self.snapshot.as_ref().map(panel_view::summary_counts).filter(|v| !v.is_empty());
+        let summary = self
+            .snapshot
+            .as_ref()
+            .map(panel_view::summary_counts)
+            .filter(|v| !v.is_empty());
         let summary_el = |t: &'static agm_theme::Theme, v: Vec<(SessionState, usize)>| {
             let n = v.len();
-            div().flex_none().ml(px_(t.space.s4)).flex().flex_row().gap(px_(t.space.s2)).children(v.into_iter().enumerate().map(|(i, (st, k))| {
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px_(t.space.s2))
-                    .child(div().text_color(c(panel_view::state_colors(t, st).0)).child(format!("{} {}", st.glyph(), st.count_label(k))))
-                    .when(i + 1 < n, |d| d.child(div().text_color(c(t.fg.muted)).child("·")))
-            }))
-        };
-        let status = self.ws.tabs.get(active).filter(|_| !self.special()).map(|tab| {
-            let n = self.views.get(active).map(|tp| tp.layout.len()).unwrap_or(1);
-            let tree = self.trees.get(&tab.session).map(|t| t.read(cx));
-            let mono = crate::fonts::terminal_family();
-            let git = tree.and_then(|tv| tv.git().map(|g| (g.clone(), tv.git_counts())));
-            let agf = tree.and_then(|tv| tv.agf().cloned());
-            let git_el = git.map(|(g, cn)| match g {
-                GitState::Repo(i) => {
-                    let mut det: Vec<String> = Vec::new();
-                    for (l, v) in [("M", cn.modified), ("A", cn.added), ("?", cn.untracked), ("!", cn.conflicted)] {
-                        if v > 0 {
-                            det.push(format!("{l} {v}"));
-                        }
-                    }
-                    if i.ahead > 0 {
-                        det.push(format!("↑{}", i.ahead));
-                    }
-                    if i.behind > 0 {
-                        det.push(format!("↓{}", i.behind));
-                    }
-                    let det = if det.is_empty() { "sin cambios".to_string() } else { det.join(" · ") };
+            div()
+                .flex_none()
+                .ml(px_(t.space.s4))
+                .flex()
+                .flex_row()
+                .gap(px_(t.space.s2))
+                .children(v.into_iter().enumerate().map(|(i, (st, k))| {
                     div()
-                        .id("barra-git")
-                        .flex_none()
                         .flex()
                         .flex_row()
                         .gap(px_(t.space.s2))
-                        .child(div().font_family(mono).text_color(c(t.fg.secondary)).child(i.branch.clone()))
-                        .child(div().text_color(c(t.fg.muted)).child(det))
-                }
-                _ => div().id("barra-git").flex_none().text_color(c(t.fg.muted)).child("git n/d"),
-            });
-            let agf_el = agf.map(|a| {
-                div()
-                    .id("barra-agf")
-                    .flex()
-                    .flex_row()
-                    .min_w_0()
-                    .gap(px_(t.space.s2))
-                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.secondary)).child(a.label()))
-                    .when_some(a.progress(), |d, p| d.child(div().flex_none().text_color(c(t.fg.muted)).child(p)))
-            });
-            th::text(div(), t.text.xs)
-                .flex_none()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .h(px_(t.heights.status_bar))
-                .w_full()
-                .px(px_(t.space.s3))
-                .bg(c(t.bg.base))
-                .border_t(px_(t.borders.hairline))
-                .border_color(c(t.border.subtle))
-                .text_color(c(t.fg.secondary))
-                .child(
+                        .child(
+                            div()
+                                .text_color(c(panel_view::state_colors(t, st).0))
+                                .child(format!("{} {}", st.glyph(), st.count_label(k))),
+                        )
+                        .when(i + 1 < n, |d| {
+                            d.child(div().text_color(c(t.fg.muted)).child("·"))
+                        })
+                }))
+        };
+        let status = self
+            .ws
+            .tabs
+            .get(active)
+            .filter(|_| !self.special())
+            .map(|tab| {
+                let n = self
+                    .views
+                    .get(active)
+                    .map(|tp| tp.layout.len())
+                    .unwrap_or(1);
+                let tree = self.trees.get(&tab.session).map(|t| t.read(cx));
+                let mono = crate::fonts::terminal_family();
+                let git = tree.and_then(|tv| tv.git().map(|g| (g.clone(), tv.git_counts())));
+                let agf = tree.and_then(|tv| tv.agf().cloned());
+                let git_el = git.map(|(g, cn)| match g {
+                    GitState::Repo(i) => {
+                        let mut det: Vec<String> = Vec::new();
+                        for (l, v) in [
+                            ("M", cn.modified),
+                            ("A", cn.added),
+                            ("?", cn.untracked),
+                            ("!", cn.conflicted),
+                        ] {
+                            if v > 0 {
+                                det.push(format!("{l} {v}"));
+                            }
+                        }
+                        if i.ahead > 0 {
+                            det.push(format!("↑{}", i.ahead));
+                        }
+                        if i.behind > 0 {
+                            det.push(format!("↓{}", i.behind));
+                        }
+                        let det = if det.is_empty() {
+                            "sin cambios".to_string()
+                        } else {
+                            det.join(" · ")
+                        };
+                        div()
+                            .id("barra-git")
+                            .flex_none()
+                            .flex()
+                            .flex_row()
+                            .gap(px_(t.space.s2))
+                            .child(
+                                div()
+                                    .font_family(mono)
+                                    .text_color(c(t.fg.secondary))
+                                    .child(i.branch.clone()),
+                            )
+                            .child(div().text_color(c(t.fg.muted)).child(det))
+                    }
+                    _ => div()
+                        .id("barra-git")
+                        .flex_none()
+                        .text_color(c(t.fg.muted))
+                        .child("git n/d"),
+                });
+                let agf_el = agf.map(|a| {
                     div()
+                        .id("barra-agf")
                         .flex()
                         .flex_row()
-                        .items_center()
-                        .gap(px_(t.space.s4))
                         .min_w_0()
-                        .overflow_hidden()
-                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(mono).child(tab.origin_or_cwd().to_string()))
-                        .when_some(git_el, |d, e| d.child(e))
-                        .when_some(agf_el, |d, e| d.child(e)),
-                )
-                .child(match summary.clone() {
-                    Some(v) => summary_el(t, v).into_any_element(),
-                    None => div().flex_none().ml(px_(t.space.s4)).child(if n == 1 { "1 sesión".to_string() } else { format!("{n} sesiones") }).into_any_element(),
-                })
-        });
+                        .gap(px_(t.space.s2))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_color(c(t.fg.secondary))
+                                .child(a.label()),
+                        )
+                        .when_some(a.progress(), |d, p| {
+                            d.child(div().flex_none().text_color(c(t.fg.muted)).child(p))
+                        })
+                });
+                th::text(div(), t.text.xs)
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .h(px_(t.heights.status_bar))
+                    .w_full()
+                    .px(px_(t.space.s3))
+                    .bg(c(t.bg.base))
+                    .border_t(px_(t.borders.hairline))
+                    .border_color(c(t.border.subtle))
+                    .text_color(c(t.fg.secondary))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px_(t.space.s4))
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .font_family(mono)
+                                    .child(tab.origin_or_cwd().to_string()),
+                            )
+                            .when_some(git_el, |d, e| d.child(e))
+                            .when_some(agf_el, |d, e| d.child(e)),
+                    )
+                    .child(match summary.clone() {
+                        Some(v) => summary_el(t, v).into_any_element(),
+                        None => div()
+                            .flex_none()
+                            .ml(px_(t.space.s4))
+                            .child(if n == 1 {
+                                "1 sesión".to_string()
+                            } else {
+                                format!("{n} sesiones")
+                            })
+                            .into_any_element(),
+                    })
+            });
         // Con «Panel» activo la barra de estado solo lleva el resumen de sesiones.
         let status = status.or_else(|| {
             self.panel_active.then(|| {
@@ -3092,13 +4351,29 @@ impl Render for WorkspaceView {
             })
         });
         // Story 38 (S54): título del sistema = «AGCIA — {proyecto}» y barra propia (nombre = proyecto de la pestaña activa).
-        let project = self.ws.tabs.get(active).filter(|_| !self.special()).map(title);
+        let project = self
+            .ws
+            .tabs
+            .get(active)
+            .filter(|_| !self.special())
+            .map(title);
         crate::window_frame::sync_title(window, project.as_deref());
         // Story 44: botón «Archivo» y su desplegable (anclado bajo el botón; con barra nativa, en la esquina de la ventana).
-        let menu_el = self.file_menu.as_ref().map(|m| self.render_file_menu(m, cx));
+        let menu_el = self
+            .file_menu
+            .as_ref()
+            .map(|m| self.render_file_menu(m, cx));
         let help_el = self.help_menu.is_some().then(|| self.render_help_menu(cx));
-        let (menu_in_bar, menu_floating) = if crate::window_frame::custom() { (menu_el, None) } else { (None, menu_el) };
-        let (help_in_bar, help_floating) = if crate::window_frame::custom() { (help_el, None) } else { (None, help_el) };
+        let (menu_in_bar, menu_floating) = if crate::window_frame::custom() {
+            (menu_el, None)
+        } else {
+            (None, menu_el)
+        };
+        let (help_in_bar, help_floating) = if crate::window_frame::custom() {
+            (help_el, None)
+        } else {
+            (None, help_el)
+        };
         let titlebar = crate::window_frame::custom().then(|| {
             let me = cx.weak_entity();
             let me2 = me.clone();
@@ -3123,8 +4398,18 @@ impl Render for WorkspaceView {
             crate::window_frame::titlebar(project.as_deref(), file, help, window, cx)
         });
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
-        let editor_dialog = self.ws.tabs.get(active).and_then(|t| self.viewers.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
-        let tree_dialog = self.ws.tabs.get(active).and_then(|t| self.trees.get(&t.session)).and_then(|v| v.read(cx).dialog_view());
+        let editor_dialog = self
+            .ws
+            .tabs
+            .get(active)
+            .and_then(|t| self.viewers.get(&t.session))
+            .and_then(|v| v.read(cx).dialog_view());
+        let tree_dialog = self
+            .ws
+            .tabs
+            .get(active)
+            .and_then(|t| self.trees.get(&t.session))
+            .and_then(|v| v.read(cx).dialog_view());
         div()
             .size_full()
             .relative()
@@ -3139,16 +4424,40 @@ impl Render for WorkspaceView {
                 this.close_help_menu(false, cx);
                 this.close_file_menu(false, cx); // clic fuera: el clic decide el foco (los del propio menú no llegan aquí)
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)),
+            )
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
             .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
             .child(body)
             .when_some(status, |d, s| d.child(s))
-            .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| d.child(v))
-            .when_some(menu_floating, |d, m| d.child(div().absolute().top_0().left_0().child(deferred(m).with_priority(1))))
-            .when_some(help_floating, |d, m| d.child(div().absolute().top_0().left_0().child(deferred(m).with_priority(1))))
+            .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| {
+                d.child(v)
+            })
+            .when_some(menu_floating, |d, m| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .child(deferred(m).with_priority(1)),
+                )
+            })
+            .when_some(help_floating, |d, m| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .child(deferred(m).with_priority(1)),
+                )
+            })
             .when_some(dialog, |d, v| d.child(v))
             .when_some(editor_dialog, |d, v| d.child(v))
             .when_some(tree_dialog, |d, v| d.child(v))
@@ -3158,12 +4467,31 @@ impl Render for WorkspaceView {
 impl WorkspaceView {
     /// Story 24: recrea el panel `id` de la pestaña activa (su sesión terminó o no se pudo abrir); la sesión tmux se
     /// reengancha o se crea con el mismo nombre.
-    pub(crate) fn restart_pane(&mut self, id: agm_core::layout::PaneId, resume: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn restart_pane(
+        &mut self,
+        id: agm_core::layout::PaneId,
+        resume: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let a = self.ws.active;
-        let Some(tab) = self.ws.tabs.get(a).cloned() else { return };
-        let Some(p) = self.views.get(a).and_then(|tp| tp.panes.get(&id)) else { return };
-        let pane_tab = Tab { session: p.session.clone(), cmd: panes::cmd_for(p.kind, &self.cfg.cmd), layout: None, file: None, ..tab };
-        (self.cfg.log)(format!("panel {id}: reiniciar sesion={} continuar={resume}", pane_tab.session));
+        let Some(tab) = self.ws.tabs.get(a).cloned() else {
+            return;
+        };
+        let Some(p) = self.views.get(a).and_then(|tp| tp.panes.get(&id)) else {
+            return;
+        };
+        let pane_tab = Tab {
+            session: p.session.clone(),
+            cmd: panes::cmd_for(p.kind, &self.cfg.cmd),
+            layout: None,
+            file: None,
+            ..tab
+        };
+        (self.cfg.log)(format!(
+            "panel {id}: reiniciar sesion={} continuar={resume}",
+            pane_tab.session
+        ));
         // S47: el panel murió pero tmux lo conserva con su salida: `respawn-pane -k` relanza el proceso en el mismo panel
         // (la vista y su rejilla siguen; la banda se oculta). El hilo de fondo evita bloquear la UI con `wsl.exe`.
         if p.view.read(cx).dead_in_tmux() {
@@ -3171,8 +4499,14 @@ impl WorkspaceView {
             let nonce = agm_core::empty::new_nonce();
             let n2 = nonce.clone();
             view.update(cx, |v, cx| v.begin_respawn(n2, cx));
-            let (f, session, cmd) = (self.cfg.respawn.clone(), pane_tab.session.clone(), pane_tab.cmd.clone());
-            cx.background_executor().spawn(async move { f(&session, &cmd, resume, &nonce) }).detach();
+            let (f, session, cmd) = (
+                self.cfg.respawn.clone(),
+                pane_tab.session.clone(),
+                pane_tab.cmd.clone(),
+            );
+            cx.background_executor()
+                .spawn(async move { f(&session, &cmd, resume, &nonce) })
+                .detach();
             self.restore = Restore::Terminal;
             self.focus_pending = true;
             cx.notify();
@@ -3182,7 +4516,12 @@ impl WorkspaceView {
         if resume {
             (self.cfg.mark_restored)(std::slice::from_ref(&pane_tab.session));
         }
-        let view = Self::new_term((self.cfg.make_term)(&pane_tab), self.gate.clone(), window, cx);
+        let view = Self::new_term(
+            (self.cfg.make_term)(&pane_tab),
+            self.gate.clone(),
+            window,
+            cx,
+        );
         if let Some(p) = self.views[a].panes.get_mut(&id) {
             p.view = view;
             p.started = false;
@@ -3201,18 +4540,29 @@ impl WorkspaceView {
         let t = cx.theme();
         let c = th::color;
         let n = d.sessions;
-        let mut body = if n == 1 { "Se terminará 1 sesión de terminal.".to_string() } else { format!("Se terminarán {n} sesiones de terminal.") };
+        let mut body = if n == 1 {
+            "Se terminará 1 sesión de terminal.".to_string()
+        } else {
+            format!("Se terminarán {n} sesiones de terminal.")
+        };
         if d.unknown {
             body.push_str(" No se pudo comprobar si hay programas en ejecución.");
         } else if n == 1 {
-            body.push_str(&format!(" Tiene en ejecución {}.", d.procs.first().cloned().unwrap_or_default()));
+            body.push_str(&format!(
+                " Tiene en ejecución {}.",
+                d.procs.first().cloned().unwrap_or_default()
+            ));
         } else if d.procs.len() == 1 {
             body.push_str(&format!(" Una tiene en ejecución {}.", d.procs[0]));
         } else {
             let mut u = d.procs.clone();
             u.sort();
             u.dedup();
-            body.push_str(&format!(" {} tienen programas en ejecución ({}).", d.procs.len(), u.join(", ")));
+            body.push_str(&format!(
+                " {} tienen programas en ejecución ({}).",
+                d.procs.len(),
+                u.join(", ")
+            ));
         }
         let mut hl = Vec::new();
         if d.claude {
@@ -3220,29 +4570,36 @@ impl WorkspaceView {
             body.push_str(" Su conversación se podrá reanudar con ");
             let start = body.len();
             body.push_str(cmd);
-            hl.push((start..start + cmd.len(), HighlightStyle { color: Some(c(t.fg.primary)), ..Default::default() }));
+            hl.push((
+                start..start + cmd.len(),
+                HighlightStyle {
+                    color: Some(c(t.fg.primary)),
+                    ..Default::default()
+                },
+            ));
             body.push_str(", pero se perderá el turno en curso.");
         }
-        let button = |id: &'static str, label: &'static str, focused: bool, color: u32, border: u32| {
-            let mut b = th::text(div().id(id), t.text.sm)
-                .font_weight(th::weight(t.text.md.weight))
-                .flex()
-                .items_center()
-                .h(px(t.heights.button))
-                .px(px(t.space.s3))
-                .rounded(px(t.radii.md))
-                .border(px(t.borders.hairline))
-                .border_color(c(border))
-                .bg(c(t.bg.raised))
-                .text_color(c(color))
-                .cursor_pointer()
-                .hover(|s| s.bg(c(t.bg.overlay)))
-                .child(label);
-            if focused {
-                b = b.shadow(vec![th::ring(c(t.focus), t.borders.marker)]);
-            }
-            b
-        };
+        let button =
+            |id: &'static str, label: &'static str, focused: bool, color: u32, border: u32| {
+                let mut b = th::text(div().id(id), t.text.sm)
+                    .font_weight(th::weight(t.text.md.weight))
+                    .flex()
+                    .items_center()
+                    .h(px(t.heights.button))
+                    .px(px(t.space.s3))
+                    .rounded(px(t.radii.md))
+                    .border(px(t.borders.hairline))
+                    .border_color(c(border))
+                    .bg(c(t.bg.raised))
+                    .text_color(c(color))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c(t.bg.overlay)))
+                    .child(label);
+                if focused {
+                    b = b.shadow(vec![th::ring(c(t.focus), t.borders.marker)]);
+                }
+                b
+            };
         let check = div()
             .id("no-preguntar")
             .flex()
@@ -3259,14 +4616,26 @@ impl WorkspaceView {
                     .size(px(t.heights.checkbox))
                     .rounded(px(t.radii.sm))
                     .border(px(t.borders.hairline))
-                    .border_color(c(if d.dont_ask { t.accent.base } else { t.border.strong }))
-                    .when(d.dont_ask, |b| b.bg(c(t.accent.base)).text_color(c(t.accent.on_accent)).child("✓"));
+                    .border_color(c(if d.dont_ask {
+                        t.accent.base
+                    } else {
+                        t.border.strong
+                    }))
+                    .when(d.dont_ask, |b| {
+                        b.bg(c(t.accent.base))
+                            .text_color(c(t.accent.on_accent))
+                            .child("✓")
+                    });
                 if d.focus == 1 {
                     bx = bx.shadow(vec![th::ring(c(t.focus), t.borders.marker)]);
                 }
                 bx
             })
-            .child(th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).child("No volver a preguntar"))
+            .child(
+                th::text(div(), t.text.sm)
+                    .text_color(c(t.fg.secondary))
+                    .child("No volver a preguntar"),
+            )
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                 if let Some(d) = this.confirm.as_mut() {
                     d.dont_ask = !d.dont_ask;
@@ -3287,11 +4656,19 @@ impl WorkspaceView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
-            .child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(match &d.pane {
-                Some((_, label)) => format!("¿Cerrar el terminal «{label}»?"),
-                None => format!("¿Cerrar «{}»?", d.project),
-            }))
-            .child(th::text(div(), t.text.base).text_color(c(t.fg.secondary)).child(StyledText::new(body).with_highlights(hl)))
+            .child(
+                th::text(div(), t.text.lg)
+                    .text_color(c(t.fg.primary))
+                    .child(match &d.pane {
+                        Some((_, label)) => format!("¿Cerrar el terminal «{label}»?"),
+                        None => format!("¿Cerrar «{}»?", d.project),
+                    }),
+            )
+            .child(
+                th::text(div(), t.text.base)
+                    .text_color(c(t.fg.secondary))
+                    .child(StyledText::new(body).with_highlights(hl)),
+            )
             .child(check)
             .child(
                 div()
@@ -3299,8 +4676,30 @@ impl WorkspaceView {
                     .flex_row()
                     .justify_end()
                     .gap(px(t.space.s2))
-                    .child(button("cancelar", "Cancelar", d.focus == 0, t.fg.primary, t.border.strong).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cancel_close(cx))))
-                    .child(button("terminar", "Cerrar y terminar", d.focus == 2, t.status.error.fg, t.status.error.fg).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.confirm_close(cx)))),
+                    .child(
+                        button(
+                            "cancelar",
+                            "Cancelar",
+                            d.focus == 0,
+                            t.fg.primary,
+                            t.border.strong,
+                        )
+                        .on_click(
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| this.cancel_close(cx)),
+                        ),
+                    )
+                    .child(
+                        button(
+                            "terminar",
+                            "Cerrar y terminar",
+                            d.focus == 2,
+                            t.status.error.fg,
+                            t.status.error.fg,
+                        )
+                        .on_click(
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| this.confirm_close(cx)),
+                        ),
+                    ),
             );
         div()
             .id("velo")
@@ -3326,10 +4725,20 @@ impl WorkspaceView {
 impl WorkspaceView {
     /// Qué tiene el foco ahora (para devolvérselo al cerrar un modal con Esc/Enter).
     fn focus_kind(&self, window: &Window, cx: &App) -> Restore {
-        let Some(t) = self.ws.tabs.get(self.ws.active) else { return Restore::Terminal };
-        if self.trees.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+        let Some(t) = self.ws.tabs.get(self.ws.active) else {
+            return Restore::Terminal;
+        };
+        if self
+            .trees
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
             Restore::Tree
-        } else if self.viewers.get(&t.session).is_some_and(|v| v.read(cx).focus_handle().is_focused(window)) {
+        } else if self
+            .viewers
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
             Restore::Viewer
         } else {
             Restore::Terminal
@@ -3357,22 +4766,45 @@ impl WorkspaceView {
             return;
         }
         self.palette = None; // un solo modal a la vez
-        // Story 67: solo un menú a la vez; si «Ayuda» estaba abierto se cierra y se hereda su foco previo.
-        let prev_focus = self.help_menu.take().map(|m| m.prev_focus).unwrap_or_else(|| self.focus_kind(window, cx));
+                             // Story 67: solo un menú a la vez; si «Ayuda» estaba abierto se cierra y se hereda su foco previo.
+        let prev_focus = self
+            .help_menu
+            .take()
+            .map(|m| m.prev_focus)
+            .unwrap_or_else(|| self.focus_kind(window, cx));
         let rows = self.menu_rows();
         let paths = file_menu::paths(&rows);
         let sel = file_menu::first(&rows);
-        (self.cfg.log)(format!("menu archivo: abierto filas={} carpetas={}", rows.len(), paths.len()));
-        self.file_menu = Some(FileMenu { rows, sel, missing: HashSet::new(), scroll: ScrollHandle::new(), prev_focus, _guard: self.gate.block() });
+        (self.cfg.log)(format!(
+            "menu archivo: abierto filas={} carpetas={}",
+            rows.len(),
+            paths.len()
+        ));
+        self.file_menu = Some(FileMenu {
+            rows,
+            sel,
+            missing: HashSet::new(),
+            scroll: ScrollHandle::new(),
+            prev_focus,
+            _guard: self.gate.block(),
+        });
         // Existencia (AC3): en segundo plano (Windows `fs::metadata`; WSL en UN lote, caché 30 s); hasta que llega no se atenúa nada.
         if !paths.is_empty() {
             let exists = self.cfg.exists.clone();
             cx.spawn(async move |this, cx| {
                 let p2 = paths.clone();
-                let ok = cx.background_executor().spawn(async move { exists(&p2) }).await;
+                let ok = cx
+                    .background_executor()
+                    .spawn(async move { exists(&p2) })
+                    .await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(m) = &mut this.file_menu {
-                        m.missing = paths.into_iter().zip(ok).filter(|(_, e)| !e).map(|(p, _)| p).collect();
+                        m.missing = paths
+                            .into_iter()
+                            .zip(ok)
+                            .filter(|(_, e)| !e)
+                            .map(|(p, _)| p)
+                            .collect();
                         (this.cfg.log)(format!("menu archivo: inexistentes={}", m.missing.len()));
                         cx.notify();
                     }
@@ -3402,19 +4834,22 @@ impl WorkspaceView {
         let rows = self.menu_rows();
         let Some(m) = &mut self.file_menu else { return };
         let old = m.rows.get(m.sel).cloned();
-        m.sel = rows.iter().position(|r| old.as_ref().is_some_and(|o| file_menu::same_row(o, r))).unwrap_or_else(|| {
-            let s = m.sel.min(rows.len().saturating_sub(1));
-            if rows.get(s).is_some_and(Row::selectable) {
-                s
-            } else {
-                let up = file_menu::step(&rows, s, -1);
-                if up != s {
-                    up
+        m.sel = rows
+            .iter()
+            .position(|r| old.as_ref().is_some_and(|o| file_menu::same_row(o, r)))
+            .unwrap_or_else(|| {
+                let s = m.sel.min(rows.len().saturating_sub(1));
+                if rows.get(s).is_some_and(Row::selectable) {
+                    s
                 } else {
-                    file_menu::step(&rows, s, 1)
+                    let up = file_menu::step(&rows, s, -1);
+                    if up != s {
+                        up
+                    } else {
+                        file_menu::step(&rows, s, 1)
+                    }
                 }
-            }
-        });
+            });
         m.rows = rows;
         cx.notify();
     }
@@ -3453,7 +4888,9 @@ impl WorkspaceView {
     }
 
     fn file_menu_activate(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.file_menu.as_ref().and_then(|m| m.rows.get(i)).cloned() else { return };
+        let Some(row) = self.file_menu.as_ref().and_then(|m| m.rows.get(i)).cloned() else {
+            return;
+        };
         match row {
             Row::Open => {
                 self.close_file_menu(false, cx);
@@ -3491,16 +4928,22 @@ impl WorkspaceView {
         let m = &ks.modifiers;
         let key = ks.key.as_str();
         // Los atajos de apertura también lo cierran (alternan).
-        if (key == "o" && m.control && m.shift && !m.alt) || (key == "f" && m.alt && !m.control && !m.shift) {
+        if (key == "o" && m.control && m.shift && !m.alt)
+            || (key == "f" && m.alt && !m.control && !m.shift)
+        {
             self.close_file_menu(true, cx);
             return;
         }
         // Story 67: Alt+H / F1 con «Archivo» abierto lo sustituyen por «Ayuda» (solo un menú abierto a la vez).
-        if (key == "h" && m.alt && !m.control && !m.shift) || (key == "f1" && !m.control && !m.alt && !m.shift) {
+        if (key == "h" && m.alt && !m.control && !m.shift)
+            || (key == "f1" && !m.control && !m.alt && !m.shift)
+        {
             self.open_help_menu(window, cx);
             return;
         }
-        let Some(menu) = &mut self.file_menu else { return };
+        let Some(menu) = &mut self.file_menu else {
+            return;
+        };
         let (n, sel) = (menu.rows.len(), menu.sel);
         let go = |menu: &mut FileMenu, to: usize| {
             menu.sel = to;
@@ -3513,7 +4956,11 @@ impl WorkspaceView {
             "home" => go(menu, file_menu::first(&menu.rows)),
             "end" => {
                 let last = n.saturating_sub(1);
-                let to = if menu.rows.get(last).is_some_and(Row::selectable) { last } else { file_menu::step(&menu.rows, last, -1) };
+                let to = if menu.rows.get(last).is_some_and(Row::selectable) {
+                    last
+                } else {
+                    file_menu::step(&menu.rows, last, -1)
+                };
                 go(menu, to)
             }
             "enter" => self.file_menu_activate(sel, window, cx),
@@ -3521,8 +4968,12 @@ impl WorkspaceView {
                 let row = menu.rows.get(sel).cloned();
                 match (key, row) {
                     ("delete", Some(Row::Favorite(p))) => self.file_menu_remove(&p, true, cx),
-                    ("delete", Some(Row::Recent { path, .. })) => self.file_menu_remove(&path, false, cx),
-                    ("space", Some(Row::Favorite(p) | Row::Recent { path: p, .. })) => self.file_menu_toggle_pin(&p, cx),
+                    ("delete", Some(Row::Recent { path, .. })) => {
+                        self.file_menu_remove(&path, false, cx)
+                    }
+                    ("space", Some(Row::Favorite(p) | Row::Recent { path: p, .. })) => {
+                        self.file_menu_toggle_pin(&p, cx)
+                    }
                     _ => {}
                 }
             }
@@ -3545,10 +4996,18 @@ impl WorkspaceView {
             return;
         }
         self.palette = None; // un solo modal a la vez
-        // solo un menú a la vez: si «Archivo» estaba abierto se cierra y se hereda su foco previo
-        let prev_focus = self.file_menu.take().map(|m| m.prev_focus).or(self.help_menu.take().map(|m| m.prev_focus)).unwrap_or_else(|| self.focus_kind(window, cx));
+                             // solo un menú a la vez: si «Archivo» estaba abierto se cierra y se hereda su foco previo
+        let prev_focus = self
+            .file_menu
+            .take()
+            .map(|m| m.prev_focus)
+            .or(self.help_menu.take().map(|m| m.prev_focus))
+            .unwrap_or_else(|| self.focus_kind(window, cx));
         (self.cfg.log)("menu ayuda: abierto".to_string());
-        self.help_menu = Some(HelpMenu { prev_focus, _guard: self.gate.block() });
+        self.help_menu = Some(HelpMenu {
+            prev_focus,
+            _guard: self.gate.block(),
+        });
         cx.notify();
     }
 
@@ -3566,7 +5025,9 @@ impl WorkspaceView {
 
     /// «Manual de usuario»: cierra el menú (el foco previo pasa a la vista, que lo devuelve con Esc) y abre el manual.
     fn help_menu_manual(&mut self, cx: &mut Context<Self>) {
-        let Some(m) = self.help_menu.take() else { return };
+        let Some(m) = self.help_menu.take() else {
+            return;
+        };
         self.open_manual(m.prev_focus, cx);
     }
 
@@ -3649,7 +5110,13 @@ impl WorkspaceView {
             Cmd::NewTerminal => self.add_terminal(window, cx),
             Cmd::RecoverTerminal => self.recover_terminal(None, window, cx),
             Cmd::ToggleWrap => {
-                if let Some(v) = self.ws.tabs.get(self.ws.active).and_then(|t| self.viewers.get(&t.session)).cloned() {
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
                     v.update(cx, |v, cx| v.toggle_wrap(cx));
                 }
             }
@@ -3672,36 +5139,71 @@ impl WorkspaceView {
     }
 
     /// Una fila de acción simple («Abrir carpeta…», «Abrir Claude aquí», «Borrar recientes») con su atajo a la derecha.
-    fn menu_action_row(&self, i: usize, label: &'static str, hint: Option<&'static str>, on: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn menu_action_row(
+        &self,
+        i: usize,
+        label: &'static str,
+        hint: Option<&'static str>,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
         th::text(div(), t.text.base)
             .id(("archivo-fila", i))
             .h(px(t.heights.palette_row))
             .flex_none()
-            .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+            .pl(px(if on {
+                t.space.s3 - t.borders.marker
+            } else {
+                t.space.s3
+            }))
             .pr(px(t.space.s3))
             .flex()
             .flex_row()
             .items_center()
             .gap(px(t.space.s3))
             .cursor_pointer()
-            .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+            .when(on, |d| {
+                d.bg(c(t.selection))
+                    .border_l(px(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            })
             .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
             .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
                 if *h {
                     this.file_menu_hover(i, cx)
                 }
             }))
-            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)))
+            .on_click(
+                cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)),
+            )
             .child(div().flex_1().child(label))
-            .when_some(hint, |d, h| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(h)))
+            .when_some(hint, |d, h| {
+                d.child(
+                    th::text(div(), t.text.xs)
+                        .flex_none()
+                        .text_color(c(t.fg.muted))
+                        .child(h),
+                )
+            })
             .into_any_element()
     }
 
     /// Fila de carpeta (favorita o reciente): nombre, ruta atenuada, aviso si no existe, ★/☆ y (recientes) «×».
-    fn menu_folder_row(&self, i: usize, path: &str, st: FolderRowState, cx: &mut Context<Self>) -> AnyElement {
-        let FolderRowState { favorite_row, fav, missing, on } = st;
+    fn menu_folder_row(
+        &self,
+        i: usize,
+        path: &str,
+        st: FolderRowState,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let FolderRowState {
+            favorite_row,
+            fav,
+            missing,
+            on,
+        } = st;
         let t = cx.theme();
         let c = th::color;
         let name = file_menu::display_name(path);
@@ -3726,20 +5228,30 @@ impl WorkspaceView {
             .id(("archivo-fila", i))
             .h(px(t.heights.palette_row))
             .flex_none()
-            .pl(px(if on { t.space.s3 - t.borders.marker } else { t.space.s3 }))
+            .pl(px(if on {
+                t.space.s3 - t.borders.marker
+            } else {
+                t.space.s3
+            }))
             .pr(px(t.space.s2))
             .flex()
             .flex_row()
             .items_center()
             .gap(px(t.space.s3))
             .cursor_pointer()
-            .when(on, |d| d.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)))
+            .when(on, |d| {
+                d.bg(c(t.selection))
+                    .border_l(px(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            })
             .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
                 if *h {
                     this.file_menu_hover(i, cx)
                 }
             }))
-            .on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)))
+            .on_click(
+                cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)),
+            )
             // Inexistente: nombre en `fg.muted` y tachado (los pares de contraste ya cubren `fg.muted` sobre overlay/selection).
             .child(
                 div()
@@ -3770,13 +5282,28 @@ impl WorkspaceView {
                     .child(path.to_string()),
             )
             // Aviso de carpeta inexistente: etiqueta propia (no se corta con la ruta larga).
-            .when(missing, |d| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(file_menu::MISSING)))
+            .when(missing, |d| {
+                d.child(
+                    th::text(div(), t.text.xs)
+                        .flex_none()
+                        .text_color(c(t.fg.muted))
+                        .child(file_menu::MISSING),
+                )
+            })
             .child(
                 glyph(
-                    if favorite_row { "archivo-quitar-fav" } else { "archivo-fav" },
+                    if favorite_row {
+                        "archivo-quitar-fav"
+                    } else {
+                        "archivo-fav"
+                    },
                     if fav { "★" } else { "☆" },
                     if fav { t.accent.text } else { t.fg.muted },
-                    if fav { "Quitar de favoritas" } else { "Fijar como favorita" },
+                    if fav {
+                        "Quitar de favoritas"
+                    } else {
+                        "Fijar como favorita"
+                    },
                 )
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     cx.stop_propagation();
@@ -3784,10 +5311,14 @@ impl WorkspaceView {
                 })),
             )
             .when(!favorite_row, |d| {
-                d.child(glyph("archivo-x", "×", t.fg.muted, "Quitar de recientes").on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                    cx.stop_propagation();
-                    this.file_menu_remove(&p_x, false, cx)
-                })))
+                d.child(
+                    glyph("archivo-x", "×", t.fg.muted, "Quitar de recientes").on_click(
+                        cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                            cx.stop_propagation();
+                            this.file_menu_remove(&p_x, false, cx)
+                        }),
+                    ),
+                )
             })
             .into_any_element()
     }
@@ -3804,10 +5335,30 @@ impl WorkspaceView {
                 let on = i == m.sel;
                 match row {
                     Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, None, on, cx),
-                    Row::ClaudeHere => self.menu_action_row(i, agm_core::empty::CLAUDE_HERE, Some(agm_core::shortcuts::keys(agm_core::shortcuts::CLAUDE_HERE)), on, cx),
-                    Row::Recover => self.menu_action_row(i, file_menu::RECOVER_TERMINAL, Some(agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)), on, cx),
-                    Row::Usage => self.menu_action_row(i, file_menu::USAGE, Some(agm_core::shortcuts::keys(agm_core::shortcuts::USAGE)), on, cx),
-                    Row::ClearRecents => self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx),
+                    Row::ClaudeHere => self.menu_action_row(
+                        i,
+                        agm_core::empty::CLAUDE_HERE,
+                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::CLAUDE_HERE)),
+                        on,
+                        cx,
+                    ),
+                    Row::Recover => self.menu_action_row(
+                        i,
+                        file_menu::RECOVER_TERMINAL,
+                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)),
+                        on,
+                        cx,
+                    ),
+                    Row::Usage => self.menu_action_row(
+                        i,
+                        file_menu::USAGE,
+                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::USAGE)),
+                        on,
+                        cx,
+                    ),
+                    Row::ClearRecents => {
+                        self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx)
+                    }
                     Row::Header(h) => th::text(div(), t.text.xs)
                         .flex_none()
                         .h(px(t.heights.palette_row))
@@ -3819,9 +5370,37 @@ impl WorkspaceView {
                         .text_color(c(t.fg.muted))
                         .child(*h)
                         .into_any_element(),
-                    Row::Empty(e) => th::text(div(), t.text.sm).flex_none().h(px(t.heights.palette_row)).px(px(t.space.s3)).flex().items_center().text_color(c(t.fg.muted)).child(*e).into_any_element(),
-                    Row::Favorite(p) => self.menu_folder_row(i, p, FolderRowState { favorite_row: true, fav: true, missing: m.missing.contains(p), on }, cx),
-                    Row::Recent { path, fav } => self.menu_folder_row(i, path, FolderRowState { favorite_row: false, fav: *fav, missing: m.missing.contains(path), on }, cx),
+                    Row::Empty(e) => th::text(div(), t.text.sm)
+                        .flex_none()
+                        .h(px(t.heights.palette_row))
+                        .px(px(t.space.s3))
+                        .flex()
+                        .items_center()
+                        .text_color(c(t.fg.muted))
+                        .child(*e)
+                        .into_any_element(),
+                    Row::Favorite(p) => self.menu_folder_row(
+                        i,
+                        p,
+                        FolderRowState {
+                            favorite_row: true,
+                            fav: true,
+                            missing: m.missing.contains(p),
+                            on,
+                        },
+                        cx,
+                    ),
+                    Row::Recent { path, fav } => self.menu_folder_row(
+                        i,
+                        path,
+                        FolderRowState {
+                            favorite_row: false,
+                            fav: *fav,
+                            missing: m.missing.contains(path),
+                            on,
+                        },
+                        cx,
+                    ),
                 }
             })
             .collect();
@@ -3841,7 +5420,16 @@ impl WorkspaceView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
-            .child(th::text(div(), t.text.base).id("archivo-lista").max_h(px(t.heights.menu_max)).overflow_y_scroll().track_scroll(&m.scroll).flex().flex_col().children(rows))
+            .child(
+                th::text(div(), t.text.base)
+                    .id("archivo-lista")
+                    .max_h(px(t.heights.menu_max))
+                    .overflow_y_scroll()
+                    .track_scroll(&m.scroll)
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+            )
             .child(
                 th::text(div(), t.text.xs)
                     .h(px(t.heights.palette_row))
@@ -3873,7 +5461,16 @@ fn win_state(w: &Window) -> WindowState {
         WindowBounds::Fullscreen(b) => (b, false),
     };
     let f = |p: Pixels| f32::from(p);
-    agm_core::winplace::to_state([f(b.origin.x), f(b.origin.y), f(b.size.width), f(b.size.height)], w.scale_factor(), maximized)
+    agm_core::winplace::to_state(
+        [
+            f(b.origin.x),
+            f(b.origin.y),
+            f(b.size.width),
+            f(b.size.height),
+        ],
+        w.scale_factor(),
+        maximized,
+    )
 }
 
 trait TabExt {
@@ -3881,7 +5478,11 @@ trait TabExt {
 }
 impl TabExt for Tab {
     fn origin_or_cwd(&self) -> &str {
-        if self.origin.is_empty() { &self.cwd } else { &self.origin }
+        if self.origin.is_empty() {
+            &self.cwd
+        } else {
+            &self.origin
+        }
     }
 }
 
@@ -3902,14 +5503,21 @@ mod tests {
         assert!(!WorkspaceView::can_add(&l, Some(Axis::Horizontal)));
         assert!(WorkspaceView::can_add(&l, None));
         let (rects, _) = l.rects(4000., 3000.);
-        assert!(l.add_balanced(&rects).is_some(), "otra hoja menos profunda admite la división (MAX_DEPTH={MAX_DEPTH})");
+        assert!(
+            l.add_balanced(&rects).is_some(),
+            "otra hoja menos profunda admite la división (MAX_DEPTH={MAX_DEPTH})"
+        );
     }
 
     /// QA 09 obs. 2 (story 19): el título no se deriva del sufijo de `session`: al cerrar el panel 0 la sesión de la
     /// pestaña pasa a ser otra (`p3-0` -> `p3-2`) y el título no cambia (`p3`, nunca `p3 #2`).
     #[test]
     fn el_titulo_no_depende_de_la_sesion() {
-        let mut t = Tab { project: "p3".into(), session: "p3-0".into(), ..Default::default() };
+        let mut t = Tab {
+            project: "p3".into(),
+            session: "p3-0".into(),
+            ..Default::default()
+        };
         assert_eq!(title(&t), "p3");
         t.session = "p3-2".into();
         assert_eq!(title(&t), "p3");
@@ -3918,7 +5526,11 @@ mod tests {
 
 /// Sesiones cuyo árbol tiene un diálogo o menú abierto sin ser el árbol visible (QA 47 D1): hay que cancelarlos.
 pub(crate) fn stale_modal_sessions(shown: Option<&str>, with_modal: &[String]) -> Vec<String> {
-    with_modal.iter().filter(|s| Some(s.as_str()) != shown).cloned().collect()
+    with_modal
+        .iter()
+        .filter(|s| Some(s.as_str()) != shown)
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -3927,8 +5539,15 @@ mod modal_tests {
     #[test]
     fn los_modales_de_arboles_no_visibles_se_cancelan() {
         let open = vec!["a".to_string(), "b".to_string()];
-        assert_eq!(stale_modal_sessions(Some("a"), &open), vec!["b".to_string()]);
-        assert_eq!(stale_modal_sessions(None, &open), open, "Panel u árbol oculto: todos");
+        assert_eq!(
+            stale_modal_sessions(Some("a"), &open),
+            vec!["b".to_string()]
+        );
+        assert_eq!(
+            stale_modal_sessions(None, &open),
+            open,
+            "Panel u árbol oculto: todos"
+        );
         assert!(stale_modal_sessions(Some("a"), &["a".to_string()]).is_empty());
         assert!(stale_modal_sessions(Some("a"), &[]).is_empty());
     }

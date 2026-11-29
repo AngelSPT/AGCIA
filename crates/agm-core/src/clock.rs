@@ -4,7 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Milisegundos desde la época Unix.
 pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Segundos del día (0..86400) de `ms` con un desfase local de `offset_min` minutos respecto a UTC (puro y testeable).
@@ -16,7 +19,11 @@ pub fn secs_of_day(ms: u64, offset_min: i64) -> u32 {
 fn fmt(ms: u64, offset_min: i64, seconds: bool) -> String {
     let d = secs_of_day(ms, offset_min);
     let (h, m, s) = (d / 3600, d % 3600 / 60, d % 60);
-    if seconds { format!("{h:02}:{m:02}:{s:02}") } else { format!("{h:02}:{m:02}") }
+    if seconds {
+        format!("{h:02}:{m:02}:{s:02}")
+    } else {
+        format!("{h:02}:{m:02}")
+    }
 }
 
 /// Desfase local (minutos) en el instante `ms`. En Windows lo da el sistema (con horario de verano); en Linux, UTC salvo que
@@ -27,11 +34,16 @@ pub fn local_offset_min(ms: u64) -> i64 {
         use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
         use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
         let ticks = (ms + 11_644_473_600_000) * 10_000;
-        let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+        let ft = FILETIME {
+            dwLowDateTime: ticks as u32,
+            dwHighDateTime: (ticks >> 32) as u32,
+        };
         let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
         // SAFETY: estructuras locales válidas; la API solo las rellena.
         unsafe {
-            if FileTimeToSystemTime(&ft, &mut utc).is_ok() && SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_ok() {
+            if FileTimeToSystemTime(&ft, &mut utc).is_ok()
+                && SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_ok()
+            {
                 let l = local.wHour as i64 * 60 + local.wMinute as i64;
                 let u = utc.wHour as i64 * 60 + utc.wMinute as i64;
                 let mut d = l - u;
@@ -48,7 +60,10 @@ pub fn local_offset_min(ms: u64) -> i64 {
     #[cfg(not(windows))]
     {
         let _ = ms;
-        std::env::var("AGM_TZ_OFFSET_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+        std::env::var("AGM_TZ_OFFSET_MIN")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
     }
 }
 

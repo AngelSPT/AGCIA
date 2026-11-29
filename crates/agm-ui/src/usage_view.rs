@@ -68,7 +68,12 @@ struct Loaded {
 impl Loaded {
     fn compute(&mut self, agent: Option<&str>) {
         let today = um::local_day(self.now_ms as i64, self.off_min);
-        self.summary = um::summarize(&self.cur, agent, Span::current(self.range, today), self.off_min);
+        self.summary = um::summarize(
+            &self.cur,
+            agent,
+            Span::current(self.range, today),
+            self.off_min,
+        );
         self.deltas = match (&self.prev, Span::previous(self.range, today)) {
             (Some(p), Some(span)) => {
                 let prev = um::summarize(p, agent, span, self.off_min);
@@ -98,10 +103,18 @@ struct WorkState {
 
 impl WorkState {
     fn new() -> Self {
-        WorkState { data: None, load: Load::Idle, stale_err: None, gen: 0, cancel: Arc::new(AtomicBool::new(false)), last_ok: None }
+        WorkState {
+            data: None,
+            load: Load::Idle,
+            stale_err: None,
+            gen: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            last_ok: None,
+        }
     }
     fn stale(&self) -> bool {
-        self.last_ok.is_none_or(|t| t.elapsed() >= Duration::from_secs(um::POLL_SECS))
+        self.last_ok
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(um::POLL_SECS))
     }
 }
 
@@ -143,8 +156,18 @@ pub struct UsageView {
 impl EventEmitter<UsageEvent> for UsageView {}
 
 impl UsageView {
-    pub fn new(pool: Arc<HelperPool>, distro: String, log: Arc<dyn Fn(String) + Send + Sync>, prefs: Option<&UsagePrefs>) -> Self {
-        let (tab, range) = prefs.map_or((Tab::default(), Range::default()), |p| (Tab::parse(&p.tab).unwrap_or_default(), Range::parse(&p.range).unwrap_or_default()));
+    pub fn new(
+        pool: Arc<HelperPool>,
+        distro: String,
+        log: Arc<dyn Fn(String) + Send + Sync>,
+        prefs: Option<&UsagePrefs>,
+    ) -> Self {
+        let (tab, range) = prefs.map_or((Tab::default(), Range::default()), |p| {
+            (
+                Tab::parse(&p.tab).unwrap_or_default(),
+                Range::parse(&p.range).unwrap_or_default(),
+            )
+        });
         UsageView {
             pool,
             distro,
@@ -169,7 +192,10 @@ impl UsageView {
     }
 
     pub fn prefs(&self) -> UsagePrefs {
-        UsagePrefs { tab: self.tab.id().into(), range: self.range.id().into() }
+        UsagePrefs {
+            tab: self.tab.id().into(),
+            range: self.range.id().into(),
+        }
     }
 
     /// Abre la vista con los proyectos abiertos en AGCIA: pide los datos del tab visible y arranca el refresco de 30 s (solo
@@ -213,18 +239,23 @@ impl UsageView {
         }
         match self.tab {
             Tab::Usage if self.stale() && !matches!(self.load, Load::Busy(_)) => self.fetch(cx),
-            Tab::Work if self.work.stale() && !matches!(self.work.load, Load::Busy(_)) => self.fetch_work(cx),
+            Tab::Work if self.work.stale() && !matches!(self.work.load, Load::Busy(_)) => {
+                self.fetch_work(cx)
+            }
             _ => {}
         }
     }
 
     fn stale(&self) -> bool {
-        self.last_ok.is_none_or(|t| t.elapsed() >= Duration::from_secs(um::POLL_SECS))
+        self.last_ok
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(um::POLL_SECS))
     }
 
     fn start_poll(&mut self, cx: &mut Context<Self>) {
         self.poll = Some(cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(um::POLL_SECS)).await;
+            cx.background_executor()
+                .timer(Duration::from_secs(um::POLL_SECS))
+                .await;
             let alive = this.update(cx, |v, cx| {
                 if v.open && v.visible && v.tab == Tab::Usage && !matches!(v.load, Load::Busy(_)) {
                     v.fetch(cx);
@@ -251,8 +282,16 @@ impl UsageView {
             cx.emit(UsageEvent::Prefs);
             // el tab al que se llega carga lo suyo si aún no lo tiene (o está viejo) y no hay ya una carga en vuelo
             match tab {
-                Tab::Usage if self.open && self.stale() && !matches!(self.load, Load::Busy(_)) => self.fetch(cx),
-                Tab::Work if self.open && self.work.stale() && !matches!(self.work.load, Load::Busy(_)) => self.fetch_work(cx),
+                Tab::Usage if self.open && self.stale() && !matches!(self.load, Load::Busy(_)) => {
+                    self.fetch(cx)
+                }
+                Tab::Work
+                    if self.open
+                        && self.work.stale()
+                        && !matches!(self.work.load, Load::Busy(_)) =>
+                {
+                    self.fetch_work(cx)
+                }
                 _ => {}
             }
             cx.notify();
@@ -301,7 +340,12 @@ impl UsageView {
         let (now_ms, range) = (clock::now_ms(), self.range);
         let off_min = clock::local_offset_min(now_ms);
         let (req, prev_req) = um::requests(range, now_ms, off_min);
-        let (pool, distro, cancel, log) = (self.pool.clone(), self.distro.clone(), self.cancel.clone(), self.log.clone());
+        let (pool, distro, cancel, log) = (
+            self.pool.clone(),
+            self.distro.clone(),
+            self.cancel.clone(),
+            self.log.clone(),
+        );
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Fetch>();
         std::thread::spawn(move || {
             let t0 = Instant::now();
@@ -313,10 +357,11 @@ impl UsageView {
                     log(format!("uso: {} · {} turnos, {} tareas; {} archivos, leídos {} B en {} ms (total {} ms)", req.range, cur.turns, cur.tasks, cur.files, cur.bytes_read, cur.index_ms, t0.elapsed().as_millis()));
                     let _ = tx.unbounded_send(Fetch::Cur(Box::new(cur)));
                     if let Some(pr) = prev_req {
-                        let _ = tx.unbounded_send(match pool.usage(&distro, &pr, &cancel, |_| {}) {
-                            Ok(p) => Fetch::Prev(Box::new(p)),
-                            Err(_) => Fetch::PrevFailed,
-                        });
+                        let _ =
+                            tx.unbounded_send(match pool.usage(&distro, &pr, &cancel, |_| {}) {
+                                Ok(p) => Fetch::Prev(Box::new(p)),
+                                Err(_) => Fetch::PrevFailed,
+                            });
                     }
                 }
                 Err(e) => {
@@ -326,7 +371,10 @@ impl UsageView {
         });
         cx.spawn(async move |this, cx| {
             while let Some(m) = rx.next().await {
-                if this.update(cx, |v, cx| v.on_fetch(gen, range, now_ms, off_min, m, cx)).is_err() {
+                if this
+                    .update(cx, |v, cx| v.on_fetch(gen, range, now_ms, off_min, m, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -343,7 +391,13 @@ impl UsageView {
         let gen = self.work.gen;
         self.work.load = Load::Busy(None);
         let now_ms = clock::now_ms();
-        let (pool, distro, cancel, log, projects) = (self.pool.clone(), self.distro.clone(), self.work.cancel.clone(), self.log.clone(), self.projects.clone());
+        let (pool, distro, cancel, log, projects) = (
+            self.pool.clone(),
+            self.distro.clone(),
+            self.work.cancel.clone(),
+            self.log.clone(),
+            self.projects.clone(),
+        );
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<WorkFetch>();
         std::thread::spawn(move || {
             let t0 = Instant::now();
@@ -352,7 +406,11 @@ impl UsageView {
                 let _ = txp.unbounded_send(WorkFetch::Progress(p.clone()));
             }) {
                 Ok(w) => {
-                    log(format!("trabajo: {} proyectos en {} ms", w.rows.len(), t0.elapsed().as_millis()));
+                    log(format!(
+                        "trabajo: {} proyectos en {} ms",
+                        w.rows.len(),
+                        t0.elapsed().as_millis()
+                    ));
                     let _ = tx.unbounded_send(WorkFetch::Done(Box::new(w)));
                 }
                 Err(e) => {
@@ -362,7 +420,10 @@ impl UsageView {
         });
         cx.spawn(async move |this, cx| {
             while let Some(m) = rx.next().await {
-                if this.update(cx, |v, cx| v.on_work_fetch(gen, m, cx)).is_err() {
+                if this
+                    .update(cx, |v, cx| v.on_work_fetch(gen, m, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -404,20 +465,40 @@ impl UsageView {
         cx.notify();
     }
 
-    fn on_fetch(&mut self, gen: u64, range: Range, now_ms: u64, off_min: i64, m: Fetch, cx: &mut Context<Self>) {
+    fn on_fetch(
+        &mut self,
+        gen: u64,
+        range: Range,
+        now_ms: u64,
+        off_min: i64,
+        m: Fetch,
+        cx: &mut Context<Self>,
+    ) {
         if gen != self.gen || !self.open {
             return; // respuesta de una petición ya sustituida o de una vista cerrada
         }
         match m {
             Fetch::Progress(p) => self.load = Load::Busy(Some(p)),
             Fetch::Cur(d) => {
-                let mut l = Loaded { cur: Arc::new(*d), prev: None, range, now_ms, off_min, summary: Summary::default(), deltas: Deltas::default() };
+                let mut l = Loaded {
+                    cur: Arc::new(*d),
+                    prev: None,
+                    range,
+                    now_ms,
+                    off_min,
+                    summary: Summary::default(),
+                    deltas: Deltas::default(),
+                };
                 l.compute(self.agent.as_deref());
                 self.loaded = Some(l);
                 self.stale_err = None;
                 self.last_ok = Some(Instant::now());
                 // con «Todo» no hay segunda petición: se acabó; con delta se espera a `Prev`
-                self.load = if range.days().is_none() { Load::Idle } else { Load::Busy(None) };
+                self.load = if range.days().is_none() {
+                    Load::Idle
+                } else {
+                    Load::Busy(None)
+                };
             }
             Fetch::Prev(d) => {
                 let agent = self.agent.clone();
@@ -467,37 +548,70 @@ impl UsageView {
                 .rounded_t(px(t.radii.sm))
                 .cursor_pointer()
                 .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
-                .font_weight(th::weight(if on { t.text.md.weight } else { t.text.base.weight }));
-            el = if on { el.bg(c(t.bg.raised)).border_b(px(t.borders.marker)).border_color(c(t.accent.base)) } else { el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary))) };
-            el.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.set_tab(tb, cx))).child(tb.label())
+                .font_weight(th::weight(if on {
+                    t.text.md.weight
+                } else {
+                    t.text.base.weight
+                }));
+            el = if on {
+                el.bg(c(t.bg.raised))
+                    .border_b(px(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            } else {
+                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+            };
+            el.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.set_tab(tb, cx)))
+                .child(tb.label())
         });
-        let ranges = div().flex().flex_row().p(px(t.borders.hairline)).gap(px(t.borders.hairline)).bg(c(t.bg.surface)).border(px(t.borders.hairline)).border_color(c(t.border.subtle)).rounded(px(t.radii.md)).children(Range::ALL.iter().map(|r| {
-            let on = *r == self.range;
-            let r = *r;
-            th::text(div(), t.text.sm)
-                .id(("uso-rango", r as usize))
-                .flex()
-                .items_center()
-                .h(px(t.heights.hit_min))
-                .px(px(t.space.s3))
-                .rounded(px(t.radii.sm))
-                .cursor_pointer()
-                .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
-                .when(on, |d| d.bg(c(t.bg.overlay)))
-                .when(!on, |d| d.hover(|s| s.bg(c(t.bg.raised))))
-                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.set_range(r, cx)))
-                .child(r.label())
-        }));
+        let ranges = div()
+            .flex()
+            .flex_row()
+            .p(px(t.borders.hairline))
+            .gap(px(t.borders.hairline))
+            .bg(c(t.bg.surface))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.subtle))
+            .rounded(px(t.radii.md))
+            .children(Range::ALL.iter().map(|r| {
+                let on = *r == self.range;
+                let r = *r;
+                th::text(div(), t.text.sm)
+                    .id(("uso-rango", r as usize))
+                    .flex()
+                    .items_center()
+                    .h(px(t.heights.hit_min))
+                    .px(px(t.space.s3))
+                    .rounded(px(t.radii.sm))
+                    .cursor_pointer()
+                    .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+                    .when(on, |d| d.bg(c(t.bg.overlay)))
+                    .when(!on, |d| d.hover(|s| s.bg(c(t.bg.raised))))
+                    .on_click(
+                        cx.listener(move |this, _e: &ClickEvent, _w, cx| this.set_range(r, cx)),
+                    )
+                    .child(r.label())
+            }));
         let esc = th::control_button("uso-esc", t)
             .px(px(t.space.s2))
             .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(UsageEvent::Close)))
-            .child(th::text(div(), t.text.xs).font_family(crate::fonts::terminal_family()).child("esc"));
+            .child(
+                th::text(div(), t.text.xs)
+                    .font_family(crate::fonts::terminal_family())
+                    .child("esc"),
+            );
         let busy = matches!(self.work.load, Load::Busy(_));
-        let refresh = th::control_button("trabajo-actualizar", t).px(px(t.space.s3)).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-            if !matches!(this.work.load, Load::Busy(_)) {
-                this.fetch_work(cx);
-            }
-        })).child(th::text(div(), t.text.sm).child(if busy { "Actualizando…" } else { "Actualizar" }));
+        let refresh = th::control_button("trabajo-actualizar", t)
+            .px(px(t.space.s3))
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                if !matches!(this.work.load, Load::Busy(_)) {
+                    this.fetch_work(cx);
+                }
+            }))
+            .child(th::text(div(), t.text.sm).child(if busy {
+                "Actualizando…"
+            } else {
+                "Actualizar"
+            }));
         div()
             .flex()
             .flex_row()
@@ -509,7 +623,17 @@ impl UsageView {
             .border_b(px(t.borders.hairline))
             .border_color(c(t.border.subtle))
             .child(div().flex().flex_row().gap(px(t.space.s1)).children(tabs))
-            .child(div().flex().flex_row().items_center().gap(px(t.space.s3)).h(px(t.heights.tab_bar)).when(self.tab == Tab::Usage, |d| d.child(ranges)).when(self.tab == Tab::Work, |d| d.child(refresh)).child(esc))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s3))
+                    .h(px(t.heights.tab_bar))
+                    .when(self.tab == Tab::Usage, |d| d.child(ranges))
+                    .when(self.tab == Tab::Work, |d| d.child(refresh))
+                    .child(esc),
+            )
             .into_any_element()
     }
 
@@ -517,11 +641,20 @@ impl UsageView {
     fn subhead(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
-        let period = self.loaded.as_ref().map(|l| um::range_label(l.summary.first_day, l.summary.today)).unwrap_or_default();
+        let period = self
+            .loaded
+            .as_ref()
+            .map(|l| um::range_label(l.summary.first_day, l.summary.today))
+            .unwrap_or_default();
         let note: Option<(String, u32)> = match (&self.load, &self.stale_err, &self.agent) {
             (_, Some(e), _) => Some((format!("No se pudo actualizar: {e}"), t.status.warn.fg)),
-            (Load::Busy(None), _, _) if self.loaded.is_some() => Some(("Actualizando…".into(), t.fg.muted)),
-            (_, _, Some(a)) => Some((format!("Solo {} · Esc para ver todos", um::agent_name(a)), t.accent.text)),
+            (Load::Busy(None), _, _) if self.loaded.is_some() => {
+                Some(("Actualizando…".into(), t.fg.muted))
+            }
+            (_, _, Some(a)) => Some((
+                format!("Solo {} · Esc para ver todos", um::agent_name(a)),
+                t.accent.text,
+            )),
             _ => None,
         };
         div()
@@ -534,10 +667,26 @@ impl UsageView {
                 div()
                     .flex()
                     .flex_col()
-                    .child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(self.tab.label()))
-                    .child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child(period)),
+                    .child(
+                        th::text(div(), t.text.lg)
+                            .text_color(c(t.fg.primary))
+                            .child(self.tab.label()),
+                    )
+                    .child(
+                        th::text(div(), t.text.sm)
+                            .text_color(c(t.fg.muted))
+                            .child(period),
+                    ),
             )
-            .children(note.map(|(txt, col)| th::text(div(), t.text.sm).min_w(Pixels::ZERO).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(col)).child(txt)))
+            .children(note.map(|(txt, col)| {
+                th::text(div(), t.text.sm)
+                    .min_w(Pixels::ZERO)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(c(col))
+                    .child(txt)
+            }))
             .into_any_element()
     }
 
@@ -545,15 +694,32 @@ impl UsageView {
     fn progress(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = cx.theme();
         let c = th::color;
-        let (load, has_data) = if self.tab == Tab::Work { (&self.work.load, self.work.data.is_some()) } else { (&self.load, self.loaded.is_some()) };
+        let (load, has_data) = if self.tab == Tab::Work {
+            (&self.work.load, self.work.data.is_some())
+        } else {
+            (&self.load, self.loaded.is_some())
+        };
         let Load::Busy(p) = load else { return None };
         if has_data {
             return None;
         }
         let (txt, frac) = match p {
             Some(p) if p.files_total > 0 => {
-                let f = if p.bytes_total > 0 { p.bytes_done as f32 / p.bytes_total as f32 } else { p.files_done as f32 / p.files_total as f32 };
-                (format!("Indexando transcripts · {} de {} archivos · {} de {}", um::fmt_int(u64::from(p.files_done)), um::fmt_int(u64::from(p.files_total)), um::fmt_bytes(p.bytes_done), um::fmt_bytes(p.bytes_total)), f.clamp(0., 1.))
+                let f = if p.bytes_total > 0 {
+                    p.bytes_done as f32 / p.bytes_total as f32
+                } else {
+                    p.files_done as f32 / p.files_total as f32
+                };
+                (
+                    format!(
+                        "Indexando transcripts · {} de {} archivos · {} de {}",
+                        um::fmt_int(u64::from(p.files_done)),
+                        um::fmt_int(u64::from(p.files_total)),
+                        um::fmt_bytes(p.bytes_done),
+                        um::fmt_bytes(p.bytes_total)
+                    ),
+                    f.clamp(0., 1.),
+                )
             }
             _ => ("Calculando el uso…".to_string(), 0.),
         };
@@ -562,13 +728,32 @@ impl UsageView {
                 .flex()
                 .flex_col()
                 .gap(px(t.space.s2))
-                .child(th::text(div(), t.text.sm).text_color(c(t.fg.secondary)).child(txt))
-                .child(div().w_full().h(px(t.usage.bar_h)).rounded(px(t.radii.sm)).bg(c(t.bg.raised)).overflow_hidden().child(div().w(relative(frac)).h_full().bg(c(t.accent.base))))
+                .child(
+                    th::text(div(), t.text.sm)
+                        .text_color(c(t.fg.secondary))
+                        .child(txt),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(t.usage.bar_h))
+                        .rounded(px(t.radii.sm))
+                        .bg(c(t.bg.raised))
+                        .overflow_hidden()
+                        .child(div().w(relative(frac)).h_full().bg(c(t.accent.base))),
+                )
                 .into_any_element(),
         )
     }
 
-    fn message(&self, title: &str, sentence: &str, mono: Option<&str>, retry: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn message(
+        &self,
+        title: &str,
+        sentence: &str,
+        mono: Option<&str>,
+        retry: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
         div()
@@ -578,11 +763,30 @@ impl UsageView {
             .text_center()
             .gap(px(t.space.s3))
             .py(px(t.space.s6))
-            .child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(title.to_string()))
-            .child(th::text(div(), t.text.sm).max_w(px(t.empty.column)).text_color(c(t.fg.secondary)).child(sentence.to_string()))
-            .children(mono.map(|m| th::text(div(), t.text.sm).font_family(crate::fonts::terminal_family()).text_color(c(t.fg.muted)).child(m.to_string())))
+            .child(
+                th::text(div(), t.text.lg)
+                    .text_color(c(t.fg.primary))
+                    .child(title.to_string()),
+            )
+            .child(
+                th::text(div(), t.text.sm)
+                    .max_w(px(t.empty.column))
+                    .text_color(c(t.fg.secondary))
+                    .child(sentence.to_string()),
+            )
+            .children(mono.map(|m| {
+                th::text(div(), t.text.sm)
+                    .font_family(crate::fonts::terminal_family())
+                    .text_color(c(t.fg.muted))
+                    .child(m.to_string())
+            }))
             .when(retry, |d| {
-                d.child(th::control_button("uso-reintentar", t).px(px(t.space.s3)).on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.fetch(cx))).child(th::text(div(), t.text.sm).child("Reintentar")))
+                d.child(
+                    th::control_button("uso-reintentar", t)
+                        .px(px(t.space.s3))
+                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.fetch(cx)))
+                        .child(th::text(div(), t.text.sm).child("Reintentar")),
+                )
             })
             .into_any_element()
     }
@@ -605,23 +809,79 @@ impl UsageView {
                 .items_center()
                 .gap(px(t.space.s3))
                 .h(px(t.heights.session_row))
-                .pl(px(if on { t.space.s2 - t.borders.marker } else { t.space.s2 }))
+                .pl(px(if on {
+                    t.space.s2 - t.borders.marker
+                } else {
+                    t.space.s2
+                }))
                 .pr(px(t.space.s2))
                 .rounded(px(t.radii.sm))
                 .cursor_pointer();
-            row = if on { row.bg(c(t.selection)).border_l(px(t.borders.marker)).border_color(c(t.accent.base)) } else { row.hover(|s| s.bg(c(t.bg.raised))) };
-            row.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.toggle_agent(&id, cx)))
-                .child(div().flex_1().min_w(Pixels::ZERO).flex().flex_row().items_center().gap(px(t.space.s2)).child(charts::dot(t, color)).child(th::text(div(), t.text.base).min_w(Pixels::ZERO).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(if dim { t.fg.muted } else { t.fg.primary })).child(a.name.clone())))
-                .child(charts::row_bar(t, a.input, max, color))
-                .child(charts::num_cell(t, if dim { dash() } else { um::fmt_tokens(a.input) }, dim))
-                .child(charts::num_cell(t, if dim { dash() } else { um::fmt_tokens(a.output) }, dim))
-                .child(charts::num_cell(t, a.active_ms.map_or_else(dash, um::fmt_dur), dim))
+            row = if on {
+                row.bg(c(t.selection))
+                    .border_l(px(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            } else {
+                row.hover(|s| s.bg(c(t.bg.raised)))
+            };
+            row.on_click(
+                cx.listener(move |this, _e: &ClickEvent, _w, cx| this.toggle_agent(&id, cx)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(Pixels::ZERO)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s2))
+                    .child(charts::dot(t, color))
+                    .child(
+                        th::text(div(), t.text.base)
+                            .min_w(Pixels::ZERO)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_color(c(if dim { t.fg.muted } else { t.fg.primary }))
+                            .child(a.name.clone()),
+                    ),
+            )
+            .child(charts::row_bar(t, a.input, max, color))
+            .child(charts::num_cell(
+                t,
+                if dim { dash() } else { um::fmt_tokens(a.input) },
+                dim,
+            ))
+            .child(charts::num_cell(
+                t,
+                if dim {
+                    dash()
+                } else {
+                    um::fmt_tokens(a.output)
+                },
+                dim,
+            ))
+            .child(charts::num_cell(
+                t,
+                a.active_ms.map_or_else(dash, um::fmt_dur),
+                dim,
+            ))
         });
         charts::section(t)
-            .child(charts::section_title(t, "AGENTES", Some("clic en uno para ver solo su uso".into())))
+            .child(charts::section_title(
+                t,
+                "AGENTES",
+                Some("clic en uno para ver solo su uso".into()),
+            ))
             .child(charts::num_head(t, &["entrada", "salida", "tiempo"]))
             .children(rows)
-            .when(s.agents.is_empty(), |d| d.child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child("Sin agentes con actividad en este periodo")))
+            .when(s.agents.is_empty(), |d| {
+                d.child(
+                    th::text(div(), t.text.sm)
+                        .text_color(c(t.fg.muted))
+                        .child("Sin agentes con actividad en este periodo"),
+                )
+            })
             .into_any_element()
     }
 
@@ -629,21 +889,45 @@ impl UsageView {
         let t = cx.theme();
         let Some(l) = &self.loaded else {
             return match &self.load {
-                Load::Failed(Problem::OldHelper(m)) => self.message("Helper antiguo", m, None, true, cx),
-                Load::Failed(Problem::Failed(m)) => self.message("No se pudo leer el uso de IA", m, None, true, cx),
+                Load::Failed(Problem::OldHelper(m)) => {
+                    self.message("Helper antiguo", m, None, true, cx)
+                }
+                Load::Failed(Problem::Failed(m)) => {
+                    self.message("No se pudo leer el uso de IA", m, None, true, cx)
+                }
                 _ => div().into_any_element(), // la barra de progreso va arriba
             };
         };
         let s = &l.summary;
-        let empty = s.is_empty().then(|| th::text(div(), t.text.sm).text_color(th::color(t.fg.muted)).child("Sin actividad de IA en este periodo."));
+        let empty = s.is_empty().then(|| {
+            th::text(div(), t.text.sm)
+                .text_color(th::color(t.fg.muted))
+                .child("Sin actividad de IA en este periodo.")
+        });
         div()
             .flex()
             .flex_col()
             .gap(px(t.space.s5))
             .child(charts::kpi_cards(t, s, &l.deltas))
             .children(empty)
-            .child(div().flex().flex_row().flex_wrap().gap(px(t.space.s5)).child(charts::tokens_by_day(t, s)).child(charts::heatmap(t, s)))
-            .child(div().flex().flex_row().flex_wrap().gap(px(t.space.s5)).child(charts::models(t, s)).child(self.agents(s, cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(t.space.s5))
+                    .child(charts::tokens_by_day(t, s))
+                    .child(charts::heatmap(t, s)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(t.space.s5))
+                    .child(charts::models(t, s))
+                    .child(self.agents(s, cx)),
+            )
             .into_any_element()
     }
 
@@ -651,8 +935,12 @@ impl UsageView {
         let t = cx.theme();
         let Some(w) = &self.work.data else {
             return match &self.work.load {
-                Load::Failed(Problem::OldHelper(m)) => self.message("Helper antiguo", m, None, true, cx),
-                Load::Failed(Problem::Failed(m)) => self.message("No se pudo leer el trabajo por proyecto", m, None, true, cx),
+                Load::Failed(Problem::OldHelper(m)) => {
+                    self.message("Helper antiguo", m, None, true, cx)
+                }
+                Load::Failed(Problem::Failed(m)) => {
+                    self.message("No se pudo leer el trabajo por proyecto", m, None, true, cx)
+                }
                 _ => div().into_any_element(), // la barra de progreso va arriba
             };
         };
@@ -663,10 +951,26 @@ impl UsageView {
     fn work_subhead(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
-        let sub = self.work.data.as_ref().map(|w| format!("Hoy, {} · actualizado {}", um::fmt_day(um::local_day(w.generated_ms as i64, w.off_min)), wk::fmt_time(w.generated_ms, w.off_min).rsplit(' ').next().unwrap_or_default())).unwrap_or_default();
+        let sub = self
+            .work
+            .data
+            .as_ref()
+            .map(|w| {
+                format!(
+                    "Hoy, {} · actualizado {}",
+                    um::fmt_day(um::local_day(w.generated_ms as i64, w.off_min)),
+                    wk::fmt_time(w.generated_ms, w.off_min)
+                        .rsplit(' ')
+                        .next()
+                        .unwrap_or_default()
+                )
+            })
+            .unwrap_or_default();
         let note: Option<(String, u32)> = match (&self.work.load, &self.work.stale_err) {
             (_, Some(e)) => Some((format!("No se pudo actualizar: {e}"), t.status.warn.fg)),
-            (Load::Busy(None), _) if self.work.data.is_some() => Some(("Actualizando…".into(), t.fg.muted)),
+            (Load::Busy(None), _) if self.work.data.is_some() => {
+                Some(("Actualizando…".into(), t.fg.muted))
+            }
             _ => None,
         };
         div()
@@ -675,8 +979,30 @@ impl UsageView {
             .items_end()
             .justify_between()
             .gap(px(t.space.s3))
-            .child(div().flex().flex_col().child(th::text(div(), t.text.lg).text_color(c(t.fg.primary)).child(self.tab.label())).child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child(sub)))
-            .children(note.map(|(txt, col)| th::text(div(), t.text.sm).min_w(Pixels::ZERO).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(col)).child(txt)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        th::text(div(), t.text.lg)
+                            .text_color(c(t.fg.primary))
+                            .child(self.tab.label()),
+                    )
+                    .child(
+                        th::text(div(), t.text.sm)
+                            .text_color(c(t.fg.muted))
+                            .child(sub),
+                    ),
+            )
+            .children(note.map(|(txt, col)| {
+                th::text(div(), t.text.sm)
+                    .min_w(Pixels::ZERO)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(c(col))
+                    .child(txt)
+            }))
             .into_any_element()
     }
 }
@@ -686,25 +1012,34 @@ impl Render for UsageView {
         let t = cx.theme();
         let c = th::color;
         let progress = self.progress(cx);
-        let bar = self.scrollbar.get_or_insert_with(|| crate::scrollbar::ScrollbarState::new(cx)).clone();
+        let bar = self
+            .scrollbar
+            .get_or_insert_with(|| crate::scrollbar::ScrollbarState::new(cx))
+            .clone();
         let body = match self.tab {
             Tab::Usage => self.usage_tab(cx),
             Tab::Work => self.work_tab(cx),
         };
-        let scroll = div().id("uso-scroll").flex_1().min_h(Pixels::ZERO).overflow_y_scroll().track_scroll(&self.scroll).child(
-            div()
-                .w_full()
-                .max_w(px(t.usage.max_w))
-                .mx_auto()
-                .flex()
-                .flex_col()
-                .gap(px(t.space.s4))
-                .p(px(t.space.s4))
-                .when(self.tab == Tab::Usage, |d| d.child(self.subhead(cx)))
-                .when(self.tab == Tab::Work, |d| d.child(self.work_subhead(cx)))
-                .children(progress)
-                .child(body),
-        );
+        let scroll = div()
+            .id("uso-scroll")
+            .flex_1()
+            .min_h(Pixels::ZERO)
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(t.usage.max_w))
+                    .mx_auto()
+                    .flex()
+                    .flex_col()
+                    .gap(px(t.space.s4))
+                    .p(px(t.space.s4))
+                    .when(self.tab == Tab::Usage, |d| d.child(self.subhead(cx)))
+                    .when(self.tab == Tab::Work, |d| d.child(self.work_subhead(cx)))
+                    .children(progress)
+                    .child(body),
+            );
         div()
             .id("uso-vista")
             .size_full()
@@ -716,7 +1051,18 @@ impl Render for UsageView {
             .child(self.header(cx))
             .child(
                 // Story 70 (S141): barra superpuesta como último hijo de la zona desplazable (sin reservar ancho).
-                div().relative().flex_1().min_h(Pixels::ZERO).flex().flex_col().child(scroll).child(crate::scrollbar::scrollbar(&bar, self.scroll.clone(), Axis::Vertical)),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(Pixels::ZERO)
+                    .flex()
+                    .flex_col()
+                    .child(scroll)
+                    .child(crate::scrollbar::scrollbar(
+                        &bar,
+                        self.scroll.clone(),
+                        Axis::Vertical,
+                    )),
             )
     }
 }

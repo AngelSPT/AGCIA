@@ -109,7 +109,11 @@ pub fn provider_of(model: &str) -> Provider {
         Provider::Anthropic
     } else if m.starts_with("gemini") {
         Provider::Google
-    } else if m.starts_with("gpt") || m.starts_with("chatgpt") || m.starts_with("codex") || (m.starts_with('o') && m[1..].starts_with(|c: char| c.is_ascii_digit())) {
+    } else if m.starts_with("gpt")
+        || m.starts_with("chatgpt")
+        || m.starts_with("codex")
+        || (m.starts_with('o') && m[1..].starts_with(|c: char| c.is_ascii_digit()))
+    {
         Provider::OpenAi
     } else {
         Provider::Other
@@ -119,7 +123,9 @@ pub fn provider_of(model: &str) -> Provider {
 /// Nombre legible: `claude-opus-5-5` → «Opus 5.5», `claude-haiku-4-5-20251001` → «Haiku 4.5», `claude-3-5-sonnet-20241022` →
 /// «Sonnet 3.5». Cualquier otro id se deja tal cual.
 pub fn model_label(model: &str) -> String {
-    let Some(rest) = model.strip_prefix("claude-") else { return model.to_string() };
+    let Some(rest) = model.strip_prefix("claude-") else {
+        return model.to_string();
+    };
     let mut words: Vec<String> = vec![];
     let mut nums: Vec<&str> = vec![];
     for t in rest.split('-') {
@@ -130,7 +136,11 @@ pub fn model_label(model: &str) -> String {
             nums.push(t);
         } else if !t.is_empty() {
             let mut c = t.chars();
-            words.push(c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default());
+            words.push(
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default(),
+            );
         }
     }
     if words.is_empty() {
@@ -152,7 +162,9 @@ pub fn agent_name(id: &str) -> String {
         "gemini" => "Gemini".into(),
         other => {
             let mut c = other.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
         }
     }
 }
@@ -176,7 +188,11 @@ pub fn fmt_int(n: u64) -> String {
 
 /// Cifra con coma decimal: 1 decimal por debajo de 100, ninguno por encima; sin «,0» final.
 fn scaled(v: f64) -> String {
-    let s = if v >= 99.95 { format!("{v:.0}") } else { format!("{v:.1}") };
+    let s = if v >= 99.95 {
+        format!("{v:.0}")
+    } else {
+        format!("{v:.1}")
+    };
     s.replace('.', ",").trim_end_matches(",0").to_string()
 }
 
@@ -244,7 +260,9 @@ pub fn delta_pct(cur: u64, prev: u64) -> Option<i32> {
     Some(d.round().clamp(-999., 999.) as i32)
 }
 
-const MONTHS: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const MONTHS: [&str; 12] = [
+    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+];
 pub const WEEKDAYS: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 /// Etiquetas de una letra del mapa de calor (lunes primero).
 pub const WEEKDAY_INITIALS: [&str; 7] = ["L", "M", "X", "J", "V", "S", "D"];
@@ -302,13 +320,31 @@ pub fn day_start_ms(day: i64, off_min: i64) -> i64 {
 pub fn requests(range: Range, now_ms: u64, off_min: i64) -> (UsageReq, Option<UsageReq>) {
     let today = local_day(now_ms as i64, off_min);
     match range.days() {
-        None => (UsageReq { range: range.id().into(), since_ms: 0, until_ms: 0, ..Default::default() }, None),
+        None => (
+            UsageReq {
+                range: range.id().into(),
+                since_ms: 0,
+                until_ms: 0,
+                ..Default::default()
+            },
+            None,
+        ),
         Some(n) => {
             let cur_start = day_start_ms(today - (n - 1), off_min).max(0) as u64;
             let prev_start = day_start_ms(today - (2 * n - 1), off_min).max(0) as u64;
             (
-                UsageReq { range: range.id().into(), since_ms: cur_start, until_ms: 0, ..Default::default() },
-                Some(UsageReq { range: range.id().into(), since_ms: prev_start, until_ms: cur_start, ..Default::default() }),
+                UsageReq {
+                    range: range.id().into(),
+                    since_ms: cur_start,
+                    until_ms: 0,
+                    ..Default::default()
+                },
+                Some(UsageReq {
+                    range: range.id().into(),
+                    since_ms: prev_start,
+                    until_ms: cur_start,
+                    ..Default::default()
+                }),
             )
         }
     }
@@ -324,11 +360,17 @@ pub struct Span {
 impl Span {
     /// Periodo actual de `range` (en «Todo» el inicio es la primera hora con datos; lo fija `summarize`).
     pub fn current(range: Range, today: i64) -> Span {
-        Span { lo: range.days().map_or(i64::MIN, |n| today - (n - 1)), hi: today }
+        Span {
+            lo: range.days().map_or(i64::MIN, |n| today - (n - 1)),
+            hi: today,
+        }
     }
     /// Periodo anterior de igual duración (`None` en «Todo»).
     pub fn previous(range: Range, today: i64) -> Option<Span> {
-        range.days().map(|n| Span { lo: today - (2 * n - 1), hi: today - n })
+        range.days().map(|n| Span {
+            lo: today - (2 * n - 1),
+            hi: today - n,
+        })
     }
 }
 
@@ -437,7 +479,10 @@ impl Summary {
         (self.models[..n].to_vec(), Some(more))
     }
     pub fn max_day_tokens(&self) -> (u64, u64) {
-        (self.days.iter().map(|d| d.input).max().unwrap_or(0), self.days.iter().map(|d| d.output).max().unwrap_or(0))
+        (
+            self.days.iter().map(|d| d.input).max().unwrap_or(0),
+            self.days.iter().map(|d| d.output).max().unwrap_or(0),
+        )
     }
     pub fn heat_max(&self) -> u64 {
         self.heat.iter().flatten().copied().max().unwrap_or(0)
@@ -471,21 +516,49 @@ pub fn summarize(data: &UsageData, filter: Option<&str>, span: Span, off_min: i6
     // «Todo»: el rango empieza en el primer día con datos.
     let mut span = span;
     if span.lo == i64::MIN {
-        span.lo = data.buckets.iter().map(|b| bucket_day(b.h, off_min)).filter(|d| *d <= span.hi).min().unwrap_or(span.hi);
+        span.lo = data
+            .buckets
+            .iter()
+            .map(|b| bucket_day(b.h, off_min))
+            .filter(|d| *d <= span.hi)
+            .min()
+            .unwrap_or(span.hi);
     }
     span.lo = span.lo.max(span.hi - MAX_DAYS + 1);
     let n_days = (span.hi - span.lo + 1).max(1) as usize;
-    let mut s = Summary { first_day: span.lo, today, days: (0..n_days as i64).map(|i| Day { day: span.lo + i, ..Default::default() }).collect(), ..Default::default() };
+    let mut s = Summary {
+        first_day: span.lo,
+        today,
+        days: (0..n_days as i64)
+            .map(|i| Day {
+                day: span.lo + i,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
 
     // Agentes presentes (sin filtro) y sus cifras.
     let mut agents: Vec<AgentRow> = vec![];
     let mut models: Vec<ModelRow> = vec![];
-    for b in data.buckets.iter().filter(|b| in_span(bucket_day(b.h, off_min), span)) {
+    for b in data
+        .buckets
+        .iter()
+        .filter(|b| in_span(bucket_day(b.h, off_min), span))
+    {
         let input = b.input + b.cache_create + b.cache_read;
         let a = match agents.iter_mut().find(|a| a.id == b.agent) {
             Some(a) => a,
             None => {
-                agents.push(AgentRow { id: b.agent.clone(), name: agent_name(&b.agent), input: 0, output: 0, turns: 0, active_ms: None, detected_only: false });
+                agents.push(AgentRow {
+                    id: b.agent.clone(),
+                    name: agent_name(&b.agent),
+                    input: 0,
+                    output: 0,
+                    turns: 0,
+                    active_ms: None,
+                    detected_only: false,
+                });
                 agents.last_mut().unwrap()
             }
         };
@@ -513,23 +586,52 @@ pub fn summarize(data: &UsageData, filter: Option<&str>, span: Span, off_min: i6
                 m.output += b.output;
                 m.turns += b.turns;
             }
-            None => models.push(ModelRow { label: model_label(&b.model), provider: provider_of(&b.model), model: b.model.clone(), input, output: b.output, turns: b.turns }),
+            None => models.push(ModelRow {
+                label: model_label(&b.model),
+                provider: provider_of(&b.model),
+                model: b.model.clone(),
+                input,
+                output: b.output,
+                turns: b.turns,
+            }),
         }
     }
     for id in &data.detected {
         if !agents.iter().any(|a| &a.id == id) {
-            agents.push(AgentRow { id: id.clone(), name: agent_name(id), input: 0, output: 0, turns: 0, active_ms: None, detected_only: true });
+            agents.push(AgentRow {
+                id: id.clone(),
+                name: agent_name(id),
+                input: 0,
+                output: 0,
+                turns: 0,
+                active_ms: None,
+                detected_only: true,
+            });
         }
     }
     // Un solo agente con datos: el filtro equivale a «todos» y se usan los totales completos del helper (incluyen
     // sesiones sin turnos con usage y la concurrencia real).
     let with_data = agents.iter().filter(|a| !a.detected_only).count();
-    let whole = filter.is_none() || (with_data <= 1 && agents.iter().filter(|a| !a.detected_only).all(|a| Some(a.id.as_str()) == filter));
-    let by_agent = |id: &str| data.sessions.iter().filter(move |x| x.agent == id).collect::<Vec<_>>();
+    let whole = filter.is_none()
+        || (with_data <= 1
+            && agents
+                .iter()
+                .filter(|a| !a.detected_only)
+                .all(|a| Some(a.id.as_str()) == filter));
+    let by_agent = |id: &str| {
+        data.sessions
+            .iter()
+            .filter(move |x| x.agent == id)
+            .collect::<Vec<_>>()
+    };
 
     // Tiempo activo por día (S120): `active` es agnóstico del agente; con un filtro entre varios agentes se reparte la serie
     // por turnos (la cifra total sí sale de las sesiones del agente).
-    for a in data.active.iter().filter(|a| in_span(bucket_day(a.h, off_min), span)) {
+    for a in data
+        .active
+        .iter()
+        .filter(|a| in_span(bucket_day(a.h, off_min), span))
+    {
         s.days[(bucket_day(a.h, off_min) - span.lo) as usize].agent_ms += a.ms;
     }
     if whole {
@@ -551,12 +653,37 @@ pub fn summarize(data: &UsageData, filter: Option<&str>, span: Span, off_min: i6
     }
     // Tiempo por agente para la tabla.
     for a in &mut agents {
-        a.active_ms = if a.detected_only { None } else if with_data <= 1 { Some(data.agent_ms) } else { Some(by_agent(&a.id).iter().map(|x| x.active_ms).sum()) };
+        a.active_ms = if a.detected_only {
+            None
+        } else if with_data <= 1 {
+            Some(data.agent_ms)
+        } else {
+            Some(by_agent(&a.id).iter().map(|x| x.active_ms).sum())
+        };
     }
-    agents.sort_by(|a, b| b.input.cmp(&a.input).then(b.turns.cmp(&a.turns)).then_with(|| a.id.cmp(&b.id)));
-    models.sort_by(|a, b| b.input.cmp(&a.input).then(b.output.cmp(&a.output)).then_with(|| a.model.cmp(&b.model)));
-    for p in [Provider::Anthropic, Provider::Google, Provider::OpenAi, Provider::Other] {
-        let v: u64 = models.iter().filter(|m| m.provider == p).map(|m| m.input).sum();
+    agents.sort_by(|a, b| {
+        b.input
+            .cmp(&a.input)
+            .then(b.turns.cmp(&a.turns))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    models.sort_by(|a, b| {
+        b.input
+            .cmp(&a.input)
+            .then(b.output.cmp(&a.output))
+            .then_with(|| a.model.cmp(&b.model))
+    });
+    for p in [
+        Provider::Anthropic,
+        Provider::Google,
+        Provider::OpenAi,
+        Provider::Other,
+    ] {
+        let v: u64 = models
+            .iter()
+            .filter(|m| m.provider == p)
+            .map(|m| m.input)
+            .sum();
         if v > 0 {
             s.providers.push((p, v));
         }
@@ -607,7 +734,10 @@ pub fn deltas_for(cur: &Totals, prev: &Summary) -> Deltas {
     if prev_covered(prev) {
         deltas(cur, &prev.totals)
     } else {
-        Deltas { unavailable: true, ..Deltas::default() }
+        Deltas {
+            unavailable: true,
+            ..Deltas::default()
+        }
     }
 }
 
@@ -644,8 +774,26 @@ mod tests {
         (day * 24 + hour) as u32
     }
     #[allow(clippy::too_many_arguments)]
-    fn bucket(hh: u32, agent: &str, model: &str, input: u64, output: u64, cc: u64, cr: u64, turns: u64) -> UsageBucket {
-        UsageBucket { h: hh, agent: agent.into(), model: model.into(), input, output, cache_create: cc, cache_read: cr, turns }
+    fn bucket(
+        hh: u32,
+        agent: &str,
+        model: &str,
+        input: u64,
+        output: u64,
+        cc: u64,
+        cr: u64,
+        turns: u64,
+    ) -> UsageBucket {
+        UsageBucket {
+            h: hh,
+            agent: agent.into(),
+            model: model.into(),
+            input,
+            output,
+            cache_create: cc,
+            cache_read: cr,
+            turns,
+        }
     }
     fn fixture() -> UsageData {
         let d = local_day_of(2026, 11, 20);
@@ -658,10 +806,31 @@ mod tests {
                 bucket(h(d - 2, 2), "claude", "<unknown>", 5, 1, 0, 0, 1),
                 bucket(h(d - 40, 9), "claude", "claude-opus-5-5", 999, 999, 0, 0, 9),
             ],
-            active: vec![UsageActive { h: h(d, 12), ms: 600_000 }, UsageActive { h: h(d - 1, 18), ms: 300_000 }],
+            active: vec![
+                UsageActive {
+                    h: h(d, 12),
+                    ms: 600_000,
+                },
+                UsageActive {
+                    h: h(d - 1, 18),
+                    ms: 300_000,
+                },
+            ],
             sessions: vec![
-                UsageSession { id: "a".into(), agent: "claude".into(), active_ms: 700_000, turns: 7, ..Default::default() },
-                UsageSession { id: "b".into(), agent: "codex".into(), active_ms: 200_000, turns: 3, ..Default::default() },
+                UsageSession {
+                    id: "a".into(),
+                    agent: "claude".into(),
+                    active_ms: 700_000,
+                    turns: 7,
+                    ..Default::default()
+                },
+                UsageSession {
+                    id: "b".into(),
+                    agent: "codex".into(),
+                    active_ms: 200_000,
+                    turns: 3,
+                    ..Default::default()
+                },
             ],
             tasks: 2,
             turns: 14,
@@ -771,13 +940,19 @@ mod tests {
         assert_eq!(s.totals.output, 50 + 5 + 20 + 80 + 1);
         assert_eq!(s.totals.turns, 4 + 1 + 2 + 3 + 1);
         assert_eq!((s.totals.tasks, s.totals.agent_ms), (2, 900_000));
-        assert_eq!((s.totals.wall_ms, s.totals.max_conc), (Some(700_000), Some(2)));
+        assert_eq!(
+            (s.totals.wall_ms, s.totals.max_conc),
+            (Some(700_000), Some(2))
+        );
         assert!((s.totals.cache_pct().unwrap() - 790. / 1445. * 100.).abs() < 1e-9);
         assert_eq!(s.totals.out_per_turn(), Some(156 / 11));
         assert_eq!(s.days.len(), 30);
         assert_eq!(s.days.last().unwrap().day, today);
         let hoy = s.days.last().unwrap();
-        assert_eq!((hoy.input, hoy.output, hoy.turns, hoy.agent_ms), (1100, 55, 5, 600_000));
+        assert_eq!(
+            (hoy.input, hoy.output, hoy.turns, hoy.agent_ms),
+            (1100, 55, 5, 600_000)
+        );
         let ayer = &s.days[28];
         assert_eq!((ayer.input, ayer.output, ayer.turns), (340, 100, 5));
         assert_eq!(s.active_days, 3);
@@ -827,16 +1002,34 @@ mod tests {
         let s = summarize(&fixture(), None, Span::current(Range::D30, today), 0);
         assert_eq!(s.models[0].label, "Opus 5.5");
         assert_eq!(s.models[0].input, 1100);
-        assert_eq!(s.models.iter().map(|m| m.provider).filter(|p| *p == Provider::Other).count(), 1, "el modelo desconocido va a «Otros»");
+        assert_eq!(
+            s.models
+                .iter()
+                .map(|m| m.provider)
+                .filter(|p| *p == Provider::Other)
+                .count(),
+            1,
+            "el modelo desconocido va a «Otros»"
+        );
         let prov = |p: Provider| s.providers.iter().find(|x| x.0 == p).map(|x| x.1);
         assert_eq!(prov(Provider::Anthropic), Some(1100 + 40), "opus + fable");
-        assert_eq!((prov(Provider::OpenAi), prov(Provider::Other), prov(Provider::Google)), (Some(300), Some(5), None));
+        assert_eq!(
+            (
+                prov(Provider::OpenAi),
+                prov(Provider::Other),
+                prov(Provider::Google)
+            ),
+            (Some(300), Some(5), None)
+        );
         assert_eq!(s.providers[0].0, Provider::Anthropic, "mayor primero");
         let (top, more) = s.models_top(2);
         assert_eq!(top.len(), 2);
         let more = more.unwrap();
         assert_eq!(more.label, format!("{} más", s.models.len() - 2));
-        assert_eq!(more.input, s.models[2..].iter().map(|m| m.input).sum::<u64>());
+        assert_eq!(
+            more.input,
+            s.models[2..].iter().map(|m| m.input).sum::<u64>()
+        );
         assert!(s.models_top(10).1.is_none());
     }
 
@@ -846,9 +1039,16 @@ mod tests {
         let span = Span::current(Range::D30, today);
         let all = summarize(&fixture(), None, span, 0);
         let c = summarize(&fixture(), Some("codex"), span, 0);
-        assert_eq!((c.totals.input, c.totals.output, c.totals.turns), (300, 80, 3));
+        assert_eq!(
+            (c.totals.input, c.totals.output, c.totals.turns),
+            (300, 80, 3)
+        );
         assert_eq!((c.totals.tasks, c.totals.agent_ms), (1, 200_000));
-        assert_eq!((c.totals.wall_ms, c.totals.max_conc), (None, None), "el helper no da wall/concurrencia por agente");
+        assert_eq!(
+            (c.totals.wall_ms, c.totals.max_conc),
+            (None, None),
+            "el helper no da wall/concurrencia por agente"
+        );
         assert_eq!(c.models.len(), 1);
         assert_eq!(c.models[0].label, "gpt-6-2-astra");
         assert_eq!(c.days[28].input, 300);
@@ -856,7 +1056,10 @@ mod tests {
         assert_eq!(c.heat[3][18], 3);
         // la tabla de agentes no cambia con el filtro y está ordenada por entrada
         assert_eq!(c.agents, all.agents);
-        assert_eq!(all.agents.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["claude", "codex"]);
+        assert_eq!(
+            all.agents.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["claude", "codex"]
+        );
         assert_eq!(all.agents[1].active_ms, Some(200_000));
         let cl = summarize(&fixture(), Some("claude"), span, 0);
         assert_eq!(cl.totals.tasks, 1);
@@ -868,8 +1071,15 @@ mod tests {
     fn clic_en_agente_filtra_segundo_clic_limpia_y_otro_agente_sustituye() {
         let f = toggle_filter(None, "claude");
         assert_eq!(f.as_deref(), Some("claude"));
-        assert_eq!(toggle_filter(f.as_deref(), "claude"), None, "segundo clic limpia");
-        assert_eq!(toggle_filter(f.as_deref(), "codex").as_deref(), Some("codex"));
+        assert_eq!(
+            toggle_filter(f.as_deref(), "claude"),
+            None,
+            "segundo clic limpia"
+        );
+        assert_eq!(
+            toggle_filter(f.as_deref(), "codex").as_deref(),
+            Some("codex")
+        );
     }
 
     #[test]
@@ -895,7 +1105,12 @@ mod tests {
         let g = s.agents.iter().find(|a| a.id == "gemini").unwrap();
         assert!(g.detected_only && g.active_ms.is_none() && g.input == 0);
         // sin datos en absoluto
-        let e = summarize(&UsageData::default(), None, Span::current(Range::D7, today), 0);
+        let e = summarize(
+            &UsageData::default(),
+            None,
+            Span::current(Range::D7, today),
+            0,
+        );
         assert!(e.is_empty() && e.agents.is_empty() && e.models.is_empty() && e.peak.is_none());
         assert_eq!(e.days.len(), 7);
         assert_eq!(e.heat_max(), 0);
@@ -908,12 +1123,29 @@ mod tests {
         assert_eq!(all.first_day, today - 40);
         assert_eq!(all.days.len(), 41);
         assert_eq!(all.totals.turns, 4 + 1 + 2 + 3 + 1 + 9);
-        assert_eq!(range_label(all.first_day, today), format!("{} – hoy", fmt_day(today - 40)));
+        assert_eq!(
+            range_label(all.first_day, today),
+            format!("{} – hoy", fmt_day(today - 40))
+        );
         // delta frente al periodo anterior de 7 días: el bucket de hace 40 días cae en otro rango
         let cur = summarize(&fixture(), None, Span::current(Range::D7, today), 0).totals;
         let prev_span = Span::previous(Range::D7, today).unwrap();
         assert_eq!((prev_span.lo, prev_span.hi), (today - 13, today - 7));
-        let prev_d = UsageData { buckets: vec![bucket(h(today - 10, 5), "claude", "claude-opus-5-5", 400, 100, 0, 0, 1)], tasks: 1, agent_ms: 300_000, ..Default::default() };
+        let prev_d = UsageData {
+            buckets: vec![bucket(
+                h(today - 10, 5),
+                "claude",
+                "claude-opus-5-5",
+                400,
+                100,
+                0,
+                0,
+                1,
+            )],
+            tasks: 1,
+            agent_ms: 300_000,
+            ..Default::default()
+        };
         let prev = summarize(&prev_d, None, prev_span, 0).totals;
         let dl = deltas(&cur, &prev);
         assert_eq!(dl.input, delta_pct(cur.input, 400));
@@ -930,15 +1162,52 @@ mod tests {
         let cur = summarize(&fixture(), None, Span::current(Range::D30, today), 0).totals;
         let span = Span::previous(Range::D30, today).unwrap();
         // un solo día con actividad de 30 (3 %): +999 % engañoso -> sin porcentaje
-        let one = UsageData { buckets: vec![bucket(h(span.hi, 5), "claude", "claude-opus-5-5", 1, 1, 0, 0, 1)], tasks: 1, ..Default::default() };
+        let one = UsageData {
+            buckets: vec![bucket(
+                h(span.hi, 5),
+                "claude",
+                "claude-opus-5-5",
+                1,
+                1,
+                0,
+                0,
+                1,
+            )],
+            tasks: 1,
+            ..Default::default()
+        };
         let p = summarize(&one, None, span, 0);
         assert!(!prev_covered(&p));
         let d = deltas_for(&cur, &p);
-        assert!(d.unavailable && d.input.is_none() && d.output.is_none() && d.tasks.is_none() && d.agent.is_none());
+        assert!(
+            d.unavailable
+                && d.input.is_none()
+                && d.output.is_none()
+                && d.tasks.is_none()
+                && d.agent.is_none()
+        );
         // sin ningún dato: igual
         assert!(deltas_for(&cur, &summarize(&UsageData::default(), None, span, 0)).unavailable);
         // 6 de 30 días con actividad (20 %): se compara
-        let six = UsageData { buckets: (0..6).map(|i| bucket(h(span.hi - i, 5), "claude", "claude-opus-5-5", 100, 10, 0, 0, 1)).collect(), tasks: 6, agent_ms: 60_000, ..Default::default() };
+        let six = UsageData {
+            buckets: (0..6)
+                .map(|i| {
+                    bucket(
+                        h(span.hi - i, 5),
+                        "claude",
+                        "claude-opus-5-5",
+                        100,
+                        10,
+                        0,
+                        0,
+                        1,
+                    )
+                })
+                .collect(),
+            tasks: 6,
+            agent_ms: 60_000,
+            ..Default::default()
+        };
         let p = summarize(&six, None, span, 0);
         assert!(prev_covered(&p));
         let d = deltas_for(&cur, &p);
@@ -950,7 +1219,8 @@ mod tests {
         // hora absurda (año 9999) y h = u32::MAX caen fuera del rango sin pánico; un rango «Todo» no crece sin límite
         let today = local_day_of(2026, 11, 20);
         let mut d = fixture();
-        d.buckets.push(bucket(u32::MAX, "claude", "m", u64::MAX / 4, 1, 0, 0, 1));
+        d.buckets
+            .push(bucket(u32::MAX, "claude", "m", u64::MAX / 4, 1, 0, 0, 1));
         d.buckets.push(bucket(0, "claude", "m", 1, 1, 0, 0, 1));
         let s = summarize(&d, None, Span::current(Range::All, today), 0);
         assert!(s.days.len() as i64 <= MAX_DAYS);

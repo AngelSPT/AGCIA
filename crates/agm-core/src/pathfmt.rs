@@ -61,7 +61,16 @@ pub fn quote_windows(s: &str, shell: WinShell) -> String {
 }
 
 fn comps(p: &str, windows: bool) -> Vec<String> {
-    p.split(|c| c == '/' || (windows && c == '\\')).filter(|c| !c.is_empty() && *c != ".").map(|c| if windows { c.to_lowercase() } else { c.to_string() }).collect()
+    p.split(|c| c == '/' || (windows && c == '\\'))
+        .filter(|c| !c.is_empty() && *c != ".")
+        .map(|c| {
+            if windows {
+                c.to_lowercase()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 /// Ruta de `item` relativa a `root` (separada por `/`) si está DENTRO de `root` (por componentes, no por prefijo de texto);
@@ -74,22 +83,52 @@ pub fn relativize(root: &str, item: &str, windows: bool) -> Option<String> {
         return None;
     }
     // Mismo reparto que `comps` pero sobre el texto original (conserva mayúsculas).
-    let orig: Vec<&str> = item.split(sep).filter(|c| !c.is_empty() && *c != ".").collect();
+    let orig: Vec<&str> = item
+        .split(sep)
+        .filter(|c| !c.is_empty() && *c != ".")
+        .collect();
     let rest = &orig[r.len()..];
-    Some(if rest.is_empty() { ".".to_string() } else { rest.join("/") })
+    Some(if rest.is_empty() {
+        ".".to_string()
+    } else {
+        rest.join("/")
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const HOSTILES: &[&str] = &["a b", "it's", "$(touch /tmp/pwn)", "`id`", "a;b&c|d", "x\ny", "\"q\"", "-rf", "ñandú ç 日本", "~/x", "*?[a]", "\\n", "a'; rm -rf ~; echo '", "''", "$HOME", "!!", "#c", "a\tb"];
+    const HOSTILES: &[&str] = &[
+        "a b",
+        "it's",
+        "$(touch /tmp/pwn)",
+        "`id`",
+        "a;b&c|d",
+        "x\ny",
+        "\"q\"",
+        "-rf",
+        "ñandú ç 日本",
+        "~/x",
+        "*?[a]",
+        "\\n",
+        "a'; rm -rf ~; echo '",
+        "''",
+        "$HOME",
+        "!!",
+        "#c",
+        "a\tb",
+    ];
 
     #[test]
     fn posix_es_literal_con_printf() {
         for h in HOSTILES {
             let q = quote_posix(h);
-            let out = std::process::Command::new("sh").arg("-c").arg(format!("printf %s {q}")).output().expect("sh");
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("printf %s {q}"))
+                .output()
+                .expect("sh");
             assert_eq!(String::from_utf8(out.stdout).unwrap(), *h, "{h:?} -> {q}");
             // y ningún efecto lateral
             assert!(!std::path::Path::new("/tmp/pwn").exists() || *h != "$(touch /tmp/pwn)");
@@ -105,22 +144,48 @@ mod tests {
 
     #[test]
     fn windows_formas() {
-        assert_eq!(quote_windows(r"C:\a b\it's.png", WinShell::PowerShell), r"'C:\a b\it''s.png'");
-        assert_eq!(quote_windows("a\u{2019}b", WinShell::PowerShell), "'a\u{2019}\u{2019}b'");
+        assert_eq!(
+            quote_windows(r"C:\a b\it's.png", WinShell::PowerShell),
+            r"'C:\a b\it''s.png'"
+        );
+        assert_eq!(
+            quote_windows("a\u{2019}b", WinShell::PowerShell),
+            "'a\u{2019}\u{2019}b'"
+        );
         assert_eq!(quote_windows("a$(x)`b", WinShell::PowerShell), "'a$(x)`b'");
-        assert_eq!(quote_windows(r"C:\a b\c.png", WinShell::Cmd), r#""C:\a b\c.png""#);
+        assert_eq!(
+            quote_windows(r"C:\a b\c.png", WinShell::Cmd),
+            r#""C:\a b\c.png""#
+        );
         assert_eq!(quote_windows("a\"b&c", WinShell::Cmd), "\"a\"\"b&c\"");
     }
 
     #[test]
     fn relativiza_por_componentes() {
-        assert_eq!(relativize("/home/u/p", "/home/u/p/src/a b.rs", false).as_deref(), Some("src/a b.rs"));
-        assert_eq!(relativize("/home/u/p/", "/home/u/p", false).as_deref(), Some("."));
-        assert_eq!(relativize("/home/u/p", "/home/u/pp/a", false), None, "prefijo de texto no es dentro");
+        assert_eq!(
+            relativize("/home/u/p", "/home/u/p/src/a b.rs", false).as_deref(),
+            Some("src/a b.rs")
+        );
+        assert_eq!(
+            relativize("/home/u/p/", "/home/u/p", false).as_deref(),
+            Some(".")
+        );
+        assert_eq!(
+            relativize("/home/u/p", "/home/u/pp/a", false),
+            None,
+            "prefijo de texto no es dentro"
+        );
         assert_eq!(relativize("/home/u/p", "/home/u/p/../q", false), None);
         assert_eq!(relativize("/home/u/p", "/etc/passwd", false), None);
-        assert_eq!(relativize("/home/U/p", "/home/u/p/a", false), None, "POSIX distingue mayúsculas");
-        assert_eq!(relativize(r"C:\Users\A\p", r"c:\users\a\P\Src\x.rs", true).as_deref(), Some("Src/x.rs"));
+        assert_eq!(
+            relativize("/home/U/p", "/home/u/p/a", false),
+            None,
+            "POSIX distingue mayúsculas"
+        );
+        assert_eq!(
+            relativize(r"C:\Users\A\p", r"c:\users\a\P\Src\x.rs", true).as_deref(),
+            Some("Src/x.rs")
+        );
         assert_eq!(relativize(r"C:\Users\A\p", r"C:\Users\A\pp\x", true), None);
         assert_eq!(relativize(r"C:\p", r"D:\p\x", true), None);
     }

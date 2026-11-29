@@ -18,8 +18,8 @@ use crate::tabs::WorkspaceView;
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::clock::{hhmm, hhmmss};
 use agm_core::panel::{Pending, ProjectView, SessionState, SessionView, Snapshot};
-use agm_core::panel_driver::{HooksState, Link, PanelStatus};
 use agm_core::panel_driver::Decision;
+use agm_core::panel_driver::{HooksState, Link, PanelStatus};
 use agm_theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -62,7 +62,10 @@ impl CardData {
         self.view.iter().flat_map(|v| v.live()).collect()
     }
     fn rank(&self) -> u8 {
-        self.view.as_ref().and_then(|v| v.state).map_or(0, |s| s.rank() + 1)
+        self.view
+            .as_ref()
+            .and_then(|v| v.state)
+            .map_or(0, |s| s.rank() + 1)
     }
 }
 
@@ -86,7 +89,10 @@ pub struct PanelScroll {
 
 impl PanelScroll {
     pub fn new(cx: &App) -> Self {
-        PanelScroll { handle: ScrollHandle::new(), bar: crate::scrollbar::ScrollbarState::new(cx) }
+        PanelScroll {
+            handle: ScrollHandle::new(),
+            bar: crate::scrollbar::ScrollbarState::new(cx),
+        }
     }
 }
 
@@ -103,7 +109,12 @@ pub type ExtAct = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 /// Orden de las tarjetas: estado más urgente primero (permiso, error, espera, trabajando, terminado), luego por nombre; los
 /// proyectos sin sesiones al final.
 pub fn order_cards(cards: &mut [CardData]) {
-    cards.sort_by(|a, b| b.rank().cmp(&a.rank()).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.project.cmp(&b.project)));
+    cards.sort_by(|a, b| {
+        b.rank()
+            .cmp(&a.rank())
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.project.cmp(&b.project))
+    });
 }
 
 /// Destinos de navegación por teclado en el orden de pantalla: una entrada por sesión viva y una por proyecto sin sesiones.
@@ -114,7 +125,10 @@ pub fn targets(cards: &[CardData]) -> Vec<(String, Option<String>)> {
         if live.is_empty() {
             out.push((c.project.clone(), None));
         }
-        out.extend(live.into_iter().map(|s| (c.project.clone(), Some(s.session_id.clone()))));
+        out.extend(
+            live.into_iter()
+                .map(|s| (c.project.clone(), Some(s.session_id.clone()))),
+        );
     }
     out
 }
@@ -122,16 +136,29 @@ pub fn targets(cards: &[CardData]) -> Vec<(String, Option<String>)> {
 /// Recuentos para la cabecera del panel y la barra de estado, en el orden de la maqueta (permiso, espera, trabajando,
 /// terminada, error). Solo los estados con alguna sesión viva.
 pub fn summary_counts(snap: &Snapshot) -> Vec<(SessionState, usize)> {
-    [SessionState::WaitingPermission, SessionState::WaitingInput, SessionState::Working, SessionState::Done, SessionState::Error]
-        .into_iter()
-        .map(|st| (st, snap.count(st)))
-        .filter(|(_, n)| *n > 0)
-        .collect()
+    [
+        SessionState::WaitingPermission,
+        SessionState::WaitingInput,
+        SessionState::Working,
+        SessionState::Done,
+        SessionState::Error,
+    ]
+    .into_iter()
+    .map(|st| (st, snap.count(st)))
+    .filter(|(_, n)| *n > 0)
+    .collect()
 }
 
 /// Sesiones que piden algo al usuario (permiso, espera, error): el número del chip de la pestaña «Panel».
 pub fn attention(snap: &Snapshot) -> usize {
-    [SessionState::WaitingPermission, SessionState::WaitingInput, SessionState::Error].iter().map(|s| snap.count(*s)).sum()
+    [
+        SessionState::WaitingPermission,
+        SessionState::WaitingInput,
+        SessionState::Error,
+    ]
+    .iter()
+    .map(|s| snap.count(*s))
+    .sum()
 }
 
 /// Colores `(fg, tint)` de un estado. `Ended`/`Unknown` van en `muted` sobre `raised`.
@@ -150,14 +177,19 @@ pub fn state_colors(t: &Theme, st: SessionState) -> (u32, u32) {
 /// «desde 18:42» mientras la sesión trabaja o espera permiso; la hora a secas en los demás (maqueta `Panel`).
 pub fn since_label(st: SessionState, since_ms: u64) -> String {
     match st {
-        SessionState::Working | SessionState::WaitingPermission | SessionState::WaitingInput => format!("desde {}", hhmm(since_ms)),
+        SessionState::Working | SessionState::WaitingPermission | SessionState::WaitingInput => {
+            format!("desde {}", hhmm(since_ms))
+        }
         _ => hhmm(since_ms),
     }
 }
 
 /// Nombre de una sesión: el que le da Claude o, si no, los 8 primeros caracteres de su id.
 pub fn session_name(s: &SessionView) -> String {
-    s.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| s.session_id.chars().take(8).collect())
+    s.name
+        .clone()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| s.session_id.chars().take(8).collect())
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -171,12 +203,28 @@ pub fn state_text(st: SessionState) -> String {
 
 fn pill(t: &Theme, st: SessionState) -> Div {
     let (fg, tint) = state_colors(t, st);
-    th::text(div(), t.text.sm).flex_none().px(px(t.space.s2)).rounded(px(t.radii.sm)).bg(th::color(tint)).text_color(th::color(fg)).child(state_text(st))
+    th::text(div(), t.text.sm)
+        .flex_none()
+        .px(px(t.space.s2))
+        .rounded(px(t.radii.sm))
+        .bg(th::color(tint))
+        .text_color(th::color(fg))
+        .child(state_text(st))
 }
 
 /// Cuerpo del panel global: tarjetas, externas o el estado vacío que toque.
-pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtAct, recheck: Action, window: &mut Window, cx: &mut Context<WorkspaceView>) -> AnyElement {
-    let live: usize = d.cards.iter().map(|c| c.live().len()).sum::<usize>() + d.external.iter().filter(|s| s.is_live()).count();
+pub fn render(
+    d: &PanelData,
+    go: Go,
+    decide: Decide,
+    open: ExtAct,
+    dismiss: ExtAct,
+    recheck: Action,
+    window: &mut Window,
+    cx: &mut Context<WorkspaceView>,
+) -> AnyElement {
+    let live: usize = d.cards.iter().map(|c| c.live().len()).sum::<usize>()
+        + d.external.iter().filter(|s| s.is_live()).count();
     if live == 0 {
         let e = match (&d.status.link, d.status.hooks) {
             (Link::Down(why), _) if agm_core::empty::helper_missing(why) => Empty::HelperMissing,
@@ -192,8 +240,20 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
     let projects = d.cards.len();
     let counts = {
         let mut v: Vec<(SessionState, usize)> = vec![];
-        for st in [SessionState::WaitingPermission, SessionState::WaitingInput, SessionState::Working, SessionState::Done, SessionState::Error] {
-            let n = d.cards.iter().flat_map(|c| c.live()).chain(d.external.iter().filter(|s| s.is_live())).filter(|s| s.state == st).count();
+        for st in [
+            SessionState::WaitingPermission,
+            SessionState::WaitingInput,
+            SessionState::Working,
+            SessionState::Done,
+            SessionState::Error,
+        ] {
+            let n = d
+                .cards
+                .iter()
+                .flat_map(|c| c.live())
+                .chain(d.external.iter().filter(|s| s.is_live()))
+                .filter(|s| s.state == st)
+                .count();
             if n > 0 {
                 v.push((st, n));
             }
@@ -219,8 +279,20 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
                 .flex()
                 .flex_col()
                 .gap(px(t.space.s1))
-                .child(th::text(div(), t.text.xl).text_color(c(t.fg.primary)).child("Panel"))
-                .child(th::text(div(), t.text.base).text_color(c(t.fg.secondary)).child(format!("{} · {} de Claude", plural(projects, "proyecto", "proyectos"), plural(live, "sesión", "sesiones")))),
+                .child(
+                    th::text(div(), t.text.xl)
+                        .text_color(c(t.fg.primary))
+                        .child("Panel"),
+                )
+                .child(
+                    th::text(div(), t.text.base)
+                        .text_color(c(t.fg.secondary))
+                        .child(format!(
+                            "{} · {} de Claude",
+                            plural(projects, "proyecto", "proyectos"),
+                            plural(live, "sesión", "sesiones")
+                        )),
+                ),
         )
         .child(
             div()
@@ -249,7 +321,9 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
     for (i, card) in d.cards.iter().enumerate() {
         let first = flat;
         flat += card.live().len().max(1);
-        cards.push(render_card(t, card, i, first, d.selected, &go, &decide, &dismiss, cx));
+        cards.push(render_card(
+            t, card, i, first, d.selected, &go, &decide, &dismiss, cx,
+        ));
     }
     let ext: Vec<&SessionView> = d.external.iter().filter(|s| s.is_live()).collect();
     let external = (!ext.is_empty()).then(|| {
@@ -257,8 +331,16 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
             .flex()
             .flex_col()
             .gap(px(t.space.s2))
-            .child(th::text(div(), t.text.sm).text_color(c(t.fg.muted)).child("FUERA DE LOS PROYECTOS ABIERTOS"))
-            .children(ext.into_iter().enumerate().map(|(i, s)| external_row(t, s, i, &open, &dismiss, &decide)))
+            .child(
+                th::text(div(), t.text.sm)
+                    .text_color(c(t.fg.muted))
+                    .child("FUERA DE LOS PROYECTOS ABIERTOS"),
+            )
+            .children(
+                ext.into_iter()
+                    .enumerate()
+                    .map(|(i, s)| external_row(t, s, i, &open, &dismiss, &decide)),
+            )
     });
     let list = div()
         .id("panel-global")
@@ -272,14 +354,41 @@ pub fn render(d: &PanelData, go: Go, decide: Decide, open: ExtAct, dismiss: ExtA
         .gap(px(t.space.s5))
         .child(header)
         .when_some(banner, |d, b| d.child(b))
-        .child(div().flex().flex_row().flex_wrap().items_start().gap(px(t.space.s4)).children(cards))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_start()
+                .gap(px(t.space.s4))
+                .children(cards),
+        )
         .when_some(external, |d, e| d.child(e));
     // Story 70 (S141): barra superpuesta como último hijo (sin reservar ancho).
-    div().relative().size_full().child(list).child(crate::scrollbar::scrollbar(&d.scroll.bar, d.scroll.handle.clone(), Axis::Vertical)).into_any_element()
+    div()
+        .relative()
+        .size_full()
+        .child(list)
+        .child(crate::scrollbar::scrollbar(
+            &d.scroll.bar,
+            d.scroll.handle.clone(),
+            Axis::Vertical,
+        ))
+        .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Option<usize>, go: &Go, decide: &Decide, dismiss: &ExtAct, cx: &mut Context<WorkspaceView>) -> AnyElement {
+fn render_card(
+    t: &Theme,
+    card: &CardData,
+    i: usize,
+    first: usize,
+    selected: Option<usize>,
+    go: &Go,
+    decide: &Decide,
+    dismiss: &ExtAct,
+    cx: &mut Context<WorkspaceView>,
+) -> AnyElement {
     let _ = cx;
     let c = th::color;
     let live = card.live();
@@ -306,7 +415,15 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
         .cursor_pointer()
         .on_click(move |_e, w, app| go_card(&p2, None, w, app));
     if waiting {
-        el = el.child(div().absolute().left(Pixels::ZERO).top(px(t.radii.lg)).bottom(px(t.radii.lg)).w(px(t.borders.marker)).bg(c(t.status.waiting.fg)));
+        el = el.child(
+            div()
+                .absolute()
+                .left(Pixels::ZERO)
+                .top(px(t.radii.lg))
+                .bottom(px(t.radii.lg))
+                .w(px(t.borders.marker))
+                .bg(c(t.status.waiting.fg)),
+        );
     }
     let badge = match &card.badge {
         // FR-31 (S66): la insignia cede ante el nombre (flex_shrink con piso `badge_min`, tope `badge_max`), con elipsis y tooltip
@@ -314,24 +431,33 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
         Badge::Label(l) => {
             let tip = l.clone();
             Some(
-                th::text(div().id(SharedString::from(format!("insignia-{i}"))), t.text.xs)
-                    .flex_shrink(1.)
-                    .min_w(px(t.widths.badge_min))
-                    .max_w(px(t.widths.badge_max))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .px(px(t.space.s2))
-                    .border(px(t.borders.hairline))
-                    .border_color(c(t.border.default))
-                    .rounded(px(t.radii.sm))
-                    .text_color(c(t.fg.secondary))
-                    .child(l.clone())
-                    .tooltip(move |_w, cx| cx.new(|_| crate::tabs::DragGhost(tip.clone())).into())
-                    .into_any_element(),
+                th::text(
+                    div().id(SharedString::from(format!("insignia-{i}"))),
+                    t.text.xs,
+                )
+                .flex_shrink(1.)
+                .min_w(px(t.widths.badge_min))
+                .max_w(px(t.widths.badge_max))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .px(px(t.space.s2))
+                .border(px(t.borders.hairline))
+                .border_color(c(t.border.default))
+                .rounded(px(t.radii.sm))
+                .text_color(c(t.fg.secondary))
+                .child(l.clone())
+                .tooltip(move |_w, cx| cx.new(|_| crate::tabs::DragGhost(tip.clone())).into())
+                .into_any_element(),
             )
         }
-        Badge::None => Some(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child("sin PROJECT-STATE").into_any_element()),
+        Badge::None => Some(
+            th::text(div(), t.text.xs)
+                .flex_none()
+                .text_color(c(t.fg.muted))
+                .child("sin PROJECT-STATE")
+                .into_any_element(),
+        ),
         Badge::Unknown => None,
     };
     let path = match &card.branch {
@@ -345,23 +471,69 @@ fn render_card(t: &Theme, card: &CardData, i: usize, first: usize, selected: Opt
                 .flex_row()
                 .items_center()
                 .gap(px(t.space.s2))
-                .child(th::text(div(), t.text.md).flex_none().max_w_full().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.primary)).child(card.name.clone()))
-                .when_some(badge, |d, b| d.child(div().flex().flex_shrink(1.).min_w_0().ml_auto().child(b))),
+                .child(
+                    th::text(div(), t.text.md)
+                        .flex_none()
+                        .max_w_full()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(c(t.fg.primary))
+                        .child(card.name.clone()),
+                )
+                .when_some(badge, |d, b| {
+                    d.child(div().flex().flex_shrink(1.).min_w_0().ml_auto().child(b))
+                }),
         )
-        .child(th::text(div(), t.text.xs).font_family(crate::fonts::terminal_family()).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.muted)).child(path))
+        .child(
+            th::text(div(), t.text.xs)
+                .font_family(crate::fonts::terminal_family())
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_color(c(t.fg.muted))
+                .child(path),
+        )
         .child(div().h(px(t.borders.hairline)).bg(c(t.border.subtle)));
     if live.is_empty() {
         let sel = selected == Some(first);
-        el = el.child(th::text(div(), t.text.sm).px(px(t.space.s2)).rounded(px(t.radii.sm)).when(sel, |d| d.bg(c(t.bg.overlay))).text_color(c(t.fg.muted)).child("Sin sesiones de Claude"));
+        el = el.child(
+            th::text(div(), t.text.sm)
+                .px(px(t.space.s2))
+                .rounded(px(t.radii.sm))
+                .when(sel, |d| d.bg(c(t.bg.overlay)))
+                .text_color(c(t.fg.muted))
+                .child("Sin sesiones de Claude"),
+        );
     }
     for (j, s) in live.iter().enumerate() {
-        el = el.child(render_session(t, s, &card.project, i, j, selected == Some(first + j), go, decide, dismiss));
+        el = el.child(render_session(
+            t,
+            s,
+            &card.project,
+            i,
+            j,
+            selected == Some(first + j),
+            go,
+            decide,
+            dismiss,
+        ));
     }
     el.into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize, selected: bool, go: &Go, decide: &Decide, dismiss: &ExtAct) -> AnyElement {
+fn render_session(
+    t: &Theme,
+    s: &SessionView,
+    project: &str,
+    ci: usize,
+    j: usize,
+    selected: bool,
+    go: &Go,
+    decide: &Decide,
+    dismiss: &ExtAct,
+) -> AnyElement {
     let c = th::color;
     let (project, sid) = (project.to_string(), s.session_id.clone());
     let project_for_tray = project.clone();
@@ -374,11 +546,39 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
         .items_center()
         .gap(px(t.space.s2))
         .child(pill(t, s.state))
-        .child(th::text(div(), t.text.base).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.primary)).child(session_name(s)))
+        .child(
+            th::text(div(), t.text.base)
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_color(c(t.fg.primary))
+                .child(session_name(s)),
+        )
         // D3 (QA 45): una sesión degradada por caducidad conserva en su tarjeta el «sin confirmar» y el «Descartar» de la fila externa.
-        .when_some(external_hint(s).map(str::to_string), |d, h| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(format!("· {h}"))))
-        .child(th::text(div(), t.text.xs).flex_none().ml_auto().text_color(c(t.fg.muted)).child(since_label(s.state, s.since_ms)))
-        .when(external_hint(s).is_some(), |d| d.child(dismiss_button(t, format!("sesion-descartar-{ci}-{j}"), s.session_id.clone(), dismiss.clone())));
+        .when_some(external_hint(s).map(str::to_string), |d, h| {
+            d.child(
+                th::text(div(), t.text.xs)
+                    .flex_none()
+                    .text_color(c(t.fg.muted))
+                    .child(format!("· {h}")),
+            )
+        })
+        .child(
+            th::text(div(), t.text.xs)
+                .flex_none()
+                .ml_auto()
+                .text_color(c(t.fg.muted))
+                .child(since_label(s.state, s.since_ms)),
+        )
+        .when(external_hint(s).is_some(), |d| {
+            d.child(dismiss_button(
+                t,
+                format!("sesion-descartar-{ci}-{j}"),
+                s.session_id.clone(),
+                dismiss.clone(),
+            ))
+        });
     let mut col = div()
         .id(SharedString::from(format!("sesion-{card_key}-{j}")))
         .flex()
@@ -387,7 +587,10 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
         .p(px(t.space.s1))
         .rounded(px(t.radii.sm))
         // D3 (QA 29): la fila seleccionada con el teclado lleva anillo `border.strong` (3:1 sobre la tarjeta, NFR-8) además del relleno
-        .when(selected, |d| d.bg(c(t.bg.overlay)).shadow(vec![th::ring(c(t.border.strong), t.borders.marker)]))
+        .when(selected, |d| {
+            d.bg(c(t.bg.overlay))
+                .shadow(vec![th::ring(c(t.border.strong), t.borders.marker)])
+        })
         .hover(|d| d.bg(c(t.bg.overlay)))
         .child(row);
     // clic en la fila: ir a ESA sesión (no a la tarjeta entera)
@@ -398,10 +601,22 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
     if let (SessionState::WaitingPermission, Some(p)) = (s.state, &s.pending) {
         let (go_ir, sid_ir, proj_ir) = (go.clone(), s.session_id.clone(), project_for_tray.clone());
         let ir: IrAction = Rc::new(move |w, app| go_ir(&proj_ir, Some(&sid_ir), w, app));
-        col = col.child(tray(t, s, p, format!("{ci}-{j}"), "Ir al terminal ›", ir, decide));
+        col = col.child(tray(
+            t,
+            s,
+            p,
+            format!("{ci}-{j}"),
+            "Ir al terminal ›",
+            ir,
+            decide,
+        ));
     }
     if s.state == SessionState::Error {
-        let why = s.detail.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| "La sesión terminó con un fallo.".into());
+        let why = s
+            .detail
+            .clone()
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or_else(|| "La sesión terminó con un fallo.".into());
         col = col.child(
             div()
                 .flex()
@@ -409,8 +624,25 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
                 .min_w_0()
                 .pl(px(t.space.s1))
                 .text_color(c(t.fg.secondary))
-                .child(th::text(div(), t.text.sm).min_w_0().max_h(px(t.text.sm.line * 2.0)).overflow_hidden().child(why))
-                .child(th::text(div(), t.text.sm).flex().flex_row().gap(px(t.space.s1)).child("Reanudar con").child(div().font_family(crate::fonts::terminal_family()).child("claude --continue"))),
+                .child(
+                    th::text(div(), t.text.sm)
+                        .min_w_0()
+                        .max_h(px(t.text.sm.line * 2.0))
+                        .overflow_hidden()
+                        .child(why),
+                )
+                .child(
+                    th::text(div(), t.text.sm)
+                        .flex()
+                        .flex_row()
+                        .gap(px(t.space.s1))
+                        .child("Reanudar con")
+                        .child(
+                            div()
+                                .font_family(crate::fonts::terminal_family())
+                                .child("claude --continue"),
+                        ),
+                ),
         );
     }
     col.into_any_element()
@@ -418,7 +650,10 @@ fn render_session(t: &Theme, s: &SessionView, project: &str, ci: usize, j: usize
 
 /// Texto de apoyo de una fila externa degradada por caducidad (S77): sin él «Desconocido» no explica nada.
 pub fn external_hint(s: &SessionView) -> Option<&str> {
-    (s.state == SessionState::Unknown).then_some(s.detail.as_deref()).flatten().filter(|d| !d.trim().is_empty())
+    (s.state == SessionState::Unknown)
+        .then_some(s.detail.as_deref())
+        .flatten()
+        .filter(|d| !d.trim().is_empty())
 }
 
 /// Botón «Descartar» (local, S77): oculta la sesión hasta que llegue un hook nuevo; no propaga el clic a la fila.
@@ -436,7 +671,14 @@ fn dismiss_button(t: &Theme, id: String, sid: String, dis: ExtAct) -> Stateful<D
 
 /// Fila de una sesión externa (story 45, FR-34): clic = abrir su carpeta como pestaña; con permiso vivo, la bandeja (allow/deny por
 /// `session_id`+`seq`); «Descartar» la oculta hasta que llegue un hook nuevo.
-fn external_row(t: &Theme, s: &SessionView, i: usize, open: &ExtAct, dismiss: &ExtAct, decide: &Decide) -> AnyElement {
+fn external_row(
+    t: &Theme,
+    s: &SessionView,
+    i: usize,
+    open: &ExtAct,
+    dismiss: &ExtAct,
+    decide: &Decide,
+) -> AnyElement {
     let c = th::color;
     let (cwd, sid) = (s.cwd.clone(), s.session_id.clone());
     let (open_row, open_btn, dis) = (open.clone(), open.clone(), dismiss.clone());
@@ -448,10 +690,39 @@ fn external_row(t: &Theme, s: &SessionView, i: usize, open: &ExtAct, dismiss: &E
         .items_center()
         .gap(px(t.space.s2))
         .child(pill(t, s.state))
-        .child(th::text(div(), t.text.sm).font_family(crate::fonts::terminal_family()).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(cwd.clone()))
-        .when_some(hint, |d, h| d.child(th::text(div(), t.text.xs).flex_none().text_color(c(t.fg.muted)).child(format!("· {h}"))))
-        .child(th::text(div(), t.text.xs).flex_none().ml_auto().text_color(c(t.fg.muted)).child(format!("sesión externa · {}", since_label(s.state, s.since_ms))))
-        .child(dismiss_button(t, format!("externa-descartar-{i}"), sid, dis));
+        .child(
+            th::text(div(), t.text.sm)
+                .font_family(crate::fonts::terminal_family())
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(cwd.clone()),
+        )
+        .when_some(hint, |d, h| {
+            d.child(
+                th::text(div(), t.text.xs)
+                    .flex_none()
+                    .text_color(c(t.fg.muted))
+                    .child(format!("· {h}")),
+            )
+        })
+        .child(
+            th::text(div(), t.text.xs)
+                .flex_none()
+                .ml_auto()
+                .text_color(c(t.fg.muted))
+                .child(format!(
+                    "sesión externa · {}",
+                    since_label(s.state, s.since_ms)
+                )),
+        )
+        .child(dismiss_button(
+            t,
+            format!("externa-descartar-{i}"),
+            sid,
+            dis,
+        ));
     let mut col = div()
         .id(SharedString::from(format!("externa-{i}")))
         .flex()
@@ -469,7 +740,15 @@ fn external_row(t: &Theme, s: &SessionView, i: usize, open: &ExtAct, dismiss: &E
         .child(row);
     if let (SessionState::WaitingPermission, Some(p)) = (s.state, &s.pending) {
         let ir: IrAction = Rc::new(move |w, app| open_btn(&cwd_btn, w, app));
-        col = col.child(tray(t, s, p, format!("x{i}"), "Abrir carpeta ›", ir, decide));
+        col = col.child(tray(
+            t,
+            s,
+            p,
+            format!("x{i}"),
+            "Abrir carpeta ›",
+            ir,
+            decide,
+        ));
     }
     col.into_any_element()
 }
@@ -485,7 +764,11 @@ fn tray_button(t: &Theme, id: String, label: &'static str, accent: bool) -> Stat
     let c = th::color;
     // FR-44: superficie `control.*` para ambos; `Permitir` se distingue por el borde de acento (el texto sigue en `control.fg`
     // para cumplir 4,5:1 en hover/pressed).
-    let border = if accent { c(t.accent.base) } else { c(t.control.border) };
+    let border = if accent {
+        c(t.accent.base)
+    } else {
+        c(t.control.border)
+    };
     th::text(th::control_button(SharedString::from(id), t), t.text.sm)
         .font_weight(th::weight(t.text.md.weight))
         .h(px(t.heights.button))
@@ -500,17 +783,28 @@ type IrAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Bandeja de permiso. `key` distingue los ids de los botones; `ir_label`/`ir` es la acción secundaria («Ir al terminal ›» en las
 /// tarjetas, «Abrir carpeta ›» en las filas externas, que no tienen terminal de AGCIA al que ir).
-fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static str, ir_act: IrAction, decide: &Decide) -> AnyElement {
+fn tray(
+    t: &Theme,
+    s: &SessionView,
+    p: &Pending,
+    key: String,
+    ir_label: &'static str,
+    ir_act: IrAction,
+    decide: &Decide,
+) -> AnyElement {
     let c = th::color;
-    let ir = th::text(th::control_button(SharedString::from(format!("ir-terminal-{key}")), t), t.text.sm)
-        .h(px(t.heights.button))
-        .px(px(t.space.s2))
-        .rounded(px(t.radii.md))
-        .on_click(move |_e, w, app| {
-            app.stop_propagation();
-            ir_act(w, app)
-        })
-        .child(ir_label);
+    let ir = th::text(
+        th::control_button(SharedString::from(format!("ir-terminal-{key}")), t),
+        t.text.sm,
+    )
+    .h(px(t.heights.button))
+    .px(px(t.space.s2))
+    .rounded(px(t.radii.md))
+    .on_click(move |_e, w, app| {
+        app.stop_propagation();
+        ir_act(w, app)
+    })
+    .child(ir_label);
     let actions = if !decidable(p) {
         // Plazo vencido (55 s), helper cambiado o envío fallido: la bandeja ya no puede decidir.
         div()
@@ -518,7 +812,13 @@ fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static
             .flex_row()
             .items_center()
             .gap(px(t.space.s2))
-            .child(th::text(div(), t.text.sm).flex_1().min_w_0().text_color(c(t.fg.secondary)).child("Responde en el terminal"))
+            .child(
+                th::text(div(), t.text.sm)
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(c(t.fg.secondary))
+                    .child("Responde en el terminal"),
+            )
             .child(ir)
     } else {
         let (sid_a, sid_d, seq) = (s.session_id.clone(), s.session_id.clone(), p.seq);
@@ -528,14 +828,22 @@ fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static
             .flex_row()
             .items_center()
             .gap(px(t.space.s2))
-            .child(tray_button(t, format!("denegar-{key}"), "Denegar", false).on_click(move |_e, w, app| {
-                app.stop_propagation();
-                dec_d(&sid_d, seq, Decision::Deny, w, app)
-            }))
-            .child(tray_button(t, format!("permitir-{key}"), "Permitir", true).on_click(move |_e, w, app| {
-                app.stop_propagation();
-                dec_a(&sid_a, seq, Decision::Allow, w, app)
-            }))
+            .child(
+                tray_button(t, format!("denegar-{key}"), "Denegar", false).on_click(
+                    move |_e, w, app| {
+                        app.stop_propagation();
+                        dec_d(&sid_d, seq, Decision::Deny, w, app)
+                    },
+                ),
+            )
+            .child(
+                tray_button(t, format!("permitir-{key}"), "Permitir", true).on_click(
+                    move |_e, w, app| {
+                        app.stop_propagation();
+                        dec_a(&sid_a, seq, Decision::Allow, w, app)
+                    },
+                ),
+            )
             .child(div().ml_auto().child(ir))
     };
     div()
@@ -555,7 +863,16 @@ fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static
                 .min_w_0()
                 .text_color(c(t.fg.secondary))
                 .child("Claude quiere ejecutar")
-                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c(t.fg.primary)).font_weight(th::weight(t.text.md.weight)).child(p.tool.clone())),
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(c(t.fg.primary))
+                        .font_weight(th::weight(t.text.md.weight))
+                        .child(p.tool.clone()),
+                ),
         )
         .when(!p.summary.is_empty(), |d| {
             d.child(
@@ -571,7 +888,11 @@ fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static
                     .child(p.summary.clone()),
             )
         })
-        .child(th::text(div(), t.text.xs).text_color(c(t.fg.muted)).child(format!("Pedido a las {}", hhmmss(p.requested_ms))))
+        .child(
+            th::text(div(), t.text.xs)
+                .text_color(c(t.fg.muted))
+                .child(format!("Pedido a las {}", hhmmss(p.requested_ms))),
+        )
         .child(actions)
         .into_any_element()
 }
@@ -579,7 +900,10 @@ fn tray(t: &Theme, s: &SessionView, p: &Pending, key: String, ir_label: &'static
 #[cfg(test)]
 mod tests {
     // Sin `use super::*`: traería `gpui::test` y chocaría con `#[test]` (límite de recursión de macros).
-    use super::{attention, order_cards, session_name, since_label, state_colors, state_text, summary_counts, targets, Badge, CardData};
+    use super::{
+        attention, order_cards, session_name, since_label, state_colors, state_text,
+        summary_counts, targets, Badge, CardData,
+    };
     use agm_core::clock::hhmm;
     use agm_core::panel::{Pending, ProjectView, SessionState, SessionView, Snapshot, Source};
 
@@ -590,15 +914,42 @@ mod tests {
             Badge::Label(l) => assert_eq!(l.chars().count(), super::BADGE_MAX_CHARS),
             o => panic!("{o:?}"),
         }
-        assert_eq!(Badge::label("qa (instalada)"), Badge::Label("qa (instalada)".into()));
+        assert_eq!(
+            Badge::label("qa (instalada)"),
+            Badge::Label("qa (instalada)".into())
+        );
     }
 
     fn sv(id: &str, st: SessionState) -> SessionView {
-        SessionView { session_id: id.into(), cwd: "/x".into(), name: None, state: st, since_ms: 0, pending: None, external: false, source: Source::Hooks, permission_mode: None, detail: None, pid: None }
+        SessionView {
+            session_id: id.into(),
+            cwd: "/x".into(),
+            name: None,
+            state: st,
+            since_ms: 0,
+            pending: None,
+            external: false,
+            source: Source::Hooks,
+            permission_mode: None,
+            detail: None,
+            pid: None,
+        }
     }
     fn card(name: &str, sess: Vec<SessionView>) -> CardData {
         let top = sess.iter().map(|s| s.state).max_by_key(|s| s.rank());
-        CardData { project: format!("{name}-0"), name: name.into(), path: "/x".into(), branch: None, badge: Badge::Unknown, view: Some(ProjectView { id: format!("{name}-0"), state: top, since_ms: Some(0), sessions: sess }) }
+        CardData {
+            project: format!("{name}-0"),
+            name: name.into(),
+            path: "/x".into(),
+            branch: None,
+            badge: Badge::Unknown,
+            view: Some(ProjectView {
+                id: format!("{name}-0"),
+                state: top,
+                since_ms: Some(0),
+                sessions: sess,
+            }),
+        }
     }
 
     #[test]
@@ -607,35 +958,77 @@ mod tests {
             card("zeta", vec![sv("a", SessionState::Done)]),
             card("beta", vec![]),
             card("alfa", vec![sv("b", SessionState::Working)]),
-            card("odoo", vec![sv("c", SessionState::WaitingPermission), sv("d", SessionState::Working)]),
+            card(
+                "odoo",
+                vec![
+                    sv("c", SessionState::WaitingPermission),
+                    sv("d", SessionState::Working),
+                ],
+            ),
             card("api", vec![sv("e", SessionState::Error)]),
         ];
         order_cards(&mut cs);
-        assert_eq!(cs.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["odoo", "api", "alfa", "zeta", "beta"]);
+        assert_eq!(
+            cs.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["odoo", "api", "alfa", "zeta", "beta"]
+        );
     }
 
     #[test]
     fn destinos_de_teclado_uno_por_sesion_viva_y_uno_por_proyecto_vacio() {
-        let cs = vec![card("a", vec![sv("1", SessionState::Working), sv("2", SessionState::Ended)]), card("b", vec![]), card("c", vec![sv("3", SessionState::Done), sv("4", SessionState::Error)])];
+        let cs = vec![
+            card(
+                "a",
+                vec![sv("1", SessionState::Working), sv("2", SessionState::Ended)],
+            ),
+            card("b", vec![]),
+            card(
+                "c",
+                vec![sv("3", SessionState::Done), sv("4", SessionState::Error)],
+            ),
+        ];
         let t = targets(&cs);
-        assert_eq!(t, vec![("a-0".to_string(), Some("1".to_string())), ("b-0".to_string(), None), ("c-0".to_string(), Some("3".to_string())), ("c-0".to_string(), Some("4".to_string()))]);
+        assert_eq!(
+            t,
+            vec![
+                ("a-0".to_string(), Some("1".to_string())),
+                ("b-0".to_string(), None),
+                ("c-0".to_string(), Some("3".to_string())),
+                ("c-0".to_string(), Some("4".to_string()))
+            ]
+        );
     }
 
     #[test]
     fn cada_estado_lleva_glifo_texto_y_color_propios() {
         let t = agm_theme::dark();
-        let all = [SessionState::Working, SessionState::WaitingPermission, SessionState::WaitingInput, SessionState::Done, SessionState::Error, SessionState::Ended, SessionState::Unknown];
+        let all = [
+            SessionState::Working,
+            SessionState::WaitingPermission,
+            SessionState::WaitingInput,
+            SessionState::Done,
+            SessionState::Error,
+            SessionState::Ended,
+            SessionState::Unknown,
+        ];
         let mut glyphs = std::collections::HashSet::new();
         let mut labels = std::collections::HashSet::new();
         for st in all {
-            assert!(glyphs.insert(st.glyph()) && labels.insert(st.label()), "{st:?}: glifo o texto repetido (el significado no depende del color)");
+            assert!(
+                glyphs.insert(st.glyph()) && labels.insert(st.label()),
+                "{st:?}: glifo o texto repetido (el significado no depende del color)"
+            );
             assert!(state_text(st).contains(st.glyph()) && state_text(st).contains(st.label()));
         }
         // los estados con color propio no comparten color
-        let cols: std::collections::HashSet<u32> = all[..5].iter().map(|s| state_colors(t, *s).0).collect();
+        let cols: std::collections::HashSet<u32> =
+            all[..5].iter().map(|s| state_colors(t, *s).0).collect();
         assert_eq!(cols.len(), 5);
         // «esperando permiso» en beige de marca (S43)
-        assert_eq!(state_colors(t, SessionState::WaitingPermission).0, t.accent.base);
+        assert_eq!(
+            state_colors(t, SessionState::WaitingPermission).0,
+            t.accent.base
+        );
     }
 
     #[test]
@@ -644,7 +1037,10 @@ mod tests {
         assert!(since_label(SessionState::Working, ms).starts_with("desde "));
         assert!(since_label(SessionState::WaitingPermission, ms).starts_with("desde "));
         assert_eq!(since_label(SessionState::Done, ms), hhmm(ms));
-        assert!(!since_label(SessionState::Working, ms).contains("s ") && since_label(SessionState::Working, ms).len() == "desde 00:00".len());
+        assert!(
+            !since_label(SessionState::Working, ms).contains("s ")
+                && since_label(SessionState::Working, ms).len() == "desde 00:00".len()
+        );
     }
 
     #[test]
@@ -655,16 +1051,39 @@ mod tests {
                 id: "p".into(),
                 state: Some(SessionState::WaitingPermission),
                 since_ms: None,
-                sessions: vec![sv("1", SessionState::WaitingPermission), sv("2", SessionState::Working), sv("3", SessionState::Ended), sv("4", SessionState::Error)],
+                sessions: vec![
+                    sv("1", SessionState::WaitingPermission),
+                    sv("2", SessionState::Working),
+                    sv("3", SessionState::Ended),
+                    sv("4", SessionState::Error),
+                ],
             }],
             external: vec![sv("5", SessionState::Working), sv("6", SessionState::Done)],
         };
-        assert_eq!(summary_counts(&snap), vec![(SessionState::WaitingPermission, 1), (SessionState::Working, 2), (SessionState::Done, 1), (SessionState::Error, 1)]);
+        assert_eq!(
+            summary_counts(&snap),
+            vec![
+                (SessionState::WaitingPermission, 1),
+                (SessionState::Working, 2),
+                (SessionState::Done, 1),
+                (SessionState::Error, 1)
+            ]
+        );
         assert_eq!(attention(&snap), 2);
         assert_eq!(snap.live_count(), 5);
-        assert_eq!(SessionState::WaitingPermission.count_label(1), "1 esperando permiso");
+        assert_eq!(
+            SessionState::WaitingPermission.count_label(1),
+            "1 esperando permiso"
+        );
         assert_eq!(SessionState::Done.count_label(2), "2 terminadas");
-        let _ = Pending { tool: String::new(), summary: String::new(), requested_ms: 0, seq: 0, gen: 0, expired: false };
+        let _ = Pending {
+            tool: String::new(),
+            summary: String::new(),
+            requested_ms: 0,
+            seq: 0,
+            gen: 0,
+            expired: false,
+        };
     }
 
     #[test]
@@ -678,13 +1097,23 @@ mod tests {
 
     #[test]
     fn la_bandeja_solo_decide_peticiones_reales_y_vigentes() {
-        let mut p = Pending { tool: "Bash".into(), summary: "ls".into(), requested_ms: 1, seq: 7, gen: 1, expired: false };
+        let mut p = Pending {
+            tool: "Bash".into(),
+            summary: "ls".into(),
+            requested_ms: 1,
+            seq: 7,
+            gen: 1,
+            expired: false,
+        };
         assert!(super::decidable(&p));
         p.expired = true;
         assert!(!super::decidable(&p), "caducada: «Responde en el terminal»");
         p.expired = false;
         p.seq = 0;
-        assert!(!super::decidable(&p), "sin seq (reconciliada sin hook): no hay a quién responder");
+        assert!(
+            !super::decidable(&p),
+            "sin seq (reconciliada sin hook): no hay a quién responder"
+        );
     }
 
     #[test]
@@ -692,14 +1121,35 @@ mod tests {
         // Denegar: borde `strong` sobre `surface` (fondo del botón) y sobre `raised` (bloque); Permitir: borde y texto de acento.
         let t = agm_theme::dark();
         for bg in [t.bg.surface, t.bg.raised] {
-            assert!(agm_theme::contrast(t.border.strong, bg) >= 3.0, "borde Denegar sobre {bg:06X}");
-            assert!(agm_theme::contrast(t.accent.base, bg) >= 3.0, "borde Permitir sobre {bg:06X}");
-            assert!(agm_theme::contrast(t.accent.text, t.bg.surface) >= 4.5, "texto Permitir");
-            assert!(agm_theme::contrast(t.fg.primary, t.bg.surface) >= 4.5, "texto Denegar");
-            assert!(agm_theme::contrast(t.fg.secondary, bg) >= 4.5, "«Ir al terminal» / «Responde en el terminal» sobre {bg:06X}");
-            assert!(agm_theme::contrast(t.fg.muted, bg) >= 3.0, "hora del pedido sobre {bg:06X}");
+            assert!(
+                agm_theme::contrast(t.border.strong, bg) >= 3.0,
+                "borde Denegar sobre {bg:06X}"
+            );
+            assert!(
+                agm_theme::contrast(t.accent.base, bg) >= 3.0,
+                "borde Permitir sobre {bg:06X}"
+            );
+            assert!(
+                agm_theme::contrast(t.accent.text, t.bg.surface) >= 4.5,
+                "texto Permitir"
+            );
+            assert!(
+                agm_theme::contrast(t.fg.primary, t.bg.surface) >= 4.5,
+                "texto Denegar"
+            );
+            assert!(
+                agm_theme::contrast(t.fg.secondary, bg) >= 4.5,
+                "«Ir al terminal» / «Responde en el terminal» sobre {bg:06X}"
+            );
+            assert!(
+                agm_theme::contrast(t.fg.muted, bg) >= 3.0,
+                "hora del pedido sobre {bg:06X}"
+            );
         }
-        assert!(agm_theme::contrast(t.fg.primary, t.bg.base) >= 4.5, "comando sobre el bloque de código");
+        assert!(
+            agm_theme::contrast(t.fg.primary, t.bg.base) >= 4.5,
+            "comando sobre el bloque de código"
+        );
     }
 
     #[test]
@@ -709,7 +1159,11 @@ mod tests {
         s.detail = Some(agm_core::panel::STALE_DETAIL.into());
         assert_eq!(super::external_hint(&s), Some("sin confirmar"));
         s.state = SessionState::Working;
-        assert_eq!(super::external_hint(&s), None, "solo aplica al estado degradado");
+        assert_eq!(
+            super::external_hint(&s),
+            None,
+            "solo aplica al estado degradado"
+        );
     }
 
     #[test]

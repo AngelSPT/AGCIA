@@ -10,10 +10,30 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 fn opts() -> Opts {
-    Opts { windows_names: cfg!(windows), any_src: cfg!(windows), trash: false }
+    Opts {
+        windows_names: cfg!(windows),
+        any_src: cfg!(windows),
+        trash: false,
+    }
 }
-fn rq(op: FsOpKind, root: &Path, src: &[&Path], dst: &Path, conflict: FsConflict, keep_going: bool) -> FsOpReq {
-    FsOpReq { op, src: src.iter().map(|p| s(p)).collect(), dst: s(dst), conflict, root: s(root), allow_src: vec![], permanent: false, keep_going }
+fn rq(
+    op: FsOpKind,
+    root: &Path,
+    src: &[&Path],
+    dst: &Path,
+    conflict: FsConflict,
+    keep_going: bool,
+) -> FsOpReq {
+    FsOpReq {
+        op,
+        src: src.iter().map(|p| s(p)).collect(),
+        dst: s(dst),
+        conflict,
+        root: s(root),
+        allow_src: vec![],
+        permanent: false,
+        keep_going,
+    }
 }
 fn go(r: &FsOpReq) -> FsResult {
     run(r, &opts(), &AtomicBool::new(false), &mut |_| {})
@@ -48,7 +68,13 @@ impl Block {
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
-            Some(Block { _h: fs::OpenOptions::new().read(true).share_mode(0).open(x).unwrap() })
+            Some(Block {
+                _h: fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(x)
+                    .unwrap(),
+            })
         }
     }
 }
@@ -64,7 +90,10 @@ impl Drop for Block {
 
 /// p/a/{f1,f3,f4,f5} y p/lock/x (el bloqueado); destino p/d.
 fn lote() -> (tempfile::TempDir, PathBuf, Vec<PathBuf>) {
-    let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+    let t = tempfile::Builder::new()
+        .prefix("agm-d77-")
+        .tempdir()
+        .unwrap();
     let p = t.path().join("p");
     for n in ["f1", "f3", "f4", "f5"] {
         w(&p.join("a").join(n), n.as_bytes());
@@ -72,16 +101,31 @@ fn lote() -> (tempfile::TempDir, PathBuf, Vec<PathBuf>) {
     w(&p.join("lock/x"), b"x");
     fs::create_dir_all(p.join("d")).unwrap();
     // orden del lote: f1, x (bloqueado), f3, f4, f5
-    let v = vec![p.join("a/f1"), p.join("lock/x"), p.join("a/f3"), p.join("a/f4"), p.join("a/f5")];
+    let v = vec![
+        p.join("a/f1"),
+        p.join("lock/x"),
+        p.join("a/f3"),
+        p.join("a/f4"),
+        p.join("a/f5"),
+    ];
     (t, p, v)
 }
 
 #[test]
 fn mover_con_un_bloqueado_mueve_4_y_reporta_1_fallo() {
     let (_t, p, v) = lote();
-    let Some(_b) = Block::new(&p.join("lock/x")) else { return };
+    let Some(_b) = Block::new(&p.join("lock/x")) else {
+        return;
+    };
     let src: Vec<&Path> = v.iter().map(|x| x.as_path()).collect();
-    let r = go(&rq(FsOpKind::Move, &p, &src, &p.join("d"), FsConflict::Fail, true));
+    let r = go(&rq(
+        FsOpKind::Move,
+        &p,
+        &src,
+        &p.join("d"),
+        FsConflict::Fail,
+        true,
+    ));
     assert!(r.done && r.error.is_none(), "{:?}", r.error);
     assert_eq!(r.items.len(), 4);
     assert_eq!(r.failures.len(), 1, "{:?}", r.failures);
@@ -91,15 +135,27 @@ fn mover_con_un_bloqueado_mueve_4_y_reporta_1_fallo() {
         assert_eq!(fs::read(p.join("d").join(n)).unwrap(), n.as_bytes());
         assert!(!p.join("a").join(n).exists());
     }
-    assert!(p.join("lock/x").exists() && !p.join("d/x").exists(), "el bloqueado queda donde estaba");
+    assert!(
+        p.join("lock/x").exists() && !p.join("d/x").exists(),
+        "el bloqueado queda donde estaba"
+    );
 }
 
 #[test]
 fn sin_keep_going_se_detiene_en_el_primer_error_como_siempre() {
     let (_t, p, v) = lote();
-    let Some(_b) = Block::new(&p.join("lock/x")) else { return };
+    let Some(_b) = Block::new(&p.join("lock/x")) else {
+        return;
+    };
     let src: Vec<&Path> = v.iter().map(|x| x.as_path()).collect();
-    let r = go(&rq(FsOpKind::Move, &p, &src, &p.join("d"), FsConflict::Fail, false));
+    let r = go(&rq(
+        FsOpKind::Move,
+        &p,
+        &src,
+        &p.join("d"),
+        FsConflict::Fail,
+        false,
+    ));
     assert!(r.error.is_some() && r.failures.is_empty());
     assert_eq!(r.items.len(), 1, "solo f1 antes del bloqueado");
     assert!(p.join("a/f3").exists(), "el resto no se toca");
@@ -108,11 +164,25 @@ fn sin_keep_going_se_detiene_en_el_primer_error_como_siempre() {
 #[test]
 fn borrar_con_un_bloqueado_borra_el_resto() {
     let (_t, p, v) = lote();
-    let Some(_b) = Block::new(&p.join("lock/x")) else { return };
+    let Some(_b) = Block::new(&p.join("lock/x")) else {
+        return;
+    };
     let src: Vec<&Path> = v.iter().map(|x| x.as_path()).collect();
-    let r = go(&rq(FsOpKind::Delete, &p, &src, Path::new(""), FsConflict::Fail, true));
+    let r = go(&rq(
+        FsOpKind::Delete,
+        &p,
+        &src,
+        Path::new(""),
+        FsConflict::Fail,
+        true,
+    ));
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert_eq!((r.items.len(), r.failures.len()), (4, 1), "{:?}", r.failures);
+    assert_eq!(
+        (r.items.len(), r.failures.len()),
+        (4, 1),
+        "{:?}",
+        r.failures
+    );
     assert!(p.join("lock/x").exists());
     assert!(!p.join("a/f1").exists() && !p.join("a/f5").exists());
 }
@@ -121,7 +191,14 @@ fn borrar_con_un_bloqueado_borra_el_resto() {
 fn copiar_con_keep_going_sin_fallos_no_trae_failures() {
     let (_t, p, v) = lote();
     let src: Vec<&Path> = v.iter().map(|x| x.as_path()).collect();
-    let r = go(&rq(FsOpKind::Copy, &p, &src, &p.join("d"), FsConflict::Copy, true));
+    let r = go(&rq(
+        FsOpKind::Copy,
+        &p,
+        &src,
+        &p.join("d"),
+        FsConflict::Copy,
+        true,
+    ));
     assert!(r.error.is_none() && r.failures.is_empty());
     assert_eq!(r.items.len(), 5);
     let j = serde_json::to_string(&r).unwrap();
@@ -134,12 +211,26 @@ fn conflictos_de_fase_1_detienen_aun_con_keep_going_y_se_reunen_en_uno() {
     w(&p.join("d/f3"), b"otro");
     w(&p.join("d/f4"), b"otro");
     let src: Vec<&Path> = v.iter().map(|x| x.as_path()).collect();
-    let r = go(&rq(FsOpKind::Move, &p, &src, &p.join("d"), FsConflict::Fail, true));
+    let r = go(&rq(
+        FsOpKind::Move,
+        &p,
+        &src,
+        &p.join("d"),
+        FsConflict::Fail,
+        true,
+    ));
     let e = r.error.expect("conflicto");
     assert_eq!(e.code, FS_CONFLICT);
-    assert_eq!(e.conflicts, vec!["f3".to_string(), "f4".to_string()], "una sola pregunta con todos");
+    assert_eq!(
+        e.conflicts,
+        vec!["f3".to_string(), "f4".to_string()],
+        "una sola pregunta con todos"
+    );
     assert!(r.items.is_empty() && r.failures.is_empty());
-    assert!(p.join("a/f1").exists() && p.join("lock/x").exists(), "no se tocó nada");
+    assert!(
+        p.join("a/f1").exists() && p.join("lock/x").exists(),
+        "no se tocó nada"
+    );
 }
 
 #[test]
@@ -148,38 +239,87 @@ fn ancestro_y_descendientes_en_el_mismo_lote_no_dan_noent() {
     w(&p.join("c/h1"), b"1");
     w(&p.join("c/sub/h2"), b"2");
     for kg in [false, true] {
-        let r = go(&rq(FsOpKind::Move, &p, &[&p.join("c"), &p.join("c/h1"), &p.join("c/sub/h2")], &p.join("d"), FsConflict::Fail, kg));
+        let r = go(&rq(
+            FsOpKind::Move,
+            &p,
+            &[&p.join("c"), &p.join("c/h1"), &p.join("c/sub/h2")],
+            &p.join("d"),
+            FsConflict::Fail,
+            kg,
+        ));
         assert!(r.error.is_none() && r.failures.is_empty(), "{:?}", r.error);
         assert_eq!(r.items.len(), 1);
         assert_eq!(fs::read(p.join("d/c/sub/h2")).unwrap(), b"2");
         // devolverlo para la vuelta siguiente
         fs::rename(p.join("d/c"), p.join("c")).unwrap();
     }
-    let r = go(&rq(FsOpKind::Delete, &p, &[&p.join("c"), &p.join("c/h1")], Path::new(""), FsConflict::Fail, true));
-    assert!(r.error.is_none() && r.failures.is_empty() && r.items.len() == 1, "{:?}", r.error);
+    let r = go(&rq(
+        FsOpKind::Delete,
+        &p,
+        &[&p.join("c"), &p.join("c/h1")],
+        Path::new(""),
+        FsConflict::Fail,
+        true,
+    ));
+    assert!(
+        r.error.is_none() && r.failures.is_empty() && r.items.len() == 1,
+        "{:?}",
+        r.error
+    );
     assert!(!p.join("c").exists());
 }
 
 #[test]
 fn cancelar_a_mitad_conserva_lo_hecho_no_toca_el_resto_y_marca_el_parcial() {
-    let t = tempfile::Builder::new().prefix("agm-d77-").tempdir().unwrap();
+    let t = tempfile::Builder::new()
+        .prefix("agm-d77-")
+        .tempdir()
+        .unwrap();
     let p = t.path().join("p");
     w(&p.join("s/a-pequeno"), b"hecho");
     w(&p.join("s/b-grande"), &vec![1u8; 40_000_000]);
     w(&p.join("s/c-resto"), b"resto");
     fs::create_dir_all(p.join("d")).unwrap();
     let cancel = AtomicBool::new(false);
-    let r = run(&rq(FsOpKind::Copy, &p, &[&p.join("s/a-pequeno"), &p.join("s/b-grande"), &p.join("s/c-resto")], &p.join("d"), FsConflict::Copy, true), &opts(), &cancel, &mut |pr| {
-        if pr.bytes > 1_000_000 {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    });
+    let r = run(
+        &rq(
+            FsOpKind::Copy,
+            &p,
+            &[
+                &p.join("s/a-pequeno"),
+                &p.join("s/b-grande"),
+                &p.join("s/c-resto"),
+            ],
+            &p.join("d"),
+            FsConflict::Copy,
+            true,
+        ),
+        &opts(),
+        &cancel,
+        &mut |pr| {
+            if pr.bytes > 1_000_000 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    );
     assert_eq!(r.error.expect("cancelado").code, FS_CANCELLED);
-    assert_eq!(fs::read(p.join("d/a-pequeno")).unwrap(), b"hecho", "lo hecho se conserva");
+    assert_eq!(
+        fs::read(p.join("d/a-pequeno")).unwrap(),
+        b"hecho",
+        "lo hecho se conserva"
+    );
     assert!(!p.join("d/c-resto").exists(), "el resto no se toca");
     assert!(!p.join("d/b-grande").exists(), "sin truncados");
-    let hechos = r.items.iter().filter(|i| !r.failures.iter().any(|f| f.src == i.src)).count();
-    assert_eq!(hechos, 1, "K = 1 (el parcial no cuenta): items={:?} failures={:?}", r.items, r.failures);
+    let hechos = r
+        .items
+        .iter()
+        .filter(|i| !r.failures.iter().any(|f| f.src == i.src))
+        .count();
+    assert_eq!(
+        hechos, 1,
+        "K = 1 (el parcial no cuenta): items={:?} failures={:?}",
+        r.items, r.failures
+    );
 }
 
 #[test]
@@ -211,7 +351,15 @@ fn compatibilidad_helper_y_cliente_antiguos() {
         #[serde(default)]
         items: Vec<FsItem>,
     }
-    let nuevo = FsResult { done: true, failures: vec![FsFailure { src: "/a".into(), code: "perm".into(), message: "m".into() }], ..Default::default() };
+    let nuevo = FsResult {
+        done: true,
+        failures: vec![FsFailure {
+            src: "/a".into(),
+            code: "perm".into(),
+            message: "m".into(),
+        }],
+        ..Default::default()
+    };
     let rv: ResViejo = serde_json::from_str(&serde_json::to_string(&nuevo).unwrap()).unwrap();
     assert!(rv.done);
     assert_eq!(PROTO_VERSION, 1, "aditivo: no sube PROTO_VERSION");
@@ -223,10 +371,18 @@ fn compatibilidad_helper_y_cliente_antiguos() {
 #[test]
 fn windows_papelera_por_lote_y_un_bloqueado_se_atribuye() {
     use std::os::windows::fs::OpenOptionsExt;
-    let t = tempfile::Builder::new().prefix("agm-d77-trash-").tempdir().unwrap();
+    let t = tempfile::Builder::new()
+        .prefix("agm-d77-trash-")
+        .tempdir()
+        .unwrap();
     let root = t.path().join("p");
     fs::create_dir_all(&root).unwrap();
-    let nombres = ["agm-d77-a.txt", "agm-d77-b.txt", "agm-d77-c.txt", "agm-d77-d.txt"];
+    let nombres = [
+        "agm-d77-a.txt",
+        "agm-d77-b.txt",
+        "agm-d77-c.txt",
+        "agm-d77-d.txt",
+    ];
     for n in nombres {
         fs::write(root.join(n), n).unwrap();
     }
@@ -234,7 +390,19 @@ fn windows_papelera_por_lote_y_un_bloqueado_se_atribuye() {
     let src: Vec<PathBuf> = nombres.iter().map(|n| root.join(n)).collect();
     let refs: Vec<&Path> = src.iter().map(|p| p.as_path()).collect();
     // lote sano: una sola llamada, todos a la papelera
-    let r = run(&rq(FsOpKind::Delete, &root, &refs, Path::new(""), FsConflict::Fail, true), &o, &AtomicBool::new(false), &mut |_| {});
+    let r = run(
+        &rq(
+            FsOpKind::Delete,
+            &root,
+            &refs,
+            Path::new(""),
+            FsConflict::Fail,
+            true,
+        ),
+        &o,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
     assert!(r.error.is_none() && r.failures.is_empty(), "{:?}", r.error);
     assert_eq!(r.items.len(), 4);
     assert!(src.iter().all(|p| !p.exists()));
@@ -242,17 +410,63 @@ fn windows_papelera_por_lote_y_un_bloqueado_se_atribuye() {
     for n in nombres {
         fs::write(root.join(n), n).unwrap();
     }
-    let bloqueado = fs::OpenOptions::new().read(true).share_mode(0).open(root.join("agm-d77-b.txt")).unwrap();
-    let r = run(&rq(FsOpKind::Delete, &root, &refs, Path::new(""), FsConflict::Fail, true), &o, &AtomicBool::new(false), &mut |_| {});
+    let bloqueado = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(root.join("agm-d77-b.txt"))
+        .unwrap();
+    let r = run(
+        &rq(
+            FsOpKind::Delete,
+            &root,
+            &refs,
+            Path::new(""),
+            FsConflict::Fail,
+            true,
+        ),
+        &o,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert_eq!((r.items.len(), r.failures.len()), (3, 1), "items={:?} failures={:?}", r.items, r.failures);
-    assert!(r.failures[0].src.ends_with("agm-d77-b.txt"), "{:?}", r.failures);
-    assert!(root.join("agm-d77-b.txt").exists() && !root.join("agm-d77-a.txt").exists() && !root.join("agm-d77-d.txt").exists());
+    assert_eq!(
+        (r.items.len(), r.failures.len()),
+        (3, 1),
+        "items={:?} failures={:?}",
+        r.items,
+        r.failures
+    );
+    assert!(
+        r.failures[0].src.ends_with("agm-d77-b.txt"),
+        "{:?}",
+        r.failures
+    );
+    assert!(
+        root.join("agm-d77-b.txt").exists()
+            && !root.join("agm-d77-a.txt").exists()
+            && !root.join("agm-d77-d.txt").exists()
+    );
     drop(bloqueado);
     // sin keep_going el comportamiento es el de siempre: error y nada se atribuye
     fs::write(root.join("agm-d77-a.txt"), b"a").unwrap();
-    let bloqueado = fs::OpenOptions::new().read(true).share_mode(0).open(root.join("agm-d77-b.txt")).unwrap();
-    let r = run(&rq(FsOpKind::Delete, &root, &refs[..2], Path::new(""), FsConflict::Fail, false), &o, &AtomicBool::new(false), &mut |_| {});
+    let bloqueado = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(root.join("agm-d77-b.txt"))
+        .unwrap();
+    let r = run(
+        &rq(
+            FsOpKind::Delete,
+            &root,
+            &refs[..2],
+            Path::new(""),
+            FsConflict::Fail,
+            false,
+        ),
+        &o,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
     assert!(r.error.is_some() && r.failures.is_empty(), "{:?}", r);
     drop(bloqueado);
 }

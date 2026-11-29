@@ -41,7 +41,11 @@ fn crc32(data: &[u8]) -> u32 {
     for &b in data {
         c ^= b as u32;
         for _ in 0..8 {
-            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
         }
     }
     !c
@@ -63,7 +67,11 @@ fn lying_png(w: u32, h: u32, depth: u8) -> Vec<u8> {
     ihdr.extend_from_slice(&h.to_be_bytes());
     ihdr.extend_from_slice(&[depth, 6, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &[0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    chunk(
+        &mut out,
+        b"IDAT",
+        &[0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01],
+    );
     chunk(&mut out, b"IEND", &[]);
     out
 }
@@ -81,7 +89,9 @@ fn b64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::new();
     for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         for i in 0..4 {
             if i <= c.len() {
                 s.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -105,7 +115,9 @@ fn kind_of_ext_sin_mayusculas_y_no_soportados() {
     for e in ["gif", "webp", "bmp"] {
         assert!(kind_of(e).is_some(), "{e}");
     }
-    for e in ["x.tif", "x.TIFF", "x.avif", "x.heic", "x.psd", "x.txt", "sinext"] {
+    for e in [
+        "x.tif", "x.TIFF", "x.avif", "x.heic", "x.psd", "x.txt", "sinext",
+    ] {
         assert_eq!(kind_of(e), None, "{e}");
     }
 }
@@ -129,9 +141,18 @@ fn svg_se_detecta_tras_bom_prologo_comentario_y_doctype() {
 fn la_firma_manda_sobre_la_extension() {
     let png = fx("alpha.png");
     assert_eq!(resolve_kind(ImgKind::Jpeg, &png), Ok(ImgKind::Png));
-    assert_eq!(resolve_kind(ImgKind::Png, &fx("blue.jpg")), Ok(ImgKind::Jpeg));
-    assert_eq!(resolve_kind(ImgKind::Png, &fx("sample.svg")), Ok(ImgKind::Svg));
-    assert_eq!(resolve_kind(ImgKind::Svg, &fx("anim.gif")), Ok(ImgKind::Gif));
+    assert_eq!(
+        resolve_kind(ImgKind::Png, &fx("blue.jpg")),
+        Ok(ImgKind::Jpeg)
+    );
+    assert_eq!(
+        resolve_kind(ImgKind::Png, &fx("sample.svg")),
+        Ok(ImgKind::Svg)
+    );
+    assert_eq!(
+        resolve_kind(ImgKind::Svg, &fx("anim.gif")),
+        Ok(ImgKind::Gif)
+    );
     // Un .jpg que es PNG se decodifica como PNG.
     let d = decode(ImgKind::Jpeg, &png).unwrap();
     assert_eq!((d.kind, d.width(), d.height()), (ImgKind::Png, 4, 3));
@@ -143,7 +164,12 @@ fn la_firma_manda_sobre_la_extension() {
 #[test]
 fn tiff_y_avif_por_firma_no_soportados() {
     let e = resolve_kind(ImgKind::Png, &fx("tiny.tif")).unwrap_err();
-    assert_eq!(e, ImgError::Unsupported { format: "TIFF".into() });
+    assert_eq!(
+        e,
+        ImgError::Unsupported {
+            format: "TIFF".into()
+        }
+    );
     assert!(e.to_string().contains("TIFF no soportado"), "{e}");
     let avif = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf";
     assert!(matches!(
@@ -178,7 +204,10 @@ fn png_con_transparencia() {
 #[test]
 fn jpeg() {
     let b = fx("blue.jpg");
-    assert_eq!(header(ImgKind::Jpeg, &b, b.len() as u64).unwrap().dims, Some((8, 8)));
+    assert_eq!(
+        header(ImgKind::Jpeg, &b, b.len() as u64).unwrap().dims,
+        Some((8, 8))
+    );
     let d = decode(ImgKind::Jpeg, &b).unwrap();
     assert_eq!((d.width(), d.height()), (8, 8));
     assert!(near(px(&d, 4, 4), BLUE, 6), "{:?}", px(&d, 4, 4));
@@ -187,17 +216,27 @@ fn jpeg() {
 #[test]
 fn gif_animado_primer_fotograma() {
     let b = fx("anim.gif");
-    assert_eq!(header(ImgKind::Gif, &b, b.len() as u64).unwrap().dims, Some((4, 4)));
+    assert_eq!(
+        header(ImgKind::Gif, &b, b.len() as u64).unwrap().dims,
+        Some((4, 4))
+    );
     let d = decode(ImgKind::Gif, &b).unwrap();
     assert_eq!((d.width(), d.height()), (4, 4));
-    assert_eq!(px(&d, 0, 0), RED, "primer fotograma (rojo), no el segundo (azul)");
+    assert_eq!(
+        px(&d, 0, 0),
+        RED,
+        "primer fotograma (rojo), no el segundo (azul)"
+    );
     assert_eq!(px(&d, 3, 3), RED);
 }
 
 #[test]
 fn webp_con_transparencia_y_animado() {
     let b = fx("alpha.webp");
-    assert_eq!(header(ImgKind::Webp, &b, b.len() as u64).unwrap().dims, Some((4, 3)));
+    assert_eq!(
+        header(ImgKind::Webp, &b, b.len() as u64).unwrap().dims,
+        Some((4, 3))
+    );
     let d = decode(ImgKind::Webp, &b).unwrap();
     assert_eq!(px(&d, 0, 0), RED);
     assert_eq!(px(&d, 1, 0)[3], 0);
@@ -213,7 +252,10 @@ fn webp_con_transparencia_y_animado() {
 #[test]
 fn bmp() {
     let b = fx("green.bmp");
-    assert_eq!(header(ImgKind::Bmp, &b, b.len() as u64).unwrap().dims, Some((5, 2)));
+    assert_eq!(
+        header(ImgKind::Bmp, &b, b.len() as u64).unwrap().dims,
+        Some((5, 2))
+    );
     let d = decode(ImgKind::Bmp, &b).unwrap();
     assert_eq!((d.width(), d.height()), (5, 2));
     assert_eq!(px(&d, 4, 1), GREEN);
@@ -223,7 +265,10 @@ fn bmp() {
 fn ico_entrada_mayor() {
     // Dos entradas: 16×16 azul (primera) y 32×32 roja.
     let b = fx("multi.ico");
-    assert_eq!(header(ImgKind::Ico, &b, b.len() as u64).unwrap().dims, Some((32, 32)));
+    assert_eq!(
+        header(ImgKind::Ico, &b, b.len() as u64).unwrap().dims,
+        Some((32, 32))
+    );
     let d = decode(ImgKind::Ico, &b).unwrap();
     assert_eq!((d.width(), d.height()), (32, 32));
     assert_eq!(px(&d, 0, 0), RED);
@@ -235,11 +280,17 @@ fn svg_muestra_y_escala() {
     let h = header(ImgKind::Svg, &b, b.len() as u64).unwrap();
     assert_eq!((h.kind, h.dims), (ImgKind::Svg, None));
     let d = decode_svg_with(&b, 1.0, no_fonts()).unwrap();
-    assert_eq!((d.width(), d.height(), d.orig_w, d.orig_h), (20, 10, 20, 10));
+    assert_eq!(
+        (d.width(), d.height(), d.orig_w, d.orig_h),
+        (20, 10, 20, 10)
+    );
     assert_eq!(px(&d, 2, 5), RED);
     assert_eq!(px(&d, 15, 5)[3], 0);
     let d = decode_svg_with(&b, 2.0, no_fonts()).unwrap();
-    assert_eq!((d.width(), d.height(), d.orig_w, d.downscaled), (40, 20, 20, false));
+    assert_eq!(
+        (d.width(), d.height(), d.orig_w, d.downscaled),
+        (40, 20, 20, false)
+    );
     assert_eq!(px(&d, 5, 10), RED);
 }
 
@@ -261,15 +312,27 @@ fn png_truncado_texto_y_vacio_dan_error_tipado() {
             matches!(e, ImgError::Truncated | ImgError::Corrupt(_)),
             "corte {cut}: {e:?}"
         );
-        assert!(e.to_string().starts_with("No se puede mostrar esta imagen: "), "{e}");
+        assert!(
+            e.to_string()
+                .starts_with("No se puede mostrar esta imagen: "),
+            "{e}"
+        );
     }
     let e = decode(ImgKind::Png, &big[..big.len() / 2]).unwrap_err();
     assert_eq!(e, ImgError::Truncated, "{e}");
 
     let txt = b"fn main() { println!(\"no soy un png\"); }\n";
     let e = decode(ImgKind::Png, txt).unwrap_err();
-    assert_eq!(e, ImgError::NotImage { expected: ImgKind::Png });
-    assert_eq!(e.to_string(), "No se puede mostrar esta imagen: el contenido no es PNG");
+    assert_eq!(
+        e,
+        ImgError::NotImage {
+            expected: ImgKind::Png
+        }
+    );
+    assert_eq!(
+        e.to_string(),
+        "No se puede mostrar esta imagen: el contenido no es PNG"
+    );
     assert_eq!(header(ImgKind::Png, txt, txt.len() as u64), Err(e));
 
     assert_eq!(decode(ImgKind::Png, b""), Err(ImgError::Empty));
@@ -318,7 +381,10 @@ fn check_limits_tamano_y_megapixeles() {
             max: MAX_PIXELS
         })
     );
-    assert!(e.to_string().contains("10001×10000 = 100,0 megapíxeles"), "{e}");
+    assert!(
+        e.to_string().contains("10001×10000 = 100,0 megapíxeles"),
+        "{e}"
+    );
     // Fase 1 con total grande: no hace falta leer más.
     let b = fx("alpha.png");
     assert!(matches!(
@@ -334,7 +400,11 @@ fn check_limits_tamano_y_megapixeles() {
 #[test]
 fn cabecera_mentirosa_no_asigna() {
     // 100 000 × 100 000 declarados en ~60 bytes: la fase 1 y la decodificación lo rechazan sin asignar 40 GB.
-    for (w, h) in [(100_000u32, 100_000u32), (20_000, 20_000), (u32::MAX / 2, 3)] {
+    for (w, h) in [
+        (100_000u32, 100_000u32),
+        (20_000, 20_000),
+        (u32::MAX / 2, 3),
+    ] {
         let b = lying_png(w, h, 8);
         let hd = header(ImgKind::Png, &b, b.len() as u64);
         assert!(matches!(hd, Err(ImgError::TooLarge(_))), "{w}×{h}: {hd:?}");
@@ -357,7 +427,9 @@ fn cabecera_mentirosa_no_asigna() {
     let mut gif = b"GIF89a".to_vec();
     gif.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0]);
     // Descriptor de imagen a pantalla completa, sin datos útiles.
-    gif.extend_from_slice(&[0x2C, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 2, 2, 0x44, 0x01, 0, 0x3B]);
+    gif.extend_from_slice(&[
+        0x2C, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 2, 2, 0x44, 0x01, 0, 0x3B,
+    ]);
     let hd = header(ImgKind::Gif, &gif, gif.len() as u64);
     assert!(matches!(hd, Err(ImgError::TooLarge(_))), "{hd:?}");
     let t = Instant::now();
@@ -509,7 +581,10 @@ fn svg_sin_archivos_ni_urls_ni_svg_anidado() {
         <use xlink:href="file://{local}#a"/><use href="http://127.0.0.1:{port}/b.svg#b"/></svg>"#
     );
     assert!(all_transparent(&svg(&src).unwrap()));
-    assert!(srv.accept().is_err(), "nadie debe haber conectado al servidor local");
+    assert!(
+        srv.accept().is_err(),
+        "nadie debe haber conectado al servidor local"
+    );
     // Entidad externa del DTD: no se resuelve.
     let src = format!(
         r#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x SYSTEM "file://{local}">]>
@@ -570,13 +645,20 @@ fn svg_topes_de_tamano() {
     // No SVG, no UTF-8, XML roto.
     assert_eq!(
         decode_svg_with(b"hola", 1.0, no_fonts()).unwrap_err(),
-        ImgError::NotImage { expected: ImgKind::Svg }
+        ImgError::NotImage {
+            expected: ImgKind::Svg
+        }
     );
     assert!(matches!(
         decode_svg_with(b"<svg \xFF\xFE", 1.0, no_fonts()),
         Err(ImgError::SvgInvalid(_))
     ));
-    let e = decode_svg_with(b"<svg xmlns='http://www.w3.org/2000/svg'><g>", 1.0, no_fonts()).unwrap_err();
+    let e = decode_svg_with(
+        b"<svg xmlns='http://www.w3.org/2000/svg'><g>",
+        1.0,
+        no_fonts(),
+    )
+    .unwrap_err();
     assert!(
         matches!(e, ImgError::SvgInvalid(_)) && e.to_string().contains("SVG no válido"),
         "{e}"
@@ -607,7 +689,10 @@ fn svg_hostil_profundidad_entidades_y_filtros_acotados() {
     // «Billion laughs».
     let mut ents = String::from(r#"<!ENTITY l0 "jajajajajajajajajaja">"#);
     for i in 1..10 {
-        ents.push_str(&format!(r#"<!ENTITY l{i} "{}">"#, format!("&l{};", i - 1).repeat(10)));
+        ents.push_str(&format!(
+            r#"<!ENTITY l{i} "{}">"#,
+            format!("&l{};", i - 1).repeat(10)
+        ));
     }
     let bomb = format!(
         r#"<?xml version="1.0"?><!DOCTYPE svg [{ents}]><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>&l9;</text></svg>"#
@@ -627,14 +712,19 @@ fn svg_hostil_profundidad_entidades_y_filtros_acotados() {
     let filt = |prims: &str, region: &str, n: usize, side: u32| {
         let mut body = format!(r#"<filter id="f" {region}>{prims}</filter>"#);
         for _ in 0..n {
-            body.push_str(&format!(r#"<rect width="{side}" height="{side}" filter="url(#f)"/>"#));
+            body.push_str(&format!(
+                r#"<rect width="{side}" height="{side}" filter="url(#f)"/>"#
+            ));
         }
         svg(&format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}">{body}</svg>"#
         ))
     };
     let big = r#"x="-50%" y="-50%" width="200%" height="200%""#;
-    let conv = format!(r#"<feConvolveMatrix order="40" kernelMatrix="{}"/>"#, "1 ".repeat(1600));
+    let conv = format!(
+        r#"<feConvolveMatrix order="40" kernelMatrix="{}"/>"#,
+        "1 ".repeat(1600)
+    );
     for (prims, region, n) in [
         (r#"<feMorphology radius="50"/>"#, big, 1),
         (r#"<feMorphology radius="500"/>"#, "", 1),
@@ -652,10 +742,20 @@ fn svg_hostil_profundidad_entidades_y_filtros_acotados() {
     ] {
         let t = Instant::now();
         let r = filt(prims, region, n, 1024);
-        assert_eq!(r.as_ref().err(), Some(&ImgError::SvgTooComplex), "{prims} {region}");
-        assert!(t.elapsed() < Duration::from_secs(5), "{prims}: {:?}", t.elapsed());
+        assert_eq!(
+            r.as_ref().err(),
+            Some(&ImgError::SvgTooComplex),
+            "{prims} {region}"
+        );
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "{prims}: {:?}",
+            t.elapsed()
+        );
     }
-    assert!(ImgError::SvgTooComplex.to_string().contains("demasiado costoso"));
+    assert!(ImgError::SvgTooComplex
+        .to_string()
+        .contains("demasiado costoso"));
     // Un filtro normal (sombra/desenfoque pequeño) sí se dibuja.
     let d = filt(r#"<feGaussianBlur stdDeviation="2"/>"#, "", 1, 64).unwrap();
     assert!(d.bgra.pixels().any(|p| p.0[3] > 0));
@@ -702,27 +802,28 @@ fn svg_legitimos_con_filtros_no_se_rechazan() {
                 r##"<svg {ns} width="2000" height="2000"><defs><filter id="s" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="30"/><feOffset dx="20" dy="20" result="o"/><feFlood flood-color="#000" flood-opacity=".4"/><feComposite in2="o" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#s)"><rect x="200" y="200" width="1600" height="1600" fill="#eee"/></g></svg>"##
             ),
         ),
-        (
-            "iconos repetidos (40 usos de blur en 1024px)",
-            {
-                let mut b = String::new();
-                for i in 0..40 {
-                    b.push_str(&format!(
-                        r##"<circle cx="{}" cy="{}" r="20" fill="#36c" filter="url(#b)"/>"##,
-                        40 + (i % 8) * 120,
-                        40 + (i / 8) * 120
-                    ));
-                }
-                format!(
-                    r##"<svg {ns} width="1024" height="1024"><defs><filter id="b"><feGaussianBlur stdDeviation="3"/></filter></defs>{b}</svg>"##
-                )
-            },
-        ),
+        ("iconos repetidos (40 usos de blur en 1024px)", {
+            let mut b = String::new();
+            for i in 0..40 {
+                b.push_str(&format!(
+                    r##"<circle cx="{}" cy="{}" r="20" fill="#36c" filter="url(#b)"/>"##,
+                    40 + (i % 8) * 120,
+                    40 + (i / 8) * 120
+                ));
+            }
+            format!(
+                r##"<svg {ns} width="1024" height="1024"><defs><filter id="b"><feGaussianBlur stdDeviation="3"/></filter></defs>{b}</svg>"##
+            )
+        }),
     ];
     for (name, src) in cases {
         let t = Instant::now();
         let r = svg(&src);
-        eprintln!("QA73 {name}: {:?} en {:?}", r.as_ref().map(|d| (d.width(), d.height())), t.elapsed());
+        eprintln!(
+            "QA73 {name}: {:?} en {:?}",
+            r.as_ref().map(|d| (d.width(), d.height())),
+            t.elapsed()
+        );
         assert!(r.is_ok(), "{name}: {:?}", r.err());
     }
 }
