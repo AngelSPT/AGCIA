@@ -129,6 +129,11 @@ pub struct EditState {
     /// última sincronización (para recalcular solo las líneas tocadas).
     pub wrap: Option<WrapMap>,
     wrap_dirty: Option<usize>,
+    /// QA 92 D1: ediciones desde la última sincronización; con más de una el mapa se reconstruye (el splice y el
+    /// rango `lo..=hi` solo cubren UNA edición).
+    wrap_edits: u32,
+    /// QA 92 D1: última línea que tocó una edición (el cursor puede moverse antes de la sincronización).
+    wrap_hi: usize,
     /// Story 92 (FR-74c): reconstrucciones COMPLETAS del `WrapMap` con el ajuste ya activo (no cuenta la primera).
     #[cfg(any(test, feature = "test-hooks"))]
     pub wrap_full_rebuilds: u32,
@@ -164,6 +169,8 @@ impl EditState {
             max_cols,
             wrap: None,
             wrap_dirty: None,
+            wrap_edits: 0,
+            wrap_hi: 0,
             #[cfg(any(test, feature = "test-hooks"))]
             wrap_full_rebuilds: 0,
             want_x: None,
@@ -371,6 +378,15 @@ impl EditState {
         self.want_x = None;
         self.caret_up = None;
         self.wrap_dirty = Some(self.wrap_dirty.map_or(l, |d| d.min(l)));
+        self.wrap_edits = self.wrap_edits.saturating_add(1);
+        let end = self
+            .doc
+            .char_to_line(self.cursor.max(self.anchor).min(self.len()));
+        self.wrap_hi = if self.wrap_edits == 1 {
+            end
+        } else {
+            self.wrap_hi.max(end)
+        };
     }
     fn grow_cols(&mut self, around: usize) {
         let l = self.doc.char_to_line(around.min(self.len()));
@@ -451,14 +467,18 @@ impl EditState {
         let Some(cols) = cols else {
             self.wrap = None;
             self.wrap_dirty = None;
+            self.wrap_edits = 0;
             return;
         };
         let n = self.doc.len_lines();
+        // QA 92 D1: varias ediciones entre dos sincronizaciones (varias teclas en un fotograma) no son recuperables
+        // con un único splice/rango: se descarta el mapa y se reconstruye entero.
+        let multi = std::mem::take(&mut self.wrap_edits) > 1;
         // Story 92: si solo cambió el número de líneas (Enter, pegado, borrar saltos) y el ancho es el mismo, se
         // inserta/quita el hueco en el mapa a partir de la primera línea editada y se recalculan solo las tocadas.
         let mut grown = 0;
         if let (Some(w), Some(lo)) = (self.wrap.as_mut(), self.wrap_dirty) {
-            if w.cols() == cols.max(1) && w.lines() != n && lo < w.lines() && lo < n {
+            if !multi && w.cols() == cols.max(1) && w.lines() != n && lo < w.lines() && lo < n {
                 let delta = n as isize - w.lines() as isize;
                 grown = delta.max(0) as usize;
                 w.splice_lines(lo, delta);
@@ -468,7 +488,7 @@ impl EditState {
         let stale = self
             .wrap
             .as_ref()
-            .is_none_or(|w| w.cols() != cols.max(1) || w.lines() != n);
+            .is_none_or(|w| multi || w.cols() != cols.max(1) || w.lines() != n);
         if stale {
             #[cfg(any(test, feature = "test-hooks"))]
             if self.wrap.is_some() {
@@ -482,6 +502,7 @@ impl EditState {
             let mut hi = doc
                 .char_to_line(self.cursor)
                 .max(doc.char_to_line(self.anchor))
+                .max(self.wrap_hi)
                 .max(lo)
                 .min(n.saturating_sub(1));
             hi = hi.max((lo + grown).min(n.saturating_sub(1)));
@@ -969,6 +990,104 @@ mod tests {
                     wrapped(&text, cols).wrap,
                     "mapa (cols {cols}, paso {step})"
                 );
+            }
+        }
+    }
+
+    /// QA 92 (riesgo 1): equivalencia «splice incremental == reconstrucción completa» con varias ediciones entre
+    /// sincronizaciones, cambios de ancho entre ediciones, archivo vacío, última línea sin salto, CJK/emoji y tabuladores,
+    /// selecciones que cruzan líneas ajustadas, pegados multilínea y deshacer/rehacer de bloques.
+    #[test]
+    fn qa92_fuzz_splice_equivale_a_reconstruir() {
+        let frags = [
+            "x",
+            "\n",
+            "\n\n",
+            "\t",
+            "a\tb ",
+            "日本語日本語日本語",
+            "😀😀 😀",
+            "a\nb\nc",
+            "\r\n",
+            "  ",
+            "palabra larga de prueba ",
+            "linea sin cortes.....................................",
+            "uno\ndos tres cuatro\ncinco\n",
+        ];
+        let inicios = [
+            "",
+            "\n",
+            "sin salto final largo largo largo",
+            "uno dos tres cuatro cinco\n\nseis siete ocho nueve diez once\nfin\n",
+            "日本語日本語日本語日本語\n😀😀😀😀😀😀\n\tx\ty\tz\tw\n",
+        ];
+        for (ini_i, ini) in inicios.iter().enumerate() {
+            for seed0 in 1..=10u64 {
+                let mut seed =
+                    0x9e37_79b9_7f4a_7c15u64 ^ (seed0 * 0x1234_5678_9abc_def1) ^ ini_i as u64;
+                let mut rnd = |n: usize| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    (seed % n as u64) as usize
+                };
+                let mut cols = [4usize, 7, 12][rnd(3)];
+                let mut s = wrapped(ini, cols);
+                for step in 0..300 {
+                    let lote = 1 + rnd(3);
+                    let prev = s.doc.slice(0..s.doc.len_chars());
+                    let mut ops: Vec<String> = vec![];
+                    for _ in 0..lote {
+                        let len = s.doc.len_chars();
+                        let a = rnd(len + 1);
+                        let b = if rnd(3) == 0 {
+                            (a + rnd(40)).min(len)
+                        } else {
+                            a
+                        };
+                        s.set_cursor(a, false);
+                        s.set_cursor(b, true);
+                        ops.push(format!("sel {a}..{b} cur {}", s.cursor));
+                        match rnd(7) {
+                            0..=2 => {
+                                let f = frags[rnd(frags.len())];
+                                ops.push(format!("ins {f:?}"));
+                                let _ = s.insert(f);
+                            }
+                            3 => {
+                                ops.push("bs".into());
+                                let _ = s.backspace(false);
+                            }
+                            4 => {
+                                ops.push("del".into());
+                                let _ = s.delete(false);
+                            }
+                            5 => {
+                                ops.push("undo".into());
+                                let _ = s.undo();
+                            }
+                            _ => {
+                                ops.push("redo".into());
+                                let _ = s.redo();
+                            }
+                        }
+                    }
+                    if rnd(8) == 0 {
+                        cols = [4usize, 7, 12][rnd(3)];
+                    }
+                    s.sync_wrap(Some(cols));
+                    let doc = &s.doc;
+                    let reference =
+                        WrapMap::new(cols, doc.len_lines(), &|i| doc.line_len(i), &|i| {
+                            doc.line(i).unwrap_or_default()
+                        });
+                    assert_eq!(
+                        s.wrap.as_ref(),
+                        Some(&reference),
+                        "mapa (inicio {ini_i}, semilla {seed0}, cols {cols}, paso {step}, previo {prev:?}, ops {ops:?}, texto {:?})",
+                        s.doc.slice(0..s.doc.len_chars())
+                    );
+                }
             }
         }
     }
