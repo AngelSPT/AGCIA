@@ -8,9 +8,9 @@
 //!   ignorarse y se añaden los que dejan de estarlo) sin reiniciar; el evento sale con `rules = true`.
 //! * Tope de directorios (`max_dirs`, 8000): por encima se pasa a modo degradado con aviso: solo se vigila la raíz
 //!   (y `.git`) y un sondeo cada 3 s compara los nombres de las entradas de la raíz y de los directorios del primer nivel.
+use crate::lockok::LockOk;
 use crate::{is_rules_file, walker, Filter};
 use notify::{event::ModifyKind, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
-use crate::lockok::LockOk;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

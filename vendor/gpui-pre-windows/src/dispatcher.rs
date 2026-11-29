@@ -93,7 +93,9 @@ impl WindowsDispatcher {
         let location = runnable.metadata().location;
         let spawned = runnable.metadata().spawned;
         gpui::profiler::update_running_task(spawned, location);
-        runnable.run();
+        // AGM PATCH story 87b: un pánico en un Task (de UI o de fondo) no debe subir por el bucle de mensajes/WndProc (aborta el
+        // proceso, 0xC0000409); el hook de agm-core ya dejó traza y aviso. async-task relanza el pánico del `poll` en `run`.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runnable.run()));
         gpui::profiler::save_task_timing();
     }
 }

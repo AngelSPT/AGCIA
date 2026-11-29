@@ -6,8 +6,8 @@ pub mod watch;
 
 pub use order::{cmp_entry, order};
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use crate::lockok::LockOk;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

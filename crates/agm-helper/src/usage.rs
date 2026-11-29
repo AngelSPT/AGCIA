@@ -12,11 +12,11 @@
 //!   última, que trae el `output_tokens` final).
 //! * Otros agentes tras el trait [`UsageSource`] (R29): Codex se lee con un parser tolerante SIN verificar contra
 //!   formatos reales (solo fixture sintético); Gemini/Antigravity solo se detectan. Sin carpetas, degradado silencioso.
+use crate::lockok::LockOk;
 use crate::{send, send_error_code, Out};
 use agm_proto::*;
 use memchr::memmem;
 use serde::Deserialize;
-use crate::lockok::LockOk;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
