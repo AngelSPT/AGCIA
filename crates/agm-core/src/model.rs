@@ -78,7 +78,9 @@ pub struct Workspace {
 
 /// `C:\a\b` / `\\?\C:\a\b` -> `/mnt/c/a/b`; `\\wsl$\Ubuntu\home\u` o `\\wsl.localhost\Ubuntu\home\u` -> `/home/u`.
 /// Una ruta Linux (`/…`) se devuelve normalizada; cualquier otra cosa da `None`.
-pub fn to_wsl(input: &str) -> Option<String> {
+/// `distro` es la de la pestaña: una ruta UNC de OTRA distro (`\\wsl$\Debian\…` con `distro = "Ubuntu"`) da `None`
+/// (su ruta Linux no existe en la distro de la pestaña); `""` = distro desconocida (no se comprueba).
+pub fn to_wsl(distro: &str, input: &str) -> Option<String> {
     let s = input.trim().trim_start_matches(r"\\?\").replace('\\', "/");
     let s = if input.trim().starts_with(r"\\?\UNC\") {
         format!("//{}", s.trim_start_matches("UNC/"))
@@ -89,7 +91,10 @@ pub fn to_wsl(input: &str) -> Option<String> {
     for pre in ["//wsl$/", "//wsl.localhost/"] {
         if lower.starts_with(pre) {
             let rest = &s[pre.len()..]; // "<distro>/ruta"
-            let path = rest.split_once('/').map(|x| x.1).unwrap_or("");
+            let (d, path) = rest.split_once('/').unwrap_or((rest, ""));
+            if !distro.is_empty() && !d.eq_ignore_ascii_case(distro) {
+                return None;
+            }
             return Some(norm_linux(&format!("/{path}")));
         }
     }
@@ -333,7 +338,20 @@ impl Workspace {
         live: &[LiveSession],
         extra: &[String],
     ) -> Result<usize, String> {
-        let cwd = to_wsl(input).ok_or_else(|| format!("ruta no válida: {input}"))?;
+        self.open_folder_in("", input, cmd, live, extra)
+    }
+
+    /// Como [`Workspace::open_folder_excluding`] con la distro real: un UNC de OTRA distro se rechaza (story 93, FR-77 AC3)
+    /// en vez de abrir esa ruta Linux en la distro predeterminada. `""` = distro desconocida.
+    pub fn open_folder_in(
+        &mut self,
+        distro: &str,
+        input: &str,
+        cmd: &str,
+        live: &[LiveSession],
+        extra: &[String],
+    ) -> Result<usize, String> {
+        let cwd = to_wsl(distro, input).ok_or_else(|| format!("ruta no válida: {input}"))?;
         let project = project_name(&cwd);
         let session = self.pick_session_excluding(&session_slug(&project), &cwd, live, extra);
         self.tabs.push(Tab {
@@ -614,7 +632,7 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
         let cwd = if origin.is_empty() {
             String::new()
         } else {
-            to_wsl(&origin).unwrap_or_else(|| origin.clone())
+            to_wsl("", &origin).unwrap_or_else(|| origin.clone())
         };
         let project = project_name(&cwd);
         let session = match &cli.session {
@@ -656,7 +674,7 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
         let cwd = if origin.is_empty() {
             String::new()
         } else {
-            to_wsl(&origin).unwrap_or_else(|| origin.clone())
+            to_wsl("", &origin).unwrap_or_else(|| origin.clone())
         };
         let project = project_name(&cwd);
         let session = pick(&mut warnings, "config.toml", cfg.session.as_ref(), &project);
@@ -746,28 +764,38 @@ mod tests {
     #[test]
     fn rutas_windows_y_wsl() {
         assert_eq!(
-            to_wsl(r"C:\Users\angel\proy x").as_deref(),
+            to_wsl("", r"C:\Users\angel\proy x").as_deref(),
             Some("/mnt/c/Users/angel/proy x")
         );
-        assert_eq!(to_wsl(r"\\?\D:\a\b\").as_deref(), Some("/mnt/d/a/b"));
-        assert_eq!(to_wsl("c:").as_deref(), Some("/mnt/c"));
+        assert_eq!(to_wsl("", r"\\?\D:\a\b\").as_deref(), Some("/mnt/d/a/b"));
+        assert_eq!(to_wsl("", "c:").as_deref(), Some("/mnt/c"));
+        // Story 93 (FR-77 AC3): la distro de la pestaña decide qué UNC de WSL es traducible.
+        let deb = r"\\wsl.localhost\Debian\home\u\p";
+        assert_eq!(to_wsl("Debian", deb).as_deref(), Some("/home/u/p"));
+        assert_eq!(to_wsl("debian", deb).as_deref(), Some("/home/u/p"));
+        assert_eq!(to_wsl("Ubuntu", deb), None, "otra distro: no se traduce");
+        assert_eq!(to_wsl("", deb).as_deref(), Some("/home/u/p"));
+        assert_eq!(to_wsl("Ubuntu", r"C:\x").as_deref(), Some("/mnt/c/x"));
         assert_eq!(
-            to_wsl(r"\\wsl.localhost\Ubuntu\home\u\p").as_deref(),
+            to_wsl("", r"\\wsl.localhost\Ubuntu\home\u\p").as_deref(),
             Some("/home/u/p")
         );
-        assert_eq!(to_wsl(r"\\wsl$\Ubuntu\home\u").as_deref(), Some("/home/u"));
-        assert_eq!(to_wsl("/home/u//p/./").as_deref(), Some("/home/u/p"));
-        assert_eq!(to_wsl("relativo/x"), None);
-        // QA 43 D1: UNC que no es de WSL ⇒ rechazado; `..` se resuelve.
-        assert_eq!(to_wsl(r"\\servidor\recurso\x"), None);
-        assert_eq!(to_wsl(r"\\?\UNC\servidor\recurso"), None);
-        assert_eq!(to_wsl(r"C:\x\..\y").as_deref(), Some("/mnt/c/y"));
-        assert_eq!(to_wsl("/a/b/../../../c").as_deref(), Some("/c"));
         assert_eq!(
-            to_wsl(r"\\wsl$\Ubuntu\home\u\..\v").as_deref(),
+            to_wsl("", r"\\wsl$\Ubuntu\home\u").as_deref(),
+            Some("/home/u")
+        );
+        assert_eq!(to_wsl("", "/home/u//p/./").as_deref(), Some("/home/u/p"));
+        assert_eq!(to_wsl("", "relativo/x"), None);
+        // QA 43 D1: UNC que no es de WSL ⇒ rechazado; `..` se resuelve.
+        assert_eq!(to_wsl("", r"\\servidor\recurso\x"), None);
+        assert_eq!(to_wsl("", r"\\?\UNC\servidor\recurso"), None);
+        assert_eq!(to_wsl("", r"C:\x\..\y").as_deref(), Some("/mnt/c/y"));
+        assert_eq!(to_wsl("", "/a/b/../../../c").as_deref(), Some("/c"));
+        assert_eq!(
+            to_wsl("", r"\\wsl$\Ubuntu\home\u\..\v").as_deref(),
             Some("/home/v")
         );
-        assert_eq!(to_wsl(r"CC:\x"), None);
+        assert_eq!(to_wsl("", r"CC:\x"), None);
         assert_eq!(to_windows("/mnt/c/Users/a", "Ubuntu"), r"C:\Users\a");
         assert_eq!(to_windows("/mnt/c", "Ubuntu"), r"C:\");
         assert_eq!(
@@ -776,11 +804,11 @@ mod tests {
         );
         // ida y vuelta
         assert_eq!(
-            to_wsl(&to_windows("/mnt/e/x/y", "Ubuntu")).as_deref(),
+            to_wsl("", &to_windows("/mnt/e/x/y", "Ubuntu")).as_deref(),
             Some("/mnt/e/x/y")
         );
         assert_eq!(
-            to_wsl(&to_windows("/home/u/p", "Ubuntu")).as_deref(),
+            to_wsl("", &to_windows("/home/u/p", "Ubuntu")).as_deref(),
             Some("/home/u/p")
         );
     }
@@ -809,6 +837,16 @@ mod tests {
     fn agf_no_se_lista_como_del_proyecto() {
         let listed = ["agf-1", "agf", "AGF-mio-2", "proy-0", "proy-1", "raro"];
         assert_eq!(managed_sessions(&listed), vec!["proy-0", "proy-1"]);
+    }
+
+    #[test]
+    fn open_folder_in_rechaza_unc_de_otra_distro() {
+        let mut w = Workspace::default();
+        let deb = r"\\wsl.localhost\Debian\home\u\p";
+        assert!(w.open_folder_in("Ubuntu", deb, "c", &[], &[]).is_err());
+        assert!(w.tabs.is_empty(), "no se abre una ruta equivocada");
+        let i = w.open_folder_in("debian", deb, "c", &[], &[]).unwrap();
+        assert_eq!(w.tabs[i].cwd, "/home/u/p");
     }
 
     #[test]

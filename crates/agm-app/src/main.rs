@@ -103,7 +103,7 @@ struct Tp {
 
 /// `C:\a\b` -> `/mnt/c/a/b` (ruta de WSL); la traducción vive en `agm_core::model`.
 fn win_to_wsl(p: &std::path::Path) -> Option<String> {
-    agm_core::model::to_wsl(&p.to_string_lossy())
+    agm_core::model::to_wsl("", &p.to_string_lossy())
 }
 
 /// `tmux/agm.conf` del repo/instalación, buscado junto al exe y en sus padres (target/release -> raíz del repo).
@@ -602,7 +602,9 @@ fn term_config(
             let tab_root = Root::for_tab(distro(), &tab.cwd, &tab.origin);
             let root = match &tab_root {
                 Some(Root::Wsl { path, .. }) => path.clone(),
-                Some(Root::Local { path }) => agm_core::model::to_wsl(path).unwrap_or_default(),
+                Some(Root::Local { path }) => {
+                    agm_core::model::to_wsl(distro(), path).unwrap_or_default()
+                }
                 None => String::new(),
             };
             Some(agm_ui::LinkCfg {
@@ -743,11 +745,23 @@ fn term_config(
     ));
     let exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync> =
         Arc::new(move |paths: &[String]| exist_cache.lock_ok().check_real(distro(), paths));
-    let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
-        if let Some(d) = &persist_dir {
-            if let Err(e) = agm_core::state::save(d, &w.to_state(&sock)) {
-                log!("no se pudo guardar state.json: {e}");
+    // Story 93 (FR-77): el estado se serializa y escribe en un hilo escritor con coalescencia; la UI solo clona.
+    let writer = persist_dir.as_ref().map(|d| {
+        Arc::new(agm_core::state::StateWriter::new(d, |e| {
+            log!("{e}");
+        }))
+    });
+    let flush_writer = writer.clone();
+    let flush: Arc<dyn Fn()> = Arc::new(move || {
+        if let Some(w) = &flush_writer {
+            if !w.flush(agm_core::state::FLUSH_TIMEOUT) {
+                log!("state.json: el guardado final no terminó en 2 s");
             }
+        }
+    });
+    let persist: Arc<dyn Fn(&agm_core::model::Workspace)> = Arc::new(move |w| {
+        if let Some(wr) = &writer {
+            wr.submit(w.to_state(&sock));
         }
     });
     // Cerrar una pestaña o un panel mata sus sesiones (story 19); cerrar la ventana no mata nada. El kill corre en
@@ -806,6 +820,7 @@ fn term_config(
         cmd,
         make_term,
         persist,
+        flush,
         kill,
         tracker,
         probe,

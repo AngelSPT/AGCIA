@@ -81,6 +81,8 @@ pub struct WorkspaceConfig {
     pub make_term: Box<dyn Fn(&Tab) -> TermConfig>,
     /// Se llama tras cada cambio de pestañas/orden/activa (la app persiste `state.json`).
     pub persist: Arc<dyn Fn(&Workspace)>,
+    /// Espera (con tope) a que el escritor en segundo plano de `persist` termine: guardado final al cerrar (story 93).
+    pub flush: Arc<dyn Fn()>,
     /// Mata una sesión tmux por nombre (`true` = ya no existe). Se llama en hilos de fondo al cerrar una pestaña o un panel.
     pub kill: Killer,
     /// Conjunto de sesiones con el kill en vuelo (no se reutiliza su nombre) y anotación de los fallidos (story 19).
@@ -347,6 +349,7 @@ impl WorkspaceView {
                 if let Some(f) = &this.cfg.folders {
                     f.flush();
                 }
+                (this.cfg.flush)(); // state.json: guardado final garantizado (tope 2 s)
                 this.guard_window(cx)
             });
             !blocked.unwrap_or(false)

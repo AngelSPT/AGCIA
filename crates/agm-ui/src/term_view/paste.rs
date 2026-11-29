@@ -261,7 +261,7 @@ impl TermView {
             drop(raw);
             let p = agm_core::pastedir::save_png(&png)?;
             let canon = agm_core::pastedir::canonical(&p);
-            agm_core::model::to_wsl(&canon.to_string_lossy()).ok_or_else(|| {
+            agm_core::model::to_wsl("", &canon.to_string_lossy()).ok_or_else(|| {
                 format!(
                     "La ruta temporal «{}» no es accesible desde WSL",
                     canon.display()
