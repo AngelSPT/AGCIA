@@ -3616,7 +3616,7 @@ mod pool90_tests {
                     if let Ok(c) = p.conn("d") {
                         lock_ok(&gens).push(c.gen);
                         // una de cada pocas veces el consumidor mata la conexión (helper caído)
-                        if (i + t) % 5 == 0 {
+                        if (i + t).is_multiple_of(5) {
                             c.kill();
                         }
                     }
@@ -3630,7 +3630,11 @@ mod pool90_tests {
         for h in hs {
             h.join().unwrap();
         }
-        assert_eq!(overlap.load(SeqCst), 0, "dos spawn simultáneos de la misma distro");
+        assert_eq!(
+            overlap.load(SeqCst),
+            0,
+            "dos spawn simultáneos de la misma distro"
+        );
         // reposo: mata lo que quede y comprueba que se recupera una conexión viva
         let mut vivo = None;
         for _ in 0..20 {
