@@ -542,3 +542,44 @@ S248 un único `cargo fmt` previo (commit aparte) y `[workspace.lints]` mínimo.
 | 96 | toast-plan-b (condicional) | FR-76 R6 plan B | `toast.rs`, registro `agcia://` | 87 (solo si falla el clic) |
 | 97 | cierre-v1-6-nfr | FR-80 | `docs/`, `bench/` | 84–95 (y 96 si se abrió) |
 **Paralelismo (máx. 2):** W1 = 84; W2 = 85 ∥ 86; W3 = 87 ∥ 88; W4 = 89 ∥ 90; W5 = 91 ∥ 92; W6 = 93 ∥ 94; W7 = 95 (∥ 96 si aplica); W8 = 97.
+
+## 15. «Abrir con» en el árbol (FR-114)
+Evidencia = master (`6dbd4dc`): `tree_view/menu.rs` (`Item{op: Op,…}`, `MenuCtx{on_row,n,roots,can_paste}`, `open_menu`, `run_menu`), `treeops::to_windows_path` (UNC `\\wsl.localhost\<distro>\…`), `agm-core::shellopen` (`ShellExecuteW`, no-op fuera de Windows), `cx.spawn` ya usado en `ops.rs`. `agm-core` ya activa `Win32_UI_Shell`; faltan `Win32_System_Com` y `Win32_UI_Shell_Common` (mismo `windows 0.61`, sin crates nuevos; `cargo deny` intacto). Riesgos desde R69.
+
+### 15.1 API elegida
+- **Enumeración:** `SHAssocEnumHandlers(ext, ASSOC_FILTER_RECOMMENDED)` → `IEnumAssocHandlers`; cada `IAssocHandler` da `GetUIName` (nombre), `GetName` (id estable) e `GetIconLocation` (opcional). Es la API que usa el propio Explorador para «Abrir con», sin parsear el registro (más frágil: `OpenWithList`, `UserChoice`, AppX).
+- **Lanzamiento:** `SHCreateItemFromParsingName(unc_o_ruta)` → `IShellItem` → `BindToHandler(BHID_DataObject)` → `IDataObject` → `IAssocHandler::Invoke(data)`. Pasa la ruta como objeto: nada se interpola ni pasa por `cmd`. Se identifica el manejador por `GetName` al invocar (se re-enumera y se compara; no se guardan punteros COM entre hilos).
+- **«Elegir otra aplicación…»:** `SHOpenWithDialog(hwnd, OPENASINFO{pcszFile, oaifInFlags: OAIF_EXEC | OAIF_ALLOW_REGISTRATION})`: el diálogo nativo lanza él mismo tras elegir; cancelar devuelve `HRESULT_FROM_WIN32(ERROR_CANCELLED)` → no es error. **Descartado:** verbo `openas` con `ShellExecuteEx` (abre el diálogo pero sin lista propia ni predeterminada; no permite construir el submenú) y `IContextMenu` completo (arrastra extensiones de terceros al proceso, fuera de alcance).
+- **Predeterminada:** `AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, ext)` para el nombre; se lanza con `ShellExecuteExW` verbo `open` sobre la ruta como `lpFile` (sin `lpParameters`), igual que `shellopen`. Si `AssocQueryString` falla ⇒ sin asociación (S265).
+
+### 15.2 Piezas
+- **`agm-core::openwith`** (nuevo, sin gpui): parte pura testeable en WSL/Linux: `OpenTarget::from_item(&ClipItem) -> Result<OpenTarget, OpenWithError>` (ruta de Windows vía `to_windows_path`; rechaza vacía, con NUL, no absoluta, carpeta), `ext_of(path)` (con punto, minúsculas; sin extensión ⇒ `""`), `Handler{id, name, icon: Option<IconRef>, is_default}`, `OpenWithError` + `Display`, y la fusión `merge(default, recommended) -> Vec<Handler>` (dedup por `id`, predeterminada primero). Parte Win32 bajo `#[cfg(windows)]`, mismo patrón que `shellopen` (no-op con `Unsupported` fuera de Windows): `list_handlers(&OpenTarget)`, `invoke(&OpenTarget, &HandlerId)`, `choose_other(&OpenTarget, hwnd)`.
+- **`agm-ui/tree_view/menu.rs`:** `Op::OpenWith` (en `treeops::Op`, sin efecto en el lote de ops) con `Item.sub: bool`; `MenuCtx` gana `is_file: bool` (conocido por la fila: el menú ya sabe el tipo) y la entrada va deshabilitada con `n ≥ 2` y ausente si `!is_file`. Submenú = segundo overlay `anchored` a la derecha de la fila con el mismo patrón (`ModalGuard` ya vivo; teclado →/←/↑/↓/Enter/Esc). Estado `Sub{ generation, state: Loading|Ready(Vec<Handler>)|Error}`; `cx.spawn` lanza `cx.background_spawn(list_handlers)` y, al volver, descarta si `generation` ≠ actual o el menú se cerró. Error ⇒ toast existente (`self.notice`/toast del árbol).
+- **Textos** por el mecanismo de NFR-9 («Abrir con», «Cargando…», «Elegir otra aplicación…», «Aplicación predeterminada del sistema», errores).
+
+### 15.3 Ruta WSL, hilos y COM
+- Ruta WSL = `treeops::to_windows_path` ⇒ `\\wsl.localhost\<distro>\ruta` (S264; `\\wsl$` queda para lectura de rutas ajenas, no se genera). El archivo se comprueba con `std::fs::metadata` (en el hilo de fondo; sobre UNC puede tardar si la distro duerme: por eso no va en el de UI) y debe ser `is_file()`.
+- **COM:** cada llamada de `openwith` corre en su propio hilo corto de fondo con `CoInitializeEx(COINIT_APARTMENTTHREADED)` al entrar y `CoUninitialize` al salir (RAII `ComGuard`); nunca en el hilo de UI de GPUI (ya STA/OLE por arrastre, pero una enumeración lenta lo bloquearía). Los `IAssocHandler` no cruzan hilos: `list_handlers` devuelve solo datos (`Handler`); `invoke` vuelve a enumerar en su hilo y empareja por `id`. `SHOpenWithDialog` es modal: corre en su hilo de fondo con el `HWND` de la ventana principal como propietario (copiable entre hilos; el diálogo hace de su propio bucle), de modo que no congela el pintado de GPUI. Sin hilos ni estado permanentes (S266).
+- **Iconos (opcional, S263):** `GetIconLocation` devuelve `(ruta .exe/.dll, índice)`; v1 NO los renderiza: se muestra solo el nombre. `Handler.icon` queda como dato para una mejora posterior (extraer con `ExtractIconExW` en el hilo de fondo y cachear por `id`); mantenerlo fuera evita bitmaps en GPUI y coste de memoria.
+
+### 15.4 Pruebas
+Puras (en WSL/CI): `from_item` (Windows y WSL ⇒ UNC; carpeta, NUL, relativa rechazadas), `ext_of`, `merge`, `items()` del menú (carpeta ⇒ sin entrada; ≥ 2 ⇒ deshabilitada; archivo ⇒ habilitada y con `sub`), descarte por `generation`, texto de errores. Manual en Windows real (checklist en el informe de QA): `.txt`, `.png`, `.pdf` y extensión sin asociación; archivo WSL; nombre `a b&c%d;e'f.txt`; cancelar el diálogo; borrar el archivo tras abrir el menú; distro apagada; reposo sin wakeups. Limpieza de residuos de Windows según CLAUDE.md.
+
+### 15.5 Riesgos (desde R69)
+| # | Riesgo | Mitigación |
+|---|---|---|
+| R69 | `SHAssocEnumHandlers` es lento la primera vez (carga de DLLs de shell y de aplicaciones) o devuelve manejadores de Tienda sin nombre | Siempre en hilo de fondo con «Cargando…»; se omiten manejadores sin `GetUIName`; tope de 20 entradas |
+| R70 | `IAssocHandler::Invoke` falla con UNC `\\wsl.localhost` en algunas aplicaciones (no entienden UNC) | El sistema reporta el error ⇒ toast; es limitación de la aplicación elegida, documentada en la entrada del manual |
+| R71 | Doble COM/OLE en el mismo hilo o pérdida de `CoUninitialize` | `ComGuard` RAII por hilo corto; ninguna interfaz COM cruza hilos; sin `CoInitialize` en el hilo de UI |
+| R72 | `SHOpenWithDialog` modal con propietario de otro hilo puede quedar detrás de la ventana | Pasar `HWND` propietario; prueba manual; plan B: sin propietario (`HWND(0)`) |
+| R73 | Inyección o interpretación del nombre (`&`, `%`, `;`, comillas) | Solo objetos del shell (`IShellItem`/`IDataObject`/`OPENASINFO`), nunca `cmd`/`start`; caso de prueba obligatorio; rechazo de NUL y de no absolutas |
+| R74 | Carrera: el archivo desaparece o cambia de tipo entre menú y lanzamiento | `metadata().is_file()` justo antes de `invoke`; fallo ⇒ toast |
+
+### 15.6 Supuestos del Architect (S267–S272)
+S267 `SHAssocEnumHandlers` + `IAssocHandler::Invoke` + `SHOpenWithDialog`; sin verbo `openas` ni `IContextMenu`. S268 módulo `agm-core::openwith` con núcleo puro y Win32 bajo `cfg(windows)`, análogo a `shellopen`. S269 features `Win32_System_Com` y `Win32_UI_Shell_Common` añadidas a `agm-core` (el crate `windows 0.61` ya está en el workspace). S270 un hilo corto de fondo STA por llamada; ningún objeto COM cruza hilos. S271 iconos fuera de v1 (solo nombre). S272 una sola story (98); si Dev no cabe en una sesión corta, se divide en 98 (core) y 99 (UI), sin cambios de contrato.
+
+### 15.7 División en stories
+| # | Story | Contenido | Zona | Depende |
+|---|---|---|---|---|
+| 98 | abrir-con-arbol | FR-114: `agm-core::openwith` + submenú en `tree_view/menu.rs` | `agm-core/{openwith.rs,lib.rs,treeops.rs (Op),Cargo.toml}`, `agm-ui/tree_view/menu.rs` | — (paralela a v1.6; ver nota de solape) |
+Nota de solape: `tree_view/` también lo toca la 88 (ya fusionada); no hay conflicto abierto. Sin QA de rendimiento propia.

@@ -109,6 +109,7 @@
 | 95 | arranque-escalonado (docs/stories/95-arranque-escalonado.md) | pendiente | FR-74 (b); depende de 94; paralelo con 96 si se abrió |
 | 96 | toast-plan-b-condicional (docs/stories/96-toast-plan-b-condicional.md) | pendiente | FR-76 (R6, plan B); depende de 87 (solo si falla el clic en Windows real); paralelo con 95 |
 | 97 | cierre-v1-6-nfr (docs/stories/97-cierre-v1-6-nfr.md) | pendiente | FR-80 (y FR-71…79); depende de 84–95 (y 96); paralelo con — |
+| 98 | abrir-con-arbol (docs/stories/98-abrir-con-arbol.md) | pendiente | FR-114; petición del usuario 2026-11-29; independiente de v1.6 (zona tree_view/menu); se implementa en el primer hueco libre |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -212,6 +213,7 @@
 - S228–S236 (PM, FR-95…103, docs/prd.md §2i): v1.8 «Editor»: buscar/reemplazar, ir a línea, búsqueda global (ripgrep vía helper, Ctrl+Shift+F), varios archivos + historial + reabrir, diff git y marcas, vista previa MD con `agm-md`, edición asistida, multicursor, barra horizontal (revierte S142) y deshacer tras recarga.
 - S237–S247 (PM, FR-104…113, docs/prd.md §2j): v1.9 «Sesiones y terminal»: tokens/contexto en vivo (recupera FR-14), historial y `--resume <id>`, plantillas de prompt, envío múltiple y cola, Codex/Gemini en panel, búsqueda en scrollback, tareas por proyecto, plantillas de layout, pegado seguro (completa backlog S134) y rutas relativas al cwd. Sin integración AGF.
 - S248–S259 (Architect, docs/architecture.md §14): v1.6 en 14 stories 84–97 (96 condicional): 84 `cargo fmt` único + `[workspace.lints]` + `check.sh` completo (tests de agm-ui/agm-app en Windows, clippy, fmt, release); 85 ∥ 86 división de `tabs.rs`/`term_view.rs` (bench tras `test-hooks`, sin feature nueva); 87 ∥ 88 hook de pánico/`parking_lot` + prueba real del toast ∥ árbol WSL incremental (`ListTreeReq.max_depth` + feature `tree_depth` aditivos, sin subir PROTO_VERSION); 89 ∥ 90 línea formada en `RowData` ∥ handshake con timeout fuera del lock; 91 ∥ 92 escritura ConPTY en cola, historial 0 con tmux, `advance` en trozos de 16 KiB, salir del modo copia, tope OSC 52 ∥ LTO thin sin `panic=abort` y editor; 93 ∥ 94 persistencia (distro, `save_now` asíncrono, `dead_pane`) ∥ apertura asíncrona con una sola llamada `wsl.exe` posicional; 95 arranque con pool de 4 (revertible a 10); 96 plan B `agcia://` solo si falla el clic; 97 cierre con helper reinstalado antes de medir.
+- S260–S272 (PM S260–S266 + Architect S267–S272, FR-114, docs/prd.md §2k y architecture §15): «Abrir con» en el menú del árbol: solo archivos (carpetas sin entrada), multiselección deshabilita, submenú asíncrono (predeterminada + recomendadas + «Elegir otra aplicación…»), WSL por UNC, sin iconos en v1, `SHAssocEnumHandlers`+`IAssocHandler::Invoke`+`SHOpenWithDialog` en `agm-core::openwith` (hilo STA corto, sin `cmd`), una sola story 98.
 
 ## Bloqueos
 

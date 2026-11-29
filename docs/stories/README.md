@@ -256,3 +256,4 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 84 (sola: `cargo fmt` �
 | 95 | [arranque-escalonado](95-arranque-escalonado.md) | FR-74 (b) | 94 | 96 si se abrió | pendiente |
 | 96 | [toast-plan-b-condicional](96-toast-plan-b-condicional.md) | FR-76 (R6, plan B) | 87 (solo si falla el clic en Windows real) | 95 | pendiente |
 | 97 | [cierre-v1-6-nfr](97-cierre-v1-6-nfr.md) | FR-80 (y FR-71…79) | 84–95 (y 96) | — | pendiente |
+| 98 | [abrir-con-arbol](98-abrir-con-arbol.md) | FR-114 | — | cualquiera que no toque `tree_view/menu` | pendiente |
