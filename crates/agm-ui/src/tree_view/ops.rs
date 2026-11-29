@@ -952,7 +952,7 @@ impl TreeView {
         if let Some((idx, rel)) = self.pending_focus.clone() {
             let rows = self.model.rows();
             // El borrado llegó al listado cuando la fila ya no está.
-            if force || !rows.iter().any(|r| &*r.path == rel) {
+            if force || !rows.iter().any(|r| *r.path == rel) {
                 let target = rows
                     .get(idx)
                     .or_else(|| rows.last())

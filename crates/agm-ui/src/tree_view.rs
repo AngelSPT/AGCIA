@@ -644,7 +644,7 @@ impl TreeView {
         }
         let cur = self
             .selected()
-            .and_then(|s| self.model.rows().iter().find(|r| &*r.path == s).cloned());
+            .and_then(|s| self.model.rows().iter().find(|r| *r.path == s).cloned());
         match key {
             "down" => self.move_sel(1, cx),
             "up" => self.move_sel(-1, cx),

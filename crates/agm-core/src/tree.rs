@@ -2911,6 +2911,7 @@ mod tests {
     // ---- Story 88 (FR-72): árbol WSL incremental ------------------------------------------------
 
     /// Lista desde el disco como lo haría el helper (`max_depth = 1` ⇒ hijos directos) y anota cada petición.
+    #[cfg(unix)]
     fn fs_lister<'a>(
         calls: &'a std::cell::RefCell<Vec<(String, Option<u32>)>>,
     ) -> impl FnMut(&str, Option<u32>) -> Result<Vec<TreeEntry>, ListFail> + 'a {
@@ -2928,6 +2929,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn dirty_of(root: &str, rels: &[&str]) -> HashSet<String> {
         rels.iter()
             .map(|r| {
@@ -3012,7 +3014,9 @@ mod tests {
     }
 
     /// Generador pseudoaleatorio determinista (sin dependencias).
+    #[cfg(unix)]
     struct Lcg(u64);
+    #[cfg(unix)]
     impl Lcg {
         fn next(&mut self, n: usize) -> usize {
             self.0 = self
