@@ -7,8 +7,17 @@ pub type OnData = Box<dyn FnMut(&[u8]) + Send>;
 pub type OnExit = Box<dyn FnOnce(i64) + Send>;
 
 pub trait PtyIo: Send + Sync {
-    /// Escribe entrada (teclas) en la PTY.
+    /// Escribe entrada (teclas) en la PTY. NO debe bloquear al llamador (story 91): puede descartar si el hijo no drena.
     fn write(&self, data: &[u8]);
+    /// Pegado SIN bloquear: `true` si se encoló entero; `false` = no cabe ahora (nada se encola; usar `write_paste`).
+    fn try_write_paste(&self, data: &[u8]) -> bool {
+        self.write(data);
+        true
+    }
+    /// Pegado con backpressure: BLOQUEA al llamador hasta entregar todo. Solo desde un hilo de fondo, nunca desde la UI.
+    fn write_paste(&self, data: &[u8]) {
+        self.write(data);
+    }
     fn resize(&self, cols: u16, rows: u16);
     /// Cierra la PTY y mata al hijo. Idempotente y sin bloqueo indefinido.
     fn close(&self);

@@ -68,6 +68,21 @@ enum Pending {
     Size(SizeFmt),
 }
 
+/// Tope del texto de un OSC 52 de escritura (story 91, FR-77): por encima se descarta.
+pub const OSC52_MAX: usize = 100 * 1000;
+/// `true` si un OSC 52 de este tamaño se acepta.
+pub fn clipboard_ok(text: &str) -> bool {
+    text.len() <= OSC52_MAX
+}
+static CLIP_LOG: OnceLock<Box<dyn Fn(String) + Send + Sync>> = OnceLock::new();
+/// Destino de la línea de log al descartar un OSC 52 (la app lo apunta a `agm.log`).
+pub fn set_clipboard_log(f: impl Fn(String) + Send + Sync + 'static) {
+    let _ = CLIP_LOG.set(Box::new(f));
+}
+
+/// Tamaño máximo de un trozo que se entrega a `advance` bajo un mismo lock (story 91, P9).
+pub const ADVANCE_CHUNK: usize = 16 * 1024;
+
 /// Reenvía las respuestas del emulador a la PTY: DSR/CPR/DA1/DA2 (`PtyWrite`, directas), consultas de color OSC 4/10/11/12 y de
 /// tamaño CSI 14 t (vía `Pending`), y OSC 52 de escritura (`ClipboardStore`, para que la UI lo copie; tmux con
 /// `set-clipboard on` lo emite al copiar). OSC 52 de LECTURA se ignora a propósito (exfiltraría el portapapeles).
@@ -87,7 +102,19 @@ impl EventListener for Listener {
             }
             TermEvent::ColorRequest(i, f) => self.pending.lock_ok().push(Pending::Color(i, f)),
             TermEvent::TextAreaSizeRequest(f) => self.pending.lock_ok().push(Pending::Size(f)),
-            TermEvent::ClipboardStore(_, text) => self.clipboard.lock_ok().push(text),
+            TermEvent::ClipboardStore(_, text) => {
+                if clipboard_ok(&text) {
+                    self.clipboard.lock_ok().push(text);
+                } else {
+                    // Story 91 (FR-77): un OSC 52 enorme se descarta entero: nada se copia ni se retiene.
+                    if let Some(log) = CLIP_LOG.get() {
+                        log(format!(
+                            "osc52: escritura de {} B descartada (tope {OSC52_MAX} B)",
+                            text.len()
+                        ));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -103,6 +130,11 @@ pub struct TermState {
 
 impl TermState {
     pub fn new(cols: u16, rows: u16, listener: Listener) -> Self {
+        Self::with_history(cols, rows, listener, None)
+    }
+    /// `history`: líneas de historial de alacritty (`None` = el valor por defecto). Con tmux se pasa `Some(0)` (story 91, P8):
+    /// el scrollback es el de tmux y el de alacritty solo gastaría memoria.
+    pub fn with_history(cols: u16, rows: u16, listener: Listener, history: Option<usize>) -> Self {
         // Sonda: AGM_KITTY=1 activa el protocolo de teclado Kitty en el emulador (ConPTY no lo reenvía, ver docs/compat-tui.md).
         let cfg = Config {
             kitty_keyboard: std::env::var("AGM_KITTY")
@@ -110,6 +142,10 @@ impl TermState {
                 .unwrap_or(false),
             ..Config::default()
         };
+        let mut cfg = cfg;
+        if let Some(h) = history {
+            cfg.scrolling_history = h;
+        }
         let term = Term::new(
             cfg,
             &TSize {
@@ -350,6 +386,76 @@ mod tests {
         // cierre normal
         s.advance(b"\x1b[?2026hX\x1b[?2026l");
         assert!(s.screen_text().contains("X") && s.sync_deadline().is_none());
+    }
+
+    /// Story 91 (P8): con tmux el historial de alacritty es 0; sin tmux se conserva el valor por defecto.
+    #[test]
+    fn historial_cero_con_tmux() {
+        let flood: String = (0..200).map(|i| format!("linea {i}\r\n")).collect();
+        let mut t0 = TermState::with_history(40, 5, Listener::default(), Some(0));
+        t0.advance(flood.as_bytes());
+        assert_eq!(t0.term.grid().history_size(), 0);
+        assert!(
+            t0.screen_text().contains("linea 199"),
+            "la rejilla visible sigue viva"
+        );
+        let mut td = st();
+        td.advance(flood.as_bytes());
+        assert!(
+            td.term.grid().history_size() > 100,
+            "sin tmux se conserva el historial"
+        );
+    }
+
+    /// Story 91 (R62): trocear `advance` (o cortarlo en cada byte) deja la rejilla idéntica a un `advance` único, también con
+    /// secuencias de escape, UTF-8 y OSC partidos.
+    #[test]
+    fn advance_troceado_equivale_a_uno_unico() {
+        let mut data = Vec::new();
+        for i in 0..40 {
+            data.extend_from_slice(
+                format!(
+                    "\x1b[3{}mcolor ñ😀 {i}\x1b[0m \x1b[1;4Hx\x1b]0;titulo {i}\x07\r\n",
+                    i % 8
+                )
+                .as_bytes(),
+            );
+        }
+        data.extend_from_slice(b"\x1b[?1049h\x1b[2J\x1b[3;3Halt\x1b[?1049l");
+        let mut whole = st();
+        whole.advance(&data);
+        for n in [1usize, 2, 3, 7, 64, ADVANCE_CHUNK] {
+            let mut s = st();
+            for c in data.chunks(n) {
+                s.advance(c);
+            }
+            assert_eq!(s.screen_text(), whole.screen_text(), "trozos de {n}");
+            assert_eq!(s.is_alt_screen(), whole.is_alt_screen());
+            assert_eq!(
+                s.term.grid().history_size(),
+                whole.term.grid().history_size()
+            );
+        }
+    }
+
+    /// Story 91 (FR-77): OSC 52 de más de 100 KB no se copia; uno normal sí.
+    #[test]
+    fn osc52_grande_se_descarta() {
+        let (mut s, _r) = st_rec();
+        let b64 = |n: usize| {
+            // base64 de `n` bytes 'a' (n múltiplo de 3 para no necesitar relleno)
+            "YWFh".repeat(n / 3)
+        };
+        let big = format!("\x1b]52;c;{}\x07", b64(1_000_000 / 3 * 3));
+        s.advance(big.as_bytes());
+        assert!(s.take_clipboard().is_empty(), "1 MB: nada se copia");
+        let borde = format!("\x1b]52;c;{}\x07", b64(OSC52_MAX / 3 * 3));
+        s.advance(borde.as_bytes());
+        assert_eq!(s.take_clipboard().len(), 1, "en el tope: se acepta");
+        let justo_mas = format!("\x1b]52;c;{}\x07", b64(OSC52_MAX / 3 * 3 + 3));
+        s.advance(justo_mas.as_bytes());
+        assert!(s.take_clipboard().is_empty(), "sobre el tope: se descarta");
+        assert!(clipboard_ok("hola") && !clipboard_ok(&"a".repeat(OSC52_MAX + 1)));
     }
 
     #[test]
