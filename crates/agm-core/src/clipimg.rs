@@ -184,14 +184,17 @@ pub fn dib_to_rgba(d: &[u8]) -> Result<Rgba, String> {
     }
     // Alfa solo si algún píxel lo usa: un DIB de 32 bpp sin alfa lo deja en 0 y saldría invisible.
     if bpp == 32 && !any_alpha {
-        out.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        out.as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .for_each(|p| p[3] = 255);
     }
     Ok(Rgba { w, h, data: out })
 }
 
 /// Codifica en PNG (RGB si todo es opaco, RGBA si no; compresión rápida).
 pub fn encode_png(img: &Rgba) -> Result<Vec<u8>, String> {
-    let opaque = img.data.chunks_exact(4).all(|p| p[3] == 255);
+    let opaque = img.data.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
     let mut out = Vec::with_capacity(img.data.len() / 3);
     {
         let mut enc = png::Encoder::new(&mut out, img.w, img.h);
@@ -202,7 +205,9 @@ pub fn encode_png(img: &Rgba) -> Result<Vec<u8>, String> {
             enc.set_color(png::ColorType::Rgb);
             let mut v = Vec::with_capacity(img.data.len() / 4 * 3);
             img.data
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .for_each(|p| v.extend_from_slice(&p[..3]));
             rgb = v;
             &rgb

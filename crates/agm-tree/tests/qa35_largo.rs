@@ -61,7 +61,7 @@ fn qa_largo_oscilacion_y_perdidas() {
                 "x",
             );
             i += 1;
-            if i % 4 == 0 {
+            if i.is_multiple_of(4) {
                 std::thread::sleep(Duration::from_millis(8));
             }
         }

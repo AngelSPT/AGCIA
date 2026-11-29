@@ -51,6 +51,7 @@ pub fn find_conpty_dir() -> Option<PathBuf> {
 
 impl ConptyApi {
     /// Carga EXACTAMENTE el `conpty.dll` empaquetado (ruta absoluta), nunca el de System32.
+    #[allow(clippy::missing_transmute_annotations)]
     pub fn load() -> std::io::Result<Arc<ConptyApi>> {
         let dir = find_conpty_dir().ok_or_else(|| {
             std::io::Error::new(

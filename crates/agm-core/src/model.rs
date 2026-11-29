@@ -1269,15 +1269,17 @@ mod tests {
 
     #[test]
     fn ventana_absurda_se_descarta() {
-        let mut st = State::default();
-        st.window = Some(WindowState {
-            x: 0,
-            y: 0,
-            w: 5,
-            h: 700,
-            maximized: false,
-            phys: false,
-        });
+        let st = State {
+            window: Some(WindowState {
+                x: 0,
+                y: 0,
+                w: 5,
+                h: 700,
+                maximized: false,
+                phys: false,
+            }),
+            ..State::default()
+        };
         assert!(Workspace::from_state_checked(&st).0.window.is_none());
     }
 

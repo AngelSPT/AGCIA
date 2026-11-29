@@ -2450,7 +2450,7 @@ mod tests {
         simulate(&mut b, &evs, listing, 40_000, |t, b| {
             proj.push((t, b.snapshot().projects[0].state, b.snapshot().live_count()))
         });
-        let p = |t: u64| proj.iter().rev().find(|x| x.0 <= t).unwrap().clone();
+        let p = |t: u64| *proj.iter().rev().find(|x| x.0 <= t).unwrap();
         assert_eq!(p(8_000).1, Some(St::WaitingPermission));
         assert_eq!(
             p(12_000).1,

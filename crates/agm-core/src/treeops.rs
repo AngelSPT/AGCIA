@@ -416,7 +416,9 @@ pub fn hdrop_decode(b: &[u8]) -> Result<Vec<String>, String> {
         );
     }
     let units: Vec<u16> = b[pfiles..]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     let mut out = Vec::new();
@@ -797,8 +799,8 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
             // de WSL). WSL→Windows se ejecuta, pues, en el helper de la distro del origen con la carpeta de Windows traducida.
             let mut r;
             let step_root;
-            let step_src;
-            match (dst, &it.root) {
+
+            let step_src = match (dst, &it.root) {
                 (Root::Local { .. }, Root::Wsl { distro, .. }) => {
                     if our_distro().is_some_and(|d| !d.eq_ignore_ascii_case(distro)) {
                         return Err(format!("La distribución «{distro}» no es la de AGCIA: no se puede copiar entre distribuciones"));
@@ -821,15 +823,15 @@ pub fn plan_paste(dst: &Root, dst_dir_rel: &str, clip: &FileClip) -> Result<Job,
                         FsConflict::Copy,
                     );
                     r.allow_src = vec![it.root.path().to_string()];
-                    step_src = it.full.clone();
+                    it.full.clone()
                 }
                 _ => {
                     step_root = dst.clone();
                     r = req(FsOpKind::Copy, dst, vec![], dir.clone(), FsConflict::Copy);
                     r.allow_src = allow_for(dst, &it.root);
-                    step_src = src;
+                    src
                 }
-            }
+            };
             r.keep_going = kg;
             let key = format!(
                 "copy|{step_root:?}|{}|{:?}|{:?}",

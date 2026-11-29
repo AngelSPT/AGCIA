@@ -288,6 +288,7 @@ pub fn pct(v: &[f64], p: f64) -> f64 {
 }
 impl ThroughputCase {
     /// JSON en el formato de `bench/results` (`candidate, route, scenario, unit, samples, p50, p95, notes` + extras).
+    #[allow(clippy::format_in_format_args)]
     pub fn json(&self, variant: &str, notes: &str) -> String {
         let arr = |v: &[f64]| {
             format!(
@@ -2542,7 +2543,7 @@ impl TermView {
                 exec.timer(Duration::from_millis(120 + (seed >> 58))).await; // jitter para no sincronizar con vsync
             }
             done(res);
-            let _ = cx.update(|cx| cx.quit());
+            cx.update(|cx| cx.quit());
         })
         .detach();
     }
@@ -2659,7 +2660,7 @@ impl TermView {
                 out.push(case);
             }
             done(out);
-            let _ = cx.update(|cx| cx.quit());
+            cx.update(|cx| cx.quit());
         })
         .detach();
     }

@@ -1628,7 +1628,7 @@ impl WorkspaceView {
             .cfg
             .folders
             .as_ref()
-            .is_some_and(|f| f.snapshot().is_favorite(&t.origin_or_cwd().to_string()));
+            .is_some_and(|f| f.snapshot().is_favorite(t.origin_or_cwd()));
         let has_recents = self
             .cfg
             .folders

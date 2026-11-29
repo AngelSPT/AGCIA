@@ -27,6 +27,7 @@ impl BandAction {
 
 /// Qué estado vacío pintar.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names)]
 pub enum Empty {
     /// Sin pestañas: «Abre tu primer proyecto».
     NoProjects,

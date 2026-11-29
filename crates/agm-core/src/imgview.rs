@@ -489,7 +489,7 @@ fn decode_raster(kind: ImgKind, bytes: &[u8], caps: TexCaps) -> Result<Decoded, 
         DynamicImage::ImageRgba8(b) => b,
         other => other.into_rgba8(),
     };
-    for p in rgba.chunks_exact_mut(4) {
+    for p in rgba.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
     }
     Ok(Decoded {

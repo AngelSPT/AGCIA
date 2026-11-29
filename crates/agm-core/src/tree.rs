@@ -3,6 +3,7 @@
 //! * Carpetas WSL: `ListTree` + `Watch` del helper (un único helper por distro y sesión de app, A4/S18),
 //!   compartido entre pestañas por [`HelperPool`].
 //! * Carpetas de Windows (`C:\x`, S19): `ignore` + `notify` en proceso, sin helper.
+//!
 //! En ambos casos el resultado es una lista plana en orden DFS de [`TreeEntry`] que respeta `.gitignore`
 //! (excluye `.git`), y un hilo por árbol la republica entera cuando algo cambia (debounce ~40 ms).
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
@@ -184,10 +185,8 @@ impl TreeModel {
             stack.push(&e.name);
             let path = stack.join("/");
             let expanded = e.is_dir && self.expanded.contains(&path);
-            if e.is_dir {
-                if !expanded {
-                    hide = Some(e.depth);
-                }
+            if e.is_dir && !expanded {
+                hide = Some(e.depth);
             }
             rows.push(Row {
                 path,
@@ -2270,7 +2269,7 @@ mod tests {
         wait(&|i| i.untracked == 1);
         fs::write(dir.join("v.txt"), "2").unwrap();
         let i = wait(&|i| i.modified == 1);
-        assert_eq!(i.branch.is_empty(), false);
+        assert!(!i.branch.is_empty());
         drop(h);
     }
 

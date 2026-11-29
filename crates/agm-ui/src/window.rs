@@ -91,7 +91,7 @@ impl Render for Root {
                             .await;
                     }
                     if let Some(t) = term {
-                        let _ = t.update(cx, |t, cx| t.go_live(cx));
+                        t.update(cx, |t, cx| t.go_live(cx));
                     }
                 })
                 .detach();

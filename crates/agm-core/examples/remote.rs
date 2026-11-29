@@ -2,11 +2,16 @@
 //! Uso (Windows): remote.exe [--cmd bash] [--no-tmux] [--socket agm-test-x] --remote-file cmds.txt
 //! Comandos (una línea cada uno, el fichero se sondea): `w <texto>` (admite \r \n \e \\), `dump <ruta>` (texto de la rejilla +
 //! línea `ALT_SCREEN=true|false`), `sleep <ms>`, `quit`.
+#[cfg(windows)]
 use agm_core::conpty::{ConPty, ConptyApi};
+#[cfg(windows)]
 use agm_core::pty::{tmux_argv, Spec};
+#[cfg(windows)]
 use agm_core::session::TermSession;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 fn unesc(s: &str) -> Vec<u8> {
     let mut o = vec![];
     let mut it = s.chars();
@@ -26,6 +31,7 @@ fn unesc(s: &str) -> Vec<u8> {
     o
 }
 
+#[cfg(windows)]
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let get = |k: &str| {
@@ -79,4 +85,10 @@ fn main() {
         done = lines.len();
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// ConPTY solo existe en Windows: en otras plataformas el ejemplo compila (clippy/`--all-targets`) pero no hace nada.
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("remote: ejemplo solo para Windows (ConPTY)");
 }

@@ -98,7 +98,9 @@ fn main() {
         },
         pool,
         Arc::new(|| {}),
-        Some(Arc::new(move || drop(c.fetch_add(1, Ordering::Relaxed)))),
+        Some(Arc::new(move || {
+            c.fetch_add(1, Ordering::Relaxed);
+        })),
     );
     let mut snaps = 0usize;
     wait_snapshot(&h, &mut snaps, |_| true).expect("sin snapshot inicial");

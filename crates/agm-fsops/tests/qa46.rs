@@ -4,11 +4,13 @@ use agm_fsops::{run, Opts};
 use agm_proto::*;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg_attr(windows, allow(unused_imports))] // solo lo usan las pruebas #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
+#[cfg_attr(windows, allow(dead_code))] // solo lo usan las pruebas #[cfg(unix)]
 fn rq(op: FsOpKind, root: &Path, src: &[&Path], dst: &str, conflict: FsConflict) -> FsOpReq {
     FsOpReq {
         op,
@@ -52,6 +54,7 @@ fn tmp(n: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
     fs::write(root.join("a.txt"), "hola").unwrap();
     (t, root, out)
 }
+#[cfg_attr(windows, allow(dead_code))] // solo lo usan las pruebas #[cfg(unix)]
 fn no_tmp(dir: &Path) {
     for e in fs::read_dir(dir).unwrap().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
@@ -61,6 +64,7 @@ fn no_tmp(dir: &Path) {
         }
     }
 }
+#[cfg_attr(windows, allow(dead_code))] // solo lo usan las pruebas #[cfg(unix)]
 fn o() -> Opts {
     Opts::default()
 }

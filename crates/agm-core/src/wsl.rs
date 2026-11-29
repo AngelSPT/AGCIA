@@ -74,8 +74,8 @@ pub fn exec_command(distro: &str, argv: &[&str]) -> Command {
 /// Un argumento para tmux: tmux trata un argumento que termina en `;` como separador de comandos
 /// (`\;` lo hace literal), así que un dato que acabe en `;` se escribe con una barra delante.
 pub fn tmux_arg(s: &str) -> String {
-    if s.ends_with(';') {
-        format!("{}\\;", &s[..s.len() - 1])
+    if let Some(base) = s.strip_suffix(';') {
+        format!("{base}\\;")
     } else {
         s.to_string()
     }

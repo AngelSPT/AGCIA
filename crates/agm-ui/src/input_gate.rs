@@ -172,10 +172,9 @@ mod tests {
         struct Palette {
             _guard: ModalGuard,
         }
-        let p = Some(Palette { _guard: g.block() });
+        let mut p = Some(Palette { _guard: g.block() });
         assert!(g.blocked());
-        let mut p = p;
-        p = None; // `self.palette = None` por cualquier camino
+        p.take(); // `self.palette = None` por cualquier camino
         assert!(p.is_none() && !g.blocked());
         // panic con el modal abierto: el desenrollado suelta el guard
         let g2 = g.clone();

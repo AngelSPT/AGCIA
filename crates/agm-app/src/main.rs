@@ -818,7 +818,7 @@ mod tests {
             .expect("tabla name");
         let (t, n) = (u32at(tag + 8), u16at(u32at(tag + 8) + 2));
         let so = t + u16at(t + 4);
-        let mut by_id = |want: usize| -> Vec<String> {
+        let by_id = |want: usize| -> Vec<String> {
             (0..n)
                 .map(|j| t + 6 + 12 * j)
                 .filter(|r| u16at(*r) == 3 && u16at(*r + 6) == want)

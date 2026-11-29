@@ -106,11 +106,13 @@ pub struct TermState {
 
 impl TermState {
     pub fn new(cols: u16, rows: u16, listener: Listener) -> Self {
-        let mut cfg = Config::default();
         // Sonda: AGM_KITTY=1 activa el protocolo de teclado Kitty en el emulador (ConPTY no lo reenvía, ver docs/compat-tui.md).
-        cfg.kitty_keyboard = std::env::var("AGM_KITTY")
-            .map(|v| v == "1")
-            .unwrap_or(false);
+        let cfg = Config {
+            kitty_keyboard: std::env::var("AGM_KITTY")
+                .map(|v| v == "1")
+                .unwrap_or(false),
+            ..Config::default()
+        };
         let term = Term::new(
             cfg,
             &TSize {

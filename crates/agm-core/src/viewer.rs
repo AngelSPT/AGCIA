@@ -500,7 +500,7 @@ impl IncHighlighter {
                 }
             };
             self.spans.push(sp);
-            if self.spans.len() % CHECKPOINT_EVERY == 0 {
+            if self.spans.len().is_multiple_of(CHECKPOINT_EVERY) {
                 if let Some(c) = self.cur.clone() {
                     self.ck.push(c);
                 }
@@ -769,8 +769,8 @@ mod tests {
             std::time::Duration::from_secs(60),
         );
         let want = full(&lines);
-        for i in 0..300 {
-            assert_eq!(h.spans(i).unwrap(), &want[i], "línea {i}");
+        for (i, w) in want.iter().enumerate().take(300) {
+            assert_eq!(h.spans(i).unwrap(), w, "línea {i}");
         }
         // insertar una línea arriba desplaza todo: se invalida desde ahí
         lines.insert(3, "let a = 1;".to_string());
@@ -782,8 +782,8 @@ mod tests {
             std::time::Duration::from_secs(60),
         );
         let want = full(&lines);
-        for i in 0..200 {
-            assert_eq!(h.spans(i).unwrap(), &want[i], "línea {i} tras insertar");
+        for (i, w) in want.iter().enumerate().take(200) {
+            assert_eq!(h.spans(i).unwrap(), w, "línea {i} tras insertar");
         }
         // presupuesto: con 0 s avanza una línea por llamada y dice que no llegó
         h.invalidate_from(0);
