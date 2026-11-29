@@ -1,0 +1,386 @@
+//! `ensure_started`, árbol de archivos, visores/editor y terminal nuevo.
+
+use super::*;
+
+impl WorkspaceView {
+    pub(super) fn ensure_started(&mut self, cx: &mut Context<Self>) {
+        if !self.live {
+            return;
+        }
+        // Los paneles de la pestaña activa primero y luego los de las demás: así los 10 paneles de una restauración
+        // tienen contenido sin esperar a activar cada pestaña (NFR-7). Un panel de una pestaña nueva arranca al crearse.
+        let order = std::iter::once(self.ws.active)
+            .chain((0..self.views.len()).filter(|i| *i != self.ws.active));
+        for i in order {
+            let Some(tp) = self.views.get_mut(i) else {
+                continue;
+            };
+            let mut ids = tp.layout.panes();
+            ids.sort_unstable();
+            for id in ids {
+                if let Some(p) = tp.panes.get_mut(&id).filter(|p| !p.started) {
+                    p.started = true;
+                    p.view.update(cx, |t, cx| t.start(cx));
+                }
+            }
+        }
+    }
+
+    /// Crea (una vez) el árbol de la pestaña activa y poda los de pestañas cerradas.
+    pub(super) fn ensure_tree(&mut self, cx: &mut Context<Self>) {
+        // Nada antes del primer frame (architecture §5): el árbol se crea desde `go_live`.
+        if self.cfg.tree.is_none() || !self.live {
+            return;
+        }
+        let sessions: Vec<&str> = self.ws.tabs.iter().map(|t| t.session.as_str()).collect();
+        self.trees.retain(|k, _| sessions.contains(&k.as_str()));
+        self.viewers.retain(|k, _| sessions.contains(&k.as_str()));
+        self.ensure_viewer(cx);
+        // QA 32 D1: la entidad del árbol (y con ella el vigilante único y los monitores de git y `agf`) existe también con
+        // el árbol oculto; solo se deja de pintar. Así la barra de estado no depende de un ajuste de interfaz.
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
+        if self.trees.contains_key(&tab.session) {
+            return;
+        }
+        let Some(tc) = &self.cfg.tree else { return };
+        let Some(root) = (tc.root_for)(tab) else {
+            return;
+        };
+        let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
+        let gate = self.gate.clone();
+        let tree = cx.new(|cx| {
+            let mut t = TreeView::new(root, pool, log, cx);
+            t.set_gate(gate); // story 47: menú contextual y diálogos del árbol cierran el gate de la ventana
+            t
+        });
+        let log = self.cfg.log.clone();
+        let tree_session = session.clone();
+        cx.subscribe(&tree, move |this, _t, ev: &TreeEvent, cx| match ev {
+            // Story 68 (FR-50): el vigilante del árbol tocó el archivo abierto de esta pestaña (o su carpeta).
+            TreeEvent::FileChanged(paths) => {
+                if let Some(v) = this.viewers.get(&tree_session).cloned() {
+                    v.update(cx, |v, cx| v.file_event(paths, cx));
+                }
+            }
+            TreeEvent::PreviewFile(p) => {
+                // QA 59 (S-QA59): vista previa: abre en el visor pero el foco se queda en el árbol (Ctrl+V pega en el árbol).
+                log(format!("arbol: PreviewFile {p}"));
+                this.open_file(p.clone(), cx);
+                if this.restore == Restore::Viewer {
+                    this.restore = Restore::Tree;
+                }
+                this.focus_pending = true;
+                this.focus_now(Restore::Tree, cx);
+            }
+            TreeEvent::OpenFile(p) => {
+                log(format!("arbol: OpenFile {p}"));
+                this.open_file(p.clone(), cx);
+                // FR-38/S87 (QA 55 D1): apertura a propósito (clic/Intro en el árbol) → el foco va al editor, se puede teclear de inmediato.
+                if this.viewers.contains_key(
+                    &this
+                        .ws
+                        .tabs
+                        .get(this.ws.active)
+                        .map(|t| t.session.clone())
+                        .unwrap_or_default(),
+                ) && !this.viewers.values().any(|v| v.read(cx).has_dialog())
+                {
+                    this.restore = Restore::Viewer;
+                    this.focus_pending = true;
+                    this.focus_now(Restore::Viewer, cx);
+                }
+            }
+            TreeEvent::ReturnFocus => {
+                this.focus_pending = true;
+                cx.notify();
+            }
+            TreeEvent::Info => cx.notify(),
+            // Story 47 (AC6): renombrar/mover/eliminar actualiza el visor y el editor abiertos sin perder texto.
+            TreeEvent::Moved { from, to } => this.file_moved(from, to, cx),
+            TreeEvent::Deleted(p) => this.file_deleted(p, cx),
+            // Al cerrarse un diálogo del árbol el foco vuelve al árbol, nunca al terminal (lo tecleado iría a la shell).
+            TreeEvent::DialogChanged => {
+                this.restore = Restore::Tree;
+                this.focus_pending = true;
+                this.focus_now(Restore::Tree, cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        self.trees.insert(session, tree);
+    }
+
+    /// Story 47: `from` pasó a ser `to` (renombrar o mover desde el árbol): los visores/editores abiertos de CUALQUIER
+    /// pestaña y las rutas persistidas (`Tab::file`) siguen al archivo; el texto sin guardar no se toca.
+    fn file_moved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        for v in self.viewers.values().cloned().collect::<Vec<_>>() {
+            v.update(cx, |v, cx| v.retarget(from, to, cx));
+        }
+        let mut changed = false;
+        for t in self.ws.tabs.iter_mut() {
+            if let Some(n) = t
+                .file
+                .as_deref()
+                .and_then(|f| agm_core::treeops::retarget(f, from, to))
+            {
+                t.file = Some(n);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_now();
+        }
+        cx.notify();
+    }
+
+    /// Story 47: `path` (archivo o carpeta) se eliminó. Un visor limpio se cierra; con cambios sin guardar se queda
+    /// abierto marcado «sin archivo» (el texto es lo único que queda).
+    fn file_deleted(&mut self, path: &str, cx: &mut Context<Self>) {
+        let mut close: Vec<String> = Vec::new();
+        for (s, v) in self.viewers.iter() {
+            let (s, v) = (s.clone(), v.clone());
+            if v.update(cx, |v, cx| v.file_deleted(path, cx)) == Gone::Close {
+                close.push(s);
+            }
+        }
+        let mut changed = false;
+        for t in self.ws.tabs.iter_mut() {
+            let Some(f) = t.file.clone() else { continue };
+            // Sin visor creado (pestaña aún no mostrada) no hay texto que perder: la ruta persistida se limpia.
+            let gone = agm_core::treeops::under(&f, path).is_some();
+            if gone && (close.contains(&t.session) || !self.viewers.contains_key(&t.session)) {
+                t.file = None;
+                changed = true;
+            }
+        }
+        for s in &close {
+            self.viewers.remove(s);
+        }
+        if !close.is_empty() {
+            self.focus_pending = true;
+        }
+        if changed {
+            self.save_now();
+        }
+        cx.notify();
+    }
+
+    /// Crea el visor de `full` para la pestaña activa (sin tocar `Tab::file`).
+    pub(super) fn make_viewer(
+        &mut self,
+        full: String,
+        focus_on_open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.make_viewer_in(full, focus_on_open, None, cx);
+    }
+
+    /// Como `make_viewer`, con la lectura desde otra raíz (`outside`: archivo fuera del proyecto, story 80) y, si viene de
+    /// un enlace de la terminal, `link = Some(posición)`: el visor la aplica al cargar y avisa si no puede leer el archivo.
+    pub(super) fn make_viewer_in(
+        &mut self,
+        full: String,
+        focus_on_open: bool,
+        link: Option<(Option<Root>, Option<(u32, u32)>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tc) = &self.cfg.tree else { return };
+        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
+            return;
+        };
+        let Some(tab_root) = (tc.root_for)(tab) else {
+            return;
+        };
+        let (outside, goto) = link.clone().unwrap_or((None, None));
+        let root = outside.clone().unwrap_or(tab_root);
+        let (pool, log, session) = (tc.pool.clone(), self.cfg.log.clone(), tab.session.clone());
+        let gate = self.gate.clone();
+        let hub = if outside.is_some() {
+            None
+        } else {
+            self.trees.get(&session).map(|t| t.read(cx).file_hub())
+        };
+        let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, hub, cx));
+        if link.is_some() {
+            v.update(cx, |v, _| v.open_from_link(goto));
+        }
+        cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
+            CodeEvent::Close => this.close_file(cx),
+            CodeEvent::ReturnFocus => {
+                this.focus_pending = true;
+                cx.notify();
+            }
+            CodeEvent::Proceed(next) => this.proceed_editor(next.clone(), cx),
+            CodeEvent::Reveal(full) => {
+                // Story 74: «Mostrar en el árbol» de una imagen que no se muestra (árbol visible, archivo seleccionado y foco)
+                let s = this
+                    .ws
+                    .tabs
+                    .get(this.ws.active)
+                    .map(|t| t.session.clone())
+                    .unwrap_or_default();
+                if let Some(tree) = this.trees.get(&s).cloned() {
+                    if tree.update(cx, |t, cx| t.reveal(full, cx)) {
+                        if !this.tree_visible {
+                            this.toggle_tree(cx);
+                        }
+                        this.restore = Restore::Tree;
+                        this.focus_pending = true;
+                        this.focus_now(Restore::Tree, cx);
+                    }
+                }
+                cx.notify();
+            }
+            CodeEvent::LoadFailed(p) => {
+                // Story 80 (FR-67 AC6): archivo borrado entre el hover y el clic (o ilegible): aviso, sin pánico
+                this.notice = Some(format!("No se puede abrir {p}"));
+                cx.notify();
+            }
+            CodeEvent::DialogChanged => {
+                // D1 (QA 34): al cerrar el diálogo el foco vuelve al editor/visor, nunca al terminal (lo tecleado iría a la shell)
+                this.restore = Restore::Viewer;
+                this.focus_pending = true;
+                this.focus_now(Restore::Viewer, cx); // D5 (QA 34): además del foco pendiente del render, se pide ya (teclado real)
+                cx.notify();
+            }
+        })
+        .detach();
+        self.viewers.insert(session, v);
+    }
+
+    /// Story 34: ¿el visor de `session` tiene cambios sin guardar? Si los tiene, abre su diálogo «¿Guardar?» (activando
+    /// su pestaña) y devuelve `true`: quien llama NO continúa; al resolverse, el visor emite `Proceed(next)`.
+    pub(super) fn guard_viewer(
+        &mut self,
+        session: &str,
+        next: Next,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(v) = self.viewers.get(session).cloned() else {
+            return false;
+        };
+        let blocked = v.update(cx, |v, cx| v.guard(next, cx));
+        if blocked {
+            if let Some(i) = self.ws.tabs.iter().position(|t| t.session == session) {
+                if i != self.ws.active {
+                    self.activate(i, cx);
+                }
+            }
+        }
+        blocked
+    }
+
+    /// Cerrar la ventana con cambios sin guardar en algún editor: `true` = bloqueado (hay diálogo abierto).
+    pub(super) fn guard_window(&mut self, cx: &mut Context<Self>) -> bool {
+        let dirty = self
+            .ws
+            .tabs
+            .iter()
+            .find(|t| {
+                self.viewers
+                    .get(&t.session)
+                    .is_some_and(|v| v.read(cx).is_dirty() || v.read(cx).has_dialog())
+            })
+            .map(|t| t.session.clone());
+        match dirty {
+            Some(s) => self.guard_viewer(&s, Next::CloseWindow, cx),
+            None => false,
+        }
+    }
+
+    /// El editor ya no tiene cambios pendientes: continúa lo que los motivó.
+    fn proceed_editor(&mut self, next: Next, cx: &mut Context<Self>) {
+        match next {
+            Next::Open(p) => self.open_file(p, cx),
+            Next::CloseTab(s) => {
+                if let Some(i) = self.ws.tabs.iter().position(|t| t.session == s) {
+                    self.request_close(i, cx);
+                }
+            }
+            Next::DetachTab(s) => {
+                if let Some(i) = self.ws.tabs.iter().position(|t| t.session == s) {
+                    self.detach_at(i, cx);
+                }
+            }
+            Next::CloseWindow => {
+                if let Some(h) = cx.windows().into_iter().next() {
+                    cx.defer(move |cx| {
+                        let _ = h.update(cx, |_, w, _| w.remove_window());
+                    });
+                }
+            }
+            Next::Close | Next::ExitEdit => {}
+        }
+    }
+
+    /// Abre `full` en el visor de la pestaña activa y lo persiste (FR-9).
+    pub(super) fn open_file(&mut self, full: String, cx: &mut Context<Self>) {
+        let a = self.ws.active;
+        if self.ws.tabs.get(a).is_none() {
+            return;
+        }
+        let session = self.ws.tabs[a].session.clone();
+        if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
+            return;
+        }
+        // Story 80: una apertura por enlace que esperaba al editor sucio recupera su raíz y su posición
+        let link = self.link_open.take().filter(|l| l.full == full);
+        match link {
+            Some(l) => {
+                if l.inside {
+                    self.ws.tabs[a].file = Some(full.clone());
+                }
+                self.make_viewer_in(
+                    full,
+                    true,
+                    Some((
+                        if l.inside { None } else { Some(l.root) },
+                        Some(l.goto.unwrap_or((1, 1))),
+                    )),
+                    cx,
+                );
+                self.focus_viewer(cx);
+            }
+            None => {
+                self.ws.tabs[a].file = Some(full.clone());
+                self.make_viewer(full, true, cx);
+            }
+        }
+        self.save_now();
+        cx.notify();
+    }
+
+    /// El foco va al visor/editor (apertura a propósito), salvo que haya un diálogo abierto.
+    pub(super) fn focus_viewer(&mut self, cx: &mut Context<Self>) {
+        let session = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .map(|t| t.session.clone())
+            .unwrap_or_default();
+        if self.viewers.contains_key(&session)
+            && !self.viewers.values().any(|v| v.read(cx).has_dialog())
+        {
+            self.restore = Restore::Viewer;
+            self.focus_pending = true;
+            self.focus_now(Restore::Viewer, cx);
+        }
+    }
+
+    /// Story 82: crea un terminal y atiende su `TermEvent::OpenLink` (Ctrl+clic en un enlace) con `open_target`.
+    pub(super) fn new_term(
+        cfg: TermConfig,
+        gate: InputGate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TermView> {
+        let view = cx.new(|cx| TermView::new(cfg, gate, window, cx));
+        cx.subscribe(&view, |this, _v, ev: &TermEvent, cx| match ev {
+            TermEvent::OpenLink(t) => this.open_target(t.clone(), cx),
+        })
+        .detach();
+        view
+    }
+}

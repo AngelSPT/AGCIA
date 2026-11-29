@@ -1,0 +1,746 @@
+//! Menú «Archivo», menú «Ayuda» y comandos de la paleta.
+
+use super::*;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Menú «Archivo» (story 44, FR-29/30, S70/S71/S81, architecture §9.3) y comandos de la paleta (FR-27)
+// ---------------------------------------------------------------------------------------------------------------
+impl WorkspaceView {
+    /// Qué tiene el foco ahora (para devolvérselo al cerrar un modal con Esc/Enter).
+    pub(super) fn focus_kind(&self, window: &Window, cx: &App) -> Restore {
+        let Some(t) = self.ws.tabs.get(self.ws.active) else {
+            return Restore::Terminal;
+        };
+        if self
+            .trees
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
+            Restore::Tree
+        } else if self
+            .viewers
+            .get(&t.session)
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        {
+            Restore::Viewer
+        } else {
+            Restore::Terminal
+        }
+    }
+
+    fn menu_rows(&self) -> Vec<Row> {
+        let claude = !self.ws.tabs.is_empty() && !self.special();
+        match &self.cfg.folders {
+            Some(f) => file_menu::rows(&f.snapshot(), claude, true),
+            None => file_menu::rows(&Default::default(), claude, false), // sesión efímera: sin listas
+        }
+    }
+
+    pub(crate) fn toggle_file_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.file_menu.is_some() {
+            self.close_file_menu(true, cx);
+        } else {
+            self.open_file_menu(window, cx);
+        }
+    }
+
+    fn open_file_menu(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        self.palette = None; // un solo modal a la vez
+                             // Story 67: solo un menú a la vez; si «Ayuda» estaba abierto se cierra y se hereda su foco previo.
+        let prev_focus = self
+            .help_menu
+            .take()
+            .map(|m| m.prev_focus)
+            .unwrap_or_else(|| self.focus_kind(window, cx));
+        let rows = self.menu_rows();
+        let paths = file_menu::paths(&rows);
+        let sel = file_menu::first(&rows);
+        (self.cfg.log)(format!(
+            "menu archivo: abierto filas={} carpetas={}",
+            rows.len(),
+            paths.len()
+        ));
+        self.file_menu = Some(FileMenu {
+            rows,
+            sel,
+            missing: HashSet::new(),
+            scroll: ScrollHandle::new(),
+            prev_focus,
+            _guard: self.gate.block(),
+        });
+        // Existencia (AC3): en segundo plano (Windows `fs::metadata`; WSL en UN lote, caché 30 s); hasta que llega no se atenúa nada.
+        if !paths.is_empty() {
+            let exists = self.cfg.exists.clone();
+            cx.spawn(async move |this, cx| {
+                let p2 = paths.clone();
+                let ok = cx
+                    .background_executor()
+                    .spawn(async move { exists(&p2) })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(m) = &mut this.file_menu {
+                        m.missing = paths
+                            .into_iter()
+                            .zip(ok)
+                            .filter(|(_, e)| !e)
+                            .map(|(p, _)| p)
+                            .collect();
+                        (this.cfg.log)(format!("menu archivo: inexistentes={}", m.missing.len()));
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// Cierra el desplegable. `restore`: devolver el foco a quien lo tenía (Esc, Enter, alternar); un clic fuera NO lo
+    /// hace, porque el clic ya eligió el destino del foco.
+    pub(super) fn close_file_menu(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if let Some(m) = self.file_menu.take() {
+            (self.cfg.log)("menu archivo: cerrado".to_string());
+            if restore {
+                self.restore = m.prev_focus;
+                self.focus_pending = true;
+                self.focus_now(m.prev_focus, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Reconstruye las filas tras fijar/quitar/borrar, conservando la fila seleccionada si sigue existiendo.
+    fn refresh_file_menu(&mut self, cx: &mut Context<Self>) {
+        let rows = self.menu_rows();
+        let Some(m) = &mut self.file_menu else { return };
+        let old = m.rows.get(m.sel).cloned();
+        m.sel = rows
+            .iter()
+            .position(|r| old.as_ref().is_some_and(|o| file_menu::same_row(o, r)))
+            .unwrap_or_else(|| {
+                let s = m.sel.min(rows.len().saturating_sub(1));
+                if rows.get(s).is_some_and(Row::selectable) {
+                    s
+                } else {
+                    let up = file_menu::step(&rows, s, -1);
+                    if up != s {
+                        up
+                    } else {
+                        file_menu::step(&rows, s, 1)
+                    }
+                }
+            });
+        m.rows = rows;
+        cx.notify();
+    }
+
+    fn file_menu_hover(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(m) = &mut self.file_menu {
+            if m.sel != i && m.rows.get(i).is_some_and(Row::selectable) {
+                m.sel = i;
+                cx.notify();
+            }
+        }
+    }
+
+    /// ★/☆ (clic o Espacio): fija o quita la favorita.
+    fn file_menu_toggle_pin(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(f) = &self.cfg.folders {
+            if f.snapshot().is_favorite(path) {
+                f.unpin(path);
+            } else {
+                f.pin(path);
+            }
+        }
+        self.refresh_file_menu(cx);
+    }
+
+    /// «×» (clic o Supr): quita una reciente; sobre una favorita, la desfija.
+    fn file_menu_remove(&mut self, path: &str, favorite_row: bool, cx: &mut Context<Self>) {
+        if let Some(f) = &self.cfg.folders {
+            if favorite_row {
+                f.unpin(path);
+            } else {
+                f.remove_recent(path);
+            }
+        }
+        self.refresh_file_menu(cx);
+    }
+
+    fn file_menu_activate(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.file_menu.as_ref().and_then(|m| m.rows.get(i)).cloned() else {
+            return;
+        };
+        match row {
+            Row::Open => {
+                self.close_file_menu(false, cx);
+                self.pick_folder(true, window, cx);
+            }
+            Row::ClaudeHere => {
+                self.close_file_menu(true, cx);
+                self.open_claude_here(window, cx);
+            }
+            Row::Recover => {
+                self.close_file_menu(false, cx);
+                self.recover_terminal(None, window, cx);
+            }
+            Row::Usage => {
+                self.close_file_menu(false, cx);
+                self.open_usage(window, cx);
+            }
+            Row::Favorite(p) | Row::Recent { path: p, .. } => {
+                self.close_file_menu(false, cx);
+                self.open_or_focus(&p, window, cx);
+                self.focus_pending = true;
+            }
+            Row::ClearRecents => {
+                if let Some(f) = &self.cfg.folders {
+                    f.clear_recents();
+                }
+                self.refresh_file_menu(cx);
+            }
+            Row::Header(_) | Row::Empty(_) => {}
+        }
+    }
+
+    pub(super) fn file_menu_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        let key = ks.key.as_str();
+        // Los atajos de apertura también lo cierran (alternan).
+        if (key == "o" && m.control && m.shift && !m.alt)
+            || (key == "f" && m.alt && !m.control && !m.shift)
+        {
+            self.close_file_menu(true, cx);
+            return;
+        }
+        // Story 67: Alt+H / F1 con «Archivo» abierto lo sustituyen por «Ayuda» (solo un menú abierto a la vez).
+        if (key == "h" && m.alt && !m.control && !m.shift)
+            || (key == "f1" && !m.control && !m.alt && !m.shift)
+        {
+            self.open_help_menu(window, cx);
+            return;
+        }
+        let Some(menu) = &mut self.file_menu else {
+            return;
+        };
+        let (n, sel) = (menu.rows.len(), menu.sel);
+        let go = |menu: &mut FileMenu, to: usize| {
+            menu.sel = to;
+            menu.scroll.scroll_to_item(to);
+        };
+        match key {
+            "escape" => self.close_file_menu(true, cx),
+            "down" => go(menu, file_menu::step(&menu.rows, sel, 1)),
+            "up" => go(menu, file_menu::step(&menu.rows, sel, -1)),
+            "home" => go(menu, file_menu::first(&menu.rows)),
+            "end" => {
+                let last = n.saturating_sub(1);
+                let to = if menu.rows.get(last).is_some_and(Row::selectable) {
+                    last
+                } else {
+                    file_menu::step(&menu.rows, last, -1)
+                };
+                go(menu, to)
+            }
+            "enter" => self.file_menu_activate(sel, window, cx),
+            "delete" | "space" => {
+                let row = menu.rows.get(sel).cloned();
+                match (key, row) {
+                    ("delete", Some(Row::Favorite(p))) => self.file_menu_remove(&p, true, cx),
+                    ("delete", Some(Row::Recent { path, .. })) => {
+                        self.file_menu_remove(&path, false, cx)
+                    }
+                    ("space", Some(Row::Favorite(p) | Row::Recent { path: p, .. })) => {
+                        self.file_menu_toggle_pin(&p, cx)
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------ menú «Ayuda» (story 67, FR-49)
+    pub(crate) fn toggle_help_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.help_menu.is_some() {
+            self.close_help_menu(true, cx);
+        } else {
+            self.open_help_menu(window, cx);
+        }
+    }
+
+    fn open_help_menu(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        self.palette = None; // un solo modal a la vez
+                             // solo un menú a la vez: si «Archivo» estaba abierto se cierra y se hereda su foco previo
+        let prev_focus = self
+            .file_menu
+            .take()
+            .map(|m| m.prev_focus)
+            .or(self.help_menu.take().map(|m| m.prev_focus))
+            .unwrap_or_else(|| self.focus_kind(window, cx));
+        (self.cfg.log)("menu ayuda: abierto".to_string());
+        self.help_menu = Some(HelpMenu {
+            prev_focus,
+            _guard: self.gate.block(),
+        });
+        cx.notify();
+    }
+
+    pub(super) fn close_help_menu(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if let Some(m) = self.help_menu.take() {
+            (self.cfg.log)("menu ayuda: cerrado".to_string());
+            if restore {
+                self.restore = m.prev_focus;
+                self.focus_pending = true;
+                self.focus_now(m.prev_focus, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// «Manual de usuario»: cierra el menú (el foco previo pasa a la vista, que lo devuelve con Esc) y abre el manual.
+    fn help_menu_manual(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.help_menu.take() else {
+            return;
+        };
+        self.open_manual(m.prev_focus, cx);
+    }
+
+    pub(super) fn help_menu_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        match ks.key.as_str() {
+            "escape" => self.close_help_menu(true, cx),
+            "enter" | "space" => self.help_menu_manual(cx),
+            // los atajos de apertura también lo cierran (alternan); los de «Archivo» lo sustituyen
+            "f1" if !m.control && !m.alt => self.close_help_menu(true, cx),
+            "h" if m.alt && !m.control && !m.shift => self.close_help_menu(true, cx),
+            "f" if m.alt && !m.control && !m.shift => self.open_file_menu(window, cx),
+            "o" if m.control && m.shift && !m.alt => self.open_file_menu(window, cx),
+            _ => {} // una sola fila: ↑/↓/Inicio/Fin no tienen a dónde ir
+        }
+        cx.notify();
+    }
+
+    /// Desplegable «Ayuda»: mismo estilo que «Archivo» (`bg.overlay`, borde `default`, sombra `level1`), una fila.
+    pub(super) fn render_help_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let row = th::text(div(), t.text.base)
+            .id("ayuda-fila-manual")
+            .h(px(t.heights.palette_row))
+            .flex_none()
+            .pl(px(t.space.s3 - t.borders.marker))
+            .pr(px(t.space.s3))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .cursor_pointer()
+            .bg(c(t.selection))
+            .border_l(px(t.borders.marker))
+            .border_color(c(t.accent.base))
+            .text_color(c(t.fg.primary))
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.help_menu_manual(cx)))
+            .child(div().flex_1().child(file_menu::MANUAL));
+        div()
+            .id("ayuda-menu")
+            .absolute()
+            .top_full()
+            .left_0()
+            .w(px(t.widths.menu))
+            .occlude()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(c(t.bg.overlay))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .rounded(px(t.radii.lg))
+            .shadow(vec![th::shadow(t.elevation.level1)])
+            .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+            .child(row)
+            .child(
+                th::text(div(), t.text.xs)
+                    .h(px(t.heights.palette_row))
+                    .flex_none()
+                    .px(px(t.space.s3))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s3))
+                    .border_t(px(t.borders.hairline))
+                    .border_color(c(t.border.default))
+                    .text_color(c(t.fg.muted))
+                    .child("Enter abrir")
+                    .child("Esc cerrar"),
+            )
+            .into_any_element()
+    }
+
+    /// Acción de la paleta con prefijo `>` (FR-27/29/30).
+    pub(super) fn run_command(&mut self, c: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        match c {
+            Cmd::ClaudeHere => self.open_claude_here(window, cx),
+            Cmd::NewTerminal => self.add_terminal(window, cx),
+            Cmd::RecoverTerminal => self.recover_terminal(None, window, cx),
+            Cmd::ToggleWrap => {
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
+                    v.update(cx, |v, cx| v.toggle_wrap(cx));
+                }
+            }
+            Cmd::ToggleFavorite => {
+                if let (Some(f), Some(t)) = (&self.cfg.folders, self.ws.tabs.get(self.ws.active)) {
+                    let p = t.origin_or_cwd().to_string();
+                    if f.snapshot().is_favorite(&p) {
+                        f.unpin(&p);
+                    } else {
+                        f.pin(&p);
+                    }
+                }
+            }
+            Cmd::ClearRecents => {
+                if let Some(f) = &self.cfg.folders {
+                    f.clear_recents();
+                }
+            }
+        }
+    }
+
+    /// Una fila de acción simple («Abrir carpeta…», «Abrir Claude aquí», «Borrar recientes») con su atajo a la derecha.
+    fn menu_action_row(
+        &self,
+        i: usize,
+        label: &'static str,
+        hint: Option<&'static str>,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        th::text(div(), t.text.base)
+            .id(("archivo-fila", i))
+            .h(px(t.heights.palette_row))
+            .flex_none()
+            .pl(px(if on {
+                t.space.s3 - t.borders.marker
+            } else {
+                t.space.s3
+            }))
+            .pr(px(t.space.s3))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .cursor_pointer()
+            .when(on, |d| {
+                d.bg(c(t.selection))
+                    .border_l(px(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            })
+            .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+            .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
+                if *h {
+                    this.file_menu_hover(i, cx)
+                }
+            }))
+            .on_click(
+                cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)),
+            )
+            .child(div().flex_1().child(label))
+            .when_some(hint, |d, h| {
+                d.child(
+                    th::text(div(), t.text.xs)
+                        .flex_none()
+                        .text_color(c(t.fg.muted))
+                        .child(h),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Fila de carpeta (favorita o reciente): nombre, ruta atenuada, aviso si no existe, ★/☆ y (recientes) «×».
+    fn menu_folder_row(
+        &self,
+        i: usize,
+        path: &str,
+        st: FolderRowState,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let FolderRowState {
+            favorite_row,
+            fav,
+            missing,
+            on,
+        } = st;
+        let t = cx.theme();
+        let c = th::color;
+        let name = file_menu::display_name(path);
+        let (p_star, p_x) = (path.to_string(), path.to_string());
+        let glyph = |id: &'static str, g: &'static str, color: u32, label: &'static str| {
+            th::text(div(), t.text.md)
+                .id((id, i))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(t.heights.icon_button))
+                .rounded(px(t.radii.sm))
+                .cursor_pointer()
+                .text_color(c(color))
+                .hover(move |s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
+                .role(Role::Button)
+                .aria_label(label)
+                .child(g)
+        };
+        th::text(div(), t.text.base)
+            .id(("archivo-fila", i))
+            .h(px(t.heights.palette_row))
+            .flex_none()
+            .pl(px(if on {
+                t.space.s3 - t.borders.marker
+            } else {
+                t.space.s3
+            }))
+            .pr(px(t.space.s2))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .cursor_pointer()
+            .when(on, |d| {
+                d.bg(c(t.selection))
+                    .border_l(px(t.borders.marker))
+                    .border_color(c(t.accent.base))
+            })
+            .on_hover(cx.listener(move |this, h: &bool, _w, cx| {
+                if *h {
+                    this.file_menu_hover(i, cx)
+                }
+            }))
+            .on_click(
+                cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)),
+            )
+            // Inexistente: nombre en `fg.muted` y tachado (los pares de contraste ya cubren `fg.muted` sobre overlay/selection).
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(relative(t.widths.menu_name))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(c(if missing {
+                        t.fg.muted
+                    } else if on {
+                        t.fg.primary
+                    } else {
+                        t.fg.secondary
+                    }))
+                    .when(missing, |d| d.line_through())
+                    .child(name),
+            )
+            .child(
+                th::text(div(), t.text.xs)
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(crate::fonts::terminal_family())
+                    .text_color(c(t.fg.muted))
+                    .child(path.to_string()),
+            )
+            // Aviso de carpeta inexistente: etiqueta propia (no se corta con la ruta larga).
+            .when(missing, |d| {
+                d.child(
+                    th::text(div(), t.text.xs)
+                        .flex_none()
+                        .text_color(c(t.fg.muted))
+                        .child(file_menu::MISSING),
+                )
+            })
+            .child(
+                glyph(
+                    if favorite_row {
+                        "archivo-quitar-fav"
+                    } else {
+                        "archivo-fav"
+                    },
+                    if fav { "★" } else { "☆" },
+                    if fav { t.accent.text } else { t.fg.muted },
+                    if fav {
+                        "Quitar de favoritas"
+                    } else {
+                        "Fijar como favorita"
+                    },
+                )
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    cx.stop_propagation();
+                    this.file_menu_toggle_pin(&p_star, cx)
+                })),
+            )
+            .when(!favorite_row, |d| {
+                d.child(
+                    glyph("archivo-x", "×", t.fg.muted, "Quitar de recientes").on_click(
+                        cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                            cx.stop_propagation();
+                            this.file_menu_remove(&p_x, false, cx)
+                        }),
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Desplegable «Archivo»: overlay propio de nivel 1 (`bg.overlay`, borde `default`, sombra `level1`), sin velo.
+    pub(super) fn render_file_menu(&self, m: &FileMenu, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let c = th::color;
+        let rows: Vec<AnyElement> = m
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let on = i == m.sel;
+                match row {
+                    Row::Open => self.menu_action_row(i, file_menu::OPEN_FOLDER, None, on, cx),
+                    Row::ClaudeHere => self.menu_action_row(
+                        i,
+                        agm_core::empty::CLAUDE_HERE,
+                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::CLAUDE_HERE)),
+                        on,
+                        cx,
+                    ),
+                    Row::Recover => self.menu_action_row(
+                        i,
+                        file_menu::RECOVER_TERMINAL,
+                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)),
+                        on,
+                        cx,
+                    ),
+                    Row::Usage => self.menu_action_row(
+                        i,
+                        file_menu::USAGE,
+                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::USAGE)),
+                        on,
+                        cx,
+                    ),
+                    Row::ClearRecents => {
+                        self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx)
+                    }
+                    Row::Header(h) => th::text(div(), t.text.xs)
+                        .flex_none()
+                        .h(px(t.heights.palette_row))
+                        .px(px(t.space.s3))
+                        .flex()
+                        .items_center()
+                        .border_t(px(t.borders.hairline))
+                        .border_color(c(t.border.subtle))
+                        .text_color(c(t.fg.muted))
+                        .child(*h)
+                        .into_any_element(),
+                    Row::Empty(e) => th::text(div(), t.text.sm)
+                        .flex_none()
+                        .h(px(t.heights.palette_row))
+                        .px(px(t.space.s3))
+                        .flex()
+                        .items_center()
+                        .text_color(c(t.fg.muted))
+                        .child(*e)
+                        .into_any_element(),
+                    Row::Favorite(p) => self.menu_folder_row(
+                        i,
+                        p,
+                        FolderRowState {
+                            favorite_row: true,
+                            fav: true,
+                            missing: m.missing.contains(p),
+                            on,
+                        },
+                        cx,
+                    ),
+                    Row::Recent { path, fav } => self.menu_folder_row(
+                        i,
+                        path,
+                        FolderRowState {
+                            favorite_row: false,
+                            fav: *fav,
+                            missing: m.missing.contains(path),
+                            on,
+                        },
+                        cx,
+                    ),
+                }
+            })
+            .collect();
+        div()
+            .id("archivo-menu")
+            .absolute()
+            .top_full()
+            .left_0()
+            .w(px(t.widths.menu))
+            .occlude()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(c(t.bg.overlay))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .rounded(px(t.radii.lg))
+            .shadow(vec![th::shadow(t.elevation.level1)])
+            .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+            .child(
+                th::text(div(), t.text.base)
+                    .id("archivo-lista")
+                    .max_h(px(t.heights.menu_max))
+                    .overflow_y_scroll()
+                    .track_scroll(&m.scroll)
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+            )
+            .child(
+                th::text(div(), t.text.xs)
+                    .h(px(t.heights.palette_row))
+                    .flex_none()
+                    .px(px(t.space.s3))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s3))
+                    .border_t(px(t.borders.hairline))
+                    .border_color(c(t.border.default))
+                    .text_color(c(t.fg.muted))
+                    .child("↑↓ moverse")
+                    .child("Enter abrir")
+                    .child("Espacio ★")
+                    .child("Supr quitar")
+                    .child("Esc cerrar"),
+            )
+            .into_any_element()
+    }
+}

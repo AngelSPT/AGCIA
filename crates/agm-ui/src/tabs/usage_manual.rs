@@ -1,0 +1,203 @@
+//! Vistas especiales de `WorkspaceView`: Panel, «Uso de IA y trabajo» y manual.
+
+use super::*;
+
+impl WorkspaceView {
+    /// El área principal no muestra un proyecto: Panel o «Uso de IA y trabajo» (story 64).
+    pub(super) fn special(&self) -> bool {
+        self.panel_active || self.usage_active || self.manual_active
+    }
+
+    /// Una vista especial (uso de IA o manual) tapa al Panel y a los proyectos.
+    pub(super) fn overlay_view(&self) -> bool {
+        self.usage_active || self.manual_active
+    }
+
+    /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
+    /// Cualquier cambio de pestaña (Panel o proyecto) cierra la vista de uso que estuviera encima (story 64).
+    pub(super) fn set_panel_active(&mut self, on: bool, cx: &mut Context<Self>) {
+        let was_usage = self.usage_active;
+        if was_usage {
+            self.close_usage(cx);
+        }
+        self.close_manual(false, cx);
+        if self.panel_active == on {
+            if was_usage && on {
+                self.sync_panel_visible(); // el Panel vuelve a verse tras cerrar la vista de uso
+            }
+            return;
+        }
+        self.panel_active = on;
+        self.sync_panel_visible();
+        if on {
+            self.refresh_project_info();
+        }
+    }
+
+    /// El driver del Panel solo sondea mientras el Panel es visible (y no está tapado por la vista de uso).
+    fn sync_panel_visible(&self) {
+        if let Some(d) = &self.panel_driver {
+            d.set_panel_visible(self.panel_active && !self.overlay_view());
+        }
+    }
+
+    /// Abre la vista «Uso de IA y trabajo» (menú «Archivo» o `Ctrl+Alt+U`); si ya está abierta, la cierra.
+    pub(super) fn toggle_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.usage_active {
+            self.close_usage(cx);
+        } else {
+            self.open_usage(window, cx);
+        }
+    }
+
+    pub(super) fn open_usage(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        let Some(pc) = &self.cfg.panel else {
+            self.notice = Some("Sin helper de WSL: no hay datos de uso de IA".into());
+            cx.notify();
+            return;
+        };
+        self.palette = None; // un solo modal a la vez
+        if self.usage.is_none() {
+            let view = cx.new(|_| {
+                UsageView::new(
+                    pc.pool.clone(),
+                    pc.distro.clone(),
+                    self.cfg.log.clone(),
+                    self.ws.usage.as_ref(),
+                )
+            });
+            self._usage_sub = Some(
+                cx.subscribe(&view, |this, v, ev: &UsageEvent, cx| match ev {
+                    UsageEvent::Close => this.close_usage(cx),
+                    UsageEvent::Prefs => {
+                        this.ws.usage = Some(v.read(cx).prefs());
+                        this.save_soon(cx);
+                    }
+                }),
+            );
+            self.usage = Some(view);
+        }
+        self.close_manual(false, cx); // Story 67: una sola vista especial a la vez
+        self.usage_active = true;
+        self.sync_panel_visible();
+        let on = window.is_window_active();
+        if let Some(v) = self.usage.clone() {
+            let projects = self.work_projects();
+            v.update(cx, |v, cx| v.open(on, projects, cx));
+        }
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Story 67 (FR-49): abre el manual de usuario en su vista especial. Con la vista ya abierta no se duplica: solo se enfoca.
+    /// `prev` = quién tenía el foco antes (Esc/× lo devuelven ahí).
+    pub(super) fn open_manual(&mut self, prev: Restore, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        self.palette = None; // un solo modal a la vez
+        if !self.manual_active {
+            self.manual_prev = prev;
+            self.close_usage(cx);
+        }
+        if self.manual.is_none() {
+            let (log, gate) = (self.cfg.log.clone(), self.gate.clone());
+            let view = cx.new(|cx| {
+                CodeView::new_static(
+                    manual_view::TITLE,
+                    manual_view::SYNTAX_NAME,
+                    manual_view::TEXT,
+                    log,
+                    gate,
+                    cx,
+                )
+            });
+            self._manual_sub = Some(
+                cx.subscribe(&view, |this, _v, ev: &CodeEvent, cx| match ev {
+                    // Esc, × (y cualquier salida): cierra la vista y devuelve el foco
+                    CodeEvent::Close | CodeEvent::ReturnFocus | CodeEvent::Proceed(_) => {
+                        this.close_manual(true, cx)
+                    }
+                    CodeEvent::DialogChanged | CodeEvent::Reveal(_) | CodeEvent::LoadFailed(_) => {}
+                }),
+            );
+            self.manual = Some(view);
+        }
+        (self.cfg.log)("manual: abierto".to_string());
+        self.manual_active = true;
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Cierra el manual. `restore`: devolver el foco a quien lo tenía (Esc, ×); un cambio de pestaña lo decide por sí mismo.
+    pub(super) fn close_manual(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if !self.manual_active {
+            return;
+        }
+        self.manual_active = false;
+        (self.cfg.log)("manual: cerrado".to_string());
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        if restore {
+            let to = self.manual_prev;
+            self.restore = to;
+            self.focus_now(to, cx);
+        }
+        cx.notify();
+    }
+
+    /// Proyectos abiertos en AGCIA para el tab «Trabajo» (story 65): su raíz (WSL o Windows) y su nombre visible.
+    fn work_projects(&self) -> Vec<agm_core::work::WorkProject> {
+        let Some(tc) = &self.cfg.tree else {
+            return vec![];
+        };
+        self.ws
+            .tabs
+            .iter()
+            .filter_map(|t| {
+                (tc.root_for)(t).map(|root| agm_core::work::WorkProject {
+                    name: t.project.clone(),
+                    root,
+                })
+            })
+            .collect()
+    }
+
+    /// Cierra la vista de uso: cancela su petición y suelta su temporizador (cerrada = 0 wakeups, S108) y vuelve al área anterior.
+    pub(super) fn close_usage(&mut self, cx: &mut Context<Self>) {
+        if !self.usage_active {
+            return;
+        }
+        self.usage_active = false;
+        if let Some(v) = self.usage.clone() {
+            v.update(cx, |v, cx| v.close(cx));
+        }
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Las pestañas abiertas son las raíces de proyecto del modelo (mapeo de sesiones por `cwd`).
+    pub(super) fn sync_projects(&self) {
+        if let Some(d) = &self.panel_driver {
+            d.set_projects(
+                self.ws
+                    .tabs
+                    .iter()
+                    .map(|t| ProjectRoot {
+                        id: t.session.clone(),
+                        path: if t.cwd.is_empty() {
+                            t.origin.clone()
+                        } else {
+                            t.cwd.clone()
+                        },
+                    })
+                    .collect(),
+            );
+        }
+    }
+}
