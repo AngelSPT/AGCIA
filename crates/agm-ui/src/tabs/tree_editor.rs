@@ -3,27 +3,114 @@
 use super::*;
 
 impl WorkspaceView {
+    /// Story 95 (FR-74 b): los paneles de la pestaña activa arrancan ya; los de las demás pasan por `StartQueue` (pool de
+    /// otras pestañas «arrancando»). Se llama al restaurar, al cambiar de pestaña, al crear/reiniciar paneles, cuando un
+    /// panel emite su primer contenido y cuando vence el plazo de 3 s del pool (único temporizador, solo con cola).
     pub(super) fn ensure_started(&mut self, cx: &mut Context<Self>) {
+        use start_queue::PaneKey;
         if !self.live {
             return;
         }
-        // Los paneles de la pestaña activa primero y luego los de las demás: así los 10 paneles de una restauración
-        // tienen contenido sin esperar a activar cada pestaña (NFR-7). Un panel de una pestaña nueva arranca al crearse.
-        let order = std::iter::once(self.ws.active)
-            .chain((0..self.views.len()).filter(|i| *i != self.ws.active));
-        for i in order {
-            let Some(tp) = self.views.get_mut(i) else {
+        let tab_key = |this: &Self, i: usize| -> String {
+            this.ws
+                .tabs
+                .get(i)
+                .map(|t| t.session.clone())
+                .unwrap_or_default()
+        };
+        let active = tab_key(self, self.ws.active);
+        // Orden de preferencia: activa y luego las demás en el orden de las pestañas.
+        let order: Vec<usize> = std::iter::once(self.ws.active)
+            .chain((0..self.views.len()).filter(|i| *i != self.ws.active))
+            .collect();
+        let mut pending: Vec<PaneKey> = Vec::new();
+        let mut alive: HashSet<(String, u32)> = HashSet::new();
+        for &i in &order {
+            let Some(tp) = self.views.get(i) else {
                 continue;
             };
+            let tab = tab_key(self, i);
             let mut ids = tp.layout.panes();
             ids.sort_unstable();
             for id in ids {
-                if let Some(p) = tp.panes.get_mut(&id).filter(|p| !p.started) {
-                    p.started = true;
-                    p.view.update(cx, |t, cx| t.start(cx));
+                alive.insert((tab.clone(), id));
+                if tp.panes.get(&id).is_some_and(|p| !p.started) {
+                    pending.push(PaneKey::new(&tab, id));
                 }
             }
         }
+        let now = std::time::Instant::now();
+        let go = self.start_q.pump(
+            &active,
+            &pending,
+            |k| alive.contains(&(k.tab.clone(), k.pane)),
+            now,
+        );
+        for k in go {
+            let Some(i) = (0..self.views.len()).find(|i| tab_key(self, *i) == k.tab) else {
+                continue;
+            };
+            if let Some(p) = self.views[i].panes.get_mut(&k.pane).filter(|p| !p.started) {
+                (self.cfg.log)(format!(
+                    "arranque escalonado: panel {}#{} arranca (activa={}, en cola={})",
+                    k.tab,
+                    k.pane,
+                    k.tab == active,
+                    pending.len()
+                ));
+                p.started = true;
+                p.view.update(cx, |t, cx| t.start(cx));
+            }
+        }
+        self.arm_start_timer(!pending.is_empty(), now, cx);
+    }
+
+    /// Un panel emitió su primer contenido o falló su apertura: libera su plaza y avanza la cola (por evento).
+    pub(super) fn pane_start_done(&mut self, view: gpui::EntityId, cx: &mut Context<Self>) {
+        for (i, tp) in self.views.iter().enumerate() {
+            let Some(id) = tp
+                .panes
+                .iter()
+                .find(|(_, p)| p.view.entity_id() == view)
+                .map(|(id, _)| *id)
+            else {
+                continue;
+            };
+            let tab = self
+                .ws
+                .tabs
+                .get(i)
+                .map(|t| t.session.clone())
+                .unwrap_or_default();
+            (self.cfg.log)(format!(
+                "arranque escalonado: panel {tab}#{id} listo (primer contenido o fallo)"
+            ));
+            self.start_q.done(&start_queue::PaneKey::new(&tab, id));
+            break;
+        }
+        self.ensure_started(cx);
+    }
+
+    /// Arma UN temporizador hasta el plazo más próximo del pool, solo si quedan paneles en cola (en reposo no hay ninguno).
+    fn arm_start_timer(&mut self, queued: bool, now: std::time::Instant, cx: &mut Context<Self>) {
+        let Some(dl) = self.start_q.next_deadline().filter(|_| queued) else {
+            self.start_timer = None;
+            return;
+        };
+        if self.start_timer.is_some_and(|t| t <= dl && t > now) {
+            return; // ya hay uno que vence antes
+        }
+        self.start_timer = Some(dl);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(dl.saturating_duration_since(std::time::Instant::now()))
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                v.start_timer = None;
+                v.ensure_started(cx);
+            });
+        })
+        .detach();
     }
 
     /// Crea (una vez) el árbol de la pestaña activa y poda los de pestañas cerradas.
@@ -377,8 +464,9 @@ impl WorkspaceView {
         cx: &mut Context<Self>,
     ) -> Entity<TermView> {
         let view = cx.new(|cx| TermView::new(cfg, gate, window, cx));
-        cx.subscribe(&view, |this, _v, ev: &TermEvent, cx| match ev {
+        cx.subscribe(&view, |this, v, ev: &TermEvent, cx| match ev {
             TermEvent::OpenLink(t) => this.open_target(t.clone(), cx),
+            TermEvent::StartDone => this.pane_start_done(v.entity_id(), cx),
         })
         .detach();
         view

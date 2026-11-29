@@ -111,6 +111,8 @@ pub struct LinkCfg {
 pub enum TermEvent {
     /// Ctrl+clic sobre un enlace validado (story 82, FR-66/67).
     OpenLink(Target),
+    /// Story 95: el panel produjo su primer contenido o falló su apertura (libera su plaza en `StartQueue`).
+    StartDone,
 }
 
 /// Reabre el cliente tmux de ESTE panel (`new -A` a la misma sesión): nunca crea otra sesión ni toca el proceso del panel.
@@ -823,6 +825,7 @@ impl TermView {
                 }
                 if !self.content_logged && self.has_content() {
                     self.content_logged = true;
+                    cx.emit(TermEvent::StartDone);
                     self.log(format!(
                         "pty: contenido visible a {:.1} ms de main",
                         self.ms()
@@ -891,6 +894,7 @@ impl TermView {
                 self.log(format!("pty: error al abrir: {e}"));
                 *self.status.lock_ok() = format!("No se pudo abrir el terminal: {e}");
                 self.ended = Some(format!("No se pudo abrir la sesión: {e}"));
+                cx.emit(TermEvent::StartDone);
                 cx.notify();
             }
         }

@@ -21,6 +21,7 @@ mod render;
 mod restart;
 #[cfg(feature = "test-hooks")]
 mod script;
+mod start_queue;
 mod startup;
 mod tree_editor;
 mod usage_manual;
@@ -220,6 +221,9 @@ pub struct WorkspaceView {
     opening_view: Option<u64>,
     /// `--open` pendientes de lanzar (se abren en el primer render posterior a `go_live`, ya con la ventana visible).
     start_open: Vec<String>,
+    /// Story 95 (FR-74 b): planificador del arranque escalonado y deadline del único temporizador armado (solo con cola).
+    start_q: start_queue::StartQueue,
+    start_timer: Option<std::time::Instant>,
 }
 
 /// Tope del `ModalGuard` del selector nativo de carpeta (story 52).
@@ -443,6 +447,8 @@ impl WorkspaceView {
             openings: Openings::default(),
             opening_view: None,
             start_open,
+            start_q: start_queue::StartQueue::from_env(),
+            start_timer: None,
         }
     }
 }
