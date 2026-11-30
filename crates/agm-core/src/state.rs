@@ -245,9 +245,9 @@ impl Default for State {
     }
 }
 
-/// Opciones del usuario (`config.toml`); todo opcional.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
+/// Opciones del usuario (`config.toml`); todo opcional. Se construye con [`crate::settings::load_config_checked`]
+/// (validación campo a campo, story 103).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     pub cmd: Option<String>,
     pub cwd: Option<String>,
@@ -258,6 +258,18 @@ pub struct Config {
     /// Story 58 (FR-43 b): ajuste de línea por defecto también en archivos de código. Los `.md`, `.txt` y sin extensión
     /// siempre parten ajustados; `Alt+Z` lo conmuta por archivo. Ausente = `false`.
     pub wrap_default_code: Option<bool>,
+    /// Story 103 (FR-83): tema. `None` = ausente (Oscuro); un nombre desconocido ya llega como `Some(Dark)` con aviso.
+    pub theme: Option<agm_theme::ThemeId>,
+    /// Tamaño de fuente del terminal, 8–32 px (la aplicación del zoom es la story 105).
+    pub font_px: Option<u32>,
+    /// Arrastrar y soltar activado.
+    pub dnd: Option<bool>,
+    /// Ocultar los archivos ignorados en el árbol.
+    pub hide_ignored: Option<bool>,
+    /// Patrones glob de nombres a ocultar en el árbol (solo los válidos).
+    pub hidden_patterns: Option<Vec<String>>,
+    /// Sección `[keys]`: id de comando -> atajo (solo los parseables; la reasignación es la story 107).
+    pub keys: std::collections::BTreeMap<String, String>,
 }
 
 /// Directorio de estado/config.
@@ -510,12 +522,10 @@ impl WriterInner {
     }
 }
 
-/// Carga `config.toml`; ausente o inválido = valores por defecto (no es fatal).
+/// Carga `config.toml`; ausente o inválido = valores por defecto (no es fatal). Delega en
+/// [`crate::settings::load_config_checked`] y descarta los avisos.
 pub fn load_config(dir: &Path) -> Config {
-    std::fs::read_to_string(dir.join("config.toml"))
-        .ok()
-        .and_then(|s| toml::from_str(&s).ok())
-        .unwrap_or_default()
+    crate::settings::load_config_checked(dir).0
 }
 
 #[cfg(test)]

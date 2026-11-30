@@ -238,7 +238,17 @@ fn resolve_launch(
     use agm_core::state;
     let dir = state::state_dir();
     let (cfg, loaded) = match &dir {
-        Some(d) => (state::load_config(d), state::load(d)),
+        Some(d) => {
+            // Story 103 (FR-83): validación campo a campo; cada aviso a agm.log y un único toast al arrancar (S285).
+            let (cfg, issues) = agm_core::settings::load_config_checked(d);
+            if !issues.is_empty() {
+                for i in &issues {
+                    log!("config.toml: {i}");
+                }
+                agm_core::settings::set_startup_notice(agm_core::settings::issues_summary(&issues));
+            }
+            (cfg, state::load(d))
+        }
         None => (
             state::Config::default(),
             state::Loaded {
@@ -250,6 +260,10 @@ fn resolve_launch(
     };
     if let Some(d) = &cfg.distro {
         let _ = DISTRO.set(d.clone());
+    }
+    // Story 103 (S213): el tema se fija ANTES de abrir la ventana, así el primer frame ya lo usa (sin parpadeo).
+    if let Some(t) = cfg.theme {
+        agm_theme::set_active(t);
     }
     if let Some(b) = &loaded.bad_copy {
         log!(

@@ -21,8 +21,7 @@ workspace = true
 [dependencies]
 agm-core.workspace = true
 agm-ui.workspace = true
-
-[dev-dependencies]
+# Story 103 (S213): `main` fija el tema activo antes de abrir la ventana.
 agm-theme.workspace = true
 
 [target.'cfg(windows)'.dependencies]
