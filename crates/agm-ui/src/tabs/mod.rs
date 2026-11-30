@@ -30,7 +30,7 @@ mod usage_manual;
 use crate::code_view::{CodeEvent, CodeView, Gone, Next};
 use crate::divider::{self, DivDrag, DividerId};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
-use crate::manual_view;
+use crate::manual_view::{self, ManualEvent, ManualView};
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panel_view::{self, Badge, CardData, PanelData};
 use crate::panes::{self, TabPanes};
@@ -194,7 +194,7 @@ pub struct WorkspaceView {
     /// Panel, la vista de uso y los proyectos; Esc, × o cualquier cambio de pestaña vuelven). La entidad se crea al abrir por primera
     /// vez y se reutiliza (reabrir no duplica). `manual_prev` = quién tenía el foco al abrirla. No se persiste.
     manual_active: bool,
-    manual: Option<Entity<CodeView>>,
+    manual: Option<Entity<ManualView>>,
     _manual_sub: Option<Subscription>,
     manual_prev: Restore,
     /// Story 104 (FR-83): la vista especial «Ajustes» está abierta (mismo patrón que el manual; no se persiste).

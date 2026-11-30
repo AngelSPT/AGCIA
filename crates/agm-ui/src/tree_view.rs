@@ -10,7 +10,7 @@
 //! una en su módulo (R14). Los atajos solo actúan con el foco EN el árbol; el modelo nunca se muta a mano: tras cada
 //! operación se espera el listado del vigilante y se selecciona la fila nueva (`pending_select`).
 mod menu;
-mod name_input;
+pub(crate) mod name_input;
 mod ops;
 use crate::icons;
 use crate::input_gate::InputGate;
@@ -1097,11 +1097,7 @@ impl Render for TreeView {
         let busy = self.reloading();
         let nerd = crate::fonts::nerd_active();
         let tip = "Recargar árbol (F5)".to_string();
-        let mut reload_btn = th::control_icon("arbol-recargar", t);
-        if busy {
-            reload_btn = th::control_disabled(reload_btn, t);
-        }
-        let reload_btn = reload_btn
+        let reload_btn = th::control_icon_if("arbol-recargar", t, !busy)
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
                 this.focus.focus(w, cx);
                 this.reload(cx);
