@@ -26,7 +26,7 @@ use agm_core::treesel::{self, Mods, SelKey, Selection};
 use futures::StreamExt;
 use gpui::*;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Evento hacia quien aloja el árbol.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,6 +151,8 @@ pub struct TreeView {
     /// Trabajos enviados y aún sin resultado (el activo y los de la cola).
     inflight: usize,
     notice: Option<(String, bool)>,
+    /// Story 120: instante en que se pidió «Recargar» y aún no ha terminado (impide listados simultáneos).
+    reload_since: Option<Instant>,
     /// Fila a seleccionar cuando llegue el listado con ella (tope 3 s) y su generación (el temporizador de un solo uso).
     /// Story 78: ahora son varias (los destinos de `produced`).
     pending_select: Vec<String>,
@@ -254,6 +256,7 @@ impl TreeView {
             active: None,
             inflight: 0,
             notice: None,
+            reload_since: None,
             pending_select: Vec::new(),
             pending_focus: None,
             delete_pos: None,
@@ -397,13 +400,43 @@ impl TreeView {
                     }
                 }
                 TreeMsg::Warn(w) => (self.log)(format!("arbol: aviso: {w}")),
+                TreeMsg::Reloaded => {
+                    if let Some(t) = self.reload_since.take() {
+                        (self.log)(format!(
+                            "arbol: recarga completa en {:.0} ms",
+                            t.elapsed().as_secs_f64() * 1000.
+                        ));
+                    }
+                }
                 TreeMsg::Error(e) => {
                     (self.log)(format!("arbol: error: {e}"));
+                    if self.reload_since.take().is_some() {
+                        self.notice(format!("No se pudo recargar el árbol: {e}"), true, cx);
+                    }
                     self.error = Some(e);
                 }
             }
         }
         cx.notify();
+    }
+
+    /// Story 120 (S297-S299): relistado completo desde disco; conserva expandidas, selección y scroll (el modelo y
+    /// la selección se reconcilian en `drain`). Con una recarga en curso no lanza otra.
+    pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.reloading() {
+            return;
+        }
+        let Some(h) = &self.handle else { return };
+        h.reload();
+        self.reload_since = Some(Instant::now());
+        (self.log)("arbol: recargar".into());
+        cx.notify();
+    }
+
+    /// ¿Hay una recarga en curso? Caduca a los 35 s (el listado por carpeta espera 30 s) por si la señal se perdió.
+    fn reloading(&self) -> bool {
+        self.reload_since
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(35))
     }
 
     /// Expande o colapsa la carpeta `rel` (ruta relativa con `/`); lo usa también el gancho de pruebas.
@@ -827,6 +860,11 @@ impl TreeView {
                     cx,
                 )
             }))
+            // Story 118: el clic izquierdo en una fila no llega a la zona (que deselecciona al pulsar en el vacío).
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
+            )
             // Clic derecho: selecciona la fila y abre el menú contextual en el cursor.
             .on_mouse_down(
                 MouseButton::Right,
@@ -1055,6 +1093,26 @@ impl Render for TreeView {
         let menu = self.render_menu(cx);
         let t = cx.theme();
         let c = th::color;
+        // Story 120: mini botón «Recargar» (solo tokens del tema); atenuado mientras recarga.
+        let busy = self.reloading();
+        let nerd = crate::fonts::nerd_active();
+        let tip = "Recargar árbol (F5)".to_string();
+        let mut reload_btn = th::control_icon("arbol-recargar", t);
+        if busy {
+            reload_btn = th::control_disabled(reload_btn, t);
+        }
+        let reload_btn = reload_btn
+            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
+                this.focus.focus(w, cx);
+                this.reload(cx);
+            }))
+            .tooltip(move |_w, cx| cx.new(|_| crate::tabs::DragGhost(tip.clone())).into())
+            // U+21BB no existe en SpaceGrotesk ni en la Nerd Font: con la Nerd Font activa se usa nf-cod refresh.
+            .when(nerd, |b| {
+                b.font_family(crate::fonts::terminal_family())
+                    .child(icons::REFRESH.to_string())
+            })
+            .when(!nerd, |b| b.child("↻"));
         // Story 57: el ancho lo da el contenedor de `tabs.rs` (divisor arrastrable); el borde derecho lo pinta el asa.
         div()
             .w_full()
@@ -1077,7 +1135,17 @@ impl Render for TreeView {
                     .justify_between()
                     .text_color(c(t.fg.muted))
                     .child(div().overflow_hidden().whitespace_nowrap().child(name))
-                    .child(div().flex_none().ml(px(t.space.s2)).child(status)),
+                    .child(
+                        div()
+                            .flex_none()
+                            .ml(px(t.space.s2))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(t.space.s2))
+                            .child(status)
+                            .child(reload_btn),
+                    ),
             )
             // Zona de la lista: el clic derecho en el vacío abre el menú de la raíz y soltar aquí mueve a la raíz.
             .child(
@@ -1088,6 +1156,18 @@ impl Render for TreeView {
                     .min_h_0()
                     .flex()
                     .flex_col()
+                    // Story 118: clic izquierdo en el vacío = sin selección ni foco de fila; el árbol conserva el foco de teclado.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, w, cx| {
+                            if this.editing.is_some() || this.dialog.is_some() {
+                                return;
+                            }
+                            this.focus.focus(w, cx);
+                            this.sel.clear_all();
+                            cx.notify();
+                        }),
+                    )
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, e: &MouseDownEvent, w, cx| {

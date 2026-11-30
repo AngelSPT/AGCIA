@@ -592,6 +592,10 @@ pub(crate) fn refresh_dirs(
 
 /// `Msg::Unknown { ty }` que el pool envía a los suscriptores cuando su helper murió.
 const HELPER_DIED: u8 = 1;
+/// Señal interna de «Recargar» (story 120): la UI pide un relistado completo.
+const RELOAD: u8 = 2;
+/// Respuesta a una recarga pedida mientras el helper se reconecta.
+const RELOAD_RECONNECTING: &str = "El helper se está reconectando; inténtalo de nuevo";
 
 type Spawner = dyn Fn(&str) -> Result<HelperClient<ChildStdin>, HelperError> + Send + Sync;
 
@@ -1345,6 +1349,8 @@ pub enum TreeMsg {
         since_event_ms: f64,
     },
     Error(String),
+    /// Story 120: terminó el relistado pedido con [`TreeHandle::reload`] (llega después del `Snapshot`, si lo hubo).
+    Reloaded,
     /// Aviso no fatal (p. ej. más de 8000 directorios: solo se vigila el primer nivel).
     Warn(String),
 }
@@ -1353,6 +1359,18 @@ pub enum TreeMsg {
 pub struct TreeHandle {
     pub rx: Receiver<TreeMsg>,
     wake: Sender<Msg>,
+}
+
+impl TreeHandle {
+    /// Story 120 (S297): pide un relistado completo desde disco (reglas de ignore releídas, vigilancia rearmada).
+    /// Termina con `TreeMsg::Reloaded` (o `TreeMsg::Error`).
+    pub fn reload(&self) {
+        let _ = self.wake.send(Msg::Unknown { ty: RELOAD });
+    }
+}
+
+fn is_reload(m: &Msg) -> bool {
+    matches!(m, Msg::Unknown { ty: RELOAD })
 }
 
 impl Drop for TreeHandle {
@@ -1467,11 +1485,18 @@ fn changes_tree(kind: &str, paths: &[String]) -> bool {
 
 /// Espera `d` atenta a la parada, descartando todo lo demás (mensajes viejos de una conexión muerta; los ids del
 /// helper nuevo vuelven a empezar y no deben mezclarse). `true` = hay que terminar.
-fn pause(rx: &Receiver<Msg>, d: Duration) -> bool {
+/// Una recarga pedida durante la pausa no se pierde en silencio (story 120, S299): se responde enseguida con un
+/// error que libera la guarda de la UI.
+fn pause(rx: &Receiver<Msg>, d: Duration, sink: &Sink) -> bool {
     let end = Instant::now() + d;
     loop {
         match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
             Ok(m) if is_stop(&m) => return true,
+            Ok(m) if is_reload(&m) => {
+                if !sink.send(TreeMsg::Error(RELOAD_RECONNECTING.into())) {
+                    return true;
+                }
+            }
             Ok(_) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
             Err(_) => return true,
@@ -1479,6 +1504,9 @@ fn pause(rx: &Receiver<Msg>, d: Duration) -> bool {
     }
     while let Ok(m) = rx.try_recv() {
         if is_stop(&m) {
+            return true;
+        }
+        if is_reload(&m) && !sink.send(TreeMsg::Error(RELOAD_RECONNECTING.into())) {
             return true;
         }
     }
@@ -1556,6 +1584,8 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
     let mut dirty: HashSet<PathBuf> = HashSet::new();
     let mut full = true;
     let mut missing = false;
+    // Hay una recarga pedida cuyo relistado aún no se ha publicado.
+    let mut reload_wait = false;
     loop {
         // Raíz borrada: el mismo aviso que en WSL; se vuelve a mirar cada segundo por si reaparece.
         if !root.is_dir() {
@@ -1567,6 +1597,12 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
             }
             match rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(m) if is_stop(&m) => return,
+                Ok(m) if is_reload(&m) => {
+                    if !sink.send(TreeMsg::Error(format!("carpeta inexistente: {path}"))) {
+                        return;
+                    }
+                    continue;
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 _ => continue,
             }
@@ -1608,6 +1644,12 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
                 return;
             }
         }
+        if reload_wait {
+            reload_wait = false;
+            if !sink.send(TreeMsg::Reloaded) {
+                return;
+            }
+        }
         refresh = true;
         first_event = None;
         deb.first = None;
@@ -1627,6 +1669,15 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
             };
             if is_stop(&m) {
                 return;
+            }
+            if is_reload(&m) {
+                // Relistado completo + vigilante nuevo (con su `Filter` sin caché): cubre un vigilante caído.
+                reload_wait = true;
+                full = true;
+                first_event.get_or_insert_with(Instant::now);
+                deb.hit();
+                watcher = start_watch(sink);
+                continue;
             }
             if let Msg::FsEvent { event, .. } = m {
                 first_event.get_or_insert_with(Instant::now);
@@ -1659,6 +1710,8 @@ struct Pend {
     /// El helper no re-registra un directorio renombrado (limitación v1) y, si cambian las reglas, el conjunto de
     /// carpetas vigiladas cambia: se renueva el `Watch`.
     need_rewatch: bool,
+    /// Story 120: se pidió «Recargar»; el próximo relistado completo avisa con `TreeMsg::Reloaded`.
+    reload: bool,
 }
 impl Pend {
     fn new() -> Self {
@@ -1668,6 +1721,7 @@ impl Pend {
             dirty: HashSet::new(),
             full: false,
             need_rewatch: false,
+            reload: false,
         }
     }
     /// Anota un evento del helper (las señales `on_fs`/`on_paths` las da quien llama).
@@ -1809,7 +1863,7 @@ fn run_wsl(
                     sink.send(TreeMsg::Error(e.to_string()));
                     announced_err = true;
                 }
-                if pause(&rx, backoff) {
+                if pause(&rx, backoff, sink) {
                     return;
                 }
                 backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -1819,7 +1873,7 @@ fn run_wsl(
         announced_err = false;
         // Una petición fallida = tubería rota: `request` ya marcó la conexión como muerta; se reintenta con backoff.
         let Ok(mut watch_id) = conn.request(&tx, |c| c.watch(path)) else {
-            if pause(&rx, backoff) {
+            if pause(&rx, backoff, sink) {
                 return;
             }
             backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -1833,12 +1887,14 @@ fn run_wsl(
         let mut pend = Pend::new();
         let mut pending_since: Option<Instant> = None;
         let mut refresh = false;
+        // Recarga cuyo listado está en curso (se avisa al publicarlo).
+        let mut reload_wait = false;
         // primer listado
         counters::relist(path);
         match conn.request(&tx, |c| c.list_tree(path, true)) {
             Ok(id) => list_id = Some(id),
             Err(_) => {
-                if pause(&rx, backoff) {
+                if pause(&rx, backoff, sink) {
                     return;
                 }
                 backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -1855,6 +1911,9 @@ fn run_wsl(
                         let dirty = std::mem::take(&mut pend.dirty);
                         let full = std::mem::take(&mut pend.full);
                         let rewatch = std::mem::take(&mut pend.need_rewatch);
+                        if std::mem::take(&mut pend.reload) {
+                            reload_wait = true;
+                        }
                         pend.deb = Debounce::new();
                         pending_since = pend.first_event.take();
                         list_started = Instant::now();
@@ -1883,6 +1942,12 @@ fn run_wsl(
                                     let since = pending_since
                                         .map_or(0., |t| t.elapsed().as_secs_f64() * 1000.);
                                     if !publish(sink, &mut last, v.into(), ms, true, since) {
+                                        conn.unwatch(watch_id);
+                                        return;
+                                    }
+                                    if std::mem::take(&mut reload_wait)
+                                        && !sink.send(TreeMsg::Reloaded)
+                                    {
                                         conn.unwatch(watch_id);
                                         return;
                                     }
@@ -1955,8 +2020,19 @@ fn run_wsl(
                         conn.unwatch(watch_id);
                         return;
                     }
+                    if std::mem::take(&mut reload_wait) && !sink.send(TreeMsg::Reloaded) {
+                        conn.unwatch(watch_id);
+                        return;
+                    }
                     refresh = true;
                     pending_since = None;
+                }
+                m if is_reload(&m) => {
+                    pend.full = true;
+                    pend.need_rewatch = true;
+                    pend.reload = true;
+                    pend.first_event.get_or_insert_with(Instant::now);
+                    pend.deb.hit();
                 }
                 Msg::FsEvent { id, event } if id == watch_id => {
                     if let Some(f) = &sink.on_fs {
@@ -1971,6 +2047,7 @@ fn run_wsl(
                     sink.send(TreeMsg::Error(message));
                     if Some(id) == list_id {
                         list_id = None;
+                        reload_wait = false;
                     }
                 }
                 _ => {}
@@ -1982,7 +2059,7 @@ fn run_wsl(
         sink.send(TreeMsg::Error(
             "el helper se desconectó; reintentando…".into(),
         ));
-        if pause(&rx, backoff) {
+        if pause(&rx, backoff, sink) {
             return;
         }
         backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -2221,7 +2298,7 @@ mod tests {
                     refresh: r,
                     since_event_ms,
                 } if r == refresh => return (entries.to_vec(), ms, since_event_ms),
-                TreeMsg::Snapshot { .. } | TreeMsg::Warn(_) => {}
+                TreeMsg::Snapshot { .. } | TreeMsg::Warn(_) | TreeMsg::Reloaded => {}
                 TreeMsg::Error(e) => panic!("{e}"),
             }
         }
@@ -2384,6 +2461,100 @@ mod tests {
         fs::write(dir.join(".gitignore"), "otro/\n").unwrap();
         wait_snapshot(&h, 5, |v| v.iter().any(|e| e.name == "f.rs"))
             .expect("quitar la regla no se reflejó");
+    }
+
+    /// Story 120: `reload` relista y avisa con `Reloaded` aunque nada haya cambiado, y un segundo `reload` tras crear
+    /// un archivo lo muestra.
+    fn recarga_relista_y_avisa(root: Root, dir: &Path) {
+        fs::write(dir.join("a.rs"), "").unwrap();
+        let pool = match &root {
+            Root::Local { .. } => HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            Root::Wsl { .. } => {
+                let Some(bin) = helper_bin() else { return };
+                HelperPool::with_spawner(Box::new(move |_| {
+                    HelperClient::spawn_isolated(&bin, "test")
+                }))
+            }
+        };
+        let h = spawn_tree(root, pool, Arc::new(|| {}));
+        wait_snapshot(&h, 10, |v| v.iter().any(|e| e.name == "a.rs")).expect("sin snapshot");
+        h.reload();
+        let end = Instant::now() + Duration::from_secs(10);
+        let mut got = false;
+        while Instant::now() < end && !got {
+            got = matches!(
+                h.rx.recv_timeout(Duration::from_millis(200)),
+                Ok(TreeMsg::Reloaded)
+            );
+        }
+        assert!(got, "sin aviso de recarga sin cambios");
+        fs::write(dir.join("b.rs"), "").unwrap();
+        h.reload();
+        let mut seen = false;
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            match h.rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(TreeMsg::Snapshot { entries, .. }) => {
+                    seen |= entries.iter().any(|e| e.name == "b.rs")
+                }
+                Ok(TreeMsg::Reloaded) => break,
+                _ => {}
+            }
+        }
+        assert!(seen, "la recarga no mostró el archivo nuevo");
+    }
+
+    #[test]
+    fn local_recarga_relista_y_avisa() {
+        let d = tmp();
+        recarga_relista_y_avisa(
+            Root::Local {
+                path: d.path().to_string_lossy().into(),
+            },
+            d.path(),
+        );
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "helper Linux local: en Windows ver windows_wsl_*")]
+    fn wsl_recarga_relista_y_avisa() {
+        let d = tmp();
+        recarga_relista_y_avisa(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            d.path(),
+        );
+    }
+
+    /// Story 120 (S299): una recarga pedida durante el backoff de reconexión recibe respuesta inmediata.
+    #[test]
+    fn recarga_durante_backoff_responde_error() {
+        let d = tmp();
+        let pool = HelperPool::with_spawner(Box::new(|_| {
+            Err(HelperError::Shared("sin helper (test)".into()))
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
+        // Primer error: el de conexión; luego la recarga cae en la pausa de backoff.
+        assert!(matches!(
+            h.rx.recv_timeout(Duration::from_secs(5)),
+            Ok(TreeMsg::Error(_))
+        ));
+        h.reload();
+        let t = Instant::now();
+        match h.rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(TreeMsg::Error(e)) => assert_eq!(e, RELOAD_RECONNECTING),
+            o => panic!("sin respuesta a la recarga: {o:?}"),
+        }
+        assert!(t.elapsed() < Duration::from_millis(400), "no fue inmediata");
     }
 
     #[test]

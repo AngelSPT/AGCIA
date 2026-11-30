@@ -51,6 +51,12 @@ fn teclas_solo_con_foco_en_el_arbol_y_sin_entrada_de_nombre() {
         f("n", true, false, false, false, true, false),
         Some(Op::NewFile)
     );
+    assert_eq!(
+        f("f5", false, false, false, false, true, false),
+        Some(Op::Reload)
+    );
+    assert_eq!(f("f5", false, false, false, false, false, false), None);
+    assert_eq!(f("f5", true, false, false, false, true, false), None);
     // foco en el terminal o en el editor: nunca
     for k in [
         ("c", true),
@@ -1452,4 +1458,28 @@ fn un_panico_en_el_trabajador_de_treeops_se_captura() {
     let r = guard_job(|| panic!("pánico inducido (story 92)"));
     assert_eq!(r.error.expect("error").code, FS_IO);
     assert!(guard_job(JobResult::default).error.is_none());
+}
+
+#[test]
+fn aviso_de_oculto_por_ignore() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::create_dir_all(p.join(".g\x69t").join("info")).unwrap();
+    std::fs::write(
+        p.join(".g\x69t").join("info").join("exclude"),
+        "captura-*.png\n",
+    )
+    .unwrap();
+    std::fs::write(p.join(".gitignore"), "dist/\n").unwrap();
+    let root = win(&p.to_string_lossy());
+    let t = hidden_by_ignore_notice(&root, &["captura-1.png".into()]).unwrap();
+    assert!(
+        t.contains("«captura-1.png»") && t.contains("`captura-*.png`") && t.contains("exclude")
+    );
+    assert!(hidden_by_ignore_notice(&root, &["a.png".into()]).is_none());
+    let t = hidden_by_ignore_notice(&root, &["dist/x.txt".into()]).unwrap();
+    assert!(t.contains("`dist/`") && t.contains("«dist»"));
+    let t =
+        hidden_by_ignore_notice(&root, &["captura-1.png".into(), "captura-2.png".into()]).unwrap();
+    assert!(t.starts_with("Guardados 2"));
 }

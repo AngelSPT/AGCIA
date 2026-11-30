@@ -163,6 +163,13 @@ impl Selection {
         self.anchor = self.focus.clone();
     }
 
+    /// Clic en el vacío del árbol (story 118): ninguna fila resaltada y sin foco/ancla; «pegar» y «nuevo» actúan en la raíz.
+    pub fn clear_all(&mut self) {
+        self.set.clear();
+        self.anchor = None;
+        self.focus = None;
+    }
+
     /// Conjunto a consultar en el listado tras una recarga: lo seleccionado más ancla y foco.
     pub fn query_set(&self) -> HashSet<String> {
         let mut q = self.set.clone();
@@ -244,6 +251,16 @@ pub fn key_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_all_deja_sin_seleccion_ni_foco() {
+        let mut s = Selection::default();
+        s.set.insert("a".into());
+        s.anchor = Some("a".into());
+        s.focus = Some("a".into());
+        s.clear_all();
+        assert!(s.is_empty() && s.focus.is_none() && s.anchor.is_none());
+    }
 
     const NONE: Mods = Mods {
         ctrl: false,
