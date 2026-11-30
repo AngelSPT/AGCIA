@@ -297,7 +297,7 @@ Para que no haya teclas repetidas ni combinaciones problemáticas, algunos atajo
 - `Ctrl+Alt+U` (Uso de IA y trabajo) → **`Ctrl+Shift+U`** (con AltGr, `Ctrl+Alt` escribe caracteres).
 - `Alt+Z` (ajuste de línea) → **`Alt+Shift+Z`** (el overlay de NVIDIA captura `Alt+Z`).
 - `F1` (menú Ayuda) ya no se consume con el foco en una terminal; sigue funcionando fuera de ella, igual que `Alt+H`.
-- Nuevo: **`Ctrl+1…9`** cambian al proyecto 1…9.
+- Nuevo: **`Ctrl+1…9`** cambian al proyecto 1…9. Solo se consumen si ese proyecto existe (con el foco en una terminal); si no, la tecla sigue siendo del programa.
 
 ### Atajos globales
 
@@ -309,7 +309,7 @@ Funcionan desde cualquier foco, también con una terminal enfocada (no chocan co
 | `Ctrl+Shift+T` | Cualquier foco | Abrir una carpeta como pestaña | Abre el selector de carpetas de Windows y crea una pestaña con la carpeta elegida (o enfoca la que ya esté abierta). |
 | `Ctrl+Shift+P` | Cualquier foco | Buscar archivo por nombre | Abre la paleta para buscar un archivo del proyecto por su nombre; si empiezas con `>`, muestra los comandos en lugar de archivos. |
 | `Ctrl+Shift+B` | Cualquier foco | Mostrar u ocultar el árbol (también dentro del terminal) | Oculta o muestra el árbol de archivos del proyecto para ganar espacio; funciona también con una terminal enfocada. `Ctrl+Shift+F` ya no hace esto: queda reservado para la búsqueda global. |
-| `Ctrl+1…9` | Cualquier foco | Ir al proyecto (pestaña) N; con menos proyectos no hace nada | `Ctrl+1` activa la primera pestaña de proyecto, `Ctrl+2` la segunda, etc. (no cuenta «Panel»). Si no existe esa pestaña no pasa nada y la tecla no llega a la terminal. |
+| `Ctrl+1…9` | Cualquier foco | Ir al proyecto (pestaña) N; con menos proyectos no hace nada | `Ctrl+1` activa la primera pestaña de proyecto, `Ctrl+2` la segunda, etc. (no cuenta «Panel»). Si no existe esa pestaña no cambia nada: con el foco en una terminal la tecla le llega al programa (`Ctrl+2…8` son teclas de control de readline y vim), y fuera de la terminal se ignora. Con el proyecto N abierto, `Ctrl+N` se queda para AGCIA. |
 | `Ctrl+Shift+W` | Cualquier foco | Cerrar la pestaña y sus terminales | Cierra la pestaña activa y termina sus sesiones de tmux; pide confirmación si hay un programa corriendo. |
 | `Ctrl+Shift+K` | Cualquier foco | Cerrar la pestaña sin terminar sus terminales | Cierra la pestaña pero deja vivas sus terminales en tmux; al reabrir la carpeta se reenganchan con sus divisiones. |
 | `Ctrl+AvPág` | Cualquier foco | Pestaña siguiente | Activa la pestaña de la derecha; la rueda empieza en «Panel» y da la vuelta al llegar al final. |

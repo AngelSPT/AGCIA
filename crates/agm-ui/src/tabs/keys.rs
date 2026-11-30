@@ -9,6 +9,21 @@ impl WorkspaceView {
         cx.notify();
     }
 
+    /// Atajo del árbol (Ctrl+B / Ctrl+Shift+B). QA 106: si el árbol tiene el foco y se oculta, el foco se perdía y el teclado
+    /// quedaba muerto (ni Ctrl+B para volver a mostrarlo ni F1) hasta un clic; ahora el foco vuelve al panel activo.
+    fn toggle_tree_key(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let had_focus = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .and_then(|t| self.trees.get(&t.session))
+            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window));
+        self.toggle_tree(cx);
+        if had_focus && !self.tree_visible {
+            self.focus_pending = true;
+        }
+    }
+
     pub(super) fn on_key(
         &mut self,
         ev: &KeyDownEvent,
@@ -261,11 +276,11 @@ impl WorkspaceView {
             // fuera del terminal (dentro es readline `backward-char`). Ctrl+Shift+F queda reservado (búsqueda global v1.8):
             // no se consume.
             ("b", true) => {
-                self.toggle_tree(cx);
+                self.toggle_tree_key(window, cx);
                 true
             }
             ("b", false) if !self.terminal_focused(window, cx) => {
-                self.toggle_tree(cx);
+                self.toggle_tree_key(window, cx);
                 true
             }
             // Story 106 (S226): Ctrl+1…9 = proyecto N (global; Ctrl+Alt+dígito es AltGr y ya salió arriba). QA 106 (R85): con el
