@@ -54,7 +54,7 @@ impl WorkspaceView {
         }
     }
 
-    /// Abre la vista «Uso de IA y trabajo» (menú «Archivo» o `Ctrl+Alt+U`); si ya está abierta, la cierra.
+    /// Abre la vista «Uso de IA y trabajo» (menú «Archivo» o `Ctrl+Shift+U`); si ya está abierta, la cierra.
     pub(super) fn toggle_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.usage_active {
             self.close_usage(cx);

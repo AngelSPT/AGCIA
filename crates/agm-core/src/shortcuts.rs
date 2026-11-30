@@ -71,12 +71,15 @@ pub struct Shortcut {
 
 // Identificadores que usa el código (rótulos de menús, paleta, banda de modo copia…).
 pub const FILE_MENU: &str = "global.file_menu";
-pub const HELP_MENU: &str = "global.help_menu";
+pub const HELP_MENU: &str = "outside.help_menu_f1";
 pub const OPEN_FOLDER: &str = "global.open_folder";
 pub const CLAUDE_HERE: &str = "terminals.claude_here";
 pub const RECOVER: &str = "terminals.recover";
 pub const USAGE: &str = "global.usage";
 pub const TOGGLE_WRAP: &str = "viewer.wrap";
+pub const TOGGLE_TREE: &str = "global.toggle_tree";
+pub const TOGGLE_TREE_OUTSIDE: &str = "outside.toggle_tree";
+pub const PROJECT_N: &str = "global.project_n";
 pub const IMAGE_ZOOM_IN: &str = "image.zoom_in";
 pub const IMAGE_ZOOM_OUT: &str = "image.zoom_out";
 pub const IMAGE_FIT: &str = "image.fit";
@@ -97,7 +100,6 @@ macro_rules! sc {
 pub const SHORTCUTS: &[Shortcut] = &[
     // ---- globales
     sc!(FILE_MENU, "Ctrl+Shift+O", Global, "Abrir el menú Archivo"),
-    sc!(HELP_MENU, "F1", Global, "Abrir el menú Ayuda"),
     sc!(
         OPEN_FOLDER,
         "Ctrl+Shift+T",
@@ -111,10 +113,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Buscar archivo por nombre"
     ),
     sc!(
-        "global.toggle_tree",
-        "Ctrl+Shift+F",
+        TOGGLE_TREE,
+        "Ctrl+Shift+B",
         Global,
-        "Mostrar u ocultar el árbol"
+        "Mostrar u ocultar el árbol (también dentro del terminal)"
+    ),
+    sc!(
+        PROJECT_N,
+        "Ctrl+1…9",
+        Global,
+        "Ir al proyecto (pestaña) N; con menos proyectos no hace nada"
     ),
     sc!(
         "global.close_tab",
@@ -150,7 +158,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     ),
     sc!(
         USAGE,
-        "Ctrl+Alt+U",
+        "Ctrl+Shift+U",
         Global,
         "Abrir o cerrar Uso de IA y trabajo"
     ),
@@ -180,6 +188,13 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Abrir el menú Ayuda"
     ),
     sc!(
+        TOGGLE_TREE_OUTSIDE,
+        "Ctrl+B",
+        OutsideTerminal,
+        "Mostrar u ocultar el árbol"
+    ),
+    sc!(HELP_MENU, "F1", OutsideTerminal, "Abrir el menú Ayuda"),
+    sc!(
         "outside.search_file",
         "Ctrl+P",
         OutsideTerminal,
@@ -207,7 +222,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     ),
     sc!(
         "terminals.split_cols_b",
-        "Ctrl+Shift+B",
+        "Ctrl+Shift+H",
         Terminals,
         "Dividir en columnas (alternativa)"
     ),
@@ -219,7 +234,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     ),
     sc!(
         "terminals.split_rows_n",
-        "Ctrl+Shift+N",
+        "Ctrl+Shift+J",
         Terminals,
         "Dividir en filas (alternativa)"
     ),
@@ -376,15 +391,9 @@ pub const SHORTCUTS: &[Shortcut] = &[
     // ---- visor y editor
     sc!(
         TOGGLE_WRAP,
-        "Alt+Z",
-        ViewerEditor,
-        "Activar o desactivar el ajuste de línea"
-    ),
-    sc!(
-        "viewer.wrap_shift",
         "Alt+Shift+Z",
         ViewerEditor,
-        "Ajuste de línea (alternativa)"
+        "Activar o desactivar el ajuste de línea"
     ),
     sc!(
         "viewer.scroll",
@@ -553,6 +562,137 @@ pub fn get(id: &str) -> Option<&'static Shortcut> {
     SHORTCUTS.iter().find(|s| s.id == id)
 }
 
+/// Chords reservados para funciones futuras: ninguna entrada del registro puede usarlos y AGCIA no los consume (story 106, S221).
+/// `Ctrl+Shift+F` fue «mostrar/ocultar el árbol» hasta la v1.6; queda libre para la búsqueda global de la v1.8.
+pub const RESERVED: &[&str] = &["Ctrl+Shift+F"];
+
+const CTX_TERMINAL: u16 = 1;
+const CTX_TREE: u16 = 1 << 1;
+const CTX_VIEWER: u16 = 1 << 2;
+const CTX_EDITOR: u16 = 1 << 3;
+const CTX_IMAGE: u16 = 1 << 4;
+const CTX_PALETTE: u16 = 1 << 5;
+const CTX_MENU: u16 = 1 << 6;
+const CTX_USAGE: u16 = 1 << 7;
+const CTX_PANEL: u16 = 1 << 8;
+const CTX_MANUAL: u16 = 1 << 9;
+const CTX_ALL: u16 = (1 << 10) - 1;
+
+impl Scope {
+    /// Contextos de foco en los que actúa el ámbito (máscara de bits). Dos entradas con la misma tecla colisionan si
+    /// sus máscaras se solapan.
+    fn mask(self) -> u16 {
+        match self {
+            Scope::Global | Scope::Terminals => CTX_ALL,
+            Scope::OutsideTerminal => CTX_ALL & !CTX_TERMINAL,
+            Scope::Terminal => CTX_TERMINAL,
+            Scope::Tree => CTX_TREE,
+            Scope::Viewer => CTX_VIEWER,
+            Scope::ViewerEditor => CTX_VIEWER | CTX_EDITOR,
+            Scope::Editor => CTX_EDITOR,
+            Scope::Image => CTX_IMAGE,
+            Scope::Palette => CTX_PALETTE,
+            Scope::Menu => CTX_MENU,
+            Scope::Usage => CTX_USAGE,
+            Scope::Panel => CTX_PANEL,
+            Scope::Manual => CTX_MANUAL,
+        }
+    }
+
+    /// ¿Comparten algún contexto de foco?
+    pub fn overlaps(self, other: Scope) -> bool {
+        self.mask() & other.mask() != 0
+    }
+}
+
+/// Forma canónica de un chord: modificadores en orden `ctrl+alt+shift`, minúsculas. Una cadena del registro puede
+/// agrupar varias teclas (`Ctrl+Shift+←/→`, `Ctrl+1…9`): devuelve una forma por tecla. Las descripciones que no son
+/// chords (`Shift+clic en la barra`) salen tal cual, en minúsculas.
+pub fn canonical(chord: &str) -> Vec<String> {
+    let lower = chord.trim().to_lowercase();
+    let (mods_part, key_part) = if lower == "+" {
+        ("", "+")
+    } else if let Some(m) = lower.strip_suffix("++") {
+        (m, "+")
+    } else {
+        match lower.rfind('+') {
+            Some(i) => (&lower[..i], &lower[i + 1..]),
+            None => ("", lower.as_str()),
+        }
+    };
+    let (mut ctrl, mut alt, mut shift) = (false, false, false);
+    let mut other = String::new();
+    for t in mods_part
+        .split('+')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        match t {
+            "ctrl" | "control" => ctrl = true,
+            "alt" => alt = true,
+            "shift" | "mayús" | "mayus" => shift = true,
+            o => {
+                other.push_str(o);
+                other.push('+');
+            }
+        }
+    }
+    let mut prefix = String::new();
+    for (on, n) in [(ctrl, "ctrl+"), (alt, "alt+"), (shift, "shift+")] {
+        if on {
+            prefix.push_str(n);
+        }
+    }
+    prefix.push_str(&other);
+    let keys: Vec<String> = if let Some((a, b)) = key_part.split_once('…') {
+        match (a.parse::<u8>(), b.parse::<u8>()) {
+            (Ok(a), Ok(b)) if a <= b => (a..=b).map(|d| d.to_string()).collect(),
+            _ => vec![key_part.to_string()],
+        }
+    } else if key_part.chars().count() > 1 && key_part.contains('/') {
+        key_part.split('/').map(str::to_string).collect()
+    } else {
+        vec![key_part.to_string()]
+    };
+    keys.into_iter().map(|k| format!("{prefix}{k}")).collect()
+}
+
+/// Atajo que `chord` activa con el foco en `scope` (S287; lo usará Ajustes, story 107, para detectar conflictos).
+/// Con `scope = Global` devuelve cualquier entrada con ese chord.
+pub fn resolve(chord: &str, scope: Scope) -> Option<&'static Shortcut> {
+    let want = canonical(chord);
+    let first = want.first()?;
+    SHORTCUTS
+        .iter()
+        .find(|s| s.scope.overlaps(scope) && canonical(s.keys).iter().any(|k| k == first))
+}
+
+/// ¿El chord es reservado (ver [`RESERVED`])?
+pub fn is_reserved(chord: &str) -> bool {
+    let c = canonical(chord);
+    RESERVED.iter().any(|r| canonical(r) == c)
+}
+
+/// Teclado con AltGr: Windows lo informa como `Ctrl+Alt`. `Ctrl+Alt+<tecla imprimible>` produce un carácter (texto), así que
+/// no puede ser un atajo (AC4 de FR-90). `Ctrl+Alt` con flechas, Inicio, F-teclas… sí.
+pub fn is_altgr_chord(chord: &str) -> bool {
+    canonical(chord).iter().any(|c| {
+        let mut it = c.split('+').collect::<Vec<_>>();
+        let key = it.pop().unwrap_or("");
+        it.contains(&"ctrl")
+            && it.contains(&"alt")
+            && key.chars().count() == 1
+            && key
+                .chars()
+                .all(|c| c.is_alphanumeric() || c.is_ascii_punctuation())
+    })
+}
+
+/// ¿La pulsación es texto de AltGr? (`Ctrl+Alt` con un carácter producido: no se interpreta como atajo.)
+pub fn is_altgr_text(ctrl: bool, alt: bool, key_char: Option<&str>) -> bool {
+    ctrl && alt && key_char.is_some_and(|s| !s.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -599,6 +739,126 @@ mod tests {
             assert!(!keys(id).is_empty(), "{id}");
         }
         assert_eq!(keys(RECOVER), "Ctrl+Shift+R");
-        assert_eq!(keys(USAGE), "Ctrl+Alt+U");
+        assert_eq!(keys(USAGE), "Ctrl+Shift+U");
+    }
+
+    #[test]
+    fn cero_colisiones_por_ambito() {
+        // Dos entradas con la misma tecla no pueden actuar en un mismo contexto de foco (Global/Terminals solapan con todo).
+        for (i, a) in SHORTCUTS.iter().enumerate() {
+            for b in &SHORTCUTS[i + 1..] {
+                if !a.scope.overlaps(b.scope) {
+                    continue;
+                }
+                for ka in canonical(a.keys) {
+                    assert!(
+                        !canonical(b.keys).contains(&ka),
+                        "colisión: {} ({}) y {} ({}) comparten «{ka}»",
+                        a.id,
+                        a.scope.label(),
+                        b.id,
+                        b.scope.label()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn el_registro_no_usa_chords_reservados_ni_ctrl_alt_imprimible() {
+        for s in SHORTCUTS {
+            assert!(!is_reserved(s.keys), "{} usa un chord reservado", s.id);
+            assert!(
+                !is_altgr_chord(s.keys),
+                "{}: Ctrl+Alt+tecla imprimible es texto con AltGr",
+                s.id
+            );
+        }
+    }
+
+    #[test]
+    fn cambios_de_chord_de_la_story_106() {
+        // árbol: Ctrl+B fuera del terminal (R85); dentro, Ctrl+Shift+B; Ctrl+Shift+F ya no
+        assert_eq!(
+            resolve("Ctrl+B", Scope::Tree).map(|s| s.id),
+            Some(TOGGLE_TREE_OUTSIDE)
+        );
+        assert_eq!(
+            resolve("Ctrl+B", Scope::Terminal),
+            None,
+            "en el terminal Ctrl+B es de readline"
+        );
+        assert_eq!(
+            resolve("Ctrl+Shift+B", Scope::Terminal).map(|s| s.id),
+            Some(TOGGLE_TREE)
+        );
+        assert_eq!(resolve("Ctrl+Shift+F", Scope::Global), None);
+        assert!(is_reserved("ctrl+shift+f"));
+        // Ctrl+1…9 globales, en cualquier orden de modificadores
+        for d in 1..=9 {
+            assert_eq!(
+                resolve(&format!("Ctrl+{d}"), Scope::Terminal).map(|s| s.id),
+                Some(PROJECT_N)
+            );
+        }
+        assert_eq!(resolve("Ctrl+0", Scope::Terminal), None);
+        assert_eq!(
+            resolve("shift+ctrl+u", Scope::Panel).map(|s| s.id),
+            Some(USAGE)
+        );
+        // F1: solo fuera del terminal
+        assert_eq!(resolve("F1", Scope::Terminal), None);
+        assert_eq!(resolve("F1", Scope::Viewer).map(|s| s.id), Some(HELP_MENU));
+        // ajuste de línea: Alt+Z (overlay NVIDIA) ya no se anuncia
+        assert_eq!(resolve("Alt+Z", Scope::Viewer), None);
+        assert_eq!(
+            resolve("Alt+Shift+Z", Scope::Editor).map(|s| s.id),
+            Some(TOGGLE_WRAP)
+        );
+        // F5 (story 120) sigue resolviendo en su ámbito
+        assert_eq!(
+            resolve("F5", Scope::Tree).map(|s| s.id),
+            Some("tree.reload")
+        );
+        assert_eq!(resolve("F5", Scope::Terminal), None);
+        // el chord libre de las divisiones alternativas
+        assert_eq!(
+            resolve("Ctrl+Shift+H", Scope::Terminal).map(|s| s.id),
+            Some("terminals.split_cols_b")
+        );
+        assert_eq!(
+            resolve("Ctrl+Shift+J", Scope::Terminal).map(|s| s.id),
+            Some("terminals.split_rows_n")
+        );
+        assert_eq!(resolve("Ctrl+Shift+N", Scope::Terminal), None);
+    }
+
+    #[test]
+    fn canonical_normaliza_orden_y_expande_grupos() {
+        assert_eq!(canonical("Shift+Ctrl+Alt+X"), ["ctrl+alt+shift+x"]);
+        assert_eq!(
+            canonical("Ctrl+Shift+←/→"),
+            ["ctrl+shift+←", "ctrl+shift+→"]
+        );
+        assert_eq!(canonical("Ctrl+1…3"), ["ctrl+1", "ctrl+2", "ctrl+3"]);
+        assert_eq!(canonical("+"), ["+"]);
+        assert_eq!(
+            canonical("Esc (varios seleccionados)"),
+            ["esc (varios seleccionados)"]
+        );
+    }
+
+    #[test]
+    fn altgr_no_dispara_atajos() {
+        assert!(is_altgr_chord("Ctrl+Alt+U"));
+        assert!(is_altgr_chord("alt+ctrl+7"));
+        assert!(
+            !is_altgr_chord("Ctrl+Alt+←/→"),
+            "las flechas no producen texto"
+        );
+        assert!(!is_altgr_chord("Ctrl+Shift+U"));
+        assert!(is_altgr_text(true, true, Some("ú")));
+        assert!(!is_altgr_text(true, true, None));
+        assert!(!is_altgr_text(true, false, Some("u")));
     }
 }

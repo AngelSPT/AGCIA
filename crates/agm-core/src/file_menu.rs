@@ -16,7 +16,7 @@ pub const MISSING: &str = "no existe";
 pub const NEW_TERMINAL: &str = "Nuevo terminal";
 /// Story 52 (FR-37): acción visible para devolver la entrada a un terminal bloqueado (`Ctrl+Shift+R`).
 pub const RECOVER_TERMINAL: &str = "Recuperar terminal";
-/// Story 64 (FR-46, S122): abre la vista «Uso de IA y trabajo» (`Ctrl+Alt+U`).
+/// Story 64 (FR-46, S122): abre la vista «Uso de IA y trabajo» (`Ctrl+Shift+U`).
 pub const USAGE: &str = "Uso de IA y trabajo";
 /// Story 104 (FR-83): abre la vista «Ajustes» (tema y `config.toml`); menú «Archivo» y paleta de comandos.
 pub const SETTINGS: &str = "Ajustes";
@@ -154,7 +154,7 @@ pub enum Cmd {
     NewTerminal,
     /// Story 52: «Recuperar terminal».
     RecoverTerminal,
-    /// Story 67 (QA 58 S3): «Ajuste de línea» del archivo abierto en el visor (`Alt+Z`).
+    /// Story 67 (QA 58 S3): «Ajuste de línea» del archivo abierto en el visor (`Alt+Shift+Z`).
     ToggleWrap,
     ToggleFavorite,
     ClearRecents,
@@ -417,7 +417,7 @@ mod tests {
             .expect("comando de ajuste");
         assert_eq!(
             (wrap.label.as_str(), wrap.hint),
-            ("Ajuste de línea", "Alt+Z")
+            ("Ajuste de línea", "Alt+Shift+Z")
         );
         assert!(!commands(true, false, false, false)
             .iter()
@@ -431,10 +431,10 @@ mod tests {
             (FILE_LABEL, HELP_LABEL, MANUAL),
             ("Archivo", "Ayuda", "Manual de usuario")
         );
-        // F1 desde cualquier foco; Alt+H solo fuera del terminal (S127)
+        // F1 y Alt+H solo fuera del terminal (S127; story 106: F1 ya no se consume dentro del terminal, S221)
         assert_eq!(
             sc::get(sc::HELP_MENU).map(|s| (s.keys, s.scope)),
-            Some(("F1", Scope::Global))
+            Some(("F1", Scope::OutsideTerminal))
         );
         assert_eq!(
             sc::get("outside.help_menu").map(|s| (s.keys, s.scope)),
