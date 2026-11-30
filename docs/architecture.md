@@ -515,7 +515,7 @@ Evidencia = código de master (`63ba675`) y `docs/investigacion/analisis-mejoras
 | R61 | Caché de línea formada mal invalidada (cambio de tema/zoom/DPI/selección) | `shape_key` + `force_full` ya existente; test de invalidación por cada eje; capturas QA de la selección |
 | R62 | Trocear `advance` parte secuencias de escape entre trozos | `alacritty_terminal` conserva el estado del parser entre llamadas; test con secuencia partida en cada byte |
 | R63 | Cola de escritura de ConPTY descarta pegados grandes | Tope generoso (1 MiB para pegado, 64 KiB teclado) y backpressure a la UI del pegado, no a la tecla; test con PTY que no drena |
-| R64 | Arranque escalonado empeora NFR-7 (menos paralelismo) | `START_POOL` configurable; se mide en cierre; si empeora, se vuelve a 10 y se documenta |
+| R64 | Arranque escalonado empeora NFR-7 (menos paralelismo) | `START_POOL` configurable; se mide en cierre; si empeora, se vuelve a 10 y se documenta. **Resuelto en la 97 (QA 97): empeoraba (+0,45 s); `START_POOL` = 10 (desviación aceptada de FR-74 b «≤ 4»).** |
 | R65 | Apertura asíncrona: carreras (cerrar pestaña «abriendo…», doble apertura de la misma ruta, `gen` viejo) | `gen` por pestaña; dedup por ruta canónica; cierre cancela; tests de orden de llegada |
 | R66 | `panic::set_hook` no cubre `panic=abort` ni pánicos en el hilo del renderizador de GPUI | Sin abort (decidido); el hook escribe antes de propagar; prueba inducida en hilo secundario y en un `Task` de GPUI |
 | R67 | Medir con binario `test-hooks` ≠ release (NFR-2) | El bench ya se hacía así; cierre mide además NFR-1/5/6/7 con release puro y verifica que el delta de `paint` es nulo |
