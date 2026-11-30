@@ -25,5 +25,7 @@ try {
   Get-Content $log | Out-Host
 } finally {
   Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+  # esperar a que el proceso suelte los registros antes de borrarlos (si no, quedan restos en %TEMP%)
+  Wait-Process -Id $p.Id -Timeout 10 -ErrorAction SilentlyContinue
   Remove-Item $log, "$log.err" -Force -ErrorAction SilentlyContinue
 }
