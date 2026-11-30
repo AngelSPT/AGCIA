@@ -8,6 +8,7 @@ impl WorkspaceView {
         self.panel_active
             || self.usage_active
             || self.manual_active
+            || self.settings_active
             || self.opening_shown().is_some()
     }
 
@@ -18,9 +19,9 @@ impl WorkspaceView {
             .filter(|_| !self.panel_active && !self.overlay_view())
     }
 
-    /// Una vista especial (uso de IA o manual) tapa al Panel y a los proyectos.
+    /// Una vista especial (uso de IA, manual o ajustes) tapa al Panel y a los proyectos.
     pub(super) fn overlay_view(&self) -> bool {
-        self.usage_active || self.manual_active
+        self.usage_active || self.manual_active || self.settings_active
     }
 
     /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
@@ -32,6 +33,7 @@ impl WorkspaceView {
             self.close_usage(cx);
         }
         self.close_manual(false, cx);
+        self.close_settings(false, cx);
         if self.panel_active == on {
             if was_usage && on {
                 self.sync_panel_visible(); // el Panel vuelve a verse tras cerrar la vista de uso
@@ -46,7 +48,7 @@ impl WorkspaceView {
     }
 
     /// El driver del Panel solo sondea mientras el Panel es visible (y no está tapado por la vista de uso).
-    fn sync_panel_visible(&self) {
+    pub(super) fn sync_panel_visible(&self) {
         if let Some(d) = &self.panel_driver {
             d.set_panel_visible(self.panel_active && !self.overlay_view());
         }
@@ -92,6 +94,7 @@ impl WorkspaceView {
             self.usage = Some(view);
         }
         self.close_manual(false, cx); // Story 67: una sola vista especial a la vez
+        self.close_settings(false, cx);
         self.usage_active = true;
         self.sync_panel_visible();
         let on = window.is_window_active();
@@ -113,6 +116,7 @@ impl WorkspaceView {
         if !self.manual_active {
             self.manual_prev = prev;
             self.close_usage(cx);
+            self.close_settings(false, cx);
         }
         if self.manual.is_none() {
             let (log, gate) = (self.cfg.log.clone(), self.gate.clone());

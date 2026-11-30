@@ -1,0 +1,160 @@
+//! Vista especial «Ajustes» en `WorkspaceView` (story 104, FR-83; S215): abrir/cerrar, aplicar cada cambio al instante y
+//! encolarlo en el `ConfigWriter`. Mismo patrón que el manual (vista única, pestaña propia, `Esc`/`×` vuelven).
+
+use super::*;
+use crate::settings_view::model::Field;
+use agm_core::settings::{self, SettingValue};
+
+impl WorkspaceView {
+    /// Abre «Ajustes» (menú «Archivo» o paleta). Con la vista ya abierta no se duplica: solo se enfoca.
+    /// `prev` = quién tenía el foco antes (Esc/× lo devuelven ahí).
+    pub(super) fn open_settings(&mut self, prev: Restore, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        self.palette = None; // un solo modal a la vez
+        if !self.settings_active {
+            self.settings_prev = prev;
+            self.close_usage(cx);
+            self.close_manual(false, cx);
+        }
+        // Lo guardado en este arranque llega al archivo antes de releerlo (así la vista refleja la verdad del disco, incluidas
+        // las ediciones a mano y los avisos actuales).
+        if let Some(sc) = &self.cfg.settings {
+            sc.writer.flush(std::time::Duration::from_millis(500));
+        }
+        let (cfg, issues) = match &self.cfg.settings {
+            Some(sc) => settings::load_config_checked(&sc.dir),
+            None => Default::default(),
+        };
+        match self.settings.clone() {
+            Some(v) => v.update(cx, |v, cx| v.reload(&cfg, issues, cx)),
+            None => {
+                let view = cx.new(|_| SettingsView::new(&cfg, issues));
+                self._settings_sub = Some(cx.subscribe(
+                    &view,
+                    |this, _v, ev: &SettingsEvent, cx| match ev {
+                        SettingsEvent::Close => this.close_settings(true, cx),
+                        SettingsEvent::Change(f, v) => this.apply_setting(*f, v, cx),
+                    },
+                ));
+                self.settings = Some(view);
+            }
+        }
+        if self.cfg.settings.is_none() {
+            self.set_settings_error(Some("no hay carpeta de configuración".into()), cx);
+        }
+        (self.cfg.log)("ajustes: abierto".to_string());
+        self.settings_active = true;
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// Cierra «Ajustes». `restore`: devolver el foco a quien lo tenía (Esc, ×); un cambio de pestaña lo decide por sí mismo.
+    pub(super) fn close_settings(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if !self.settings_active {
+            return;
+        }
+        self.settings_active = false;
+        (self.cfg.log)("ajustes: cerrado".to_string());
+        self.sync_panel_visible();
+        self.focus_pending = true;
+        if restore {
+            let to = self.settings_prev;
+            self.restore = to;
+            self.focus_now(to, cx);
+        }
+        cx.notify();
+    }
+
+    fn set_settings_error(&mut self, e: Option<String>, cx: &mut Context<Self>) {
+        if let Some(v) = self.settings.clone() {
+            v.update(cx, |v, cx| v.set_save_error(e, cx));
+        }
+    }
+
+    /// Un ajuste cambió: se aplica ya (sin reiniciar) y se guarda.
+    fn apply_setting(&mut self, f: Field, v: &SettingValue, cx: &mut Context<Self>) {
+        match (f, v) {
+            (Field::Theme, SettingValue::Str(name)) => {
+                if let Some(id) = settings::theme_from_name(name) {
+                    th::set_theme(id, cx);
+                }
+            }
+            (Field::Cmd, SettingValue::Str(c)) => self.cfg.cmd = c.clone(),
+            (Field::Wrap, SettingValue::Bool(b)) => crate::code_view::set_wrap_code_pref(*b),
+            (Field::Dnd, SettingValue::Bool(b)) => crate::settings_view::set_dnd(*b),
+            // cwd, socket, sesión y distro rigen al abrir la próxima ventana: aquí solo se guardan
+            _ => {}
+        }
+        (self.cfg.log)(format!("ajustes: {} guardado", f.key()));
+        self.persist_setting(f, v, cx);
+    }
+
+    /// Encola el guardado. Si `config.toml` tiene la sintaxis rota NO se toca (el usuario lo está editando): el cambio rige
+    /// hasta cerrar la app y la vista lo dice.
+    fn persist_setting(&mut self, f: Field, v: &SettingValue, cx: &mut Context<Self>) {
+        let err = match &self.cfg.settings {
+            None => Some("no hay carpeta de configuración".to_string()),
+            Some(sc) => {
+                let broken = settings::load_config_checked(&sc.dir)
+                    .1
+                    .into_iter()
+                    .find(|i| i.key == settings::CONFIG_FILE);
+                match broken {
+                    Some(i) => Some(format!(
+                        "{i}. Corrige el archivo y vuelve a abrir Ajustes; el cambio rige hasta cerrar AGCIA"
+                    )),
+                    None => {
+                        sc.writer.submit(f.key(), v.clone());
+                        None
+                    }
+                }
+            }
+        };
+        if let Some(e) = &err {
+            (self.cfg.log)(format!("ajustes: no se guardó {}: {e}", f.key()));
+        }
+        self.set_settings_error(err, cx);
+    }
+
+    /// Puerta de teclado de la ventana: con «Ajustes» abierto las teclas son suyas (campos, edición de texto); solo pasan a
+    /// `on_key` abrir carpeta, los menús «Archivo»/«Ayuda», el menú del sistema, «Uso de IA» y el cambio de pestaña.
+    /// Los atajos de proyecto (dividir, cerrar panel…) NO deben actuar sobre una pestaña que no se ve.
+    pub(super) fn on_key_gate(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modal = self.confirm.is_some()
+            || self.help_menu.is_some()
+            || self.file_menu.is_some()
+            || self.palette.is_some();
+        if !self.settings_active || modal {
+            return self.on_key(ev, window, cx);
+        }
+        let ks = &ev.keystroke;
+        let m = &ks.modifiers;
+        let key = ks.key.as_str();
+        let ctrl_nav = m.control
+            && !m.alt
+            && !m.platform
+            && matches!(
+                (key, m.shift),
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+            );
+        let menus = (key == "f1" && !m.control && !m.alt && !m.shift && !m.platform)
+            || (matches!(key, "f" | "h") && m.alt && !m.control && !m.shift && !m.platform)
+            || (key == "u" && m.control && m.alt && !m.shift && !m.platform);
+        if ctrl_nav || menus || crate::window_frame::is_system_menu_chord(ks) {
+            return self.on_key(ev, window, cx);
+        }
+        if let Some(v) = self.settings.clone() {
+            if v.update(cx, |v, cx| v.key(ev, cx)) {
+                cx.stop_propagation();
+            }
+        }
+    }
+}
