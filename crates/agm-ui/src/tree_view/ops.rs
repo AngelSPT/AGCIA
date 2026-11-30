@@ -896,9 +896,11 @@ impl TreeView {
     /// con la regla y su archivo; si no hay regla identificable, nada. Una sola lectura puntual por operación (cero en reposo).
     fn check_hidden(&mut self, rels: Vec<String>, cx: &mut Context<Self>) {
         let (root, gen) = (self.root.clone(), self.pending_gen);
+        // Story 114: con «Mostrar ignorados» las reglas de ignore no avisan (se ve, atenuado); los patrones del usuario sí.
+        let (hide, pats) = (super::filter::hide_ignored(), super::filter::patterns());
         let task = cx
             .background_executor()
-            .spawn(async move { treeops::hidden_by_ignore_notice(&root, &rels) });
+            .spawn(async move { treeops::hidden_notice(&root, &rels, hide, &pats) });
         cx.spawn(async move |this, cx| {
             if let Some(text) = task.await {
                 let _ = this.update(cx, |v, cx| {
