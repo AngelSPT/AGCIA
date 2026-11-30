@@ -22,17 +22,17 @@ use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 #[repr(u8)]
 pub enum ThemeId {
     Dark = 0,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-theme"))]
     Test = 1,
 }
 
 /// Temas registrados, indexados por `ThemeId as usize`.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-theme")))]
 pub static THEMES: [&Theme; 1] = [&DARK];
-#[cfg(test)]
+#[cfg(any(test, feature = "test-theme"))]
 pub static THEMES: [&Theme; 2] = [&DARK, &test_theme::ALT];
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-theme"))]
 mod test_theme {
     use super::*;
     /// Segundo tema de prueba: el Oscuro con otros colores de terminal.
@@ -59,7 +59,7 @@ pub fn active() -> &'static Theme {
 
 /// Identificador del tema activo.
 pub fn active_id() -> ThemeId {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-theme"))]
     if ACTIVE.load(Ordering::Relaxed) == ThemeId::Test as u8 {
         return ThemeId::Test;
     }
@@ -131,12 +131,14 @@ mod tests {
             assert_eq!(format!("{:?}", t.borders), format!("{:?}", DARK.borders));
             assert_eq!(format!("{:?}", t.motion), format!("{:?}", DARK.motion));
         }
-        // Ningún color de DARK quedó con el centinela de METRICS.
-        let dbg = format!("{:?}", DARK);
-        assert!(
-            !dbg.contains(&metrics::PH.to_string()),
-            "color sin sobrescribir en DARK"
-        );
+        // Ningún color de NINGÚN tema registrado quedó con el centinela de METRICS (QA 99: antes solo se miraba DARK).
+        for (i, t) in THEMES.iter().enumerate() {
+            let dbg = format!("{:?}", t);
+            assert!(
+                !dbg.contains(&metrics::PH.to_string()),
+                "tema {i}: color sin sobrescribir (centinela)"
+            );
+        }
     }
 }
 

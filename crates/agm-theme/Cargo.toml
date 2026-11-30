@@ -11,3 +11,7 @@ description = "Sistema visual de AGCIA como datos puros: tokens, pares de contra
 workspace = true
 
 [dependencies]
+
+[features]
+# Solo para tests de otros crates: registra un segundo tema `ThemeId::Test` para probar la conmutación (QA 99).
+test-theme = []
