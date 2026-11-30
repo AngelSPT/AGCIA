@@ -132,7 +132,7 @@
 | 117 | cierre-v1-7-nfr (docs/stories/117-cierre-v1-7-nfr.md) | pendiente | FR-94; depende de 99–116; paralelo con — |
 | 118 | arbol-orden-natural-deseleccion (docs/stories/118-arbol-orden-natural-deseleccion.md) | en-progreso | Petición del usuario 2026-11-29: orden natural (100 tras 99) y clic en el vacío deselecciona → Ctrl+V pega en la raíz. S291–S293. Dev hecho: rama worktree-agent-a7c9d6861f40030f5 d2003fb (agm-tree/agm-core tests OK en WSL); falta check.sh Windows → lo hará QA 118 cuando 97 acabe de medir |
 | 119 | arbol-aviso-oculto-por-ignore (docs/stories/119-arbol-aviso-oculto-por-ignore.md) | en-progreso | Incidencia del usuario 2026-11-30 (GMSPWEB): pegar imagen «fallaba» → se guardaba pero quedaba oculta por `captura-*.png` en su .git/info/exclude. Aviso con regla y origen. S294–S296. Base: rama 118. Dev hecho: dev119 98239e8 (check.sh sin release; fallo ajeno por estado «en curso» inválido, ya corregido) → QA 119 |
-| 120 | arbol-boton-recargar (docs/stories/120-arbol-boton-recargar.md) | pendiente | Petición del usuario 2026-11-30: mini botón recargar en la cabecera del árbol + F5 + menú. S297–S299. Base: rama 119; arranca al terminar Dev 119 (máx. 2 ciclos) |
+| 120 | arbol-boton-recargar (docs/stories/120-arbol-boton-recargar.md) | en-progreso | Petición del usuario 2026-11-30: mini botón recargar en la cabecera del árbol + F5 + menú. S297–S299. Base: rama 119; Dev en curso (rama dev120 sobre 98239e8) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -255,7 +255,7 @@
 
 - Fecha: 2026-11-30
 - Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. En curso: QA 118 (qa118 sobre d2003fb) y Dev 119 (dev119 sobre d2003fb). 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
-- Siguiente paso: merge 118 tras QA; QA 119 → merge; Dev 120 (tras Dev 119) → QA → merge; retomar 97 en solitario; luego v1.7 W1 (99 ∥ 101). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
+- Siguiente paso: merge 118 tras QA; QA 119 → merge; Dev 120 (en curso) → QA → merge; retomar 97 en solitario; luego v1.7 W1 (99 ∥ 101). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
   - Story 91: Dev terminado (rama worktree-agent-aad3ada5d8bc97051, 4d8b357, check.sh verde). QA 91 detenido a medias (rama qa91 en .claude/worktrees/agent-a9fcabeb561ca77b2, puede tener commits parciales) → relanzar QA 91 desde 4d8b357. Riesgo principal a revisar: salir del modo copia «al teclear» no debe romper la navegación vi/emacs ni la búsqueda del modo copia de tmux cuando el usuario entra a propósito.
