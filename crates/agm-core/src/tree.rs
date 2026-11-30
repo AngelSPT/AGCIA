@@ -2326,7 +2326,11 @@ mod tests {
                 })
                 .fold(f64::MAX, f64::min);
             worst = worst.max(best);
-            assert!(best < 50., "«{typed}»: {best:.1} ms con 50 000 entradas");
+            let limit = crate::treefilter::tests::LIMIT_MS;
+            assert!(
+                best < limit,
+                "«{typed}»: {best:.1} ms con 50 000 entradas (límite {limit} ms)"
+            );
         }
         eprintln!("filtro 114: peor pulsación {worst:.1} ms con 50 000 entradas");
     }
