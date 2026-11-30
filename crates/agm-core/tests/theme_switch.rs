@@ -24,7 +24,10 @@ fn conmutar_invalida_term_syntect_y_editor() {
     let mut inc = IncHighlighter::new("a.rs", "");
     assert!(inc.advance(&mut |i| v.get(i).cloned(), v.len(), Duration::from_secs(5)));
     let inc_dark = inc.spans(0).cloned();
-    assert!(!inc.sync_theme(), "sin cambio de tema no hay nada que rehacer");
+    assert!(
+        !inc.sync_theme(),
+        "sin cambio de tema no hay nada que rehacer"
+    );
     assert_eq!(inc.valid(), v.len());
 
     assert!(set_active(ThemeId::Test));
@@ -41,7 +44,11 @@ fn conmutar_invalida_term_syntect_y_editor() {
     assert_ne!(spans_test, spans_dark, "el resaltado debe cambiar de color");
     // editor: el resaltador incremental detecta el cambio, descarta lo calculado y recalcula con colores nuevos
     assert!(inc.sync_theme());
-    assert_eq!(inc.valid(), 0, "lo calculado con el tema anterior se descarta");
+    assert_eq!(
+        inc.valid(),
+        0,
+        "lo calculado con el tema anterior se descarta"
+    );
     assert!(inc.advance(&mut |i| v.get(i).cloned(), v.len(), Duration::from_secs(5)));
     assert_ne!(inc.spans(0).cloned(), inc_dark);
     assert!(!inc.sync_theme());

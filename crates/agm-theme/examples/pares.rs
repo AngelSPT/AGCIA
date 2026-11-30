@@ -1,7 +1,13 @@
-//! Imprime la tabla de `PAIRS` con su contraste: `cargo run -p agm-theme --example pares`.
-use agm_theme::{dark, PAIRS};
+//! Imprime la tabla de `PAIRS` con su contraste: `cargo run -p agm-theme --example pares [oscuro|claro|vscode]`.
+use agm_theme::{BUILTIN, PAIRS};
 fn main() {
-    let t = dark();
+    let arg = std::env::args().nth(1).unwrap_or_default();
+    let (nombre, t) = match arg.as_str() {
+        "claro" | "light" => ("claro", BUILTIN[1]),
+        "vscode" => ("vscode", BUILTIN[2]),
+        _ => ("oscuro", BUILTIN[0]),
+    };
+    println!("tema: {nombre}");
     for p in PAIRS {
         println!(
             "{:?} | {:?} | {:06X} | {:06X} | {:?} | {:.2}",

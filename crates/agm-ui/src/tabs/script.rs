@@ -61,6 +61,15 @@ impl WorkspaceView {
         (self.cfg.log)(format!("script: {step}"));
         match op {
             "activate" => self.activate(idx(arg), cx),
+            // QA 100 (solo verificación): `theme:dark|light|vscode` activa el tema (aún no hay selector, story 104).
+            "theme" => {
+                let id = match arg {
+                    "light" => agm_theme::ThemeId::Light,
+                    "vscode" => agm_theme::ThemeId::VsCode,
+                    _ => agm_theme::ThemeId::Dark,
+                };
+                crate::theme::set_theme(id, cx);
+            }
             // Story 52 (solo verificación, AC2): `orphan` filtra un `ModalGuard` sin dueño (simula un diálogo huérfano que retiene el
             // teclado), `gate52` registra guards/epoch del gate y `recover` ejecuta «Recuperar terminal» (lo mismo que Ctrl+Shift+R).
             "orphan" => std::mem::forget(self.gate.block()),

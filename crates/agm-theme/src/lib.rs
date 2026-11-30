@@ -2,40 +2,65 @@
 //!
 //! Sin dependencias ni `gpui`: permite el test de contraste (NFR-8) y el de literales (NFR-9) sin abrir
 //! ventana, y que `agm-core` construya el tema de `syntect` sin depender de la UI. v1 entrega solo el
-//! tema oscuro (S32/S43). v1.7 (story 99): tema ACTIVO conmutable (`active()`, `set_active`, `generation()`); `dark()` queda
+//! tema oscuro (S32/S43); la story 100 añade Claro y VS Code. v1.7 (story 99): tema ACTIVO conmutable (`active()`, `set_active`, `generation()`); `dark()` queda
 //! solo para tests y ejemplos (S275). Los colores son `u32` RGB (`0xRRGGBB`).
 
 mod contrast;
 mod dark;
+mod light;
 mod metrics;
 mod token;
+mod vscode;
 
 pub use contrast::{contrast, luminance, Min, Pair, PAIRS, WHITE};
 pub use dark::{dark, DARK};
+pub use light::LIGHT;
 pub use token::{Role, Token};
+pub use vscode::VSCODE;
 
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
-/// Identificador de un tema registrado. Hoy solo el Oscuro (100 añade Claro y VS Code). `Test` existe solo en los tests
-/// de este crate para probar la conmutación (S273).
+/// Identificador de un tema registrado: Oscuro (el normal), Claro y VS Code (story 100). `Test` existe solo en los tests
+/// (y con la feature `test-theme`) para probar la conmutación (S273); va siempre el último.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ThemeId {
     Dark = 0,
+    Light = 1,
+    VsCode = 2,
     #[cfg(any(test, feature = "test-theme"))]
-    Test = 1,
+    Test = 3,
 }
+
+impl ThemeId {
+    /// Los temas de producción, en el orden de `BUILTIN`.
+    pub const ALL: [ThemeId; 3] = [ThemeId::Dark, ThemeId::Light, ThemeId::VsCode];
+
+    fn from_u8(v: u8) -> ThemeId {
+        match v {
+            1 => ThemeId::Light,
+            2 => ThemeId::VsCode,
+            #[cfg(any(test, feature = "test-theme"))]
+            3 => ThemeId::Test,
+            _ => ThemeId::Dark,
+        }
+    }
+}
+
+/// Los tres temas reales, indexados por `ThemeId as usize`. Los tests de contraste/literales/paridad recorren ESTA lista
+/// (no `THEMES`, que con la feature `test-theme` lleva además el tema de prueba, ilegible a propósito).
+pub static BUILTIN: [&Theme; 3] = [&DARK, &LIGHT, &VSCODE];
 
 /// Temas registrados, indexados por `ThemeId as usize`.
 #[cfg(not(any(test, feature = "test-theme")))]
-pub static THEMES: [&Theme; 1] = [&DARK];
+pub static THEMES: [&Theme; 3] = BUILTIN;
 #[cfg(any(test, feature = "test-theme"))]
-pub static THEMES: [&Theme; 2] = [&DARK, &test_theme::ALT];
+pub static THEMES: [&Theme; 4] = [&DARK, &LIGHT, &VSCODE, &test_theme::ALT];
 
 #[cfg(any(test, feature = "test-theme"))]
 mod test_theme {
     use super::*;
-    /// Segundo tema de prueba: el Oscuro con otros colores de terminal.
+    /// Cuarto tema, solo de prueba: el Oscuro con otros colores de terminal.
     pub static ALT: Theme = Theme {
         terminal: Terminal {
             fg: 0x010203,
@@ -59,11 +84,7 @@ pub fn active() -> &'static Theme {
 
 /// Identificador del tema activo.
 pub fn active_id() -> ThemeId {
-    #[cfg(any(test, feature = "test-theme"))]
-    if ACTIVE.load(Ordering::Relaxed) == ThemeId::Test as u8 {
-        return ThemeId::Test;
-    }
-    ThemeId::Dark
+    ThemeId::from_u8(ACTIVE.load(Ordering::Relaxed))
 }
 
 /// Activa un tema. Devuelve `false` (y no sube la generación) si ya era el activo.
@@ -117,6 +138,47 @@ mod tests {
         assert!(set_active(ThemeId::Dark));
         assert_eq!(generation(), g + 2);
         assert!(std::ptr::eq(active(), &DARK));
+    }
+
+    #[test]
+    fn los_tres_temas_reales_estan_registrados_y_se_pueden_activar() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(BUILTIN.len(), ThemeId::ALL.len());
+        set_active(ThemeId::Dark);
+        for id in ThemeId::ALL {
+            assert!(std::ptr::eq(THEMES[id as usize], BUILTIN[id as usize]));
+            set_active(id);
+            assert_eq!(active_id(), id);
+            assert!(std::ptr::eq(active(), BUILTIN[id as usize]));
+        }
+        // Los tres son distintos entre sí (fondo y acento).
+        let (d, l, v) = (&DARK, &LIGHT, &VSCODE);
+        assert!(d.bg.base != l.bg.base && l.bg.base != v.bg.base && d.bg.base != v.bg.base);
+        assert!(d.accent.base != v.accent.base && d.accent.base != l.accent.base);
+        // Referencias de cada tema: Claro blanco, VS Code Dark+ (#1E1E1E / #252526 / acento azul #007ACC).
+        assert_eq!(l.bg.base, 0xFFFFFF);
+        assert_eq!(
+            (v.bg.base, v.bg.surface, v.accent.base),
+            (0x1E1E1E, 0x252526, 0x007ACC)
+        );
+        set_active(ThemeId::Dark);
+    }
+
+    #[test]
+    fn la_huella_de_dark_no_cambia() {
+        assert_eq!(
+            (
+                DARK.bg.base,
+                DARK.bg.surface,
+                DARK.bg.raised,
+                DARK.bg.overlay
+            ),
+            (0x111111, 0x171717, 0x1E1E1E, 0x262626)
+        );
+        assert_eq!(
+            (DARK.accent.base, DARK.terminal.bg, DARK.terminal.selection),
+            (0xD9A07A, 0x111111, 0x322721)
+        );
     }
 
     #[test]
