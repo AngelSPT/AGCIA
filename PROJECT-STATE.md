@@ -131,6 +131,7 @@
 | 116 | manual-configuracion (docs/stories/116-manual-configuracion.md) | pendiente | FR-91 (manual); depende de 104, 105, 107, 109, 110, 112, 114, 115; paralelo con 111 |
 | 117 | cierre-v1-7-nfr (docs/stories/117-cierre-v1-7-nfr.md) | pendiente | FR-94; depende de 99–116; paralelo con — |
 | 118 | arbol-orden-natural-deseleccion (docs/stories/118-arbol-orden-natural-deseleccion.md) | en curso | Petición del usuario 2026-11-29: orden natural (100 tras 99) y clic en el vacío deselecciona → Ctrl+V pega en la raíz. S291–S293. Dev hecho: rama worktree-agent-a7c9d6861f40030f5 d2003fb (agm-tree/agm-core tests OK en WSL); falta check.sh Windows → lo hará QA 118 cuando 97 acabe de medir |
+| 119 | arbol-aviso-oculto-por-ignore (docs/stories/119-arbol-aviso-oculto-por-ignore.md) | en curso | Incidencia del usuario 2026-11-30 (GMSPWEB): pegar imagen «fallaba» → se guardaba pero quedaba oculta por `captura-*.png` en su .git/info/exclude. Aviso con regla y origen. S294–S296. Base: rama 118 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
