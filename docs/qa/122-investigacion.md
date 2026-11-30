@@ -18,7 +18,7 @@ EXCEPCION nativa 0xc00000fd en 0x7ff664fb8ab7 hilo=ThreadId(1)
 Con 10 paneles el desbordamiento ocurre en `panes::zoom_controls` / `leaf`: no es un marco concreto sino la profundidad total.
 
 ## Commit que lo introdujo
-**Ninguno concreto**: es una condición latente del build `dev` (1 MB de pila). La bisección con builds `dev` (`bench/dev122-panes.ps1`, 6 paneles, 5 repeticiones, mismo `--cmd bash`) da **5/5 caídas** en el merge de la 97 (`2408d66`), tras la 99 (`18d8d38`) y en master (`8aadc3e`); la medición de la 97 (10 paneles sin caídas el 2026-11-30) se hizo con el binario **release**, cuyos marcos son mucho menores. Por tanto no es una regresión de 99/102/104/105 (ni de las demás); QA 105 la vio porque usa el build debug `test-hooks`.
+**Ninguno concreto**: es una condición latente del build `dev` (1 MB de pila). La bisección con builds `dev` (`bench/dev122-panes.ps1`, 6 paneles, 5 repeticiones, mismo `--cmd bash`) da **5/5 caídas** en el merge de la 97 (`2408d66`), tras la 99 (`18d8d38`) y en master (`8aadc3e`); la medición de la 97 (10 paneles sin caídas el 2026-11-30) se hizo con el binario **release**, cuyos marcos son mucho menores. Comprobado: el build **release** de master (`8aadc3e`, sin el arreglo) con 10 paneles x 5 repeticiones: **5/5 vivo y responde**. Por tanto no es una regresión de 99/102/104/105 (ni de las demás); QA 105 la vio porque usa el build debug `test-hooks`.
 
 ## Corrección
 1. `crates/agm-app/build.rs`: `cargo:rustc-link-arg-bins=/STACK:16777216` (MSVC) reserva 16 MB de pila para el hilo principal (solo espacio de direcciones; se compromete bajo demanda). Es la corrección de fondo: la profundidad del árbol de elementos depende de GPUI y del número de paneles.
