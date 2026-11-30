@@ -318,6 +318,7 @@ fn main() {
                         Some(FEATURE_TMUX),
                         Some(FEATURE_STAT),
                         Some(FEATURE_TREE_DEPTH),
+                        Some(FEATURE_TREE_IGNORED),
                         receiver.as_ref().map(|_| FEATURE_HOOKS),
                         busy.then_some(FEATURE_HOOKS_BUSY),
                     ]
@@ -347,7 +348,12 @@ fn main() {
                     );
                     continue;
                 }
-                match watch::Watcher::start(out.clone(), f.id, &req.path) {
+                match watch::Watcher::start(
+                    out.clone(),
+                    f.id,
+                    &req.path,
+                    req.show_ignored == Some(true),
+                ) {
                     Some(w) => {
                         watchers.insert(f.id, w);
                     }

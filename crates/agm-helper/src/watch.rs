@@ -14,7 +14,7 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    pub fn start(out: Out, id: u32, path: &str) -> Option<Watcher> {
+    pub fn start(out: Out, id: u32, path: &str, show_ignored: bool) -> Option<Watcher> {
         let on_event = Arc::new(move |e: WatchEvent| {
             let paths = e
                 .paths
@@ -29,7 +29,7 @@ impl Watcher {
             send(&out, FS_EVENT, id, &serde_json::to_vec(&fe).unwrap());
         });
         let on_warn = Arc::new(|m: String| eprintln!("agm-helper: watch: {m}"));
-        TreeWatcher::start(Path::new(path), MAX_DIRS, on_event, on_warn)
+        TreeWatcher::start_with(Path::new(path), MAX_DIRS, show_ignored, on_event, on_warn)
             .ok()
             .map(|w| Watcher { _w: w })
     }
