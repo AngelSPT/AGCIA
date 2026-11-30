@@ -72,6 +72,11 @@ pub struct ManualView {
     toc_scroll: ScrollHandle,
     toc_bar: ScrollbarState,
     last_active: Option<usize>,
+    /// Foco del índice (parada de Tab entre búsqueda, índice y contenido) y entrada marcada por el teclado.
+    toc_focus: FocusHandle,
+    toc_sel: usize,
+    /// ¿Se pintó el índice en el último fotograma? (en ventana estrecha no es parada de Tab).
+    toc_shown: Cell<bool>,
 }
 
 impl EventEmitter<ManualEvent> for ManualView {}
@@ -103,6 +108,9 @@ impl ManualView {
             toc_scroll: ScrollHandle::new(),
             toc_bar: ScrollbarState::new(cx),
             last_active: None,
+            toc_focus: cx.focus_handle(),
+            toc_sel: 0,
+            toc_shown: Cell::new(true),
         }
     }
 
@@ -114,7 +122,10 @@ impl ManualView {
     /// Mantiene el foco dentro de la vista (documento o campo de búsqueda); si estaba fuera, lo lleva al documento.
     pub fn ensure_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         let doc = self.focus_handle(cx);
-        if !doc.is_focused(window) && !self.search_focus.is_focused(window) {
+        if !doc.is_focused(window)
+            && !self.search_focus.is_focused(window)
+            && !self.toc_focus.is_focused(window)
+        {
             window.focus(&doc, cx);
         }
     }
@@ -164,6 +175,17 @@ impl ManualView {
             ks.modifiers.shift,
         );
         let in_field = self.search_focus.is_focused(window);
+        if ks.key == "tab" && !ctrl && !ks.modifiers.alt {
+            self.cycle_focus(shift, window, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.toc_focus.is_focused(window) && self.toc_key(ks.key.as_str(), window, cx) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         match (ks.key.as_str(), ctrl) {
             ("f", true) => {
                 self.ed.select_all();
@@ -184,6 +206,49 @@ impl ManualView {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// Tab / Mayús+Tab: búsqueda → índice (si se ve) → contenido, en círculo.
+    fn cycle_focus(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut stops = vec![self.search_focus.clone()];
+        if self.toc_shown.get() && !self.toc.is_empty() {
+            stops.push(self.toc_focus.clone());
+        }
+        stops.push(self.focus_handle(cx));
+        let n = stops.len();
+        let cur = stops
+            .iter()
+            .position(|f| f.is_focused(window))
+            .unwrap_or(n - 1);
+        let next = if back {
+            (cur + n - 1) % n
+        } else {
+            (cur + 1) % n
+        };
+        if stops[next] == self.toc_focus {
+            self.toc_sel = self.last_active.unwrap_or(self.toc_sel);
+        }
+        window.focus(&stops[next], cx);
+    }
+
+    /// Teclas del índice con foco: flechas/Inicio/Fin mueven la marca, Intro salta a la sección. `false` = no es suya.
+    fn toc_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let last = self.toc.len().saturating_sub(1);
+        match key {
+            "down" => self.toc_sel = (self.toc_sel + 1).min(last),
+            "up" => self.toc_sel = self.toc_sel.saturating_sub(1),
+            "home" => self.toc_sel = 0,
+            "end" => self.toc_sel = last,
+            "enter" | "space" => {
+                if let Some(id) = self.toc.get(self.toc_sel).map(|e| e.id.clone()) {
+                    self.jump(&id, window, cx);
+                }
+                return true;
+            }
+            _ => return false,
+        }
+        self.toc_scroll.scroll_to_item(self.toc_sel + 1);
+        true
     }
 
     /// Teclas de edición del campo. `false` = no es una tecla suya.
@@ -259,27 +324,41 @@ impl ManualView {
     }
 
     #[cfg(feature = "test-hooks")]
-    pub fn test_state(&self, cx: &App) -> String {
+    pub fn test_state(&self, window: &Window, cx: &App) -> String {
+        let foco = if self.search_focus.is_focused(window) {
+            "busqueda"
+        } else if self.toc_focus.is_focused(window) {
+            "indice"
+        } else if self.focus_handle(cx).is_focused(window) {
+            "contenido"
+        } else {
+            "otro"
+        };
         let v = self.md.read(cx);
         let a = active_entry(self.toc.iter().map(|e| e.item), v.top_item());
         format!(
-            "indice={} activa={:?} busqueda={:?} tope={}",
+            "indice={} activa={:?} busqueda={:?} tope={} foco={foco} marca={}",
             self.toc.len(),
             a.map(|i| self.toc[i].id.as_str()),
             v.search_status(),
-            v.top_item()
+            v.top_item(),
+            self.toc_sel
         )
     }
 
     fn toc_panel(
         &mut self,
+        window: &Window,
         active: Option<usize>,
         t: &'static agm_theme::Theme,
         cx: &mut Context<Self>,
     ) -> Div {
         let c = th::color;
+        let toc_focused = self.toc_focus.is_focused(window);
+        let toc_sel = self.toc_sel;
         let mut list = div()
             .id("manual-indice")
+            .track_focus(&self.toc_focus)
             .size_full()
             .flex()
             .flex_col()
@@ -302,7 +381,8 @@ impl ManualView {
                 div()
                     .id(ElementId::NamedInteger("manual-toc".into(), i as u64))
                     .flex_none()
-                    .w_full()
+                    // Margen para que el anillo de foco (sombra) no lo recorte el contenedor con desplazamiento.
+                    .mx(px(t.borders.marker * 2.0))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -319,6 +399,11 @@ impl ManualView {
                 if sub { t.text.sm } else { t.text.base },
             )
             .when(on, |d| d.bg(c(t.bg.raised)))
+            .when(toc_focused && toc_sel == i, |d| {
+                // Fondo opaco: la sombra del anillo se pinta bajo el elemento y, sin él, rellenaría todo el interior.
+                d.bg(c(t.bg.raised))
+                    .shadow(vec![th::ring(c(t.focus), t.borders.marker)])
+            })
             .text_color(if on {
                 c(t.accent.text)
             } else if sub {
@@ -456,6 +541,7 @@ impl Render for ManualView {
         let has_q = !self.ed.text.is_empty();
         let focused = self.search_focus.is_focused(window);
         let show_toc = f32::from(window.viewport_size().width) >= t.widths.tree * 3.0;
+        self.toc_shown.set(show_toc);
 
         let field = self.search_field(focused, t, cx);
         let counter = has_q.then(|| {
@@ -505,7 +591,7 @@ impl Render for ManualView {
             .child(prev)
             .child(next)
             .children(clear);
-        let toc = show_toc.then(|| self.toc_panel(active, t, cx));
+        let toc = show_toc.then(|| self.toc_panel(window, active, t, cx));
         div()
             .id("manual-view")
             .key_context("ManualView")

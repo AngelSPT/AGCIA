@@ -349,7 +349,7 @@ impl WorkspaceView {
             }
             "manualestado" => {
                 if let Some(m) = self.manual.clone() {
-                    (self.cfg.log)(format!("script: manual {}", m.read(cx).test_state(cx)));
+                    (self.cfg.log)(format!("script: manual {}", m.read(cx).test_state(window, cx)));
                 }
             }
             "manualbuscar" => {
