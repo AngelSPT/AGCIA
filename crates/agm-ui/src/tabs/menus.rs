@@ -191,6 +191,15 @@ impl WorkspaceView {
                 self.close_file_menu(false, cx);
                 self.open_usage(window, cx);
             }
+            Row::Settings => {
+                // el foco previo se toma ANTES de cerrar el menú (que ya lo restaura): Esc lo devuelve ahí
+                let prev = self
+                    .file_menu
+                    .as_ref()
+                    .map_or(Restore::Terminal, |m| m.prev_focus);
+                self.close_file_menu(false, cx);
+                self.open_settings(prev, cx);
+            }
             Row::Favorite(p) | Row::Recent { path: p, .. } => {
                 self.close_file_menu(false, cx);
                 self.open_or_focus(&p, window, cx);
@@ -428,6 +437,10 @@ impl WorkspaceView {
                     f.clear_recents();
                 }
             }
+            Cmd::Settings => {
+                let prev = self.focus_kind(window, cx);
+                self.open_settings(prev, cx);
+            }
         }
     }
 
@@ -649,6 +662,7 @@ impl WorkspaceView {
                         on,
                         cx,
                     ),
+                    Row::Settings => self.menu_action_row(i, file_menu::SETTINGS, None, on, cx),
                     Row::ClearRecents => {
                         self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx)
                     }

@@ -70,6 +70,88 @@ impl WorkspaceView {
                 };
                 crate::theme::set_theme(id, cx);
             }
+            // Story 104 (R86, solo verificación): `themebench:<id>` cambia de tema y registra en el log los ms hasta que el
+            // cuadro con el tema nuevo terminó de pintarse (las `on_next_frame` corren al INICIO de cada cuadro: la segunda
+            // se ejecuta tras acabar el cuadro que aplicó el tema). Incluye pestañas y terminales abiertos.
+            "themebench" => {
+                let id = match arg {
+                    "light" => agm_theme::ThemeId::Light,
+                    "vscode" => agm_theme::ThemeId::VsCode,
+                    _ => agm_theme::ThemeId::Dark,
+                };
+                let log = self.cfg.log.clone();
+                let tag = format!(
+                    "{arg} pestañas={} terminales={}",
+                    self.ws.tabs.len(),
+                    self.views.iter().map(|tp| tp.layout.len()).sum::<usize>()
+                );
+                let t0 = std::time::Instant::now();
+                crate::theme::set_theme(id, cx);
+                window.on_next_frame(move |w, _| {
+                    w.refresh();
+                    w.on_next_frame(move |_, _| {
+                        log(format!(
+                            "script: themebench {tag} {:.1} ms",
+                            t0.elapsed().as_secs_f64() * 1000.0
+                        ))
+                    });
+                });
+            }
+            // Story 104: `settings` abre «Ajustes»; `skey:<tecla>` (`down`, `enter`, `shift+tab`…) y `stext:<texto>` le envían
+            // teclado; `settingsstate` vuelca al log el modelo (tema, campos, edición, error, avisos).
+            "settings" => {
+                let prev = self.focus_kind(window, cx);
+                self.open_settings(prev, cx)
+            }
+            "skey" | "stext" => {
+                if let Some(v) = self.settings.clone().filter(|_| self.settings_active) {
+                    let mk = |key: String, ch: Option<String>, mods: Modifiers| KeyDownEvent {
+                        keystroke: Keystroke {
+                            modifiers: mods,
+                            key,
+                            key_char: ch,
+                        },
+                        is_held: false,
+                        prefer_character_input: false,
+                    };
+                    if op == "stext" {
+                        for ch in arg.chars() {
+                            let ev = mk(ch.to_string(), Some(ch.to_string()), Modifiers::default());
+                            v.update(cx, |v, cx| v.key(&ev, cx));
+                        }
+                    } else {
+                        let mut mods = Modifiers::default();
+                        let mut parts = arg.split('+').collect::<Vec<_>>();
+                        let key = parts.pop().unwrap_or("").to_string();
+                        for p in parts {
+                            match p {
+                                "shift" => mods.shift = true,
+                                "ctrl" => mods.control = true,
+                                "alt" => mods.alt = true,
+                                _ => {}
+                            }
+                        }
+                        let ev = mk(key, None, mods);
+                        v.update(cx, |v, cx| v.key(&ev, cx));
+                    }
+                }
+            }
+            "settingsstate" => {
+                let st = self.settings.as_ref().map(|v| {
+                    let m = v.read(cx).model();
+                    format!(
+                        "tema={} cmd={:?} cwd={:?} socket={:?} session={:?} distro={:?} wrap={} dnd={} campo={:?} edicion={:?} error={:?} avisos={} guardado_err={:?}",
+                        agm_core::settings::theme_name(m.theme),
+                        m.cmd, m.cwd, m.socket, m.session, m.distro, m.wrap, m.dnd, m.field(),
+                        m.edit.as_ref().map(|e| e.text.clone()), m.error, m.issues.len(), m.save_error
+                    )
+                });
+                (self.cfg.log)(format!(
+                    "script: ajustes activo={} {st:?} tema_activo={}",
+                    self.settings_active,
+                    agm_core::settings::theme_name(agm_theme::active_id())
+                ));
+            }
             // Story 52 (solo verificación, AC2): `orphan` filtra un `ModalGuard` sin dueño (simula un diálogo huérfano que retiene el
             // teclado), `gate52` registra guards/epoch del gate y `recover` ejecuta «Recuperar terminal» (lo mismo que Ctrl+Shift+R).
             "orphan" => std::mem::forget(self.gate.block()),

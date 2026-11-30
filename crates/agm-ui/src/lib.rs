@@ -14,6 +14,7 @@ mod palette;
 mod panel_view;
 mod panes;
 mod scrollbar;
+mod settings_view;
 mod tabs;
 mod term_links;
 mod term_list;
@@ -29,7 +30,9 @@ mod window_frame;
 
 pub use input_gate::{InputGate, ModalGuard};
 pub use panes::SHELL_CMD;
-pub use tabs::{PanelConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
+/// «No molestar» (story 104, QA): la app fija el valor de `config.toml` al arrancar.
+pub use settings_view::set_dnd;
+pub use tabs::{PanelConfig, SettingsConfig, TreeConfig, WorkspaceConfig, WorkspaceView};
 #[cfg(feature = "test-hooks")]
 pub use term_view::{pct, BenchResult, BenchSpec, ThroughputCase, ThroughputSpec};
 pub use term_view::{DeadProbe, LinkCfg, Opener, Reopen, TermConfig, TermEvent, TmuxOps};

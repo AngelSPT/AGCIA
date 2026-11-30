@@ -265,6 +265,8 @@ fn resolve_launch(
     if let Some(t) = cfg.theme {
         agm_theme::set_active(t);
     }
+    // Story 104 (QA): «No molestar» arranca con lo guardado (lo leerá el ToastHost en la 112).
+    agm_ui::set_dnd(cfg.dnd.unwrap_or(false));
     if let Some(b) = &loaded.bad_copy {
         log!(
             "state.json ilegible: copia en {}; se arranca con estado vacío",
@@ -765,11 +767,23 @@ fn term_config(
             log!("{e}");
         }))
     });
+    // Story 104 (FR-83): «Ajustes» guarda `config.toml` por un escritor coalescente propio (S284). Su vaciado al salir va
+    // junto al del estado (pendiente de QA 103): un cambio recién hecho no se pierde al cerrar la ventana.
+    let settings = agm_core::state::state_dir().map(|d| {
+        let writer = Arc::new(agm_core::settings::ConfigWriter::new(&d, |e| log!("{e}")));
+        agm_ui::SettingsConfig { dir: d, writer }
+    });
+    let config_writer = settings.as_ref().map(|s| s.writer.clone());
     let flush_writer = writer.clone();
     let flush: Arc<dyn Fn()> = Arc::new(move || {
         if let Some(w) = &flush_writer {
             if !w.flush(agm_core::state::FLUSH_TIMEOUT) {
                 log!("state.json: el guardado final no terminó en 2 s");
+            }
+        }
+        if let Some(w) = &config_writer {
+            if !w.flush(agm_core::state::FLUSH_TIMEOUT) {
+                log!("config.toml: el guardado final no terminó en 2 s");
             }
         }
     });
@@ -848,6 +862,7 @@ fn term_config(
         panel,
         folders,
         exists,
+        settings,
     }
 }
 
