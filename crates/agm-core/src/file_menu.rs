@@ -408,7 +408,13 @@ pub fn filter(items: &[CmdItem], query: &str) -> Vec<usize> {
         (
             !items[*i].enabled,
             std::cmp::Reverse(*s),
-            items[*i].label.chars().count(),
+            // empate: la etiqueta más corta primero (solo con consulta; vacía conserva el orden del registro)
+            if q.is_empty() {
+                0
+            } else {
+                items[*i].label.chars().count()
+            },
+            *i,
         )
     });
     v.into_iter().map(|(i, _)| i).collect()
