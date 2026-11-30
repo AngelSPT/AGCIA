@@ -274,6 +274,11 @@ pub const PAIRS: &[Pair] = &[
     p(ScrollbarActive, BgRaised, C),
     p(ScrollbarHover, ScrollbarTrack, C),
     p(ScrollbarActive, ScrollbarTrack, C),
+    // Barra de estado (story 121): texto y texto atenuado sobre su fondo y su hover (4,5:1).
+    p(StatusBarFg, StatusBarBg, T),
+    p(StatusBarFgMuted, StatusBarBg, T),
+    p(StatusBarFg, StatusBarHover, T),
+    p(StatusBarFgMuted, StatusBarHover, T),
     // Terminal.
     p(TerminalFg, TerminalBg, T),
     p(TerminalCursor, TerminalBg, C),

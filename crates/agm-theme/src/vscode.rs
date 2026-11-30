@@ -88,6 +88,14 @@ pub static VSCODE: Theme = Theme {
     },
     selection: 0x1A3550,
     selection_dim: 0x1E2D3E,
+    // Story 121 (FR-82): barra de estado. Oscuro/Claro = valores previos (bg.base, fg.secondary/muted); VS Code = azul con texto blanco (4,51:1).
+    status_bar: StatusBar {
+        bg: 0x007ACC,
+        fg: 0xFFFFFF,
+        fg_muted: 0xFFFFFF,
+        hover: 0x0062A3,
+        border: 0x007ACC,
+    },
     status: Status {
         ok: sc(0x89D185, 0x313A31),
         warn: sc(0xCCA700, 0x393521),

@@ -38,7 +38,7 @@ tokens! {
         IconFile, IconLock, IconFolder, IconFolderSpecial, IconRust, IconHtml, IconCss, IconJs, IconTs, IconPython, IconJson, IconMarkdown, IconConfig, IconShell, IconImage, IconSql, IconNative, IconGo, IconJava, IconDocker,
         GitNew, GitModified, GitDeleted, GitRenamed, GitConflict, GitIgnored,
         UsageInput, UsageOutput, UsageAnthropic, UsageGoogle, UsageOpenai, UsageOther, UsageHeat0, UsageHeat1, UsageHeat2, UsageHeat3, UsageHeat4,
-        ScrollbarHover, ScrollbarActive, ScrollbarTrack, ImageCheckerA, ImageCheckerB, SelectionDim
+        ScrollbarHover, ScrollbarActive, ScrollbarTrack, ImageCheckerA, ImageCheckerB, SelectionDim, StatusBarBg, StatusBarFg, StatusBarFgMuted, StatusBarHover, StatusBarBorder
     ]
 }
 
@@ -60,7 +60,7 @@ impl Token {
             Ansi(0) => Role::Decorative(
                 "ANSI 0 «negro» (#3A3A3A): fondo de selección de programas, no texto; 1,66:1 documentado (§8.1)",
             ),
-            BgBase | BgSurface | BgRaised | BgOverlay | Selection | SelectionDim | TerminalBg | TerminalSelection | StatusOkTint
+            BgBase | BgSurface | BgRaised | BgOverlay | Selection | SelectionDim | TerminalBg | TerminalSelection | StatusBarBg | StatusBarHover | StatusOkTint
             | StatusWarnTint | StatusErrorTint | StatusInfoTint | StatusWorkingTint | StatusWaitingTint | ControlBg | ControlBgHover | ControlBgPressed => {
                 Role::Background
             }
@@ -71,7 +71,8 @@ impl Token {
             | IconFile | IconLock | IconFolder | IconFolderSpecial | IconRust | IconHtml | IconCss | IconJs | IconTs | IconPython | IconJson | IconMarkdown | IconConfig | IconShell | IconImage | IconSql | IconNative | IconGo | IconJava | IconDocker
             | GitNew | GitModified | GitDeleted | GitRenamed | GitConflict | GitIgnored
             | UsageInput | UsageOutput | UsageAnthropic | UsageGoogle | UsageOpenai | UsageOther | UsageHeat2 | UsageHeat3 | UsageHeat4
-            | ScrollbarHover | ScrollbarActive => Role::Foreground,
+            | ScrollbarHover | ScrollbarActive | StatusBarFg | StatusBarFgMuted => Role::Foreground,
+            StatusBarBorder => Role::Decorative("borde superior de la barra de estado: decoración (se funde con el fondo en VS Code)"),
             UsageHeat0 => Role::Decorative("mapa de calor: celda sin actividad (ausencia de dato; el tooltip dice «sin actividad»)"),
             UsageHeat1 => Role::Decorative("mapa de calor: nivel bajo; la intensidad exacta va en el tooltip y en «más activo»; los niveles 2-4 sí cumplen 3:1"),
             BorderSubtle => Role::Decorative("guías de sangría y divisor de cabecera: decoración (1,19:1 s/base)"),
@@ -182,6 +183,11 @@ impl Theme {
             ScrollbarTrack => self.scrollbar_track,
             ImageCheckerA => self.image.checker_a,
             ImageCheckerB => self.image.checker_b,
+            StatusBarBg => self.status_bar.bg,
+            StatusBarFg => self.status_bar.fg,
+            StatusBarFgMuted => self.status_bar.fg_muted,
+            StatusBarHover => self.status_bar.hover,
+            StatusBarBorder => self.status_bar.border,
         }
     }
 }

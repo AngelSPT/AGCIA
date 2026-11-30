@@ -111,6 +111,28 @@ pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod tests {
     use super::*;
 
+    /// Story 121: Oscuro y Claro conservan la barra de estado de antes (bg.base, fg.secondary/muted, borde subtle); VS Code es
+    /// `#007ACC` con texto blanco >= 4,5:1; ningun tema deja un token de la barra con el centinela magenta.
+    #[test]
+    fn barra_de_estado_paridad_y_vscode_azul() {
+        for t in [&DARK, &LIGHT] {
+            assert_eq!(t.status_bar.bg, t.bg.base);
+            assert_eq!(t.status_bar.fg, t.fg.secondary);
+            assert_eq!(t.status_bar.fg_muted, t.fg.muted);
+            assert_eq!(t.status_bar.hover, t.bg.raised);
+            assert_eq!(t.status_bar.border, t.border.subtle);
+        }
+        assert_eq!(VSCODE.status_bar.bg, 0x007ACC);
+        assert_eq!(VSCODE.status_bar.fg, 0xFFFFFF);
+        assert!(contrast(VSCODE.status_bar.fg, VSCODE.status_bar.bg) >= 4.5);
+        for t in BUILTIN {
+            let sb = t.status_bar;
+            for v in [sb.bg, sb.fg, sb.fg_muted, sb.hover, sb.border] {
+                assert_ne!(v, 0xFF00FF);
+            }
+        }
+    }
+
     #[test]
     fn solo_oscuro_registrado_set_active_es_idempotente() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -250,6 +272,16 @@ pub struct StatusColor {
     pub fg: u32,
     /// `fg` al 12 % sobre `bg.surface`, precalculado.
     pub tint: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StatusBar {
+    pub bg: u32,
+    pub fg: u32,
+    pub fg_muted: u32,
+    pub hover: u32,
+    /// Borde superior (decorativo): se funde con `bg` si el tema pinta la barra con color propio.
+    pub border: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -566,6 +598,8 @@ pub struct Theme {
     /// distingue del hover (`bg.raised`) cuando hay varias filas.
     pub selection_dim: u32,
     pub status: Status,
+    /// Barra de estado inferior (story 121, FR-82).
+    pub status_bar: StatusBar,
     pub terminal: Terminal,
     pub syntax: Syntax,
     /// Pulgar de scroll atenuado en reposo (decorativo, exento de NFR-8).
