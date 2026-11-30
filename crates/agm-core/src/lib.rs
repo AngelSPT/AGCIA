@@ -34,6 +34,7 @@ pub mod recover;
 pub mod scrollbar;
 pub mod session;
 pub mod sessions;
+pub mod settings;
 pub mod shellopen;
 pub mod shortcuts;
 pub mod state;
