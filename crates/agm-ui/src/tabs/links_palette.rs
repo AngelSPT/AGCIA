@@ -144,9 +144,42 @@ impl WorkspaceView {
         }
     }
 
+    /// Contexto de los comandos de la paleta (story 108, R88): decide cuáles están habilitados, al abrir y al ejecutar.
+    pub(super) fn cmd_ctx(&self) -> file_menu::CmdCtx {
+        let t = self.ws.tabs.get(self.ws.active);
+        file_menu::CmdCtx {
+            has_project: !self.special() && t.is_some(),
+            has_tree: t.is_some_and(|t| self.trees.contains_key(&t.session))
+                && self.cfg.tree.is_some(),
+            has_viewer: t.is_some_and(|t| self.viewers.contains_key(&t.session)),
+            tabs: self.ws.tabs.len(),
+            panes: self
+                .views
+                .get(self.ws.active)
+                .map_or(0, |tp| tp.layout.len()),
+            pinned: t.is_some_and(|t| {
+                self.cfg
+                    .folders
+                    .as_ref()
+                    .is_some_and(|f| f.snapshot().is_favorite(t.origin_or_cwd()))
+            }),
+            has_recents: self
+                .cfg
+                .folders
+                .as_ref()
+                .is_some_and(|f| !f.snapshot().recents.is_empty()),
+        }
+    }
+
     /// Abre la paleta de la pestaña activa. El foco pasa al terminal (si estaba en el árbol/visor): es el que tiene el
     /// `EntityInputHandler` registrado y desvía a la paleta el texto WM_CHAR/IME mientras el gate esté cerrado.
-    pub(super) fn open_palette(&mut self, window: &Window, cx: &mut Context<Self>) {
+    /// `commands = true`: «paleta de comandos» (`Ctrl+Shift+P`, sin `>`); `false`: archivos (`Ctrl+P`, `>` para comandos).
+    pub(super) fn open_palette_mode(
+        &mut self,
+        commands: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.palette.is_some() {
             return;
         }
@@ -178,19 +211,14 @@ impl WorkspaceView {
         (log)(format!("paleta: abierta ({} rutas)", files.len()));
         let view = cx.new(|cx| PaletteView::new(files, log, cx));
         // Story 44: fuente `Commands` (prefijo `>`) según el estado de la pestaña activa.
-        let pinned = self
-            .cfg
-            .folders
-            .as_ref()
-            .is_some_and(|f| f.snapshot().is_favorite(t.origin_or_cwd()));
-        let has_recents = self
-            .cfg
-            .folders
-            .as_ref()
-            .is_some_and(|f| !f.snapshot().recents.is_empty());
-        let has_viewer = self.viewers.contains_key(&t.session);
-        let cmds = file_menu::commands(!self.special(), pinned, has_recents, has_viewer);
-        view.update(cx, |v, _| v.set_commands(cmds));
+        let ctx = self.cmd_ctx();
+        let has_viewer = ctx.has_viewer;
+        let cmds = file_menu::commands(&ctx);
+        view.update(cx, |v, _| {
+            v.set_commands(cmds);
+            v.set_command_base(commands);
+            v.set_has_viewer(has_viewer);
+        });
         let weak = view.downgrade();
         let sink: ModalSink = std::rc::Rc::new(move |t: ModalText<'_>, cx: &mut App| {
             let _ = weak.update(cx, |p, cx| match t {
@@ -205,6 +233,7 @@ impl WorkspaceView {
                 PaletteEvent::Close => "paleta: cerrada".to_string(),
                 PaletteEvent::Pick(r) => format!("paleta: elegida {r}"),
                 PaletteEvent::Command(c) => format!("paleta: comando {c:?}"),
+                PaletteEvent::Line(n) => format!("paleta: ir a la línea {n}"),
             });
             this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
             this.restore = this.prev_focus;
@@ -212,6 +241,13 @@ impl WorkspaceView {
             this.focus_now(this.prev_focus, cx); // O5 (QA 34): devuelve el foco a quien lo tenía antes de abrir la paleta
             if let PaletteEvent::Command(c) = ev {
                 this.run_command(*c, window, cx);
+            }
+            if let (PaletteEvent::Line(n), Some(s)) = (ev, session.as_ref()) {
+                if let Some(v) = this.viewers.get(s).cloned() {
+                    v.update(cx, |v, cx| v.goto(*n, 1, cx));
+                    this.restore = Restore::Viewer;
+                    this.focus_now(Restore::Viewer, cx);
+                }
             }
             if let (PaletteEvent::Pick(rel), Some(s)) = (ev, session) {
                 if let Some(tree) = this.trees.get(&s).cloned() {

@@ -28,6 +28,8 @@ pub enum PaletteEvent {
     Pick(String),
     /// Enter sobre un comando (consulta con prefijo `>`, story 44, FR-27/29).
     Command(Cmd),
+    /// Enter con `:N` (story 108): ir a la línea N (1-based) del archivo abierto en el visor.
+    Line(u32),
 }
 
 pub struct PaletteView {
@@ -44,9 +46,24 @@ pub struct PaletteView {
     log: Arc<dyn Fn(String)>,
     /// Fuente `Commands` (prefijo `>`): los de la pestaña activa al abrir la paleta. En ese modo `results` indexa aquí.
     commands: Vec<CmdItem>,
+    /// Story 108: abierta como «paleta de comandos» (`Ctrl+Shift+P`): lista comandos sin escribir `>`.
+    cmd_base: bool,
+    /// Hay un archivo abierto en el visor (modo `:` línea disponible).
+    has_viewer: bool,
+    /// Primera fila visible de la lista de comandos (la lista desplaza; se ven [`PALETTE_ROWS`]).
+    top: usize,
 }
 
 impl EventEmitter<PaletteEvent> for PaletteView {}
+
+/// `:42` → 42 (entero positivo tras el `:`).
+fn line_of(q: &str) -> Option<u32> {
+    q.strip_prefix(':')?
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0)
+}
 
 /// Sin caracteres de control (un `\r` pegado o un Tab no deben acabar en la consulta).
 fn clean(s: &str) -> String {
@@ -84,27 +101,74 @@ impl PaletteView {
             gen: Arc::new(AtomicU64::new(0)),
             log,
             commands: Vec::new(),
+            cmd_base: false,
+            has_viewer: false,
+            top: 0,
         }
     }
 
     /// Fija los comandos de la fuente `Commands` (story 44).
     pub fn set_commands(&mut self, c: Vec<CmdItem>) {
         self.commands = c;
+        if self.command_mode() {
+            self.results = file_menu::filter(&self.commands, &self.query);
+            self.sel = 0;
+            self.top = 0;
+        }
+    }
+
+    /// Story 108: abre en modo comandos (sin `>`); `Ctrl+P` lo deja en archivos.
+    pub fn set_command_base(&mut self, on: bool) {
+        self.cmd_base = on;
+        if on {
+            self.results = file_menu::filter(&self.commands, &self.query);
+            self.sel = 0;
+            self.top = 0;
+        }
+    }
+
+    /// Story 108: ¿hay visor? (habilita `:N`).
+    pub fn set_has_viewer(&mut self, on: bool) {
+        self.has_viewer = on;
     }
 
     fn command_mode(&self) -> bool {
-        file_menu::is_command_query(&self.query)
+        self.cmd_base || file_menu::is_command_query(&self.query)
     }
 
-    pub fn selected_command(&self) -> Option<Cmd> {
+    /// Modo `:N` (ir a la línea): la consulta empieza por `:` y la paleta no es la de comandos.
+    fn line_mode(&self) -> bool {
+        !self.cmd_base && self.query.starts_with(':')
+    }
+
+    /// Número de línea pedido (`:42`); `None` si falta o no es un entero positivo.
+    fn line_target(&self) -> Option<u32> {
+        line_of(&self.query)
+    }
+
+    /// Mantiene la selección dentro de las [`PALETTE_ROWS`] filas visibles.
+    fn ensure_visible(&mut self) {
+        if self.sel < self.top {
+            self.top = self.sel;
+        } else if self.sel >= self.top + PALETTE_ROWS {
+            self.top = self.sel + 1 - PALETTE_ROWS;
+        }
+    }
+
+    /// Comando seleccionado (habilitado o no).
+    fn selected_item(&self) -> Option<&CmdItem> {
         self.command_mode()
             .then(|| {
                 self.results
                     .get(self.sel)
                     .and_then(|i| self.commands.get(*i))
-                    .map(|c| c.cmd)
             })
             .flatten()
+    }
+
+    /// Comando seleccionado SOLO si está habilitado (R88: uno deshabilitado nunca se ejecuta).
+    pub fn selected_command(&self) -> Option<Cmd> {
+        self.selected_item().filter(|c| c.enabled).map(|c| c.cmd)
     }
 
     #[cfg(feature = "test-hooks")]
@@ -148,8 +212,15 @@ impl PaletteView {
     fn search(&mut self, cx: &mut Context<Self>) {
         let my = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
         if self.command_mode() {
-            // Fuente `Commands`: filtro lineal y síncrono (≤ 8 comandos); invalida cualquier búsqueda de archivos en vuelo.
+            // Fuente `Commands`: filtro difuso puro y síncrono (< 50 ms con 200); invalida cualquier búsqueda de archivos.
             self.results = file_menu::filter(&self.commands, &self.query);
+            self.sel = 0;
+            self.top = 0;
+            cx.notify();
+            return;
+        }
+        if self.line_mode() {
+            self.results.clear();
             self.sel = 0;
             cx.notify();
             return;
@@ -198,9 +269,17 @@ impl PaletteView {
             "escape" => cx.emit(PaletteEvent::Close),
             // Ctrl+P y Ctrl+Shift+P cierran (alternan) la paleta
             "p" if m.control && !m.alt => cx.emit(PaletteEvent::Close),
-            "enter" if self.command_mode() => match self.selected_command() {
-                Some(c) => cx.emit(PaletteEvent::Command(c)),
-                None => cx.emit(PaletteEvent::Close),
+            "enter" if self.line_mode() => {
+                if let (true, Some(n)) = (self.has_viewer, self.line_target()) {
+                    cx.emit(PaletteEvent::Line(n));
+                }
+            }
+            "enter" if self.command_mode() => match (self.selected_command(), self.selected_item())
+            {
+                (Some(c), _) => cx.emit(PaletteEvent::Command(c)),
+                // deshabilitado: visible pero sin efecto; la paleta sigue abierta
+                (None, Some(_)) => {}
+                (None, None) => cx.emit(PaletteEvent::Close),
             },
             "enter" => match self.selected_path() {
                 Some(p) => cx.emit(PaletteEvent::Pick(p)),
@@ -231,6 +310,7 @@ impl PaletteView {
             _ if crate::keys::is_text_key(ks) => return false,
             _ => {}
         }
+        self.ensure_visible();
         cx.notify();
         true
     }
@@ -317,11 +397,19 @@ impl Render for PaletteView {
             );
         }
         // Fuente `Commands` (prefijo `>`): una fila por comando, con el mismo aspecto que las de archivos.
-        for (k, i) in self.results.iter().enumerate().filter(|_| cmd_mode) {
-            let (label, hint) = self
+        let top = self.top.min(self.results.len());
+        for (k, i) in self
+            .results
+            .iter()
+            .enumerate()
+            .skip(top)
+            .take(PALETTE_ROWS)
+            .filter(|_| cmd_mode)
+        {
+            let (label, hint, enabled) = self
                 .commands
                 .get(*i)
-                .map(|c| (c.label.clone(), c.hint))
+                .map(|c| (c.label.clone(), c.hint, c.enabled))
                 .unwrap_or_default();
             let on = k == self.sel;
             list = list.child(
@@ -341,7 +429,14 @@ impl Render for PaletteView {
                             .border_l(px(t.borders.marker))
                             .border_color(c(t.accent.base))
                     })
-                    .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+                    // deshabilitado: atenuado (`fg.muted`), visible pero sin efecto (AC3)
+                    .text_color(c(if !enabled {
+                        t.fg.muted
+                    } else if on {
+                        t.fg.primary
+                    } else {
+                        t.fg.secondary
+                    }))
                     .child(div().flex_1().child(label))
                     // atajo del comando, del registro único `agm_core::shortcuts` (story 67)
                     .when(!hint.is_empty(), |d| {
@@ -356,10 +451,17 @@ impl Render for PaletteView {
         }
         if self.results.is_empty() {
             // Sin resultados: mensaje centrado en una fila (UX §5); mientras indexa, otro distinto.
-            let msg = if cmd_mode || self.index.is_some() {
-                "Sin coincidencias"
+            let line = self.line_target();
+            let msg = if self.line_mode() {
+                match (self.has_viewer, line) {
+                    (false, _) => "Abre un archivo para ir a una línea".to_string(),
+                    (true, Some(n)) => format!("Ir a la línea {n}"),
+                    (true, None) => "Escribe un número de línea".to_string(),
+                }
+            } else if cmd_mode || self.index.is_some() {
+                "Sin coincidencias".to_string()
             } else {
-                "Indexando…"
+                "Indexando…".to_string()
             };
             list = list.child(
                 th::text(div(), t.text.sm)
@@ -373,9 +475,11 @@ impl Render for PaletteView {
             );
         }
         let shown = if self.query.is_empty() && self.preedit.is_empty() {
-            div()
-                .text_color(c(t.fg.muted))
-                .child("Buscar archivo… (> para comandos)")
+            div().text_color(c(t.fg.muted)).child(if self.cmd_base {
+                "Escribe un comando…"
+            } else {
+                "Buscar archivo… (> comandos, : línea)"
+            })
         } else {
             div()
                 .flex()
@@ -469,7 +573,11 @@ impl Render for PaletteView {
                             .border_color(c(t.border.default))
                             .text_color(c(t.fg.muted))
                             .child("↑↓ moverse")
-                            .child("Enter abrir")
+                            .child(if cmd_mode {
+                                "Enter ejecutar"
+                            } else {
+                                "Enter abrir"
+                            })
                             .child("Esc cerrar"),
                     ),
             )
@@ -478,7 +586,7 @@ impl Render for PaletteView {
 
 #[cfg(test)]
 mod tests {
-    use super::clean;
+    use super::{clean, line_of};
 
     #[test]
     fn los_rangos_de_resaltado_son_bytes_validos() {
@@ -488,6 +596,17 @@ mod tests {
             vec![0..1, 5..7]
         );
         assert!(super::match_ranges("a", 0, &[]).is_empty());
+    }
+
+    #[test]
+    fn el_modo_linea_solo_acepta_enteros_positivos() {
+        assert_eq!(line_of(":42"), Some(42));
+        assert_eq!(line_of(": 7 "), Some(7));
+        assert_eq!(line_of(":0"), None);
+        assert_eq!(line_of(":"), None);
+        assert_eq!(line_of(":x"), None);
+        assert_eq!(line_of("42"), None);
+        assert_eq!(line_of(":-3"), None);
     }
 
     #[test]

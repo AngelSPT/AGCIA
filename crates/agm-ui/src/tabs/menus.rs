@@ -1,6 +1,7 @@
 //! Menú «Archivo», menú «Ayuda» y comandos de la paleta.
 
 use super::*;
+use agm_core::file_menu::Action;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Menú «Archivo» (story 44, FR-29/30, S70/S71/S81, architecture §9.3) y comandos de la paleta (FR-27)
@@ -405,23 +406,16 @@ impl WorkspaceView {
             .into_any_element()
     }
 
-    /// Acción de la paleta con prefijo `>` (FR-27/29/30).
+    /// Acción de la paleta de comandos (FR-27/29/30/85). R88: se vuelve a comprobar `enabled` con el contexto de AHORA; un
+    /// comando sin su contexto no hace nada.
     pub(super) fn run_command(&mut self, c: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        if !c.enabled(&self.cmd_ctx()) {
+            (self.cfg.log)(format!("paleta: comando {c:?} no disponible; ignorado"));
+            return;
+        }
         match c {
-            Cmd::ClaudeHere => self.open_claude_here(window, cx),
+            Cmd::Action(a) => self.run_action(a, window, cx),
             Cmd::NewTerminal => self.add_terminal(window, cx),
-            Cmd::RecoverTerminal => self.recover_terminal(None, window, cx),
-            Cmd::ToggleWrap => {
-                if let Some(v) = self
-                    .ws
-                    .tabs
-                    .get(self.ws.active)
-                    .and_then(|t| self.viewers.get(&t.session))
-                    .cloned()
-                {
-                    v.update(cx, |v, cx| v.toggle_wrap(cx));
-                }
-            }
             Cmd::ToggleFavorite => {
                 if let (Some(f), Some(t)) = (&self.cfg.folders, self.ws.tabs.get(self.ws.active)) {
                     let p = t.origin_or_cwd().to_string();
@@ -440,6 +434,78 @@ impl WorkspaceView {
             Cmd::Settings => {
                 let prev = self.focus_kind(window, cx);
                 self.open_settings(prev, cx);
+            }
+            // Igual que elegirlo en Ajustes: aplica en caliente (`set_theme`) y guarda en `config.toml`.
+            Cmd::Theme(id) => {
+                let v = agm_core::settings::SettingValue::Str(
+                    agm_core::settings::theme_name(id).to_string(),
+                );
+                self.apply_setting(crate::settings_view::model::Field::Theme, &v, cx);
+            }
+        }
+    }
+
+    /// Ejecuta una entrada del registro de atajos (story 108). El `match` es exhaustivo: añadir una `Action` sin
+    /// despacharla no compila (AC1).
+    fn run_action(&mut self, a: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let (n, act) = (self.ws.tabs.len(), self.ws.active);
+        match a {
+            Action::FileMenu => self.toggle_file_menu(window, cx),
+            Action::OpenFolder => self.pick_folder(false, window, cx),
+            Action::SearchFile => self.open_palette_mode(false, window, cx),
+            Action::ToggleTree => self.toggle_tree(cx),
+            Action::CloseTab => self.close_active(cx),
+            Action::DetachTab => {
+                if let Some(session) = self.ws.tabs.get(act).map(|t| t.session.clone()) {
+                    if !self.guard_viewer(&session, Next::DetachTab(session.clone()), cx) {
+                        self.detach_at(act, cx);
+                    }
+                }
+            }
+            Action::NextTab if n >= 1 => self.cycle_tab(false, cx),
+            Action::PrevTab if n >= 1 => self.cycle_tab(true, cx),
+            Action::NextTab | Action::PrevTab => {}
+            Action::Usage => self.toggle_usage(window, cx),
+            Action::HelpMenu => self.toggle_help_menu(window, cx),
+            Action::ClaudeHere => self.open_claude_here(window, cx),
+            Action::SplitCols => self.split_pane(Axis::Horizontal, PaneKind::Bash, window, cx),
+            Action::SplitRows => self.split_pane(Axis::Vertical, PaneKind::Bash, window, cx),
+            Action::ClosePane => {
+                if let Some(tp) = self.views.get(act) {
+                    let id = tp.layout.focus();
+                    // varios terminales: con la confirmación S42 (como «×»); el único se queda con su aviso
+                    if tp.layout.len() > 1 {
+                        self.request_close_pane(id, cx)
+                    } else {
+                        self.close_pane(id, cx)
+                    }
+                }
+            }
+            Action::Maximize => self.toggle_maximize(cx),
+            Action::NextPane => self.cycle_terminal(true, cx),
+            Action::PrevPane => self.cycle_terminal(false, cx),
+            Action::Recover => self.recover_terminal(None, window, cx),
+            Action::ToggleWrap => {
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(act)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
+                    v.update(cx, |v, cx| v.toggle_wrap(cx));
+                }
+            }
+            Action::ReloadTree => {
+                if let Some(tree) = self
+                    .ws
+                    .tabs
+                    .get(act)
+                    .and_then(|t| self.trees.get(&t.session))
+                    .cloned()
+                {
+                    tree.update(cx, |t, cx| t.reload(cx));
+                }
             }
         }
     }

@@ -442,8 +442,15 @@ impl WorkspaceView {
                 self.views.get(self.ws.active).map_or(0, |tp| tp.layout.len()),
                 self.terminal_focused(window, cx)
             )),
+            // Story 108: `cpalette:<consulta>` = paleta de comandos (Ctrl+Shift+P) con esa consulta.
+            "cpalette" => {
+                self.open_palette_mode(true, window, cx);
+                if let Some(p) = self.palette.as_ref() {
+                    p.view.update(cx, |v, cx| v.set_query(arg, cx));
+                }
+            }
             "palette" => {
-                self.open_palette(window, cx);
+                self.open_palette_mode(false, window, cx);
                 if let Some(p) = self.palette.as_ref() {
                     p.view.update(cx, |v, cx| v.set_query(arg, cx));
                 }

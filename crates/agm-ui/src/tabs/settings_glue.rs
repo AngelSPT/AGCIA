@@ -75,7 +75,7 @@ impl WorkspaceView {
     }
 
     /// Un ajuste cambió: se aplica ya (sin reiniciar) y se guarda.
-    fn apply_setting(&mut self, f: Field, v: &SettingValue, cx: &mut Context<Self>) {
+    pub(super) fn apply_setting(&mut self, f: Field, v: &SettingValue, cx: &mut Context<Self>) {
         match (f, v) {
             (Field::Theme, SettingValue::Str(name)) => {
                 if let Some(id) = settings::theme_from_name(name) {

@@ -29,7 +29,7 @@ Se abre con un clic en «Archivo», con `Ctrl+Shift+O` (desde cualquier foco) o 
 - **Favoritas**: carpetas que fijaste. Un clic abre (o enfoca) su pestaña.
 - **Recientes**: las últimas carpetas abiertas, la más reciente primero (hasta 10, sin repetir). **Borrar recientes** vacía la lista.
 
-Dentro del menú puedes moverte con `↑` y `↓`, activar con `Enter`, cerrar con `Esc` o con un clic fuera. Con `Espacio` sobre una carpeta la fijas o la quitas de favoritas (la estrella ★); con `Supr` la quitas de la lista. Una carpeta que ya no existe aparece atenuada con el aviso «no existe» y puedes quitarla. Las listas se guardan entre sesiones. También puedes fijar o quitar la carpeta activa desde la paleta (`Ctrl+Shift+P` y escribir `>`).
+Dentro del menú puedes moverte con `↑` y `↓`, activar con `Enter`, cerrar con `Esc` o con un clic fuera. Con `Espacio` sobre una carpeta la fijas o la quitas de favoritas (la estrella ★); con `Supr` la quitas de la lista. Una carpeta que ya no existe aparece atenuada con el aviso «no existe» y puedes quitarla. Las listas se guardan entre sesiones. También puedes fijar o quitar la carpeta activa desde la paleta (`Ctrl+Shift+P`).
 
 ### Pestañas
 
@@ -48,7 +48,7 @@ La barra se comporta como la de Windows 11: arrastra para mover la ventana, dobl
 
 Cada proyecto tiene una o varias terminales. Cada una es un panel con su propia sesión de tmux (`<proyecto>-<n>`) abierta en la carpeta del proyecto.
 
-- **Nueva terminal**: el botón «+» de la lista de terminales (o «Nuevo terminal» en la paleta, `Ctrl+Shift+P` y luego `>`). Siempre es un shell; para `claude` usa «Abrir Claude aquí».
+- **Nueva terminal**: el botón «+» de la lista de terminales (o «Nuevo terminal» en la paleta, `Ctrl+Shift+P`). Siempre es un shell; para `claude` usa «Abrir Claude aquí».
 - **Lista de terminales**: muestra cada terminal con su nombre (por ejemplo «bash 1» o «claude 2»); la activa aparece resaltada y un clic enfoca esa terminal. La «×» de cada una la cierra (con confirmación si hay un programa corriendo).
 - **Dividir**: `Ctrl+Shift+D` o `Ctrl+Shift+H` dividen en **columnas** (la nueva a un lado); `Ctrl+Shift+E` o `Ctrl+Shift+J` dividen en **filas** (la nueva debajo). La nueva terminal es un shell.
 - **Mover el foco** entre terminales vecinas: `Alt+Shift` más una flecha. Con una sola terminal estas teclas siguen yendo a ella.
@@ -120,7 +120,7 @@ La barra de una terminal refleja el **historial de tmux** de esa sesión (lo que
 
 El árbol de la izquierda muestra la carpeta del proyecto, con las carpetas primero y luego los archivos, ordenados sin distinguir mayúsculas y con **orden natural** de números (`9-a` antes que `10-a` y que `100-a`). Un **clic izquierdo en el espacio vacío** bajo las filas deselecciona todo: `Ctrl+V` y «nuevo» actúan entonces en la raíz del proyecto. Respeta `.gitignore` y se actualiza solo cuando cambian los archivos en disco. Cada tipo de archivo tiene su icono con color propio (Rust, Python, JavaScript, HTML, JSON, Markdown, imágenes, etc.; las carpetas especiales como `.git` o `node_modules` también). `Ctrl+Shift+B` (desde cualquier foco) o `Ctrl+B` (solo fuera del terminal) muestra u oculta el árbol.
 
-- **Abrir un archivo**: un **clic** lo abre como vista previa, y el foco se queda en el árbol (así puedes seguir con `↑`/`↓` o pegar en esa carpeta). **Doble clic** o `Enter` lo abre y pasa el foco al editor. `Ctrl+P` o `Ctrl+Shift+P` abren la paleta de búsqueda por nombre. En carpetas, clic o `Enter` las expande o colapsan; `→` expande y `←` colapsa o sube a la carpeta padre.
+- **Abrir un archivo**: un **clic** lo abre como vista previa, y el foco se queda en el árbol (así puedes seguir con `↑`/`↓` o pegar en esa carpeta). **Doble clic** o `Enter` lo abre y pasa el foco al editor. `Ctrl+P` abre la paleta de búsqueda de archivos por nombre (`Ctrl+Shift+P` abre la de comandos). En carpetas, clic o `Enter` las expande o colapsan; `→` expande y `←` colapsa o sube a la carpeta padre.
 - **Copiar, cortar y pegar**: `Ctrl+C`, `Ctrl+X`, `Ctrl+V` con el foco en el árbol. Pegar sobre un nombre que ya existe crea «nombre copia» (y «copia 2», etc.) sin preguntar; mover sobre uno existente pide confirmar el reemplazo. Una carpeta no se puede copiar ni mover dentro de sí misma.
 - **Recargar**: el botón ↻ de la cabecera del árbol, `F5` con el foco en el árbol o «Recargar» en el menú del espacio vacío vuelven a listar el árbol completo desde disco (útil si algo cambió fuera y no se refleja); se conservan las carpetas expandidas, la selección y el scroll.
 - **Renombrar**: `F2`. **Nuevo archivo**: `Ctrl+N`. **Nueva carpeta**: desde el menú del clic derecho. **Eliminar**: `Supr`, siempre con confirmación. En carpetas de Windows el elemento va a la papelera; en carpetas de WSL se borra definitivamente (el aviso lo dice).
@@ -167,7 +167,7 @@ Un archivo abierto desde el árbol o la paleta se muestra **directamente en modo
 - **Edición**: flechas, `Inicio`/`Fin`, `Ctrl` más flechas para ir por palabras, `Shift` para seleccionar, `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Z` (deshacer), `Ctrl+Y` o `Ctrl+Shift+Z` (rehacer), `Ctrl+Retroceso` y `Ctrl+Supr` (borrar la palabra anterior o la siguiente), `Tab` (inserta un tabulador). `Esc` quita la selección y, sin selección, devuelve el foco al terminal. Con una imagen en el portapapeles el editor no pega nada y te avisa (pégala en el árbol o en una terminal).
 - **Solo lectura y `Ctrl+E`**: con el foco en el visor de solo lectura, `Ctrl+E` pasa a edición; en el editor, `Ctrl+E` vuelve a solo lectura. En el visor de solo lectura las flechas y `RePág`/`AvPág` desplazan el texto.
 - **Resaltado de sintaxis** para los lenguajes habituales: Rust, Python, CSS/SCSS, HTML, JavaScript/TypeScript, JSON, TOML, YAML, PowerShell, Bash, Markdown, SQL, XML, C/C++, Go, Java, C#, Dockerfile, INI y diff, detectados por extensión, nombre o la primera línea (`#!`). Sin gramática el texto se ve plano.
-- **Ajuste de línea**: parte las líneas largas al ancho del editor, sin barra de desplazamiento horizontal. Viene activado por defecto en `.md`, `.txt` y archivos sin extensión, y desactivado en código. Se conmuta **por archivo** con `Alt+Shift+Z`, o con el comando **«Ajuste de línea»** de la paleta (`Ctrl+Shift+P`, escribir `>`; solo aparece con un archivo abierto). Si quieres el ajuste por defecto también en código, pon `wrap_default_code = true` en `config.toml`, dentro de la carpeta de datos de AGCIA. Conmutar el ajuste conserva el cursor, la selección y la línea que estás leyendo. Con el ajuste, el número de línea solo aparece en la primera fila de cada línea.
+- **Ajuste de línea**: parte las líneas largas al ancho del editor, sin barra de desplazamiento horizontal. Viene activado por defecto en `.md`, `.txt` y archivos sin extensión, y desactivado en código. Se conmuta **por archivo** con `Alt+Shift+Z`, o con el comando **«Ajuste de línea»** de la paleta (`Ctrl+Shift+P`; solo aparece con un archivo abierto). Si quieres el ajuste por defecto también en código, pon `wrap_default_code = true` en `config.toml`, dentro de la carpeta de datos de AGCIA. Conmutar el ajuste conserva el cursor, la selección y la línea que estás leyendo. Con el ajuste, el número de línea solo aparece en la primera fila de cada línea.
   - *Nota sobre NVIDIA:* el overlay de NVIDIA (GeForce Experience) captura `Alt+Z` en todo el sistema y la tecla nunca llega a AGCIA. Por eso el atajo anunciado es `Alt+Shift+Z` (`Alt+Z` sigue funcionando si tu sistema no lo captura, pero ya no figura en la guía); también puedes desactivar el overlay o su atajo.
   - Con el foco en el árbol (por ejemplo, tras un clic simple que abre la vista previa), `Alt+Shift+Z` no hace nada: dale foco al editor primero.
 - **Divisores**: el borde entre el visor/editor y la terminal se arrastra con el ratón (cada lado tiene un ancho mínimo; doble clic restablece la proporción) y se mueve con `Ctrl+Alt+←` / `Ctrl+Alt+→` cuando el foco no está en un terminal (con `Shift`, a pasos grandes). La proporción se recuerda por pestaña.
@@ -251,7 +251,7 @@ Las carpetas que contienen cambios heredan el color del estado más importante d
 
 ## Ajustes
 
-Se abre desde el menú «Archivo» → **Ajustes** o desde la paleta (`Ctrl+Shift+P` y escribir `>`). Es una vista propia, con su pestaña (como el manual): `Esc` o la `×` vuelven a donde estabas. Es un formulario sobre `config.toml`: cada cambio se guarda al momento (sin botón «Guardar») y conserva los comentarios y las claves que hayas puesto a mano en el archivo.
+Se abre desde el menú «Archivo» → **Ajustes** o desde la paleta (`Ctrl+Shift+P`). Es una vista propia, con su pestaña (como el manual): `Esc` o la `×` vuelven a donde estabas. Es un formulario sobre `config.toml`: cada cambio se guarda al momento (sin botón «Guardar») y conserva los comentarios y las claves que hayas puesto a mano en el archivo.
 
 Se maneja solo con teclado: `↑`/`↓` (o `Tab`/`Mayús+Tab`) cambian de campo, `←`/`→` eligen el tema o fijan un interruptor, `Enter` o `Espacio` activan, y en un campo de texto basta teclear (o `F2`) para editarlo; `Enter` confirma y `Esc` cancela la edición. Un valor inválido (por ejemplo, un socket con espacios) se rechaza con su motivo y **no toca el archivo**.
 
@@ -283,7 +283,7 @@ AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arran
   ```
 
   y abre una terminal nueva (o ejecuta `bind -f ~/.inputrc`).
-- **`Ctrl+P` o `Alt+F` no abren lo que esperaba en el terminal**: en un terminal esas teclas son de readline (historial anterior, avanzar palabra). Usa `Ctrl+Shift+P` y `Ctrl+Shift+O`, que funcionan desde cualquier foco.
+- **`Ctrl+P` o `Alt+F` no abren lo que esperaba en el terminal**: en un terminal esas teclas son de readline (historial anterior, avanzar palabra). Usa `Ctrl+Shift+P` (paleta de comandos, con «Buscar archivo por nombre») y `Ctrl+Shift+O`, que funcionan desde cualquier foco.
 - **`Ctrl+Alt+U` ya no abre la vista de uso (y escribe «ú»)**: desde la v1.7 el atajo es `Ctrl+Shift+U`. Con algunos teclados (por ejemplo, US-Internacional) `Ctrl+Alt` es AltGr y cualquier `Ctrl+Alt+letra` produce un carácter; AGCIA nunca interpreta esas combinaciones como atajos.
 - **`F1` no abre la Ayuda con el foco en una terminal**: desde la v1.7 `F1` llega al programa de la terminal (ayuda de vim, htop, mc…). Con el foco en el árbol o el visor abre el menú Ayuda; desde la terminal usa el menú con el ratón o la paleta.
 - **No se pegó la imagen del portapapeles**: el portapapeles debe contener una imagen (recorte de pantalla, no un archivo). En el árbol, `Ctrl+V` crea el PNG; en una terminal, inserta su ruta; en el editor, no pega imágenes. Si no hay nada pegable, AGCIA lo avisa discretamente.
@@ -319,7 +319,7 @@ Funcionan desde cualquier foco, también con una terminal enfocada (no chocan co
 |---|---|---|---|
 | `Ctrl+Shift+O` | Cualquier foco | Abrir el menú Archivo | Abre (o cierra) el menú Archivo: abrir carpeta, favoritas y recientes. No choca con ningún programa de la terminal. |
 | `Ctrl+Shift+T` | Cualquier foco | Abrir una carpeta como pestaña | Abre el selector de carpetas de Windows y crea una pestaña con la carpeta elegida (o enfoca la que ya esté abierta). |
-| `Ctrl+Shift+P` | Cualquier foco | Buscar archivo por nombre | Abre la paleta para buscar un archivo del proyecto por su nombre; si empiezas con `>`, muestra los comandos en lugar de archivos. |
+| `Ctrl+Shift+P` | Cualquier foco | Abrir la paleta de comandos | Abre la paleta con todos los comandos y su atajo (los que no valen ahora salen atenuados); escribe para filtrar, también con letras salteadas. Incluye «Tema: Oscuro/Claro/VS Code» y «Buscar archivo por nombre», que cambia a la búsqueda de archivos. |
 | `Ctrl+Shift+B` | Cualquier foco | Mostrar u ocultar el árbol (también dentro del terminal) | Oculta o muestra el árbol de archivos del proyecto para ganar espacio; funciona también con una terminal enfocada. `Ctrl+Shift+F` ya no hace esto: queda reservado para la búsqueda global. |
 | `Ctrl+1…9` | Cualquier foco | Ir al proyecto (pestaña) N; con menos proyectos no hace nada | `Ctrl+1` activa la primera pestaña de proyecto, `Ctrl+2` la segunda, etc. (no cuenta «Panel»). Si no existe esa pestaña no cambia nada: con el foco en una terminal la tecla le llega al programa (`Ctrl+2…8` son teclas de control de readline y vim), y fuera de la terminal se ignora. Con el proyecto N abierto, `Ctrl+N` se queda para AGCIA. |
 | `Ctrl+Shift+W` | Cualquier foco | Cerrar la pestaña y sus terminales | Cierra la pestaña activa y termina sus sesiones de tmux; pide confirmación si hay un programa corriendo. |
@@ -468,7 +468,7 @@ Con la paleta abierta; recibe todas las teclas hasta que se cierra.
 
 | Atajo | Dónde actúa | Qué hace | Explicación |
 |---|---|---|---|
-| `>` | Paleta | Escribir al inicio para ver los comandos | Si el primer carácter de la búsqueda es >, la paleta lista comandos (Abrir Claude aquí, Nuevo terminal, Ajuste de línea...). |
+| `>` | Paleta | Escribir al inicio para ver los comandos | Con la paleta de archivos (`Ctrl+P`), si el primer carácter de la búsqueda es >, lista comandos (Abrir Claude aquí, Nuevo terminal, Ajuste de línea...). La paleta de comandos (`Ctrl+Shift+P`) ya los muestra sin escribirlo. |
 | `↑/↓` | Paleta | Mover la selección de la paleta | Mueve la selección por la lista de resultados; RePág y AvPág saltan de seis en seis. |
 | `Enter` | Paleta | Abrir el archivo o ejecutar el comando | Abre el archivo elegido en el editor o ejecuta el comando elegido. |
 | `Esc` | Paleta | Cerrar la paleta | Cierra la paleta sin hacer nada (Ctrl+P y Ctrl+Shift+P también la cierran). |

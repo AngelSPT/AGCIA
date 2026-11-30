@@ -309,7 +309,8 @@ impl WorkspaceView {
                         .is_some_and(|t| self.trees.contains_key(&t.session))
                     && (shift || !self.terminal_focused(window, cx)) =>
             {
-                self.open_palette(window, cx);
+                // Story 108: Ctrl+Shift+P = comandos; Ctrl+P = archivos.
+                self.open_palette_mode(shift, window, cx);
                 true
             }
             ("w", true) => {
