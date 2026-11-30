@@ -827,6 +827,11 @@ impl TreeView {
                     cx,
                 )
             }))
+            // Story 118: el clic izquierdo en una fila no llega a la zona (que deselecciona al pulsar en el vacío).
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
+            )
             // Clic derecho: selecciona la fila y abre el menú contextual en el cursor.
             .on_mouse_down(
                 MouseButton::Right,
@@ -1088,6 +1093,18 @@ impl Render for TreeView {
                     .min_h_0()
                     .flex()
                     .flex_col()
+                    // Story 118: clic izquierdo en el vacío = sin selección ni foco de fila; el árbol conserva el foco de teclado.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, w, cx| {
+                            if this.editing.is_some() || this.dialog.is_some() {
+                                return;
+                            }
+                            this.focus.focus(w, cx);
+                            this.sel.clear_all();
+                            cx.notify();
+                        }),
+                    )
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, e: &MouseDownEvent, w, cx| {
