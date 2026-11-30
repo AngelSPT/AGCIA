@@ -208,7 +208,12 @@ mod tests {
         assert_eq!(cmp_entry(false, "a10", false, "A11"), Ordering::Less);
         assert_eq!(cmp_entry(false, "8", false, "08"), Ordering::Less);
         assert_eq!(
-            cmp_entry(false, "99999999999999999999999", false, "100000000000000000000000"),
+            cmp_entry(
+                false,
+                "99999999999999999999999",
+                false,
+                "100000000000000000000000"
+            ),
             Ordering::Less
         );
     }
@@ -216,9 +221,34 @@ mod tests {
     #[test]
     fn cmp_antisimetrico_y_transitivo() {
         let nombres = [
-            "", "a", "A", "b", "B", "ñ", "Ñ", ".git", "z.rs", "Z.rs", "a b", "8", "08", "008", "9", "10", "a2",
-            "a10", "A11", "a1b", "a1", "1a", "01a", "99999999999999999999999", "100000000000000000000000",
-            "99999999999999999999998-x", "x0", "x00y",
+            "",
+            "a",
+            "A",
+            "b",
+            "B",
+            "ñ",
+            "Ñ",
+            ".git",
+            "z.rs",
+            "Z.rs",
+            "a b",
+            "8",
+            "08",
+            "008",
+            "9",
+            "10",
+            "a2",
+            "a10",
+            "A11",
+            "a1b",
+            "a1",
+            "1a",
+            "01a",
+            "99999999999999999999999",
+            "100000000000000000000000",
+            "99999999999999999999998-x",
+            "x0",
+            "x00y",
         ];
         let mut all = Vec::new();
         for d in [false, true] {

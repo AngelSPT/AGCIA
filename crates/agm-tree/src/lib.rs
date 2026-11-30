@@ -37,6 +37,17 @@ pub fn is_rules_file(path: &Path) -> bool {
 
 type Matcher = Option<Arc<Gitignore>>;
 
+/// Por qué se ignora una ruta (story 119): la regla tal cual está escrita y el archivo que la contiene.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IgnoreReason {
+    /// Patrón original (`captura-*.png`, `dist/`).
+    pub pattern: String,
+    /// Archivo de reglas: `.gitignore` (o `.git/info/exclude`) con ruta relativa a la raíz, separador `/`.
+    pub source: String,
+    /// Ruta (relativa a la raíz, `/`) del ancestro ignorado cuando la regla lo afecta a él y no al propio elemento.
+    pub via: Option<String>,
+}
+
 /// Reglas de ignore para rutas bajo `root`: `.gitignore` de cada directorio ancestro (el más profundo gana) y
 /// `.git/info/exclude` de la raíz; `.git` siempre se ignora. Las reglas y el veredicto por directorio se cachean
 /// (los eventos de rutas ignoradas son baratos); `reset` los invalida cuando cambia alguna regla.
@@ -123,6 +134,67 @@ impl Filter {
     pub fn parent_ignored(&self, path: &Path) -> bool {
         path.starts_with(&self.root) && path.parent().is_some_and(|p| self.dir_ignored(p))
     }
+    /// Regla que ignora el último componente de `path` (la más profunda que decide; una negación `!` posterior la anula).
+    fn reason_last(&self, path: &Path, is_dir: bool) -> Option<IgnoreReason> {
+        if path.file_name().is_some_and(|n| n == ".git") {
+            return Some(IgnoreReason {
+                pattern: ".git".into(),
+                source: "git".into(),
+                via: None,
+            });
+        }
+        let rel = path.parent()?.strip_prefix(&self.root).ok()?;
+        let mut cur = self.root.clone();
+        let mut ms: Vec<Arc<Gitignore>> = self.matcher(&cur).into_iter().collect();
+        for c in rel.components() {
+            cur.push(c);
+            ms.extend(self.matcher(&cur));
+        }
+        for m in ms.iter().rev() {
+            match m.matched(path, is_dir) {
+                ignore::Match::Ignore(g) => {
+                    let from = g.from().map(|f| {
+                        let r = f.strip_prefix(&self.root).unwrap_or(f);
+                        r.to_string_lossy().replace('\\', "/")
+                    });
+                    return Some(IgnoreReason {
+                        pattern: g.original().to_string(),
+                        source: from.unwrap_or_default(),
+                        via: None,
+                    });
+                }
+                ignore::Match::Whitelist(_) => return None,
+                ignore::Match::None => {}
+            }
+        }
+        None
+    }
+    /// Motivo por el que `path` no se muestra: la regla del propio elemento o, si no, la del ancestro ignorado más alto
+    /// (`via`). `None` si no está ignorado. Lectura puntual de los `.gitignore` de su cadena; no recorre el árbol.
+    pub fn why_ignored(&self, path: &Path, is_dir: bool) -> Option<IgnoreReason> {
+        if !path.starts_with(&self.root) || path == self.root {
+            return None;
+        }
+        let rel = path.strip_prefix(&self.root).ok()?;
+        let mut cur = self.root.clone();
+        let comps: Vec<_> = rel.components().collect();
+        for (i, c) in comps.iter().enumerate() {
+            cur.push(c);
+            let last = i + 1 == comps.len();
+            if let Some(mut r) = self.reason_last(&cur, if last { is_dir } else { true }) {
+                if !last {
+                    r.via = Some(
+                        cur.strip_prefix(&self.root)
+                            .unwrap_or(&cur)
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
+                }
+                return Some(r);
+            }
+        }
+        None
+    }
     /// ¿Está `path` (o alguno de sus ancestros bajo la raíz) ignorado?
     pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
         if !path.starts_with(&self.root) || path == self.root {
@@ -167,5 +239,35 @@ mod tests {
         fs::write(p.join(".gitignore"), "").unwrap();
         f.reset();
         assert!(!f.is_ignored(&p.join("target/deep/x.rs"), false));
+    }
+
+    #[test]
+    fn why_ignored_exclude_anidado_negacion_y_ancestro() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        fs::create_dir_all(p.join(".git/info")).unwrap();
+        fs::write(p.join(".git/info/exclude"), "captura-*.png\n").unwrap();
+        fs::create_dir_all(p.join("sub/deep")).unwrap();
+        fs::write(p.join("sub/.gitignore"), "*.log\n!keep.log\n").unwrap();
+        fs::write(p.join(".gitignore"), "dist/\n").unwrap();
+        let f = Filter::new(p);
+        let r = f.why_ignored(&p.join("captura-1.png"), false).unwrap();
+        assert_eq!(r.pattern, "captura-*.png");
+        assert_eq!(r.source, ".git/info/exclude");
+        assert_eq!(r.via, None);
+        let r = f.why_ignored(&p.join("sub/a.log"), false).unwrap();
+        assert_eq!(
+            (r.pattern.as_str(), r.source.as_str()),
+            ("*.log", "sub/.gitignore")
+        );
+        assert!(f.why_ignored(&p.join("sub/keep.log"), false).is_none());
+        assert!(f.why_ignored(&p.join("sub/deep/ok.rs"), false).is_none());
+        let r = f.why_ignored(&p.join("dist/x/y.txt"), false).unwrap();
+        assert_eq!(
+            (r.pattern.as_str(), r.source.as_str()),
+            ("dist/", ".gitignore")
+        );
+        assert_eq!(r.via.as_deref(), Some("dist"));
+        assert!(f.why_ignored(p, true).is_none());
     }
 }

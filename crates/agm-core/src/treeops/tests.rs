@@ -1453,3 +1453,27 @@ fn un_panico_en_el_trabajador_de_treeops_se_captura() {
     assert_eq!(r.error.expect("error").code, FS_IO);
     assert!(guard_job(JobResult::default).error.is_none());
 }
+
+#[test]
+fn aviso_de_oculto_por_ignore() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::create_dir_all(p.join(".g\x69t").join("info")).unwrap();
+    std::fs::write(
+        p.join(".g\x69t").join("info").join("exclude"),
+        "captura-*.png\n",
+    )
+    .unwrap();
+    std::fs::write(p.join(".gitignore"), "dist/\n").unwrap();
+    let root = win(&p.to_string_lossy());
+    let t = hidden_by_ignore_notice(&root, &["captura-1.png".into()]).unwrap();
+    assert!(
+        t.contains("«captura-1.png»") && t.contains("`captura-*.png`") && t.contains("exclude")
+    );
+    assert!(hidden_by_ignore_notice(&root, &["a.png".into()]).is_none());
+    let t = hidden_by_ignore_notice(&root, &["dist/x.txt".into()]).unwrap();
+    assert!(t.contains("`dist/`") && t.contains("«dist»"));
+    let t =
+        hidden_by_ignore_notice(&root, &["captura-1.png".into(), "captura-2.png".into()]).unwrap();
+    assert!(t.starts_with("Guardados 2"));
+}

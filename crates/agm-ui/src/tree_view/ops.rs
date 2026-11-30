@@ -886,8 +886,29 @@ impl TreeView {
     }
 
     fn select_when_listed(&mut self, rels: Vec<String>, cx: &mut Context<Self>) {
-        self.pending_select = rels;
+        self.pending_select = rels.clone();
         self.wait_listing(cx);
+        self.check_hidden(rels, cx);
+    }
+
+    /// Story 119 (S294/S295): en segundo plano, ¿lo recién creado/movido queda oculto por una regla de ignore? Si sí, aviso
+    /// con la regla y su archivo; si no hay regla identificable, nada. Una sola lectura puntual por operación (cero en reposo).
+    fn check_hidden(&mut self, rels: Vec<String>, cx: &mut Context<Self>) {
+        let (root, gen) = (self.root.clone(), self.pending_gen);
+        let task = cx
+            .background_executor()
+            .spawn(async move { treeops::hidden_by_ignore_notice(&root, &rels) });
+        cx.spawn(async move |this, cx| {
+            if let Some(text) = task.await {
+                let _ = this.update(cx, |v, cx| {
+                    // Si ya empezó otra operación, su propio aviso manda.
+                    if v.pending_gen == gen {
+                        v.notice(text, false, cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// Resuelve lo pendiente con el listado actual y, si algo sigue esperando, arma el tope de 3 s.
