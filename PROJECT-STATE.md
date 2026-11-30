@@ -257,6 +257,7 @@
 
 - Fecha: 2026-11-30
 - Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Stories 118, 119 y 120 fusionadas. v1.6 CERRADA (97 fusionada). 99, 100, 101 y 121 fusionadas. 102 y 103 fusionadas. 103–106 fusionadas salvo 105. En curso: QA 105 y Dev 108. 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
+- Instalación 2026-11-30 17:41 (con permiso del usuario): agcia.exe de master 78c8b17 (incluye 97–108, 118–121; NO 109 ni 122) en %LOCALAPPDATA%\Programs\AGCIA; la anterior quedó como agcia.old.exe (la del 26-11 se borró). tmux/agm.conf y agm-session sin cambios; helper ya reinstalado en la 97 (sin cambios de helper desde entonces). Borradas C:\Users\angel\dev\agm-d80-run y agm-qa09h (queda t8.ps1 en estado «borrado pendiente», desaparece al liberarse el handle/reiniciar).
 - Siguiente paso: v1.7 W1 (99 ∥ 101) → W2 (100 ∥ 102) … W10 (117). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
