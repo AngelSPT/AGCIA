@@ -732,9 +732,16 @@ fn el_vigilante_ve_los_cambios_y_se_calma_sin_bucles() {
     for i in 0..20 {
         std::fs::write(root.join(format!("f{i}")), b"x").unwrap();
     }
-    Frame::json(WATCH, 7, &WatchReq { path: s(&root) })
-        .write_to(h.w.as_mut().unwrap())
-        .unwrap();
+    Frame::json(
+        WATCH,
+        7,
+        &WatchReq {
+            path: s(&root),
+            show_ignored: None,
+        },
+    )
+    .write_to(h.w.as_mut().unwrap())
+    .unwrap();
     std::thread::sleep(Duration::from_millis(500));
     let srcs: Vec<PathBuf> = (0..20).map(|i| root.join(format!("f{i}"))).collect();
     let refs: Vec<&Path> = srcs.iter().map(|p| p.as_path()).collect();

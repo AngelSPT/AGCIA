@@ -179,6 +179,7 @@ fn insercion_coincide_con_el_orden_del_listado() {
             name: n.to_string(),
             is_dir: *d,
             depth: 0,
+            ignored: false,
         })
         .collect();
     agm_tree::order(&mut es);
@@ -190,6 +191,7 @@ fn insercion_coincide_con_el_orden_del_listado() {
             name: new.into(),
             is_dir,
             depth: 0,
+            ignored: false,
         });
         agm_tree::order(&mut with);
         assert_eq!(with[i].name, new, "{new}");

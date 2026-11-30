@@ -153,8 +153,21 @@ impl<W: Write> HelperClient<W> {
         hidden: bool,
         max_depth: Option<u32>,
     ) -> io::Result<u32> {
+        self.list_tree_opts(path, hidden, max_depth, false)
+    }
+    /// Como `list_tree_depth` con `show_ignored` (story 113, FR-89 a: lista también lo ignorado y lo marca). Sin la feature
+    /// `tree_ignored` el campo NO se envía (el helper antiguo lo ignoraría y devolvería el listado sin ignorados):
+    /// el llamante decide si degrada con [`HelperClient::has_tree_ignored`].
+    pub fn list_tree_opts(
+        &mut self,
+        path: &str,
+        hidden: bool,
+        max_depth: Option<u32>,
+        show_ignored: bool,
+    ) -> io::Result<u32> {
         let id = self.id();
         let max_depth = max_depth.filter(|_| self.has_tree_depth());
+        let show_ignored = (show_ignored && self.has_tree_ignored()).then_some(true);
         Frame::json(
             LIST_TREE,
             id,
@@ -163,18 +176,35 @@ impl<W: Write> HelperClient<W> {
                 hidden,
                 batch: 4000,
                 max_depth,
+                show_ignored,
             },
         )
         .write_to(&mut self.w)?;
         Ok(id)
+    }
+    pub fn has_tree_ignored(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_TREE_IGNORED)
     }
     pub fn has_tree_depth(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_TREE_DEPTH)
     }
     /// Suscribe cambios; devuelve el id de la suscripción.
     pub fn watch(&mut self, path: &str) -> io::Result<u32> {
+        self.watch_opts(path, false)
+    }
+    /// Como `watch`; con `show_ignored` (story 113) y la feature `tree_ignored`, los eventos de entradas ignoradas no se descartan.
+    pub fn watch_opts(&mut self, path: &str, show_ignored: bool) -> io::Result<u32> {
         let id = self.id();
-        Frame::json(WATCH, id, &WatchReq { path: path.into() }).write_to(&mut self.w)?;
+        let show_ignored = (show_ignored && self.has_tree_ignored()).then_some(true);
+        Frame::json(
+            WATCH,
+            id,
+            &WatchReq {
+                path: path.into(),
+                show_ignored,
+            },
+        )
+        .write_to(&mut self.w)?;
         Ok(id)
     }
     /// Pide hasta `max` bytes de un fichero (story 14); llega un `FileData` o un `Error` con ese id.

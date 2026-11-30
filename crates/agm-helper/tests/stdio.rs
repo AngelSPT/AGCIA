@@ -52,6 +52,9 @@ impl H {
         f.write_to(&mut self.w).unwrap();
     }
     fn tree(&mut self, path: &str) -> (Vec<TreeEntry>, TreeDone) {
+        self.tree_ign(path, None)
+    }
+    fn tree_ign(&mut self, path: &str, show_ignored: Option<bool>) -> (Vec<TreeEntry>, TreeDone) {
         self.send(Frame::json(
             LIST_TREE,
             9,
@@ -60,6 +63,7 @@ impl H {
                 hidden: true,
                 batch: 4000,
                 max_depth: None,
+                show_ignored,
             },
         ));
         let mut v = vec![];
@@ -152,6 +156,7 @@ fn list_tree_max_depth_1_solo_hijos_directos() {
             hidden: true,
             batch: 4000,
             max_depth: Some(1),
+            show_ignored: None,
         },
     ));
     let mut v = vec![];
@@ -215,6 +220,88 @@ fn list_tree_respeta_gitignore_y_excluye_git() {
     assert_eq!(e.iter().find(|x| x.name == "x.rs").unwrap().depth, 2);
 }
 
+/// Story 113: `show_ignored=false`/omitido = listado de siempre (sin marcas); `true` añade lo ignorado marcado.
+#[test]
+fn list_tree_show_ignored() {
+    let d = fixture();
+    let p = d.path().to_str().unwrap();
+    let mut h = spawn();
+    let (base, _) = h.tree(p);
+    let (falso, _) = h.tree_ign(p, Some(false));
+    assert_eq!(base, falso, "equivalencia con show_ignored=false");
+    assert!(base.iter().all(|e| !e.ignored));
+    let (todo, done) = h.tree_ign(p, Some(true));
+    assert_eq!(done.count as usize, todo.len());
+    let target = todo.iter().find(|e| e.name == "target").expect("target/");
+    assert!(target.is_dir && target.ignored);
+    assert!(todo.iter().any(|e| e.name == "node_modules" && e.ignored));
+    assert!(todo.iter().all(|e| e.name != ".git" && e.name != "HEAD"));
+    // lo no ignorado sigue sin marca y todo lo del listado normal está
+    for e in &base {
+        assert!(
+            todo.iter()
+                .any(|t| t.name == e.name && t.depth == e.depth && !t.ignored),
+            "falta {}",
+            e.name
+        );
+    }
+    // lo de dentro de una carpeta ignorada también va marcado
+    assert!(todo
+        .iter()
+        .filter(|e| e.depth > 0 && e.name == "i.js")
+        .all(|e| e.ignored));
+    // HelloOk anuncia la feature
+    let mut h2 = spawn();
+    h2.send(Frame::json(
+        HELLO,
+        1,
+        &Hello {
+            proto: PROTO_VERSION,
+            app: "t".into(),
+        },
+    ));
+    let Msg::HelloOk(ok) = Msg::from_frame(&h2.rx.recv_timeout(Duration::from_secs(5)).unwrap())
+    else {
+        panic!("sin HelloOk")
+    };
+    assert!(ok.features.iter().any(|f| f == FEATURE_TREE_IGNORED));
+}
+
+/// Story 113: con `show_ignored` el watch no descarta eventos de entradas ignoradas (en carpetas vigiladas).
+#[test]
+fn watch_show_ignored_entrega_eventos_de_ignorados() {
+    for (show, esperado) in [(None, false), (Some(true), true)] {
+        let d = fixture();
+        std::fs::write(d.path().join(".gitignore"), "target/\n*.log\n").unwrap();
+        let mut h = spawn();
+        h.send(Frame::json(
+            WATCH,
+            5,
+            &WatchReq {
+                path: d.path().to_str().unwrap().into(),
+                show_ignored: show,
+            },
+        ));
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::write(d.path().join("src/captura-1.log"), "x").unwrap();
+        let t0 = Instant::now();
+        let mut got = false;
+        while t0.elapsed() < Duration::from_millis(1200) {
+            if let Ok(fr) = h.rx.recv_timeout(Duration::from_millis(50)) {
+                if let Msg::FsEvent { id: 5, event } = Msg::from_frame(&fr) {
+                    if event.kind == "create"
+                        && event.paths.iter().any(|p| p.ends_with("captura-1.log"))
+                    {
+                        got = true;
+                        break;
+                    }
+                }
+            }
+        }
+        assert_eq!(got, esperado, "show_ignored={show:?}");
+    }
+}
+
 #[test]
 fn watch_evento_menor_1s_y_solo_dirs_no_ignorados() {
     let d = fixture();
@@ -224,6 +311,7 @@ fn watch_evento_menor_1s_y_solo_dirs_no_ignorados() {
         5,
         &WatchReq {
             path: d.path().to_str().unwrap().into(),
+            show_ignored: None,
         },
     ));
     std::thread::sleep(Duration::from_millis(300));
@@ -296,6 +384,7 @@ fn dir_nuevo_ignorado_no_se_vigila_ni_emite() {
         5,
         &WatchReq {
             path: p.to_str().unwrap().into(),
+            show_ignored: None,
         },
     ));
     std::thread::sleep(Duration::from_millis(300));
@@ -344,6 +433,7 @@ fn dir_nuevo_se_reescanea_y_emite_lo_ya_creado() {
         5,
         &WatchReq {
             path: p.to_str().unwrap().into(),
+            show_ignored: None,
         },
     ));
     std::thread::sleep(Duration::from_millis(300));
@@ -364,6 +454,7 @@ fn ruta_inexistente_devuelve_error() {
         3,
         &WatchReq {
             path: "/no/existe/agm".into(),
+            show_ignored: None,
         },
     ));
     h.send(Frame::json(
@@ -374,6 +465,7 @@ fn ruta_inexistente_devuelve_error() {
             hidden: true,
             batch: 10,
             max_depth: None,
+            show_ignored: None,
         },
     ));
     let mut ids = vec![];
@@ -434,6 +526,7 @@ fn sale_al_cerrar_stdin_con_stdout_lleno() {
             hidden: true,
             batch: 100,
             max_depth: None,
+            show_ignored: None,
         },
     )
     .write_to(&mut w)
@@ -581,6 +674,7 @@ fn watch_avisa_de_head_e_index_de_git_pero_no_del_resto_de_dot_git() {
         5,
         &WatchReq {
             path: d.path().to_str().unwrap().into(),
+            show_ignored: None,
         },
     ));
     std::thread::sleep(Duration::from_millis(300));

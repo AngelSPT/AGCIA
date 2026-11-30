@@ -60,6 +60,8 @@ const PERDIR_HOLD: Duration = Duration::from_secs(60);
 struct Shared {
     root: PathBuf,
     max: usize,
+    /// Story 113: no descartar los eventos de entradas ignoradas de carpetas vigiladas (el árbol las muestra).
+    show_ignored: bool,
     inner: Mutex<Inner>,
     degraded: AtomicBool,
     burst: Mutex<(std::time::Instant, u32)>,
@@ -81,6 +83,12 @@ fn kind_name(k: &EventKind) -> &'static str {
         EventKind::Remove(_) => "remove",
         _ => "other",
     }
+}
+
+/// ¿`p` está dentro de `<raíz>/.git` (o es `.git`)? Con `show_ignored` es lo único que se sigue descartando.
+fn in_git_dir(root: &Path, p: &Path) -> bool {
+    p.strip_prefix(root)
+        .is_ok_and(|r| r.components().any(|c| c.as_os_str() == ".git"))
 }
 
 /// `.git/HEAD` o `.git/index` (cambian con commit, add, checkout...).
@@ -216,7 +224,7 @@ impl Shared {
         for e in entries {
             let is_dir = e.file_type().is_ok_and(|t| t.is_dir()); // symlinks no se siguen
             let p = e.path();
-            if f.is_ignored(&p, is_dir) {
+            if !self.show_ignored && f.is_ignored(&p, is_dir) {
                 continue;
             }
             found.push(p.clone());
@@ -235,6 +243,19 @@ impl TreeWatcher {
         on_event: OnEvent,
         on_warn: OnWarn,
     ) -> Result<TreeWatcher, String> {
+        Self::start_with(root, max_dirs, false, on_event, on_warn)
+    }
+
+    /// Como [`TreeWatcher::start`]; con `show_ignored` (story 113) los eventos de entradas ignoradas que están en carpetas
+    /// vigiladas (no ignoradas) llegan igual (el árbol las muestra). Las carpetas ignoradas siguen sin vigilarse (R87:
+    /// ni un watch por cada subcarpeta de `node_modules`/`target`); un cambio dentro de ellas se ve al recargar.
+    pub fn start_with(
+        root: &Path,
+        max_dirs: usize,
+        show_ignored: bool,
+        on_event: OnEvent,
+        on_warn: OnWarn,
+    ) -> Result<TreeWatcher, String> {
         if !root.is_dir() {
             return Err(format!("carpeta inexistente: {}", root.display()));
         }
@@ -242,6 +263,7 @@ impl TreeWatcher {
         let shared = Arc::new(Shared {
             root: root.to_path_buf(),
             max: max_dirs,
+            show_ignored,
             inner: Mutex::new(Inner {
                 w: None,
                 dirs: HashSet::new(),
@@ -298,7 +320,11 @@ impl TreeWatcher {
                     is_rules_file(p)
                         || is_git_meta(p)
                         || is_state_file(&sh.root, p)
-                        || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))
+                        || if sh.show_ignored {
+                            !in_git_dir(&sh.root, p)
+                        } else {
+                            !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))
+                        }
                 })
                 .cloned()
                 .collect();
