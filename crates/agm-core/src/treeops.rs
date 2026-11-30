@@ -32,6 +32,8 @@ pub enum Op {
     NewDir,
     /// Story 98 (FR-114): «Abrir con ▸»; lo despacha solo el menú, no entra en el lote de operaciones.
     OpenWith,
+    /// Story 120: relistar el árbol completo desde disco (botón de la cabecera, F5, menú del vacío).
+    Reload,
 }
 
 /// Resuelve una tecla del árbol. Pura: solo actúa con el foco en el árbol y sin una entrada de nombre activa (que
@@ -55,6 +57,7 @@ pub fn tree_key_action(
         ("n", true, false) => Some(Op::NewFile),
         ("delete", false, false) => Some(Op::Delete),
         ("f2", false, false) => Some(Op::Rename),
+        ("f5", false, false) => Some(Op::Reload),
         _ => None,
     }
 }
