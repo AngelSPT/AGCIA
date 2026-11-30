@@ -61,6 +61,10 @@ Leyenda del origen: `[v1]`…`[v1.5]` = `docs/v1-*-resultados.md`; `[QA nn]` = `
 - [ ] **«Abrir con»** `[QA 98 §7]`: clic derecho real sobre un archivo: submenú **junto al borde derecho e inferior** de la ventana; clic dentro y fuera del submenú; **foco del árbol** tras cancelar «Elegir otra aplicación…»; abrir con Fotos un `.png` de un proyecto WSL; carpeta apagada de la distro (toast de error). No abre el Bloc de notas por ti.
 - [ ] **Explorador de Windows y OLE** `[v1.1 4][v1.4 8]`: copiar en el árbol → pegar en el Explorador; arrastrar del árbol a una carpeta del Explorador y a VS Code (solo probado con el Explorador); soltar archivos del Explorador en el árbol y en una zona con barra; `Esc` a mitad de un arrastre; proyecto WSL (`\\wsl.localhost\…`) y `Ctrl+A` de una carpeta grande; cortar en el árbol WSL una carpeta con enlaces y pegarla en Windows: «…el origen se conserva».
 
+- [ ] **Orden natural del árbol y clic en el vacío** `[QA 118]`: carpeta con `08-a … 117-a`: orden 08, 9, 10, 99, 100, 117 (carpetas primero; con helper antiguo la UI reordena igual); con un archivo seleccionado, clic izquierdo bajo las filas: ninguna fila resaltada y `Ctrl+V` pega en la raíz; sin regresión de clic simple/doble, `Ctrl`/`Mayús+clic`, arrastrar filas, renombrar en línea y clic derecho en el vacío (menú raíz).
+- [ ] **Aviso de ocultos por ignore** `[QA 119]`: pegar una imagen (`captura-*.png`) o crear un archivo que un `.gitignore`/exclude oculta: el pie del árbol muestra el aviso de que queda oculto; revisar el texto y que desaparezca.
+- [ ] **Botón «Recargar» del árbol y `F5`** `[QA 120]`: clic real en el botón (icono de recarga) y `F5` con el foco en el árbol relistan sin perder selección/expansión; también en el menú del espacio vacío; tras cambios externos y con el helper caído/reconectando.
+
 ## F. Editor, visor, panel, manual
 - [ ] **Editor/manual/uso con ajuste de línea** `[v1.3 2]`: `.md` largo con `Alt+Z`/`Alt+Shift+Z` (la barra se recalcula), redimensionar, cursor y pulgar; igual en el manual (`F1`), el panel de uso (`Ctrl+Alt+U`) y el Panel.
 - [ ] **Árbol con barra** `[v1.3 1]`: aparece/desaparece al expandir/colapsar, pulgar, canal, `Shift`+clic, teclado y rueda, menú contextual y arrastre cruzando la franja.
@@ -76,4 +80,4 @@ Leyenda del origen: `[v1]`…`[v1.5]` = `docs/v1-*-resultados.md`; `[QA nn]` = `
 - [ ] **Aprobar capturas** `[v1 4.6][v1.1 8]`: `docs/qa/37/` y `docs/qa/` (31–68, 89) con el criterio «limpio, elegante, software/IA/desarrollo»; `docs/qa/capturas-29/fix-d3-d4-panel.png` antes de publicar.
 
 ## Historial de revisiones
-- 2026-11-29 (story 97): documento creado a partir de `docs/v1-1…v1-5-resultados.md`, `docs/v1-resultados.md` y las condiciones de QA 84–98 y 87b. Los puntos de v1.6 son los de las secciones A, B (reinicio, apertura, escalonado, pánico), C (modo copia, PTY atascada), D (barra sin parpadeo, combinantes) y E («Abrir con», árbol incremental).
+- 2026-11-29 (story 97): documento creado a partir de `docs/v1-1…v1-5-resultados.md`, `docs/v1-resultados.md` y las condiciones de QA 84–98 y 87b. Los puntos de v1.6 son los de las secciones A, B (reinicio, apertura, escalonado, pánico), C (modo copia, PTY atascada), D (barra sin parpadeo, combinantes) y E («Abrir con», árbol incremental, orden natural/ocultos/Recargar de las 118–120).

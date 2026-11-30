@@ -50,6 +50,8 @@
 | `TreeModel::set_entries` (rebuild en el hilo de UI) con **todo expandido (50 000 filas)** p50 / p95 / máx | **3,61 / 4,33 / 4,46 ms** | 3,86–3,88 / 4,44–4,54 / 4,46–4,57 ms |
 | `set_entries` con el árbol colapsado (100 filas) p50 | 0,70 ms | 0,76–0,82 ms |
 | contadores en 20 eventos | `relist_calls`=20 (1 por evento), `snapshot_clones`=20 (1 copia profunda por refresco, en el hilo del árbol, no en la UI) | `relist_calls`=20, `snapshot_clones`=0 (relista completa) |
+**Repetido con master actual (tras fusionar las stories 118 orden natural, 119 y 120; helper reinstalado; `bench/results/v1-6/logs/tree-master.log`):** helper nuevo `set_entries` 4,29 / 4,03 ms p50 (p95 4,78 / 4,28) con 50 000 filas visibles y 0,72–0,75 ms colapsado, relistado 2,7–2,8 ms, evento → snapshot 43,2–43,4 ms; helper anterior (relista completa) 106–126 ms. El orden natural de la 118 cuesta ~0,5 ms más de rebuild y ~15 ms más a la relista completa; sigue **< 5 ms**. Lo demás medido (NFR-1/2/4/5/6/7, FR-71/73) no depende de 118–120 (solo orden/aviso/botón del árbol) y no se repitió.
+
 **Pasa AC2:** reconstrucción en la UI **3,6 ms < 5 ms** (peor caso: las 50 000 filas visibles); el trabajo restante de la UI por snapshot (pintado/reconciliar selección) no se mide sin GUI: **«total < 20 ms» no medido de punta a punta**; lo medido (rebuild + `Arc`) es ≤ 4,6 ms. El empalme reduce el trabajo del hilo del árbol de 50 ms a 2,5 ms por evento y el tiempo evento→pantalla a la mitad. (El rebuild de v1.5 con `String` por fila no se midió: su código ya no existe; el helper antiguo solo reproduce su relista completa.)
 
 ### 2.3 FR-73 — pintado y estado del terminal
