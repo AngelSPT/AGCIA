@@ -325,6 +325,8 @@ pub enum Cmd {
     Settings,
     /// Story 108: «Tema: …» (aplica y guarda como en Ajustes).
     Theme(agm_theme::ThemeId),
+    /// Story 112 (FR-88): alterna «No molestar» (siempre disponible).
+    ToggleDnd,
 }
 
 impl Cmd {
@@ -334,7 +336,7 @@ impl Cmd {
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
-            Cmd::Settings | Cmd::Theme(_) => true,
+            Cmd::Settings | Cmd::Theme(_) | Cmd::ToggleDnd => true,
         }
     }
 }
@@ -348,6 +350,9 @@ pub struct CmdItem {
     /// Deshabilitado = visible pero sin efecto (AC3).
     pub enabled: bool,
 }
+
+/// Rótulo del comando «No molestar» (story 112).
+pub const TOGGLE_DND: &str = "Alternar No molestar (avisos de Windows)";
 
 /// Rótulo del comando «Renombrar terminal» (story 115).
 pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
@@ -383,6 +388,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, ""));
     v.push(item(Cmd::Settings, SETTINGS, ""));
+    v.push(item(Cmd::ToggleDnd, TOGGLE_DND, ""));
     for id in agm_theme::ThemeId::ALL {
         v.push(item(Cmd::Theme(id), theme_label(id), ""));
     }
@@ -673,6 +679,7 @@ mod tests {
             let always = matches!(
                 it.cmd,
                 Cmd::Settings
+                    | Cmd::ToggleDnd
                     | Cmd::Theme(_)
                     | Cmd::Action(
                         Action::FileMenu

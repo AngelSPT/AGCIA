@@ -175,6 +175,24 @@ impl WorkspaceView {
                     });
                 }
             }
+            // Story 112 (solo verificación): `dnd` alterna «No molestar» (como la barra/paleta), `dndstate` lo registra y
+            // `toast_click:<n>` ejecuta lo que hace el clic en el toast de la pestaña `n` (ventana al frente + pestaña/panel).
+            "dnd" => {
+                self.toggle_dnd(cx);
+                (self.cfg.log)(format!("script: dnd={}", crate::settings_view::dnd()));
+            }
+            "dndstate" => (self.cfg.log)(format!(
+                "script: dnd={} panel_activo={} pestana_activa={}",
+                crate::settings_view::dnd(),
+                self.panel_active,
+                self.ws.active
+            )),
+            "toast_click" => {
+                if let Some(t) = self.ws.tabs.get(idx(arg)) {
+                    let (p, s) = (t.session.clone(), format!("{}-0", t.session));
+                    self.activate_from_toast(Some(p), s, cx);
+                }
+            }
             "panic_bg" => cx
                 .background_spawn(async { panic!("pánico inducido (story 87, fondo)") })
                 .detach(),

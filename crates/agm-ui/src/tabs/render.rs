@@ -803,18 +803,26 @@ impl Render for WorkspaceView {
                             .when_some(git_el, |d, e| d.child(e))
                             .when_some(agf_el, |d, e| d.child(e)),
                     )
-                    .child(match summary.clone() {
-                        Some(v) => summary_el(t, v).into_any_element(),
-                        None => div()
+                    .child(
+                        div()
                             .flex_none()
-                            .ml(px_(t.space.s4))
-                            .child(if n == 1 {
-                                "1 sesión".to_string()
-                            } else {
-                                format!("{n} sesiones")
-                            })
-                            .into_any_element(),
-                    })
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .child(self.dnd_toggle(t, cx))
+                            .child(match summary.clone() {
+                                Some(v) => summary_el(t, v).into_any_element(),
+                                None => div()
+                                    .flex_none()
+                                    .ml(px_(t.space.s4))
+                                    .child(if n == 1 {
+                                        "1 sesión".to_string()
+                                    } else {
+                                        format!("{n} sesiones")
+                                    })
+                                    .into_any_element(),
+                            }),
+                    )
             });
         // Con «Panel» activo la barra de estado solo lleva el resumen de sesiones.
         let status = status.or_else(|| {
@@ -832,6 +840,7 @@ impl Render for WorkspaceView {
                     .border_t(px_(t.borders.hairline))
                     .border_color(c(t.status_bar.border))
                     .text_color(c(t.status_bar.fg))
+                    .child(self.dnd_toggle(t, cx))
                     .child(match summary.clone() {
                         Some(v) => summary_el(t, v).into_any_element(),
                         None => div().child("Sin sesiones de Claude").into_any_element(),
@@ -959,6 +968,24 @@ impl Render for WorkspaceView {
 }
 
 impl WorkspaceView {
+    /// Story 112 (FR-88): interruptor «No molestar» de la barra de estado (tokens `status_bar`). Activo = «No molestar» con el
+    /// color principal; inactivo = «Avisos» atenuado. El clic lo alterna igual que Ajustes y la paleta.
+    fn dnd_toggle(&self, t: &'static agm_theme::Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let on = crate::settings_view::dnd();
+        div()
+            .id("barra-dnd")
+            .flex_none()
+            .cursor_pointer()
+            .text_color(th::color(if on {
+                t.status_bar.fg
+            } else {
+                t.status_bar.fg_muted
+            }))
+            .hover(|s| s.text_color(th::color(t.status_bar.fg)))
+            .child(if on { "No molestar" } else { "Avisos" })
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_dnd(cx)))
+    }
+
     /// Cuerpo de una pestaña de proyecto (story 57): `[árbol | divisor] [visor | divisor] terminales`. Los dos divisores
     /// son arrastrables (`divider.rs`); el árbol mide `ws.tree_w` y el visor `split · ancho` (ambos acotados al pintar,
     /// así que cualquier ancho de ventana respeta mínimos/máximos).

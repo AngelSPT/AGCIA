@@ -436,6 +436,7 @@ impl WorkspaceView {
                 let prev = self.focus_kind(window, cx);
                 self.open_settings(prev, cx);
             }
+            Cmd::ToggleDnd => self.toggle_dnd(cx),
             // Igual que elegirlo en Ajustes: aplica en caliente (`set_theme`) y guarda en `config.toml`.
             Cmd::Theme(id) => {
                 let v = agm_core::settings::SettingValue::Str(

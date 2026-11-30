@@ -16,7 +16,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use model::{Field, Group, Kind, Settings, FIELDS};
 
-/// «No molestar» (S289): `AtomicBool` global que consultará el `ToastHost` antes de enviar un aviso (story 112). Aquí solo se
+/// «No molestar» (S289): `AtomicBool` global que consulta el `ToastHost` antes de enviar un aviso (story 112). Aquí solo se
 /// mantiene al día al cambiar el ajuste; el valor inicial lo fija quien arranque las notificaciones desde `config.toml`.
 static DND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -24,7 +24,6 @@ pub fn set_dnd(on: bool) {
     DND.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[allow(dead_code)] // lo lee el ToastHost en la story 112
 pub fn dnd() -> bool {
     DND.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -59,6 +58,12 @@ impl SettingsView {
     pub fn reload(&mut self, cfg: &Config, issues: Vec<ConfigIssue>, cx: &mut Context<Self>) {
         self.m.reload(cfg, issues);
         self.scroll_to_selected();
+        cx.notify();
+    }
+
+    /// Story 112: «No molestar» cambió desde la barra o la paleta con Ajustes abierto: el interruptor lo refleja.
+    pub fn sync_dnd(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.m.dnd = on;
         cx.notify();
     }
 
