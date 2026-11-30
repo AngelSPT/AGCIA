@@ -348,7 +348,7 @@ impl TermView {
                     let l = lines[done].clone();
                     done += 1;
                     if l == "quit" {
-                        let _ = cx.update(|cx| cx.quit());
+                        cx.update(|cx| cx.quit());
                         return;
                     }
                     if this.update(cx, |v, cx| v.remote_cmd(&l, cx)).is_err() {

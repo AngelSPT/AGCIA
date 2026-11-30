@@ -23,6 +23,16 @@ struct Root {
     reported: bool,
     scroll_to: Option<String>,
     stats_secs: u64,
+    /// QA 102: cambio de tema en caliente (`--theme2 <id>` tras `--theme2-ms` ms, 2500 por defecto).
+    theme2: Option<(agm_theme::ThemeId, u64)>,
+}
+
+fn theme_id(s: &str) -> agm_theme::ThemeId {
+    match s {
+        "light" => agm_theme::ThemeId::Light,
+        "vscode" => agm_theme::ThemeId::VsCode,
+        _ => agm_theme::ThemeId::Dark,
+    }
 }
 
 impl Render for Root {
@@ -33,6 +43,20 @@ impl Render for Root {
             let view = self.view.clone();
             let id = self.scroll_to.take();
             let stats = self.stats_secs;
+            if let Some((id, ms)) = self.theme2.take() {
+                window.on_next_frame(move |_w, cx| {
+                    cx.spawn(async move |cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(ms))
+                            .await;
+                        cx.update(|cx| {
+                            agm_ui::theme::set_theme(id, cx);
+                            println!("THEME2 aplicado");
+                        });
+                    })
+                    .detach();
+                });
+            }
             window.on_next_frame(move |_w, cx| {
                 println!("PRIMER_FRAME_MS={:.1}", t0.elapsed().as_secs_f64() * 1000.0);
                 if let Some(id) = id {
@@ -92,7 +116,19 @@ fn main() {
         .and_then(|n| n.parse::<u64>().ok())
         .unwrap_or(0);
     let src: Arc<str> = Arc::from(text);
+    let theme1 = arg("--theme").map(|t| theme_id(&t));
+    let theme2 = arg("--theme2").map(|t| {
+        (
+            theme_id(&t),
+            arg("--theme2-ms")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(2500u64),
+        )
+    });
     gpui_platform::application().run(move |cx: &mut App| {
+        if let Some(id) = theme1 {
+            agm_ui::theme::set_theme(id, cx);
+        }
         let ts = cx.text_system().clone();
         let adder =
             |b: Vec<std::borrow::Cow<'static, [u8]>>| ts.add_fonts(b).map_err(|e| e.to_string());
@@ -138,6 +174,7 @@ fn main() {
                     reported: false,
                     scroll_to,
                     stats_secs,
+                    theme2,
                 })
             },
         )

@@ -340,4 +340,95 @@ mod tests {
         let largo = format!("https://a.com/{}", "x".repeat(MAX_LINK_LEN));
         assert_eq!(resolve_link(&largo, Some(&b)), None);
     }
+
+    /// QA 102: variantes de ofuscación y de ruta que no deben escapar de `base_dir` ni colar esquemas.
+    #[test]
+    fn qa_ofuscaciones_de_ruta_y_esquema() {
+        let b = base();
+        for u in [
+            "%2e%2e/x.md",
+            "%2E%2E/%2e%2e/x.md",
+            "a/%2e%2e/%2e%2e/x.md",
+            "..%2fx.md",
+            "a/..%2f..%2fx.md",
+            "%2e%2e%2f%2e%2e%2fetc/passwd",
+            "FILE:///etc/passwd",
+            "File://srv/share/a.md",
+            "file:////srv/share/a.md",
+            "file://localhost/etc/passwd",
+            "file:///proy/docs%2f..%2f..%2fetc/passwd",
+            "//srv/share/x",
+            "JaVaScRiPt:alert(1)",
+            " javascript:alert(1)",
+            "java\tscript:alert(1)",
+            "javascript\u{0}:alert(1)",
+            "javascript&colon;alert(1)x:y",
+            "DaTa:text/html,x",
+            "vbscript:msgbox",
+            "%6a%61%76%61script:alert(1)",
+        ] {
+            // `%6a…script:` no es un esquema: se trata como ruta relativa; jamás puede salir de base.
+            match resolve_link(u, Some(&b)) {
+                None => {}
+                Some(LinkTarget::Path { path, .. }) => {
+                    assert!(path.starts_with(&b), "{u} escapó: {path:?}");
+                    assert!(!u.to_ascii_lowercase().starts_with("file"), "{u}");
+                }
+                other => panic!("{u} -> {other:?}"),
+            }
+        }
+        // los que sí deben ser None de forma estricta
+        for u in [
+            "%2e%2e/x.md",
+            "..%2fx.md",
+            "FILE:///etc/passwd",
+            "file:////srv/share/a.md",
+            "file://localhost/etc/passwd",
+            "//srv/share/x",
+            "JaVaScRiPt:alert(1)",
+            "DaTa:text/html,x",
+        ] {
+            assert_eq!(resolve_link(u, Some(&b)), None, "{u}");
+        }
+        // el esquema en mayúsculas de http y file se acepta igual
+        assert!(matches!(
+            resolve_link("HtTp://a.io", None),
+            Some(LinkTarget::Web(_))
+        ));
+        let uri = if cfg!(windows) {
+            "FILE:///C:/proy/docs/a.md"
+        } else {
+            "FILE:///proy/docs/a.md"
+        };
+        assert!(matches!(
+            resolve_link(uri, Some(&b)),
+            Some(LinkTarget::Path { .. })
+        ));
+    }
+
+    #[test]
+    fn qa_windows_unc_unidades_y_barras() {
+        if !cfg!(windows) {
+            return;
+        }
+        let b = base();
+        for u in [
+            r"\\srv\share\x",
+            r"\\?\C:\Windows\win.ini",
+            r"\\.\C:\x",
+            r"..\x.md",
+            r"a\..\..\x.md",
+            "..%5cx.md",
+            "D:/x.md",
+            "D:x.md",
+            "C:x.md",
+            "file:///D:/x.md",
+            "file://srv/C$/x.md",
+            "file:////srv/share/x.md",
+        ] {
+            assert_eq!(resolve_link(u, Some(&b)), None, "{u}");
+        }
+        // misma unidad, distinta capitalización de la ruta base: sigue dentro
+        assert!(resolve_link("file:///c:/proy/docs/a.md", Some(&b)).is_some());
+    }
 }

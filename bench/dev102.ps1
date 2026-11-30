@@ -5,17 +5,20 @@
  Captura SOLO la ventana del propio proceso (PrintWindow, sin traerla al frente). Imprime PRIMER_FRAME_MS y los repintados.
  Aborta si el escritorio esta bloqueado.
 #>
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Md, [string]$Out = '', [string]$ScrollTo = '', [string]$Size = '1000x800', [int]$Lines = 0, [int]$StatsSecs = 0, [int]$WaitMs = 2500)
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Md, [string]$Out = '', [string]$ScrollTo = '', [string]$Size = '1000x800', [int]$Lines = 0, [int]$StatsSecs = 0, [int]$WaitMs = 2500, [string]$Theme = '', [string]$Theme2 = '', [string]$Out2 = '')
 if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }
 $a = @('--file', $Md, '--size', $Size)
 if ($ScrollTo) { $a += @('--scroll-to', $ScrollTo) }
 if ($Lines -gt 0) { $a += @('--lines', "$Lines") }
+if ($Theme) { $a += @('--theme', $Theme) }
+if ($Theme2) { $a += @('--theme2', $Theme2, '--theme2-ms', '1500') }
 if ($StatsSecs -gt 0) { $a += @('--stats-secs', "$StatsSecs") }
 $log = Join-Path $env:TEMP ("agm-md102-" + [guid]::NewGuid().ToString('N') + '.log')
 $p = Start-Process -FilePath $Exe -ArgumentList $a -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 try {
   Start-Sleep -Milliseconds $WaitMs
   if ($Out) { & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out $Out | Out-Host }
+  if ($Theme2 -and $Out2) { Start-Sleep -Milliseconds 2500; & "$PSScriptRoot\shot.ps1" -ProcessId $p.Id -Out $Out2 | Out-Host }
   if ($StatsSecs -gt 0) {
     $c0 = (Get-Process -Id $p.Id).TotalProcessorTime.TotalMilliseconds
     Start-Sleep -Seconds ($StatsSecs + 4)
