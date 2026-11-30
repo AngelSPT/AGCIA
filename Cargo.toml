@@ -34,6 +34,7 @@ agm-tree = { path = "crates/agm-tree" }
 agm-git = { path = "crates/agm-git" }
 agm-theme = { path = "crates/agm-theme" }
 agm-fsops = { path = "crates/agm-fsops" }
+agm-md = { path = "crates/agm-md" }
 
 # Story 92 (FR-74a, S206): LTO fina + una unidad de codegen para un .exe mas ajustado; `debug = 1` + `packed` deja el
 # PDB junto al .exe (diagnostico). SIN `panic = "abort"`: hay `catch_unwind` en treeops, imgview, input_gate y

@@ -1,0 +1,555 @@
+//! `md_view`: componente GPUI que pinta un `agm_md::Doc` con los tokens del tema activo (story 102, FR-92 (b),
+//! architecture §16.2 (b), S223/S279/S280, R80). Lo usarán el manual (109) y la vista previa del editor (v1.8).
+//!
+//! - **Tema**: todo color y medida sale de `cx.theme()`; no suscribe nada: un cambio de tema (`set_theme` →
+//!   `refresh_windows`) lo repinta, y al ver otra `agm_theme::generation()` caducan alturas, resaltado y anchos de columna.
+//! - **Virtualización**: lista de elementos de altura variable (`gpui::list`); solo se forman los visibles ± una pantalla.
+//!   El desplazamiento se ancla a `(elemento, desfase)`, no a píxeles: medir no mueve lo visible y saltar a una ancla es
+//!   exacto (R80, ver `layout`). Los bloques gigantes se trocean (`layout::flatten`).
+//! - **Reposo**: sin temporizadores ni animaciones propios (la barra de desplazamiento reutiliza el desvanecimiento de un
+//!   disparo de `scrollbar`, y solo tras actividad).
+//! - **Enlaces**: `links::resolve_link`; `#ancla` salta aquí, el resto se entrega a `MdContext::on_link`.
+mod blocks;
+mod code;
+mod layout;
+mod links;
+mod table;
+
+pub use links::{resolve_link, LinkTarget};
+
+use crate::scrollbar::{self, ScrollSource, ScrollbarState};
+use crate::theme::{self as th, ActiveTheme};
+use agm_core::viewer::Span;
+use agm_md::{Doc, HeadingRef};
+use gpui::*;
+use layout::{Change, Item, LayoutKey, Tracker};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// Claves de estado de bloques anidados (en citas/listas) arrancan aquí para no chocar con los índices de bloque de primer
+/// nivel.
+pub(crate) const NESTED_KEY_BASE: usize = 1 << 40;
+
+/// Qué hace la vista hacia fuera.
+#[derive(Clone)]
+pub struct MdContext {
+    /// Carpeta del documento: contra ella se resuelven (y se acotan) los enlaces relativos, `file:` e imágenes locales.
+    pub base_dir: Option<PathBuf>,
+    /// Se llama con enlaces a archivos (dentro de `base_dir`) y `http(s)` ya validados. Las anclas no llegan aquí.
+    pub on_link: Arc<dyn Fn(LinkTarget, &mut App)>,
+    /// Texto a copiar desde un bloque de código; por defecto, el portapapeles de GPUI.
+    pub on_copy: Option<Arc<dyn Fn(&str, &mut App)>>,
+}
+
+impl MdContext {
+    pub fn new(on_link: impl Fn(LinkTarget, &mut App) + 'static) -> Self {
+        MdContext {
+            base_dir: None,
+            on_link: Arc::new(on_link),
+            on_copy: None,
+        }
+    }
+
+    pub fn with_base_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.base_dir = Some(dir.into());
+        self
+    }
+
+    pub fn with_on_copy(mut self, f: impl Fn(&str, &mut App) + 'static) -> Self {
+        self.on_copy = Some(Arc::new(f));
+        self
+    }
+}
+
+/// Contexto compartido por los manejadores de clic de un documento (se recrea con cada `set_source`).
+pub(crate) struct LinkCtx {
+    state: ListState,
+    anchors: HashMap<String, usize>,
+    ctx: MdContext,
+}
+
+impl LinkCtx {
+    /// Salta al encabezado `id`; `false` si no existe.
+    fn jump(&self, id: &str) -> bool {
+        match self.anchors.get(id) {
+            Some(&ix) => {
+                self.state.scroll_to(ListOffset {
+                    item_ix: ix,
+                    offset_in_item: Pixels::ZERO,
+                });
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Clic en un enlace: ancla → salto interno; archivo/web permitidos → `on_link`; lo demás, nada.
+    pub(crate) fn activate(&self, url: &str, cx: &mut App) {
+        match resolve_link(url, self.ctx.base_dir.as_deref()) {
+            Some(LinkTarget::Anchor(id)) => {
+                if self.jump(&id) {
+                    cx.refresh_windows();
+                }
+            }
+            Some(t) => (self.ctx.on_link)(t, cx),
+            None => {}
+        }
+    }
+}
+
+/// Desplazamiento horizontal propio de una tabla o bloque de código.
+#[derive(Clone)]
+pub(crate) struct HScroll {
+    pub handle: ScrollHandle,
+    pub bar: ScrollbarState,
+}
+
+/// Opciones heredadas al pintar un bloque (y los anidados): elemento de lista, colores base y profundidad.
+pub(crate) struct Opts {
+    pub ix: usize,
+    pub fg: Hsla,
+    pub code_bg: Hsla,
+    pub depth: usize,
+    seq: Rc<Cell<usize>>,
+}
+
+impl Opts {
+    pub fn root(ix: usize, t: &agm_theme::Theme) -> Self {
+        Opts {
+            ix,
+            fg: th::color(t.fg.primary),
+            code_bg: th::color(t.bg.raised),
+            depth: 0,
+            seq: Rc::new(Cell::new(0)),
+        }
+    }
+
+    /// Opciones de un bloque hijo: una profundidad más, mismos colores y contador de ids.
+    pub fn child(&self) -> Self {
+        Opts {
+            ix: self.ix,
+            fg: self.fg,
+            code_bg: self.code_bg,
+            depth: self.depth + 1,
+            seq: self.seq.clone(),
+        }
+    }
+
+    fn bump(&self) -> usize {
+        let n = self.seq.get();
+        self.seq.set(n + 1);
+        n
+    }
+
+    /// Id de elemento único dentro del fotograma (elemento de lista + contador).
+    pub fn next_id(&self, name: &'static str) -> ElementId {
+        ElementId::NamedInteger(name.into(), ((self.ix as u64) << 16) | self.bump() as u64)
+    }
+
+    /// Clave de estado (resaltado, anchos, desplazamiento) de un bloque anidado.
+    pub fn next_key(&self) -> usize {
+        NESTED_KEY_BASE + (self.ix << 12) + self.bump()
+    }
+}
+
+/// Barra vertical sobre la lista virtualizada.
+struct ListScroll(ListState);
+
+impl ScrollSource for ListScroll {
+    fn metrics(&self, axis: Axis) -> Option<agm_core::scrollbar::Metrics> {
+        if axis != Axis::Vertical {
+            return None;
+        }
+        let vp = f32::from(self.0.viewport_bounds().size.height);
+        if vp <= f32::default() {
+            return None;
+        }
+        let max = f32::from(self.0.max_offset_for_scrollbar().y);
+        let off = -f32::from(self.0.scroll_px_offset_for_scrollbar().y);
+        Some(agm_core::scrollbar::Metrics {
+            content: vp + max,
+            viewport: vp,
+            offset: off,
+        })
+    }
+
+    fn scroll_to(&self, axis: Axis, offset: f32) {
+        if axis == Axis::Vertical {
+            self.0
+                .set_offset_from_scrollbar(point(Pixels::ZERO, th::px(-offset)));
+        }
+    }
+
+    fn drag_start(&self, _axis: Axis) {
+        self.0.scrollbar_drag_started();
+    }
+
+    fn drag_end(&self, _axis: Axis) {
+        self.0.scrollbar_drag_ended();
+    }
+}
+
+/// Resultado de buscar la información de una imagen local: ruta y tamaño natural.
+type ImgInfo = Option<(PathBuf, u32, u32)>;
+
+/// La vista.
+pub struct MdView {
+    pub(crate) source: Arc<str>,
+    pub(crate) doc: Arc<Doc>,
+    pub(crate) items: Rc<Vec<Item>>,
+    pub(crate) ctx: MdContext,
+    pub(crate) links: Rc<LinkCtx>,
+    pub(crate) state: ListState,
+    scrollbar: ScrollbarState,
+    tracker: Tracker,
+    focus: FocusHandle,
+    pub(crate) hl: HashMap<usize, (u64, Option<Rc<Vec<Vec<Span>>>>)>,
+    pub(crate) cols: HashMap<usize, (u64, Rc<Vec<f32>>)>,
+    pub(crate) hscroll: HashMap<usize, HScroll>,
+    pub(crate) copied: Option<usize>,
+    pub(crate) syntax_ready: bool,
+    images: HashMap<String, ImgInfo>,
+    /// Ancho de lista para el que se aplicó la altura inicial estimada (la lista la descarta al cambiar de ancho).
+    hinted_w: f32,
+    /// Ancho de la lista (el del último pintado; en el primer fotograma, aún sin medir, el de la ventana). Se fija en `render`:
+    /// dentro de `render_item` no se puede consultar la lista (tiene su estado prestado en ese momento).
+    pub(crate) view_w: f32,
+    /// Ya se pidió el segundo fotograma (aplica la estimación en cuanto se conoce el ancho de la lista).
+    second_frame: bool,
+}
+
+impl MdView {
+    pub fn new(source: Arc<str>, ctx: MdContext, cx: &mut Context<Self>) -> Self {
+        let t = cx.theme();
+        let state = ListState::new(0, ListAlignment::Top, th::px(t.heights.menu_max));
+        let mut v = MdView {
+            source: Arc::from(""),
+            doc: Arc::new(Doc::default()),
+            items: Rc::new(Vec::new()),
+            links: Rc::new(LinkCtx {
+                state: state.clone(),
+                anchors: HashMap::new(),
+                ctx: ctx.clone(),
+            }),
+            ctx,
+            state,
+            scrollbar: ScrollbarState::new(cx),
+            tracker: Tracker::default(),
+            focus: cx.focus_handle(),
+            hl: HashMap::new(),
+            cols: HashMap::new(),
+            hscroll: HashMap::new(),
+            copied: None,
+            syntax_ready: false,
+            images: HashMap::new(),
+            hinted_w: f32::default(),
+            view_w: f32::default(),
+            second_frame: false,
+        };
+        v.load(source, cx);
+        v.ensure_syntax(cx);
+        v
+    }
+
+    /// Cambia el texto (vista previa del editor, v1.8). Si es idéntico no hace nada; si no, reparsea y vuelve arriba.
+    pub fn set_source(&mut self, source: Arc<str>, cx: &mut Context<Self>) {
+        if *source == *self.source {
+            return;
+        }
+        self.load(source, cx);
+        cx.notify();
+    }
+
+    fn load(&mut self, source: Arc<str>, cx: &mut Context<Self>) {
+        let t = cx.theme();
+        let doc = Arc::new(agm_md::parse(&source));
+        let items = layout::flatten(&doc);
+        let anchors = layout::anchors(&doc, &items);
+        // Con la lista ya medida se siembra la altura estimada; en la primera carga (ancho aún desconocido) la lista la
+        // descartaría al formarse, así que se aplica en el segundo fotograma (`render`), fuera del camino del primero.
+        let vp = f32::from(self.state.viewport_bounds().size.width);
+        let est = (vp > f32::default())
+            .then(|| layout::mean_estimate(&doc, &items, vp, t))
+            .flatten();
+        match est {
+            Some(h) => self.state.reset_with_uniform_height(items.len(), th::px(h)),
+            None => self.state.reset(items.len()),
+        }
+        self.hinted_w = f32::default();
+        self.links = Rc::new(LinkCtx {
+            state: self.state.clone(),
+            anchors,
+            ctx: self.ctx.clone(),
+        });
+        self.source = source;
+        self.doc = doc;
+        self.items = Rc::new(items);
+        self.hl.clear();
+        self.cols.clear();
+        self.hscroll.clear();
+        self.images.clear();
+        self.copied = None;
+    }
+
+    /// Documento actual (el manual construye su índice con `doc().headings()`).
+    pub fn doc(&self) -> &Doc {
+        &self.doc
+    }
+
+    /// Encabezados en orden de documento.
+    pub fn headings(&self) -> Vec<HeadingRef<'_>> {
+        self.doc.headings()
+    }
+
+    /// Desplaza hasta el encabezado `id` (ancla). `false` si no existe.
+    pub fn scroll_to_heading(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let ok = self.links.jump(id);
+        if ok {
+            cx.notify();
+        }
+        ok
+    }
+
+    /// Cambia el destino de los enlaces y la carpeta base sin tocar el texto (p. ej. al guardar el archivo en otra carpeta).
+    pub fn set_context(&mut self, ctx: MdContext, cx: &mut Context<Self>) {
+        self.ctx = ctx;
+        self.links = Rc::new(LinkCtx {
+            state: self.state.clone(),
+            anchors: self.links.anchors.clone(),
+            ctx: self.ctx.clone(),
+        });
+        self.images.clear();
+        cx.notify();
+    }
+
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    fn key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let m = ev.keystroke.modifiers;
+        if m.control || m.alt || m.platform {
+            return;
+        }
+        let t = cx.theme();
+        let vh = self.state.viewport_bounds().size.height;
+        let line = th::px(layout::body_text(t).line);
+        match ev.keystroke.key.as_str() {
+            "pagedown" | "space" if !m.shift => self.state.scroll_by(vh - line),
+            "pageup" => self.state.scroll_by(-(vh - line)),
+            "space" => self.state.scroll_by(-(vh - line)),
+            "down" => self.state.scroll_by(line * 3.0),
+            "up" => self.state.scroll_by(-(line * 3.0)),
+            "home" => self.state.scroll_to(ListOffset::default()),
+            "end" => self.state.scroll_to_end(),
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+}
+
+/// Lectura acotada de una imagen local (S146): ruta dentro de `base_dir`, formato de mapa de bits con dimensiones en la
+/// cabecera y dentro de los límites de `imgview`. Cualquier otra cosa = sin imagen (se pinta el texto alternativo).
+pub(crate) fn probe_image(url: &str, base: Option<&std::path::Path>) -> ImgInfo {
+    use agm_core::imgview::{self, ImgKind};
+    use std::io::Read;
+    let LinkTarget::Path { path, .. } = resolve_link(url, base)? else {
+        return None;
+    };
+    let kind = imgview::kind_of(path.to_str()?)?;
+    if matches!(kind, ImgKind::Svg | ImgKind::Ico) {
+        return None;
+    }
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let total = meta.len();
+    let mut head = Vec::new();
+    std::fs::File::open(&path)
+        .ok()?
+        .take(imgview::HEAD_BYTES as u64)
+        .read_to_end(&mut head)
+        .ok()?;
+    let hd = imgview::header(kind, &head, total).ok()?;
+    let (w, h) = hd.dims?;
+    imgview::check_limits(total, w, h).ok()?;
+    (w > 0 && h > 0).then_some((path, w, h))
+}
+
+impl MdView {
+    pub(crate) fn render_image(
+        &mut self,
+        url: &str,
+        _title: &str,
+        alt: &str,
+        _o: &Opts,
+        t: &'static agm_theme::Theme,
+    ) -> AnyElement {
+        let info = match self.images.get(url) {
+            Some(i) => i.clone(),
+            None => {
+                let i = probe_image(url, self.ctx.base_dir.as_deref());
+                self.images.insert(url.to_string(), i.clone());
+                i
+            }
+        };
+        match info {
+            Some((path, w, h)) => div()
+                .w(th::px(w as f32))
+                .max_w_full()
+                .aspect_ratio(w as f32 / h as f32)
+                .rounded(th::px(t.radii.md))
+                .overflow_hidden()
+                .border(th::px(t.borders.hairline))
+                .border_color(th::color(t.border.default))
+                .child(img(path).size_full().object_fit(ObjectFit::Contain))
+                .into_any_element(),
+            None => {
+                let label = if alt.is_empty() { "imagen" } else { alt };
+                th::text(div(), t.text.sm)
+                    .px(th::px(t.space.s3))
+                    .py(th::px(t.space.s2))
+                    .rounded(th::px(t.radii.md))
+                    .border(th::px(t.borders.hairline))
+                    .border_color(th::color(t.border.default))
+                    .text_color(th::color(t.fg.muted))
+                    .font_family(crate::fonts::ui_family())
+                    .child(format!("[{label}]"))
+                    .into_any_element()
+            }
+        }
+    }
+}
+
+/// Repintados de la vista (medición de reposo de la story 102: debe quedar quieto sin actividad).
+#[cfg(feature = "test-hooks")]
+pub static RENDERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+impl Render for MdView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "test-hooks")]
+        RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let t = cx.theme();
+        let vp = f32::from(self.state.viewport_bounds().size.width);
+        self.view_w = if vp > f32::default() {
+            vp
+        } else {
+            f32::from(window.viewport_size().width)
+        };
+        if !self.second_frame {
+            // La lista descarta la altura inicial al formarse por primera vez; un segundo fotograma (una sola vez, ya
+            // pintado el primero) la restituye con el ancho real y deja el pulgar de la barra con su tamaño.
+            self.second_frame = true;
+            let me = cx.entity();
+            window.on_next_frame(move |_w, cx| me.update(cx, |_, cx| cx.notify()));
+        }
+        if vp > f32::default() && (vp - self.hinted_w).abs() >= 1.0 {
+            self.hinted_w = vp;
+            if let Some(h) = layout::mean_estimate(&self.doc, &self.items, vp, t) {
+                self.state.clone().with_uniform_item_height(th::px(h));
+            }
+        }
+        let key = LayoutKey::new(vp, agm_theme::generation(), t);
+        if self.tracker.observe(key) == Change::Restyled {
+            // Tema o fuente nuevos: caducan alturas medidas, resaltado y anchos de columna (el ancho solo lo reajusta la lista).
+            self.hl.clear();
+            self.cols.clear();
+            self.state.remeasure();
+        }
+        let list = list(
+            self.state.clone(),
+            cx.processor(|this, ix, window, cx| this.render_item(ix, window, cx)),
+        )
+        .size_full();
+        div()
+            .id("md-view")
+            .key_context("MdView")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| this.key(ev, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _e, window, cx| window.focus(&this.focus, cx)),
+            )
+            .size_full()
+            .relative()
+            .bg(th::color(t.bg.base))
+            .text_color(th::color(t.fg.primary))
+            .child(list)
+            .child(scrollbar::scrollbar(
+                &self.scrollbar,
+                ListScroll(self.state.clone()),
+                Axis::Vertical,
+            ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui::*` trae un atributo `test` propio que taparía al de la librería estándar.
+    use std::prelude::v1::test;
+
+    #[test]
+    fn opts_da_ids_y_claves_unicos_por_elemento() {
+        let t = agm_theme::active();
+        let o = Opts::root(7, t);
+        let c = o.child();
+        let ids = [o.next_id("a"), c.next_id("a"), o.next_id("a")];
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[1], ids[2]);
+        let k1 = o.next_key();
+        let k2 = c.next_key();
+        assert_ne!(k1, k2);
+        assert!(k1 >= NESTED_KEY_BASE);
+        // dos elementos distintos de la lista no comparten claves
+        let p = Opts::root(8, t);
+        assert_ne!(p.next_key(), Opts::root(7, t).next_key());
+        assert_eq!(c.depth, 1);
+    }
+
+    #[test]
+    fn probe_image_acota_formato_ruta_y_limites() {
+        let dir = std::env::temp_dir().join(format!("agm-md102-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // PNG 1×1 mínimo
+        let png: [u8; 67] = [
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9C, 0x63, 0xF8, 0xFF, 0xFF, 0x3F, 0x00, 0x05, 0xFE, 0x02, 0xFE, 0xA7, 0x35, 0x81,
+            0x84, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42,
+        ];
+        std::fs::write(dir.join("a.png"), png).unwrap();
+        std::fs::write(dir.join("b.svg"), "<svg/>").unwrap();
+        std::fs::write(dir.join("c.png"), b"no es png").unwrap();
+        let ok = probe_image("a.png", Some(&dir));
+        assert!(matches!(ok, Some((_, 1, 1))), "{ok:?}");
+        assert!(probe_image("b.svg", Some(&dir)).is_none(), "svg no");
+        assert!(
+            probe_image("c.png", Some(&dir)).is_none(),
+            "contenido inválido"
+        );
+        assert!(probe_image("nada.png", Some(&dir)).is_none());
+        assert!(
+            probe_image("../a.png", Some(&dir)).is_none(),
+            "fuera de base"
+        );
+        assert!(probe_image("https://x.io/a.png", Some(&dir)).is_none());
+        assert!(probe_image("a.png", None).is_none(), "sin base no hay ruta");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn el_contexto_se_construye_con_ayudantes() {
+        let c = MdContext::new(|_, _| {})
+            .with_base_dir("/x")
+            .with_on_copy(|_, _| {});
+        assert_eq!(c.base_dir.as_deref(), Some(std::path::Path::new("/x")));
+        assert!(c.on_copy.is_some());
+    }
+}

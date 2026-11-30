@@ -258,6 +258,7 @@ impl NameInput {
     }
 
     #[cfg(feature = "test-hooks")]
+    #[allow(dead_code)] // gancho de pruebas sin uso actual (QA 102)
     pub fn set_text(&mut self, t: &str, cx: &mut Context<Self>) {
         self.ed = LineEdit::new(t, t.len()..t.len());
         self.revalidate();
