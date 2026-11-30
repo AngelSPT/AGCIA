@@ -1,5 +1,7 @@
 //! NFR-8: contraste WCAG de todos los pares declarados y cobertura de tokens.
-use agm_theme::{contrast, dark, luminance, Min, Pair, Role, Token, PAIRS, THEMES, WHITE};
+use agm_theme::{contrast, dark, luminance, Min, Pair, Role, Token, BUILTIN, PAIRS, WHITE};
+
+const NOMBRES: [&str; 3] = ["Oscuro", "Claro", "VS Code"];
 
 fn uncovered(pairs: &[Pair]) -> Vec<Token> {
     Token::all()
@@ -15,22 +17,142 @@ fn uncovered(pairs: &[Pair]) -> Vec<Token> {
         .collect()
 }
 
-#[test]
-fn todos_los_pares_cumplen_su_minimo() {
-    // Un caso por tema registrado y par, con el índice del tema en el fallo (story 99).
-    let mut mal: Vec<String> = Vec::new();
-    for (i, th) in THEMES.iter().enumerate() {
-        for p in PAIRS.iter().filter(|p| p.ratio(th) < p.min.ratio()) {
-            mal.push(format!(
-                "tema #{i}: {:?} sobre {:?}: {:.2} < {}",
+/// Pares de `PAIRS` por debajo de su mínimo en un tema (mensaje con tema+par).
+fn pares_malos(nombre: &str, th: &agm_theme::Theme) -> Vec<String> {
+    PAIRS
+        .iter()
+        .filter(|p| p.ratio(th) < p.min.ratio())
+        .map(|p| {
+            format!(
+                "tema {nombre}: {:?} sobre {:?}: {:.2} < {}",
                 p.fg,
                 p.bg,
                 p.ratio(th),
                 p.min.ratio()
-            ));
-        }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn todos_los_pares_cumplen_su_minimo() {
+    // Un caso por tema real y par, con el nombre del tema en el fallo (story 100: los TRES temas).
+    assert_eq!(BUILTIN.len(), 3, "deben estar los tres temas");
+    let mut mal: Vec<String> = Vec::new();
+    for (nombre, th) in NOMBRES.iter().zip(BUILTIN.iter()) {
+        mal.extend(pares_malos(nombre, th));
     }
     assert!(mal.is_empty(), "pares bajo el mínimo:\n{}", mal.join("\n"));
+}
+
+/// R3 de la story 100: un tema roto a propósito DEBE fallar (el test no itera un solo tema por descuido).
+#[test]
+fn un_tema_roto_a_proposito_falla_en_cada_tema() {
+    for (nombre, base) in NOMBRES.iter().zip(BUILTIN.iter()) {
+        let mut roto = **base;
+        roto.fg.primary = roto.bg.base;
+        assert!(
+            !pares_malos(nombre, &roto).is_empty(),
+            "{nombre}: texto del color del fondo debería romper NFR-8"
+        );
+        let mut roto = **base;
+        roto.terminal.ansi[4] = roto.terminal.bg;
+        assert!(
+            !pares_malos(nombre, &roto).is_empty(),
+            "{nombre}: ANSI 4 = fondo"
+        );
+    }
+}
+
+/// AC4: las 16 ANSI y el fg/bg por defecto del terminal son legibles sobre el fondo del terminal de CADA tema.
+#[test]
+fn ansi_y_fg_por_defecto_legibles_en_cada_tema() {
+    for (nombre, th) in NOMBRES.iter().zip(BUILTIN.iter()) {
+        let (bg, sel) = (th.terminal.bg, th.terminal.selection);
+        assert!(contrast(th.terminal.fg, bg) >= 4.5, "{nombre}: fg/bg");
+        assert!(
+            contrast(th.terminal.fg, sel) >= 4.5,
+            "{nombre}: fg/selección"
+        );
+        assert!(contrast(th.terminal.cursor, bg) >= 3.0, "{nombre}: cursor");
+        // ANSI 0 («negro»): fondo de selección de programas, no texto (excepción documentada); 1..15 ≥ 3:1.
+        for i in 1..16usize {
+            assert!(
+                contrast(th.terminal.ansi[i], bg) >= 3.0,
+                "{nombre}: ansi {i} sobre el fondo del terminal"
+            );
+            assert!(
+                contrast(th.terminal.ansi[i], sel) >= 3.0,
+                "{nombre}: ansi {i} sobre la selección"
+            );
+        }
+        // Las 16 son distintas entre sí salvo (como mucho) pares fg/bg «brillantes» idénticos: al menos 14 únicas.
+        let mut u: Vec<u32> = th.terminal.ansi.to_vec();
+        u.sort_unstable();
+        u.dedup();
+        assert!(
+            u.len() >= 14,
+            "{nombre}: paleta ANSI con demasiados repetidos"
+        );
+    }
+}
+
+/// Las métricas no-color son idénticas (S276) y cada tema cambia de verdad los colores de superficie.
+#[test]
+fn paridad_de_metricas_y_temas_distintos() {
+    let d = BUILTIN[0];
+    for th in BUILTIN.iter() {
+        for (a, b) in [
+            (format!("{:?}", th.fonts), format!("{:?}", d.fonts)),
+            (format!("{:?}", th.text), format!("{:?}", d.text)),
+            (format!("{:?}", th.space), format!("{:?}", d.space)),
+            (format!("{:?}", th.radii), format!("{:?}", d.radii)),
+            (format!("{:?}", th.heights), format!("{:?}", d.heights)),
+            (format!("{:?}", th.widths), format!("{:?}", d.widths)),
+            (format!("{:?}", th.borders), format!("{:?}", d.borders)),
+            (format!("{:?}", th.motion), format!("{:?}", d.motion)),
+        ] {
+            assert_eq!(a, b);
+        }
+        // Medidas de los gráficos de uso, igualmente compartidas.
+        assert_eq!(th.usage.chart_h, d.usage.chart_h);
+        assert_eq!(th.usage.max_w, d.usage.max_w);
+        // Ni un color quedó con el centinela magenta.
+        assert!(
+            !format!("{th:?}").contains(&0xFF00FFu32.to_string()),
+            "centinela"
+        );
+    }
+    assert!(luminance(BUILTIN[1].bg.base) > 0.9, "Claro es claro");
+    assert!(luminance(BUILTIN[0].bg.base) < 0.05 && luminance(BUILTIN[2].bg.base) < 0.05);
+    assert!(
+        luminance(BUILTIN[1].terminal.fg) < 0.1,
+        "texto oscuro sobre Claro"
+    );
+    // S225: scrim, sombras y velo definidos (alfa válido) en todos.
+    for th in BUILTIN.iter() {
+        for a in [
+            th.scrim.a,
+            th.elevation.level1.color.a,
+            th.elevation.level2.color.a,
+            th.empty.dim.a,
+        ] {
+            assert!(a > 0.0 && a <= 0.6);
+        }
+        assert!(th.empty.dim.a <= 0.45);
+    }
+}
+
+/// El texto atenuado por el velo del panel muerto sigue legible en los tres temas (S47).
+#[test]
+fn terminal_atenuado_legible_en_cada_tema() {
+    for (nombre, th) in NOMBRES.iter().zip(BUILTIN.iter()) {
+        let a = f64::from(th.empty.dim.a);
+        let k = |c: u32, sh: u32| ((((c >> sh) & 0xFF) as f64) * (1.0 - a)).round() as u32;
+        let blend = |c: u32| (k(c, 16) << 16) | (k(c, 8) << 8) | k(c, 0);
+        let r = contrast(blend(th.terminal.fg), blend(th.terminal.bg));
+        assert!(r >= 4.5, "{nombre}: terminal atenuado {r:.2}:1");
+    }
 }
 
 #[test]
