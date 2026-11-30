@@ -1095,6 +1095,7 @@ impl Render for TreeView {
         let c = th::color;
         // Story 120: mini botón «Recargar» (solo tokens del tema); atenuado mientras recarga.
         let busy = self.reloading();
+        let nerd = crate::fonts::nerd_active();
         let tip = "Recargar árbol (F5)".to_string();
         let mut reload_btn = th::control_icon("arbol-recargar", t);
         if busy {
@@ -1106,7 +1107,12 @@ impl Render for TreeView {
                 this.reload(cx);
             }))
             .tooltip(move |_w, cx| cx.new(|_| crate::tabs::DragGhost(tip.clone())).into())
-            .child("↻");
+            // U+21BB no existe en SpaceGrotesk ni en la Nerd Font: con la Nerd Font activa se usa nf-cod refresh.
+            .when(nerd, |b| {
+                b.font_family(crate::fonts::terminal_family())
+                    .child(icons::REFRESH.to_string())
+            })
+            .when(!nerd, |b| b.child("↻"));
         // Story 57: el ancho lo da el contenedor de `tabs.rs` (divisor arrastrable); el borde derecho lo pinta el asa.
         div()
             .w_full()
