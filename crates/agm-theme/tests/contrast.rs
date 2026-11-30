@@ -76,13 +76,13 @@ fn ansi_y_fg_por_defecto_legibles_en_cada_tema() {
         );
         assert!(contrast(th.terminal.cursor, bg) >= 3.0, "{nombre}: cursor");
         // ANSI 0 («negro»): fondo de selección de programas, no texto (excepción documentada); 1..15 ≥ 3:1.
-        for i in 1..16usize {
+        for (i, &c) in th.terminal.ansi.iter().enumerate().skip(1) {
             assert!(
-                contrast(th.terminal.ansi[i], bg) >= 3.0,
+                contrast(c, bg) >= 3.0,
                 "{nombre}: ansi {i} sobre el fondo del terminal"
             );
             assert!(
-                contrast(th.terminal.ansi[i], sel) >= 3.0,
+                contrast(c, sel) >= 3.0,
                 "{nombre}: ansi {i} sobre la selección"
             );
         }
