@@ -3,9 +3,6 @@
 use crate::folders::FolderBook;
 use crate::viewer::fold_key;
 
-/// Filas visibles de la paleta (UX §5): los comandos también caben en ellas.
-pub const MAX_COMMANDS: usize = 8;
-
 pub const OPEN_FOLDER: &str = "Abrir carpeta…";
 pub const FAVORITES: &str = "Favoritas";
 pub const RECENTS: &str = "Recientes";
@@ -147,19 +144,190 @@ pub fn display_name(path: &str) -> String {
     }
 }
 
-/// Comando de la paleta (fuente `Commands`, prefijo `>`).
+/// Acción del registro de atajos que la paleta puede ejecutar (story 108, FR-85, S217): una por cada entrada de
+/// `shortcuts` con efecto propio (las teclas internas de un ámbito —mover la selección, `Ctrl+C` del árbol…— no son
+/// comandos). Un `match` exhaustivo en la UI obliga a ejecutar todas (AC1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    FileMenu,
+    OpenFolder,
+    SearchFile,
+    ToggleTree,
+    CloseTab,
+    DetachTab,
+    NextTab,
+    PrevTab,
+    Usage,
+    HelpMenu,
+    ClaudeHere,
+    SplitCols,
+    SplitRows,
+    ClosePane,
+    Maximize,
+    NextPane,
+    PrevPane,
+    Recover,
+    ToggleWrap,
+    ReloadTree,
+    FontZoomIn,
+    FontZoomOut,
+    FontZoomReset,
+}
+
+impl Action {
+    pub const ALL: [Action; 23] = [
+        Action::ClaudeHere,
+        Action::Recover,
+        Action::SplitCols,
+        Action::SplitRows,
+        Action::ClosePane,
+        Action::Maximize,
+        Action::NextPane,
+        Action::PrevPane,
+        Action::SearchFile,
+        Action::ToggleTree,
+        Action::ReloadTree,
+        Action::ToggleWrap,
+        Action::OpenFolder,
+        Action::NextTab,
+        Action::PrevTab,
+        Action::CloseTab,
+        Action::DetachTab,
+        Action::FileMenu,
+        Action::HelpMenu,
+        Action::Usage,
+        Action::FontZoomIn,
+        Action::FontZoomOut,
+        Action::FontZoomReset,
+    ];
+
+    /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
+    pub fn id(self) -> &'static str {
+        use crate::shortcuts as sc;
+        match self {
+            Action::FileMenu => sc::FILE_MENU,
+            Action::OpenFolder => sc::OPEN_FOLDER,
+            Action::SearchFile => "outside.search_file",
+            Action::ToggleTree => sc::TOGGLE_TREE,
+            Action::CloseTab => "global.close_tab",
+            Action::DetachTab => "global.detach_tab",
+            Action::NextTab => "global.next_tab",
+            Action::PrevTab => "global.prev_tab",
+            Action::Usage => sc::USAGE,
+            Action::HelpMenu => sc::HELP_MENU,
+            Action::ClaudeHere => sc::CLAUDE_HERE,
+            Action::SplitCols => "terminals.split_cols",
+            Action::SplitRows => "terminals.split_rows",
+            Action::ClosePane => "terminals.close_pane",
+            Action::Maximize => "terminals.maximize",
+            Action::NextPane => "terminals.next",
+            Action::PrevPane => "terminals.prev",
+            Action::Recover => sc::RECOVER,
+            Action::ToggleWrap => sc::TOGGLE_WRAP,
+            Action::ReloadTree => "tree.reload",
+            Action::FontZoomIn => sc::FONT_ZOOM_IN,
+            Action::FontZoomOut => sc::FONT_ZOOM_OUT,
+            Action::FontZoomReset => sc::FONT_ZOOM_RESET,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::FileMenu => "Abrir el menú Archivo",
+            Action::OpenFolder => "Abrir una carpeta como pestaña",
+            Action::SearchFile => "Buscar archivo por nombre",
+            Action::ToggleTree => "Mostrar u ocultar el árbol",
+            Action::CloseTab => "Cerrar la pestaña",
+            Action::DetachTab => "Cerrar la pestaña sin terminar sus terminales",
+            Action::NextTab => "Pestaña siguiente",
+            Action::PrevTab => "Pestaña anterior",
+            Action::Usage => "Abrir o cerrar Uso de IA y trabajo",
+            Action::HelpMenu => "Abrir el menú Ayuda",
+            Action::ClaudeHere => crate::empty::CLAUDE_HERE,
+            Action::SplitCols => "Dividir en columnas",
+            Action::SplitRows => "Dividir en filas",
+            Action::ClosePane => "Cerrar el terminal enfocado",
+            Action::Maximize => "Maximizar o restaurar el terminal",
+            Action::NextPane => "Terminal siguiente",
+            Action::PrevPane => "Terminal anterior",
+            Action::Recover => RECOVER_TERMINAL,
+            Action::ToggleWrap => WRAP,
+            Action::ReloadTree => "Recargar el árbol",
+            Action::FontZoomIn => "Ampliar la fuente",
+            Action::FontZoomOut => "Reducir la fuente",
+            Action::FontZoomReset => "Restablecer la fuente",
+        }
+    }
+
+    /// ¿Tiene sentido ahora? (R88: la paleta nunca ejecuta algo sin su contexto.)
+    pub fn enabled(self, c: &CmdCtx) -> bool {
+        match self {
+            Action::FileMenu
+            | Action::OpenFolder
+            | Action::Usage
+            | Action::HelpMenu
+            | Action::FontZoomIn
+            | Action::FontZoomOut
+            | Action::FontZoomReset => true,
+            Action::SearchFile | Action::ToggleTree | Action::ReloadTree => {
+                c.has_project && c.has_tree
+            }
+            Action::ClaudeHere
+            | Action::Recover
+            | Action::SplitCols
+            | Action::SplitRows
+            | Action::ClosePane
+            | Action::CloseTab
+            | Action::DetachTab => c.has_project,
+            Action::NextTab | Action::PrevTab => c.tabs > 1,
+            Action::Maximize | Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,
+            Action::ToggleWrap => c.has_project && c.has_viewer,
+        }
+    }
+}
+
+/// Contexto con el que se decide qué comandos están disponibles al abrir la paleta (y al ejecutar uno).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CmdCtx {
+    /// Pestaña de proyecto activa (no Panel/Manual/Ajustes…).
+    pub has_project: bool,
+    /// El proyecto tiene modelo de árbol de archivos.
+    pub has_tree: bool,
+    /// Hay un archivo abierto en el visor.
+    pub has_viewer: bool,
+    /// Pestañas abiertas.
+    pub tabs: usize,
+    /// Terminales de la pestaña activa.
+    pub panes: usize,
+    /// La carpeta activa ya es favorita.
+    pub pinned: bool,
+    /// Hay carpetas recientes.
+    pub has_recents: bool,
+}
+
+/// Comando de la paleta (fuente `Commands`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
-    ClaudeHere,
+    /// Entrada del registro de atajos (story 108).
+    Action(Action),
     NewTerminal,
-    /// Story 52: «Recuperar terminal».
-    RecoverTerminal,
-    /// Story 67 (QA 58 S3): «Ajuste de línea» del archivo abierto en el visor (`Alt+Shift+Z`).
-    ToggleWrap,
     ToggleFavorite,
     ClearRecents,
     /// Story 104: «Ajustes» (siempre disponible).
     Settings,
+    /// Story 108: «Tema: …» (aplica y guarda como en Ajustes).
+    Theme(agm_theme::ThemeId),
+}
+
+impl Cmd {
+    pub fn enabled(self, c: &CmdCtx) -> bool {
+        match self {
+            Cmd::Action(a) => a.enabled(c),
+            Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
+            Cmd::ClearRecents => c.has_recents,
+            Cmd::Settings | Cmd::Theme(_) => true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,48 +336,43 @@ pub struct CmdItem {
     pub label: String,
     /// Atajo del comando (del registro `shortcuts`; vacío si no tiene).
     pub hint: &'static str,
+    /// Deshabilitado = visible pero sin efecto (AC3).
+    pub enabled: bool,
 }
 
-/// Comandos disponibles: los de proyecto solo con una pestaña activa; «Fijar/Quitar» según su estado actual
-/// (`pinned` = la carpeta activa ya es favorita); «Borrar recientes» solo si hay.
-pub fn commands(
-    has_project: bool,
-    pinned: bool,
-    has_recents: bool,
-    has_viewer: bool,
-) -> Vec<CmdItem> {
+/// Rótulo de «Tema: …» (story 108).
+pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
+    match id {
+        agm_theme::ThemeId::Light => "Tema: Claro",
+        agm_theme::ThemeId::VsCode => "Tema: VS Code",
+        _ => "Tema: Oscuro",
+    }
+}
+
+/// Todos los comandos: los del registro con acción, los de proyecto y los temas. Cada uno con su `enabled` según `ctx`.
+pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     use crate::shortcuts as sc;
-    let item = |cmd, label: &str, hint| CmdItem {
+    let item = |cmd: Cmd, label: &str, hint| CmdItem {
         cmd,
         label: label.to_string(),
         hint,
+        enabled: cmd.enabled(ctx),
     };
-    let mut v = vec![];
-    if has_project {
-        v.push(item(
-            Cmd::ClaudeHere,
-            crate::empty::CLAUDE_HERE,
-            sc::keys(sc::CLAUDE_HERE),
-        ));
-        v.push(item(Cmd::NewTerminal, NEW_TERMINAL, ""));
-        v.push(item(
-            Cmd::RecoverTerminal,
-            RECOVER_TERMINAL,
-            sc::keys(sc::RECOVER),
-        ));
-        if has_viewer {
-            v.push(item(Cmd::ToggleWrap, WRAP, sc::keys(sc::TOGGLE_WRAP)));
-        }
-        v.push(item(
-            Cmd::ToggleFavorite,
-            if pinned { UNPIN_FOLDER } else { PIN_FOLDER },
-            "",
-        ));
-    }
-    if has_recents {
-        v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
-    }
+    let mut v: Vec<CmdItem> = Action::ALL
+        .iter()
+        .map(|a| item(Cmd::Action(*a), a.label(), sc::keys(a.id())))
+        .collect();
+    v.push(item(Cmd::NewTerminal, NEW_TERMINAL, ""));
+    v.push(item(
+        Cmd::ToggleFavorite,
+        if ctx.pinned { UNPIN_FOLDER } else { PIN_FOLDER },
+        "",
+    ));
+    v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
     v.push(item(Cmd::Settings, SETTINGS, ""));
+    for id in agm_theme::ThemeId::ALL {
+        v.push(item(Cmd::Theme(id), theme_label(id), ""));
+    }
     v
 }
 
@@ -218,21 +381,61 @@ pub fn is_command_query(q: &str) -> bool {
     q.starts_with('>')
 }
 
-/// Índices (≤ [`MAX_COMMANDS`]) de los comandos cuya etiqueta contiene las letras de la consulta (sin el `>`) en orden,
-/// sin distinguir mayúsculas ni acentos. Consulta vacía = todos. Filtro lineal (son 4).
+/// Puntuación difusa pura: `None` si las letras de `query` no aparecen en orden en `label` (sin distinguir mayúsculas ni
+/// acentos; los espacios de la consulta no cuentan). Más alta = mejor: bonus por letras consecutivas, por inicio de
+/// palabra y por empezar la etiqueta; penaliza lo que se salta antes de la primera letra.
+pub fn fuzzy_score(label: &str, query: &str) -> Option<i32> {
+    let q = fold_key(query, true);
+    if q.is_empty() {
+        return Some(0);
+    }
+    let l = fold_key(label, false);
+    let (mut qi, mut score, mut prev_match, mut first) = (0usize, 0i32, false, None);
+    for (i, ch) in l.iter().enumerate() {
+        if qi < q.len() && *ch == q[qi] {
+            score += 1;
+            if prev_match {
+                score += 8;
+            }
+            if i == 0 || !l[i - 1].is_alphanumeric() {
+                score += 10;
+            }
+            first.get_or_insert(i);
+            prev_match = true;
+            qi += 1;
+        } else {
+            prev_match = false;
+        }
+    }
+    if qi < q.len() {
+        return None;
+    }
+    Some(score - first.unwrap_or(0).min(20) as i32)
+}
+
+/// Índices de los comandos que casan con la consulta (sin el `>` inicial), de mejor a peor puntuación; los habilitados
+/// primero. Consulta vacía = todos en su orden. Sin tope: la paleta desplaza la lista.
 pub fn filter(items: &[CmdItem], query: &str) -> Vec<usize> {
-    let q = fold_key(query.trim_start_matches('>'), true);
-    items
+    let q = query.strip_prefix('>').unwrap_or(query);
+    let mut v: Vec<(usize, i32)> = items
         .iter()
         .enumerate()
-        .filter(|(_, it)| {
-            let l = fold_key(&it.label, true);
-            let mut it = l.iter();
-            q.iter().all(|c| it.any(|x| x == c))
-        })
-        .map(|(i, _)| i)
-        .take(MAX_COMMANDS)
-        .collect()
+        .filter_map(|(i, it)| fuzzy_score(&it.label, q).map(|s| (i, s)))
+        .collect();
+    v.sort_by_key(|(i, s)| {
+        (
+            !items[*i].enabled,
+            std::cmp::Reverse(*s),
+            // empate: la etiqueta más corta primero (solo con consulta; vacía conserva el orden del registro)
+            if q.is_empty() {
+                0
+            } else {
+                items[*i].label.chars().count()
+            },
+            *i,
+        )
+    });
+    v.into_iter().map(|(i, _)| i).collect()
 }
 
 #[cfg(test)]
@@ -383,45 +586,120 @@ mod tests {
         );
     }
 
+    fn full() -> CmdCtx {
+        CmdCtx {
+            has_project: true,
+            has_tree: true,
+            has_viewer: true,
+            tabs: 3,
+            panes: 2,
+            pinned: false,
+            has_recents: true,
+        }
+    }
+
+    fn find(v: &[CmdItem], c: Cmd) -> &CmdItem {
+        v.iter().find(|i| i.cmd == c).expect("comando")
+    }
+
     #[test]
-    fn comandos_segun_contexto_y_estado_de_la_favorita() {
-        let l = |v: Vec<CmdItem>| v.into_iter().map(|c| c.label).collect::<Vec<_>>();
-        assert_eq!(
-            l(commands(true, false, true, false)),
-            [
-                "Abrir Claude aquí",
-                "Nuevo terminal",
-                "Recuperar terminal",
-                "Fijar carpeta como favorita",
-                "Borrar recientes",
-                "Ajustes"
-            ]
+    fn todo_el_registro_con_accion_esta_en_la_paleta_con_su_atajo_y_es_ejecutable() {
+        // AC1: cada `Action` apunta a una entrada real del registro, con su atajo, y aparece habilitada con contexto completo.
+        let v = commands(&full());
+        let mut ids = std::collections::HashSet::new();
+        for a in Action::ALL {
+            let sc =
+                crate::shortcuts::get(a.id()).unwrap_or_else(|| panic!("{} no existe", a.id()));
+            assert!(ids.insert(a.id()), "id repetido {}", a.id());
+            let it = find(&v, Cmd::Action(a));
+            assert_eq!(it.hint, sc.keys, "{a:?}");
+            assert!(it.enabled, "{a:?} deshabilitada con contexto completo");
+            assert!(!it.label.is_empty());
+        }
+        assert_eq!(ids.len(), Action::ALL.len());
+        // tras la 105: el zoom de fuente también es comando
+        for z in [
+            crate::shortcuts::FONT_ZOOM_IN,
+            crate::shortcuts::FONT_ZOOM_OUT,
+            crate::shortcuts::FONT_ZOOM_RESET,
+        ] {
+            assert!(ids.contains(z), "{z} sin comando");
+        }
+        let n_actions = v.iter().filter(|i| matches!(i.cmd, Cmd::Action(_))).count();
+        assert_eq!(n_actions, Action::ALL.len());
+        assert!(
+            v.iter().all(|i| i.enabled),
+            "con todo el contexto no hay deshabilitados"
         );
+    }
+
+    #[test]
+    fn el_tema_ofrece_los_tres_y_son_siempre_ejecutables() {
+        // AC2
+        let v = commands(&CmdCtx::default());
+        let r: Vec<&str> = filter(&v, "tema")
+            .into_iter()
+            .map(|i| v[i].label.as_str())
+            .collect();
+        assert!(r.len() >= 3, "{r:?}");
+        let r = &r[..3]; // los tres temas son lo mejor que casa con «tema»
+        for l in ["Tema: Oscuro", "Tema: Claro", "Tema: VS Code"] {
+            assert!(r.contains(&l), "{l}");
+        }
+        for id in agm_theme::ThemeId::ALL {
+            assert!(find(&v, Cmd::Theme(id)).enabled);
+        }
+    }
+
+    #[test]
+    fn los_de_contexto_no_disponible_salen_deshabilitados_pero_visibles() {
+        // AC3 y R88: sin contexto, todo lo que necesita proyecto/visor/varios terminales está deshabilitado y nada se oculta.
+        let none = commands(&CmdCtx::default());
+        assert_eq!(none.len(), commands(&full()).len(), "se muestran todos");
+        for it in &none {
+            let always = matches!(
+                it.cmd,
+                Cmd::Settings
+                    | Cmd::Theme(_)
+                    | Cmd::Action(
+                        Action::FileMenu
+                            | Action::OpenFolder
+                            | Action::Usage
+                            | Action::HelpMenu
+                            | Action::FontZoomIn
+                            | Action::FontZoomOut
+                            | Action::FontZoomReset
+                    )
+            );
+            assert_eq!(it.enabled, always, "{}", it.label);
+            // `enabled` del ítem coincide con la regla pura que usa la UI para volver a comprobar al ejecutar
+            assert_eq!(it.cmd.enabled(&CmdCtx::default()), it.enabled);
+        }
+        let c = CmdCtx {
+            has_viewer: false,
+            panes: 1,
+            ..full()
+        };
+        let v = commands(&c);
+        assert!(!find(&v, Cmd::Action(Action::ToggleWrap)).enabled);
+        assert!(!find(&v, Cmd::Action(Action::Maximize)).enabled);
+        assert!(find(&v, Cmd::Action(Action::SplitCols)).enabled);
+        let c = CmdCtx {
+            has_recents: false,
+            pinned: true,
+            ..full()
+        };
+        let v = commands(&c);
+        assert!(!find(&v, Cmd::ClearRecents).enabled);
+        assert_eq!(find(&v, Cmd::ToggleFavorite).label, UNPIN_FOLDER);
         assert_eq!(
-            l(commands(true, true, false, false)),
-            [
-                "Abrir Claude aquí",
-                "Nuevo terminal",
-                "Recuperar terminal",
-                "Quitar carpeta como favorita",
-                "Ajustes"
-            ]
+            find(&commands(&full()), Cmd::ToggleFavorite).label,
+            PIN_FOLDER
         );
-        // sin proyecto solo queda «Ajustes» (story 104: disponible siempre, también desde la propia vista)
-        assert_eq!(l(commands(false, false, false, true)), ["Ajustes"]);
-        // QA 58 S3: «Ajuste de línea» solo con un visor abierto, con su atajo del registro
-        let w = commands(true, false, false, true);
-        let wrap = w
-            .iter()
-            .find(|c| c.cmd == Cmd::ToggleWrap)
-            .expect("comando de ajuste");
-        assert_eq!(
-            (wrap.label.as_str(), wrap.hint),
-            ("Ajuste de línea", "Alt+Shift+Z")
-        );
-        assert!(!commands(true, false, false, false)
-            .iter()
-            .any(|c| c.cmd == Cmd::ToggleWrap));
+        // los deshabilitados van detrás de los habilitados al listar
+        let order = filter(&none, "");
+        let first_off = order.iter().position(|i| !none[*i].enabled).unwrap();
+        assert!(order[first_off..].iter().all(|i| !none[*i].enabled));
     }
 
     #[test]
@@ -447,24 +725,46 @@ mod tests {
     }
 
     #[test]
-    fn el_filtro_de_comandos_ignora_acentos_y_mayusculas_y_respeta_el_tope() {
-        let c = commands(true, false, true, false);
-        assert_eq!(filter(&c, ">").len(), 6, "consulta vacía = todos");
-        assert_eq!(filter(&c, ">ajust"), vec![5]);
-        assert_eq!(filter(&c, ">claude"), vec![0]);
-        assert_eq!(filter(&c, ">ABRIR CLAUDE AQUI"), vec![0]);
-        assert_eq!(filter(&c, ">fav"), vec![3]);
-        assert_eq!(filter(&c, ">borr"), vec![4]);
-        assert_eq!(filter(&c, ">recup"), vec![2]);
+    fn el_filtro_de_comandos_ignora_acentos_y_mayusculas_y_ordena_por_puntuacion() {
+        let c = commands(&full());
+        let label = |v: &[usize], k: usize| c[v[k]].label.clone();
+        assert_eq!(filter(&c, ">").len(), c.len(), "consulta vacía = todos");
+        assert_eq!(filter(&c, "").len(), c.len(), "sin «>» también");
+        assert_eq!(label(&filter(&c, ">ajust"), 0), "Ajustes");
+        assert_eq!(label(&filter(&c, "claude"), 0), "Abrir Claude aquí");
+        assert_eq!(
+            label(&filter(&c, ">ABRIR CLAUDE AQUI"), 0),
+            "Abrir Claude aquí"
+        );
+        assert_eq!(label(&filter(&c, ">recup"), 0), "Recuperar terminal");
+        assert_eq!(label(&filter(&c, "oscuro"), 0), "Tema: Oscuro");
+        assert_eq!(label(&filter(&c, "vscode"), 0), "Tema: VS Code");
+        assert_eq!(label(&filter(&c, "ajlin"), 0), "Ajuste de línea");
         assert!(filter(&c, ">zzz").is_empty());
         assert!(is_command_query(">x") && !is_command_query("x>"));
-        let many: Vec<CmdItem> = (0..20)
+        assert!(fuzzy_score("Tema: Claro", "tema") > fuzzy_score("Abrir Claude aquí", "tema"));
+        assert!(fuzzy_score("Pestaña siguiente", "psig") > Some(0));
+        assert_eq!(fuzzy_score("abc", "abd"), None);
+        assert_eq!(fuzzy_score("x", ""), Some(0));
+    }
+
+    #[test]
+    fn abrir_y_filtrar_200_comandos_cuesta_menos_de_50_ms() {
+        // AC4 (test puro de `filter`): 200 comandos, varias consultas.
+        let many: Vec<CmdItem> = (0..200)
             .map(|i| CmdItem {
                 cmd: Cmd::NewTerminal,
-                label: format!("c{i}"),
+                label: format!("Comando número {i} de la paleta con texto largo"),
                 hint: "",
+                enabled: i % 3 != 0,
             })
             .collect();
-        assert_eq!(filter(&many, ">").len(), MAX_COMMANDS);
+        let t = std::time::Instant::now();
+        for q in ["", ">", "com", "cmn 1", "paleta largo", "zzz", "número 19"] {
+            let _ = filter(&many, q);
+        }
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        assert!(ms < 50.0, "7 filtros de 200 comandos: {ms:.2} ms");
+        assert_eq!(filter(&many, ">").len(), 200);
     }
 }
