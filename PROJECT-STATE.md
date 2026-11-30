@@ -254,7 +254,7 @@
 ## Última sesión
 
 - Fecha: 2026-11-30
-- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. En curso: QA 118 (qa118 sobre d2003fb) y Dev 119 (dev119 sobre d2003fb). 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
+- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Story 118 fusionada (QA aprobada condicionada). En curso: QA 119 (qa119) y Dev 120 (dev120). 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
 - Siguiente paso: (118 fusionada) QA 119 → merge; Dev 120 (en curso) → QA → merge; retomar 97 en solitario; luego v1.7 W1 (99 ∥ 101). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
