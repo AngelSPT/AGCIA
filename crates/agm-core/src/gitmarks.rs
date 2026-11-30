@@ -433,31 +433,50 @@ mod tests {
     }
 
     /// Coste con el tope de 2000 rutas (profundidad 4): construir las marcas es de microsegundos a pocos ms.
+    ///
+    /// Robusto bajo carga (story 106, deuda): en vez de una media con umbral absoluto (la pasada paralela de `--lib` la
+    /// inflaba con picos de planificación), se toma el MÍNIMO de varias repeticiones (un pico solo suma, nunca resta) y se
+    /// comprueba (a) un techo absoluto holgado y (b) que el coste escala de forma casi lineal: 4x rutas no cuesta más de
+    /// 40x (lineal = 4x; un coste cuadrático daría ~16x o más y caería igualmente).
     #[test]
     fn coste_con_2000_rutas() {
-        let files: Vec<GitFile> = (0..2000)
-            .map(|i| {
-                f(
-                    &format!("crates/c{}/src/m{}/f{}.rs", i % 40, i % 17, i),
-                    if i % 3 == 0 { "?" } else { "." },
-                    if i % 3 == 0 { "?" } else { "M" },
-                )
-            })
-            .collect();
-        let info = GitInfo {
-            files,
-            total: 2000,
-            ..Default::default()
-        };
-        let t = std::time::Instant::now();
-        let mut n = 0;
-        for _ in 0..100 {
-            n += GitMarks::from_info(&info).len();
+        fn info_de(n: usize) -> GitInfo {
+            let files: Vec<GitFile> = (0..n)
+                .map(|i| {
+                    f(
+                        &format!("crates/c{}/src/m{}/f{}.rs", i % 40, i % 17, i),
+                        if i % 3 == 0 { "?" } else { "." },
+                        if i % 3 == 0 { "?" } else { "M" },
+                    )
+                })
+                .collect();
+            GitInfo {
+                files,
+                total: n as u32,
+                ..Default::default()
+            }
         }
-        let us = t.elapsed().as_micros() / 100;
+        /// Mínimo, en microsegundos, de `reps` construcciones (y nº de entradas de la última).
+        fn minimo_us(info: &GitInfo, reps: usize) -> (u128, usize) {
+            let (mut best, mut n) = (u128::MAX, 0);
+            for _ in 0..reps {
+                let t = std::time::Instant::now();
+                n = GitMarks::from_info(info).len();
+                best = best.min(t.elapsed().as_micros());
+            }
+            (best, n)
+        }
+        let (grande, chica) = (info_de(2000), info_de(500));
+        let (us, n) = minimo_us(&grande, 40);
+        let (us_chica, _) = minimo_us(&chica, 40);
         let t2 = std::time::Instant::now();
-        let c = Counts::from_info(&info);
-        println!("gitmarks: 2000 rutas -> {us} us por construccion ({} entradas), recuentos en {} us, {c:?}", n / 100, t2.elapsed().as_micros());
-        assert!(us < 20_000, "{us} us");
+        let c = Counts::from_info(&grande);
+        println!("gitmarks: 2000 rutas -> {us} us por construccion ({n} entradas; 500 rutas: {us_chica} us), recuentos en {} us, {c:?}", t2.elapsed().as_micros());
+        assert!(us < 50_000, "{us} us");
+        // escala casi lineal; el suelo de 20 us evita dividir por ruido de reloj
+        assert!(
+            us <= us_chica.max(20) * 40,
+            "no escala linealmente: 2000 rutas {us} us vs 500 rutas {us_chica} us"
+        );
     }
 }

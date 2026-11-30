@@ -348,6 +348,18 @@ impl WorkspaceView {
                 }
             }
             "tree" => self.toggle_tree(cx),
+            // Story 106 (solo verificación): vuelca la pestaña activa, el nº de pestañas, el árbol visible y si el foco está en el terminal.
+            "tabstate" => (self.cfg.log)(format!(
+                "script: tabstate activa={} pestañas={} panel={} arbol={} uso={} ayuda={} paneles={} terminal_con_foco={}",
+                self.ws.active,
+                self.ws.tabs.len(),
+                self.panel_active,
+                self.tree_visible,
+                self.usage_active,
+                self.help_menu.is_some(),
+                self.views.get(self.ws.active).map_or(0, |tp| tp.layout.len()),
+                self.terminal_focused(window, cx)
+            )),
             "palette" => {
                 self.open_palette(window, cx);
                 if let Some(p) = self.palette.as_ref() {
@@ -554,6 +566,17 @@ impl WorkspaceView {
                     return;
                 };
                 t.update(cx, |t, cx| t.script_ow(op, arg, window, cx));
+            }
+            // QA 106 (solo verificación): `focustree` da el foco al árbol (fuera del terminal) para probar Ctrl+B y F1.
+            "focustree" => {
+                if let Some(t) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.trees.get(&t.session))
+                {
+                    t.read(cx).focus_handle().focus(window, cx);
+                }
             }
             "expand" | "treeopen" => {
                 let Some(t) = self

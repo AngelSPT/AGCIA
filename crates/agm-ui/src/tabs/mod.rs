@@ -4,12 +4,12 @@
 //! Atajos (se interceptan en fase de captura, antes de que el terminal los reciba):
 //! `Ctrl+Shift+T` abrir carpeta · `Ctrl+Shift+W` y `×` cerrar pestaña (mata las sesiones tmux de TODOS sus paneles; con un
 //! proceso distinto del shell en primer plano piden confirmación, story 23/S42; cerrar la ventana no mata nada) ·
-//! `Ctrl+Shift+F` mostrar/ocultar el árbol de archivos (story 13) · `Ctrl+Shift+P` paleta de archivos (`Ctrl+P` solo con el foco
+//! `Ctrl+Shift+B` (y `Ctrl+B` fuera del terminal) mostrar/ocultar el árbol de archivos (story 13, 106; `Ctrl+Shift+F` reservado) · `Ctrl+1…9` proyecto N (106) · `Ctrl+Shift+P` paleta de archivos (`Ctrl+P` solo con el foco
 //! fuera del terminal; en el terminal sigue a readline/claude, story 20) · `Ctrl+Shift+K` cierra la pestaña SIN terminar sus sesiones (siguen vivas en tmux; sin confirmación, S43) · `Ctrl+Shift+←/→` reordenar · `Ctrl+PgUp/PgDn` o
 //! `Ctrl+(Shift+)Tab` cambiar. También: clic, `×`, `+` y arrastrar una pestaña sobre otra.
 //!
 //! Paneles (story 09, `panes.rs`): `Ctrl+Shift+D` dividir a la derecha · `Ctrl+Shift+E` dividir abajo (S82: TODA terminal
-//! nueva es un shell, también `Ctrl+Shift+B`/`N`, sus alias, y el «+» de la story 41) · `Ctrl+Shift+X` cerrar el panel
+//! nueva es un shell, también `Ctrl+Shift+H`/`J`, sus alias (story 106), y el «+» de la story 41) · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 mod close_recover;
