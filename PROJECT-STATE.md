@@ -120,7 +120,7 @@
 | 105 | zoom-fuente (docs/stories/105-zoom-fuente.md) | en-progreso | Dev hecho: ee8a6e4 (zoom 8–32 persistido, stty = rejilla verificado; check.sh verde). Incidente: el Dev envió Ctrl+V en una prueba y pegó el portapapeles del usuario en un temporal (borrado). QA 105 en curso. FR-84; depende de 99, 103; paralelo con 104 |
 | 106 | atajos-coherentes (docs/stories/106-atajos-coherentes.md) | completada | FR-90 a. cfb314a+c51f79a (dev) + qa106 …83f6172 (QA), merge en master; QA APROBADA (docs/qa/106.md, tabla de atajos cambiados). Ctrl+Shift+F→Ctrl+Shift+B (global) / Ctrl+B (fuera del terminal); alias dividir B→H, N→J; Ctrl+Alt+U→Ctrl+Shift+U; Alt+Z→Alt+Shift+Z (Alt+Z oculto sigue); F1 solo fuera del terminal; Ctrl+1…9 proyecto N. QA corrigió: Ctrl+N sin proyecto N en el terminal ya no se consume (NUL/^^/^_); foco perdido tras ocultar el árbol con Ctrl+B. AltGr probado (@ € ú). Deuda gitmarks resuelta. Para 107: Alt+Z oculto no está en el registro (posible choque al reasignar). Incidente menor: QA escribió líneas script: en el agm.log real del usuario (sin LOCALAPPDATA temporal). |
 | 107 | atajos-reasignables (docs/stories/107-atajos-reasignables.md) | pendiente | FR-90 (b); depende de 104, 106; paralelo con 113 |
-| 108 | paleta-completa (docs/stories/108-paleta-completa.md) | pendiente | FR-85; depende de 100, 106; paralelo con 115 |
+| 108 | paleta-completa (docs/stories/108-paleta-completa.md) | en-progreso | FR-85; depende de 100, 106; paralelo con 115 |
 | 109 | manual-renderizado (docs/stories/109-manual-renderizado.md) | pendiente | FR-93; depende de 102, 106; paralelo con 114 |
 | 110 | helper-autoinstalable (docs/stories/110-helper-autoinstalable.md) | pendiente | FR-87; depende de —; paralelo con 112 |
 | 111 | diagnostico (docs/stories/111-diagnostico.md) | pendiente | FR-86; depende de 110; paralelo con 116 |
@@ -255,7 +255,7 @@
 ## Última sesión
 
 - Fecha: 2026-11-30
-- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Stories 118, 119 y 120 fusionadas. v1.6 CERRADA (97 fusionada). 99, 100, 101 y 121 fusionadas. 102 y 103 fusionadas. 106 fusionada. En curso: QA 104 y QA 105. 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
+- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Stories 118, 119 y 120 fusionadas. v1.6 CERRADA (97 fusionada). 99, 100, 101 y 121 fusionadas. 102 y 103 fusionadas. 103–106 fusionadas salvo 105. En curso: QA 105 y Dev 108. 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
 - Siguiente paso: v1.7 W1 (99 ∥ 101) → W2 (100 ∥ 102) … W10 (117). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
