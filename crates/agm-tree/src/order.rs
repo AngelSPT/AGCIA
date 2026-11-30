@@ -133,6 +133,7 @@ mod tests {
         TreeEntry {
             is_dir: dir,
             depth: d,
+            ignored: false,
             name: n.into(),
         }
     }

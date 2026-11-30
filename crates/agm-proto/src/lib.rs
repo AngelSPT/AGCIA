@@ -166,6 +166,8 @@ pub const FEATURE_TMUX: &str = "tmux";
 pub const FEATURE_STAT: &str = "stat";
 /// Capacidad: `ListTreeReq.max_depth` limita el recorrido (story 88, FR-72).
 pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
+/// Capacidad: `ListTreeReq.show_ignored`/`WatchReq.show_ignored` y el bit 1 (ignorado) de `TreeEntry` (story 113, FR-89 a).
+pub const FEATURE_TREE_IGNORED: &str = "tree_ignored";
 /// `ErrorMsg::code` de `USAGE_REQ` cancelada con `USAGE_CANCEL` (o por cierre).
 pub const CODE_CANCELLED: &str = "cancelled";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
@@ -183,6 +185,10 @@ pub struct ListTreeReq {
     /// Aditivo: un helper antiguo lo ignora (y devolvería el árbol entero), por eso la app solo lo envía con `FEATURE_TREE_DEPTH`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_depth: Option<u32>,
+    /// Story 113 (FR-89 a): `Some(true)` = no aplicar `.gitignore` y marcar cada entrada ignorada (bit 1). Omitido o
+    /// `false` = comportamiento de siempre. Aditivo: la app solo lo envía con `FEATURE_TREE_IGNORED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_ignored: Option<bool>,
 }
 fn yes() -> bool {
     true
@@ -193,6 +199,10 @@ fn batch_default() -> u32 {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WatchReq {
     pub path: String,
+    /// Story 113: con `Some(true)` los eventos de entradas ignoradas (en carpetas vigiladas) no se descartan.
+    /// Aditivo (se omite si no se pide); la app solo lo envía con `FEATURE_TREE_IGNORED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_ignored: Option<bool>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ReadFileReq {
@@ -809,15 +819,22 @@ pub struct TreeEntry {
     /// 0 = hijos directos de la raíz pedida.
     pub depth: u16,
     pub name: String,
+    /// Story 113: la entrada está ignorada por `.gitignore`/`.git/info/exclude` (solo con `show_ignored`; bit 1).
+    pub ignored: bool,
 }
 
-/// Añade una entrada a un lote: `u8 flags (bit0=dir) | u16 LE profundidad | u16 LE len | nombre`.
+/// Añade una entrada (no ignorada) a un lote: `u8 flags (bit0=dir, bit1=ignorado) | u16 LE profundidad | u16 LE len | nombre`.
 pub fn push_entry(buf: &mut Vec<u8>, depth: u16, is_dir: bool, name: &str) {
+    push_entry_ign(buf, depth, is_dir, false, name)
+}
+
+/// Como [`push_entry`] con el bit 1 (`ignored`). Un decodificador antiguo ignora ese bit (solo lee el bit 0).
+pub fn push_entry_ign(buf: &mut Vec<u8>, depth: u16, is_dir: bool, ignored: bool, name: &str) {
     let mut n = name.len().min(u16::MAX as usize);
     while !name.is_char_boundary(n) {
         n -= 1; // no cortar a mitad de un carácter UTF-8
     }
-    buf.push(is_dir as u8);
+    buf.push(is_dir as u8 | (ignored as u8) << 1);
     buf.extend_from_slice(&depth.to_le_bytes());
     buf.extend_from_slice(&(n as u16).to_le_bytes());
     buf.extend_from_slice(&name.as_bytes()[..n]);
@@ -836,6 +853,7 @@ pub fn decode_entries(mut p: &[u8]) -> Vec<TreeEntry> {
         v.push(TreeEntry {
             is_dir,
             depth,
+            ignored: p[0] & 2 != 0,
             name: String::from_utf8_lossy(&p[5..5 + n]).into_owned(),
         });
         p = &p[5 + n..];
@@ -1079,6 +1097,7 @@ mod tests {
             TreeEntry {
                 is_dir: true,
                 depth: 0,
+                ignored: false,
                 name: "src".into()
             }
         );
@@ -1087,6 +1106,7 @@ mod tests {
             TreeEntry {
                 is_dir: false,
                 depth: 3,
+                ignored: false,
                 name: "ñandú.rs".into()
             }
         );
@@ -1598,6 +1618,7 @@ mod tests {
             hidden: true,
             batch: 4000,
             max_depth: None,
+            show_ignored: None,
         };
         let j = serde_json::to_string(&sin).unwrap();
         assert!(!j.contains("max_depth"), "{j}");
@@ -1626,6 +1647,71 @@ mod tests {
             PROTO_VERSION, 1,
             "tree_depth es aditiva: no sube PROTO_VERSION"
         );
+    }
+    /// Story 113 (FR-89 a): `show_ignored`, el bit 1 de las entradas y la feature `tree_ignored` son aditivos.
+    #[test]
+    fn tree_ignored_es_aditivo() {
+        assert_eq!(FEATURE_TREE_IGNORED, "tree_ignored");
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "tree_ignored es aditiva: no sube PROTO_VERSION"
+        );
+        // sin pedirlo, el JSON de ListTree/Watch es exactamente el de siempre (un helper antiguo no ve nada nuevo)
+        let sin = ListTreeReq {
+            path: "/x".into(),
+            hidden: true,
+            batch: 4000,
+            max_depth: None,
+            show_ignored: None,
+        };
+        let j = serde_json::to_string(&sin).unwrap();
+        assert!(!j.contains("show_ignored"), "{j}");
+        let w = serde_json::to_string(&WatchReq {
+            path: "/x".into(),
+            show_ignored: None,
+        })
+        .unwrap();
+        assert_eq!(w, r#"{"path":"/x"}"#);
+        // un helper nuevo acepta los JSON antiguos (defecto = no mostrar) y un antiguo ignora el campo desconocido
+        let r: ListTreeReq = serde_json::from_str(r#"{"path":"/x"}"#).unwrap();
+        assert_eq!(r.show_ignored, None);
+        let r: WatchReq = serde_json::from_str(r#"{"path":"/x"}"#).unwrap();
+        assert_eq!(r.show_ignored, None);
+        let con = ListTreeReq {
+            show_ignored: Some(true),
+            ..sin
+        };
+        let j = serde_json::to_string(&con).unwrap();
+        assert!(j.contains("\"show_ignored\":true"), "{j}");
+        assert_eq!(serde_json::from_str::<ListTreeReq>(&j).unwrap(), con);
+        let viejo: HelloOk = serde_json::from_str(
+            r#"{"proto":1,"helper_version":"0.9.0","features":["tree_depth"]}"#,
+        )
+        .unwrap();
+        assert!(!viejo.features.iter().any(|f| f == FEATURE_TREE_IGNORED));
+    }
+    /// Story 113: bit 1 = ignorado; el bit 0 sigue siendo `dir` (un decodificador antiguo solo lee el bit 0) y
+    /// `push_entry` (sin marca) produce los mismos bytes de siempre.
+    #[test]
+    fn entradas_ignoradas_bit_1() {
+        let mut a = Vec::new();
+        push_entry(&mut a, 2, true, "x");
+        assert_eq!(a[0], 0b01);
+        let mut b = Vec::new();
+        push_entry_ign(&mut b, 2, true, false, "x");
+        assert_eq!(a, b, "sin marca: idéntico al formato de siempre");
+        let mut v = Vec::new();
+        push_entry_ign(&mut v, 0, true, true, "target");
+        push_entry_ign(&mut v, 1, false, true, "captura-1.png");
+        push_entry_ign(&mut v, 1, false, false, "a.rs");
+        assert_eq!([v[0], v[11]], [0b11, 0b10]);
+        let e = decode_entries(&v);
+        assert_eq!(
+            e.iter().map(|e| (e.is_dir, e.ignored)).collect::<Vec<_>>(),
+            [(true, true), (false, true), (false, false)]
+        );
+        // un decodificador de v1.6 (solo bit 0) sigue viendo bien dir/no dir
+        assert_eq!(v[11] & 1, 0);
     }
     /// Story 27: números de trama de git/agentes fijados por la arquitectura §4 y roundtrip de cada tipo nuevo.
     #[test]

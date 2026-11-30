@@ -7,6 +7,7 @@ pub mod watch;
 pub use order::{cmp_entry, order};
 
 use crate::lockok::LockOk;
+use agm_proto::TreeEntry;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,14 +16,60 @@ use std::sync::{Arc, Mutex};
 /// Recorrido DFS (sin ordenar: el orden lo da [`order`], FR-33) que respeta `.gitignore` (aunque la raíz no sea un repo), excluye `.git`
 /// y no sigue symlinks. `max_depth = Some(1)` lista solo los hijos directos.
 pub fn walker(path: impl AsRef<Path>, hidden: bool, max_depth: Option<usize>) -> ignore::Walk {
+    walker_with(path, hidden, max_depth, false)
+}
+
+/// Como [`walker`]; con `show_ignored` (story 113, FR-89 a) no aplica `.gitignore` ni `.git/info/exclude`: lista también lo
+/// ignorado (quien llama lo marca con [`Filter::is_ignored`]). `.git` sigue excluido y `.ignore` sigue aplicándose.
+pub fn walker_with(
+    path: impl AsRef<Path>,
+    hidden: bool,
+    max_depth: Option<usize>,
+    show_ignored: bool,
+) -> ignore::Walk {
     ignore::WalkBuilder::new(path)
         .hidden(!hidden)
-        .git_ignore(true)
+        .git_ignore(!show_ignored)
+        .git_exclude(!show_ignored)
         .git_global(false)
         .require_git(false)
         .max_depth(max_depth)
         .filter_entry(|e| e.file_name() != ".git")
         .build()
+}
+
+/// Lista (ordenada con [`order`]) lo que cuelga de `path` como [`TreeEntry`] con profundidad 0 = hijos directos (story 113).
+/// Con `show_ignored` incluye también lo ignorado y lo marca (`ignored`): una entrada está ignorada si el recorrido
+/// normal (con `.gitignore`, incluidos los de los ancestros de `path`) no la devuelve. Lo ignorado por un ancestro de
+/// `path` (o por `path` mismo) no se puede saber desde aquí: quien lista una subcarpeta ignorada propaga la marca.
+pub fn list_entries(
+    path: impl AsRef<Path>,
+    hidden: bool,
+    max_depth: Option<usize>,
+    show_ignored: bool,
+) -> Vec<TreeEntry> {
+    let path = path.as_ref();
+    let visible: Option<std::collections::HashSet<PathBuf>> = show_ignored.then(|| {
+        walker_with(path, hidden, max_depth, false)
+            .flatten()
+            .map(|e| e.into_path())
+            .collect()
+    });
+    let mut v = Vec::new();
+    for r in walker_with(path, hidden, max_depth, show_ignored) {
+        let Ok(e) = r else { continue };
+        if e.depth() == 0 {
+            continue;
+        }
+        v.push(TreeEntry {
+            is_dir: e.file_type().is_some_and(|t| t.is_dir()),
+            depth: (e.depth() - 1) as u16,
+            ignored: visible.as_ref().is_some_and(|s| !s.contains(e.path())),
+            name: e.file_name().to_string_lossy().into_owned(),
+        });
+    }
+    order(&mut v);
+    v
 }
 
 /// ¿Es un fichero que cambia las reglas de ignore (`.gitignore` en cualquier nivel o `.git/info/exclude`)?
@@ -269,5 +316,87 @@ mod tests {
         );
         assert_eq!(r.via.as_deref(), Some("dist"));
         assert!(f.why_ignored(p, true).is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests_ignored {
+    use super::*;
+    use std::fs;
+
+    fn names(w: ignore::Walk, root: &Path) -> Vec<String> {
+        let mut v: Vec<String> = w
+            .flatten()
+            .filter(|e| e.depth() > 0)
+            .map(|e| {
+                e.path()
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Story 113: `show_ignored=false` es idéntico a `walker`; `true` añade lo ignorado (también `.git/info/exclude`) sin `.git`.
+    #[test]
+    fn walker_with_equivale_y_lista_ignorados() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        fs::create_dir_all(p.join(".git/info")).unwrap();
+        fs::write(p.join(".git/info/exclude"), "captura-*.png\n").unwrap();
+        fs::write(p.join(".gitignore"), "target/\n").unwrap();
+        fs::create_dir_all(p.join("target/debug")).unwrap();
+        fs::write(p.join("target/debug/x"), "").unwrap();
+        fs::write(p.join("captura-1.png"), "").unwrap();
+        fs::write(p.join("a.rs"), "").unwrap();
+        assert_eq!(
+            names(walker_with(p, true, None, false), p),
+            names(walker(p, true, None), p)
+        );
+        assert_eq!(names(walker(p, true, None), p), [".gitignore", "a.rs"]);
+        let all = names(walker_with(p, true, None, true), p);
+        assert_eq!(
+            all,
+            [
+                ".gitignore",
+                "a.rs",
+                "captura-1.png",
+                "target",
+                "target/debug",
+                "target/debug/x"
+            ]
+        );
+        // marcas (`list_entries`): coinciden con el Filter y la lista sin ignorados es la de siempre
+        let marcadas: Vec<(String, bool)> = list_entries(p, true, None, true)
+            .into_iter()
+            .map(|e| (e.name, e.ignored))
+            .collect();
+        assert!(marcadas.contains(&("target".into(), true)));
+        assert!(marcadas.contains(&("x".into(), true)));
+        assert!(marcadas.contains(&("captura-1.png".into(), true)));
+        assert!(marcadas.contains(&("a.rs".into(), false)));
+        let normal = list_entries(p, true, None, false);
+        assert!(normal.iter().all(|e| !e.ignored));
+        assert_eq!(normal.len(), 2);
+        let f = Filter::new(p);
+        assert!(f.is_ignored(&p.join("target/debug/x"), false));
+        // subcarpeta: las reglas de los ancestros de la raíz del listado sí se aplican
+        fs::create_dir_all(p.join("sub")).unwrap();
+        fs::write(p.join("sub/captura-2.png"), "").unwrap();
+        fs::write(p.join("sub/b.rs"), "").unwrap();
+        let sub: Vec<(String, bool)> = list_entries(p.join("sub"), true, Some(1), true)
+            .into_iter()
+            .map(|e| (e.name, e.ignored))
+            .collect();
+        assert_eq!(
+            sub,
+            [
+                ("b.rs".to_string(), false),
+                ("captura-2.png".to_string(), true)
+            ]
+        );
     }
 }

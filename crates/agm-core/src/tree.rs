@@ -14,11 +14,12 @@ use agm_proto::{
     GitInfo, HookEvent, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS,
     FEATURE_GIT, FEATURE_READ_FILE, FEATURE_WRITE_FILE,
 };
+use agm_tree::is_rules_file;
 use agm_tree::watch::{TreeWatcher, WatchEvent, MAX_DIRS};
-use agm_tree::{is_rules_file, walker};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ChildStdin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -285,40 +286,19 @@ fn same_entries(a: &Arc<[TreeEntry]>, b: &Arc<[TreeEntry]>) -> bool {
 // Listado en proceso (carpetas de Windows) y filtro de eventos
 // ---------------------------------------------------------------------------------------------
 
-/// Mismo criterio que el helper (ambos usan `agm_tree::walker`): DFS ordenado, `.gitignore`, sin `.git`, sin seguir symlinks.
+/// Mismo criterio que el helper (ambos usan `agm_tree::list_entries`): DFS ordenado, `.gitignore`, sin `.git`, sin seguir symlinks.
 pub fn list_local(path: &Path) -> Vec<TreeEntry> {
-    let mut v = Vec::new();
-    for r in walker(path, true, None) {
-        let Ok(e) = r else { continue };
-        if e.depth() == 0 {
-            continue;
-        }
-        v.push(TreeEntry {
-            is_dir: e.file_type().is_some_and(|t| t.is_dir()),
-            depth: (e.depth() - 1) as u16,
-            name: e.file_name().to_string_lossy().into_owned(),
-        });
-    }
-    agm_tree::order(&mut v);
-    v
+    list_local_with(path, false)
+}
+
+/// Como [`list_local`]; con `show_ignored` (story 113) incluye lo ignorado marcándolo (`TreeEntry::ignored`).
+pub fn list_local_with(path: &Path, show_ignored: bool) -> Vec<TreeEntry> {
+    agm_tree::list_entries(path, true, None, show_ignored)
 }
 
 /// Hijos directos de `dir` (profundidad 0 en el resultado), con el mismo filtro y orden que `list_local`.
-fn list_children(dir: &Path) -> Vec<TreeEntry> {
-    let mut v = Vec::new();
-    for r in walker(dir, true, Some(1)) {
-        let Ok(e) = r else { continue };
-        if e.depth() == 0 {
-            continue;
-        }
-        v.push(TreeEntry {
-            is_dir: e.file_type().is_some_and(|t| t.is_dir()),
-            depth: 0,
-            name: e.file_name().to_string_lossy().into_owned(),
-        });
-    }
-    agm_tree::order(&mut v);
-    v
+fn list_children(dir: &Path, show_ignored: bool) -> Vec<TreeEntry> {
+    agm_tree::list_entries(dir, true, Some(1), show_ignored)
 }
 
 /// De dónde salen los listados que necesita un empalme (story 88): en proceso (`ignore`) o por el helper WSL.
@@ -329,13 +309,13 @@ pub(crate) trait DirSource {
     fn subtree(&mut self, name: &str) -> Option<Vec<TreeEntry>>;
 }
 
-struct LocalSource<'a>(&'a Path);
+struct LocalSource<'a>(&'a Path, bool);
 impl DirSource for LocalSource<'_> {
     fn children(&mut self) -> Option<Vec<TreeEntry>> {
-        Some(list_children(self.0))
+        Some(list_children(self.0, self.1))
     }
     fn subtree(&mut self, name: &str) -> Option<Vec<TreeEntry>> {
-        Some(list_local(&self.0.join(name)))
+        Some(list_local_with(&self.0.join(name), self.1))
     }
 }
 
@@ -344,6 +324,16 @@ impl DirSource for LocalSource<'_> {
 /// `dir` no está en la lista (hay que relistar todo). El resultado es el mismo que un listado completo, porque
 /// `ignore` aplica los `.gitignore` de los ancestros también al recorrer una subcarpeta.
 pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool {
+    splice_dir_with(entries, root, dir, false)
+}
+
+/// Como [`splice_dir`] con `show_ignored` (story 113): lo listado de nuevo incluye lo ignorado, marcado.
+pub fn splice_dir_with(
+    entries: &mut Vec<TreeEntry>,
+    root: &Path,
+    dir: &Path,
+    show_ignored: bool,
+) -> bool {
     let Ok(rel) = dir.strip_prefix(root) else {
         return false;
     };
@@ -351,7 +341,7 @@ pub fn splice_dir(entries: &mut Vec<TreeEntry>, root: &Path, dir: &Path) -> bool
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
-    splice_with(entries, &comps, &mut LocalSource(dir))
+    splice_with(entries, &comps, &mut LocalSource(dir, show_ignored))
 }
 
 /// Núcleo de [`splice_dir`] (también lo usa la ruta WSL): `comps` = componentes de la carpeta bajo la raíz (vacío = la
@@ -362,8 +352,8 @@ pub(crate) fn splice_with(
     src: &mut dyn DirSource,
 ) -> bool {
     // tramo [start, end) de los descendientes de `dir` y profundidad de sus hijos
-    let (start, end, child_depth) = if comps.is_empty() {
-        (0, entries.len(), 0u16)
+    let (start, end, child_depth, dir_ignored) = if comps.is_empty() {
+        (0, entries.len(), 0u16, false)
     } else {
         let mut stack: Vec<&str> = Vec::new();
         let mut at = None;
@@ -384,7 +374,7 @@ pub(crate) fn splice_with(
             .iter()
             .position(|e| e.depth <= d)
             .map_or(entries.len(), |k| i + 1 + k);
-        (i + 1, end, d + 1)
+        (i + 1, end, d + 1, entries[i].ignored)
     };
     let Some(children) = src.children() else {
         return false;
@@ -402,10 +392,13 @@ pub(crate) fn splice_with(
         k = n;
     }
     let mut out: Vec<TreeEntry> = Vec::with_capacity(end - start);
-    for c in children {
+    for mut c in children {
+        // Story 113: lo que cuelga de una carpeta ignorada está ignorado (el listado de una subcarpeta no ve las reglas
+        // de sus ancestros por encima de ella).
+        c.ignored |= dir_ignored;
         let reuse = old
             .get(c.name.as_str())
-            .filter(|(k, _)| entries[*k].is_dir == c.is_dir);
+            .filter(|(k, _)| entries[*k].is_dir == c.is_dir && entries[*k].ignored == c.ignored);
         match reuse {
             Some(&(a, b)) => out.extend_from_slice(&entries[a..b]),
             None => {
@@ -421,8 +414,10 @@ pub(crate) fn splice_with(
                     depth: child_depth,
                     ..c
                 });
+                let c_ign = c.ignored;
                 for mut e in sub.into_iter().flatten() {
                     e.depth += child_depth + 1;
+                    e.ignored |= c_ign;
                     out.push(e);
                 }
             }
@@ -1359,13 +1354,26 @@ pub enum TreeMsg {
 pub struct TreeHandle {
     pub rx: Receiver<TreeMsg>,
     wake: Sender<Msg>,
+    show: Arc<AtomicBool>,
 }
+
+/// Aviso (`TreeMsg::Warn`) de que se pidió mostrar lo ignorado y el helper no tiene la feature `tree_ignored`
+/// (story 113): el árbol sigue sin ignorados hasta que se actualice el helper.
+pub const IGNORED_NEEDS_HELPER_UPDATE: &str = "Mostrar ignorados requiere actualizar el helper";
 
 impl TreeHandle {
     /// Story 120 (S297): pide un relistado completo desde disco (reglas de ignore releídas, vigilancia rearmada).
     /// Termina con `TreeMsg::Reloaded` (o `TreeMsg::Error`).
     pub fn reload(&self) {
         let _ = self.wake.send(Msg::Unknown { ty: RELOAD });
+    }
+    /// Story 113 (FR-89 a): lista (o deja de listar) también lo ignorado por `.gitignore`, marcado en `TreeEntry::ignored`.
+    /// Si cambia, relista todo con la vigilancia rearmada (como [`TreeHandle::reload`]); también los refrescos incrementales
+    /// y los eventos lo respetan desde entonces. Por defecto `false` (el listado de siempre).
+    pub fn set_show_ignored(&self, on: bool) {
+        if self.show.swap(on, Ordering::SeqCst) != on {
+            self.reload();
+        }
     }
 }
 
@@ -1411,9 +1419,24 @@ pub fn spawn_tree_full(
     on_fs: Option<Arc<dyn Fn() + Send + Sync>>,
     on_paths: Option<OnPaths>,
 ) -> TreeHandle {
+    spawn_tree_ignored(root, pool, notify, on_fs, on_paths, false)
+}
+
+/// Como [`spawn_tree_full`] con el estado inicial de «mostrar ignorados» (story 113); se cambia luego con
+/// [`TreeHandle::set_show_ignored`].
+pub fn spawn_tree_ignored(
+    root: Root,
+    pool: Arc<HelperPool>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+    on_fs: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_paths: Option<OnPaths>,
+    show_ignored: bool,
+) -> TreeHandle {
     let (out_tx, out_rx) = channel();
     let (tx, rx) = channel::<Msg>();
     let tx2 = tx.clone();
+    let show = Arc::new(AtomicBool::new(show_ignored));
+    let show2 = show.clone();
     std::thread::spawn(move || {
         let sink = Sink {
             tx: out_tx,
@@ -1422,13 +1445,14 @@ pub fn spawn_tree_full(
             on_paths,
         };
         match root {
-            Root::Local { path } => run_local(&path, tx2, rx, &sink),
-            Root::Wsl { distro, path } => run_wsl(&pool, &distro, &path, tx2, rx, &sink),
+            Root::Local { path } => run_local(&path, tx2, rx, &sink, &show2),
+            Root::Wsl { distro, path } => run_wsl(&pool, &distro, &path, tx2, rx, &sink, &show2),
         }
     });
     TreeHandle {
         rx: out_rx,
         wake: tx,
+        show,
     }
 }
 
@@ -1514,7 +1538,7 @@ fn pause(rx: &Receiver<Msg>, d: Duration, sink: &Sink) -> bool {
 }
 
 #[allow(unused_assignments, unused_variables)] // `watcher` solo mantiene vivo el vigilante (se suelta al salir)
-fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
+fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink, show: &AtomicBool) {
     let root = PathBuf::from(path);
     if !root.is_dir() {
         sink.send(TreeMsg::Error(format!("carpeta inexistente: {path}")));
@@ -1567,7 +1591,13 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
                 wnotify();
             }
         });
-        match TreeWatcher::start(&root, MAX_DIRS, on_event, on_warn) {
+        match TreeWatcher::start_with(
+            &root,
+            MAX_DIRS,
+            show.load(Ordering::SeqCst),
+            on_event,
+            on_warn,
+        ) {
             Ok(w) => Some(w),
             Err(e) => {
                 sink.send(TreeMsg::Error(format!("sin vigilancia de cambios: {e}")));
@@ -1614,6 +1644,7 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
             watcher = start_watch(sink);
         }
         let t0 = Instant::now();
+        let show_now = show.load(Ordering::SeqCst);
         let mut entries = match (&last, full || dirty.len() > MAX_DIRTY) {
             (Some(l), false) => {
                 counters::clone_snapshot();
@@ -1624,9 +1655,11 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink) {
         if full
             || dirty.len() > MAX_DIRTY
             || last.is_none()
-            || !dirty.iter().all(|d| splice_dir(&mut entries, &root, d))
+            || !dirty
+                .iter()
+                .all(|d| splice_dir_with(&mut entries, &root, d, show_now))
         {
-            entries = list_local(&root);
+            entries = list_local_with(&root, show_now);
         }
         let entries: Arc<[TreeEntry]> = entries.into();
         full = false;
@@ -1758,6 +1791,8 @@ struct Fetch<'a> {
     watch_id: u32,
     sink: &'a Sink,
     root: &'a str,
+    /// Story 113: listar también lo ignorado (ya combinado con la feature del helper).
+    show: bool,
 }
 
 /// Pide `ListTree{path, max_depth}` y espera su respuesta; los eventos que llegan mientras tanto se anotan en `pend`.
@@ -1774,10 +1809,11 @@ fn fetch(
         watch_id,
         sink,
         root,
+        show,
     } = *cx;
     counters::relist(root);
     let id = conn
-        .request(tx, |c| c.list_tree_depth(path, true, depth))
+        .request(tx, |c| c.list_tree_opts(path, true, depth, show))
         .map_err(|_| ListFail::Down)?;
     let mut acc: Vec<TreeEntry> = Vec::new();
     let end = Instant::now() + FETCH_TIMEOUT;
@@ -1852,6 +1888,7 @@ fn run_wsl(
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     sink: &Sink,
+    show: &AtomicBool,
 ) {
     let mut announced_err = false;
     let mut backoff = BACKOFF_START;
@@ -1872,7 +1909,18 @@ fn run_wsl(
         };
         announced_err = false;
         // Una petición fallida = tubería rota: `request` ya marcó la conexión como muerta; se reintenta con backoff.
-        let Ok(mut watch_id) = conn.request(&tx, |c| c.watch(path)) else {
+        // Story 113: sin la feature `tree_ignored` no se envía el campo y se avisa (una vez por conexión).
+        let ign_ok = lock_ok(&conn.client).has_tree_ignored();
+        let mut warned_ign = false;
+        let want = |warned: &mut bool| -> bool {
+            let on = show.load(Ordering::SeqCst);
+            if on && !ign_ok && !std::mem::replace(warned, true) {
+                sink.send(TreeMsg::Warn(IGNORED_NEEDS_HELPER_UPDATE.into()));
+            }
+            on && ign_ok
+        };
+        let Ok(mut watch_id) = conn.request(&tx, |c| c.watch_opts(path, want(&mut warned_ign)))
+        else {
             if pause(&rx, backoff, sink) {
                 return;
             }
@@ -1891,7 +1939,9 @@ fn run_wsl(
         let mut reload_wait = false;
         // primer listado
         counters::relist(path);
-        match conn.request(&tx, |c| c.list_tree(path, true)) {
+        match conn.request(&tx, |c| {
+            c.list_tree_opts(path, true, None, want(&mut warned_ign))
+        }) {
             Ok(id) => list_id = Some(id),
             Err(_) => {
                 if pause(&rx, backoff, sink) {
@@ -1931,6 +1981,7 @@ fn run_wsl(
                                 watch_id,
                                 sink,
                                 root: path,
+                                show: want(&mut warned_ign),
                             };
                             let r = refresh_dirs(&mut v, path, &dirty, &mut |p, depth| {
                                 fetch(&cx, &mut pend, p, depth)
@@ -1967,13 +2018,17 @@ fn run_wsl(
                             list_started = Instant::now();
                             if rewatch {
                                 conn.unwatch(watch_id);
-                                match conn.request(&tx, |c| c.watch(path)) {
+                                match conn
+                                    .request(&tx, |c| c.watch_opts(path, want(&mut warned_ign)))
+                                {
                                     Ok(id) => watch_id = id,
                                     Err(_) => break,
                                 }
                             }
                             counters::relist(path);
-                            match conn.request(&tx, |c| c.list_tree(path, true)) {
+                            match conn.request(&tx, |c| {
+                                c.list_tree_opts(path, true, None, want(&mut warned_ign))
+                            }) {
                                 Ok(id) => list_id = Some(id),
                                 Err(_) => break,
                             }
@@ -2075,6 +2130,7 @@ mod tests {
         TreeEntry {
             is_dir,
             depth,
+            ignored: false,
             name: name.into(),
         }
     }
@@ -2204,6 +2260,7 @@ mod tests {
         let e = |d: u16, dir: bool, n: &str| TreeEntry {
             is_dir: dir,
             depth: d,
+            ignored: false,
             name: n.into(),
         };
         m.set_entries(vec![
@@ -2228,6 +2285,7 @@ mod tests {
         let e = |d: u16, dir: bool, n: &str| TreeEntry {
             is_dir: dir,
             depth: d,
+            ignored: false,
             name: n.into(),
         };
         m.set_entries(vec![
@@ -3216,6 +3274,14 @@ mod tests {
     fn fs_lister<'a>(
         calls: &'a std::cell::RefCell<Vec<(String, Option<u32>)>>,
     ) -> impl FnMut(&str, Option<u32>) -> Result<Vec<TreeEntry>, ListFail> + 'a {
+        fs_lister_with(calls, false)
+    }
+
+    #[cfg(unix)]
+    fn fs_lister_with<'a>(
+        calls: &'a std::cell::RefCell<Vec<(String, Option<u32>)>>,
+        show: bool,
+    ) -> impl FnMut(&str, Option<u32>) -> Result<Vec<TreeEntry>, ListFail> + 'a {
         move |p, d| {
             calls.borrow_mut().push((p.to_string(), d));
             let path = Path::new(p);
@@ -3223,9 +3289,9 @@ mod tests {
                 return Err(ListFail::Missing);
             }
             Ok(if d == Some(1) {
-                list_children(path)
+                list_children(path, show)
             } else {
-                list_local(path)
+                list_local_with(path, show)
             })
         }
     }
@@ -3379,7 +3445,7 @@ mod tests {
                         }
                         2 => {
                             // `rm -r`: el vigilante avisa de cada descendiente que desaparece
-                            for r in walker(&p, true, None).flatten() {
+                            for r in agm_tree::walker(&p, true, None).flatten() {
                                 if let Ok(sub) = r.path().strip_prefix(d.path()) {
                                     touched.push(sub.to_string_lossy().into_owned());
                                 }
@@ -3660,6 +3726,221 @@ mod tests {
         }
         fs::remove_dir_all(r.join("burst2")).unwrap();
         settle(&mut cur, "ráfaga");
+    }
+
+    // ---- Story 113 (FR-89 a): mostrar ignorados ---------------------------------------------------
+
+    /// Espera snapshots hasta que `ok` se cumpla (o 10 s) y devuelve el último.
+    fn until_snapshot(h: &TreeHandle, ok: impl Fn(&[TreeEntry]) -> bool) -> Vec<TreeEntry> {
+        let end = Instant::now() + Duration::from_secs(10);
+        let mut cur = Vec::new();
+        while Instant::now() < end {
+            match h.rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(TreeMsg::Snapshot { entries, .. }) => {
+                    cur = entries.to_vec();
+                    if ok(&cur) {
+                        return cur;
+                    }
+                }
+                Ok(TreeMsg::Error(e)) => eprintln!("until_snapshot: error: {e}"),
+                _ => {}
+            }
+        }
+        panic!(
+            "sin el snapshot esperado: {:?}",
+            cur.iter().map(|e| &e.name).collect::<Vec<_>>()
+        );
+    }
+
+    fn proyecto_con_ignorados(r: &Path) {
+        fs::create_dir_all(r.join(".git/info")).unwrap();
+        fs::write(r.join(".git/info/exclude"), "captura-*.png\n").unwrap();
+        fs::write(r.join(".gitignore"), "target/\nbuild/\n").unwrap();
+        fs::create_dir_all(r.join("target/debug")).unwrap();
+        fs::create_dir_all(r.join("src")).unwrap();
+        fs::write(r.join("target/debug/o"), "").unwrap();
+        fs::write(r.join("src/a.rs"), "").unwrap();
+        fs::write(r.join("captura-1.png"), "").unwrap();
+    }
+
+    fn marca(v: &[TreeEntry], name: &str) -> Option<bool> {
+        v.iter().find(|e| e.name == name).map(|e| e.ignored)
+    }
+
+    /// Por defecto (`show_ignored=false`) el listado es el de siempre y nada va marcado; con `true` aparece lo ignorado.
+    #[test]
+    fn list_local_show_ignored_marca_y_por_defecto_no_cambia() {
+        let d = tmp();
+        proyecto_con_ignorados(d.path());
+        let base = list_local(d.path());
+        assert_eq!(base, list_local_with(d.path(), false));
+        assert!(base.iter().all(|e| !e.ignored));
+        assert!(base
+            .iter()
+            .all(|e| e.name != "target" && e.name != "captura-1.png"));
+        let todo = list_local_with(d.path(), true);
+        assert_eq!(marca(&todo, "target"), Some(true));
+        assert_eq!(marca(&todo, "captura-1.png"), Some(true));
+        assert_eq!(marca(&todo, "src"), Some(false));
+        assert_eq!(marca(&todo, "o"), Some(true));
+        assert!(todo.iter().all(|e| e.name != ".git"));
+    }
+
+    /// Refrescos incrementales con `show_ignored`: idénticos a relistar (carpeta ignorada nueva incluida: su contenido va marcado).
+    #[test]
+    #[cfg(unix)]
+    fn splice_con_show_ignored_equivale_a_relistar() {
+        let d = tmp();
+        let r = d.path();
+        let root = r.to_str().unwrap().to_string();
+        proyecto_con_ignorados(r);
+        let mut e = list_local_with(r, true);
+        // fichero ignorado nuevo en la raíz y carpeta ignorada nueva con contenido
+        fs::write(r.join("captura-2.png"), "").unwrap();
+        fs::create_dir_all(r.join("target/release/deps")).unwrap();
+        fs::write(r.join("target/release/deps/x"), "").unwrap();
+        let calls = std::cell::RefCell::new(Vec::new());
+        refresh_dirs(
+            &mut e,
+            &root,
+            &dirty_of(&root, &["", "target"]),
+            &mut fs_lister_with(&calls, true),
+        )
+        .unwrap();
+        assert_eq!(e, list_local_with(r, true));
+        assert_eq!(marca(&e, "x"), Some(true));
+        // un `.gitignore` anidado nuevo en `src` y un fichero ignorado ahí dentro (la raíz del listado es `src`)
+        fs::write(r.join("src/.gitignore"), "*.tmp\n").unwrap();
+        fs::write(r.join("src/z.tmp"), "").unwrap();
+        let mut e = list_local_with(r, true);
+        fs::write(r.join("src/y.tmp"), "").unwrap();
+        refresh_dirs(
+            &mut e,
+            &root,
+            &dirty_of(&root, &["src"]),
+            &mut fs_lister_with(&calls, true),
+        )
+        .unwrap();
+        assert_eq!(e, list_local_with(r, true));
+        assert_eq!(marca(&e, "y.tmp"), Some(true));
+        // en modo normal lo mismo no aparece
+        let mut n = list_local(r);
+        refresh_dirs(
+            &mut n,
+            &root,
+            &dirty_of(&root, &["src"]),
+            &mut fs_lister(&calls),
+        )
+        .unwrap();
+        assert_eq!(n, list_local(r));
+        assert!(marca(&n, "y.tmp").is_none());
+    }
+
+    /// Árbol local en vivo: con `show_ignored` los eventos de ignorados (en carpetas vigiladas) llegan y el interruptor relista.
+    #[test]
+    fn handle_local_show_ignored_eventos_e_interruptor() {
+        let d = tmp();
+        let r = d.path();
+        proyecto_con_ignorados(r);
+        let pool = HelperPool::with_spawner(Box::new(|_| Err(HelperError::NoHello)));
+        let h = spawn_tree_ignored(
+            Root::Local {
+                path: r.to_string_lossy().into_owned(),
+            },
+            pool,
+            Arc::new(|| {}),
+            None,
+            None,
+            true,
+        );
+        let v = until_snapshot(&h, |v| marca(v, "captura-1.png").is_some());
+        assert_eq!(marca(&v, "target"), Some(true));
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(r.join("captura-2.png"), "").unwrap();
+        fs::write(r.join("src/captura-3.png"), "").unwrap();
+        let v = until_snapshot(&h, |v| {
+            marca(v, "captura-2.png").is_some() && marca(v, "captura-3.png").is_some()
+        });
+        assert_eq!(marca(&v, "captura-2.png"), Some(true));
+        assert_eq!(v, list_local_with(r, true));
+        // apagar: vuelve el listado de siempre
+        h.set_show_ignored(false);
+        let v = until_snapshot(&h, |v| marca(v, "captura-2.png").is_none());
+        assert_eq!(v, list_local(r));
+        // los refrescos incrementales siguen sin mostrarlos
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(r.join("captura-4.png"), "").unwrap();
+        fs::write(r.join("src/b.rs"), "").unwrap();
+        let v = until_snapshot(&h, |v| v.iter().any(|e| e.name == "b.rs"));
+        assert_eq!(v, list_local(r));
+        // encender de nuevo
+        h.set_show_ignored(true);
+        let v = until_snapshot(&h, |v| marca(v, "captura-4.png").is_some());
+        assert_eq!(v, list_local_with(r, true));
+    }
+
+    /// Helper WSL real: mismo comportamiento que en local; un helper sin la feature degrada (aviso y sin ignorados).
+    #[test]
+    #[cfg(unix)]
+    fn wsl_show_ignored_con_helper_real_y_degradacion_con_helper_antiguo() {
+        let Some(bin) = helper_bin() else { return };
+        let bin2 = bin.clone();
+        let d = tmp();
+        let r = d.path();
+        proyecto_con_ignorados(r);
+        let root = || Root::Wsl {
+            distro: "X".into(),
+            path: r.to_string_lossy().into_owned(),
+        };
+        // helper actual
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        let h = spawn_tree_ignored(root(), pool, Arc::new(|| {}), None, None, true);
+        let v = until_snapshot(&h, |v| !v.is_empty());
+        assert_eq!(v, list_local_with(r, true));
+        assert_eq!(marca(&v, "target"), Some(true));
+        std::thread::sleep(Duration::from_millis(400));
+        // evento de un fichero ignorado en carpeta vigilada (incremental) y carpeta ignorada nueva con contenido
+        fs::write(r.join("src/captura-9.png"), "").unwrap();
+        let v = until_snapshot(&h, |v| marca(v, "captura-9.png").is_some());
+        assert_eq!(marca(&v, "captura-9.png"), Some(true));
+        assert_eq!(v, list_local_with(r, true));
+        // (lo que cambia DENTRO de una carpeta ignorada ya listada no se vigila, R87: se ve al recargar)
+        fs::create_dir_all(r.join("build/nuevo/sub")).unwrap();
+        fs::write(r.join("build/nuevo/sub/f"), "").unwrap();
+        let v = until_snapshot(&h, |v| {
+            marca(v, "nuevo").is_some() && marca(v, "f").is_some()
+        });
+        assert_eq!(marca(&v, "f"), Some(true));
+        assert_eq!(v, list_local_with(r, true));
+        // apagar y encender
+        h.set_show_ignored(false);
+        let v = until_snapshot(&h, |v| marca(v, "target").is_none());
+        assert_eq!(v, list_local(r));
+        h.set_show_ignored(true);
+        let v = until_snapshot(&h, |v| marca(v, "target").is_some());
+        assert_eq!(v, list_local_with(r, true));
+        drop(h);
+        // helper antiguo: sin `tree_ignored` el campo no se envía; se avisa y el árbol es el de siempre
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            let mut c = HelperClient::spawn_isolated(&bin2, "test")?;
+            c.features.retain(|f| f != agm_proto::FEATURE_TREE_IGNORED);
+            Ok(c)
+        }));
+        let h = spawn_tree_ignored(root(), pool, Arc::new(|| {}), None, None, true);
+        let mut avisado = false;
+        let mut v = None;
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end && (v.is_none() || !avisado) {
+            match h.rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(TreeMsg::Warn(w)) if w == IGNORED_NEEDS_HELPER_UPDATE => avisado = true,
+                Ok(TreeMsg::Snapshot { entries, .. }) => v = Some(entries.to_vec()),
+                _ => {}
+            }
+        }
+        assert!(avisado, "sin aviso de helper antiguo");
+        assert_eq!(v.unwrap(), list_local(r));
     }
 }
 
