@@ -111,13 +111,15 @@ impl Field {
             // La tecla sale del registro de atajos (QA 104): así no vuelve a desincronizarse.
             Field::Wrap => {
                 return format!(
-                    "Los archivos de código parten ajustados a la línea ({} lo cambia por archivo).",
-                    agm_core::shortcuts::keys(agm_core::shortcuts::TOGGLE_WRAP)
-                )
+                "Los archivos de código parten ajustados a la línea ({} lo cambia por archivo).",
+                agm_core::shortcuts::keys(agm_core::shortcuts::TOGGLE_WRAP)
+            )
             }
             Field::Dnd => "Silencia las notificaciones de Windows de AGCIA.",
             Field::Socket => "Servidor tmux dedicado de AGCIA (por defecto, agm).",
-            Field::Session => "Nombre de la sesión de la primera pestaña (por defecto, automático).",
+            Field::Session => {
+                "Nombre de la sesión de la primera pestaña (por defecto, automático)."
+            }
             Field::Distro => "Distribución donde corren tmux y el helper (por defecto, Ubuntu).",
         }
         .to_string()

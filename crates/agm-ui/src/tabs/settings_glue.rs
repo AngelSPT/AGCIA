@@ -143,7 +143,10 @@ impl WorkspaceView {
             && !m.platform
             && matches!(
                 (key, m.shift),
-                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false)
+                ("t", true)
+                    | ("o", true)
+                    | ("pageup", false)
+                    | ("pagedown", false)
                     | ("tab", _)
                     | ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9", false)
             );
