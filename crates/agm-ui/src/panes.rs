@@ -317,6 +317,131 @@ pub fn render_panes(
         .into_any_element()
 }
 
+/// Hoja (panel de terminal). Aparte de `node` y sin inline: `node` es recursiva (una vez por nivel de división) y, si
+/// llevara el cuerpo de la hoja en su marco, cada nivel costaría decenas de KB de pila en `dev`; con 6 paneles la pila de 1 MB
+/// del hilo principal se desbordaba dentro del WndProc (story 122, `0xc000041d`).
+#[inline(never)]
+fn leaf(
+    tp: &TabPanes,
+    id: u32,
+    multi: bool,
+    pstate: Option<(SessionState, u64)>,
+    cx: &mut Context<WorkspaceView>,
+) -> AnyElement {
+        let focused = multi && tp.layout.focus() == id;
+        let view = tp.panes.get(&id).map(|p| p.view.clone());
+        // Story 24: «Iniciar sesión» del estado vacío de un panel sin sesión recrea este panel.
+        if let Some(v) = &view {
+            let resume =
+                cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, true, w, cx));
+            let fresh =
+                cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
+            let bash = tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash);
+            // Panel de claude: «Continuar conversación» (`claude --continue`, primaria) y «Nueva conversación»; bash: una sola acción.
+            let claude_here =
+                cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
+            let acts = if bash {
+                vec![
+                    crate::empty_state::BandAction::new(
+                        agm_core::empty::START,
+                        std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
+                    ),
+                    crate::empty_state::BandAction::new(
+                        agm_core::empty::CLAUDE_HERE,
+                        std::rc::Rc::new(move |w, app| claude_here(&(), w, app)),
+                    ),
+                ]
+            } else {
+                vec![
+                    crate::empty_state::BandAction::new(
+                        agm_core::empty::CONTINUE,
+                        std::rc::Rc::new(move |w, app| resume(&(), w, app)),
+                    ),
+                    crate::empty_state::BandAction::new(
+                        agm_core::empty::NEW_CHAT,
+                        std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
+                    ),
+                ]
+            };
+            // Story 52: «Recuperar» de la banda de modo copia de este panel.
+            let recover =
+                cx.listener(move |this, _: &(), w, cx| this.recover_terminal(Some(id), w, cx));
+            v.update(cx, |v, _| {
+                v.set_actions(acts);
+                v.set_recover_action(std::rc::Rc::new(move |w, app| recover(&(), w, app)));
+            });
+        }
+        let kind = tp.panes.get(&id).map(|p| p.kind);
+        let t = cx.theme();
+        let name = if kind == Some(PaneKind::Bash) {
+            "bash"
+        } else {
+            "claude"
+        };
+        // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo de estado + nombre y, a la
+        // derecha del nombre, «Trabajando · desde 18:42» (story 29; solo paneles `claude`). Panel con foco: borde de 1 px
+        // `border.strong` (gris, no acento).
+        let state = pstate.filter(|_| kind == Some(PaneKind::Claude));
+        let header = th::text(div(), t.text.sm)
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s2))
+            .h(px(t.heights.pane_header))
+            .px(px(t.space.s3))
+            .bg(th::color(t.bg.surface))
+            .border_b(px(t.borders.hairline))
+            .border_color(th::color(t.border.subtle))
+            .text_color(th::color(if focused {
+                t.fg.primary
+            } else {
+                t.fg.secondary
+            }))
+            .child(
+                div()
+                    .text_color(th::color(state.map_or(t.fg.muted, |(st, _)| {
+                        crate::panel_view::state_colors(t, st).0
+                    })))
+                    .child(state.map_or("–", |(st, _)| st.glyph())),
+            )
+            .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
+            .when_some(state, |d, (st, since)| {
+                d.child(
+                    th::text(div(), t.text.xs)
+                        .text_color(th::color(t.fg.muted))
+                        .child(format!(
+                            "{} · {}",
+                            st.label(),
+                            crate::panel_view::since_label(st, since)
+                        )),
+                )
+            })
+            // Con un solo terminal no hay lista: «+» y «Claude» en la cabecera (story 41; QA 40 D3: con aspecto de botón).
+            .when(!multi, |d| {
+                d.child(div().flex_1())
+                    .child(crate::term_list::actions(id as usize, cx))
+            })
+            // Con ≥ 2 terminales (story 56): indicador «maximizado (n de m)» y botones ‹ › / Maximizar|Restaurar.
+            .when(multi, |d| {
+                d.child(div().flex_1()).child(zoom_controls(tp, id, cx))
+            });
+        div()
+            .id(("pane", id as usize))
+            .size_full()
+            .flex()
+            .flex_col()
+            .border(px(t.borders.hairline))
+            .border_color(th::color(if focused { t.border.strong } else { t.bg.base }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)),
+            )
+            .child(header)
+            .child(div().flex_1().min_h_0().when_some(view, |d, v| d.child(v)))
+            .into_any_element()
+}
+
 fn node(
     tp: &TabPanes,
     n: &Node,
@@ -327,121 +452,7 @@ fn node(
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
     match n {
-        Node::Leaf(id) => {
-            let id = *id;
-            let focused = multi && tp.layout.focus() == id;
-            let view = tp.panes.get(&id).map(|p| p.view.clone());
-            // Story 24: «Iniciar sesión» del estado vacío de un panel sin sesión recrea este panel.
-            if let Some(v) = &view {
-                let resume =
-                    cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, true, w, cx));
-                let fresh =
-                    cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
-                let bash = tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash);
-                // Panel de claude: «Continuar conversación» (`claude --continue`, primaria) y «Nueva conversación»; bash: una sola acción.
-                let claude_here =
-                    cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
-                let acts = if bash {
-                    vec![
-                        crate::empty_state::BandAction::new(
-                            agm_core::empty::START,
-                            std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
-                        ),
-                        crate::empty_state::BandAction::new(
-                            agm_core::empty::CLAUDE_HERE,
-                            std::rc::Rc::new(move |w, app| claude_here(&(), w, app)),
-                        ),
-                    ]
-                } else {
-                    vec![
-                        crate::empty_state::BandAction::new(
-                            agm_core::empty::CONTINUE,
-                            std::rc::Rc::new(move |w, app| resume(&(), w, app)),
-                        ),
-                        crate::empty_state::BandAction::new(
-                            agm_core::empty::NEW_CHAT,
-                            std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
-                        ),
-                    ]
-                };
-                // Story 52: «Recuperar» de la banda de modo copia de este panel.
-                let recover =
-                    cx.listener(move |this, _: &(), w, cx| this.recover_terminal(Some(id), w, cx));
-                v.update(cx, |v, _| {
-                    v.set_actions(acts);
-                    v.set_recover_action(std::rc::Rc::new(move |w, app| recover(&(), w, app)));
-                });
-            }
-            let kind = tp.panes.get(&id).map(|p| p.kind);
-            let t = cx.theme();
-            let name = if kind == Some(PaneKind::Bash) {
-                "bash"
-            } else {
-                "claude"
-            };
-            // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo de estado + nombre y, a la
-            // derecha del nombre, «Trabajando · desde 18:42» (story 29; solo paneles `claude`). Panel con foco: borde de 1 px
-            // `border.strong` (gris, no acento).
-            let state = pstate.filter(|_| kind == Some(PaneKind::Claude));
-            let header = th::text(div(), t.text.sm)
-                .flex_none()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(t.space.s2))
-                .h(px(t.heights.pane_header))
-                .px(px(t.space.s3))
-                .bg(th::color(t.bg.surface))
-                .border_b(px(t.borders.hairline))
-                .border_color(th::color(t.border.subtle))
-                .text_color(th::color(if focused {
-                    t.fg.primary
-                } else {
-                    t.fg.secondary
-                }))
-                .child(
-                    div()
-                        .text_color(th::color(state.map_or(t.fg.muted, |(st, _)| {
-                            crate::panel_view::state_colors(t, st).0
-                        })))
-                        .child(state.map_or("–", |(st, _)| st.glyph())),
-                )
-                .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
-                .when_some(state, |d, (st, since)| {
-                    d.child(
-                        th::text(div(), t.text.xs)
-                            .text_color(th::color(t.fg.muted))
-                            .child(format!(
-                                "{} · {}",
-                                st.label(),
-                                crate::panel_view::since_label(st, since)
-                            )),
-                    )
-                })
-                // Con un solo terminal no hay lista: «+» y «Claude» en la cabecera (story 41; QA 40 D3: con aspecto de botón).
-                .when(!multi, |d| {
-                    d.child(div().flex_1())
-                        .child(crate::term_list::actions(id as usize, cx))
-                })
-                // Con ≥ 2 terminales (story 56): indicador «maximizado (n de m)» y botones ‹ › / Maximizar|Restaurar.
-                .when(multi, |d| {
-                    d.child(div().flex_1()).child(zoom_controls(tp, id, cx))
-                });
-            div()
-                .id(("pane", id as usize))
-                .size_full()
-                .flex()
-                .flex_col()
-                .border(px(t.borders.hairline))
-                .border_color(th::color(if focused { t.border.strong } else { t.bg.base }))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)),
-                )
-                .child(header)
-                .child(div().flex_1().min_h_0().when_some(view, |d, v| d.child(v)))
-                .into_any_element()
-        }
+        Node::Leaf(id) => leaf(tp, *id, multi, pstate, cx),
         Node::Split { axis, ratio, a, b } => {
             let here = path.clone();
             let horiz = *axis == Axis::Horizontal;
