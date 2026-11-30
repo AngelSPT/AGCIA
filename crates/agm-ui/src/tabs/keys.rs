@@ -268,14 +268,17 @@ impl WorkspaceView {
                 self.toggle_tree(cx);
                 true
             }
-            // Story 106 (S226): Ctrl+1…9 = proyecto N (global; Ctrl+Alt+dígito es AltGr y ya salió arriba). Con menos
-            // proyectos no hace nada, pero la tecla se consume (Ctrl+3…8 llegarían al shell como ESC/FS/GS…).
+            // Story 106 (S226): Ctrl+1…9 = proyecto N (global; Ctrl+Alt+dígito es AltGr y ya salió arriba). QA 106 (R85): con el
+            // foco en el terminal solo se consume si el proyecto N existe; si no, la tecla sigue a la PTY (Ctrl+2/6/7 = NUL,
+            // Ctrl+^ de vim, undo de readline; Ctrl+3/4/5/8 = ESC/FS/GS/DEL). Fuera del terminal no hay nadie más que la reciba.
             (d @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"), false) => {
                 let i = d.parse::<usize>().map_or(usize::MAX, |d| d - 1);
                 if i < n {
                     self.activate(i, cx);
+                    true
+                } else {
+                    !self.terminal_focused(window, cx)
                 }
-                true
             }
             // Ctrl+Shift+P (S38): buscar archivo por nombre, desde cualquier foco. Ctrl+P a secas solo abre la paleta si el
             // foco está FUERA del terminal (árbol/visor); con el foco en el terminal sigue a readline/claude (historial).
