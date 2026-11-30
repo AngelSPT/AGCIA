@@ -66,22 +66,16 @@ impl ShapeKey {
             font_px: font_px.to_bits(),
             cell_w: cell_w.to_bits(),
             scale: scale.to_bits(),
-            theme_gen: theme_gen(),
+            theme_gen: agm_theme::generation(),
             family,
         }
     }
 }
 
-/// «Generación» del tema: huella de los colores que el terminal usa al formar texto (el tema es estático hoy, pero así un
-/// cambio futuro de tema invalida la caché sin tocar este código).
-fn theme_gen() -> u64 {
-    let t = agm_theme::dark();
-    let tm = &t.terminal;
-    [tm.fg, tm.bg, tm.selection, tm.cursor, t.fg.muted]
-        .iter()
-        .fold(0xcbf2_9ce4_8422_2325u64, |h, c| {
-            (h ^ *c as u64).wrapping_mul(0x100_0000_01b3)
-        })
+/// `true` si la clave de forma cambió respecto al último frame: `paint` reconstruye entonces TODAS las filas (tramos con
+/// colores resueltos incluidos, no solo las líneas formadas; QA 89 D1, story 99 R76).
+pub(super) fn key_invalidates(c: &RowCache, key: ShapeKey) -> bool {
+    c.shape_key.is_some_and(|k| k != key)
 }
 
 /// Plan puro de FR-73 P3: qué filas hay que formar este frame. Si la clave cambió, descarta todas las líneas; devuelve las
@@ -155,7 +149,7 @@ pub(super) fn build_row(
         // conserva su color (decisión de la story 23 con capturas: docs/qa/capturas-23); antes se invertía el vídeo.
         if sel.is_some_and(|s| s.contains(GridPoint::new(Line(r as i32 - off), Column(col)))) {
             fg = selected_fg(fg, fl.contains(Flags::INVERSE) || bg != def_bg());
-            bg = rgb3(agm_theme::dark().terminal.selection);
+            bg = rgb3(agm_theme::active().terminal.selection);
         }
         if fl.contains(Flags::DIM) {
             fg = dim(fg);
@@ -230,7 +224,7 @@ pub(super) fn build_row(
 /// (1,3:1 sobre `terminal.selection`), así que pasa a `terminal.fg`; igual si su contraste con la selección no llega a
 /// 4,5:1 (NFR-8). La selección normal conserva el color del texto.
 pub(super) fn selected_fg(fg: Rgb3, own_bg: bool) -> Rgb3 {
-    let th = &agm_theme::dark().terminal;
+    let th = &agm_theme::active().terminal;
     let fg_u32 = (fg.0 as u32) << 16 | (fg.1 as u32) << 8 | fg.2 as u32;
     if own_bg || agm_theme::contrast(fg_u32, th.selection) < agm_theme::Min::Text.ratio() {
         rgb3(th.fg)
@@ -266,8 +260,8 @@ pub(super) fn resolve(
             match n {
                 NamedColor::Foreground | NamedColor::BrightForeground => def_fg(),
                 NamedColor::Background => def_bg(),
-                NamedColor::DimForeground => rgb3(agm_theme::dark().fg.muted),
-                NamedColor::Cursor => rgb3(agm_theme::dark().terminal.cursor),
+                NamedColor::DimForeground => rgb3(agm_theme::active().fg.muted),
+                NamedColor::Cursor => rgb3(agm_theme::active().terminal.cursor),
                 _ if idx < 16 => {
                     if bold && idx < 8 && fg {
                         ansi(idx + 8)
@@ -297,7 +291,7 @@ pub fn rgb_h(c: Rgb3) -> Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_row, plan_shape, shape_rows, RowCache, RowData, ShapeKey};
+    use super::{build_row, key_invalidates, plan_shape, shape_rows, RowCache, RowData, ShapeKey};
     use agm_core::term::Listener;
     use agm_core::term::TermState;
     use gpui::ShapedLine;
@@ -358,7 +352,13 @@ mod tests {
         ];
         for v in variantes {
             let mut c = cache_con_filas(3);
+            assert!(!key_invalidates(&c, base), "sin clave previa no invalida");
             let p = plan_shape(&mut c, base);
+            assert!(!key_invalidates(&c, base));
+            assert!(
+                key_invalidates(&c, v),
+                "{v:?}: paint debe reconstruir los tramos"
+            );
             shape_rows(&mut c, &p, |_| ShapedLine::default());
             assert!(plan_shape(&mut c, base).is_empty());
             assert_eq!(plan_shape(&mut c, v).len(), 3, "{v:?}");

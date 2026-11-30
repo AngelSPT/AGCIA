@@ -220,6 +220,8 @@ pub struct CodeView {
     /// Story 67 (FR-49): vista de documento embebido de solo lectura (el manual de usuario): no es un archivo del disco, no se
     /// edita ni se relee; el valor es el título que se pinta en la cabecera.
     static_title: Option<&'static str>,
+    /// Story 99 (S278): generación del tema con la que se calcularon `spans`; si cambia, se rehacen al pintar.
+    theme_gen: u64,
     // ----- story 68 (FR-50): recarga cuando otro programa cambia el archivo -----
     /// Identificador en el hub de archivos abiertos de la pestaña y el hub (`None` en pruebas sin árbol).
     owner: u64,
@@ -363,6 +365,7 @@ impl CodeView {
             top_anchor: None,
             pin_dirty: false,
             static_title: None,
+            theme_gen: agm_theme::generation(),
             owner,
             hub,
             disk: None,
@@ -455,6 +458,7 @@ impl CodeView {
             top_anchor: None,
             pin_dirty: false,
             static_title: Some(title),
+            theme_gen: agm_theme::generation(),
             // Story 68: el manual no se vigila ni se recarga (sin hub, sin sello de disco).
             owner: 0,
             disk_gen: 0,
@@ -505,6 +509,26 @@ impl CodeView {
             }
         })
         .detach();
+    }
+
+    /// Story 99 (S278): tras un cambio de tema, los colores de resaltado ya calculados están obsoletos. Edición: el
+    /// resaltador incremental se rehace y recalcula perezosamente al pintar. Documento embebido: se resalta de nuevo (es
+    /// pequeño). Archivo en disco: se relanza el worker de lectura/resaltado (la vista actual sigue hasta que llega).
+    fn sync_theme(&mut self, cx: &mut Context<Self>) {
+        let g = agm_theme::generation();
+        if g == self.theme_gen {
+            return;
+        }
+        self.theme_gen = g;
+        if let Some(st) = self.edit.as_mut() {
+            st.hl.sync_theme();
+        } else if self.static_title.is_some() {
+            let mut hl =
+                viewer::Highlighter::new(&self.path, self.lines.first().map_or("", |l| l.as_str()));
+            self.spans = self.lines.iter().map(|l| hl.line(l)).collect();
+        } else if matches!(self.status, Status::Ready) && !self.is_image() {
+            self.restart_viewer(cx);
+        }
     }
 
     /// Relee el visor de solo lectura (tras salir de edición o recargar): el texto en pantalla debe ser el del disco.
@@ -632,7 +656,7 @@ const TOP_EPS: f32 = 0.01;
 
 /// Ancho aproximado de una columna del texto del visor: avance de la familia mono por el tamaño `base` (13 px).
 fn col_w() -> f32 {
-    let t = agm_theme::dark();
+    let t = agm_theme::active();
     t.text.base.size * t.fonts.mono_advance
 }
 
@@ -705,7 +729,7 @@ impl CodeView {
         if !self.wrap_on {
             return None;
         }
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let w = if self.avail_w > 0. {
             self.avail_w
         } else {
@@ -1013,6 +1037,7 @@ fn header_fit(width: f32, dirty: bool) -> (bool, bool, bool) {
 impl Render for CodeView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // (el visor de solo lectura sigue intacto; el modo edición pinta su propio cuerpo)
+        self.sync_theme(cx);
         // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
         if _w.is_window_active() && self.focus.is_focused(_w) {
             if !self.focus_seen.replace(true) {
@@ -1289,7 +1314,7 @@ impl Render for CodeView {
                     return; // la rueda de la imagen la atiende su lienzo
                 }
                 this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
-                let d = ev.delta.pixel_delta(px(agm_theme::dark().text.base.line));
+                let d = ev.delta.pixel_delta(px(agm_theme::active().text.base.line));
                 let dx = if f32::from(d.x) != 0. {
                     f32::from(d.x)
                 } else if ev.modifiers.shift {

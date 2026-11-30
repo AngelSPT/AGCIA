@@ -34,15 +34,15 @@ pub const fn rgb3(c: u32) -> Rgb3 {
 }
 /// Primer plano por defecto del terminal.
 pub fn def_fg() -> Rgb3 {
-    rgb3(agm_theme::dark().terminal.fg)
+    rgb3(agm_theme::active().terminal.fg)
 }
 /// Fondo por defecto del terminal.
 pub fn def_bg() -> Rgb3 {
-    rgb3(agm_theme::dark().terminal.bg)
+    rgb3(agm_theme::active().terminal.bg)
 }
 /// Color ANSI `i` (0..=15) del tema.
 pub fn ansi(i: usize) -> Rgb3 {
-    rgb3(agm_theme::dark().terminal.ansi[i])
+    rgb3(agm_theme::active().terminal.ansi[i])
 }
 /// Color de la paleta indexada de 256 (16 ANSI + cubo 6x6x6 + grises).
 pub fn indexed(i: usize) -> Rgb3 {
@@ -332,7 +332,7 @@ mod tests {
         s.advance(b"\x1b]11;?\x07\x1b]10;?\x1b\\\x1b]4;1;?\x07\x1b[14t\x1b[18t");
         let t = sent(&r);
         // Story 23: las respuestas salen del tema (`theme.terminal`), no de una paleta propia del core.
-        let th = agm_theme::dark().terminal;
+        let th = agm_theme::active().terminal;
         let hex = |c: u32| {
             format!(
                 "rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}",

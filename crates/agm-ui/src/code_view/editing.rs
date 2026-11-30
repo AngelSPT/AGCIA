@@ -606,7 +606,7 @@ impl CodeView {
 
     // ------------------------------------------------------------------ cursor visible
     pub(super) fn metrics(&self) -> (f32, f32) {
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let digits = self
             .edit
             .as_ref()
@@ -638,7 +638,7 @@ impl CodeView {
         let raw = st.doc.line(line).unwrap_or_default();
         let (cw, (gutter, _)) = (if self.cw > 0. { self.cw } else { col_w() }, self.metrics());
         let x = edit::display_col(&raw, col) as f32 * cw;
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let view_w = f32::from(self.body_bounds.get().size.width) - t.space.s3 - gutter;
         if view_w > cw * 4. {
             if x < self.hscroll {
@@ -828,14 +828,14 @@ impl CodeView {
             let (gutter, _) = self.metrics();
             let cw = if self.cw > 0. { self.cw } else { col_w() };
             let dx = f32::from(x - self.body_bounds.get().origin.x)
-                - agm_theme::dark().space.s3
+                - agm_theme::active().space.s3
                 - gutter;
             let (l, _) = w.locate(line);
             let (l, col) = w.to_logical(line, dx / cw, &st.doc.line(l)?);
             return Some(st.doc.line_to_char(l) + col);
         }
         let (gutter, _) = self.metrics();
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let cw = if self.cw > 0. { self.cw } else { col_w() };
         let dx =
             f32::from(x - self.body_bounds.get().origin.x) - t.space.s3 - gutter + self.hscroll;
@@ -882,7 +882,7 @@ impl CodeView {
         if self.cw > 0. && fam == self.cw_family {
             return;
         }
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let ts = window.text_system();
         let fid = ts.resolve_font(&font(fam));
         if let Ok(s) = ts.advance(fid, px(t.text.base.size), 'M') {
@@ -1459,7 +1459,7 @@ impl EntityInputHandler for CodeView {
         let (line, col) = st.line_col(st.cursor);
         let raw = st.doc.line(line).unwrap_or_default();
         let (gutter, line_h) = self.metrics();
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let cw = if self.cw > 0. { self.cw } else { col_w() };
         let b = self.body_bounds.get();
         let top =

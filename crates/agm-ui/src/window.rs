@@ -101,7 +101,7 @@ impl Render for Root {
         // Fondo de ventana = `bg.base` = fondo del terminal (`terminal.bg`): sin destello al aparecer la vista.
         let mut root = div()
             .size_full()
-            .bg(crate::theme::color(agm_theme::dark().bg.base));
+            .bg(crate::theme::color(agm_theme::active().bg.base));
         if let Some(t) = &self.term {
             root = root.child(t.clone());
         }

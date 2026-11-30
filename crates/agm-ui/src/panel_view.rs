@@ -1001,7 +1001,7 @@ mod tests {
 
     #[test]
     fn cada_estado_lleva_glifo_texto_y_color_propios() {
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let all = [
             SessionState::Working,
             SessionState::WaitingPermission,
@@ -1088,7 +1088,7 @@ mod tests {
 
     #[test]
     fn el_anillo_de_seleccion_cumple_nfr8_sobre_la_tarjeta_d3() {
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         for bg in [t.bg.surface, t.bg.base, t.bg.raised] {
             let r = agm_theme::contrast(t.border.strong, bg);
             assert!(r >= 3.0, "border.strong sobre {bg:06X} = {r:.2}");
@@ -1119,7 +1119,7 @@ mod tests {
     #[test]
     fn los_botones_de_la_bandeja_cumplen_nfr8() {
         // Denegar: borde `strong` sobre `surface` (fondo del botón) y sobre `raised` (bloque); Permitir: borde y texto de acento.
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         for bg in [t.bg.surface, t.bg.raised] {
             assert!(
                 agm_theme::contrast(t.border.strong, bg) >= 3.0,

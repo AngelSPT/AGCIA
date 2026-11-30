@@ -1,7 +1,9 @@
 #[cfg(feature = "test-hooks")]
 use super::bench::{echo_in_grid, Probe, Tput, TputGuard};
 use super::links::{link_mod, LinkPaint};
-use super::rows::{build_row, plan_shape, rgb_h, shape_rows, RowCache, RowData, ShapeKey};
+use super::rows::{
+    build_row, key_invalidates, plan_shape, rgb_h, shape_rows, RowCache, RowData, ShapeKey,
+};
 use super::{font_size, hairline, marker, pad, Layout, MouseEv, TermView};
 use crate::scrollbar::scrollbar;
 use crate::term_links::{link_gate, LinkEv};
@@ -33,7 +35,7 @@ pub(super) fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
         .unwrap_or(8.4);
     // Alto de celda = `text.terminal.line` (S45: 18 px aprobado en `ux-direccion-visual.md`), no el natural de la
     // fuente (la Nerd Font mide 19 px a 14 px de cuerpo).
-    let line = agm_theme::dark().text.terminal.line;
+    let line = agm_theme::active().text.terminal.line;
     (w, line.max(8.))
 }
 
@@ -519,7 +521,7 @@ pub(super) fn paint(
             let run = TextRun {
                 len: status.len(),
                 font: font_base.clone(),
-                color: rgb_h(rgb3(agm_theme::dark().fg.muted)),
+                color: rgb_h(rgb3(agm_theme::active().fg.muted)),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
@@ -559,7 +561,7 @@ pub(super) fn paint(
             || c.offset != off
             || c.rows.len() != nrows
             || c.sel != sel
-            || c.shape_key.is_some_and(|k| k != key);
+            || key_invalidates(&c, key);
         c.sel = sel;
         let mut dirty: Vec<usize> = Vec::new();
         match term.damage() {
@@ -650,7 +652,7 @@ pub(super) fn paint(
     {
         let lp = links.lock_ok();
         if !lp.spans.is_empty() {
-            let accent = th::color(agm_theme::dark().accent.base);
+            let accent = th::color(agm_theme::active().accent.base);
             for (row, c0, c1) in &lp.spans {
                 let y = origin.y + px((*row as f32 + 1.) * ch) - hairline();
                 window.paint_quad(fill(
@@ -672,7 +674,7 @@ pub(super) fn paint(
             ),
             size(px(cw), px(ch)),
         );
-        let cc = rgb_h(rgb3(agm_theme::dark().terminal.cursor));
+        let cc = rgb_h(rgb3(agm_theme::active().terminal.cursor));
         if !focused {
             window.paint_quad(outline(b, cc, BorderStyle::Solid));
         } else {
@@ -745,7 +747,7 @@ pub(super) fn paint(
         let run = TextRun {
             len: status.len(),
             font: font_base.clone(),
-            color: rgb_h(rgb3(agm_theme::dark().status.error.fg)),
+            color: rgb_h(rgb3(agm_theme::active().status.error.fg)),
             background_color: None,
             underline: None,
             strikethrough: None,

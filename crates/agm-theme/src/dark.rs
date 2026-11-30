@@ -1,8 +1,5 @@
+use crate::metrics::{sc, METRICS};
 use crate::*;
-
-const fn sc(fg: u32, tint: u32) -> StatusColor {
-    StatusColor { fg, tint }
-}
 
 /// Tema oscuro de v1 (valores de `docs/ux-direccion-visual.md` §2–§4).
 pub static DARK: Theme = Theme {
@@ -141,107 +138,6 @@ pub static DARK: Theme = Theme {
         rgb: 0x000000,
         a: 0.55,
     },
-    fonts: Fonts {
-        ui: "Space Grotesk",
-        mono: "JetBrainsMonoNL Nerd Font Mono",
-        mono_advance: 0.6,
-    },
-    text: TypeScale {
-        xs: TextStyle {
-            size: 11.0,
-            line: 16.0,
-            weight: 400,
-        },
-        sm: TextStyle {
-            size: 12.0,
-            line: 18.0,
-            weight: 400,
-        },
-        base: TextStyle {
-            size: 13.0,
-            line: 20.0,
-            weight: 400,
-        },
-        md: TextStyle {
-            size: 14.0,
-            line: 22.0,
-            weight: 500,
-        },
-        lg: TextStyle {
-            size: 16.0,
-            line: 24.0,
-            weight: 500,
-        },
-        xl: TextStyle {
-            size: 20.0,
-            line: 28.0,
-            weight: 700,
-        },
-        terminal: TextStyle {
-            size: 13.0,
-            line: 18.0,
-            weight: 400,
-        },
-    },
-    space: Space {
-        s1: 4.0,
-        s2: 8.0,
-        s3: 12.0,
-        s4: 16.0,
-        s5: 24.0,
-        s6: 32.0,
-    },
-    radii: Radii {
-        sm: 4.0,
-        md: 6.0,
-        lg: 10.0,
-        thumb: 3.0,
-    },
-    heights: Heights {
-        tab_bar: 36.0,
-        tab: 28.0,
-        status_bar: 24.0,
-        tree_row: 24.0,
-        palette_row: 28.0,
-        palette_field: 44.0,
-        session_row: 28.0,
-        button: 28.0,
-        viewer_header: 32.0,
-        pane_header: 28.0,
-        icon_button: 24.0,
-        checkbox: 14.0,
-        title_bar: 32.0,
-        hit_min: 24.0,
-        menu_max: 420.0,
-        scrollbar_thumb_min: 24.0,
-    },
-    widths: Widths {
-        tab_min: 120.0,
-        tab_max: 200.0,
-        tree: 240.0,
-        palette: 560.0,
-        dialog: 400.0,
-        palette_top: 0.15,
-        icon: 14.0,
-        icon_glyph: 18.0,
-        card_min: 320.0,
-        card_max: 420.0,
-        badge_min: 48.0,
-        badge_max: 200.0,
-        window_button: 46.0,
-        window_glyph: 10.0,
-        term_list: 176.0,
-        menu: 380.0,
-        menu_name: 0.4,
-        ctx_menu: 232.0,
-        scrollbar: 6.0,
-        scrollbar_hover: 10.0,
-    },
-    borders: Borders {
-        hairline: 1.0,
-        marker: 2.0,
-        glyph: 1.5,
-    },
     elevation: Elevation {
         level1: Shadow {
             y: 8.0,
@@ -260,12 +156,6 @@ pub static DARK: Theme = Theme {
             },
         },
     },
-    motion: Motion {
-        fast_ms: 90,
-        base_ms: 150,
-        ease_out: (0.0, 0.0, 0.2, 1.0),
-        fade_delay_ms: 1000,
-    },
     empty: EmptyState {
         column: 360.0,
         mark: 48.0,
@@ -274,9 +164,10 @@ pub static DARK: Theme = Theme {
             a: 0.45,
         },
     },
+    ..METRICS
 };
 
-/// El único tema de v1.
+/// El tema oscuro (solo tests/ejemplos; la producción usa `active()`, S275).
 pub fn dark() -> &'static Theme {
     &DARK
 }

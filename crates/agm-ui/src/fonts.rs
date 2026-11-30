@@ -43,7 +43,7 @@ static NERD_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Familia del terminal y del visor de código: la Nerd Font solo si se registró y la puerta la aprobó.
 pub fn terminal_family() -> &'static str {
     if NERD_ACTIVE.load(Ordering::Acquire) {
-        agm_theme::dark().fonts.mono
+        agm_theme::active().fonts.mono
     } else {
         FALLBACK_MONO
     }
@@ -57,7 +57,7 @@ pub fn nerd_active() -> bool {
 
 /// Familia de la interfaz (Space Grotesk) si se registró; si no, `None` y la UI usa la del sistema.
 pub fn ui_family() -> &'static str {
-    agm_theme::dark().fonts.ui
+    agm_theme::active().fonts.ui
 }
 
 /// Alta de bytes en el sistema de texto (en producción `TextSystem::add_fonts`).
@@ -124,7 +124,7 @@ pub fn register_mono(
             ui_family()
         ));
     }
-    let nerd = agm_theme::dark().fonts.mono;
+    let nerd = agm_theme::active().fonts.mono;
     if probe(nerd) {
         NERD_ACTIVE.store(true, Ordering::Release);
         log(format!("fuente del terminal: {nerd}"));
@@ -184,9 +184,9 @@ mod tests {
         assert!(register_ui(ok, &bytes(), false, &log));
         assert_eq!(
             register_mono(ok, &|_| true, &bytes(), true, false, &log),
-            agm_theme::dark().fonts.mono
+            agm_theme::active().fonts.mono
         );
-        assert_eq!(terminal_family(), agm_theme::dark().fonts.mono);
+        assert_eq!(terminal_family(), agm_theme::active().fonts.mono);
         assert!(logs.lock_ok().iter().all(|l| !l.starts_with("aviso")));
     }
 

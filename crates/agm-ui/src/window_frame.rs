@@ -497,7 +497,7 @@ pub(crate) fn configure_window() {
             return;
         }
         let Some(h) = main_hwnd(false) else { return };
-        let rgb = agm_theme::dark().border.default;
+        let rgb = agm_theme::active().border.default;
         // COLORREF = 0x00BBGGRR.
         let colorref: u32 = ((rgb & u32::from(u8::MAX)) << 16)
             | (rgb & (u32::from(u8::MAX) << 8))

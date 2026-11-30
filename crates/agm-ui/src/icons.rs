@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn color_distinto_por_familia_y_carpetas_distintas_de_archivos() {
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         // Familias = tokens distintos; cada token tiene un color distinto (unicidad en `agm-theme`), y todas las
         // familias nombradas en FR-40 aparecen: ≥ 15 colores distintos en uso.
         let mut cols: Vec<u32> = ALL.iter().map(|k| color(*k, t)).collect();
