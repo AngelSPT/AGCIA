@@ -39,6 +39,11 @@ pub use term_view::{pct, BenchResult, BenchSpec, ThroughputCase, ThroughputSpec}
 pub use term_view::{DeadProbe, LinkCfg, Opener, Reopen, TermConfig, TermEvent, TmuxOps};
 pub use toast::{register as register_notifications, unregister as unregister_notifications};
 pub use tree_view::{TreeEvent, TreeView};
+
+/// Story 114: preferencias del árbol de `config.toml` (ocultar ignorados, patrones ocultos) al arrancar.
+pub fn init_tree_filter(hide_ignored: Option<bool>, patterns: Option<&[String]>) {
+    tree_view::filter::init(hide_ignored, patterns);
+}
 pub use window::{run, Marks, UiOptions};
 mod dialog;
 mod edit;

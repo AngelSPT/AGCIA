@@ -9,6 +9,7 @@
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::diag::lock_ok;
 use crate::helper_client::{HelperClient, HelperError};
+use crate::treefilter::TreeFilter;
 use agm_git::GitFail;
 use agm_proto::{
     GitInfo, HookEvent, Msg, TreeEntry, WriteOk, CODE_CONFLICT, CODE_PERM, FEATURE_AGENTS,
@@ -135,6 +136,8 @@ pub struct Row {
     pub depth: u16,
     pub is_dir: bool,
     pub expanded: bool,
+    /// Story 114: la entrada está ignorada por git (solo llega con «mostrar ignorados»); se pinta atenuada.
+    pub ignored: bool,
 }
 
 impl Row {
@@ -145,6 +148,7 @@ impl Row {
             depth,
             is_dir,
             expanded,
+            ignored: false,
         }
     }
     /// Último componente de `path`.
@@ -158,6 +162,10 @@ pub struct TreeModel {
     entries: Arc<[TreeEntry]>,
     expanded: HashSet<String>,
     rows: Vec<Row>,
+    /// Story 114 (FR-89 b): texto, ignorados y patrones; se aplica sobre lo ya cargado, sin relistar.
+    filter: TreeFilter,
+    /// Con texto de filtro las carpetas con coincidencias se muestran abiertas; aquí las que el usuario cerró a mano.
+    query_collapsed: HashSet<String>,
 }
 
 impl TreeModel {
@@ -180,6 +188,22 @@ impl TreeModel {
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
+    pub fn filter(&self) -> &TreeFilter {
+        &self.filter
+    }
+    /// Cambia el filtro (texto, ignorados o patrones) y reconstruye las filas sobre las entradas ya cargadas. Devuelve
+    /// `true` si cambió algo. Un texto nuevo olvida lo que el usuario cerró bajo el texto anterior.
+    pub fn set_filter(&mut self, f: TreeFilter) -> bool {
+        if self.filter == f {
+            return false;
+        }
+        if self.filter.query() != f.query() {
+            self.query_collapsed.clear();
+        }
+        self.filter = f;
+        self.rebuild();
+        true
+    }
     pub fn is_expanded(&self, path: &str) -> bool {
         self.expanded.contains(path)
     }
@@ -188,13 +212,27 @@ impl TreeModel {
         if !self.entries_has_dir(path) {
             return false;
         }
-        if !self.expanded.remove(path) {
-            self.expanded.insert(path.to_string());
+        // Con texto de filtro, abrir/cerrar no toca las carpetas expandidas «de verdad» (al cerrar el filtro vuelven).
+        let set = if self.filter.has_query() {
+            &mut self.query_collapsed
+        } else {
+            &mut self.expanded
+        };
+        if !set.remove(path) {
+            set.insert(path.to_string());
         }
         self.rebuild();
         true
     }
     pub fn set_expanded(&mut self, path: &str, on: bool) -> bool {
+        if self.filter.has_query() {
+            // Con texto de filtro lo abierto lo decide el texto; solo se «reabre» lo que el usuario cerró.
+            if on && self.query_collapsed.remove(path) {
+                self.rebuild();
+                return true;
+            }
+            return false;
+        }
         if !self.entries_has_dir(path) || self.expanded.contains(path) == on {
             return false;
         }
@@ -220,10 +258,15 @@ impl TreeModel {
         if wanted.is_empty() {
             return out;
         }
+        // Story 114 (FR-62 AC5): lo que el filtro, los ignorados o los patrones dejan fuera ya no «está presente».
+        let keep = (!self.filter.is_identity()).then(|| self.filter.keep(&self.entries));
         let mut stack: Vec<&str> = Vec::new();
-        for e in self.entries.iter() {
+        for (i, e) in self.entries.iter().enumerate() {
             stack.truncate(e.depth as usize);
             stack.push(&e.name);
+            if keep.as_ref().is_some_and(|k| !k.keep[i]) {
+                continue;
+            }
             let path = stack.join("/");
             if wanted.contains(&path) {
                 out.insert(path);
@@ -242,7 +285,13 @@ impl TreeModel {
         let mut ends: Vec<usize> = Vec::new();
         // profundidad bajo la que se oculta todo (carpeta colapsada)
         let mut hide: Option<u16> = None;
-        for e in self.entries.iter() {
+        // Story 114: el filtro se evalúa una vez (O(n)) sobre lo cargado; sin filtro no cuesta nada.
+        let keep = (!self.filter.is_identity()).then(|| self.filter.keep(&self.entries));
+        let query = self.filter.has_query();
+        for (i, e) in self.entries.iter().enumerate() {
+            if keep.as_ref().is_some_and(|k| !k.keep[i]) {
+                continue; // oculta por ignorada/patrón o sin coincidencias: su ruta ni se construye
+            }
             let d = e.depth as usize;
             if let Some(h) = hide {
                 if e.depth > h {
@@ -260,7 +309,12 @@ impl TreeModel {
             let name_at = buf.len();
             buf.push_str(&e.name);
             ends.push(buf.len());
-            let expanded = e.is_dir && self.expanded.contains(buf.as_str());
+            let expanded = e.is_dir
+                && match &keep {
+                    // con texto: abierta si tiene coincidencias dentro y el usuario no la cerró
+                    Some(k) if query => k.kids[i] && !self.query_collapsed.contains(buf.as_str()),
+                    _ => self.expanded.contains(buf.as_str()),
+                };
             if e.is_dir && !expanded {
                 hide = Some(e.depth);
             }
@@ -270,6 +324,7 @@ impl TreeModel {
                 depth: e.depth,
                 is_dir: e.is_dir,
                 expanded,
+                ignored: e.ignored,
             });
         }
         counters::rows(rows.len());
@@ -2133,6 +2188,146 @@ mod tests {
             ignored: false,
             name: name.into(),
         }
+    }
+
+    // ---- story 114: filtro, ignorados y patrones sobre lo ya cargado
+    use crate::treefilter::{PatternSet, TreeFilter};
+
+    fn ei(depth: u16, is_dir: bool, name: &str, ignored: bool) -> TreeEntry {
+        TreeEntry {
+            is_dir,
+            depth,
+            ignored,
+            name: name.into(),
+        }
+    }
+    fn filt(q: &str, hide: bool, pats: &[&str]) -> TreeFilter {
+        let p: Vec<String> = pats.iter().map(|s| s.to_string()).collect();
+        TreeFilter::new(q, hide, Arc::new(PatternSet::new(&p)))
+    }
+    fn paths(m: &TreeModel) -> Vec<String> {
+        m.rows().iter().map(|r| r.path.to_string()).collect()
+    }
+    fn model114() -> TreeModel {
+        let mut m = TreeModel::default();
+        m.set_entries(vec![
+            ei(0, true, "src", false),
+            ei(1, true, "tabs", false),
+            ei(2, false, "render.rs", false),
+            ei(1, false, "main.rs", false),
+            ei(0, true, "target", true),
+            ei(1, false, "x.o", true),
+            ei(0, false, "Tabla.md", false),
+            ei(0, false, "captura-1.png", true),
+        ]);
+        m
+    }
+
+    #[test]
+    fn filtro_deja_coincidencias_y_ancestros_sin_tocar_las_expandidas() {
+        let mut m = model114();
+        assert_eq!(paths(&m), ["src", "target", "Tabla.md", "captura-1.png"]);
+        assert!(m.set_filter(filt("tab", false, &[])));
+        // «src» y «tabs» se abren solas (hay coincidencia dentro de «tabs»? no: «tabs» coincide, «render.rs» no)
+        assert_eq!(paths(&m), ["src", "src/tabs", "Tabla.md"]);
+        assert!(m.set_filter(filt("render", false, &[])));
+        assert_eq!(paths(&m), ["src", "src/tabs", "src/tabs/render.rs"]);
+        assert!(
+            !m.set_filter(filt("render", false, &[])),
+            "mismo filtro: nada que hacer"
+        );
+        // cerrar el texto devuelve el estado de antes (las carpetas no quedaron expandidas)
+        assert!(m.set_filter(TreeFilter::default()));
+        assert_eq!(paths(&m), ["src", "target", "Tabla.md", "captura-1.png"]);
+    }
+
+    #[test]
+    fn cerrar_una_carpeta_con_texto_no_la_cierra_sin_texto() {
+        let mut m = model114();
+        m.set_filter(filt("render", false, &[]));
+        assert!(m.toggle("src/tabs"));
+        assert_eq!(paths(&m), ["src", "src/tabs"]);
+        assert!(m.toggle("src/tabs"));
+        assert_eq!(paths(&m), ["src", "src/tabs", "src/tabs/render.rs"]);
+        m.set_filter(TreeFilter::default());
+        assert!(!m.is_expanded("src") && !m.is_expanded("src/tabs"));
+    }
+
+    #[test]
+    fn ocultar_ignorados_y_patrones_al_instante() {
+        let mut m = model114();
+        m.set_filter(filt("", true, &[]));
+        assert_eq!(paths(&m), ["src", "Tabla.md"]);
+        m.set_filter(filt("", false, &[]));
+        assert_eq!(paths(&m), ["src", "target", "Tabla.md", "captura-1.png"]);
+        assert!(
+            m.rows()
+                .iter()
+                .find(|r| &*r.path == "target")
+                .unwrap()
+                .ignored
+        );
+        m.set_filter(filt("", false, &["*.png", "target"]));
+        assert_eq!(paths(&m), ["src", "Tabla.md"]);
+        m.set_filter(filt("", false, &["{roto"]));
+        assert_eq!(
+            m.rows().len(),
+            4,
+            "un patrón inválido no oculta nada ni entra en pánico"
+        );
+    }
+
+    #[test]
+    fn la_seleccion_se_poda_con_lo_que_el_filtro_deja_fuera() {
+        let mut m = model114();
+        let want: HashSet<String> = ["src/main.rs", "Tabla.md", "target/x.o", "ya-no-existe"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        // sin filtro: presentes aunque estén en carpetas colapsadas (comportamiento de siempre)
+        assert_eq!(m.paths_present(&want).len(), 3);
+        m.set_filter(filt("tabla", true, &[]));
+        let p = m.paths_present(&want);
+        assert_eq!(p.len(), 1);
+        assert!(p.contains("Tabla.md"));
+        m.set_filter(filt("", true, &[]));
+        let p = m.paths_present(&want);
+        assert!(p.contains("src/main.rs") && p.contains("Tabla.md") && !p.contains("target/x.o"));
+    }
+
+    /// AC4 de FR-89 con el modelo completo (filtro + filas), también en depuración: < 50 ms por pulsación.
+    #[test]
+    fn filtrar_50000_entradas_cuesta_menos_de_50_ms_por_pulsacion() {
+        let mut v = Vec::with_capacity(50_100);
+        for d in 0..500 {
+            v.push(ei(0, true, &format!("carpeta{d}"), d % 7 == 0));
+            for f in 0..99 {
+                let n = if f % 11 == 0 {
+                    format!("Tabla_{d}_{f}.rs")
+                } else {
+                    format!("archivo_{d}_{f}.txt")
+                };
+                v.push(ei(1, false, &n, d % 7 == 0));
+            }
+        }
+        let mut m = TreeModel::default();
+        m.set_entries(v);
+        let p = ["*.log", "node_modules", "target", "build/"];
+        let mut worst = 0f64;
+        for typed in ["t", "ta", "tab", "tabl", "tabla", "tabl", "tab"] {
+            let best = (0..3)
+                .map(|k| {
+                    // alternar con otro texto para que cada medida reconstruya de verdad
+                    m.set_filter(filt(if k % 2 == 0 { "zz" } else { "qq" }, true, &p));
+                    let t = Instant::now();
+                    assert!(m.set_filter(filt(typed, true, &p)));
+                    t.elapsed().as_secs_f64() * 1000.
+                })
+                .fold(f64::MAX, f64::min);
+            worst = worst.max(best);
+            assert!(best < 50., "«{typed}»: {best:.1} ms con 50 000 entradas");
+        }
+        eprintln!("filtro 114: peor pulsación {worst:.1} ms con 50 000 entradas");
     }
 
     fn sample() -> Vec<TreeEntry> {

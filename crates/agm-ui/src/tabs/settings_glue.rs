@@ -85,6 +85,13 @@ impl WorkspaceView {
             (Field::Cmd, SettingValue::Str(c)) => self.cfg.cmd = c.clone(),
             (Field::Wrap, SettingValue::Bool(b)) => crate::code_view::set_wrap_code_pref(*b),
             (Field::Dnd, SettingValue::Bool(b)) => crate::settings_view::set_dnd(*b),
+            // Story 114: rigen al instante en todos los árboles (cada `TreeView` ve el cambio de generación al pintar).
+            (Field::HideIgnored, SettingValue::Bool(b)) => {
+                crate::tree_view::filter::set_hide_ignored(*b);
+            }
+            (Field::HiddenPatterns, SettingValue::List(l)) => {
+                crate::tree_view::filter::set_patterns(l);
+            }
             // cwd, socket, sesión y distro rigen al abrir la próxima ventana: aquí solo se guardan
             _ => {}
         }

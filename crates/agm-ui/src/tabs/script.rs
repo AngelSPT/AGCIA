@@ -726,6 +726,20 @@ impl WorkspaceView {
                     }
                 });
             }
+            // Story 114 (solo verificación): `treefilter:<texto>` escribe en el filtro del árbol (vacío = lo cierra) y
+            // `treeignored:show|hide` conmuta «Mostrar/Ocultar ignorados» como el ojo de la cabecera.
+            "treefilter" | "treeignored" => {
+                let Some(t) = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.trees.get(&t.session))
+                    .cloned()
+                else {
+                    return;
+                };
+                t.update(cx, |t, cx| t.script_filter(op, arg, cx));
+            }
             _ => (self.cfg.log)(format!("script: paso desconocido {step}")),
         }
     }

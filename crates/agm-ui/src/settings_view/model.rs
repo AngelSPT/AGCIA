@@ -13,15 +13,17 @@ pub enum Group {
     Appearance,
     Terminals,
     Editor,
+    Tree,
     Notifications,
     Startup,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
+    pub const ALL: [Group; 6] = [
         Group::Appearance,
         Group::Terminals,
         Group::Editor,
+        Group::Tree,
         Group::Notifications,
         Group::Startup,
     ];
@@ -30,6 +32,7 @@ impl Group {
             Group::Appearance => "Apariencia",
             Group::Terminals => "Terminales",
             Group::Editor => "Editor",
+            Group::Tree => "Árbol de archivos",
             Group::Notifications => "Notificaciones",
             Group::Startup => "Arranque y WSL",
         }
@@ -39,6 +42,7 @@ impl Group {
             Group::Appearance => "El cambio se aplica a toda la ventana al instante.",
             Group::Terminals => "Valores por defecto de las terminales nuevas.",
             Group::Editor => "Cómo se muestran los archivos que abres.",
+            Group::Tree => "Qué muestra el árbol; el cambio se aplica al instante.",
             Group::Notifications => "Avisos de Windows cuando una sesión te necesita.",
             Group::Startup => "Se guardan ahora y se usan al abrir la próxima ventana.",
         }
@@ -52,6 +56,8 @@ pub enum Field {
     Cmd,
     Cwd,
     Wrap,
+    HideIgnored,
+    HiddenPatterns,
     Dnd,
     Socket,
     Session,
@@ -67,11 +73,13 @@ pub enum Kind {
 }
 
 /// Orden de navegación (de arriba abajo, agrupado).
-pub const FIELDS: [Field; 8] = [
+pub const FIELDS: [Field; 10] = [
     Field::Theme,
     Field::Cmd,
     Field::Cwd,
     Field::Wrap,
+    Field::HideIgnored,
+    Field::HiddenPatterns,
     Field::Dnd,
     Field::Socket,
     Field::Session,
@@ -85,6 +93,8 @@ impl Field {
             Field::Cmd => "cmd",
             Field::Cwd => "cwd",
             Field::Wrap => "wrap_default_code",
+            Field::HideIgnored => "hide_ignored",
+            Field::HiddenPatterns => "hidden_patterns",
             Field::Dnd => "dnd",
             Field::Socket => "socket",
             Field::Session => "session",
@@ -97,6 +107,8 @@ impl Field {
             Field::Cmd => "Comando",
             Field::Cwd => "Carpeta inicial",
             Field::Wrap => "Ajuste de línea en código",
+            Field::HideIgnored => "Ocultar ignorados",
+            Field::HiddenPatterns => "Patrones ocultos",
             Field::Dnd => "No molestar",
             Field::Socket => "Socket de tmux",
             Field::Session => "Sesión de tmux",
@@ -115,6 +127,12 @@ impl Field {
                 agm_core::shortcuts::keys(agm_core::shortcuts::TOGGLE_WRAP)
             )
             }
+            Field::HideIgnored => {
+                "Oculta en el árbol lo que ignora git (.gitignore, .git/info/exclude). También está el ojo de la cabecera del árbol."
+            }
+            Field::HiddenPatterns => {
+                "Nombres o patrones glob que el árbol no muestra, separados por comas (p. ej. node_modules, *.log)."
+            }
             Field::Dnd => "Silencia las notificaciones de Windows de AGCIA.",
             Field::Socket => "Servidor tmux dedicado de AGCIA (por defecto, agm).",
             Field::Session => {
@@ -129,6 +147,7 @@ impl Field {
         match self {
             Field::Cmd => "claude",
             Field::Cwd => "sin carpeta inicial",
+            Field::HiddenPatterns => "ninguno (p. ej. node_modules, *.log)",
             Field::Socket => "agm",
             Field::Session => "automático según el proyecto",
             Field::Distro => "Ubuntu",
@@ -138,7 +157,7 @@ impl Field {
     pub fn kind(self) -> Kind {
         match self {
             Field::Theme => Kind::Theme,
-            Field::Wrap | Field::Dnd => Kind::Toggle,
+            Field::Wrap | Field::Dnd | Field::HideIgnored => Kind::Toggle,
             _ => Kind::Text,
         }
     }
@@ -147,6 +166,7 @@ impl Field {
             Field::Theme => Group::Appearance,
             Field::Cmd | Field::Cwd => Group::Terminals,
             Field::Wrap => Group::Editor,
+            Field::HideIgnored | Field::HiddenPatterns => Group::Tree,
             Field::Dnd => Group::Notifications,
             Field::Socket | Field::Session | Field::Distro => Group::Startup,
         }
@@ -172,6 +192,30 @@ pub fn theme_label(id: ThemeId) -> &'static str {
         _ => "Oscuro",
     }
 }
+
+/// Story 114: los patrones ocultos tecleados («a, b, *.log») → lista; vacío = sin patrones. Cada uno debe ser un glob
+/// válido (el mismo criterio que `config.toml`, story 103); el motivo nombra el primero que no lo es.
+pub fn parse_patterns(raw: &str) -> Result<Vec<String>, String> {
+    if raw.chars().any(char::is_control) {
+        return Err("no admite saltos de línea ni caracteres de control".into());
+    }
+    let mut out: Vec<String> = Vec::new();
+    for p in raw.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        if !agm_core::settings::glob_is_valid(p) {
+            return Err(format!("patrón no válido: «{p}»"));
+        }
+        if !out.iter().any(|x| x == p) {
+            out.push(p.to_string());
+        }
+    }
+    if out.len() > MAX_PATTERNS {
+        return Err(format!("demasiados patrones (máx. {MAX_PATTERNS})"));
+    }
+    Ok(out)
+}
+
+/// Tope de patrones ocultos (cada uno cuesta una comparación por entrada del árbol).
+pub const MAX_PATTERNS: usize = 64;
 
 /// Valida lo tecleado en un campo de texto: devuelve el valor recortado o el motivo (en español) del rechazo.
 pub fn validate_text(field: Field, raw: &str) -> Result<String, String> {
@@ -229,6 +273,10 @@ pub struct Settings {
     pub distro: Option<String>,
     pub wrap: bool,
     pub dnd: bool,
+    /// Story 114: ocultar lo ignorado por git en el árbol (por defecto sí).
+    pub hide_ignored: bool,
+    /// Story 114: patrones glob ocultos, como el texto que se edita (separados por «, »); `None` = ninguno.
+    pub hidden_patterns: Option<String>,
     /// Índice en [`FIELDS`] del campo con el foco.
     pub sel: usize,
     pub edit: Option<Edit>,
@@ -251,6 +299,12 @@ impl Settings {
             distro: cfg.distro.clone(),
             wrap: cfg.wrap_default_code.unwrap_or(false),
             dnd: cfg.dnd.unwrap_or(false),
+            hide_ignored: cfg.hide_ignored.unwrap_or(true),
+            hidden_patterns: cfg
+                .hidden_patterns
+                .as_ref()
+                .filter(|l| !l.is_empty())
+                .map(|l| l.join(", ")),
             sel: 0,
             edit: None,
             error: None,
@@ -277,6 +331,7 @@ impl Settings {
             Field::Socket => self.socket.as_deref(),
             Field::Session => self.session.as_deref(),
             Field::Distro => self.distro.as_deref(),
+            Field::HiddenPatterns => self.hidden_patterns.as_deref(),
             _ => None,
         }
     }
@@ -288,6 +343,7 @@ impl Settings {
             Field::Socket => &mut self.socket,
             Field::Session => &mut self.session,
             Field::Distro => &mut self.distro,
+            Field::HiddenPatterns => &mut self.hidden_patterns,
             _ => return,
         };
         *slot = Some(v);
@@ -297,19 +353,24 @@ impl Settings {
         match f {
             Field::Wrap => self.wrap,
             Field::Dnd => self.dnd,
+            Field::HideIgnored => self.hide_ignored,
             _ => false,
         }
     }
 
     /// El archivo tiene un aviso para este campo.
     pub fn issue_for(&self, f: Field) -> Option<&ConfigIssue> {
-        self.issues
-            .iter()
-            .find(|i| i.key == f.key() || i.key.starts_with(&format!("{}.", f.key())))
+        self.issues.iter().find(|i| {
+            i.key == f.key()
+                || i.key.starts_with(&format!("{}.", f.key()))
+                || i.key.starts_with(&format!("{}[", f.key()))
+        })
     }
 
     fn resolve(&mut self, f: Field) {
-        self.issues.retain(|i| i.key != f.key());
+        let idx = format!("{}[", f.key());
+        self.issues
+            .retain(|i| i.key != f.key() && !i.key.starts_with(&idx));
     }
 
     // ------------------------------------------------------------ navegación
@@ -409,6 +470,25 @@ impl Settings {
         let Some(e) = self.edit.clone() else {
             return Ok(None);
         };
+        if e.field == Field::HiddenPatterns {
+            return match parse_patterns(&e.text) {
+                Err(why) => {
+                    self.error = Some((e.field, why.clone()));
+                    Err(why)
+                }
+                Ok(list) => {
+                    self.edit = None;
+                    self.error = None;
+                    let text = (!list.is_empty()).then(|| list.join(", "));
+                    if self.hidden_patterns == text {
+                        return Ok(None);
+                    }
+                    self.hidden_patterns = text;
+                    self.resolve(e.field);
+                    Ok(Some((e.field, SettingValue::List(list))))
+                }
+            };
+        }
         match validate_text(e.field, &e.text) {
             Err(why) => {
                 self.error = Some((e.field, why.clone()));
@@ -436,6 +516,7 @@ impl Settings {
         let v = !self.toggle_of(f);
         match f {
             Field::Wrap => self.wrap = v,
+            Field::HideIgnored => self.hide_ignored = v,
             _ => self.dnd = v,
         }
         self.resolve(f);
@@ -746,5 +827,79 @@ mod tests {
         assert!(issues2.is_empty());
         assert_eq!(cfg2.socket.as_deref(), Some("mi_socket"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn story_114_ocultar_ignorados_y_patrones_en_el_formulario() {
+        let mut m = s();
+        assert!(m.hide_ignored, "por defecto se ocultan los ignorados");
+        assert_eq!(m.text_of(Field::HiddenPatterns), None);
+        goto(&mut m, Field::HideIgnored);
+        let ch = m.toggle().unwrap();
+        assert_eq!(ch, (Field::HideIgnored, SettingValue::Bool(false)));
+        assert_eq!(Field::HideIgnored.key(), "hide_ignored");
+        // patrones: lista separada por comas, validada con el mismo criterio que config.toml
+        goto(&mut m, Field::HiddenPatterns);
+        assert!(m.begin_edit());
+        m.insert(" node_modules, *.log ,,node_modules");
+        let ch = m.commit().unwrap().unwrap();
+        assert_eq!(
+            ch,
+            (
+                Field::HiddenPatterns,
+                SettingValue::List(vec!["node_modules".into(), "*.log".into()])
+            )
+        );
+        assert_eq!(
+            m.text_of(Field::HiddenPatterns),
+            Some("node_modules, *.log")
+        );
+        // inválido: se queda editando y no guarda
+        assert!(m.begin_edit());
+        m.insert(", {roto");
+        let why = m.commit().unwrap_err();
+        assert!(why.contains("{roto"), "{why}");
+        assert!(m.edit.is_some());
+        m.cancel_edit();
+        // vaciar = sin patrones
+        assert!(m.begin_edit());
+        m.edit.as_mut().unwrap().text.clear();
+        m.edit.as_mut().unwrap().cursor = 0;
+        let ch = m.commit().unwrap().unwrap();
+        assert_eq!(ch, (Field::HiddenPatterns, SettingValue::List(vec![])));
+        assert_eq!(m.text_of(Field::HiddenPatterns), None);
+        assert_eq!(parse_patterns("   ").unwrap(), Vec::<String>::new());
+        let muchos = (0..=MAX_PATTERNS)
+            .map(|i| format!("p{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(parse_patterns(&muchos).is_err());
+    }
+
+    #[test]
+    fn story_114_valores_iniciales_y_avisos_de_patrones() {
+        let cfg = Config {
+            hide_ignored: Some(false),
+            hidden_patterns: Some(vec!["a".into(), "b*".into()]),
+            ..Default::default()
+        };
+        let mut m = Settings::from_config(
+            &cfg,
+            vec![ConfigIssue {
+                key: "hidden_patterns[1]".into(),
+                reason: "x".into(),
+            }],
+        );
+        assert!(!m.hide_ignored);
+        assert_eq!(m.text_of(Field::HiddenPatterns), Some("a, b*"));
+        assert!(m.issue_for(Field::HiddenPatterns).is_some());
+        goto(&mut m, Field::HiddenPatterns);
+        m.begin_edit();
+        m.insert(", c");
+        m.commit().unwrap();
+        assert!(
+            m.issue_for(Field::HiddenPatterns).is_none(),
+            "guardar uno válido retira el aviso"
+        );
     }
 }

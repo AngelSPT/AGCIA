@@ -246,6 +246,10 @@ pub fn chevron(expanded: bool, nerd: bool) -> char {
 /// Botón «Recargar» del árbol (nf-cod refresh; U+21BB no está en las fuentes embebidas).
 pub const REFRESH: char = '\u{eb37}';
 
+/// Ojo del árbol (story 114, «Mostrar/Ocultar ignorados»): nf-cod eye / eye-closed.
+pub const EYE: char = '\u{ea70}';
+pub const EYE_CLOSED: char = '\u{eae7}';
+
 /// Lupa de la paleta (nf-fa search).
 pub const SEARCH: char = '\u{f002}';
 
