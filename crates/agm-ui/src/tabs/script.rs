@@ -331,7 +331,7 @@ impl WorkspaceView {
                 let fh = self
                     .manual
                     .as_ref()
-                    .map(|m| m.read(cx).focus_handle().is_focused(window));
+                    .map(|m| m.read(cx).focus_handle(cx).is_focused(window));
                 (self.cfg.log)(format!(
                     "script: manual activo={} ayuda={} archivo={} foco_visor={fh:?} gate={}",
                     self.manual_active,
@@ -339,6 +339,29 @@ impl WorkspaceView {
                     self.file_menu.is_some(),
                     self.gate.blocked()
                 ));
+            }
+            // Story 109 (verificación): `manualbuscar:<texto>`, `manualsig`/`manualant` (coincidencia), `manualindice:<n>`
+            // (entrada n del índice) y `manualestado` (índice, sección activa, búsqueda y tope al log).
+            "manualsig" | "manualant" => {
+                if let Some(m) = self.manual.clone() {
+                    m.update(cx, |m, cx| m.test_step(op == "manualsig", cx));
+                }
+            }
+            "manualestado" => {
+                if let Some(m) = self.manual.clone() {
+                    (self.cfg.log)(format!("script: manual {}", m.read(cx).test_state(cx)));
+                }
+            }
+            "manualbuscar" => {
+                if let Some(m) = self.manual.clone() {
+                    let q = arg.to_string();
+                    m.update(cx, |m, cx| m.test_search(&q, cx));
+                }
+            }
+            "manualindice" => {
+                if let (Some(m), Ok(n)) = (self.manual.clone(), arg.parse::<usize>()) {
+                    m.update(cx, |m, cx| m.test_toc(n, window, cx));
+                }
             }
             "menustate" => {
                 let foco = self

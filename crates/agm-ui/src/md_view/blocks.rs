@@ -166,6 +166,56 @@ pub(super) fn text_runs(flat: &Flat, look: &TextLook, t: &Theme) -> Vec<TextRun>
         .collect()
 }
 
+/// Parte los tramos de `runs` en los límites de las marcas de búsqueda y les pone el color de coincidencia (la actual con
+/// el acento; las demás con el aviso). Son pares de colores del tema con contraste validado.
+pub(super) fn apply_marks(
+    runs: Vec<TextRun>,
+    marks: &[(Range<usize>, bool)],
+    t: &Theme,
+) -> Vec<TextRun> {
+    if marks.is_empty() {
+        return runs;
+    }
+    let mut out = Vec::with_capacity(runs.len() + marks.len() * 2);
+    let mut pos = 0usize;
+    for run in runs {
+        let end = pos + run.len;
+        let mut at = pos;
+        for (r, cur) in marks {
+            let (a, b) = (r.start.max(at), r.end.min(end));
+            if a >= b {
+                continue;
+            }
+            if a > at {
+                out.push(TextRun {
+                    len: a - at,
+                    ..run.clone()
+                });
+            }
+            let (bg, fg) = if *cur {
+                (t.accent.base, t.accent.on_accent)
+            } else {
+                (t.status.warn.tint, t.status.warn.fg)
+            };
+            out.push(TextRun {
+                len: b - a,
+                color: th::color(fg),
+                background_color: Some(th::color(bg)),
+                ..run.clone()
+            });
+            at = b;
+        }
+        if at < end {
+            out.push(TextRun {
+                len: end - at,
+                ..run.clone()
+            });
+        }
+        pos = end;
+    }
+    out
+}
+
 /// Ancho en px del texto en una sola línea (medida de columnas de tabla).
 pub(super) fn measure_width(
     window: &Window,
@@ -196,7 +246,10 @@ impl MdView {
         t: &'static Theme,
     ) -> AnyElement {
         let flat = flatten_inlines(inl, false);
-        let runs = text_runs(&flat, look, t);
+        let mut runs = text_runs(&flat, look, t);
+        if self.searching() {
+            runs = apply_marks(runs, &self.marks(&flat.text, o), t);
+        }
         let ranges: Vec<Range<usize>> = flat.links.iter().map(|l| l.0.clone()).collect();
         let urls: Vec<String> = flat.links.iter().map(|l| l.1.clone()).collect();
         let styled = StyledText::new(SharedString::from(flat.text)).with_runs(runs);
@@ -243,7 +296,13 @@ impl MdView {
         let doc = self.doc.clone();
         let before = layout::space_before(&doc, &it, ix, t);
         let after = layout::space_after(&doc, &it, t);
-        let o = Opts::root(ix, t);
+        let mut o = Opts::root(ix, t);
+        o.cur_hit = self
+            .search
+            .as_ref()
+            .and_then(|s| s.locate(s.cur))
+            .filter(|(i, _)| *i == ix)
+            .map(|(_, occ)| occ);
         let body = match it {
             Item::Block(b) => self.render_block(&doc.blocks[b], &o, window, cx),
             Item::Entry { block, item, .. } => {

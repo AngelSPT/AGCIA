@@ -1,14 +1,634 @@
-//! Manual de usuario embebido (story 67, FR-49, S112/S128/S129). El texto vive en `docs/manual-usuario.md` y se incrusta en el
-//! binario (sin red ni archivos externos); la vista es el visor de código en modo documento de solo lectura
-//! (`CodeView::new_static`: resaltado de Markdown y ajuste de línea). Aquí también están los tests de sincronía con el
-//! registro único de atajos (`agm_core::shortcuts`) y de los encabezados esperados.
+//! Manual de usuario embebido (story 67, FR-49; story 109, FR-92/FR-93). El texto vive en `docs/manual-usuario.md` y se
+//! incrusta en el binario (sin red ni archivos externos). Desde la story 109 se muestra RENDERIZADO con `MdView` (la
+//! vista de Markdown de la 102) en lugar de texto plano, con:
+//!
+//! - **Índice lateral** (`##` y `###` de `Doc::headings()`): clic salta al encabezado (los enlaces internos `#ancla` del
+//!   manual saltan con los mismos slugs, con acentos, estilo GitHub) y la sección en curso se resalta mientras se
+//!   desplaza; el índice sigue a la sección actual. Con la ventana estrecha el índice se oculta.
+//! - **Búsqueda** (`Ctrl+F`, o clic en el campo): sin distinguir mayúsculas ni acentos, marca TODAS las coincidencias
+//!   visibles y la actual con el acento; `Enter`/`F3` siguiente, `Mayús+Enter`/`Mayús+F3` anterior, `Esc` limpia. Se
+//!   busca sobre el `Doc` (no instancia bloques), así que el coste no depende del tamaño del manual.
+//! - **Teclado**: sin el campo enfocado, flechas/RePág/AvPág/Inicio/Fin/Espacio desplazan (los atiende `MdView`) y `Esc`
+//!   cierra el manual.
+//!
+//! **Zoom (story 105): el manual NO sigue `zoom::size()`.** Antes, como texto en `CodeView`, sí lo seguía; ahora es un
+//! documento maquetado con la escala tipográfica del tema (h1–h6 y cuerpo), cuyas alturas, anchos de columna y resaltado
+//! se cachean por `agm_theme::generation()`. Escalarlo exigiría que `md_view` multiplicara toda su tipografía y
+//! rehiciera sus cachés en cada paso del zoom; el zoom de fuente es del terminal y del editor/visor (S216). Si hace falta
+//! se abrirá como mejora de `md_view` (también serviría a la vista previa del editor).
+//!
+//! Aquí también están los tests de sincronía con el registro único de atajos (`agm_core::shortcuts`) y de los
+//! encabezados esperados.
+use crate::md_view::{MdContext, MdView};
+use crate::scrollbar::{self, ScrollbarState};
+use crate::theme::{self as th, ActiveTheme};
+use crate::tree_view::name_input::LineEdit;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use std::cell::Cell;
+use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// Título de la vista (cabecera y pestaña).
 pub const TITLE: &str = "Manual de usuario";
-/// Nombre con el que se elige la gramática de resaltado.
-pub const SYNTAX_NAME: &str = "manual-usuario.md";
 /// Texto del manual, incrustado en tiempo de compilación.
 pub const TEXT: &str = include_str!("../../../docs/manual-usuario.md");
+
+/// Lo que la vista pide al área principal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ManualEvent {
+    /// `Esc` (sin el campo de búsqueda enfocado): cerrar el manual.
+    Close,
+}
+
+/// Entrada del índice: encabezado `##`/`###` y el elemento de la lista de `MdView` que lo contiene.
+struct TocEntry {
+    level: u8,
+    id: String,
+    text: String,
+    item: Option<usize>,
+}
+
+/// Sección en curso: el último encabezado del índice cuyo elemento ya está en lo alto de la vista o por encima.
+fn active_entry(
+    items: impl DoubleEndedIterator<Item = Option<usize>> + ExactSizeIterator,
+    top: usize,
+) -> Option<usize> {
+    items
+        .enumerate()
+        .rev()
+        .find_map(|(i, it)| it.filter(|&it| it <= top).map(|_| i))
+}
+
+pub struct ManualView {
+    md: Entity<MdView>,
+    toc: Vec<TocEntry>,
+    search_focus: FocusHandle,
+    ed: LineEdit,
+    /// Texto en composición (tecla muerta pendiente / IME): se pinta subrayado y aún no forma parte de la consulta.
+    preedit: String,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    toc_scroll: ScrollHandle,
+    toc_bar: ScrollbarState,
+    last_active: Option<usize>,
+}
+
+impl EventEmitter<ManualEvent> for ManualView {}
+
+impl ManualView {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        // Sin `base_dir`: los enlaces a archivos no se resuelven (el manual solo enlaza a sus propias secciones).
+        let md = cx.new(|cx| MdView::new(Arc::from(TEXT), MdContext::new(|_, _| {}), cx));
+        let toc = {
+            let v = md.read(cx);
+            v.headings()
+                .into_iter()
+                .filter(|h| (2..=3).contains(&h.level))
+                .map(|h| TocEntry {
+                    level: h.level,
+                    id: h.id.to_string(),
+                    text: h.text,
+                    item: v.anchor_item(h.id),
+                })
+                .collect()
+        };
+        ManualView {
+            md,
+            toc,
+            search_focus: cx.focus_handle(),
+            ed: LineEdit::default(),
+            preedit: String::new(),
+            bounds: Rc::new(Cell::new(Bounds::default())),
+            toc_scroll: ScrollHandle::new(),
+            toc_bar: ScrollbarState::new(cx),
+            last_active: None,
+        }
+    }
+
+    /// Foco del documento (donde se enfoca al abrir; lo usan el repintado y el guion de pruebas).
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.md.read(cx).focus_handle()
+    }
+
+    /// Mantiene el foco dentro de la vista (documento o campo de búsqueda); si estaba fuera, lo lleva al documento.
+    pub fn ensure_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.focus_handle(cx);
+        if !doc.is_focused(window) && !self.search_focus.is_focused(window) {
+            window.focus(&doc, cx);
+        }
+    }
+
+    fn focus_doc(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let doc = self.focus_handle(cx);
+        window.focus(&doc, cx);
+    }
+
+    fn query_changed(&mut self, cx: &mut Context<Self>) {
+        let q = self.ed.text.clone();
+        self.md.update(cx, |m, cx| {
+            m.set_search(&q, cx);
+        });
+        cx.notify();
+    }
+
+    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.md.update(cx, |m, cx| {
+            m.search_step(forward, cx);
+        });
+        cx.notify();
+    }
+
+    fn clear_query(&mut self, cx: &mut Context<Self>) {
+        self.ed = LineEdit::default();
+        self.preedit.clear();
+        self.md.update(cx, |m, cx| {
+            m.clear_search(cx);
+        });
+        cx.notify();
+    }
+
+    fn jump(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.md.update(cx, |m, cx| {
+            m.scroll_to_heading(id, cx);
+        });
+        self.focus_doc(window, cx);
+        cx.notify();
+    }
+
+    /// Teclado de la vista. Las teclas de TEXTO del campo no se consumen (llegan por WM_CHAR/IME a `EntityInputHandler`).
+    fn key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let ks = &ev.keystroke;
+        let (ctrl, shift) = (
+            ks.modifiers.control && !ks.modifiers.alt,
+            ks.modifiers.shift,
+        );
+        let in_field = self.search_focus.is_focused(window);
+        match (ks.key.as_str(), ctrl) {
+            ("f", true) => {
+                self.ed.select_all();
+                let f = self.search_focus.clone();
+                window.focus(&f, cx);
+            }
+            ("f3", false) => self.step(!shift, cx),
+            ("escape", false) if !in_field => cx.emit(ManualEvent::Close),
+            _ if in_field => {
+                if !self.field_key(ks.key.as_str(), ctrl, shift, window, cx) {
+                    return;
+                }
+            }
+            _ => return,
+        }
+        if in_field && crate::keys::is_text_key(ks) {
+            return;
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Teclas de edición del campo. `false` = no es una tecla suya.
+    fn field_key(
+        &mut self,
+        key: &str,
+        ctrl: bool,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match (key, ctrl) {
+            ("enter", _) => {
+                self.step(!shift, cx);
+                return true;
+            }
+            ("escape", _) => {
+                self.clear_query(cx);
+                self.focus_doc(window, cx);
+                return true;
+            }
+            ("left", _) => self.ed.left(shift),
+            ("right", _) => self.ed.right(shift),
+            ("home", _) => self.ed.home(shift),
+            ("end", _) => self.ed.end(shift),
+            ("backspace", _) if self.preedit.is_empty() => self.ed.backspace(),
+            ("delete", _) if self.preedit.is_empty() => self.ed.delete(),
+            ("a", true) => self.ed.select_all(),
+            ("c", true) => {
+                if !self.ed.selected().is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        self.ed.selected().to_string(),
+                    ));
+                }
+                return true;
+            }
+            ("x", true) => {
+                if !self.ed.selected().is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        self.ed.selected().to_string(),
+                    ));
+                    self.ed.insert("");
+                }
+            }
+            ("v", true) => {
+                if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    self.ed.insert(t.lines().next().unwrap_or(""));
+                }
+            }
+            _ => return false,
+        }
+        self.query_changed(cx);
+        true
+    }
+
+    /// Ganchos de pruebas (arnés de QA): buscar, siguiente, ir a la entrada `n` del índice y volcar el estado.
+    #[cfg(feature = "test-hooks")]
+    pub fn test_search(&mut self, q: &str, cx: &mut Context<Self>) {
+        self.ed = LineEdit::new(q, q.len()..q.len());
+        self.query_changed(cx);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn test_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.step(forward, cx);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn test_toc(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.toc.get(n).map(|e| e.id.clone()) {
+            self.jump(&id, window, cx);
+        }
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn test_state(&self, cx: &App) -> String {
+        let v = self.md.read(cx);
+        let a = active_entry(self.toc.iter().map(|e| e.item), v.top_item());
+        format!(
+            "indice={} activa={:?} busqueda={:?} tope={}",
+            self.toc.len(),
+            a.map(|i| self.toc[i].id.as_str()),
+            v.search_status(),
+            v.top_item()
+        )
+    }
+
+    fn toc_panel(
+        &mut self,
+        active: Option<usize>,
+        t: &'static agm_theme::Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let c = th::color;
+        let mut list = div()
+            .id("manual-indice")
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .track_scroll(&self.toc_scroll)
+            .py(px(t.space.s3))
+            .child(
+                th::text(div(), t.text.xs)
+                    .px(px(t.space.s4))
+                    .pb(px(t.space.s2))
+                    .text_color(c(t.fg.muted))
+                    .child("CONTENIDO"),
+            );
+        for (i, e) in self.toc.iter().enumerate() {
+            let on = active == Some(i);
+            let id = e.id.clone();
+            let (hover_bg, hover_fg) = (c(t.bg.raised), c(t.fg.primary));
+            let sub = e.level >= 3;
+            let row = th::text(
+                div()
+                    .id(ElementId::NamedInteger("manual-toc".into(), i as u64))
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .min_h(px(t.heights.hit_min))
+                    .pl(px(if sub { t.space.s6 } else { t.space.s4 }))
+                    .pr(px(t.space.s3))
+                    .border_l(px(t.borders.marker))
+                    .border_color(if on {
+                        c(t.accent.base)
+                    } else {
+                        c(t.bg.surface)
+                    })
+                    .cursor_pointer(),
+                if sub { t.text.sm } else { t.text.base },
+            )
+            .when(on, |d| d.bg(c(t.bg.raised)))
+            .text_color(if on {
+                c(t.accent.text)
+            } else if sub {
+                c(t.fg.secondary)
+            } else {
+                c(t.fg.primary)
+            })
+            .when(!on, |d| {
+                d.hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+            })
+            .on_click(
+                cx.listener(move |this, _e: &ClickEvent, window, cx| this.jump(&id, window, cx)),
+            )
+            .child(div().truncate().child(e.text.clone()));
+            list = list.child(row);
+        }
+        div()
+            .relative()
+            .flex_none()
+            .w(px(t.widths.tree))
+            .h_full()
+            .bg(c(t.bg.surface))
+            .border_r(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .child(list)
+            .child(scrollbar::scrollbar(
+                &self.toc_bar,
+                self.toc_scroll.clone(),
+                Axis::Vertical,
+            ))
+    }
+
+    /// Campo de búsqueda con texto propio (WM_CHAR/IME), cursor y selección.
+    fn search_field(
+        &mut self,
+        focused: bool,
+        t: &'static agm_theme::Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let c = th::color;
+        let s = self.ed.sel();
+        let (before, mid, after) = (
+            self.ed.text[..s.start].to_string(),
+            self.ed.text[s.clone()].to_string(),
+            self.ed.text[s.end..].to_string(),
+        );
+        let caret_at_end = self.ed.cursor == s.end;
+        let caret = move || {
+            div()
+                .w(px(t.borders.marker))
+                .h(px(t.text.base.size))
+                .flex_none()
+                .bg(c(t.accent.base))
+        };
+        let empty = self.ed.text.is_empty() && self.preedit.is_empty();
+        let (ent, focus, bb) = (cx.entity(), self.search_focus.clone(), self.bounds.clone());
+        let focus_click = self.search_focus.clone();
+        th::text(div(), t.text.base)
+            .id("manual-buscar")
+            .track_focus(&self.search_focus)
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_e, window, cx| {
+                window.focus(&focus_click, cx);
+                cx.stop_propagation();
+            })
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .max_w(px(t.widths.palette))
+            .h(px(t.heights.button))
+            .px(px(t.space.s3))
+            .flex()
+            .flex_row()
+            .items_center()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .bg(c(t.bg.base))
+            .border(px(t.borders.hairline))
+            .border_color(c(if focused {
+                t.accent.base
+            } else {
+                t.border.strong
+            }))
+            .rounded(px(t.radii.sm))
+            .text_color(c(t.fg.primary))
+            .when(empty, |d| {
+                d.child(
+                    div()
+                        .text_color(c(t.fg.muted))
+                        .child("Buscar en el manual (Ctrl+F)"),
+                )
+            })
+            .child(div().flex_none().child(before))
+            .when(focused && !caret_at_end, |d| d.child(caret()))
+            .when(!mid.is_empty(), |d| {
+                d.child(div().flex_none().bg(c(t.selection)).child(mid))
+            })
+            .when(focused && caret_at_end, |d| d.child(caret()))
+            .when(!self.preedit.is_empty(), |d| {
+                d.child(div().flex_none().underline().child(self.preedit.clone()))
+            })
+            .child(div().flex_none().child(after))
+            .child(
+                canvas(
+                    {
+                        let bb = bb.clone();
+                        move |b, _w, _cx| {
+                            bb.set(b);
+                            b
+                        }
+                    },
+                    move |b, _s, w, cx| {
+                        w.handle_input(&focus, ElementInputHandler::new(b, ent.clone()), cx)
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+    }
+}
+
+impl Render for ManualView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        let c = th::color;
+        let (cur, total) = self.md.read(cx).search_status();
+        let top = self.md.read(cx).top_item();
+        let active = active_entry(self.toc.iter().map(|e| e.item), top);
+        if active != self.last_active {
+            self.last_active = active;
+            if let Some(a) = active {
+                self.toc_scroll.scroll_to_item(a + 1); // el hijo 0 es el rótulo «CONTENIDO»
+            }
+        }
+        let has_q = !self.ed.text.is_empty();
+        let focused = self.search_focus.is_focused(window);
+        let show_toc = f32::from(window.viewport_size().width) >= t.widths.tree * 3.0;
+
+        let field = self.search_field(focused, t, cx);
+        let counter = has_q.then(|| {
+            let (msg, col) = if total == 0 {
+                ("Sin resultados".to_string(), t.status.error.fg)
+            } else {
+                (format!("{cur} de {total}"), t.fg.secondary)
+            };
+            th::text(div(), t.text.sm)
+                .flex_none()
+                .min_w(px(t.widths.badge_min))
+                .text_color(c(col))
+                .child(msg)
+        });
+        let nav = |id: &'static str, label: &'static str, fwd: bool, cx: &mut Context<Self>| {
+            if total == 0 {
+                // Desactivado sin `control_disabled`: él vuelve a fijar `hover` (que `control_button` ya fijó) y GPUI lo
+                // rechaza en debug («hover style already set»).
+                div()
+                    .id(id)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(t.heights.icon_button))
+                    .min_w(px(t.heights.hit_min))
+                    .min_h(px(t.heights.hit_min))
+                    .rounded(px(t.radii.sm))
+                    .border(px(t.borders.hairline))
+                    .border_color(c(t.control.border))
+                    .bg(c(t.control.bg_disabled))
+                    .text_color(c(t.control.fg_disabled))
+                    .child(label)
+            } else {
+                th::control_icon(id, t)
+                    .child(label)
+                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.step(fwd, cx)))
+            }
+        };
+        let prev = nav("manual-anterior", "↑", false, cx);
+        let next = nav("manual-siguiente", "↓", true, cx);
+        let clear = has_q.then(|| {
+            th::control_icon("manual-limpiar", t)
+                .on_click(cx.listener(|this, _e: &ClickEvent, window, cx| {
+                    this.clear_query(cx);
+                    this.focus_doc(window, cx);
+                }))
+                .child("×")
+        });
+        let toolbar = div()
+            .flex_none()
+            .w_full()
+            .h(px(t.heights.viewer_header))
+            .px(px(t.space.s4))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s2))
+            .bg(c(t.bg.surface))
+            .border_b(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .child(field)
+            .children(counter)
+            .child(prev)
+            .child(next)
+            .children(clear);
+        let toc = show_toc.then(|| self.toc_panel(active, t, cx));
+        div()
+            .id("manual-view")
+            .key_context("ManualView")
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(c(t.bg.base))
+            .on_key_down(
+                cx.listener(|this, ev: &KeyDownEvent, window, cx| this.key(ev, window, cx)),
+            )
+            .child(toolbar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .children(toc)
+                    .child(div().flex_1().min_w_0().h_full().child(self.md.clone())),
+            )
+    }
+}
+
+impl EntityInputHandler for ManualView {
+    fn text_for_range(
+        &mut self,
+        r: Range<usize>,
+        adj: &mut Option<Range<usize>>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let (a, b) = (self.ed.byte_at_utf16(r.start), self.ed.byte_at_utf16(r.end));
+        *adj = Some(self.ed.to_utf16(a)..self.ed.to_utf16(b));
+        Some(self.ed.text[a..b].to_string())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore: bool,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let s = self.ed.sel();
+        Some(UTF16Selection {
+            range: self.ed.to_utf16(s.start)..self.ed.to_utf16(s.end),
+            reversed: self.ed.anchor > self.ed.cursor,
+        })
+    }
+
+    fn marked_text_range(&self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
+        if self.preedit.is_empty() {
+            return None;
+        }
+        let a = self.ed.to_utf16(self.ed.cursor);
+        Some(a..a + self.preedit.encode_utf16().count())
+    }
+
+    fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        self.preedit.clear();
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        r: Option<Range<usize>>,
+        text: &str,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.preedit.clear();
+        self.ed.replace_utf16(r, text);
+        self.query_changed(cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _r: Option<Range<usize>>,
+        new_text: &str,
+        _sel: Option<Range<usize>>,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.preedit = new_text.chars().filter(|c| !c.is_control()).collect();
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _r: Range<usize>,
+        _eb: Bounds<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        Some(self.bounds.get())
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _p: Point<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
+    }
+}
 
 /// Encabezado de la sección con la guía de atajos y del apartado informativo (no testeado contra el registro).
 #[cfg(test)]
@@ -45,6 +665,8 @@ fn guide_rows(text: &str) -> Vec<(String, String, String)> {
 mod tests {
     use super::*;
     use agm_core::shortcuts::SHORTCUTS;
+    // `gpui::*` trae un atributo `test` propio que taparía al de la librería estándar.
+    use std::prelude::v1::test;
 
     /// Encabezados `##` que debe tener el manual (alcance de la story 67 y del orquestador).
     const EXPECTED: &[&str] = &[
@@ -228,5 +850,76 @@ mod tests {
         );
         // sin enlaces web (S128: texto plano, sin red)
         assert!(!TEXT.contains("http://") && !TEXT.contains("https://"));
+    }
+
+    #[test]
+    fn el_indice_se_construye_con_los_encabezados_del_manual() {
+        let doc = agm_md::parse(TEXT);
+        let hs = doc.headings();
+        let ids: Vec<&str> = hs.iter().map(|h| h.id).collect();
+        // slugs únicos (los saltos del índice y de los enlaces dependen de ello)
+        let mut seen = std::collections::HashSet::new();
+        for id in &ids {
+            assert!(seen.insert(*id), "slug repetido: {id}");
+        }
+        // el índice (## y ###) incluye las secciones esperadas con su slug real (con acentos)
+        for want in ["qué-es-agcia", "árbol-de-archivos", "guía-de-atajos"] {
+            assert!(ids.contains(&want), "falta el slug «{want}»: {ids:?}");
+        }
+        assert!(hs.iter().filter(|h| h.level == 2).count() >= 15);
+    }
+
+    #[test]
+    fn los_enlaces_internos_del_manual_apuntan_a_anclas_que_existen() {
+        let doc = agm_md::parse(TEXT);
+        let ids: Vec<String> = doc.headings().iter().map(|h| h.id.to_string()).collect();
+        for part in TEXT.split("](#").skip(1) {
+            let anchor = part.split(')').next().unwrap_or("");
+            assert!(
+                ids.iter().any(|i| i == anchor),
+                "enlace interno a «#{anchor}» sin encabezado con ese slug"
+            );
+        }
+    }
+
+    #[test]
+    fn las_tablas_del_manual_estan_bien_formadas() {
+        // cada bloque de líneas «| … |» tiene fila de separación y el mismo número de columnas en todas sus filas
+        let lines: Vec<&str> = TEXT.lines().collect();
+        let cols = |l: &str| l.trim().trim_matches('|').split('|').count();
+        let mut i = 0;
+        while i < lines.len() {
+            if !lines[i].starts_with('|') {
+                i += 1;
+                continue;
+            }
+            let mut j = i;
+            while j < lines.len() && lines[j].starts_with('|') {
+                j += 1;
+            }
+            let blk = &lines[i..j];
+            assert!(blk.len() >= 2, "tabla sin separador en la línea {}", i + 1);
+            assert!(
+                blk[1].chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')),
+                "falta la fila de separación bajo la línea {}",
+                i + 1
+            );
+            for l in blk {
+                assert_eq!(cols(l), cols(blk[0]), "columnas distintas en «{l}»");
+            }
+            i = j;
+        }
+    }
+
+    #[test]
+    fn la_seccion_activa_es_el_ultimo_encabezado_ya_alcanzado() {
+        let items = [Some(0), Some(10), None, Some(30)];
+        assert_eq!(active_entry(items.iter().copied(), 0), Some(0));
+        assert_eq!(active_entry(items.iter().copied(), 9), Some(0));
+        assert_eq!(active_entry(items.iter().copied(), 10), Some(1));
+        assert_eq!(active_entry(items.iter().copied(), 29), Some(1));
+        assert_eq!(active_entry(items.iter().copied(), 500), Some(3));
+        assert_eq!(active_entry([Some(5)].into_iter(), 2), None);
+        assert_eq!(active_entry(std::iter::empty(), 2), None);
     }
 }

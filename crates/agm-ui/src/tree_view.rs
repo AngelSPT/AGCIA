@@ -10,7 +10,7 @@
 //! una en su módulo (R14). Los atajos solo actúan con el foco EN el árbol; el modelo nunca se muta a mano: tras cada
 //! operación se espera el listado del vigilante y se selecciona la fila nueva (`pending_select`).
 mod menu;
-mod name_input;
+pub(crate) mod name_input;
 mod ops;
 use crate::icons;
 use crate::input_gate::InputGate;

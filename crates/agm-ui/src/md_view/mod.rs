@@ -13,6 +13,7 @@ mod blocks;
 mod code;
 mod layout;
 mod links;
+mod search;
 mod table;
 
 pub use links::{resolve_link, LinkTarget};
@@ -25,6 +26,7 @@ use gpui::*;
 use layout::{Change, Item, LayoutKey, Tracker};
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -114,6 +116,9 @@ pub(crate) struct Opts {
     pub code_bg: Hsla,
     pub depth: usize,
     seq: Rc<Cell<usize>>,
+    /// Coincidencias de búsqueda ya marcadas en este elemento (en orden de pintado) y la que es la «actual» (story 109).
+    pub hit: Rc<Cell<usize>>,
+    pub cur_hit: Option<usize>,
 }
 
 impl Opts {
@@ -124,6 +129,8 @@ impl Opts {
             code_bg: th::color(t.bg.raised),
             depth: 0,
             seq: Rc::new(Cell::new(0)),
+            hit: Rc::new(Cell::new(0)),
+            cur_hit: None,
         }
     }
 
@@ -135,6 +142,8 @@ impl Opts {
             code_bg: self.code_bg,
             depth: self.depth + 1,
             seq: self.seq.clone(),
+            hit: self.hit.clone(),
+            cur_hit: self.cur_hit,
         }
     }
 
@@ -195,6 +204,28 @@ impl ScrollSource for ListScroll {
 /// Resultado de buscar la información de una imagen local: ruta y tamaño natural.
 type ImgInfo = Option<(PathBuf, u32, u32)>;
 
+/// Búsqueda activa (story 109): consulta plegada, coincidencias por elemento y la actual (0-based, global).
+struct Search {
+    needle: Vec<char>,
+    hits: Vec<(usize, usize)>,
+    total: usize,
+    cur: usize,
+}
+
+impl Search {
+    /// `(elemento, n.º de coincidencia dentro del elemento)` de la coincidencia global `g`.
+    fn locate(&self, g: usize) -> Option<(usize, usize)> {
+        let mut rest = g;
+        for &(ix, n) in &self.hits {
+            if rest < n {
+                return Some((ix, rest));
+            }
+            rest -= n;
+        }
+        None
+    }
+}
+
 /// La vista.
 pub struct MdView {
     pub(crate) source: Arc<str>,
@@ -219,6 +250,7 @@ pub struct MdView {
     pub(crate) view_w: f32,
     /// Ya se pidió el segundo fotograma (aplica la estimación en cuanto se conoce el ancho de la lista).
     second_frame: bool,
+    search: Option<Search>,
 }
 
 impl MdView {
@@ -248,6 +280,7 @@ impl MdView {
             hinted_w: f32::default(),
             view_w: f32::default(),
             second_frame: false,
+            search: None,
         };
         v.load(source, cx);
         v.ensure_syntax(cx);
@@ -292,6 +325,7 @@ impl MdView {
         self.hscroll.clear();
         self.images.clear();
         self.copied = None;
+        self.search = None;
     }
 
     /// Documento actual (el manual construye su índice con `doc().headings()`).
@@ -311,6 +345,126 @@ impl MdView {
             cx.notify();
         }
         ok
+    }
+
+    /// Índice del elemento de lista que contiene el encabezado `id` (para saber en qué sección se está).
+    pub fn anchor_item(&self, id: &str) -> Option<usize> {
+        self.links.anchors.get(id).copied()
+    }
+
+    /// Elemento de lista en lo alto de la vista.
+    pub fn top_item(&self) -> usize {
+        self.state.logical_scroll_top().item_ix
+    }
+
+    /// Busca `query` (sin distinguir mayúsculas ni diacríticos) y salta a la primera coincidencia desde lo que se ve.
+    /// Devuelve cuántas hay. Consulta vacía = quita la búsqueda. Trabaja sobre el `Doc`, no instancia bloques.
+    pub fn set_search(&mut self, query: &str, cx: &mut Context<Self>) -> usize {
+        let needle = search::needle(query);
+        if needle.is_empty() {
+            return self.clear_search(cx);
+        }
+        let hits = search::scan(&self.doc, &self.items, &needle);
+        let total: usize = hits.iter().map(|h| h.1).sum();
+        let top = self.top_item();
+        let mut cur = 0;
+        let mut acc = 0;
+        for &(ix, n) in &hits {
+            if ix >= top {
+                cur = acc;
+                break;
+            }
+            acc += n;
+        }
+        self.search = Some(Search {
+            needle,
+            hits,
+            total,
+            cur,
+        });
+        self.reveal_hit();
+        cx.notify();
+        total
+    }
+
+    /// Quita la búsqueda y sus marcas.
+    pub fn clear_search(&mut self, cx: &mut Context<Self>) -> usize {
+        if self.search.take().is_some() {
+            cx.notify();
+        }
+        0
+    }
+
+    /// Coincidencia siguiente (`forward`) o anterior, con vuelta al otro extremo. Devuelve `(actual 1-based, total)`.
+    pub fn search_step(&mut self, forward: bool, cx: &mut Context<Self>) -> (usize, usize) {
+        if let Some(s) = self.search.as_mut().filter(|s| s.total > 0) {
+            s.cur = if forward {
+                (s.cur + 1) % s.total
+            } else {
+                (s.cur + s.total - 1) % s.total
+            };
+            self.reveal_hit();
+            cx.notify();
+        }
+        self.search_status()
+    }
+
+    /// `(actual 1-based, total)`; `(0, 0)` sin búsqueda o sin coincidencias.
+    pub fn search_status(&self) -> (usize, usize) {
+        match &self.search {
+            Some(s) if s.total > 0 => (s.cur + 1, s.total),
+            _ => (0, 0),
+        }
+    }
+
+    /// Desplaza hasta la coincidencia actual (con un poco de contexto por encima en código y tablas).
+    fn reveal_hit(&mut self) {
+        let Some(s) = &self.search else { return };
+        let Some((ix, occ)) = s.locate(s.cur) else {
+            return;
+        };
+        let t = agm_theme::active();
+        let it = self.items[ix];
+        let off = match search::locate(&self.doc, &it, &s.needle, occ) {
+            search::Where::Text => 0.0,
+            search::Where::Line(n) => {
+                let first = matches!(it, layout::Item::Code { from: 0, .. });
+                let head = if first {
+                    t.heights.pane_header + t.borders.hairline + t.space.s3
+                } else {
+                    0.0
+                };
+                head + (n as f32 - 2.0).max(0.0) * layout::code_text(t).line
+            }
+            search::Where::Row(r) => {
+                let row_h = layout::body_text(t).line + 2.0 * t.space.s2 + t.borders.hairline;
+                (r as f32 - 2.0).max(0.0) * row_h
+            }
+        };
+        self.state.scroll_to(ListOffset {
+            item_ix: ix,
+            offset_in_item: th::px(off),
+        });
+    }
+
+    /// Marcas de búsqueda de un texto que se está pintando: `(rango, es la actual)`. Avanza el contador de `o`.
+    pub(crate) fn marks(&self, text: &str, o: &Opts) -> Vec<(Range<usize>, bool)> {
+        let Some(s) = &self.search else {
+            return Vec::new();
+        };
+        search::find_all(text, &s.needle)
+            .into_iter()
+            .map(|r| {
+                let i = o.hit.get();
+                o.hit.set(i + 1);
+                (r, o.cur_hit == Some(i))
+            })
+            .collect()
+    }
+
+    /// ¿Hay búsqueda activa? (los pintores la consultan antes de trabajar de más).
+    pub(crate) fn searching(&self) -> bool {
+        self.search.is_some()
     }
 
     /// Cambia el destino de los enlaces y la carpeta base sin tocar el texto (p. ej. al guardar el archivo en otra carpeta).
