@@ -216,7 +216,7 @@ impl TreeFilter {
     /// Predicado base `visible(entry)` (sin el texto): ¿se oculta por ignorada o por un patrón? `rel` solo importa con
     /// patrones con ruta.
     pub fn visible(&self, name: &str, rel: &str, is_dir: bool, ignored: bool) -> bool {
-        !(self.hide_ignored && ignored) && !self.patterns.hides(name, rel, is_dir)
+        !(self.patterns.hides(name, rel, is_dir) || (self.hide_ignored && ignored))
     }
     /// ¿El nombre contiene el texto (sin distinguir mayúsculas)? Sin texto, siempre.
     pub fn matches(&self, name: &str) -> bool {
