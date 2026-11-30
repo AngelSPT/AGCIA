@@ -307,7 +307,10 @@ pub fn install_seh_logger(log: fn(String)) {
             if rec.is_null() {
                 (0u32, 0usize)
             } else {
-                ((*rec).ExceptionCode.0 as u32, (*rec).ExceptionAddress as usize)
+                (
+                    (*rec).ExceptionCode.0 as u32,
+                    (*rec).ExceptionAddress as usize,
+                )
             }
         };
         // Solo graves (0xC...); se ignoran las de C++ (0xE06D7363) y las informativas (nombre de hilo, depurador...).
