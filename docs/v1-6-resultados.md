@@ -70,7 +70,7 @@ El CPU baja **−14 a −36 puntos (−54 %/−78 %)**: sin los despertares de m
 (a) LTO fina: `.exe` −5,7 % y arranque no peor (§1). (b) arranque escalonado: ver NFR-7 y R64 (§1): la cola con `START_POOL=4` **empeora NFR-7** y por eso el defecto vuelve a 10 (con ≤ 10 paneles arrancan todos a la vez, como antes de la 95; la pestaña activa sigue siendo la primera de la fila; `AGM_START_POOL=<n>` queda para experimentar). (c) menores: tests (QA 92).
 
 ## 3. `scripts/check.sh` y calidad
-CHECK_PLACEHOLDER
+`bash scripts/check.sh` (`AGM_WIN_DST=/mnt/c/Users/angel/dev/agm-dev97`) sobre la rama final (master con las stories 118–120 + esta story): **EXIT 0, «OK», TIEMPO TOTAL 649 s** (fmt, clippy `-D warnings` en Windows y WSL, tests de `agm-ui`/`agm-app` en Windows, build Windows, tests WSL de helper/proto/tree/`agm-core` incl. `--include-ignored`, `dead_pane`, `qa24_respawn`, `panel_driver`, contraste y `no_literals` de `agm-theme`, `agm-theme` sin dependencias, `agm-core` sin gpui, `cargo deny`, build release de Windows y de WSL). Log: `bench/results/v1-6/logs/check.log`. El ejemplo `s97_cierre` declara `required-features = ["test-hooks"]` en `crates/agm-core/Cargo.toml` (sin la feature no compila y rompía clippy del workspace); clippy del ejemplo con la feature también limpio. Cambios de código de producto de la story: `START_POOL` 4 → 10 (`start_queue.rs`) y ese `[[example]]`; el resto es documentación, bench y el ejemplo.
 
 ## 4. FR-71…80: estado de cada AC
 Leyenda: **OK medido** = cifra de esta story; **OK QA** = verificado en el informe QA indicado (sin mediciones allí, S84); **manual** = no verificable sin el usuario (`docs/checklist-manual.md`).
