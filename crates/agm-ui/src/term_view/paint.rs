@@ -35,8 +35,9 @@ pub(super) fn measure(window: &mut Window, font: &Font) -> (f32, f32) {
         .unwrap_or(8.4);
     // Alto de celda = `text.terminal.line` (S45: 18 px aprobado en `ux-direccion-visual.md`), no el natural de la
     // fuente (la Nerd Font mide 19 px a 14 px de cuerpo).
-    let line = agm_theme::active().text.terminal.line;
-    (w, line.max(8.))
+    // Story 105: con el zoom la celda crece/encoge en la misma proporción (mínimo 1 px: sin filas de altura cero).
+    let line = crate::zoom::line(agm_theme::active().text.terminal.line);
+    (w, line)
 }
 
 impl Render for TermView {
@@ -49,6 +50,14 @@ impl Render for TermView {
             self.metrics = None;
             self.cache.lock_ok().force_full = true;
         }
+        let zoomed = self.zoom_px != crate::zoom::size();
+        if zoomed {
+            // Story 105: el zoom cambió; se remide la celda y se repinta todo. El `Resize` hacia la PTY/tmux sale del
+            // prepaint del lienzo (cols/filas recalculadas con la celda nueva), así `stty size` coincide con la rejilla.
+            self.zoom_px = crate::zoom::size();
+            self.metrics = None;
+            self.cache.lock_ok().force_full = true;
+        }
         let (cw, ch) = *self
             .metrics
             .get_or_insert_with(|| measure(window, &self.font));
@@ -56,6 +65,13 @@ impl Render for TermView {
             let mut l = self.layout.lock_ok();
             l.cell_w = cw;
             l.cell_h = ch;
+        }
+        if zoomed {
+            self.with_session(|s| {
+                s.term
+                    .lock_ok()
+                    .set_cell_px(cw.round() as u16, ch.round() as u16)
+            });
         }
         let (slot, slot2) = (self.slot.clone(), self.slot.clone());
         let (layout, layout2) = (self.layout.clone(), self.layout.clone());

@@ -97,6 +97,20 @@ impl WorkspaceView {
         }
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        // Story 105 (FR-84, AC4): zoom de fuente con Ctrl++ / Ctrl+= / Ctrl+- / Ctrl+0, desde cualquier foco. Se consume ANTES de
+        // que la tecla llegue al terminal (`encode_key` mandaría Ctrl+0/Ctrl+- como bytes de control al programa) y antes de los
+        // filtros de vista (Uso, manual, Panel): el zoom no actúa sobre un proyecto concreto. Ctrl+Alt es AltGr (texto): no cuenta.
+        if m.control && !m.alt && !m.platform {
+            if let Some(z) = crate::zoom::classify(ks.key.as_str(), ks.key_char.as_deref(), m.shift)
+            {
+                if crate::zoom::apply(z) {
+                    cx.notify();
+                    cx.refresh_windows();
+                }
+                cx.stop_propagation();
+                return;
+            }
+        }
         // Story 44 (S81): Alt+F abre «Archivo» SOLO con el foco fuera del terminal; en el terminal sigue a readline
         // (`forward-word`) y no se consume.
         if ks.key == "f"

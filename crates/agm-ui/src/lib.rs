@@ -27,6 +27,7 @@ mod usage_view;
 pub mod winclip;
 mod window;
 mod window_frame;
+pub mod zoom;
 
 pub use input_gate::{InputGate, ModalGuard};
 pub use panes::SHELL_CMD;

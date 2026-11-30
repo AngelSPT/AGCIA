@@ -40,9 +40,10 @@ mod rows;
 #[cfg(feature = "test-hooks")]
 pub use bench::{pct, BenchResult, BenchSpec, ThroughputCase, ThroughputSpec};
 
-/// Tamaño de fuente del terminal en px: el token `text.terminal.size` (13; la celda mide `text.terminal.line` = 18).
+/// Tamaño de fuente del terminal en px: el zoom (story 105; 13 por defecto = token `text.terminal.size`, 8–32). La celda
+/// mide `text.terminal.line` (18 a 13 px) escalada con el mismo factor.
 fn font_size() -> f32 {
-    agm_theme::active().text.terminal.size
+    crate::zoom::size() as f32
 }
 
 /// Relleno interior del terminal: `space.s1`.
@@ -195,6 +196,8 @@ pub struct TermView {
     /// Familia con la que se creó `font` (la Nerd Font se registra tras el primer frame, ver `fonts`).
     font_family: &'static str,
     metrics: Option<(f32, f32)>,
+    /// Zoom (px) con el que se midió `metrics`; si cambia, se remide (story 105).
+    zoom_px: u32,
     /// texto en composición IME; se envía a la PTY solo al confirmarse
     preedit: String,
     /// Ctrl+Espacio: el WM_CHAR ' ' posterior se descarta (ya se envió NUL en keydown)
@@ -366,6 +369,7 @@ impl TermView {
             font: font(crate::fonts::terminal_family()),
             font_family: crate::fonts::terminal_family(),
             metrics: None,
+            zoom_px: crate::zoom::size(),
             preedit: String::new(),
             swallow_space: false,
             swallow_menu_char: false,

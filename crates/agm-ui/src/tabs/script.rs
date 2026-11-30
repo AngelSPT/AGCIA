@@ -15,7 +15,13 @@ impl WorkspaceView {
             .filter(|s| !s.is_empty())
             .collect();
         cx.spawn_in(window, async move |this, cx| {
+            let mut step_ms = step_ms;
             for step in steps {
+                // QA 105 (solo verificación): `pace=<ms>` cambia la pausa entre pasos desde ese punto (no es un paso).
+                if let Some(ms) = step.strip_prefix("pace=").and_then(|v| v.parse().ok()) {
+                    step_ms = ms;
+                    continue;
+                }
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(step_ms))
                     .await; // deja arrancar cada sesión
@@ -459,6 +465,18 @@ impl WorkspaceView {
                         log(format!("script: key {name} tratada={handled}"));
                     });
                 }
+            }
+            // Story 105 (solo verificación): zoom actual y rejilla/celda del terminal con foco (para compararla con `stty size`).
+            "zoomstate" => {
+                let g = self
+                    .views
+                    .get(self.ws.active)
+                    .and_then(|tp| tp.focused())
+                    .map(|p| p.view.read(cx).grid_size());
+                (self.cfg.log)(format!(
+                    "script: zoomstate zoom={} term(cols,filas)={g:?}",
+                    crate::zoom::size()
+                ));
             }
             "termfocus" => {
                 let on = self
