@@ -332,6 +332,7 @@ fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
                 id: i as u32,
                 session: s.clone(),
                 kind: "bash".into(),
+                ..Default::default()
             })
             .collect(),
         maximized: None,
@@ -346,6 +347,7 @@ fn sesiones_de_panel_restauradas_hostiles_no_inyectan() {
             layout: Some(layout),
             file: None,
             split: None,
+            ..TabState::default()
         }],
         ..State::default()
     };

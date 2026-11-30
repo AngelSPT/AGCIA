@@ -131,7 +131,9 @@ impl WorkspaceView {
         let modal = self.confirm.is_some()
             || self.help_menu.is_some()
             || self.file_menu.is_some()
-            || self.palette.is_some();
+            || self.palette.is_some()
+            || self.rename.is_some()
+            || self.tab_menu.is_some();
         if !self.settings_active || modal {
             return self.on_key(ev, window, cx);
         }

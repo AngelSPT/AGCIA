@@ -26,6 +26,9 @@ pub struct Tab {
     pub file: Option<String>,
     /// Proporción visor↔terminal (story 57, S90): fracción del ancho para el visor; `None` = por defecto.
     pub split: Option<f32>,
+    /// Story 115 (FR-91, S222): nombre de usuario (solo visual; `None` = `project`) y color (índice en `Theme::tab_colors`).
+    pub name: Option<String>,
+    pub color: Option<u8>,
 }
 
 /// Tope de pestañas desacopladas recordadas.
@@ -42,6 +45,8 @@ impl Tab {
             layout: self.layout.clone(),
             file: self.file.clone(),
             split: self.split,
+            name: self.name.clone(),
+            color: self.color,
         }
     }
     pub fn from_state(t: &TabState) -> Tab {
@@ -54,6 +59,8 @@ impl Tab {
             layout: t.layout.clone(),
             file: t.file.clone(),
             split: t.split,
+            name: t.name.clone(),
+            color: t.color,
         }
     }
 }
@@ -974,11 +981,13 @@ mod tests {
                     id: 0,
                     session: "p-0".into(),
                     kind: "claude".into(),
+                    ..Default::default()
                 },
                 PaneState {
                     id: 1,
                     session: "p-1".into(),
                     kind: "bash".into(),
+                    ..Default::default()
                 },
             ],
             maximized: None,
@@ -1217,11 +1226,13 @@ mod tests {
                     id: 0,
                     session: a.into(),
                     kind: "claude".into(),
+                    ..Default::default()
                 },
                 PaneState {
                     id: 2,
                     session: b.into(),
                     kind: "bash".into(),
+                    ..Default::default()
                 },
             ],
             maximized: None,
@@ -1240,6 +1251,7 @@ mod tests {
                 layout: l,
                 file: None,
                 split: None,
+                ..Default::default()
             });
         }
         st

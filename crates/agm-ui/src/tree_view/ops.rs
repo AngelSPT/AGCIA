@@ -68,6 +68,10 @@ impl TreeView {
     pub fn has_dialog(&self) -> bool {
         self.dialog.is_some()
     }
+    /// Story 115: hay una entrada de nombre abierta en una fila (renombrar / nuevo): `F2` de la pestaña no debe actuar.
+    pub fn is_editing(&self) -> bool {
+        self.editing.is_some()
+    }
     pub fn dialog_view(&self) -> Option<Entity<DialogView>> {
         self.dialog.as_ref().map(|d| d.view.clone())
     }

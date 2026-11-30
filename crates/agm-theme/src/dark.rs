@@ -108,6 +108,10 @@ pub static DARK: Theme = Theme {
         // Beige aprobado (S43): «aquí y ahora».
         waiting: sc(0xD9A07A, 0x2E2723),
     },
+    // Story 115 (FR-91): colores de pestaña (rojo, naranja, amarillo, verde, turquesa, azul, violeta, rosa).
+    tab_colors: [
+        0xE06C75, 0xE5A25C, 0xD8C25C, 0x8DB48E, 0x5FBFB0, 0x6FA3E0, 0xB48EE0, 0xE08EBB,
+    ],
     terminal: Terminal {
         fg: 0xEDEDED,
         bg: 0x111111,

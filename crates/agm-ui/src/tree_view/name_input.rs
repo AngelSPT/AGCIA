@@ -179,6 +179,11 @@ impl NameInput {
         s
     }
 
+    /// Manejador de foco de la caja (story 115: el espacio de trabajo lo reclama tras activar una pestaña).
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
     fn revalidate(&mut self) {
         // El campo vacío no muestra error mientras se escribe (se rechaza al confirmar).
         self.error = if self.ed.text.is_empty() {

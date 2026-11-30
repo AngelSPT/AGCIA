@@ -431,6 +431,7 @@ impl WorkspaceView {
                     f.clear_recents();
                 }
             }
+            Cmd::RenameTerminal => self.start_rename_focused_pane(window, cx),
             Cmd::Settings => {
                 let prev = self.focus_kind(window, cx);
                 self.open_settings(prev, cx);
@@ -507,6 +508,7 @@ impl WorkspaceView {
                     cx.refresh_windows();
                 }
             }
+            Action::RenameTab => self.start_rename_tab(act, window, cx),
             Action::ReloadTree => {
                 if let Some(tree) = self
                     .ws

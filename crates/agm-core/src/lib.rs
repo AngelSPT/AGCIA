@@ -21,6 +21,7 @@ pub mod linkcheck;
 pub mod model;
 pub mod monitor;
 pub mod motion;
+pub mod names;
 pub mod notify;
 pub mod opening;
 pub mod openwith;

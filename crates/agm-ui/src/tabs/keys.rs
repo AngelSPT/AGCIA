@@ -42,6 +42,21 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        // Story 115: edición en línea del nombre de una pestaña/terminal: su entrada (`NameInput`, con el foco) atiende todas
+        // las teclas; ningún atajo debe actuar mientras tanto. Menú contextual de la pestaña: recibe todas las teclas.
+        if self.renaming() {
+            // Esc cancela SIEMPRE (tambien si la caja perdio el foco); el resto de teclas son de la caja.
+            if ev.keystroke.key == "escape" {
+                self.cancel_rename(true, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.tab_menu.is_some() {
+            self.tab_menu_key(ev, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Story 67: con el desplegable «Ayuda» abierto recibe todas las teclas.
         if self.help_menu.is_some() {
             self.help_menu_key(ev, window, cx);
@@ -131,6 +146,28 @@ impl WorkspaceView {
             && !self.terminal_focused(window, cx)
         {
             self.toggle_help_menu(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Story 115 (FR-91, S222): F2 renombra la pestaña SOLO con el foco fuera del terminal (allí llega al programa: mc, vim…)
+        // y fuera del árbol (allí `F2` renombra el archivo; `tree.rename` en el registro). Con una vista especial abierta no hay
+        // proyecto que renombrar.
+        if ks.key == "f2"
+            && !(m.control || m.alt || m.shift || m.platform)
+            && !self.special()
+            && !self.ws.tabs.is_empty()
+            && !self.terminal_focused(window, cx)
+            && !self
+                .ws
+                .tabs
+                .get(self.ws.active)
+                .and_then(|t| self.trees.get(&t.session))
+                .is_some_and(|v| {
+                    let v = v.read(cx);
+                    v.focus_handle().is_focused(window) || v.is_editing()
+                })
+        {
+            self.start_rename_tab(self.ws.active, window, cx);
             cx.stop_propagation();
             return;
         }

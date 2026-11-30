@@ -4,6 +4,7 @@ use super::*;
 
 impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.focus_rename_input(window, cx);
         if self.focus_pending {
             self.focus_pending = false;
             let sess = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone());
@@ -275,8 +276,16 @@ impl Render for WorkspaceView {
                     .mb(px_(t.space.s2))
                     .bg(c(t.border.default)),
             );
+        let menu_open = self.tab_menu.is_some();
         for (i, tab) in self.ws.tabs.iter().enumerate() {
             let label = title(tab);
+            let editing_tab = self.rename.as_ref().and_then(|r| match &r.target {
+                rename::RenameTarget::Tab(s) if *s == tab.session => Some(r.input.clone()),
+                _ => None,
+            });
+            let tab_color = tab
+                .color
+                .and_then(|k| t.tab_colors.get(usize::from(k)).copied());
             let on = i == active
                 && !panel_on
                 && !usage_on
@@ -328,49 +337,74 @@ impl Render for WorkspaceView {
             } else {
                 el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
             };
+            // Story 115 (FR-91): color de la pestaña = filete superior (token `tab_colors`, >= 3:1 en los 3 temas), un hijo
+            // absoluto: el borde de GPUI es de un solo color y el inferior de la activa ya es el acento.
+            let stripe = tab_color.map(|col| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px_(t.borders.marker))
+                    .rounded_t(px_(t.radii.sm))
+                    .bg(c(col))
+            });
+            let el = el.relative().children(stripe);
             tabs_bar = tabs_bar.child(
-                el.tooltip(move |_w, cx| cx.new(|_| DragGhost(tip.clone())).into())
-                    .on_click(
-                        cx.listener(move |this, _e: &ClickEvent, _w, cx| this.activate(i, cx)),
-                    )
-                    .on_drag(DragTab(i, label.clone()), |d, _pos, _w, cx| {
-                        cx.new(|_| DragGhost(d.1.clone()))
-                    })
-                    .drag_over::<DragTab>(move |s, _, _, _| s.bg(c(t.bg.overlay)))
-                    .on_drop(
-                        cx.listener(move |this, d: &DragTab, _w, cx| this.move_tab(d.0, i, cx)),
-                    )
-                    .when_some(pstate, |d, st| {
-                        d.child(
-                            th::text(div(), t.text.sm)
-                                .flex_none()
-                                .text_color(c(panel_view::state_colors(t, st).0))
-                                .child(st.glyph()),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(label),
-                    )
-                    .child({
-                        // «×»: visible en la activa y al pasar por la pestaña; `muted` -> `primary` al pasar por encima.
-                        let x = th::control_icon(("close", i), t)
-                            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                cx.stop_propagation();
-                                this.request_close(i, cx)
-                            }))
-                            .child("×");
-                        if on {
-                            x
-                        } else {
-                            x.invisible().group_hover(group, |s| s.visible())
-                        }
+                el.when(!menu_open, |d| {
+                    d.tooltip(move |_w, cx| cx.new(|_| DragGhost(tip.clone())).into())
+                })
+                .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                    this.activate(i, cx);
+                    // Story 115: doble clic = renombrar en la propia pestaña (sin temporizadores).
+                    if e.click_count() >= 2 {
+                        this.start_rename_tab(i, w, cx);
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, e: &MouseDownEvent, w, cx| {
+                        this.open_tab_menu(i, e.position, w, cx);
+                        cx.stop_propagation();
                     }),
+                )
+                .on_drag(DragTab(i, label.clone()), |d, _pos, _w, cx| {
+                    cx.new(|_| DragGhost(d.1.clone()))
+                })
+                .drag_over::<DragTab>(move |s, _, _, _| s.bg(c(t.bg.overlay)))
+                .on_drop(cx.listener(move |this, d: &DragTab, _w, cx| this.move_tab(d.0, i, cx)))
+                .when_some(pstate, |d, st| {
+                    d.child(
+                        th::text(div(), t.text.sm)
+                            .flex_none()
+                            .text_color(c(panel_view::state_colors(t, st).0))
+                            .child(st.glyph()),
+                    )
+                })
+                .child(match editing_tab {
+                    Some(input) => div().flex_1().min_w_0().h_full().child(input),
+                    None => div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(label),
+                })
+                .child({
+                    // «×»: visible en la activa y al pasar por la pestaña; `muted` -> `primary` al pasar por encima.
+                    let x = th::control_icon(("close", i), t)
+                        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                            cx.stop_propagation();
+                            this.request_close(i, cx)
+                        }))
+                        .child("×");
+                    if on {
+                        x
+                    } else {
+                        x.invisible().group_hover(group, |s| s.visible())
+                    }
+                }),
             );
         }
         // Story 94: aperturas en curso («abriendo…») o fallidas, tras las pestañas reales; cada una con su «×».
@@ -553,7 +587,16 @@ impl Render for WorkspaceView {
                 };
                 let pstate = self.pane_state(active);
                 let agg = self.tab_state(active);
-                let panes_el = panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, cx);
+                let editing = self.rename.as_ref().and_then(|r| match &r.target {
+                    rename::RenameTarget::Pane(s, id)
+                        if self.ws.tabs.get(active).is_some_and(|t| t.session == *s) =>
+                    {
+                        Some((*id, r.input.clone()))
+                    }
+                    _ => None,
+                });
+                let panes_el =
+                    panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, editing, cx);
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
             None => {
@@ -842,6 +885,7 @@ impl Render for WorkspaceView {
             };
             crate::window_frame::titlebar(project.as_deref(), file, help, window, cx)
         });
+        let tab_menu_el = self.render_tab_menu(cx);
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self
             .ws
@@ -867,6 +911,8 @@ impl Render for WorkspaceView {
             .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
                 this.dismiss_palette(cx);
                 this.close_help_menu(false, cx);
+                this.close_tab_menu(false, cx);
+                this.cancel_rename(false, cx); // clic fuera: cancela (los clics de la propia caja no llegan aqui)
                 this.close_file_menu(false, cx); // clic fuera: el clic decide el foco (los del propio menú no llegan aquí)
             }))
             .on_mouse_up(
@@ -905,6 +951,7 @@ impl Render for WorkspaceView {
                         .child(deferred(m).with_priority(1)),
                 )
             })
+            .when_some(tab_menu_el, |d, m| d.child(m))
             .when_some(dialog, |d, v| d.child(v))
             .when_some(editor_dialog, |d, v| d.child(v))
             .when_some(tree_dialog, |d, v| d.child(v))

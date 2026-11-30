@@ -296,7 +296,8 @@ fn token_all_cubre_todo_el_enum() {
             TerminalBg => 29,
             TerminalCursor => 30,
             TerminalSelection => 31,
-            Ansi(i) => 32 + i as usize, // 32..=47
+            Ansi(i) => 32 + i as usize,      // 32..=47
+            TabColor(i) => 112 + i as usize, // 112..=119
             SyntaxComment => 48,
             SyntaxKeyword => 49,
             SyntaxString => 50,
@@ -367,7 +368,7 @@ fn token_all_cubre_todo_el_enum() {
     idx.sort_unstable();
     assert_eq!(
         idx,
-        (0..112).collect::<Vec<_>>(),
+        (0..120).collect::<Vec<_>>(),
         "Token::all() debe listar cada token exactamente una vez"
     );
 }
