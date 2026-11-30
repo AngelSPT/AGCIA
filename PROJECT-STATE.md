@@ -132,7 +132,7 @@
 | 117 | cierre-v1-7-nfr (docs/stories/117-cierre-v1-7-nfr.md) | pendiente | FR-94; depende de 99–116; paralelo con — |
 | 118 | arbol-orden-natural-deseleccion (docs/stories/118-arbol-orden-natural-deseleccion.md) | completada | Petición del usuario 2026-11-29. d2003fb (dev) + qa118 (fmt, agf.rs tolera «en curso»), merge en master; QA APROBADA CONDICIONADA (docs/qa/118.md). Orden natural en cmp_entry (único comparador: helper, local, incremental), clic izquierdo en el vacío → Selection::clear_all, Ctrl+V a la raíz. Pendiente usuario: prueba manual de clics (orden 08…117, vacío→Ctrl+V raíz, sin regresión en clic/arrastre/rename). Menor: clic en la barra de scroll podría deseleccionar |
 | 119 | arbol-aviso-oculto-por-ignore (docs/stories/119-arbol-aviso-oculto-por-ignore.md) | completada | Incidencia del usuario 2026-11-30 (GMSPWEB: captura-*.png en .git/info/exclude ocultaba lo pegado). 98239e8 (dev) + 28f0eec (QA), merge en master; QA APROBADA CONDICIONADA (docs/qa/119.md). Filter::why_ignored + treeops::hidden_by_ignore_notice + check_hidden en segundo plano tras cada operación; UNC verificada. Pendiente usuario: pegar imagen en GMSPWEB y ver el aviso en el pie. Menor: puede sustituir el aviso de enlaces simbólicos omitidos de la misma operación |
-| 120 | arbol-boton-recargar (docs/stories/120-arbol-boton-recargar.md) | en-progreso | Petición del usuario 2026-11-30: mini botón recargar en la cabecera del árbol + F5 + menú. S297–S299. Base: rama 119; Dev en curso (rama dev120 sobre 98239e8) |
+| 120 | arbol-boton-recargar (docs/stories/120-arbol-boton-recargar.md) | en-progreso | Petición del usuario 2026-11-30: mini botón recargar en la cabecera del árbol + F5 + menú. S297–S299. Base: rama 119; Dev hecho: dev120 2c59889 (check.sh completo verde). QA 120 en curso (revisa aviso con helper en backoff y glifo ↻) |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -254,7 +254,7 @@
 ## Última sesión
 
 - Fecha: 2026-11-30
-- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Stories 118 y 119 fusionadas (QA aprobadas condicionadas). En curso: Dev 120 (dev120). 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
+- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Stories 118 y 119 fusionadas (QA aprobadas condicionadas). En curso: QA 120 (qa120). 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
 - Siguiente paso: Dev 120 (en curso) → QA → merge; retomar 97 en solitario; luego v1.7 W1 (99 ∥ 101). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
