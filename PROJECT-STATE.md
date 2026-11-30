@@ -125,7 +125,7 @@
 | 110 | helper-autoinstalable (docs/stories/110-helper-autoinstalable.md) | pendiente | FR-87; depende de —; paralelo con 112 |
 | 111 | diagnostico (docs/stories/111-diagnostico.md) | pendiente | FR-86; depende de 110; paralelo con 116 |
 | 112 | notificaciones-dnd (docs/stories/112-notificaciones-dnd.md) | pendiente | FR-88; depende de 103; paralelo con 110 |
-| 113 | arbol-ignorados-protocolo (docs/stories/113-arbol-ignorados-protocolo.md) | en-progreso | FR-89 (a); depende de —; paralelo con 107 |
+| 113 | arbol-ignorados-protocolo (docs/stories/113-arbol-ignorados-protocolo.md) | en-progreso | Dev hecho: 1a64369 (show_ignored en ListTree y Watch, feature tree_ignored, bit 1, set_show_ignored, degradación con helper antiguo; check.sh verde). QA 113 en curso. FR-89 (a); depende de —; paralelo con 107 |
 | 114 | arbol-filtro-patrones (docs/stories/114-arbol-filtro-patrones.md) | pendiente | FR-89 (b); depende de 103, 104, 113; paralelo con 109 |
 | 115 | pestanas-terminales-nombres (docs/stories/115-pestanas-terminales-nombres.md) | en-progreso | FR-91; depende de 100, 103; paralelo con 108 |
 | 116 | manual-configuracion (docs/stories/116-manual-configuracion.md) | pendiente | FR-91 (manual); depende de 104, 105, 107, 109, 110, 112, 114, 115; paralelo con 111 |
