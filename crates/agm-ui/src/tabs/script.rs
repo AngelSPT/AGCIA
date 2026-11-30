@@ -323,6 +323,73 @@ impl WorkspaceView {
             "menu" => self.toggle_file_menu(window, cx),
             // Story 67: `help` alterna «Ayuda»; `manual` abre el manual; `manualstate` vuelca el estado al log.
             "help" => self.toggle_help_menu(window, cx),
+            // Story 115 (FR-91, solo verificación): `tabname:<i>:<texto>` y `tabcolor:<i>:<0..7|none>` aplican como al confirmar
+            // la edición; `paneedit:<id>:<texto>` renombra/renumera un terminal de la pestaña activa; `renametab:<i>` y
+            // `renamepane:<id>` abren la edición en línea; `renametext:<texto>` la rellena; `tabmenu:<i>` abre el menú contextual
+            // de la pestaña; `renamestate` vuelca nombres, colores y etiquetas al log.
+            "tabname" => {
+                if let Some((i, text)) = arg.split_once(':') {
+                    if let Some(s) = self.ws.tabs.get(idx(i)).map(|t| t.session.clone()) {
+                        self.apply_tab_name(&s, text);
+                        self.save_now();
+                        cx.notify();
+                    }
+                }
+            }
+            "tabcolor" => {
+                if let Some((i, c)) = arg.split_once(':') {
+                    self.set_tab_color(idx(i), c.parse::<u8>().ok(), cx);
+                }
+            }
+            "paneedit" => {
+                if let Some((id, text)) = arg.split_once(':') {
+                    if let Some(s) = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()) {
+                        self.apply_pane_name(&s, id.parse().unwrap_or(u32::MAX), text);
+                        self.save_now();
+                        cx.notify();
+                    }
+                }
+            }
+            "renametab" => self.start_rename_tab(idx(arg), window, cx),
+            "renamepane" => self.start_rename_pane(arg.parse().unwrap_or(u32::MAX), window, cx),
+            "renametext" => {
+                if let Some(r) = &self.rename {
+                    let input = r.input.clone();
+                    input.update(cx, |i, cx| i.set_text(arg, cx));
+                }
+            }
+            "tabmenu" => {
+                let t = cx.theme();
+                let at = point(
+                    px(t.widths.tab_min),
+                    px(t.heights.title_bar + t.heights.tab_bar),
+                );
+                self.open_tab_menu(idx(arg), at, window, cx)
+            }
+            "renamestate" => {
+                let tabs: Vec<String> = self
+                    .ws
+                    .tabs
+                    .iter()
+                    .map(|t| format!("{}|{:?}|{:?}|{}", t.project, t.name, t.color, t.session))
+                    .collect();
+                let panes: Vec<String> = self
+                    .views
+                    .get(self.ws.active)
+                    .map(|tp| {
+                        crate::term_list::rows(tp)
+                            .iter()
+                            .map(|r| format!("{}", r.label))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (self.cfg.log)(format!(
+                    "script: renamestate tabs=[{}] etiquetas=[{}] edicion={}",
+                    tabs.join("; "),
+                    panes.join(" | "),
+                    self.rename.is_some()
+                ));
+            }
             "manual" => {
                 let prev = self.focus_kind(window, cx);
                 self.open_manual(prev, cx)

@@ -17,6 +17,9 @@ pub struct Pane {
     pub started: bool,
     pub session: String,
     pub kind: PaneKind,
+    /// Story 115 (FR-91, S222): nombre y número que el usuario dio a la fila de la lista (solo etiqueta; la sesión no cambia).
+    pub label: Option<String>,
+    pub num: Option<u32>,
 }
 
 /// Los paneles de una pestaña. El panel 0 es el de la pestaña (su sesión es `Tab::session`).
@@ -38,6 +41,8 @@ impl TabPanes {
                 started: false,
                 session: session.to_string(),
                 kind: kind_of(cmd),
+                label: None,
+                num: None,
             },
         );
         TabPanes {
@@ -80,6 +85,8 @@ impl TabPanes {
                         started: false,
                         session: p.session.clone(),
                         kind,
+                        label: p.label.clone(),
+                        num: p.num,
                     },
                 );
             }
@@ -116,6 +123,8 @@ impl TabPanes {
                         "claude"
                     }
                     .into(),
+                    label: p.label.clone(),
+                    num: p.num,
                 })
             })
             .collect();
@@ -279,6 +288,7 @@ pub fn render_panes(
     dragging: Option<&[bool]>,
     pstate: Option<(SessionState, u64)>,
     agg: Option<SessionState>,
+    editing: Option<(PaneId, Entity<crate::tree_view::name_input::NameInput>)>,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
     let multi = tp.layout.len() > 1;
@@ -313,7 +323,7 @@ pub fn render_panes(
         .flex()
         .flex_row()
         .child(div().flex_1().min_w_0().h_full().child(tree))
-        .child(crate::term_list::column(tp, agg, cx))
+        .child(crate::term_list::column(tp, agg, editing, cx))
         .into_any_element()
 }
 

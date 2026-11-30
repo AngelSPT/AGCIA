@@ -107,6 +107,7 @@ pub(crate) const METRICS: Theme = Theme {
         hover: PH,
         border: PH,
     },
+    tab_colors: [PH; 8],
     status: Status {
         ok: sc(PH, PH),
         warn: sc(PH, PH),

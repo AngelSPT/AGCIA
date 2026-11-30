@@ -17,6 +17,7 @@ mod keys;
 mod links_palette;
 mod menus;
 mod panes_ops;
+mod rename;
 mod render;
 mod restart;
 #[cfg(feature = "test-hooks")]
@@ -204,6 +205,9 @@ pub struct WorkspaceView {
     settings_prev: Restore,
     /// Desplegable «Ayuda» abierto (story 67); nunca a la vez que el de «Archivo».
     help_menu: Option<HelpMenu>,
+    /// Story 115 (FR-91): edición en línea del nombre de una pestaña o terminal, y menú contextual de la pestaña.
+    rename: Option<rename::Rename>,
+    tab_menu: Option<rename::TabMenu>,
     /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
     panel_driver: Option<PanelDriver>,
     panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
@@ -328,10 +332,10 @@ impl Render for DragGhost {
     }
 }
 
-/// Título de la pestaña: el nombre del proyecto (nunca el sufijo de la sesión: al cerrar el panel 0 la sesión de la
+/// Título de la pestaña: el nombre que le dio el usuario (story 115) o el del proyecto (nunca el sufijo de la sesión: al cerrar el panel 0 la sesión de la
 /// pestaña pasa a ser la de otro panel y el título no debe cambiar; QA 09 obs. 2).
 fn title(t: &Tab) -> String {
-    t.project.clone()
+    agm_core::names::tab_title(&t.project, t.name.as_deref()).to_string()
 }
 
 impl WorkspaceView {
@@ -445,6 +449,8 @@ impl WorkspaceView {
             _settings_sub: None,
             settings_prev: Restore::Terminal,
             help_menu: None,
+            rename: None,
+            tab_menu: None,
             panel_driver: None,
             panel_rx: None,
             snapshot: None,

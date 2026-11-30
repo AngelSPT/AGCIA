@@ -104,6 +104,10 @@ pub static VSCODE: Theme = Theme {
         working: sc(0x4EC9B0, 0x2A3937),
         waiting: sc(0x479DFF, 0x293340),
     },
+    // Story 115 (FR-91): colores de pestaña (rojo, naranja, amarillo, verde, turquesa, azul, violeta, rosa).
+    tab_colors: [
+        0xE06C75, 0xE5A25C, 0xD8C25C, 0x8DB48E, 0x5FBFB0, 0x6FA3E0, 0xB48EE0, 0xE08EBB,
+    ],
     terminal: Terminal {
         fg: 0xCCCCCC,
         bg: 0x1E1E1E,

@@ -12,6 +12,9 @@ pub enum Scope {
     Global,
     /// Solo con el foco fuera del terminal (en el terminal la tecla sigue a readline).
     OutsideTerminal,
+    /// Solo con el foco fuera del terminal Y fuera del árbol (story 115: `F2` renombra la pestaña; en el árbol renombra el
+    /// archivo y en el terminal llega al programa, p. ej. `mc`).
+    OutsideTerminalTree,
     /// Proyecto con varios terminales, desde cualquier foco.
     Terminals,
     /// Con el foco en un terminal.
@@ -44,6 +47,7 @@ impl Scope {
         match self {
             Scope::Global => "Cualquier foco",
             Scope::OutsideTerminal => "Fuera del terminal",
+            Scope::OutsideTerminalTree => "Fuera del terminal y del árbol",
             Scope::Terminals => "Varios terminales",
             Scope::Terminal => "Terminal",
             Scope::Tree => "Árbol",
@@ -87,6 +91,7 @@ pub const IMAGE_ZOOM_IN: &str = "image.zoom_in";
 pub const IMAGE_ZOOM_OUT: &str = "image.zoom_out";
 pub const IMAGE_FIT: &str = "image.fit";
 pub const IMAGE_ACTUAL: &str = "image.actual";
+pub const RENAME_TAB: &str = "outside.rename_tab";
 
 macro_rules! sc {
     ($id:expr, $keys:expr, $scope:ident, $desc:expr) => {
@@ -216,6 +221,13 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Mostrar u ocultar el árbol"
     ),
     sc!(HELP_MENU, "F1", OutsideTerminal, "Abrir el menú Ayuda"),
+    // Story 115 (FR-91, S222): F2 en el árbol sigue renombrando el archivo (ámbito distinto: `tree.rename`).
+    sc!(
+        RENAME_TAB,
+        "F2",
+        OutsideTerminalTree,
+        "Renombrar la pestaña del proyecto"
+    ),
     sc!(
         "outside.search_file",
         "Ctrl+P",
@@ -607,6 +619,7 @@ impl Scope {
         match self {
             Scope::Global | Scope::Terminals => CTX_ALL,
             Scope::OutsideTerminal => CTX_ALL & !CTX_TERMINAL,
+            Scope::OutsideTerminalTree => CTX_ALL & !CTX_TERMINAL & !CTX_TREE,
             Scope::Terminal => CTX_TERMINAL,
             Scope::Tree => CTX_TREE,
             Scope::Viewer => CTX_VIEWER,
@@ -818,6 +831,19 @@ mod tests {
             Some(IMAGE_ZOOM_OUT)
         );
         assert_eq!(resolve("0", Scope::Image).map(|s| s.id), Some(IMAGE_FIT));
+    }
+
+    #[test]
+    fn f2_story_115_renombra_pestana_fuera_del_arbol_y_del_terminal() {
+        // en el árbol sigue siendo «Renombrar» del archivo; en el terminal no se intercepta; en visor/editor renombra la pestaña
+        assert_eq!(
+            resolve("F2", Scope::Tree).map(|s| s.id),
+            Some("tree.rename")
+        );
+        assert_eq!(resolve("F2", Scope::Terminal), None);
+        for scope in [Scope::Viewer, Scope::Editor, Scope::Image, Scope::Panel] {
+            assert_eq!(resolve("F2", scope).map(|s| s.id), Some(RENAME_TAB));
+        }
     }
 
     #[test]

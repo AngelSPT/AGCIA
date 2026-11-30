@@ -104,6 +104,10 @@ pub static LIGHT: Theme = Theme {
         working: sc(0x00706A, 0xD6E3E3),
         waiting: sc(0x964D26, 0xE8DFDA),
     },
+    // Story 115 (FR-91): colores de pestaña (rojo, naranja, amarillo, verde, turquesa, azul, violeta, rosa).
+    tab_colors: [
+        0xC62F3B, 0xB04F00, 0x806400, 0x2E7D32, 0x00796B, 0x1F5FBF, 0x7B3FB5, 0xB02A78,
+    ],
     terminal: Terminal {
         fg: 0x1F1F1F,
         bg: 0xFFFFFF,

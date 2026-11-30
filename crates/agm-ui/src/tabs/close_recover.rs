@@ -312,6 +312,8 @@ impl WorkspaceView {
         self.confirm = None;
         self.file_menu = None;
         self.help_menu = None;
+        self.tab_menu = None;
+        self.rename = None;
         self.palette = None;
         self.pick_guard = None;
         for t in self.trees.values().cloned().collect::<Vec<_>>() {
@@ -463,7 +465,7 @@ impl WorkspaceView {
             return;
         }
         (self.cfg.log)(format!("cerrar pestaña {key}: confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
-        let project = self.ws.tabs[i].project.clone();
+        let project = title(&self.ws.tabs[i]);
         self.confirm = Some(CloseConfirm {
             session: key,
             project,

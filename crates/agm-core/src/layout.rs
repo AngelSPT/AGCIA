@@ -739,6 +739,7 @@ mod tests {
                 id,
                 session: format!("p-{id}"),
                 kind: "claude".into(),
+                ..Default::default()
             })
             .collect()
     }
@@ -845,6 +846,7 @@ mod tests {
                     id,
                     session: format!("s-{id}"),
                     kind: "bash".into(),
+                    ..Default::default()
                 })
                 .collect(),
             maximized: None,
@@ -882,6 +884,7 @@ mod tests {
                         id,
                         session: format!("s-{id}"),
                         kind: "bash".into(),
+                        ..Default::default()
                     })
                     .collect(),
                 maximized: None,

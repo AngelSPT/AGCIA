@@ -172,10 +172,12 @@ pub enum Action {
     FontZoomIn,
     FontZoomOut,
     FontZoomReset,
+    /// Story 115 (FR-91): renombrar la pestaña activa (`F2`).
+    RenameTab,
 }
 
 impl Action {
-    pub const ALL: [Action; 23] = [
+    pub const ALL: [Action; 24] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -199,6 +201,7 @@ impl Action {
         Action::FontZoomIn,
         Action::FontZoomOut,
         Action::FontZoomReset,
+        Action::RenameTab,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -228,6 +231,7 @@ impl Action {
             Action::FontZoomIn => sc::FONT_ZOOM_IN,
             Action::FontZoomOut => sc::FONT_ZOOM_OUT,
             Action::FontZoomReset => sc::FONT_ZOOM_RESET,
+            Action::RenameTab => sc::RENAME_TAB,
         }
     }
 
@@ -256,6 +260,7 @@ impl Action {
             Action::FontZoomIn => "Ampliar la fuente",
             Action::FontZoomOut => "Reducir la fuente",
             Action::FontZoomReset => "Restablecer la fuente",
+            Action::RenameTab => "Renombrar la pestaña",
         }
     }
 
@@ -278,7 +283,8 @@ impl Action {
             | Action::SplitRows
             | Action::ClosePane
             | Action::CloseTab
-            | Action::DetachTab => c.has_project,
+            | Action::DetachTab
+            | Action::RenameTab => c.has_project,
             Action::NextTab | Action::PrevTab => c.tabs > 1,
             Action::Maximize | Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,
             Action::ToggleWrap => c.has_project && c.has_viewer,
@@ -313,6 +319,8 @@ pub enum Cmd {
     NewTerminal,
     ToggleFavorite,
     ClearRecents,
+    /// Story 115 (FR-91): renombrar/renumerar el terminal enfocado (también doble clic en su fila).
+    RenameTerminal,
     /// Story 104: «Ajustes» (siempre disponible).
     Settings,
     /// Story 108: «Tema: …» (aplica y guarda como en Ajustes).
@@ -324,6 +332,7 @@ impl Cmd {
         match self {
             Cmd::Action(a) => a.enabled(c),
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
+            Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings | Cmd::Theme(_) => true,
         }
@@ -339,6 +348,9 @@ pub struct CmdItem {
     /// Deshabilitado = visible pero sin efecto (AC3).
     pub enabled: bool,
 }
+
+/// Rótulo del comando «Renombrar terminal» (story 115).
+pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
 
 /// Rótulo de «Tema: …» (story 108).
 pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
@@ -369,6 +381,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
         "",
     ));
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
+    v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, ""));
     v.push(item(Cmd::Settings, SETTINGS, ""));
     for id in agm_theme::ThemeId::ALL {
         v.push(item(Cmd::Theme(id), theme_label(id), ""));

@@ -600,6 +600,9 @@ pub struct Theme {
     pub status: Status,
     /// Barra de estado inferior (story 121, FR-82).
     pub status_bar: StatusBar,
+    /// Story 115 (FR-91, S222): 8 colores de pestaña de proyecto (índice guardado en `state.json`); >= 3:1 sobre `bg.base` (barra)
+    /// y `bg.raised` (pestaña activa) en cada tema (NFR-8). Se pintan como filete superior de la pestaña.
+    pub tab_colors: [u32; 8],
     pub terminal: Terminal,
     pub syntax: Syntax,
     /// Pulgar de scroll atenuado en reposo (decorativo, exento de NFR-8).

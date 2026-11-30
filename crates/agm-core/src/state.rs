@@ -16,6 +16,19 @@ pub struct PaneState {
     pub id: u32,
     pub session: String,
     pub kind: String,
+    /// Story 115 (FR-91, S222): nombre puesto por el usuario a la fila de la lista de terminales. Solo etiqueta: la sesión
+    /// tmux no cambia. Aditivo (`state.json` anteriores cargan igual); un valor inválido se descarta.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_label"
+    )]
+    pub label: Option<String>,
+    /// Story 115: número mostrado de la fila («bash 1 | bash 3»); `None` = el de la sesión (n + 1). Solo etiqueta.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_id"
+    )]
+    pub num: Option<u32>,
 }
 
 /// Árbol de divisiones (v3). `axis`: `h` = lado a lado, `v` = apilados. `ratio` en millonésimas (0..=1_000_000):
@@ -68,6 +81,35 @@ fn lenient_layout<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Layou
 fn lenient_file<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(v.as_str().map(String::from).filter(|s| !s.is_empty()))
+}
+
+/// Longitud máxima (en caracteres) de un nombre de pestaña o terminal (story 115).
+pub const MAX_LABEL_CHARS: usize = 40;
+
+/// Nombre de usuario normalizado (story 115): sin caracteres de control, recortado y acotado a [`MAX_LABEL_CHARS`];
+/// vacío = `None` (volver al nombre por defecto).
+pub fn sanitize_label(s: &str) -> Option<String> {
+    let t: String = s.chars().filter(|c| !c.is_control()).collect();
+    let t: String = t.trim().chars().take(MAX_LABEL_CHARS).collect();
+    let t = t.trim().to_string();
+    (!t.is_empty()).then_some(t)
+}
+
+/// `name`/`label` tolerante (story 115): una cadena se normaliza; cualquier otra cosa se descarta sin invalidar el estado.
+fn lenient_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str().and_then(sanitize_label))
+}
+
+/// Número de colores de pestaña por tema (`Theme::tab_colors`, story 115).
+pub const TAB_COLORS: usize = 8;
+
+/// `color` tolerante (story 115): índice 0..8 en `Theme::tab_colors`; otro valor se descarta (sin color).
+fn lenient_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64()
+        .filter(|x| (*x as usize) < TAB_COLORS)
+        .map(|x| x as u8))
 }
 
 /// `split` tolerante (story 57): solo se acepta un número finito dentro de (0, 1); otra cosa se descarta.
@@ -151,6 +193,19 @@ pub struct TabState {
         deserialize_with = "lenient_frac"
     )]
     pub split: Option<f32>,
+    /// Story 115 (FR-91, S222): nombre de la pestaña puesto por el usuario (`None` = el de la carpeta). Solo se muestra: la
+    /// sesión tmux y `project` no cambian.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_label"
+    )]
+    pub name: Option<String>,
+    /// Story 115: color de la pestaña = índice en `Theme::tab_colors` (0..8); `None` = sin color.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_color"
+    )]
+    pub color: Option<u8>,
 }
 
 /// Preferencias de la vista «Uso de IA y trabajo» (story 64, S122): tab y rango. Aditivas y tolerantes: un valor no
@@ -701,6 +756,75 @@ mod tests {
         }
     }
 
+    /// Story 115 (FR-91, S222, AC1): `name`/`color` de la pestaña y `label`/`num` del terminal son aditivos y tolerantes.
+    #[test]
+    fn story115_nombre_color_label_num_ida_y_vuelta_y_carga_cruzada() {
+        // estado v1.6 (sin los campos nuevos): carga igual y NO los escribe al volver a guardar
+        let old = r#"{"version":3,"socket":"agm","tabs":[{"project":"p","cwd":"/x","origin":"/x","session":"p-0","cmd":"claude","layout":{"root":{"t":"leaf","id":0},"focus":0,"next":1,"panes":[{"id":0,"session":"p-0","kind":"bash"}]}}],"active":0}"#;
+        let s: State = serde_json::from_str(old).unwrap();
+        let t = &s.tabs[0];
+        assert_eq!((t.name.clone(), t.color), (None, None));
+        let p = &t.layout.as_ref().unwrap().panes[0];
+        assert_eq!((p.label.clone(), p.num), (None, None));
+        let out = serde_json::to_string(&s).unwrap();
+        for k in ["\"name\"", "\"color\"", "\"label\"", "\"num\""] {
+            assert!(!out.contains(k), "{k} en {out}");
+        }
+        // ida y vuelta por disco con valores
+        let d = tmpdir("s115");
+        let mut s = sample();
+        s.tabs[0].name = Some("Mi proyecto".into());
+        s.tabs[0].color = Some(5);
+        s.tabs[0].layout = Some(LayoutState {
+            root: NodeState::Leaf { id: 0 },
+            focus: 0,
+            next: 1,
+            panes: vec![PaneState {
+                id: 0,
+                session: "p-0".into(),
+                kind: "bash".into(),
+                label: Some("build".into()),
+                num: Some(3),
+            }],
+            maximized: None,
+        });
+        save(&d, &s).unwrap();
+        let l = load(&d);
+        assert!(l.bad_copy.is_none());
+        assert_eq!(l.state, s);
+        // un estado NUEVO leído por código viejo sigue siendo JSON con campos desconocidos (ignorados por serde): el estado
+        // viejo ya se probó arriba; aquí, que lo nuevo no rompe `sample()` sin nombre.
+        // valores hostiles: se descartan sin invalidar el fichero
+        for bad in [r#"5"#, "null", "[1]", r#""""#, r#""   ""#, r#""\u0007""#] {
+            let j = format!(r#"{{"version":3,"tabs":[{{"session":"p-0","name":{bad}}}]}}"#);
+            let s: State = serde_json::from_str(&j).unwrap();
+            assert!(s.tabs[0].name.is_none(), "name {bad}");
+        }
+        for bad in ["8", "255", "-1", "1.5", r#""rojo""#, "null"] {
+            let j = format!(r#"{{"version":3,"tabs":[{{"session":"p-0","color":{bad}}}]}}"#);
+            let s: State = serde_json::from_str(&j).unwrap();
+            assert!(s.tabs[0].color.is_none(), "color {bad}");
+        }
+        for ok in [0u8, 7] {
+            let j = format!(r#"{{"version":3,"tabs":[{{"session":"p-0","color":{ok}}}]}}"#);
+            let s: State = serde_json::from_str(&j).unwrap();
+            assert_eq!(s.tabs[0].color, Some(ok));
+        }
+        // nombre largo se acota
+        let largo = "x".repeat(200);
+        let j = format!(r#"{{"version":3,"tabs":[{{"session":"p-0","name":"{largo}"}}]}}"#);
+        let s: State = serde_json::from_str(&j).unwrap();
+        assert_eq!(
+            s.tabs[0].name.as_deref().map(|n| n.chars().count()),
+            Some(MAX_LABEL_CHARS)
+        );
+        assert_eq!(sanitize_label("  a\tb  ").as_deref(), Some("ab"));
+        // pane: label/num hostiles
+        let j = r#"{"id":0,"session":"p-0","kind":"bash","label":7,"num":"x"}"#;
+        let p: PaneState = serde_json::from_str(j).unwrap();
+        assert_eq!((p.label, p.num), (None, None));
+    }
+
     #[test]
     fn ida_y_vuelta() {
         let d = tmpdir("rt");
@@ -849,16 +973,19 @@ mod tests {
                     id: 0,
                     session: "p-0".into(),
                     kind: "claude".into(),
+                    ..Default::default()
                 },
                 PaneState {
                     id: 1,
                     session: "p-1".into(),
                     kind: "bash".into(),
+                    ..Default::default()
                 },
                 PaneState {
                     id: 3,
                     session: "p-2".into(),
                     kind: "claude".into(),
+                    ..Default::default()
                 },
             ],
             maximized: None,

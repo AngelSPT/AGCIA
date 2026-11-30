@@ -12,15 +12,7 @@ use gpui::*;
 /// Etiqueta de una fila: tipo + (sufijo `n` de la sesión `<slug>-<n>` + 1) (`bash 1`, `claude 2`; numeración desde 1 como
 /// una lista de VS Code, QA 41 D1; el nombre de la sesión tmux no cambia). Sin sufijo reconocible se muestra el nombre tal cual.
 pub fn label(kind: PaneKind, session: &str) -> String {
-    let name = if kind == PaneKind::Bash {
-        "bash"
-    } else {
-        "claude"
-    };
-    match agm_core::model::parse_session(session) {
-        Some((_, n)) => format!("{name} {}", n + 1),
-        None => format!("{name} {session}"),
-    }
+    agm_core::names::pane_label(kind, session, None, None)
 }
 
 /// Una fila de la lista.
@@ -42,7 +34,7 @@ pub fn rows(tp: &TabPanes) -> Vec<Row> {
             tp.panes.get(&id).map(|p| Row {
                 id,
                 kind: p.kind,
-                label: label(p.kind, &p.session),
+                label: agm_core::names::pane_label(p.kind, &p.session, p.label.as_deref(), p.num),
                 active: id == focus,
             })
         })
@@ -85,11 +77,16 @@ pub fn actions(scope: usize, cx: &mut Context<WorkspaceView>) -> Div {
 pub fn column(
     tp: &TabPanes,
     agg: Option<SessionState>,
+    editing: Option<(PaneId, Entity<crate::tree_view::name_input::NameInput>)>,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
     let t = cx.theme();
     let list = rows(tp).into_iter().map(|r| {
         let id = r.id;
+        let edit = editing
+            .as_ref()
+            .filter(|(e, _)| *e == id)
+            .map(|(_, i)| i.clone());
         let (glyph, gcolor) = match (r.kind, agg) {
             (PaneKind::Claude, Some(st)) => (st.glyph(), crate::panel_view::state_colors(t, st).0),
             (PaneKind::Claude, None) => ("–", t.fg.muted),
@@ -117,9 +114,18 @@ pub fn column(
             }))
             .cursor_pointer()
             .hover(|s| s.bg(th::color(t.bg.raised)))
-            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.focus_pane(id, cx)))
+            // Story 115 (FR-91): doble clic = renombrar/renumerar en la propia fila (sin temporizadores).
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                this.focus_pane(id, cx);
+                if e.click_count() >= 2 {
+                    this.start_rename_pane(id, w, cx);
+                }
+            }))
             .child(div().flex_none().text_color(th::color(gcolor)).child(glyph))
-            .child(div().flex_1().min_w_0().overflow_hidden().child(r.label))
+            .child(match edit {
+                Some(input) => div().flex_1().min_w_0().h_full().child(input),
+                None => div().flex_1().min_w_0().overflow_hidden().child(r.label),
+            })
             .child(
                 // «×» por terminal (story 42): `muted` -> `primary` al pasar por encima; no activa la fila (stop_propagation).
                 th::control_icon(("term-cerrar", id as usize), t)

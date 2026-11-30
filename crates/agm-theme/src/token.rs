@@ -11,6 +11,8 @@ macro_rules! tokens {
             $($a,)*
             /// ANSI 0..=15.
             Ansi(u8),
+            /// Color de pestaña 0..=7 (story 115).
+            TabColor(u8),
             $($z,)*
         }
 
@@ -19,6 +21,7 @@ macro_rules! tokens {
             pub fn all() -> Vec<Token> {
                 let mut v = vec![$(Token::$a),*];
                 v.extend((0..16).map(Token::Ansi));
+                v.extend((0..8).map(Token::TabColor));
                 v.extend([$(Token::$z),*]);
                 v
             }
@@ -66,7 +69,7 @@ impl Token {
             }
             FgPrimary | FgSecondary | FgMuted | BorderStrong | AccentBase | AccentHover | AccentOnAccent | AccentText
             | Focus | StatusOkFg | StatusWarnFg | StatusErrorFg | StatusInfoFg | StatusWorkingFg | StatusWaitingFg
-            | TerminalFg | TerminalCursor | Ansi(_) | SyntaxComment | SyntaxKeyword | SyntaxString | SyntaxNumber
+            | TerminalFg | TerminalCursor | Ansi(_) | TabColor(_) | SyntaxComment | SyntaxKeyword | SyntaxString | SyntaxNumber
             | SyntaxFunction | SyntaxType | SyntaxConstant | SyntaxPunct | ControlFg | ControlBorder
             | IconFile | IconLock | IconFolder | IconFolderSpecial | IconRust | IconHtml | IconCss | IconJs | IconTs | IconPython | IconJson | IconMarkdown | IconConfig | IconShell | IconImage | IconSql | IconNative | IconGo | IconJava | IconDocker
             | GitNew | GitModified | GitDeleted | GitRenamed | GitConflict | GitIgnored
@@ -125,6 +128,7 @@ impl Theme {
             TerminalCursor => self.terminal.cursor,
             TerminalSelection => self.terminal.selection,
             Ansi(i) => self.terminal.ansi[i as usize],
+            TabColor(i) => self.tab_colors[i as usize],
             SyntaxComment => self.syntax.comment,
             SyntaxKeyword => self.syntax.keyword,
             SyntaxString => self.syntax.string,

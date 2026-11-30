@@ -247,7 +247,7 @@ impl WorkspaceView {
                         }
                     }
                 };
-                tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind });
+                tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind, label: None, num: None });
                 (this.cfg.log)(format!("panel {id} abierto: sesion={session} tipo={kind:?} paneles={}", tp.layout.len()));
                 this.notice = None;
                 // QA 56 O1: el terminal nuevo recibe el foco de teclado aunque la división se pidiera desde el visor o el árbol.
@@ -373,9 +373,14 @@ impl WorkspaceView {
             return;
         }
         (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
-        let project = self.ws.tabs[i].project.clone();
+        let project = title(&self.ws.tabs[i]);
         let has_claude = kind == PaneKind::Claude && !procs.is_empty();
-        let label = crate::term_list::label(kind, &session);
+        let label = self
+            .views
+            .get(i)
+            .and_then(|tp| tp.panes.get(&id))
+            .map(|p| agm_core::names::pane_label(kind, &session, p.label.as_deref(), p.num))
+            .unwrap_or_else(|| crate::term_list::label(kind, &session));
         self.confirm = Some(CloseConfirm {
             session: key,
             project,
