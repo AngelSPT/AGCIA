@@ -80,6 +80,9 @@ pub const TOGGLE_WRAP: &str = "viewer.wrap";
 pub const TOGGLE_TREE: &str = "global.toggle_tree";
 pub const TOGGLE_TREE_OUTSIDE: &str = "outside.toggle_tree";
 pub const PROJECT_N: &str = "global.project_n";
+pub const FONT_ZOOM_IN: &str = "global.font_zoom_in";
+pub const FONT_ZOOM_OUT: &str = "global.font_zoom_out";
+pub const FONT_ZOOM_RESET: &str = "global.font_zoom_reset";
 pub const IMAGE_ZOOM_IN: &str = "image.zoom_in";
 pub const IMAGE_ZOOM_OUT: &str = "image.zoom_out";
 pub const IMAGE_FIT: &str = "image.fit";
@@ -123,6 +126,25 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Ctrl+1…9",
         Global,
         "Ir al proyecto (pestaña) N; con menos proyectos no hace nada"
+    ),
+    // Story 105 (FR-84): zoom de fuente de terminal y editor (8–32 px). `Ctrl+=` también amplía (teclado sin `+` directo).
+    sc!(
+        FONT_ZOOM_IN,
+        "Ctrl++",
+        Global,
+        "Ampliar la fuente del terminal y del editor (también Ctrl+=)"
+    ),
+    sc!(
+        FONT_ZOOM_OUT,
+        "Ctrl+-",
+        Global,
+        "Reducir la fuente del terminal y del editor"
+    ),
+    sc!(
+        FONT_ZOOM_RESET,
+        "Ctrl+0",
+        Global,
+        "Restablecer la fuente a 13 px"
     ),
     sc!(
         "global.close_tab",
@@ -777,6 +799,28 @@ mod tests {
     }
 
     #[test]
+    fn zoom_de_fuente_story_105_sin_colision_con_el_zoom_de_imagen() {
+        // global: también con el foco en el terminal y en el visor de imágenes (donde `+`/`-`/`0` sin Ctrl son del zoom de la imagen)
+        for scope in [Scope::Terminal, Scope::Tree, Scope::Editor, Scope::Image] {
+            assert_eq!(resolve("Ctrl++", scope).map(|s| s.id), Some(FONT_ZOOM_IN));
+            assert_eq!(resolve("Ctrl+-", scope).map(|s| s.id), Some(FONT_ZOOM_OUT));
+            assert_eq!(
+                resolve("Ctrl+0", scope).map(|s| s.id),
+                Some(FONT_ZOOM_RESET)
+            );
+        }
+        assert_eq!(
+            resolve("+", Scope::Image).map(|s| s.id),
+            Some(IMAGE_ZOOM_IN)
+        );
+        assert_eq!(
+            resolve("-", Scope::Image).map(|s| s.id),
+            Some(IMAGE_ZOOM_OUT)
+        );
+        assert_eq!(resolve("0", Scope::Image).map(|s| s.id), Some(IMAGE_FIT));
+    }
+
+    #[test]
     fn cambios_de_chord_de_la_story_106() {
         // árbol: Ctrl+B fuera del terminal (R85); dentro, Ctrl+Shift+B; Ctrl+Shift+F ya no
         assert_eq!(
@@ -801,7 +845,11 @@ mod tests {
                 Some(PROJECT_N)
             );
         }
-        assert_eq!(resolve("Ctrl+0", Scope::Terminal), None);
+        // Ctrl+0 ya no está libre: desde la story 105 restablece la fuente (no es «proyecto 10»)
+        assert_eq!(
+            resolve("Ctrl+0", Scope::Terminal).map(|s| s.id),
+            Some(FONT_ZOOM_RESET)
+        );
         assert_eq!(
             resolve("shift+ctrl+u", Scope::Panel).map(|s| s.id),
             Some(USAGE)
