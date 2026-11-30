@@ -115,7 +115,7 @@
 | 100 | temas-claro-vscode (docs/stories/100-temas-claro-vscode.md) | completada | FR-82. e87913b+397de44 (dev) + 2197747 (QA), merge en master; QA APROBADA CONDICIONADA (docs/qa/100.md, capturas docs/qa/100-{dark,light,vscode}.png). Temas Claro y VS Code (Dark+), ~23 pares ajustados por contraste; BUILTIN para tests; paso de test `theme:` en tabs/script.rs (test-hooks). D1 (MEDIA): barra de estado no es azul en VS Code → story 121. Pendiente: diálogo de cierre y panel muerto con velo sin capturar. |
 | 101 | agm-md-analisis (docs/stories/101-agm-md-analisis.md) | completada | FR-92 a. d159eca (dev) + 1e2312a (QA), merge en master; QA APROBADA (docs/qa/101.md). Crate puro agm-md (pulldown-cmark 0.13, pila explícita, límites 32/1M/32 MiB, slugs estables con acentos como GitHub — los enlaces del manual deben usarlos —, HTML como texto); 56 tests incl. hostiles. Obs: sin rangos de línea fuente por bloque (lo necesitará el scroll sincronizado v1.8, aditivo). |
 | 102 | agm-md-render (docs/stories/102-agm-md-render.md) | en-progreso | Dev hecho: 45ddfb9…17c33f3 (md_view virtualizado, anclas, enlaces confinados, tablas, código con Copiar; primer frame 5k líneas ≈46 ms; check.sh verde; capturas 102-*.png). QA 102 en curso (temas Claro y VS Code). FR-92 (b); depende de 99, 101; paralelo con 100 |
-| 103 | config-validada (docs/stories/103-config-validada.md) | pendiente | FR-83 (núcleo); depende de —; paralelo con 106 |
+| 103 | config-validada (docs/stories/103-config-validada.md) | en-progreso | FR-83 (núcleo); depende de —; paralelo con 106 |
 | 104 | ajustes-ui (docs/stories/104-ajustes-ui.md) | pendiente | FR-83 (UI); depende de 100, 103; paralelo con 105 |
 | 105 | zoom-fuente (docs/stories/105-zoom-fuente.md) | pendiente | FR-84; depende de 99, 103; paralelo con 104 |
 | 106 | atajos-coherentes (docs/stories/106-atajos-coherentes.md) | pendiente | FR-90 (a); depende de —; paralelo con 103 |
@@ -255,7 +255,7 @@
 ## Última sesión
 
 - Fecha: 2026-11-30
-- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Stories 118, 119 y 120 fusionadas. v1.6 CERRADA (97 fusionada). 99, 100, 101 y 121 fusionadas. En curso: QA 102; siguiente W3 (103 ∥ 106). 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
+- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. Stories 118, 119 y 120 fusionadas. v1.6 CERRADA (97 fusionada). 99, 100, 101 y 121 fusionadas. En curso: QA 102 y Dev 103; 106 tras QA 102. 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
 - Siguiente paso: v1.7 W1 (99 ∥ 101) → W2 (100 ∥ 102) … W10 (117). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
