@@ -36,7 +36,12 @@ impl ConfigIssue {
 
 impl std::fmt::Display for ConfigIssue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.key, self.reason)
+        // QA 103: los avisos del archivo entero (sintaxis, UTF-8) ya empiezan por «config.toml»; no se repite el prefijo.
+        if self.key == CONFIG_FILE {
+            f.write_str(&self.reason)
+        } else {
+            write!(f, "{}: {}", self.key, self.reason)
+        }
     }
 }
 
@@ -469,8 +474,18 @@ pub fn save_settings_with(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e.into()),
         };
+        // QA 103: toml_edit normaliza a LF y descarta el BOM; se restauran para no alterar el estilo del archivo
+        // (Bloc de notas de Windows escribe BOM + CRLF).
+        let had_bom = text.starts_with('\u{feff}');
+        let had_crlf = text.contains("\r\n");
         for (k, v) in changes {
             text = apply_setting(&text, k, v)?;
+        }
+        if had_crlf {
+            text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+        }
+        if had_bom && !text.starts_with('\u{feff}') {
+            text.insert(0, '\u{feff}');
         }
         before_commit();
         if stamp(&path) != before {
@@ -1018,5 +1033,110 @@ mod tests {
         );
         drop(w);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // ---- QA 103 ----
+    #[test]
+    fn qa_v16_real_con_comentarios_y_bom_y_crlf_sin_avisos() {
+        let v16 = "# AGCIA\r\ncmd = \"bash\"\r\ncwd = \"/home/x\"\r\nsocket = \"agm\"\r\nsession = \"s\"\r\ndistro = \"Ubuntu\"\r\nwrap_default_code = true\r\n";
+        let (c, i) = parse_config(v16);
+        assert!(i.is_empty(), "{i:?}");
+        assert_eq!(c.wrap_default_code, Some(true));
+        // BOM (Bloc de notas de Windows lo añade): debe cargar igual que antes y sin avisos.
+        let (c2, i2) = parse_config(&format!("\u{feff}{v16}"));
+        assert!(i2.is_empty(), "BOM: {i2:?}");
+        assert_eq!(c2, c);
+    }
+
+    #[test]
+    fn qa_guardar_con_bom_y_crlf_conserva_todo() {
+        let d = tmpdir("qa-bom");
+        let orig = "\u{feff}# c\r\ncmd = \"bash\"\r\ndesconocida = 3\r\n";
+        std::fs::write(d.join(CONFIG_FILE), orig).unwrap();
+        save_setting(&d, "theme", &SettingValue::Str("vscode".into())).unwrap();
+        let t = std::fs::read_to_string(d.join(CONFIG_FILE)).unwrap();
+        assert!(
+            t.contains("# c") && t.contains("desconocida = 3") && t.contains("vscode"),
+            "{t:?}"
+        );
+        assert!(
+            t.contains("\r\ncmd") && t.starts_with('\u{feff}'),
+            "BOM/CRLF conservados: {t:?}"
+        );
+        assert!(
+            !t.replace("\r\n", "").contains('\n'),
+            "sin LF sueltos: {t:?}"
+        );
+        let (_, i) = parse_config(&t);
+        assert!(i.is_empty(), "{i:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn qa_solo_lectura_da_error_sin_panico() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("qa-ro");
+        std::fs::write(d.join(CONFIG_FILE), "cmd = \"x\"\n").unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let r = save_setting(&d, "theme", &SettingValue::Str("dark".into()));
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if unsafe { libc_geteuid() } != 0 {
+            assert!(matches!(r, Err(SaveError::Io(_))), "{r:?}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(d.join(CONFIG_FILE)).unwrap(),
+            "cmd = \"x\"\n"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    #[cfg(unix)]
+    unsafe fn libc_geteuid() -> u32 {
+        std::fs::metadata("/proc/self")
+            .map(|m| std::os::unix::fs::MetadataExt::uid(&m))
+            .unwrap_or(1000)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn qa_windows_archivo_de_solo_lectura_da_error_sin_panico() {
+        let d = tmpdir("qa-win-ro");
+        let f = d.join(CONFIG_FILE);
+        std::fs::write(&f, "cmd = \"x\"\n").unwrap();
+        let mut perm = std::fs::metadata(&f).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&f, perm).unwrap();
+        let r = save_setting(&d, "theme", &SettingValue::Str("dark".into()));
+        let mut perm = std::fs::metadata(&f).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        std::fs::set_permissions(&f, perm).unwrap();
+        println!("resultado solo lectura: {r:?}");
+        match r {
+            Err(e) => assert!(!e.to_string().is_empty()),
+            Ok(()) => {
+                panic!("el guardado sobre un archivo de solo lectura no debería pasar en silencio")
+            }
+        }
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "cmd = \"x\"\n");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Manual (QA 103): `AGM_QA_UNC_DIR=\\wsl.localhost\Ubuntu\...` con `--ignored`.
+    #[test]
+    #[ignore]
+    fn qa_ruta_unc() {
+        let Some(d) = std::env::var_os("AGM_QA_UNC_DIR") else {
+            return;
+        };
+        let d = std::path::PathBuf::from(d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(CONFIG_FILE), "# c\r\ndesconocida = 3\r\n").unwrap();
+        save_setting(&d, "theme", &SettingValue::Str("light".into())).unwrap();
+        save_setting(&d, "font_px", &SettingValue::Int(14)).unwrap();
+        let t = std::fs::read_to_string(d.join(CONFIG_FILE)).unwrap();
+        println!("{t:?}");
+        assert!(t.contains("# c") && t.contains("desconocida = 3") && t.contains("light"));
+        assert!(load_config_checked(&d).1.is_empty());
     }
 }
