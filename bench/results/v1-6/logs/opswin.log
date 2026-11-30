@@ -1,0 +1,23 @@
+== e3a
+error connecting to /tmp/tmux-1000/agm-d97-w (No such file or directory)
+[1796000756694] script: selclick:src/agm-d97-00001.txt
+[1796000759201] script: selclick:src/agm-d97-02000.txt:shift
+[1796000761712] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000
+[1796000764216] script: seldrop:dest
+[1796000764220] arbol-ops: soltar 2000 elemento(s) en ¶®dest¶¯
+[1796000764225] arbol-ops: Moviendo (1 paso(s)): Move ["C:\\Users\\angel\\dev\\agm-d97-files\\ops\\src\\agm-d97-00001.txt", "C:\\Users\\angel\\dev\\agm-d97-files\\ops\\src\\agm-d97-00002.txt", "C:\\Users\\angel\\dev\...
+[1796000768918] arbol-ops: Moviendo OK (2000 elemento(s))
+[1796000786827] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000
+UI: {"pings":2495,"ping_max_ms":12.37,"ping_mean_ms":0.126,"pings_over_50ms":0,"slow_at":[]}; src/dest al final: 0/2000
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-opswin-e3a.json
+== e3b
+[1796000809187] script: selclick:src/agm-d97-00001.txt
+[1796000811694] script: selclick:src/agm-d97-02000.txt:shift
+[1796000814204] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000
+[1796000816707] script: seldrop:dest
+[1796000816710] arbol-ops: soltar 2000 elemento(s) en ¶®dest¶¯
+[1796000816716] arbol-ops: Moviendo (1 paso(s)): Move ["C:\\Users\\angel\\dev\\agm-d97-files\\ops\\src\\agm-d97-00001.txt", "C:\\Users\\angel\\dev\\agm-d97-files\\ops\\src\\agm-d97-00002.txt", "C:\\Users\\angel\\dev\...
+[1796000821280] arbol-ops: Moviendo OK (2000 elemento(s))
+[1796000839311] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000
+UI: {"pings":2470,"ping_max_ms":10.64,"ping_mean_ms":0.117,"pings_over_50ms":0,"slow_at":[]}; src/dest al final: 0/2000
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-opswin-e3b.json

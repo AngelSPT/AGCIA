@@ -1,0 +1,34 @@
+=== bars ronda 1 base 20:02:52 host: carga CPU 15.0 %, WSL loadavg 3.60 5.06 3.90 2/1049 2684029
+Asentando 60 s...
+error connecting to /tmp/tmux-1000/agm-d97-b (No such file or directory)
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-s75bars-base-r1.json  p50=0 p95=0.39075 % core
+reposo: {"lines":19,"secs":180.1,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=54 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=54 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-base-r1.png 1516x958
+rafaga: {"secs":62.3,"app_tree_pct_core":26.67,"helper_pct_core":0,"tmux_server_pct_core":0.42,"stats":{"lines":6,"secs":50,"renders_delta":2602,"wakeups_delta":5301,"first":"stats renders=272 wakeups=345 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=2874 wakeups=5646 driver_wakeups=5 reducir_animaciones=false"}}
+calma: {"stats":{"lines":7,"secs":60,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=3278 wakeups=6568 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=3278 wakeups=6568 driver_wakeups=5 reducir_animaciones=false"}}
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-base-r1.json
+=== bars ronda 1 new 20:09:09 host: carga CPU 9.0 %, WSL loadavg 0.89 2.76 3.32 3/1078 2710540
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-s75bars-new-r1.json  p50=0.2195 p95=0.43825 % core
+reposo: {"lines":19,"secs":180.1,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=62 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=62 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-new-r1.png 1516x958
+rafaga: {"secs":62.3,"app_tree_pct_core":12.35,"helper_pct_core":0,"tmux_server_pct_core":0.27,"stats":{"lines":6,"secs":50,"renders_delta":1269,"wakeups_delta":0,"first":"stats renders=228 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1497 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+calma: {"stats":{"lines":6,"secs":50,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=1630 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1630 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-new-r1.json
+=== bars ronda 2 base 20:15:30 host: carga CPU 8.0 %, WSL loadavg 3.19 2.29 2.88 1/1042 2735559
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-s75bars-base-r2.json  p50=0.146 p95=0.2925 % core
+reposo: {"lines":19,"secs":180.1,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=49 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=49 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-base-r2.png 1516x958
+rafaga: {"secs":62.4,"app_tree_pct_core":46.54,"helper_pct_core":0,"tmux_server_pct_core":0.83,"stats":{"lines":6,"secs":50,"renders_delta":2959,"wakeups_delta":4679,"first":"stats renders=402 wakeups=440 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=3361 wakeups=5119 driver_wakeups=5 reducir_animaciones=false"}}
+calma: {"stats":{"lines":7,"secs":60,"renders_delta":41,"wakeups_delta":39,"first":"stats renders=3976 wakeups=6004 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=4017 wakeups=6043 driver_wakeups=5 reducir_animaciones=false"}}
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-base-r2.json
+=== bars ronda 2 new 20:21:46 host: carga CPU 24.0 %, WSL loadavg 4.31 3.45 3.06 2/1003 2759160
+Asentando 60 s...
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-s75bars-new-r2.json  p50=0.147 p95=0.472 % core
+reposo: {"lines":19,"secs":180.1,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=66 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=66 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}
+C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-new-r2.png 1516x958
+rafaga: {"secs":62.3,"app_tree_pct_core":10.3,"helper_pct_core":0,"tmux_server_pct_core":0.37,"stats":{"lines":6,"secs":50,"renders_delta":1073,"wakeups_delta":0,"first":"stats renders=249 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1322 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+calma: {"stats":{"lines":6,"secs":50,"renders_delta":0,"wakeups_delta":0,"first":"stats renders=1406 wakeups=0 driver_wakeups=5 reducir_animaciones=false","last":"stats renders=1406 wakeups=0 driver_wakeups=5 reducir_animaciones=false"}}
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-bars-new-r2.json
+host: carga CPU 13.0 %, WSL loadavg 2.69 3.28 3.12 1/1069 2784915

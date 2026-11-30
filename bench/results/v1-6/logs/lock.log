@@ -1,0 +1,13 @@
+=== lock rep 1 a 9 MB/s (ritmo del cat real) host: carga CPU 18.0 %, WSL loadavg 0.48 0.30 0.71 1/942 2820101
+lector: 100 MB en 11.11 s (9.0 MB/s; objetivo 9 MB/s, 0 = sin pausa) en trozos de 64 KiB (advance en trozos de 16 KiB)
+espera del paint por el lock: n=1535 p50 0.000 ms, p99 0.328 ms, p99.9 0.387 ms, max 0.414 ms; retencion maxima del lector por trozo 0.304 ms
+=== lock rep 2 a 9 MB/s (ritmo del cat real) host: carga CPU 35.0 %, WSL loadavg 0.41 0.29 0.70 1/919 2820197
+lector: 100 MB en 11.11 s (9.0 MB/s; objetivo 9 MB/s, 0 = sin pausa) en trozos de 64 KiB (advance en trozos de 16 KiB)
+espera del paint por el lock: n=1550 p50 0.000 ms, p99 0.315 ms, p99.9 0.375 ms, max 0.423 ms; retencion maxima del lector por trozo 0.458 ms
+=== lock rep 3 a 9 MB/s (ritmo del cat real) host: carga CPU 30.0 %, WSL loadavg 0.32 0.27 0.69 1/931 2820302
+lector: 100 MB en 11.11 s (9.0 MB/s; objetivo 9 MB/s, 0 = sin pausa) en trozos de 64 KiB (advance en trozos de 16 KiB)
+espera del paint por el lock: n=1540 p50 0.000 ms, p99 0.331 ms, p99.9 0.431 ms, max 0.628 ms; retencion maxima del lector por trozo 0.306 ms
+=== lock sin pausa (estres: lector ~20x mas rapido que la PTY real) host: carga CPU 18.0 %, WSL loadavg 0.35 0.28 0.69 1/947 2820441
+lector: 100 MB en 0.61 s (163.4 MB/s; objetivo 0 MB/s, 0 = sin pausa) en trozos de 64 KiB (advance en trozos de 16 KiB)
+espera del paint por el lock: n=21 p50 18.239 ms, p99 76.287 ms, p99.9 76.287 ms, max 76.287 ms; retencion maxima del lector por trozo 0.361 ms
+host: carga CPU 7.0 %, WSL loadavg 0.35 0.28 0.69 1/945 2820444

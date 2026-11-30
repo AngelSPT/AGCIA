@@ -235,28 +235,28 @@ Detalle, cifras y fuentes (`docs/qa/80…82.md`) en `docs/v1-5-resultados.md` §
 - **D2** el cursor de mano persiste tras soltar Ctrl sin mover el ratón (límite de GPUI/Windows). **D3** sin contador permanente de comprobaciones en vuelo (solo parche temporal `bench/s83-linkbench.patch`).
 - De QA 80–82: `claude` real, helper lento en real, carpeta/PNG en real, modo copia/scrollback en real, tmux < 3.4, OSC 8 con destino distinto del texto (propio del estándar), `~` sin resolver en modo `wsl.exe` / helper antiguo.
 - Heredados de v1.3/v1.4: D1 barra con salida continua, D2 reinstalar el helper, D3 RAM por D3D11, D4 cabecera de imagen estrecha, E3/E4 de la 79, ámbito con dos pestañas, DPI ≠ 100 %.
-- Estado: la 83 está **hecha** (pendiente de QA focalizada); v1.5 completa a falta del checklist manual del usuario.
+- Estado: la 83 está **completada** (QA aprobada); v1.5 completa a falta del checklist manual del usuario (ahora en `docs/checklist-manual.md`).
 
 ## v1.6 — fluidez, robustez y salud (FR-71…80; `docs/prd.md` §2g, `docs/architecture.md` §14)
 Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 84 (sola: `cargo fmt` único); ola 2 = 85 ∥ 86 (división de archivos, sin cambio de comportamiento); ola 3 = 87 ∥ 88; ola 4 = 89 ∥ 90; ola 5 = 91 ∥ 92; ola 6 = 93 ∥ 94; ola 7 = 95 (∥ 96 si aplica); ola 8 = 97. QA focalizado y SIN NFR por story (S84); la 97 (cierre, FR-80) es la única que mide y reinstala antes el helper (B3). La 96 es condicional: solo si la prueba real del toast (87) falla. Estado real: tabla de PROJECT-STATE.md.
 
 | # | Story | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 84 | [check-fmt-lints](84-check-fmt-lints.md) | FR-78 | — | — (sola) | pendiente |
-| 85 | [dividir-tabs](85-dividir-tabs.md) | FR-79 (a) | 84 | 86 | pendiente |
-| 86 | [dividir-term-view](86-dividir-term-view.md) | FR-79 (a, b) | 84 | 85 | pendiente |
-| 87 | [panico-mutex-toast](87-panico-mutex-toast.md) | FR-76 | 85, 86 | 88 | pendiente |
-| 88 | [arbol-wsl-incremental](88-arbol-wsl-incremental.md) | FR-72 | 84 | 87 | pendiente |
-| 89 | [terminal-pintado-cache](89-terminal-pintado-cache.md) | FR-73 (P3, P4, P6) | 86, 87 | 90 | pendiente |
-| 90 | [helper-conexion-robusta](90-helper-conexion-robusta.md) | FR-75 (R1, R7) | 88 | 89 | pendiente |
-| 91 | [terminal-io-robusto](91-terminal-io-robusto.md) | FR-73 (P8, P9), FR-75 (R3), FR-77 (R4, OSC 52) | 87, 89 | 92 | pendiente |
-| 92 | [build-perfil-y-editor](92-build-perfil-y-editor.md) | FR-74 (a, c) | 84 | 91 | pendiente |
-| 93 | [persistencia-robusta](93-persistencia-robusta.md) | FR-77 (R5) | 85 | 94 (si se solapan en `tabs/`, rebase del segundo) | pendiente |
-| 94 | [apertura-asincrona](94-apertura-asincrona.md) | FR-71 | 85, 87 | 93 | pendiente |
-| 95 | [arranque-escalonado](95-arranque-escalonado.md) | FR-74 (b) | 94 | 96 si se abrió | pendiente |
-| 96 | [toast-plan-b-condicional](96-toast-plan-b-condicional.md) | FR-76 (R6, plan B) | 87 (solo si falla el clic en Windows real) | 95 | pendiente |
-| 97 | [cierre-v1-6-nfr](97-cierre-v1-6-nfr.md) | FR-80 (y FR-71…79) | 84–95 (y 96) | — | pendiente |
-| 98 | [abrir-con-arbol](98-abrir-con-arbol.md) | FR-114 | — | cualquiera que no toque `tree_view/menu` | pendiente |
+| 84 | [check-fmt-lints](84-check-fmt-lints.md) | FR-78 | — | — (sola) | completada |
+| 85 | [dividir-tabs](85-dividir-tabs.md) | FR-79 (a) | 84 | 86 | completada |
+| 86 | [dividir-term-view](86-dividir-term-view.md) | FR-79 (a, b) | 84 | 85 | completada |
+| 87 | [panico-mutex-toast](87-panico-mutex-toast.md) | FR-76 | 85, 86 | 88 | completada |
+| 88 | [arbol-wsl-incremental](88-arbol-wsl-incremental.md) | FR-72 | 84 | 87 | completada |
+| 89 | [terminal-pintado-cache](89-terminal-pintado-cache.md) | FR-73 (P3, P4, P6) | 86, 87 | 90 | completada |
+| 90 | [helper-conexion-robusta](90-helper-conexion-robusta.md) | FR-75 (R1, R7) | 88 | 89 | completada |
+| 91 | [terminal-io-robusto](91-terminal-io-robusto.md) | FR-73 (P8, P9), FR-75 (R3), FR-77 (R4, OSC 52) | 87, 89 | 92 | completada |
+| 92 | [build-perfil-y-editor](92-build-perfil-y-editor.md) | FR-74 (a, c) | 84 | 91 | completada |
+| 93 | [persistencia-robusta](93-persistencia-robusta.md) | FR-77 (R5) | 85 | 94 (si se solapan en `tabs/`, rebase del segundo) | completada |
+| 94 | [apertura-asincrona](94-apertura-asincrona.md) | FR-71 | 85, 87 | 93 | completada |
+| 95 | [arranque-escalonado](95-arranque-escalonado.md) | FR-74 (b) | 94 | 96 si se abrió | completada |
+| 96 | [toast-plan-b-condicional](96-toast-plan-b-condicional.md) | FR-76 (R6, plan B) | 87 (solo si falla el clic en Windows real) | 95 | no abierta (condicional: decide el clic real en el toast; `docs/checklist-manual.md` A) |
+| 97 | [cierre-v1-6-nfr](97-cierre-v1-6-nfr.md) | FR-80 (y FR-71…79) | 84–95 (y 96) | — | hecha (pendiente de QA focalizada) |
+| 98 | [abrir-con-arbol](98-abrir-con-arbol.md) | FR-114 | — | cualquiera que no toque `tree_view/menu` | completada |
 | 99 | [tema-activo-migracion](99-tema-activo-migracion.md) | FR-81 (núcleo) | — | 101 | pendiente |
 | 100 | [temas-claro-vscode](100-temas-claro-vscode.md) | FR-82 | 99 | 102 | pendiente |
 | 101 | [agm-md-analisis](101-agm-md-analisis.md) | FR-92 (a) | — | 99 | pendiente |
@@ -276,3 +276,12 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 84 (sola: `cargo fmt` �
 | 115 | [pestanas-terminales-nombres](115-pestanas-terminales-nombres.md) | FR-91 | 100, 103 | 108 | pendiente |
 | 116 | [manual-configuracion](116-manual-configuracion.md) | FR-91 (manual) | 104, 105, 107, 109, 110, 112, 114, 115 | 111 | pendiente |
 | 117 | [cierre-v1-7-nfr](117-cierre-v1-7-nfr.md) | FR-94 | 99–116 | — | pendiente |
+
+## Deuda residual de v1.6 (story 97)
+Detalle, cifras y fuentes en `docs/v1-6-resultados.md` §5; el checklist manual único y vivo es `docs/checklist-manual.md` (sustituye a las listas por versión). Sin trocear:
+- **Cerradas con cifras:** D1 v1.5 (NFR-2 +0,24 ms: **no reproducida**, v1.4 1,729 ms = v1.5 1,705 ms; v1.6 +0,15 ms dentro del ruido), E3 v1.4 (mover 2 000 en Windows: ping máx. 12 ms, 0 parones), B3 (helper reinstalado antes de medir). Helper: copia de seguridad `~/.local/bin/agm-helper.pre-v1-6-2026-11-29`.
+- **Justificadas:** D3 v1.3 (RAM tras cerrar una imagen de 100 MP: +247 MB plano desde el 2.º ciclo, controlador D3D11), NFR-4 (217 MB: `agcia.exe` 70 MB y el resto del árbol `wsl.exe`/`wslhost`/`OpenConsole`/`conhost`), E4 v1.4 (Papelera con 2 000: no se mide para no llenar la del usuario; checklist E).
+- **Abierta: E1 NFR-7** Marginal (3,0 s con el host ocupado; nunca < 2 s tras la 75). **R64 aplicado:** el escalonado `START_POOL=4` lo empeoraba (+0,45 s frente a 10); el defecto vuelve a **10** (única modificación de producto de la 97; `AGM_START_POOL` se conserva).
+- **FR-73:** CPU con 6 terminales con salida: 26,7–46,5 % (v1.5) → 10,3–12,4 % (v1.6), 0 wakeups; lock del `paint` p99 0,33 ms; RAM: `scrolling_history=0` no tiene efecto medible bajo tmux (pantalla alterna) pero acota 49,7 MB por panel si se saliera de ella.
+- **Observaciones para backlog:** O-97-1 parón de ~0,4 s al pintar la terminal de una pestaña nueva (4 de 14 aperturas), O-97-2 `Mutex` de `std` injusto bajo un lector sin pausa (solo estrés), O-97-5 `cargo build -p agm-core` aislado en Windows no compila (feature `Win32_System_Registry`).
+- **Manual (checklist):** clic en toast (decide la 96), reinicio con Alt+F4 y `state.json` real, «abriendo…», «Abrir con» junto a bordes, barra sin parpadeo, modo copia + «ls», cierre con PTY atascada, DPI ≠ 100 %, arranque en frío, OLE/Explorador, teclado físico.

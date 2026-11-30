@@ -1,0 +1,37 @@
+﻿{
+    "candidate":  "agm",
+    "route":  "none",
+    "scenario":  "idle",
+    "unit":  "% core",
+    "samples":  [
+                    0.146,
+                    0,
+                    0.146,
+                    0.436,
+                    0.58,
+                    0.147,
+                    0,
+                    0.42,
+                    0.423,
+                    0,
+                    0.143,
+                    0.281,
+                    0.43,
+                    0,
+                    0.147,
+                    0.289
+                ],
+    "p50":  0.147,
+    "p95":  0.472,
+    "notes":  "samples = % de un nucleo logico (100 = 1 nucleo) por ventana de 10 s sobre el arbol del candidato, 3 min tras 60 s de asentamiento. mean_pct_system = media sobre los 20 nucleos logicos (como el Administrador de tareas). No mide GPU ni wakeups. story 97: 6 terminales con historial (barra), arbol con barra y editor con barra (largo.txt 4000 lineas), 3 min; helper aislado=False",
+    "variant":  "s75bars-new-r2",
+    "minutes":  3,
+    "mean_pct_core":  0.2167,
+    "mean_pct_system":  0.0108,
+    "cpu_seconds_total":  0.391,
+    "logical_cores":  20,
+    "max_process_count":  36,
+    "vmmem_pct_core_informativo":  {
+                                       "vmmemWSL#203096":  0
+                                   }
+}

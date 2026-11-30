@@ -1,0 +1,4 @@
+error connecting to /tmp/tmux-1000/agm-d97-g (No such file or directory)
+imagen big100.png x6: base priv=181.8 gpu=62.2 | carga p50=983 max=1042 ms | ping UI max=0.2 ms | errores=0
+cerrada (1.er ciclo) priv=306 gpu=185 | (ultimo) priv=428.6 gpu=307.5 | pico abierta priv=808.6 gpu=432.7
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-img-d3a.json

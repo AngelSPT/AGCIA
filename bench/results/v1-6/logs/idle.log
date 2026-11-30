@@ -1,0 +1,45 @@
+=== idle ronda 1 base 19:12:29 host: carga CPU 25.0 %, WSL loadavg 3.47 3.43 3.82 2/1210 2582181
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/agm-d97-i (No such file or directory)
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-d97-base-r1-claude6-run1.json  p50=0.146 p95=0.5167 % core
+run 1 : [1795994275719] stats renders=28 wakeups=10 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795994285725] stats renders=28 wakeups=10 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795994295732] stats renders=28 wakeups=10 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 1 new 19:18:22 host: carga CPU 23.0 %, WSL loadavg 2.77 3.20 3.62 8/1178 2596851
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-d97-new-r1-claude6-run1.json  p50=0.143 p95=0.3948 % core
+run 1 : [1795994634742] stats renders=27 wakeups=11 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795994644748] stats renders=27 wakeups=11 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795994654752] stats renders=27 wakeups=11 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 base 19:24:21 host: carga CPU 52.0 %, WSL loadavg 2.13 2.22 3.00 2/1102 2613619
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-d97-base-r2-claude6-run1.json  p50=0.145 p95=0.3913 % core
+run 1 : [1795994984696] stats renders=22 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795994994701] stats renders=22 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795995004708] stats renders=22 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 2 new 19:30:10 host: carga CPU 25.0 %, WSL loadavg 6.88 4.37 3.66 2/1071 2625582
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-d97-new-r2-claude6-run1.json  p50=0.146 p95=0.4327 % core
+run 1 : [1795995334076] stats renders=19 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795995344080] stats renders=19 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795995354084] stats renders=19 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 base 19:36:00 host: carga CPU 22.0 %, WSL loadavg 2.60 2.66 3.07 1/908 2631455
+Asentando 40 s...
+error connecting to /tmp/tmux-1000/agm-d97-i (No such file or directory)
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-d97-base-r3-claude6-run1.json  p50=0.145 p95=0.38625 % core
+run 1 : [1795995694664] stats renders=27 wakeups=10 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795995704667] stats renders=27 wakeups=10 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795995714672] stats renders=27 wakeups=10 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle ronda 3 new 19:42:00 host: carga CPU 11.0 %, WSL loadavg 0.44 1.59 2.54 2/956 2642786
+Asentando 40 s...
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-idle-d97-new-r3-claude6-run1.json  p50=0.146 p95=0.43595 % core
+run 1 : [1795996043791] stats renders=23 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795996053796] stats renders=23 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1795996063802] stats renders=23 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+host: carga CPU 20.0 %, WSL loadavg 5.19 2.35 2.44 3/975 2650680

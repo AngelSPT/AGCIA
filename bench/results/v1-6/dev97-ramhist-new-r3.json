@@ -1,0 +1,11 @@
+{
+    "tag":  "new-r3",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d97-new\\agcia.exe",
+    "panes":  "6",
+    "lines":  40000,
+    "host_load_pct":  4,
+    "reposo_pws_mb":  160.3203125,
+    "tras_historial_pws_mb":  160.9453125,
+    "delta_mb":  0.6,
+    "delta_por_panel_mb":  0.1
+}

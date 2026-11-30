@@ -1,0 +1,38 @@
+{
+    "tag":  "new-r1",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d97-new\\agcia.exe",
+    "helper_aislado":  false,
+    "minutes":  3,
+    "idle_stats":  {
+                       "lines":  19,
+                       "secs":  180.1,
+                       "renders_delta":  0,
+                       "wakeups_delta":  0,
+                       "first":  "stats renders=62 wakeups=0 driver_wakeups=5 reducir_animaciones=false",
+                       "last":  "stats renders=62 wakeups=0 driver_wakeups=5 reducir_animaciones=false"
+                   },
+    "burst":  {
+                  "secs":  62.3,
+                  "app_tree_pct_core":  12.35,
+                  "helper_pct_core":  0,
+                  "tmux_server_pct_core":  0.27,
+                  "stats":  {
+                                "lines":  6,
+                                "secs":  50,
+                                "renders_delta":  1269,
+                                "wakeups_delta":  0,
+                                "first":  "stats renders=228 wakeups=0 driver_wakeups=5 reducir_animaciones=false",
+                                "last":  "stats renders=1497 wakeups=0 driver_wakeups=5 reducir_animaciones=false"
+                            }
+              },
+    "after":  {
+                  "stats":  {
+                                "lines":  6,
+                                "secs":  50,
+                                "renders_delta":  0,
+                                "wakeups_delta":  0,
+                                "first":  "stats renders=1630 wakeups=0 driver_wakeups=5 reducir_animaciones=false",
+                                "last":  "stats renders=1630 wakeups=0 driver_wakeups=5 reducir_animaciones=false"
+                            }
+              }
+}

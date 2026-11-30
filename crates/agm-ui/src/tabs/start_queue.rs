@@ -10,9 +10,11 @@
 use agm_core::layout::PaneId;
 use std::time::{Duration, Instant};
 
-/// Paneles de OTRAS pestañas «arrancando» a la vez. Revertible a 10 (comportamiento previo con ≤ 10 paneles) cambiando solo
-/// esta constante o con `AGM_START_POOL=10` (R64).
-pub const START_POOL: usize = 4;
+/// Paneles de OTRAS pestañas «arrancando» a la vez. Story 97 (R64): la medición de cierre con 10 paneles (n=20 por variante,
+/// alternadas) dio NFR-7 con pool 4 = 3 438 ms de mediana y con pool 10 = 2 998 ms (v1.5: 3 246 ms), así que el valor por
+/// defecto vuelve a 10 (con ≤ 10 paneles arrancan todos a la vez, como antes de la 95; la pestaña activa sigue siendo la primera
+/// de la fila). El mecanismo y `AGM_START_POOL=<n>` se conservan para experimentar con otros valores (`docs/v1-6-resultados.md`).
+pub const START_POOL: usize = 10;
 /// Tope de permanencia en el pool de un panel que no produce bytes.
 pub const START_TIMEOUT: Duration = Duration::from_secs(3);
 

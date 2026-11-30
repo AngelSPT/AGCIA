@@ -1,0 +1,11 @@
+{
+    "tag":  "base-r2",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d97-base\\agcia.exe",
+    "panes":  "6",
+    "lines":  40000,
+    "host_load_pct":  2,
+    "reposo_pws_mb":  158.70703125,
+    "tras_historial_pws_mb":  159.7734375,
+    "delta_mb":  1.1,
+    "delta_por_panel_mb":  0.2
+}
