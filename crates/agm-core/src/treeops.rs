@@ -515,6 +515,58 @@ pub fn classify_win_path(path: &str) -> Result<ClipItem, String> {
     bad("Ruta no absoluta")
 }
 
+/// Ruta con la que este proceso lee la raíz del árbol: la de Windows tal cual; en WSL, `\\wsl.localhost\<distro>\…` si
+/// corremos en Windows (donde no existe la ruta Linux) y la propia ruta Linux en cualquier otro caso.
+fn fs_root_path(root: &Root) -> std::path::PathBuf {
+    match root {
+        Root::Local { path } => std::path::PathBuf::from(path),
+        Root::Wsl { distro, path } => {
+            if cfg!(windows) {
+                std::path::PathBuf::from(format!(
+                    r"\\wsl.localhost\{}\{}",
+                    distro,
+                    path.trim_start_matches('/').replace('/', "\\")
+                ))
+            } else {
+                std::path::PathBuf::from(path)
+            }
+        }
+    }
+}
+
+/// Story 119: aviso (S295) para lo que el árbol no mostrará porque lo ignora `.gitignore` o `.git/info/exclude`.
+/// `rels` son rutas relativas al árbol (`/`). Lectura puntual de las reglas de su cadena de carpetas; sin coste en reposo.
+/// `None` si nada está oculto por una regla identificable.
+pub fn hidden_by_ignore_notice(root: &Root, rels: &[String]) -> Option<String> {
+    let base = fs_root_path(root);
+    let filter = agm_tree::Filter::new(&base);
+    let mut hits: Vec<(&str, agm_tree::IgnoreReason)> = Vec::new();
+    for rel in rels {
+        let full = rel.split('/').fold(base.clone(), |p, c| p.join(c));
+        let is_dir = full.is_dir();
+        if let Some(r) = filter.why_ignored(&full, is_dir) {
+            hits.push((rel, r));
+        }
+    }
+    let (rel, r) = hits.first()?;
+    let name = base_name(rel);
+    let rule = match &r.via {
+        Some(v) => format!(
+            "la regla `{}` de {} (carpeta «{}» ignorada)",
+            r.pattern, r.source, v
+        ),
+        None => format!("la regla `{}` de {}", r.pattern, r.source),
+    };
+    Some(if hits.len() == 1 {
+        format!("Guardado «{name}», pero no se muestra: lo oculta {rule}")
+    } else {
+        format!(
+            "Guardados {} elementos que no se muestran (p. ej. «{name}»): los oculta {rule}",
+            hits.len()
+        )
+    })
+}
+
 /// La ruta de un elemento tal como se publica en el portapapeles de Windows: la suya (`C:\…`) o
 /// `\\wsl.localhost\<distro>\…` para WSL.
 pub fn to_windows_path(it: &ClipItem) -> String {
