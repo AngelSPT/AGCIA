@@ -51,6 +51,12 @@ fn teclas_solo_con_foco_en_el_arbol_y_sin_entrada_de_nombre() {
         f("n", true, false, false, false, true, false),
         Some(Op::NewFile)
     );
+    assert_eq!(
+        f("f5", false, false, false, false, true, false),
+        Some(Op::Reload)
+    );
+    assert_eq!(f("f5", false, false, false, false, false, false), None);
+    assert_eq!(f("f5", true, false, false, false, true, false), None);
     // foco en el terminal o en el editor: nunca
     for k in [
         ("c", true),

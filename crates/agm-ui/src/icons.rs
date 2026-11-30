@@ -243,6 +243,9 @@ pub fn chevron(expanded: bool, nerd: bool) -> char {
     }
 }
 
+/// Botón «Recargar» del árbol (nf-cod refresh; U+21BB no está en las fuentes embebidas).
+pub const REFRESH: char = '\u{eb37}';
+
 /// Lupa de la paleta (nf-fa search).
 pub const SEARCH: char = '\u{f002}';
 

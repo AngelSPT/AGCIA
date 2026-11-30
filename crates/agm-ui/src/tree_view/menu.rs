@@ -197,6 +197,9 @@ pub(super) fn items(ctx: MenuCtx) -> Vec<Item> {
     }
     v.push(it(Op::NewFile, "Nuevo archivo", "Ctrl+N", !multi, on_row));
     v.push(it(Op::NewDir, "Nueva carpeta", "", !multi, false));
+    if !on_row {
+        v.push(it(Op::Reload, "Recargar", "F5", true, true));
+    }
     if on_row && is_file {
         let mut ow = it(Op::OpenWith, "Abrir con", "›", !multi, true);
         ow.sub = true;
@@ -707,7 +710,7 @@ mod tests {
         .iter()
         .map(|i| i.op)
         .collect();
-        assert_eq!(vacio, vec![Op::Paste, Op::NewFile, Op::NewDir]);
+        assert_eq!(vacio, vec![Op::Paste, Op::NewFile, Op::NewDir, Op::Reload]);
     }
 
     #[test]

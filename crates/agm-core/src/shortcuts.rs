@@ -372,6 +372,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!("tree.new_file", "Ctrl+N", Tree, "Crear un archivo nuevo"),
     sc!("tree.rename", "F2", Tree, "Renombrar"),
     sc!("tree.delete", "Supr", Tree, "Eliminar con confirmación"),
+    sc!("tree.reload", "F5", Tree, "Recargar el árbol"),
     // ---- visor y editor
     sc!(
         TOGGLE_WRAP,
