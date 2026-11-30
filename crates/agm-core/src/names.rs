@@ -6,8 +6,8 @@
 use crate::layout::PaneKind;
 use crate::state::sanitize_label;
 
-/// Tope del número mostrado de un terminal (4 dígitos).
-pub const MAX_NUM: u32 = 9999;
+/// Tope del número mostrado de un terminal (3 dígitos).
+pub const MAX_NUM: u32 = 999;
 
 fn kind_name(kind: PaneKind) -> &'static str {
     if kind == PaneKind::Bash {
@@ -50,17 +50,17 @@ pub fn parse_pane_edit(kind: PaneKind, session: &str, text: &str) -> (Option<Str
         Some((head, tail))
             if !head.trim().is_empty()
                 && !tail.is_empty()
-                && tail.len() <= 4
+                && tail.len() <= 3
                 && tail.bytes().all(|b| b.is_ascii_digit()) =>
         {
             (head.trim().to_string(), tail.parse::<u32>().ok())
         }
-        _ if t.len() <= 4 && t.bytes().all(|b| b.is_ascii_digit()) => {
+        _ if t.len() <= 3 && t.bytes().all(|b| b.is_ascii_digit()) => {
             (String::new(), t.parse::<u32>().ok())
         }
         _ => (t.clone(), None),
     };
-    let num = num.map(|n| n.min(MAX_NUM));
+    let num = num.map(|n| n.clamp(1, MAX_NUM));
     let label = if name.is_empty() || name == kind_name(kind) {
         None
     } else {

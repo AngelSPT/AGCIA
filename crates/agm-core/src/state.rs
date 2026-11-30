@@ -26,7 +26,7 @@ pub struct PaneState {
     /// Story 115: número mostrado de la fila («bash 1 | bash 3»); `None` = el de la sesión (n + 1). Solo etiqueta.
     #[serde(
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_id"
+        deserialize_with = "lenient_num"
     )]
     pub num: Option<u32>,
 }
@@ -89,10 +89,25 @@ pub const MAX_LABEL_CHARS: usize = 40;
 /// Nombre de usuario normalizado (story 115): sin caracteres de control, recortado y acotado a [`MAX_LABEL_CHARS`];
 /// vacío = `None` (volver al nombre por defecto).
 pub fn sanitize_label(s: &str) -> Option<String> {
-    let t: String = s.chars().filter(|c| !c.is_control()).collect();
+    let t: String = s
+        .chars()
+        .filter(|c| !c.is_control() && !is_format_char(*c))
+        .collect();
     let t: String = t.trim().chars().take(MAX_LABEL_CHARS).collect();
     let t = t.trim().to_string();
     (!t.is_empty()).then_some(t)
+}
+
+/// Caracteres de formato invisibles (bidi U+202A–202E y U+2066–2069, marcas U+200B–200F, U+2028/2029, U+FEFF, U+061C): pueden
+/// invertir o esconder texto de la pestaña.
+fn is_format_char(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200F}' | '\u{2028}' | '\u{2029}' | '\u{FEFF}' | '\u{061C}')
+}
+
+/// `num` tolerante (story 115): entero acotado a 1..=999; otra cosa se descarta.
+fn lenient_num<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64().map(|x| x.clamp(1, 999) as u32))
 }
 
 /// `name`/`label` tolerante (story 115): una cadena se normaliza; cualquier otra cosa se descarta sin invalidar el estado.
@@ -819,6 +834,17 @@ mod tests {
             Some(MAX_LABEL_CHARS)
         );
         assert_eq!(sanitize_label("  a\tb  ").as_deref(), Some("ab"));
+        // controles bidi y num fuera de rango (QA 115 O2/O3)
+        assert_eq!(
+            sanitize_label("a\u{202E}b\u{2066}c\u{200F}").as_deref(),
+            Some("abc")
+        );
+        let p: PaneState =
+            serde_json::from_str(r#"{"id":0,"session":"p-0","kind":"bash","num":70000}"#).unwrap();
+        assert_eq!(p.num, Some(999));
+        let p: PaneState =
+            serde_json::from_str(r#"{"id":0,"session":"p-0","kind":"bash","num":0}"#).unwrap();
+        assert_eq!(p.num, Some(1));
         // pane: label/num hostiles
         let j = r#"{"id":0,"session":"p-0","kind":"bash","label":7,"num":"x"}"#;
         let p: PaneState = serde_json::from_str(j).unwrap();

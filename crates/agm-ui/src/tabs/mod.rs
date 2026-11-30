@@ -207,6 +207,8 @@ pub struct WorkspaceView {
     help_menu: Option<HelpMenu>,
     /// Story 115 (FR-91): edición en línea del nombre de una pestaña o terminal, y menú contextual de la pestaña.
     rename: Option<rename::Rename>,
+    /// La caja de edicion debe tomar el foco en el proximo render (D1 QA 115: `activate` deja `focus_pending` y lo pisaba).
+    rename_focus: bool,
     tab_menu: Option<rename::TabMenu>,
     /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
     panel_driver: Option<PanelDriver>,
@@ -450,6 +452,7 @@ impl WorkspaceView {
             settings_prev: Restore::Terminal,
             help_menu: None,
             rename: None,
+            rename_focus: false,
             tab_menu: None,
             panel_driver: None,
             panel_rx: None,

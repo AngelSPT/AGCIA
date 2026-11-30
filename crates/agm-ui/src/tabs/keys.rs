@@ -45,6 +45,11 @@ impl WorkspaceView {
         // Story 115: edición en línea del nombre de una pestaña/terminal: su entrada (`NameInput`, con el foco) atiende todas
         // las teclas; ningún atajo debe actuar mientras tanto. Menú contextual de la pestaña: recibe todas las teclas.
         if self.renaming() {
+            // Esc cancela SIEMPRE (tambien si la caja perdio el foco); el resto de teclas son de la caja.
+            if ev.keystroke.key == "escape" {
+                self.cancel_rename(true, cx);
+                cx.stop_propagation();
+            }
             return;
         }
         if self.tab_menu.is_some() {

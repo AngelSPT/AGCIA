@@ -83,6 +83,10 @@ impl WorkspaceView {
             .map(|m| m.prev_focus)
             .or(self.rename.take().map(|r| r.prev_focus))
             .unwrap_or_else(|| self.focus_kind(window, cx));
+        // D1 (QA 115): el doble clic llega tras `activate`, que deja `focus_pending` para devolver el foco al terminal en el
+        // siguiente render y pisaba el de la caja. La edicion lo consume y reclama el foco ella misma.
+        self.focus_pending = false;
+        self.rename_focus = true;
         let end = initial.len();
         let input =
             cx.new(|cx| NameInput::new(initial, 0..end, Self::name_validator(), window, cx));
@@ -147,11 +151,37 @@ impl WorkspaceView {
         self.rename.is_some()
     }
 
+    /// Cancela la edicion sin tocar nada (Esc o clic fuera aunque la caja haya perdido el foco: nunca queda colgada).
+    pub(super) fn cancel_rename(&mut self, restore: bool, cx: &mut Context<Self>) {
+        if let Some(r) = self.rename.take() {
+            self.rename_focus = false;
+            if restore {
+                self.restore = r.prev_focus;
+                self.focus_pending = true;
+                self.focus_now(r.prev_focus, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Entrega el foco a la caja si lo pidio el inicio de la edicion (lo llama el render).
+    pub(super) fn focus_rename_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rename_focus {
+            return;
+        }
+        self.rename_focus = false;
+        if let Some(r) = &self.rename {
+            let h = r.input.read(cx).focus_handle();
+            h.focus(window, cx);
+        }
+    }
+
     /// Enter / Esc / perder el foco. Enter guarda (y vuelve el foco a donde estaba); Esc cancela sin tocar nada.
     fn rename_done(&mut self, ev: &NameEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(r) = self.rename.take() else {
             return;
         };
+        self.rename_focus = false;
         if let NameEvent::Submit(text) = ev {
             match &r.target {
                 RenameTarget::Tab(session) => self.apply_tab_name(session, text),
