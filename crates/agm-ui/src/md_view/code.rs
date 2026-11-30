@@ -215,7 +215,7 @@ impl MdView {
         lang: Option<&str>,
         text: &str,
         range: Range<usize>,
-        _o: &Opts,
+        o: &Opts,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -248,6 +248,11 @@ impl MdView {
                     Some(spans) => segments(&disp, spans),
                     None => vec![(disp.len(), None)],
                 };
+                let marks = if self.searching() {
+                    self.marks(&disp, o)
+                } else {
+                    Vec::new()
+                };
                 let runs: Vec<TextRun> = segs
                     .into_iter()
                     .map(|(len, c)| TextRun {
@@ -263,6 +268,7 @@ impl MdView {
                         strikethrough: None,
                     })
                     .collect();
+                let runs = super::blocks::apply_marks(runs, &marks, t);
                 line = line.child(StyledText::new(SharedString::from(disp)).with_runs(runs));
             }
             body = body.child(line);

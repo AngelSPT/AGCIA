@@ -119,26 +119,14 @@ impl WorkspaceView {
             self.close_settings(false, cx);
         }
         if self.manual.is_none() {
-            let (log, gate) = (self.cfg.log.clone(), self.gate.clone());
-            let view = cx.new(|cx| {
-                CodeView::new_static(
-                    manual_view::TITLE,
-                    manual_view::SYNTAX_NAME,
-                    manual_view::TEXT,
-                    log,
-                    gate,
-                    cx,
-                )
-            });
-            self._manual_sub = Some(
-                cx.subscribe(&view, |this, _v, ev: &CodeEvent, cx| match ev {
-                    // Esc, × (y cualquier salida): cierra la vista y devuelve el foco
-                    CodeEvent::Close | CodeEvent::ReturnFocus | CodeEvent::Proceed(_) => {
-                        this.close_manual(true, cx)
-                    }
-                    CodeEvent::DialogChanged | CodeEvent::Reveal(_) | CodeEvent::LoadFailed(_) => {}
-                }),
-            );
+            let view = cx.new(ManualView::new);
+            self._manual_sub = Some(cx.subscribe(
+                &view,
+                |this, _v, ev: &ManualEvent, cx| match ev {
+                    // Esc (sin el campo de búsqueda enfocado): cierra la vista y devuelve el foco
+                    ManualEvent::Close => this.close_manual(true, cx),
+                },
+            ));
             self.manual = Some(view);
         }
         (self.cfg.log)("manual: abierto".to_string());

@@ -43,10 +43,7 @@ impl Render for WorkspaceView {
         // Story 67: con el manual abierto el foco de teclado va a su visor (flechas, RePág/AvPág, Alt+Z, Esc).
         if self.manual_active {
             if let Some(m) = self.manual.clone() {
-                let fh = m.read(cx).focus_handle();
-                if !fh.is_focused(window) {
-                    fh.focus(window, cx);
-                }
+                m.update(cx, |m, cx| m.ensure_focus(window, cx));
             }
         }
         // Story 94: las carpetas de `--open` se abren (en segundo plano) con la ventana ya presentada.
@@ -519,11 +516,6 @@ impl Render for WorkspaceView {
             .filter(|_| self.usage_active && !self.manual_active);
         // Story 67: el manual tiene prioridad sobre todo lo demás.
         let manual_body = self.manual.clone().filter(|_| self.manual_active);
-        if let Some(m) = &manual_body {
-            // el ajuste de línea necesita el ancho exacto (todo el área principal) antes de pintar
-            let vw = f32::from(window.viewport_size().width);
-            m.update(cx, |m, _| m.set_avail_w(vw));
-        }
         // Story 104: «Ajustes» (una sola vista especial a la vez: abrir otra lo cierra).
         let settings_body = self.settings.clone().filter(|_| self.settings_active);
         // Story 94: la pestaña «abriendo…»/con error ocupa el área principal (estado vacío con «Reintentar/Cerrar»).
