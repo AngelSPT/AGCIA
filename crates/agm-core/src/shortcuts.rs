@@ -113,7 +113,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "global.search_file",
         "Ctrl+Shift+P",
         Global,
-        "Buscar archivo por nombre"
+        "Abrir la paleta de comandos"
     ),
     sc!(
         TOGGLE_TREE,
