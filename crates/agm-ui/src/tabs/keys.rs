@@ -313,15 +313,18 @@ impl WorkspaceView {
             // foco está FUERA del terminal (árbol/visor); con el foco en el terminal sigue a readline/claude (historial).
             // Sin modelo de árbol (arranque con `tree_hidden` y aún no mostrado) no hay índice de archivos: la tecla
             // NO se consume y sigue al terminal; tras mostrar el árbol una vez, la paleta funciona.
+            // Story 108 (QA): la paleta de COMANDOS (Ctrl+Shift+P) no necesita árbol ni proyecto (Panel, Ajustes, sin modelo de
+            // árbol): abre siempre con los comandos que no dependen del contexto.
             ("p", shift)
-                if n > 0
-                    && self.cfg.tree.is_some()
-                    && self
-                        .ws
-                        .tabs
-                        .get(a)
-                        .is_some_and(|t| self.trees.contains_key(&t.session))
-                    && (shift || !self.terminal_focused(window, cx)) =>
+                if shift
+                    || (n > 0
+                        && self.cfg.tree.is_some()
+                        && self
+                            .ws
+                            .tabs
+                            .get(a)
+                            .is_some_and(|t| self.trees.contains_key(&t.session))
+                        && !self.terminal_focused(window, cx)) =>
             {
                 // Story 108: Ctrl+Shift+P = comandos; Ctrl+P = archivos.
                 self.open_palette_mode(shift, window, cx);

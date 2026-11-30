@@ -169,10 +169,13 @@ pub enum Action {
     Recover,
     ToggleWrap,
     ReloadTree,
+    FontZoomIn,
+    FontZoomOut,
+    FontZoomReset,
 }
 
 impl Action {
-    pub const ALL: [Action; 20] = [
+    pub const ALL: [Action; 23] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -193,6 +196,9 @@ impl Action {
         Action::FileMenu,
         Action::HelpMenu,
         Action::Usage,
+        Action::FontZoomIn,
+        Action::FontZoomOut,
+        Action::FontZoomReset,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -219,6 +225,9 @@ impl Action {
             Action::Recover => sc::RECOVER,
             Action::ToggleWrap => sc::TOGGLE_WRAP,
             Action::ReloadTree => "tree.reload",
+            Action::FontZoomIn => sc::FONT_ZOOM_IN,
+            Action::FontZoomOut => sc::FONT_ZOOM_OUT,
+            Action::FontZoomReset => sc::FONT_ZOOM_RESET,
         }
     }
 
@@ -244,13 +253,22 @@ impl Action {
             Action::Recover => RECOVER_TERMINAL,
             Action::ToggleWrap => WRAP,
             Action::ReloadTree => "Recargar el árbol",
+            Action::FontZoomIn => "Ampliar la fuente",
+            Action::FontZoomOut => "Reducir la fuente",
+            Action::FontZoomReset => "Restablecer la fuente",
         }
     }
 
     /// ¿Tiene sentido ahora? (R88: la paleta nunca ejecuta algo sin su contexto.)
     pub fn enabled(self, c: &CmdCtx) -> bool {
         match self {
-            Action::FileMenu | Action::OpenFolder | Action::Usage | Action::HelpMenu => true,
+            Action::FileMenu
+            | Action::OpenFolder
+            | Action::Usage
+            | Action::HelpMenu
+            | Action::FontZoomIn
+            | Action::FontZoomOut
+            | Action::FontZoomReset => true,
             Action::SearchFile | Action::ToggleTree | Action::ReloadTree => {
                 c.has_project && c.has_tree
             }
@@ -599,6 +617,14 @@ mod tests {
             assert!(!it.label.is_empty());
         }
         assert_eq!(ids.len(), Action::ALL.len());
+        // tras la 105: el zoom de fuente también es comando
+        for z in [
+            crate::shortcuts::FONT_ZOOM_IN,
+            crate::shortcuts::FONT_ZOOM_OUT,
+            crate::shortcuts::FONT_ZOOM_RESET,
+        ] {
+            assert!(ids.contains(z), "{z} sin comando");
+        }
         let n_actions = v.iter().filter(|i| matches!(i.cmd, Cmd::Action(_))).count();
         assert_eq!(n_actions, Action::ALL.len());
         assert!(
@@ -636,7 +662,13 @@ mod tests {
                 Cmd::Settings
                     | Cmd::Theme(_)
                     | Cmd::Action(
-                        Action::FileMenu | Action::OpenFolder | Action::Usage | Action::HelpMenu
+                        Action::FileMenu
+                            | Action::OpenFolder
+                            | Action::Usage
+                            | Action::HelpMenu
+                            | Action::FontZoomIn
+                            | Action::FontZoomOut
+                            | Action::FontZoomReset
                     )
             );
             assert_eq!(it.enabled, always, "{}", it.label);

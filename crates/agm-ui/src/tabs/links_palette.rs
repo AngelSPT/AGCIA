@@ -183,30 +183,30 @@ impl WorkspaceView {
         if self.palette.is_some() {
             return;
         }
-        let Some(t) = self.ws.tabs.get(self.ws.active) else {
+        let t = self.ws.tabs.get(self.ws.active);
+        let tree = t.and_then(|t| self.trees.get(&t.session));
+        // Sin árbol (sin proyecto o sin modelo de árbol) solo abre la paleta de comandos, con la lista de archivos vacía.
+        if tree.is_none() && !commands {
             return;
-        };
-        self.prev_focus = if self
-            .trees
-            .get(&t.session)
-            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
-        {
+        }
+        self.prev_focus = if t.is_some_and(|t| {
+            self.trees
+                .get(&t.session)
+                .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        }) {
             Restore::Tree
-        } else if self
-            .viewers
-            .get(&t.session)
-            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
-        {
+        } else if t.is_some_and(|t| {
+            self.viewers
+                .get(&t.session)
+                .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+        }) {
             Restore::Viewer
         } else {
             Restore::Terminal
         };
 
-        let Some(tree) = self.trees.get(&t.session) else {
-            return;
-        };
-        let files = tree.read(cx).files();
-        let session = t.session.clone();
+        let files = tree.map(|t| t.read(cx).files()).unwrap_or_default();
+        let session = t.map(|t| t.session.clone()).unwrap_or_default();
         let log = self.cfg.log.clone();
         (log)(format!("paleta: abierta ({} rutas)", files.len()));
         let view = cx.new(|cx| PaletteView::new(files, log, cx));

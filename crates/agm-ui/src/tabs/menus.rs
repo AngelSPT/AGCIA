@@ -496,6 +496,17 @@ impl WorkspaceView {
                     v.update(cx, |v, cx| v.toggle_wrap(cx));
                 }
             }
+            Action::FontZoomIn | Action::FontZoomOut | Action::FontZoomReset => {
+                let z = match a {
+                    Action::FontZoomIn => crate::zoom::ZoomKey::In,
+                    Action::FontZoomOut => crate::zoom::ZoomKey::Out,
+                    _ => crate::zoom::ZoomKey::Reset,
+                };
+                if crate::zoom::apply(z) {
+                    cx.notify();
+                    cx.refresh_windows();
+                }
+            }
             Action::ReloadTree => {
                 if let Some(tree) = self
                     .ws
