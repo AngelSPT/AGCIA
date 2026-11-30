@@ -11,13 +11,16 @@ $R = '/tmp/s115scene'
 wsl.exe -d Ubuntu -- bash -c "mkdir -p $R/api $R/web $R/docs $R/infra; true" | Out-Null
 New-Item -ItemType Directory -Force $Out | Out-Null
 function Kill-Tmux { wsl.exe -d Ubuntu -- bash -c 'tmux -L s115 kill-server 2>/dev/null; true' | Out-Null }
-function Run([string]$script, [string]$theme, [string]$shot = '', [switch]$KeepState) {
+function Run([string]$script, [string]$theme, [string]$shot = '', [switch]$KeepState, [switch]$Persist) {
   if (-not $KeepState) { Remove-Item $Root -Recurse -Force -ErrorAction SilentlyContinue }
   New-Item -ItemType Directory "$Root\state", "$Root\local" -Force | Out-Null
-  if (-not $KeepState) { [IO.File]::WriteAllText("$Root\state\config.toml", "theme = `"$theme`"`r`n") }
+  # Persist: sin argumentos de CLI (con --cmd/--cwd/--socket la pestana es efimera y no se guarda); cmd y socket salen de
+  # config.toml (cmd = bash: nunca claude).
+  if (-not $KeepState) { [IO.File]::WriteAllText("$Root\state\config.toml", "theme = `"$theme`"`r`n" + $(if ($Persist) { "cmd = `"bash`"`r`nsocket = `"s115`"`r`n" } else { '' })) }
   $env:LOCALAPPDATA = "$Root\local"; $env:AGM_STATE_DIR = "$Root\state"; $env:AGM_TEST_HELPER_MISSING = '1'
   $env:AGM_TEST_STEP_MS = "$StepMs"; $env:AGM_TEST_SCRIPT = $script
-  $p = Start-Process -FilePath $Exe -ArgumentList @('--cmd', 'bash', '--cwd', "$R/api", '--socket', 's115', '--session', 's115-0') -PassThru
+  $argv = if ($Persist) { if ($KeepState) { @() } else { @('--open', "$R/api", '--open', "$R/web", '--open', "$R/docs", '--open', "$R/infra") } } else { @('--cmd', 'bash', '--cwd', "$R/api", '--socket', 's115', '--session', 's115-0') }
+  $p = if ($argv.Count) { Start-Process -FilePath $Exe -ArgumentList $argv -PassThru } else { Start-Process -FilePath $Exe -PassThru }
   try {
     $n = ([regex]::Matches($script, ',').Count + 2)
     Start-Sleep -Milliseconds ($StepMs * $n + 5000)
@@ -28,7 +31,7 @@ function Run([string]$script, [string]$theme, [string]$shot = '', [switch]$KeepS
   }
   Get-ChildItem "$Root\local" -Recurse -Filter agm.log | ForEach-Object { Get-Content $_.FullName | Select-String -Pattern 'script: renamestate|panic|ERROR' | ForEach-Object { $_.Line } }
 }
-$scene = "open:$R/web,open:$R/docs,open:$R/infra,activate:0,plus,plus,tabname:0:Backend API,tabcolor:0:0,tabcolor:1:5,tabname:2:Documentacion,tabcolor:2:3,tabcolor:3:6,paneedit:1:build,paneedit:2:bash 3,renamestate"
+$scene = "open:$R/web,open:$R/docs,open:$R/infra,activate:0,plus,plus,tabname:0:Backend API,tabcolor:0:0,tabcolor:1:5,tabname:2:Documentacion,tabcolor:2:3,tabcolor:3:6,paneedit:1:build,paneedit:2:bash 7,renamestate"
 try {
   Kill-Tmux
   if ($Case -eq 'shots') {
@@ -42,10 +45,9 @@ try {
   }
   if ($Case -eq 'persist') {
     # AC1: dos arranques con el MISMO estado; el segundo no reaplica nada y vuelca lo restaurado.
-    Run "$scene" 'dark'
+    Run "activate:0,plus,plus,tabname:0:Backend API,tabcolor:0:0,tabcolor:1:5,tabname:2:Documentacion,tabcolor:2:3,tabcolor:3:6,paneedit:1:build,paneedit:2:bash 7,renamestate" 'dark' -Persist
     Start-Sleep 2
     Get-Content "$Root\state\state.json" | Select-String -Pattern '"name"|"color"|"label"|"num"' | ForEach-Object { $_.Line.Trim() }
-    Kill-Tmux
-    Run 'renamestate' 'dark' (Join-Path $Out '115-reinicio-dark.png') -KeepState
+    Run 'renamestate' 'dark' (Join-Path $Out '115-reinicio-dark.png') -KeepState -Persist
   }
 } finally { Kill-Tmux; Remove-Item $Root -Recurse -Force -ErrorAction SilentlyContinue }
