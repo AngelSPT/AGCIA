@@ -1,0 +1,18 @@
+=== ramhist ronda 1 base 20:28:15 host: carga CPU 31.0 %, WSL loadavg 2.64 3.25 3.12 2/1063 2785009
+base-r1 : A=159.30078125 MB, B=159.77734375 MB, delta=0.5 MB (0.1 MB/panel), paneles tmux=6, carga host=12 %
+=== ramhist ronda 1 new 20:29:55 host: carga CPU 36.0 %, WSL loadavg 0.92 2.44 2.84 1/988 2790072
+error connecting to /tmp/tmux-1000/agm-d97-h (No such file or directory)
+new-r1 : A=159.7265625 MB, B=160.41796875 MB, delta=0.7 MB (0.1 MB/panel), paneles tmux=6, carga host=0 %
+=== ramhist ronda 2 base 20:31:36 host: carga CPU 0.0 %, WSL loadavg 0.51 1.85 2.58 1/933 2794540
+no server running on /tmp/tmux-1000/agm-d97-h
+base-r2 : A=158.70703125 MB, B=159.7734375 MB, delta=1.1 MB (0.2 MB/panel), paneles tmux=6, carga host=2 %
+=== ramhist ronda 2 new 20:33:17 host: carga CPU 7.0 %, WSL loadavg 0.27 1.44 2.36 1/928 2797948
+error connecting to /tmp/tmux-1000/agm-d97-h (No such file or directory)
+new-r2 : A=159.28515625 MB, B=160.48828125 MB, delta=1.2 MB (0.2 MB/panel), paneles tmux=6, carga host=8 %
+=== ramhist ronda 3 base 20:34:58 host: carga CPU 3.0 %, WSL loadavg 0.19 1.07 2.13 1/916 2801307
+error connecting to /tmp/tmux-1000/agm-d97-h (No such file or directory)
+base-r3 : A=159.078125 MB, B=159.55078125 MB, delta=0.5 MB (0.1 MB/panel), paneles tmux=6, carga host=7 %
+=== ramhist ronda 3 new 20:36:39 host: carga CPU 6.0 %, WSL loadavg 0.15 0.81 1.93 1/930 2804626
+error connecting to /tmp/tmux-1000/agm-d97-h (No such file or directory)
+new-r3 : A=160.3203125 MB, B=160.9453125 MB, delta=0.6 MB (0.1 MB/panel), paneles tmux=6, carga host=4 %
+host: carga CPU 17.0 %, WSL loadavg 0.10 0.59 1.73 1/918 2807945

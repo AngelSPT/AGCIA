@@ -1,0 +1,36 @@
+== fase A v15
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=1,484 ms ready=1,532 ms
+templado 1: window=1,291 ms ready=1,345 ms
+templado 2: window=1,373 ms ready=1,433 ms
+templado 3: window=1,339 ms ready=1,398 ms
+templado 4: window=1,315 ms ready=1,359 ms
+templado 5: window=1,336 ms ready=1,390 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-open3-v15.json  p50=1336.4674 p95=1366.4259 ms
+== fase A v16_delay
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=1,194 ms ready=1,216 ms
+templado 1: window=405 ms ready=435 ms
+templado 2: window=416 ms ready=455 ms
+templado 3: window=408 ms ready=444 ms
+templado 4: window=424 ms ready=457 ms
+templado 5: window=455 ms ready=486 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-open3-v16_delay.json  p50=415.6564 p95=448.67322 ms
+== fase A v16_sin_retardo
+FrÇðo: reposo 3 s sin el candidato...
+frio  window=424 ms ready=448 ms
+templado 1: window=732 ms ready=765 ms
+templado 2: window=955 ms ready=977 ms
+templado 3: window=427 ms ready=465 ms
+templado 4: window=434 ms ready=468 ms
+templado 5: window=439 ms ready=472 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-open3-v16_sin_retardo.json  p50=439.084 p95=910.79772 ms
+[v16_delay] rep 1: pings=550 max=420 ms p99=2 ms >16ms=1 5.5s=420ms
+[v16_delay] rep 2: pings=574 max=31.8 ms p99=3.3 ms >16ms=1 7.7s=32ms
+no server running on /tmp/tmux-1000/agm-d97-o
+[v16_delay] rep 3: pings=551 max=394.7 ms p99=1.9 ms >16ms=1 5.5s=395ms
+[v16_sin_retardo] rep 1: pings=576 max=7.9 ms p99=2.7 ms >16ms=0 
+[v16_sin_retardo] rep 2: pings=577 max=12.1 ms p99=2.2 ms >16ms=0 
+[v16_sin_retardo] rep 3: pings=577 max=4.5 ms p99=1.8 ms >16ms=0 
+-> C:\Users\angel\dev\agm-dev97\bench\results\dev97-open-d97.json
+host: carga CPU 6.0 %, WSL loadavg 0.12 0.22 0.58 1/1031 2828463

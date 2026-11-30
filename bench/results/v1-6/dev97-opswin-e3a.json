@@ -1,0 +1,29 @@
+{
+    "tag":  "e3a",
+    "exe":  "C:\\Users\\angel\\AppData\\Local\\Temp\\agm-d97-hooks\\agcia.exe",
+    "files":  2000,
+    "ui":  {
+               "pings":  2495,
+               "ping_max_ms":  12.37,
+               "ping_mean_ms":  0.126,
+               "pings_over_50ms":  0,
+               "slow_at":  [
+
+                           ]
+           },
+    "app_cpu_s":  6.47,
+    "en_src_dest_al_final":  [
+                                 0,
+                                 2000
+                             ],
+    "log":  [
+                "[1796000756694] script: selclick:src/agm-d97-00001.txt",
+                "[1796000759201] script: selclick:src/agm-d97-02000.txt:shift",
+                "[1796000761712] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000",
+                "[1796000764216] script: seldrop:dest",
+                "[1796000764220] arbol-ops: soltar 2000 elemento(s) en Â«destÂ»",
+                "[1796000764225] arbol-ops: Moviendo (1 paso(s)): Move [\"C:\\\\Users\\\\angel\\\\dev\\\\agm-d97-files\\\\ops\\\\src\\\\agm-d97-00001.txt\", \"C:\\\\Users\\\\angel\\\\dev\\\\agm-d97-files\\\\ops\\\\src\\\\agm-d97-00002.txt\", \"C:\\\\Users\\\\angel\\\\dev\\...",
+                "[1796000768918] arbol-ops: Moviendo OK (2000 elemento(s))",
+                "[1796000786827] arbol: sel-bench selstate: 0.000 ms; filas=2002 seleccionadas=2000"
+            ]
+}

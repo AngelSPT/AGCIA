@@ -1,0 +1,13 @@
+v14 r7: n=200 total p50= p95= | app p50=1.179 p95=1.393 | carga=47%
+v15 r7: n=200 total p50= p95= | app p50=1.214 p95=1.411 | carga=25%
+v16 r7: n=200 total p50= p95= | app p50=1.159 p95=1.643 | carga=26%
+v16 r8: n=200 total p50= p95= | app p50=1.228 p95=1.517 | carga=7%
+v15 r8: n=200 total p50= p95= | app p50=1.206 p95=2.080 | carga=9%
+v14 r8: n=200 total p50= p95= | app p50=1.137 p95=1.435 | carga=5%
+v14 r9: n=200 total p50= p95= | app p50=1.054 p95=1.256 | carga=18%
+v15 r9: n=200 total p50= p95= | app p50=1.084 p95=1.270 | carga=5%
+v16 r9: n=200 total p50= p95= | app p50=1.071 p95=1.201 | carga=20%
+v16 r10: n=200 total p50= p95= | app p50=1.061 p95=1.241 | carga=24%
+v15 r10: n=200 total p50= p95= | app p50=1.098 p95=1.257 | carga=12%
+v14 r10: n=200 total p50= p95= | app p50=1.064 p95=1.234 | carga=14%
+host: carga CPU 5.0 %, WSL loadavg 0.09 0.21 0.32 1/930 2850246

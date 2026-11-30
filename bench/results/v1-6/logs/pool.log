@@ -1,0 +1,129 @@
+=== pool ronda 1 pool=4 18:43:21 host: carga CPU 60.0 %, WSL loadavg 2.64 3.00 3.47 3/1307 2461387
+inicial: visibles=10 ms=4489
+reapertura 1: visibles=10 nfr7_ms=4087 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3984 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3204 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2837 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3201 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2808 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool4-r1.json  p50=3204 p95=4066.4 ms
+RESUMEN: OK
+host: carga CPU 0.0 %, sin entrada 8,247 s, LogonUI=False
+host: carga CPU 16.0 %, sin entrada 8,293 s, LogonUI=False
+host: carga CPU 16.0 %, sin entrada 8,293 s, LogonUI=False
+limpio
+host: carga CPU 18.0 %, sin entrada 8,294 s, LogonUI=False
+=== pool ronda 1 pool=10 18:44:10 host: carga CPU 25.0 %, WSL loadavg 3.10 3.04 3.46 1/1464 2463869
+inicial: visibles=10 ms=2490
+reapertura 1: visibles=10 nfr7_ms=3246 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2625 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2831 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2890 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2566 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3347 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool10-r1.json  p50=2831 p95=3174.8 ms
+RESUMEN: OK
+host: carga CPU 15.0 %, sin entrada 8,295 s, LogonUI=False
+host: carga CPU 40.0 %, sin entrada 8,337 s, LogonUI=False
+host: carga CPU 28.0 %, sin entrada 8,337 s, LogonUI=False
+limpio
+host: carga CPU 21.0 %, sin entrada 8,338 s, LogonUI=False
+=== pool ronda 2 pool=4 18:44:53 host: carga CPU 23.0 %, WSL loadavg 3.06 3.00 3.42 1/1502 2466628
+inicial: visibles=10 ms=2875
+reapertura 1: visibles=10 nfr7_ms=3434 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3170 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2984 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2748 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3266 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=10060 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool4-r2.json  p50=3170 p95=3400.4 ms
+RESUMEN: OK
+host: carga CPU 0.0 %, sin entrada 8,338 s, LogonUI=False
+host: carga CPU 90.0 %, sin entrada 8,390 s, LogonUI=False
+host: carga CPU 90.0 %, sin entrada 8,391 s, LogonUI=False
+limpio
+host: carga CPU 58.0 %, sin entrada 8,392 s, LogonUI=False
+=== pool ronda 2 pool=10 18:45:48 host: carga CPU 59.0 %, WSL loadavg 6.55 3.77 3.65 21/1274 2469580
+inicial: visibles=10 ms=7563
+reapertura 1: visibles=10 nfr7_ms=3105 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2427 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=4900 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=6385 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=6506 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=4459 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool10-r2.json  p50=4900 p95=6481.8 ms
+RESUMEN: OK
+host: carga CPU 85.0 %, sin entrada 8,393 s, LogonUI=False
+host: carga CPU 44.0 %, sin entrada 8,454 s, LogonUI=False
+host: carga CPU 29.0 %, sin entrada 8,454 s, LogonUI=False
+limpio
+host: carga CPU 39.0 %, sin entrada 8,455 s, LogonUI=False
+=== pool ronda 3 pool=4 18:46:50 host: carga CPU 42.0 %, WSL loadavg 10.83 5.45 4.23 4/1276 2472217
+inicial: visibles=10 ms=3500
+reapertura 1: visibles=10 nfr7_ms=3709 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3551 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3893 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3842 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3000 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3324 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool4-r3.json  p50=3709 p95=3882.8 ms
+RESUMEN: OK
+host: carga CPU 41.0 %, sin entrada 8,456 s, LogonUI=False
+host: carga CPU 46.0 %, sin entrada 8,503 s, LogonUI=False
+host: carga CPU 38.0 %, sin entrada 8,503 s, LogonUI=False
+limpio
+host: carga CPU 32.0 %, sin entrada 8,504 s, LogonUI=False
+=== pool ronda 3 pool=10 18:47:40 host: carga CPU 39.0 %, WSL loadavg 7.36 5.36 4.27 4/1203 2474727
+inicial: visibles=10 ms=3776
+reapertura 1: visibles=10 nfr7_ms=4635 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3399 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3214 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2638 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2453 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=7648 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool10-r3.json  p50=3214 p95=4387.8 ms
+RESUMEN: OK
+host: carga CPU 55.0 %, sin entrada 8,505 s, LogonUI=False
+host: carga CPU 36.0 %, sin entrada 8,557 s, LogonUI=False
+host: carga CPU 51.0 %, sin entrada 8,557 s, LogonUI=False
+limpio
+host: carga CPU 98.0 %, sin entrada 8,558 s, LogonUI=False
+=== pool ronda 4 pool=4 18:48:34 host: carga CPU 75.0 %, WSL loadavg 8.96 6.08 4.57 19/1239 2477131
+inicial: visibles=10 ms=3544
+reapertura 1: visibles=10 nfr7_ms=3756 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3582 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3361 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3441 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=4555 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3537 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool4-r4.json  p50=3582 p95=4395.2 ms
+RESUMEN: OK
+host: carga CPU 72.0 %, sin entrada 8,560 s, LogonUI=False
+host: carga CPU 42.0 %, sin entrada 8,610 s, LogonUI=False
+host: carga CPU 36.0 %, sin entrada 8,610 s, LogonUI=False
+limpio
+host: carga CPU 31.0 %, sin entrada 8,611 s, LogonUI=False
+=== pool ronda 4 pool=10 18:49:27 host: carga CPU 37.0 %, WSL loadavg 10.06 6.97 4.97 2/1238 2479862
+inicial: visibles=10 ms=2831
+reapertura 1: visibles=10 nfr7_ms=3836 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3328 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2404 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2751 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2430 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3181 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-pool10-r4.json  p50=2751 p95=3734.4 ms
+RESUMEN: OK
+host: carga CPU 26.0 %, sin entrada 8,612 s, LogonUI=False
+host: carga CPU 24.0 %, sin entrada 8,653 s, LogonUI=False
+host: carga CPU 30.0 %, sin entrada 8,654 s, LogonUI=False
+limpio
+host: carga CPU 19.0 %, sin entrada 8,654 s, LogonUI=False
+host: carga CPU 32.0 %, WSL loadavg 7.04 6.58 4.92 1/1176 2482325

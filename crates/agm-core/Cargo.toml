@@ -10,6 +10,11 @@ rust-version.workspace = true
 # Verificación (story 34): permite `AGM_HELPER_BIN`. Fuera del binario de producción.
 test-hooks = []
 
+# Story 97 (cierre v1.6): cifras de FR-72/FR-73 sin GUI; usa los contadores de `test-hooks`, asi que solo se compila con la feature.
+[[example]]
+name = "s97_cierre"
+required-features = ["test-hooks"]
+
 [lints]
 workspace = true
 

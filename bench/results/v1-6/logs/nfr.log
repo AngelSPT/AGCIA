@@ -1,0 +1,321 @@
+=== ronda 1 base 18:12:33 host: carga CPU 19.0 %, WSL loadavg 3.00 3.14 3.84 2/1218 2398546
+inicial: visibles=10 ms=2793
+reapertura 1: visibles=10 nfr7_ms=4064 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3330 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3609 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3323 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3558 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3479 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-base-r1.json  p50=3558 p95=3973 ms
+RESUMEN: OK
+host: carga CPU 29.0 %, sin entrada 6,400 s, LogonUI=False
+host: carga CPU 91.0 %, sin entrada 6,448 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=1,141 ms ready=1,243 ms
+templado 1: window=1,952 ms ready=2,149 ms
+templado 2: window=3,099 ms ready=3,287 ms
+templado 3: window=989 ms ready=1,132 ms
+templado 4: window=1,131 ms ready=1,251 ms
+templado 5: window=1,177 ms ready=1,317 ms
+templado 6: window=858 ms ready=963 ms
+templado 7: window=775 ms ready=905 ms
+templado 8: window=536 ms ready=643 ms
+templado 9: window=1,376 ms ready=1,580 ms
+templado 10: window=1,103 ms ready=1,210 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-base-r1-mvp10.json  p50=1117.2022 p95=2582.95456 ms
+host: carga CPU 91.0 %, sin entrada 6,448 s, LogonUI=False
+host: carga CPU 48.0 %, sin entrada 6,510 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=909 MB  PrivateWS=216 MB
+snap 1: procs=56 WS=909 MB  PrivateWS=216 MB
+snap 2: procs=56 WS=909 MB  PrivateWS=216 MB
+snap 3: procs=56 WS=909 MB  PrivateWS=216 MB
+snap 4: procs=56 WS=909 MB  PrivateWS=216 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-base-r1-mvp10.json  p50=215.94921875 p95=216.22109375 MB
+host: carga CPU 38.0 %, sin entrada 6,510 s, LogonUI=False
+host: carga CPU 25.0 %, sin entrada 6,584 s, LogonUI=False
+host: carga CPU 31.0 %, sin entrada 6,585 s, LogonUI=False
+limpio
+host: carga CPU 25.0 %, sin entrada 6,585 s, LogonUI=False
+=== ronda 1 new 18:15:41 host: carga CPU 33.0 %, WSL loadavg 2.14 3.29 3.81 2/1224 2404682
+inicial: visibles=10 ms=3018
+reapertura 1: visibles=10 nfr7_ms=3546 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3393 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3418 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3297 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3077 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3159 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-new-r1.json  p50=3393 p95=3520.4 ms
+RESUMEN: OK
+host: carga CPU 45.0 %, sin entrada 6,586 s, LogonUI=False
+host: carga CPU 56.0 %, sin entrada 6,630 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=496 ms ready=578 ms
+templado 1: window=539 ms ready=635 ms
+templado 2: window=1,034 ms ready=1,149 ms
+templado 3: window=536 ms ready=641 ms
+templado 4: window=530 ms ready=642 ms
+templado 5: window=910 ms ready=1,010 ms
+templado 6: window=560 ms ready=675 ms
+templado 7: window=522 ms ready=633 ms
+templado 8: window=473 ms ready=566 ms
+templado 9: window=486 ms ready=580 ms
+templado 10: window=656 ms ready=788 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-new-r1-mvp10.json  p50=537.94605 p95=978.35707 ms
+host: carga CPU 36.0 %, sin entrada 6,631 s, LogonUI=False
+host: carga CPU 43.0 %, sin entrada 6,680 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=911 MB  PrivateWS=218 MB
+snap 1: procs=56 WS=910 MB  PrivateWS=218 MB
+snap 2: procs=56 WS=910 MB  PrivateWS=218 MB
+snap 3: procs=56 WS=910 MB  PrivateWS=218 MB
+snap 4: procs=56 WS=910 MB  PrivateWS=218 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-new-r1-mvp10.json  p50=217.6015625 p95=217.90078125 MB
+host: carga CPU 28.0 %, sin entrada 6,680 s, LogonUI=False
+host: carga CPU 25.0 %, sin entrada 6,754 s, LogonUI=False
+host: carga CPU 22.0 %, sin entrada 6,754 s, LogonUI=False
+limpio
+host: carga CPU 32.0 %, sin entrada 6,755 s, LogonUI=False
+=== ronda 2 base 18:18:31 host: carga CPU 42.0 %, WSL loadavg 0.85 2.31 3.35 3/1150 2410941
+inicial: visibles=10 ms=2723
+reapertura 1: visibles=10 nfr7_ms=3518 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3183 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3602 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3096 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3098 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2923 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-base-r2.json  p50=3183 p95=3585.2 ms
+RESUMEN: OK
+host: carga CPU 18.0 %, sin entrada 6,756 s, LogonUI=False
+host: carga CPU 18.0 %, sin entrada 6,799 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=995 ms ready=1,073 ms
+templado 1: window=938 ms ready=1,058 ms
+templado 2: window=1,245 ms ready=1,348 ms
+templado 3: window=637 ms ready=750 ms
+templado 4: window=1,121 ms ready=1,214 ms
+templado 5: window=1,165 ms ready=1,189 ms
+templado 6: window=548 ms ready=654 ms
+templado 7: window=1,257 ms ready=1,390 ms
+templado 8: window=1,705 ms ready=1,824 ms
+templado 9: window=602 ms ready=712 ms
+templado 10: window=630 ms ready=746 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-base-r2-mvp10.json  p50=1029.3992 p95=1503.31008 ms
+host: carga CPU 21.0 %, sin entrada 6,800 s, LogonUI=False
+host: carga CPU 24.0 %, sin entrada 6,859 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=910 MB  PrivateWS=216 MB
+snap 1: procs=56 WS=910 MB  PrivateWS=216 MB
+snap 2: procs=56 WS=910 MB  PrivateWS=215 MB
+snap 3: procs=56 WS=910 MB  PrivateWS=215 MB
+snap 4: procs=56 WS=910 MB  PrivateWS=215 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-base-r2-mvp10.json  p50=215.4921875 p95=215.78671875 MB
+host: carga CPU 17.0 %, sin entrada 6,859 s, LogonUI=False
+host: carga CPU 27.0 %, sin entrada 6,934 s, LogonUI=False
+host: carga CPU 14.0 %, sin entrada 6,934 s, LogonUI=False
+limpio
+host: carga CPU 21.0 %, sin entrada 6,934 s, LogonUI=False
+=== ronda 2 new 18:21:30 host: carga CPU 14.0 %, WSL loadavg 3.01 2.65 3.29 1/1140 2417061
+inicial: visibles=10 ms=2655
+reapertura 1: visibles=10 nfr7_ms=4386 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3072 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3316 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3784 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2851 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3077 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-new-r2.json  p50=3316 p95=4265.6 ms
+RESUMEN: OK
+host: carga CPU 5.0 %, sin entrada 6,935 s, LogonUI=False
+host: carga CPU 27.0 %, sin entrada 6,980 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=548 ms ready=639 ms
+templado 1: window=582 ms ready=598 ms
+templado 2: window=521 ms ready=621 ms
+templado 3: window=505 ms ready=612 ms
+templado 4: window=470 ms ready=572 ms
+templado 5: window=506 ms ready=614 ms
+templado 6: window=636 ms ready=748 ms
+templado 7: window=644 ms ready=774 ms
+templado 8: window=813 ms ready=960 ms
+templado 9: window=769 ms ready=915 ms
+templado 10: window=1,028 ms ready=1,137 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-new-r2-mvp10.json  p50=608.84125 p95=930.96841 ms
+host: carga CPU 30.0 %, sin entrada 6,980 s, LogonUI=False
+host: carga CPU 26.0 %, sin entrada 7,031 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=910 MB  PrivateWS=217 MB
+snap 1: procs=56 WS=910 MB  PrivateWS=217 MB
+snap 2: procs=56 WS=910 MB  PrivateWS=217 MB
+snap 3: procs=56 WS=910 MB  PrivateWS=217 MB
+snap 4: procs=56 WS=910 MB  PrivateWS=217 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-new-r2-mvp10.json  p50=217.1328125 p95=217.4171875 MB
+host: carga CPU 25.0 %, sin entrada 7,031 s, LogonUI=False
+host: carga CPU 19.0 %, sin entrada 7,106 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 7,106 s, LogonUI=False
+limpio
+host: carga CPU 4.0 %, sin entrada 7,106 s, LogonUI=False
+=== ronda 3 base 18:24:22 host: carga CPU 15.0 %, WSL loadavg 1.59 2.38 3.10 1/1124 2423089
+inicial: visibles=10 ms=2937
+reapertura 1: visibles=10 nfr7_ms=3515 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2766 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2894 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2542 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2879 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2451 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-base-r3.json  p50=2879 p95=3390.8 ms
+RESUMEN: OK
+host: carga CPU 23.0 %, sin entrada 7,107 s, LogonUI=False
+host: carga CPU 20.0 %, sin entrada 7,148 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=436 ms ready=499 ms
+templado 1: window=856 ms ready=1,000 ms
+templado 2: window=1,123 ms ready=1,281 ms
+templado 3: window=1,771 ms ready=1,954 ms
+templado 4: window=1,783 ms ready=1,966 ms
+templado 5: window=1,825 ms ready=2,011 ms
+templado 6: window=1,513 ms ready=1,691 ms
+templado 7: window=2,253 ms ready=2,452 ms
+templado 8: window=1,837 ms ready=2,047 ms
+templado 9: window=1,326 ms ready=1,514 ms
+templado 10: window=1,137 ms ready=1,346 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-base-r3-mvp10.json  p50=1641.85135 p95=2065.893895 ms
+host: carga CPU 19.0 %, sin entrada 7,148 s, LogonUI=False
+host: carga CPU 66.0 %, sin entrada 7,227 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=908 MB  PrivateWS=216 MB
+snap 1: procs=56 WS=908 MB  PrivateWS=216 MB
+snap 2: procs=56 WS=908 MB  PrivateWS=216 MB
+snap 3: procs=56 WS=908 MB  PrivateWS=216 MB
+snap 4: procs=56 WS=908 MB  PrivateWS=216 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-base-r3-mvp10.json  p50=215.81640625 p95=216.21796875 MB
+host: carga CPU 62.0 %, sin entrada 7,227 s, LogonUI=False
+host: carga CPU 45.0 %, sin entrada 7,301 s, LogonUI=False
+host: carga CPU 25.0 %, sin entrada 7,302 s, LogonUI=False
+limpio
+host: carga CPU 41.0 %, sin entrada 7,302 s, LogonUI=False
+=== ronda 3 new 18:27:38 host: carga CPU 39.0 %, WSL loadavg 6.17 4.36 3.72 6/1143 2433694
+inicial: visibles=10 ms=3661
+reapertura 1: visibles=10 nfr7_ms=4229 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=4225 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=9196 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=6679 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=7007 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=3842 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-new-r3.json  p50=6679 p95=8758.2 ms
+RESUMEN: OK
+host: carga CPU 45.0 %, sin entrada 7,303 s, LogonUI=False
+host: carga CPU 41.0 %, sin entrada 7,366 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=610 ms ready=705 ms
+templado 1: window=800 ms ready=923 ms
+templado 2: window=810 ms ready=946 ms
+templado 3: window=1,734 ms ready=1,881 ms
+templado 4: window=772 ms ready=867 ms
+templado 5: window=544 ms ready=662 ms
+templado 6: window=554 ms ready=656 ms
+templado 7: window=1,070 ms ready=1,192 ms
+templado 8: window=1,366 ms ready=1,554 ms
+templado 9: window=674 ms ready=782 ms
+templado 10: window=988 ms ready=1,105 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-new-r3-mvp10.json  p50=805.05265 p95=1567.999225 ms
+host: carga CPU 55.0 %, sin entrada 7,366 s, LogonUI=False
+host: carga CPU 35.0 %, sin entrada 7,420 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=911 MB  PrivateWS=217 MB
+snap 1: procs=56 WS=910 MB  PrivateWS=217 MB
+snap 2: procs=56 WS=910 MB  PrivateWS=217 MB
+snap 3: procs=56 WS=910 MB  PrivateWS=217 MB
+snap 4: procs=56 WS=910 MB  PrivateWS=217 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-new-r3-mvp10.json  p50=216.9140625 p95=217.2328125 MB
+host: carga CPU 22.0 %, sin entrada 7,420 s, LogonUI=False
+host: carga CPU 7.0 %, sin entrada 7,494 s, LogonUI=False
+host: carga CPU 12.0 %, sin entrada 7,494 s, LogonUI=False
+limpio
+host: carga CPU 9.0 %, sin entrada 7,495 s, LogonUI=False
+=== ronda 4 base 18:30:50 host: carga CPU 17.0 %, WSL loadavg 3.23 5.14 4.26 1/1054 2439739
+inicial: visibles=10 ms=2834
+reapertura 1: visibles=10 nfr7_ms=3930 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3128 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2782 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3310 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3120 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2707 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-base-r4.json  p50=3128 p95=3806 ms
+RESUMEN: OK
+host: carga CPU 21.0 %, sin entrada 7,495 s, LogonUI=False
+host: carga CPU 27.0 %, sin entrada 7,539 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=931 ms ready=1,011 ms
+templado 1: window=828 ms ready=905 ms
+templado 2: window=583 ms ready=668 ms
+templado 3: window=536 ms ready=648 ms
+templado 4: window=547 ms ready=638 ms
+templado 5: window=862 ms ready=988 ms
+templado 6: window=672 ms ready=792 ms
+templado 7: window=1,034 ms ready=1,150 ms
+templado 8: window=832 ms ready=950 ms
+templado 9: window=695 ms ready=814 ms
+templado 10: window=986 ms ready=1,074 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-base-r4-mvp10.json  p50=761.62045 p95=1012.022535 ms
+host: carga CPU 33.0 %, sin entrada 7,539 s, LogonUI=False
+host: carga CPU 27.0 %, sin entrada 7,594 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=910 MB  PrivateWS=216 MB
+snap 1: procs=56 WS=910 MB  PrivateWS=215 MB
+snap 2: procs=56 WS=910 MB  PrivateWS=215 MB
+snap 3: procs=56 WS=910 MB  PrivateWS=215 MB
+snap 4: procs=56 WS=910 MB  PrivateWS=215 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-base-r4-mvp10.json  p50=215.26171875 p95=215.53984375 MB
+host: carga CPU 31.0 %, sin entrada 7,594 s, LogonUI=False
+host: carga CPU 14.0 %, sin entrada 7,669 s, LogonUI=False
+host: carga CPU 18.0 %, sin entrada 7,670 s, LogonUI=False
+limpio
+host: carga CPU 14.0 %, sin entrada 7,670 s, LogonUI=False
+=== ronda 4 new 18:33:46 host: carga CPU 18.0 %, WSL loadavg 1.62 3.72 3.87 1/1108 2446529
+inicial: visibles=10 ms=2703
+reapertura 1: visibles=10 nfr7_ms=3424 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=3825 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=3490 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=3726 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=3587 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2604 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-restore-d97-new-r4.json  p50=3587 p95=3805.2 ms
+RESUMEN: OK
+host: carga CPU 0.0 %, sin entrada 7,671 s, LogonUI=False
+host: carga CPU 53.0 %, sin entrada 7,716 s, LogonUI=False
+FrÇðo: reposo 5 s sin el candidato...
+frio  window=1,010 ms ready=1,127 ms
+templado 1: window=1,835 ms ready=2,006 ms
+templado 2: window=2,489 ms ready=2,665 ms
+templado 3: window=708 ms ready=809 ms
+templado 4: window=848 ms ready=954 ms
+templado 5: window=1,003 ms ready=1,100 ms
+templado 6: window=606 ms ready=725 ms
+templado 7: window=1,033 ms ready=1,129 ms
+templado 8: window=730 ms ready=944 ms
+templado 9: window=1,534 ms ready=1,648 ms
+templado 10: window=510 ms ready=622 ms
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-startup-d97-new-r4-mvp10.json  p50=925.12515 p95=2194.6464 ms
+host: carga CPU 85.0 %, sin entrada 7,716 s, LogonUI=False
+host: carga CPU 15.0 %, sin entrada 7,772 s, LogonUI=False
+Reposo 60 s...
+snap 0: procs=56 WS=911 MB  PrivateWS=218 MB
+snap 1: procs=56 WS=911 MB  PrivateWS=217 MB
+snap 2: procs=56 WS=911 MB  PrivateWS=217 MB
+snap 3: procs=56 WS=911 MB  PrivateWS=217 MB
+snap 4: procs=56 WS=911 MB  PrivateWS=217 MB
+-> C:\Users\angel\dev\agm-dev97\bench\results\agm-none-ram-10-d97-new-r4-mvp10.json  p50=217.328125 p95=217.6125 MB
+host: carga CPU 14.0 %, sin entrada 7,772 s, LogonUI=False
+host: carga CPU 9.0 %, sin entrada 7,847 s, LogonUI=False
+host: carga CPU 14.0 %, sin entrada 7,847 s, LogonUI=False
+limpio
+host: carga CPU 15.0 %, sin entrada 7,848 s, LogonUI=False
+host: carga CPU 19.0 %, WSL loadavg 2.00 3.65 3.87 1/1115 2452525

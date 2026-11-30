@@ -1,0 +1,42 @@
+50000
+=== helper nuevo (tree_depth) rep 1 host: carga CPU 20.0 %, WSL loadavg 0.81 1.84 4.19 1/549 276455
+arbol inicial: 50000 entradas, listado 63.8 ms
+set_entries inicial (colapsado): 0.10 ms, filas 100
+todo expandido: 100 carpetas, 50000 filas
+eventos expandido: n=20 (snapshots)
+  set_entries en el hilo de UI (todo expandido, 50000 filas): p50 4.29 ms, p95 4.78 ms, max 5.05 ms
+  set_entries colapsado (n=20): p50 0.72 ms, p95 0.85 ms, max 0.94 ms
+  evento -> snapshot (since_event_ms): p50 43.4 ms, p95 44.0 ms; relistado del hilo del arbol: p50 2.8 ms
+  contadores en 20 eventos (relist_calls=20, snapshot_clones=20, rows_built=1000010)
+helpers lanzados: 1
+=== helper anterior (/home/angel/.local/bin/agm-helper.pre-v1-6-2026-11-29) rep 1 host: carga CPU 24.0 %, WSL loadavg 0.35 1.48 3.89 1/562 277339
+arbol inicial: 50000 entradas, listado 96.8 ms
+set_entries inicial (colapsado): 0.12 ms, filas 100
+todo expandido: 100 carpetas, 50000 filas
+eventos expandido: n=20 (snapshots)
+  set_entries en el hilo de UI (todo expandido, 50000 filas): p50 4.39 ms, p95 4.72 ms, max 4.87 ms
+  set_entries colapsado (n=20): p50 0.81 ms, p95 0.90 ms, max 1.32 ms
+  evento -> snapshot (since_event_ms): p50 106.2 ms, p95 112.2 ms; relistado del hilo del arbol: p50 66.0 ms
+  contadores en 20 eventos (relist_calls=20, snapshot_clones=0, rows_built=1000010)
+helpers lanzados: 1
+=== helper nuevo (tree_depth) rep 2 host: carga CPU 6.0 %, WSL loadavg 0.18 1.18 3.61 1/565 278494
+arbol inicial: 50000 entradas, listado 59.4 ms
+set_entries inicial (colapsado): 0.12 ms, filas 100
+todo expandido: 100 carpetas, 50000 filas
+eventos expandido: n=20 (snapshots)
+  set_entries en el hilo de UI (todo expandido, 50000 filas): p50 4.03 ms, p95 4.28 ms, max 4.55 ms
+  set_entries colapsado (n=20): p50 0.75 ms, p95 1.10 ms, max 1.81 ms
+  evento -> snapshot (since_event_ms): p50 43.2 ms, p95 43.6 ms; relistado del hilo del arbol: p50 2.7 ms
+  contadores en 20 eventos (relist_calls=20, snapshot_clones=20, rows_built=1000010)
+helpers lanzados: 1
+=== helper anterior (/home/angel/.local/bin/agm-helper.pre-v1-6-2026-11-29) rep 2 host: carga CPU 38.0 %, WSL loadavg 0.35 1.00 3.37 2/590 279514
+arbol inicial: 50000 entradas, listado 108.7 ms
+set_entries inicial (colapsado): 0.15 ms, filas 100
+todo expandido: 100 carpetas, 50000 filas
+eventos expandido: n=20 (snapshots)
+  set_entries en el hilo de UI (todo expandido, 50000 filas): p50 5.31 ms, p95 22.39 ms, max 56.85 ms
+  set_entries colapsado (n=20): p50 1.08 ms, p95 2.47 ms, max 3.64 ms
+  evento -> snapshot (since_event_ms): p50 126.2 ms, p95 280.1 ms; relistado del hilo del arbol: p50 85.7 ms
+  contadores en 20 eventos (relist_calls=20, snapshot_clones=0, rows_built=1000010)
+helpers lanzados: 1
+host: carga CPU 29.0 %, WSL loadavg 7.03 3.19 3.93 2/616 282786
