@@ -95,31 +95,20 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
-        // Story 67 (S127): Alt+H abre «Ayuda» SOLO con el foco fuera del terminal (en el terminal sigue a readline) y F1 desde
-        // cualquier foco (el terminal no lo usa; capturarlo aquí evita que llegue como ESC O P al TUI).
-        if (ks.key == "h"
-            && m.alt
-            && !m.control
-            && !m.shift
-            && !m.platform
-            && !self.terminal_focused(window, cx))
-            || (ks.key == "f1" && !m.control && !m.alt && !m.shift && !m.platform)
+        // Story 67 (S127): Alt+H abre «Ayuda» SOLO con el foco fuera del terminal (en el terminal sigue a readline). Story 106
+        // (S221): F1 también solo fuera del terminal; dentro llega al TUI (ESC O P: ayuda de vim, htop, mc…).
+        if !(m.control || m.shift || m.platform)
+            && ((ks.key == "h" && m.alt) || (ks.key == "f1" && !m.alt))
+            && !self.terminal_focused(window, cx)
         {
             self.toggle_help_menu(window, cx);
             cx.stop_propagation();
             return;
         }
-        // Story 64 (S122): Ctrl+Alt+U abre/cierra «Uso de IA y trabajo» desde cualquier foco (libre: no hay otro atajo con esa
-        // combinación; en el terminal no se reenvía). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro, vuelve;
-        // ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
-        // QA 64: si la combinación produce un carácter (AltGr+U en US-Internacional = «ú») es texto y no se intercepta.
-        if ks.key == "u"
-            && m.control
-            && m.alt
-            && !m.shift
-            && !m.platform
-            && ks.key_char.as_deref().is_none_or(str::is_empty)
-        {
+        // Story 64 (S122) / story 106: Ctrl+Shift+U abre/cierra «Uso de IA y trabajo» desde cualquier foco (antes Ctrl+Alt+U,
+        // que con AltGr es texto: «ú» en US-Internacional). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro,
+        // vuelve; ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
+        if ks.key == "u" && m.control && m.shift && !m.alt && !m.platform {
             self.toggle_usage(window, cx);
             cx.stop_propagation();
             return;
@@ -150,7 +139,12 @@ impl WorkspaceView {
             }
             let nav = matches!(
                 (ks.key.as_str(), m.shift),
-                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+                ("t", true)
+                    | ("o", true)
+                    | ("pageup", false)
+                    | ("pagedown", false)
+                    | ("tab", _)
+                    | ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9", false)
             );
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
@@ -161,7 +155,12 @@ impl WorkspaceView {
         if self.manual_active {
             let nav = matches!(
                 (ks.key.as_str(), m.shift),
-                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+                ("t", true)
+                    | ("o", true)
+                    | ("pageup", false)
+                    | ("pagedown", false)
+                    | ("tab", _)
+                    | ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9", false)
             );
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
@@ -176,7 +175,12 @@ impl WorkspaceView {
             }
             let nav = matches!(
                 (ks.key.as_str(), m.shift),
-                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+                ("t", true)
+                    | ("o", true)
+                    | ("pageup", false)
+                    | ("pagedown", false)
+                    | ("tab", _)
+                    | ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9", false)
             );
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
@@ -194,6 +198,7 @@ impl WorkspaceView {
                     | ("pageup", false)
                     | ("pagedown", false)
                     | ("tab", _)
+                    | ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9", false)
             );
             if !(m.control && !m.alt && !m.platform && nav) {
                 return;
@@ -220,7 +225,13 @@ impl WorkspaceView {
             return;
         }
         // Story 57 (S90): Ctrl+Alt+←/→ mueve el divisor con el foco FUERA del terminal (en el terminal sigue a la PTY).
-        if m.control && m.alt && !m.platform && !self.special() {
+        // AltGr llega como Ctrl+Alt: si la pulsación produjo un carácter es texto y nunca es un atajo (story 106, AC4).
+        if m.control
+            && m.alt
+            && !m.platform
+            && !self.special()
+            && !agm_core::shortcuts::is_altgr_text(true, true, ks.key_char.as_deref())
+        {
             let dir = match ks.key.as_str() {
                 "left" => -1,
                 "right" => 1,
@@ -246,8 +257,24 @@ impl WorkspaceView {
                 self.toggle_file_menu(window, cx);
                 true
             }
-            ("f", true) => {
+            // Story 106 (S221, R85): árbol con Ctrl+Shift+B desde cualquier foco (dentro del terminal también) y con Ctrl+B solo
+            // fuera del terminal (dentro es readline `backward-char`). Ctrl+Shift+F queda reservado (búsqueda global v1.8):
+            // no se consume.
+            ("b", true) => {
                 self.toggle_tree(cx);
+                true
+            }
+            ("b", false) if !self.terminal_focused(window, cx) => {
+                self.toggle_tree(cx);
+                true
+            }
+            // Story 106 (S226): Ctrl+1…9 = proyecto N (global; Ctrl+Alt+dígito es AltGr y ya salió arriba). Con menos
+            // proyectos no hace nada, pero la tecla se consume (Ctrl+3…8 llegarían al shell como ESC/FS/GS…).
+            (d @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"), false) => {
+                let i = d.parse::<usize>().map_or(usize::MAX, |d| d - 1);
+                if i < n {
+                    self.activate(i, cx);
+                }
                 true
             }
             // Ctrl+Shift+P (S38): buscar archivo por nombre, desde cualquier foco. Ctrl+P a secas solo abre la paleta si el
@@ -271,8 +298,9 @@ impl WorkspaceView {
                 self.close_active(cx);
                 true
             }
-            ("d", true) | ("e", true) | ("b", true) | ("n", true) if n > 0 => {
-                let axis = if matches!(ks.key.as_str(), "d" | "b") {
+            // Story 106: «H»/«J» sustituyen a «B»/«N» como alternativas (B pasa al árbol; N queda libre).
+            ("d", true) | ("e", true) | ("h", true) | ("j", true) if n > 0 => {
+                let axis = if matches!(ks.key.as_str(), "d" | "h") {
                     Axis::Horizontal
                 } else {
                     Axis::Vertical

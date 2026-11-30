@@ -348,6 +348,15 @@ impl WorkspaceView {
                 }
             }
             "tree" => self.toggle_tree(cx),
+            // Story 106 (solo verificación): vuelca la pestaña activa, el nº de pestañas, el árbol visible y si el foco está en el terminal.
+            "tabstate" => (self.cfg.log)(format!(
+                "script: tabstate activa={} pestañas={} panel={} arbol={} terminal_con_foco={}",
+                self.ws.active,
+                self.ws.tabs.len(),
+                self.panel_active,
+                self.tree_visible,
+                self.terminal_focused(window, cx)
+            )),
             "palette" => {
                 self.open_palette(window, cx);
                 if let Some(p) = self.palette.as_ref() {
