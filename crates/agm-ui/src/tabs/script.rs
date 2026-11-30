@@ -15,7 +15,13 @@ impl WorkspaceView {
             .filter(|s| !s.is_empty())
             .collect();
         cx.spawn_in(window, async move |this, cx| {
+            let mut step_ms = step_ms;
             for step in steps {
+                // QA 105 (solo verificación): `pace=<ms>` cambia la pausa entre pasos desde ese punto (no es un paso).
+                if let Some(ms) = step.strip_prefix("pace=").and_then(|v| v.parse().ok()) {
+                    step_ms = ms;
+                    continue;
+                }
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(step_ms))
                     .await; // deja arrancar cada sesión
