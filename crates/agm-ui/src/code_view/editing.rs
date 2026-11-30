@@ -616,8 +616,8 @@ impl CodeView {
             .len()
             .max(3);
         (
-            digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4,
-            t.text.base.line,
+            digits as f32 * super::gutter_style().size * t.fonts.mono_advance + t.space.s4,
+            super::body_line(),
         )
     }
 
@@ -876,18 +876,18 @@ impl CodeView {
     }
 
     // ------------------------------------------------------------------ pintado
-    /// Mide el avance de una columna del tipo de letra del visor (solo cuando cambia la familia).
+    /// Mide el avance de una columna del tipo de letra del visor (solo cuando cambia la familia o el zoom).
     pub(super) fn measure(&mut self, window: &mut Window) {
         let fam = crate::fonts::terminal_family();
-        if self.cw > 0. && fam == self.cw_family {
+        if self.cw > 0. && fam == self.cw_family && self.cw_px == crate::zoom::size() {
             return;
         }
-        let t = agm_theme::active();
         let ts = window.text_system();
         let fid = ts.resolve_font(&font(fam));
-        if let Ok(s) = ts.advance(fid, px(t.text.base.size), 'M') {
+        if let Ok(s) = ts.advance(fid, px(super::body_size()), 'M') {
             self.cw = f32::from(s.width);
             self.cw_family = fam;
+            self.cw_px = crate::zoom::size();
         }
     }
 
@@ -993,7 +993,7 @@ impl CodeView {
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _w, cx| this.drag(i, e, cx)))
             .child(
-                th::text(div(), t.text.sm)
+                th::text(div(), super::gutter_style())
                     .w(px(gutter))
                     .flex_none()
                     .pr(px(t.space.s4))
@@ -1150,7 +1150,7 @@ impl CodeView {
                                     move |this, e: &MouseMoveEvent, _w, cx| this.drag(i, e, cx),
                                 ))
                                 .child(
-                                    th::text(div(), t.text.sm)
+                                    th::text(div(), super::gutter_style())
                                         .w(px(gutter))
                                         .flex_none()
                                         .pr(px(t.space.s4))
@@ -1328,7 +1328,14 @@ impl CodeView {
                         st.sel(),
                         self.top_row()
                     ),
-                    None => format!("edicion=no diálogo={} ocupado={}", self.dialog.is_some(), self.busy != Busy::No),
+                    None => format!(
+                        "edicion=no diálogo={} ocupado={} zoom={} cw={:.2} filas_visor={:?}",
+                        self.dialog.is_some(),
+                        self.busy != Busy::No,
+                        crate::zoom::size(),
+                        self.cw,
+                        self.vwrap.as_ref().map(|w| w.rows())
+                    ),
                 };
                 (log)(format!("editor-estado: {s}"));
             }

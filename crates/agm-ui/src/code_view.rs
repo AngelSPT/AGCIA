@@ -188,6 +188,8 @@ pub struct CodeView {
     avail_w: f32,
     cw: f32,
     cw_family: &'static str,
+    /// Zoom (px) con el que se midió `cw` (story 105).
+    cw_px: u32,
     dragging: bool,
     /// Instante de la última entrada de teclado/texto y latencias hasta el pintado (medida de NFR, `ebench`).
     last_input: Rc<Cell<Option<Instant>>>,
@@ -350,6 +352,7 @@ impl CodeView {
             avail_w: 0.,
             cw: 0.,
             cw_family: "",
+            cw_px: 0,
             dragging: false,
             last_input: Rc::new(Cell::new(None)),
             lat_ms: Rc::new(RefCell::new(Vec::new())),
@@ -443,6 +446,7 @@ impl CodeView {
             avail_w: 0.,
             cw: 0.,
             cw_family: "",
+            cw_px: 0,
             dragging: false,
             last_input: Rc::new(Cell::new(None)),
             lat_ms: Rc::new(RefCell::new(Vec::new())),
@@ -654,10 +658,29 @@ const MIN_WRAP_COLS: usize = 8;
 /// Tolerancia del cociente desplazamiento/alto de fila (evita que 311,0 salga 310,999 y se lea la fila de arriba).
 const TOP_EPS: f32 = 0.01;
 
-/// Ancho aproximado de una columna del texto del visor: avance de la familia mono por el tamaño `base` (13 px).
+/// Tamaño del texto del visor/editor: el zoom (story 105; 13 px por defecto = `text.base.size`).
+pub(super) fn body_size() -> f32 {
+    crate::zoom::size() as f32
+}
+
+/// Alto de línea del visor/editor: `text.base.line` (20 a 13 px) escalado con el zoom.
+pub(super) fn body_line() -> f32 {
+    crate::zoom::line(agm_theme::active().text.base.line)
+}
+
+/// Estilo del número de línea: `text.sm` (12/18 a 13 px de cuerpo) escalado con el zoom.
+pub(super) fn gutter_style() -> agm_theme::TextStyle {
+    let sm = agm_theme::active().text.sm;
+    agm_theme::TextStyle {
+        size: crate::zoom::scaled(sm.size),
+        line: crate::zoom::line(sm.line),
+        ..sm
+    }
+}
+
+/// Ancho aproximado de una columna del texto del visor: avance de la familia mono por el tamaño del cuerpo.
 fn col_w() -> f32 {
-    let t = agm_theme::active();
-    t.text.base.size * t.fonts.mono_advance
+    body_size() * agm_theme::active().fonts.mono_advance
 }
 
 impl CodeView {
@@ -1052,7 +1075,7 @@ impl Render for CodeView {
         let ext_band = self.render_ext_band(cx);
         let t = cx.theme();
         let c = th::color;
-        let line_h = t.text.base.line;
+        let line_h = body_line();
         let name = self.static_title.map_or_else(
             || {
                 self.path
@@ -1110,7 +1133,7 @@ impl Render for CodeView {
         };
         let width_digits = self.lines.len().max(1).to_string().len().max(3);
         // Ancho del número de línea = dígitos (a `mono 12`) + `s4` (UX §5); sin línea de separación.
-        let gutter = width_digits as f32 * t.text.sm.size * t.fonts.mono_advance + t.space.s4;
+        let gutter = width_digits as f32 * gutter_style().size * t.fonts.mono_advance + t.space.s4;
         let hscroll = self.hscroll;
         let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty || gone);
         // Story 74: botones de zoom de la imagen con sitio para ellos (al ancho mínimo, «×» sigue visible)
@@ -1191,7 +1214,7 @@ impl Render for CodeView {
                                 .items_center()
                                 .pl(px(t.space.s3))
                                 .child(
-                                    th::text(div(), t.text.sm)
+                                    th::text(div(), gutter_style())
                                         .w(px(gutter))
                                         .flex_none()
                                         .pr(px(t.space.s4))
@@ -1276,7 +1299,7 @@ impl Render for CodeView {
             .bg(c(t.bg.base))
             .overflow_hidden() // el borde derecho lo pinta el asa del divisor (story 57)
             .font_family(crate::fonts::terminal_family())
-            .text_size(px(t.text.base.size))
+            .text_size(px(body_size()))
             .text_color(c(t.fg.primary))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
@@ -1314,7 +1337,7 @@ impl Render for CodeView {
                     return; // la rueda de la imagen la atiende su lienzo
                 }
                 this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
-                let d = ev.delta.pixel_delta(px(agm_theme::active().text.base.line));
+                let d = ev.delta.pixel_delta(px(body_line()));
                 let dx = if f32::from(d.x) != 0. {
                     f32::from(d.x)
                 } else if ev.modifiers.shift {

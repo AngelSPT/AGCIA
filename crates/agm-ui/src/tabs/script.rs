@@ -378,6 +378,18 @@ impl WorkspaceView {
                     });
                 }
             }
+            // Story 105 (solo verificación): zoom actual y rejilla/celda del terminal con foco (para compararla con `stty size`).
+            "zoomstate" => {
+                let g = self
+                    .views
+                    .get(self.ws.active)
+                    .and_then(|tp| tp.focused())
+                    .map(|p| p.view.read(cx).grid_size());
+                (self.cfg.log)(format!(
+                    "script: zoomstate zoom={} term(cols,filas)={g:?}",
+                    crate::zoom::size()
+                ));
+            }
             "termfocus" => {
                 let on = self
                     .views

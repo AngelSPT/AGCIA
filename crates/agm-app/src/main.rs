@@ -261,6 +261,8 @@ fn resolve_launch(
     if let Some(d) = &cfg.distro {
         let _ = DISTRO.set(d.clone());
     }
+    // Story 105 (S216): zoom de fuente inicial (`font_px`, ya validado) y escritor de ajustes para persistir cada cambio.
+    agm_ui::zoom::init(dir.as_deref(), cfg.font_px, |e| log!("config.toml: {e}"));
     // Story 103 (S213): el tema se fija ANTES de abrir la ventana, así el primer frame ya lo usa (sin parpadeo).
     if let Some(t) = cfg.theme {
         agm_theme::set_active(t);
@@ -767,6 +769,7 @@ fn term_config(
     });
     let flush_writer = writer.clone();
     let flush: Arc<dyn Fn()> = Arc::new(move || {
+        agm_ui::zoom::flush(); // config.toml (font_px): guardado final
         if let Some(w) = &flush_writer {
             if !w.flush(agm_core::state::FLUSH_TIMEOUT) {
                 log!("state.json: el guardado final no terminó en 2 s");
