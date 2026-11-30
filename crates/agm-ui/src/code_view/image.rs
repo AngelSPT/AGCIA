@@ -623,7 +623,7 @@ impl CodeView {
                             return;
                         }
                         cx.stop_propagation();
-                        let line = agm_theme::dark().text.base.line;
+                        let line = agm_theme::active().text.base.line;
                         let mut g = geo.borrow_mut();
                         let (base, vp) = (g.base, g.vp);
                         let before = g.view;

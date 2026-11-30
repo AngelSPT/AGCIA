@@ -42,22 +42,22 @@ pub use bench::{pct, BenchResult, BenchSpec, ThroughputCase, ThroughputSpec};
 
 /// Tamaño de fuente del terminal en px: el token `text.terminal.size` (13; la celda mide `text.terminal.line` = 18).
 fn font_size() -> f32 {
-    agm_theme::dark().text.terminal.size
+    agm_theme::active().text.terminal.size
 }
 
 /// Relleno interior del terminal: `space.s1`.
 fn pad() -> f32 {
-    agm_theme::dark().space.s1
+    agm_theme::active().space.s1
 }
 
 /// Grosor de subrayado/tachado y del anillo del cursor hueco: el borde fino del tema.
 fn hairline() -> Pixels {
-    px(agm_theme::dark().borders.hairline)
+    px(agm_theme::active().borders.hairline)
 }
 
 /// Grosor del cursor subrayado o en barra: el marcador del tema.
 fn marker() -> f32 {
-    agm_theme::dark().borders.marker
+    agm_theme::active().borders.marker
 }
 
 /// Cómo abrir la sesión (lo aporta la app; el crate de UI no conoce wsl/tmux). Se ejecuta en un hilo de fondo.
@@ -1133,7 +1133,7 @@ mod tests {
     /// QA 23 D1: texto seleccionado sobre vídeo inverso / fondo propio -> `terminal.fg`; normal conserva su color.
     #[test]
     fn el_texto_seleccionado_siempre_se_lee() {
-        let th = agm_theme::dark().terminal;
+        let th = agm_theme::active().terminal;
         let lum = |c: (u8, u8, u8)| {
             agm_theme::contrast(
                 ((c.0 as u32) << 16) | ((c.1 as u32) << 8) | c.2 as u32,

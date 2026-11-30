@@ -947,7 +947,7 @@ mod tests {
     #[test]
     fn fuentes_embebidas_son_ttf_con_la_familia_que_declara_el_tema() {
         let f = font_config().bytes;
-        let t = agm_theme::dark().fonts;
+        let t = agm_theme::active().fonts;
         for b in f.ui_first.iter().chain(&f.ui_late) {
             assert!(families(b).iter().any(|n| n == t.ui), "{:?}", families(b));
         }

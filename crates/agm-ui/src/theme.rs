@@ -1,7 +1,7 @@
 //! Conversión de `agm-theme` a tipos GPUI y tema activo como global (`cx.theme()`).
 //!
 //! `agm-theme` es datos puros; aquí solo se traducen colores y medidas. Cambiar de tema = llamar a
-//! `set_theme` con otro `&'static Theme` (v1 solo trae el oscuro).
+//! `set_theme(id, cx)` (v1.7 registra solo el oscuro).
 use agm_theme::{Alpha, Shadow, TextStyle, Theme};
 use gpui::{
     div, point, rgb, App, BoxShadow, Div, ElementId, FontWeight, Global, Hsla, InteractiveElement,
@@ -115,13 +115,19 @@ pub fn text<E: Styled>(e: E, t: TextStyle) -> E {
         .font_weight(weight(t.weight))
 }
 
-/// Instala `theme` como tema activo y repinta las ventanas.
-pub fn set_theme(cx: &mut App, theme: &'static Theme) {
-    cx.set_global(Active(theme));
-    cx.refresh_windows();
+/// Activa el tema `id` (story 99, S274): `agm_theme::set_active` (la verdad, sin gpui) + el `Global` espejo que lee
+/// `cx.theme()` + UN solo `refresh_windows`. Idempotente: si ya era el activo no repinta. Devuelve si cambió. Sin
+/// temporizadores ni bucles: las cachés se invalidan solas al ver la nueva `agm_theme::generation()`.
+pub fn set_theme(id: agm_theme::ThemeId, cx: &mut App) -> bool {
+    let changed = agm_theme::set_active(id);
+    cx.set_global(Active(agm_theme::active()));
+    if changed {
+        cx.refresh_windows();
+    }
+    changed
 }
 
-/// Acceso al tema activo: `cx.theme()`. Sin tema instalado devuelve el oscuro de v1.
+/// Acceso al tema activo: `cx.theme()`. Sin `Global` instalado devuelve `agm_theme::active()`.
 pub trait ActiveTheme {
     fn theme(&self) -> &'static Theme;
 }
@@ -130,7 +136,7 @@ impl ActiveTheme for App {
     fn theme(&self) -> &'static Theme {
         self.try_global::<Active>()
             .map(|a| a.0)
-            .unwrap_or_else(agm_theme::dark)
+            .unwrap_or_else(agm_theme::active)
     }
 }
 

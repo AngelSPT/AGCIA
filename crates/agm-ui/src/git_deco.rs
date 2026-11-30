@@ -29,7 +29,7 @@ mod tests {
 
     #[test]
     fn colores_y_letras() {
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         let d = |mark, inherited| Deco { mark, inherited };
         assert_eq!(
             letter(t, d(Mark::Modified, false)),

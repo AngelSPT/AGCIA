@@ -7,7 +7,7 @@
 use crate::tree::{HelperPool, Root};
 use std::ops::Range;
 use std::str::FromStr;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{
     Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
@@ -124,7 +124,24 @@ fn prepare_line(l: &str) -> String {
 
 struct Assets {
     ss: SyntaxSet,
-    theme: Theme,
+}
+
+/// Tema de syntect derivado del tema activo, cacheado por generación (story 99, S278): se reconstruye solo cuando cambia
+/// `agm_theme::generation()`. Cada reconstrucción se «filtra» (`Box::leak`, unos KB) para poder prestarlo con `'static` a los
+/// resaltadores; solo ocurre al cambiar de tema (acción manual del usuario), así que la fuga está acotada.
+static SYN_THEME: Mutex<Option<(u64, &'static Theme)>> = Mutex::new(None);
+
+fn syn_theme() -> &'static Theme {
+    let gen = agm_theme::generation();
+    let mut g = SYN_THEME.lock().unwrap_or_else(|e| e.into_inner());
+    match *g {
+        Some((cached, t)) if cached == gen => t,
+        _ => {
+            let t: &'static Theme = Box::leak(Box::new(theme_from_tokens(agm_theme::active())));
+            *g = Some((gen, t));
+            t
+        }
+    }
 }
 
 static ASSETS: OnceLock<Assets> = OnceLock::new();
@@ -132,10 +149,7 @@ static ASSETS: OnceLock<Assets> = OnceLock::new();
 fn assets() -> &'static Assets {
     ASSETS.get_or_init(|| {
         let ss = two_face::syntax::extra_newlines();
-        Assets {
-            ss,
-            theme: theme_from_tokens(agm_theme::dark()),
-        }
+        Assets { ss }
     })
 }
 
@@ -310,7 +324,7 @@ impl Highlighter {
         let syn = detect_syntax(&a.ss, path, first_line);
         match syn {
             Some(s) => Highlighter {
-                hl: Some(HighlightLines::new(s, &a.theme)),
+                hl: Some(HighlightLines::new(s, syn_theme())),
                 language: s.name.clone(),
             },
             None => Highlighter {
@@ -361,6 +375,8 @@ pub const CHECKPOINT_EVERY: usize = 64;
 pub struct IncHighlighter {
     syntax: Option<&'static SyntaxReference>,
     hl: syntect::highlighting::Highlighter<'static>,
+    /// Generación del tema con la que se construyó `hl` (story 99).
+    theme_gen: u64,
     /// Nombre del lenguaje (`Rust`, `Texto`...).
     pub language: String,
     spans: Vec<Vec<Span>>,
@@ -381,11 +397,13 @@ impl IncHighlighter {
     pub fn new(path: &str, first_line: &str) -> Self {
         let a = assets();
         let syntax = detect_syntax(&a.ss, path, first_line);
-        let hl = syntect::highlighting::Highlighter::new(&a.theme);
+        let theme_gen = agm_theme::generation();
+        let hl = syntect::highlighting::Highlighter::new(syn_theme());
         let language = syntax.map_or_else(|| "Texto".to_string(), |s| s.name.clone());
         let mut h = IncHighlighter {
             syntax,
             hl,
+            theme_gen,
             language,
             spans: Vec::new(),
             ck: Vec::new(),
@@ -393,6 +411,19 @@ impl IncHighlighter {
         };
         h.reset();
         h
+    }
+
+    /// Story 99 (S278): si el tema cambió desde que se construyó, rehace el resaltador con el nuevo y descarta lo calculado
+    /// (se recalcula perezosamente con `advance`). `true` si cambió.
+    pub fn sync_theme(&mut self) -> bool {
+        let g = agm_theme::generation();
+        if g == self.theme_gen {
+            return false;
+        }
+        self.theme_gen = g;
+        self.hl = syntect::highlighting::Highlighter::new(syn_theme());
+        self.reset();
+        true
     }
 
     fn fresh(
@@ -1157,7 +1188,7 @@ mod tests {
 
     #[test]
     fn lenguajes_fr42_producen_al_menos_3_clases_de_token() {
-        let fg = agm_theme::dark().terminal.fg;
+        let fg = agm_theme::active().terminal.fg;
         for (path, lang, src) in MUESTRAS {
             let (l, spans) = hl_all(path, src);
             assert_eq!(l, *lang, "{path}: lenguaje detectado");
@@ -1178,7 +1209,7 @@ mod tests {
     /// QA 54 O1 (story 58): en HTML/XML la etiqueta, el atributo y el texto salen con colores distintos (con tokens existentes).
     #[test]
     fn html_y_xml_distinguen_etiqueta_atributo_y_texto() {
-        let t = agm_theme::dark();
+        let t = agm_theme::active();
         for (path, src) in [
             ("a.html", "<div class=\"a\">texto</div>\n"),
             ("a.xml", "<div class=\"a\">texto</div>\n"),

@@ -1,5 +1,5 @@
 //! NFR-8: contraste WCAG de todos los pares declarados y cobertura de tokens.
-use agm_theme::{contrast, dark, luminance, Min, Pair, Role, Token, PAIRS, WHITE};
+use agm_theme::{contrast, dark, luminance, Min, Pair, Role, Token, PAIRS, THEMES, WHITE};
 
 fn uncovered(pairs: &[Pair]) -> Vec<Token> {
     Token::all()
@@ -17,20 +17,19 @@ fn uncovered(pairs: &[Pair]) -> Vec<Token> {
 
 #[test]
 fn todos_los_pares_cumplen_su_minimo() {
-    let th = dark();
-    let mal: Vec<String> = PAIRS
-        .iter()
-        .filter(|p| p.ratio(th) < p.min.ratio())
-        .map(|p| {
-            format!(
-                "{:?} sobre {:?}: {:.2} < {}",
+    // Un caso por tema registrado y par, con el índice del tema en el fallo (story 99).
+    let mut mal: Vec<String> = Vec::new();
+    for (i, th) in THEMES.iter().enumerate() {
+        for p in PAIRS.iter().filter(|p| p.ratio(th) < p.min.ratio()) {
+            mal.push(format!(
+                "tema #{i}: {:?} sobre {:?}: {:.2} < {}",
                 p.fg,
                 p.bg,
                 p.ratio(th),
                 p.min.ratio()
-            )
-        })
-        .collect();
+            ));
+        }
+    }
     assert!(mal.is_empty(), "pares bajo el mínimo:\n{}", mal.join("\n"));
 }
 

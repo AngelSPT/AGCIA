@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn el_minimo_de_terminales_cuenta_el_area_de_paneles() {
         // QA 56 D2: con el visor al máximo el panel conserva PANE_MIN (320 px) una vez descontada la lista de terminales
-        assert_eq!(TERM_LIST_W, agm_theme::dark().widths.term_list);
+        assert_eq!(TERM_LIST_W, agm_theme::active().widths.term_list);
         let avail = 1000.;
         let viewer = clamp_ratio(1.0, avail, VIEWER_MIN, TERM_MIN) * avail;
         assert!(

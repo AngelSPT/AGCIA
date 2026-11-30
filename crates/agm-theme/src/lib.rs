@@ -2,15 +2,143 @@
 //!
 //! Sin dependencias ni `gpui`: permite el test de contraste (NFR-8) y el de literales (NFR-9) sin abrir
 //! ventana, y que `agm-core` construya el tema de `syntect` sin depender de la UI. v1 entrega solo el
-//! tema oscuro (S32/S43): un único `&'static Theme` (`dark()`). Los colores son `u32` RGB (`0xRRGGBB`).
+//! tema oscuro (S32/S43). v1.7 (story 99): tema ACTIVO conmutable (`active()`, `set_active`, `generation()`); `dark()` queda
+//! solo para tests y ejemplos (S275). Los colores son `u32` RGB (`0xRRGGBB`).
 
 mod contrast;
 mod dark;
+mod metrics;
 mod token;
 
 pub use contrast::{contrast, luminance, Min, Pair, PAIRS, WHITE};
 pub use dark::{dark, DARK};
 pub use token::{Role, Token};
+
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+
+/// Identificador de un tema registrado. Hoy solo el Oscuro (100 añade Claro y VS Code). `Test` existe solo en los tests
+/// de este crate para probar la conmutación (S273).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ThemeId {
+    Dark = 0,
+    #[cfg(test)]
+    Test = 1,
+}
+
+/// Temas registrados, indexados por `ThemeId as usize`.
+#[cfg(not(test))]
+pub static THEMES: [&Theme; 1] = [&DARK];
+#[cfg(test)]
+pub static THEMES: [&Theme; 2] = [&DARK, &test_theme::ALT];
+
+#[cfg(test)]
+mod test_theme {
+    use super::*;
+    /// Segundo tema de prueba: el Oscuro con otros colores de terminal.
+    pub static ALT: Theme = Theme {
+        terminal: Terminal {
+            fg: 0x010203,
+            bg: 0x040506,
+            cursor: 0x070809,
+            selection: 0x0A0B0C,
+            ansi: [0x0D0E0F; 16],
+        },
+        ..DARK
+    };
+}
+
+static ACTIVE: AtomicU8 = AtomicU8::new(ThemeId::Dark as u8);
+static GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Tema activo. Una carga atómica `Relaxed` + indexado: sin lock ni asignación (apto para el camino caliente).
+#[inline]
+pub fn active() -> &'static Theme {
+    THEMES[usize::from(ACTIVE.load(Ordering::Relaxed)).min(THEMES.len() - 1)]
+}
+
+/// Identificador del tema activo.
+pub fn active_id() -> ThemeId {
+    #[cfg(test)]
+    if ACTIVE.load(Ordering::Relaxed) == ThemeId::Test as u8 {
+        return ThemeId::Test;
+    }
+    ThemeId::Dark
+}
+
+/// Activa un tema. Devuelve `false` (y no sube la generación) si ya era el activo.
+pub fn set_active(id: ThemeId) -> bool {
+    let prev = ACTIVE.swap(id as u8, Ordering::AcqRel);
+    if prev == id as u8 {
+        return false;
+    }
+    GEN.fetch_add(1, Ordering::AcqRel);
+    true
+}
+
+/// Generación del tema: sube una vez por cada cambio efectivo. Las cachés con color resuelto la comparan para invalidarse.
+#[inline]
+pub fn generation() -> u64 {
+    GEN.load(Ordering::Acquire)
+}
+
+/// Serializa los tests (de este crate) que cambian el tema global.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solo_oscuro_registrado_set_active_es_idempotente() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_active(ThemeId::Dark);
+        let g = generation();
+        assert!(std::ptr::eq(active(), &DARK));
+        assert!(!set_active(ThemeId::Dark));
+        assert_eq!(generation(), g);
+        assert_eq!(active_id(), ThemeId::Dark);
+    }
+
+    #[test]
+    fn conmutar_sube_la_generacion_una_vez_y_cambia_los_colores() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_active(ThemeId::Dark);
+        let g = generation();
+        let h = std::thread::spawn(|| set_active(ThemeId::Test));
+        assert!(h.join().unwrap());
+        assert_eq!(generation(), g + 1);
+        assert_eq!(active_id(), ThemeId::Test);
+        assert_eq!(active().terminal.bg, 0x040506);
+        assert_eq!(active().terminal.ansi[3], 0x0D0E0F);
+        assert!(!set_active(ThemeId::Test));
+        assert_eq!(generation(), g + 1);
+        assert!(set_active(ThemeId::Dark));
+        assert_eq!(generation(), g + 2);
+        assert!(std::ptr::eq(active(), &DARK));
+    }
+
+    #[test]
+    fn metricas_compartidas_y_sin_centinelas() {
+        for t in THEMES {
+            assert_eq!(format!("{:?}", t.fonts), format!("{:?}", DARK.fonts));
+            assert_eq!(format!("{:?}", t.text), format!("{:?}", DARK.text));
+            assert_eq!(format!("{:?}", t.space), format!("{:?}", DARK.space));
+            assert_eq!(format!("{:?}", t.radii), format!("{:?}", DARK.radii));
+            assert_eq!(format!("{:?}", t.heights), format!("{:?}", DARK.heights));
+            assert_eq!(format!("{:?}", t.widths), format!("{:?}", DARK.widths));
+            assert_eq!(format!("{:?}", t.borders), format!("{:?}", DARK.borders));
+            assert_eq!(format!("{:?}", t.motion), format!("{:?}", DARK.motion));
+        }
+        // Ningún color de DARK quedó con el centinela de METRICS.
+        let dbg = format!("{:?}", DARK);
+        assert!(
+            !dbg.contains(&metrics::PH.to_string()),
+            "color sin sobrescribir en DARK"
+        );
+    }
+}
 
 /// Color con opacidad (scrim, sombras): RGB más alfa en `0.0..=1.0`.
 #[derive(Debug, Clone, Copy, PartialEq)]
