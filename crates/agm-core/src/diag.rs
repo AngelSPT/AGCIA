@@ -202,6 +202,52 @@ pub fn install_panic_hook(log: impl Fn(&str) + Send + Sync + 'static) {
     }));
 }
 
+/// Story 122: registra en `agm.log` las excepciones nativas graves (accesos inválidos, desbordes de pila, etc.) en el
+/// momento de lanzarse, con su traza. Sin esto, una excepción dentro de un callback de Win32 (WndProc) solo deja
+/// `0xc000041d` al salir y no hay rastro de la causa.
+#[cfg(windows)]
+pub fn install_seh_logger(log: fn(String)) {
+    use windows::Win32::System::Diagnostics::Debug::{
+        AddVectoredExceptionHandler, EXCEPTION_POINTERS,
+    };
+    static LOG: OnceLock<fn(String)> = OnceLock::new();
+    let _ = LOG.set(log);
+    unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
+        thread_local! { static BUSY: Cell<bool> = const { Cell::new(false) }; }
+        if info.is_null() || BUSY.with(|b| b.replace(true)) {
+            return 0;
+        }
+        // SAFETY: Windows pasa un puntero válido durante la llamada.
+        let (code, addr) = unsafe {
+            let rec = (*info).ExceptionRecord;
+            if rec.is_null() {
+                (0u32, 0usize)
+            } else {
+                (
+                    (*rec).ExceptionCode.0 as u32,
+                    (*rec).ExceptionAddress as usize,
+                )
+            }
+        };
+        // Solo graves (0xC...); se ignoran las de C++ (0xE06D7363) y las informativas (nombre de hilo, depurador...).
+        if code >> 28 == 0xC {
+            if let Some(f) = LOG.get() {
+                let bt = Backtrace::force_capture();
+                f(format!(
+                    "EXCEPCION nativa {code:#010x} en {addr:#x} hilo={:?}\n{bt}",
+                    std::thread::current().id()
+                ));
+            }
+        }
+        BUSY.with(|b| b.set(false));
+        0 // EXCEPTION_CONTINUE_SEARCH
+    }
+    // SAFETY: el manejador no se libera nunca y solo registra.
+    unsafe {
+        AddVectoredExceptionHandler(1, Some(handler));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,51 +329,5 @@ mod tests {
         .join();
         *m.write_ok() += 1;
         assert_eq!(*m.read_ok(), 2);
-    }
-}
-
-/// Story 122: registra en `agm.log` las excepciones nativas graves (accesos inválidos, desbordes de pila, etc.) en el
-/// momento de lanzarse, con su traza. Sin esto, una excepción dentro de un callback de Win32 (WndProc) solo deja
-/// `0xc000041d` al salir y no hay rastro de la causa.
-#[cfg(windows)]
-pub fn install_seh_logger(log: fn(String)) {
-    use windows::Win32::System::Diagnostics::Debug::{
-        AddVectoredExceptionHandler, EXCEPTION_POINTERS,
-    };
-    static LOG: OnceLock<fn(String)> = OnceLock::new();
-    let _ = LOG.set(log);
-    unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
-        thread_local! { static BUSY: Cell<bool> = const { Cell::new(false) }; }
-        if info.is_null() || BUSY.with(|b| b.replace(true)) {
-            return 0;
-        }
-        // SAFETY: Windows pasa un puntero válido durante la llamada.
-        let (code, addr) = unsafe {
-            let rec = (*info).ExceptionRecord;
-            if rec.is_null() {
-                (0u32, 0usize)
-            } else {
-                (
-                    (*rec).ExceptionCode.0 as u32,
-                    (*rec).ExceptionAddress as usize,
-                )
-            }
-        };
-        // Solo graves (0xC...); se ignoran las de C++ (0xE06D7363) y las informativas (nombre de hilo, depurador...).
-        if code >> 28 == 0xC {
-            if let Some(f) = LOG.get() {
-                let bt = Backtrace::force_capture();
-                f(format!(
-                    "EXCEPCION nativa {code:#010x} en {addr:#x} hilo={:?}\n{bt}",
-                    std::thread::current().id()
-                ));
-            }
-        }
-        BUSY.with(|b| b.set(false));
-        0 // EXCEPTION_CONTINUE_SEARCH
-    }
-    // SAFETY: el manejador no se libera nunca y solo registra.
-    unsafe {
-        AddVectoredExceptionHandler(1, Some(handler));
     }
 }
