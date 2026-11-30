@@ -120,7 +120,7 @@ impl WorkspaceView {
     }
 
     /// Puerta de teclado de la ventana: con «Ajustes» abierto las teclas son suyas (campos, edición de texto); solo pasan a
-    /// `on_key` abrir carpeta, los menús «Archivo»/«Ayuda», el menú del sistema, «Uso de IA» y el cambio de pestaña.
+    /// `on_key` abrir carpeta, los menús «Archivo»/«Ayuda», el menú del sistema, «Uso de IA» (Ctrl+Shift+U, story 106) y el cambio de pestaña.
     /// Los atajos de proyecto (dividir, cerrar panel…) NO deben actuar sobre una pestaña que no se ve.
     pub(super) fn on_key_gate(
         &mut self,
@@ -143,11 +143,13 @@ impl WorkspaceView {
             && !m.platform
             && matches!(
                 (key, m.shift),
-                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false) | ("tab", _)
+                ("t", true) | ("o", true) | ("pageup", false) | ("pagedown", false)
+                    | ("tab", _)
+                    | ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9", false)
             );
         let menus = (key == "f1" && !m.control && !m.alt && !m.shift && !m.platform)
             || (matches!(key, "f" | "h") && m.alt && !m.control && !m.shift && !m.platform)
-            || (key == "u" && m.control && m.alt && !m.shift && !m.platform);
+            || (key == "u" && m.control && m.shift && !m.alt && !m.platform);
         if ctrl_nav || menus || crate::window_frame::is_system_menu_chord(ks) {
             return self.on_key(ev, window, cx);
         }

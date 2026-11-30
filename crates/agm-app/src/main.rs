@@ -265,6 +265,8 @@ fn resolve_launch(
     if let Some(t) = cfg.theme {
         agm_theme::set_active(t);
     }
+    // Story 104 (QA): «No molestar» arranca con lo guardado (lo leerá el ToastHost en la 112).
+    agm_ui::set_dnd(cfg.dnd.unwrap_or(false));
     if let Some(b) = &loaded.bad_copy {
         log!(
             "state.json ilegible: copia en {}; se arranca con estado vacío",

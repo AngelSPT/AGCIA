@@ -103,21 +103,24 @@ impl Field {
             Field::Distro => "Distribución de WSL",
         }
     }
-    pub fn help(self) -> &'static str {
+    pub fn help(self) -> String {
         match self {
             Field::Theme => "Oscuro, Claro o VS Code. Se recuerda al reiniciar.",
             Field::Cmd => "Lo que ejecuta una pestaña nueva (por defecto, claude).",
             Field::Cwd => "Carpeta de la primera pestaña cuando no hay estado guardado.",
+            // La tecla sale del registro de atajos (QA 104): así no vuelve a desincronizarse.
             Field::Wrap => {
-                "Los archivos de código parten ajustados a la línea (Alt+Z lo cambia por archivo)."
+                return format!(
+                    "Los archivos de código parten ajustados a la línea ({} lo cambia por archivo).",
+                    agm_core::shortcuts::keys(agm_core::shortcuts::TOGGLE_WRAP)
+                )
             }
             Field::Dnd => "Silencia las notificaciones de Windows de AGCIA.",
             Field::Socket => "Servidor tmux dedicado de AGCIA (por defecto, agm).",
-            Field::Session => {
-                "Nombre de la sesión de la primera pestaña (por defecto, automático)."
-            }
+            Field::Session => "Nombre de la sesión de la primera pestaña (por defecto, automático).",
             Field::Distro => "Distribución donde corren tmux y el helper (por defecto, Ubuntu).",
         }
+        .to_string()
     }
     /// Texto que se muestra cuando el campo no está en `config.toml`.
     pub fn placeholder(self) -> &'static str {
@@ -474,6 +477,15 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QA 104: la ayuda del ajuste de línea cita la tecla del registro de atajos (no un literal que se desincronice).
+    #[test]
+    fn ayuda_de_wrap_usa_la_tecla_del_registro() {
+        let k = agm_core::shortcuts::keys(agm_core::shortcuts::TOGGLE_WRAP);
+        assert!(!k.is_empty());
+        assert!(Field::Wrap.help().contains(k), "{}", Field::Wrap.help());
+        assert!(!Field::Wrap.help().contains("Alt+Z "));
+    }
 
     fn s() -> Settings {
         Settings::from_config(&Config::default(), vec![])

@@ -249,6 +249,18 @@ En un proyecto con repositorio git, el árbol colorea el **nombre** de cada arch
 
 Las carpetas que contienen cambios heredan el color del estado más importante de su contenido (conflicto, eliminado, modificado, renombrado, nuevo, en ese orden), con un punto en lugar de letra. Las carpetas ignoradas se atenúan. La cabecera del visor muestra el mismo color y letra del archivo abierto, y se actualiza al guardar o al cambiar de estado (por ejemplo, con `git checkout`) sin recargar. El icono conserva su color por tipo: el color de git afecta solo al nombre y a la letra. Sin repositorio no hay colores ni letras. No hay sondeo: la decoración se refresca por los avisos de cambios de archivos y de `.git`.
 
+## Ajustes
+
+Se abre desde el menú «Archivo» → **Ajustes** o desde la paleta (`Ctrl+Shift+P` y escribir `>`). Es una vista propia, con su pestaña (como el manual): `Esc` o la `×` vuelven a donde estabas. Es un formulario sobre `config.toml`: cada cambio se guarda al momento (sin botón «Guardar») y conserva los comentarios y las claves que hayas puesto a mano en el archivo.
+
+Se maneja solo con teclado: `↑`/`↓` (o `Tab`/`Mayús+Tab`) cambian de campo, `←`/`→` eligen el tema o fijan un interruptor, `Enter` o `Espacio` activan, y en un campo de texto basta teclear (o `F2`) para editarlo; `Enter` confirma y `Esc` cancela la edición. Un valor inválido (por ejemplo, un socket con espacios) se rechaza con su motivo y **no toca el archivo**.
+
+**Se aplica al instante:** el tema (Oscuro, Claro o VS Code: toda la ventana, terminales y editor, sin perder sesiones), el comando de las pestañas nuevas, el ajuste de línea en código y «No molestar».
+
+**Rige al reiniciar:** la carpeta inicial, el socket y la sesión de tmux y la distribución de WSL. Se guardan al instante, pero se usan al abrir la próxima ventana de AGCIA.
+
+Si `config.toml` tiene un valor inválido (o la sintaxis rota), AGCIA arranca igualmente con lo válido y la vista de Ajustes lo muestra en un cuadro de avisos con el campo y el motivo. Con la sintaxis rota no se escribe en el archivo (lo estás editando tú): corrígelo y vuelve a abrir Ajustes.
+
 ## Persistencia y reenganche
 
 AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `layout.json` guarda el espacio de trabajo y `folders.json` las favoritas y recientes.
