@@ -33,6 +33,7 @@ pub mod ptywriter;
 pub mod recover;
 pub mod scrollbar;
 pub mod session;
+pub mod settings;
 pub mod sessions;
 pub mod shellopen;
 pub mod shortcuts;

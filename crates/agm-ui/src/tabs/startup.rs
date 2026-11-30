@@ -86,6 +86,10 @@ impl WorkspaceView {
             }),
             self.cfg.log.clone(),
         ));
+        // Story 103 (S285): aviso único de `config.toml` con campos inválidos (la línea ya está en agm.log).
+        if let Some(msg) = agm_core::settings::take_startup_notice() {
+            self.toast_config(msg);
+        }
         cx.spawn(async move |this, cx| {
             while let Some((project, session)) = arx.next().await {
                 if this
@@ -158,6 +162,17 @@ impl WorkspaceView {
     }
 
     /// Aviso de un pánico (story 87): toast de Windows con el mensaje; el detalle y la traza están en agm.log.
+    fn toast_config(&self, msg: String) {
+        let Some(host) = &self.toasts else { return };
+        host.show(agm_core::notify::ToastRequest {
+            project: None,
+            session_id: "agcia-config".into(),
+            state: SessionState::Error,
+            title: "AGCIA: config.toml con avisos".into(),
+            body: format!("{msg} (ver agm.log)"),
+        });
+    }
+
     fn toast_panic(&self, msg: String) {
         let Some(host) = &self.toasts else { return };
         host.show(agm_core::notify::ToastRequest {

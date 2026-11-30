@@ -28,6 +28,8 @@ alacritty_terminal.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 toml = "1"
+# Story 103 (S284, R79): guardado de config.toml conservando comentarios y claves desconocidas. Ya estaba en Cargo.lock.
+toml_edit = "0.25"
 ignore = "0.4"
 # Story 14 (S17): resaltado del visor. Feature `default-onig` (regex Oniguruma, C: exige MSVC al compilar; más rápida que fancy-regex) y los syntaxes/temas por defecto.
 syntect = { version = "5", default-features = false, features = ["default-onig"] }
