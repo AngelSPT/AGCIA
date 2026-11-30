@@ -594,6 +594,8 @@ pub(crate) fn refresh_dirs(
 const HELPER_DIED: u8 = 1;
 /// Señal interna de «Recargar» (story 120): la UI pide un relistado completo.
 const RELOAD: u8 = 2;
+/// Respuesta a una recarga pedida mientras el helper se reconecta.
+const RELOAD_RECONNECTING: &str = "El helper se está reconectando; inténtalo de nuevo";
 
 type Spawner = dyn Fn(&str) -> Result<HelperClient<ChildStdin>, HelperError> + Send + Sync;
 
@@ -1483,11 +1485,18 @@ fn changes_tree(kind: &str, paths: &[String]) -> bool {
 
 /// Espera `d` atenta a la parada, descartando todo lo demás (mensajes viejos de una conexión muerta; los ids del
 /// helper nuevo vuelven a empezar y no deben mezclarse). `true` = hay que terminar.
-fn pause(rx: &Receiver<Msg>, d: Duration) -> bool {
+/// Una recarga pedida durante la pausa no se pierde en silencio (story 120, S299): se responde enseguida con un
+/// error que libera la guarda de la UI.
+fn pause(rx: &Receiver<Msg>, d: Duration, sink: &Sink) -> bool {
     let end = Instant::now() + d;
     loop {
         match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
             Ok(m) if is_stop(&m) => return true,
+            Ok(m) if is_reload(&m) => {
+                if !sink.send(TreeMsg::Error(RELOAD_RECONNECTING.into())) {
+                    return true;
+                }
+            }
             Ok(_) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
             Err(_) => return true,
@@ -1495,6 +1504,9 @@ fn pause(rx: &Receiver<Msg>, d: Duration) -> bool {
     }
     while let Ok(m) = rx.try_recv() {
         if is_stop(&m) {
+            return true;
+        }
+        if is_reload(&m) && !sink.send(TreeMsg::Error(RELOAD_RECONNECTING.into())) {
             return true;
         }
     }
@@ -1851,7 +1863,7 @@ fn run_wsl(
                     sink.send(TreeMsg::Error(e.to_string()));
                     announced_err = true;
                 }
-                if pause(&rx, backoff) {
+                if pause(&rx, backoff, sink) {
                     return;
                 }
                 backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -1861,7 +1873,7 @@ fn run_wsl(
         announced_err = false;
         // Una petición fallida = tubería rota: `request` ya marcó la conexión como muerta; se reintenta con backoff.
         let Ok(mut watch_id) = conn.request(&tx, |c| c.watch(path)) else {
-            if pause(&rx, backoff) {
+            if pause(&rx, backoff, sink) {
                 return;
             }
             backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -1882,7 +1894,7 @@ fn run_wsl(
         match conn.request(&tx, |c| c.list_tree(path, true)) {
             Ok(id) => list_id = Some(id),
             Err(_) => {
-                if pause(&rx, backoff) {
+                if pause(&rx, backoff, sink) {
                     return;
                 }
                 backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -2047,7 +2059,7 @@ fn run_wsl(
         sink.send(TreeMsg::Error(
             "el helper se desconectó; reintentando…".into(),
         ));
-        if pause(&rx, backoff) {
+        if pause(&rx, backoff, sink) {
             return;
         }
         backoff = (backoff * 2).min(BACKOFF_MAX);
@@ -2514,6 +2526,35 @@ mod tests {
             },
             d.path(),
         );
+    }
+
+    /// Story 120 (S299): una recarga pedida durante el backoff de reconexión recibe respuesta inmediata.
+    #[test]
+    fn recarga_durante_backoff_responde_error() {
+        let d = tmp();
+        let pool = HelperPool::with_spawner(Box::new(|_| {
+            Err(HelperError::Shared("sin helper (test)".into()))
+        }));
+        let h = spawn_tree(
+            Root::Wsl {
+                distro: "X".into(),
+                path: d.path().to_string_lossy().into(),
+            },
+            pool,
+            Arc::new(|| {}),
+        );
+        // Primer error: el de conexión; luego la recarga cae en la pausa de backoff.
+        assert!(matches!(
+            h.rx.recv_timeout(Duration::from_secs(5)),
+            Ok(TreeMsg::Error(_))
+        ));
+        h.reload();
+        let t = Instant::now();
+        match h.rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(TreeMsg::Error(e)) => assert_eq!(e, RELOAD_RECONNECTING),
+            o => panic!("sin respuesta a la recarga: {o:?}"),
+        }
+        assert!(t.elapsed() < Duration::from_millis(400), "no fue inmediata");
     }
 
     #[test]
