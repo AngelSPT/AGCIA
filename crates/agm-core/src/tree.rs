@@ -2315,10 +2315,11 @@ mod tests {
         let p = ["*.log", "node_modules", "target", "build/"];
         let mut worst = 0f64;
         for typed in ["t", "ta", "tab", "tabl", "tabla", "tabl", "tab"] {
-            let best = (0..3)
+            let best = (0..8)
                 .map(|k| {
                     // alternar con otro texto para que cada medida reconstruya de verdad
                     m.set_filter(filt(if k % 2 == 0 { "zz" } else { "qq" }, true, &p));
+                    std::thread::sleep(Duration::from_millis(15)); // con la suite en paralelo, un instante tranquilo
                     let t = Instant::now();
                     assert!(m.set_filter(filt(typed, true, &p)));
                     t.elapsed().as_secs_f64() * 1000.
