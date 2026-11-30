@@ -419,10 +419,45 @@ pub(crate) mod tests {
         assert!(!contains_ci("a", "ab"));
     }
 
-    /// Límite de AC4 (FR-89): 50 ms por pulsación en el binario real (`--release`). En depuración (donde corre `check.sh`, a
-    /// veces con el host cargado por otras compilaciones) el código es ~10x más lento: se deja 250 ms, que sigue cazando
-    /// cualquier regresión algorítmica (O(n²)); en un host tranquilo la depuración mide ~30 ms.
-    pub(crate) const LIMIT_MS: f64 = if cfg!(debug_assertions) { 250. } else { 50. };
+    /// Comprueba el presupuesto de AC4 (FR-89): 50 ms por pulsación con 50 000 entradas. En `--release` (el binario real) el
+    /// límite es absoluto: 50 ms. En depuración (donde corre `check.sh`, a veces con el host cargado por otras compilaciones)
+    /// la hora de pared no sirve: se compara con una pasada de referencia de la misma forma (una asignación por entrada),
+    /// medida en el mismo instante, y se exige una razón < 25 (en un host tranquilo sale ~4; un coste O(n²) saldría ~1000).
+    /// Se toma el mejor de 12 intentos con pausas, para caer en algún instante tranquilo. `prep` va antes de cada intento.
+    pub(crate) fn budget_check(
+        label: &str,
+        v: &[TreeEntry],
+        mut prep: impl FnMut(usize),
+        mut work: impl FnMut(),
+    ) -> f64 {
+        let (mut best_ms, mut best_ratio) = (f64::MAX, f64::MAX);
+        for k in 0..12 {
+            prep(k);
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            let t = Instant::now();
+            let n: usize = v.iter().map(|e| e.name.to_lowercase().len()).sum();
+            std::hint::black_box(n);
+            let reference = t.elapsed().as_secs_f64() * 1000.;
+            let t = Instant::now();
+            work();
+            let ms = t.elapsed().as_secs_f64() * 1000.;
+            best_ms = best_ms.min(ms);
+            best_ratio = best_ratio.min(ms / reference.max(0.01));
+        }
+        if cfg!(debug_assertions) {
+            assert!(
+                best_ratio < 25.,
+                "{label}: {best_ms:.1} ms = {best_ratio:.1}x la pasada de referencia (límite 25x)"
+            );
+        } else {
+            assert!(
+                best_ms < 50.,
+                "{label}: {best_ms:.1} ms con {} entradas (límite 50 ms)",
+                v.len()
+            );
+        }
+        best_ms
+    }
 
     /// AC4 de FR-89: < 50 ms por pulsación con 50 000 entradas (texto + ignorados + patrones). Se toma el mejor de 12 por
     /// ruido del host; el filtro es O(n) sin reservas por entrada.
@@ -444,20 +479,14 @@ pub(crate) mod tests {
         let p = pats(&["*.log", "node_modules", "target", "build/", "src/gen"]);
         for typed in ["t", "ta", "tab", "tabl", "tabla"] {
             let f = TreeFilter::new(typed, true, p.clone());
-            let best = (0..12)
-                .map(|_| {
-                    // pausa entre intentos: con la suite en paralelo basta un instante tranquilo para medir el coste real
-                    std::thread::sleep(std::time::Duration::from_millis(15));
-                    let t = Instant::now();
+            budget_check(
+                &format!("«{typed}»"),
+                &v,
+                |_| {},
+                || {
                     let k = f.keep(&v);
                     assert!(k.keep.iter().any(|x| *x));
-                    t.elapsed().as_secs_f64() * 1000.
-                })
-                .fold(f64::MAX, f64::min);
-            assert!(
-                best < LIMIT_MS,
-                "«{typed}»: {best:.1} ms con {} entradas (límite {LIMIT_MS} ms)",
-                v.len()
+                },
             );
         }
     }

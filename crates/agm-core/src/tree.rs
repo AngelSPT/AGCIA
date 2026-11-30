@@ -2310,27 +2310,25 @@ mod tests {
                 v.push(ei(1, false, &n, d % 7 == 0));
             }
         }
-        let mut m = TreeModel::default();
-        m.set_entries(v);
+        let mut m0 = TreeModel::default();
+        m0.set_entries(v.clone());
+        let m = std::cell::RefCell::new(m0);
         let p = ["*.log", "node_modules", "target", "build/"];
         let mut worst = 0f64;
         for typed in ["t", "ta", "tab", "tabl", "tabla", "tabl", "tab"] {
-            let best = (0..8)
-                .map(|k| {
-                    // alternar con otro texto para que cada medida reconstruya de verdad
-                    m.set_filter(filt(if k % 2 == 0 { "zz" } else { "qq" }, true, &p));
-                    std::thread::sleep(Duration::from_millis(15)); // con la suite en paralelo, un instante tranquilo
-                    let t = Instant::now();
-                    assert!(m.set_filter(filt(typed, true, &p)));
-                    t.elapsed().as_secs_f64() * 1000.
-                })
-                .fold(f64::MAX, f64::min);
-            worst = worst.max(best);
-            let limit = crate::treefilter::tests::LIMIT_MS;
-            assert!(
-                best < limit,
-                "«{typed}»: {best:.1} ms con 50 000 entradas (límite {limit} ms)"
+            let ms = crate::treefilter::tests::budget_check(
+                &format!("«{typed}»"),
+                &v,
+                // alternar con otro texto para que cada intento reconstruya de verdad
+                |k| {
+                    m.borrow_mut()
+                        .set_filter(filt(if k % 2 == 0 { "zz" } else { "qq" }, true, &p));
+                },
+                || {
+                    assert!(m.borrow_mut().set_filter(filt(typed, true, &p)));
+                },
             );
+            worst = worst.max(ms);
         }
         eprintln!("filtro 114: peor pulsación {worst:.1} ms con 50 000 entradas");
     }
