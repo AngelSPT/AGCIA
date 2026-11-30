@@ -356,13 +356,18 @@ fn token_all_cubre_todo_el_enum() {
             ImageCheckerA => 104,
             ImageCheckerB => 105,
             SelectionDim => 106,
+            StatusBarBg => 107,
+            StatusBarFg => 108,
+            StatusBarFgMuted => 109,
+            StatusBarHover => 110,
+            StatusBarBorder => 111,
         }
     }
     let mut idx: Vec<usize> = Token::all().into_iter().map(indice).collect();
     idx.sort_unstable();
     assert_eq!(
         idx,
-        (0..107).collect::<Vec<_>>(),
+        (0..112).collect::<Vec<_>>(),
         "Token::all() debe listar cada token exactamente una vez"
     );
 }

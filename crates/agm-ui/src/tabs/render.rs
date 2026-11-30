@@ -580,6 +580,14 @@ impl Render for WorkspaceView {
             .as_ref()
             .map(panel_view::summary_counts)
             .filter(|v| !v.is_empty());
+        // Color semántico legible sobre la barra (4,5:1); si no llega (azul de VS Code) se pasa a `status_bar.fg` (S300).
+        let on_bar = |t: &'static agm_theme::Theme, col: u32| {
+            if agm_theme::contrast(col, t.status_bar.bg) >= 4.5 {
+                col
+            } else {
+                t.status_bar.fg
+            }
+        };
         let summary_el = |t: &'static agm_theme::Theme, v: Vec<(SessionState, usize)>| {
             let n = v.len();
             div()
@@ -595,11 +603,11 @@ impl Render for WorkspaceView {
                         .gap(px_(t.space.s2))
                         .child(
                             div()
-                                .text_color(c(panel_view::state_colors(t, st).0))
+                                .text_color(c(on_bar(t, panel_view::state_colors(t, st).0)))
                                 .child(format!("{} {}", st.glyph(), st.count_label(k))),
                         )
                         .when(i + 1 < n, |d| {
-                            d.child(div().text_color(c(t.fg.muted)).child("·"))
+                            d.child(div().text_color(c(t.status_bar.fg_muted)).child("·"))
                         })
                 }))
         };
@@ -651,15 +659,15 @@ impl Render for WorkspaceView {
                             .child(
                                 div()
                                     .font_family(mono)
-                                    .text_color(c(t.fg.secondary))
+                                    .text_color(c(t.status_bar.fg))
                                     .child(i.branch.clone()),
                             )
-                            .child(div().text_color(c(t.fg.muted)).child(det))
+                            .child(div().text_color(c(t.status_bar.fg_muted)).child(det))
                     }
                     _ => div()
                         .id("barra-git")
                         .flex_none()
-                        .text_color(c(t.fg.muted))
+                        .text_color(c(t.status_bar.fg_muted))
                         .child("git n/d"),
                 });
                 let agf_el = agf.map(|a| {
@@ -675,11 +683,16 @@ impl Render for WorkspaceView {
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
-                                .text_color(c(t.fg.secondary))
+                                .text_color(c(t.status_bar.fg))
                                 .child(a.label()),
                         )
                         .when_some(a.progress(), |d, p| {
-                            d.child(div().flex_none().text_color(c(t.fg.muted)).child(p))
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_color(c(t.status_bar.fg_muted))
+                                    .child(p),
+                            )
                         })
                 });
                 th::text(div(), t.text.xs)
@@ -691,10 +704,10 @@ impl Render for WorkspaceView {
                     .h(px_(t.heights.status_bar))
                     .w_full()
                     .px(px_(t.space.s3))
-                    .bg(c(t.bg.base))
+                    .bg(c(t.status_bar.bg))
                     .border_t(px_(t.borders.hairline))
-                    .border_color(c(t.border.subtle))
-                    .text_color(c(t.fg.secondary))
+                    .border_color(c(t.status_bar.border))
+                    .text_color(c(t.status_bar.fg))
                     .child(
                         div()
                             .flex()
@@ -740,10 +753,10 @@ impl Render for WorkspaceView {
                     .h(px_(t.heights.status_bar))
                     .w_full()
                     .px(px_(t.space.s3))
-                    .bg(c(t.bg.base))
+                    .bg(c(t.status_bar.bg))
                     .border_t(px_(t.borders.hairline))
-                    .border_color(c(t.border.subtle))
-                    .text_color(c(t.fg.secondary))
+                    .border_color(c(t.status_bar.border))
+                    .text_color(c(t.status_bar.fg))
                     .child(match summary.clone() {
                         Some(v) => summary_el(t, v).into_any_element(),
                         None => div().child("Sin sesiones de Claude").into_any_element(),

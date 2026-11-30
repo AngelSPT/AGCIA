@@ -99,6 +99,14 @@ pub(crate) const METRICS: Theme = Theme {
     },
     selection: PH,
     selection_dim: PH,
+    // Story 121 (FR-82): barra de estado. Oscuro/Claro = valores previos (bg.base, fg.secondary/muted); VS Code = azul con texto blanco (4,51:1).
+    status_bar: StatusBar {
+        bg: PH,
+        fg: PH,
+        fg_muted: PH,
+        hover: PH,
+        border: PH,
+    },
     status: Status {
         ok: sc(PH, PH),
         warn: sc(PH, PH),
