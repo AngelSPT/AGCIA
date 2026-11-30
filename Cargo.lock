@@ -99,6 +99,7 @@ dependencies = [
  "agm-tree",
  "alacritty_terminal",
  "encoding_rs",
+ "globset",
  "ignore",
  "image",
  "png 0.18.1",

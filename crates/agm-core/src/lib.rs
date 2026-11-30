@@ -44,6 +44,7 @@ pub mod termlink;
 pub mod termpaste;
 pub mod tmuxscroll;
 pub mod tree;
+pub mod treefilter;
 pub mod treeops;
 pub mod treesel;
 pub mod usage;

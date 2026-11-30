@@ -9,6 +9,7 @@
 //! Story 47 (FR-35): operaciones de archivo (`ops`), menú contextual (`menu`) y entrada de nombre (`name_input`), cada
 //! una en su módulo (R14). Los atajos solo actúan con el foco EN el árbol; el modelo nunca se muta a mano: tras cada
 //! operación se espera el listado del vigilante y se selecciona la fila nueva (`pending_select`).
+pub(crate) mod filter;
 mod menu;
 pub(crate) mod name_input;
 mod ops;
@@ -20,7 +21,10 @@ use agm_core::claude::GitState;
 use agm_core::filewatch::{self, FileWatchHub};
 use agm_core::gitmarks::{Counts, Deco, GitMarks};
 use agm_core::monitor::{Event, GitMonitor};
-use agm_core::tree::{spawn_tree_full, HelperPool, Root, Row, TreeHandle, TreeModel, TreeMsg};
+use agm_core::tree::{
+    spawn_tree_ignored, HelperPool, Root, Row, TreeHandle, TreeModel, TreeMsg,
+    IGNORED_NEEDS_HELPER_UPDATE,
+};
 use agm_core::treeops::{self, OpMsg, OpsRunner};
 use agm_core::treesel::{self, Mods, SelKey, Selection};
 use futures::StreamExt;
@@ -51,6 +55,15 @@ pub enum TreeEvent {
     /// Story 68 (FR-50): el sistema de ficheros tocó estos archivos abiertos en visores de la pestaña (o una carpeta que
     /// los contiene). Rutas tal como las registró el visor; quien aloja el árbol se lo reenvía al visor.
     FileChanged(Vec<String>),
+    /// Story 114 (FR-89 b): el usuario conmutó «Mostrar/Ocultar ignorados» con el ojo de la cabecera (`true` = ocultar). Quien
+    /// aloja lo guarda en `config.toml` (el valor ya rige: es global a todas las pestañas).
+    HideIgnoredChanged(bool),
+}
+
+/// Filtro por nombre en curso (story 114): el texto (siempre con el cursor al final) y la composición IME.
+struct Query {
+    ed: name_input::LineEdit,
+    preedit: String,
 }
 
 /// Fila arrastrada dentro del árbol (S75: mover; Ctrl al soltar = copiar). Story 78 (S179): el valor se crea en cada
@@ -172,6 +185,12 @@ pub struct TreeView {
     last_cut_seq: Option<u64>,
     /// Story 68: rutas abiertas en visores de la pestaña; filtra los eventos de ruta del vigilante (sin watches nuevos).
     files: FileWatchHub,
+    /// Story 114: filtro por nombre abierto (escribir con el foco en el árbol) y generación de las preferencias globales
+    /// (ocultar ignorados, patrones) que el modelo ya aplicó.
+    query: Option<Query>,
+    filter_gen: u64,
+    /// Caja del árbol, para el cuadro de composición del IME.
+    bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
 }
 
 impl EventEmitter<TreeEvent> for TreeView {}
@@ -207,13 +226,17 @@ impl TreeView {
         let files = FileWatchHub::for_root(&root);
         let wake = notify.clone();
         files.set_wake(Arc::new(move || wake()));
-        let handle = spawn_tree_full(
+        let filter_gen = filter::generation();
+        let handle = spawn_tree_ignored(
             root.clone(),
             pool,
             notify,
             Some(git.toucher()),
             Some(filewatch::both(agf.on_paths(), files.on_paths())),
+            !filter::hide_ignored(),
         );
+        let mut model = TreeModel::default();
+        model.set_filter(filter::current(""));
         let (ops_tx, ops_rx) = std::sync::mpsc::channel();
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
@@ -226,7 +249,7 @@ impl TreeView {
         log(format!("arbol: abierto {root:?}"));
         TreeView {
             root,
-            model: TreeModel::default(),
+            model,
             handle: Some(handle),
             sel: Selection::default(),
             scroll: UniformListScrollHandle::new(),
@@ -267,6 +290,9 @@ impl TreeView {
             bench_t: None,
             last_cut_seq: None,
             files,
+            query: None,
+            filter_gen,
+            bounds: Default::default(),
         }
     }
 
@@ -399,7 +425,17 @@ impl TreeView {
                         (self.log)(format!("arbol: {n} entradas; listado {ms:.1} ms; {:.1} ms desde que se abrio el panel", self.created.elapsed().as_secs_f64() * 1000.));
                     }
                 }
-                TreeMsg::Warn(w) => (self.log)(format!("arbol: aviso: {w}")),
+                TreeMsg::Warn(w) => {
+                    (self.log)(format!("arbol: aviso: {w}"));
+                    // Story 114: helper antiguo sin `tree_ignored`: el interruptor no hace nada y el usuario debe saber por qué.
+                    if w == IGNORED_NEEDS_HELPER_UPDATE {
+                        self.notice(
+                            format!("{w}: de momento el árbol sigue sin mostrar lo ignorado"),
+                            true,
+                            cx,
+                        );
+                    }
+                }
                 TreeMsg::Reloaded => {
                     if let Some(t) = self.reload_since.take() {
                         (self.log)(format!(
@@ -468,6 +504,96 @@ impl TreeView {
         }
     }
 
+    // ------------------------------------------------------------------ filtro por nombre y ocultos (story 114)
+
+    /// Reaplica al modelo el filtro vigente (texto de esta vista + preferencias globales) y avisa al hilo del árbol de
+    /// «mostrar ignorados». Lo que el filtro deja fuera se quita de la selección (FR-62 AC5). `true` si algo cambió.
+    fn apply_filter(&mut self) -> bool {
+        self.filter_gen = filter::generation();
+        if let Some(h) = &self.handle {
+            h.set_show_ignored(!filter::hide_ignored());
+        }
+        let text = self.query.as_ref().map_or("", |q| q.ed.text.as_str());
+        let before = self.model.filter().query().to_string();
+        let changed = self.model.set_filter(filter::current(text));
+        if changed {
+            if !self.sel.is_empty() || self.sel.focus.is_some() {
+                let present = self.model.paths_present(&self.sel.query_set());
+                self.sel.prune(&present);
+            }
+            if before != self.model.filter().query() {
+                self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            }
+        }
+        changed
+    }
+
+    /// Cierra el filtro (Esc, ×): vuelve todo el árbol y la fila seleccionada sigue a la vista.
+    fn close_filter(&mut self, cx: &mut Context<Self>) {
+        if self.drop_query() {
+            if let Some(f) = self.sel.focus.clone() {
+                self.expand_ancestors(&f);
+                self.scroll_focus();
+            }
+        }
+        cx.notify();
+    }
+
+    /// Gancho del arnés de verificación (story 114): `treefilter` (texto; vacío = cerrar) y `treeignored` (`show`/`hide`).
+    pub fn script_filter(&mut self, op: &str, arg: &str, cx: &mut Context<Self>) {
+        if op == "treeignored" {
+            let want_hide = arg != "show";
+            if filter::hide_ignored() != want_hide {
+                self.toggle_ignored(cx);
+            }
+        } else if arg.is_empty() {
+            self.close_filter(cx);
+        } else {
+            let q = self.query.get_or_insert_with(|| Query {
+                ed: Default::default(),
+                preedit: String::new(),
+            });
+            q.ed.end(false);
+            q.ed.insert(arg);
+            self.apply_filter();
+            cx.notify();
+        }
+    }
+
+    /// Quita el texto del filtro sin tocar el foco. `true` si había uno.
+    fn drop_query(&mut self) -> bool {
+        let had = self.query.take().is_some();
+        if had {
+            self.apply_filter();
+        }
+        had
+    }
+
+    /// Conmuta «Ocultar ignorados» (ojo de la cabecera): rige en todas las pestañas y se guarda en `config.toml`.
+    fn toggle_ignored(&mut self, cx: &mut Context<Self>) {
+        let hide = !filter::hide_ignored();
+        filter::set_hide_ignored(hide);
+        (self.log)(format!(
+            "arbol: {} ignorados",
+            if hide { "ocultar" } else { "mostrar" }
+        ));
+        self.apply_filter();
+        cx.emit(TreeEvent::HideIgnoredChanged(hide));
+        cx.notify();
+    }
+
+    fn expand_ancestors(&mut self, rel: &str) {
+        let mut dir = String::new();
+        let n = rel.split('/').count().saturating_sub(1);
+        for part in rel.split('/').take(n) {
+            if !dir.is_empty() {
+                dir.push('/');
+            }
+            dir.push_str(part);
+            self.model.set_expanded(&dir, true);
+        }
+    }
+
     /// Hace visible la fila de foco (flechas y Mayús+flechas).
     fn scroll_focus(&mut self) {
         if let Some(i) = self
@@ -519,21 +645,24 @@ impl TreeView {
     }
 
     fn select_rel(&mut self, rel: &str) {
-        let mut dir = String::new();
-        for part in rel
-            .split('/')
-            .take(rel.split('/').count().saturating_sub(1))
-        {
-            if !dir.is_empty() {
-                dir.push('/');
+        self.expand_ancestors(rel);
+        let mut pos = self.model.rows().iter().position(|r| &*r.path == rel);
+        // Story 114 (FR-62): con un filtro de texto la fila puede no verse: se cierra el filtro para mostrarla. Si aun así
+        // queda oculta (patrón, ignorado) no se selecciona: nada oculto se opera.
+        if pos.is_none() && self.drop_query() {
+            self.expand_ancestors(rel);
+            pos = self.model.rows().iter().position(|r| &*r.path == rel);
+        }
+        let Some(i) = pos else {
+            if !self.model.filter().is_identity() {
+                self.sel.clear_all();
+                return;
             }
-            dir.push_str(part);
-            self.model.set_expanded(&dir, true);
-        }
+            self.sel.select_only(rel);
+            return;
+        };
         self.sel.select_only(rel);
-        if let Some(i) = self.model.rows().iter().position(|r| &*r.path == rel) {
-            self.scroll.scroll_to_item(i, ScrollStrategy::Center);
-        }
+        self.scroll.scroll_to_item(i, ScrollStrategy::Center);
     }
 
     pub fn row_count(&self) -> usize {
@@ -622,6 +751,33 @@ impl TreeView {
         // Entrada de nombre activa: consume sus propias teclas (tiene su propio foco).
         if self.dialog.is_some() || self.editing.is_some() {
             return;
+        }
+        // Story 114: con el filtro abierto, Esc lo cierra y Retroceso borra (el texto llega por `EntityInputHandler`).
+        match filter::key_action(
+            key,
+            m.control,
+            m.shift,
+            m.alt,
+            m.platform,
+            self.query.is_some(),
+        ) {
+            filter::FilterKey::Close => {
+                self.close_filter(cx);
+                cx.stop_propagation();
+                return;
+            }
+            filter::FilterKey::Backspace => {
+                if let Some(q) = &mut self.query {
+                    q.preedit.clear();
+                    q.ed.end(false);
+                    q.ed.backspace();
+                }
+                self.apply_filter();
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            filter::FilterKey::None => {}
         }
         // Story 47: atajos de archivo, SOLO con el foco en el árbol (función pura con test); el terminal y el editor
         // tienen su propio foco y jamás pasan por aquí.
@@ -716,6 +872,82 @@ impl TreeView {
         cx.stop_propagation();
     }
 
+    /// Barra del filtro por nombre (story 114), bajo la cabecera: lupa, texto con cursor, composición IME y ×.
+    fn render_filter_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let q = self.query.as_ref()?;
+        let t = cx.theme();
+        let c = th::color;
+        let nerd = crate::fonts::nerd_active();
+        let none = self.model.rows().is_empty();
+        let caret = || {
+            div()
+                .flex_none()
+                .w(px(t.borders.marker))
+                .h(px(t.text.sm.line))
+                .bg(c(t.accent.base))
+        };
+        let tip = "Cerrar filtro (Esc)".to_string();
+        Some(
+            th::text(div().id("arbol-filtro"), t.text.sm)
+                .h(px(t.heights.tree_row))
+                .flex_none()
+                .px(px(t.space.s2))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(t.space.s2))
+                .bg(c(t.bg.base))
+                .border_b(px(t.borders.hairline))
+                .border_color(c(t.border.default))
+                .text_color(c(t.fg.primary))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(c(t.fg.muted))
+                        .when(nerd, |d| {
+                            d.font_family(crate::fonts::terminal_family())
+                                .child(icons::SEARCH.to_string())
+                        })
+                        .when(!nerd, |d| d.child("Filtro")),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(div().flex_none().child(q.ed.text.clone()))
+                        .when(!q.preedit.is_empty(), |d| {
+                            d.child(div().flex_none().underline().child(q.preedit.clone()))
+                        })
+                        .child(caret()),
+                )
+                .when(none, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .text_color(c(t.fg.muted))
+                            .child("sin coincidencias"),
+                    )
+                })
+                .child(
+                    th::control_icon_if("arbol-filtro-cerrar", t, true)
+                        .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
+                            this.focus.focus(w, cx);
+                            this.close_filter(cx);
+                        }))
+                        .tooltip(move |_w, cx| {
+                            cx.new(|_| crate::tabs::DragGhost(tip.clone())).into()
+                        })
+                        .child("×"),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// Índice de fila → qué se pinta (fila real o la entrada de nombre de un elemento nuevo).
     fn vrow(&self, i: usize) -> VRow {
         match self.new_slot {
@@ -746,8 +978,12 @@ impl TreeView {
         let nerd = crate::fonts::nerd_active();
         let kind = icons::kind(r.name(), r.is_dir, r.expanded);
         // FR-40: el icono lleva el color de su familia (tokens `icon.*`); una fila «cortada» lo atenúa a `fg.muted`.
+        // Story 114: un ignorado mostrado se pinta atenuado con el token `git.ignored`.
+        let dim = r.ignored && !cut;
         let glyph_color = c(if cut {
             t.fg.muted
+        } else if dim {
+            t.git.ignored
         } else {
             icons::color(kind, t)
         });
@@ -797,6 +1033,7 @@ impl TreeView {
                     .text_ellipsis()
                     .child(r.name().to_string());
                 match git_mark {
+                    _ if dim => el.text_color(c(t.git.ignored)),
                     Some(d) if !cut => el.text_color(c(crate::git_deco::color(t, d.mark))),
                     _ => el,
                 }
@@ -1023,6 +1260,10 @@ enum VRow {
 
 impl Render for TreeView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Story 114: una preferencia global (Ajustes, ojo de otra pestaña, config.toml) cambió desde el último pintado.
+        if self.filter_gen != filter::generation() {
+            self.apply_filter();
+        }
         let name = self
             .root
             .path()
@@ -1096,6 +1337,30 @@ impl Render for TreeView {
         // Story 120: mini botón «Recargar» (solo tokens del tema); atenuado mientras recarga.
         let busy = self.reloading();
         let nerd = crate::fonts::nerd_active();
+        // Story 114: ojo «Mostrar/Ocultar ignorados» junto a ↻ (mismo estilo); acento mientras se muestran los ignorados.
+        let hide = filter::hide_ignored();
+        let eye_tip = if hide {
+            "Mostrar ignorados"
+        } else {
+            "Ocultar ignorados"
+        };
+        let eye_btn = th::control_icon_if("arbol-ignorados", t, true)
+            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
+                this.focus.focus(w, cx);
+                this.toggle_ignored(cx);
+            }))
+            .tooltip(move |_w, cx| {
+                cx.new(|_| crate::tabs::DragGhost(eye_tip.to_string()))
+                    .into()
+            })
+            .when(!hide, |b| b.text_color(c(t.accent.text)))
+            .when(nerd, |b| {
+                b.font_family(crate::fonts::terminal_family())
+                    .child(if hide { icons::EYE_CLOSED } else { icons::EYE }.to_string())
+            })
+            .when(!nerd, |b| b.child(if hide { "Ig" } else { "IG" }));
+        let filter_bar = self.render_filter_bar(cx);
+        let (ent, focus_in, bounds_cell) = (cx.entity(), self.focus.clone(), self.bounds.clone());
         let tip = "Recargar árbol (F5)".to_string();
         let reload_btn = th::control_icon_if("arbol-recargar", t, !busy)
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
@@ -1117,9 +1382,25 @@ impl Render for TreeView {
             .overflow_hidden()
             .flex()
             .flex_col()
+            .relative()
             .bg(c(t.bg.surface))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
+            // Story 114: el texto tecleado con el foco en el árbol llega por WM_CHAR/IME (teclas muertas y AltGr sin
+            // duplicados): este lienzo registra el `EntityInputHandler` mientras el árbol tiene el foco.
+            .child(
+                canvas(
+                    move |b, _w, _cx| {
+                        bounds_cell.set(b);
+                        b
+                    },
+                    move |b, _s, w, cx| {
+                        w.handle_input(&focus_in, ElementInputHandler::new(b, ent.clone()), cx)
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
             .child(
                 th::text(div(), t.text.sm)
                     .h(px(t.heights.tree_row))
@@ -1140,9 +1421,11 @@ impl Render for TreeView {
                             .items_center()
                             .gap(px(t.space.s2))
                             .child(status)
+                            .child(eye_btn)
                             .child(reload_btn),
                     ),
             )
+            .when_some(filter_bar, |d, f| d.child(f))
             // Zona de la lista: el clic derecho en el vacío abre el menú de la raíz y soltar aquí mueve a la raíz.
             .child(
                 div()
@@ -1179,6 +1462,128 @@ impl Render for TreeView {
             )
             .when_some(footer, |d, f| d.child(f))
             .when_some(menu, |d, m| d.child(m))
+    }
+}
+
+/// Story 114: el texto tecleado con el foco en el árbol (WM_CHAR/IME: teclas muertas, AltGr, composición) abre y edita el
+/// filtro. No actúa con menú, diálogo o entrada de nombre abiertos (la entrada de nombre tiene su propio foco).
+impl EntityInputHandler for TreeView {
+    fn text_for_range(
+        &mut self,
+        r: std::ops::Range<usize>,
+        adj: &mut Option<std::ops::Range<usize>>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let q = self.query.as_ref()?;
+        let (a, b) = (q.ed.byte_at_utf16(r.start), q.ed.byte_at_utf16(r.end));
+        *adj = Some(q.ed.to_utf16(a)..q.ed.to_utf16(b));
+        Some(q.ed.text[a..b].to_string())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore: bool,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let n = self
+            .query
+            .as_ref()
+            .map_or(0, |q| q.ed.to_utf16(q.ed.text.len()));
+        Some(UTF16Selection {
+            range: n..n,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<std::ops::Range<usize>> {
+        let q = self.query.as_ref().filter(|q| !q.preedit.is_empty())?;
+        let a = q.ed.to_utf16(q.ed.text.len());
+        Some(a..a + q.preedit.encode_utf16().count())
+    }
+
+    fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(q) = &mut self.query {
+            q.preedit.clear();
+        }
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        r: Option<std::ops::Range<usize>>,
+        text: &str,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.menu.is_some() || self.dialog.is_some() || self.editing.is_some() {
+            return;
+        }
+        let Some(t) = filter::accept_text(text, self.query.is_some()) else {
+            return;
+        };
+        let q = self.query.get_or_insert_with(|| Query {
+            ed: Default::default(),
+            preedit: String::new(),
+        });
+        q.preedit.clear();
+        match r {
+            Some(r) if !q.ed.text.is_empty() => q.ed.replace_utf16(Some(r), &t),
+            _ => {
+                q.ed.end(false);
+                q.ed.insert(&t);
+            }
+        }
+        q.ed.end(false);
+        self.apply_filter();
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _r: Option<std::ops::Range<usize>>,
+        new_text: &str,
+        _sel: Option<std::ops::Range<usize>>,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.menu.is_some() || self.dialog.is_some() || self.editing.is_some() {
+            return;
+        }
+        let pre: String = new_text.chars().filter(|c| !c.is_control()).collect();
+        if pre.is_empty() && self.query.is_none() {
+            return;
+        }
+        let q = self.query.get_or_insert_with(|| Query {
+            ed: Default::default(),
+            preedit: String::new(),
+        });
+        q.preedit = pre;
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _r: std::ops::Range<usize>,
+        _eb: Bounds<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        Some(self.bounds.get())
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _p: Point<Pixels>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
     }
 }
 
