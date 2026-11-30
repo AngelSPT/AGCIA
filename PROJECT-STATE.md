@@ -253,9 +253,9 @@
 
 ## Última sesión
 
-- Fecha: 2026-11-29
-- Resumen: v1.6 fusionada en master salvo 96/97 (84–95, 87b, 98). Arquitectura v1.7 y stories 99–117 listas. El usuario pidió DETENER todo: Dev 97 parado a medias (WIP 69639ad en su rama; copia Windows agm-dev97 y temporales agm-d97-* borrados tras traer bench/results). Story 118 (orden natural + deselección del árbol): Dev hecho (d2003fb en worktree-agent-a7c9d6861f40030f5), sin compilar en Windows.
-- Siguiente paso: retomar Dev 97 desde 69639ad (rehacer mediciones que falten) → QA 97; QA 118 (check.sh Windows) → merge; luego v1.7 W1 (99 ∥ 101). Quedan copias antiguas ajenas en C:\Users\angel\dev (agm-d80-run, agm-qa09h) por revisar.
+- Fecha: 2026-11-30
+- Resumen: el usuario reanudó tras la pausa. Incidencia GMSPWEB (pegar imagen «fallaba»): diagnosticada, NO es fallo de pegado; las capturas se guardan pero las oculta `captura-*.png` en GMSPWEB/.git/info/exclude (local) → story 119 (aviso). Nueva petición: botón recargar árbol → story 120. En curso: QA 118 (qa118 sobre d2003fb) y Dev 119 (dev119 sobre d2003fb). 97 pausada (WIP 69639ad en worktree-agent-a44e3a7fe84ec2c25).
+- Siguiente paso: merge 118 tras QA; QA 119 → merge; Dev 120 (tras Dev 119) → QA → merge; retomar 97 en solitario; luego v1.7 W1 (99 ∥ 101). Pendiente del usuario: ¿quitar `captura-*.png` del exclude de GMSPWEB y borrar las 22 capturas duplicadas?
 - Histórico (sesión anterior, ya resuelto):
 - Interrumpida por límite de uso con trabajo a medias (agentes detenidos, NO fusionado):
   - Story 91: Dev terminado (rama worktree-agent-aad3ada5d8bc97051, 4d8b357, check.sh verde). QA 91 detenido a medias (rama qa91 en .claude/worktrees/agent-a9fcabeb561ca77b2, puede tener commits parciales) → relanzar QA 91 desde 4d8b357. Riesgo principal a revisar: salir del modo copia «al teclear» no debe romper la navegación vi/emacs ni la búsqueda del modo copia de tmux cuando el usuario entra a propósito.
