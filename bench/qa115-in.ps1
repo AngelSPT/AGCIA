@@ -32,7 +32,7 @@ public static class Q115 {
 }
 '@
 [void][Q115]::SetProcessDPIAware()
-$Dir = 'C:\Users\angel\dev\agm-qa115-run'; $Sock = 'qa115t'; $PidFile = "$Dir\pid.txt"
+$Dir = 'C:\Users\angel\dev\agm-dev115-run'; $Sock = 'dev115t'; $PidFile = "$Dir\pid.txt"
 $QCMD = if ($env:DEV58_CMD) { $env:DEV58_CMD } else { 'bash' }
 $SC = @{ ctrl=0x1D; shift=0x2A; alt=0x38; esc=0x01; f2=0x3C; f1=0x3B; quote=0x28; acute=0x1A;  backspace=0x0E; delete=0x53; tab=0x0F; space=0x39; enter=0x1C; left=0x4B; right=0x4D; home=0x47; end=0x4F; pageup=0x49; pagedown=0x51; up=0x48; down=0x50; '1'=2;'4'=5;'2'=3;'3'=4;'0'=0x0B;'-'=0x35
   q=0x10;w=0x11;e=0x12;r=0x13;t=0x14;y=0x15;u=0x16;i=0x17;o=0x18;p=0x19;a=0x1E;s=0x1F;d=0x20;f=0x21;g=0x22;h=0x23;j=0x24;k=0x25;l=0x26;z=0x2C;x=0x2D;c=0x2E;v=0x2F;b=0x30;n=0x31;m=0x32 }
@@ -116,11 +116,11 @@ switch ($Cmd) {
   'start' {
     if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }
     Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$Dir\state","$Dir\local" -Force | Out-Null
-    wsl.exe -d Ubuntu -- bash -c 'tmux -L qa115t kill-server 2>/dev/null; true' | Out-Null
+    wsl.exe -d Ubuntu -- bash -c 'tmux -L dev115t kill-server 2>/dev/null; true' | Out-Null
     Set-Content "$Dir\state\config.toml" "cmd = `"$QCMD`"`ncwd = '$($env:QA115_CWD)'`nsocket = `"$Sock`"`n" -Encoding ASCII
     $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'; if ($env:DEV58_SCRIPT) { $env:AGM_TEST_SCRIPT = $env:DEV58_SCRIPT; $env:AGM_TEST_STEP_MS = '1500' } else { Remove-Item Env:AGM_TEST_SCRIPT -ErrorAction SilentlyContinue }
     # sin argumentos de CLI la app PERSISTE su estado (con --cwd/--session no lo hace): `start <exe> persist` usa solo config.toml
-    $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd',$QCMD,'--cwd',$env:QA115_CWD,'--socket',$Sock,'--session','qa115t-0') }
+    $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd',$QCMD,'--cwd',$env:QA115_CWD,'--socket',$Sock,'--session','dev115t-0') }
     $p = if ($argl.Count) { Start-Process -FilePath $A[0] -ArgumentList $argl -PassThru } else { Start-Process -FilePath $A[0] -PassThru }
     $p.Id | Set-Content $PidFile
     $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h
