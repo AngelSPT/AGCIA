@@ -733,15 +733,30 @@ impl CodeView {
     }
 }
 
-/// Preferencia global `wrap_default_code` de `config.toml` (se lee una vez): ajuste por defecto también en código.
+/// Preferencia global `wrap_default_code` de `config.toml`: ajuste por defecto también en código. Se lee del disco la primera
+/// vez y «Ajustes» (story 104) la cambia en caliente: rige para los archivos que se abran después.
+static WRAP_PREF: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(WRAP_UNSET);
+const WRAP_UNSET: u8 = 2;
+
 fn wrap_code_pref() -> bool {
-    static PREF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *PREF.get_or_init(|| {
-        agm_core::state::state_dir()
-            .map(|d| agm_core::state::load_config(&d))
-            .and_then(|c| c.wrap_default_code)
-            .unwrap_or(false)
-    })
+    use std::sync::atomic::Ordering::Relaxed;
+    match WRAP_PREF.load(Relaxed) {
+        WRAP_UNSET => {
+            let v = agm_core::state::state_dir()
+                .map(|d| agm_core::state::load_config(&d))
+                .and_then(|c| c.wrap_default_code)
+                .unwrap_or(false);
+            // si «Ajustes» fijó el valor entre medias, gana el suyo
+            let _ = WRAP_PREF.compare_exchange(WRAP_UNSET, u8::from(v), Relaxed, Relaxed);
+            WRAP_PREF.load(Relaxed) == 1
+        }
+        v => v == 1,
+    }
+}
+
+/// Fija la preferencia en caliente (story 104).
+pub(crate) fn set_wrap_code_pref(on: bool) {
+    WRAP_PREF.store(u8::from(on), std::sync::atomic::Ordering::Relaxed);
 }
 
 impl CodeView {

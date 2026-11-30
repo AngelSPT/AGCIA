@@ -141,6 +141,7 @@ impl Render for WorkspaceView {
         let panel_on = self.panel_active && !self.overlay_view();
         let usage_on = self.usage_active && !self.manual_active;
         let manual_on = self.manual_active;
+        let settings_on = self.settings_active;
         let panel_tab = {
             let mut el = div()
                 .id("tab-panel")
@@ -236,10 +237,38 @@ impl Render for WorkspaceView {
                             .child("×"),
                     )
             });
+        // Story 104: mientras «Ajustes» está abierto aparece su pestaña (×/Esc la cierran).
+        let settings_tab = settings_on.then(|| {
+            th::text(div(), t.text.base)
+                .id("tab-ajustes")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .pl(px_(t.space.s3))
+                .pr(px_(t.space.s2))
+                .rounded_t(px_(t.radii.sm))
+                .bg(c(t.bg.raised))
+                .border_b(px_(t.borders.marker))
+                .border_color(c(t.accent.base))
+                .text_color(c(t.fg.primary))
+                .font_weight(th::weight(t.text.md.weight))
+                .child(agm_core::file_menu::SETTINGS)
+                .child(
+                    th::control_icon("ajustes-cerrar", t)
+                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                            this.close_settings(true, cx)
+                        }))
+                        .child("×"),
+                )
+        });
         tabs_bar = tabs_bar
             .child(panel_tab)
             .children(usage_tab)
             .children(manual_tab)
+            .children(settings_tab)
             .child(
                 div()
                     .flex_none()
@@ -255,6 +284,7 @@ impl Render for WorkspaceView {
                 && !panel_on
                 && !usage_on
                 && !manual_on
+                && !settings_on
                 && self.opening_shown().is_none();
             let pstate = self
                 .snapshot
@@ -494,15 +524,23 @@ impl Render for WorkspaceView {
             let vw = f32::from(window.viewport_size().width);
             m.update(cx, |m, _| m.set_avail_w(vw));
         }
+        // Story 104: «Ajustes» (una sola vista especial a la vez: abrir otra lo cierra).
+        let settings_body = self.settings.clone().filter(|_| self.settings_active);
         // Story 94: la pestaña «abriendo…»/con error ocupa el área principal (estado vacío con «Reintentar/Cerrar»).
         let opening_body = self
             .opening_shown()
             .and_then(|g| self.openings.get(g).cloned())
-            .filter(|_| panel_body.is_none() && usage_body.is_none() && manual_body.is_none());
+            .filter(|_| {
+                panel_body.is_none()
+                    && usage_body.is_none()
+                    && manual_body.is_none()
+                    && settings_body.is_none()
+            });
         let body = match self.views.get(active).filter(|_| {
             panel_body.is_none()
                 && usage_body.is_none()
                 && manual_body.is_none()
+                && settings_body.is_none()
                 && opening_body.is_none()
         }) {
             Some(tp) => {
@@ -527,7 +565,9 @@ impl Render for WorkspaceView {
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
             None => {
-                if let Some(m) = manual_body {
+                if let Some(s) = settings_body {
+                    div().flex_1().min_h_0().w_full().child(s)
+                } else if let Some(m) = manual_body {
                     div().flex_1().min_h_0().w_full().flex().child(m)
                 } else if let Some(u) = usage_body {
                     div().flex_1().min_h_0().w_full().child(u)
@@ -845,7 +885,9 @@ impl Render for WorkspaceView {
                 MouseButton::Left,
                 cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)),
             )
-            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key(ev, w, cx)))
+            .capture_key_down(
+                cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key_gate(ev, w, cx)),
+            )
             .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
             .child(body)

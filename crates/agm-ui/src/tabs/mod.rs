@@ -21,6 +21,7 @@ mod render;
 mod restart;
 #[cfg(feature = "test-hooks")]
 mod script;
+mod settings_glue;
 mod start_queue;
 mod startup;
 mod tree_editor;
@@ -33,6 +34,7 @@ use crate::manual_view;
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panel_view::{self, Badge, CardData, PanelData};
 use crate::panes::{self, TabPanes};
+use crate::settings_view::{SettingsEvent, SettingsView};
 use crate::term_view::{TermConfig, TermEvent, TermView};
 use crate::theme::{self as th, ActiveTheme};
 use crate::toast::ToastHost;
@@ -70,6 +72,12 @@ pub struct PanelConfig {
     pub distro: String,
     /// Socket tmux de la app (`-L`): casa cada sesión de Claude con su panel por pid (story 30, QA 29 D5).
     pub socket: String,
+}
+
+/// Ajustes (story 104, FR-83): dónde vive `config.toml` y el escritor coalescente que lo guarda (el mismo que se vacía al salir).
+pub struct SettingsConfig {
+    pub dir: std::path::PathBuf,
+    pub writer: Arc<agm_core::settings::ConfigWriter>,
 }
 
 /// Lo que aporta la app (el crate de UI no conoce wsl/tmux ni el disco).
@@ -113,6 +121,8 @@ pub struct WorkspaceConfig {
     /// ¿Existe cada carpeta (rutas originales, mismo orden)? Corre en un hilo de fondo al abrir el menú «Archivo»
     /// (story 44, AC3); la app lo implementa con `ExistCache` (Windows con `fs::metadata`, WSL en un lote).
     pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
+    /// Story 104: guardado de `config.toml` desde «Ajustes»; `None` = sin carpeta de configuración (los cambios rigen, no se guardan).
+    pub settings: Option<SettingsConfig>,
 }
 
 /// Story 80: destino de una apertura por enlace pendiente de que el editor actual resuelva sus cambios.
@@ -187,6 +197,11 @@ pub struct WorkspaceView {
     manual: Option<Entity<CodeView>>,
     _manual_sub: Option<Subscription>,
     manual_prev: Restore,
+    /// Story 104 (FR-83): la vista especial «Ajustes» está abierta (mismo patrón que el manual; no se persiste).
+    settings_active: bool,
+    settings: Option<Entity<SettingsView>>,
+    _settings_sub: Option<Subscription>,
+    settings_prev: Restore,
     /// Desplegable «Ayuda» abierto (story 67); nunca a la vez que el de «Archivo».
     help_menu: Option<HelpMenu>,
     /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
@@ -425,6 +440,10 @@ impl WorkspaceView {
             manual: None,
             _manual_sub: None,
             manual_prev: Restore::Terminal,
+            settings_active: false,
+            settings: None,
+            _settings_sub: None,
+            settings_prev: Restore::Terminal,
             help_menu: None,
             panel_driver: None,
             panel_rx: None,

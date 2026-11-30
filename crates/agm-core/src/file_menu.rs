@@ -18,6 +18,8 @@ pub const NEW_TERMINAL: &str = "Nuevo terminal";
 pub const RECOVER_TERMINAL: &str = "Recuperar terminal";
 /// Story 64 (FR-46, S122): abre la vista «Uso de IA y trabajo» (`Ctrl+Shift+U`).
 pub const USAGE: &str = "Uso de IA y trabajo";
+/// Story 104 (FR-83): abre la vista «Ajustes» (tema y `config.toml`); menú «Archivo» y paleta de comandos.
+pub const SETTINGS: &str = "Ajustes";
 /// Story 67 (FR-49): menú «Ayuda» (una sola fila por ahora, S131), rótulos de la barra y comando de ajuste de línea.
 pub const FILE_LABEL: &str = "Archivo";
 pub const HELP_LABEL: &str = "Ayuda";
@@ -35,6 +37,8 @@ pub enum Row {
     Recover,
     /// «Uso de IA y trabajo» (story 64): siempre visible, haya o no proyecto.
     Usage,
+    /// «Ajustes» (story 104): siempre visible, haya o no proyecto.
+    Settings,
     Header(&'static str),
     /// Texto de sección vacía (no seleccionable).
     Empty(&'static str),
@@ -70,6 +74,7 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
         v.push(Row::Recover);
     }
     v.push(Row::Usage);
+    v.push(Row::Settings);
     if !lists {
         return v;
     }
@@ -153,6 +158,8 @@ pub enum Cmd {
     ToggleWrap,
     ToggleFavorite,
     ClearRecents,
+    /// Story 104: «Ajustes» (siempre disponible).
+    Settings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,6 +209,7 @@ pub fn commands(
     if has_recents {
         v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
     }
+    v.push(item(Cmd::Settings, SETTINGS, ""));
     v
 }
 
@@ -247,39 +255,48 @@ mod tests {
         assert_eq!(r[1], Row::ClaudeHere);
         assert_eq!(r[2], Row::Recover);
         assert_eq!(r[3], Row::Usage);
-        assert_eq!(r[4], Row::Header(FAVORITES));
-        assert_eq!(r[5], Row::Favorite("/home/u/a".into()));
-        assert_eq!(r[6], Row::Favorite("/home/u/fija".into()));
-        assert_eq!(r[7], Row::Header(RECENTS));
+        assert_eq!(r[4], Row::Settings);
+        assert_eq!(r[5], Row::Header(FAVORITES));
+        assert_eq!(r[6], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[7], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[8], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
         assert_eq!(
-            r[8],
+            r[9],
             Row::Recent {
                 path: "/home/u/b".into(),
                 fav: false
             }
         );
         assert_eq!(
-            r[9],
+            r[10],
             Row::Recent {
                 path: "/home/u/a".into(),
                 fav: true
             }
         );
-        assert_eq!(r[10], Row::ClearRecents);
-        assert_eq!(r.len(), 11);
+        assert_eq!(r[11], Row::ClearRecents);
+        assert_eq!(r.len(), 12);
         // sin proyecto activo no hay «Abrir Claude aquí»
         assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
         assert!(!rows(&book(), false, true).contains(&Row::Recover));
         // «Uso de IA y trabajo» (story 64) no depende de ningún proyecto
         assert!(rows(&book(), false, true).contains(&Row::Usage));
+        // «Ajustes» (story 104) tampoco
+        assert!(rows(&book(), false, true).contains(&Row::Settings));
     }
 
     #[test]
     fn sin_almacen_solo_hay_acciones() {
         assert_eq!(
             rows(&book(), true, false),
-            vec![Row::Open, Row::ClaudeHere, Row::Recover, Row::Usage]
+            vec![
+                Row::Open,
+                Row::ClaudeHere,
+                Row::Recover,
+                Row::Usage,
+                Row::Settings
+            ]
         );
     }
 
@@ -314,13 +331,14 @@ mod tests {
             vec![
                 Row::Open,
                 Row::Usage,
+                Row::Settings,
                 Row::Header(FAVORITES),
                 Row::Empty(NO_FAVORITES),
                 Row::Header(RECENTS),
                 Row::Empty(NO_RECENTS)
             ]
         );
-        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 2);
+        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 3);
     }
 
     #[test]
@@ -328,16 +346,16 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(first(&r), 0);
         assert_eq!(step(&r, 0, 1), 1);
-        assert_eq!(step(&r, 3, 1), 5, "salta la cabecera «Favoritas»");
-        assert_eq!(step(&r, 6, 1), 8, "salta la cabecera «Recientes»");
-        assert_eq!(step(&r, 10, 1), 10, "no da la vuelta");
-        assert_eq!(step(&r, 5, -1), 3);
+        assert_eq!(step(&r, 4, 1), 6, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 7, 1), 9, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 11, 1), 11, "no da la vuelta");
+        assert_eq!(step(&r, 6, -1), 4);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
         assert_eq!(
-            step(&v, 1, 1),
-            1,
-            "«Abrir carpeta…» y «Uso de IA»: no da la vuelta"
+            step(&v, 2, 1),
+            2,
+            "«Abrir carpeta…», «Uso de IA» y «Ajustes»: no da la vuelta"
         );
     }
 
@@ -375,7 +393,8 @@ mod tests {
                 "Nuevo terminal",
                 "Recuperar terminal",
                 "Fijar carpeta como favorita",
-                "Borrar recientes"
+                "Borrar recientes",
+                "Ajustes"
             ]
         );
         assert_eq!(
@@ -384,10 +403,12 @@ mod tests {
                 "Abrir Claude aquí",
                 "Nuevo terminal",
                 "Recuperar terminal",
-                "Quitar carpeta como favorita"
+                "Quitar carpeta como favorita",
+                "Ajustes"
             ]
         );
-        assert!(commands(false, false, false, true).is_empty());
+        // sin proyecto solo queda «Ajustes» (story 104: disponible siempre, también desde la propia vista)
+        assert_eq!(l(commands(false, false, false, true)), ["Ajustes"]);
         // QA 58 S3: «Ajuste de línea» solo con un visor abierto, con su atajo del registro
         let w = commands(true, false, false, true);
         let wrap = w
@@ -428,7 +449,8 @@ mod tests {
     #[test]
     fn el_filtro_de_comandos_ignora_acentos_y_mayusculas_y_respeta_el_tope() {
         let c = commands(true, false, true, false);
-        assert_eq!(filter(&c, ">").len(), 5, "consulta vacía = todos");
+        assert_eq!(filter(&c, ">").len(), 6, "consulta vacía = todos");
+        assert_eq!(filter(&c, ">ajust"), vec![5]);
         assert_eq!(filter(&c, ">claude"), vec![0]);
         assert_eq!(filter(&c, ">ABRIR CLAUDE AQUI"), vec![0]);
         assert_eq!(filter(&c, ">fav"), vec![3]);
