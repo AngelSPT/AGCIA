@@ -471,28 +471,11 @@ impl Render for ManualView {
                 .child(msg)
         });
         let nav = |id: &'static str, label: &'static str, fwd: bool, cx: &mut Context<Self>| {
+            let b = th::control_icon_if(id, t, total > 0).child(label);
             if total == 0 {
-                // Desactivado sin `control_disabled`: él vuelve a fijar `hover` (que `control_button` ya fijó) y GPUI lo
-                // rechaza en debug («hover style already set»).
-                div()
-                    .id(id)
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(t.heights.icon_button))
-                    .min_w(px(t.heights.hit_min))
-                    .min_h(px(t.heights.hit_min))
-                    .rounded(px(t.radii.sm))
-                    .border(px(t.borders.hairline))
-                    .border_color(c(t.control.border))
-                    .bg(c(t.control.bg_disabled))
-                    .text_color(c(t.control.fg_disabled))
-                    .child(label)
+                b
             } else {
-                th::control_icon(id, t)
-                    .child(label)
-                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.step(fwd, cx)))
+                b.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.step(fwd, cx)))
             }
         };
         let prev = nav("manual-anterior", "↑", false, cx);

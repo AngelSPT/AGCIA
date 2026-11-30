@@ -60,12 +60,19 @@ pub fn ring(color: Hsla, width: f32) -> BoxShadow {
 /// llamador añade texto/tamaño (`th::text`), `.px(..)`, `.child(..)` y `.on_click(..)`. Para el foco por teclado, el
 /// llamador que tenga `FocusHandle` aplica además `control_focus` (anillo `focus` sin cambiar el tamaño).
 pub fn control_button(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
+    control_button_if(id, t, true)
+}
+
+/// `control_button` con estado: `enabled = false` fija superficie y glifo `control.*_disabled`, sin hover/pressed ni
+/// puntero de mano. Los estilos hover/active se fijan UNA sola vez aquí (GPUI en debug rechaza fijarlos dos veces:
+/// «hover style already set»), por eso NO existe un helper que "desactive" un botón ya creado.
+pub fn control_button_if(id: impl Into<ElementId>, t: &Theme, enabled: bool) -> Stateful<Div> {
     let (bg, hover, pressed) = (
         color(t.control.bg),
         color(t.control.bg_hover),
         color(t.control.bg_pressed),
     );
-    div()
+    let base = div()
         .id(id)
         .flex()
         .flex_none()
@@ -75,17 +82,90 @@ pub fn control_button(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
         .min_h(px(t.heights.hit_min))
         .rounded(px(t.radii.sm))
         .border(px(t.borders.hairline))
-        .border_color(color(t.control.border))
-        .bg(bg)
-        .text_color(color(t.control.fg))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
+        .border_color(color(t.control.border));
+    if enabled {
+        base.bg(bg)
+            .text_color(color(t.control.fg))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+    } else {
+        base.bg(color(t.control.bg_disabled))
+            .text_color(color(t.control.fg_disabled))
+            .cursor_default()
+    }
 }
 
 /// Botón de icono (×, «+»): `control_button` cuadrado de `heights.icon_button` (≥ 24 px).
 pub fn control_icon(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
-    control_button(id, t).size(px(t.heights.icon_button))
+    control_icon_if(id, t, true)
+}
+
+/// `control_icon` activable/desactivable (ver `control_button_if`).
+pub fn control_icon_if(id: impl Into<ElementId>, t: &Theme, enabled: bool) -> Stateful<Div> {
+    control_button_if(id, t, enabled).size(px(t.heights.icon_button))
+}
+
+/// Anillo de foco de 1 px alrededor de un control (sombra sin desenfoque ni desplazamiento), para no cambiar su tamaño.
+pub fn ring(color: Hsla, width: f32) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(Pixels::ZERO, Pixels::ZERO),
+        blur_radius: Pixels::ZERO,
+        spread_radius: px(width),
+        inset: false,
+    }
+}
+
+/// Botón accionable (FR-44, S102): superficie y trazo `control.*` (más claros que la cabecera sobre la que van), estados
+/// hover/pressed por token, área de clic ≥ `heights.hit_min` × `hit_min` y puntero de mano. Centra su contenido; el
+/// llamador añade texto/tamaño (`th::text`), `.px(..)`, `.child(..)` y `.on_click(..)`. Para el foco por teclado, el
+/// llamador que tenga `FocusHandle` aplica además `control_focus` (anillo `focus` sin cambiar el tamaño).
+pub fn control_button(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
+    control_button_if(id, t, true)
+}
+
+/// `control_button` con estado: `enabled = false` fija superficie y glifo `control.*_disabled`, sin hover/pressed ni
+/// puntero de mano. Los estilos hover/active se fijan UNA sola vez aquí (GPUI en debug rechaza fijarlos dos veces:
+/// «hover style already set»), por eso NO existe un helper que "desactive" un botón ya creado.
+pub fn control_button_if(id: impl Into<ElementId>, t: &Theme, enabled: bool) -> Stateful<Div> {
+    let (bg, hover, pressed) = (
+        color(t.control.bg),
+        color(t.control.bg_hover),
+        color(t.control.bg_pressed),
+    );
+    let base = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .min_w(px(t.heights.hit_min))
+        .min_h(px(t.heights.hit_min))
+        .rounded(px(t.radii.sm))
+        .border(px(t.borders.hairline))
+        .border_color(color(t.control.border));
+    if enabled {
+        base.bg(bg)
+            .text_color(color(t.control.fg))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+    } else {
+        base.bg(color(t.control.bg_disabled))
+            .text_color(color(t.control.fg_disabled))
+            .cursor_default()
+    }
+}
+
+/// Botón de icono (×, «+»): `control_button` cuadrado de `heights.icon_button` (≥ 24 px).
+pub fn control_icon(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
+    control_icon_if(id, t, true)
+}
+
+/// `control_icon` activable/desactivable (ver `control_button_if`).
+pub fn control_icon_if(id: impl Into<ElementId>, t: &Theme, enabled: bool) -> Stateful<Div> {
+    control_button_if(id, t, enabled).size(px(t.heights.icon_button))
 }
 
 /// Botón desactivado: superficie y glifo `control.*_disabled`, sin hover/pressed ni puntero de mano. Se aplica DESPUÉS de
