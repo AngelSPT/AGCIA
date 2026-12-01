@@ -6,6 +6,7 @@ pub mod clipimg;
 pub mod clock;
 #[cfg(windows)]
 pub mod conpty;
+pub mod cursors;
 pub mod diag;
 pub mod editor;
 pub mod empty;
