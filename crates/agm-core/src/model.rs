@@ -47,6 +47,7 @@ impl Tab {
             split: self.split,
             name: self.name.clone(),
             color: self.color,
+            files: None,
         }
     }
     pub fn from_state(t: &TabState) -> Tab {
