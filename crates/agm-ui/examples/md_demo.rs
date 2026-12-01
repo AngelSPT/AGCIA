@@ -1,6 +1,6 @@
 //! Demo y medición de `md_view` (story 102). Sin proyecto, helper ni sesiones: pinta un archivo Markdown en una ventana.
 //!
-//!   md_demo --file docs/manual-usuario.md [--repeat N] [--lines N] [--scroll-to <id>] [--size WxH] [--stats-secs S]
+//!   md_demo --file docs/manual-usuario.md [--repeat N] [--bytes N] [--frame-bench N] [--lines N] [--scroll-to <id>] [--size WxH] [--stats-secs S]
 //!
 //! Imprime en stdout `PRIMER_FRAME_MS=<ms>` (desde justo antes de crear la vista hasta su primer frame presentado: parseo +
 //! aplanado + formado de lo visible) y, con `--stats-secs S`, una línea `renders=<n>` cada segundo durante S segundos
@@ -8,6 +8,8 @@
 use agm_ui::md_view::{LinkTarget, MdContext, MdView, RENDERS};
 use gpui::*;
 use std::sync::atomic::Ordering;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,6 +25,8 @@ struct Root {
     reported: bool,
     scroll_to: Option<String>,
     stats_secs: u64,
+    /// Story 117: `--frame-bench N`: N cuadros seguidos saltando de encabezado en encabezado; mide el intervalo entre cuadros.
+    frame_bench: usize,
     /// QA 102: cambio de tema en caliente (`--theme2 <id>` tras `--theme2-ms` ms, 2500 por defecto).
     theme2: Option<(agm_theme::ThemeId, u64)>,
 }
@@ -43,6 +47,7 @@ impl Render for Root {
             let view = self.view.clone();
             let id = self.scroll_to.take();
             let stats = self.stats_secs;
+            let fb = self.frame_bench;
             if let Some((id, ms)) = self.theme2.take() {
                 window.on_next_frame(move |_w, cx| {
                     cx.spawn(async move |cx| {
@@ -63,6 +68,13 @@ impl Render for Root {
                     let ok = view.update(cx, |v, cx| v.scroll_to_heading(&id, cx));
                     println!("SCROLL_TO {id} -> {ok}");
                 }
+                if fb > 0 {
+                    let ids: Vec<String> = view.read(cx).headings().iter().map(|h| h.id.to_string()).collect();
+                    println!("FRAME_BENCH encabezados={} cuadros={fb}", ids.len());
+                    if !ids.is_empty() {
+                        frame_chain(_w, view.clone(), Rc::new(ids), 0, fb, Instant::now(), Rc::new(RefCell::new(Vec::new())));
+                    }
+                }
                 if stats > 0 {
                     cx.spawn(async move |cx| {
                         // dejar que el salto y la barra se asienten antes de contar
@@ -82,6 +94,47 @@ impl Render for Root {
     }
 }
 
+/// Story 117: encadena `n` cuadros; en cada uno salta al encabezado siguiente (obliga a formar otra zona del documento) y
+/// anota el intervalo desde el cuadro anterior. Al acabar imprime `FRAME_BENCH_RESULT` y sale.
+fn frame_chain(
+    w: &mut Window,
+    view: Entity<MdView>,
+    ids: Rc<Vec<String>>,
+    i: usize,
+    n: usize,
+    last: Instant,
+    dts: Rc<RefCell<Vec<f64>>>,
+) {
+    w.on_next_frame(move |w, cx| {
+        let now = Instant::now();
+        if i > 0 {
+            dts.borrow_mut().push(now.duration_since(last).as_secs_f64() * 1000.0);
+        }
+        if i >= n {
+            let mut v = dts.borrow().clone();
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let p = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
+            let over = v.iter().filter(|x| **x > 16.7).count();
+            println!(
+                "FRAME_BENCH_RESULT n={} p50={:.2} p95={:.2} p99={:.2} max={:.2} mayores_16_7ms={}",
+                v.len(),
+                p(0.5),
+                p(0.95),
+                p(0.99),
+                v[v.len() - 1],
+                over
+            );
+            cx.quit();
+            return;
+        }
+        view.update(cx, |v, cx| {
+            v.scroll_to_heading(&ids[i % ids.len()], cx);
+        });
+        w.refresh();
+        frame_chain(w, view, ids, i + 1, n, now, dts);
+    });
+}
+
 fn arg(name: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
     a.iter()
@@ -97,6 +150,17 @@ fn main() {
         .map(|p| p.to_path_buf());
     if let Some(n) = arg("--repeat").and_then(|n| n.parse::<usize>().ok()) {
         text = text.repeat(n);
+    }
+    if let Some(n) = arg("--bytes").and_then(|n| n.parse::<usize>().ok()) {
+        let one = text.clone();
+        while text.len() < n {
+            text.push_str(&one);
+        }
+        let mut cut = n.min(text.len());
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
     }
     if let Some(n) = arg("--lines").and_then(|n| n.parse::<usize>().ok()) {
         let one = text.clone();
@@ -114,6 +178,9 @@ fn main() {
     let scroll_to = arg("--scroll-to");
     let stats_secs = arg("--stats-secs")
         .and_then(|n| n.parse::<u64>().ok())
+        .unwrap_or(0);
+    let frame_bench = arg("--frame-bench")
+        .and_then(|n| n.parse::<usize>().ok())
         .unwrap_or(0);
     let src: Arc<str> = Arc::from(text);
     let theme1 = arg("--theme").map(|t| theme_id(&t));
@@ -174,6 +241,7 @@ fn main() {
                     reported: false,
                     scroll_to,
                     stats_secs,
+                    frame_bench,
                     theme2,
                 })
             },

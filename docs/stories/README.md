@@ -257,25 +257,39 @@ Orden = ejecución, máx. 2 ciclos simultáneos: ola 1 = 84 (sola: `cargo fmt` �
 | 96 | [toast-plan-b-condicional](96-toast-plan-b-condicional.md) | FR-76 (R6, plan B) | 87 (solo si falla el clic en Windows real) | 95 | no abierta (condicional: decide el clic real en el toast; `docs/checklist-manual.md` A) |
 | 97 | [cierre-v1-6-nfr](97-cierre-v1-6-nfr.md) | FR-80 (y FR-71…79) | 84–95 (y 96) | — | hecha (pendiente de QA focalizada) |
 | 98 | [abrir-con-arbol](98-abrir-con-arbol.md) | FR-114 | — | cualquiera que no toque `tree_view/menu` | completada |
-| 99 | [tema-activo-migracion](99-tema-activo-migracion.md) | FR-81 (núcleo) | — | 101 | pendiente |
-| 100 | [temas-claro-vscode](100-temas-claro-vscode.md) | FR-82 | 99 | 102 | pendiente |
-| 101 | [agm-md-analisis](101-agm-md-analisis.md) | FR-92 (a) | — | 99 | pendiente |
-| 102 | [agm-md-render](102-agm-md-render.md) | FR-92 (b) | 99, 101 | 100 | pendiente |
-| 103 | [config-validada](103-config-validada.md) | FR-83 (núcleo) | — | 106 | pendiente |
-| 104 | [ajustes-ui](104-ajustes-ui.md) | FR-83 (UI) | 100, 103 | 105 | pendiente |
-| 105 | [zoom-fuente](105-zoom-fuente.md) | FR-84 | 99, 103 | 104 | pendiente |
-| 106 | [atajos-coherentes](106-atajos-coherentes.md) | FR-90 (a) | — | 103 | pendiente |
-| 107 | [atajos-reasignables](107-atajos-reasignables.md) | FR-90 (b) | 104, 106 | 113 | pendiente |
-| 108 | [paleta-completa](108-paleta-completa.md) | FR-85 | 100, 106 | 115 | pendiente |
-| 109 | [manual-renderizado](109-manual-renderizado.md) | FR-93 | 102, 106 | 114 | pendiente |
-| 110 | [helper-autoinstalable](110-helper-autoinstalable.md) | FR-87 | — | 112 | pendiente |
-| 111 | [diagnostico](111-diagnostico.md) | FR-86 | 110 | 116 | pendiente |
-| 112 | [notificaciones-dnd](112-notificaciones-dnd.md) | FR-88 | 103 | 110 | pendiente |
-| 113 | [arbol-ignorados-protocolo](113-arbol-ignorados-protocolo.md) | FR-89 (a) | — | 107 | pendiente |
-| 114 | [arbol-filtro-patrones](114-arbol-filtro-patrones.md) | FR-89 (b) | 103, 104, 113 | 109 | pendiente |
-| 115 | [pestanas-terminales-nombres](115-pestanas-terminales-nombres.md) | FR-91 | 100, 103 | 108 | pendiente |
-| 116 | [manual-configuracion](116-manual-configuracion.md) | FR-91 (manual) | 104, 105, 107, 109, 110, 112, 114, 115 | 111 | pendiente |
-| 117 | [cierre-v1-7-nfr](117-cierre-v1-7-nfr.md) | FR-94 | 99–116 | — | pendiente |
+
+## v1.7 — temas, ajustes, manual renderizado, helper, árbol y pestañas (FR-81…94; `docs/prd.md` §2h, `docs/architecture.md` §16)
+Resultados de cierre y NFR de v1.6 → v1.7 en `docs/v1-7-resultados.md`; QA de cada story en `docs/qa/<n>.md` (la 117 en `docs/qa/117.md` cuando la apruebe QA). Las stories 118–125 nacieron de peticiones del usuario, incidencias y condiciones de QA durante la ola.
+
+| # | Story | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 99 | [tema-activo-migracion](99-tema-activo-migracion.md) | FR-81 (núcleo) | — | 101 | completada |
+| 100 | [temas-claro-vscode](100-temas-claro-vscode.md) | FR-82 | 99 | 102 | completada |
+| 101 | [agm-md-analisis](101-agm-md-analisis.md) | FR-92 (a) | — | 99 | completada |
+| 102 | [agm-md-render](102-agm-md-render.md) | FR-92 (b) | 99, 101 | 100 | completada |
+| 103 | [config-validada](103-config-validada.md) | FR-83 (núcleo) | — | 106 | completada |
+| 104 | [ajustes-ui](104-ajustes-ui.md) | FR-83 (UI) | 100, 103 | 105 | completada |
+| 105 | [zoom-fuente](105-zoom-fuente.md) | FR-84 | 99, 103 | 104 | completada |
+| 106 | [atajos-coherentes](106-atajos-coherentes.md) | FR-90 (a) | — | 103 | completada |
+| 107 | [atajos-reasignables](107-atajos-reasignables.md) | FR-90 (b) | 104, 106 | 113 | completada |
+| 108 | [paleta-completa](108-paleta-completa.md) | FR-85 | 100, 106 | 115 | completada |
+| 109 | [manual-renderizado](109-manual-renderizado.md) | FR-93 | 102, 106 | 114 | completada |
+| 110 | [helper-autoinstalable](110-helper-autoinstalable.md) | FR-87 | — | 112 | completada |
+| 111 | [diagnostico](111-diagnostico.md) | FR-86 | 110 | 116 | completada |
+| 112 | [notificaciones-dnd](112-notificaciones-dnd.md) | FR-88 | 103 | 110 | completada |
+| 113 | [arbol-ignorados-protocolo](113-arbol-ignorados-protocolo.md) | FR-89 (a) | — | 107 | completada |
+| 114 | [arbol-filtro-patrones](114-arbol-filtro-patrones.md) | FR-89 (b) | 103, 104, 113 | 109 | completada |
+| 115 | [pestanas-terminales-nombres](115-pestanas-terminales-nombres.md) | FR-91 | 100, 103 | 108 | completada |
+| 116 | [manual-configuracion](116-manual-configuracion.md) | FR-91 (manual) | 104, 105, 107, 109, 110, 112, 114, 115 | 111 | completada |
+| 117 | [cierre-v1-7-nfr](117-cierre-v1-7-nfr.md) | FR-94 | 99–116 | — | hecha (pendiente de QA focalizada) |
+| 118 | [arbol-orden-natural-deseleccion](118-arbol-orden-natural-deseleccion.md) | petición directa (FR-33, FR-61/62) | — | — | completada |
+| 119 | [arbol-aviso-oculto-por-ignore](119-arbol-aviso-oculto-por-ignore.md) | incidencia 2026-11-30 (FR-89) | 113 | — | completada |
+| 120 | [arbol-boton-recargar](120-arbol-boton-recargar.md) | petición directa (árbol) | — | — | completada |
+| 121 | [barra-estado-tema](121-barra-estado-tema.md) | FR-82 (condición de QA 100) | 100 | — | completada |
+| 122 | [bug-caida-seis-paneles](122-bug-caida-seis-paneles.md) | bug (QA 105) | — | — | completada |
+| 123 | [md-view-zoom](123-md-view-zoom.md) | FR-84, FR-92 (condición de QA 109) | 105, 109 | — | completada |
+| 124 | [arbol-patrones-proyecto](124-arbol-patrones-proyecto.md) | FR-89 (condición de QA 114) | 114 | — | completada |
+| 125 | [md-view-salto-linea](125-md-view-salto-linea.md) | FR-92 (QA 123 O1/O2) | 123 | — | completada |
 
 ## Deuda residual de v1.6 (story 97)
 Detalle, cifras y fuentes en `docs/v1-6-resultados.md` §5; el checklist manual único y vivo es `docs/checklist-manual.md` (sustituye a las listas por versión). Sin trocear:
