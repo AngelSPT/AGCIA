@@ -447,6 +447,20 @@ mod tests {
     }
 
     #[test]
+    fn plan_compatible_con_document_batch() {
+        use crate::editor::Document;
+        let mut d = Document::from_bytes("é a\r\nñ a é a".as_bytes(), false, 0);
+        let before = d.text();
+        let m = compile(&q("a", true, true, false)).unwrap();
+        let plan = replace_plan(&before, &m, "zz", usize::MAX);
+        assert_eq!(plan.len(), 3);
+        d.batch(&plan, (0, 0)).unwrap();
+        assert_eq!(d.text(), before.replace(" a", " zz"));
+        d.undo().unwrap();
+        assert_eq!(d.text(), before);
+    }
+
+    #[test]
     fn goto_casos() {
         let g = |l, c| Some(Goto { line: l, col: c });
         assert_eq!(parse_goto("42:7", 100), g(41, 6));
