@@ -328,4 +328,42 @@ mod tests {
         let j = serde_json::to_string(&TabState::default()).unwrap();
         assert!(!j.contains("files"));
     }
+    #[test]
+    fn qa133_reopen_salta_abiertos_y_cerrar_ultimo() {
+        let mut o = OpenFiles::new();
+        o.open("a");
+        o.open("b");
+        o.close(1);
+        o.open("b");
+        o.close(1);
+        o.open("b"); // `b` ya abierto: los dos cerrados `b` se descartan
+        assert!(o.reopen().is_none());
+        o.close(0);
+        o.close(0);
+        assert!(o.is_empty() && o.active().is_none() && o.active_index().is_none());
+        assert_eq!(o.reopen().unwrap().path, "b");
+    }
+
+    #[test]
+    fn qa133_historial_acotado_y_estado_malformado() {
+        let mut o = OpenFiles::new();
+        for i in 0..250 {
+            o.push_pos("f", i, 0);
+        }
+        let mut n = 0;
+        while o.back().is_some() {
+            n += 1;
+        }
+        assert_eq!(n, HISTORY_MAX - 1);
+        let f: FilesState =
+            serde_json::from_str(r#"{"tabs":[{"path":"a"},{"path":"a"},{"path":""}],"active":9}"#)
+                .unwrap();
+        let o = OpenFiles::from_state(&f);
+        assert_eq!((o.len(), o.active_index()), (1, Some(0)));
+        let t: crate::state::TabState =
+            serde_json::from_str(r#"{"project":"p","files":{"tabs":[{"path":5}]},"cwd":"/x"}"#)
+                .unwrap();
+        assert!(t.files.is_none());
+        assert_eq!(t.cwd, "/x");
+    }
 }
