@@ -192,6 +192,8 @@ impl WorkspaceView {
                     cx,
                 );
             }
+            // Story 124: «Patrones ocultos de este proyecto…» del menú del vacío: Ajustes con el campo en edición.
+            TreeEvent::EditProjectPatterns(_) => this.edit_project_patterns(Restore::Tree, cx),
             // Story 47 (AC6): renombrar/mover/eliminar actualiza el visor y el editor abiertos sin perder texto.
             TreeEvent::Moved { from, to } => this.file_moved(from, to, cx),
             TreeEvent::Deleted(p) => this.file_deleted(p, cx),

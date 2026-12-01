@@ -1,0 +1,2 @@
+[projects."/tmp/agm-qa124scene/pa"]
+hidden_patterns = ["*.log"]

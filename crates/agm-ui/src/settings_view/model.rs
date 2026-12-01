@@ -58,6 +58,8 @@ pub enum Field {
     Wrap,
     HideIgnored,
     HiddenPatterns,
+    /// Story 124: patrones ocultos del proyecto activo (`[projects."<ruta>"] hidden_patterns`).
+    ProjectPatterns,
     Dnd,
     Socket,
     Session,
@@ -73,13 +75,14 @@ pub enum Kind {
 }
 
 /// Orden de navegación (de arriba abajo, agrupado).
-pub const FIELDS: [Field; 10] = [
+pub const FIELDS: [Field; 11] = [
     Field::Theme,
     Field::Cmd,
     Field::Cwd,
     Field::Wrap,
     Field::HideIgnored,
     Field::HiddenPatterns,
+    Field::ProjectPatterns,
     Field::Dnd,
     Field::Socket,
     Field::Session,
@@ -95,6 +98,8 @@ impl Field {
             Field::Wrap => "wrap_default_code",
             Field::HideIgnored => "hide_ignored",
             Field::HiddenPatterns => "hidden_patterns",
+            // sección `[projects."<ruta>"]`: la clave real de guardado depende del proyecto activo
+            Field::ProjectPatterns => "projects",
             Field::Dnd => "dnd",
             Field::Socket => "socket",
             Field::Session => "session",
@@ -109,6 +114,7 @@ impl Field {
             Field::Wrap => "Ajuste de línea en código",
             Field::HideIgnored => "Ocultar ignorados",
             Field::HiddenPatterns => "Patrones ocultos",
+            Field::ProjectPatterns => "Patrones de este proyecto",
             Field::Dnd => "No molestar",
             Field::Socket => "Socket de tmux",
             Field::Session => "Sesión de tmux",
@@ -133,6 +139,9 @@ impl Field {
             Field::HiddenPatterns => {
                 "Nombres o patrones glob que el árbol no muestra, separados por comas (p. ej. node_modules, *.log)."
             }
+            Field::ProjectPatterns => {
+                "Además de los globales, solo para el proyecto activo. Vacío = ninguno propio."
+            }
             Field::Dnd => "Silencia las notificaciones de Windows de AGCIA.",
             Field::Socket => "Servidor tmux dedicado de AGCIA (por defecto, agm).",
             Field::Session => {
@@ -148,6 +157,7 @@ impl Field {
             Field::Cmd => "claude",
             Field::Cwd => "sin carpeta inicial",
             Field::HiddenPatterns => "ninguno (p. ej. node_modules, *.log)",
+            Field::ProjectPatterns => "ninguno propio (p. ej. dist, *.log)",
             Field::Socket => "agm",
             Field::Session => "automático según el proyecto",
             Field::Distro => "Ubuntu",
@@ -166,7 +176,7 @@ impl Field {
             Field::Theme => Group::Appearance,
             Field::Cmd | Field::Cwd => Group::Terminals,
             Field::Wrap => Group::Editor,
-            Field::HideIgnored | Field::HiddenPatterns => Group::Tree,
+            Field::HideIgnored | Field::HiddenPatterns | Field::ProjectPatterns => Group::Tree,
             Field::Dnd => Group::Notifications,
             Field::Socket | Field::Session | Field::Distro => Group::Startup,
         }
@@ -262,9 +272,40 @@ impl Edit {
     }
 }
 
+/// Proyecto activo de Ajustes (story 124).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectCtx {
+    /// Nombre corto (última carpeta de la ruta).
+    pub name: String,
+    /// Clave de guardado (`settings::project_setting_key`).
+    pub save_key: String,
+    /// Clave de búsqueda en `Config::projects` y en el filtro del árbol (`settings::project_fold`).
+    pub fold: String,
+}
+
+impl ProjectCtx {
+    pub fn of(root: &agm_core::tree::Root) -> Self {
+        let name = root
+            .path()
+            .rsplit(['/', '\\'])
+            .find(|c| !c.is_empty())
+            .unwrap_or("/")
+            .to_string();
+        ProjectCtx {
+            name,
+            save_key: agm_core::settings::project_setting_key(root),
+            fold: agm_core::settings::project_fold(root),
+        }
+    }
+}
+
 /// Estado del formulario.
 #[derive(Clone, Debug)]
 pub struct Settings {
+    /// Story 124: proyecto activo (el de la pestaña que abrió Ajustes); `None` = sin proyecto.
+    pub project: Option<ProjectCtx>,
+    /// Patrones propios del proyecto activo, como texto editable; `None` = ninguno.
+    pub project_patterns: Option<String>,
     pub theme: ThemeId,
     pub cmd: Option<String>,
     pub cwd: Option<String>,
@@ -291,6 +332,8 @@ pub struct Settings {
 impl Settings {
     pub fn from_config(cfg: &Config, issues: Vec<ConfigIssue>) -> Self {
         Settings {
+            project: None,
+            project_patterns: None,
             theme: cfg.theme.unwrap_or(ThemeId::Dark),
             cmd: cfg.cmd.clone(),
             cwd: cfg.cwd.clone(),
@@ -316,8 +359,20 @@ impl Settings {
     /// Vuelve a leer los valores del archivo (al abrir la vista) conservando el foco; descarta cualquier edición.
     pub fn reload(&mut self, cfg: &Config, issues: Vec<ConfigIssue>) {
         let sel = self.sel;
+        let project = self.project.take();
         *self = Settings::from_config(cfg, issues);
+        self.set_project(project, cfg);
         self.sel = sel.min(FIELDS.len() - 1);
+    }
+
+    /// Story 124: fija el proyecto activo y lee sus patrones propios de `cfg`.
+    pub fn set_project(&mut self, project: Option<ProjectCtx>, cfg: &Config) {
+        self.project_patterns = project
+            .as_ref()
+            .and_then(|p| cfg.projects.get(&p.fold))
+            .filter(|l| !l.is_empty())
+            .map(|l| l.join(", "));
+        self.project = project;
     }
 
     pub fn field(&self) -> Field {
@@ -332,7 +387,15 @@ impl Settings {
             Field::Session => self.session.as_deref(),
             Field::Distro => self.distro.as_deref(),
             Field::HiddenPatterns => self.hidden_patterns.as_deref(),
+            Field::ProjectPatterns => self.project_patterns.as_deref(),
             _ => None,
+        }
+    }
+
+    fn set_text_opt(&mut self, f: Field, v: Option<String>) {
+        match f {
+            Field::ProjectPatterns => self.project_patterns = v,
+            _ => self.hidden_patterns = v,
         }
     }
 
@@ -344,6 +407,7 @@ impl Settings {
             Field::Session => &mut self.session,
             Field::Distro => &mut self.distro,
             Field::HiddenPatterns => &mut self.hidden_patterns,
+            Field::ProjectPatterns => &mut self.project_patterns,
             _ => return,
         };
         *slot = Some(v);
@@ -408,6 +472,10 @@ impl Settings {
         if f.kind() != Kind::Text || self.edit.is_some() {
             return false;
         }
+        if f == Field::ProjectPatterns && self.project.is_none() {
+            self.error = Some((f, "no hay un proyecto activo".into()));
+            return false;
+        }
         let text = self.text_of(f).unwrap_or("").to_string();
         let cursor = text.chars().count();
         self.edit = Some(Edit {
@@ -470,7 +538,7 @@ impl Settings {
         let Some(e) = self.edit.clone() else {
             return Ok(None);
         };
-        if e.field == Field::HiddenPatterns {
+        if matches!(e.field, Field::HiddenPatterns | Field::ProjectPatterns) {
             return match parse_patterns(&e.text) {
                 Err(why) => {
                     self.error = Some((e.field, why.clone()));
@@ -480,10 +548,10 @@ impl Settings {
                     self.edit = None;
                     self.error = None;
                     let text = (!list.is_empty()).then(|| list.join(", "));
-                    if self.hidden_patterns == text {
+                    if self.text_of(e.field) == text.as_deref() {
                         return Ok(None);
                     }
-                    self.hidden_patterns = text;
+                    self.set_text_opt(e.field, text);
                     self.resolve(e.field);
                     Ok(Some((e.field, SettingValue::List(list))))
                 }
@@ -901,5 +969,48 @@ mod tests {
             m.issue_for(Field::HiddenPatterns).is_none(),
             "guardar uno válido retira el aviso"
         );
+    }
+
+    #[test]
+    fn story_124_patrones_del_proyecto_activo() {
+        let mut cfg = Config::default();
+        cfg.projects.insert("/p/a".into(), vec!["*.log".into()]);
+        let mut m = Settings::from_config(&cfg, vec![]);
+        m.select(Field::ProjectPatterns);
+        assert!(!m.begin_edit(), "sin proyecto activo no se edita");
+        assert!(m.error.is_some());
+        let ctx = ProjectCtx {
+            name: "a".into(),
+            save_key: "projects:/p/a".into(),
+            fold: "/p/a".into(),
+        };
+        m.set_project(Some(ctx.clone()), &cfg);
+        assert_eq!(m.text_of(Field::ProjectPatterns), Some("*.log"));
+        m.error = None;
+        assert!(m.begin_edit());
+        m.insert(", dist");
+        let ch = m.commit().unwrap().unwrap();
+        assert_eq!(
+            ch,
+            (
+                Field::ProjectPatterns,
+                SettingValue::List(vec!["*.log".into(), "dist".into()])
+            )
+        );
+        assert_eq!(m.hidden_patterns, None, "no toca los globales");
+        // inválido: se queda editando
+        assert!(m.begin_edit());
+        m.insert(", {roto");
+        assert!(m.commit().is_err());
+        m.cancel_edit();
+        // otro proyecto: sin patrones propios
+        m.set_project(
+            Some(ProjectCtx {
+                fold: "/p/b".into(),
+                ..ctx
+            }),
+            &cfg,
+        );
+        assert_eq!(m.text_of(Field::ProjectPatterns), None);
     }
 }

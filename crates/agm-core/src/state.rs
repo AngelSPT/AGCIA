@@ -338,6 +338,9 @@ pub struct Config {
     pub hide_ignored: Option<bool>,
     /// Patrones glob de nombres a ocultar en el árbol (solo los válidos).
     pub hidden_patterns: Option<Vec<String>>,
+    /// Story 124: `[projects."<ruta>"] hidden_patterns` — patrones ocultos por proyecto. La clave es la ruta canónica
+    /// plegada ([`crate::settings::project_fold`]); solo hay patrones válidos.
+    pub projects: std::collections::BTreeMap<String, Vec<String>>,
     /// Sección `[keys]`: id de comando -> atajo (solo los parseables; la reasignación es la story 107).
     pub keys: std::collections::BTreeMap<String, String>,
 }

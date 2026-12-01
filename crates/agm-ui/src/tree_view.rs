@@ -58,6 +58,8 @@ pub enum TreeEvent {
     /// Story 114 (FR-89 b): el usuario conmutó «Mostrar/Ocultar ignorados» con el ojo de la cabecera (`true` = ocultar). Quien
     /// aloja lo guarda en `config.toml` (el valor ya rige: es global a todas las pestañas).
     HideIgnoredChanged(bool),
+    /// Story 124: «Patrones ocultos de este proyecto…» del menú del vacío: quien aloja abre Ajustes con el proyecto de esta raíz.
+    EditProjectPatterns(Root),
 }
 
 /// Filtro por nombre en curso (story 114): el texto (siempre con el cursor al final) y la composición IME.
@@ -189,6 +191,8 @@ pub struct TreeView {
     /// (ocultar ignorados, patrones) que el modelo ya aplicó.
     query: Option<Query>,
     filter_gen: u64,
+    /// Story 124: clave del proyecto de esta vista en los patrones por proyecto (`settings::project_fold`).
+    project: String,
     /// Caja del árbol, para el cuadro de composición del IME.
     bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
 }
@@ -227,6 +231,7 @@ impl TreeView {
         let wake = notify.clone();
         files.set_wake(Arc::new(move || wake()));
         let filter_gen = filter::generation();
+        let project = agm_core::settings::project_fold(&root);
         let handle = spawn_tree_ignored(
             root.clone(),
             pool,
@@ -236,7 +241,7 @@ impl TreeView {
             !filter::hide_ignored(),
         );
         let mut model = TreeModel::default();
-        model.set_filter(filter::current(""));
+        model.set_filter(filter::current("", &project));
         let (ops_tx, ops_rx) = std::sync::mpsc::channel();
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
@@ -292,6 +297,7 @@ impl TreeView {
             files,
             query: None,
             filter_gen,
+            project,
             bounds: Default::default(),
         }
     }
@@ -515,7 +521,7 @@ impl TreeView {
         }
         let text = self.query.as_ref().map_or("", |q| q.ed.text.as_str());
         let before = self.model.filter().query().to_string();
-        let changed = self.model.set_filter(filter::current(text));
+        let changed = self.model.set_filter(filter::current(text, &self.project));
         if changed {
             if !self.sel.is_empty() || self.sel.focus.is_some() {
                 let present = self.model.paths_present(&self.sel.query_set());
@@ -537,6 +543,13 @@ impl TreeView {
             }
         }
         cx.notify();
+    }
+
+    /// Gancho del arnés (story 124): abre el menú contextual del vacío del árbol.
+    pub fn script_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let t = cx.theme();
+        let at = point(th::px(t.space.s5), th::px(t.widths.card_min));
+        self.open_menu(None, at, w, cx);
     }
 
     /// Gancho del arnés de verificación (story 114): `treefilter` (texto; vacío = cerrar) y `treeignored` (`show`/`hide`).
@@ -1033,7 +1046,8 @@ impl TreeView {
                     .text_ellipsis()
                     .child(r.name().to_string());
                 match git_mark {
-                    _ if dim => el.text_color(c(t.git.ignored)),
+                    // Story 124: además del tono, cursiva: en Claro el gris por sí solo se confundía con el texto normal.
+                    _ if dim => el.italic().text_color(c(t.git.ignored)),
                     Some(d) if !cut => el.text_color(c(crate::git_deco::color(t, d.mark))),
                     _ => el,
                 }
@@ -1274,6 +1288,10 @@ impl Render for TreeView {
         let status = match (&self.error, self.loaded) {
             (Some(_), _) => "sin acceso".to_string(),
             (None, false) => "cargando…".to_string(),
+            // Story 124: con texto de filtro, «M de N» (lo que pasa el filtro de lo cargado).
+            (None, true) if self.model.filter().has_query() => {
+                format!("{} de {} entradas", self.model.kept_len(), self.model.len())
+            }
             (None, true) => format!("{} entradas", self.model.len()),
         };
         self.new_slot = self.new_slot_now();

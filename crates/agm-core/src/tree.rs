@@ -166,9 +166,46 @@ pub struct TreeModel {
     filter: TreeFilter,
     /// Con texto de filtro las carpetas con coincidencias se muestran abiertas; aquí las que el usuario cerró a mano.
     query_collapsed: HashSet<String>,
+    /// Story 124: qué entradas deja pasar el filtro (`None` = todas); alimenta «M de N» y el aviso de eliminar.
+    keep_flags: Option<Vec<bool>>,
 }
 
 impl TreeModel {
+    /// Story 124: entradas que deja pasar el filtro (con texto: coincidencias y sus ancestros), sin contar si su carpeta
+    /// está colapsada. Sin filtro, todas.
+    pub fn kept_len(&self) -> usize {
+        self.keep_flags
+            .as_ref()
+            .map_or(self.entries.len(), |k| k.iter().filter(|b| **b).count())
+    }
+
+    /// Story 124: ¿la carpeta `rel` tiene contenido que el filtro (ignorados, patrones o texto) deja fuera? Una pasada O(n).
+    pub fn filtered_under(&self, rel: &str) -> bool {
+        let Some(keep) = &self.keep_flags else {
+            return false;
+        };
+        let mut stack: Vec<&str> = Vec::new();
+        let mut dir_depth: Option<usize> = None;
+        for (i, e) in self.entries.iter().enumerate() {
+            let d = e.depth as usize;
+            if let Some(dd) = dir_depth {
+                if d <= dd {
+                    return false; // salió de la carpeta sin ver nada oculto
+                }
+                if !keep[i] {
+                    return true;
+                }
+                continue;
+            }
+            stack.truncate(d);
+            stack.push(&e.name);
+            if e.is_dir && stack.join("/") == rel {
+                dir_depth = Some(d);
+            }
+        }
+        false
+    }
+
     /// Sustituye las entradas (un `Vec` o el `Arc` compartido del hilo del árbol, sin copiarlo). Si es el mismo `Arc`
     /// (o una lista igual) las filas ya están al día y no se reconstruye nada.
     pub fn set_entries(&mut self, e: impl Into<Arc<[TreeEntry]>>) {
@@ -329,6 +366,7 @@ impl TreeModel {
         }
         counters::rows(rows.len());
         self.rows = rows;
+        self.keep_flags = keep.map(|k| k.keep);
     }
 }
 
@@ -2366,6 +2404,23 @@ mod tests {
             e(2, false, "y.rs"),
             e(0, false, "z.md"),
         ]
+    }
+
+    #[test]
+    fn story_124_contador_y_contenido_filtrado() {
+        use crate::treefilter::{PatternSet, TreeFilter};
+        let mut m = TreeModel::default();
+        m.set_entries(sample());
+        assert_eq!((m.kept_len(), m.filtered_under("a")), (5, false));
+        let pats = Arc::new(PatternSet::new(&["y.rs".to_string()]));
+        m.set_filter(TreeFilter::new("", false, pats));
+        assert_eq!(m.kept_len(), 4);
+        assert!(m.filtered_under("a/b"), "a/b contiene y.rs filtrado");
+        assert!(m.filtered_under("a"), "a lo contiene más abajo");
+        assert!(!m.filtered_under("zz"));
+        m.set_filter(TreeFilter::new("x.r", false, Arc::default()));
+        assert_eq!(m.kept_len(), 2, "x.rs y su ancestro");
+        assert!(m.filtered_under("a"));
     }
 
     #[test]

@@ -279,7 +279,11 @@ fn resolve_launch(
     // Story 104/112: «No molestar» arranca con lo guardado (lo consulta el ToastHost antes de cada aviso).
     agm_ui::set_dnd(cfg.dnd.unwrap_or(false));
     // Story 114: «Ocultar ignorados» y patrones ocultos del árbol (ya validados) rigen desde el primer árbol.
-    agm_ui::init_tree_filter(cfg.hide_ignored, cfg.hidden_patterns.as_deref());
+    agm_ui::init_tree_filter(
+        cfg.hide_ignored,
+        cfg.hidden_patterns.as_deref(),
+        &cfg.projects,
+    );
     if let Some(b) = &loaded.bad_copy {
         log!(
             "state.json ilegible: copia en {}; se arranca con estado vacío",
