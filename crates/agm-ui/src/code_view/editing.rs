@@ -2,6 +2,7 @@
 //! Es un submódulo de `code_view` para compartir el estado privado de [`CodeView`]. La lógica de texto (cursor,
 //! selección, columnas) vive en `crate::edit` y es comprobable sin GPUI.
 use super::*;
+use agm_core::assist;
 use agm_core::editor::{Warning, WriteOk};
 
 /// Líneas de salto de AvPág/RePág en edición.
@@ -693,17 +694,48 @@ impl CodeView {
                 return done;
             }
         }
-        let Some(st) = self.edit.as_mut() else {
-            return false;
-        };
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        if self.edit.is_none() {
+            return false;
+        }
         if crate::keys::is_wrap_chord(ks) {
             // Alt+Z (o Alt+Mayús+Z): ajuste de línea (story 58). La variante con Mayús existe porque el overlay de NVIDIA
             // (GeForce Experience) captura Alt+Z a nivel de sistema y la tecla nunca llega a la app.
             self.toggle_wrap(cx);
             return true;
         }
+        // Story 132 (FR-100): Alt+↑/↓ mueve y Ctrl+Alt+Shift+↑/↓ duplica las líneas. Son flechas (sin texto), así que no
+        // chocan con AltGr, que produce carácter por WM_CHAR.
+        if !m.platform && !m.function && m.alt && matches!(ks.key.as_str(), "up" | "down") {
+            let dir = if ks.key == "up" { assist::Dir::Up } else { assist::Dir::Down };
+            let dup = m.control && m.shift;
+            if dup || (!m.control && !m.shift) {
+                self.last_input.set(Some(Instant::now()));
+                self.assist(
+                    |d, sels, _| {
+                        Some(if dup {
+                            assist::dup_lines(d, sels, dir)
+                        } else {
+                            assist::move_lines(d, sels, dir)
+                        })
+                    },
+                    cx,
+                );
+                return true;
+            }
+        }
+        // Ctrl+/ comenta o descomenta (en teclado español `/` es Mayús+7)
+        if m.control && !m.alt && !m.platform && !m.function {
+            let slash = (ks.key == "/" && !m.shift) || (ks.key == "7" && m.shift);
+            if slash {
+                self.toggle_comment(cx);
+                return true;
+            }
+        }
+        let Some(st) = self.edit.as_mut() else {
+            return false;
+        };
         if m.platform || m.alt || m.function {
             return false; // AltGr (Ctrl+Alt) y Alt: texto por WM_CHAR / WM_SYSCHAR
         }
@@ -745,9 +777,25 @@ impl CodeView {
                     st.end(ctrl, shift)
                 }
             }
-            ("backspace", _) => changed = st.backspace(ctrl).is_ok(),
+            ("backspace", _) => {
+                // Story 132: Retroceso dentro de un par vacío borra ambos
+                let plan = if ctrl || st.preedit_active() {
+                    None
+                } else {
+                    assist::backspace_pair(&st.doc, &[(st.anchor, st.cursor)])
+                };
+                changed = match plan {
+                    Some(p) => st.apply_plan(&p).is_ok(),
+                    None => st.backspace(ctrl).is_ok(),
+                };
+            }
             ("delete", _) => changed = st.delete(ctrl).is_ok(),
-            ("enter", false) => changed = st.insert("\n").is_ok(),
+            ("enter", false) => {
+                // Story 132: Intro con autoindentado (hereda la sangría y la sube tras `{`, `(`, `[`, `:`)
+                let lang = assist::Lang::from_path(&self.path);
+                let p = assist::enter(&st.doc, &[(st.anchor, st.cursor)], lang);
+                changed = st.apply_plan(&p).is_ok();
+            }
             ("tab", false) if !shift => changed = st.insert("\t").is_ok(),
             ("escape", false) => {
                 if st.has_sel() {
@@ -799,6 +847,44 @@ impl CodeView {
         true
     }
 
+    /// Story 132: aplica un comando asistido de `assist` (un único paso de deshacer). `f` devuelve `None` si el comando no
+    /// aplica. `true` = se cambió el texto.
+    fn assist(
+        &mut self,
+        f: impl FnOnce(&Document, &[assist::Sel], Option<assist::Lang>) -> Option<assist::Plan>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let lang = assist::Lang::from_path(&self.path);
+        let Some(st) = self.edit.as_mut() else {
+            return false;
+        };
+        let changed = match f(&st.doc, &[(st.anchor, st.cursor)], lang) {
+            Some(p) => st.apply_plan(&p).is_ok() && !p.edits.is_empty(),
+            None => false,
+        };
+        if changed {
+            self.after_input(cx);
+        }
+        self.touched(cx);
+        changed
+    }
+
+    /// Story 132 (FR-100): Ctrl+/ y el comando «Comentar o descomentar las líneas». Sin lenguaje de comentarios conocido
+    /// (o JSON) avisa y no toca el texto.
+    pub fn toggle_comment(&mut self, cx: &mut Context<Self>) {
+        if self.edit.is_none() {
+            self.set_notice("Activa el modo edición (Ctrl+E) para comentar líneas".into(), false, cx);
+            return;
+        }
+        self.last_input.set(Some(Instant::now()));
+        let known = assist::Lang::from_path(&self.path).and_then(|l| l.comment()).is_some();
+        if !known {
+            self.set_notice("Este tipo de archivo no tiene sintaxis de comentarios conocida".into(), false, cx);
+            return;
+        }
+        self.assist(|d, sels, lang| assist::toggle_comment(d, sels, lang), cx);
+    }
+
     /// Anota que hubo una edición de texto (marca de latencia y notificación al IME).
     fn after_input(&mut self, _cx: &mut Context<Self>) {
         self.last_input.set(Some(Instant::now()));
@@ -829,6 +915,18 @@ impl CodeView {
             _ => st.sel(),
         };
         self.last_input.set(Some(Instant::now()));
+        // Story 132: pares de cierre al escribir un único carácter sobre la selección actual (no en IME ni al pegar)
+        let mut ch = text.chars();
+        if let (Some(c), None) = (ch.next(), ch.next()) {
+            if r == st.sel() {
+                let lang = assist::Lang::from_path(&self.path);
+                if let Some(p) = assist::type_char(&st.doc, &[(st.anchor, st.cursor)], c, lang) {
+                    let _ = st.apply_plan(&p);
+                    self.touched(cx);
+                    return;
+                }
+            }
+        }
         let _ = st.replace(r, text);
         self.touched(cx);
     }

@@ -588,6 +588,18 @@ impl WorkspaceView {
                     self.focus_viewer(cx);
                 }
             }
+            Action::ToggleComment => {
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(act)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
+                    v.update(cx, |v, cx| v.toggle_comment(cx));
+                    self.focus_viewer(cx);
+                }
+            }
             Action::FontZoomIn | Action::FontZoomOut | Action::FontZoomReset => {
                 let z = match a {
                     Action::FontZoomIn => crate::zoom::ZoomKey::In,
