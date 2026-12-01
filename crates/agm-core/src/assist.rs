@@ -470,7 +470,8 @@ pub fn toggle_comment(src: &dyn Src, sels: &[Sel], lang: Option<Lang>) -> Option
                     let tl = clen(trimmed);
                     let body = &trimmed[..trimmed.len() - c.len()];
                     let m = clen(c) + usize::from(body.ends_with(' ') && body.len() > o.len());
-                    edits.push((st + ind + tl - m..st + ind + tl, String::new()));
+                    let from = (st + ind + tl - m).max(st + ind + n); // sin solapar con la edición del abridor
+                    edits.push((from..st + ind + tl, String::new()));
                 }
             }
         }
@@ -1032,5 +1033,23 @@ mod tests {
         assert_eq!(apply(&norm, &p), "b\na\nc");
         let p = toggle_comment(&src, &[(0, n)], Some(Lang::Shell)).unwrap();
         assert_eq!(apply(&norm, &p), "# a\n# b\n# c");
+    }
+
+    #[test]
+    fn qa_block_uncomment_without_overlap() {
+        for (txt, lang, want) in [
+            ("/* */", Lang::Css, ""),
+            ("<!-- -->", Lang::Html, ""),
+            ("/**/", Lang::Css, ""),
+            ("<!---->", Lang::Html, ""),
+            ("/* a */", Lang::Css, "a"),
+        ] {
+            let src = Text::new(txt);
+            let p = toggle_comment(&src, &[(0, 0)], Some(lang)).unwrap();
+            for w in p.edits.windows(2) {
+                assert!(w[0].0.end <= w[1].0.start, "ediciones solapadas en {txt:?}");
+            }
+            assert_eq!(apply(txt, &p), want, "{txt:?}");
+        }
     }
 }
