@@ -421,9 +421,9 @@ impl WorkspaceView {
                     .border_l(px(t.borders.marker))
                     .border_color(c(t.bg.overlay))
                     .text_color(c(t.fg.secondary))
-                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                        this.help_menu_run(i, cx)
-                    }));
+                    .on_click(
+                        cx.listener(move |this, _e: &ClickEvent, _w, cx| this.help_menu_run(i, cx)),
+                    );
                 if on {
                     row = row
                         .bg(c(t.selection))
