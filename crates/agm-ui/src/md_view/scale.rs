@@ -78,6 +78,7 @@ pub struct ZoomTheme {
     key: Option<(u64, u32)>,
     theme: Rc<Theme>,
     /// Cuántas veces se recalculó (observabilidad de las pruebas: en reposo no debe crecer).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub rebuilds: u32,
 }
 
@@ -116,6 +117,7 @@ impl ZoomTheme {
     }
 
     /// Zoom con el que se calculó el tema vigente.
+    #[cfg(test)]
     pub fn zoom(&self) -> Option<u32> {
         self.key.map(|k| k.1)
     }
