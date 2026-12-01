@@ -1,5 +1,5 @@
 # 132 — Edición asistida en el editor
-**Objetivo:** Cablear `assist` en el editor: Intro, Ctrl+/, Alt+↑/↓ (mover), Alt+Shift+↑/↓ (duplicar) y pares de cierre; cada comando es un paso de deshacer.
+**Objetivo:** Cablear `assist` en el editor: Intro, Ctrl+/, Alt+↑/↓ (mover), Ctrl+Alt+Shift+↑/↓ (duplicar, S322: QA 126) y pares de cierre; cada comando es un paso de deshacer.
 **Cubre:** FR-100 · architecture §17.
 **Referencias:** docs/prd.md §2i; docs/architecture.md §17 (g); `editing.rs::edit_key` (hoy devuelve `false` con `alt`); story 129.
 **Dependencias:** 126, 129, 130. **Paralelizable con:** 133.
@@ -12,7 +12,7 @@
 
 **Criterios de aceptación**
 - Given Intro tras `{`, Then sangra +1; Ctrl+/ sobre 3 líneas comenta y descomenta.
-- Given Alt+↓ y Alt+Shift+↓, Then mueve/duplica la línea o selección y un Ctrl+Z revierte el comando completo.
+- Given Alt+↓ y Ctrl+Alt+Shift+↓, Then mueve/duplica la línea o selección y un Ctrl+Z revierte el comando completo.
 - Given escribir `(`, Then `()` con cursor dentro; `)` sobrescribe.
 - Given texto con altgr (p. ej. `@` con Ctrl+Alt), Then sigue funcionando.
 - `scripts/check.sh` verde; tests puros sin gpui donde aplique. QA focalizado (funcional + tests): **sin mediciones de rendimiento** (diferidas al cierre de v1.9, S321).
