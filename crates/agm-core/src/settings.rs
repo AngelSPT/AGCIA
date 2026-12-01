@@ -1396,4 +1396,70 @@ mod tests {
         assert_eq!(apply_setting(&o2, k2, &SettingValue::Unset).unwrap(), o3);
         assert!(apply_setting("projects = 3", k2, &SettingValue::List(vec!["a".into()])).is_err());
     }
+
+    // ---- QA 124: normalización con grafías mixtas, acentos, espacios y comillas
+    #[test]
+    fn qa124_las_grafias_de_un_mismo_proyecto_convergen() {
+        let wsl = [
+            "/home/ángel/Mi Proyecto",
+            "\\\\wsl$\\Ubuntu\\home\\ángel\\Mi Proyecto",
+            "\\\\wsl.localhost\\Ubuntu\\home\\ángel\\Mi Proyecto\\",
+            "\\\\WSL.LOCALHOST\\Ubuntu\\home\\ángel\\Mi Proyecto",
+            "//wsl$/Ubuntu/home/ángel/Mi Proyecto/",
+        ];
+        for p in wsl {
+            assert_eq!(project_key(p), "/home/ángel/Mi Proyecto", "{p}");
+        }
+        assert_eq!(project_key("\\\\wsl$\\Ubuntu"), "/");
+        let win = [
+            "C:\\Users\\Ángel\\Mi Proyecto",
+            "c:\\users\\Ángel\\Mi Proyecto\\",
+            "/mnt/c/Users/Ángel/Mi Proyecto",
+            "C:/Users/Ángel/Mi Proyecto",
+        ];
+        let f: Vec<_> = win.iter().map(|p| fold_key(&project_key(p))).collect();
+        assert!(f.windows(2).all(|w| w[0] == w[1]), "{f:?}");
+        // las rutas WSL SÍ distinguen mayúsculas; dos proyectos distintos no se mezclan
+        assert_ne!(
+            fold_key(&project_key("/home/a/P")),
+            fold_key(&project_key("/home/a/p"))
+        );
+        assert_ne!(
+            fold_key(&project_key("/mnt/c/a")),
+            fold_key(&project_key("/mnt/d/a"))
+        );
+    }
+
+    #[test]
+    fn qa124_dos_proyectos_no_comparten_y_la_clave_rara_no_rompe_el_archivo() {
+        let ka = "projects:\\\\wsl$\\Ubuntu\\home\\ángel\\pa \"x\" 'y' [z] \\w";
+        let kb = "projects:C:\\Users\\a\\b";
+        let o = apply_setting("", ka, &SettingValue::List(vec!["*.log".into()])).unwrap();
+        let o = apply_setting(&o, kb, &SettingValue::List(vec!["*.tmp".into()])).unwrap();
+        let (c, i) = parse_config(&o);
+        assert!(i.is_empty(), "{i:?}\n{o}");
+        assert_eq!(c.projects.len(), 2, "{o}");
+        assert_eq!(c.projects["/home/ángel/pa \"x\" 'y' [z] /w"], ["*.log"]);
+        assert_eq!(c.projects["c:/users/a/b"], ["*.tmp"]);
+        // quitar uno deja el otro y el archivo sigue siendo válido
+        let o2 = apply_setting(&o, ka, &SettingValue::Unset).unwrap();
+        let (c2, i2) = parse_config(&o2);
+        assert!(i2.is_empty(), "{o2}");
+        assert_eq!(c2.projects.len(), 1);
+        assert!(c2.projects.contains_key("c:/users/a/b"));
+    }
+
+    #[test]
+    fn qa124_patron_invalido_por_proyecto_avisa_y_conserva_los_validos() {
+        let (c, i) =
+            parse_config("[projects.\"/home/a/p\"]\nhidden_patterns = [\"{ab\", \"*.log\"]\n");
+        assert_eq!(c.projects["/home/a/p"], ["*.log"]);
+        assert_eq!(i.len(), 1);
+        assert_eq!(i[0].key, "projects.\"/home/a/p\".hidden_patterns[0]");
+        // dos grafías de la misma ruta en el archivo se fusionan sin duplicar
+        let (c, _) = parse_config(
+            "[projects.\"/mnt/c/x\"]\nhidden_patterns=[\"a\"]\n[projects.\"C:\\\\x\"]\nhidden_patterns=[\"a\",\"b\"]\n",
+        );
+        assert_eq!(c.projects["c:/x"], ["a", "b"]);
+    }
 }
