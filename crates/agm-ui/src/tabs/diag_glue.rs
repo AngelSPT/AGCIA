@@ -41,7 +41,7 @@ impl WorkspaceView {
             return;
         };
         if self.cfg.tree.is_none() || self.ws.tabs.get(self.ws.active).is_none() {
-            self.notice = Some("Abre un proyecto para ver el log en el editor".to_string());
+            self.notice = Some("Abre un proyecto para ver el log en el editor (o usa «Diagnóstico: abrir carpeta del log»)".to_string());
             cx.notify();
             return;
         }

@@ -1025,6 +1025,7 @@ impl Render for CodeView {
             && !self.binary
             && !image
             && !editing
+            && !self.read_only
             && self.busy == Busy::No
             && self.static_title.is_none();
         let mut info = String::new();
