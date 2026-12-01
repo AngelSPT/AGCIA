@@ -147,7 +147,7 @@
 | 132 | edicion-asistida-ui (docs/stories/132-edicion-asistida-ui.md) | en-progreso | v1.8. Dev a1e6a7f+bef6eaa (assist cableado: Intro, Ctrl+/ (+Mayús+7), Alt+↑/↓, Ctrl+Alt+Shift+↑/↓, pares; Action::ToggleComment; check verde 17m55s; sin prueba real con teclas); QA 132 en curso |
 | 133 | archivos-abiertos-core (docs/stories/133-archivos-abiertos-core.md) | completada | v1.8 FR-97. f3223bf (dev) + e961148 (QA), merge en master; QA APROBADA (docs/qa/133.md, check verde 948 s). agm_core::openfiles (abrir/activar, cerrar/reabrir ≤20 con cursor, historial Atrás/Adelante ≥50 tope 100), TabState.files opcional y tolerante. QA añadió 2 tests. Persistencia real pendiente en 136 (nota añadida a su story) |
 | 134 | multicursor-ui (docs/stories/134-multicursor-ui.md) | pendiente | v1.8 editor, FR-101. Depende de 131, 132 |
-| 135 | busqueda-global-protocolo (docs/stories/135-busqueda-global-protocolo.md) | en-progreso | v1.8 FR-96. Dev 135 en curso |
+| 135 | busqueda-global-protocolo (docs/stories/135-busqueda-global-protocolo.md) | en-progreso | v1.8 FR-96. Dev 142d42d (SEARCH_REQ/DATA/CANCEL 0x14/0x94/0x15, feature search, agm_tree::grep rg --json o recorrido propio, tope 5000/5 s; check verde 1100 s; rg real no probado); QA 135 en curso |
 | 136 | archivos-pestanas-ui (docs/stories/136-archivos-pestanas-ui.md) | pendiente | v1.8 editor, FR-97. Depende de 127, 133, 134 |
 | 137 | busqueda-global-cliente (docs/stories/137-busqueda-global-cliente.md) | pendiente | v1.8 editor, FR-96. Depende de 135 |
 | 138 | archivos-historial-reabrir (docs/stories/138-archivos-historial-reabrir.md) | pendiente | v1.8 editor, FR-97. Depende de 136 |
