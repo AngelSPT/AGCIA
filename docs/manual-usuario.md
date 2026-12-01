@@ -301,6 +301,8 @@ AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arran
 
 Cada tabla agrupa los atajos según **dónde actúan**. «Cualquier foco» significa que funcionan estés donde estés; «Fuera del terminal» significa que en una terminal esa tecla sigue siendo de readline (el editor de la línea de comandos de bash) y AGCIA no la intercepta. Las teclas se escriben como se pulsan: `Ctrl+Shift+R` es Ctrl y Mayús y R a la vez. En un teclado sin tecla `Supr` o `RePág`, usa la equivalente de tu teclado.
 
+Estas tablas muestran los atajos **por defecto**. Puedes cambiarlos en **Archivo → Ajustes → Atajos de teclado** (pulsa el atajo, grábalo con la combinación nueva; ahí mismo puedes restablecer uno o todos); la paleta y los menús muestran siempre el atajo vigente.
+
 ### Atajos que cambiaron en la v1.7
 
 Para que no haya teclas repetidas ni combinaciones problemáticas, algunos atajos cambiaron. Si tu mano sigue pulsando el de antes, esto es lo que pasa ahora:

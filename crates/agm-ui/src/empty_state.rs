@@ -310,7 +310,7 @@ pub fn render<T: 'static>(
                         .child(sentence("Una carpeta de Windows o de WSL. Sus terminales sobreviven al cerrar la ventana."))
                         .child(
                             div().flex().flex_row().items_center().gap(px(t.space.s2)).child(go).child(
-                                th::text(div(), t.text.xs).font_family(crate::fonts::terminal_family()).text_color(c(t.fg.muted)).child(agm_core::shortcuts::keys(agm_core::shortcuts::OPEN_FOLDER)),
+                                th::text(div(), t.text.xs).font_family(crate::fonts::terminal_family()).text_color(c(t.fg.muted)).child(agm_core::shortcuts::effective(agm_core::shortcuts::OPEN_FOLDER)),
                             ),
                         )
                 }

@@ -1237,8 +1237,8 @@ impl Render for CodeView {
                     return;
                 }
                 let m = &ev.keystroke.modifiers;
-                if ev.keystroke.key == "z" && m.alt && !m.control && !m.platform {
-                    this.toggle_wrap(cx); // Alt+Z: ajuste de línea (story 58)
+                if crate::keys::is_wrap_chord(&ev.keystroke) {
+                    this.toggle_wrap(cx); // ajuste de línea (story 58; atajo reasignable, story 107)
                     cx.stop_propagation();
                 } else if ev.keystroke.key == "e" && m.control && !m.shift && !m.alt && !m.platform
                 {

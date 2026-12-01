@@ -851,6 +851,9 @@ mod tests {
         }
     }
 
+    // Story 107: el manual documenta los atajos POR DEFECTO. Estos tests leen `SHORTCUTS` (el registro estático) y nunca la tabla
+    // efectiva (`shortcuts::effective`/`KeyMap`), así que las reasignaciones del usuario no los rompen ni se cuelan en la guía;
+    // el manual recuerda que se pueden cambiar en Ajustes (story 116).
     #[test]
     fn cada_atajo_del_registro_esta_en_la_guia_con_su_tecla_ambito_y_descripcion() {
         let rows = guide_rows(TEXT);

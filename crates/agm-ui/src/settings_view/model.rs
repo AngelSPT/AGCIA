@@ -124,7 +124,7 @@ impl Field {
             Field::Wrap => {
                 return format!(
                 "Los archivos de código parten ajustados a la línea ({} lo cambia por archivo).",
-                agm_core::shortcuts::keys(agm_core::shortcuts::TOGGLE_WRAP)
+                agm_core::shortcuts::effective(agm_core::shortcuts::TOGGLE_WRAP)
             )
             }
             Field::HideIgnored => {
@@ -564,9 +564,9 @@ mod tests {
     /// QA 104: la ayuda del ajuste de línea cita la tecla del registro de atajos (no un literal que se desincronice).
     #[test]
     fn ayuda_de_wrap_usa_la_tecla_del_registro() {
-        let k = agm_core::shortcuts::keys(agm_core::shortcuts::TOGGLE_WRAP);
+        let k = agm_core::shortcuts::effective(agm_core::shortcuts::TOGGLE_WRAP);
         assert!(!k.is_empty());
-        assert!(Field::Wrap.help().contains(k), "{}", Field::Wrap.help());
+        assert!(Field::Wrap.help().contains(&k), "{}", Field::Wrap.help());
         assert!(!Field::Wrap.help().contains("Alt+Z "));
     }
 

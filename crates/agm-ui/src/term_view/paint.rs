@@ -415,7 +415,7 @@ impl Render for TermView {
                 .text_color(c(t.fg.primary))
                 .child(format!(
                     "Modo copia · Esc para salir · {}",
-                    agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)
+                    agm_core::shortcuts::effective(agm_core::shortcuts::RECOVER)
                 ))
                 .when_some(run, |d, run| {
                     d.child(

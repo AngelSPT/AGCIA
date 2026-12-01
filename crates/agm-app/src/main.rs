@@ -240,7 +240,16 @@ fn resolve_launch(
     let (cfg, loaded) = match &dir {
         Some(d) => {
             // Story 103 (FR-83): validación campo a campo; cada aviso a agm.log y un único toast al arrancar (S285).
-            let (cfg, issues) = agm_core::settings::load_config_checked(d);
+            let (cfg, mut issues) = agm_core::settings::load_config_checked(d);
+            // Story 107 (FR-90 b): atajos reasignados de `[keys]`. Lo inválido (reservado, AltGr, conflicto, comando
+            // desconocido) usa el defecto con aviso, como el resto de campos; la tabla efectiva rige desde el primer frame.
+            let (keymap, key_issues) = agm_core::shortcuts::KeyMap::from_config(&cfg.keys);
+            agm_core::shortcuts::set_active(keymap);
+            issues.extend(
+                key_issues
+                    .into_iter()
+                    .map(|(k, r)| agm_core::settings::ConfigIssue::new(k, r)),
+            );
             if !issues.is_empty() {
                 for i in &issues {
                     log!("config.toml: {i}");
