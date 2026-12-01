@@ -174,10 +174,14 @@ pub enum Action {
     FontZoomReset,
     /// Story 115 (FR-91): renombrar la pestaña activa (`F2`).
     RenameTab,
+    /// Story 130 (FR-95): buscar, reemplazar e ir a línea en el archivo del editor.
+    FindInFile,
+    ReplaceInFile,
+    GotoLine,
 }
 
 impl Action {
-    pub const ALL: [Action; 24] = [
+    pub const ALL: [Action; 27] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -202,6 +206,9 @@ impl Action {
         Action::FontZoomOut,
         Action::FontZoomReset,
         Action::RenameTab,
+        Action::FindInFile,
+        Action::ReplaceInFile,
+        Action::GotoLine,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -232,6 +239,9 @@ impl Action {
             Action::FontZoomOut => sc::FONT_ZOOM_OUT,
             Action::FontZoomReset => sc::FONT_ZOOM_RESET,
             Action::RenameTab => sc::RENAME_TAB,
+            Action::FindInFile => "editor.find",
+            Action::ReplaceInFile => "editor.replace",
+            Action::GotoLine => "editor.goto",
         }
     }
 
@@ -261,6 +271,9 @@ impl Action {
             Action::FontZoomOut => "Reducir la fuente",
             Action::FontZoomReset => "Restablecer la fuente",
             Action::RenameTab => "Renombrar la pestaña",
+            Action::FindInFile => "Buscar en el archivo",
+            Action::ReplaceInFile => "Buscar y reemplazar en el archivo",
+            Action::GotoLine => "Ir a la línea",
         }
     }
 
@@ -287,7 +300,9 @@ impl Action {
             | Action::RenameTab => c.has_project,
             Action::NextTab | Action::PrevTab => c.tabs > 1,
             Action::Maximize | Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,
-            Action::ToggleWrap => c.has_project && c.has_viewer,
+            Action::ToggleWrap | Action::FindInFile | Action::ReplaceInFile | Action::GotoLine => {
+                c.has_project && c.has_viewer
+            }
         }
     }
 }

@@ -434,12 +434,36 @@ impl EditState {
         };
         self.replace(self.cursor..to, "")
     }
+    /// Aplica varias ediciones como UN paso de deshacer (`Document::batch`; story 130) y deja la selección en `sel_after`
+    /// `(ancla, cursor)`. Las posiciones de los rangos son las del texto original. Fuerza la reconstrucción del ajuste.
+    pub fn batch(
+        &mut self,
+        edits: &[(Range<usize>, String)],
+        sel_after: (usize, usize),
+    ) -> Result<(), SaveError> {
+        let from = edits.iter().map(|e| e.0.start).min().unwrap_or(0);
+        self.doc.batch(edits, sel_after)?;
+        self.anchor = sel_after.0.min(self.len());
+        self.cursor = sel_after.1.min(self.len());
+        self.note_edit(from);
+        self.wrap_edits = self.wrap_edits.saturating_add(1); // más de una edición: el mapa se rehace entero
+        self.max_cols = (0..self.doc.len_lines())
+            .map(|i| self.doc.line_len(i))
+            .max()
+            .unwrap_or(0);
+        self.preedit.clear();
+        Ok(())
+    }
     pub fn undo(&mut self) -> bool {
+        let multi = self.doc.undo_step_edits() > 1;
         match self.doc.undo() {
             Some((at, cur)) => {
                 self.cursor = cur;
                 self.anchor = cur;
                 self.note_edit(at);
+                if multi {
+                    self.wrap_edits = self.wrap_edits.saturating_add(1);
+                }
                 self.grow_cols(cur);
                 true
             }
@@ -447,11 +471,15 @@ impl EditState {
         }
     }
     pub fn redo(&mut self) -> bool {
+        let multi = self.doc.redo_step_edits() > 1;
         match self.doc.redo() {
             Some((at, cur)) => {
                 self.cursor = cur;
                 self.anchor = cur;
                 self.note_edit(at);
+                if multi {
+                    self.wrap_edits = self.wrap_edits.saturating_add(1);
+                }
                 self.grow_cols(cur);
                 true
             }
@@ -640,6 +668,37 @@ mod tests {
             "a.txt",
         )
         .unwrap()
+    }
+
+    /// Story 130: «Reemplazar todo» es un `batch`; con el ajuste de línea activo, hacerlo y deshacerlo deja el mapa de filas
+    /// idéntico al de un mapa nuevo (aunque el número de líneas no cambie).
+    #[test]
+    fn batch_y_su_deshacer_mantienen_el_ajuste_de_linea() {
+        let src = "aaaa bbbb cccc dddd eeee\nfoo\nzzzz yyyy xxxx wwww vvvv uuuu\nfoo";
+        let mut s = st(src);
+        s.sync_wrap(Some(10));
+        let rows = |s: &EditState| s.wrap.as_ref().map(|w| w.rows());
+        let fresh = |s: &EditState| {
+            let mut n = st(&s.doc.text());
+            n.sync_wrap(Some(10));
+            rows(&n)
+        };
+        // alarga unas líneas y acorta otras sin cambiar el número de líneas
+        let e = vec![
+            (0..4, "a".to_string()),
+            (30..34, "zzzzzzzzzzzzzzzzzzzz".to_string()),
+        ];
+        s.batch(&e, (0, 0)).unwrap();
+        s.sync_wrap(Some(10));
+        assert_eq!(rows(&s), fresh(&s));
+        assert!(s.undo());
+        s.sync_wrap(Some(10));
+        assert_eq!(s.doc.text(), src);
+        assert_eq!(rows(&s), fresh(&s));
+        assert!(!s.undo(), "un solo paso");
+        assert!(s.redo());
+        s.sync_wrap(Some(10));
+        assert_eq!(rows(&s), fresh(&s));
     }
 
     #[test]
