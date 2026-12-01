@@ -1,7 +1,7 @@
 //! `md_view`: componente GPUI que pinta un `agm_md::Doc` con los tokens del tema activo (story 102, FR-92 (b),
 //! architecture §16.2 (b), S223/S279/S280, R80). Lo usarán el manual (109) y la vista previa del editor (v1.8).
 //!
-//! - **Tema**: todo color y medida sale de `cx.theme()`; no suscribe nada: un cambio de tema (`set_theme` →
+//! - **Tema**: todo color y medida sale del tema escalado por el zoom (`scale::ZoomTheme`, story 123); no suscribe nada: un cambio de tema (`set_theme` →
 //!   `refresh_windows`) lo repinta, y al ver otra `agm_theme::generation()` caducan alturas, resaltado y anchos de columna.
 //! - **Virtualización**: lista de elementos de altura variable (`gpui::list`); solo se forman los visibles ± una pantalla.
 //!   El desplazamiento se ancla a `(elemento, desfase)`, no a píxeles: medir no mueve lo visible y saltar a una ancla es
@@ -13,6 +13,7 @@ mod blocks;
 mod code;
 mod layout;
 mod links;
+pub(crate) mod scale;
 mod search;
 mod table;
 
@@ -24,6 +25,7 @@ use agm_core::viewer::Span;
 use agm_md::{Doc, HeadingRef};
 use gpui::*;
 use layout::{Change, Item, LayoutKey, Tracker};
+pub(crate) use scale::ZoomTheme;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -251,9 +253,18 @@ pub struct MdView {
     /// Ya se pidió el segundo fotograma (aplica la estimación en cuanto se conoce el ancho de la lista).
     second_frame: bool,
     search: Option<Search>,
+    /// Tema escalado por el zoom (story 123): lo único que leen los pintores en lugar de `cx.theme()`.
+    zt: ZoomTheme,
+    /// Zoom del último pintado (para escalar el desfase del ancla al cambiarlo).
+    last_zoom: u32,
 }
 
 impl MdView {
+    /// Tema escalado vigente (el manual lo usa para su índice y barra de búsqueda).
+    pub(crate) fn zoomed(&mut self) -> Rc<agm_theme::Theme> {
+        self.zt.get()
+    }
+
     pub fn new(source: Arc<str>, ctx: MdContext, cx: &mut Context<Self>) -> Self {
         let t = cx.theme();
         let state = ListState::new(0, ListAlignment::Top, th::px(t.heights.menu_max));
@@ -281,6 +292,8 @@ impl MdView {
             view_w: f32::default(),
             second_frame: false,
             search: None,
+            zt: ZoomTheme::new(),
+            last_zoom: crate::zoom::size(),
         };
         v.load(source, cx);
         v.ensure_syntax(cx);
@@ -296,8 +309,9 @@ impl MdView {
         cx.notify();
     }
 
-    fn load(&mut self, source: Arc<str>, cx: &mut Context<Self>) {
-        let t = cx.theme();
+    fn load(&mut self, source: Arc<str>, _cx: &mut Context<Self>) {
+        let zt = self.zt.get();
+        let t = &*zt;
         let doc = Arc::new(agm_md::parse(&source));
         let items = layout::flatten(&doc);
         let anchors = layout::anchors(&doc, &items);
@@ -423,7 +437,8 @@ impl MdView {
         let Some((ix, occ)) = s.locate(s.cur) else {
             return;
         };
-        let t = agm_theme::active();
+        let zt = self.zt.get();
+        let t = &*zt;
         let it = self.items[ix];
         let off = match search::locate(&self.doc, &it, &s.needle, occ) {
             search::Where::Text => 0.0,
@@ -488,7 +503,8 @@ impl MdView {
         if m.control || m.alt || m.platform {
             return;
         }
-        let t = cx.theme();
+        let zt = self.zt.get();
+        let t = &*zt;
         let vh = self.state.viewport_bounds().size.height;
         let line = th::px(layout::body_text(t).line);
         match ev.keystroke.key.as_str() {
@@ -542,7 +558,7 @@ impl MdView {
         _title: &str,
         alt: &str,
         _o: &Opts,
-        t: &'static agm_theme::Theme,
+        t: &agm_theme::Theme,
     ) -> AnyElement {
         let info = match self.images.get(url) {
             Some(i) => i.clone(),
@@ -588,7 +604,8 @@ impl Render for MdView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(feature = "test-hooks")]
         RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let t = cx.theme();
+        let zt = self.zt.get();
+        let t = &*zt;
         let vp = f32::from(self.state.viewport_bounds().size.width);
         self.view_w = if vp > f32::default() {
             vp
@@ -602,18 +619,31 @@ impl Render for MdView {
             let me = cx.entity();
             window.on_next_frame(move |_w, cx| me.update(cx, |_, cx| cx.notify()));
         }
+        let key = LayoutKey::new(vp, agm_theme::generation(), t);
+        if self.tracker.observe(key) == Change::Restyled {
+            // Tema o zoom nuevos: caducan alturas medidas, resaltado y anchos de columna (el ancho solo lo reajusta la lista).
+            // El ancla (elemento, desfase) se conserva: el desfase en px se reescala con el zoom, así se queda en la misma
+            // sección y a la misma fracción de ella.
+            let zoom = crate::zoom::size();
+            let top = self.state.logical_scroll_top();
+            self.hl.clear();
+            self.cols.clear();
+            self.state.remeasure();
+            if zoom != self.last_zoom {
+                let k = scale::factor(zoom) / scale::factor(self.last_zoom);
+                self.last_zoom = zoom;
+                self.hinted_w = f32::default();
+                self.state.scroll_to(ListOffset {
+                    item_ix: top.item_ix,
+                    offset_in_item: top.offset_in_item * k,
+                });
+            }
+        }
         if vp > f32::default() && (vp - self.hinted_w).abs() >= 1.0 {
             self.hinted_w = vp;
             if let Some(h) = layout::mean_estimate(&self.doc, &self.items, vp, t) {
                 self.state.clone().with_uniform_item_height(th::px(h));
             }
-        }
-        let key = LayoutKey::new(vp, agm_theme::generation(), t);
-        if self.tracker.observe(key) == Change::Restyled {
-            // Tema o fuente nuevos: caducan alturas medidas, resaltado y anchos de columna (el ancho solo lo reajusta la lista).
-            self.hl.clear();
-            self.cols.clear();
-            self.state.remeasure();
         }
         let list = list(
             self.state.clone(),

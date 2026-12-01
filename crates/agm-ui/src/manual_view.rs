@@ -11,17 +11,15 @@
 //! - **Teclado**: sin el campo enfocado, flechas/RePág/AvPág/Inicio/Fin/Espacio desplazan (los atiende `MdView`) y `Esc`
 //!   cierra el manual.
 //!
-//! **Zoom (story 105): el manual NO sigue `zoom::size()`.** Antes, como texto en `CodeView`, sí lo seguía; ahora es un
-//! documento maquetado con la escala tipográfica del tema (h1–h6 y cuerpo), cuyas alturas, anchos de columna y resaltado
-//! se cachean por `agm_theme::generation()`. Escalarlo exigiría que `md_view` multiplicara toda su tipografía y
-//! rehiciera sus cachés en cada paso del zoom; el zoom de fuente es del terminal y del editor/visor (S216). Si hace falta
-//! se abrirá como mejora de `md_view` (también serviría a la vista previa del editor).
+//! **Zoom (story 123, FR-84)**: el manual sigue `zoom::size()` (8–32): `MdView` y esta vista leen un tema escalado
+//! (`md_view::scale`, cacheado por generación de tema y zoom; sin fugas), de modo que texto, código, tablas, índice y barra de
+//! búsqueda crecen a la vez y la sección visible se conserva al cambiar el zoom.
 //!
 //! Aquí también están los tests de sincronía con el registro único de atajos (`agm_core::shortcuts`) y de los
 //! encabezados esperados.
 use crate::md_view::{MdContext, MdView};
 use crate::scrollbar::{self, ScrollbarState};
-use crate::theme::{self as th, ActiveTheme};
+use crate::theme::{self as th};
 use crate::tree_view::name_input::LineEdit;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -72,6 +70,8 @@ pub struct ManualView {
     toc_scroll: ScrollHandle,
     toc_bar: ScrollbarState,
     last_active: Option<usize>,
+    /// Zoom del último pintado: al cambiar, el índice vuelve a centrar la sección activa (su desplazamiento era en px).
+    last_zoom: u32,
     /// Foco del índice (parada de Tab entre búsqueda, índice y contenido) y entrada marcada por el teclado.
     toc_focus: FocusHandle,
     toc_sel: usize,
@@ -108,6 +108,7 @@ impl ManualView {
             toc_scroll: ScrollHandle::new(),
             toc_bar: ScrollbarState::new(cx),
             last_active: None,
+            last_zoom: crate::zoom::size(),
             toc_focus: cx.focus_handle(),
             toc_sel: 0,
             toc_shown: Cell::new(true),
@@ -337,12 +338,13 @@ impl ManualView {
         let v = self.md.read(cx);
         let a = active_entry(self.toc.iter().map(|e| e.item), v.top_item());
         format!(
-            "indice={} activa={:?} busqueda={:?} tope={} foco={foco} marca={}",
+            "indice={} activa={:?} busqueda={:?} tope={} foco={foco} marca={} zoom={}",
             self.toc.len(),
             a.map(|i| self.toc[i].id.as_str()),
             v.search_status(),
             v.top_item(),
-            self.toc_sel
+            self.toc_sel,
+            crate::zoom::size()
         )
     }
 
@@ -350,7 +352,8 @@ impl ManualView {
         &mut self,
         window: &Window,
         active: Option<usize>,
-        t: &'static agm_theme::Theme,
+        t: &agm_theme::Theme,
+        toc_w: f32,
         cx: &mut Context<Self>,
     ) -> Div {
         let c = th::color;
@@ -423,7 +426,7 @@ impl ManualView {
         div()
             .relative()
             .flex_none()
-            .w(px(t.widths.tree))
+            .w(px(toc_w))
             .h_full()
             .bg(c(t.bg.surface))
             .border_r(px(t.borders.hairline))
@@ -440,7 +443,7 @@ impl ManualView {
     fn search_field(
         &mut self,
         focused: bool,
-        t: &'static agm_theme::Theme,
+        t: &agm_theme::Theme,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let c = th::color;
@@ -527,8 +530,14 @@ impl ManualView {
 
 impl Render for ManualView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.theme();
+        // Tema escalado por el zoom (el mismo que usa el contenido): índice, búsqueda y barra escalan con él.
+        let zt = self.md.update(cx, |m, _| m.zoomed());
+        let t = &*zt;
         let c = th::color;
+        if self.last_zoom != crate::zoom::size() {
+            self.last_zoom = crate::zoom::size();
+            self.last_active = None;
+        }
         let (cur, total) = self.md.read(cx).search_status();
         let top = self.md.read(cx).top_item();
         let active = active_entry(self.toc.iter().map(|e| e.item), top);
@@ -540,7 +549,10 @@ impl Render for ManualView {
         }
         let has_q = !self.ed.text.is_empty();
         let focused = self.search_focus.is_focused(window);
-        let show_toc = f32::from(window.viewport_size().width) >= t.widths.tree * 3.0;
+        // El índice se muestra según el ancho BASE (con zoom alto no desaparece) y nunca ocupa más del 40 % de la ventana.
+        let vw = f32::from(window.viewport_size().width);
+        let show_toc = vw >= agm_theme::active().widths.tree * 3.0;
+        let toc_w = t.widths.tree.min(vw * 0.4);
         self.toc_shown.set(show_toc);
 
         let field = self.search_field(focused, t, cx);
@@ -591,7 +603,7 @@ impl Render for ManualView {
             .child(prev)
             .child(next)
             .children(clear);
-        let toc = show_toc.then(|| self.toc_panel(window, active, t, cx));
+        let toc = show_toc.then(|| self.toc_panel(window, active, t, toc_w, cx));
         div()
             .id("manual-view")
             .key_context("ManualView")

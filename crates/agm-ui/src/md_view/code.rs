@@ -3,7 +3,7 @@
 use super::blocks::framed;
 use super::layout::{self, code_lines};
 use super::{HScroll, MdView, Opts, NESTED_KEY_BASE};
-use crate::theme::{self as th, ActiveTheme};
+use crate::theme::{self as th};
 use agm_core::viewer::{Highlighter, Span};
 use agm_theme::Theme;
 use gpui::*;
@@ -219,7 +219,8 @@ impl MdView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme();
+        let zt = self.zt.get();
+        let t = &*zt;
         let lines = code_lines(text);
         let first = range.start == 0;
         let last = range.end >= lines.len();

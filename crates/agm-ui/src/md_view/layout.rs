@@ -580,6 +580,26 @@ mod tests {
     }
 
     #[test]
+    fn el_zoom_invalida_la_huella_y_escala_alturas() {
+        use crate::md_view::scale::scale_theme;
+        let b = agm_theme::active();
+        let g = agm_theme::generation();
+        let mut tr = Tracker::default();
+        let t13 = scale_theme(b, 13);
+        let t24 = scale_theme(b, 24);
+        assert_eq!(tr.observe(LayoutKey::new(800.0, g, &t13)), Change::Same);
+        assert_eq!(tr.observe(LayoutKey::new(800.0, g, &t24)), Change::Restyled);
+        assert_eq!(tr.observe(LayoutKey::new(800.0, g, &t24)), Change::Same);
+        assert_eq!(tr.observe(LayoutKey::new(800.0, g, &t13)), Change::Restyled);
+        // las alturas estimadas crecen con el zoom y a 8 son menores que a 13
+        let d = doc("# T\n\nUn párrafo.\n\n```\na\nb\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n");
+        let it = flatten(&d);
+        let h = |t: &Theme| mean_estimate(&d, &it, 900.0, t).unwrap();
+        let (h8, h13, h24) = (h(&scale_theme(b, 8)), h(&t13), h(&t24));
+        assert!(h8 < h13 && h13 < h24, "{h8} {h13} {h24}");
+    }
+
+    #[test]
     fn wrapped_lines_acota_por_abajo_en_uno() {
         assert_eq!(wrapped_lines(0, 100.0, 14.0), 1);
         assert_eq!(wrapped_lines(1, 0.0, 14.0), 1);
