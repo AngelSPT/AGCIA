@@ -371,6 +371,18 @@ pub fn apply_setting(text: &str, key: &str, value: &SettingValue) -> Result<Stri
                 if let Some(t) = doc.get_mut("keys").and_then(|i| i.as_table_mut()) {
                     t.remove(id);
                 }
+                // QA 107: sin más atajos, `[keys]` vacío se quita (salvo que lleve un comentario propio)
+                let vacia = doc.get("keys").and_then(|i| i.as_table()).is_some_and(|t| {
+                    t.is_empty()
+                        && !t
+                            .decor()
+                            .prefix()
+                            .and_then(|p| p.as_str())
+                            .is_some_and(|p| p.contains('#'))
+                });
+                if vacia {
+                    doc.as_table_mut().remove("keys");
+                }
             }
             Some(_) => return Err(SaveError::BadKey(key.to_string())),
             None if key.is_empty() => return Err(SaveError::BadKey(key.to_string())),
@@ -853,6 +865,23 @@ mod tests {
             t.contains("\"global.close_tab\" = \"Ctrl+Shift+Q\" # cerrar"),
             "{t}"
         );
+        // con comentario propio en `[keys]` la tabla se conserva; sin él, vacía desaparece
+        save_setting(&d, "keys.terminals.split_cols", &SettingValue::Unset).unwrap();
+        save_setting(&d, "keys.global.close_tab", &SettingValue::Unset).unwrap();
+        let t = std::fs::read_to_string(d.join(CONFIG_FILE)).unwrap();
+        assert!(t.contains("# atajos"), "{t}");
+        let sin = tmpdir("keys107c");
+        save_setting(&sin, "theme", &SettingValue::Str("dark".into())).unwrap();
+        save_setting(
+            &sin,
+            "keys.global.usage",
+            &SettingValue::Str("Ctrl+Shift+G".into()),
+        )
+        .unwrap();
+        save_setting(&sin, "keys.global.usage", &SettingValue::Unset).unwrap();
+        let t = std::fs::read_to_string(sin.join(CONFIG_FILE)).unwrap();
+        assert!(!t.contains("[keys]") && t.contains("theme"), "{t}");
+        let _ = std::fs::remove_dir_all(&sin);
         // quitar lo que no existe no crea nada
         let vacio = tmpdir("keys107b");
         save_setting(&vacio, "keys.global.usage", &SettingValue::Unset).unwrap();
