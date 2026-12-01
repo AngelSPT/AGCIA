@@ -645,6 +645,14 @@ impl Document {
         self.undo.push_back(st);
         Some(sel)
     }
+    /// Ediciones del paso que deshará `undo` (0 = nada que deshacer); más de una = paso agrupado (`batch`).
+    pub fn undo_step_edits(&self) -> usize {
+        self.undo.back().map_or(0, |s| s.edits.len())
+    }
+    /// Ediciones del paso que rehará `redo`.
+    pub fn redo_step_edits(&self) -> usize {
+        self.redo.last().map_or(0, |s| s.edits.len())
+    }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

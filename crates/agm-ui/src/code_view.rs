@@ -30,6 +30,7 @@ use std::time::Instant;
 
 mod editing;
 mod extwatch;
+mod findbar;
 mod image;
 
 /// Líneas resaltadas antes de publicar el primer pintado (una pantalla larga) y tamaño de las tandas siguientes.
@@ -254,6 +255,8 @@ pub struct CodeView {
     focus_seen: Cell<bool>,
     /// Story 74 (FR-55/56): modo imagen (`Some`) o texto (`None`): el cuerpo es la imagen y nunca hay edición.
     img: Option<image::ImagePane>,
+    /// Story 130 (FR-95): banda de buscar/reemplazar/ir a línea y última búsqueda.
+    find: findbar::Find,
     // ----- story 80 (FR-67, S200): abrir en una posición -----
     /// Posición (línea, columna; 1-based) a aplicar UNA vez cuando llegue `Loaded` (apertura desde un enlace).
     pending_goto: Option<(u32, u32)>,
@@ -395,6 +398,7 @@ impl CodeView {
             reload_memo: None,
             focus_seen: Cell::new(false),
             img,
+            find: findbar::Find::default(),
             pending_goto: None,
             goto_col: None,
             pending_center: false,
@@ -990,7 +994,8 @@ impl Render for CodeView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // (el visor de solo lectura sigue intacto; el modo edición pinta su propio cuerpo)
         self.sync_theme(cx);
-        // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
+        self.find_tick(cx); // story 130: relanza la búsqueda si cambió la consulta o el documento
+                            // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
         if _w.is_window_active() && self.focus.is_focused(_w) {
             if !self.focus_seen.replace(true) {
                 self.focus_check(cx);
@@ -1002,6 +1007,7 @@ impl Render for CodeView {
             self.top_anchor = None; // arrastre de la barra: el `offset` de la lista vuelve a ser la verdad (como la rueda)
         }
         let ext_band = self.render_ext_band(cx);
+        let find_band = self.render_find_band(cx);
         let t = cx.theme();
         let c = th::color;
         let line_h = body_line();
@@ -1468,6 +1474,7 @@ impl Render for CodeView {
                         .child(n.text.clone()),
                 )
             })
+            .children(find_band)
             .child(body)
     }
 }

@@ -671,7 +671,7 @@ impl CodeView {
         }
     }
 
-    fn touched(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn touched(&mut self, cx: &mut Context<Self>) {
         self.notice = self
             .notice
             .take()
@@ -686,6 +686,12 @@ impl CodeView {
     pub(super) fn edit_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         if self.dialog.is_some() {
             return true; // con un diálogo abierto, el espacio de trabajo reparte las teclas; aquí nada
+        }
+        // Story 130 (FR-95): Ctrl+F/H/G, F3 y el teclado de la banda de buscar (solo con el foco en el editor)
+        if self.edit.is_some() {
+            if let Some(done) = self.find_key(ev, cx) {
+                return done;
+            }
         }
         let Some(st) = self.edit.as_mut() else {
             return false;
@@ -808,6 +814,9 @@ impl CodeView {
         if self.dialog.is_some() || text.is_empty() {
             return;
         }
+        if self.find.open && self.find.on {
+            return self.find_text(text, cx); // la banda de buscar tiene el teclado
+        }
         let Some(st) = self.edit.as_mut() else { return };
         // Las teclas de control (Enter, Tab, Retroceso) las atiende `edit_key`: aquí no deben duplicarse.
         if text.chars().all(|c| c.is_control()) {
@@ -854,6 +863,7 @@ impl CodeView {
         let Some(at) = self.pos_at(line, e.position.x) else {
             return;
         };
+        self.find.on = false; // el teclado vuelve al texto (la banda sigue abierta)
         let Some(st) = self.edit.as_mut() else { return };
         match e.click_count {
             2 => st.select_word_at(at),
@@ -902,6 +912,7 @@ impl CodeView {
         i: usize,
         (sel, preedit, cur_vis): (&std::ops::Range<usize>, &String, Option<(usize, usize)>),
         (gutter, line_h, cw): (f32, f32, f32),
+        marks: Option<&[std::ops::Range<usize>]>,
         t: &agm_theme::Theme,
         cx: &mut Context<CodeView>,
     ) -> Stateful<Div> {
@@ -935,6 +946,22 @@ impl CodeView {
         if let Some(r) = &rv {
             let (ls, ll) = (st.doc.line_to_char(r.line), st.doc.line_len(r.line));
             let (rs, re) = (ls + r.seg.start, ls + r.seg.end);
+            // coincidencias de la banda de buscar (detrás de la selección y del texto)
+            for m in findbar::overlapping(marks.unwrap_or(&[]), rs, re) {
+                let a = wrap::cells_of(&r.chars[..m.start.clamp(rs, re) - rs]);
+                let b = wrap::cells_of(&r.chars[..m.end.clamp(rs, re) - rs]);
+                if b > a {
+                    content = content.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(a as f32 * cw))
+                            .w(px((b - a) as f32 * cw))
+                            .h(px(line_h))
+                            .bg(c(t.status.warn.fg).opacity(0.4)),
+                    );
+                }
+            }
             // selección (detrás del texto): la parte que cae en este tramo, y el salto de línea como una celda más en el último
             if sel.start != sel.end {
                 let a = wrap::cells_of(&r.chars[..sel.start.clamp(rs, re) - rs]);
@@ -1032,6 +1059,7 @@ impl CodeView {
         });
         let ent = cx.entity();
         let (focus, bb) = (self.focus.clone(), self.body_bounds.clone());
+        let marks = self.find_marks();
         let (li, lat) = (self.last_input.clone(), self.lat_ms.clone());
         let (r0, frames) = (self.render_t0.clone(), self.frame_ms.clone());
         r0.set(Some(Instant::now()));
@@ -1066,6 +1094,7 @@ impl CodeView {
                                     i,
                                     (&sel, &preedit, cur_vis),
                                     (gutter, line_h, cw),
+                                    marks.as_ref().map(|m| m.as_slice()),
                                     t,
                                     cx,
                                 );
@@ -1088,6 +1117,26 @@ impl CodeView {
                                 .collect();
                             let mut content =
                                 div().relative().left(px(-hscroll)).h(px(line_h)).w_full();
+                            // coincidencias de la banda de buscar (detrás de la selección y del texto)
+                            for m in findbar::overlapping(
+                                marks.as_ref().map_or(&[][..], |m| m.as_slice()),
+                                ls,
+                                ls + ll,
+                            ) {
+                                let a = edit::display_col(&raw, m.start.saturating_sub(ls).min(ll));
+                                let b = edit::display_col(&raw, m.end.saturating_sub(ls).min(ll));
+                                if b > a {
+                                    content = content.child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .left(px(a as f32 * cw))
+                                            .w(px((b - a) as f32 * cw))
+                                            .h(px(line_h))
+                                            .bg(c(t.status.warn.fg).opacity(0.4)),
+                                    );
+                                }
+                            }
                             // selección (detrás del texto)
                             if sel.start < ls + ll + 1 && sel.end > ls && sel.start != sel.end {
                                 let a =
@@ -1298,6 +1347,49 @@ impl CodeView {
                 self.reveal_cursor(cx);
             }
             "esave" => self.save(SaveOpts::default(), None, cx),
+            // story 130: `efind:<consulta>` abre la banda con esa consulta; `efindopt:case|word|regex` conmuta una opción;
+            // `ereplace:<texto>` abre «reemplazar» con ese texto; `ereplall` y `erepl1` reemplazan; `efindstat` al log
+            "efind" | "ereplace" => {
+                self.open_find(op == "ereplace", cx);
+                if op == "efind" {
+                    self.find.query = arg.to_string();
+                } else {
+                    self.find.repl = arg.to_string();
+                }
+                self.find.follow = op == "efind";
+                cx.notify();
+            }
+            "eqry" => {
+                self.find.query = arg.to_string();
+                self.find.follow = true;
+                cx.notify();
+            }
+            "efindopt" => {
+                match arg {
+                    "case" => self.find.case = !self.find.case,
+                    "word" => self.find.word = !self.find.word,
+                    _ => self.find.regex = !self.find.regex,
+                }
+                self.find.follow = true;
+                cx.notify();
+            }
+            "ereplall" => self.replace_now(true, cx),
+            "erepl1" => self.replace_now(false, cx),
+            "efindstat" => {
+                let rev = self.edit.as_ref().map_or(0, |e| e.doc.revision());
+                let sel = self.edit.as_ref().map(|e| e.sel()).unwrap_or(0..0);
+                (log)(format!(
+                    "buscar-estado: abierta={} teclado={} consulta={:?} reemplazo={:?} n={} vigente={} contador={:?} sel={:?}",
+                    self.find.open,
+                    self.find.on,
+                    self.find.query,
+                    self.find.repl,
+                    self.find.matches.len(),
+                    self.find.fresh(rev),
+                    self.find.status(rev, &sel),
+                    self.edit.as_ref().map(|e| e.line_col(e.cursor)),
+                ));
+            }
             // ajuste de línea: `ewrap` conmuta; `ewrap:on` / `ewrap:off` lo fija
             "ewrap" => {
                 if arg.is_empty() || (arg == "on") != self.wrap_on {
@@ -1450,7 +1542,7 @@ impl EntityInputHandler for CodeView {
         _w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || (self.find.open && self.find.on) {
             return;
         }
         if let Some(st) = self.edit.as_mut() {

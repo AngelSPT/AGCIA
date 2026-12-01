@@ -572,6 +572,22 @@ impl WorkspaceView {
                     v.update(cx, |v, cx| v.toggle_wrap(cx));
                 }
             }
+            Action::FindInFile | Action::ReplaceInFile | Action::GotoLine => {
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(act)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
+                    v.update(cx, |v, cx| match a {
+                        Action::FindInFile => v.open_find(false, cx),
+                        Action::ReplaceInFile => v.open_find(true, cx),
+                        _ => v.open_goto(cx),
+                    });
+                    self.focus_viewer(cx);
+                }
+            }
             Action::FontZoomIn | Action::FontZoomOut | Action::FontZoomReset => {
                 let z = match a {
                     Action::FontZoomIn => crate::zoom::ZoomKey::In,
