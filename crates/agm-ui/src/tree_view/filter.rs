@@ -194,6 +194,9 @@ mod tests {
     use super::*;
     use agm_core::shortcuts::{canonical, Scope, SHORTCUTS};
 
+    /// Los tests que tocan las preferencias globales no pueden correr a la vez.
+    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn solo_esc_y_retroceso_con_el_filtro_abierto() {
         assert_eq!(
@@ -280,6 +283,7 @@ mod tests {
 
     #[test]
     fn preferencias_globales_con_generacion() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         // El estado es global (otros tests del crate no lo tocan): se restaura al final.
         let (h0, p0) = (hide_ignored(), patterns().raw().to_vec());
         let g0 = generation();
@@ -296,6 +300,7 @@ mod tests {
 
     #[test]
     fn patrones_por_proyecto_se_combinan_con_los_globales() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let p0 = patterns().raw().to_vec();
         set_patterns(&["*.tmp".into()]);
         assert!(set_project_patterns(
