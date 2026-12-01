@@ -1,5 +1,6 @@
 //! Núcleo sin UI: modelo, estado, PtyIo, emulación, cliente del helper. No depende de gpui.
 pub mod agf;
+pub mod assist;
 pub mod claude;
 pub mod clipimg;
 pub mod clock;
