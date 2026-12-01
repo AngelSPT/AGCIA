@@ -679,7 +679,7 @@ impl CodeView {
             th::text(div(), t.text.sm)
                 .id(id)
                 .flex_1()
-                .min_w(px(120.))
+                .min_w(px(t.heights.hit_min * 5.))
                 .h(px(t.heights.hit_min))
                 .px(px(t.space.s2))
                 .flex()
@@ -781,7 +781,7 @@ impl CodeView {
         };
         let status_el = div()
             .flex_none()
-            .min_w(px(96.))
+            .min_w(px(t.heights.hit_min * 3.))
             .whitespace_nowrap()
             .text_color(c(if bad { t.status.error.fg } else { t.fg.muted }))
             .child(status);
