@@ -299,3 +299,31 @@ Detalle, cifras y fuentes en `docs/v1-6-resultados.md` §5; el checklist manual 
 - **FR-73:** CPU con 6 terminales con salida: 26,7–46,5 % (v1.5) → 10,3–12,4 % (v1.6), 0 wakeups; lock del `paint` p99 0,33 ms; RAM: `scrolling_history=0` no tiene efecto medible bajo tmux (pantalla alterna) pero acota 49,7 MB por panel si se saliera de ella.
 - **Observaciones para backlog:** O-97-1 parón de ~0,4 s al pintar la terminal de una pestaña nueva (4 de 14 aperturas), O-97-2 `Mutex` de `std` injusto bajo un lector sin pausa (solo estrés), O-97-5 `cargo build -p agm-core` aislado en Windows no compila (feature `Win32_System_Registry`).
 - **Manual (checklist):** clic en toast (decide la 96), reinicio con Alt+F4 y `state.json` real, «abriendo…», «Abrir con» junto a bordes, barra sin parpadeo, modo copia + «ls», cierre con PTY atascada, DPI ≠ 100 %, arranque en frío, OLE/Explorador, teclado físico.
+
+## v1.8 — editor (FR-95…103; `docs/prd.md` §2i, `docs/architecture.md` §17)
+Sin cierre con mediciones: por orden del usuario (2026-12-01, S321) el rendimiento se mide una sola vez al cierre de v1.9; la 147 es un cierre solo documental. QA focalizado por story. Oleadas (máx. 2): W1 126∥127; W2 128∥129; W3 130∥131; W4 132∥133; W5 134∥135; W6 136∥137; W7 138∥139; W8 140∥141; W9 142∥143; W10 144∥145; W11 146∥147.
+
+| # | Story | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 126 | [atajos-v1-8-registro](126-atajos-v1-8-registro.md) | FR-95…101 | — | 127 | pendiente |
+| 127 | [doc-undo-agrupado](127-doc-undo-agrupado.md) | FR-95/100/101/102 | — | 126 | pendiente |
+| 128 | [busqueda-archivo-core](128-busqueda-archivo-core.md) | FR-95 | — | 129 | pendiente |
+| 129 | [edicion-asistida-core](129-edicion-asistida-core.md) | FR-100 | 127 | 128 | pendiente |
+| 130 | [buscar-banda-ui](130-buscar-banda-ui.md) | FR-95 | 126, 127, 128 | 131 | pendiente |
+| 131 | [multicursor-core](131-multicursor-core.md) | FR-101 | 127, 128 | 130 | pendiente |
+| 132 | [edicion-asistida-ui](132-edicion-asistida-ui.md) | FR-100 | 126, 129, 130 | 133 | pendiente |
+| 133 | [archivos-abiertos-core](133-archivos-abiertos-core.md) | FR-97 | — | 132 | pendiente |
+| 134 | [multicursor-ui](134-multicursor-ui.md) | FR-101 | 131, 132 | 135 | pendiente |
+| 135 | [busqueda-global-protocolo](135-busqueda-global-protocolo.md) | FR-96 | — | 136 | pendiente |
+| 136 | [archivos-pestanas-ui](136-archivos-pestanas-ui.md) | FR-97 | 127, 133, 134 | 137 | pendiente |
+| 137 | [busqueda-global-cliente](137-busqueda-global-cliente.md) | FR-96 | 135 | 136 | pendiente |
+| 138 | [archivos-historial-reabrir](138-archivos-historial-reabrir.md) | FR-97 | 136 | 139 | pendiente |
+| 139 | [diff-core](139-diff-core.md) | FR-98 | — | 138 | pendiente |
+| 140 | [busqueda-global-ui](140-busqueda-global-ui.md) | FR-96 | 126, 137, 138 | 141 | pendiente |
+| 141 | [diff-protocolo](141-diff-protocolo.md) | FR-98 | — | 140 | pendiente |
+| 142 | [diff-ui](142-diff-ui.md) | FR-98 | 136, 139, 141 | 143 | pendiente |
+| 143 | [md-lineas-bloques](143-md-lineas-bloques.md) | FR-99 | — | 142 | pendiente |
+| 144 | [vista-previa-md](144-vista-previa-md.md) | FR-99 | 126, 142, 143 | 145 | pendiente |
+| 145 | [recarga-conserva-deshacer](145-recarga-conserva-deshacer.md) | FR-102 | 127, 136 | 144 | pendiente |
+| 146 | [barra-horizontal-editor](146-barra-horizontal-editor.md) | FR-102 | 144 | 147 | pendiente |
+| 147 | [manual-cierre-v1-8-doc](147-manual-cierre-v1-8-doc.md) | FR-103 | 126–146 | 146 (solo toca `docs/`) | pendiente |
