@@ -71,7 +71,7 @@ impl WorkspaceView {
                         (this.cfg.log)(format!("helper: instalado ({v})"));
                         this.helper_ui.state = Some(st.unwrap_or(HelperState::Ok));
                         this.helper_ui.note = Some((
-                            format!("Helper instalado ({v}). Reinicia las sesiones abiertas para aplicarlo; los hooks se instalan aparte."),
+                            format!("Helper instalado ({v}). AGCIA se reconecta sola al nuevo helper; los hooks se instalan aparte."),
                             false,
                         ));
                     }
