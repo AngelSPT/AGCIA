@@ -911,8 +911,17 @@ fn diag_cfg(
             theme: None,
         }
     });
-    let open_folder: Arc<dyn Fn(&std::path::Path) -> Result<(), String> + Send + Sync> =
+    #[allow(unused_mut)]
+    let mut open_folder: Arc<dyn Fn(&std::path::Path) -> Result<(), String> + Send + Sync> =
         Arc::new(|d| agm_core::shellopen::open_folder(d).map_err(|e| e.to_string()));
+    #[cfg(feature = "test-hooks")]
+    if std::env::var("AGM_TEST_DIAG_NOFOLDER").is_ok_and(|v| v == "1") {
+        // Verificación: registra la carpeta que se abriría, sin lanzar el Explorador.
+        open_folder = Arc::new(|d| {
+            log!("diagnostico-carpeta: {} existe={}", d.display(), d.is_dir());
+            Ok(())
+        });
+    }
     #[cfg(feature = "test-hooks")]
     let sink: Option<Arc<dyn diag::TextSink + Send + Sync>> =
         if std::env::var("AGM_TEST_DIAG_NOCLIP").is_ok_and(|v| v == "1") {
