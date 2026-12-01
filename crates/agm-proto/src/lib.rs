@@ -63,6 +63,14 @@ pub const TMUX_STATE: u8 = 0x92;
 pub const STAT_REQ: u8 = 0x13;
 /// Story 81: respuesta a `STAT_REQ` (`StatData`, JSON, mismo id): un `StatItem` por ruta, en el mismo orden.
 pub const STAT_DATA: u8 = 0x93;
+/// Story 135 (v1.8, FR-96, S312): búsqueda global de texto bajo una carpeta (`SearchReq`, JSON) -> varios `SEARCH_DATA` con el
+/// mismo id (lotes; el último trae `done`) o `ERROR`. Aditivo: la app solo lo envía si el `HelloOk` declara `search`; un helper
+/// anterior descartaría el tipo sin responder.
+pub const SEARCH_REQ: u8 = 0x14;
+/// Story 135: cancela la búsqueda `SearchCancel::id` (JSON). Sin respuesta propia: la búsqueda termina con `done` + `cancelled`.
+pub const SEARCH_CANCEL: u8 = 0x15;
+/// Story 135: lote de resultados (o cierre) de `SEARCH_REQ` (`SearchData`, JSON, mismo id).
+pub const SEARCH_DATA: u8 = 0x94;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -164,6 +172,8 @@ pub const FEATURE_USAGE: &str = "usage";
 pub const FEATURE_TMUX: &str = "tmux";
 /// Capacidad: el helper entiende `STAT_REQ` (story 81, FR-65).
 pub const FEATURE_STAT: &str = "stat";
+/// Capacidad: el helper entiende `SEARCH_REQ`/`SEARCH_CANCEL` (story 135, FR-96).
+pub const FEATURE_SEARCH: &str = "search";
 /// Capacidad: `ListTreeReq.max_depth` limita el recorrido (story 88, FR-72).
 pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
 /// Capacidad: `ListTreeReq.show_ignored`/`WatchReq.show_ignored` y el bit 1 (ignorado) de `TreeEntry` (story 113, FR-89 a).
@@ -805,6 +815,65 @@ pub struct StatData {
     pub items: Vec<StatItem>,
 }
 
+/// Tope de resultados de una búsqueda global (S311); superado ⇒ `SearchData::truncated`.
+pub const SEARCH_MAX_RESULTS: usize = 5000;
+/// Tope de tiempo del recorrido propio (y del `rg`) en el helper (S311); agotado ⇒ `truncated`.
+pub const SEARCH_TIMEOUT_MS: u64 = 5000;
+/// Longitud máxima (caracteres) del patrón de `SEARCH_REQ`.
+pub const SEARCH_MAX_PATTERN: usize = 4096;
+/// Máximo de caracteres de `SearchHit::text` (la línea se recorta; las coincidencias más allá no se informan).
+pub const SEARCH_MAX_LINE: usize = 1000;
+/// `ErrorMsg::code` de un `SEARCH_REQ` inválido (patrón vacío/largo o regex que no compila).
+pub const CODE_BADREQ: &str = "badreq";
+
+/// Cuerpo de `SEARCH_REQ`: busca `pattern` en los archivos de texto bajo `root` (ruta POSIX absoluta). Respeta `.gitignore` y
+/// excluye `node_modules`/`target`/`.git`; `include`/`exclude` son globs (estilo gitignore) opcionales.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SearchReq {
+    pub root: String,
+    pub pattern: String,
+    /// `true` = expresión regular (sintaxis del crate `regex`); `false` = texto literal.
+    pub regex: bool,
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+    /// Tope pedido (0 = [`SEARCH_MAX_RESULTS`]); el helper lo acota a ese máximo.
+    pub max: u32,
+}
+
+/// Una coincidencia: `path` relativo a `SearchReq::root` con `/`; `line` 1-based; `col` y `len` en CARACTERES (0-based el inicio)
+/// dentro de `text` (la línea sin salto, recortada a [`SEARCH_MAX_LINE`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SearchHit {
+    pub path: String,
+    pub line: u32,
+    pub col: u32,
+    pub len: u32,
+    pub text: String,
+}
+
+/// Cuerpo de `SEARCH_DATA`: un lote de coincidencias; el último mensaje del id trae `done` (con `truncated` si se alcanzó el tope de
+/// resultados o de tiempo, y `cancelled` si terminó por `SEARCH_CANCEL`). `engine` (`rg`/`walk`) solo en el cierre.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SearchData {
+    pub hits: Vec<SearchHit>,
+    pub done: bool,
+    pub truncated: bool,
+    pub cancelled: bool,
+    pub engine: String,
+}
+
+/// Cuerpo de `SEARCH_CANCEL`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SearchCancel {
+    pub id: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ErrorMsg {
     pub message: String,
@@ -926,6 +995,11 @@ pub enum Msg {
         id: u32,
         data: StatData,
     },
+    /// Lote de resultados de una búsqueda global (story 135).
+    SearchData {
+        id: u32,
+        data: SearchData,
+    },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error {
         id: u32,
@@ -982,6 +1056,8 @@ impl Msg {
             }
             STAT_DATA => serde_json::from_slice(&f.payload)
                 .map_or(bad, |data| Msg::StatData { id: f.id, data }),
+            SEARCH_DATA => serde_json::from_slice(&f.payload)
+                .map_or(bad, |data| Msg::SearchData { id: f.id, data }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error {
                 id: f.id,
                 message: e.message,
@@ -1219,6 +1295,9 @@ mod tests {
             ("TMUX_STATE", TMUX_STATE),
             ("STAT_REQ", STAT_REQ),
             ("STAT_DATA", STAT_DATA),
+            ("SEARCH_REQ", SEARCH_REQ),
+            ("SEARCH_CANCEL", SEARCH_CANCEL),
+            ("SEARCH_DATA", SEARCH_DATA),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -1247,12 +1326,65 @@ mod tests {
                     "USAGE_PROGRESS",
                     "TMUX_STATE",
                     "STAT_DATA",
+                    "SEARCH_DATA",
                     "ERROR"
                 ]
                 .contains(n),
                 "{n}: dirección incoherente"
             );
         }
+    }
+    /// Story 135 (S312): `SEARCH_*` ida y vuelta, JSON tolerante, aditivo (`PROTO_VERSION` intacto) y compatible con un `HelloOk` antiguo.
+    #[test]
+    fn search_roundtrip_y_aditivo() {
+        let req = SearchReq {
+            root: "/r".into(),
+            pattern: "x".into(),
+            include: vec!["*.rs".into()],
+            ..Default::default()
+        };
+        let f = Frame::json(SEARCH_REQ, 7, &req);
+        assert_eq!((f.ty, f.id), (SEARCH_REQ, 7));
+        assert_eq!(
+            serde_json::from_slice::<SearchReq>(&f.payload).unwrap(),
+            req
+        );
+        let data = SearchData {
+            hits: vec![SearchHit {
+                path: "a.rs".into(),
+                line: 3,
+                col: 4,
+                len: 1,
+                text: "let x".into(),
+            }],
+            done: true,
+            truncated: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(SEARCH_DATA, 7, &data)),
+            Msg::SearchData { id: 7, data }
+        );
+        // Campos desconocidos y ausentes: tolerados.
+        let t: SearchData = serde_json::from_str(r#"{"done":true,"nuevo":1}"#).unwrap();
+        assert!(t.done && t.hits.is_empty() && !t.truncated);
+        assert_eq!(
+            Msg::from_frame(&Frame::new(SEARCH_DATA, 7, b"x".to_vec())),
+            Msg::Unknown { ty: SEARCH_DATA }
+        );
+        let viejo: HelloOk = serde_json::from_str(
+            r#"{"proto":1,"helper_version":"0.9.0","features":["read_file","stat"]}"#,
+        )
+        .unwrap();
+        assert!(!viejo.features.iter().any(|f| f == FEATURE_SEARCH));
+        assert_eq!(
+            (SEARCH_REQ, SEARCH_CANCEL, SEARCH_DATA, FEATURE_SEARCH),
+            (0x14, 0x15, 0x94, "search")
+        );
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "la feature search es aditiva: no sube PROTO_VERSION"
+        );
     }
     #[test]
     fn fsops_roundtrip_y_defaults() {
