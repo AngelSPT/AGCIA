@@ -1,6 +1,6 @@
 # Manual de usuario de AGCIA
 
-Este manual describe la versión 1.6 de AGCIA (los enlaces de ruta de la terminal son de la versión 1.5). Está dentro de la propia aplicación: no necesita red ni archivos externos. Para abrirlo, elige **Ayuda → Manual de usuario** en la barra de título, o pulsa `F1` o `Alt+H` (ambas solo cuando el foco no está en un terminal; desde una terminal usa el menú con el ratón o la paleta) y luego `Enter`. Se lee como cualquier texto: desplázate con la rueda o con las flechas, `RePág` y `AvPág`; `Alt+Shift+Z` activa o desactiva el ajuste de línea. Con `Esc` (o con la «×» de su pestaña) vuelves a lo que estabas haciendo. El manual es de solo lectura: no se puede editar.
+Este manual describe la versión 1.7 de AGCIA (los enlaces de ruta de la terminal son de la versión 1.5). Está dentro de la propia aplicación: no necesita red ni archivos externos. Para abrirlo, elige **Ayuda → Manual de usuario** en la barra de título, o pulsa `F1` o `Alt+H` (ambas solo cuando el foco no está en un terminal; desde una terminal usa el menú con el ratón o la paleta) y luego `Enter`. Se lee como cualquier texto: desplázate con la rueda o con las flechas, `RePág` y `AvPág`; `Alt+Shift+Z` activa o desactiva el ajuste de línea. Con `Esc` (o con la «×» de su pestaña) vuelves a lo que estabas haciendo. El manual es de solo lectura: no se puede editar. Para cambiar el tema, los atajos, el zoom y demás, ve a [Configuración](#configuración).
 
 ## Qué es AGCIA
 
@@ -250,21 +250,83 @@ En un proyecto con repositorio git, el árbol colorea el **nombre** de cada arch
 
 Las carpetas que contienen cambios heredan el color del estado más importante de su contenido (conflicto, eliminado, modificado, renombrado, nuevo, en ese orden), con un punto en lugar de letra. Las carpetas ignoradas se atenúan. La cabecera del visor muestra el mismo color y letra del archivo abierto, y se actualiza al guardar o al cambiar de estado (por ejemplo, con `git checkout`) sin recargar. El icono conserva su color por tipo: el color de git afecta solo al nombre y a la letra. Sin repositorio no hay colores ni letras. No hay sondeo: la decoración se refresca por los avisos de cambios de archivos y de `.git`.
 
-## Ajustes
+## Configuración
+
+Todo lo que puedes ajustar en AGCIA está en un solo sitio: la vista **Ajustes**. Esta sección explica cada función y cómo se guarda en `config.toml`, el archivo de configuración (vive en la carpeta de datos de AGCIA, `%APPDATA%\agm`, junto a `state.json`).
+
+### Ajustes
 
 Se abre desde el menú «Archivo» → **Ajustes** o desde la paleta (`Ctrl+Shift+P`). Es una vista propia, con su pestaña (como el manual): `Esc` o la `×` vuelven a donde estabas. Es un formulario sobre `config.toml`: cada cambio se guarda al momento (sin botón «Guardar») y conserva los comentarios y las claves que hayas puesto a mano en el archivo.
 
+Los campos están en grupos: **Apariencia** (tema), **Terminales** (comando de las pestañas nuevas y carpeta inicial), **Editor** (ajuste de línea en código), **Árbol de archivos** (ocultar ignorados y patrones ocultos), **Notificaciones** (No molestar), **Arranque y WSL** (socket y sesión de tmux, distribución) y **Atajos de teclado**.
+
 Se maneja solo con teclado: `↑`/`↓` (o `Tab`/`Mayús+Tab`) cambian de campo, `←`/`→` eligen el tema o fijan un interruptor, `Enter` o `Espacio` activan, y en un campo de texto basta teclear (o `F2`) para editarlo; `Enter` confirma y `Esc` cancela la edición. Un valor inválido (por ejemplo, un socket con espacios) se rechaza con su motivo y **no toca el archivo**.
 
-**Se aplica al instante:** el tema (Oscuro, Claro o VS Code: toda la ventana, terminales y editor, sin perder sesiones), el comando de las pestañas nuevas, el ajuste de línea en código y «No molestar».
+**Se aplica al instante:** el tema (toda la ventana, terminales y editor, sin perder sesiones), el comando de las pestañas nuevas, el ajuste de línea en código, «No molestar», el filtro del árbol y los atajos.
 
-**Rige al reiniciar:** la carpeta inicial, el socket y la sesión de tmux y la distribución de WSL. Se guardan al instante, pero se usan al abrir la próxima ventana de AGCIA.
+**Rige al reiniciar** (el campo lleva la etiqueta «Al reiniciar»): la carpeta inicial, el socket y la sesión de tmux y la distribución de WSL. Se guardan al instante, pero se usan al abrir la próxima ventana de AGCIA.
 
-Si `config.toml` tiene un valor inválido (o la sintaxis rota), AGCIA arranca igualmente con lo válido y la vista de Ajustes lo muestra en un cuadro de avisos con el campo y el motivo. Con la sintaxis rota no se escribe en el archivo (lo estás editando tú): corrígelo y vuelve a abrir Ajustes.
+### Temas
+
+AGCIA trae tres temas: **Oscuro** (el predeterminado), **Claro** y **VS Code** (el azul de ese editor). Se eligen en Ajustes › Apariencia o con la paleta (escribe «Tema»: «Tema: Oscuro», «Tema: Claro», «Tema: VS Code»). El cambio es inmediato y afecta a la ventana entera, a las terminales (su paleta de colores), al editor, al árbol y a este manual; no se pierde ninguna sesión. Se recuerda al reiniciar.
+
+### Editar `config.toml` a mano
+
+Puedes editar `config.toml` con cualquier editor; Ajustes conserva tus comentarios y las claves que no conoce. Las claves son:
+
+| Clave | Qué es |
+|---|---|
+| `theme` | Tema: `dark` (o `oscuro`), `light` (o `claro`), `vscode` (`vs code` o `vs-code`). Da igual mayúsculas o minúsculas. |
+| `cmd` | Comando de las pestañas nuevas (por defecto, `claude`). |
+| `cwd` | Carpeta de la primera pestaña cuando no hay estado guardado. |
+| `socket`, `session`, `distro` | Socket y sesión de tmux, y distribución de WSL (por defecto `agm`, automática y `Ubuntu`). |
+| `wrap_default_code` | `true`: los archivos de código parten con ajuste de línea. |
+| `font_px` | Tamaño de la fuente, de 8 a 32 (lo escribe el zoom). |
+| `dnd` | `true`: «No molestar» activo. |
+| `hide_ignored` | `true`: el árbol oculta lo que ignora git. |
+| `hidden_patterns` | Lista de nombres o globs que el árbol oculta en todos los proyectos. |
+| `[projects."<ruta>"]` | Con `hidden_patterns = [...]`: patrones ocultos solo de ese proyecto. |
+| `[keys]` | Atajos reasignados: `id_del_comando = "Ctrl+Shift+Y"`. |
+
+Si algún valor es inválido (un tema que no existe, `font_px` fuera de rango, un glob mal escrito, un atajo que no se entiende), AGCIA arranca igualmente con lo válido, usa el valor por defecto para lo inválido (un tema desconocido pasa a Oscuro) y la vista de Ajustes lo muestra en un cuadro de avisos con el campo y el motivo; también se anota en el log. Con la sintaxis rota no se escribe en el archivo (lo estás editando tú): corrígelo y vuelve a abrir Ajustes.
+
+### Zoom de la fuente
+
+`Ctrl++` (o `Ctrl+=`) agranda y `Ctrl+-` reduce el tamaño de letra de **terminales, editor, visor y este manual**; `Ctrl+0` vuelve a 13 px. El tamaño va de 8 a 32 px, de 1 en 1, y se recuerda al reiniciar (`font_px`). Funciona desde cualquier foco y la tecla no llega al programa de la terminal. Las terminales recalculan sus columnas y filas, y el editor su ajuste de línea. El zoom de las imágenes es independiente (ver «Imágenes»); también están como comandos en la paleta.
+
+### Atajos reasignables
+
+En Ajustes › **Atajos de teclado** cada comando muestra su atajo y dónde actúa. Elige uno y pulsa `Enter` para grabar: teclea la combinación nueva (`Esc` cancela). `Supr` restablece el atajo elegido y «Restablecer todos» vuelve a los de fábrica. AGCIA rechaza con un mensaje los atajos ya usados en el mismo ámbito, las combinaciones `Ctrl+Alt+letra` (con AltGr escriben caracteres) y los protegidos (marcados «Protegido»). Los cambios actúan al instante, se guardan en `[keys]` de `config.toml`, y la paleta y los menús muestran siempre el atajo vigente; las tablas de la «Guía de atajos» siguen mostrando los de fábrica.
+
+### Pestañas y terminales con nombre y color
+
+- **Pestañas de proyecto**: `F2` (con el foco fuera de la terminal y del árbol), **doble clic** o clic derecho › **Renombrar** editan el nombre en su sitio (`Enter` confirma, `Esc` cancela). El menú del clic derecho también ofrece **Restablecer nombre** y ocho **colores**: la pestaña lleva un filete de ese color (cumple el contraste en los tres temas).
+- **Terminales**: doble clic en su fila de la lista de terminales (o el comando «Renombrar el terminal enfocado» de la paleta). Un terminal se muestra como «bash 1»: escribe un nombre («build»), un número («bash 3», o solo «7») o ambos («build 2»). Volver al texto por defecto lo restablece.
+- Son solo etiquetas: no cambian la sesión de tmux. Se guardan en `state.json` y vuelven al reiniciar.
+
+### Árbol: ignorados y patrones ocultos
+
+- **Mostrar ignorados**: el ojo de la cabecera del árbol, o Ajustes › Árbol de archivos › **Ocultar ignorados**. Con los ignorados visibles aparecen atenuados y en cursiva (necesita un helper actualizado; con uno antiguo el árbol avisa).
+- **Patrones ocultos**: nombres o globs separados por comas (`node_modules, *.log`) que el árbol no muestra en ningún proyecto. En **Patrones de este proyecto** (o «Patrones del proyecto…» en el menú del espacio vacío del árbol) defines los que valen solo para el proyecto activo, además de los globales; se guardan en `[projects."<ruta>"]` y la ruta puede escribirse de Windows o de WSL: es el mismo proyecto. Un patrón inválido se rechaza con su motivo.
+- **Filtro por nombre**: con el foco en el árbol, escribe para filtrar; la cabecera dice «M de N entradas» mientras hay texto. Lo que el filtro o los patrones dejan fuera no se opera: al eliminar una carpeta el aviso lo indica («incluye elementos ocultos por el filtro»).
+- Más datos del árbol (orden natural, deselección, recargar con `F5`) están en «Árbol de archivos».
+
+### No molestar
+
+Silencia las notificaciones de Windows de AGCIA; el estado de las sesiones sigue visible en el Panel y en las pestañas. Se activa en Ajustes › Notificaciones, con la paleta («Activar No molestar» / «Desactivar No molestar») o con un clic en el indicador de la barra de estado (campana «Avisos»; campana tachada «No molestar»). Se recuerda al reiniciar (`dnd`).
+
+### Ayuda: manual, helper y diagnóstico
+
+El menú **Ayuda** (`F1` o `Alt+H`, ver el principio) y la paleta reúnen:
+
+- **Manual de usuario**: este texto, con índice lateral, búsqueda y el zoom de la fuente.
+- **Actualizar helper de WSL** (o «Instalar»): el ayudante de WSL viene dentro de AGCIA. Si falta o es antiguo, una **banda** lo avisa con el botón «Instalar» o «Actualizar»: un clic lo deja en `~/.local/bin/agm-helper` sin abrir una terminal ni usar `scripts/install-helper.sh`, y AGCIA se reconecta sola al nuevo (las sesiones siguen vivas). Si la instalación falla, el helper anterior queda intacto y el mensaje dice qué hacer. «Cerrar» oculta la banda.
+- **Instalar hooks de Claude**: instala los hooks que alimentan el Panel (deja una copia en `settings.json.agm-bak`).
+- **Diagnóstico**: «abrir log» (`%LOCALAPPDATA%\agm\logs\agm.log`, en el editor; hace falta un proyecto abierto), «abrir carpeta del log» y «copiar información» (versión de AGCIA, del helper, de tmux y de la distribución, y Windows y tema; sin rutas ni nombres tuyos). Útil al comunicar un problema.
 
 ## Persistencia y reenganche
 
-AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `layout.json` guarda el espacio de trabajo y `folders.json` las favoritas y recientes.
+AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `state.json` guarda el espacio de trabajo (incluidos los nombres y colores de pestañas y terminales), `folders.json` las favoritas y recientes y `config.toml` tu configuración (ver «Configuración»).
 
 Las terminales son sesiones de tmux en WSL con un socket propio (`agm`), separado del tmux que uses a mano, así que **sobreviven al cierre de la ventana**: al abrir AGCIA se reconectan al mismo proceso y al mismo historial. Una terminal que ya estaba abierta no se duplica al reconectar. Si tmux murió (por ejemplo, tras reiniciar Windows o ejecutar `wsl --shutdown`), las terminales `claude` se relanzan con `claude --continue` y las de shell vuelven como un shell limpio en la carpeta del proyecto. Las sesiones que no son de AGCIA (por ejemplo, las de `agf start`) no se tocan.
 
@@ -273,8 +335,8 @@ AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arran
 ## Solución de problemas
 
 - **No puedo escribir en una terminal**: pulsa `Ctrl+Shift+R` (Recuperar terminal). Sale del modo copia de tmux, libera el teclado y reengancha el cliente si hace falta, sin perder nada. Ver «Recuperar un terminal».
-- **«Helper antiguo» o «Falta el helper en WSL»** (en el Panel, el árbol o la vista de uso): el ayudante de WSL no está instalado o es de otra versión. Abre una terminal de WSL (puede ser una de AGCIA), entra en la carpeta del código fuente de AGCIA (el repositorio desde el que se compiló la aplicación; el script no existe fuera de él) y ejecuta `bash scripts/install-helper.sh`. Compila el ayudante con `cargo`, así que necesita Rust instalado en WSL, y lo deja en `~/.local/bin/agm-helper`. Después pulsa «Volver a comprobar» (o «Actualizar»).
-- **«Faltan los hooks de AGCIA»**: ejecuta en WSL `~/.local/bin/agm-helper install-hooks` y pulsa «Volver a comprobar». Sin hooks el Panel no sabe en qué estado están tus sesiones.
+- **«Helper antiguo» o «Falta el helper en WSL»** (en el Panel, el árbol o la vista de uso): el ayudante de WSL no está instalado o es de otra versión. Lo más fácil: **Ayuda → Actualizar helper de WSL** (o «Instalar») o el botón de la banda; ver [Ayuda: manual, helper y diagnóstico](#ayuda-manual-helper-y-diagnóstico). Si prefieres el script, abre una terminal de WSL (puede ser una de AGCIA), entra en la carpeta del código fuente de AGCIA (el repositorio desde el que se compiló la aplicación; el script no existe fuera de él) y ejecuta `bash scripts/install-helper.sh`. Compila el ayudante con `cargo`, así que necesita Rust instalado en WSL, y lo deja en `~/.local/bin/agm-helper`. Después pulsa «Volver a comprobar» (o «Actualizar»).
+- **«Faltan los hooks de AGCIA»**: ejecuta en WSL `~/.local/bin/agm-helper install-hooks` y pulsa «Volver a comprobar». También está en **Ayuda → Instalar hooks de Claude**. Sin hooks el Panel no sabe en qué estado están tus sesiones.
 - **`Alt+Z` no ajusta las líneas**: el overlay de NVIDIA (GeForce Experience) suele capturar `Alt+Z` en todo el sistema. Usa `Alt+Shift+Z` (el atajo de la guía), el comando «Ajuste de línea» de la paleta, o desactiva ese atajo en el overlay de NVIDIA. Recuerda que hace falta el foco en el editor, no en el árbol.
 - **`Ctrl+Alt+←` / `Ctrl+Alt+→` no mueven nada en bash**: en una terminal con el foco, esas teclas se envían al shell, y bash no las asocia a ninguna acción. Para mover el divisor, pon el foco fuera del terminal (en el árbol o el visor). Si quieres que bash las use para saltar por palabras, añade a `~/.inputrc`:
 
@@ -301,7 +363,7 @@ AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arran
 
 Cada tabla agrupa los atajos según **dónde actúan**. «Cualquier foco» significa que funcionan estés donde estés; «Fuera del terminal» significa que en una terminal esa tecla sigue siendo de readline (el editor de la línea de comandos de bash) y AGCIA no la intercepta. Las teclas se escriben como se pulsan: `Ctrl+Shift+R` es Ctrl y Mayús y R a la vez. En un teclado sin tecla `Supr` o `RePág`, usa la equivalente de tu teclado.
 
-Estas tablas muestran los atajos **por defecto**. Puedes cambiarlos en **Archivo → Ajustes → Atajos de teclado** (pulsa el atajo, grábalo con la combinación nueva; ahí mismo puedes restablecer uno o todos); la paleta y los menús muestran siempre el atajo vigente.
+Estas tablas muestran los atajos **por defecto**. Puedes cambiarlos en **Archivo → Ajustes → Atajos de teclado** (ver [Atajos reasignables](#atajos-reasignables); ahí mismo puedes restablecer uno o todos); la paleta y los menús muestran siempre el atajo vigente.
 
 ### Atajos que cambiaron en la v1.7
 
