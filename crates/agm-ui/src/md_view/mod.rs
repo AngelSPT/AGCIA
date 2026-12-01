@@ -198,7 +198,7 @@ pub(crate) struct Hit {
 
 /// Desplazamiento vertical que deja en el cuarto superior una coincidencia en `y` si cae fuera de [top, top+70 % del alto].
 pub(crate) fn reveal_dy(y: f32, top: f32, h: f32) -> Option<f32> {
-    (y < top || y > top + h * 0.7).then(|| y - top - h * 0.25)
+    (y < top || y > top + h * 0.7).then_some(y - top - h * 0.25)
 }
 
 /// Nuevo desfase horizontal (≤ 0, dentro de `-max..=0`) de una tabla/código para mostrar una coincidencia en `x`
