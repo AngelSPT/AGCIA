@@ -1,10 +1,10 @@
-//! Pintado de bloques e inlines de `md_view` (story 102). Todo color y medida sale de `cx.theme()`: jerarquía por la escala
+//! Pintado de bloques e inlines de `md_view` (story 102). Todo color y medida sale del tema escalado por el zoom: jerarquía por la escala
 //! tipográfica del tema, espaciado por `space.*`, superficies por `bg.*`/`border.*`, énfasis por `accent.*`.
 //!
 //! La parte pura (aplanar inlines a texto + tramos de estilo + rangos de enlace) está arriba y se prueba sin gpui.
 use super::layout::{self, Item};
 use super::{MdView, Opts};
-use crate::theme::{self as th, ActiveTheme};
+use crate::theme::{self as th};
 use agm_md::{Align, Block, Inline, ListItem};
 use agm_theme::{TextStyle, Theme};
 use gpui::*;
@@ -243,7 +243,7 @@ impl MdView {
         style: TextStyle,
         look: &TextLook,
         o: &Opts,
-        t: &'static Theme,
+        t: &Theme,
     ) -> AnyElement {
         let flat = flatten_inlines(inl, false);
         let mut runs = text_runs(&flat, look, t);
@@ -289,7 +289,8 @@ impl MdView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme();
+        let zt = self.zt.get();
+        let t = &*zt;
         let Some(&it) = self.items.get(ix) else {
             return div().into_any_element();
         };
@@ -356,7 +357,8 @@ impl MdView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme();
+        let zt = self.zt.get();
+        let t = &*zt;
         let look = self.look(t, o);
         match b {
             Block::Heading { level, inlines, .. } => self.render_heading(*level, inlines, o, t),
@@ -433,7 +435,7 @@ impl MdView {
         }
     }
 
-    fn render_heading(&self, level: u8, inl: &[Inline], o: &Opts, t: &'static Theme) -> AnyElement {
+    fn render_heading(&self, level: u8, inl: &[Inline], o: &Opts, t: &Theme) -> AnyElement {
         let st = layout::heading_text(t, level);
         let fg = match level {
             0..=3 => th::color(t.fg.primary),
@@ -480,7 +482,8 @@ impl MdView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme();
+        let zt = self.zt.get();
+        let t = &*zt;
         let body = layout::body_text(t);
         let inner = o.child();
         let marker_w = th::px(t.space.s5);

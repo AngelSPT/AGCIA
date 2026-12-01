@@ -3,7 +3,7 @@
 use super::blocks::{align_cell, flatten_inlines, framed, measure_width, TextLook};
 use super::layout;
 use super::{MdView, Opts};
-use crate::theme::{self as th, ActiveTheme};
+use crate::theme::{self as th};
 use agm_md::{Align, Inline};
 use agm_theme::Theme;
 use gpui::*;
@@ -127,7 +127,8 @@ impl MdView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme();
+        let zt = self.zt.get();
+        let t = &*zt;
         let ncols = aligns.len().max(head.len()).max(1);
         let natural = self.table_widths(key, ncols, head, rows, window, t);
         let view_w = self.view_w;
