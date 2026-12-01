@@ -297,7 +297,11 @@ impl WorkspaceView {
         } else {
             self.trees.get(&session).map(|t| t.read(cx).file_hub())
         };
+        let read_only = self.is_diag_log(&full);
         let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, hub, cx));
+        if read_only {
+            v.update(cx, |v, _| v.set_read_only());
+        }
         if link.is_some() {
             v.update(cx, |v, _| v.open_from_link(goto));
         }

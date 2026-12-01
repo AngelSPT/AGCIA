@@ -34,7 +34,8 @@ pub use panes::SHELL_CMD;
 /// «No molestar» (story 104, QA): la app fija el valor de `config.toml` al arrancar.
 pub use settings_view::set_dnd;
 pub use tabs::{
-    HelperInstallConfig, PanelConfig, SettingsConfig, TreeConfig, WorkspaceConfig, WorkspaceView,
+    DiagConfig, HelperInstallConfig, PanelConfig, SettingsConfig, TreeConfig, WorkspaceConfig,
+    WorkspaceView,
 };
 #[cfg(feature = "test-hooks")]
 pub use term_view::{pct, BenchResult, BenchSpec, ThroughputCase, ThroughputSpec};
