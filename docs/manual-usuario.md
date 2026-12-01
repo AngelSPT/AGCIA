@@ -369,7 +369,7 @@ Estas tablas muestran los atajos **por defecto**. Puedes cambiarlos en **Archivo
 
 Para que no haya teclas repetidas ni combinaciones problemáticas, algunos atajos cambiaron. Si tu mano sigue pulsando el de antes, esto es lo que pasa ahora:
 
-- `Ctrl+Shift+F` (mostrar u ocultar el árbol) → **`Ctrl+Shift+B`** desde cualquier foco, o **`Ctrl+B`** con el foco fuera del terminal. `Ctrl+Shift+F` ya no hace nada y queda reservado para la búsqueda global.
+- `Ctrl+Shift+F` (mostrar u ocultar el árbol) → **`Ctrl+Shift+B`** desde cualquier foco, o **`Ctrl+B`** con el foco fuera del terminal. `Ctrl+Shift+F` ya no oculta el árbol: desde la versión 1.8 es la búsqueda en todo el proyecto.
 - `Ctrl+Shift+B` (dividir en columnas) → **`Ctrl+Shift+H`**; `Ctrl+Shift+N` (dividir en filas) → **`Ctrl+Shift+J`**. `Ctrl+Shift+D` y `Ctrl+Shift+E` no cambian.
 - `Ctrl+Alt+U` (Uso de IA y trabajo) → **`Ctrl+Shift+U`** (con AltGr, `Ctrl+Alt` escribe caracteres).
 - `Alt+Z` (ajuste de línea) → **`Alt+Shift+Z`** (el overlay de NVIDIA captura `Alt+Z`).
@@ -385,7 +385,7 @@ Funcionan desde cualquier foco, también con una terminal enfocada (no chocan co
 | `Ctrl+Shift+O` | Cualquier foco | Abrir el menú Archivo | Abre (o cierra) el menú Archivo: abrir carpeta, favoritas y recientes. No choca con ningún programa de la terminal. |
 | `Ctrl+Shift+T` | Cualquier foco | Abrir una carpeta como pestaña | Abre el selector de carpetas de Windows y crea una pestaña con la carpeta elegida (o enfoca la que ya esté abierta). |
 | `Ctrl+Shift+P` | Cualquier foco | Abrir la paleta de comandos | Abre la paleta con todos los comandos y su atajo (los que no valen ahora salen atenuados); escribe para filtrar, también con letras salteadas. Incluye «Tema: Oscuro/Claro/VS Code» y «Buscar archivo por nombre», que cambia a la búsqueda de archivos. |
-| `Ctrl+Shift+B` | Cualquier foco | Mostrar u ocultar el árbol (también dentro del terminal) | Oculta o muestra el árbol de archivos del proyecto para ganar espacio; funciona también con una terminal enfocada. `Ctrl+Shift+F` ya no hace esto: queda reservado para la búsqueda global. |
+| `Ctrl+Shift+B` | Cualquier foco | Mostrar u ocultar el árbol (también dentro del terminal) | Oculta o muestra el árbol de archivos del proyecto para ganar espacio; funciona también con una terminal enfocada. `Ctrl+Shift+F` ya no hace esto: desde la versión 1.8 es la búsqueda en todo el proyecto. |
 | `Ctrl+1…9` | Cualquier foco | Ir al proyecto (pestaña) N; con menos proyectos no hace nada | `Ctrl+1` activa la primera pestaña de proyecto, `Ctrl+2` la segunda, etc. (no cuenta «Panel»). Si no existe esa pestaña no cambia nada: con el foco en una terminal la tecla le llega al programa (`Ctrl+2…8` son teclas de control de readline y vim), y fuera de la terminal se ignora. Con el proyecto N abierto, `Ctrl+N` se queda para AGCIA. |
 | `Ctrl++` | Cualquier foco | Ampliar la fuente del terminal y del editor (también Ctrl+=) | Sube un píxel el tamaño de letra del terminal y del visor/editor (de 8 a 32 px). `Ctrl+=` hace lo mismo para los teclados donde `+` necesita Mayús. El cambio se guarda en `config.toml` (`font_px`) y se conserva al reiniciar. Estas teclas no llegan al programa del terminal. |
 | `Ctrl+-` | Cualquier foco | Reducir la fuente del terminal y del editor | Baja un píxel el tamaño de letra (mínimo 8 px). La rejilla del terminal se recalcula y el programa recibe el nuevo tamaño (`stty size` coincide con lo que ves). |
@@ -415,6 +415,7 @@ Estas teclas son de readline cuando el foco está en una terminal, así que AGCI
 | `Ctrl+P` | Fuera del terminal | Buscar archivo por nombre | Abre la paleta de búsqueda solo con el foco en el árbol o el visor; en el terminal Ctrl+P es el historial de readline y de claude. |
 | `Ctrl+Alt+←/→` | Fuera del terminal | Mover el divisor del árbol o del visor | Mueve con el teclado el divisor entre árbol y zona principal, o entre visor y terminal, a pasos pequeños. |
 | `Ctrl+Alt+Shift+←/→` | Fuera del terminal | Mover el divisor a pasos grandes | Igual que Ctrl+Alt+←/→ pero a pasos grandes, para llegar rápido al ancho deseado. |
+| `Ctrl+Shift+F` | Fuera del terminal | Buscar en todo el proyecto | Abre la vista de búsqueda en el proyecto (fuera del terminal); en el terminal la tecla no se consume. |
 
 ### Terminales y paneles
 
@@ -518,6 +519,28 @@ Con el foco en el editor, en modo edición.
 | `Inicio/Fin` | Editor | Ir al principio o al final de la línea | Lleva el cursor al principio o al final de la línea (con el ajuste de línea, de la fila visual). |
 | `Ctrl+Retroceso` | Editor | Borrar la palabra anterior | Borra la palabra que queda a la izquierda del cursor. |
 | `Esc` | Editor | Quitar la selección o devolver el foco | Con una selección, la quita; sin ella, devuelve el foco al terminal sin cerrar el editor. |
+| `Ctrl+F` | Editor | Buscar en el archivo | Abre la banda de búsqueda del editor (`Esc` la cierra y devuelve el foco). |
+| `Ctrl+H` | Editor | Buscar y reemplazar en el archivo | Abre la banda con el campo de reemplazo; «Reemplazar todo» se deshace con un solo `Ctrl+Z`. |
+| `Ctrl+G` | Editor | Ir a la línea (línea o línea:columna) | Pide `n` o `n:col` y lleva el cursor allí (acotado a la última línea). |
+| `F3` | Editor | Ir a la coincidencia siguiente | Salta a la coincidencia siguiente de la búsqueda. |
+| `Shift+F3` | Editor | Ir a la coincidencia anterior | Salta a la coincidencia anterior de la búsqueda. |
+| `Ctrl+W` | Editor | Cerrar el archivo activo | Cierra el archivo de la pestaña de archivo activa (pregunta si hay cambios); `Ctrl+Shift+W` sigue cerrando la pestaña de proyecto. |
+| `Alt+Shift+T` | Editor | Reabrir el último archivo cerrado | Reabre el último archivo cerrado (hasta 20); `Ctrl+Shift+T` sigue abriendo una carpeta. |
+| `Alt+←` | Editor | Volver a la posición anterior | Retrocede en el historial de posiciones. |
+| `Alt+→` | Editor | Ir a la posición siguiente | Avanza en el historial de posiciones. |
+| `Alt+F5` | Editor | Saltar al siguiente cambio de git | Lleva el cursor al siguiente bloque modificado respecto a git. |
+| `Alt+Shift+F5` | Editor | Saltar al cambio de git anterior | Lleva el cursor al bloque modificado anterior respecto a git. |
+| `Ctrl+Shift+V` | Editor | Mostrar u ocultar la vista previa de Markdown | En archivos Markdown abre o cierra el panel de vista previa a la derecha (en el terminal, `Ctrl+Shift+V` sigue pegando). |
+| `Ctrl+/` | Editor | Comentar o descomentar las líneas | Comenta o descomenta la línea o las líneas seleccionadas según el lenguaje del archivo. |
+| `Ctrl+Alt+Shift+↑` | Editor | Duplicar la línea hacia arriba | Duplica la línea (o la selección) encima de sí misma. (`Alt+Shift+↑/↓` mueve el foco entre terminales.) |
+| `Ctrl+Alt+Shift+↓` | Editor | Duplicar la línea hacia abajo | Duplica la línea (o la selección) debajo de sí misma. |
+| `Alt+↑` | Editor | Mover la línea hacia arriba | Intercambia la línea (o la selección) con la de arriba. |
+| `Alt+↓` | Editor | Mover la línea hacia abajo | Intercambia la línea (o la selección) con la de abajo. |
+| `Ctrl+D` | Editor | Añadir la siguiente coincidencia a la selección | Selecciona la palabra bajo el cursor y, al repetir, añade la siguiente aparición como otro cursor. |
+| `Alt+Shift+L` | Editor | Seleccionar todas las coincidencias | Pone un cursor en cada aparición del texto seleccionado (`Ctrl+Shift+L` es «Abrir Claude aquí»). |
+| `Ctrl+clic` | Editor | Añadir un cursor | `Ctrl` + clic añade un cursor en el punto pulsado (solo en el editor). |
+| `Alt+Shift+clic` | Editor | Selección en columna | `Alt+Shift` + clic o arrastre crea cursores en columna. |
+| `Esc (varios cursores)` | Editor | Quedarse con un solo cursor | Con varios cursores, `Esc` deja solo el principal. |
 
 ### Visor de imágenes
 

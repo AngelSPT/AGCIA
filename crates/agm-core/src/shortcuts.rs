@@ -246,6 +246,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
         OutsideTerminal,
         "Mover el divisor a pasos grandes"
     ),
+    sc!(
+        "outside.search_project",
+        "Ctrl+Shift+F",
+        OutsideTerminal,
+        "Buscar en todo el proyecto"
+    ),
     // ---- varios terminales
     sc!(CLAUDE_HERE, "Ctrl+Shift+L", Terminals, "Abrir Claude aquí"),
     sc!(
@@ -521,6 +527,131 @@ pub const SHORTCUTS: &[Shortcut] = &[
         Editor,
         "Quitar la selección o devolver el foco"
     ),
+    // ---- editor v1.8 (story 126, S306/S307): búsqueda, archivos, git, Markdown, edición asistida y multicursor
+    sc!("editor.find", "Ctrl+F", Editor, "Buscar en el archivo"),
+    sc!(
+        "editor.replace",
+        "Ctrl+H",
+        Editor,
+        "Buscar y reemplazar en el archivo"
+    ),
+    sc!(
+        "editor.goto",
+        "Ctrl+G",
+        Editor,
+        "Ir a la línea (línea o línea:columna)"
+    ),
+    sc!(
+        "editor.find_next",
+        "F3",
+        Editor,
+        "Ir a la coincidencia siguiente"
+    ),
+    sc!(
+        "editor.find_prev",
+        "Shift+F3",
+        Editor,
+        "Ir a la coincidencia anterior"
+    ),
+    sc!(
+        "editor.close_file",
+        "Ctrl+W",
+        Editor,
+        "Cerrar el archivo activo"
+    ),
+    sc!(
+        "editor.reopen_closed",
+        "Alt+Shift+T",
+        Editor,
+        "Reabrir el último archivo cerrado"
+    ),
+    sc!(
+        "editor.nav_back",
+        "Alt+←",
+        Editor,
+        "Volver a la posición anterior"
+    ),
+    sc!(
+        "editor.nav_forward",
+        "Alt+→",
+        Editor,
+        "Ir a la posición siguiente"
+    ),
+    sc!(
+        "editor.diff_next",
+        "Alt+F5",
+        Editor,
+        "Saltar al siguiente cambio de git"
+    ),
+    sc!(
+        "editor.diff_prev",
+        "Alt+Shift+F5",
+        Editor,
+        "Saltar al cambio de git anterior"
+    ),
+    sc!(
+        "editor.md_preview",
+        "Ctrl+Shift+V",
+        Editor,
+        "Mostrar u ocultar la vista previa de Markdown"
+    ),
+    sc!(
+        "editor.comment",
+        "Ctrl+/",
+        Editor,
+        "Comentar o descomentar las líneas"
+    ),
+    // S322 (QA 126): duplicar = Ctrl+Alt+Shift+↑/↓. Alt+Shift+↑/↓ choca con terminals.focus_dir y Ctrl+Alt+↑/↓ lo capturan
+    // los drivers Intel (girar pantalla); con Shift queda fuera y es coherente con Ctrl+Alt+Shift+←/→ (divisor).
+    sc!(
+        "editor.dup_up",
+        "Ctrl+Alt+Shift+↑",
+        Editor,
+        "Duplicar la línea hacia arriba"
+    ),
+    sc!(
+        "editor.dup_down",
+        "Ctrl+Alt+Shift+↓",
+        Editor,
+        "Duplicar la línea hacia abajo"
+    ),
+    sc!(
+        "editor.move_up",
+        "Alt+↑",
+        Editor,
+        "Mover la línea hacia arriba"
+    ),
+    sc!(
+        "editor.move_down",
+        "Alt+↓",
+        Editor,
+        "Mover la línea hacia abajo"
+    ),
+    sc!(
+        "editor.select_next",
+        "Ctrl+D",
+        Editor,
+        "Añadir la siguiente coincidencia a la selección"
+    ),
+    sc!(
+        "editor.select_all_matches",
+        "Alt+Shift+L",
+        Editor,
+        "Seleccionar todas las coincidencias"
+    ),
+    sc!("editor.add_cursor", "Ctrl+clic", Editor, "Añadir un cursor"),
+    sc!(
+        "editor.column_select",
+        "Alt+Shift+clic",
+        Editor,
+        "Selección en columna"
+    ),
+    sc!(
+        "editor.single_cursor",
+        "Esc (varios cursores)",
+        Editor,
+        "Quedarse con un solo cursor"
+    ),
     // ---- visor de imágenes (story 74): sin modificadores; no hay entrada de texto
     sc!(IMAGE_ZOOM_IN, "+", Image, "Ampliar la imagen"),
     sc!(IMAGE_ZOOM_OUT, "-", Image, "Reducir la imagen"),
@@ -609,8 +740,9 @@ pub fn get(id: &str) -> Option<&'static Shortcut> {
 }
 
 /// Chords reservados para funciones futuras: ninguna entrada del registro puede usarlos y AGCIA no los consume (story 106, S221).
-/// `Ctrl+Shift+F` fue «mostrar/ocultar el árbol» hasta la v1.6; queda libre para la búsqueda global de la v1.8.
-pub const RESERVED: &[&str] = &["Ctrl+Shift+F"];
+/// Vacío desde la story 126: `Ctrl+Shift+F` (antes «mostrar/ocultar el árbol», reservado en la v1.7) ya es la búsqueda global
+/// (`outside.search_project`).
+pub const RESERVED: &[&str] = &[];
 
 const CTX_TERMINAL: u16 = 1;
 const CTX_TREE: u16 = 1 << 1;
@@ -1352,6 +1484,57 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn atajos_de_v1_8_story_126() {
+        let esperados = [
+            ("editor.find", "Ctrl+F"),
+            ("editor.replace", "Ctrl+H"),
+            ("editor.goto", "Ctrl+G"),
+            ("editor.find_next", "F3"),
+            ("editor.find_prev", "Shift+F3"),
+            ("editor.close_file", "Ctrl+W"),
+            ("editor.reopen_closed", "Alt+Shift+T"),
+            ("editor.nav_back", "Alt+←"),
+            ("editor.nav_forward", "Alt+→"),
+            ("editor.diff_next", "Alt+F5"),
+            ("editor.diff_prev", "Alt+Shift+F5"),
+            ("editor.md_preview", "Ctrl+Shift+V"),
+            ("editor.comment", "Ctrl+/"),
+            ("editor.dup_up", "Ctrl+Alt+Shift+↑"),
+            ("editor.dup_down", "Ctrl+Alt+Shift+↓"),
+            ("editor.move_up", "Alt+↑"),
+            ("editor.move_down", "Alt+↓"),
+            ("editor.select_next", "Ctrl+D"),
+            ("editor.select_all_matches", "Alt+Shift+L"),
+            ("editor.add_cursor", "Ctrl+clic"),
+            ("editor.column_select", "Alt+Shift+clic"),
+            ("outside.search_project", "Ctrl+Shift+F"),
+        ];
+        for (id, keys) in esperados {
+            let s = get(id).unwrap_or_else(|| panic!("falta {id}"));
+            assert_eq!(s.keys, keys, "{id}");
+            assert!(!s.desc.is_empty());
+        }
+        assert!(get("editor.single_cursor").is_some());
+        // los chords que ya existían siguen siendo suyos
+        assert_eq!(
+            resolve("Ctrl+Shift+T", Scope::Editor).map(|s| s.id),
+            Some(OPEN_FOLDER)
+        );
+        assert_eq!(
+            resolve("Ctrl+Shift+L", Scope::Editor).map(|s| s.id),
+            Some(CLAUDE_HERE)
+        );
+        assert_eq!(
+            resolve("Ctrl+Shift+V", Scope::Terminal).map(|s| s.id),
+            Some("terminal.paste_always")
+        );
+        assert_eq!(
+            resolve("Ctrl+Shift+V", Scope::Editor).map(|s| s.id),
+            Some("editor.md_preview")
+        );
+        assert_eq!(resolve("Ctrl+W", Scope::Terminal), None);
+    }
 
     #[test]
     fn el_registro_no_usa_chords_reservados_ni_ctrl_alt_imprimible() {
@@ -1416,8 +1599,13 @@ mod tests {
             resolve("Ctrl+Shift+B", Scope::Terminal).map(|s| s.id),
             Some(TOGGLE_TREE)
         );
-        assert_eq!(resolve("Ctrl+Shift+F", Scope::Global), None);
-        assert!(is_reserved("ctrl+shift+f"));
+        // story 126: Ctrl+Shift+F ya no está reservado; es la búsqueda global fuera del terminal
+        assert!(!is_reserved("ctrl+shift+f"));
+        assert_eq!(
+            resolve("Ctrl+Shift+F", Scope::Tree).map(|s| s.id),
+            Some("outside.search_project")
+        );
+        assert_eq!(resolve("Ctrl+Shift+F", Scope::Terminal), None);
         // Ctrl+1…9 globales, en cualquier orden de modificadores
         for d in 1..=9 {
             assert_eq!(
@@ -1601,7 +1789,6 @@ mod tests {
     #[test]
     fn nunca_reservados_altgr_ni_teclas_del_terminal() {
         let m = KeyMap::new();
-        assert_eq!(m.check(USAGE, &kc("Ctrl+Shift+F")), Err(Reject::Reserved));
         assert_eq!(m.check(USAGE, &kc("Alt+F4")), Err(Reject::Reserved));
         assert_eq!(m.check(USAGE, &kc("Win+U")), Err(Reject::Win));
         assert_eq!(m.check(USAGE, &kc("Ctrl+Alt+U")), Err(Reject::AltGr));
