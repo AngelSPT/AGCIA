@@ -28,16 +28,17 @@ try {
   Start-Sleep -Seconds (45 - 38 + 12 + 24)
   $b = 1..3 | ForEach-Object { $s = Snap; Start-Sleep -Seconds 1; $s }
   "despues: Private WS " + (($b | ForEach-Object { '{0:N1}' -f $_.pws }) -join ' / ') + " MB  procs=" + $b[-1].procs
-  $tb = @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'themebench' } | ForEach-Object { if ($_ -match 'themebench (\S+) pesta.as=(\d+) terminales=(\d+) ([\d.,]+) ms') { [pscustomobject]@{ tema = $Matches[1]; tabs = [int]$Matches[2]; terms = [int]$Matches[3]; ms = [double]($Matches[4] -replace ',', '.') } } })
+  $tb = @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'themebench' } | ForEach-Object { if ($_ -match 'themebench (\S+) pesta.+?=(\d+) terminales=(\d+) ([\d.,]+) ms') { [pscustomobject]@{ tema = $Matches[1]; tabs = [int]$Matches[2]; terms = [int]$Matches[3]; ms = [double]($Matches[4] -replace ',', '.') } } })
   $ms = @($tb | ForEach-Object { $_.ms })
   $stats = @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'stats renders' } | Select-Object -Last 2)
+  if ($ms.Count -eq 0) { 'SIN conmutaciones registradas en el log: no se escribe JSON'; return }   # (Get-Pct/Write-Result con un array vacio se cuelgan)
   $pa = (Get-Pct ([double[]]($a | ForEach-Object { $_.pws })) 50); $pb = (Get-Pct ([double[]]($b | ForEach-Object { $_.pws })) 50)
   "conmutaciones registradas: $($ms.Count) | ms p50={0:N1} p95={1:N1} max={2:N1} | terminales={3}" -f (Get-Pct $ms 50), (Get-Pct $ms 95), ($ms | Measure-Object -Maximum).Maximum, ($tb | Select-Object -First 1).terms
   "delta RAM (despues - antes, mediana de 3): {0:+0.0;-0.0} MB" -f ($pb - $pa)
   $stats | ForEach-Object { "log: $_" }
   Write-Result $OutDir "agm-none-themes20-$Tag.json" 'agm' 'none' 'themes-20' 'ms' $ms ("20 conmutaciones de tema (themebench: ms hasta que acaba el cuadro con el tema nuevo) con 3 pestanas / 10 terminales; RAM = Private WS del arbol antes/despues") ([ordered]@{
     switches = $ms.Count; terminals = ($tb | Select-Object -First 1).terms; ram_before_mb = @($a | ForEach-Object { $_.pws }); ram_after_mb = @($b | ForEach-Object { $_.pws })
-    ram_delta_mb = [math]::Round($pb - $pa, 2); procs_before = $a[-1].procs; procs_after = $b[-1].procs; per_switch = @($tb | ForEach-Object { "$($_.tema)=$($_.ms)" }); log_stats = @($stats) })
+    ram_delta_mb = [math]::Round($pb - $pa, 2); procs_before = $a[-1].procs; procs_after = $b[-1].procs; per_switch = (($tb | ForEach-Object { "$($_.tema)=$($_.ms)" }) -join " ") })   # (log_stats fuera: ConvertTo-Json de PS 5.1 fallaba con él)
 } finally {
   Remove-Item Env:AGM_TEST_SCRIPT -ErrorAction SilentlyContinue
   if (-not $p.HasExited) { $p.Refresh(); if ($p.MainWindowHandle -ne [IntPtr]::Zero) { [void][W32]::PostMessage($p.MainWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; [void]$p.WaitForExit(8000); if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }

@@ -19,6 +19,7 @@ case "$cmd" in
   v17)
     name="$1"; feat="${2:-}"
     "$REPO/scripts/sync-win.sh" >/dev/null
+    find "$AGM_WIN_DST" -path "$AGM_WIN_DST/target" -prune -o -type f -exec touch {} +   # fechas: ver v16
     args=(build --release -p agm-app); [ -n "$feat" ] && args+=(--features "$feat")
     cargo_win "${args[@]}" | tail -4
     mkdir -p "$TMPW/agm-d117-$name"; cp "$AGM_WIN_DST/target/release/agcia.exe" "$TMPW/agm-d117-$name/agcia.exe"
@@ -34,15 +35,18 @@ case "$cmd" in
     cp -u "$REPO"/vendor/conpty/*.dll "$REPO"/vendor/conpty/*.exe "$AGM_WIN_DST/vendor/conpty/" 2>/dev/null || \
       cp -u /home/angel/PROYECTOS/gestor-multiproyecto/vendor/conpty/*.dll /home/angel/PROYECTOS/gestor-multiproyecto/vendor/conpty/*.exe "$AGM_WIN_DST/vendor/conpty/"
     rm -rf "$src"
+    # rsync -a conserva las fechas del commit (anteriores a las de target\): sin esto cargo da por frescos los crates de la versión anterior
+    find "$AGM_WIN_DST" -path "$AGM_WIN_DST/target" -prune -o -type f -exec touch {} +
     args=(build --release -p agm-app); [ -n "$feat" ] && args+=(--features "$feat")
-    AGM_ALLOW_NO_HELPER=1 cargo_win "${args[@]}" | tail -4
+    cargo_win "${args[@]}" | tail -4
     mkdir -p "$TMPW/agm-d117-$name"; cp "$AGM_WIN_DST/target/release/agcia.exe" "$TMPW/agm-d117-$name/agcia.exe"
     ls -l "$TMPW/agm-d117-$name/agcia.exe"
     ;;
   ex)
     "$REPO/scripts/sync-win.sh" >/dev/null
-    cargo_win build --release -p agm-core --example s117_cierre | tail -2
-    cargo_win build --release -p agm-ui --example md_demo --features test-hooks | tail -2
+    find "$AGM_WIN_DST" -path "$AGM_WIN_DST/target" -prune -o -type f -exec touch {} +   # fechas: ver v16
+    # agm-core solo no compila en Windows (falta la feature de registro que activa agm-ui): se compilan juntos
+    cargo_win build --release -p agm-core -p agm-ui --example s117_cierre --example md_demo --features agm-ui/test-hooks | tail -4
     mkdir -p "$TMPW/agm-d117-ex"
     cp "$AGM_WIN_DST/target/release/examples/s117_cierre.exe" "$AGM_WIN_DST/target/release/examples/md_demo.exe" "$TMPW/agm-d117-ex/"
     ls -l "$TMPW/agm-d117-ex"

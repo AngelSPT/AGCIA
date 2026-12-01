@@ -7,9 +7,9 @@
 //! (en reposo debe quedar fija: cero repintados). Compilar con `--features test-hooks`.
 use agm_ui::md_view::{LinkTarget, MdContext, MdView, RENDERS};
 use gpui::*;
-use std::sync::atomic::Ordering;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -69,10 +69,23 @@ impl Render for Root {
                     println!("SCROLL_TO {id} -> {ok}");
                 }
                 if fb > 0 {
-                    let ids: Vec<String> = view.read(cx).headings().iter().map(|h| h.id.to_string()).collect();
+                    let ids: Vec<String> = view
+                        .read(cx)
+                        .headings()
+                        .iter()
+                        .map(|h| h.id.to_string())
+                        .collect();
                     println!("FRAME_BENCH encabezados={} cuadros={fb}", ids.len());
                     if !ids.is_empty() {
-                        frame_chain(_w, view.clone(), Rc::new(ids), 0, fb, Instant::now(), Rc::new(RefCell::new(Vec::new())));
+                        frame_chain(
+                            _w,
+                            view.clone(),
+                            Rc::new(ids),
+                            0,
+                            fb,
+                            Instant::now(),
+                            Rc::new(RefCell::new(Vec::new())),
+                        );
                     }
                 }
                 if stats > 0 {
@@ -108,7 +121,8 @@ fn frame_chain(
     w.on_next_frame(move |w, cx| {
         let now = Instant::now();
         if i > 0 {
-            dts.borrow_mut().push(now.duration_since(last).as_secs_f64() * 1000.0);
+            dts.borrow_mut()
+                .push(now.duration_since(last).as_secs_f64() * 1000.0);
         }
         if i >= n {
             let mut v = dts.borrow().clone();

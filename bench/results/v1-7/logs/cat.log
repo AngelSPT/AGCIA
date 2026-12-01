@@ -1,0 +1,21 @@
+=== cat ronda 1 v16 14:19:48 host: carga CPU 17.0 %, WSL loadavg 0.07 0.12 0.09 1/562 800029
+-rw-r--r-- 1 angel angel 99964914 Dec  1 14:19 /tmp/agm100m.txt
+[tmux] terminado en 60 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=8,948 ms p95=8,997 | fps p50=120.0 | p99 frame p50=11.55 ms p95=11.87 | 8.0 MB/s
+[tmux] seq: n=3 fallos=0 total p50=3,754 ms p95=3,774 | fps p50=120.4 | p99 frame p50=10.98 ms p95=11.16 | 1.4 MB/s
+=== cat ronda 1 v17 14:20:50 host: carga CPU 8.0 %, WSL loadavg 1.36 0.45 0.21 1/566 801530
+-rw-r--r-- 1 angel angel 99964914 Dec  1 14:19 /tmp/agm100m.txt
+[tmux] terminado en 62 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=8,906 ms p95=8,999 | fps p50=117.3 | p99 frame p50=11.83 ms p95=12.06 | 8.0 MB/s
+[tmux] seq: n=3 fallos=0 total p50=3,932 ms p95=3,955 | fps p50=112.9 | p99 frame p50=11.77 ms p95=11.80 | 1.4 MB/s
+=== cat ronda 2 v16 14:21:53 host: carga CPU 8.0 %, WSL loadavg 1.75 0.73 0.32 1/559 803072
+-rw-r--r-- 1 angel angel 99964914 Dec  1 14:19 /tmp/agm100m.txt
+[tmux] terminado en 59 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=8,860 ms p95=8,938 | fps p50=120.1 | p99 frame p50=11.29 ms p95=12.28 | 8.1 MB/s
+[tmux] seq: n=3 fallos=0 total p50=3,742 ms p95=3,766 | fps p50=120.5 | p99 frame p50=10.76 ms p95=11.32 | 1.4 MB/s
+=== cat ronda 2 v17 14:22:54 host: carga CPU 18.0 %, WSL loadavg 1.99 0.99 0.43 1/558 804604
+-rw-r--r-- 1 angel angel 99964914 Dec  1 14:19 /tmp/agm100m.txt
+[tmux] terminado en 60 s, salida=0
+[tmux] cat: n=3 fallos=0 total p50=8,935 ms p95=8,974 | fps p50=120.1 | p99 frame p50=11.61 ms p95=11.69 | 8.0 MB/s
+[tmux] seq: n=3 fallos=0 total p50=3,839 ms p95=3,888 | fps p50=120.3 | p99 frame p50=11.84 ms p95=11.84 | 1.4 MB/s
+host: carga CPU 19.0 %, WSL loadavg 1.59 1.04 0.49 1/552 806124
