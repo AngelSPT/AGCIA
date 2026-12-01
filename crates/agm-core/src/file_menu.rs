@@ -309,13 +309,10 @@ pub struct CmdCtx {
     pub pinned: bool,
     /// Hay carpetas recientes.
     pub has_recents: bool,
-<<<<<<< HEAD
     /// La app lleva helper embebido y puede instalarlo (story 110).
     pub has_helper: bool,
-=======
     /// «No molestar» está activo (story 112): el rótulo del comando refleja el estado.
     pub dnd: bool,
->>>>>>> qa112
 }
 
 /// Comando de la paleta (fuente `Commands`).
@@ -332,15 +329,12 @@ pub enum Cmd {
     Settings,
     /// Story 108: «Tema: …» (aplica y guarda como en Ajustes).
     Theme(agm_theme::ThemeId),
-<<<<<<< HEAD
     /// Story 110 (FR-87): instala o actualiza el helper de WSL con el embebido (nunca silencioso).
     UpdateHelper,
     /// Story 110: «Instalar hooks» de Claude (`agm-helper install-hooks`; copia `settings.json.agm-bak`).
     InstallHooks,
-=======
     /// Story 112 (FR-88): alterna «No molestar» (siempre disponible).
     ToggleDnd,
->>>>>>> qa112
 }
 
 impl Cmd {
@@ -350,12 +344,8 @@ impl Cmd {
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
-<<<<<<< HEAD
-            Cmd::Settings | Cmd::Theme(_) => true,
-            Cmd::UpdateHelper | Cmd::InstallHooks => c.has_helper,
-=======
             Cmd::Settings | Cmd::Theme(_) | Cmd::ToggleDnd => true,
->>>>>>> qa112
+            Cmd::UpdateHelper | Cmd::InstallHooks => c.has_helper,
         }
     }
 }
@@ -412,16 +402,13 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, ""));
     v.push(item(Cmd::Settings, SETTINGS, ""));
-<<<<<<< HEAD
     v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, ""));
     v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, ""));
-=======
     v.push(item(
         Cmd::ToggleDnd,
         if ctx.dnd { DND_OFF } else { DND_ON },
         "",
     ));
->>>>>>> qa112
     for id in agm_theme::ThemeId::ALL {
         v.push(item(Cmd::Theme(id), theme_label(id), ""));
     }
@@ -647,11 +634,8 @@ mod tests {
             panes: 2,
             pinned: false,
             has_recents: true,
-<<<<<<< HEAD
             has_helper: true,
-=======
             dnd: false,
->>>>>>> qa112
         }
     }
 
