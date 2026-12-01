@@ -1,0 +1,43 @@
+inicial: visibles=10 ms=2447
+reapertura 1: visibles=10 nfr7_ms=2924 pids_iguales=True
+reapertura 2: visibles=10 nfr7_ms=2676 pids_iguales=True
+reapertura 3: visibles=10 nfr7_ms=2632 pids_iguales=True
+reapertura 4: visibles=10 nfr7_ms=2948 pids_iguales=True
+reapertura 5: visibles=10 nfr7_ms=2914 pids_iguales=True
+tras kill-server: visibles=10 nfr7_ms=2481 recreadas_en_log=10 sesiones=10
+paneles con claude en primer plano tras la recuperacion: 10/10
+-> C:\Users\angel\AppData\Local\Temp\agm-d117-bench\results\agm-none-restore-d117-r1-prep.json  p50=2914 p95=2943.2 ms
+RESUMEN: OK
+host: carga CPU 24.0 %, sin entrada 2,757 s, LogonUI=False
+host: carga CPU 33.0 %, sin entrada 2,797 s, LogonUI=False
+antes:   Private WS 220.7 / 220.7 / 220.7 MB  procs=56
+despues: Private WS 221.1 / 221.1 / 221.1 MB  procs=56
+conmutaciones registradas: 20 | ms p50=1.9 p95=2.6 max=3.1 | terminales=10
+delta RAM (despues - antes, mediana de 3): +0.4 MB
+log: [1796143526631] stats renders=59 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+log: [1796143536635] stats renders=59 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+ConvertTo-Json : capacidad menor que el tama¤o actual.
+Nombre del par metro: requiredLength
+En C:\Users\angel\AppData\Local\Temp\agm-d117-bench\common.ps1: 50 Car cter: 9
++   ($o | ConvertTo-Json -Depth 8) | Set-Content -Encoding UTF8 $path
++         ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:) [ConvertTo-Json], ArgumentOutOfRangeException
+    + FullyQualifiedErrorId : System.ArgumentOutOfRangeException,Microsoft.PowerShell.Commands.ConvertToJsonCommand
+ 
+antes:   Private WS 220.8 / 220.8 / 220.8 MB  procs=56
+despues: Private WS 220.3 / 220.3 / 220.3 MB  procs=56
+conmutaciones registradas: 20 | ms p50=2.0 p95=2.5 max=2.8 | terminales=10
+delta RAM (despues - antes, mediana de 3): -0.5 MB
+log: [1796144093814] stats renders=59 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+log: [1796144103821] stats renders=59 wakeups=0 driver_wakeups=5 reducir_animaciones=false
+ConvertTo-Json : capacidad menor que el tama¤o actual.
+Nombre del par metro: requiredLength
+En C:\Users\angel\AppData\Local\Temp\agm-d117-bench\common.ps1: 50 Car cter: 9
++   ($o | ConvertTo-Json -Depth 8) | Set-Content -Encoding UTF8 $path
++         ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:) [ConvertTo-Json], ArgumentOutOfRangeException
+    + FullyQualifiedErrorId : System.ArgumentOutOfRangeException,Microsoft.PowerShell.Commands.ConvertToJsonCommand
+ 
+host: carga CPU 16.0 %, sin entrada 3,937 s, LogonUI=False
+limpio
+host: carga CPU 16.0 %, sin entrada 3,937 s, LogonUI=False

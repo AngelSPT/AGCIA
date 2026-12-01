@@ -1,0 +1,22 @@
+=== idle tema dark ronda 1 13:55:50 host: carga CPU 10.0 %, WSL loadavg 0.03 0.05 0.08 1/568 782922
+Asentando 40 s...
+-> C:\Users\angel\AppData\Local\Temp\agm-d117-bench\results\agm-none-idle-d117-v17-dark-r1-claude6-run1.json  p50=0.291 p95=0.4383 % core
+run 1 : [1796148071942] stats renders=39 wakeups=12 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1796148081947] stats renders=39 wakeups=12 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1796148091951] stats renders=39 wakeups=12 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle tema light ronda 1 14:01:37 host: carga CPU 7.0 %, WSL loadavg 0.18 0.09 0.09 1/545 786130
+Asentando 40 s...
+-> C:\Users\angel\AppData\Local\Temp\agm-d117-bench\results\agm-none-idle-d117-v17-light-r1-claude6-run1.json  p50=0.146 p95=0.437 % core
+run 1 : [1796148419161] stats renders=37 wakeups=11 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1796148429164] stats renders=38 wakeups=11 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1796148439169] stats renders=38 wakeups=11 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+=== idle tema vscode ronda 1 14:07:24 host: carga CPU 7.0 %, WSL loadavg 0.11 0.09 0.09 1/544 789329
+Asentando 40 s...
+-> C:\Users\angel\AppData\Local\Temp\agm-d117-bench\results\agm-none-idle-d117-v17-vscode-r1-claude6-run1.json  p50=0.146 p95=0.292 % core
+run 1 : [1796148767844] stats renders=27 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1796148777848] stats renders=27 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : [1796148787852] stats renders=27 wakeups=3 driver_wakeups=5 reducir_animaciones=false
+run 1 : sesiones tmux vivas = 6
+host: carga CPU 83.0 %, WSL loadavg 0.02 0.04 0.07 1/558 792647

@@ -1,0 +1,13 @@
+carga CPU host antes: 11.7 %
+base r1: n=200 app p50=1.041 p95=1.271 FG-propio carga=20%
+new r1: n=200 app p50=1.088 p95=1.268 FG-propio carga=8%
+base r2: n=200 app p50=1.043 p95=1.283 FG-propio carga=7%
+new r2: n=200 app p50=1.082 p95=1.251 FG-propio carga=18%
+base r3: n=200 app p50=1.053 p95=1.262 FG-propio carga=8%
+new r3: n=200 app p50=1.102 p95=1.340 FG-propio carga=12%
+base r4: n=200 app p50=1.053 p95=1.235 FG-propio carga=16%
+new r4: n=200 app p50=1.091 p95=1.281 FG-propio carga=36%
+base r5: n=200 app p50=1.040 p95=1.240 FG-propio carga=17%
+new r5: n=200 app p50=1.086 p95=1.250 FG-propio carga=5%
+carga CPU host despues: 7.0 %
+host: carga CPU 11.0 %, WSL loadavg 0.07 0.12 0.09 2/559 799995

@@ -1,0 +1,9 @@
+{
+  "scenario": "themes-20-con-10-terminales",
+  "notes": "dev117-themes.ps1 con v1.7 --features test-hooks, 3 pestañas / 10 terminales (sustituto de claude sobre tmux), 20 pasos themebench (light/vscode/dark en rotación, 500 ms entre pasos). ms = tiempo hasta que acaba el cuadro con el tema nuevo. RAM = Private WS del árbol de procesos, 3 instantáneas antes (t≈40 s) y después (≈30 s tras las conmutaciones). El JSON automático del script falló (ConvertTo-Json de PowerShell 5.1 con el campo log_stats) y se cuelga al reintentar con arrays vacíos; las cifras son las de la consola (logs en la ejecución), la ronda 3 se canceló por el mismo cuelgue y no cuenta.",
+  "rondas": [
+    {"ronda": 1, "conmutaciones": 20, "ms_p50": 1.9, "ms_p95": 2.6, "ms_max": 3.1, "terminales": 10, "ram_antes_mb": 220.7, "ram_despues_mb": 221.1, "delta_mb": 0.4, "procesos": 56, "stats_log": "renders=59 wakeups=0 (constante en los últimos 10 s)"},
+    {"ronda": 2, "conmutaciones": 20, "ms_p50": 2.0, "ms_p95": 2.5, "ms_max": 2.8, "terminales": 10, "ram_antes_mb": 220.8, "ram_despues_mb": 220.3, "delta_mb": -0.5, "procesos": 56, "stats_log": "renders=59 wakeups=0 (constante en los últimos 10 s)"}
+  ],
+  "limite_delta_mb": 10
+}

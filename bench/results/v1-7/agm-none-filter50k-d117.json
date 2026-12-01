@@ -1,0 +1,13 @@
+{
+  "scenario": "tree-filter-50000",
+  "notes": "s117_cierre filter (Windows release, host quieto): TreeModel::set_filter y TreeFilter::keep con 50 000 entradas (500 carpetas x 99 archivos + 5 patrones, ignorados ocultos), n=40 por pulsación, 3 ejecuciones. Valores = p50 / p95 / max en ms de la ejecución indicada. Salida copiada de la consola (el ejemplo imprime una línea JSON).",
+  "runs": [
+    {"t": [4.68, 5.25, 5.43], "ta": [2.36, 2.78, 3.18], "tab": [2.37, 3.07, 3.58], "tabl": [2.24, 2.86, 3.01], "tabla": [2.20, 2.79, 2.85], "keep_p50_rango": [1.83, 2.01]},
+    {"t": [4.36, 4.80, 5.47], "ta": [2.35, 2.52, 2.64], "tab": [2.41, 2.57, 2.81], "tabl": [2.28, 2.58, 2.92], "tabla": [2.15, 2.36, 2.39], "keep_p50_rango": [1.80, 1.98]},
+    {"t": [4.33, 4.75, 4.88], "ta": [2.24, 2.43, 2.49], "tab": [2.26, 2.45, 2.62], "tabl": [2.29, 2.59, 2.63], "tabla": [2.22, 2.36, 2.45], "keep_p50_rango": [1.79, 1.97]}
+  ],
+  "peor_p95_ms": 5.25,
+  "peor_max_ms": 5.47,
+  "filas_tras_t": 42800,
+  "limite_ms": 50
+}
