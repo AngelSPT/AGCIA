@@ -81,6 +81,64 @@ pub fn chord_is_valid(s: &str) -> bool {
     crate::shortcuts::KeyChord::parse(s).is_ok()
 }
 
+/// Story 124: ruta canónica de un proyecto, estable entre las dos formas de nombrarlo: `\\` → `/`, `\\wsl$\\Distro\\home\\a`
+/// y `\\wsl.localhost\\Distro\\…` → `/home/a`, `/mnt/c/x` → `C:/x`, letra de unidad en mayúscula, sin `/` repetidas ni final.
+pub fn project_key(path: &str) -> String {
+    let mut p = path.trim().replace('\\', "/");
+    let low = p.to_ascii_lowercase();
+    for pre in ["//wsl.localhost/", "//wsl$/"] {
+        if low.starts_with(pre) {
+            let rest = &p[pre.len()..];
+            p = match rest.find('/') {
+                Some(i) => rest[i..].to_string(),
+                None => "/".to_string(),
+            };
+            break;
+        }
+    }
+    if let Some(rest) = p.strip_prefix("/mnt/") {
+        let b = rest.as_bytes();
+        if !b.is_empty() && b[0].is_ascii_alphabetic() && (b.len() == 1 || b[1] == b'/') {
+            p = format!("{}:/{}", (b[0] as char).to_ascii_uppercase(), &rest[1..]);
+        }
+    }
+    let b = p.as_bytes();
+    let drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    let (head, tail) = if drive {
+        (format!("{}:", (b[0] as char).to_ascii_uppercase()), &p[2..])
+    } else {
+        (String::new(), &p[..])
+    };
+    let parts: Vec<&str> = tail.split('/').filter(|c| !c.is_empty()).collect();
+    if parts.is_empty() {
+        return format!("{head}/");
+    }
+    format!("{head}/{}", parts.join("/"))
+}
+
+/// Clave de búsqueda de un proyecto: las rutas de Windows no distinguen mayúsculas.
+pub fn fold_key(canon: &str) -> String {
+    let b = canon.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        canon.to_lowercase()
+    } else {
+        canon.to_string()
+    }
+}
+
+/// Clave de búsqueda en [`Config::projects`] de una raíz del árbol.
+pub fn project_fold(root: &crate::tree::Root) -> String {
+    fold_key(&project_key(root.path()))
+}
+
+/// Prefijo de las claves de ajuste de proyecto: `projects:<ruta>` = `[projects."<ruta canónica>"].hidden_patterns`.
+pub const PROJECT_KEY_PREFIX: &str = "projects:";
+
+/// Clave de ajuste (para `save_setting`/`ConfigWriter`) de los patrones ocultos del proyecto `root`.
+pub fn project_setting_key(root: &crate::tree::Root) -> String {
+    format!("{PROJECT_KEY_PREFIX}{}", project_key(root.path()))
+}
+
 /// Línea (1-based) del byte `offset` en `text`.
 fn line_of(text: &str, offset: usize) -> usize {
     let end = offset.min(text.len());
@@ -209,6 +267,55 @@ pub fn parse_config(text: &str) -> (Config, Vec<ConfigIssue>) {
         Some(v) => issues.push(ConfigIssue::new(
             "hidden_patterns",
             format!("se esperaba una lista de textos, hay {}", type_name(v)),
+        )),
+    }
+    match table.get("projects") {
+        None => {}
+        Some(toml::Value::Table(t)) => {
+            for (raw, v) in t {
+                let ikey = format!("projects.\"{raw}\"");
+                let toml::Value::Table(pt) = v else {
+                    issues.push(ConfigIssue::new(
+                        ikey,
+                        format!("se esperaba una tabla, hay {}", type_name(v)),
+                    ));
+                    continue;
+                };
+                match pt.get("hidden_patterns") {
+                    None => {}
+                    Some(toml::Value::Array(items)) => {
+                        let mut ok = Vec::new();
+                        for (i, it) in items.iter().enumerate() {
+                            let key = format!("{ikey}.hidden_patterns[{i}]");
+                            match it {
+                                toml::Value::String(p) if glob_is_valid(p) => ok.push(p.clone()),
+                                toml::Value::String(p) => issues.push(ConfigIssue::new(
+                                    key,
+                                    format!("patrón glob inválido \"{p}\""),
+                                )),
+                                v => issues.push(ConfigIssue::new(
+                                    key,
+                                    format!("se esperaba texto, hay {}", type_name(v)),
+                                )),
+                            }
+                        }
+                        let slot = cfg.projects.entry(fold_key(&project_key(raw))).or_default();
+                        for p in ok {
+                            if !slot.contains(&p) {
+                                slot.push(p);
+                            }
+                        }
+                    }
+                    Some(v) => issues.push(ConfigIssue::new(
+                        format!("{ikey}.hidden_patterns"),
+                        format!("se esperaba una lista de textos, hay {}", type_name(v)),
+                    )),
+                }
+            }
+        }
+        Some(v) => issues.push(ConfigIssue::new(
+            "projects",
+            format!("se esperaba una tabla [projects], hay {}", type_name(v)),
         )),
     }
     match table.get("keys") {
@@ -363,6 +470,9 @@ pub fn apply_setting(text: &str, key: &str, value: &SettingValue) -> Result<Stri
     let mut doc: toml_edit::DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| SaveError::Syntax(e.message().to_string()))?;
+    if let Some(raw) = key.strip_prefix(PROJECT_KEY_PREFIX) {
+        return apply_project(&mut doc, raw, value);
+    }
     let new = value.to_item();
     // volver al defecto: la clave desaparece; sin tabla `[keys]` no hay nada que quitar (y no se crea una vacía)
     if *value == SettingValue::Unset {
@@ -411,6 +521,69 @@ pub fn apply_setting(text: &str, key: &str, value: &SettingValue) -> Result<Stri
         *new.decor_mut() = old.decor().clone();
     }
     table.insert(name, toml_edit::Item::Value(new));
+    Ok(doc.to_string())
+}
+
+/// Story 124: escribe (o quita) `[projects."<ruta>"].hidden_patterns`. Reutiliza la clave que el archivo ya tenga para el
+/// mismo proyecto (otra grafía de la misma ruta) y quita las tablas que se quedan vacías.
+fn apply_project(
+    doc: &mut toml_edit::DocumentMut,
+    raw: &str,
+    value: &SettingValue,
+) -> Result<String, SaveError> {
+    let canon = project_key(raw);
+    let fold = fold_key(&canon);
+    let remove = match value {
+        SettingValue::Unset => true,
+        SettingValue::List(l) => l.is_empty(),
+        _ => return Err(SaveError::BadKey(format!("{PROJECT_KEY_PREFIX}{raw}"))),
+    };
+    let existing = match doc.get("projects") {
+        None => None,
+        Some(i) => match i.as_table() {
+            Some(t) => t
+                .iter()
+                .map(|(k, _)| k.to_string())
+                .find(|k| fold_key(&project_key(k)) == fold),
+            None => return Err(SaveError::BadKey("projects no es una tabla".into())),
+        },
+    };
+    if remove {
+        let Some(k) = existing else {
+            return Ok(doc.to_string());
+        };
+        let projects = doc["projects"].as_table_mut().expect("tabla");
+        if let Some(pt) = projects.get_mut(&k).and_then(|i| i.as_table_mut()) {
+            pt.remove("hidden_patterns");
+            if pt.is_empty() {
+                projects.remove(&k);
+            }
+        }
+        if projects.is_empty() {
+            doc.as_table_mut().remove("projects");
+        }
+        return Ok(doc.to_string());
+    }
+    let projects = doc
+        .entry("projects")
+        .or_insert_with(|| {
+            let mut t = toml_edit::Table::new();
+            t.set_implicit(true);
+            toml_edit::Item::Table(t)
+        })
+        .as_table_mut()
+        .ok_or_else(|| SaveError::BadKey("projects no es una tabla".into()))?;
+    let k = existing.unwrap_or(canon);
+    let pt = projects
+        .entry(&k)
+        .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()))
+        .as_table_mut()
+        .ok_or_else(|| SaveError::BadKey(format!("projects.{k} no es una tabla")))?;
+    let mut new = value.to_item();
+    if let Some(old) = pt.get("hidden_patterns").and_then(|i| i.as_value()) {
+        *new.decor_mut() = old.decor().clone();
+    }
+    pt.insert("hidden_patterns", toml_edit::Item::Value(new));
     Ok(doc.to_string())
 }
 
@@ -1160,5 +1333,133 @@ mod tests {
         println!("{t:?}");
         assert!(t.contains("# c") && t.contains("desconocida = 3") && t.contains("light"));
         assert!(load_config_checked(&d).1.is_empty());
+    }
+
+    // ---- story 124: patrones por proyecto
+    #[test]
+    fn clave_de_proyecto_estable() {
+        assert_eq!(project_key("c:\\Users\\a\\p\\"), "C:/Users/a/p");
+        assert_eq!(project_key("/mnt/c/Users/a/p"), "C:/Users/a/p");
+        assert_eq!(project_key("\\\\wsl$\\Ubuntu\\home\\a\\p"), "/home/a/p");
+        assert_eq!(project_key("\\\\wsl.localhost\\Ubuntu\\home\\a"), "/home/a");
+        assert_eq!(project_key("/home//a/p/"), "/home/a/p");
+        assert_eq!(project_key("C:"), "C:/");
+        assert_eq!(project_key("/"), "/");
+        assert_eq!(project_key("/mnt/data/x"), "/mnt/data/x");
+        assert_eq!(fold_key("C:/Users/A"), "c:/users/a");
+        assert_eq!(fold_key("/Home/A"), "/Home/A");
+    }
+
+    #[test]
+    fn parse_proyectos_valida_campo_a_campo() {
+        let (c, i) = parse_config(
+            "[projects.\"C:/Mi Proyecto\"]\nhidden_patterns = [\"*.log\", \"{a\", 3]\n\
+             [projects.\"/home/a/p\"]\nhidden_patterns = \"x\"\n[projects.otro]\nx = 1\n",
+        );
+        assert_eq!(c.projects["c:/mi proyecto"], ["*.log"]);
+        let keys: Vec<_> = i.iter().map(|i| i.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "projects.\"/home/a/p\".hidden_patterns",
+                "projects.\"C:/Mi Proyecto\".hidden_patterns[1]",
+                "projects.\"C:/Mi Proyecto\".hidden_patterns[2]"
+            ]
+        );
+        let (_, i) = parse_config("projects = 3");
+        assert_eq!(i[0].key, "projects");
+    }
+
+    #[test]
+    fn guardar_patrones_de_proyecto_conserva_comentarios_y_entrecomilla() {
+        let base = "# mi config\ndnd = true # silencio\n";
+        let k = "projects:/home/a/mi \"proyecto\" [x]";
+        let out = apply_setting(base, k, &SettingValue::List(vec!["*.log".into()])).unwrap();
+        assert!(out.contains("# mi config") && out.contains("dnd = true # silencio"));
+        let (c, i) = parse_config(&out);
+        assert!(i.is_empty(), "{i:?}\n{out}");
+        assert_eq!(c.projects["/home/a/mi \"proyecto\" [x]"], ["*.log"]);
+        // otra grafía de la misma ruta reutiliza la clave y no duplica
+        let k2 = "projects:C:\\Users\\a\\p";
+        let o1 = apply_setting("", k2, &SettingValue::List(vec!["a".into()])).unwrap();
+        let o2 = apply_setting(
+            &o1,
+            "projects:/mnt/c/users/a/p",
+            &SettingValue::List(vec!["b".into()]),
+        )
+        .unwrap();
+        assert_eq!(o2.matches("[projects.").count(), 1, "{o2}");
+        assert_eq!(parse_config(&o2).0.projects["c:/users/a/p"], ["b"]);
+        // quitar: lista vacía o Unset limpia las tablas vacías
+        let o3 = apply_setting(&o2, k2, &SettingValue::List(vec![])).unwrap();
+        assert!(!o3.contains("projects"), "{o3}");
+        assert_eq!(apply_setting(&o2, k2, &SettingValue::Unset).unwrap(), o3);
+        assert!(apply_setting("projects = 3", k2, &SettingValue::List(vec!["a".into()])).is_err());
+    }
+
+    // ---- QA 124: normalización con grafías mixtas, acentos, espacios y comillas
+    #[test]
+    fn qa124_las_grafias_de_un_mismo_proyecto_convergen() {
+        let wsl = [
+            "/home/ángel/Mi Proyecto",
+            "\\\\wsl$\\Ubuntu\\home\\ángel\\Mi Proyecto",
+            "\\\\wsl.localhost\\Ubuntu\\home\\ángel\\Mi Proyecto\\",
+            "\\\\WSL.LOCALHOST\\Ubuntu\\home\\ángel\\Mi Proyecto",
+            "//wsl$/Ubuntu/home/ángel/Mi Proyecto/",
+        ];
+        for p in wsl {
+            assert_eq!(project_key(p), "/home/ángel/Mi Proyecto", "{p}");
+        }
+        assert_eq!(project_key("\\\\wsl$\\Ubuntu"), "/");
+        let win = [
+            "C:\\Users\\Ángel\\Mi Proyecto",
+            "c:\\users\\Ángel\\Mi Proyecto\\",
+            "/mnt/c/Users/Ángel/Mi Proyecto",
+            "C:/Users/Ángel/Mi Proyecto",
+        ];
+        let f: Vec<_> = win.iter().map(|p| fold_key(&project_key(p))).collect();
+        assert!(f.windows(2).all(|w| w[0] == w[1]), "{f:?}");
+        // las rutas WSL SÍ distinguen mayúsculas; dos proyectos distintos no se mezclan
+        assert_ne!(
+            fold_key(&project_key("/home/a/P")),
+            fold_key(&project_key("/home/a/p"))
+        );
+        assert_ne!(
+            fold_key(&project_key("/mnt/c/a")),
+            fold_key(&project_key("/mnt/d/a"))
+        );
+    }
+
+    #[test]
+    fn qa124_dos_proyectos_no_comparten_y_la_clave_rara_no_rompe_el_archivo() {
+        let ka = "projects:\\\\wsl$\\Ubuntu\\home\\ángel\\pa \"x\" 'y' [z] \\w";
+        let kb = "projects:C:\\Users\\a\\b";
+        let o = apply_setting("", ka, &SettingValue::List(vec!["*.log".into()])).unwrap();
+        let o = apply_setting(&o, kb, &SettingValue::List(vec!["*.tmp".into()])).unwrap();
+        let (c, i) = parse_config(&o);
+        assert!(i.is_empty(), "{i:?}\n{o}");
+        assert_eq!(c.projects.len(), 2, "{o}");
+        assert_eq!(c.projects["/home/ángel/pa \"x\" 'y' [z] /w"], ["*.log"]);
+        assert_eq!(c.projects["c:/users/a/b"], ["*.tmp"]);
+        // quitar uno deja el otro y el archivo sigue siendo válido
+        let o2 = apply_setting(&o, ka, &SettingValue::Unset).unwrap();
+        let (c2, i2) = parse_config(&o2);
+        assert!(i2.is_empty(), "{o2}");
+        assert_eq!(c2.projects.len(), 1);
+        assert!(c2.projects.contains_key("c:/users/a/b"));
+    }
+
+    #[test]
+    fn qa124_patron_invalido_por_proyecto_avisa_y_conserva_los_validos() {
+        let (c, i) =
+            parse_config("[projects.\"/home/a/p\"]\nhidden_patterns = [\"{ab\", \"*.log\"]\n");
+        assert_eq!(c.projects["/home/a/p"], ["*.log"]);
+        assert_eq!(i.len(), 1);
+        assert_eq!(i[0].key, "projects.\"/home/a/p\".hidden_patterns[0]");
+        // dos grafías de la misma ruta en el archivo se fusionan sin duplicar
+        let (c, _) = parse_config(
+            "[projects.\"/mnt/c/x\"]\nhidden_patterns=[\"a\"]\n[projects.\"C:\\\\x\"]\nhidden_patterns=[\"a\",\"b\"]\n",
+        );
+        assert_eq!(c.projects["c:/x"], ["a", "b"]);
     }
 }

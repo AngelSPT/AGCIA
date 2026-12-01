@@ -6,12 +6,39 @@
 //! su modelo (y avisa al hilo del árbol de «mostrar ignorados»). Así un cambio desde Ajustes, desde el ojo de la cabecera o
 //! desde `config.toml` llega a todas las pestañas sin recorrerlas ni mantener suscripciones.
 use agm_core::treefilter::{PatternSet, TreeFilter};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 static HIDE_IGNORED: AtomicBool = AtomicBool::new(true);
 static GEN: AtomicU64 = AtomicU64::new(1);
-static PATTERNS: RwLock<Option<Arc<PatternSet>>> = RwLock::new(None);
+
+/// Patrones ocultos: los globales (`hidden_patterns`) y, por proyecto (story 124), los de `[projects."<ruta>"]`. De cada
+/// proyecto se guarda ya el conjunto COMBINADO (globales + suyos) compilado una sola vez, no por pulsación del filtro.
+#[derive(Default)]
+struct Patterns {
+    global: Arc<PatternSet>,
+    /// Lista propia de cada proyecto (clave = `settings::project_fold`).
+    own: HashMap<String, Vec<String>>,
+    combined: HashMap<String, Arc<PatternSet>>,
+}
+
+impl Patterns {
+    fn rebuild(&mut self) {
+        let g = self.global.raw().to_vec();
+        self.combined = self
+            .own
+            .iter()
+            .map(|(k, own)| {
+                let mut all = g.clone();
+                all.extend(own.iter().filter(|p| !g.contains(p)).cloned());
+                (k.clone(), Arc::new(PatternSet::new(&all)))
+            })
+            .collect();
+    }
+}
+
+static PATTERNS: RwLock<Option<Patterns>> = RwLock::new(None);
 
 /// «Ocultar ignorados» (por defecto sí).
 pub fn hide_ignored() -> bool {
@@ -27,34 +54,86 @@ pub fn set_hide_ignored(on: bool) -> bool {
     true
 }
 
-/// Patrones ocultos vigentes.
+/// Patrones ocultos efectivos del proyecto `project` (clave de `settings::project_fold`): globales + los del proyecto.
+pub fn patterns_for(project: &str) -> Arc<PatternSet> {
+    let g = PATTERNS.read().unwrap_or_else(|e| e.into_inner());
+    match g.as_ref() {
+        None => Arc::default(),
+        Some(p) => p
+            .combined
+            .get(project)
+            .cloned()
+            .unwrap_or_else(|| p.global.clone()),
+    }
+}
+
+/// Solo los patrones globales.
+#[cfg(test)]
 pub fn patterns() -> Arc<PatternSet> {
     PATTERNS
         .read()
         .unwrap_or_else(|e| e.into_inner())
-        .clone()
+        .as_ref()
+        .map(|p| p.global.clone())
         .unwrap_or_default()
 }
 
-/// Fija los patrones ocultos (los inválidos se descartan). Devuelve si cambió la lista.
+/// Lista propia de patrones del proyecto (sin los globales); vacía si no tiene.
+#[cfg(test)]
+pub fn project_patterns(project: &str) -> Vec<String> {
+    PATTERNS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|p| p.own.get(project).cloned())
+        .unwrap_or_default()
+}
+
+/// Fija los patrones ocultos globales (los inválidos se descartan). Devuelve si cambió la lista.
 pub fn set_patterns(list: &[String]) -> bool {
     let new = Arc::new(PatternSet::new(list));
     let mut g = PATTERNS.write().unwrap_or_else(|e| e.into_inner());
-    let same = g
-        .as_ref()
-        .map_or(new.is_empty(), |old| old.raw() == new.raw());
+    let p = g.get_or_insert_with(Patterns::default);
+    if p.global.raw() == new.raw() {
+        return false;
+    }
+    p.global = new;
+    p.rebuild();
+    GEN.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// Story 124: fija los patrones propios del proyecto `project` (los inválidos se descartan; vacío = quitarlos). Devuelve si
+/// cambiaron. Solo las vistas de ese proyecto verán otro filtro (las demás recalculan el mismo y no relistan).
+pub fn set_project_patterns(project: &str, list: &[String]) -> bool {
+    let clean: Vec<String> = PatternSet::new(list).raw().to_vec();
+    let mut g = PATTERNS.write().unwrap_or_else(|e| e.into_inner());
+    let p = g.get_or_insert_with(Patterns::default);
+    let same = p.own.get(project).map_or(clean.is_empty(), |o| *o == clean);
     if same {
         return false;
     }
-    *g = Some(new);
+    if clean.is_empty() {
+        p.own.remove(project);
+    } else {
+        p.own.insert(project.to_string(), clean);
+    }
+    p.rebuild();
     GEN.fetch_add(1, Ordering::Relaxed);
     true
 }
 
 /// Valores de `config.toml` al arrancar (`None` = ausente: ocultar ignorados, sin patrones).
-pub fn init(hide: Option<bool>, patterns: Option<&[String]>) {
+pub fn init(
+    hide: Option<bool>,
+    patterns: Option<&[String]>,
+    projects: &std::collections::BTreeMap<String, Vec<String>>,
+) {
     set_hide_ignored(hide.unwrap_or(true));
     set_patterns(patterns.unwrap_or(&[]));
+    for (k, l) in projects {
+        set_project_patterns(k, l);
+    }
 }
 
 /// Generación de las preferencias (sube con cada cambio efectivo).
@@ -62,9 +141,9 @@ pub fn generation() -> u64 {
     GEN.load(Ordering::Relaxed)
 }
 
-/// El filtro efectivo: preferencias globales + el texto de esta vista.
-pub fn current(query: &str) -> TreeFilter {
-    TreeFilter::new(query, hide_ignored(), patterns())
+/// El filtro efectivo: preferencias globales + patrones del proyecto + el texto de esta vista.
+pub fn current(query: &str, project: &str) -> TreeFilter {
+    TreeFilter::new(query, hide_ignored(), patterns_for(project))
 }
 
 /// Qué hace una tecla con el filtro.
@@ -114,6 +193,9 @@ pub fn accept_text(s: &str, open: bool) -> Option<String> {
 mod tests {
     use super::*;
     use agm_core::shortcuts::{canonical, Scope, SHORTCUTS};
+
+    /// Los tests que tocan las preferencias globales no pueden correr a la vez.
+    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn solo_esc_y_retroceso_con_el_filtro_abierto() {
@@ -201,6 +283,7 @@ mod tests {
 
     #[test]
     fn preferencias_globales_con_generacion() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         // El estado es global (otros tests del crate no lo tocan): se restaura al final.
         let (h0, p0) = (hide_ignored(), patterns().raw().to_vec());
         let g0 = generation();
@@ -210,8 +293,32 @@ mod tests {
         assert_eq!(patterns().raw(), ["*.log"]);
         assert!(!set_patterns(&["*.log".into()]));
         assert!(generation() >= g0 + 2);
-        assert!(current("ab").has_query());
+        assert!(current("ab", "x").has_query());
         set_hide_ignored(h0);
+        set_patterns(&p0);
+    }
+
+    #[test]
+    fn patrones_por_proyecto_se_combinan_con_los_globales() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        let p0 = patterns().raw().to_vec();
+        set_patterns(&["*.tmp".into()]);
+        assert!(set_project_patterns(
+            "/t124/a",
+            &["*.log".into(), "{roto".into()]
+        ));
+        assert!(!set_project_patterns("/t124/a", &["*.log".into()]));
+        let a = patterns_for("/t124/a");
+        assert!(a.hides("x.log", "x.log", false) && a.hides("x.tmp", "x.tmp", false));
+        let b = patterns_for("/t124/b");
+        assert!(!b.hides("x.log", "x.log", false) && b.hides("x.tmp", "x.tmp", false));
+        assert_eq!(project_patterns("/t124/a"), ["*.log"]);
+        // cambiar los globales rehace la combinación de los proyectos
+        set_patterns(&["*.bak".into()]);
+        let a = patterns_for("/t124/a");
+        assert!(a.hides("x.bak", "x.bak", false) && !a.hides("x.tmp", "x.tmp", false));
+        assert!(set_project_patterns("/t124/a", &[]));
+        assert!(!patterns_for("/t124/a").hides("x.log", "x.log", false));
         set_patterns(&p0);
     }
 }

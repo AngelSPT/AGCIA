@@ -35,6 +35,8 @@ pub enum Op {
     OpenWith,
     /// Story 120: relistar el árbol completo desde disco (botón de la cabecera, F5, menú del vacío).
     Reload,
+    /// Story 124: «Patrones ocultos de este proyecto…» (menú del vacío); lo despacha el árbol hacia Ajustes.
+    ProjectPatterns,
 }
 
 /// Resuelve una tecla del árbol. Pura: solo actúa con el foco en el árbol y sin una entrada de nombre activa (que

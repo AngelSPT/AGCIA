@@ -64,7 +64,7 @@ pub static LIGHT: Theme = Theme {
         deleted: 0xB3261E,
         renamed: 0x00706F,
         conflict: 0xB01E5C,
-        ignored: 0x616161,
+        ignored: 0x666666,
     },
     usage: UsageColors {
         input: 0x767676,
