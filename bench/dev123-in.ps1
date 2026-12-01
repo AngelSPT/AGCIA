@@ -120,7 +120,7 @@ switch ($Cmd) {
     Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$Dir\state","$Dir\local" -Force | Out-Null
     wsl.exe -d Ubuntu -- bash -c 'tmux -L dev123t kill-server 2>/dev/null; true' | Out-Null
     Set-Content "$Dir\state\config.toml" "# comentario del usuario: debe sobrevivir a los guardados`ncmd = `"$QCMD`" # shell`ncwd = '$($env:DEV123_CWD)'`nsocket = `"$Sock`"`n" -Encoding ASCII
-    $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'; if ($env:DEV58_SCRIPT) { $env:AGM_TEST_SCRIPT = $env:DEV58_SCRIPT; $env:AGM_TEST_STEP_MS = '1500' } else { Remove-Item Env:AGM_TEST_SCRIPT -ErrorAction SilentlyContinue }
+    $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'; $env:AGM_TEST_HELPER_MISSING = '1'; if ($env:DEV58_SCRIPT) { $env:AGM_TEST_SCRIPT = $env:DEV58_SCRIPT; $env:AGM_TEST_STEP_MS = '1500' } else { Remove-Item Env:AGM_TEST_SCRIPT -ErrorAction SilentlyContinue }
     # sin argumentos de CLI la app PERSISTE su estado (con --cwd/--session no lo hace): `start <exe> persist` usa solo config.toml
     $argl = if ($A.Count -gt 1 -and $A[1] -eq 'persist') { @() } else { @('--cmd',$QCMD,'--cwd',$env:DEV123_CWD,'--socket',$Sock,'--session','dev123t-0') }
     $p = if ($argl.Count) { Start-Process -FilePath $A[0] -ArgumentList $argl -PassThru } else { Start-Process -FilePath $A[0] -PassThru }
@@ -132,7 +132,7 @@ switch ($Cmd) {
     Stop-Process -Id ([int](Get-Content $PidFile)) -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; 'app cerrada (tmux intacto)' }
   'restart' { # reabre la app con el estado existente (sin borrar nada); A[0] = exe
     if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQUEADO' }
-    $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'; if ($env:DEV58_SCRIPT) { $env:AGM_TEST_SCRIPT = $env:DEV58_SCRIPT; $env:AGM_TEST_STEP_MS = '1500' } else { Remove-Item Env:AGM_TEST_SCRIPT -ErrorAction SilentlyContinue }
+    $env:LOCALAPPDATA = "$Dir\local"; $env:AGM_STATE_DIR = "$Dir\state"; $env:AGM_STATS = '1'; $env:AGM_TEST_HELPER_MISSING = '1'; if ($env:DEV58_SCRIPT) { $env:AGM_TEST_SCRIPT = $env:DEV58_SCRIPT; $env:AGM_TEST_STEP_MS = '1500' } else { Remove-Item Env:AGM_TEST_SCRIPT -ErrorAction SilentlyContinue }
     $p = Start-Process -FilePath $A[0] -PassThru; $p.Id | Set-Content $PidFile
     $h = Get-AppWindow $p; Start-Sleep -Seconds 3; Set-AppForeground $h; "app pid=$($p.Id)" }
   'shot' { [void](Guard); Shot $A[0] }
