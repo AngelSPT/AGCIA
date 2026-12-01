@@ -16,7 +16,7 @@ use agm_core::shortcuts::KeyMap;
 use agm_core::state::Config;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use model::{Field, Group, Kind, Settings, FIELDS};
+use model::{Field, Group, Kind, ProjectCtx, Settings, FIELDS};
 
 /// «No molestar» (S289): `AtomicBool` global que consulta el `ToastHost` antes de enviar un aviso (story 112). Aquí solo se
 /// mantiene al día al cambiar el ajuste; el valor inicial lo fija quien arranque las notificaciones desde `config.toml`.
@@ -80,6 +80,33 @@ impl SettingsView {
         self.keys.sel = sel;
         self.m.reload(cfg, issues);
         self.scroll_to_selected();
+        cx.notify();
+    }
+
+    /// Story 124: proyecto activo de Ajustes y sus patrones propios (de `cfg`).
+    pub fn set_project(
+        &mut self,
+        project: Option<ProjectCtx>,
+        cfg: &Config,
+        cx: &mut Context<Self>,
+    ) {
+        self.m.set_project(project, cfg);
+        cx.notify();
+    }
+
+    /// El proyecto activo de Ajustes.
+    pub fn project(&self) -> Option<ProjectCtx> {
+        self.m.project.clone()
+    }
+
+    /// Story 124: lleva el foco a «Patrones de este proyecto» y empieza a editarlo (desde el menú del árbol).
+    pub fn edit_project_patterns(&mut self, cx: &mut Context<Self>) {
+        self.keys.focus = false;
+        if self.m.edit.is_none() {
+            self.m.select(Field::ProjectPatterns);
+            self.m.begin_edit();
+            self.scroll_to_selected();
+        }
         cx.notify();
     }
 
@@ -457,7 +484,16 @@ impl SettingsView {
             .child(
                 th::text(div(), t.text.sm)
                     .text_color(c(t.fg.secondary))
-                    .child(f.help()),
+                    .child(match (f, &self.m.project) {
+                        (Field::ProjectPatterns, Some(p)) => format!(
+                            "Además de los globales, solo para «{}». Vacío = ninguno propio.",
+                            p.name
+                        ),
+                        (Field::ProjectPatterns, None) => {
+                            "Abre un proyecto para definir sus patrones.".to_string()
+                        }
+                        _ => f.help(),
+                    }),
             )
     }
 

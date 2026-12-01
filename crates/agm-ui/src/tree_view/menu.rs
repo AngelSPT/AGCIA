@@ -199,6 +199,13 @@ pub(super) fn items(ctx: MenuCtx) -> Vec<Item> {
     v.push(it(Op::NewDir, "Nueva carpeta", "", !multi, false));
     if !on_row {
         v.push(it(Op::Reload, "Recargar", "F5", true, true));
+        v.push(it(
+            Op::ProjectPatterns,
+            "Patrones ocultos de este proyecto…",
+            "",
+            true,
+            false,
+        ));
     }
     if on_row && is_file {
         let mut ow = it(Op::OpenWith, "Abrir con", "›", !multi, true);
@@ -710,7 +717,16 @@ mod tests {
         .iter()
         .map(|i| i.op)
         .collect();
-        assert_eq!(vacio, vec![Op::Paste, Op::NewFile, Op::NewDir, Op::Reload]);
+        assert_eq!(
+            vacio,
+            vec![
+                Op::Paste,
+                Op::NewFile,
+                Op::NewDir,
+                Op::Reload,
+                Op::ProjectPatterns
+            ]
+        );
     }
 
     #[test]

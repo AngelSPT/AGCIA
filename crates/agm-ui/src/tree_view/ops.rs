@@ -283,6 +283,7 @@ impl TreeView {
             // Story 98: lo despacha el menú (submenú), nunca llega aquí con efecto.
             Op::OpenWith => {}
             Op::Reload => self.reload(cx),
+            Op::ProjectPatterns => cx.emit(TreeEvent::EditProjectPatterns(self.root.clone())),
             Op::NewFile | Op::NewDir => {
                 let dir = self.dir_for(&target);
                 self.start_new(&dir, op == Op::NewDir, w, cx);
@@ -371,8 +372,15 @@ impl TreeView {
             return;
         }
         let names: Vec<&str> = rows.iter().map(|r| r.name()).collect();
-        let (title, body, label, _definitive) =
+        let (title, mut body, label, _definitive) =
             treeops::delete_prompt_many(&self.root, &names, rows.iter().any(|r| r.is_dir));
+        // Story 124: una carpeta con contenido que el filtro oculta se elimina entera: el aviso lo dice.
+        if rows
+            .iter()
+            .any(|r| r.is_dir && self.model.filtered_under(&r.path))
+        {
+            body.push_str("\n(incluye elementos ocultos por el filtro)");
+        }
         let refs: Vec<&str> = rows.iter().map(|r| &*r.path).collect();
         self.open_dialog(
             DialogKind::Delete(treeops::plan_delete_many(&self.root, &refs)),
@@ -901,7 +909,10 @@ impl TreeView {
     fn check_hidden(&mut self, rels: Vec<String>, cx: &mut Context<Self>) {
         let (root, gen) = (self.root.clone(), self.pending_gen);
         // Story 114: con «Mostrar ignorados» las reglas de ignore no avisan (se ve, atenuado); los patrones del usuario sí.
-        let (hide, pats) = (super::filter::hide_ignored(), super::filter::patterns());
+        let (hide, pats) = (
+            super::filter::hide_ignored(),
+            super::filter::patterns_for(&self.project),
+        );
         let task = cx
             .background_executor()
             .spawn(async move { treeops::hidden_notice(&root, &rels, hide, &pats) });

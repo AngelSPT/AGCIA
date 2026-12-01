@@ -2,7 +2,7 @@
 //! encolarlo en el `ConfigWriter`. Mismo patrón que el manual (vista única, pestaña propia, `Esc`/`×` vuelven).
 
 use super::*;
-use crate::settings_view::model::Field;
+use crate::settings_view::model::{Field, ProjectCtx};
 use agm_core::settings::{self, SettingValue};
 
 impl WorkspaceView {
@@ -41,6 +41,11 @@ impl WorkspaceView {
                 ));
                 self.settings = Some(view);
             }
+        }
+        // Story 124: el proyecto activo (el de la pestaña que abre Ajustes) para «Patrones de este proyecto».
+        let project = self.active_root().map(|r| ProjectCtx::of(&r));
+        if let Some(v) = self.settings.clone() {
+            v.update(cx, |v, cx| v.set_project(project, &cfg, cx));
         }
         if self.cfg.settings.is_none() {
             self.set_settings_error(Some("no hay carpeta de configuración".into()), cx);
@@ -104,11 +109,34 @@ impl WorkspaceView {
             (Field::HiddenPatterns, SettingValue::List(l)) => {
                 crate::tree_view::filter::set_patterns(l);
             }
+            // Story 124: solo cambia la lista del proyecto activo; su clave de guardado es `projects:<ruta>`.
+            (Field::ProjectPatterns, SettingValue::List(l)) => {
+                let Some(p) = self.settings.as_ref().and_then(|s| s.read(cx).project()) else {
+                    return;
+                };
+                crate::tree_view::filter::set_project_patterns(&p.fold, l);
+                (self.cfg.log)(format!("ajustes: patrones de {} guardados", p.name));
+                let v = if l.is_empty() {
+                    SettingValue::Unset
+                } else {
+                    v.clone()
+                };
+                self.persist_setting_key(&p.save_key, &v, cx);
+                return;
+            }
             // cwd, socket, sesión y distro rigen al abrir la próxima ventana: aquí solo se guardan
             _ => {}
         }
         (self.cfg.log)(format!("ajustes: {} guardado", f.key()));
-        self.persist_setting(f, v, cx);
+        self.persist_setting_key(f.key(), v, cx);
+    }
+
+    /// Abre Ajustes con «Patrones de este proyecto» en edición (menú del vacío del árbol, story 124).
+    pub(super) fn edit_project_patterns(&mut self, prev: Restore, cx: &mut Context<Self>) {
+        self.open_settings(prev, cx);
+        if let Some(v) = self.settings.clone() {
+            v.update(cx, |v, cx| v.edit_project_patterns(cx));
+        }
     }
 
     /// Story 107: atajos reasignados desde Ajustes. La tabla efectiva rige YA (menús, paleta y teclado leen de ella) y cada
@@ -167,7 +195,7 @@ impl WorkspaceView {
 
     /// Encola el guardado. Si `config.toml` tiene la sintaxis rota NO se toca (el usuario lo está editando): el cambio rige
     /// hasta cerrar la app y la vista lo dice.
-    fn persist_setting(&mut self, f: Field, v: &SettingValue, cx: &mut Context<Self>) {
+    fn persist_setting_key(&mut self, key: &str, v: &SettingValue, cx: &mut Context<Self>) {
         let err = match &self.cfg.settings {
             None => Some("no hay carpeta de configuración".to_string()),
             Some(sc) => {
@@ -180,14 +208,14 @@ impl WorkspaceView {
                         "{i}. Corrige el archivo y vuelve a abrir Ajustes; el cambio rige hasta cerrar AGCIA"
                     )),
                     None => {
-                        sc.writer.submit(f.key(), v.clone());
+                        sc.writer.submit(key, v.clone());
                         None
                     }
                 }
             }
         };
         if let Some(e) = &err {
-            (self.cfg.log)(format!("ajustes: no se guardó {}: {e}", f.key()));
+            (self.cfg.log)(format!("ajustes: no se guardó {key}: {e}"));
         }
         self.set_settings_error(err, cx);
     }
