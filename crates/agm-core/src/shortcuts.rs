@@ -422,6 +422,18 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!("tree.rename", "F2", Tree, "Renombrar"),
     sc!("tree.delete", "Supr", Tree, "Eliminar con confirmación"),
     sc!("tree.reload", "F5", Tree, "Recargar el árbol"),
+    sc!(
+        "tree.filter",
+        "Escribir",
+        Tree,
+        "Filtrar el árbol por nombre"
+    ),
+    sc!(
+        "tree.filter_close",
+        "Esc (con el filtro abierto)",
+        Tree,
+        "Cerrar el filtro del árbol"
+    ),
     // ---- visor y editor
     sc!(
         TOGGLE_WRAP,
