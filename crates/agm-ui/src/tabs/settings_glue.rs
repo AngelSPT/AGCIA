@@ -218,6 +218,11 @@ impl WorkspaceView {
         // Story 107: atajos reasignados. Una pulsación que es el atajo nuevo de un comando se trata como su atajo por defecto
         // (así actúan todas las guardas de foco/ámbito de `on_key`); el chord por defecto de un comando que se movió ya no hace nada.
         let remapped = crate::keys::remap_event(ev);
+        if remapped.as_ref().is_some_and(|e| e.keystroke.key.is_empty())
+            && crate::keys::swallow_freed(&ev.keystroke)
+        {
+            cx.stop_propagation(); // QA 107: el Ctrl+Mayús+letra liberado no llega a la PTY como ^letra
+        }
         let ev = remapped.as_ref().unwrap_or(ev);
         if !self.settings_active || modal {
             return self.on_key(ev, window, cx);

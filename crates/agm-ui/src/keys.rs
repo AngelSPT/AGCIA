@@ -59,6 +59,13 @@ pub fn remap_event(ev: &KeyDownEvent) -> Option<KeyDownEvent> {
     }
 }
 
+/// Story 107 (QA): un atajo POR DEFECTO liberado (su comando se movió) con Ctrl+Mayús+letra no debe llegar a la PTY: `encode_key`
+/// ignora Mayús en Ctrl+letra y mandaría el control de Ctrl+letra (^D = EOF cierra el shell, ^C interrumpe…). Se consume.
+pub fn swallow_freed(ks: &Keystroke) -> bool {
+    let m = &ks.modifiers;
+    m.control && m.shift && !m.alt && !m.platform && ks.key.chars().count() == 1
+}
+
 pub fn encode_key(ks: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
     let m = &ks.modifiers;
     if m.platform {
@@ -193,6 +200,23 @@ mod tests {
             key: key.into(),
             key_char: key_char.map(String::from),
         }
+    }
+
+    #[test]
+    fn chord_liberado_ctrl_shift_letra_se_consume() {
+        let cs = Modifiers {
+            control: true,
+            shift: true,
+            ..Default::default()
+        };
+        assert!(swallow_freed(&ks("d", None, cs)));
+        // sin Mayús o con tecla especial no se consume: sigue su camino de siempre
+        let c = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        assert!(!swallow_freed(&ks("d", None, c)));
+        assert!(!swallow_freed(&ks("f5", None, cs)));
     }
 
     #[test]
