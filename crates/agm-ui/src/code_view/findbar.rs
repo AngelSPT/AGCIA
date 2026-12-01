@@ -936,8 +936,10 @@ mod tests {
 
     #[test]
     fn el_contador_y_los_estados() {
-        let mut f = Find::default();
-        f.query = "a".into();
+        let mut f = Find {
+            query: "a".into(),
+            ..Default::default()
+        };
         assert_eq!(f.status(1, &(0..0)), "Buscando…");
         let text = "a b a b a";
         let o = compute(text, &f.to_query());
@@ -966,9 +968,11 @@ mod tests {
         );
         assert!(o.error.is_some());
         assert!(o.matches.is_empty());
-        let mut f = Find::default();
-        f.query = "(".into();
-        f.error = o.error;
+        let f = Find {
+            query: "(".into(),
+            error: o.error,
+            ..Default::default()
+        };
         assert!(f.status(1, &(0..0)).starts_with("Expresión no válida"));
     }
 
