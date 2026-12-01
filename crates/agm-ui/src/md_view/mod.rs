@@ -166,6 +166,26 @@ impl Opts {
     }
 }
 
+/// Rueda sobre una tabla o bloque de código desbordados: la vertical es del documento; solo con Mayús (o con rueda
+/// horizontal, que gpui ya atiende por `restrict_scroll_to_axis`) se desplaza en horizontal.
+pub(crate) fn shift_wheel(h: &HScroll) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    let handle = h.handle.clone();
+    move |ev, window, cx| {
+        if !ev.modifiers.shift {
+            return;
+        }
+        let d = ev.delta.pixel_delta(window.line_height());
+        if d.x.is_zero() && !d.y.is_zero() {
+            let max = handle.max_offset().x;
+            let mut o = handle.offset();
+            o.x = (o.x + d.y).clamp(-max, Pixels::ZERO);
+            handle.set_offset(o);
+            cx.stop_propagation();
+            cx.notify(window.current_view());
+        }
+    }
+}
+
 /// Barra vertical sobre la lista virtualizada.
 struct ListScroll(ListState);
 
@@ -253,6 +273,10 @@ pub struct MdView {
     /// Ya se pidió el segundo fotograma (aplica la estimación en cuanto se conoce el ancho de la lista).
     second_frame: bool,
     search: Option<Search>,
+    /// Salto pendiente a una coincidencia: (elemento, reintentos). `hit_y` la posición real que anota el pintor.
+    reveal: Option<(usize, u32)>,
+    reveal_armed: bool,
+    hit_y: Rc<Cell<Option<f32>>>,
     /// Tema escalado por el zoom (story 123): lo único que leen los pintores en lugar de `cx.theme()`.
     zt: ZoomTheme,
     /// Zoom del último pintado (para escalar el desfase del ancla al cambiarlo).
@@ -292,6 +316,9 @@ impl MdView {
             view_w: f32::default(),
             second_frame: false,
             search: None,
+            reveal: None,
+            reveal_armed: false,
+            hit_y: Rc::new(Cell::new(None)),
             zt: ZoomTheme::new(),
             last_zoom: crate::zoom::size(),
         };
@@ -434,32 +461,58 @@ impl MdView {
     /// Desplaza hasta la coincidencia actual (con un poco de contexto por encima en código y tablas).
     fn reveal_hit(&mut self) {
         let Some(s) = &self.search else { return };
-        let Some((ix, occ)) = s.locate(s.cur) else {
+        let Some((ix, _)) = s.locate(s.cur) else {
             return;
         };
-        let zt = self.zt.get();
-        let t = &*zt;
-        let it = self.items[ix];
-        let off = match search::locate(&self.doc, &it, &s.needle, occ) {
-            search::Where::Text => 0.0,
-            search::Where::Line(n) => {
-                let first = matches!(it, layout::Item::Code { from: 0, .. });
-                let head = if first {
-                    t.heights.pane_header + t.borders.hairline + t.space.s3
-                } else {
-                    0.0
-                };
-                head + (n as f32 - 2.0).max(0.0) * layout::code_text(t).line
-            }
-            search::Where::Row(r) => {
-                let row_h = layout::body_text(t).line + 2.0 * t.space.s2 + t.borders.hairline;
-                (r as f32 - 2.0).max(0.0) * row_h
-            }
-        };
+        // Primero al principio del elemento (siempre pintable, aunque sea más alto que la ventana); el ajuste fino lo hace
+        // `adjust_reveal` con la posición REAL de la coincidencia (la reporta el pintor), no con estimaciones.
         self.state.scroll_to(ListOffset {
             item_ix: ix,
-            offset_in_item: th::px(off),
+            offset_in_item: Pixels::ZERO,
         });
+        self.hit_y.set(None);
+        self.reveal = Some((ix, 0));
+    }
+
+    /// Segundo paso del salto: con la `y` real de la coincidencia (ventana) desplaza para dejarla visible, en el cuarto
+    /// superior. Si no se pintó (elemento más alto que la zona pintada) avanza media ventana y reintenta.
+    fn adjust_reveal(&mut self, cx: &mut Context<Self>) {
+        self.reveal_armed = false;
+        let Some((ix, tries)) = self.reveal else {
+            return;
+        };
+        let vb = self.state.viewport_bounds();
+        let (top, h) = (f32::from(vb.origin.y), f32::from(vb.size.height));
+        match self.hit_y.take() {
+            Some(y) => {
+                self.reveal = None;
+                if y < top || y > top + h * 0.7 {
+                    self.state.scroll_by(th::px(y - top - h * 0.25));
+                }
+            }
+            None if tries < 40 && h > 0.0 && self.state.logical_scroll_top().item_ix == ix => {
+                self.reveal = Some((ix, tries + 1));
+                self.state.scroll_by(th::px(h * 0.5));
+            }
+            None => self.reveal = None,
+        }
+        cx.notify();
+    }
+
+    /// Hijo invisible que, al pintarse tras el texto `layout`, anota la `y` de la coincidencia actual (byte `start`).
+    pub(crate) fn hit_probe(&self, layout: TextLayout, start: usize) -> AnyElement {
+        let y = self.hit_y.clone();
+        canvas(
+            |_, _, _| (),
+            move |_, _, _, _| {
+                if let Some(p) = layout.position_for_index(start) {
+                    y.set(Some(f32::from(p.y)));
+                }
+            },
+        )
+        .absolute()
+        .size_0()
+        .into_any_element()
     }
 
     /// Marcas de búsqueda de un texto que se está pintando: `(rango, es la actual)`. Avanza el contador de `o`.
@@ -618,6 +671,11 @@ impl Render for MdView {
             self.second_frame = true;
             let me = cx.entity();
             window.on_next_frame(move |_w, cx| me.update(cx, |_, cx| cx.notify()));
+        }
+        if self.reveal.is_some() && !self.reveal_armed {
+            self.reveal_armed = true;
+            let me = cx.entity();
+            window.on_next_frame(move |_w, cx| me.update(cx, |v, cx| v.adjust_reveal(cx)));
         }
         let key = LayoutKey::new(vp, agm_theme::generation(), t);
         if self.tracker.observe(key) == Change::Restyled {

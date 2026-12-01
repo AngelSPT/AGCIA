@@ -206,6 +206,8 @@ impl MdView {
                     .flex()
                     .flex_row()
                     .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .on_scroll(super::shift_wheel(&h))
                     .track_scroll(&h.handle)
                     .child(table),
             )

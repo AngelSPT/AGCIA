@@ -247,12 +247,16 @@ impl MdView {
     ) -> AnyElement {
         let flat = flatten_inlines(inl, false);
         let mut runs = text_runs(&flat, look, t);
+        let mut cur_start = None;
         if self.searching() {
-            runs = apply_marks(runs, &self.marks(&flat.text, o), t);
+            let marks = self.marks(&flat.text, o);
+            cur_start = marks.iter().find(|m| m.1).map(|m| m.0.start);
+            runs = apply_marks(runs, &marks, t);
         }
         let ranges: Vec<Range<usize>> = flat.links.iter().map(|l| l.0.clone()).collect();
         let urls: Vec<String> = flat.links.iter().map(|l| l.1.clone()).collect();
         let styled = StyledText::new(SharedString::from(flat.text)).with_runs(runs);
+        let probe = cur_start.map(|st| self.hit_probe(styled.layout().clone(), st));
         let inner: AnyElement = if ranges.is_empty() {
             styled.into_any_element()
         } else {
@@ -270,6 +274,7 @@ impl MdView {
             .font_family(crate::fonts::ui_family())
             .text_color(look.fg)
             .child(inner)
+            .children(probe)
             .into_any_element()
     }
 
