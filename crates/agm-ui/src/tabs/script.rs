@@ -160,6 +160,11 @@ impl WorkspaceView {
             }
             // Story 52 (solo verificación, AC2): `orphan` filtra un `ModalGuard` sin dueño (simula un diálogo huérfano que retiene el
             // teclado), `gate52` registra guards/epoch del gate y `recover` ejecuta «Recuperar terminal» (lo mismo que Ctrl+Shift+R).
+            // Story 110 (solo verificación): `helper_install` = clic en «Instalar/Actualizar», `helper_hooks` = «Instalar hooks»,
+            // `helperstate` vuelca el estado de la banda (los destinos y el HOME de prueba los fija la app con variables `AGM_TEST_*`).
+            "helper_install" => self.run_helper_install(cx),
+            "helper_hooks" => self.run_install_hooks(cx),
+            "helperstate" => (self.cfg.log)(format!("script: helper {}", self.helper_state_dump())),
             "orphan" => std::mem::forget(self.gate.block()),
             // Story 87 (R66, solo verificación): pánico inducido en un `Task` de GPUI. `panic_bg`: ejecutor de fondo (la app
             // sigue); `panic_task`: Task del hilo de UI (deja traza en agm.log y luego el pánico sigue su curso normal).

@@ -309,6 +309,8 @@ pub struct CmdCtx {
     pub pinned: bool,
     /// Hay carpetas recientes.
     pub has_recents: bool,
+    /// La app lleva helper embebido y puede instalarlo (story 110).
+    pub has_helper: bool,
 }
 
 /// Comando de la paleta (fuente `Commands`).
@@ -325,6 +327,10 @@ pub enum Cmd {
     Settings,
     /// Story 108: «Tema: …» (aplica y guarda como en Ajustes).
     Theme(agm_theme::ThemeId),
+    /// Story 110 (FR-87): instala o actualiza el helper de WSL con el embebido (nunca silencioso).
+    UpdateHelper,
+    /// Story 110: «Instalar hooks» de Claude (`agm-helper install-hooks`; copia `settings.json.agm-bak`).
+    InstallHooks,
 }
 
 impl Cmd {
@@ -335,6 +341,7 @@ impl Cmd {
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings | Cmd::Theme(_) => true,
+            Cmd::UpdateHelper | Cmd::InstallHooks => c.has_helper,
         }
     }
 }
@@ -351,6 +358,10 @@ pub struct CmdItem {
 
 /// Rótulo del comando «Renombrar terminal» (story 115).
 pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
+
+/// Rótulos de los comandos del helper (story 110).
+pub const UPDATE_HELPER: &str = "Actualizar helper de WSL";
+pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks de Claude";
 
 /// Rótulo de «Tema: …» (story 108).
 pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
@@ -383,6 +394,8 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, ""));
     v.push(item(Cmd::Settings, SETTINGS, ""));
+    v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, ""));
+    v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, ""));
     for id in agm_theme::ThemeId::ALL {
         v.push(item(Cmd::Theme(id), theme_label(id), ""));
     }
@@ -608,6 +621,7 @@ mod tests {
             panes: 2,
             pinned: false,
             has_recents: true,
+            has_helper: true,
         }
     }
 

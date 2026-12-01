@@ -510,6 +510,7 @@ impl Render for WorkspaceView {
                     .child(n.clone()),
             );
         }
+        let helper_banner = self.render_helper_banner(cx);
         let panel_body = (self.panel_active && !self.overlay_view()).then(|| {
             let data = self.panel_data(cx);
             let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| {
@@ -928,6 +929,7 @@ impl Render for WorkspaceView {
             )
             .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
+            .when_some(helper_banner, |d, b| d.child(b))
             .child(body)
             .when_some(status, |d, s| d.child(s))
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| {

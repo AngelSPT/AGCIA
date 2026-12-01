@@ -163,6 +163,7 @@ impl WorkspaceView {
                     .as_ref()
                     .is_some_and(|f| f.snapshot().is_favorite(t.origin_or_cwd()))
             }),
+            has_helper: self.cfg.helper.is_some(),
             has_recents: self
                 .cfg
                 .folders

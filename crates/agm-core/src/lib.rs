@@ -14,6 +14,7 @@ pub mod folders;
 pub mod fsops;
 pub mod gitmarks;
 pub mod helper_client;
+pub mod helper_install;
 pub mod imgload;
 pub mod imgview;
 pub mod layout;

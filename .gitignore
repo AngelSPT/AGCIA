@@ -7,3 +7,6 @@ spike/gpui/vendor/conpty/*.dll
 bench/results/*.json
 vendor/conpty/*.exe
 vendor/conpty/*.dll
+
+# Story 110: helper embebido (lo genera scripts/embed-helper.sh)
+crates/agm-app/assets/helper/

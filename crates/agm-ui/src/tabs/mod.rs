@@ -13,6 +13,8 @@
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 mod close_recover;
+mod helper_glue;
+pub use helper_glue::HelperInstallConfig;
 mod keys;
 mod links_palette;
 mod menus;
@@ -124,6 +126,8 @@ pub struct WorkspaceConfig {
     pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
     /// Story 104: guardado de `config.toml` desde «Ajustes»; `None` = sin carpeta de configuración (los cambios rigen, no se guardan).
     pub settings: Option<SettingsConfig>,
+    /// Story 110 (FR-87): instalación del helper embebido; `None` = sin helper embebido/pruebas (sin banda ni comandos).
+    pub helper: Option<helper_glue::HelperInstallConfig>,
 }
 
 /// Story 80: destino de una apertura por enlace pendiente de que el editor actual resuelva sus cambios.
@@ -231,6 +235,8 @@ pub struct WorkspaceView {
     /// Avisos de Windows (story 31): deduplicación, anfitrión WinRT y si la ventana tiene el foco (evento, sin sondeo).
     notifier: Notifier,
     toasts: Option<ToastHost>,
+    /// Banda de helper ausente/antiguo (story 110).
+    helper_ui: helper_glue::HelperUi,
     window_active: bool,
     /// Desplegable «Archivo» abierto (story 44, FR-29/30, S70).
     file_menu: Option<FileMenu>,
@@ -277,6 +283,8 @@ struct FileMenu {
 /// Desplegable «Ayuda» (story 67): una sola fila («Manual de usuario»); soltarlo suelta su `ModalGuard`.
 struct HelpMenu {
     prev_focus: Restore,
+    /// Fila resaltada (0 = manual; 1 = «Actualizar helper»; 2 = «Instalar hooks»; story 110).
+    sel: usize,
     _guard: ModalGuard,
 }
 
@@ -471,6 +479,7 @@ impl WorkspaceView {
             focus_rx,
             notifier: Notifier::new(),
             toasts: None,
+            helper_ui: Default::default(),
             window_active: window.is_window_active(),
             file_menu: None,
             pick_guard: None,

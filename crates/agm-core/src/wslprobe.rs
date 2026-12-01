@@ -22,6 +22,15 @@ const SCRIPT: &str = r#"if [ -d "$2" ]; then echo "DIR ok"; else echo "DIR no"; 
 /// Ejecuta `wsl.exe -d <distro> --exec <argv…>` con un tiempo límite.
 pub trait WslRun: Send + Sync {
     fn run(&self, argv: &[String], timeout: Duration) -> io::Result<Output>;
+
+    /// Como [`run`](Self::run) pero escribe `input` en la entrada estándar del proceso (story 110: el binario del
+    /// helper viaja por stdin). Por defecto no está soportado (los dobles de solo sondeo no lo necesitan).
+    fn run_input(&self, _argv: &[String], _input: &[u8], _timeout: Duration) -> io::Result<Output> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "run_input no soportado",
+        ))
+    }
 }
 
 /// Ejecutor real: `wsl.exe` con `CREATE_NO_WINDOW`; al vencer el plazo mata el proceso.
@@ -31,12 +40,39 @@ pub struct RealWsl {
 
 impl WslRun for RealWsl {
     fn run(&self, argv: &[String], timeout: Duration) -> io::Result<Output> {
+        self.run_with(argv, None, timeout)
+    }
+    fn run_input(&self, argv: &[String], input: &[u8], timeout: Duration) -> io::Result<Output> {
+        self.run_with(argv, Some(input), timeout)
+    }
+}
+
+impl RealWsl {
+    fn run_with(
+        &self,
+        argv: &[String],
+        input: Option<&[u8]>,
+        timeout: Duration,
+    ) -> io::Result<Output> {
         let a: Vec<&str> = argv.iter().map(String::as_str).collect();
         let mut child = crate::wsl::exec_command(&self.distro, &a)
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
+        // La entrada se escribe en un hilo (la tubería puede llenarse); al terminar se cierra y el proceso ve EOF.
+        let writer = input.and_then(|data| {
+            let mut stdin = child.stdin.take()?;
+            let data = data.to_vec();
+            Some(std::thread::spawn(move || {
+                use std::io::Write;
+                let _ = stdin.write_all(&data);
+            }))
+        });
         let drain = |mut r: Box<dyn Read + Send>| {
             std::thread::spawn(move || {
                 let mut v = Vec::new();
@@ -54,6 +90,9 @@ impl WslRun for RealWsl {
             if t0.elapsed() >= timeout {
                 let _ = child.kill();
                 let _ = child.wait();
+                if let Some(w) = writer {
+                    let _ = w.join();
+                }
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     format!("WSL no respondió en {} s", timeout.as_secs()),
@@ -61,6 +100,9 @@ impl WslRun for RealWsl {
             }
             std::thread::sleep(Duration::from_millis(15));
         };
+        if let Some(w) = writer {
+            let _ = w.join();
+        }
         let join = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
             h.and_then(|h| h.join().ok()).unwrap_or_default()
         };
