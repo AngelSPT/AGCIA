@@ -982,6 +982,21 @@ impl WorkspaceView {
                 t.status_bar.fg_muted
             }))
             .hover(|s| s.text_color(th::color(t.status_bar.fg)))
+            .flex()
+            .items_center()
+            .gap(px(t.space.s1))
+            .when(crate::fonts::nerd_active(), |d| {
+                d.child(
+                    div().font_family(crate::fonts::terminal_family()).child(
+                        if on {
+                            crate::icons::BELL_SLASH
+                        } else {
+                            crate::icons::BELL
+                        }
+                        .to_string(),
+                    ),
+                )
+            })
             .child(if on { "No molestar" } else { "Avisos" })
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_dnd(cx)))
     }

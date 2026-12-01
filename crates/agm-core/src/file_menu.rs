@@ -309,6 +309,8 @@ pub struct CmdCtx {
     pub pinned: bool,
     /// Hay carpetas recientes.
     pub has_recents: bool,
+    /// «No molestar» está activo (story 112): el rótulo del comando refleja el estado.
+    pub dnd: bool,
 }
 
 /// Comando de la paleta (fuente `Commands`).
@@ -351,8 +353,9 @@ pub struct CmdItem {
     pub enabled: bool,
 }
 
-/// Rótulo del comando «No molestar» (story 112).
-pub const TOGGLE_DND: &str = "Alternar No molestar (avisos de Windows)";
+/// Rótulos del comando «No molestar» (story 112): acción que hará según el estado.
+pub const DND_ON: &str = "Activar No molestar (silenciar avisos de Windows)";
+pub const DND_OFF: &str = "Desactivar No molestar (volver a recibir avisos)";
 
 /// Rótulo del comando «Renombrar terminal» (story 115).
 pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
@@ -388,7 +391,11 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, ""));
     v.push(item(Cmd::Settings, SETTINGS, ""));
-    v.push(item(Cmd::ToggleDnd, TOGGLE_DND, ""));
+    v.push(item(
+        Cmd::ToggleDnd,
+        if ctx.dnd { DND_OFF } else { DND_ON },
+        "",
+    ));
     for id in agm_theme::ThemeId::ALL {
         v.push(item(Cmd::Theme(id), theme_label(id), ""));
     }
@@ -614,6 +621,7 @@ mod tests {
             panes: 2,
             pinned: false,
             has_recents: true,
+            dnd: false,
         }
     }
 
@@ -716,6 +724,12 @@ mod tests {
             find(&commands(&full()), Cmd::ToggleFavorite).label,
             PIN_FOLDER
         );
+        assert_eq!(find(&commands(&full()), Cmd::ToggleDnd).label, DND_ON);
+        let c = CmdCtx {
+            dnd: true,
+            ..full()
+        };
+        assert_eq!(find(&commands(&c), Cmd::ToggleDnd).label, DND_OFF);
         // los deshabilitados van detrás de los habilitados al listar
         let order = filter(&none, "");
         let first_off = order.iter().position(|i| !none[*i].enabled).unwrap();
