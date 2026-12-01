@@ -103,6 +103,7 @@ dependencies = [
  "ignore",
  "image",
  "png 0.18.1",
+ "regex",
  "resvg",
  "ropey",
  "serde",

@@ -34,6 +34,7 @@ pub mod pty;
 pub mod ptywriter;
 pub mod recover;
 pub mod scrollbar;
+pub mod search;
 pub mod session;
 pub mod sessions;
 pub mod settings;
