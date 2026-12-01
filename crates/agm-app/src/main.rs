@@ -267,7 +267,7 @@ fn resolve_launch(
     if let Some(t) = cfg.theme {
         agm_theme::set_active(t);
     }
-    // Story 104 (QA): «No molestar» arranca con lo guardado (lo leerá el ToastHost en la 112).
+    // Story 104/112: «No molestar» arranca con lo guardado (lo consulta el ToastHost antes de cada aviso).
     agm_ui::set_dnd(cfg.dnd.unwrap_or(false));
     // Story 114: «Ocultar ignorados» y patrones ocultos del árbol (ya validados) rigen desde el primer árbol.
     agm_ui::init_tree_filter(cfg.hide_ignored, cfg.hidden_patterns.as_deref());

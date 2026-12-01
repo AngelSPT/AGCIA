@@ -16,6 +16,7 @@ Leyenda del origen: `[v1]`…`[v1.5]` = `docs/v1-*-resultados.md`; `[QA nn]` = `
 
 ## A. Decisiones pendientes (primero)
 - [ ] **Clic en el toast de Windows enfoca la sesión (decide la story 96)** `[v1 4.4][QA 31][QA 87 §5][QA 87b]`. Con la **build test-hooks**: `AGM_TEST_SCRIPT=toast:0` (o `panic_bg`) con una sesión externa; hacer clic **en el banner**, **en el centro de notificaciones** y con la app al fondo y minimizada. Anotar si **enfoca la ventana y la pestaña/panel de origen**. Si NO enfoca → abrir la story 96 (plan B `agcia://`, FR-76). Mirar también el aspecto del banner y del toast de aviso de pánico. **Decide.**
+- [ ] **«No molestar» (FR-88)** `[QA 112]`: con el interruptor activo (barra de estado «No molestar», paleta o Ajustes) provocar un aviso real (`AGM_TEST_SCRIPT=toast:0` o una sesión `claude`): NO sale banner; desactivarlo y repetir: sale. **Clic físico en el banner** (con la app al fondo y minimizada, y desde el centro de notificaciones): ventana al frente, pestaña y panel de la sesión activos. QA 112 no pudo automatizar el banner (no es accesible por UIA y Windows no volvió a mostrar banners repetidos del mismo tag). Comprobar también que el aviso ya en el centro de notificaciones no desaparece al activar «No molestar».
 - [ ] **Arranque en frío real (NFR-1)** `[v1 4.2][v1.1][97]`: reiniciar Windows, no abrir nada más y ejecutar `bench\cold.ps1` (o cronometrar a mano); anotar ventana visible y primer prompt. Ningún release lo ha medido en frío real (solo «templado», ver `docs/v1-6-resultados.md`).
 
 ## B. Instalación y sistema

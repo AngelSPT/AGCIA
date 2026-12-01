@@ -250,6 +250,10 @@ pub const REFRESH: char = '\u{eb37}';
 pub const EYE: char = '\u{ea70}';
 pub const EYE_CLOSED: char = '\u{eae7}';
 
+/// Campana de la barra de estado (story 112, QA): nf-fa bell (avisos activos) / bell-slash (No molestar).
+pub const BELL: char = '\u{f0f3}';
+pub const BELL_SLASH: char = '\u{f1f6}';
+
 /// Lupa de la paleta (nf-fa search).
 pub const SEARCH: char = '\u{f002}';
 

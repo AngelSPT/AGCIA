@@ -16,6 +16,12 @@ pub type OnActivate = Arc<dyn Fn(Option<String>, String) + Send + Sync>;
 
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
+/// «No molestar» (story 112, FR-88): ¿se deja pasar el aviso? Única decisión del estado `dnd`; el panel no se entera
+/// (sigue mostrando el estado de las sesiones), solo se omite el toast de Windows.
+pub fn allows(dnd: bool) -> bool {
+    !dnd
+}
+
 /// Identificador de la aplicación en el centro de notificaciones.
 pub const AUMID: &str = "AGCIA";
 
@@ -29,7 +35,9 @@ impl ToastHost {
     pub fn new(_on_activate: OnActivate, _log: Log) -> Self {
         ToastHost
     }
-    pub fn show(&self, _r: ToastRequest) {}
+    pub fn show(&self, _r: ToastRequest) {
+        let _ = allows(crate::settings_view::dnd());
+    }
 }
 #[cfg(not(windows))]
 pub fn register() -> Result<String, String> {
@@ -177,7 +185,29 @@ mod imp {
         }
 
         pub fn show(&self, r: ToastRequest) {
+            if !super::allows(crate::settings_view::dnd()) {
+                return;
+            }
             let _ = self.tx.send(r);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allows;
+
+    #[test]
+    fn no_molestar_decide_si_se_avisa() {
+        assert!(allows(false));
+        assert!(!allows(true));
+    }
+
+    #[test]
+    fn el_estado_global_lo_gobierna_set_dnd() {
+        crate::settings_view::set_dnd(true);
+        assert!(!allows(crate::settings_view::dnd()));
+        crate::settings_view::set_dnd(false);
+        assert!(allows(crate::settings_view::dnd()));
     }
 }

@@ -220,7 +220,7 @@ impl WorkspaceView {
 
     /// Clic en un toast: trae la ventana al frente y va a la pestaña/panel de la sesión (`Command::Focus`); una sesión externa
     /// (sin pestaña) lleva al Panel global.
-    fn activate_from_toast(
+    pub(super) fn activate_from_toast(
         &mut self,
         project: Option<String>,
         session: String,
