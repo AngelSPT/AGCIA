@@ -180,8 +180,8 @@ pub struct Document {
     pub read_only: Option<ReadOnly>,
     pub warnings: Vec<Warning>,
     revision: u64,
-    undo: VecDeque<Edit>,
-    redo: Vec<Edit>,
+    undo: VecDeque<Step>,
+    redo: Vec<Step>,
 }
 
 /// Una edición deshacible: en `at` había `removed` y ahora hay `inserted` (posiciones en caracteres).
@@ -190,6 +190,21 @@ struct Edit {
     at: usize,
     removed: String,
     inserted: String,
+}
+
+/// Selección guardada `(inicio de lo cambiado, posición del cursor)`, en caracteres (lo que devuelven `undo`/`redo`).
+type Sel = (usize, usize);
+
+/// Un paso de deshacer: una o varias ediciones que se deshacen/rehacen juntas.
+/// `edits` está en orden de aplicación (de atrás hacia delante sobre posiciones originales en un `batch`).
+/// Con una sola edición la selección se deriva de ella (comportamiento clásico); con varias se usan `before`/`after`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Step {
+    edits: Vec<Edit>,
+    before: Sel,
+    after: Sel,
+    /// Barrera: no se fusiona con ediciones posteriores (reemplazo externo, lotes).
+    barrier: bool,
 }
 
 /// Tope de la pila de deshacer (por número de ediciones agrupadas).
@@ -418,80 +433,217 @@ impl Document {
 
     /// Aplica el cambio al `Rope` (sin historia) y marca el documento como modificado.
     fn apply(&mut self, s: usize, e: usize, text: &str) {
+        if self.apply_raw(s, e, text) {
+            self.touched();
+        }
+    }
+
+    /// Cambia el `Rope` sin tocar `revision`/`dirty`; `true` si hubo cambio.
+    fn apply_raw(&mut self, s: usize, e: usize, text: &str) -> bool {
         if s < e {
             self.buffer.remove(s..e);
         }
         if !text.is_empty() {
             self.buffer.insert(s, text);
         }
-        if s < e || !text.is_empty() {
-            self.touched();
-        }
+        s < e || !text.is_empty()
     }
 
     /// Anota una edición agrupando las que se encadenan: teclear seguido (sin pasar por un salto de línea) y borrar con
-    /// retroceso/suprimir seguidos forman un solo paso de deshacer.
+    /// retroceso/suprimir seguidos forman un solo paso de deshacer. Solo se fusiona con pasos de 1 `Edit` sin barrera.
     fn record(&mut self, ed: Edit) {
         self.redo.clear();
-        if let Some(last) = self.undo.back_mut() {
-            let typing = last.removed.is_empty()
-                && ed.removed.is_empty()
-                && !last.inserted.ends_with('\n')
-                && !ed.inserted.contains('\n')
-                && ed.at == last.at + last.inserted.chars().count();
-            let back = last.inserted.is_empty()
-                && ed.inserted.is_empty()
-                && !ed.removed.contains('\n')
-                && !last.removed.contains('\n')
-                && ed.at + ed.removed.chars().count() == last.at;
-            let fwd = last.inserted.is_empty()
-                && ed.inserted.is_empty()
-                && !ed.removed.contains('\n')
-                && !last.removed.contains('\n')
-                && ed.at == last.at;
-            if typing {
-                last.inserted.push_str(&ed.inserted);
-                return;
-            } else if back {
-                last.removed.insert_str(0, &ed.removed);
-                last.at = ed.at;
-                return;
-            } else if fwd {
-                last.removed.push_str(&ed.removed);
-                return;
+        if let Some(step) = self.undo.back_mut() {
+            if !step.barrier && step.edits.len() == 1 {
+                let last = &mut step.edits[0];
+                let typing = last.removed.is_empty()
+                    && ed.removed.is_empty()
+                    && !last.inserted.ends_with('\n')
+                    && !ed.inserted.contains('\n')
+                    && ed.at == last.at + last.inserted.chars().count();
+                let back = last.inserted.is_empty()
+                    && ed.inserted.is_empty()
+                    && !ed.removed.contains('\n')
+                    && !last.removed.contains('\n')
+                    && ed.at + ed.removed.chars().count() == last.at;
+                let fwd = last.inserted.is_empty()
+                    && ed.inserted.is_empty()
+                    && !ed.removed.contains('\n')
+                    && !last.removed.contains('\n')
+                    && ed.at == last.at;
+                if typing {
+                    last.inserted.push_str(&ed.inserted);
+                    return;
+                } else if back {
+                    last.removed.insert_str(0, &ed.removed);
+                    last.at = ed.at;
+                    return;
+                } else if fwd {
+                    last.removed.push_str(&ed.removed);
+                    return;
+                }
             }
         }
-        self.undo.push_back(ed);
+        self.push_step(Step {
+            edits: vec![ed],
+            before: (0, 0),
+            after: (0, 0),
+            barrier: false,
+        });
+    }
+
+    fn push_step(&mut self, st: Step) {
+        self.undo.push_back(st);
         if self.undo.len() > UNDO_MAX {
             self.undo.pop_front();
         }
     }
 
-    /// Deshace la última edición. Devuelve `(inicio de lo cambiado, posición del cursor)` en caracteres. El documento sigue SUCIO
+    /// Aplica varias ediciones como UN paso de deshacer (`revision` +1). Los rangos (en caracteres) se refieren al
+    /// texto ORIGINAL, no pueden solaparse ni salirse del documento; si no es así devuelve error sin cambiar nada.
+    /// Tras aplicar, `sel_after` es la selección que devuelve `redo`. Los `\r\n`/`\r` de los textos se normalizan.
+    pub fn batch(
+        &mut self,
+        edits: &[(Range<usize>, String)],
+        sel_after: (usize, usize),
+    ) -> Result<(), SaveError> {
+        self.editable()?;
+        let n = self.buffer.len_chars();
+        let mut v: Vec<(usize, usize, String)> = Vec::with_capacity(edits.len());
+        for (r, t) in edits {
+            if r.start > r.end || r.end > n {
+                return Err(SaveError::Io(format!(
+                    "rango de edición fuera de documento: {}..{} (longitud {n})",
+                    r.start, r.end
+                )));
+            }
+            let (t, ..) = normalize_eols(t);
+            if r.start < r.end || !t.is_empty() {
+                v.push((r.start, r.end, t));
+            }
+        }
+        v.sort_by_key(|e| (e.0, e.1));
+        if v.windows(2).any(|w| w[1].0 < w[0].1) {
+            return Err(SaveError::Io("rangos de edición solapados".into()));
+        }
+        let Some(first) = v.first() else {
+            return Ok(());
+        };
+        let before = (first.0, first.1);
+        let mut steps = Vec::with_capacity(v.len());
+        for (s, e, t) in v.into_iter().rev() {
+            let removed = if s < e {
+                self.buffer.slice(s..e).to_string()
+            } else {
+                String::new()
+            };
+            if s < e {
+                self.buffer.remove(s..e);
+            }
+            if !t.is_empty() {
+                self.buffer.insert(s, &t);
+            }
+            steps.push(Edit {
+                at: s,
+                removed,
+                inserted: t,
+            });
+        }
+        self.touched();
+        self.redo.clear();
+        self.push_step(Step {
+            edits: steps,
+            before,
+            after: sel_after,
+            barrier: true,
+        });
+        Ok(())
+    }
+
+    /// Adopta `new_text` como contenido del documento (recarga externa): una sola edición (prefijo/sufijo común)
+    /// con barrera de agrupación y deshacible. No marca el documento como sucio por sí misma (el texto coincide con
+    /// el disco); deshacerla sí lo deja sucio (R11).
+    pub fn adopt_external(&mut self, new_text: &str) -> Result<(), SaveError> {
+        self.editable()?;
+        let (new, ..) = normalize_eols(new_text);
+        let old = self.buffer.to_string();
+        if old == new {
+            return Ok(());
+        }
+        let (o, nw): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+        let max = o.len().min(nw.len());
+        let mut pre = 0;
+        while pre < max && o[pre] == nw[pre] {
+            pre += 1;
+        }
+        let mut suf = 0;
+        while suf < max - pre && o[o.len() - 1 - suf] == nw[nw.len() - 1 - suf] {
+            suf += 1;
+        }
+        let removed: String = o[pre..o.len() - suf].iter().collect();
+        let inserted: String = nw[pre..nw.len() - suf].iter().collect();
+        let was_dirty = self.dirty;
+        let (rs, re) = (pre, pre + removed.chars().count());
+        self.apply(rs, re, &inserted);
+        self.dirty = was_dirty;
+        self.redo.clear();
+        let ins_end = pre + inserted.chars().count();
+        self.push_step(Step {
+            edits: vec![Edit {
+                at: pre,
+                removed,
+                inserted,
+            }],
+            before: (pre, re),
+            after: (pre, ins_end),
+            barrier: true,
+        });
+        Ok(())
+    }
+
+    /// Deshace el último paso. Devuelve `(inicio de lo cambiado, posición del cursor)` en caracteres. El documento sigue SUCIO
     /// aunque el texto vuelva al guardado: solo un `WriteOk` válido limpia (R11).
     pub fn undo(&mut self) -> Option<(usize, usize)> {
         if self.read_only.is_some() {
             return None;
         }
-        let ed = self.undo.pop_back()?;
-        let end = ed.at + ed.inserted.chars().count();
-        self.apply(ed.at, end, &ed.removed);
-        let (at, cur) = (ed.at, ed.at + ed.removed.chars().count());
-        self.redo.push(ed);
-        Some((at, cur))
+        let st = self.undo.pop_back()?;
+        let mut changed = false;
+        for ed in st.edits.iter().rev() {
+            let end = ed.at + ed.inserted.chars().count();
+            changed |= self.apply_raw(ed.at, end, &ed.removed);
+        }
+        if changed {
+            self.touched();
+        }
+        let sel = match st.edits.as_slice() {
+            [ed] => (ed.at, ed.at + ed.removed.chars().count()),
+            _ => st.before,
+        };
+        self.redo.push(st);
+        Some(sel)
     }
 
-    /// Rehace la última edición deshecha; devuelve `(inicio de lo cambiado, posición del cursor)`.
+    /// Rehace el último paso deshecho; devuelve `(inicio de lo cambiado, posición del cursor)`.
     pub fn redo(&mut self) -> Option<(usize, usize)> {
         if self.read_only.is_some() {
             return None;
         }
-        let ed = self.redo.pop()?;
-        let end = ed.at + ed.removed.chars().count();
-        self.apply(ed.at, end, &ed.inserted);
-        let (at, cur) = (ed.at, ed.at + ed.inserted.chars().count());
-        self.undo.push_back(ed);
-        Some((at, cur))
+        let st = self.redo.pop()?;
+        let mut changed = false;
+        for ed in st.edits.iter() {
+            let end = ed.at + ed.removed.chars().count();
+            changed |= self.apply_raw(ed.at, end, &ed.inserted);
+        }
+        if changed {
+            self.touched();
+        }
+        let sel = match st.edits.as_slice() {
+            [ed] => (ed.at, ed.at + ed.inserted.chars().count()),
+            _ => st.after,
+        };
+        self.undo.push_back(st);
+        Some(sel)
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
