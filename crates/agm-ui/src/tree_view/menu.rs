@@ -201,7 +201,7 @@ pub(super) fn items(ctx: MenuCtx) -> Vec<Item> {
         v.push(it(Op::Reload, "Recargar", "F5", true, true));
         v.push(it(
             Op::ProjectPatterns,
-            "Patrones ocultos de este proyecto…",
+            "Patrones del proyecto…",
             "",
             true,
             false,

@@ -545,6 +545,11 @@ impl TreeView {
         cx.notify();
     }
 
+    /// Gancho del arnés (story 124): abre el menú contextual del vacío del árbol.
+    pub fn script_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu(None, point(px(60.), px(420.)), w, cx);
+    }
+
     /// Gancho del arnés de verificación (story 114): `treefilter` (texto; vacío = cerrar) y `treeignored` (`show`/`hide`).
     pub fn script_filter(&mut self, op: &str, arg: &str, cx: &mut Context<Self>) {
         if op == "treeignored" {
