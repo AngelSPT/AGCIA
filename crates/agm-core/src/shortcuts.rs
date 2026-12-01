@@ -601,15 +601,17 @@ pub const SHORTCUTS: &[Shortcut] = &[
         Editor,
         "Comentar o descomentar las líneas"
     ),
+    // S322 (QA 126): duplicar = Ctrl+Alt+Shift+↑/↓. Alt+Shift+↑/↓ choca con terminals.focus_dir y Ctrl+Alt+↑/↓ lo capturan
+    // los drivers Intel (girar pantalla); con Shift queda fuera y es coherente con Ctrl+Alt+Shift+←/→ (divisor).
     sc!(
         "editor.dup_up",
-        "Ctrl+Alt+↑",
+        "Ctrl+Alt+Shift+↑",
         Editor,
         "Duplicar la línea hacia arriba"
     ),
     sc!(
         "editor.dup_down",
-        "Ctrl+Alt+↓",
+        "Ctrl+Alt+Shift+↓",
         Editor,
         "Duplicar la línea hacia abajo"
     ),
@@ -1498,8 +1500,8 @@ mod tests {
             ("editor.diff_prev", "Alt+Shift+F5"),
             ("editor.md_preview", "Ctrl+Shift+V"),
             ("editor.comment", "Ctrl+/"),
-            ("editor.dup_up", "Ctrl+Alt+↑"),
-            ("editor.dup_down", "Ctrl+Alt+↓"),
+            ("editor.dup_up", "Ctrl+Alt+Shift+↑"),
+            ("editor.dup_down", "Ctrl+Alt+Shift+↓"),
             ("editor.move_up", "Alt+↑"),
             ("editor.move_down", "Alt+↓"),
             ("editor.select_next", "Ctrl+D"),

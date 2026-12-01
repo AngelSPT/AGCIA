@@ -532,8 +532,8 @@ Con el foco en el editor, en modo edición.
 | `Alt+Shift+F5` | Editor | Saltar al cambio de git anterior | Lleva el cursor al bloque modificado anterior respecto a git. |
 | `Ctrl+Shift+V` | Editor | Mostrar u ocultar la vista previa de Markdown | En archivos Markdown abre o cierra el panel de vista previa a la derecha (en el terminal, `Ctrl+Shift+V` sigue pegando). |
 | `Ctrl+/` | Editor | Comentar o descomentar las líneas | Comenta o descomenta la línea o las líneas seleccionadas según el lenguaje del archivo. |
-| `Ctrl+Alt+↑` | Editor | Duplicar la línea hacia arriba | Duplica la línea (o la selección) encima de sí misma. (`Alt+Shift+↑/↓` mueve el foco entre terminales.) |
-| `Ctrl+Alt+↓` | Editor | Duplicar la línea hacia abajo | Duplica la línea (o la selección) debajo de sí misma. |
+| `Ctrl+Alt+Shift+↑` | Editor | Duplicar la línea hacia arriba | Duplica la línea (o la selección) encima de sí misma. (`Alt+Shift+↑/↓` mueve el foco entre terminales.) |
+| `Ctrl+Alt+Shift+↓` | Editor | Duplicar la línea hacia abajo | Duplica la línea (o la selección) debajo de sí misma. |
 | `Alt+↑` | Editor | Mover la línea hacia arriba | Intercambia la línea (o la selección) con la de arriba. |
 | `Alt+↓` | Editor | Mover la línea hacia abajo | Intercambia la línea (o la selección) con la de abajo. |
 | `Ctrl+D` | Editor | Añadir la siguiente coincidencia a la selección | Selecciona la palabra bajo el cursor y, al repetir, añade la siguiente aparición como otro cursor. |
