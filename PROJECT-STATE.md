@@ -145,7 +145,7 @@
 | 130 | buscar-banda-ui (docs/stories/130-buscar-banda-ui.md) | en-progreso | v1.8 FR-95. Dev cf2d2cf (banda buscar/reemplazar/ir a línea en code_view/findbar.rs, búsqueda en hilo con generación, reemplazar todo = 1 Ctrl+Z; check verde 494 s; prueba real Windows OK); QA 130 en curso |
 | 131 | multicursor-core (docs/stories/131-multicursor-core.md) | completada | v1.8 FR-101. 93fa416 (dev) + 9c4ee11 (QA), merge en master; QA APROBADA (docs/qa/131.md). agm_core::cursors: CursorSet normalizado (disjuntas, principal), Ctrl+D estilo VS Code, add_all_matches(&Matcher), columna, map_through lineal. Notas para 134 añadidas a su story (colapsar tras teclear; Ctrl+D adyacente) |
 | 132 | edicion-asistida-ui (docs/stories/132-edicion-asistida-ui.md) | pendiente | v1.8 editor, FR-100. Depende de 126, 129, 130 |
-| 133 | archivos-abiertos-core (docs/stories/133-archivos-abiertos-core.md) | en-progreso | v1.8 FR-97. Dev 133 en curso |
+| 133 | archivos-abiertos-core (docs/stories/133-archivos-abiertos-core.md) | en-progreso | v1.8 FR-97. Dev f3223bf (agm_core::openfiles: abrir/cerrar/reabrir ≤20, historial ≥50; TabState.files opcional tolerante; check no verde por test de portapapeles real, ya ignorado en 7f6fb7b); QA 133 en curso |
 | 134 | multicursor-ui (docs/stories/134-multicursor-ui.md) | pendiente | v1.8 editor, FR-101. Depende de 131, 132 |
 | 135 | busqueda-global-protocolo (docs/stories/135-busqueda-global-protocolo.md) | pendiente | v1.8 editor, FR-96. Depende de — |
 | 136 | archivos-pestanas-ui (docs/stories/136-archivos-pestanas-ui.md) | pendiente | v1.8 editor, FR-97. Depende de 127, 133, 134 |
