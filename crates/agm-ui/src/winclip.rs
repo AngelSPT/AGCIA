@@ -248,7 +248,10 @@ mod tests {
     use agm_core::tree::Root;
 
     /// Ida y vuelta por el portapapeles REAL de Windows (formato `CF_HDROP` + `Preferred DropEffect`).
+    /// Ignorado por defecto: sobrescribe y vacía el portapapeles del usuario (regla: las pruebas no tocan
+    /// su portapapeles). Ejecutar a mano con `cargo test -p agm-ui winclip -- --ignored` en una máquina de pruebas.
     #[test]
+    #[ignore = "usa y vacía el portapapeles real del usuario"]
     fn ida_y_vuelta_por_el_portapapeles_real() {
         let c = WinClipboard::default();
         let items = vec![
