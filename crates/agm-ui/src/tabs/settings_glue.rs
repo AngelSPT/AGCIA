@@ -36,6 +36,7 @@ impl WorkspaceView {
                     |this, _v, ev: &SettingsEvent, cx| match ev {
                         SettingsEvent::Close => this.close_settings(true, cx),
                         SettingsEvent::Change(f, v) => this.apply_setting(*f, v, cx),
+                        SettingsEvent::Keys(map, changes) => this.apply_keys(map, changes, cx),
                     },
                 ));
                 self.settings = Some(view);
@@ -99,6 +100,60 @@ impl WorkspaceView {
         self.persist_setting(f, v, cx);
     }
 
+    /// Story 107: atajos reasignados desde Ajustes. La tabla efectiva rige YA (menús, paleta y teclado leen de ella) y cada
+    /// cambio se guarda en `[keys]` (`None` = quitar la clave: vuelve al defecto).
+    pub(super) fn apply_keys(
+        &mut self,
+        map: &agm_core::shortcuts::KeyMap,
+        changes: &[(&'static str, Option<String>)],
+        cx: &mut Context<Self>,
+    ) {
+        agm_core::shortcuts::set_active(map.clone());
+        let mut err = None;
+        for (id, v) in changes {
+            let key = format!("keys.{id}");
+            (self.cfg.log)(format!(
+                "ajustes: atajo {id} = {}",
+                v.as_deref().unwrap_or("(por defecto)")
+            ));
+            err = self.persist_key(&key, v.as_deref(), cx).or(err);
+        }
+        self.set_settings_error(err, cx);
+        cx.notify();
+    }
+
+    /// Como `persist_setting`, para una clave de `[keys]`. Devuelve el error a mostrar.
+    fn persist_key(
+        &mut self,
+        key: &str,
+        v: Option<&str>,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let sc = match &self.cfg.settings {
+            None => return Some("no hay carpeta de configuración".to_string()),
+            Some(sc) => sc,
+        };
+        if let Some(i) = settings::load_config_checked(&sc.dir)
+            .1
+            .into_iter()
+            .find(|i| i.key == settings::CONFIG_FILE)
+        {
+            let e = format!(
+                "{i}. Corrige el archivo y vuelve a abrir Ajustes; el cambio rige hasta cerrar AGCIA"
+            );
+            (self.cfg.log)(format!("ajustes: no se guardó {key}: {e}"));
+            return Some(e);
+        }
+        sc.writer.submit(
+            key,
+            match v {
+                Some(c) => SettingValue::Str(c.to_string()),
+                None => SettingValue::Unset,
+            },
+        );
+        None
+    }
+
     /// Encola el guardado. Si `config.toml` tiene la sintaxis rota NO se toca (el usuario lo está editando): el cambio rige
     /// hasta cerrar la app y la vista lo dice.
     fn persist_setting(&mut self, f: Field, v: &SettingValue, cx: &mut Context<Self>) {
@@ -141,6 +196,18 @@ impl WorkspaceView {
             || self.palette.is_some()
             || self.rename.is_some()
             || self.tab_menu.is_some();
+        // Story 107: grabando un atajo, TODAS las teclas (incluidos los atajos de AGCIA) son de la vista de Ajustes.
+        if self.settings_active && !modal {
+            if let Some(v) = self.settings.clone().filter(|v| v.read(cx).recording()) {
+                v.update(cx, |v, cx| v.key(ev, cx));
+                cx.stop_propagation();
+                return;
+            }
+        }
+        // Story 107: atajos reasignados. Una pulsación que es el atajo nuevo de un comando se trata como su atajo por defecto
+        // (así actúan todas las guardas de foco/ámbito de `on_key`); el chord por defecto de un comando que se movió ya no hace nada.
+        let remapped = crate::keys::remap_event(ev);
+        let ev = remapped.as_ref().unwrap_or(ev);
         if !self.settings_active || modal {
             return self.on_key(ev, window, cx);
         }

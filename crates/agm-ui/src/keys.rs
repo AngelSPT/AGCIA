@@ -1,7 +1,7 @@
 //! Codificación de teclas especiales a bytes de terminal (xterm). Las teclas de TEXTO no pasan por aquí:
 //! llegan por `EntityInputHandler` (WM_CHAR / IME) para que las teclas muertas y AltGr no salgan duplicadas.
 use alacritty_terminal::term::TermMode;
-use gpui::Keystroke;
+use gpui::{KeyDownEvent, Keystroke};
 
 /// ¿La tecla produce texto que Windows entrega además por WM_CHAR (→ `replace_text_in_range`)?
 /// Alt solo (WM_SYSCHAR) y Ctrl solo no llegan por WM_CHAR, así que se quedan en `on_key_down`.
@@ -10,6 +10,53 @@ pub fn is_text_key(ks: &Keystroke) -> bool {
     let m = &ks.modifiers;
     let text_mods = (!m.control && !m.alt) || (m.control && m.alt);
     text_mods && !m.platform && ks.key_char.as_deref().is_some_and(|s| !s.is_empty())
+}
+
+/// Chord de una pulsación (nombres de GPUI), para consultar la tabla efectiva de atajos.
+pub fn chord_of(ks: &Keystroke) -> Option<agm_core::shortcuts::KeyChord> {
+    let m = &ks.modifiers;
+    agm_core::shortcuts::KeyChord::from_keystroke(m.control, m.alt, m.shift, m.platform, &ks.key)
+}
+
+/// Story 107: ¿la pulsación es el atajo vigente del ajuste de línea? (`Alt+Shift+Z` por defecto, o el reasignado; `Alt+Z` sigue
+/// valiendo mientras no se reasigne: alias oculto, `shortcuts::HIDDEN_ALIASES`.)
+pub fn is_wrap_chord(ks: &Keystroke) -> bool {
+    chord_of(ks)
+        .is_some_and(|c| agm_core::shortcuts::is_active_chord(agm_core::shortcuts::TOGGLE_WRAP, &c))
+}
+
+/// Story 107: traduce la pulsación según los atajos reasignados (S286). `None` = sin cambios (lo habitual: sin
+/// reasignaciones no cuesta nada). Si es el atajo nuevo de un comando, devuelve la pulsación de su atajo POR DEFECTO, de modo
+/// que `WorkspaceView::on_key` aplica sus guardas de foco y ámbito de siempre. Si es el atajo por defecto de un comando que
+/// se movió, devuelve una pulsación sin tecla (no activa nada y no se consume: sigue su camino). `Ctrl+Alt` con carácter es
+/// AltGr (texto): nunca se traduce.
+pub fn remap_event(ev: &KeyDownEvent) -> Option<KeyDownEvent> {
+    use agm_core::shortcuts::{is_altgr_text, remap_active, Remap};
+    let ks = &ev.keystroke;
+    let m = &ks.modifiers;
+    if is_altgr_text(m.control, m.alt, ks.key_char.as_deref()) {
+        return None;
+    }
+    let chord = chord_of(ks)?;
+    match remap_active(&chord) {
+        Remap::Same => None,
+        Remap::To(d) => {
+            let mut e = ev.clone();
+            e.keystroke.modifiers.control = d.ctrl;
+            e.keystroke.modifiers.alt = d.alt;
+            e.keystroke.modifiers.shift = d.shift;
+            e.keystroke.modifiers.platform = false;
+            e.keystroke.key = d.key;
+            e.keystroke.key_char = None;
+            Some(e)
+        }
+        Remap::Freed => {
+            let mut e = ev.clone();
+            e.keystroke.key = String::new();
+            e.keystroke.key_char = None;
+            Some(e)
+        }
+    }
 }
 
 pub fn encode_key(ks: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {

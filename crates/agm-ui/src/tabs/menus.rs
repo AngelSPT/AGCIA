@@ -592,7 +592,7 @@ impl WorkspaceView {
         &self,
         i: usize,
         label: &'static str,
-        hint: Option<&'static str>,
+        hint: Option<String>,
         on: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -787,21 +787,23 @@ impl WorkspaceView {
                     Row::ClaudeHere => self.menu_action_row(
                         i,
                         agm_core::empty::CLAUDE_HERE,
-                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::CLAUDE_HERE)),
+                        Some(agm_core::shortcuts::effective(
+                            agm_core::shortcuts::CLAUDE_HERE,
+                        )),
                         on,
                         cx,
                     ),
                     Row::Recover => self.menu_action_row(
                         i,
                         file_menu::RECOVER_TERMINAL,
-                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::RECOVER)),
+                        Some(agm_core::shortcuts::effective(agm_core::shortcuts::RECOVER)),
                         on,
                         cx,
                     ),
                     Row::Usage => self.menu_action_row(
                         i,
                         file_menu::USAGE,
-                        Some(agm_core::shortcuts::keys(agm_core::shortcuts::USAGE)),
+                        Some(agm_core::shortcuts::effective(agm_core::shortcuts::USAGE)),
                         on,
                         cx,
                     ),

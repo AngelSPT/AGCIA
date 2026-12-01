@@ -433,25 +433,24 @@ impl WorkspaceView {
                     }))
                 })
         };
-        let text_row =
-            |id: &'static str, row: usize, label: &'static str, hint: Option<&'static str>| {
-                let enabled = self.tab_menu_enabled(row);
-                row_base(id, row, menu.row == row, enabled)
-                    .when(enabled, |d| {
-                        d.on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
-                            this.tab_menu_run(row, None, w, cx)
-                        }))
-                    })
-                    .child(div().flex_1().child(label))
-                    .when_some(hint, |d, h| {
-                        d.child(
-                            th::text(div(), t.text.xs)
-                                .flex_none()
-                                .text_color(c(t.fg.muted))
-                                .child(h),
-                        )
-                    })
-            };
+        let text_row = |id: &'static str, row: usize, label: &'static str, hint: Option<String>| {
+            let enabled = self.tab_menu_enabled(row);
+            row_base(id, row, menu.row == row, enabled)
+                .when(enabled, |d| {
+                    d.on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
+                        this.tab_menu_run(row, None, w, cx)
+                    }))
+                })
+                .child(div().flex_1().child(label))
+                .when_some(hint, |d, h| {
+                    d.child(
+                        th::text(div(), t.text.xs)
+                            .flex_none()
+                            .text_color(c(t.fg.muted))
+                            .child(h),
+                    )
+                })
+        };
         let on_colors = menu.row == ROW_COLOR;
         let swatches = (0..=TAB_COLORS).map(|k| {
             let none = k == TAB_COLORS;
@@ -513,7 +512,9 @@ impl WorkspaceView {
                 "pestana-menu-renombrar",
                 ROW_RENAME,
                 "Renombrar",
-                Some(agm_core::shortcuts::keys(agm_core::shortcuts::RENAME_TAB)),
+                Some(agm_core::shortcuts::effective(
+                    agm_core::shortcuts::RENAME_TAB,
+                )),
             ))
             .child(text_row(
                 "pestana-menu-restablecer",

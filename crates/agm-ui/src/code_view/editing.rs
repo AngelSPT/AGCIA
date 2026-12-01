@@ -688,7 +688,7 @@ impl CodeView {
         };
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
-        if m.alt && !m.control && !m.platform && ks.key == "z" {
+        if crate::keys::is_wrap_chord(ks) {
             // Alt+Z (o Alt+Mayús+Z): ajuste de línea (story 58). La variante con Mayús existe porque el overlay de NVIDIA
             // (GeForce Experience) captura Alt+Z a nivel de sistema y la tecla nunca llega a la app.
             self.toggle_wrap(cx);

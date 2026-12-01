@@ -7,7 +7,7 @@
 //!   editó el archivo a mano entre medias, se vuelve a leer y a aplicar el cambio sobre SU texto; nunca se pisa.
 //! - [`ConfigWriter`]: escritor coalescente en segundo plano (misma idea que `state::StateWriter`, 93): la UI encola
 //!   ajustes sin E/S y gana el último valor de cada clave.
-//! - `[keys]` solo se parsea y valida aquí; la UI de atajos es la story 107.
+//! - `[keys]` se parsea aquí (sintaxis); `shortcuts::KeyMap` aplica las reasignaciones (story 107).
 use crate::state::Config;
 use agm_theme::ThemeId;
 use std::path::Path;
@@ -26,7 +26,7 @@ pub struct ConfigIssue {
 }
 
 impl ConfigIssue {
-    fn new(key: impl Into<String>, reason: impl Into<String>) -> Self {
+    pub fn new(key: impl Into<String>, reason: impl Into<String>) -> Self {
         ConfigIssue {
             key: key.into(),
             reason: reason.into(),
@@ -74,79 +74,11 @@ pub fn glob_is_valid(pat: &str) -> bool {
         .is_ok()
 }
 
-const NAMED_KEYS: &[&str] = &[
-    "enter",
-    "esc",
-    "escape",
-    "tab",
-    "space",
-    "backspace",
-    "delete",
-    "insert",
-    "home",
-    "end",
-    "pageup",
-    "pagedown",
-    "up",
-    "down",
-    "left",
-    "right",
-];
-
-/// `true` si `s` es un atajo parseable: `Mod+Mod+Tecla` con `Ctrl|Alt|Shift|Win` (sin repetir) y una tecla final
-/// (un carácter imprimible, `F1`…`F24` o una tecla con nombre). Es solo validación; `KeyChord` es la story 107.
+/// `true` si `s` es un atajo parseable por [`KeyChord`](crate::shortcuts::KeyChord): `Mod+Mod+Tecla` con `Ctrl|Alt|Shift|Win`
+/// (sin repetir) y una tecla final (un carácter imprimible, `F1`…`F24` o una tecla con nombre). Es solo sintaxis: que se pueda
+/// asignar (reservados, AltGr, conflictos) lo decide `shortcuts::KeyMap` (story 107).
 pub fn chord_is_valid(s: &str) -> bool {
-    let s = s.trim();
-    if s.is_empty() {
-        return false;
-    }
-    // Un `+` final es la tecla `+` (`Ctrl++`).
-    let (mods_part, key) = if !s.contains('+') {
-        ("", s)
-    } else if let Some(head) = s.strip_suffix("++") {
-        (head, "+")
-    } else if s == "+" {
-        ("", "+")
-    } else {
-        match s.rsplit_once('+') {
-            Some((m, k)) if !m.is_empty() => (m, k),
-            _ => return false,
-        }
-    };
-    let key = key.trim();
-    let key_ok = {
-        let l = key.to_lowercase();
-        let mut cs = key.chars();
-        let single = matches!((cs.next(), cs.next()), (Some(c), None) if !c.is_control() && !c.is_whitespace());
-        let fkey = l
-            .strip_prefix('f')
-            .and_then(|n| n.parse::<u8>().ok())
-            .is_some_and(|n| (1..=24).contains(&n))
-            && l[1..].chars().all(|c| c.is_ascii_digit());
-        single || fkey || NAMED_KEYS.contains(&l.as_str())
-    };
-    if !key_ok {
-        return false;
-    }
-    if mods_part.is_empty() {
-        return !s.ends_with('+') || key == "+";
-    }
-    let mut seen = Vec::new();
-    for m in mods_part.split('+') {
-        let m = m.trim().to_lowercase();
-        let canon = match m.as_str() {
-            "ctrl" | "control" => "ctrl",
-            "alt" => "alt",
-            "shift" => "shift",
-            "win" | "super" | "cmd" | "meta" => "win",
-            _ => return false,
-        };
-        if seen.contains(&canon) {
-            return false;
-        }
-        seen.push(canon);
-    }
-    true
+    crate::shortcuts::KeyChord::parse(s).is_ok()
 }
 
 /// Línea (1-based) del byte `offset` en `text`.
@@ -358,6 +290,8 @@ pub enum SettingValue {
     Int(i64),
     Bool(bool),
     List(Vec<String>),
+    /// Quita la clave del archivo (volver al defecto; story 107: «Restablecer» un atajo).
+    Unset,
 }
 
 impl SettingValue {
@@ -371,6 +305,7 @@ impl SettingValue {
                 .map(|s| s.as_str())
                 .collect::<toml_edit::Array>()
                 .into(),
+            SettingValue::Unset => false.into(),
         }
     }
 }
@@ -429,8 +364,24 @@ pub fn apply_setting(text: &str, key: &str, value: &SettingValue) -> Result<Stri
         .parse()
         .map_err(|e: toml_edit::TomlError| SaveError::Syntax(e.message().to_string()))?;
     let new = value.to_item();
+    // volver al defecto: la clave desaparece; sin tabla `[keys]` no hay nada que quitar (y no se crea una vacía)
+    if *value == SettingValue::Unset {
+        match key.split_once('.') {
+            Some(("keys", id)) if !id.is_empty() => {
+                if let Some(t) = doc.get_mut("keys").and_then(|i| i.as_table_mut()) {
+                    t.remove(id);
+                }
+            }
+            Some(_) => return Err(SaveError::BadKey(key.to_string())),
+            None if key.is_empty() => return Err(SaveError::BadKey(key.to_string())),
+            None => {
+                doc.as_table_mut().remove(key);
+            }
+        }
+        return Ok(doc.to_string());
+    }
     let (table, name): (&mut toml_edit::Table, &str) = match key.split_once('.') {
-        Some(("keys", id)) if !id.is_empty() && !id.contains('.') => {
+        Some(("keys", id)) if !id.is_empty() => {
             let item = doc
                 .entry("keys")
                 .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()));
@@ -871,6 +822,48 @@ mod tests {
         assert_eq!(load_config_checked(&d).0.theme, Some(ThemeId::Light));
         assert!(!d.join("config.toml.tmp").exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn story_107_keys_con_id_con_puntos_y_restablecer_conserva_comentarios() {
+        let d = tmpdir("keys107");
+        std::fs::write(
+            d.join(CONFIG_FILE),
+            "# mi config\n# atajos\n[keys]\n\"global.usage\" = \"Ctrl+Shift+G\" # uso\n\"global.close_tab\" = \"Ctrl+Shift+Q\" # cerrar\n",
+        )
+        .unwrap();
+        save_setting(
+            &d,
+            "keys.terminals.split_cols",
+            &SettingValue::Str("Ctrl+Shift+Y".into()),
+        )
+        .unwrap();
+        let (c, i) = load_config_checked(&d);
+        assert!(i.is_empty(), "{i:?}");
+        assert_eq!(c.keys["terminals.split_cols"], "Ctrl+Shift+Y");
+        assert_eq!(c.keys["global.usage"], "Ctrl+Shift+G");
+        // restablecer uno: la clave desaparece y lo demás (comentarios incluidos) se queda
+        save_setting(&d, "keys.global.usage", &SettingValue::Unset).unwrap();
+        let t = std::fs::read_to_string(d.join(CONFIG_FILE)).unwrap();
+        assert!(t.contains("# mi config") && t.contains("# atajos"), "{t}");
+        assert!(!t.contains("global.usage"), "{t}");
+        let (c, _) = load_config_checked(&d);
+        assert_eq!(c.keys.len(), 2, "{:?}", c.keys);
+        assert!(
+            t.contains("\"global.close_tab\" = \"Ctrl+Shift+Q\" # cerrar"),
+            "{t}"
+        );
+        // quitar lo que no existe no crea nada
+        let vacio = tmpdir("keys107b");
+        save_setting(&vacio, "keys.global.usage", &SettingValue::Unset).unwrap();
+        assert!(
+            !vacio.join(CONFIG_FILE).exists()
+                || !std::fs::read_to_string(vacio.join(CONFIG_FILE))
+                    .unwrap()
+                    .contains("[keys]")
+        );
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&vacio);
     }
 
     #[test]

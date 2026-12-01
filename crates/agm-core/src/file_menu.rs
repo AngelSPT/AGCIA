@@ -350,8 +350,8 @@ impl Cmd {
 pub struct CmdItem {
     pub cmd: Cmd,
     pub label: String,
-    /// Atajo del comando (del registro `shortcuts`; vacío si no tiene).
-    pub hint: &'static str,
+    /// Atajo del comando (de la tabla efectiva de `shortcuts`, con las reasignaciones de la story 107; vacío si no tiene).
+    pub hint: String,
     /// Deshabilitado = visible pero sin efecto (AC3).
     pub enabled: bool,
 }
@@ -375,7 +375,7 @@ pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
 /// Todos los comandos: los del registro con acción, los de proyecto y los temas. Cada uno con su `enabled` según `ctx`.
 pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     use crate::shortcuts as sc;
-    let item = |cmd: Cmd, label: &str, hint| CmdItem {
+    let item = |cmd: Cmd, label: &str, hint: String| CmdItem {
         cmd,
         label: label.to_string(),
         hint,
@@ -383,21 +383,21 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     };
     let mut v: Vec<CmdItem> = Action::ALL
         .iter()
-        .map(|a| item(Cmd::Action(*a), a.label(), sc::keys(a.id())))
+        .map(|a| item(Cmd::Action(*a), a.label(), sc::effective(a.id())))
         .collect();
-    v.push(item(Cmd::NewTerminal, NEW_TERMINAL, ""));
+    v.push(item(Cmd::NewTerminal, NEW_TERMINAL, String::new()));
     v.push(item(
         Cmd::ToggleFavorite,
         if ctx.pinned { UNPIN_FOLDER } else { PIN_FOLDER },
-        "",
+        String::new(),
     ));
-    v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
-    v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, ""));
-    v.push(item(Cmd::Settings, SETTINGS, ""));
-    v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, ""));
-    v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, ""));
+    v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, String::new()));
+    v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, String::new()));
+    v.push(item(Cmd::Settings, SETTINGS, String::new()));
+    v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, String::new()));
+    v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, String::new()));
     for id in agm_theme::ThemeId::ALL {
-        v.push(item(Cmd::Theme(id), theme_label(id), ""));
+        v.push(item(Cmd::Theme(id), theme_label(id), String::new()));
     }
     v
 }
@@ -782,7 +782,7 @@ mod tests {
             .map(|i| CmdItem {
                 cmd: Cmd::NewTerminal,
                 label: format!("Comando número {i} de la paleta con texto largo"),
-                hint: "",
+                hint: String::new(),
                 enabled: i % 3 != 0,
             })
             .collect();

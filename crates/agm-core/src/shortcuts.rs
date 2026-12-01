@@ -740,6 +740,548 @@ pub fn is_altgr_text(ctrl: bool, alt: bool, key_char: Option<&str>) -> bool {
     ctrl && alt && key_char.is_some_and(|s| !s.is_empty())
 }
 
+// ======================================================================================================================
+// Story 107 (FR-90 b, S286/S287; architecture §16): atajos reasignables. `KeyChord` (parse/format), tabla efectiva
+// (defecto ⊕ `[keys]` de `config.toml`) y comprobaciones de asignación (reservados, AltGr, conflictos por ámbito).
+// ======================================================================================================================
+
+/// Un chord de teclado: modificadores y una tecla con el nombre que usa GPUI (`p`, `f5`, `pageup`, `left`, `+`…).
+/// La forma canónica ordena los modificadores `ctrl+alt+shift` (S286), así que `Shift+Ctrl+P` y `Ctrl+Shift+P` son el mismo.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KeyChord {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    /// Tecla Windows: se admite al parsear (el archivo puede traerla) pero nunca es asignable.
+    pub win: bool,
+    pub key: String,
+}
+
+/// (nombre GPUI, nombre en el archivo, nombre en pantalla, alias admitidos al leer).
+const NAMED: &[(&str, &str, &str, &[&str])] = &[
+    ("enter", "Enter", "Enter", &["intro", "return"]),
+    ("escape", "Escape", "Esc", &["esc"]),
+    ("tab", "Tab", "Tab", &[]),
+    ("space", "Space", "Espacio", &["espacio"]),
+    ("backspace", "Backspace", "Retroceso", &["retroceso"]),
+    ("delete", "Delete", "Supr", &["supr", "del", "suprimir"]),
+    ("insert", "Insert", "Insert", &["ins"]),
+    ("home", "Home", "Inicio", &["inicio"]),
+    ("end", "End", "Fin", &["fin"]),
+    ("pageup", "PageUp", "RePág", &["repág", "repag", "pgup"]),
+    ("pagedown", "PageDown", "AvPág", &["avpág", "avpag", "pgdn"]),
+    ("up", "Up", "↑", &["↑"]),
+    ("down", "Down", "↓", &["↓"]),
+    ("left", "Left", "←", &["←"]),
+    ("right", "Right", "→", &["→"]),
+];
+
+fn fkey_number(l: &str) -> Option<u8> {
+    let n = l.strip_prefix('f')?;
+    if n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    n.parse::<u8>().ok().filter(|n| (1..=24).contains(n))
+}
+
+impl KeyChord {
+    /// Parsea `Ctrl+Shift+P`, `ctrl+alt+left`, `Ctrl++`, `F5`, `Ctrl+AvPág`… Admite nombres de tecla en español e inglés.
+    pub fn parse(s: &str) -> Result<KeyChord, String> {
+        let s = s.trim();
+        if s.is_empty() {
+            return Err("vacío".into());
+        }
+        let (mods_part, key) = if !s.contains('+') {
+            ("", s)
+        } else if let Some(head) = s.strip_suffix("++") {
+            (head, "+")
+        } else if s == "+" {
+            ("", "+")
+        } else {
+            match s.rsplit_once('+') {
+                Some((m, k)) if !m.is_empty() => (m, k),
+                _ => return Err("falta la tecla".into()),
+            }
+        };
+        let key = key.trim();
+        let l = key.to_lowercase();
+        let mut cs = key.chars();
+        let single = matches!((cs.next(), cs.next()), (Some(c), None) if !c.is_control() && !c.is_whitespace());
+        let named = NAMED
+            .iter()
+            .find(|(g, f, d, al)| {
+                l == *g
+                    || l == f.to_lowercase()
+                    || l == d.to_lowercase()
+                    || al.contains(&l.as_str())
+            })
+            .map(|(g, ..)| g.to_string());
+        let key = if let Some(n) = fkey_number(&l) {
+            format!("f{n}")
+        } else if let Some(n) = named {
+            n
+        } else if single {
+            l
+        } else {
+            return Err(format!("tecla desconocida «{key}»"));
+        };
+        let mut c = KeyChord {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            win: false,
+            key,
+        };
+        if !mods_part.is_empty() {
+            for m in mods_part.split('+') {
+                let slot = match m.trim().to_lowercase().as_str() {
+                    "ctrl" | "control" => &mut c.ctrl,
+                    "alt" => &mut c.alt,
+                    "shift" | "mayús" | "mayus" => &mut c.shift,
+                    "win" | "super" | "cmd" | "meta" => &mut c.win,
+                    o => return Err(format!("modificador desconocido «{o}»")),
+                };
+                if *slot {
+                    return Err("modificador repetido".into());
+                }
+                *slot = true;
+            }
+        }
+        Ok(c)
+    }
+
+    /// Chord a partir de una pulsación (nombres de GPUI). `None` si la tecla es solo un modificador.
+    pub fn from_keystroke(
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        platform: bool,
+        key: &str,
+    ) -> Option<KeyChord> {
+        let k = key.to_lowercase();
+        if k.is_empty()
+            || matches!(
+                k.as_str(),
+                "shift" | "control" | "ctrl" | "alt" | "platform" | "super" | "win" | "function"
+            )
+        {
+            return None;
+        }
+        Some(KeyChord {
+            ctrl,
+            alt,
+            shift,
+            win: platform,
+            key: k,
+        })
+    }
+
+    fn mods_prefix(&self) -> String {
+        let mut p = String::new();
+        for (on, n) in [
+            (self.win, "Win+"),
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+        ] {
+            if on {
+                p.push_str(n);
+            }
+        }
+        p
+    }
+
+    /// Nombre de la tecla: columna 1 = archivo (inglés), otra = pantalla (español).
+    fn key_name(&self, column: usize) -> String {
+        match NAMED.iter().find(|e| e.0 == self.key) {
+            Some(e) => if column == 1 { e.1 } else { e.2 }.to_string(),
+            None => self.key.to_uppercase(),
+        }
+    }
+
+    /// Texto para `config.toml` (nombres en inglés: `Ctrl+Shift+PageDown`).
+    pub fn to_config(&self) -> String {
+        format!("{}{}", self.mods_prefix(), self.key_name(1))
+    }
+
+    /// Texto para mostrar al usuario (como el registro: `Ctrl+Shift+AvPág`).
+    pub fn display(&self) -> String {
+        format!("{}{}", self.mods_prefix(), self.key_name(2))
+    }
+
+    /// ¿La tecla produce un carácter (letra, cifra, signo)? Con `Ctrl+Alt` eso es AltGr.
+    fn is_text_key(&self) -> bool {
+        self.key.chars().count() == 1
+    }
+}
+
+impl std::fmt::Display for KeyChord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.display())
+    }
+}
+
+/// Comandos del registro cuyo atajo se puede reasignar: los que atiende `WorkspaceView::on_key` (y el ajuste de línea).
+/// Quedan fuera las teclas internas de una vista (árbol, editor, paleta…), las que agrupan varias teclas (`Ctrl+1…9`,
+/// `←/→`) y las de símbolo (zoom).
+pub const REASSIGNABLE: &[&str] = &[
+    FILE_MENU,
+    OPEN_FOLDER,
+    "global.search_file",
+    TOGGLE_TREE,
+    "global.close_tab",
+    "global.detach_tab",
+    "global.next_tab",
+    "global.prev_tab",
+    "global.next_tab_tab",
+    "global.prev_tab_tab",
+    USAGE,
+    "outside.file_menu",
+    "outside.help_menu",
+    TOGGLE_TREE_OUTSIDE,
+    HELP_MENU,
+    RENAME_TAB,
+    "outside.search_file",
+    CLAUDE_HERE,
+    "terminals.split_cols",
+    "terminals.split_cols_b",
+    "terminals.split_rows",
+    "terminals.split_rows_n",
+    "terminals.close_pane",
+    "terminals.maximize",
+    "terminals.next",
+    "terminals.prev",
+    RECOVER,
+    TOGGLE_WRAP,
+];
+
+/// Comandos que dan acceso a Ajustes y a la paleta (R84): se pueden mover a otro chord pero nunca quedarse sin ninguno
+/// (no existe «quitar atajo») y «Restablecer» siempre está a mano.
+pub const PROTECTED: &[&str] = &[FILE_MENU, "global.search_file"];
+
+/// Alias ocultos que el código sigue atendiendo sin figurar en el registro (QA 106: `Alt+Z` = ajuste de línea mientras el
+/// ajuste de línea tenga su chord por defecto). Nadie puede asignarlos a otro comando.
+pub const HIDDEN_ALIASES: &[(&str, &str)] = &[("Alt+Z", TOGGLE_WRAP)];
+
+pub fn is_reassignable(id: &str) -> bool {
+    REASSIGNABLE.contains(&id)
+}
+
+pub fn is_protected(id: &str) -> bool {
+    PROTECTED.contains(&id)
+}
+
+/// Chords por defecto de una entrada del registro (varios si agrupa teclas; vacío si no es un chord, p. ej. `Ctrl+clic`).
+fn default_chords(s: &Shortcut) -> Vec<KeyChord> {
+    canonical(s.keys)
+        .iter()
+        .filter_map(|c| KeyChord::parse(c).ok())
+        .collect()
+}
+
+/// Por qué no se puede asignar un chord (mensaje en español para Ajustes).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reject {
+    /// La tecla Windows la reserva el sistema.
+    Win,
+    /// Reservado (Windows o una función futura de AGCIA).
+    Reserved,
+    /// `Ctrl+Alt+<carácter>` es AltGr: produce texto.
+    AltGr,
+    /// Sin Ctrl ni Alt (ni tecla F) robaría el texto que se escribe.
+    NeedsModifier,
+    /// Tecla que el terminal o readline necesitan (`Ctrl+B`, `Alt+F`, `F5`…) en un ámbito que llega al terminal.
+    TerminalKey,
+    /// Alias oculto de otro comando (su descripción).
+    Alias(&'static str),
+    /// Ya lo usa otro comando que actúa en un foco en común.
+    Conflict(&'static Shortcut),
+}
+
+impl Reject {
+    pub fn message(&self, chord: &KeyChord) -> String {
+        match self {
+            Reject::Win => format!("{chord}: la tecla Windows está reservada por el sistema"),
+            Reject::Reserved => format!("{chord} está reservado y no se puede asignar"),
+            Reject::AltGr => format!(
+                "{chord} no sirve: Ctrl+Alt con una letra o cifra es AltGr y escribe un carácter"
+            ),
+            Reject::NeedsModifier => {
+                format!("{chord} necesita Ctrl o Alt (o una tecla F): así no se podría escribir")
+            }
+            Reject::TerminalKey => format!(
+                "{chord} lo necesita el terminal (readline, vim…): usa Ctrl+Mayús, Ctrl+Alt o Alt+Mayús"
+            ),
+            Reject::Alias(d) => format!("{chord} ya lo usa «{d}» (alias oculto)"),
+            Reject::Conflict(s) => format!(
+                "{chord} ya lo usa «{}» ({}). Cámbialo primero o elige otro atajo",
+                s.desc,
+                s.scope.label()
+            ),
+        }
+    }
+}
+
+/// Qué hacer con una pulsación según la tabla efectiva.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Remap {
+    /// Sin cambios: la pulsación se trata como siempre.
+    Same,
+    /// Es el atajo reasignado de un comando: tratarla como su chord por defecto.
+    To(KeyChord),
+    /// Era el chord por defecto de un comando que se movió: ya no hace nada.
+    Freed,
+}
+
+/// Tabla efectiva de atajos: los del registro con las reasignaciones de `[keys]` aplicadas (S286). Pura: sin estado global.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyMap {
+    over: std::collections::BTreeMap<&'static str, KeyChord>,
+}
+
+impl KeyMap {
+    /// Tabla sin reasignaciones (los defectos del registro).
+    pub fn new() -> Self {
+        KeyMap::default()
+    }
+
+    /// Construye la tabla desde `[keys]`. Cada entrada inválida (comando desconocido o no reasignable, chord reservado,
+    /// AltGr, conflicto…) se descarta y devuelve un aviso `(clave, motivo)`: ese comando conserva su defecto (S286).
+    pub fn from_config(
+        cfg: &std::collections::BTreeMap<String, String>,
+    ) -> (KeyMap, Vec<(String, String)>) {
+        let mut map = KeyMap::new();
+        let mut issues = Vec::new();
+        for (id, text) in cfg {
+            let key = format!("keys.{id}");
+            let Some(sc) = get(id).filter(|s| is_reassignable(s.id)) else {
+                issues.push((key, "comando desconocido o no reasignable".to_string()));
+                continue;
+            };
+            let chord = match KeyChord::parse(text) {
+                Ok(c) => c,
+                Err(e) => {
+                    issues.push((key, format!("atajo no válido «{text}»: {e}")));
+                    continue;
+                }
+            };
+            if let Err(r) = map.check_static(sc.id, &chord) {
+                issues.push((key, r.message(&chord)));
+                continue;
+            }
+            map.over.insert(sc.id, chord);
+        }
+        // Conflictos entre reasignaciones (o con un defecto): se resuelven sobre la tabla final para que un intercambio
+        // A↔B escrito a mano valga. Cae la reasignación posterior del registro hasta que no quede ninguna.
+        while let Some((id, chord, reason)) = map.first_conflict() {
+            issues.push((format!("keys.{id}"), reason.message(&chord)));
+            map.over.remove(id);
+        }
+        (map, issues)
+    }
+
+    fn first_conflict(&self) -> Option<(&'static str, KeyChord, Reject)> {
+        for s in SHORTCUTS {
+            let Some(c) = self.over.get(s.id) else {
+                continue;
+            };
+            if let Err(r) = self.check_conflict(s.id, c) {
+                return Some((s.id, c.clone(), r));
+            }
+        }
+        None
+    }
+
+    /// Chords efectivos de una entrada.
+    fn chords_of(&self, s: &Shortcut) -> Vec<KeyChord> {
+        match self.over.get(s.id) {
+            Some(c) => vec![c.clone()],
+            None => default_chords(s),
+        }
+    }
+
+    /// Texto del atajo del comando `id` tal como se muestra (el reasignado, o el del registro).
+    pub fn keys(&self, id: &str) -> String {
+        match self.over.get(id) {
+            Some(c) => c.display(),
+            None => keys(id).to_string(),
+        }
+    }
+
+    pub fn is_overridden(&self, id: &str) -> bool {
+        self.over.contains_key(id)
+    }
+
+    /// Reasignaciones vigentes (id → chord) en orden de id.
+    pub fn overrides(&self) -> impl Iterator<Item = (&'static str, &KeyChord)> {
+        self.over.iter().map(|(k, v)| (*k, v))
+    }
+
+    /// ¿La pulsación `pressed` es el chord efectivo de `id`? (Para quien atiende el comando por sí mismo, p. ej. el visor.)
+    pub fn is_chord(&self, id: &str, pressed: &KeyChord) -> bool {
+        get(id).is_some_and(|s| self.chords_of(s).contains(pressed))
+            || (!self.is_overridden(id)
+                && HIDDEN_ALIASES
+                    .iter()
+                    .any(|(a, i)| *i == id && KeyChord::parse(a).as_ref() == Ok(pressed)))
+    }
+
+    fn check_conflict(&self, id: &str, chord: &KeyChord) -> Result<(), Reject> {
+        let Some(me) = get(id) else {
+            return Ok(());
+        };
+        for (alias, owner) in HIDDEN_ALIASES {
+            if *owner != id
+                && KeyChord::parse(alias).as_ref() == Ok(chord)
+                && get(owner).is_some_and(|o| o.scope.overlaps(me.scope))
+            {
+                return Err(Reject::Alias(get(owner).map_or("", |o| o.desc)));
+            }
+        }
+        for s in SHORTCUTS {
+            if s.id != id && s.scope.overlaps(me.scope) && self.chords_of(s).contains(chord) {
+                return Err(Reject::Conflict(s));
+            }
+        }
+        Ok(())
+    }
+
+    /// Comprobaciones que no dependen de las demás reasignaciones.
+    fn check_static(&self, id: &str, chord: &KeyChord) -> Result<(), Reject> {
+        let scope = get(id).map_or(Scope::Global, |s| s.scope);
+        if chord.win {
+            return Err(Reject::Win);
+        }
+        if is_reserved(&chord.to_config())
+            || SYSTEM_RESERVED
+                .iter()
+                .any(|r| KeyChord::parse(r).as_ref() == Ok(chord))
+        {
+            return Err(Reject::Reserved);
+        }
+        if chord.ctrl && chord.alt && chord.is_text_key() {
+            return Err(Reject::AltGr);
+        }
+        let fkey = fkey_number(&chord.key).is_some();
+        if !chord.ctrl && !chord.alt && !fkey {
+            return Err(Reject::NeedsModifier);
+        }
+        // En un ámbito que llega al terminal, lo que el terminal usa sin Mayús (Ctrl+letra, Alt+letra, F1…) no es nuestro.
+        if matches!(scope, Scope::Global | Scope::Terminals | Scope::Terminal) {
+            let plain_ctrl = chord.ctrl && !chord.alt && !chord.shift && chord.is_text_key();
+            let plain_alt = chord.alt && !chord.ctrl && !chord.shift && chord.is_text_key();
+            let plain_f = fkey && !chord.ctrl && !chord.alt;
+            if plain_ctrl || plain_alt || plain_f {
+                return Err(Reject::TerminalKey);
+            }
+        }
+        Ok(())
+    }
+
+    /// ¿Se puede asignar `chord` al comando `id`? Comprueba reservados, AltGr, teclas del terminal y conflictos por ámbito.
+    pub fn check(&self, id: &str, chord: &KeyChord) -> Result<(), Reject> {
+        if !is_reassignable(id) {
+            return Err(Reject::Reserved);
+        }
+        self.check_static(id, chord)?;
+        self.check_conflict(id, chord)
+    }
+
+    /// Asigna `chord` a `id` (ya comprobado con [`KeyMap::check`]). Si coincide con el defecto, quita la reasignación.
+    /// Devuelve el valor a guardar en `[keys]` (`None` = quitar la clave).
+    pub fn set(&mut self, id: &str, chord: KeyChord) -> Option<String> {
+        let sc = get(id).filter(|s| is_reassignable(s.id))?;
+        if default_chords(sc).first() == Some(&chord) {
+            self.over.remove(sc.id);
+            None
+        } else {
+            let v = chord.to_config();
+            self.over.insert(sc.id, chord);
+            Some(v)
+        }
+    }
+
+    /// Vuelve `id` a su defecto. `true` si estaba reasignado.
+    pub fn reset(&mut self, id: &str) -> bool {
+        self.over.remove(id).is_some()
+    }
+
+    /// Quita todas las reasignaciones; devuelve los ids que lo estaban.
+    pub fn reset_all(&mut self) -> Vec<&'static str> {
+        let ids = self.over.keys().copied().collect();
+        self.over.clear();
+        ids
+    }
+
+    /// Qué hacer con la pulsación `pressed` (ver [`Remap`]).
+    pub fn remap(&self, pressed: &KeyChord) -> Remap {
+        if self.over.is_empty() {
+            return Remap::Same;
+        }
+        for (id, c) in &self.over {
+            if c == pressed {
+                if let Some(d) = get(id).and_then(|s| default_chords(s).into_iter().next()) {
+                    return Remap::To(d);
+                }
+            }
+        }
+        for id in self.over.keys() {
+            if get(id).is_some_and(|s| default_chords(s).contains(pressed)) {
+                return Remap::Freed;
+            }
+        }
+        Remap::Same
+    }
+}
+
+/// Chords del sistema que ninguna aplicación puede quitarle a Windows.
+const SYSTEM_RESERVED: &[&str] = &["Alt+F4", "Alt+Tab", "Ctrl+Alt+Delete", "Ctrl+Shift+Escape"];
+
+static ACTIVE: std::sync::RwLock<Option<KeyMap>> = std::sync::RwLock::new(None);
+
+/// Fija la tabla efectiva del proceso (al arrancar y al reasignar desde Ajustes).
+pub fn set_active(map: KeyMap) {
+    let mut g = ACTIVE.write().unwrap_or_else(|p| p.into_inner());
+    *g = if map == KeyMap::new() {
+        None
+    } else {
+        Some(map)
+    };
+}
+
+/// Copia de la tabla efectiva actual.
+pub fn active() -> KeyMap {
+    ACTIVE
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+        .unwrap_or_default()
+}
+
+/// Atajo del comando `id` en la tabla efectiva (lo que muestran menús, paleta y ayudas).
+pub fn effective(id: &str) -> String {
+    match &*ACTIVE.read().unwrap_or_else(|p| p.into_inner()) {
+        Some(m) => m.keys(id),
+        None => keys(id).to_string(),
+    }
+}
+
+/// ¿`pressed` es el chord efectivo de `id`?
+pub fn is_active_chord(id: &str, pressed: &KeyChord) -> bool {
+    match &*ACTIVE.read().unwrap_or_else(|p| p.into_inner()) {
+        Some(m) => m.is_chord(id, pressed),
+        None => KeyMap::new().is_chord(id, pressed),
+    }
+}
+
+/// Traduce la pulsación según la tabla efectiva (sin reasignaciones es siempre [`Remap::Same`], sin coste).
+pub fn remap_active(pressed: &KeyChord) -> Remap {
+    match &*ACTIVE.read().unwrap_or_else(|p| p.into_inner()) {
+        Some(m) => m.remap(pressed),
+        None => Remap::Same,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -946,5 +1488,262 @@ mod tests {
         assert!(is_altgr_text(true, true, Some("ú")));
         assert!(!is_altgr_text(true, true, None));
         assert!(!is_altgr_text(true, false, Some("u")));
+    }
+
+    // ---------------------------------------------------------------- story 107: KeyChord y tabla efectiva
+    fn kc(s: &str) -> KeyChord {
+        KeyChord::parse(s).unwrap_or_else(|e| panic!("{s}: {e}"))
+    }
+
+    #[test]
+    fn keychord_parse_y_formato_normalizan_el_orden() {
+        assert_eq!(kc("Shift+Ctrl+P"), kc("ctrl+shift+p"));
+        assert_eq!(kc("shift+alt+ctrl+x").to_config(), "Ctrl+Alt+Shift+X");
+        assert_eq!(kc("Ctrl+AvPág").to_config(), "Ctrl+PageDown");
+        assert_eq!(kc("Ctrl+PageDown").display(), "Ctrl+AvPág");
+        assert_eq!(kc("Ctrl++").key, "+");
+        assert_eq!(kc("Ctrl+←").display(), "Ctrl+←");
+        assert_eq!(kc("f5").display(), "F5");
+        assert_eq!(kc("Ctrl+Mayús+K").to_config(), "Ctrl+Shift+K");
+        for s in [
+            "",
+            "Ctrl+",
+            "Ctrl+Ctrl+B",
+            "Hyper+B",
+            "Ctrl+Shift",
+            "F25",
+            "Ctrl+AB",
+        ] {
+            assert!(KeyChord::parse(s).is_err(), "{s:?}");
+        }
+        // ida y vuelta de todo el registro que son chords
+        for s in SHORTCUTS {
+            for c in default_chords(s) {
+                assert_eq!(KeyChord::parse(&c.to_config()).as_ref(), Ok(&c), "{}", s.id);
+                assert_eq!(KeyChord::parse(&c.display()).as_ref(), Ok(&c), "{}", s.id);
+            }
+        }
+    }
+
+    #[test]
+    fn los_reasignables_existen_y_tienen_un_chord() {
+        for id in REASSIGNABLE {
+            let s = get(id).unwrap_or_else(|| panic!("{id} no está en el registro"));
+            assert_eq!(
+                default_chords(s).len(),
+                1,
+                "{id}: un solo chord por defecto"
+            );
+        }
+        for id in PROTECTED {
+            assert!(is_reassignable(id));
+        }
+    }
+
+    #[test]
+    fn tabla_por_defecto_es_el_registro() {
+        let m = KeyMap::new();
+        for s in SHORTCUTS {
+            assert_eq!(m.keys(s.id), s.keys);
+        }
+        assert_eq!(m.remap(&kc("Ctrl+Shift+D")), Remap::Same);
+    }
+
+    #[test]
+    fn reasignar_a_un_chord_libre_remapea_y_libera_el_defecto() {
+        let mut m = KeyMap::new();
+        let nuevo = kc("Ctrl+Shift+Y");
+        assert_eq!(m.check("terminals.split_cols", &nuevo), Ok(()));
+        assert_eq!(
+            m.set("terminals.split_cols", nuevo.clone()).as_deref(),
+            Some("Ctrl+Shift+Y")
+        );
+        assert_eq!(m.keys("terminals.split_cols"), "Ctrl+Shift+Y");
+        assert_eq!(m.remap(&nuevo), Remap::To(kc("Ctrl+Shift+D")));
+        assert_eq!(m.remap(&kc("Ctrl+Shift+D")), Remap::Freed);
+        assert_eq!(m.remap(&kc("Ctrl+Shift+E")), Remap::Same);
+        assert!(m.is_chord("terminals.split_cols", &nuevo));
+        assert!(!m.is_chord("terminals.split_cols", &kc("Ctrl+Shift+D")));
+        // el chord liberado ya se puede dar a otro comando del mismo ámbito
+        assert_eq!(m.check("terminals.split_rows", &kc("Ctrl+Shift+D")), Ok(()));
+        // volver al defecto quita la clave
+        assert_eq!(m.set("terminals.split_cols", kc("Ctrl+Shift+D")), None);
+        assert!(!m.is_overridden("terminals.split_cols"));
+    }
+
+    #[test]
+    fn conflicto_por_ambito_nombra_el_comando() {
+        let m = KeyMap::new();
+        match m.check("terminals.split_cols", &kc("Ctrl+Shift+E")) {
+            Err(Reject::Conflict(s)) => assert_eq!(s.id, "terminals.split_rows"),
+            o => panic!("{o:?}"),
+        }
+        match m.check("terminals.maximize", &kc("Ctrl+Shift+W")) {
+            Err(r @ Reject::Conflict(s)) => {
+                assert_eq!(s.id, "global.close_tab");
+                assert!(r.message(&kc("Ctrl+Shift+W")).contains(s.desc));
+            }
+            o => panic!("{o:?}"),
+        }
+        // también frente a las teclas internas de una vista: Ctrl+S del editor
+        assert!(matches!(
+            m.check(TOGGLE_TREE_OUTSIDE, &kc("Ctrl+S")),
+            Err(Reject::Conflict(_))
+        ));
+        // F2 de la pestaña no choca con el F2 del árbol (ámbitos sin foco en común) y F5 sí choca con «Recargar»
+        assert_eq!(m.check(RENAME_TAB, &kc("F2")), Ok(()));
+        assert!(matches!(
+            m.check(TOGGLE_TREE_OUTSIDE, &kc("F5")),
+            Err(Reject::Conflict(_))
+        ));
+    }
+
+    #[test]
+    fn nunca_reservados_altgr_ni_teclas_del_terminal() {
+        let m = KeyMap::new();
+        assert_eq!(m.check(USAGE, &kc("Ctrl+Shift+F")), Err(Reject::Reserved));
+        assert_eq!(m.check(USAGE, &kc("Alt+F4")), Err(Reject::Reserved));
+        assert_eq!(m.check(USAGE, &kc("Win+U")), Err(Reject::Win));
+        assert_eq!(m.check(USAGE, &kc("Ctrl+Alt+U")), Err(Reject::AltGr));
+        assert_eq!(m.check(USAGE, &kc("Ctrl+Alt+7")), Err(Reject::AltGr));
+        // Ctrl+Alt con una flecha no es texto
+        assert_eq!(m.check(USAGE, &kc("Ctrl+Alt+Home")), Ok(()));
+        assert_eq!(m.check(USAGE, &kc("U")), Err(Reject::NeedsModifier));
+        assert_eq!(m.check(USAGE, &kc("Shift+U")), Err(Reject::NeedsModifier));
+        // global: llega al terminal
+        assert_eq!(m.check(USAGE, &kc("Ctrl+K")), Err(Reject::TerminalKey));
+        assert_eq!(m.check(USAGE, &kc("Alt+K")), Err(Reject::TerminalKey));
+        assert_eq!(m.check(USAGE, &kc("F7")), Err(Reject::TerminalKey));
+        // fuera del terminal: Ctrl+letra y las F-teclas sí valen
+        assert_eq!(m.check(TOGGLE_TREE_OUTSIDE, &kc("Ctrl+K")), Ok(()));
+        assert_eq!(m.check(TOGGLE_TREE_OUTSIDE, &kc("F7")), Ok(()));
+        // un comando que no es reasignable
+        assert!(m.check("editor.save", &kc("Ctrl+K")).is_err());
+    }
+
+    #[test]
+    fn alt_z_es_un_alias_oculto_del_ajuste_de_linea() {
+        let m = KeyMap::new();
+        assert!(m.is_chord(TOGGLE_WRAP, &kc("Alt+Z")));
+        assert!(m.is_chord(TOGGLE_WRAP, &kc("Alt+Shift+Z")));
+        assert!(matches!(
+            m.check(TOGGLE_TREE_OUTSIDE, &kc("Alt+Z")),
+            Err(Reject::Alias(_))
+        ));
+        // reasignado el ajuste de línea, Alt+Z deja de actuar
+        let mut m2 = KeyMap::new();
+        m2.set(TOGGLE_WRAP, kc("Alt+Shift+W"));
+        assert!(!m2.is_chord(TOGGLE_WRAP, &kc("Alt+Z")));
+        assert!(m2.is_chord(TOGGLE_WRAP, &kc("Alt+Shift+W")));
+    }
+
+    fn cfg(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn desde_config_aplica_valido_y_avisa_de_lo_invalido() {
+        let (m, issues) = KeyMap::from_config(&cfg(&[
+            ("terminals.split_cols", "Ctrl+Shift+Y"),
+            ("terminals.maximize", "Ctrl+Shift+O"), // conflicto
+            ("global.usage", "Ctrl+Alt+U"),         // AltGr
+            ("palette", "Ctrl+K"),                  // id desconocido
+            ("editor.save", "Ctrl+K"),              // no reasignable
+            ("global.close_tab", "Ctrl+Shift+Ñ"),   // válido
+        ]));
+        assert_eq!(m.keys("terminals.split_cols"), "Ctrl+Shift+Y");
+        assert_eq!(
+            m.keys("terminals.maximize"),
+            "Ctrl+Shift+M",
+            "inválido → defecto"
+        );
+        assert_eq!(m.keys(USAGE), "Ctrl+Shift+U");
+        assert_eq!(m.keys("global.close_tab"), "Ctrl+Shift+Ñ");
+        let keys: Vec<&str> = issues.iter().map(|(k, _)| k.as_str()).collect();
+        for k in [
+            "keys.global.usage",
+            "keys.palette",
+            "keys.editor.save",
+            "keys.terminals.maximize",
+        ] {
+            assert!(keys.contains(&k), "{k} en {keys:?}");
+        }
+        assert!(!keys.contains(&"keys.terminals.split_cols"));
+    }
+
+    #[test]
+    fn desde_config_un_intercambio_es_valido_y_un_choque_no() {
+        let (m, issues) = KeyMap::from_config(&cfg(&[
+            ("terminals.split_cols", "Ctrl+Shift+E"),
+            ("terminals.split_rows", "Ctrl+Shift+D"),
+        ]));
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(m.keys("terminals.split_cols"), "Ctrl+Shift+E");
+        assert_eq!(m.keys("terminals.split_rows"), "Ctrl+Shift+D");
+        // dos reasignados al mismo chord: cae uno solo
+        let (m, issues) = KeyMap::from_config(&cfg(&[
+            ("terminals.split_cols", "Ctrl+Shift+Y"),
+            ("terminals.maximize", "Ctrl+Shift+Y"),
+        ]));
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        let quedan = ["terminals.split_cols", "terminals.maximize"]
+            .iter()
+            .filter(|i| m.is_overridden(i))
+            .count();
+        assert_eq!(quedan, 1);
+    }
+
+    #[test]
+    fn cero_colisiones_con_overrides_aplicados() {
+        let mut m = KeyMap::new();
+        let plan = [
+            ("terminals.split_cols", "Ctrl+Shift+Y"),
+            ("terminals.split_rows", "Ctrl+Shift+D"), // toma el defecto liberado
+            ("terminals.maximize", "Ctrl+Alt+←"),
+            ("global.usage", "Ctrl+Shift+G"),
+            (TOGGLE_TREE_OUTSIDE, "Ctrl+K"),
+            (HELP_MENU, "F7"),
+            (RENAME_TAB, "F8"),
+        ];
+        for (id, c) in plan {
+            let c = kc(c);
+            let r = m.check(id, &c);
+            // Ctrl+Alt+← es del divisor: tiene que avisarse
+            if id == "terminals.maximize" {
+                assert!(matches!(r, Err(Reject::Conflict(_))), "{r:?}");
+                continue;
+            }
+            assert_eq!(r, Ok(()), "{id} {c}");
+            m.set(id, c);
+        }
+        for (i, a) in SHORTCUTS.iter().enumerate() {
+            for b in &SHORTCUTS[i + 1..] {
+                if !a.scope.overlaps(b.scope) {
+                    continue;
+                }
+                let (ca, cb) = (m.chords_of(a), m.chords_of(b));
+                for x in &ca {
+                    assert!(!cb.contains(x), "colisión {} / {}: {x}", a.id, b.id);
+                }
+            }
+        }
+        // «Restablecer todo» devuelve el registro por defecto
+        assert_eq!(m.reset_all().len(), plan.len() - 1);
+        assert_eq!(m, KeyMap::new());
+    }
+
+    #[test]
+    fn las_alternativas_de_pestanas_se_reasignan_sin_chocar() {
+        let mut m = KeyMap::new();
+        assert!(matches!(
+            m.check("global.next_tab", &kc("Ctrl+Tab")),
+            Err(Reject::Conflict(_))
+        ));
+        assert_eq!(m.check("global.next_tab", &kc("Ctrl+Shift+Down")), Ok(()));
+        m.set("global.next_tab", kc("Ctrl+Shift+Down"));
+        assert_eq!(m.keys("global.next_tab"), "Ctrl+Shift+↓");
     }
 }

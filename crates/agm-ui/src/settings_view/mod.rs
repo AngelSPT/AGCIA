@@ -6,11 +6,13 @@
 //!   de línea…) y lo encola en el `ConfigWriter` (guardado con `toml_edit`, que conserva comentarios y claves desconocidas).
 //! - Sin temporizadores: ni cursor parpadeante ni animaciones (0 wakeups en reposo).
 //! - Teclado completo: ↑/↓ (o Tab) cambian de campo, ←/→ eligen tema, Espacio/Intro conmutan o editan, Esc vuelve.
+mod keys_tab;
 pub mod model;
 mod widgets;
 
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::settings::{ConfigIssue, SettingValue};
+use agm_core::shortcuts::KeyMap;
 use agm_core::state::Config;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -36,10 +38,13 @@ pub enum SettingsEvent {
     Close,
     /// Un ajuste cambió (ya validado): aplicarlo y guardarlo.
     Change(Field, SettingValue),
+    /// Story 107: atajos reasignados. La tabla efectiva resultante y los cambios a guardar en `[keys]` (`None` = restablecer).
+    Keys(KeyMap, Vec<keys_tab::KeyChange>),
 }
 
 pub struct SettingsView {
     m: Settings,
+    keys: keys_tab::KeysModel,
     scroll: ScrollHandle,
     scrollbar: Option<crate::scrollbar::ScrollbarState>,
 }
@@ -47,16 +52,33 @@ pub struct SettingsView {
 impl EventEmitter<SettingsEvent> for SettingsView {}
 
 impl SettingsView {
-    pub fn new(cfg: &Config, issues: Vec<ConfigIssue>) -> Self {
+    /// Tabla efectiva de `[keys]` y los avisos de lo que no se pudo aplicar (comando desconocido, conflicto, reservado…).
+    fn keymap_of(cfg: &Config, issues: &mut Vec<ConfigIssue>) -> KeyMap {
+        let (map, bad) = KeyMap::from_config(&cfg.keys);
+        issues.extend(bad.into_iter().map(|(k, r)| ConfigIssue::new(k, r)));
+        map
+    }
+
+    pub fn new(cfg: &Config, mut issues: Vec<ConfigIssue>) -> Self {
+        let map = Self::keymap_of(cfg, &mut issues);
+        agm_core::shortcuts::set_active(map.clone());
         SettingsView {
             m: Settings::from_config(cfg, issues),
+            keys: keys_tab::KeysModel::new(map),
             scroll: ScrollHandle::new(),
             scrollbar: None,
         }
     }
 
     /// Vuelve a leer `config.toml` (el anfitrión lo hace al abrir): refleja ediciones a mano y avisos actuales.
-    pub fn reload(&mut self, cfg: &Config, issues: Vec<ConfigIssue>, cx: &mut Context<Self>) {
+    pub fn reload(&mut self, cfg: &Config, mut issues: Vec<ConfigIssue>, cx: &mut Context<Self>) {
+        let map = Self::keymap_of(cfg, &mut issues);
+        // una edición a mano de `[keys]` rige desde que se abre Ajustes
+        agm_core::shortcuts::set_active(map.clone());
+        let (focus, sel) = (self.keys.focus, self.keys.sel);
+        self.keys = keys_tab::KeysModel::new(map);
+        self.keys.focus = focus;
+        self.keys.sel = sel;
         self.m.reload(cfg, issues);
         self.scroll_to_selected();
         cx.notify();
@@ -115,19 +137,37 @@ impl SettingsView {
         if self.m.edit.is_some() {
             return self.key_editing(ev, cx);
         }
+        if self.keys.focus {
+            return self.keys_key(ev, cx);
+        }
         match key {
             "escape" if plain => cx.emit(SettingsEvent::Close),
             "down" if plain => {
-                self.m.move_sel(1);
-                self.scroll_to_selected();
+                if self.m.sel + 1 >= FIELDS.len() {
+                    // pasado el último campo del formulario: la lista de atajos
+                    self.keys.focus = true;
+                    self.keys.sel = 0;
+                    self.keys.msg = None;
+                    self.scroll_to_key();
+                } else {
+                    self.m.move_sel(1);
+                    self.scroll_to_selected();
+                }
             }
             "up" if plain => {
                 self.m.move_sel(-1);
                 self.scroll_to_selected();
             }
             "tab" if !md.control && !md.alt && !md.platform => {
-                self.m.move_sel(if md.shift { -1 } else { 1 });
-                self.scroll_to_selected();
+                if !md.shift && self.m.sel + 1 >= FIELDS.len() {
+                    self.keys.focus = true;
+                    self.keys.sel = 0;
+                    self.keys.msg = None;
+                    self.scroll_to_key();
+                } else {
+                    self.m.move_sel(if md.shift { -1 } else { 1 });
+                    self.scroll_to_selected();
+                }
             }
             "home" if plain => {
                 self.m.first();
@@ -216,6 +256,10 @@ impl SettingsView {
     }
 
     fn click_field(&mut self, f: Field, cx: &mut Context<Self>) {
+        if self.keys.recording {
+            self.keys.cancel();
+        }
+        self.keys.focus = false;
         if let Some(e) = &self.m.edit {
             if e.field != f {
                 // cambiar de campo confirma lo tecleado; si es inválido se queda donde está
@@ -319,6 +363,7 @@ impl SettingsView {
         });
         div()
             .id("ajustes-avisos")
+            .mb(th::px(t.space.s5))
             .w_full()
             .max_w(th::px(t.widths.palette + t.widths.term_list))
             .mx_auto()
@@ -546,6 +591,7 @@ impl SettingsView {
             .w_full()
             .max_w(th::px(t.widths.palette + t.widths.term_list))
             .mx_auto()
+            .pb(th::px(t.space.s5))
             .flex()
             .flex_col()
             .gap(th::px(t.space.s2))
@@ -619,10 +665,10 @@ impl Render for SettingsView {
             .track_scroll(&self.scroll)
             .flex()
             .flex_col()
-            .gap(th::px(t.space.s5))
             .p(th::px(t.space.s5))
             .when(self.banner_visible(), |d| d.child(self.banner(cx)))
-            .children(sections);
+            .children(sections)
+            .children(self.keys_children(cx));
         div()
             .id("ajustes-vista")
             .size_full()

@@ -409,7 +409,7 @@ impl Render for PaletteView {
             let (label, hint, enabled) = self
                 .commands
                 .get(*i)
-                .map(|c| (c.label.clone(), c.hint, c.enabled))
+                .map(|c| (c.label.clone(), c.hint.clone(), c.enabled))
                 .unwrap_or_default();
             let on = k == self.sel;
             list = list.child(
