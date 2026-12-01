@@ -309,9 +309,7 @@ impl Action {
             | Action::FindInFile
             | Action::ReplaceInFile
             | Action::GotoLine
-            | Action::ToggleComment => {
-                c.has_project && c.has_viewer
-            }
+            | Action::ToggleComment => c.has_project && c.has_viewer,
         }
     }
 }

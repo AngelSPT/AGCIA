@@ -708,7 +708,11 @@ impl CodeView {
         // Story 132 (FR-100): Alt+↑/↓ mueve y Ctrl+Alt+Shift+↑/↓ duplica las líneas. Son flechas (sin texto), así que no
         // chocan con AltGr, que produce carácter por WM_CHAR.
         if !m.platform && !m.function && m.alt && matches!(ks.key.as_str(), "up" | "down") {
-            let dir = if ks.key == "up" { assist::Dir::Up } else { assist::Dir::Down };
+            let dir = if ks.key == "up" {
+                assist::Dir::Up
+            } else {
+                assist::Dir::Down
+            };
             let dup = m.control && m.shift;
             if dup || (!m.control && !m.shift) {
                 self.last_input.set(Some(Instant::now()));
@@ -873,13 +877,23 @@ impl CodeView {
     /// (o JSON) avisa y no toca el texto.
     pub fn toggle_comment(&mut self, cx: &mut Context<Self>) {
         if self.edit.is_none() {
-            self.set_notice("Activa el modo edición (Ctrl+E) para comentar líneas".into(), false, cx);
+            self.set_notice(
+                "Activa el modo edición (Ctrl+E) para comentar líneas".into(),
+                false,
+                cx,
+            );
             return;
         }
         self.last_input.set(Some(Instant::now()));
-        let known = assist::Lang::from_path(&self.path).and_then(|l| l.comment()).is_some();
+        let known = assist::Lang::from_path(&self.path)
+            .and_then(|l| l.comment())
+            .is_some();
         if !known {
-            self.set_notice("Este tipo de archivo no tiene sintaxis de comentarios conocida".into(), false, cx);
+            self.set_notice(
+                "Este tipo de archivo no tiene sintaxis de comentarios conocida".into(),
+                false,
+                cx,
+            );
             return;
         }
         self.assist(|d, sels, lang| assist::toggle_comment(d, sels, lang), cx);
