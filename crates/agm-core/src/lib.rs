@@ -26,6 +26,7 @@ pub mod monitor;
 pub mod motion;
 pub mod names;
 pub mod notify;
+pub mod openfiles;
 pub mod opening;
 pub mod openwith;
 pub mod panel;
