@@ -248,6 +248,108 @@ pub fn install_seh_logger(log: fn(String)) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 111 (FR-86): «Diagnóstico» del menú Ayuda — versiones y entorno para pegar en un informe de error.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Texto de lo que no se pudo averiguar.
+pub const ND: &str = "n/d";
+/// Tiempo máximo de la consulta a WSL (tmux y distro) y del helper (S273).
+pub const INFO_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Versiones y entorno recogidos para «Copiar información». `None` = no disponible (se escribe «n/d»).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Versions {
+    pub agcia: Option<String>,
+    pub helper: Option<String>,
+    pub tmux: Option<String>,
+    pub distro: Option<String>,
+    pub os: Option<String>,
+    pub theme: Option<String>,
+}
+
+/// Un valor en una sola línea, sin caracteres de control y acotado: nada que rompa el formato ni arrastre texto ajeno.
+fn clean(v: &Option<String>) -> String {
+    let s: String = v
+        .as_deref()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
+    let s = s.trim();
+    if s.is_empty() {
+        ND.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+/// Texto que «Copiar información» pone en el portapapeles: puro, una línea por dato, «n/d» donde falte. Solo versiones y
+/// nombres de producto: ninguna ruta, usuario ni carpeta de proyecto (riesgo 2).
+pub fn info_text(v: &Versions) -> String {
+    format!(
+        "AGCIA: {}\nHelper de WSL: {}\ntmux: {}\nDistro: {}\nSistema: {}\nTema: {}\n",
+        clean(&v.agcia),
+        clean(&v.helper),
+        clean(&v.tmux),
+        clean(&v.distro),
+        clean(&v.os),
+        clean(&v.theme),
+    )
+}
+
+/// Guion fijo de UNA invocación a WSL: versión de tmux, marca y nombre de la distro (`PRETTY_NAME` de `/etc/os-release`).
+pub const WSL_INFO_SCRIPT: &str = r#"tmux -V 2>/dev/null; echo '@@'; (. /etc/os-release 2>/dev/null && printf '%s' "$PRETTY_NAME"); exit 0"#;
+
+/// Interpreta la salida de [`WSL_INFO_SCRIPT`]: `(tmux, distro)`.
+pub fn parse_wsl_info(out: &str) -> (Option<String>, Option<String>) {
+    let (a, b) = out.split_once("@@").unwrap_or((out, ""));
+    let non_empty = |s: &str| {
+        let s = s.trim();
+        (!s.is_empty()).then(|| s.to_string())
+    };
+    (non_empty(a), non_empty(b))
+}
+
+/// Ejecuta `f` en un hilo y espera como máximo `limit`: si vence, devuelve `None` y el hilo se abandona (no bloquea a
+/// quien llama aunque el ejecutor ignore su propio plazo).
+pub fn with_timeout<T: Send + 'static>(
+    limit: Duration,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(limit).ok()
+}
+
+/// tmux y distro con UNA invocación de `WslRun` y un plazo duro de `limit`. Sin WSL (error, plazo, salida vacía): `None`s.
+pub fn wsl_info(
+    runner: Arc<dyn crate::wslprobe::WslRun>,
+    limit: Duration,
+) -> (Option<String>, Option<String>) {
+    let argv: Vec<String> = vec!["sh".into(), "-c".into(), WSL_INFO_SCRIPT.into()];
+    with_timeout(limit, move || runner.run(&argv, limit))
+        .and_then(Result::ok)
+        .filter(|o| o.status.success())
+        .map(|o| parse_wsl_info(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or((None, None))
+}
+
+/// Destino de «Copiar información»: el portapapeles real en la app; un doble en las pruebas (nunca el del usuario).
+pub trait TextSink {
+    fn put(&self, text: &str);
+}
+
+/// Genera el texto y lo entrega al `sink`; devuelve el texto (para registrarlo o mostrarlo).
+pub fn copy_info(v: &Versions, sink: &dyn TextSink) -> String {
+    let t = info_text(v);
+    sink.put(&t);
+    t
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,5 +431,149 @@ mod tests {
         .join();
         *m.write_ok() += 1;
         assert_eq!(*m.read_ok(), 2);
+    }
+}
+
+#[cfg(test)]
+mod info_tests {
+    use super::*;
+    use crate::wslprobe::WslRun;
+    use std::io;
+    use std::process::Output;
+
+    fn ok(stdout: &str) -> Output {
+        #[cfg(unix)]
+        let status = std::os::unix::process::ExitStatusExt::from_raw(0);
+        #[cfg(windows)]
+        let status = std::os::windows::process::ExitStatusExt::from_raw(0);
+        Output {
+            status,
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: vec![],
+        }
+    }
+
+    struct Fake {
+        delay: Duration,
+        out: io::Result<String>,
+        calls: Mutex<u32>,
+    }
+    impl WslRun for Fake {
+        fn run(&self, _a: &[String], _t: Duration) -> io::Result<Output> {
+            *self.calls.lock().unwrap() += 1;
+            std::thread::sleep(self.delay);
+            match &self.out {
+                Ok(s) => Ok(ok(s)),
+                Err(e) => Err(io::Error::new(e.kind(), "x")),
+            }
+        }
+    }
+    fn fake(delay_ms: u64, out: io::Result<String>) -> Arc<Fake> {
+        Arc::new(Fake {
+            delay: Duration::from_millis(delay_ms),
+            out,
+            calls: Mutex::new(0),
+        })
+    }
+
+    #[test]
+    fn info_text_completo_y_con_nd() {
+        let v = Versions {
+            agcia: Some("1.7.0".into()),
+            helper: Some("0.9.1".into()),
+            tmux: Some("tmux 3.4".into()),
+            distro: Some("Ubuntu 24.04 LTS".into()),
+            os: Some("Windows 11".into()),
+            theme: Some("Oscuro".into()),
+        };
+        let t = info_text(&v);
+        for s in [
+            "AGCIA: 1.7.0",
+            "Helper de WSL: 0.9.1",
+            "tmux: tmux 3.4",
+            "Distro: Ubuntu 24.04 LTS",
+            "Tema: Oscuro",
+        ] {
+            assert!(t.contains(s), "{t}");
+        }
+        assert!(!t.contains(ND));
+        let vacio = info_text(&Versions::default());
+        assert_eq!(vacio.matches("n/d").count(), 6, "{vacio}");
+        let v2 = Versions {
+            agcia: Some("1.7.0".into()),
+            helper: Some("  ".into()),
+            ..Default::default()
+        };
+        assert!(info_text(&v2).contains("Helper de WSL: n/d"));
+    }
+
+    #[test]
+    fn info_text_una_linea_por_dato_sin_control() {
+        let v = Versions {
+            agcia: Some("1\n2\x1b[31m".into()),
+            ..Default::default()
+        };
+        let t = info_text(&v);
+        assert_eq!(t.lines().count(), 6);
+        assert!(!t.contains('\x1b'));
+    }
+
+    #[test]
+    fn parsea_la_salida_del_guion() {
+        let (t, d) = parse_wsl_info("tmux 3.4\n@@Ubuntu 24.04.1 LTS");
+        assert_eq!(t.as_deref(), Some("tmux 3.4"));
+        assert_eq!(d.as_deref(), Some("Ubuntu 24.04.1 LTS"));
+        assert_eq!(parse_wsl_info("@@"), (None, None));
+        assert_eq!(parse_wsl_info("").0, None);
+        assert_eq!(parse_wsl_info("tmux 3.2a\n@@").1, None);
+    }
+
+    #[test]
+    fn una_sola_invocacion_a_wsl() {
+        let f = fake(0, Ok("tmux 3.4\n@@Debian".into()));
+        let (t, d) = wsl_info(f.clone(), INFO_TIMEOUT);
+        assert_eq!(
+            (t.as_deref(), d.as_deref()),
+            (Some("tmux 3.4"), Some("Debian"))
+        );
+        assert_eq!(*f.calls.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn sin_wsl_da_nd() {
+        let f = fake(0, Err(io::Error::from(io::ErrorKind::NotFound)));
+        assert_eq!(wsl_info(f, INFO_TIMEOUT), (None, None));
+    }
+
+    #[test]
+    fn un_wslrun_lento_no_bloquea_mas_del_plazo() {
+        // El doble tarda 3 s e ignora el plazo; el llamador vuelve en ~200 ms con «n/d» (la UI no se congela).
+        let f = fake(3000, Ok("tmux 3.4\n@@X".into()));
+        let t0 = Instant::now();
+        let r = wsl_info(f, Duration::from_millis(200));
+        assert!(
+            t0.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            t0.elapsed()
+        );
+        assert_eq!(r, (None, None));
+    }
+
+    struct Dummy(Mutex<Vec<String>>);
+    impl TextSink for Dummy {
+        fn put(&self, t: &str) {
+            self.0.lock().unwrap().push(t.to_string());
+        }
+    }
+
+    #[test]
+    fn copiar_entrega_el_texto_al_sink_inyectado() {
+        let d = Dummy(Mutex::new(vec![]));
+        let v = Versions {
+            agcia: Some("1.7.0".into()),
+            ..Default::default()
+        };
+        let t = copy_info(&v, &d);
+        assert_eq!(d.0.lock().unwrap().as_slice(), &[t]);
     }
 }

@@ -201,6 +201,8 @@ pub struct CodeView {
     confirm_eol: bool,
     /// FR-38: al terminar de leer, el visor pasa solo a edición (se apaga si el usuario elige «Solo lectura» o si no es editable).
     auto_edit: bool,
+    /// Story 111: solo lectura de por vida (el log de diagnóstico): nunca entra en edición.
+    read_only: bool,
     /// Story 58 (FR-43 b): ajuste de línea de este archivo (`Alt+Z` lo conmuta) y, en el visor de solo lectura, sus filas
     /// visuales (en edición viven en `EditState::wrap`).
     wrap_on: bool,
@@ -286,6 +288,12 @@ impl CodeView {
         self.begin_edit(cx);
     }
 
+    /// Story 111: fija el visor en solo lectura (sin edición automática ni `Ctrl+E`).
+    pub fn set_read_only(&mut self) {
+        self.read_only = true;
+        self.auto_edit = false;
+    }
+
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
     }
@@ -359,6 +367,7 @@ impl CodeView {
             frame_ms: Rc::new(RefCell::new(Vec::new())),
             render_t0: Rc::new(Cell::new(None)),
             confirm_eol: false,
+            read_only: false,
             auto_edit: img.is_none(), // una imagen nunca entra en edición (story 55, S147)
             focus_on_open,
             wrap_on: wrap::wraps_by_default(&path_for_wrap, wrap_code_pref()),

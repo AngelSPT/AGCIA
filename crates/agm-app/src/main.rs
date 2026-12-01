@@ -851,6 +851,7 @@ fn term_config(
         socket: socket.clone(),
     });
     let helper = helper_install_cfg(tree.as_ref().map(|t| t.pool.clone()));
+    let diag = diag_cfg(tree.as_ref().map(|t| t.pool.clone()));
     agm_ui::WorkspaceConfig {
         ws,
         cmd,
@@ -872,6 +873,85 @@ fn term_config(
         exists,
         settings,
         helper,
+        diag,
+    }
+}
+
+/// «Diagnóstico» (story 111, FR-86): log, carpeta del log y recogida de versiones. La consulta a WSL (tmux, distro, helper)
+/// tiene un plazo duro de 3 s y corre en segundo plano; sin WSL todo sale «n/d». Con `test-hooks`, `AGM_TEST_DIAG_NOCLIP=1`
+/// deja el texto generado en el log en lugar de tocar el portapapeles del sistema.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn diag_cfg(
+    pool: Option<std::sync::Arc<agm_core::tree::HelperPool>>,
+) -> Option<agm_ui::DiagConfig> {
+    use agm_core::diag::{self, Versions};
+    use std::sync::Arc;
+    let gather: Arc<dyn Fn() -> Versions + Send + Sync> = Arc::new(move || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(p) = pool.clone() {
+            std::thread::spawn(move || {
+                let _ = tx.send(p.helper_info(distro()).ok().map(|i| i.0));
+            });
+        }
+        let runner = Arc::new(agm_core::wslprobe::RealWsl {
+            distro: distro().to_string(),
+        });
+        let (tmux, distro_name) = diag::wsl_info(runner, diag::INFO_TIMEOUT);
+        // El helper se pidió en paralelo: lo que falte del plazo de 3 s (como mucho, otro instante) para recogerlo.
+        let helper = rx
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .ok()
+            .flatten();
+        Versions {
+            agcia: Some(env!("CARGO_PKG_VERSION").to_string()),
+            helper,
+            tmux,
+            distro: distro_name,
+            os: os_version(),
+            theme: None,
+        }
+    });
+    let open_folder: Arc<dyn Fn(&std::path::Path) -> Result<(), String> + Send + Sync> =
+        Arc::new(|d| agm_core::shellopen::open_folder(d).map_err(|e| e.to_string()));
+    #[cfg(feature = "test-hooks")]
+    let sink: Option<Arc<dyn diag::TextSink + Send + Sync>> =
+        if std::env::var("AGM_TEST_DIAG_NOCLIP").is_ok_and(|v| v == "1") {
+            struct LogSink;
+            impl diag::TextSink for LogSink {
+                fn put(&self, text: &str) {
+                    log!("diagnostico-info-text:\n{text}");
+                }
+            }
+            Some(Arc::new(LogSink))
+        } else {
+            None
+        };
+    #[cfg(not(feature = "test-hooks"))]
+    let sink: Option<Arc<dyn diag::TextSink + Send + Sync>> = None;
+    Some(agm_ui::DiagConfig {
+        log_path: logging::path(),
+        gather,
+        open_folder,
+        sink,
+    })
+}
+
+/// Versión del sistema (`ver` de cmd, sin ventana); fuera de Windows, el nombre del SO.
+fn os_version() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let o = std::process::Command::new("cmd")
+            .args(["/C", "ver"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .output()
+            .ok()?;
+        let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        (!t.is_empty()).then_some(t)
+    }
+    #[cfg(not(windows))]
+    {
+        Some(std::env::consts::OS.to_string())
     }
 }
 

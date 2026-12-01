@@ -13,7 +13,9 @@
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 mod close_recover;
+mod diag_glue;
 mod helper_glue;
+pub use diag_glue::DiagConfig;
 pub use helper_glue::HelperInstallConfig;
 mod keys;
 mod links_palette;
@@ -128,6 +130,8 @@ pub struct WorkspaceConfig {
     pub settings: Option<SettingsConfig>,
     /// Story 110 (FR-87): instalación del helper embebido; `None` = sin helper embebido/pruebas (sin banda ni comandos).
     pub helper: Option<helper_glue::HelperInstallConfig>,
+    /// Story 111 (FR-86): «Diagnóstico»; `None` = sin log/pruebas (las filas siguen y avisan).
+    pub diag: Option<DiagConfig>,
 }
 
 /// Story 80: destino de una apertura por enlace pendiente de que el editor actual resuelva sus cambios.
@@ -237,6 +241,8 @@ pub struct WorkspaceView {
     toasts: Option<ToastHost>,
     /// Banda de helper ausente/antiguo (story 110).
     helper_ui: helper_glue::HelperUi,
+    /// Story 111: hay una recogida de versiones en curso (evita lanzar varias).
+    diag_busy: bool,
     window_active: bool,
     /// Desplegable «Archivo» abierto (story 44, FR-29/30, S70).
     file_menu: Option<FileMenu>,
@@ -480,6 +486,7 @@ impl WorkspaceView {
             notifier: Notifier::new(),
             toasts: None,
             helper_ui: Default::default(),
+            diag_busy: false,
             window_active: window.is_window_active(),
             file_menu: None,
             pick_guard: None,
