@@ -520,4 +520,40 @@ mod tests {
         plan.apply(&mut d, c.primary_index()).unwrap();
         assert_eq!(d.text(), "a\nb\nc\na\nb\nc"); // assist agrupa líneas contiguas
     }
+
+    #[test]
+    fn qa_multibyte_crlf_y_bordes() {
+        // multibyte: posiciones en caracteres
+        let t = Text::new("ñandú x ñandú");
+        let mut c = CursorSet::new(Sel::caret(2));
+        assert!(c.add_next_occurrence(&t));
+        assert_eq!(c.primary(), Sel::new(0, 5));
+        assert!(c.add_next_occurrence(&t));
+        assert_eq!(c.primary(), Sel::new(8, 13));
+        // cursor al final de la palabra y al final del documento
+        assert_eq!(word_at(&t, 5), Some(0..5));
+        assert_eq!(word_at(&t, 13), Some(8..13));
+        // CRLF: Document normaliza; las columnas no cuentan el \r
+        let mut d = Document::new_file();
+        d.insert(0, "ab\r\nc\r\nabcd").unwrap();
+        let c = CursorSet::column(&d, (0, 1), (2, 3));
+        assert_eq!(c.len(), 3);
+        for s in c.sels() {
+            assert!(s.end() <= d.len_chars());
+        }
+        // map_through en bordes: inserción en el inicio y fin de una selección
+        let mut c = CursorSet::new(Sel::new(3, 5));
+        c.map_through(&[ed(3..3, "XX")]);
+        assert_eq!(c.primary(), Sel::new(5, 7));
+        let mut c = CursorSet::new(Sel::new(3, 5));
+        c.map_through(&[ed(5..5, "XX")]);
+        assert_eq!(c.primary(), Sel::new(3, 7));
+        let mut c = CursorSet::new(Sel::new(5, 3));
+        c.map_through(&[ed(0..2, "")]);
+        assert_eq!(c.primary(), Sel::new(3, 1));
+        // sin ediciones
+        let mut c = CursorSet::new(Sel::new(5, 3));
+        c.map_through(&[]);
+        assert_eq!(c.primary(), Sel::new(5, 3));
+    }
 }
