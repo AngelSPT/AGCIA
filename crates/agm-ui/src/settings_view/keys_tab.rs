@@ -232,6 +232,7 @@ impl SettingsView {
     }
 
     fn emit_keys(&mut self, changes: Vec<KeyChange>, cx: &mut Context<Self>) {
+        self.scroll_to_key();
         if !changes.is_empty() {
             cx.emit(SettingsEvent::Keys(self.keys.map.clone(), changes));
         }
@@ -254,6 +255,8 @@ impl SettingsView {
             if let Outcome::Applied(ch) = self.keys.press(&p) {
                 self.emit_keys(ch, cx);
             }
+            // el aviso (franja inferior) reduce la zona visible: la fila vuelve a quedar a la vista
+            self.scroll_to_key();
             cx.notify();
             return true;
         }
@@ -380,10 +383,6 @@ impl SettingsView {
                     )
                     .child(reset_all),
             )
-            .when_some(
-                self.keys.msg.clone().filter(|_| !self.keys.focus),
-                |d, m| d.child(self.message_line(&m, cx)),
-            )
             .into_any_element();
         let mut out = vec![head];
         let n_items = lay.len();
@@ -413,17 +412,40 @@ impl SettingsView {
         out
     }
 
-    fn message_line(&self, m: &Message, cx: &mut Context<Self>) -> AnyElement {
+    /// Franja fija bajo la zona desplazable con el resultado de la última acción sobre los atajos (conflicto, reservado,
+    /// aplicado, restablecido): siempre a la vista, aunque la fila quede en el borde de la lista. Con el foco en la lista
+    /// ocupa su sitio aunque no haya mensaje, para que la zona visible no cambie de tamaño al aparecer y la fila seleccionada
+    /// no quede tapada.
+    pub(super) fn keys_footer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.keys.focus {
+            return None;
+        }
         let t = cx.theme();
-        th::text(div(), t.text.sm)
-            .px(th::px(t.space.s1))
-            .text_color(th::color(if m.error {
-                t.status.error.fg
-            } else {
-                t.status.ok.fg
-            }))
-            .child(m.text.clone())
-            .into_any_element()
+        let m = self.keys.msg.clone();
+        let fg = match &m {
+            Some(m) if m.error => t.status.error,
+            _ => t.status.ok,
+        };
+        let base = th::text(div(), t.text.md)
+            .id("ajustes-atajos-mensaje")
+            .flex_none()
+            .px(th::px(t.space.s5))
+            .py(th::px(t.space.s3))
+            .border_t(th::px(t.borders.hairline))
+            .border_color(th::color(t.border.subtle));
+        Some(
+            match m {
+                Some(m) => base
+                    .border_color(th::color(fg.fg))
+                    .bg(th::color(fg.tint))
+                    .text_color(th::color(fg.fg))
+                    .child(m.text),
+                None => base
+                    .text_color(th::color(t.fg.muted))
+                    .child("Elige un comando y pulsa Intro para grabar su atajo"),
+            }
+            .into_any_element(),
+        )
     }
 
     fn key_row(
@@ -490,12 +512,6 @@ impl SettingsView {
                 }))
             })
             .child(th::text(div(), t.text.sm).child("Restablecer"));
-        let msg = self
-            .keys
-            .msg
-            .clone()
-            .filter(|_| on)
-            .map(|m| self.message_line(&m, cx));
         let protected = shortcuts::is_protected(s.id);
         div()
             .id(("atajo-fila", i))
@@ -533,22 +549,19 @@ impl SettingsView {
                             .gap(th::px(t.space.s2))
                             .child(
                                 th::text(div(), t.text.md)
+                                    .min_w_0()
+                                    .truncate()
                                     .text_color(c(t.fg.primary))
                                     .child(s.desc),
                             )
                             .when(protected, |d| {
-                                d.child(widgets::chip(
-                                    t,
-                                    "Acceso a Ajustes y paleta",
-                                    t.fg.secondary,
-                                ))
+                                d.child(widgets::chip(t, "Protegido", t.fg.secondary))
                             }),
                     )
                     .child(pill)
                     .child(record)
                     .child(reset),
             )
-            .when_some(msg, |d, m| d.child(m))
             .into_any_element()
     }
 }

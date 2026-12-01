@@ -395,7 +395,8 @@ impl SettingsView {
 
     fn row_shell(&self, f: Field, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.theme();
-        let on = self.m.field() == f;
+        // con el foco en la lista de atajos (story 107) ningún campo del formulario aparece seleccionado
+        let on = self.m.field() == f && !self.keys.focus;
         let mut r = div()
             .id(("ajustes-fila", f as usize))
             .relative()
@@ -692,5 +693,6 @@ impl Render for SettingsView {
                         Axis::Vertical,
                     )),
             )
+            .children(self.keys_footer(cx))
     }
 }

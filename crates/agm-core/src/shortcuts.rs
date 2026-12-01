@@ -1010,7 +1010,7 @@ impl Reject {
                 format!("{chord} necesita Ctrl o Alt (o una tecla F): así no se podría escribir")
             }
             Reject::TerminalKey => format!(
-                "{chord} lo necesita el terminal (readline, vim…): usa Ctrl+Mayús, Ctrl+Alt o Alt+Mayús"
+                "{chord} lo necesita el terminal (readline, vim…): usa Ctrl+Mayús o Alt+Mayús"
             ),
             Reject::Alias(d) => format!("{chord} ya lo usa «{d}» (alias oculto)"),
             Reject::Conflict(s) => format!(
