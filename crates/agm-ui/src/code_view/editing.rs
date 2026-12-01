@@ -110,6 +110,10 @@ impl CodeView {
     // ------------------------------------------------------------------ entrar y salir
     /// Pasa al modo edición: relee el fichero con el núcleo del editor (hilo de fondo).
     pub fn begin_edit(&mut self, cx: &mut Context<Self>) {
+        if self.read_only {
+            self.set_notice("solo lectura: este archivo no se edita".into(), false, cx);
+            return;
+        }
         // Story 74 (S147): una imagen nunca entra en edición (ni `Ctrl+E`, ni la edición automática, ni el gancho de pruebas)
         if self.edit.is_some()
             || self.busy != Busy::No

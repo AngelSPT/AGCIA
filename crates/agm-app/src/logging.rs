@@ -38,6 +38,11 @@ pub fn init() {
     log!("--- AGCIA {} ---", env!("CARGO_PKG_VERSION"));
 }
 
+/// Ruta de `agm.log` (story 111: «Diagnóstico»); `None` si no hay carpeta de logs.
+pub fn path() -> Option<PathBuf> {
+    PATH.get().cloned().flatten()
+}
+
 pub fn write(line: std::fmt::Arguments) {
     if let Some(Some(p)) = PATH.get() {
         if let Ok(mut f) = std::fs::OpenOptions::new()

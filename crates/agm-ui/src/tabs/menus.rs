@@ -330,34 +330,41 @@ impl WorkspaceView {
         self.open_manual(m.prev_focus, cx);
     }
 
-    /// Filas del menú «Ayuda»: manual y, si la app lleva helper embebido, los dos comandos de la story 110.
-    fn help_rows(&self) -> Vec<&'static str> {
-        let mut v = vec![file_menu::MANUAL];
+    /// Filas del menú «Ayuda»: manual, los dos comandos del helper (story 110, si la app lo lleva embebido) y «Diagnóstico» (story 111).
+    fn help_rows(&self) -> Vec<(HelpRow, &'static str)> {
+        let mut v = vec![(HelpRow::Manual, file_menu::MANUAL)];
         if self.cfg.helper.is_some() {
-            v.push(file_menu::UPDATE_HELPER);
-            v.push(file_menu::INSTALL_HOOKS_CMD);
+            v.push((HelpRow::UpdateHelper, file_menu::UPDATE_HELPER));
+            v.push((HelpRow::InstallHooks, file_menu::INSTALL_HOOKS_CMD));
         }
+        v.push((HelpRow::DiagOpenLog, file_menu::DIAG_OPEN_LOG));
+        v.push((HelpRow::DiagOpenFolder, file_menu::DIAG_OPEN_FOLDER));
+        v.push((HelpRow::DiagCopyInfo, file_menu::DIAG_COPY_INFO));
         v
     }
 
     /// Ejecuta la fila `i` del menú «Ayuda» (cierra el menú antes).
     fn help_menu_run(&mut self, i: usize, cx: &mut Context<Self>) {
-        match i {
-            0 => self.help_menu_manual(cx),
-            1 | 2 if self.cfg.helper.is_some() => {
-                let Some(m) = self.help_menu.take() else {
-                    return;
-                };
-                self.restore = m.prev_focus;
-                self.focus_pending = true;
-                self.focus_now(m.prev_focus, cx);
-                if i == 1 {
-                    self.run_helper_install(cx);
-                } else {
-                    self.run_install_hooks(cx);
-                }
-            }
-            _ => {}
+        let Some((row, _)) = self.help_rows().get(i).copied() else {
+            return;
+        };
+        if row == HelpRow::Manual {
+            self.help_menu_manual(cx);
+            return;
+        }
+        let Some(m) = self.help_menu.take() else {
+            return;
+        };
+        self.restore = m.prev_focus;
+        self.focus_pending = true;
+        self.focus_now(m.prev_focus, cx);
+        match row {
+            HelpRow::Manual => {}
+            HelpRow::UpdateHelper => self.run_helper_install(cx),
+            HelpRow::InstallHooks => self.run_install_hooks(cx),
+            HelpRow::DiagOpenLog => self.diag_open_log(cx),
+            HelpRow::DiagOpenFolder => self.diag_open_folder(cx),
+            HelpRow::DiagCopyInfo => self.diag_copy_info(cx),
         }
     }
 
@@ -405,7 +412,7 @@ impl WorkspaceView {
             .help_rows()
             .into_iter()
             .enumerate()
-            .map(|(i, label)| {
+            .map(|(i, (_, label))| {
                 let on = i == sel;
                 let mut row = th::text(div(), t.text.base)
                     .id(("ayuda-fila", i))
@@ -502,6 +509,9 @@ impl WorkspaceView {
             // Igual que elegirlo en Ajustes: aplica en caliente (`set_theme`) y guarda en `config.toml`.
             Cmd::UpdateHelper => self.run_helper_install(cx),
             Cmd::InstallHooks => self.run_install_hooks(cx),
+            Cmd::DiagOpenLog => self.diag_open_log(cx),
+            Cmd::DiagOpenFolder => self.diag_open_folder(cx),
+            Cmd::DiagCopyInfo => self.diag_copy_info(cx),
             Cmd::Theme(id) => {
                 let v = agm_core::settings::SettingValue::Str(
                     agm_core::settings::theme_name(id).to_string(),
@@ -903,4 +913,15 @@ impl WorkspaceView {
             )
             .into_any_element()
     }
+}
+
+/// Identificador de una fila del menú «Ayuda» (se despacha por id, no por rótulo).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HelpRow {
+    Manual,
+    UpdateHelper,
+    InstallHooks,
+    DiagOpenLog,
+    DiagOpenFolder,
+    DiagCopyInfo,
 }

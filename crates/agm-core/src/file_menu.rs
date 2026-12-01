@@ -333,6 +333,10 @@ pub enum Cmd {
     UpdateHelper,
     /// Story 110: «Instalar hooks» de Claude (`agm-helper install-hooks`; copia `settings.json.agm-bak`).
     InstallHooks,
+    /// Story 111 (FR-86): «Diagnóstico» — abre `agm.log` en el editor (solo lectura), abre su carpeta o copia las versiones.
+    DiagOpenLog,
+    DiagOpenFolder,
+    DiagCopyInfo,
     /// Story 112 (FR-88): alterna «No molestar» (siempre disponible).
     ToggleDnd,
 }
@@ -344,7 +348,12 @@ impl Cmd {
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
-            Cmd::Settings | Cmd::Theme(_) | Cmd::ToggleDnd => true,
+            Cmd::Settings
+            | Cmd::Theme(_)
+            | Cmd::ToggleDnd
+            | Cmd::DiagOpenLog
+            | Cmd::DiagOpenFolder
+            | Cmd::DiagCopyInfo => true,
             Cmd::UpdateHelper | Cmd::InstallHooks => c.has_helper,
         }
     }
@@ -370,6 +379,10 @@ pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
 /// Rótulos de los comandos del helper (story 110).
 pub const UPDATE_HELPER: &str = "Actualizar helper de WSL";
 pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks de Claude";
+/// Rótulos de «Diagnóstico» (story 111): menú Ayuda y paleta.
+pub const DIAG_OPEN_LOG: &str = "Diagnóstico: abrir log";
+pub const DIAG_OPEN_FOLDER: &str = "Diagnóstico: abrir carpeta del log";
+pub const DIAG_COPY_INFO: &str = "Diagnóstico: copiar información";
 
 /// Rótulo de «Tema: …» (story 108).
 pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
@@ -404,6 +417,9 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::Settings, SETTINGS, String::new()));
     v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, String::new()));
     v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, String::new()));
+    v.push(item(Cmd::DiagOpenLog, DIAG_OPEN_LOG, String::new()));
+    v.push(item(Cmd::DiagOpenFolder, DIAG_OPEN_FOLDER, String::new()));
+    v.push(item(Cmd::DiagCopyInfo, DIAG_COPY_INFO, String::new()));
     v.push(item(
         Cmd::ToggleDnd,
         if ctx.dnd { DND_OFF } else { DND_ON },
@@ -702,6 +718,9 @@ mod tests {
                 it.cmd,
                 Cmd::Settings
                     | Cmd::ToggleDnd
+                    | Cmd::DiagOpenLog
+                    | Cmd::DiagOpenFolder
+                    | Cmd::DiagCopyInfo
                     | Cmd::Theme(_)
                     | Cmd::Action(
                         Action::FileMenu

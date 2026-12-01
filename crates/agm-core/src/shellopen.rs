@@ -87,6 +87,19 @@ pub fn open_url(url: &str) -> Result<(), OpenError> {
     imp::open(url)
 }
 
+/// Story 111 (FR-86): abre una CARPETA existente en el Explorador (`ShellExecuteW("open")`). Rechaza lo que no sea un
+/// directorio existente o lleve caracteres de control; nunca pasa por `cmd`.
+pub fn open_folder(dir: &std::path::Path) -> Result<(), OpenError> {
+    let s = dir.to_string_lossy();
+    if s.is_empty() || s.chars().any(char::is_control) {
+        return Err(OpenError::BadChar);
+    }
+    if !dir.is_dir() {
+        return Err(OpenError::Os("la carpeta no existe".into()));
+    }
+    imp::open(&s)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::OpenError;
@@ -128,6 +141,17 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn abrir_carpeta_rechaza_lo_inexistente_y_los_controles() {
+        assert!(open_folder(std::path::Path::new("")).is_err());
+        assert_eq!(
+            open_folder(std::path::Path::new("C:\\x\ny")),
+            Err(OpenError::BadChar)
+        );
+        let r = open_folder(std::path::Path::new("/no/existe/agm-111"));
+        assert!(matches!(r, Err(OpenError::Os(_))), "{r:?}");
+    }
 
     #[test]
     fn acepta_http_y_https() {
