@@ -763,6 +763,7 @@ mod tests {
         "## Panel de sesiones y permisos",
         "## Uso de IA y trabajo",
         "## Decoración de git",
+        "## Configuración",
         "## Persistencia y reenganche",
         "## Solución de problemas",
         "## Guía de atajos",
@@ -993,6 +994,87 @@ mod tests {
             }
             i = j;
         }
+    }
+
+    #[test]
+    fn el_manual_documenta_la_configuracion_de_v1_7() {
+        // story 116 (FR-91): sin `layout.json`, versión 1.7 y la sección «Configuración» con una subsección por función
+        assert!(!TEXT.contains("layout.json"));
+        assert!(TEXT.contains("`state.json`"));
+        assert!(TEXT.contains("versión 1.7 de AGCIA") && !TEXT.contains("versión 1.6"));
+        for h in [
+            "### Ajustes",
+            "### Temas",
+            "### Editar `config.toml` a mano",
+            "### Zoom de la fuente",
+            "### Atajos reasignables",
+            "### Pestañas y terminales con nombre y color",
+            "### Árbol: ignorados y patrones ocultos",
+            "### No molestar",
+            "### Ayuda: manual, helper y diagnóstico",
+        ] {
+            assert!(
+                TEXT.contains(&format!("\n{h}\n")),
+                "falta la subsección «{h}»"
+            );
+        }
+        // temas, claves de config.toml y funciones citadas
+        for needle in [
+            "Oscuro",
+            "Claro",
+            "VS Code",
+            "`vs-code`",
+            "`oscuro`",
+            "`[keys]`",
+            "[projects.\"<ruta>\"]",
+            "`hidden_patterns`",
+            "`font_px`",
+            "`dnd`",
+            "`Ctrl+0`",
+            "Actualizar helper de WSL",
+            "Diagnóstico",
+            "agm.log",
+            "No molestar",
+            "Patrones de este proyecto",
+            "Renombrar",
+        ] {
+            assert!(TEXT.contains(needle), "el manual no menciona «{needle}»");
+        }
+        // las secciones nuevas quedan entre «Decoración de git» y «Persistencia» y dentro del índice
+        let doc = agm_md::parse(TEXT);
+        let ids: Vec<&str> = doc.headings().iter().map(|h| h.id).collect();
+        for want in [
+            "configuración",
+            "zoom-de-la-fuente",
+            "ayuda-manual-helper-y-diagnóstico",
+        ] {
+            assert!(ids.contains(&want), "falta el slug «{want}»: {ids:?}");
+        }
+    }
+
+    #[test]
+    fn los_nombres_de_tema_del_manual_los_acepta_la_configuracion() {
+        use agm_core::settings::theme_from_name;
+        for n in [
+            "dark", "oscuro", "light", "claro", "vscode", "vs code", "vs-code",
+        ] {
+            assert!(
+                theme_from_name(n).is_some(),
+                "«{n}» no es un nombre de tema válido"
+            );
+            assert!(
+                TEXT.contains(n),
+                "el manual no cita el nombre de tema «{n}»"
+            );
+        }
+    }
+
+    #[test]
+    fn las_tablas_del_manual_se_parsean_sin_panico() {
+        let doc = agm_md::parse(TEXT);
+        let tablas = TEXT.lines().filter(|l| l.starts_with("|---")).count();
+        assert!(tablas >= 5, "se esperaban varias tablas, hay {tablas}");
+        assert!(!doc.headings().is_empty());
     }
 
     #[test]
