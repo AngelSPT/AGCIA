@@ -1631,3 +1631,92 @@ fn sondeo_de_apertura_real_con_rutas_hostiles() {
     assert!(e.contains("AgmNoExiste94"), "{e}");
     assert!(t.elapsed() < Duration::from_secs(10));
 }
+
+/// Story 110 (FR-87, riesgos 1 y 3): instalación del helper por `wsl.exe` REAL con destinos hostiles y un binario de
+/// mentira (guion sh). Solo carpetas `/tmp/agm-dev110-<pid>` (se borran); NUNCA el helper ni el HOME reales. Cubre: sin
+/// ejecución de shell por la ruta, sha distinto (previo intacto), `install-hooks` con HOME temporal y distro inexistente
+/// (la distro NO se apaga: se usa un nombre que no existe).
+#[test]
+fn instalacion_del_helper_real_con_destinos_hostiles() {
+    use agm_core::helper_install::{install, install_hooks, Embedded, InstallError};
+    use agm_core::wslprobe::RealWsl;
+    let pid = std::process::id();
+    let base = Base {
+        dir: format!("/tmp/agm-dev110-{pid}"),
+        sock: format!("agm-test-{pid}-h"),
+    };
+    let sent = format!("{}/sentinelas", base.dir);
+    assert!(run(&["mkdir", "-p", &sent]).0);
+    let real = RealWsl {
+        distro: DISTRO.to_string(),
+    };
+    let bin = b"#!/bin/sh\nif [ \"$1\" = install-hooks ]; then printf '%s\\n' \"$@\" > \"$HOME/hooks-args\"; exit 0; fi\necho \"agm-helper 0.1.0 (proto 1)\"\n".to_vec();
+    // sha256 calculado en la propia distro (sin dependencias nuevas)
+    let f = format!("{}/modelo", base.dir);
+    {
+        use std::io::Write;
+        let mut c = exec_command(DISTRO, &["sh", "-c", "cat > \"$1\"", "sh", &f])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("wsl");
+        c.stdin.take().unwrap().write_all(&bin).unwrap();
+        assert!(c.wait().unwrap().success());
+    }
+    let (ok, out) = run(&["sha256sum", &f]);
+    assert!(ok);
+    let sha = out.split_whitespace().next().unwrap().to_string();
+    let emb = Embedded {
+        version: "0.1.0",
+        sha256: &sha,
+        bytes: &bin,
+    };
+    for n in names(&sent) {
+        let dest = format!("{}/{n}/bin/agm-helper", base.dir);
+        let i = install(&real, &emb, Some(&dest)).unwrap_or_else(|e| panic!("{dest:?}: {e}"));
+        assert!(i.version_line.starts_with("agm-helper 0.1.0"), "{i:?}");
+        // idempotente
+        install(&real, &emb, Some(&dest)).unwrap();
+    }
+    let (ok, ls) = run(&["ls", "-A", &sent]);
+    assert!(ok && ls.trim().is_empty(), "sentinelas creadas: {ls:?}");
+    // sha distinto: previo intacto
+    let dest = format!("{}/previo/agm-helper", base.dir);
+    assert!(
+        run(&[
+            "sh",
+            "-c",
+            "mkdir -p \"$(dirname \"$1\")\" && printf PREVIO > \"$1\"",
+            "sh",
+            &dest
+        ])
+        .0
+    );
+    let bad = Embedded {
+        sha256: "0000",
+        ..emb
+    };
+    assert!(matches!(
+        install(&real, &bad, Some(&dest)).unwrap_err(),
+        InstallError::Sha { .. }
+    ));
+    assert_eq!(run(&["cat", &dest]).1, "PREVIO");
+    // hooks con HOME temporal (el fichero que escribe el guion de mentira cae en ese HOME, no en el real)
+    let home = format!("{}/home h$(x)", base.dir);
+    assert!(run(&["mkdir", "-p", &home]).0);
+    let dest = format!("{}/ok/agm-helper", base.dir);
+    install(&real, &emb, Some(&dest)).unwrap();
+    install_hooks(&real, Some(&dest), Some(&home)).unwrap();
+    let (ok, args) = run(&["cat", &format!("{home}/hooks-args")]);
+    assert!(
+        ok && args.contains("install-hooks") && args.contains("--settings"),
+        "{args:?}"
+    );
+    // distro inexistente (riesgo 3 simulado, sin apagar la del usuario): error rápido y legible
+    let t = Instant::now();
+    let none = RealWsl {
+        distro: "AgmNoExiste110".into(),
+    };
+    let e = install(&none, &emb, Some(&dest)).unwrap_err();
+    assert!(matches!(e, InstallError::Wsl(_)), "{e:?}");
+    assert!(t.elapsed() < Duration::from_secs(20));
+}

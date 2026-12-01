@@ -717,6 +717,31 @@ impl HelperPool {
         let g = lock_ok(&c.client);
         Ok((g.has_hooks(), g.hooks_busy()))
     }
+    /// Story 110: versión y capacidades del helper conectado de `distro` (lo lanza si hace falta). Bloqueante: hilo de fondo.
+    pub fn helper_info(&self, distro: &str) -> Result<(String, Vec<String>), String> {
+        let c = self.conn(distro).map_err(|e| e.to_string())?;
+        let g = lock_ok(&c.client);
+        Ok((g.helper_version.clone(), g.features.clone()))
+    }
+    /// Story 110 (reconexión tras instalar): olvida la conexión lista de `distro` y cierra ESE proceso helper (el que lanzó
+    /// esta app; sesiones tmux y demás procesos del usuario no se tocan). La siguiente petición lanza el helper nuevo, que
+    /// recupera el receptor de hooks. Una conexión en curso (`Connecting`) se deja.
+    pub fn invalidate(&self, distro: &str) {
+        let old = {
+            let mut m = lock_ok(&self.conns);
+            match m.get(distro) {
+                Some(Slot::Ready(_)) => match m.remove(distro) {
+                    Some(Slot::Ready(c)) => Some(c),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        if let Some(c) = old {
+            c.dead.store(true, std::sync::atomic::Ordering::SeqCst);
+            lock_ok(&c.client).shutdown();
+        }
+    }
     /// Story 30: entrega la decisión de un `PermissionRequest` SOLO al helper de la generación `gen` (el que asignó ese `seq`). Nunca lanza
     /// un helper nuevo ni usa otro: con un `seq` de otro helper se respondería otra petición. `Ok(true)` = la trama salió hacia el helper
     /// (el helper no confirma: una decisión tardía no tiene efecto); `Ok(false)`/`Err` = no se envió nada.

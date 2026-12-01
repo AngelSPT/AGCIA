@@ -437,6 +437,8 @@ impl WorkspaceView {
                 self.open_settings(prev, cx);
             }
             // Igual que elegirlo en Ajustes: aplica en caliente (`set_theme`) y guarda en `config.toml`.
+            Cmd::UpdateHelper => self.run_helper_install(cx),
+            Cmd::InstallHooks => self.run_install_hooks(cx),
             Cmd::Theme(id) => {
                 let v = agm_core::settings::SettingValue::Str(
                     agm_core::settings::theme_name(id).to_string(),

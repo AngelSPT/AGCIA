@@ -6,6 +6,7 @@
 # --quick omite SOLO el build release (el modo completo no omite nada).
 # Exclusiones documentadas: agm-app/agm-ui no se compilan en WSL (embed_resource/gpui de Windows) y
 # el ejemplo `remote` solo hace algo en Windows (stub en Linux); por eso clippy/tests de esos crates corren con cargo.exe.
+# Story 110: antes de sincronizar se ejecuta scripts/embed-helper.sh (helper musl/gnu embebido en el exe).
 # Tiempo total: se imprime al final ("TIEMPO TOTAL"). Referencia (Dev, story 84): ver informe/PROJECT-STATE.
 set -euo pipefail
 T0=$SECONDS
@@ -17,6 +18,11 @@ WINCARGO=/mnt/c/Users/angel/.cargo/bin/cargo.exe
 
 echo "== cargo fmt --all --check =="
 ( cd "$HERE/.." && cargo fmt --all --check )
+
+echo "== helper embebido (story 110): scripts/embed-helper.sh =="
+# `agm-app/build.rs` incrusta crates/agm-app/assets/helper/ y FALLA en release si falta (salvo AGM_ALLOW_NO_HELPER=1, que
+# este script no fija). Se regenera siempre aquí para que el exe lleve el helper del árbol actual; sync-win lo copia a Windows.
+"$HERE/embed-helper.sh"
 
 echo "== sync a Windows =="
 WIN=$("$HERE/sync-win.sh")

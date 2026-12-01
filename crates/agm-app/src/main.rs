@@ -848,6 +848,7 @@ fn term_config(
         distro: distro().to_string(),
         socket: socket.clone(),
     });
+    let helper = helper_install_cfg(tree.as_ref().map(|t| t.pool.clone()));
     agm_ui::WorkspaceConfig {
         ws,
         cmd,
@@ -868,7 +869,129 @@ fn term_config(
         folders,
         exists,
         settings,
+        helper,
     }
+}
+
+/// Helper de Linux embebido en el exe (story 110, S281): lo genera `scripts/embed-helper.sh` y lo incrusta `build.rs`.
+/// Sin él (compilación dev sin `embed-helper.sh`) la app funciona igual, pero sin banda ni comandos de instalación.
+#[cfg(agm_helper_embedded)]
+mod embedded_helper {
+    pub static BYTES: &[u8] = include_bytes!(concat!(env!("AGM_HELPER_DIR"), "/agm-helper"));
+    pub const SHA256: &str = include_str!(concat!(env!("AGM_HELPER_DIR"), "/agm-helper.sha256"));
+    pub const VERSION: &str = include_str!(concat!(env!("AGM_HELPER_DIR"), "/agm-helper.version"));
+}
+#[cfg(not(agm_helper_embedded))]
+mod embedded_helper {
+    pub static BYTES: &[u8] = &[];
+    pub const SHA256: &str = "";
+    pub const VERSION: &str = "";
+}
+
+/// Instalación del helper embebido (story 110, FR-87). Destino y HOME de `install-hooks` solo se pueden cambiar con
+/// `test-hooks` (`AGM_TEST_HELPER_DEST`, `AGM_TEST_HELPER_HOME`): las pruebas nunca tocan el helper ni el `settings.json` reales.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn helper_install_cfg(
+    pool: Option<std::sync::Arc<agm_core::tree::HelperPool>>,
+) -> Option<agm_ui::HelperInstallConfig> {
+    use agm_core::helper_install::{self as hi, HelperState};
+    use std::sync::Arc;
+    if embedded_helper::BYTES.is_empty() {
+        return None;
+    }
+    let pool = pool?;
+    let (dest, home): (Option<String>, Option<String>) = {
+        #[cfg(feature = "test-hooks")]
+        {
+            (
+                std::env::var("AGM_TEST_HELPER_DEST")
+                    .ok()
+                    .filter(|v| !v.is_empty()),
+                std::env::var("AGM_TEST_HELPER_HOME")
+                    .ok()
+                    .filter(|v| !v.is_empty()),
+            )
+        }
+        #[cfg(not(feature = "test-hooks"))]
+        {
+            (None, None)
+        }
+    };
+    let version = embedded_helper::VERSION.trim().to_string();
+    let emb_version = version.clone();
+    let (p1, d1) = (pool.clone(), dest.clone());
+    let check: Arc<dyn Fn() -> HelperState + Send + Sync> = Arc::new(move || {
+        let installed = match &d1 {
+            // Con destino de prueba se consulta ESE binario (`--version`), no el helper del pool.
+            Some(d) => {
+                let r = agm_core::wslprobe::RealWsl {
+                    distro: distro().to_string(),
+                };
+                use agm_core::wslprobe::WslRun;
+                r.run(
+                    &[d.clone(), "--version".to_string()],
+                    std::time::Duration::from_secs(5),
+                )
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .split_whitespace()
+                        .nth(1)
+                        .map(|v| {
+                            (
+                                v.to_string(),
+                                hi::REQUIRED_FEATURES
+                                    .iter()
+                                    .map(|s| s.to_string())
+                                    .collect(),
+                            )
+                        })
+                })
+            }
+            None => p1.helper_info(distro()).ok(),
+        };
+        let r = hi::assess(
+            installed
+                .as_ref()
+                .map(|(v, f): &(String, Vec<String>)| (v.as_str(), f.as_slice())),
+            &emb_version,
+        );
+        log!(
+            "helper: instalado={:?} embebido={emb_version} -> {r:?}",
+            installed.as_ref().map(|i| &i.0)
+        );
+        r
+    });
+    let (d2, p2) = (dest.clone(), pool);
+    let install: Arc<dyn Fn() -> Result<String, String> + Send + Sync> = Arc::new(move || {
+        let runner = agm_core::wslprobe::RealWsl {
+            distro: distro().to_string(),
+        };
+        let emb = hi::Embedded {
+            version: embedded_helper::VERSION.trim(),
+            sha256: embedded_helper::SHA256.trim(),
+            bytes: embedded_helper::BYTES,
+        };
+        let r = hi::install(&runner, &emb, d2.as_deref()).map_err(|e| e.to_string())?;
+        if d2.is_none() {
+            // Reconexión: el siguiente uso del pool lanza el helper nuevo (solo el proceso que lanzó esta app).
+            p2.invalidate(distro());
+        }
+        Ok(r.version_line)
+    });
+    let hooks: Arc<dyn Fn() -> Result<String, String> + Send + Sync> = Arc::new(move || {
+        let runner = agm_core::wslprobe::RealWsl {
+            distro: distro().to_string(),
+        };
+        hi::install_hooks(&runner, dest.as_deref(), home.as_deref()).map_err(|e| e.to_string())
+    });
+    Some(agm_ui::HelperInstallConfig {
+        embedded_version: version,
+        check,
+        install,
+        hooks,
+    })
 }
 
 /// Helper compartido por distro. Solo con `test-hooks`, `AGM_TEST_HELPER_MISSING=1` simula «helper no instalado»

@@ -54,6 +54,7 @@ impl WorkspaceView {
         self.ensure_started(cx);
         self.ensure_tree(cx);
         self.start_panel(cx);
+        self.start_helper_check(cx);
         cx.notify();
     }
 
