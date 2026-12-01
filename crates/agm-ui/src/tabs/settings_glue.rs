@@ -75,6 +75,17 @@ impl WorkspaceView {
         }
     }
 
+    /// Story 112 (FR-88): alterna «No molestar» desde la barra de estado o la paleta (mismo camino que Ajustes: estado global,
+    /// guardado en `config.toml`, y el interruptor de Ajustes si está abierta).
+    pub(super) fn toggle_dnd(&mut self, cx: &mut Context<Self>) {
+        let v = !crate::settings_view::dnd();
+        self.apply_setting(Field::Dnd, &SettingValue::Bool(v), cx);
+        if let Some(s) = self.settings.clone() {
+            s.update(cx, |s, cx| s.sync_dnd(v, cx));
+        }
+        cx.notify();
+    }
+
     /// Un ajuste cambió: se aplica ya (sin reiniciar) y se guarda.
     pub(super) fn apply_setting(&mut self, f: Field, v: &SettingValue, cx: &mut Context<Self>) {
         match (f, v) {

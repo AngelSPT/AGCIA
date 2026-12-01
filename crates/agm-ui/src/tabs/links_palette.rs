@@ -169,6 +169,7 @@ impl WorkspaceView {
                 .folders
                 .as_ref()
                 .is_some_and(|f| !f.snapshot().recents.is_empty()),
+            dnd: crate::settings_view::dnd(),
         }
     }
 

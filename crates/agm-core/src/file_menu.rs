@@ -311,6 +311,8 @@ pub struct CmdCtx {
     pub has_recents: bool,
     /// La app lleva helper embebido y puede instalarlo (story 110).
     pub has_helper: bool,
+    /// «No molestar» está activo (story 112): el rótulo del comando refleja el estado.
+    pub dnd: bool,
 }
 
 /// Comando de la paleta (fuente `Commands`).
@@ -331,6 +333,8 @@ pub enum Cmd {
     UpdateHelper,
     /// Story 110: «Instalar hooks» de Claude (`agm-helper install-hooks`; copia `settings.json.agm-bak`).
     InstallHooks,
+    /// Story 112 (FR-88): alterna «No molestar» (siempre disponible).
+    ToggleDnd,
 }
 
 impl Cmd {
@@ -340,7 +344,7 @@ impl Cmd {
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
-            Cmd::Settings | Cmd::Theme(_) => true,
+            Cmd::Settings | Cmd::Theme(_) | Cmd::ToggleDnd => true,
             Cmd::UpdateHelper | Cmd::InstallHooks => c.has_helper,
         }
     }
@@ -355,6 +359,10 @@ pub struct CmdItem {
     /// Deshabilitado = visible pero sin efecto (AC3).
     pub enabled: bool,
 }
+
+/// Rótulos del comando «No molestar» (story 112): acción que hará según el estado.
+pub const DND_ON: &str = "Activar No molestar (silenciar avisos de Windows)";
+pub const DND_OFF: &str = "Desactivar No molestar (volver a recibir avisos)";
 
 /// Rótulo del comando «Renombrar terminal» (story 115).
 pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
@@ -396,6 +404,11 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::Settings, SETTINGS, String::new()));
     v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, String::new()));
     v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, String::new()));
+    v.push(item(
+        Cmd::ToggleDnd,
+        if ctx.dnd { DND_OFF } else { DND_ON },
+        String::new(),
+    ));
     for id in agm_theme::ThemeId::ALL {
         v.push(item(Cmd::Theme(id), theme_label(id), String::new()));
     }
@@ -622,6 +635,7 @@ mod tests {
             pinned: false,
             has_recents: true,
             has_helper: true,
+            dnd: false,
         }
     }
 
@@ -687,6 +701,7 @@ mod tests {
             let always = matches!(
                 it.cmd,
                 Cmd::Settings
+                    | Cmd::ToggleDnd
                     | Cmd::Theme(_)
                     | Cmd::Action(
                         Action::FileMenu
@@ -723,6 +738,12 @@ mod tests {
             find(&commands(&full()), Cmd::ToggleFavorite).label,
             PIN_FOLDER
         );
+        assert_eq!(find(&commands(&full()), Cmd::ToggleDnd).label, DND_ON);
+        let c = CmdCtx {
+            dnd: true,
+            ..full()
+        };
+        assert_eq!(find(&commands(&c), Cmd::ToggleDnd).label, DND_OFF);
         // los deshabilitados van detrás de los habilitados al listar
         let order = filter(&none, "");
         let first_off = order.iter().position(|i| !none[*i].enabled).unwrap();
