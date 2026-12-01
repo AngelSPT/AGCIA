@@ -229,6 +229,8 @@ impl MdView {
         let mono = crate::fonts::terminal_family();
         let fg = th::color(t.fg.primary);
 
+        let h = self.hscroll_for(key, cx);
+        *self.cur_hs.borrow_mut() = Some(h.handle.clone());
         let mut body = div()
             .flex()
             .flex_col()
@@ -254,6 +256,7 @@ impl MdView {
                 } else {
                     Vec::new()
                 };
+                let cur_start = marks.iter().find(|m| m.1).map(|m| m.0.start);
                 let runs: Vec<TextRun> = segs
                     .into_iter()
                     .map(|(len, c)| TextRun {
@@ -270,12 +273,14 @@ impl MdView {
                     })
                     .collect();
                 let runs = super::blocks::apply_marks(runs, &marks, t);
-                line = line.child(StyledText::new(SharedString::from(disp)).with_runs(runs));
+                let st = StyledText::new(SharedString::from(disp)).with_runs(runs);
+                let probe = cur_start.map(|b| self.hit_probe(st.layout().clone(), b));
+                line = line.child(st).children(probe);
             }
             body = body.child(line);
         }
 
-        let h = self.hscroll_for(key, cx);
+        *self.cur_hs.borrow_mut() = None;
         let scroller = div()
             .relative()
             .w_full()
@@ -286,6 +291,8 @@ impl MdView {
                     .flex()
                     .flex_row()
                     .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .on_scroll(super::shift_wheel(&h))
                     .track_scroll(&h.handle)
                     .child(body),
             )

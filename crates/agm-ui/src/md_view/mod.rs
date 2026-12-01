@@ -26,7 +26,7 @@ use agm_md::{Doc, HeadingRef};
 use gpui::*;
 use layout::{Change, Item, LayoutKey, Tracker};
 pub(crate) use scale::ZoomTheme;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -166,6 +166,51 @@ impl Opts {
     }
 }
 
+/// Rueda sobre una tabla o bloque de código desbordados: la vertical es del documento; solo con Mayús (o con rueda
+/// horizontal, que gpui ya atiende por `restrict_scroll_to_axis`) se desplaza en horizontal.
+pub(crate) fn shift_wheel(h: &HScroll) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    let handle = h.handle.clone();
+    move |ev, window, cx| {
+        if !ev.modifiers.shift {
+            return;
+        }
+        let d = ev.delta.pixel_delta(window.line_height());
+        if d.x.is_zero() && !d.y.is_zero() {
+            let max = handle.max_offset().x;
+            let mut o = handle.offset();
+            o.x = (o.x + d.y).clamp(-max, Pixels::ZERO);
+            handle.set_offset(o);
+            cx.stop_propagation();
+            cx.notify(window.current_view());
+        }
+    }
+}
+
+/// Reintentos máximos (un fotograma cada uno) del salto a una coincidencia dentro de un elemento muy alto.
+const MAX_REVEAL_TRIES: u32 = 40;
+
+/// Posición real (ventana) de la coincidencia actual y, si está en una tabla/código, su desplazamiento horizontal.
+pub(crate) struct Hit {
+    x: f32,
+    y: f32,
+    hs: Option<ScrollHandle>,
+}
+
+/// Desplazamiento vertical que deja en el cuarto superior una coincidencia en `y` si cae fuera de [top, top+70 % del alto].
+pub(crate) fn reveal_dy(y: f32, top: f32, h: f32) -> Option<f32> {
+    (y < top || y > top + h * 0.7).then_some(y - top - h * 0.25)
+}
+
+/// Nuevo desfase horizontal (≤ 0, dentro de `-max..=0`) de una tabla/código para mostrar una coincidencia en `x`
+/// (ventana) si queda fuera del 85 % izquierdo del área visible; la deja al cuarto izquierdo. `None` si ya se ve.
+pub(crate) fn reveal_dx(x: f32, left: f32, w: f32, off_x: f32, max: f32) -> Option<f32> {
+    if w <= 0.0 || (x >= left && x <= left + w * 0.85) {
+        return None;
+    }
+    let nx = (off_x - (x - left - w * 0.25)).clamp(-max.max(0.0), 0.0);
+    ((nx - off_x).abs() >= 0.5).then_some(nx)
+}
+
 /// Barra vertical sobre la lista virtualizada.
 struct ListScroll(ListState);
 
@@ -253,6 +298,12 @@ pub struct MdView {
     /// Ya se pidió el segundo fotograma (aplica la estimación en cuanto se conoce el ancho de la lista).
     second_frame: bool,
     search: Option<Search>,
+    /// Salto pendiente a una coincidencia: (elemento, reintentos). `hit_y` la posición real que anota el pintor.
+    reveal: Option<(usize, u32)>,
+    reveal_armed: bool,
+    hit_y: Rc<RefCell<Option<Hit>>>,
+    /// Desplazamiento horizontal de la tabla/código que se está pintando (lo lee `hit_probe`).
+    pub(crate) cur_hs: Rc<RefCell<Option<ScrollHandle>>>,
     /// Tema escalado por el zoom (story 123): lo único que leen los pintores en lugar de `cx.theme()`.
     zt: ZoomTheme,
     /// Zoom del último pintado (para escalar el desfase del ancla al cambiarlo).
@@ -292,6 +343,10 @@ impl MdView {
             view_w: f32::default(),
             second_frame: false,
             search: None,
+            reveal: None,
+            reveal_armed: false,
+            hit_y: Rc::new(RefCell::new(None)),
+            cur_hs: Rc::new(RefCell::new(None)),
             zt: ZoomTheme::new(),
             last_zoom: crate::zoom::size(),
         };
@@ -340,6 +395,7 @@ impl MdView {
         self.images.clear();
         self.copied = None;
         self.search = None;
+        self.reveal = None;
     }
 
     /// Documento actual (el manual construye su índice con `doc().headings()`).
@@ -434,32 +490,81 @@ impl MdView {
     /// Desplaza hasta la coincidencia actual (con un poco de contexto por encima en código y tablas).
     fn reveal_hit(&mut self) {
         let Some(s) = &self.search else { return };
-        let Some((ix, occ)) = s.locate(s.cur) else {
+        let Some((ix, _)) = s.locate(s.cur) else {
             return;
         };
-        let zt = self.zt.get();
-        let t = &*zt;
-        let it = self.items[ix];
-        let off = match search::locate(&self.doc, &it, &s.needle, occ) {
-            search::Where::Text => 0.0,
-            search::Where::Line(n) => {
-                let first = matches!(it, layout::Item::Code { from: 0, .. });
-                let head = if first {
-                    t.heights.pane_header + t.borders.hairline + t.space.s3
-                } else {
-                    0.0
-                };
-                head + (n as f32 - 2.0).max(0.0) * layout::code_text(t).line
-            }
-            search::Where::Row(r) => {
-                let row_h = layout::body_text(t).line + 2.0 * t.space.s2 + t.borders.hairline;
-                (r as f32 - 2.0).max(0.0) * row_h
-            }
-        };
+        // Primero al principio del elemento (siempre pintable, aunque sea más alto que la ventana); el ajuste fino lo hace
+        // `adjust_reveal` con la posición REAL de la coincidencia (la reporta el pintor), no con estimaciones.
         self.state.scroll_to(ListOffset {
             item_ix: ix,
-            offset_in_item: th::px(off),
+            offset_in_item: Pixels::ZERO,
         });
+        *self.hit_y.borrow_mut() = None;
+        self.reveal = Some((ix, 0));
+    }
+
+    /// Segundo paso del salto: con la `y` real de la coincidencia (ventana) desplaza para dejarla visible, en el cuarto
+    /// superior. Si no se pintó (elemento más alto que la zona pintada) avanza media ventana y reintenta.
+    fn adjust_reveal(&mut self, cx: &mut Context<Self>) {
+        self.reveal_armed = false;
+        let Some((ix, tries)) = self.reveal else {
+            return;
+        };
+        if self.search.is_none() {
+            self.reveal = None;
+            return;
+        }
+        let vb = self.state.viewport_bounds();
+        let (top, h) = (f32::from(vb.origin.y), f32::from(vb.size.height));
+        let hit = self.hit_y.borrow_mut().take();
+        match hit {
+            Some(hit) => {
+                self.reveal = None;
+                if let Some(dy) = reveal_dy(hit.y, top, h) {
+                    self.state.scroll_by(th::px(dy));
+                }
+                // Coincidencia en una tabla o código desbordados en horizontal: mostrar también la columna.
+                if let Some(hs) = hit.hs {
+                    let b = hs.bounds();
+                    let (left, w) = (f32::from(b.origin.x), f32::from(b.size.width));
+                    let off = hs.offset();
+                    let max = f32::from(hs.max_offset().x);
+                    if let Some(nx) = reveal_dx(hit.x, left, w, f32::from(off.x), max) {
+                        hs.set_offset(point(th::px(nx), off.y));
+                    }
+                }
+            }
+            None if tries < MAX_REVEAL_TRIES
+                && h > 0.0
+                && self.state.logical_scroll_top().item_ix == ix =>
+            {
+                self.reveal = Some((ix, tries + 1));
+                self.state.scroll_by(th::px(h * 0.5));
+            }
+            None => self.reveal = None,
+        }
+        cx.notify();
+    }
+
+    /// Hijo invisible que, al pintarse tras el texto `layout`, anota la `y` de la coincidencia actual (byte `start`).
+    pub(crate) fn hit_probe(&self, layout: TextLayout, start: usize) -> AnyElement {
+        let y = self.hit_y.clone();
+        let hs = self.cur_hs.borrow().clone();
+        canvas(
+            |_, _, _| (),
+            move |_, _, _, _| {
+                if let Some(p) = layout.position_for_index(start) {
+                    *y.borrow_mut() = Some(Hit {
+                        x: f32::from(p.x),
+                        y: f32::from(p.y),
+                        hs: hs.clone(),
+                    });
+                }
+            },
+        )
+        .absolute()
+        .size_0()
+        .into_any_element()
     }
 
     /// Marcas de búsqueda de un texto que se está pintando: `(rango, es la actual)`. Avanza el contador de `o`.
@@ -619,6 +724,11 @@ impl Render for MdView {
             let me = cx.entity();
             window.on_next_frame(move |_w, cx| me.update(cx, |_, cx| cx.notify()));
         }
+        if self.reveal.is_some() && !self.reveal_armed {
+            self.reveal_armed = true;
+            let me = cx.entity();
+            window.on_next_frame(move |_w, cx| me.update(cx, |v, cx| v.adjust_reveal(cx)));
+        }
         let key = LayoutKey::new(vp, agm_theme::generation(), t);
         if self.tracker.observe(key) == Change::Restyled {
             // Tema o zoom nuevos: caducan alturas medidas, resaltado y anchos de columna (el ancho solo lo reajusta la lista).
@@ -735,5 +845,37 @@ mod tests {
             .with_on_copy(|_, _| {});
         assert_eq!(c.base_dir.as_deref(), Some(std::path::Path::new("/x")));
         assert!(c.on_copy.is_some());
+    }
+}
+
+#[cfg(test)]
+mod reveal_tests {
+    use super::*;
+    use std::prelude::v1::test;
+
+    #[test]
+    fn dy_no_mueve_si_ya_se_ve_y_deja_en_el_cuarto_superior_si_no() {
+        // ventana y 100..900 (h 800): visible hasta 100 + 560
+        assert_eq!(reveal_dy(300.0, 100.0, 800.0), None);
+        assert_eq!(reveal_dy(660.0, 100.0, 800.0), None);
+        // por debajo: la coincidencia pasa a 100 + 200
+        assert_eq!(reveal_dy(1500.0, 100.0, 800.0), Some(1200.0));
+        // por encima (negativo = sube)
+        assert_eq!(reveal_dy(40.0, 100.0, 800.0), Some(-260.0));
+    }
+
+    #[test]
+    fn dx_muestra_la_celda_oculta_sin_pasarse_del_desborde() {
+        // área 50..450 (w 400), desfase 0, desborde máximo 1000
+        assert_eq!(reveal_dx(200.0, 50.0, 400.0, 0.0, 1000.0), None);
+        // celda a 800: queda a 50 + 100 → desfase -(800-50-100) = -650
+        assert_eq!(reveal_dx(800.0, 50.0, 400.0, 0.0, 1000.0), Some(-650.0));
+        // no pasa del máximo
+        assert_eq!(reveal_dx(2000.0, 50.0, 400.0, 0.0, 300.0), Some(-300.0));
+        // celda oculta a la izquierda con la tabla ya desplazada: vuelve
+        assert_eq!(reveal_dx(0.0, 50.0, 400.0, -500.0, 1000.0), Some(-350.0));
+        // sin desborde o ya en el tope: nada
+        assert_eq!(reveal_dx(800.0, 50.0, 400.0, 0.0, 0.0), None);
+        assert_eq!(reveal_dx(800.0, 50.0, 400.0, -300.0, 300.0), None);
     }
 }

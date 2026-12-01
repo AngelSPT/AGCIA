@@ -154,6 +154,8 @@ impl MdView {
             .into_any_element()
         };
 
+        let h = self.hscroll_for(key, cx);
+        *self.cur_hs.borrow_mut() = Some(h.handle.clone());
         let mut table = div().flex().flex_col().flex_none().w(th::px(total));
         if first {
             let look = TextLook {
@@ -195,7 +197,7 @@ impl MdView {
             table = table.child(row);
         }
 
-        let h = self.hscroll_for(key, cx);
+        *self.cur_hs.borrow_mut() = None;
         let scroller = div()
             .relative()
             .w_full()
@@ -206,6 +208,8 @@ impl MdView {
                     .flex()
                     .flex_row()
                     .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .on_scroll(super::shift_wheel(&h))
                     .track_scroll(&h.handle)
                     .child(table),
             )

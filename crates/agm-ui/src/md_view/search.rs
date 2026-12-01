@@ -163,6 +163,7 @@ pub fn scan(doc: &Doc, items: &[Item], needle: &[char]) -> Vec<(usize, usize)> {
         .collect()
 }
 
+#[cfg(test)]
 /// Posición dentro del elemento de su coincidencia número `occ` (0-based).
 pub fn locate(doc: &Doc, it: &Item, needle: &[char], occ: usize) -> Where {
     let mut seen = 0;
