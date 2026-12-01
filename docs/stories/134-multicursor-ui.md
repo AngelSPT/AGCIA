@@ -20,3 +20,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §17 · `docs/prd.md` §2i
+
+**Nota de QA 131 (orquestador):** tras escribir con varias selecciones, `CursorSet::map_through` deja el texto insertado seleccionado; al teclear, la UI debe colapsar cada selección a cursor al final de lo insertado. Ctrl+D no añade una aparición adyacente a una ya seleccionada (se fusionaría): devuelve `false`.
