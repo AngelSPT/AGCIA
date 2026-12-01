@@ -534,7 +534,10 @@ impl MdView {
                     }
                 }
             }
-            None if tries < MAX_REVEAL_TRIES && h > 0.0 && self.state.logical_scroll_top().item_ix == ix => {
+            None if tries < MAX_REVEAL_TRIES
+                && h > 0.0
+                && self.state.logical_scroll_top().item_ix == ix =>
+            {
                 self.reveal = Some((ix, tries + 1));
                 self.state.scroll_by(th::px(h * 0.5));
             }
