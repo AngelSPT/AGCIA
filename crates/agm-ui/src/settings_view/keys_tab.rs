@@ -647,7 +647,7 @@ mod tests {
     fn nunca_reservados_ni_altgr() {
         let mut m = model_en("global.usage");
         m.begin_record();
-        assert_eq!(m.press(&p("cs", "f")), Outcome::Rejected); // Ctrl+Shift+F reservado
+        assert_eq!(m.press(&p("a", "f4")), Outcome::Rejected); // Alt+F4 reservado del sistema
         assert!(m.msg.as_ref().unwrap().text.contains("reservado"));
         // AltGr: Ctrl+Alt con un carácter producido
         let mut altgr = p("ca", "u");
