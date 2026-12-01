@@ -31,6 +31,8 @@ toml = "1"
 # Story 103 (S284, R79): guardado de config.toml conservando comentarios y claves desconocidas. Ya estaba en Cargo.lock.
 toml_edit = "0.25"
 ignore = "0.4"
+# Story 128 (FR-95, R90): busqueda en archivo (motor lineal, sin retroceso catastrofico). Ya esta en Cargo.lock (dependencia de `ignore`).
+regex = "1"
 # Story 114 (FR-89 b, R79): patrones ocultos del árbol. Ya está en Cargo.lock (0.4.21, dependencia de `ignore`).
 globset = "0.4"
 # Story 14 (S17): resaltado del visor. Feature `default-onig` (regex Oniguruma, C: exige MSVC al compilar; más rápida que fancy-regex) y los syntaxes/temas por defecto.
