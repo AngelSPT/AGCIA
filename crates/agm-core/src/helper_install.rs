@@ -39,6 +39,7 @@ dest="$1"; want="$2"
 [ -n "$dest" ] || dest="$HOME/.local/bin/agm-helper"
 arch=$(uname -m)
 [ "$arch" = x86_64 ] || { echo "$arch" >&2; exit 20; }
+[ ! -d "$dest" ] || { echo "$dest es un directorio" >&2; exit 27; }
 dir=$(dirname -- "$dest")
 mkdir -p -- "$dir" || exit 21
 tmp=$(mktemp "$dir/.agm-helper.XXXXXX") || exit 22

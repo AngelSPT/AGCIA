@@ -304,6 +304,7 @@ impl WorkspaceView {
         (self.cfg.log)("menu ayuda: abierto".to_string());
         self.help_menu = Some(HelpMenu {
             prev_focus,
+            sel: 0,
             _guard: self.gate.block(),
         });
         cx.notify();
@@ -329,6 +330,37 @@ impl WorkspaceView {
         self.open_manual(m.prev_focus, cx);
     }
 
+    /// Filas del menú «Ayuda»: manual y, si la app lleva helper embebido, los dos comandos de la story 110.
+    fn help_rows(&self) -> Vec<&'static str> {
+        let mut v = vec![file_menu::MANUAL];
+        if self.cfg.helper.is_some() {
+            v.push(file_menu::UPDATE_HELPER);
+            v.push(file_menu::INSTALL_HOOKS_CMD);
+        }
+        v
+    }
+
+    /// Ejecuta la fila `i` del menú «Ayuda» (cierra el menú antes).
+    fn help_menu_run(&mut self, i: usize, cx: &mut Context<Self>) {
+        match i {
+            0 => self.help_menu_manual(cx),
+            1 | 2 if self.cfg.helper.is_some() => {
+                let Some(m) = self.help_menu.take() else {
+                    return;
+                };
+                self.restore = m.prev_focus;
+                self.focus_pending = true;
+                self.focus_now(m.prev_focus, cx);
+                if i == 1 {
+                    self.run_helper_install(cx);
+                } else {
+                    self.run_install_hooks(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn help_menu_key(
         &mut self,
         ev: &KeyDownEvent,
@@ -339,13 +371,27 @@ impl WorkspaceView {
         let m = &ks.modifiers;
         match ks.key.as_str() {
             "escape" => self.close_help_menu(true, cx),
-            "enter" | "space" => self.help_menu_manual(cx),
+            "enter" | "space" => {
+                let i = self.help_menu.as_ref().map_or(0, |m| m.sel);
+                self.help_menu_run(i, cx)
+            }
+            "down" | "up" | "home" | "end" => {
+                let n = self.help_rows().len();
+                if let Some(m) = self.help_menu.as_mut() {
+                    m.sel = match ks.key.as_str() {
+                        "down" => (m.sel + 1) % n,
+                        "up" => (m.sel + n - 1) % n,
+                        "home" => 0,
+                        _ => n - 1,
+                    };
+                }
+            }
             // los atajos de apertura también lo cierran (alternan); los de «Archivo» lo sustituyen
             "f1" if !m.control && !m.alt => self.close_help_menu(true, cx),
             "h" if m.alt && !m.control && !m.shift => self.close_help_menu(true, cx),
             "f" if m.alt && !m.control && !m.shift => self.open_file_menu(window, cx),
             "o" if m.control && m.shift && !m.alt => self.open_file_menu(window, cx),
-            _ => {} // una sola fila: ↑/↓/Inicio/Fin no tienen a dónde ir
+            _ => {}
         }
         cx.notify();
     }
@@ -354,23 +400,39 @@ impl WorkspaceView {
     pub(super) fn render_help_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
-        let row = th::text(div(), t.text.base)
-            .id("ayuda-fila-manual")
-            .h(px(t.heights.palette_row))
-            .flex_none()
-            .pl(px(t.space.s3 - t.borders.marker))
-            .pr(px(t.space.s3))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(t.space.s3))
-            .cursor_pointer()
-            .bg(c(t.selection))
-            .border_l(px(t.borders.marker))
-            .border_color(c(t.accent.base))
-            .text_color(c(t.fg.primary))
-            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.help_menu_manual(cx)))
-            .child(div().flex_1().child(file_menu::MANUAL));
+        let sel = self.help_menu.as_ref().map_or(0, |m| m.sel);
+        let rows: Vec<AnyElement> = self
+            .help_rows()
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let on = i == sel;
+                let mut row = th::text(div(), t.text.base)
+                    .id(("ayuda-fila", i))
+                    .h(px(t.heights.palette_row))
+                    .flex_none()
+                    .pl(px(t.space.s3 - t.borders.marker))
+                    .pr(px(t.space.s3))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s3))
+                    .cursor_pointer()
+                    .border_l(px(t.borders.marker))
+                    .border_color(c(t.bg.overlay))
+                    .text_color(c(t.fg.secondary))
+                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                        this.help_menu_run(i, cx)
+                    }));
+                if on {
+                    row = row
+                        .bg(c(t.selection))
+                        .border_color(c(t.accent.base))
+                        .text_color(c(t.fg.primary));
+                }
+                row.child(div().flex_1().child(label)).into_any_element()
+            })
+            .collect();
         div()
             .id("ayuda-menu")
             .absolute()
@@ -387,7 +449,7 @@ impl WorkspaceView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
-            .child(row)
+            .children(rows)
             .child(
                 th::text(div(), t.text.xs)
                     .h(px(t.heights.palette_row))

@@ -283,6 +283,8 @@ struct FileMenu {
 /// Desplegable «Ayuda» (story 67): una sola fila («Manual de usuario»); soltarlo suelta su `ModalGuard`.
 struct HelpMenu {
     prev_focus: Restore,
+    /// Fila resaltada (0 = manual; 1 = «Actualizar helper»; 2 = «Instalar hooks»; story 110).
+    sel: usize,
     _guard: ModalGuard,
 }
 
