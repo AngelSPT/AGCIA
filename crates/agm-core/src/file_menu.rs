@@ -412,22 +412,14 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
         if ctx.pinned { UNPIN_FOLDER } else { PIN_FOLDER },
         String::new(),
     ));
-<<<<<<< HEAD
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, String::new()));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, String::new()));
     v.push(item(Cmd::Settings, SETTINGS, String::new()));
     v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, String::new()));
     v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, String::new()));
-=======
-    v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, ""));
-    v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, ""));
-    v.push(item(Cmd::Settings, SETTINGS, ""));
-    v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, ""));
-    v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, ""));
-    v.push(item(Cmd::DiagOpenLog, DIAG_OPEN_LOG, ""));
-    v.push(item(Cmd::DiagOpenFolder, DIAG_OPEN_FOLDER, ""));
-    v.push(item(Cmd::DiagCopyInfo, DIAG_COPY_INFO, ""));
->>>>>>> qa111
+    v.push(item(Cmd::DiagOpenLog, DIAG_OPEN_LOG, String::new()));
+    v.push(item(Cmd::DiagOpenFolder, DIAG_OPEN_FOLDER, String::new()));
+    v.push(item(Cmd::DiagCopyInfo, DIAG_COPY_INFO, String::new()));
     v.push(item(
         Cmd::ToggleDnd,
         if ctx.dnd { DND_OFF } else { DND_ON },
