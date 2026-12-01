@@ -353,6 +353,7 @@ impl ManualView {
         window: &Window,
         active: Option<usize>,
         t: &agm_theme::Theme,
+        toc_w: f32,
         cx: &mut Context<Self>,
     ) -> Div {
         let c = th::color;
@@ -425,7 +426,7 @@ impl ManualView {
         div()
             .relative()
             .flex_none()
-            .w(px(t.widths.tree))
+            .w(px(toc_w))
             .h_full()
             .bg(c(t.bg.surface))
             .border_r(px(t.borders.hairline))
@@ -548,7 +549,10 @@ impl Render for ManualView {
         }
         let has_q = !self.ed.text.is_empty();
         let focused = self.search_focus.is_focused(window);
-        let show_toc = f32::from(window.viewport_size().width) >= t.widths.tree * 3.0;
+        // El índice se muestra según el ancho BASE (con zoom alto no desaparece) y nunca ocupa más del 40 % de la ventana.
+        let vw = f32::from(window.viewport_size().width);
+        let show_toc = vw >= agm_theme::active().widths.tree * 3.0;
+        let toc_w = t.widths.tree.min(vw * 0.4);
         self.toc_shown.set(show_toc);
 
         let field = self.search_field(focused, t, cx);
@@ -599,7 +603,7 @@ impl Render for ManualView {
             .child(prev)
             .child(next)
             .children(clear);
-        let toc = show_toc.then(|| self.toc_panel(window, active, t, cx));
+        let toc = show_toc.then(|| self.toc_panel(window, active, t, toc_w, cx));
         div()
             .id("manual-view")
             .key_context("ManualView")
