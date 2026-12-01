@@ -229,6 +229,8 @@ impl MdView {
         let mono = crate::fonts::terminal_family();
         let fg = th::color(t.fg.primary);
 
+        let h = self.hscroll_for(key, cx);
+        *self.cur_hs.borrow_mut() = Some(h.handle.clone());
         let mut body = div()
             .flex()
             .flex_col()
@@ -278,7 +280,7 @@ impl MdView {
             body = body.child(line);
         }
 
-        let h = self.hscroll_for(key, cx);
+        *self.cur_hs.borrow_mut() = None;
         let scroller = div()
             .relative()
             .w_full()
