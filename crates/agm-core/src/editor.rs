@@ -205,6 +205,9 @@ struct Step {
     after: Sel,
     /// Barrera: no se fusiona con ediciones posteriores (reemplazo externo, lotes).
     barrier: bool,
+    /// Story 134 (QA): lote de solo inserciones sin salto de línea (teclear con varios cursores); el siguiente lote
+    /// equivalente adyacente se fusiona con él, como teclear seguido con un solo cursor.
+    typing: bool,
 }
 
 /// Tope de la pila de deshacer (por número de ediciones agrupadas).
@@ -489,6 +492,7 @@ impl Document {
             before: (0, 0),
             after: (0, 0),
             barrier: false,
+            typing: false,
         });
     }
 
@@ -506,6 +510,26 @@ impl Document {
         &mut self,
         edits: &[(Range<usize>, String)],
         sel_after: (usize, usize),
+    ) -> Result<(), SaveError> {
+        self.batch_inner(edits, sel_after, false)
+    }
+
+    /// Como [`Document::batch`] para teclear con varios cursores: si el paso anterior fue otro lote de solo inserciones
+    /// (sin saltos de línea) y cada inserción nueva empieza donde terminó la anterior, se fusiona con él (un Ctrl+Z
+    /// deshace la palabra entera en todos los cursores, igual que con un solo cursor).
+    pub fn batch_typing(
+        &mut self,
+        edits: &[(Range<usize>, String)],
+        sel_after: (usize, usize),
+    ) -> Result<(), SaveError> {
+        self.batch_inner(edits, sel_after, true)
+    }
+
+    fn batch_inner(
+        &mut self,
+        edits: &[(Range<usize>, String)],
+        sel_after: (usize, usize),
+        typing: bool,
     ) -> Result<(), SaveError> {
         self.editable()?;
         let n = self.buffer.len_chars();
@@ -530,6 +554,20 @@ impl Document {
             return Ok(());
         };
         let before = (first.0, first.1);
+        // ¿solo inserciones sin salto de línea que continúan el lote de tecleo anterior?
+        let pure = typing
+            && v.iter()
+                .all(|e| e.0 == e.1 && !e.2.is_empty() && !e.2.contains('\n'));
+        let merge = pure
+            && self.undo.back().is_some_and(|l| {
+                l.typing && l.edits.len() == v.len() && {
+                    let mut shift = 0;
+                    l.edits.iter().rev().zip(&v).all(|(le, e)| {
+                        shift += le.inserted.chars().count();
+                        e.0 == le.at + shift
+                    })
+                }
+            });
         let mut steps = Vec::with_capacity(v.len());
         for (s, e, t) in v.into_iter().rev() {
             let removed = if s < e {
@@ -551,11 +589,22 @@ impl Document {
         }
         self.touched();
         self.redo.clear();
+        if merge {
+            // `steps` va de atrás hacia delante, igual que las ediciones del paso anterior
+            if let Some(l) = self.undo.back_mut() {
+                for (le, ne) in l.edits.iter_mut().zip(steps) {
+                    le.inserted.push_str(&ne.inserted);
+                }
+                l.after = sel_after;
+            }
+            return Ok(());
+        }
         self.push_step(Step {
             edits: steps,
             before,
             after: sel_after,
             barrier: true,
+            typing: pure,
         });
         Ok(())
     }
@@ -597,6 +646,7 @@ impl Document {
             before: (pre, re),
             after: (pre, ins_end),
             barrier: true,
+            typing: false,
         });
         Ok(())
     }

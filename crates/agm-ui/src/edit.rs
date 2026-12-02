@@ -1,6 +1,7 @@
 //! Estado y operaciones del modo edición del visor (story 34, FR-17; architecture §8.3). Sin GPUI: cursor, selección,
 //! movimiento por caracteres/palabras/líneas, inserción y borrado sobre el [`Document`] del núcleo, y la correspondencia
 //! entre posiciones del texto y columnas de pantalla (tabuladores expandidos). El pintado y el teclado viven en `code_view`.
+use agm_core::cursors::{CursorSet, Sel};
 use agm_core::editor::{Document, SaveError};
 use agm_core::viewer::{IncHighlighter, Span};
 use agm_core::wrap::{self, WrapMap};
@@ -119,6 +120,11 @@ pub struct EditState {
     /// Posiciones en caracteres del documento.
     pub cursor: usize,
     pub anchor: usize,
+    /// Story 134 (FR-101, S318): cursores EXTRA además del principal (`cursor/anchor`). Siempre normalizado (ordenado,
+    /// disjunto). Vacío = camino de un solo cursor sin ningún coste añadido.
+    pub extra: Vec<Sel>,
+    /// Ancla (línea, columna) de una selección en columna en curso (Alt+Mayús+clic/arrastre).
+    col_anchor: Option<(usize, usize)>,
     /// Columna (en caracteres) a la que intenta volver el cursor al subir/bajar por líneas más cortas.
     want_col: Option<usize>,
     /// Texto en composición del IME (no forma parte del documento hasta confirmarse).
@@ -164,6 +170,8 @@ impl EditState {
             hl,
             cursor: 0,
             anchor: 0,
+            extra: Vec::new(),
+            col_anchor: None,
             want_col: None,
             preedit: String::new(),
             max_cols,
@@ -204,6 +212,7 @@ impl EditState {
     }
 
     pub fn set_cursor(&mut self, ch: usize, extend: bool) {
+        self.collapse_cursors();
         self.cursor = ch.min(self.len());
         if !extend {
             self.anchor = self.cursor;
@@ -327,12 +336,14 @@ impl EditState {
         self.set_cursor(to, extend);
     }
     pub fn select_all(&mut self) {
+        self.collapse_cursors();
         self.anchor = 0;
         self.cursor = self.len();
         self.want_col = None;
         self.want_x = None;
     }
     pub fn select_word_at(&mut self, ch: usize) {
+        self.collapse_cursors();
         let ch = ch.min(self.len());
         let k = self.doc.char_at(ch).map(class).or_else(|| {
             ch.checked_sub(1)
@@ -365,6 +376,7 @@ impl EditState {
         self.want_x = None;
     }
     pub fn select_line_at(&mut self, ch: usize) {
+        self.collapse_cursors();
         let l = self.doc.char_to_line(ch.min(self.len()));
         let s = self.doc.line_to_char(l);
         self.anchor = s;
@@ -405,6 +417,7 @@ impl EditState {
     pub fn replace(&mut self, r: Range<usize>, text: &str) -> Result<(), SaveError> {
         let (start, before) = (r.start.min(self.len()), self.len());
         self.doc.replace(r.clone(), text)?;
+        self.collapse_cursors();
         // el texto se normaliza a `\n`: la longitud insertada sale de la diferencia
         let removed = r.end.min(before).saturating_sub(start);
         let inserted = (self.len() + removed).saturating_sub(before);
@@ -444,8 +457,24 @@ impl EditState {
         edits: &[(Range<usize>, String)],
         sel_after: (usize, usize),
     ) -> Result<(), SaveError> {
+        self.batch_keep(edits, sel_after, false)?;
+        self.collapse_cursors();
+        Ok(())
+    }
+
+    /// Como [`EditState::batch`] pero sin tocar los cursores extra (los recoloca quien llama: multicursor).
+    fn batch_keep(
+        &mut self,
+        edits: &[(Range<usize>, String)],
+        sel_after: (usize, usize),
+        typing: bool,
+    ) -> Result<(), SaveError> {
         let from = edits.iter().map(|e| e.0.start).min().unwrap_or(0);
-        self.doc.batch(edits, sel_after)?;
+        if typing {
+            self.doc.batch_typing(edits, sel_after)?;
+        } else {
+            self.doc.batch(edits, sel_after)?;
+        }
         self.anchor = sel_after.0.min(self.len());
         self.cursor = sel_after.1.min(self.len());
         self.note_edit(from);
@@ -460,6 +489,21 @@ impl EditState {
     /// Story 132: aplica un [`Plan`] de edición asistida como UN paso de deshacer. La selección única del editor es la
     /// primera de `sel_after`. Un plan sin ediciones solo mueve la selección.
     pub fn apply_plan(&mut self, plan: &agm_core::assist::Plan) -> Result<(), SaveError> {
+        if self.multi() {
+            // Story 134: con varios cursores el plan trae una selección final por cada una; el principal conserva su sitio.
+            let cs0 = self.cursor_set();
+            let cs = if plan.sel_after.is_empty() {
+                cs0
+            } else {
+                CursorSet::from_pairs(&plan.sel_after, cs0.primary_index())
+            };
+            if !plan.edits.is_empty() {
+                let p = cs.primary();
+                self.batch_keep(&plan.edits, (p.anchor, p.head), false)?;
+            }
+            self.set_cursor_set(&cs);
+            return Ok(());
+        }
         let sel = plan
             .sel_after
             .first()
@@ -472,10 +516,264 @@ impl EditState {
         }
         self.batch(&plan.edits, sel)
     }
+
+    // ----- multicursor (story 134, FR-101; architecture §17.2 h) -----
+    /// ¿Hay cursores extra?
+    pub fn multi(&self) -> bool {
+        !self.extra.is_empty()
+    }
+    /// Esc: deja solo el principal.
+    pub fn collapse_cursors(&mut self) {
+        self.extra.clear();
+        self.col_anchor = None;
+    }
+    /// Todas las selecciones (extras + principal), normalizadas; el principal es el de `cursor/anchor`.
+    pub fn cursor_set(&self) -> CursorSet {
+        let prim = Sel::new(self.anchor, self.cursor);
+        if self.extra.is_empty() {
+            return CursorSet::new(prim);
+        }
+        let mut v = Vec::with_capacity(self.extra.len() + 1);
+        v.extend_from_slice(&self.extra);
+        v.push(prim);
+        CursorSet::from_sels(&v, self.extra.len())
+    }
+    /// Instala un conjunto: el principal pasa a `cursor/anchor` y el resto a `extra`.
+    pub fn set_cursor_set(&mut self, cs: &CursorSet) {
+        let n = self.len();
+        let clamp = |s: &Sel| Sel::new(s.anchor.min(n), s.head.min(n));
+        let (p, prim) = (cs.primary_index(), clamp(&cs.primary()));
+        self.anchor = prim.anchor;
+        self.cursor = prim.head;
+        self.extra = cs
+            .sels()
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != p)
+            .map(|(_, s)| clamp(s))
+            .collect();
+        self.want_col = None;
+        self.want_x = None;
+        self.caret_up = None;
+    }
+    /// Selecciones `(ancla, cabeza)` para `assist` y el índice del principal entre ellas.
+    pub fn assist_sels(&self) -> (Vec<(usize, usize)>, usize) {
+        if self.extra.is_empty() {
+            return (vec![(self.anchor, self.cursor)], 0);
+        }
+        let cs = self.cursor_set();
+        (cs.to_pairs(), cs.primary_index())
+    }
+    /// Ctrl+clic: añade un cursor en `at` (pasa a ser el principal).
+    pub fn add_cursor_at(&mut self, at: usize) {
+        let mut cs = self.cursor_set();
+        cs.add(Sel::caret(at.min(self.len())));
+        self.col_anchor = None;
+        self.set_cursor_set(&cs);
+    }
+    /// Alt+Mayús+clic: empieza una selección en columna en `at`.
+    pub fn begin_column(&mut self, at: usize) {
+        self.col_anchor = Some(self.line_col(at.min(self.len())));
+        self.column_to(at);
+    }
+    /// Alt+Mayús+arrastre: la columna rectangular desde el ancla hasta `at`. `false` si no hay columna en curso.
+    pub fn column_to(&mut self, at: usize) -> bool {
+        let Some(from) = self.col_anchor else {
+            return false;
+        };
+        let to = self.line_col(at.min(self.len()));
+        let cs = CursorSet::column(&self.doc, from, to);
+        self.set_cursor_set(&cs);
+        true
+    }
+    /// Arrastre normal: mueve la cabeza del principal sin tocar los extras.
+    pub fn drag_to(&mut self, at: usize) {
+        self.cursor = at.min(self.len());
+        self.want_col = None;
+        self.want_x = None;
+        self.caret_up = None;
+    }
+    /// Ctrl+D: añade la siguiente coincidencia (o selecciona la palabra bajo el cursor). `false` si no cambió nada.
+    pub fn select_next(&mut self) -> bool {
+        let mut cs = self.cursor_set();
+        let changed = cs.add_next_occurrence(&self.doc);
+        if changed {
+            self.col_anchor = None;
+            self.set_cursor_set(&cs);
+        }
+        changed
+    }
+    /// Alt+Mayús+L: una selección por cada aparición del texto seleccionado (o de la palabra bajo el cursor).
+    pub fn select_all_occurrences(&mut self) -> usize {
+        let mut cs = self.cursor_set();
+        let n = cs.add_all_occurrences(&self.doc, usize::MAX);
+        self.col_anchor = None;
+        self.set_cursor_set(&cs);
+        n
+    }
+    /// Selecciona todos los `ranges` (coincidencias de la banda de buscar; Alt+Intro). Vacío = no cambia nada.
+    pub fn select_ranges(&mut self, ranges: &[Range<usize>]) -> usize {
+        if ranges.is_empty() {
+            return self.extra.len() + 1;
+        }
+        let v: Vec<Sel> = ranges.iter().map(|r| Sel::new(r.start, r.end)).collect();
+        let cs = CursorSet::from_sels(&v, v.len() - 1);
+        self.col_anchor = None;
+        self.set_cursor_set(&cs);
+        cs.len()
+    }
+    /// Cursores extra que tocan `lo..=hi` (búsqueda binaria: los extras están ordenados y son disjuntos), para pintar
+    /// solo lo visible.
+    pub fn extra_in(&self, lo: usize, hi: usize) -> &[Sel] {
+        let a = self.extra.partition_point(|s| s.end() < lo);
+        let b = self.extra.partition_point(|s| s.start() <= hi);
+        &self.extra[a..b.max(a)]
+    }
+    /// ¿Hay texto seleccionado en alguno de los cursores?
+    pub fn has_any_sel(&self) -> bool {
+        self.has_sel() || self.extra.iter().any(|s| !s.is_empty())
+    }
+    /// Texto de todas las selecciones no vacías unidas por saltos de línea (con un cursor, la selección).
+    pub fn selected_texts(&self) -> String {
+        if !self.multi() {
+            return self.selected_text();
+        }
+        let cs = self.cursor_set();
+        let v: Vec<String> = cs
+            .sels()
+            .iter()
+            .filter(|s| !s.is_empty())
+            .map(|s| self.doc.slice(s.range()))
+            .collect();
+        v.join("\n")
+    }
+    /// Aplica `f` (un movimiento) a cada cursor y renormaliza (los que coinciden se fusionan).
+    pub fn each_sel(&mut self, f: impl Fn(&mut EditState)) {
+        let extras = std::mem::take(&mut self.extra);
+        self.col_anchor = None;
+        let prim = (self.anchor, self.cursor);
+        let mut out = Vec::with_capacity(extras.len() + 1);
+        for s in &extras {
+            (self.anchor, self.cursor) = (s.anchor.min(self.len()), s.head.min(self.len()));
+            self.want_col = None;
+            self.want_x = None;
+            self.caret_up = None;
+            f(self);
+            out.push(Sel::new(self.anchor, self.cursor));
+        }
+        (self.anchor, self.cursor) = prim;
+        self.want_col = None;
+        self.want_x = None;
+        self.caret_up = None;
+        f(self);
+        out.push(Sel::new(self.anchor, self.cursor));
+        let cs = CursorSet::from_sels(&out, out.len() - 1);
+        self.set_cursor_set(&cs);
+    }
+    /// Escribe `text` en todos los cursores (sustituye cada selección) como UN paso de deshacer; cada cursor queda
+    /// colapsado tras lo insertado (nota de QA 131). Con tantas líneas como cursores, reparte una línea a cada uno.
+    pub fn insert_all(&mut self, text: &str) -> Result<(), SaveError> {
+        self.insert_all_as(text, false)
+    }
+    /// Como [`EditState::insert_all`] para texto TECLEADO: las pulsaciones seguidas forman un solo paso de deshacer,
+    /// como con un cursor (QA 134). Pegar y Tab no se agrupan.
+    pub fn insert_typed(&mut self, text: &str) -> Result<(), SaveError> {
+        self.insert_all_as(text, true)
+    }
+    fn insert_all_as(&mut self, text: &str, typing: bool) -> Result<(), SaveError> {
+        let cs = self.cursor_set();
+        let t = text.replace("\r\n", "\n").replace('\r', "\n");
+        let lines: Vec<&str> = t.split('\n').collect();
+        let dist = cs.len() > 1 && lines.len() == cs.len();
+        let items: Vec<(Range<usize>, String)> = cs
+            .sels()
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                (
+                    s.range(),
+                    if dist {
+                        lines[i].to_string()
+                    } else {
+                        t.clone()
+                    },
+                )
+            })
+            .collect();
+        self.edit_collapse(items, cs.primary_index(), typing)
+    }
+    /// Retroceso/Supr en todos los cursores: borra la selección o el carácter/palabra de cada uno (un paso).
+    pub fn delete_all(&mut self, word: bool, forward: bool) -> Result<(), SaveError> {
+        let cs = self.cursor_set();
+        let n = self.len();
+        let items: Vec<(Range<usize>, String)> = cs
+            .sels()
+            .iter()
+            .map(|s| {
+                let r = if !s.is_empty() {
+                    s.range()
+                } else if forward {
+                    let to = if word {
+                        self.word_right(s.head)
+                    } else {
+                        (s.head + 1).min(n)
+                    };
+                    s.head..to
+                } else {
+                    let from = if word {
+                        self.word_left(s.head)
+                    } else {
+                        s.head.saturating_sub(1)
+                    };
+                    from..s.head
+                };
+                (r, String::new())
+            })
+            .collect();
+        self.edit_collapse(items, cs.primary_index(), false)
+    }
+    /// Aplica `items` (una edición por cursor, en el orden de los cursores; pueden solaparse al borrar por palabras:
+    /// se unen) con `batch` y deja un cursor colapsado al final de lo insertado por cada una.
+    fn edit_collapse(
+        &mut self,
+        items: Vec<(Range<usize>, String)>,
+        primary: usize,
+        typing: bool,
+    ) -> Result<(), SaveError> {
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by_key(|&i| (items[i].0.start, items[i].0.end));
+        let mut merged: Vec<(Range<usize>, String)> = Vec::with_capacity(items.len());
+        let mut owner = vec![0usize; items.len()];
+        for &i in &order {
+            let (r, t) = &items[i];
+            match merged.last_mut() {
+                Some(l) if r.start < l.0.end => {
+                    l.0.end = l.0.end.max(r.end);
+                    l.1.push_str(t);
+                }
+                _ => merged.push((r.clone(), t.clone())),
+            }
+            owner[i] = merged.len() - 1;
+        }
+        let mut delta: isize = 0;
+        let mut carets = Vec::with_capacity(merged.len());
+        for (r, t) in &merged {
+            let ins = t.chars().count();
+            carets.push((r.start as isize + delta) as usize + ins);
+            delta += ins as isize - (r.end - r.start) as isize;
+        }
+        let sels: Vec<Sel> = owner.iter().map(|&j| Sel::caret(carets[j])).collect();
+        let cs = CursorSet::from_sels(&sels, primary);
+        let p = cs.primary();
+        self.batch_keep(&merged, (p.anchor, p.head), typing)?;
+        self.set_cursor_set(&cs);
+        Ok(())
+    }
     pub fn undo(&mut self) -> bool {
         let multi = self.doc.undo_step_edits() > 1;
         match self.doc.undo() {
             Some((at, cur)) => {
+                self.collapse_cursors();
                 self.cursor = cur;
                 self.anchor = cur;
                 self.note_edit(at);
@@ -492,6 +790,7 @@ impl EditState {
         let multi = self.doc.redo_step_edits() > 1;
         match self.doc.redo() {
             Some((at, cur)) => {
+                self.collapse_cursors();
                 self.cursor = cur;
                 self.anchor = cur;
                 self.note_edit(at);
@@ -1237,5 +1536,178 @@ mod tests {
         // el tabulador al inicio de una fila continúa desde la columna 0 de la fila
         let (t, _) = row_display("abcd\tx", &[], 4..6);
         assert_eq!(t, "    x");
+    }
+
+    // ---- story 134: multicursor ----
+    #[test]
+    fn ctrl_d_tres_veces_escribir_y_un_solo_deshacer() {
+        let mut s = st("foo x foo y foo z");
+        assert!(!s.multi());
+        s.set_cursor(1, false);
+        assert!(s.select_next()); // palabra bajo el cursor
+        assert!(!s.multi());
+        assert!(s.select_next() && s.select_next());
+        assert_eq!(s.extra.len(), 2);
+        s.insert_all("bar").unwrap();
+        assert_eq!(s.doc.text(), "bar x bar y bar z");
+        // cada cursor queda colapsado al final de lo insertado (nota QA 131)
+        assert!(!s.has_sel() && s.extra.iter().all(|x| x.is_empty()));
+        let mut all: Vec<usize> = s.extra.iter().map(|x| x.head).collect();
+        all.push(s.cursor);
+        all.sort();
+        assert_eq!(all, vec![3, 9, 15]);
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "foo x foo y foo z");
+        assert!(!s.undo(), "un solo Ctrl+Z");
+        assert!(!s.multi());
+    }
+
+    #[test]
+    fn teclear_con_varios_cursores_se_agrupa_en_un_paso() {
+        let mut s = st("foo x foo y foo z");
+        s.set_cursor(1, false);
+        assert!(s.select_next() && s.select_next() && s.select_next());
+        // como el teclado: una pulsación por carácter
+        for c in ["b", "a", "r"] {
+            s.insert_typed(c).unwrap();
+        }
+        assert_eq!(s.doc.text(), "bar x bar y bar z");
+        assert!(s.undo()); // revierte lo tecleado tras sustituir la selección (como con un cursor)
+        assert_eq!(s.doc.text(), "b x b y b z");
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "foo x foo y foo z");
+        assert!(!s.undo());
+        assert!(s.redo() && s.redo());
+        assert_eq!(s.doc.text(), "bar x bar y bar z");
+        // pegar/teclear después de mover el cursor no se fusiona; un salto de línea corta el agrupado
+        let mut s = st("a\nb");
+        s.set_cursor(1, false);
+        s.add_cursor_at(3);
+        s.insert_typed("x").unwrap();
+        s.insert_typed("\n\n").unwrap();
+        s.insert_typed("y").unwrap();
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "ax\n\n\nbx\n\n");
+        assert!(s.undo() && s.undo());
+        assert_eq!(s.doc.text(), "a\nb");
+    }
+
+    #[test]
+    fn copiar_con_varios_cursores_une_las_selecciones() {
+        let mut s = st("foo x foo y foo z");
+        s.set_cursor(1, false);
+        assert!(s.select_next() && s.select_next());
+        assert!(s.has_any_sel());
+        assert_eq!(s.selected_texts(), "foo\nfoo");
+        // sin selecciones no hay nada que copiar
+        s.collapse_cursors();
+        s.set_cursor(0, false);
+        assert!(!s.has_any_sel());
+    }
+
+    #[test]
+    fn ctrl_d_no_añade_una_aparicion_adyacente_y_da_la_vuelta() {
+        let mut s = st("aa");
+        s.set_cursor(0, false);
+        s.set_cursor(1, true); // «a»
+        assert!(
+            !s.select_next(),
+            "la segunda «a» es adyacente: se fusionaría (nota QA 131)"
+        );
+        assert!(!s.multi());
+    }
+
+    #[test]
+    fn ctrl_clic_anade_cursores_y_pegar_escribe_en_todos() {
+        let mut s = st("ab\ncd\nef");
+        s.set_cursor(0, false);
+        s.add_cursor_at(3);
+        s.add_cursor_at(6);
+        assert_eq!(s.extra.len(), 2);
+        s.insert_all("X").unwrap();
+        assert_eq!(s.doc.text(), "Xab\nXcd\nXef");
+        // reparte una línea a cada cursor si coinciden
+        s.insert_all("1\n2\n3").unwrap();
+        assert_eq!(s.doc.text(), "X1ab\nX2cd\nX3ef");
+        assert!(s.undo() && s.undo());
+        assert_eq!(s.doc.text(), "ab\ncd\nef");
+    }
+
+    #[test]
+    fn borrar_en_todos_y_retroceso_fusiona_solapes() {
+        let mut s = st("abc\nabc\nabc");
+        s.set_cursor(2, false);
+        s.add_cursor_at(6);
+        s.add_cursor_at(10);
+        s.delete_all(false, false).unwrap();
+        assert_eq!(s.doc.text(), "ac\nac\nac");
+        s.delete_all(false, true).unwrap();
+        assert_eq!(s.doc.text(), "a\na\na");
+        // dos cursores en la misma palabra: borrar por palabras no solapa
+        let mut s = st("hola mundo");
+        s.set_cursor(3, false);
+        s.add_cursor_at(8);
+        s.delete_all(true, false).unwrap();
+        assert_eq!(s.doc.text(), "a do");
+    }
+
+    #[test]
+    fn columna_es_rectangular_y_esc_deja_uno() {
+        let mut s = st("abcd\nefgh\nij\nklmn");
+        s.begin_column(1); // línea 0, columna 1
+        assert!(s.column_to(s.doc.line_to_char(3) + 3));
+        assert_eq!(s.extra.len() + 1, 4);
+        s.insert_all("").unwrap();
+        assert_eq!(s.doc.text(), "ad\neh\ni\nkn");
+        s.collapse_cursors();
+        assert!(!s.multi());
+    }
+
+    #[test]
+    fn movimiento_en_todos_y_fusion_de_coincidentes() {
+        let mut s = st("ab\ncd");
+        s.set_cursor(0, false);
+        s.add_cursor_at(3);
+        s.each_sel(|e| e.right(false, false));
+        let mut v: Vec<usize> = s.extra.iter().map(|x| x.head).collect();
+        v.push(s.cursor);
+        v.sort();
+        assert_eq!(v, vec![1, 4]);
+        s.collapse_cursors();
+        s.set_cursor(0, false);
+        s.add_cursor_at(1);
+        s.each_sel(|e| e.left(false, false)); // ambos acaban en 0
+        assert!(!s.multi(), "cursores coincidentes se fusionan");
+    }
+
+    #[test]
+    fn comando_asistido_con_varios_cursores_es_un_paso() {
+        use agm_core::assist::{self, Lang};
+        let mut s = st("a\nb\nc");
+        s.set_cursor(0, false);
+        s.add_cursor_at(2);
+        s.add_cursor_at(4);
+        let (sels, _) = s.assist_sels();
+        let p = assist::toggle_comment(&s.doc, &sels, Some(Lang::Rust)).unwrap();
+        s.apply_plan(&p).unwrap();
+        assert_eq!(s.doc.text(), "// a\n// b\n// c");
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "a\nb\nc");
+        assert!(!s.undo());
+    }
+
+    #[test]
+    fn todas_las_apariciones_y_mil_cursores() {
+        let body = "x ".repeat(1000);
+        let mut s = st(&body);
+        s.set_cursor(0, false);
+        s.set_cursor(1, true);
+        assert_eq!(s.select_all_occurrences(), 1000);
+        assert_eq!(s.extra.len(), 999);
+        s.insert_all("yy").unwrap();
+        assert_eq!(s.doc.text(), "yy ".repeat(1000));
+        assert_eq!(s.extra_in(0, 5).len(), 2);
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), body);
     }
 }
