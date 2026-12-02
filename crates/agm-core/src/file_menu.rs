@@ -178,10 +178,12 @@ pub enum Action {
     FindInFile,
     ReplaceInFile,
     GotoLine,
+    /// Story 132 (FR-100): comentar o descomentar las líneas de la selección.
+    ToggleComment,
 }
 
 impl Action {
-    pub const ALL: [Action; 27] = [
+    pub const ALL: [Action; 28] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -209,6 +211,7 @@ impl Action {
         Action::FindInFile,
         Action::ReplaceInFile,
         Action::GotoLine,
+        Action::ToggleComment,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -242,6 +245,7 @@ impl Action {
             Action::FindInFile => "editor.find",
             Action::ReplaceInFile => "editor.replace",
             Action::GotoLine => "editor.goto",
+            Action::ToggleComment => "editor.comment",
         }
     }
 
@@ -274,6 +278,7 @@ impl Action {
             Action::FindInFile => "Buscar en el archivo",
             Action::ReplaceInFile => "Buscar y reemplazar en el archivo",
             Action::GotoLine => "Ir a la línea",
+            Action::ToggleComment => "Comentar o descomentar las líneas",
         }
     }
 
@@ -300,9 +305,11 @@ impl Action {
             | Action::RenameTab => c.has_project,
             Action::NextTab | Action::PrevTab => c.tabs > 1,
             Action::Maximize | Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,
-            Action::ToggleWrap | Action::FindInFile | Action::ReplaceInFile | Action::GotoLine => {
-                c.has_project && c.has_viewer
-            }
+            Action::ToggleWrap
+            | Action::FindInFile
+            | Action::ReplaceInFile
+            | Action::GotoLine
+            | Action::ToggleComment => c.has_project && c.has_viewer,
         }
     }
 }

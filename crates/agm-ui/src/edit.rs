@@ -182,6 +182,9 @@ impl EditState {
     pub fn sel(&self) -> Range<usize> {
         self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
     }
+    pub fn preedit_active(&self) -> bool {
+        !self.preedit.is_empty()
+    }
     pub fn has_sel(&self) -> bool {
         self.cursor != self.anchor
     }
@@ -454,6 +457,21 @@ impl EditState {
         self.preedit.clear();
         Ok(())
     }
+    /// Story 132: aplica un [`Plan`] de edición asistida como UN paso de deshacer. La selección única del editor es la
+    /// primera de `sel_after`. Un plan sin ediciones solo mueve la selección.
+    pub fn apply_plan(&mut self, plan: &agm_core::assist::Plan) -> Result<(), SaveError> {
+        let sel = plan
+            .sel_after
+            .first()
+            .copied()
+            .unwrap_or((self.anchor, self.cursor));
+        if plan.edits.is_empty() {
+            self.anchor = sel.0.min(self.len());
+            self.cursor = sel.1.min(self.len());
+            return Ok(());
+        }
+        self.batch(&plan.edits, sel)
+    }
     pub fn undo(&mut self) -> bool {
         let multi = self.doc.undo_step_edits() > 1;
         match self.doc.undo() {
@@ -699,6 +717,65 @@ mod tests {
         assert!(s.redo());
         s.sync_wrap(Some(10));
         assert_eq!(rows(&s), fresh(&s));
+    }
+
+    /// Story 132: cada comando asistido es un único paso de deshacer y deja la selección del plan.
+    #[test]
+    fn comandos_asistidos_son_un_paso_de_deshacer() {
+        use agm_core::assist::{self, Dir, Lang};
+        let mut s = st("fn a() {}\nb\nc");
+        s.set_cursor(8, false); // entre `{` y `}`
+        let p = assist::enter(&s.doc, &[(s.anchor, s.cursor)], Some(Lang::Rust));
+        s.apply_plan(&p).unwrap();
+        assert_eq!(s.doc.text(), "fn a() {\n    \n}\nb\nc");
+        assert_eq!(s.cursor, 13);
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "fn a() {}\nb\nc");
+        assert!(!s.undo(), "un solo paso");
+        // comentar 3 líneas y descomentar
+        s.set_cursor(0, false);
+        s.set_cursor(14, true);
+        let sel = [(s.anchor, s.cursor)];
+        let p = assist::toggle_comment(&s.doc, &sel, Some(Lang::Rust)).unwrap();
+        s.apply_plan(&p).unwrap();
+        assert_eq!(s.doc.text(), "// fn a() {}\n// b\n// c");
+        let sel = [(s.anchor, s.cursor)];
+        let p = assist::toggle_comment(&s.doc, &sel, Some(Lang::Rust)).unwrap();
+        s.apply_plan(&p).unwrap();
+        assert_eq!(s.doc.text(), "fn a() {}\nb\nc");
+        assert!(s.undo() && s.undo());
+        assert!(!s.undo());
+        // mover y duplicar
+        s.set_cursor(10, false); // línea `b`
+        let p = assist::move_lines(&s.doc, &[(s.anchor, s.cursor)], Dir::Down);
+        s.apply_plan(&p).unwrap();
+        assert_eq!(s.doc.text(), "fn a() {}\nc\nb");
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "fn a() {}\nb\nc");
+        s.set_cursor(10, false);
+        let p = assist::dup_lines(&s.doc, &[(s.anchor, s.cursor)], Dir::Down);
+        s.apply_plan(&p).unwrap();
+        assert_eq!(s.doc.text(), "fn a() {}\nb\nb\nc");
+        assert!(s.undo());
+        assert!(!s.undo());
+    }
+
+    /// Story 132: pares de cierre: `(` inserta `()`, `)` sobrescribe y Retroceso borra el par vacío.
+    #[test]
+    fn pares_de_cierre() {
+        use agm_core::assist;
+        let mut s = st("");
+        let p = assist::type_char(&s.doc, &[(0, 0)], '(', None).unwrap();
+        s.apply_plan(&p).unwrap();
+        assert_eq!((s.doc.text().as_str(), s.cursor), ("()", 1));
+        let p = assist::type_char(&s.doc, &[(s.anchor, s.cursor)], ')', None).unwrap();
+        s.apply_plan(&p).unwrap();
+        assert_eq!((s.doc.text().as_str(), s.cursor), ("()", 2));
+        s.set_cursor(1, false);
+        let p = assist::backspace_pair(&s.doc, &[(s.anchor, s.cursor)]).unwrap();
+        s.apply_plan(&p).unwrap();
+        assert_eq!((s.doc.text().as_str(), s.cursor), ("", 0));
+        assert!(assist::type_char(&s.doc, &[(0, 0)], '@', None).is_none());
     }
 
     #[test]
