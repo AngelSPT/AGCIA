@@ -68,6 +68,30 @@ pub fn git_status(out: &Out, id: u32, payload: &[u8]) {
     });
 }
 
+/// `GIT_SHOW_REQ` (story 141): contenido de `HEAD:<ruta>` o `Error` (`badreq` ruta inválida, `timeout`, `busy`, `failed`). Sin repo,
+/// sin git o sin seguimiento NO es error: `GIT_SHOW_DATA{found:false}`.
+pub fn git_show(out: &Out, id: u32, payload: &[u8]) {
+    let Ok(req) = serde_json::from_slice::<GitShowReq>(payload) else {
+        return error(out, id, "badreq", "GIT_SHOW_REQ: JSON inválido".into());
+    };
+    let Some(slot) = Slot::take() else {
+        return error(
+            out,
+            id,
+            "busy",
+            "demasiadas consultas de git en curso".into(),
+        );
+    };
+    let o = out.clone();
+    std::thread::spawn(move || {
+        let _slot = slot;
+        match agm_git::show_head(std::path::Path::new(&req.root), &req.path) {
+            Ok(d) => send(&o, GIT_SHOW_DATA, id, &serde_json::to_vec(&d).unwrap()),
+            Err(e) => error(&o, id, e.code(), e.message()),
+        }
+    });
+}
+
 /// `AGENTS_LIST`: stdout crudo de `claude agents --json` o `Error` (`noclaude`, `timeout`, `failed`, `busy`).
 pub fn agents_list(out: &Out, id: u32) {
     let Some(slot) = Slot::take() else {

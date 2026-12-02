@@ -71,6 +71,11 @@ pub const SEARCH_REQ: u8 = 0x14;
 pub const SEARCH_CANCEL: u8 = 0x15;
 /// Story 135: lote de resultados (o cierre) de `SEARCH_REQ` (`SearchData`, JSON, mismo id).
 pub const SEARCH_DATA: u8 = 0x94;
+/// Story 141 (v1.8, FR-98, S312): contenido de `HEAD:<ruta>` de un archivo (`GitShowReq`, JSON) -> `GIT_SHOW_DATA` o `ERROR`. Aditivo:
+/// la app solo lo envía si el `HelloOk` declara `git_show`; un helper anterior descartaría el tipo sin responder.
+pub const GIT_SHOW_REQ: u8 = 0x16;
+/// Story 141: respuesta a `GIT_SHOW_REQ` (`GitShowData`, JSON, mismo id).
+pub const GIT_SHOW_DATA: u8 = 0x96;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -174,6 +179,8 @@ pub const FEATURE_TMUX: &str = "tmux";
 pub const FEATURE_STAT: &str = "stat";
 /// Capacidad: el helper entiende `SEARCH_REQ`/`SEARCH_CANCEL` (story 135, FR-96).
 pub const FEATURE_SEARCH: &str = "search";
+/// Capacidad: el helper entiende `GIT_SHOW_REQ` (story 141, FR-98).
+pub const FEATURE_GIT_SHOW: &str = "git_show";
 /// Capacidad: `ListTreeReq.max_depth` limita el recorrido (story 88, FR-72).
 pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
 /// Capacidad: `ListTreeReq.show_ignored`/`WatchReq.show_ignored` y el bit 1 (ignorado) de `TreeEntry` (story 113, FR-89 a).
@@ -815,6 +822,32 @@ pub struct StatData {
     pub items: Vec<StatItem>,
 }
 
+/// Tope de bytes del contenido de `HEAD` que devuelve `GIT_SHOW_DATA` (story 141); más grande ⇒ `found:false` con `truncated`.
+pub const GIT_SHOW_MAX_BYTES: usize = 8 << 20;
+/// Tiempo máximo (ms) de `git show HEAD:<ruta>` (story 141).
+pub const GIT_SHOW_TIMEOUT_MS: u64 = 3000;
+
+/// Cuerpo de `GIT_SHOW_REQ`: `root` = carpeta absoluta POSIX dentro de un repo; `path` = ruta RELATIVA a `root` con `/` (sin `..`
+/// ni absolutas: se rechaza con `ERROR code:"badreq"`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct GitShowReq {
+    pub root: String,
+    pub path: String,
+}
+
+/// Cuerpo de `GIT_SHOW_DATA`. `found` = el archivo existe en `HEAD` y es texto de tamaño aceptable (`text` lo trae, tal cual, con su
+/// fin de línea). `found == false` = no hay base (fuera de repo, sin git, sin seguimiento, repo sin commits, binario o enorme):
+/// NO es error; `binary`/`truncated` explican los dos últimos casos.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct GitShowData {
+    pub found: bool,
+    pub text: String,
+    pub binary: bool,
+    pub truncated: bool,
+}
+
 /// Tope de resultados de una búsqueda global (S311); superado ⇒ `SearchData::truncated`.
 pub const SEARCH_MAX_RESULTS: usize = 5000;
 /// Tope de tiempo del recorrido propio (y del `rg`) en el helper (S311); agotado ⇒ `truncated`.
@@ -1000,6 +1033,11 @@ pub enum Msg {
         id: u32,
         data: SearchData,
     },
+    /// Contenido de `HEAD:<ruta>` tras un `GIT_SHOW_REQ` (story 141).
+    GitShowData {
+        id: u32,
+        data: GitShowData,
+    },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error {
         id: u32,
@@ -1058,6 +1096,8 @@ impl Msg {
                 .map_or(bad, |data| Msg::StatData { id: f.id, data }),
             SEARCH_DATA => serde_json::from_slice(&f.payload)
                 .map_or(bad, |data| Msg::SearchData { id: f.id, data }),
+            GIT_SHOW_DATA => serde_json::from_slice(&f.payload)
+                .map_or(bad, |data| Msg::GitShowData { id: f.id, data }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error {
                 id: f.id,
                 message: e.message,
@@ -1298,6 +1338,8 @@ mod tests {
             ("SEARCH_REQ", SEARCH_REQ),
             ("SEARCH_CANCEL", SEARCH_CANCEL),
             ("SEARCH_DATA", SEARCH_DATA),
+            ("GIT_SHOW_REQ", GIT_SHOW_REQ),
+            ("GIT_SHOW_DATA", GIT_SHOW_DATA),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -1327,6 +1369,7 @@ mod tests {
                     "TMUX_STATE",
                     "STAT_DATA",
                     "SEARCH_DATA",
+                    "GIT_SHOW_DATA",
                     "ERROR"
                 ]
                 .contains(n),
@@ -1384,6 +1427,48 @@ mod tests {
         assert_eq!(
             PROTO_VERSION, 1,
             "la feature search es aditiva: no sube PROTO_VERSION"
+        );
+    }
+    /// Story 141 (S312): `GIT_SHOW_*` ida y vuelta, JSON tolerante, aditivo (`PROTO_VERSION` intacto) y `HelloOk` antiguo sin `git_show`.
+    #[test]
+    fn git_show_roundtrip_y_aditivo() {
+        let req = GitShowReq {
+            root: "/r".into(),
+            path: "src/a.rs".into(),
+        };
+        let f = Frame::json(GIT_SHOW_REQ, 5, &req);
+        assert_eq!((f.ty, f.id), (GIT_SHOW_REQ, 5));
+        assert_eq!(
+            serde_json::from_slice::<GitShowReq>(&f.payload).unwrap(),
+            req
+        );
+        let data = GitShowData {
+            found: true,
+            text: "a\r\nb".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(GIT_SHOW_DATA, 5, &data)),
+            Msg::GitShowData { id: 5, data }
+        );
+        let t: GitShowData = serde_json::from_str(r#"{"nuevo":1}"#).unwrap();
+        assert!(!t.found && t.text.is_empty());
+        assert_eq!(
+            Msg::from_frame(&Frame::new(GIT_SHOW_DATA, 5, b"x".to_vec())),
+            Msg::Unknown { ty: GIT_SHOW_DATA }
+        );
+        let viejo: HelloOk = serde_json::from_str(
+            r#"{"proto":1,"helper_version":"0.9.0","features":["read_file","search"]}"#,
+        )
+        .unwrap();
+        assert!(!viejo.features.iter().any(|f| f == FEATURE_GIT_SHOW));
+        assert_eq!(
+            (GIT_SHOW_REQ, GIT_SHOW_DATA, FEATURE_GIT_SHOW),
+            (0x16, 0x96, "git_show")
+        );
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "git_show es aditivo: no sube PROTO_VERSION"
         );
     }
     #[test]

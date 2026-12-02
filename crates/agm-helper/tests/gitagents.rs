@@ -583,3 +583,62 @@ fn json_invalido_en_git_status_es_error_no_cuelgue() {
     let _: PathBuf = PathBuf::new();
     let _ = h.w.flush();
 }
+
+/// Story 141 (FR-98): `GIT_SHOW_REQ` con el binario real: declara `git_show`, devuelve la base de HEAD, `found:false` sin base,
+/// `badreq` con `..`/absolutas y el helper sigue vivo.
+#[test]
+fn git_show_devuelve_head_sin_base_y_rechaza_rutas_malas() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    git(r, &["init", "-q"]);
+    std::fs::write(r.join("a.txt"), "uno\r\ndos\n").unwrap();
+    git(r, &["add", "."]);
+    git(r, &["commit", "-q", "-m", "x"]);
+    std::fs::write(r.join("a.txt"), "cambiado\n").unwrap();
+    std::fs::write(r.join("nuevo.txt"), "n").unwrap();
+    let mut h = spawn(None, None);
+    assert!(
+        h.features.iter().any(|f| f == "git_show"),
+        "{:?}",
+        h.features
+    );
+    let mut ask = |id: u32, path: &str| {
+        Frame::json(
+            GIT_SHOW_REQ,
+            id,
+            &GitShowReq {
+                root: r.display().to_string(),
+                path: path.into(),
+            },
+        )
+        .write_to(&mut h.w)
+        .unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            let f =
+                h.rx.recv_timeout(end.saturating_duration_since(Instant::now()))
+                    .expect("sin respuesta");
+            match Msg::from_frame(&f) {
+                m @ (Msg::GitShowData { id: i, .. } | Msg::Error { id: i, .. }) if i == id => {
+                    return m
+                }
+                _ => {}
+            }
+        }
+    };
+    match ask(1, "a.txt") {
+        Msg::GitShowData { data, .. } => assert!(data.found && data.text == "uno\r\ndos\n"),
+        m => panic!("{m:?}"),
+    }
+    match ask(2, "nuevo.txt") {
+        Msg::GitShowData { data, .. } => assert!(!data.found),
+        m => panic!("{m:?}"),
+    }
+    for (i, mala) in [(3, "../x"), (4, "/etc/passwd")] {
+        match ask(i, mala) {
+            Msg::Error { code, .. } => assert_eq!(code.as_deref(), Some("badreq")),
+            m => panic!("{m:?}"),
+        }
+    }
+    assert!(matches!(ask(5, "a.txt"), Msg::GitShowData { .. }));
+}
