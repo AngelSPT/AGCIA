@@ -5,6 +5,7 @@ mod fsops;
 mod gitagents;
 mod hook;
 mod lockok;
+mod search;
 mod settings;
 mod stat;
 mod tmux;
@@ -292,6 +293,7 @@ fn main() {
             Ok(None) => {
                 fsops::shutdown();
                 usage::shutdown();
+                search::shutdown();
                 if let Some(r) = &receiver {
                     r.cleanup();
                 }
@@ -317,6 +319,7 @@ fn main() {
                         Some(FEATURE_USAGE),
                         Some(FEATURE_TMUX),
                         Some(FEATURE_STAT),
+                        Some(FEATURE_SEARCH),
                         Some(FEATURE_TREE_DEPTH),
                         Some(FEATURE_TREE_IGNORED),
                         receiver.as_ref().map(|_| FEATURE_HOOKS),
@@ -383,6 +386,8 @@ fn main() {
             USAGE_CANCEL => usage::usage_cancel(&f.payload),
             TMUX_REQ => tmux::tmux_req(&out, f.id, &f.payload),
             STAT_REQ => stat::stat_req(&out, f.id, &f.payload),
+            SEARCH_REQ => search::search_req(&out, f.id, &f.payload),
+            SEARCH_CANCEL => search::search_cancel(&f.payload),
             HOOK_DECISION => {
                 // Decisión tardía o de una petición ya resuelta: sin efecto.
                 if let (Some(r), Ok(d)) = (

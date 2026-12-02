@@ -182,6 +182,8 @@ dependencies = [
  "agm-proto",
  "ignore",
  "notify",
+ "regex",
+ "serde_json",
  "tempfile",
 ]
 

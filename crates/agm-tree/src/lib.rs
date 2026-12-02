@@ -1,5 +1,6 @@
 //! Criterio único del árbol de archivos (story 13): el mismo recorrido y el mismo filtro de ignore para el
 //! helper de WSL y para el árbol de Windows en proceso, de modo que no puedan divergir.
+pub mod grep;
 mod lockok;
 pub mod order;
 pub mod watch;
