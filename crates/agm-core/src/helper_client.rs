@@ -394,6 +394,27 @@ impl<W: Write> HelperClient<W> {
     pub fn has_fsops(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_FSOPS)
     }
+    pub fn has_search(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_SEARCH)
+    }
+    /// Búsqueda global (story 137, FR-96): llegan varios `SearchData` (el último con `done`) o un `Error` con ese id. Sin la
+    /// feature `search` no se emite NINGUNA trama (`Err(Unsupported)`): el cliente informa «reinstala el helper».
+    pub fn search(&mut self, req: &SearchReq) -> io::Result<u32> {
+        if !self.has_search() {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "Buscar requiere actualizar el helper («search»): reinstálalo con scripts/install-helper.sh"));
+        }
+        let id = self.id();
+        Frame::json(SEARCH_REQ, id, req).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    /// Cancela la búsqueda `id` (sin respuesta propia: termina con `done` + `cancelled`). Sin la feature no emite nada.
+    pub fn search_cancel(&mut self, id: u32) -> io::Result<()> {
+        if !self.has_search() {
+            return Ok(());
+        }
+        let n = self.id();
+        Frame::json(SEARCH_CANCEL, n, &SearchCancel { id }).write_to(&mut self.w)
+    }
     pub fn unwatch(&mut self, id: u32) -> io::Result<()> {
         Frame::new(UNWATCH, id, vec![]).write_to(&mut self.w)
     }
