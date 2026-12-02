@@ -289,7 +289,7 @@ fn run_rg(
     b: &mut Batcher,
 ) -> Option<GrepEnd> {
     let mut cmd = Command::new(bin);
-    cmd.args(["--json", "--no-config", "--no-messages"]);
+    cmd.args(["--json", "--no-config", "--no-messages", "--no-require-git"]);
     if !o.regex {
         cmd.arg("-F");
     }

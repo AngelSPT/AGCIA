@@ -291,3 +291,31 @@ fn cancelacion_del_recorrido_propio_responde_done() {
         Out::Err(e) => panic!("{e:?}"),
     }
 }
+
+/// QA 135: límite de búsquedas concurrentes (4) e id repetido responden error; cancelar libera el cupo.
+#[test]
+fn limite_de_busquedas_concurrentes_y_id_repetido() {
+    let d = repo();
+    let sc = tempfile::tempdir().unwrap();
+    let bin = script(sc.path(), "sleep 30");
+    let mut h = spawn(Some(&bin));
+    for id in 1..=4 {
+        h.req(id, &sreq(d.path(), "needle"));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    h.req(5, &sreq(d.path(), "needle"));
+    match h.collect(5, Duration::from_secs(10)) {
+        Out::Err(e) => assert!(format!("{e:?}").contains("busy"), "{e:?}"),
+        _ => panic!("la 5.ª búsqueda debía rechazarse"),
+    }
+    h.req(2, &sreq(d.path(), "needle"));
+    assert!(matches!(h.collect(2, Duration::from_secs(10)), Out::Err(_)));
+    h.cancel(1);
+    let Out::Done { end, .. } = h.collect(1, Duration::from_secs(10)) else {
+        panic!()
+    };
+    assert!(end.cancelled);
+    h.cancel(2);
+    h.cancel(3);
+    h.cancel(4);
+}
