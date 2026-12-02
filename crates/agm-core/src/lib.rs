@@ -15,6 +15,7 @@ pub mod filewatch;
 pub mod folders;
 pub mod fsops;
 pub mod gitmarks;
+pub mod gsearch;
 pub mod helper_client;
 pub mod helper_install;
 pub mod imgload;

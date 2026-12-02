@@ -959,7 +959,8 @@ impl HelperPool {
                     | Msg::UsageData { id, .. }
                     | Msg::UsageProgress { id, .. }
                     | Msg::TmuxState { id, .. }
-                    | Msg::StatData { id, .. } => *id,
+                    | Msg::StatData { id, .. }
+                    | Msg::SearchData { id, .. } => *id,
                     _ => continue,
                 };
                 let routes = lock_ok(&c2.routes);
@@ -1280,6 +1281,91 @@ impl HelperPool {
         agm_proto::parse_tmux_cwd(&out).ok_or_else(|| {
             TmuxFail::Remote(None, "pane_current_path no es una ruta absoluta".into())
         })
+    }
+}
+
+/// Búsqueda global en curso contra el helper de una distro (story 137, QA: enrutado por id). Los eventos van al `Sender` dado y
+/// SIEMPRE terminan con `Done` o `Error` (también si el helper muere). Al soltarla se cancela si seguía en marcha.
+pub struct RemoteSearch {
+    conn: Arc<Conn>,
+    id: u32,
+    finished: Arc<AtomicBool>,
+}
+impl RemoteSearch {
+    /// Pide cancelar; el helper responde con `done` + `cancelled` (llega por el mismo canal de eventos).
+    pub fn cancel(&self) {
+        if !self.finished.load(Ordering::SeqCst) {
+            let _ = lock_ok(&self.conn.client).search_cancel(self.id);
+        }
+    }
+}
+impl Drop for RemoteSearch {
+    fn drop(&mut self) {
+        self.cancel();
+        self.conn.forget(self.id);
+    }
+}
+
+impl HelperPool {
+    /// Lanza `q` bajo `root` (ruta POSIX de la distro) por el helper compartido. Sin la feature `search` devuelve
+    /// `NeedsHelperUpdate` sin emitir ninguna trama. No bloquea tras conectar: los `SearchEvent` llegan por `tx`.
+    pub fn search(
+        &self,
+        distro: &str,
+        root: &str,
+        q: &crate::gsearch::SearchQuery,
+        tx: Sender<crate::gsearch::SearchEvent>,
+    ) -> Result<RemoteSearch, crate::gsearch::SearchError> {
+        use crate::gsearch::{events_from_msg, SearchError, SearchEvent};
+        if q.pattern.is_empty() {
+            return Err(SearchError::Invalid("patrón vacío".into()));
+        }
+        let conn = self
+            .conn(distro)
+            .map_err(|e| SearchError::Failed(e.to_string()))?;
+        if !lock_ok(&conn.client).has_search() {
+            return Err(SearchError::NeedsHelperUpdate);
+        }
+        let (mtx, mrx) = channel();
+        let req = q.to_req(root);
+        let id = conn
+            .request(&mtx, |c| c.search(&req))
+            .map_err(|e| SearchError::Failed(e.to_string()))?;
+        let finished = Arc::new(AtomicBool::new(false));
+        let (f2, c2) = (finished.clone(), conn.clone());
+        std::thread::spawn(move || {
+            loop {
+                match mrx.recv() {
+                    Ok(Msg::Unknown { ty }) if ty == HELPER_DIED => {
+                        let _ = tx.send(SearchEvent::Error(SearchError::Failed(
+                            "el helper se desconectó".into(),
+                        )));
+                        break;
+                    }
+                    Ok(m) => {
+                        let mut end = false;
+                        for ev in events_from_msg(id, &m) {
+                            end |= matches!(ev, SearchEvent::Done(_) | SearchEvent::Error(_));
+                            if tx.send(ev).is_err() {
+                                end = true;
+                            }
+                        }
+                        if end {
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        let _ = tx.send(SearchEvent::Error(SearchError::Failed(
+                            "conexión con el helper cerrada".into(),
+                        )));
+                        break;
+                    }
+                }
+            }
+            f2.store(true, Ordering::SeqCst);
+            c2.forget(id);
+        });
+        Ok(RemoteSearch { conn, id, finished })
     }
 }
 
@@ -4250,6 +4336,114 @@ mod pool90_tests {
             }
         }));
         (p, dir)
+    }
+
+    /// Story 137 (QA): los `SearchData` del helper llegan al llamante por id (el router del pool ya no los descarta), el
+    /// cierre termina la búsqueda, y sin la feature `search` hay error tipificado.
+    #[test]
+    fn qa137_pool_enruta_search_data_por_id() {
+        use crate::gsearch::{SearchError, SearchEvent, SearchQuery, SearchResults};
+        use agm_proto::{
+            Frame, HelloOk, SearchData, SearchHit, FEATURE_SEARCH, HELLO_OK, SEARCH_DATA,
+        };
+        let dir = std::env::temp_dir().join(format!("agm-t137-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hello = |f: &[&str]| {
+            Frame::json(
+                HELLO_OK,
+                0,
+                &HelloOk {
+                    proto: 1,
+                    helper_version: "9.9.9".into(),
+                    features: f.iter().map(|s| s.to_string()).collect(),
+                },
+            )
+            .encode()
+        };
+        let hit = |p: &str| SearchHit {
+            path: p.into(),
+            line: 1,
+            col: 0,
+            len: 1,
+            text: "x".into(),
+        };
+        std::fs::write(dir.join("h_ok.bin"), hello(&[FEATURE_SEARCH])).unwrap();
+        std::fs::write(dir.join("h_old.bin"), hello(&[])).unwrap();
+        let mut d = Frame::json(
+            SEARCH_DATA,
+            99,
+            &SearchData {
+                hits: vec![hit("ajeno")],
+                ..Default::default()
+            },
+        )
+        .encode();
+        d.extend(
+            Frame::json(
+                SEARCH_DATA,
+                1,
+                &SearchData {
+                    hits: vec![hit("a"), hit("b")],
+                    ..Default::default()
+                },
+            )
+            .encode(),
+        );
+        d.extend(
+            Frame::json(
+                SEARCH_DATA,
+                1,
+                &SearchData {
+                    hits: vec![hit("a")],
+                    done: true,
+                    engine: "walk".into(),
+                    ..Default::default()
+                },
+            )
+            .encode(),
+        );
+        std::fs::write(dir.join("data.bin"), d).unwrap();
+        let dd = dir.clone();
+        let pool = HelperPool::with_spawner(Box::new(move |name| {
+            let h = if name == "old" {
+                "h_old.bin"
+            } else {
+                "h_ok.bin"
+            };
+            let cmd = format!(
+                "cat {}; sleep 0.6; cat {}; exec sleep 30",
+                dd.join(h).display(),
+                dd.join("data.bin").display()
+            );
+            HelperClient::spawn_with_timeout("sh", &["-c", &cmd], "t", Duration::from_secs(3))
+        }));
+        let q = SearchQuery {
+            pattern: "x".into(),
+            ..Default::default()
+        };
+        let (tx, rx) = channel();
+        let _s = pool.search("ok", "/p", &q, tx).unwrap();
+        let mut r = SearchResults::default();
+        let t = Instant::now();
+        while !r.finished() && t.elapsed() < Duration::from_secs(10) {
+            if let Ok(e) = rx.recv_timeout(Duration::from_millis(200)) {
+                r.apply(e);
+            }
+        }
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert_eq!(
+            (r.total, r.groups.len()),
+            (3, 2),
+            "el id ajeno no debe colarse"
+        );
+        assert_eq!(r.groups[0].path, "a");
+        assert_eq!(r.end.unwrap().engine, "walk");
+        let (tx, _rx) = channel::<SearchEvent>();
+        assert!(matches!(
+            pool.search("old", "/p", &q, tx),
+            Err(SearchError::NeedsHelperUpdate)
+        ));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
