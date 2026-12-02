@@ -20,3 +20,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §17 · `docs/prd.md` §2i
+
+**Nota de QA 141 (orquestador):** base de HEAD — WSL: `HelperPool::git_show(distro, root_posix, rel_con_/)` (bloqueante, llamar desde hilo de fondo; acotado por timeout). Windows: `agm_git::show_head(root, rel)`. `Ok(d)` con `d.found` ⇒ `d.text` es la base para `agm_core::linediff::hunks` (normaliza CRLF); `!d.found` (sin repo/sin seguimiento/binario/>8 MiB) o `Err` ⇒ sin marcas, sin error visible. Refrescar con la señal de `.git/HEAD|index` existente y al guardar, sin sondeo.

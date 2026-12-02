@@ -153,9 +153,9 @@
 | 138 | archivos-historial-reabrir (docs/stories/138-archivos-historial-reabrir.md) | pendiente | v1.8 editor, FR-97. Depende de 136 |
 | 139 | diff-core (docs/stories/139-diff-core.md) | completada | v1.8 FR-98. 7a962f7 (dev) + 4d1283d/a99973c (QA), merge en master; QA APROBADA (docs/qa/139.md, check verde 739 s, deny ok con similar 2.7). agm_core::linediff: hunks Added/Modified/Deleted, unified (contexto 3, No newline), timeout real de similar (250 ms) → None. QA normalizó CRLF/LF (antes marcaba todo modificado). Info: §17(e) nombra diff(), API es hunks/hunks_with_deadline |
 | 140 | busqueda-global-ui (docs/stories/140-busqueda-global-ui.md) | pendiente | v1.8 editor, FR-96. Depende de 126, 137, 138 |
-| 141 | diff-protocolo (docs/stories/141-diff-protocolo.md) | en-progreso | v1.8 FR-98. Dev 246b954 (GIT_SHOW_REQ/DATA 0x16/0x96, feature git_show, agm_git::show_head con saneo de rutas/symlinks/binario/8 MiB, HelperPool::git_show enrutado por id; check verde 718 s); QA 141 en curso |
+| 141 | diff-protocolo (docs/stories/141-diff-protocolo.md) | completada | v1.8 FR-98. 246b954 (dev) + da39e8e (QA), merge en master; QA APROBADA (docs/qa/141.md, check verde 846 s). GIT_SHOW_REQ/DATA 0x16/0x96, feature git_show, PROTO_VERSION 1; agm_git::show_head (git show HEAD:./rel por args, rutas saneadas, sin symlinks fuera, binario/8 MiB/timeout 3 s → found:false); HelperPool::git_show acotado, enrutado por id. Bajo: clean_rel toma «x:» como unidad (falso badreq raro). Nota de consumo añadida a story 142 |
 | 142 | diff-ui (docs/stories/142-diff-ui.md) | pendiente | v1.8 editor, FR-98. Depende de 136, 139, 141 |
-| 143 | md-lineas-bloques (docs/stories/143-md-lineas-bloques.md) | pendiente | v1.8 editor, FR-99. Depende de — |
+| 143 | md-lineas-bloques (docs/stories/143-md-lineas-bloques.md) | en-progreso | v1.8 FR-99. Dev 143 en curso |
 | 144 | vista-previa-md (docs/stories/144-vista-previa-md.md) | pendiente | v1.8 editor, FR-99. Depende de 126, 142, 143 |
 | 145 | recarga-conserva-deshacer (docs/stories/145-recarga-conserva-deshacer.md) | pendiente | v1.8 editor, FR-102. Depende de 127, 136 |
 | 146 | barra-horizontal-editor (docs/stories/146-barra-horizontal-editor.md) | pendiente | v1.8 editor, FR-102. Depende de 144 |
