@@ -149,9 +149,9 @@
 | 134 | multicursor-ui (docs/stories/134-multicursor-ui.md) | en-progreso | v1.8 FR-101. Dev 134 en curso |
 | 135 | busqueda-global-protocolo (docs/stories/135-busqueda-global-protocolo.md) | completada | v1.8 FR-96. 142d42d (dev) + 7897cd8 (QA), merge en master; QA APROBADA (docs/qa/135.md). SEARCH_REQ/DATA/CANCEL (0x14/0x94/0x15), feature search, PROTO_VERSION 1; agm_tree::grep: rg --json (args sin shell, patrones con - seguros, --no-require-git añadido por QA) o recorrido propio; tope 5000/5 s, ≤4 concurrentes, cancelación mata rg, sin seguir symlinks. Comparado con rg 16 real: sin diferencias. Informativo: raíz con .. admitida |
 | 136 | archivos-pestanas-ui (docs/stories/136-archivos-pestanas-ui.md) | pendiente | v1.8 editor, FR-97. Depende de 127, 133, 134 |
-| 137 | busqueda-global-cliente (docs/stories/137-busqueda-global-cliente.md) | en-progreso | v1.8 FR-96. Dev 1762755 (agm_core::gsearch: SearchQuery, eventos en streaming, LocalSearch con cancelación, agrupado; helper_client has_search/search/search_cancel sin tramas si falta la feature; check verde 824 s; SearchData aún sin enrutar); QA 137 en curso |
+| 137 | busqueda-global-cliente (docs/stories/137-busqueda-global-cliente.md) | completada | v1.8 FR-96. 1762755 (dev) + f54b359/b9e1e20 (QA), merge en master; QA APROBADA (docs/qa/137.md, check verde 894 s). agm_core::gsearch (SearchQuery, SearchEvent en streaming, LocalSearch con cancelación, group_by_file/SearchResults); helper_client search/search_cancel sin tramas si falta la feature (NeedsHelperUpdate). QA corrigió laguna: SearchData no se enrutaba → HelperPool::search + RemoteSearch con enrutado por id. Nota de consumo añadida a story 140 |
 | 138 | archivos-historial-reabrir (docs/stories/138-archivos-historial-reabrir.md) | pendiente | v1.8 editor, FR-97. Depende de 136 |
-| 139 | diff-core (docs/stories/139-diff-core.md) | pendiente | v1.8 editor, FR-98. Depende de — |
+| 139 | diff-core (docs/stories/139-diff-core.md) | en-progreso | v1.8 FR-98. Dev 139 en curso |
 | 140 | busqueda-global-ui (docs/stories/140-busqueda-global-ui.md) | pendiente | v1.8 editor, FR-96. Depende de 126, 137, 138 |
 | 141 | diff-protocolo (docs/stories/141-diff-protocolo.md) | pendiente | v1.8 editor, FR-98. Depende de — |
 | 142 | diff-ui (docs/stories/142-diff-ui.md) | pendiente | v1.8 editor, FR-98. Depende de 136, 139, 141 |

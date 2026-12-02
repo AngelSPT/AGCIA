@@ -20,3 +20,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §17 · `docs/prd.md` §2i
+
+**Nota de QA 137 (orquestador):** consumo de resultados — WSL: `HelperPool::search(distro, root_posix, &SearchQuery, tx) -> RemoteSearch` (mantenerlo vivo; soltarlo cancela); Windows: `gsearch::LocalSearch::start(root, &query, tx)`. Ambos emiten `SearchEvent` (aplicar a `SearchResults`) y terminan siempre con `Done(SearchEnd{truncated,cancelled,engine})` o `Error(SearchError)`; `NeedsHelperUpdate` → aviso accionable. Si el helper se cuelga sin morir no llega cierre: añadir temporizador de seguridad en la UI.
