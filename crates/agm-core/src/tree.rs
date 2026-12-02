@@ -960,6 +960,7 @@ impl HelperPool {
                     | Msg::UsageProgress { id, .. }
                     | Msg::TmuxState { id, .. }
                     | Msg::StatData { id, .. }
+                    | Msg::GitShowData { id, .. }
                     | Msg::SearchData { id, .. } => *id,
                     _ => continue,
                 };
@@ -1101,6 +1102,40 @@ impl HelperPool {
                 Some("nogit") => GitFail::NoGit,
                 Some("timeout") => GitFail::Timeout,
                 Some("noroot") => GitFail::BadRoot(m),
+                _ => GitFail::Failed(m),
+            }),
+            Err(Ask::Old(m) | Ask::Down(m)) => Err(GitFail::Failed(m)),
+        }
+    }
+
+    /// Story 141 (FR-98): contenido de `HEAD:<path>` (`path` relativo a `root`, ruta POSIX de la distro) por el helper. `found:false`
+    /// = sin base (no es error). Sin la feature `git_show` = `GitFail::Failed` y NO se emite ninguna trama: la UI degrada sin marcas.
+    /// Bloqueante: hilo de fondo.
+    pub fn git_show(
+        &self,
+        distro: &str,
+        root: &str,
+        path: &str,
+    ) -> Result<agm_proto::GitShowData, GitFail> {
+        let mut data = None;
+        let r = self.ask(
+            distro,
+            agm_proto::FEATURE_GIT_SHOW,
+            Duration::from_millis(agm_proto::GIT_SHOW_TIMEOUT_MS + 2000),
+            |c| c.git_show(root, path),
+            |m| match m {
+                Msg::GitShowData { data: d, .. } => {
+                    data = Some(d);
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
+        match r {
+            Ok(_) => data.ok_or_else(|| GitFail::Failed("respuesta vacía".into())),
+            Err(Ask::Remote(code, m)) => Err(match code.as_deref() {
+                Some("timeout") => GitFail::Timeout,
+                Some("badreq") => GitFail::BadPath(m),
                 _ => GitFail::Failed(m),
             }),
             Err(Ask::Old(m) | Ask::Down(m)) => Err(GitFail::Failed(m)),
@@ -4442,6 +4477,64 @@ mod pool90_tests {
         assert!(matches!(
             pool.search("old", "/p", &q, tx),
             Err(SearchError::NeedsHelperUpdate)
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Story 141: el `GitShowData` del helper llega al llamante por id (el router del pool lo enruta) y un helper sin la feature
+    /// `git_show` da error tipificado SIN emitir ninguna trama (la UI degrada sin marcas).
+    #[test]
+    fn s141_pool_enruta_git_show_data_y_helper_antiguo_no_recibe_tramas() {
+        use agm_proto::{Frame, GitShowData, HelloOk, FEATURE_GIT_SHOW, GIT_SHOW_DATA, HELLO_OK};
+        let dir = std::env::temp_dir().join(format!("agm-t141-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hello = |f: &[&str]| {
+            Frame::json(
+                HELLO_OK,
+                0,
+                &HelloOk {
+                    proto: 1,
+                    helper_version: "9.9.9".into(),
+                    features: f.iter().map(|s| s.to_string()).collect(),
+                },
+            )
+            .encode()
+        };
+        std::fs::write(dir.join("h_ok.bin"), hello(&[FEATURE_GIT_SHOW])).unwrap();
+        std::fs::write(dir.join("h_old.bin"), hello(&["search"])).unwrap();
+        let mut d = Frame::json(GIT_SHOW_DATA, 99, &GitShowData::default()).encode();
+        d.extend(
+            Frame::json(
+                GIT_SHOW_DATA,
+                1,
+                &GitShowData {
+                    found: true,
+                    text: "base\n".into(),
+                    ..Default::default()
+                },
+            )
+            .encode(),
+        );
+        std::fs::write(dir.join("data.bin"), d).unwrap();
+        let dd = dir.clone();
+        let pool = HelperPool::with_spawner(Box::new(move |name| {
+            let h = if name == "old" {
+                "h_old.bin"
+            } else {
+                "h_ok.bin"
+            };
+            let cmd = format!(
+                "cat {}; sleep 0.6; cat {}; exec sleep 30",
+                dd.join(h).display(),
+                dd.join("data.bin").display()
+            );
+            HelperClient::spawn_with_timeout("sh", &["-c", &cmd], "t", Duration::from_secs(3))
+        }));
+        let d = pool.git_show("ok", "/p", "a.rs").unwrap();
+        assert!(d.found && d.text == "base\n", "{d:?}");
+        assert!(matches!(
+            pool.git_show("old", "/p", "a.rs"),
+            Err(GitFail::Failed(_))
         ));
         let _ = std::fs::remove_dir_all(dir);
     }
