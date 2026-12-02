@@ -112,3 +112,25 @@ fn adopt_external_en_solo_lectura_falla() {
     assert!(d.read_only.is_some());
     assert!(d.adopt_external("otro").is_err());
 }
+
+/// QA 134: teclear con varios cursores (lotes de solo inserciones adyacentes) forma un solo paso de deshacer.
+#[test]
+fn batch_typing_fusiona_inserciones_adyacentes() {
+    let mut d = doc("ab cd ef");
+    d.batch_typing(&[(2..2, "x".into()), (5..5, "x".into())], (3, 3))
+        .unwrap();
+    d.batch_typing(&[(3..3, "y".into()), (7..7, "y".into())], (4, 4))
+        .unwrap(); // continúa justo tras cada «x»
+    assert_eq!(d.text(), "abxy cdxy ef");
+    assert_eq!(d.undo_step_edits(), 2);
+    // otra posición: no se fusiona
+    d.batch_typing(&[(0..0, "z".into()), (1..1, "z".into())], (1, 1))
+        .unwrap();
+    assert!(d.undo().is_some());
+    assert_eq!(d.text(), "abxy cdxy ef");
+    assert!(d.undo().is_some());
+    assert_eq!(d.text(), "ab cd ef");
+    assert!(d.undo().is_none());
+    assert!(d.redo().is_some());
+    assert_eq!(d.text(), "abxy cdxy ef");
+}

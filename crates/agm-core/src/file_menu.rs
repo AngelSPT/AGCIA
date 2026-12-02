@@ -180,10 +180,12 @@ pub enum Action {
     GotoLine,
     /// Story 132 (FR-100): comentar o descomentar las líneas de la selección.
     ToggleComment,
+    /// Story 134 (FR-101): añadir un cursor en la siguiente coincidencia (Ctrl+D).
+    SelectNext,
 }
 
 impl Action {
-    pub const ALL: [Action; 28] = [
+    pub const ALL: [Action; 29] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -212,6 +214,7 @@ impl Action {
         Action::ReplaceInFile,
         Action::GotoLine,
         Action::ToggleComment,
+        Action::SelectNext,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -246,6 +249,7 @@ impl Action {
             Action::ReplaceInFile => "editor.replace",
             Action::GotoLine => "editor.goto",
             Action::ToggleComment => "editor.comment",
+            Action::SelectNext => "editor.select_next",
         }
     }
 
@@ -279,6 +283,7 @@ impl Action {
             Action::ReplaceInFile => "Buscar y reemplazar en el archivo",
             Action::GotoLine => "Ir a la línea",
             Action::ToggleComment => "Comentar o descomentar las líneas",
+            Action::SelectNext => "Seleccionar siguiente coincidencia",
         }
     }
 
@@ -309,7 +314,8 @@ impl Action {
             | Action::FindInFile
             | Action::ReplaceInFile
             | Action::GotoLine
-            | Action::ToggleComment => c.has_project && c.has_viewer,
+            | Action::ToggleComment
+            | Action::SelectNext => c.has_project && c.has_viewer,
         }
     }
 }

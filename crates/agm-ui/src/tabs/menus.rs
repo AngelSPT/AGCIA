@@ -588,7 +588,7 @@ impl WorkspaceView {
                     self.focus_viewer(cx);
                 }
             }
-            Action::ToggleComment => {
+            Action::ToggleComment | Action::SelectNext => {
                 if let Some(v) = self
                     .ws
                     .tabs
@@ -596,7 +596,10 @@ impl WorkspaceView {
                     .and_then(|t| self.viewers.get(&t.session))
                     .cloned()
                 {
-                    v.update(cx, |v, cx| v.toggle_comment(cx));
+                    v.update(cx, |v, cx| match a {
+                        Action::SelectNext => v.select_next(cx),
+                        _ => v.toggle_comment(cx),
+                    });
                     self.focus_viewer(cx);
                 }
             }
