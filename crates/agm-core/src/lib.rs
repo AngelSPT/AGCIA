@@ -21,6 +21,7 @@ pub mod helper_install;
 pub mod imgload;
 pub mod imgview;
 pub mod layout;
+pub mod linediff;
 pub mod linkcheck;
 pub mod model;
 pub mod monitor;
