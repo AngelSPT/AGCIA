@@ -1005,7 +1005,7 @@ impl CodeView {
                 });
                 let _ = match plan {
                     Some(p) => st.apply_plan(&p),
-                    None => st.insert_all(text),
+                    None => st.insert_typed(text),
                 };
                 self.touched(cx);
                 return;

@@ -457,7 +457,7 @@ impl EditState {
         edits: &[(Range<usize>, String)],
         sel_after: (usize, usize),
     ) -> Result<(), SaveError> {
-        self.batch_keep(edits, sel_after)?;
+        self.batch_keep(edits, sel_after, false)?;
         self.collapse_cursors();
         Ok(())
     }
@@ -467,9 +467,14 @@ impl EditState {
         &mut self,
         edits: &[(Range<usize>, String)],
         sel_after: (usize, usize),
+        typing: bool,
     ) -> Result<(), SaveError> {
         let from = edits.iter().map(|e| e.0.start).min().unwrap_or(0);
-        self.doc.batch(edits, sel_after)?;
+        if typing {
+            self.doc.batch_typing(edits, sel_after)?;
+        } else {
+            self.doc.batch(edits, sel_after)?;
+        }
         self.anchor = sel_after.0.min(self.len());
         self.cursor = sel_after.1.min(self.len());
         self.note_edit(from);
@@ -494,7 +499,7 @@ impl EditState {
             };
             if !plan.edits.is_empty() {
                 let p = cs.primary();
-                self.batch_keep(&plan.edits, (p.anchor, p.head))?;
+                self.batch_keep(&plan.edits, (p.anchor, p.head), false)?;
             }
             self.set_cursor_set(&cs);
             return Ok(());
@@ -668,6 +673,14 @@ impl EditState {
     /// Escribe `text` en todos los cursores (sustituye cada selección) como UN paso de deshacer; cada cursor queda
     /// colapsado tras lo insertado (nota de QA 131). Con tantas líneas como cursores, reparte una línea a cada uno.
     pub fn insert_all(&mut self, text: &str) -> Result<(), SaveError> {
+        self.insert_all_as(text, false)
+    }
+    /// Como [`EditState::insert_all`] para texto TECLEADO: las pulsaciones seguidas forman un solo paso de deshacer,
+    /// como con un cursor (QA 134). Pegar y Tab no se agrupan.
+    pub fn insert_typed(&mut self, text: &str) -> Result<(), SaveError> {
+        self.insert_all_as(text, true)
+    }
+    fn insert_all_as(&mut self, text: &str, typing: bool) -> Result<(), SaveError> {
         let cs = self.cursor_set();
         let t = text.replace("\r\n", "\n").replace('\r', "\n");
         let lines: Vec<&str> = t.split('\n').collect();
@@ -687,7 +700,7 @@ impl EditState {
                 )
             })
             .collect();
-        self.edit_collapse(items, cs.primary_index())
+        self.edit_collapse(items, cs.primary_index(), typing)
     }
     /// Retroceso/Supr en todos los cursores: borra la selección o el carácter/palabra de cada uno (un paso).
     pub fn delete_all(&mut self, word: bool, forward: bool) -> Result<(), SaveError> {
@@ -717,7 +730,7 @@ impl EditState {
                 (r, String::new())
             })
             .collect();
-        self.edit_collapse(items, cs.primary_index())
+        self.edit_collapse(items, cs.primary_index(), false)
     }
     /// Aplica `items` (una edición por cursor, en el orden de los cursores; pueden solaparse al borrar por palabras:
     /// se unen) con `batch` y deja un cursor colapsado al final de lo insertado por cada una.
@@ -725,6 +738,7 @@ impl EditState {
         &mut self,
         items: Vec<(Range<usize>, String)>,
         primary: usize,
+        typing: bool,
     ) -> Result<(), SaveError> {
         let mut order: Vec<usize> = (0..items.len()).collect();
         order.sort_by_key(|&i| (items[i].0.start, items[i].0.end));
@@ -751,7 +765,7 @@ impl EditState {
         let sels: Vec<Sel> = owner.iter().map(|&j| Sel::caret(carets[j])).collect();
         let cs = CursorSet::from_sels(&sels, primary);
         let p = cs.primary();
-        self.batch_keep(&merged, (p.anchor, p.head))?;
+        self.batch_keep(&merged, (p.anchor, p.head), typing)?;
         self.set_cursor_set(&cs);
         Ok(())
     }
@@ -1546,6 +1560,49 @@ mod tests {
         assert_eq!(s.doc.text(), "foo x foo y foo z");
         assert!(!s.undo(), "un solo Ctrl+Z");
         assert!(!s.multi());
+    }
+
+    #[test]
+    fn teclear_con_varios_cursores_se_agrupa_en_un_paso() {
+        let mut s = st("foo x foo y foo z");
+        s.set_cursor(1, false);
+        assert!(s.select_next() && s.select_next() && s.select_next());
+        // como el teclado: una pulsación por carácter
+        for c in ["b", "a", "r"] {
+            s.insert_typed(c).unwrap();
+        }
+        assert_eq!(s.doc.text(), "bar x bar y bar z");
+        assert!(s.undo()); // revierte lo tecleado tras sustituir la selección (como con un cursor)
+        assert_eq!(s.doc.text(), "b x b y b z");
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "foo x foo y foo z");
+        assert!(!s.undo());
+        assert!(s.redo() && s.redo());
+        assert_eq!(s.doc.text(), "bar x bar y bar z");
+        // pegar/teclear después de mover el cursor no se fusiona; un salto de línea corta el agrupado
+        let mut s = st("a\nb");
+        s.set_cursor(1, false);
+        s.add_cursor_at(3);
+        s.insert_typed("x").unwrap();
+        s.insert_typed("\n\n").unwrap();
+        s.insert_typed("y").unwrap();
+        assert!(s.undo());
+        assert_eq!(s.doc.text(), "ax\n\n\nbx\n\n");
+        assert!(s.undo() && s.undo());
+        assert_eq!(s.doc.text(), "a\nb");
+    }
+
+    #[test]
+    fn copiar_con_varios_cursores_une_las_selecciones() {
+        let mut s = st("foo x foo y foo z");
+        s.set_cursor(1, false);
+        assert!(s.select_next() && s.select_next());
+        assert!(s.has_any_sel());
+        assert_eq!(s.selected_texts(), "foo\nfoo");
+        // sin selecciones no hay nada que copiar
+        s.collapse_cursors();
+        s.set_cursor(0, false);
+        assert!(!s.has_any_sel());
     }
 
     #[test]
