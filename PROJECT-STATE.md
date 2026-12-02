@@ -151,7 +151,7 @@
 | 136 | archivos-pestanas-ui (docs/stories/136-archivos-pestanas-ui.md) | pendiente | v1.8 editor, FR-97. Depende de 127, 133, 134 |
 | 137 | busqueda-global-cliente (docs/stories/137-busqueda-global-cliente.md) | completada | v1.8 FR-96. 1762755 (dev) + f54b359/b9e1e20 (QA), merge en master; QA APROBADA (docs/qa/137.md, check verde 894 s). agm_core::gsearch (SearchQuery, SearchEvent en streaming, LocalSearch con cancelación, group_by_file/SearchResults); helper_client search/search_cancel sin tramas si falta la feature (NeedsHelperUpdate). QA corrigió laguna: SearchData no se enrutaba → HelperPool::search + RemoteSearch con enrutado por id. Nota de consumo añadida a story 140 |
 | 138 | archivos-historial-reabrir (docs/stories/138-archivos-historial-reabrir.md) | pendiente | v1.8 editor, FR-97. Depende de 136 |
-| 139 | diff-core (docs/stories/139-diff-core.md) | en-progreso | v1.8 FR-98. Dev 139 en curso |
+| 139 | diff-core (docs/stories/139-diff-core.md) | en-progreso | v1.8 FR-98. Dev 7a962f7 (agm_core::linediff: hunks Added/Modified/Deleted, unified, similar 2 deadline 250 ms; check verde 453 s); QA 139 en curso |
 | 140 | busqueda-global-ui (docs/stories/140-busqueda-global-ui.md) | pendiente | v1.8 editor, FR-96. Depende de 126, 137, 138 |
 | 141 | diff-protocolo (docs/stories/141-diff-protocolo.md) | pendiente | v1.8 editor, FR-98. Depende de — |
 | 142 | diff-ui (docs/stories/142-diff-ui.md) | pendiente | v1.8 editor, FR-98. Depende de 136, 139, 141 |
