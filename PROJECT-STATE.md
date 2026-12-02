@@ -155,7 +155,7 @@
 | 140 | busqueda-global-ui (docs/stories/140-busqueda-global-ui.md) | pendiente | v1.8 editor, FR-96. Depende de 126, 137, 138 |
 | 141 | diff-protocolo (docs/stories/141-diff-protocolo.md) | completada | v1.8 FR-98. 246b954 (dev) + da39e8e (QA), merge en master; QA APROBADA (docs/qa/141.md, check verde 846 s). GIT_SHOW_REQ/DATA 0x16/0x96, feature git_show, PROTO_VERSION 1; agm_git::show_head (git show HEAD:./rel por args, rutas saneadas, sin symlinks fuera, binario/8 MiB/timeout 3 s → found:false); HelperPool::git_show acotado, enrutado por id. Bajo: clean_rel toma «x:» como unidad (falso badreq raro). Nota de consumo añadida a story 142 |
 | 142 | diff-ui (docs/stories/142-diff-ui.md) | pendiente | v1.8 editor, FR-98. Depende de 136, 139, 141 |
-| 143 | md-lineas-bloques (docs/stories/143-md-lineas-bloques.md) | en-progreso | v1.8 FR-99. Dev 143 en curso |
+| 143 | md-lineas-bloques (docs/stories/143-md-lineas-bloques.md) | en-progreso | v1.8 FR-99. Dev 0bd7f17 (agm_md::Doc.block_lines aditivo, into_offset_iter; check verde 887 s); QA 143 en curso |
 | 144 | vista-previa-md (docs/stories/144-vista-previa-md.md) | pendiente | v1.8 editor, FR-99. Depende de 126, 142, 143 |
 | 145 | recarga-conserva-deshacer (docs/stories/145-recarga-conserva-deshacer.md) | pendiente | v1.8 editor, FR-102. Depende de 127, 136 |
 | 146 | barra-horizontal-editor (docs/stories/146-barra-horizontal-editor.md) | pendiente | v1.8 editor, FR-102. Depende de 144 |
