@@ -747,7 +747,8 @@ impl WorkspaceView {
             // Story 34: pasos del editor (ver `CodeView::test_step`) sobre el visor de la pestaña activa.
             "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave"
             | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" | "efind"
-            | "ereplace" | "eqry" | "efindopt" | "ereplall" | "erepl1" | "efindstat" => {
+            | "ereplace" | "eqry" | "efindopt" | "ereplall" | "erepl1" | "efindstat" | "ecursoradd"
+            | "ecolumn" | "etext" => {
                 if let Some(v) = self
                     .ws
                     .tabs

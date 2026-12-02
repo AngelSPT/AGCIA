@@ -729,6 +729,17 @@ impl CodeView {
                 return true;
             }
         }
+        // Story 134 (FR-101): Ctrl+D añade la siguiente coincidencia; Alt+Mayús+L selecciona todas (S306/S322)
+        if !m.platform && !m.function {
+            if m.control && !m.alt && !m.shift && ks.key == "d" {
+                self.select_next(cx);
+                return true;
+            }
+            if m.alt && m.shift && !m.control && ks.key == "l" {
+                self.select_all_matches(cx);
+                return true;
+            }
+        }
         // Ctrl+/ comenta o descomenta (en teclado español `/` es Mayús+7)
         if m.control && !m.alt && !m.platform && !m.function {
             let slash = (ks.key == "/" && !m.shift) || (ks.key == "7" && m.shift);
@@ -747,62 +758,50 @@ impl CodeView {
         let (ctrl, shift) = (m.control, m.shift);
         let key = ks.key.as_str();
         let mut changed = false; // cambió el texto
+                                 // movimiento: con varios cursores se aplica a cada uno (story 134)
+        let moving = match key {
+            "left" | "right" | "home" | "end" => true,
+            "up" | "down" | "pageup" | "pagedown" => !ctrl,
+            _ => false,
+        };
+        if moving {
+            if st.multi() {
+                st.each_sel(|s| move_key(s, key, ctrl, shift));
+            } else {
+                move_key(st, key, ctrl, shift);
+            }
+            self.touched(cx);
+            return true;
+        }
         match (key, ctrl) {
-            ("left", _) => st.left(ctrl, shift),
-            ("right", _) => st.right(ctrl, shift),
-            // con ajuste de línea las flechas/RePág/Inicio/Fin van por FILAS visuales (si no hay ajuste, por líneas)
-            ("up", false) => {
-                if !st.vertical_visual(-1, shift) {
-                    st.vertical(-1, shift)
-                }
-            }
-            ("down", false) => {
-                if !st.vertical_visual(1, shift) {
-                    st.vertical(1, shift)
-                }
-            }
-            ("pageup", false) => {
-                if !st.vertical_visual(-PAGE, shift) {
-                    st.vertical(-PAGE, shift)
-                }
-            }
-            ("pagedown", false) => {
-                if !st.vertical_visual(PAGE, shift) {
-                    st.vertical(PAGE, shift)
-                }
-            }
-            ("home", _) => {
-                if ctrl || !st.home_visual(shift) {
-                    st.home(ctrl, shift)
-                }
-            }
-            ("end", _) => {
-                if ctrl || !st.end_visual(shift) {
-                    st.end(ctrl, shift)
-                }
-            }
             ("backspace", _) => {
                 // Story 132: Retroceso dentro de un par vacío borra ambos
                 let plan = if ctrl || st.preedit_active() {
                     None
                 } else {
-                    assist::backspace_pair(&st.doc, &[(st.anchor, st.cursor)])
+                    assist::backspace_pair(&st.doc, &st.assist_sels().0)
                 };
                 changed = match plan {
                     Some(p) => st.apply_plan(&p).is_ok(),
+                    None if st.multi() => st.delete_all(ctrl, false).is_ok(),
                     None => st.backspace(ctrl).is_ok(),
                 };
             }
+            ("delete", _) if st.multi() => changed = st.delete_all(ctrl, true).is_ok(),
             ("delete", _) => changed = st.delete(ctrl).is_ok(),
             ("enter", false) => {
                 // Story 132: Intro con autoindentado (hereda la sangría y la sube tras `{`, `(`, `[`, `:`)
                 let lang = assist::Lang::from_path(&self.path);
-                let p = assist::enter(&st.doc, &[(st.anchor, st.cursor)], lang);
+                let p = assist::enter(&st.doc, &st.assist_sels().0, lang);
                 changed = st.apply_plan(&p).is_ok();
             }
+            ("tab", false) if !shift && st.multi() => changed = st.insert_all("\t").is_ok(),
             ("tab", false) if !shift => changed = st.insert("\t").is_ok(),
             ("escape", false) => {
-                if st.has_sel() {
+                if st.multi() {
+                    // Story 134: Esc con varios cursores deja solo el principal (antes de quitar la selección)
+                    st.collapse_cursors();
+                } else if st.has_sel() {
                     let c = st.cursor;
                     st.set_cursor(c, false);
                 } else {
@@ -814,10 +813,14 @@ impl CodeView {
             ("y", true) => changed = st.redo(),
             ("z", true) => changed = st.redo(),
             ("c", true) | ("x", true) => {
-                if st.has_sel() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(st.selected_text()));
+                if st.has_any_sel() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(st.selected_texts()));
                     if key == "x" {
-                        changed = st.insert("").is_ok();
+                        changed = if st.multi() {
+                            st.delete_all(false, true).is_ok()
+                        } else {
+                            st.insert("").is_ok()
+                        };
                     }
                 }
             }
@@ -830,7 +833,11 @@ impl CodeView {
             }
             ("v", true) => {
                 if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                    changed = st.insert(&t).is_ok();
+                    changed = if st.multi() {
+                        st.insert_all(&t).is_ok()
+                    } else {
+                        st.insert(&t).is_ok()
+                    };
                 }
             }
             ("s", true) => {
@@ -862,7 +869,8 @@ impl CodeView {
         let Some(st) = self.edit.as_mut() else {
             return false;
         };
-        let changed = match f(&st.doc, &[(st.anchor, st.cursor)], lang) {
+        let sels = st.assist_sels().0;
+        let changed = match f(&st.doc, &sels, lang) {
             Some(p) => st.apply_plan(&p).is_ok() && !p.edits.is_empty(),
             None => false,
         };
@@ -899,6 +907,60 @@ impl CodeView {
         self.assist(|d, sels, lang| assist::toggle_comment(d, sels, lang), cx);
     }
 
+    /// Story 134 (FR-101): Ctrl+D y el comando «Seleccionar siguiente coincidencia». Con un cursor vacío selecciona la
+    /// palabra; después añade la siguiente aparición. Avisa si no hay más.
+    pub fn select_next(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.edit.as_mut() else {
+            return self.set_notice(
+                "Activa el modo edición (Ctrl+E) para usar varios cursores".into(),
+                false,
+                cx,
+            );
+        };
+        let had_sel = st.has_any_sel();
+        if !st.select_next() {
+            let msg = if had_sel {
+                "No hay más coincidencias que seleccionar"
+            } else {
+                "No hay ninguna palabra bajo el cursor"
+            };
+            return self.set_notice(msg.into(), false, cx);
+        }
+        self.find.on = false;
+        self.reveal_cursor(cx);
+    }
+
+    /// Story 134 (S306/S322): Alt+Mayús+L, selecciona todas las apariciones del texto seleccionado (o de la palabra).
+    pub fn select_all_matches(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.edit.as_mut() else {
+            return;
+        };
+        let n = st.select_all_occurrences();
+        self.find.on = false;
+        if n > 1 {
+            self.set_notice(format!("{n} cursores"), false, cx);
+        }
+        self.reveal_cursor(cx);
+    }
+
+    /// Alt+Intro en la banda de buscar (S322, §17.5): un cursor por cada coincidencia vigente.
+    pub(super) fn select_find_matches(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.edit.as_mut() else {
+            return;
+        };
+        if !self.find.fresh(st.doc.revision()) || self.find.error.is_some() {
+            return self.set_notice("Espera: la búsqueda no ha terminado".into(), false, cx);
+        }
+        let m = self.find.matches.clone();
+        if m.is_empty() {
+            return;
+        }
+        let n = st.select_ranges(&m);
+        self.find.on = false;
+        self.set_notice(format!("{n} cursores"), false, cx);
+        self.reveal_cursor(cx);
+    }
+
     /// Anota que hubo una edición de texto (marca de latencia y notificación al IME).
     fn after_input(&mut self, _cx: &mut Context<Self>) {
         self.last_input.set(Some(Instant::now()));
@@ -929,12 +991,33 @@ impl CodeView {
             _ => st.sel(),
         };
         self.last_input.set(Some(Instant::now()));
+        // Story 134: con varios cursores se escribe en todos (un paso de deshacer); un rango ajeno (IME) los descarta
+        if st.multi() {
+            if r == st.sel() && st.preedit.is_empty() {
+                let mut ch = text.chars();
+                let single = match (ch.next(), ch.next()) {
+                    (Some(c), None) => Some(c),
+                    _ => None,
+                };
+                let plan = single.and_then(|c| {
+                    let lang = assist::Lang::from_path(&self.path);
+                    assist::type_char(&st.doc, &st.assist_sels().0, c, lang)
+                });
+                let _ = match plan {
+                    Some(p) => st.apply_plan(&p),
+                    None => st.insert_all(text),
+                };
+                self.touched(cx);
+                return;
+            }
+            st.collapse_cursors();
+        }
         // Story 132: pares de cierre al escribir un único carácter sobre la selección actual (no en IME ni al pegar)
         let mut ch = text.chars();
         if let (Some(c), None) = (ch.next(), ch.next()) {
             if r == st.sel() {
                 let lang = assist::Lang::from_path(&self.path);
-                if let Some(p) = assist::type_char(&st.doc, &[(st.anchor, st.cursor)], c, lang) {
+                if let Some(p) = assist::type_char(&st.doc, &st.assist_sels().0, c, lang) {
                     let _ = st.apply_plan(&p);
                     self.touched(cx);
                     return;
@@ -977,10 +1060,17 @@ impl CodeView {
         };
         self.find.on = false; // el teclado vuelve al texto (la banda sigue abierta)
         let Some(st) = self.edit.as_mut() else { return };
-        match e.click_count {
-            2 => st.select_word_at(at),
-            3.. => st.select_line_at(at),
-            _ => st.set_cursor(at, e.modifiers.shift),
+        let m = &e.modifiers;
+        if m.control && !m.alt && !m.shift && !m.platform {
+            st.add_cursor_at(at); // Story 134 (FR-101): Ctrl+clic añade un cursor
+        } else if m.alt && m.shift && !m.control && !m.platform {
+            st.begin_column(at); // Alt+Mayús+clic/arrastre: selección en columna
+        } else {
+            match e.click_count {
+                2 => st.select_word_at(at),
+                3.. => st.select_line_at(at),
+                _ => st.set_cursor(at, m.shift),
+            }
         }
         self.dragging = true;
         cx.notify();
@@ -994,8 +1084,10 @@ impl CodeView {
             return;
         };
         if let Some(st) = self.edit.as_mut() {
-            if st.cursor != at {
-                st.set_cursor(at, true);
+            if st.column_to(at) {
+                cx.notify();
+            } else if st.cursor != at {
+                st.drag_to(at);
                 cx.notify();
             }
         }
@@ -1093,7 +1185,41 @@ impl CodeView {
                     );
                 }
             }
+            // Story 134: selecciones y cursores extra de esta fila (solo los visibles)
+            let extras = st.extra_in(rs, re);
+            for x in extras.iter().filter(|x| !x.is_empty()) {
+                let a = wrap::cells_of(&r.chars[..x.start().clamp(rs, re) - rs]);
+                let mut b = wrap::cells_of(&r.chars[..x.end().clamp(rs, re) - rs]);
+                if r.last && x.end() > ls + ll && x.start() <= ls + ll {
+                    b += 1;
+                }
+                if b > a {
+                    content = content.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(a as f32 * cw))
+                            .w(px((b - a) as f32 * cw))
+                            .h(px(line_h))
+                            .bg(c(t.terminal.selection)),
+                    );
+                }
+            }
             content = content.child(StyledText::new(SharedString::from(text)).with_highlights(hl));
+            for x in extras {
+                if x.head >= rs && (x.head < re || (x.head == re && r.last)) {
+                    let xx = wrap::cells_of(&r.chars[..x.head - rs]) as f32 * cw;
+                    content = content.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(xx))
+                            .w(px(t.borders.marker))
+                            .h(px(line_h))
+                            .bg(c(t.terminal.cursor)),
+                    );
+                }
+            }
             if let Some((row, x)) = cur_vis.filter(|(row, _)| *row == i) {
                 let x = x as f32 * cw;
                 let _ = row;
@@ -1268,9 +1394,47 @@ impl CodeView {
                                         .bg(c(t.terminal.selection)),
                                 );
                             }
+                            // Story 134: selecciones y cursores extra de esta línea (solo los visibles)
+                            let extras = st.extra_in(ls, ls + ll + 1);
+                            for x in extras.iter().filter(|x| !x.is_empty()) {
+                                if x.start() < ls + ll + 1 && x.end() > ls {
+                                    let a = edit::display_col(
+                                        &raw,
+                                        x.start().saturating_sub(ls).min(ll),
+                                    );
+                                    let mut b =
+                                        edit::display_col(&raw, x.end().saturating_sub(ls).min(ll));
+                                    if x.end() > ls + ll {
+                                        b += 1;
+                                    }
+                                    content = content.child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .left(px(a as f32 * cw))
+                                            .w(px((b - a) as f32 * cw))
+                                            .h(px(line_h))
+                                            .bg(c(t.terminal.selection)),
+                                    );
+                                }
+                            }
                             content = content.child(
                                 StyledText::new(SharedString::from(text)).with_highlights(hl),
                             );
+                            for x in extras {
+                                if x.head >= ls && x.head <= ls + ll {
+                                    let xx = edit::display_col(&raw, x.head - ls) as f32 * cw;
+                                    content = content.child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .left(px(xx))
+                                            .w(px(t.borders.marker))
+                                            .h(px(line_h))
+                                            .bg(c(t.terminal.cursor)),
+                                    );
+                                }
+                            }
                             if cur >= ls && cur <= ls + ll {
                                 let x = edit::display_col(&raw, cur - ls) as f32 * cw;
                                 if !preedit.is_empty() {
@@ -1459,6 +1623,43 @@ impl CodeView {
                 self.reveal_cursor(cx);
             }
             "esave" => self.save(SaveOpts::default(), None, cx),
+            // story 134: `ecursoradd:<línea>:<col>` (como Ctrl+clic, base 1), `ecolumn:<l1>:<c1>:<l2>:<c2>` (como
+            // Alt+Mayús+arrastre) y `etext` (texto y cursores al log)
+            "ecursoradd" | "ecolumn" => {
+                let n: Vec<usize> = arg.split(':').filter_map(|v| v.parse().ok()).collect();
+                if let Some(st) = self.edit.as_mut() {
+                    let at = |st: &edit::EditState, l: usize, c: usize| {
+                        let l = l
+                            .saturating_sub(1)
+                            .min(st.doc.len_lines().saturating_sub(1));
+                        st.doc.line_to_char(l) + c.saturating_sub(1).min(st.doc.line_len(l))
+                    };
+                    if op == "ecursoradd" && n.len() >= 2 {
+                        let a = at(st, n[0], n[1]);
+                        st.add_cursor_at(a);
+                    } else if n.len() >= 4 {
+                        let (a, b) = (at(st, n[0], n[1]), at(st, n[2], n[3]));
+                        st.begin_column(a);
+                        st.column_to(b);
+                    }
+                }
+                cx.notify();
+            }
+            "etext" => {
+                if let Some(st) = &self.edit {
+                    let cs = st.cursor_set();
+                    (log)(format!(
+                        "texto={:?} cursores={} sels={:?} rev={}",
+                        st.doc.text(),
+                        cs.len(),
+                        cs.sels()
+                            .iter()
+                            .map(|s| (s.anchor, s.head))
+                            .collect::<Vec<_>>(),
+                        st.doc.revision()
+                    ));
+                }
+            }
             // story 130: `efind:<consulta>` abre la banda con esa consulta; `efindopt:case|word|regex` conmuta una opción;
             // `ereplace:<texto>` abre «reemplazar» con ese texto; `ereplall` y `erepl1` reemplazan; `efindstat` al log
             "efind" | "ereplace" => {
@@ -1696,5 +1897,34 @@ impl EntityInputHandler for CodeView {
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
         None
+    }
+}
+
+/// Movimiento de teclado de UN cursor (flechas, RePág, Inicio, Fin); con ajuste de línea va por filas visuales.
+fn move_key(st: &mut edit::EditState, key: &str, ctrl: bool, shift: bool) {
+    match key {
+        "left" => st.left(ctrl, shift),
+        "right" => st.right(ctrl, shift),
+        "up" | "down" | "pageup" | "pagedown" => {
+            let n = match key {
+                "up" => -1,
+                "down" => 1,
+                "pageup" => -PAGE,
+                _ => PAGE,
+            };
+            if !st.vertical_visual(n, shift) {
+                st.vertical(n, shift)
+            }
+        }
+        "home" => {
+            if ctrl || !st.home_visual(shift) {
+                st.home(ctrl, shift)
+            }
+        }
+        _ => {
+            if ctrl || !st.end_visual(shift) {
+                st.end(ctrl, shift)
+            }
+        }
     }
 }

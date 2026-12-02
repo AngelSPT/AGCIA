@@ -340,7 +340,9 @@ impl CodeView {
         if !self.find.open {
             return None;
         }
-        if key == "escape" && !m.control && !m.alt && !m.platform {
+        // Story 134: con varios cursores y el foco en el texto, Esc deja primero uno solo (lo atiende `edit_key`)
+        let multi = self.edit.as_ref().is_some_and(|e| e.multi());
+        if key == "escape" && !m.control && !m.alt && !m.platform && !(multi && !self.find.on) {
             self.close_find(cx);
             return Some(true);
         }
@@ -350,6 +352,10 @@ impl CodeView {
         let (ctrl, shift) = (m.control, m.shift);
         // Alt+C / Alt+W / Alt+R: opciones (AltGr no: llega como Ctrl+Alt)
         if m.alt && !ctrl && !m.platform && self.find.mode != Mode::Goto {
+            if key == "enter" {
+                self.select_find_matches(cx); // Alt+Intro: seleccionar todas las coincidencias (S322)
+                return Some(true);
+            }
             match key {
                 "c" => self.find.case = !self.find.case,
                 "w" => self.find.word = !self.find.word,
