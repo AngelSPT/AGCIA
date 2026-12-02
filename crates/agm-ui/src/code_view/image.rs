@@ -156,6 +156,7 @@ impl CodeView {
             p.state = ImgState::Loading; // en una recarga sigue lo que se veía (imagen o mensaje) hasta que llegue la nueva
         }
         let (gen, kind) = (p.gen, p.ext);
+        let ep = self.epoch;
         let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
         let t0 = Instant::now();
         let (tx, rx) = futures::channel::oneshot::channel::<Done>();
@@ -182,7 +183,11 @@ impl CodeView {
         cx.spawn(async move |this, cx| {
             if let Ok(r) = rx.await {
                 // visor ya soltado (vista previa sustituida, pestaña cerrada): la imagen se descarta sin llegar al atlas
-                let _ = this.update(cx, |v, cx| v.image_done(gen, r, t0, cx));
+                let _ = this.update(cx, |v, cx| {
+                    if v.epoch == ep {
+                        v.image_done(gen, r, t0, cx)
+                    }
+                });
             }
         })
         .detach();

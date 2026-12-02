@@ -60,9 +60,15 @@ impl CodeView {
     /// Story 47: el archivo (o una carpeta que lo contiene) se renombró o movió desde el árbol: la ruta de guardado pasa
     /// a la nueva sin tocar el documento ni sus cambios. Devuelve `true` si era el archivo de este visor.
     pub fn retarget(&mut self, from: &str, to: &str, cx: &mut Context<Self>) -> bool {
+        let parked = self.retarget_parked(from, to, cx);
         let Some(new) = agm_core::treeops::retarget(&self.path, from, to) else {
-            return false;
+            if parked {
+                cx.emit(CodeEvent::FilesChanged);
+                cx.notify();
+            }
+            return parked;
         };
+        let old = self.path.clone();
         (self.log)(format!(
             "editor: {} -> {new} (renombrado o movido desde el arbol)",
             self.path
@@ -72,7 +78,9 @@ impl CodeView {
             h.set(self.owner, Some(&new)); // Story 68: los eventos pasan a seguir la ruta nueva
         }
         self.reload_gen += 1; // las lecturas en vuelo de la ruta vieja ya no valen
-        self.path = new;
+        self.path = new.clone();
+        self.files.rename(&old, &new); // story 136: la ranura sigue al archivo
+        cx.emit(CodeEvent::FilesChanged);
         cx.notify();
         true
     }
@@ -80,10 +88,20 @@ impl CodeView {
     /// Story 47: el archivo se eliminó desde el árbol. Limpio: se cierra. Con cambios sin guardar (o un diálogo abierto):
     /// se conserva el texto, marcado «sin archivo»; guardar lo recrea (el flujo de conflicto ofrece «Sobrescribir»).
     pub fn file_deleted(&mut self, path: &str, cx: &mut Context<Self>) -> Gone {
+        let parked = self.delete_parked(path, cx);
         if agm_core::treeops::under(&self.path, path).is_none() {
+            if parked {
+                cx.emit(CodeEvent::FilesChanged);
+                cx.notify();
+            }
             return Gone::No;
         }
         if !self.is_dirty() && self.dialog.is_none() {
+            // story 136: con otros archivos abiertos solo se cierra la ranura; el visor se cierra al quedarse sin ninguno
+            if self.files.len() > 1 {
+                self.close_active_deleted(cx);
+                return Gone::No;
+            }
             return Gone::Close;
         }
         let name = self.name();
@@ -129,6 +147,7 @@ impl CodeView {
         self.notice = None;
         let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
         let t0 = Instant::now();
+        let ep = self.epoch;
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
@@ -137,7 +156,11 @@ impl CodeView {
                         .and_then(|r| r)
                 })
                 .await;
-            let _ = this.update(cx, |v, cx| v.edit_loaded(r, t0, cx));
+            let _ = this.update(cx, |v, cx| {
+                if v.epoch == ep {
+                    v.edit_loaded(r, t0, cx)
+                }
+            });
         })
         .detach();
         cx.notify();
@@ -251,10 +274,7 @@ impl CodeView {
     fn proceed(&mut self, next: Next, cx: &mut Context<Self>) {
         match next {
             Next::ExitEdit => self.leave_edit(cx),
-            Next::Close => {
-                self.edit = None;
-                cx.emit(CodeEvent::Close);
-            }
+            Next::Close => self.close_active_now(cx),
             other => {
                 self.edit = None;
                 cx.emit(CodeEvent::Proceed(other));
@@ -269,7 +289,22 @@ impl CodeView {
             return true;
         }
         if !self.is_dirty() {
-            return false;
+            // Story 136: cerrar la pestaña o la ventana cuenta también los archivos aparcados con cambios: se activa el
+            // primero y se pregunta por él (al resolverse, el espacio de trabajo vuelve a llamar y sigue con el siguiente)
+            let all = !matches!(next, Next::Close | Next::ExitEdit);
+            let other = self
+                .files
+                .tabs()
+                .iter()
+                .position(|t| t.path != self.path && self.slot_dirty(&t.path));
+            match other {
+                Some(i) if all => {
+                    if !self.activate_slot(i, cx) {
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
         }
         (self.log)(format!(
             "editor: cambios sin guardar en {}: se pide confirmación ({next:?})",
@@ -463,7 +498,7 @@ impl CodeView {
                 self.disk_gen += 1;
                 self.after_save = then;
                 let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
-                let (p2, t0) = (p.clone(), Instant::now());
+                let (p2, t0, ep) = (p.clone(), Instant::now(), self.epoch);
                 (self.log)(format!(
                     "editor: guardando {} ({} B{})",
                     self.path,
@@ -482,7 +517,11 @@ impl CodeView {
                             .and_then(|r| r)
                         })
                         .await;
-                    let _ = this.update(cx, |v, cx| v.save_done(p, r, t0, cx));
+                    let _ = this.update(cx, |v, cx| {
+                        if v.epoch == ep {
+                            v.save_done(p, r, t0, cx)
+                        }
+                    });
                 })
                 .detach();
                 cx.notify();
@@ -585,6 +624,7 @@ impl CodeView {
         self.after_save = None;
         let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
         let top = self.top_line_now();
+        let ep = self.epoch;
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
@@ -594,6 +634,9 @@ impl CodeView {
                 })
                 .await;
             let _ = this.update(cx, |v, cx| {
+                if v.epoch != ep {
+                    return;
+                }
                 v.busy = Busy::No;
                 match r {
                     Ok(d) => {
@@ -1623,6 +1666,51 @@ impl CodeView {
                 self.reveal_cursor(cx);
             }
             "esave" => self.save(SaveOpts::default(), None, cx),
+            // story 136: `fslot:<n>` activa la ranura n (base 1), `fclose:<n>` la cierra (0 = la activa), `freopen`,
+            // `fback`/`fforward` (historial) y `fstate` (ranuras, activa, cambios y cursor al log)
+            "fslot" => {
+                if let Some(i) = arg.parse::<usize>().ok().and_then(|n| n.checked_sub(1)) {
+                    self.activate_slot(i, cx);
+                }
+            }
+            "fclose" => {
+                let n = arg.parse::<usize>().unwrap_or(0);
+                match n.checked_sub(1) {
+                    Some(i) => self.close_slot(i, cx),
+                    None => self.request(Next::Close, cx),
+                }
+            }
+            "freopen" => {
+                self.reopen_closed(cx);
+            }
+            "fback" | "fforward" => {
+                self.navigate(op == "fback", cx);
+            }
+            "fstate" => {
+                let (l, c, _) = self.cur_pos();
+                let slots: Vec<String> = self
+                    .slot_paths()
+                    .iter()
+                    .map(|p| {
+                        format!(
+                            "{}{}",
+                            p.rsplit(['/', '\\']).next().unwrap_or(p),
+                            if self.slot_dirty(p) { "*" } else { "" }
+                        )
+                    })
+                    .collect();
+                (log)(format!(
+                    "archivos: activa={} ranuras={:?} cursor={}:{} editando={} puede_deshacer={} cursores={} sucio_en_alguna={}",
+                    self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path),
+                    slots,
+                    l + 1,
+                    c + 1,
+                    self.edit.is_some(),
+                    self.edit.as_ref().is_some_and(|e| e.doc.can_undo()),
+                    self.edit.as_ref().map_or(0, |e| e.cursor_set().len()),
+                    self.has_unsaved()
+                ));
+            }
             // story 134: `ecursoradd:<línea>:<col>` (como Ctrl+clic, base 1), `ecolumn:<l1>:<c1>:<l2>:<c2>` (como
             // Alt+Mayús+arrastre) y `etext` (texto y cursores al log)
             "ecursoradd" | "ecolumn" => {

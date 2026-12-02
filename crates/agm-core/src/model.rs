@@ -29,6 +29,8 @@ pub struct Tab {
     /// Story 115 (FR-91, S222): nombre de usuario (solo visual; `None` = `project`) y color (índice en `Theme::tab_colors`).
     pub name: Option<String>,
     pub color: Option<u8>,
+    /// Story 136 (FR-97, S314): archivos abiertos de la pestaña (ranuras del visor) y el activo; `None` = solo `file`.
+    pub files: Option<crate::openfiles::FilesState>,
 }
 
 /// Tope de pestañas desacopladas recordadas.
@@ -47,7 +49,7 @@ impl Tab {
             split: self.split,
             name: self.name.clone(),
             color: self.color,
-            files: None,
+            files: self.files.clone(),
         }
     }
     pub fn from_state(t: &TabState) -> Tab {
@@ -62,6 +64,7 @@ impl Tab {
             split: t.split,
             name: t.name.clone(),
             color: t.color,
+            files: t.files.clone(),
         }
     }
 }
@@ -708,6 +711,26 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn los_archivos_abiertos_viajan_por_to_state_y_from_state() {
+        use crate::openfiles::{FileTab, FilesState};
+        let t = super::Tab {
+            project: "p".into(),
+            session: "p-0".into(),
+            file: Some("/x/b.rs".into()),
+            files: Some(FilesState {
+                tabs: vec![FileTab::new("/x/a.rs"), FileTab::new("/x/b.rs")],
+                active: 1,
+            }),
+            ..Default::default()
+        };
+        let back = super::Tab::from_state(&t.to_state());
+        assert_eq!(back.files, t.files);
+        assert_eq!(back.file, t.file);
+        let sin = super::Tab::from_state(&super::Tab::default().to_state());
+        assert!(sin.files.is_none());
+    }
+
     use super::*;
 
     #[test]

@@ -249,7 +249,23 @@ impl WorkspaceView {
             let gone = agm_core::treeops::under(&f, path).is_some();
             if gone && (close.contains(&t.session) || !self.viewers.contains_key(&t.session)) {
                 t.file = None;
+                t.files = None;
                 changed = true;
+            }
+        }
+        // Story 136: pestañas sin visor creado: se quitan de la lista guardada los archivos borrados
+        for t in self.ws.tabs.iter_mut() {
+            if self.viewers.contains_key(&t.session) {
+                continue;
+            }
+            if let Some(fs) = t.files.as_mut() {
+                let n = fs.tabs.len();
+                fs.tabs
+                    .retain(|f| agm_core::treeops::under(&f.path, path).is_none());
+                if fs.tabs.len() != n {
+                    fs.active = fs.active.min(fs.tabs.len().saturating_sub(1));
+                    changed = true;
+                }
             }
         }
         for s in &close {
@@ -300,15 +316,35 @@ impl WorkspaceView {
             self.trees.get(&session).map(|t| t.read(cx).file_hub())
         };
         let read_only = self.is_diag_log(&full);
+        // Story 136 (S313): con un visor ya creado en la pestaña, el archivo ocupa (o activa) una ranura suya
+        if let Some(v) = self.viewers.get(&session).cloned() {
+            let announce = link.is_some();
+            let ok = v.update(cx, |v, cx| {
+                v.open_slot(full.clone(), root, read_only, goto, announce, cx)
+            });
+            if !ok {
+                (self.cfg.log)(format!(
+                    "visor: no se pudo abrir {full} (diálogo o guardado en curso)"
+                ));
+            }
+            return;
+        }
+        let home_root = (tc.root_for)(tab);
+        let home_hub = self.trees.get(&session).map(|t| t.read(cx).file_hub());
         let v = cx.new(|cx| CodeView::new(full, root, pool, log, gate, focus_on_open, hub, cx));
+        if let Some(r) = home_root {
+            v.update(cx, |v, _| v.set_home(r, home_hub));
+        }
         if read_only {
             v.update(cx, |v, _| v.set_read_only());
         }
         if link.is_some() {
             v.update(cx, |v, _| v.open_from_link(goto));
         }
-        cx.subscribe(&v, |this, _v, ev: &CodeEvent, cx| match ev {
+        let ev_session = session.clone();
+        cx.subscribe(&v, move |this, _v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
+            CodeEvent::FilesChanged => this.sync_files(&ev_session, cx),
             CodeEvent::ReturnFocus => {
                 this.focus_pending = true;
                 cx.notify();
@@ -382,7 +418,7 @@ impl WorkspaceView {
             .find(|t| {
                 self.viewers
                     .get(&t.session)
-                    .is_some_and(|v| v.read(cx).is_dirty() || v.read(cx).has_dialog())
+                    .is_some_and(|v| v.read(cx).has_unsaved() || v.read(cx).has_dialog())
             })
             .map(|t| t.session.clone());
         match dirty {
@@ -394,7 +430,6 @@ impl WorkspaceView {
     /// El editor ya no tiene cambios pendientes: continúa lo que los motivó.
     fn proceed_editor(&mut self, next: Next, cx: &mut Context<Self>) {
         match next {
-            Next::Open(p) => self.open_file(p, cx),
             Next::CloseTab(s) => {
                 if let Some(i) = self.ws.tabs.iter().position(|t| t.session == s) {
                     self.request_close(i, cx);
@@ -416,41 +451,39 @@ impl WorkspaceView {
         }
     }
 
-    /// Abre `full` en el visor de la pestaña activa y lo persiste (FR-9).
+    /// Abre `full` en el visor de la pestaña activa (una ranura de archivo, story 136) y lo persiste (FR-9). Un archivo
+    /// con cambios sin guardar ya no bloquea la apertura: queda aparcado en su ranura con todo su estado.
     pub(super) fn open_file(&mut self, full: String, cx: &mut Context<Self>) {
         let a = self.ws.active;
-        if self.ws.tabs.get(a).is_none() {
+        let Some(session) = self.ws.tabs.get(a).map(|t| t.session.clone()) else {
             return;
+        };
+        if !self.viewers.contains_key(&session) {
+            self.ws.tabs[a].file = Some(full.clone());
         }
-        let session = self.ws.tabs[a].session.clone();
-        if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
-            return;
-        }
-        // Story 80: una apertura por enlace que esperaba al editor sucio recupera su raíz y su posición
-        let link = self.link_open.take().filter(|l| l.full == full);
-        match link {
-            Some(l) => {
-                if l.inside {
-                    self.ws.tabs[a].file = Some(full.clone());
-                }
-                self.make_viewer_in(
-                    full,
-                    true,
-                    Some((
-                        if l.inside { None } else { Some(l.root) },
-                        Some(l.goto.unwrap_or((1, 1))),
-                    )),
-                    cx,
-                );
-                self.focus_viewer(cx);
-            }
-            None => {
-                self.ws.tabs[a].file = Some(full.clone());
-                self.make_viewer(full, true, cx);
-            }
-        }
-        self.save_now();
+        self.make_viewer(full, true, cx);
+        self.sync_files(&session, cx);
         cx.notify();
+    }
+
+    /// Story 136: vuelca la lista de archivos abiertos del visor de `session` en `Tab.files`/`Tab.file` y guarda.
+    pub(super) fn sync_files(&mut self, session: &str, cx: &mut Context<Self>) {
+        let Some(v) = self.viewers.get(session).cloned() else {
+            return;
+        };
+        let (fs, cur) = {
+            let v = v.read(cx);
+            (v.files_state(), v.path().to_string())
+        };
+        let Some(t) = self.ws.tabs.iter_mut().find(|t| t.session == session) else {
+            return;
+        };
+        // `Tab.file` solo sigue al archivo activo si es de la raíz de la pestaña (los de enlaces fuera no se persisten)
+        if fs.tabs.iter().any(|f| f.path == cur) {
+            t.file = Some(cur);
+        }
+        t.files = (!fs.tabs.is_empty()).then_some(fs);
+        self.save_now();
     }
 
     /// El foco va al visor/editor (apertura a propósito), salvo que haya un diálogo abierto.

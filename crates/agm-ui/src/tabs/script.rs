@@ -650,6 +650,8 @@ impl WorkspaceView {
                 ))
             }
             "closefile" => self.close_file(cx),
+            // Story 136: `fopen:<ruta>` abre el archivo como un clic en el árbol (ranura nueva o existente)
+            "fopen" => self.open_file(arg.to_string(), cx),
             "noticestate" => (self.cfg.log)(format!("script: aviso={:?}", self.notice)),
             // Story 80: `openat:<in|wsl|win>|<ruta>[|línea[|col]]`, `opendir:<in|wsl|win>|<ruta>` y `openurl:<url>` ejercen
             // `open_target` como lo hará la terminal (sin ratón). `in` = raíz de la pestaña; `wsl`/`win` = fuera del proyecto.
@@ -748,7 +750,8 @@ impl WorkspaceView {
             "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave"
             | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" | "efind"
             | "ereplace" | "eqry" | "efindopt" | "ereplall" | "erepl1" | "efindstat" | "ecursoradd"
-            | "ecolumn" | "etext" => {
+            | "ecolumn" | "etext" | "fslot" | "fclose" | "freopen" | "fback" | "fforward"
+            | "fstate" => {
                 if let Some(v) = self
                     .ws
                     .tabs
