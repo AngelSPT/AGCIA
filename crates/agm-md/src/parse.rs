@@ -60,7 +60,11 @@ pub fn parse_with(src: &str, limits: Limits) -> Doc {
     }
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut b = Builder::new(limits);
-    for ev in Parser::new_ext(src, opts) {
+    b.line_starts.push(0);
+    b.line_starts
+        .extend(src.match_indices('\n').map(|(i, _)| i + 1));
+    for (ev, range) in Parser::new_ext(src, opts).into_offset_iter() {
+        b.cur_line = b.line_of(range.start);
         if !b.event(ev) {
             break;
         }
@@ -165,6 +169,13 @@ struct Builder {
     cut: bool,
     finishing: bool,
     slugs: Slugger,
+    /// Offset de inicio de cada linea de la fuente (para `block_lines`).
+    line_starts: Vec<usize>,
+    /// Linea (0-based) del evento en curso.
+    cur_line: usize,
+    /// Linea inicial del bloque de nivel 1 que se esta construyendo.
+    root_start: Option<usize>,
+    block_lines: Vec<usize>,
 }
 
 impl Builder {
@@ -183,6 +194,32 @@ impl Builder {
                 used: HashSet::new(),
                 next: HashMap::new(),
             },
+            line_starts: Vec::new(),
+            cur_line: 0,
+            root_start: None,
+            block_lines: Vec::new(),
+        }
+    }
+
+    /// Linea (0-based) que contiene el offset de bytes `off`.
+    fn line_of(&self, off: usize) -> usize {
+        self.line_starts
+            .partition_point(|&s| s <= off)
+            .saturating_sub(1)
+    }
+
+    /// Anota el inicio de un bloque si se abre directamente bajo la raiz.
+    fn mark_start(&mut self) {
+        if matches!(self.stack.last(), Some(Frame::Root(_))) {
+            self.root_start = Some(self.cur_line);
+        }
+    }
+
+    fn push_root(&mut self, b: Block) {
+        let line = self.root_start.take().unwrap_or(self.cur_line);
+        self.block_lines.push(line);
+        if let Some(Frame::Root(bs)) = self.stack.last_mut() {
+            bs.push(b);
         }
     }
 
@@ -219,6 +256,7 @@ impl Builder {
             },
             Event::HardBreak => self.inline(Inline::Break),
             Event::Rule => {
+                self.mark_start();
                 if !self.count() {
                     return false;
                 }
@@ -236,6 +274,18 @@ impl Builder {
     }
 
     fn start(&mut self, tag: Tag<'_>) -> bool {
+        if matches!(
+            tag,
+            Tag::Paragraph
+                | Tag::Heading { .. }
+                | Tag::BlockQuote(_)
+                | Tag::List(_)
+                | Tag::CodeBlock(_)
+                | Tag::HtmlBlock
+                | Tag::Table(_)
+        ) {
+            self.mark_start();
+        }
         match tag {
             Tag::Paragraph => {
                 self.flush_loose();
@@ -530,13 +580,18 @@ impl Builder {
         }
         self.flush_loose();
         match self.stack.last_mut() {
-            Some(Frame::Root(bs)) | Some(Frame::Quote(bs)) => bs.push(b),
+            Some(Frame::Root(_)) => self.push_root(b),
+            Some(Frame::Quote(bs)) => bs.push(b),
             Some(Frame::Item { blocks, .. }) => blocks.push(b),
             // Contexto inesperado (p. ej. lista aplanada dentro de lista): lo mas cercano que acepta bloques.
             _ => {
                 for f in self.stack.iter_mut().rev() {
                     match f {
-                        Frame::Root(bs) | Frame::Quote(bs) => {
+                        Frame::Root(_) => {
+                            self.push_root(b);
+                            return;
+                        }
+                        Frame::Quote(bs) => {
                             bs.push(b);
                             return;
                         }
@@ -584,11 +639,15 @@ impl Builder {
             _ => Vec::new(),
         };
         let cut = self.cut || truncated_input;
+        let mut block_lines = std::mem::take(&mut self.block_lines);
         if cut {
             blocks.push(Block::Truncated);
+            block_lines.push(self.line_starts.len().saturating_sub(1));
         }
+        block_lines.resize(blocks.len(), 0);
         Doc {
             blocks,
+            block_lines,
             truncated: self.truncated || cut,
         }
     }
