@@ -19,3 +19,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §17 · `docs/prd.md` §2i
+
+**Nota de QA 133 (orquestador):** `Tab::to_state` hoy pone `files: None`; esta story debe rellenar `files` en `to_state` y leerlo en `from_state` (persistencia real de los archivos abiertos). El historial de posiciones puede apuntar a un archivo ya cerrado: la UI debe reabrirlo o saltarlo.

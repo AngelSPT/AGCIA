@@ -116,6 +116,14 @@ fn lenient_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String
     Ok(v.as_str().and_then(sanitize_label))
 }
 
+/// `files` tolerante (story 133): si no parsea como `FilesState`, se descarta (sin lista).
+fn lenient_files<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<crate::openfiles::FilesState>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
+}
+
 /// Número de colores de pestaña por tema (`Theme::tab_colors`, story 115).
 pub const TAB_COLORS: usize = 8;
 
@@ -221,6 +229,13 @@ pub struct TabState {
         deserialize_with = "lenient_color"
     )]
     pub color: Option<u8>,
+    /// Story 133 (FR-97, S314): archivos abiertos de la pestaña. Aditivo: ausente (state.json antiguo) = sin lista; un valor
+    /// malformado se descarta sin invalidar el estado.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_files"
+    )]
+    pub files: Option<crate::openfiles::FilesState>,
 }
 
 /// Preferencias de la vista «Uso de IA y trabajo» (story 64, S122): tab y rango. Aditivas y tolerantes: un valor no
