@@ -394,6 +394,30 @@ impl<W: Write> HelperClient<W> {
     pub fn has_fsops(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_FSOPS)
     }
+    pub fn has_git_show(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_GIT_SHOW)
+    }
+    /// Contenido de `HEAD:<path>` (story 141, FR-98); llega `GitShowData` o `Error`. Sin la feature `git_show` no se emite NINGUNA
+    /// trama (`Err(Unsupported)`).
+    pub fn git_show(&mut self, root: &str, path: &str) -> io::Result<u32> {
+        if !self.has_git_show() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «git_show»: reinstálalo con scripts/install-helper.sh",
+            ));
+        }
+        let id = self.id();
+        Frame::json(
+            GIT_SHOW_REQ,
+            id,
+            &GitShowReq {
+                root: root.into(),
+                path: path.into(),
+            },
+        )
+        .write_to(&mut self.w)?;
+        Ok(id)
+    }
     pub fn has_search(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_SEARCH)
     }

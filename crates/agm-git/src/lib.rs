@@ -29,6 +29,8 @@ pub enum GitFail {
     Timeout,
     /// La raíz no es una ruta absoluta de una carpeta existente.
     BadRoot(String),
+    /// Story 141: la ruta de `show_head` no es relativa o sale de la raíz (`..`, absoluta, NUL).
+    BadPath(String),
     /// Cualquier otro fallo de git (propiedad dudosa, índice corrupto…).
     Failed(String),
 }
@@ -39,6 +41,7 @@ impl GitFail {
             GitFail::NoGit => "nogit",
             GitFail::Timeout => "timeout",
             GitFail::BadRoot(_) => "noroot",
+            GitFail::BadPath(_) => agm_proto::CODE_BADREQ,
             GitFail::Failed(_) => "failed",
         }
     }
@@ -47,7 +50,7 @@ impl GitFail {
             GitFail::NoRepo => "no es un repositorio git".into(),
             GitFail::NoGit => "git no está instalado".into(),
             GitFail::Timeout => format!("git no respondió en {} s", GIT_TIMEOUT.as_secs()),
-            GitFail::BadRoot(m) | GitFail::Failed(m) => m.clone(),
+            GitFail::BadRoot(m) | GitFail::BadPath(m) | GitFail::Failed(m) => m.clone(),
         }
     }
 }
@@ -173,6 +176,116 @@ pub fn exec(mut cmd: Command, timeout: Duration, cap: usize) -> Result<Captured,
         stdout,
         truncated,
         stderr,
+    })
+}
+
+/// Story 141 (FR-98, S312/S315): contenido de `HEAD:<rel>` de un archivo bajo `root` (carpeta absoluta, dentro de un repo).
+/// - `rel` se sanea: relativa, con `/` o `\`, sin `..`, sin NUL ni prefijo de unidad; si no, `BadPath`.
+/// - Nunca pasa por un shell: `git show HEAD:./<rel>` por vector de argumentos con `current_dir(root)` (la ruta es del repo, no se
+///   interpola). Si `root/rel` existe en disco y es un enlace simbólico, o resuelve fuera de `root`, no hay base (`found:false`).
+/// - Sin repo, sin git, sin seguimiento o repo sin commits ⇒ `found:false` (no es error). Timeout ⇒ `GitFail::Timeout`.
+/// - Binario (NUL en los primeros 8000 bytes) o más de [`agm_proto::GIT_SHOW_MAX_BYTES`] ⇒ `found:false` con `binary`/`truncated`.
+pub fn show_head(root: &Path, rel: &str) -> Result<agm_proto::GitShowData, GitFail> {
+    show_head_with(
+        root,
+        rel,
+        "git",
+        Duration::from_millis(agm_proto::GIT_SHOW_TIMEOUT_MS),
+    )
+}
+
+/// Normaliza `rel` a componentes seguros unidos con `/`.
+fn clean_rel(rel: &str) -> Result<String, GitFail> {
+    let bad = |why: &str| GitFail::BadPath(format!("ruta no válida ({why})"));
+    if rel.is_empty() || rel.contains('\0') {
+        return Err(bad("vacía o con NUL"));
+    }
+    let n = rel.replace('\\', "/");
+    if n.starts_with('/') || n.as_bytes().get(1) == Some(&b':') {
+        return Err(bad("absoluta"));
+    }
+    let mut parts = Vec::new();
+    for c in n.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => return Err(bad("contiene ..")),
+            c => parts.push(c),
+        }
+    }
+    if parts.is_empty() {
+        return Err(bad("vacía"));
+    }
+    Ok(parts.join("/"))
+}
+
+/// Como [`show_head`] con el ejecutable y el timeout elegidos (tests).
+pub fn show_head_with(
+    root: &Path,
+    rel: &str,
+    git: &str,
+    timeout: Duration,
+) -> Result<agm_proto::GitShowData, GitFail> {
+    let none = agm_proto::GitShowData::default();
+    let rel = clean_rel(rel)?;
+    if !root.is_absolute() || !root.is_dir() {
+        return Err(GitFail::BadRoot(format!(
+            "la raíz no es una carpeta absoluta existente: {}",
+            root.display()
+                .to_string()
+                .chars()
+                .take(200)
+                .collect::<String>()
+        )));
+    }
+    let full = root.join(&rel);
+    if let Ok(md) = std::fs::symlink_metadata(&full) {
+        if md.file_type().is_symlink() {
+            return Ok(none);
+        }
+        match (full.canonicalize(), root.canonicalize()) {
+            (Ok(f), Ok(r)) if f.starts_with(&r) => {}
+            _ => return Ok(none),
+        }
+    }
+    // Un componente intermedio que sea un enlace a otro sitio también acaba fuera: lo cubre el `canonicalize` de arriba cuando el
+    // archivo existe; si no existe en disco (borrado), git solo lee su blob de HEAD y no toca el sistema de archivos.
+    let mut cmd = proc::command(git);
+    cmd.args(["-c", "core.fsmonitor=false", "show"])
+        .arg(format!("HEAD:./{rel}"))
+        .current_dir(root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+    let cap = agm_proto::GIT_SHOW_MAX_BYTES;
+    let out = match exec(cmd, timeout, cap) {
+        Ok(o) => o,
+        Err(ExecError::NotFound) => return Ok(none),
+        Err(ExecError::Timeout) => return Err(GitFail::Timeout),
+        Err(ExecError::Io(m)) => return Err(GitFail::Failed(m)),
+    };
+    if !out.status.success() {
+        // fuera de repo, sin seguimiento, sin commits, ruta inexistente en HEAD…: sin base
+        return Ok(none);
+    }
+    if out.truncated {
+        return Ok(agm_proto::GitShowData {
+            truncated: true,
+            ..none
+        });
+    }
+    if out.stdout.iter().take(8000).any(|&b| b == 0) {
+        return Ok(agm_proto::GitShowData {
+            binary: true,
+            ..none
+        });
+    }
+    Ok(agm_proto::GitShowData {
+        found: true,
+        text: String::from_utf8_lossy(&out.stdout).into_owned(),
+        ..none
     })
 }
 
@@ -484,6 +597,120 @@ pub fn parse_porcelain_v2_in(out: &[u8], prefix: &str) -> GitInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn git_ok(dir: &Path, args: &[&str]) {
+        let st = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .output()
+            .unwrap();
+        assert!(
+            st.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&st.stderr)
+        );
+    }
+
+    /// Story 141: HEAD devuelve la versión confirmada (no la del disco), con CRLF intacto; subcarpeta como raíz; casos sin base.
+    #[test]
+    fn show_head_contenido_y_casos_sin_base() {
+        if std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        git_ok(r, &["init", "-q"]);
+        // repo sin commits: sin base
+        std::fs::write(r.join("a.txt"), "uno\r\ndos\n").unwrap();
+        assert!(!show_head(r, "a.txt").unwrap().found);
+        std::fs::create_dir_all(r.join("sub")).unwrap();
+        std::fs::write(r.join("sub/b.txt"), "bbb\n").unwrap();
+        std::fs::write(r.join("bin.dat"), [1u8, 0, 2]).unwrap();
+        git_ok(r, &["add", "."]);
+        git_ok(r, &["commit", "-q", "-m", "x"]);
+        std::fs::write(r.join("a.txt"), "cambiado\n").unwrap();
+        let d1 = show_head(r, "a.txt").unwrap();
+        assert!(d1.found && d1.text == "uno\r\ndos\n", "{d1:?}");
+        // raíz en una subcarpeta del repo, ruta con `\` y `./`
+        let d2 = show_head(&r.join("sub"), ".\\b.txt").unwrap();
+        assert!(d2.found && d2.text == "bbb\n");
+        // archivo nuevo sin seguimiento, inexistente: none sin error
+        std::fs::write(r.join("nuevo.txt"), "n").unwrap();
+        assert!(!show_head(r, "nuevo.txt").unwrap().found);
+        assert!(!show_head(r, "nada/x.txt").unwrap().found);
+        // binario
+        let b = show_head(r, "bin.dat").unwrap();
+        assert!(!b.found && b.binary);
+        // fuera de git
+        let fuera = tempfile::tempdir().unwrap();
+        std::fs::write(fuera.path().join("f"), "x").unwrap();
+        // (un tempdir bajo un repo ajeno daría otro resultado: se fuerza con GIT_CEILING no disponible; basta con comprobar que no falla)
+        assert!(show_head(fuera.path(), "f").is_ok());
+        // sin git: none
+        let sg = show_head_with(r, "a.txt", "/no/existe/git", Duration::from_secs(2)).unwrap();
+        assert!(!sg.found);
+    }
+
+    /// Story 141: saneado de la ruta (`..`, absolutas, vacías, NUL) y enlaces simbólicos que apuntan fuera de la raíz.
+    #[test]
+    fn show_head_rechaza_rutas_peligrosas_y_symlinks() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        for mala in [
+            "../x",
+            "a/../../x",
+            "/etc/passwd",
+            "",
+            "a\0b",
+            "C:/x",
+            "..\\x",
+            ".",
+        ] {
+            assert!(
+                matches!(show_head(r, mala), Err(GitFail::BadPath(_))),
+                "{mala:?} debía rechazarse"
+            );
+        }
+        assert_eq!(GitFail::BadPath(String::new()).code(), "badreq");
+        assert!(matches!(
+            show_head(Path::new("relativa"), "a"),
+            Err(GitFail::BadRoot(_))
+        ));
+        #[cfg(unix)]
+        {
+            if std::process::Command::new("git")
+                .arg("--version")
+                .output()
+                .is_err()
+            {
+                return;
+            }
+            let fuera = tempfile::tempdir().unwrap();
+            std::fs::write(fuera.path().join("secreto"), "s").unwrap();
+            git_ok(r, &["init", "-q"]);
+            std::os::unix::fs::symlink(fuera.path().join("secreto"), r.join("enlace")).unwrap();
+            git_ok(r, &["add", "."]);
+            git_ok(r, &["commit", "-q", "-m", "x"]);
+            let e = show_head(r, "enlace").unwrap();
+            assert!(!e.found, "un enlace simbólico no se sigue ni se expone");
+            std::os::unix::fs::symlink(fuera.path(), r.join("dir")).unwrap();
+            assert!(!show_head(r, "dir/secreto").unwrap().found);
+        }
+    }
 
     #[test]
     fn parsea_cabecera_y_tipos_de_registro() {
