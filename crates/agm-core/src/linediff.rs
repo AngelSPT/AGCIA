@@ -2,11 +2,21 @@
 //! Sin UI ni acceso al repositorio: recibe los dos textos. Deadline de 250 ms: si se supera, `None` (sin marcas)
 //! en vez de bloquear.
 use similar::{DiffOp, TextDiff};
+use std::borrow::Cow;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
 /// Plazo máximo del cálculo (S315).
 pub const DEADLINE: Duration = Duration::from_millis(250);
+
+/// Normaliza `\r\n` a `\n` (QA 139): una base con CRLF y un disco con LF (o al revés) no es un cambio.
+fn norm(s: &str) -> Cow<'_, str> {
+    if s.contains("\r\n") {
+        Cow::Owned(s.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(s)
+    }
+}
 
 /// Tipo de cambio de un hunk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +43,8 @@ pub fn hunks(base: &str, actual: &str) -> Option<Vec<Hunk>> {
 
 /// Como [`hunks`] con plazo explícito (los tests lo usan sin cronometrar umbrales: `Duration::ZERO` ⇒ `None`).
 pub fn hunks_with_deadline(base: &str, actual: &str, limit: Duration) -> Option<Vec<Hunk>> {
+    let (base, actual) = (norm(base), norm(actual));
+    let (base, actual) = (&*base, &*actual);
     if base == actual {
         return Some(Vec::new());
     }
@@ -87,6 +99,8 @@ pub fn hunks_with_deadline(base: &str, actual: &str, limit: Duration) -> Option<
 
 /// Diff unificado (contexto de 3 líneas, `@@ -a,b +c,d @@`). Vacío si no hay cambios. `None` si se superó el plazo.
 pub fn unified(path: &str, base: &str, actual: &str) -> Option<String> {
+    let (base, actual) = (norm(base), norm(actual));
+    let (base, actual) = (&*base, &*actual);
     if base == actual {
         return Some(String::new());
     }
@@ -173,5 +187,59 @@ mod tests {
         let u = unified("n.txt", "", "a\nb\n").unwrap();
         assert!(u.contains("@@ -0,0 +1,2 @@"), "{u}");
         assert!(u.contains("\n+a\n+b\n"), "{u}");
+    }
+}
+
+#[cfg(test)]
+mod tests_qa139 {
+    use super::*;
+
+    #[test]
+    fn qa_crlf_en_base_lf_en_disco_sin_cambios() {
+        assert_eq!(hunks("a\r\nb\r\nc\r\n", "a\nb\nc\n"), Some(vec![]));
+        assert_eq!(hunks("a\nb\nc\n", "a\r\nb\r\nc\r\n"), Some(vec![]));
+        let h = hunks("a\r\nb\r\nc\r\n", "a\nB\nc\n").unwrap();
+        assert_eq!(h.len(), 1, "{h:?}");
+        assert_eq!(h[0].new_range, 1..2);
+        assert_eq!(h[0].old_lines, vec!["b"]);
+    }
+
+    #[test]
+    fn qa_limites() {
+        assert_eq!(hunks("", ""), Some(vec![]));
+        let h = hunks("a\nb\n", "").unwrap();
+        assert_eq!(
+            (h[0].kind, h[0].new_range.clone()),
+            (HunkKind::Deleted, 0..0)
+        );
+        assert_eq!(h[0].old_lines, vec!["a", "b"]);
+        let h = hunks("a\nb\nc\n", "a\nb\n").unwrap();
+        assert_eq!(
+            (h[0].kind, h[0].new_range.clone()),
+            (HunkKind::Deleted, 2..2)
+        );
+        let h = hunks("a\nb\nc\n", "b\nc\n").unwrap();
+        assert_eq!(
+            (h[0].kind, h[0].new_range.clone()),
+            (HunkKind::Deleted, 0..0)
+        );
+        assert_eq!(h[0].old_lines, vec!["a"]);
+        let h = hunks("a\nb", "a\nb\n").unwrap();
+        assert_eq!(h.len(), 1, "{h:?}");
+        let h = hunks("añ\n日本\n", "añ\n日本語\n😀\n").unwrap();
+        assert_eq!(h.len(), 1, "{h:?}");
+        assert_eq!(h[0].new_range, 1..3);
+        assert_eq!(h[0].kind, HunkKind::Modified);
+    }
+
+    #[test]
+    fn qa_unified_contexto_y_sin_salto_final() {
+        let base: String = (1..=20).map(|i| format!("l{i}\n")).collect();
+        let act = base.replace("l10\n", "X\n");
+        let u = unified("f", &base, &act).unwrap();
+        assert!(u.contains("@@ -7,7 +7,7 @@"), "{u}");
+        let u = unified("f", "a\nb", "a\nc").unwrap();
+        println!("{u}");
+        assert!(u.contains("No newline"), "{u}");
     }
 }
