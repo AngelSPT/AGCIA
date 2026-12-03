@@ -398,6 +398,9 @@ Funcionan desde cualquier foco, también con una terminal enfocada (no chocan co
 | `Ctrl+Shift+Tab` | Cualquier foco | Pestaña anterior (alternativa) | Igual que Ctrl+RePág: vuelve a la pestaña anterior. |
 | `Ctrl+Shift+←/→` | Cualquier foco | Mover la pestaña a la izquierda o a la derecha | Cambia de sitio la pestaña activa: con la flecha izquierda la adelanta y con la derecha la retrasa (da la vuelta en los extremos). |
 | `Ctrl+Shift+U` | Cualquier foco | Abrir o cerrar Uso de IA y trabajo | Abre la vista de uso de IA y trabajo; si ya está abierta, la cierra. Sustituye a Ctrl+Alt+U, que con AltGr es texto. |
+| `Ctrl+Shift+A` | Cualquier foco | Abrir el historial de sesiones | Abre el historial de sesiones de agentes del proyecto para buscar y reanudar una anterior. |
+| `Ctrl+Shift+I` | Cualquier foco | Abrir las plantillas de prompt | Abre la lista de plantillas de prompt para insertar una en la terminal enfocada. |
+| `Ctrl+Shift+Q` | Cualquier foco | Enviar un prompt a varias sesiones | Abre el cuadro para enviar un mismo prompt a las sesiones que elijas. |
 | `Alt+Espacio` | Cualquier foco | Abrir el menú del sistema de la ventana | Abre el menú del sistema de la ventana (mover, tamaño, minimizar, cerrar), como en cualquier ventana de Windows. |
 | `Shift+clic en la barra` | Cualquier foco | Saltar al punto pulsado de la barra de desplazamiento | Un clic normal en el canal de una barra avanza una página; con Shift salta directamente a ese punto y puedes seguir arrastrando. |
 
@@ -415,7 +418,7 @@ Estas teclas son de readline cuando el foco está en una terminal, así que AGCI
 | `Ctrl+P` | Fuera del terminal | Buscar archivo por nombre | Abre la paleta de búsqueda solo con el foco en el árbol o el visor; en el terminal Ctrl+P es el historial de readline y de claude. |
 | `Ctrl+Alt+←/→` | Fuera del terminal | Mover el divisor del árbol o del visor | Mueve con el teclado el divisor entre árbol y zona principal, o entre visor y terminal, a pasos pequeños. |
 | `Ctrl+Alt+Shift+←/→` | Fuera del terminal | Mover el divisor a pasos grandes | Igual que Ctrl+Alt+←/→ pero a pasos grandes, para llegar rápido al ancho deseado. |
-| `Ctrl+Shift+F` | Fuera del terminal | Buscar en todo el proyecto | Abre la vista de búsqueda en el proyecto (fuera del terminal); en el terminal la tecla no se consume. |
+| `Ctrl+Shift+F` | Fuera del terminal | Buscar en todo el proyecto | Abre la vista de búsqueda en el proyecto (fuera del terminal); con el foco en el terminal la misma tecla busca en el historial de esa terminal. |
 
 ### Terminales y paneles
 
@@ -443,6 +446,7 @@ Actúan con el foco en una terminal. Todo lo demás que escribes va directo al s
 |---|---|---|---|
 | `Ctrl+V` | Terminal | Pegar texto, imagen o archivos | Pega según el contenido del portapapeles: archivos (sus rutas), texto o imagen (ruta de un PNG temporal); vacío, envía Ctrl+V al programa. |
 | `Ctrl+Shift+V` | Terminal | Pegar siempre | Pega siempre (archivos, texto o imagen) y avisa si no hay nada pegable; nunca envía Ctrl+V al programa. |
+| `Ctrl+Shift+F` | Terminal | Buscar en el historial del terminal | Abre la banda de búsqueda sobre el historial (scrollback) de la terminal enfocada; `Enter` y `Mayús+Enter` van a la coincidencia siguiente o anterior y `Esc` la cierra. Fuera del terminal la misma tecla busca en todo el proyecto. |
 | `Shift+Insert` | Terminal | Pegar siempre (alternativa) | Alternativa clásica de Ctrl+Shift+V. |
 | `Ctrl+Shift+C` | Terminal | Copiar la selección | Copia al portapapeles el texto seleccionado en la terminal (al soltar el ratón tras seleccionar también se copia solo). |
 | `Ctrl+Insert` | Terminal | Copiar la selección (alternativa) | Alternativa clásica de Ctrl+Shift+C. |
