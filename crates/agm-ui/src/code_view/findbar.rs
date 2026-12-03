@@ -82,6 +82,22 @@ pub struct Find {
     pub follow: bool,
 }
 
+impl Find {
+    /// Story 136: la ranura activa cambió de archivo. Se conservan consulta y opciones (la banda es de la vista), pero las
+    /// coincidencias eran de otro documento: se descartan y se invalidan las búsquedas en vuelo (`gen`).
+    pub(super) fn reset_for_slot(&mut self) {
+        self.gen += 1;
+        self.sig = None;
+        self.for_sig = None;
+        self.matches = Arc::new(Vec::new());
+        self.error = None;
+        self.capped = false;
+        self.pending = None;
+        self.follow = false;
+        self.on = false;
+    }
+}
+
 impl Default for Find {
     fn default() -> Self {
         Find {
