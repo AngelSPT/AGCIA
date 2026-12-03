@@ -385,6 +385,22 @@ impl<W: Write> HelperClient<W> {
         .write_to(&mut self.w)?;
         Ok(id)
     }
+    /// Story 151 (v1.9, FR-104, S325): consulta de transcripts (`ctx`/`history`); llega un `TranscriptData` o un `Error` con ese id.
+    /// Sin la feature `transcripts` no se emite NINGUNA trama (`Err(Unsupported)`): la app degrada a «n/d» y no reintenta.
+    pub fn transcripts(&mut self, req: &TranscriptReq) -> io::Result<u32> {
+        if !self.has_transcripts() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «transcripts»",
+            ));
+        }
+        let id = self.id();
+        Frame::json(TRANSCRIPT_REQ, id, req).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    pub fn has_transcripts(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_TRANSCRIPTS)
+    }
     pub fn has_stat(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_STAT)
     }
@@ -710,6 +726,37 @@ pub(crate) mod tests {
             serde_json::from_slice::<StatReq>(&f.payload).unwrap().paths,
             rutas
         );
+    }
+
+    #[test]
+    fn transcripts_sin_la_feature_no_envia_nada_y_con_ella_envia_0x17() {
+        let w = Sink::default();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_STAT])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
+        let tras_hello = w.0.lock().unwrap().len();
+        let req = TranscriptReq {
+            op: TRANSCRIPT_OP_CTX.into(),
+            paths: vec!["/a.jsonl".into()],
+            ..Default::default()
+        };
+        let e = c.transcripts(&req).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+        assert_eq!(w.0.lock().unwrap().len(), tras_hello);
+        let w = Sink::default();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_TRANSCRIPTS])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
+        let tras_hello = w.0.lock().unwrap().len();
+        c.transcripts(&req).unwrap();
+        let b = w.0.lock().unwrap()[tras_hello..].to_vec();
+        assert_eq!(b[0], TRANSCRIPT_REQ, "{b:?}");
     }
 
     /// Escritor compartido para comprobar qué bytes salieron hacia el helper.

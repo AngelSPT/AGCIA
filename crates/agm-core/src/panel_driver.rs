@@ -15,10 +15,10 @@
 use crate::claude::{parse, AgentSession};
 use crate::diag::LockOk;
 use crate::monitor::{fetch_agents, Event};
-use crate::panel::{ProjectRoot, SessionBook};
-use crate::tree::{HelperPool, PoolHook};
+use crate::panel::{CtxSample, ProjectRoot, SessionBook};
+use crate::tree::{HelperPool, PoolHook, TmuxFail};
 pub use agm_proto::Decision;
-use agm_proto::HookEvent;
+use agm_proto::{HookEvent, TranscriptCtx};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -72,6 +72,43 @@ pub struct PanelStatus {
 pub type DecideFn =
     Arc<dyn Fn(usize, u64, Decision, Option<&str>) -> Result<bool, String> + Send + Sync>;
 
+/// Story 151: por qué no hay contexto de un lote de transcripts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CtxFail {
+    /// Helper sin la feature `transcripts`: «n/d» y SIN reintentos hasta que cambie el helper (reconexión).
+    Unsupported,
+    /// Helper caído, timeout o error: «n/d» ahora; el siguiente evento vuelve a pedir.
+    Failed,
+}
+
+/// `ctx` de varios transcripts, uno por ruta y en el mismo orden (`None` = «n/d»): bloqueante, corre en un hilo de trabajo.
+pub type CtxFn =
+    Arc<dyn Fn(&[String]) -> Result<Vec<Option<TranscriptCtx>>, CtxFail> + Send + Sync>;
+
+/// Story 151 (QA 149 H2): una ruta inexistente o ilegible hace que el helper invalide TODO el lote (`ERROR invalid`). Para que una
+/// sola sesión sin transcript no deje a las demás en «n/d», ante `invalid` con varias rutas se pide cada una por separado (la mala
+/// queda en `None`). Con una sola ruta, `invalid` = «n/d» sin más. Helper antiguo = `Unsupported` al primer intento.
+pub fn ctx_fetch(
+    paths: &[String],
+    ask: &dyn Fn(&[String]) -> Result<Vec<TranscriptCtx>, TmuxFail>,
+) -> Result<Vec<Option<TranscriptCtx>>, CtxFail> {
+    let invalid = |e: &TmuxFail| matches!(e, TmuxFail::Remote(Some(c), _) if c == "invalid");
+    match ask(paths) {
+        Ok(v) if v.len() == paths.len() => Ok(v.into_iter().map(Some).collect()),
+        Ok(_) => Err(CtxFail::Failed),
+        Err(TmuxFail::Old(_)) => Err(CtxFail::Unsupported),
+        Err(e) if invalid(&e) && paths.len() == 1 => Ok(vec![None]),
+        Err(e) if invalid(&e) => Ok(paths
+            .iter()
+            .map(|p| match ask(std::slice::from_ref(p)) {
+                Ok(mut v) if v.len() == 1 => v.pop(),
+                _ => None,
+            })
+            .collect()),
+        Err(_) => Err(CtxFail::Failed),
+    }
+}
+
 /// Cómo obtiene el driver lo que no es el modelo (sustituible en pruebas).
 pub struct DriverConfig {
     pub pool: Arc<HelperPool>,
@@ -85,6 +122,8 @@ pub struct DriverConfig {
     /// Entrega una decisión de permiso al helper `(gen, seq, decisión, motivo)` (story 30; bloqueante: corre en un hilo de trabajo).
     /// `Ok(true)` = la trama salió; todo lo demás = no se envió nada.
     pub decide: DecideFn,
+    /// Story 151 (FR-104): tokens de contexto por transcript (bloqueante; hilo de trabajo; solo por eventos, nunca por sondeo).
+    pub ctx: CtxFn,
 }
 
 impl DriverConfig {
@@ -97,6 +136,7 @@ impl DriverConfig {
             distro.to_string(),
             pool.clone(),
         );
+        let (p4, d4) = (pool.clone(), distro.to_string());
         DriverConfig {
             pool,
             distro: distro.to_string(),
@@ -107,6 +147,7 @@ impl DriverConfig {
             }),
             check_hooks: Arc::new(move || check_hooks_installed(&d2)),
             decide: Arc::new(move |gen, seq, dec, why| p3.decide(&d3, gen, seq, dec, why)),
+            ctx: Arc::new(move |paths| ctx_fetch(paths, &|ps| p4.transcript_ctx(&d4, ps))),
         }
     }
 }
@@ -196,6 +237,8 @@ enum Msg {
     Dismiss(String),
     Visible(bool),
     Refresh,
+    /// Story 151: respuesta de `ctx` para las sesiones pedidas `(session_id, …)` en ese orden.
+    Ctx(Vec<String>, Result<Vec<Option<TranscriptCtx>>, CtxFail>),
     Stop,
 }
 
@@ -298,6 +341,8 @@ fn run(
         hooks: HooksState::Unknown,
     };
     let (mut fetching, mut ensuring, mut hook_seen) = (false, true, false);
+    // Story 151: como mucho UNA petición `ctx` en vuelo; `ctx_off` = helper sin `transcripts` (sin reintentos hasta reconectar).
+    let (mut ctx_inflight, mut ctx_off) = (false, false);
     // `seq` con una decisión ya enviada o en vuelo: un doble clic no manda dos tramas.
     let mut deciding: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let mut reconnect: Option<(Instant, usize)> = None;
@@ -375,6 +420,7 @@ fn run(
             Ok(Msg::Connected { hooks, busy }) => {
                 status.link = Link::Up { hooks, busy };
                 reconnect = None;
+                ctx_off = false; // helper nuevo: puede declarar `transcripts`
                 book.on_connect();
                 changed_status = true;
             }
@@ -383,6 +429,7 @@ fn run(
                 match r {
                     Ok((hooks, busy)) => {
                         if !matches!(status.link, Link::Up { .. }) {
+                            ctx_off = false;
                             book.on_connect();
                         }
                         status.link = Link::Up { hooks, busy };
@@ -449,6 +496,44 @@ fn run(
                 }
             }
             Ok(Msg::Recheck) => spawn_check(&tx),
+            Ok(Msg::Ctx(ids, r)) => {
+                ctx_inflight = false;
+                let items: Vec<(String, Option<CtxSample>)> = match r {
+                    Ok(v) => ids
+                        .into_iter()
+                        .zip(v.into_iter().chain(std::iter::repeat(None)))
+                        .map(|(id, c)| {
+                            (
+                                id,
+                                c.map(|c| CtxSample {
+                                    tokens: c.tokens,
+                                    model: c.model,
+                                }),
+                            )
+                        })
+                        .collect(),
+                    Err(e) => {
+                        ctx_off |= e == CtxFail::Unsupported;
+                        ids.into_iter().map(|id| (id, None)).collect()
+                    }
+                };
+                book.apply_ctx(&items);
+            }
+        }
+        // Story 151: el contexto solo se pide tras un evento (`Stop`, `SessionStart`, Panel visible): sin plazo ni sondeo.
+        if ctx_off {
+            let _ = book.take_ctx_requests(); // helper antiguo: nada que pedir, sin reintentos
+        } else if matches!(status.link, Link::Up { .. }) && !ctx_inflight && book.ctx_wanted() {
+            let reqs = book.take_ctx_requests();
+            if !reqs.is_empty() {
+                ctx_inflight = true;
+                let (f, tx) = (cfg.ctx.clone(), tx.clone());
+                std::thread::spawn(move || {
+                    let (ids, paths): (Vec<String>, Vec<String>) = reqs.into_iter().unzip();
+                    let r = f(&paths);
+                    let _ = tx.send(Msg::Ctx(ids, r));
+                });
+            }
         }
         if matches!(status.link, Link::Up { .. }) && !fetching && book.reconcile_due(now) {
             fetching = true;
@@ -466,5 +551,74 @@ fn run(
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod ctx_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn tc(p: &str, t: u64) -> TranscriptCtx {
+        TranscriptCtx {
+            path: p.into(),
+            tokens: Some(t),
+            ..Default::default()
+        }
+    }
+    fn invalid() -> TmuxFail {
+        TmuxFail::Remote(Some("invalid".into()), "ruta".into())
+    }
+    fn ps(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn lote_correcto_una_sola_peticion() {
+        let n = RefCell::new(0);
+        let r = ctx_fetch(&ps(&["/a", "/b"]), &|p| {
+            *n.borrow_mut() += 1;
+            Ok(p.iter().map(|x| tc(x, 1)).collect())
+        })
+        .unwrap();
+        assert_eq!(*n.borrow(), 1);
+        assert_eq!(r[1].as_ref().unwrap().path, "/b");
+    }
+
+    #[test]
+    fn h2_una_ruta_mala_no_invalida_a_las_demas() {
+        let r = ctx_fetch(&ps(&["/a", "/mala", "/c"]), &|p| {
+            if p.iter().any(|x| x == "/mala") {
+                Err(invalid())
+            } else {
+                Ok(p.iter().map(|x| tc(x, 5)).collect())
+            }
+        })
+        .unwrap();
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0].as_ref().unwrap().tokens, Some(5));
+        assert!(r[1].is_none());
+        assert_eq!(r[2].as_ref().unwrap().tokens, Some(5));
+    }
+
+    #[test]
+    fn una_sola_ruta_invalida_es_n_d_sin_reintento() {
+        let n = RefCell::new(0);
+        let r = ctx_fetch(&ps(&["/mala"]), &|_| {
+            *n.borrow_mut() += 1;
+            Err(invalid())
+        })
+        .unwrap();
+        assert_eq!((*n.borrow(), r), (1, vec![None]));
+    }
+
+    #[test]
+    fn helper_antiguo_es_unsupported_y_otros_fallos_son_failed() {
+        let old = ctx_fetch(&ps(&["/a"]), &|_| Err(TmuxFail::Old("x".into())));
+        assert_eq!(old.unwrap_err(), CtxFail::Unsupported);
+        let down = ctx_fetch(&ps(&["/a"]), &|_| Err(TmuxFail::Down("x".into())));
+        assert_eq!(down.unwrap_err(), CtxFail::Failed);
+        let short = ctx_fetch(&ps(&["/a", "/b"]), &|_| Ok(vec![tc("/a", 1)]));
+        assert_eq!(short.unwrap_err(), CtxFail::Failed);
     }
 }

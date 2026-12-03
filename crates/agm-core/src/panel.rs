@@ -194,6 +194,12 @@ pub struct Session {
     pub permission_mode: Option<String>,
     /// Mensaje del `StopFailure` / motivo del `SessionEnd`.
     pub detail: Option<String>,
+    /// Story 151 (S326): ruta del transcript según el último hook que la trajo (Linux, la da `claude`).
+    pub transcript: Option<String>,
+    /// Tokens de contexto de la última línea `assistant` del transcript (`None` = «n/d»: helper antiguo, transcript ilegible o aún sin pedir).
+    pub ctx_tokens: Option<u64>,
+    /// Ventana de contexto del modelo ([`ctx_window`]); `None` = desconocida (se muestran solo los tokens).
+    pub ctx_window: Option<u64>,
     last_seq: u64,
     pending_key: Option<String>,
     /// El estado actual (`WaitingInput`) lo fijó el listado de agentes (`waitingFor`), no un hook: solo el listado puede
@@ -229,6 +235,9 @@ pub struct SessionView {
     pub detail: Option<String>,
     /// Pid del proceso `claude` según el listado de agentes (casa la sesión con su panel de tmux, story 30 / QA 29 D5).
     pub pid: Option<u32>,
+    /// Story 151 (FR-104): tokens de contexto y ventana (`None` = «n/d»). El coste es siempre «n/d» (S326: no existe en los datos).
+    pub ctx_tokens: Option<u64>,
+    pub ctx_window: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -243,6 +252,15 @@ pub struct ProjectView {
 }
 
 impl SessionView {
+    /// Porcentaje de la ventana ocupado (0..=100+); `None` sin tokens o sin ventana.
+    pub fn ctx_percent(&self) -> Option<u32> {
+        let (t, w) = (self.ctx_tokens?, self.ctx_window?);
+        (w > 0).then(|| (t.saturating_mul(100) / w).min(u32::MAX as u64) as u32)
+    }
+    /// Desde el 80 % la fila avisa (`theme.status.warn`, architecture §18.2).
+    pub fn ctx_warn(&self) -> bool {
+        self.ctx_percent().is_some_and(|p| p >= CTX_WARN_PERCENT)
+    }
     /// `false` solo para `Ended` (no cuenta en los recuentos del encabezado).
     pub fn is_live(&self) -> bool {
         self.state != SessionState::Ended
@@ -282,8 +300,40 @@ impl Snapshot {
     }
 }
 
+/// Story 151 (S326): ventana de contexto por defecto.
+pub const CTX_WINDOW_DEFAULT: u64 = 200_000;
+/// Story 151 (S326): ventana de los modelos con `[1m]` en su nombre.
+pub const CTX_WINDOW_1M: u64 = 1_000_000;
+/// Porcentaje de la ventana desde el que la fila usa el color de aviso.
+pub const CTX_WARN_PERCENT: u32 = 80;
+/// Tope de transcripts por petición `ctx` (`agm_proto::TRANSCRIPT_MAX_PATHS`).
+const CTX_MAX_PATHS: usize = agm_proto::TRANSCRIPT_MAX_PATHS;
+
+/// Story 151 (S326): ventana de contexto según el nombre de modelo: 1 M con `[1m]`, 200 000 en otro caso; sin modelo, `None`
+/// (solo se muestran los tokens).
+pub fn ctx_window(model: Option<&str>) -> Option<u64> {
+    let m = model?.trim();
+    if m.is_empty() {
+        return None;
+    }
+    Some(if m.to_ascii_lowercase().contains("[1m]") {
+        CTX_WINDOW_1M
+    } else {
+        CTX_WINDOW_DEFAULT
+    })
+}
+
+/// Resultado de `ctx` para una sesión (lo que el modelo necesita de `agm_proto::TranscriptCtx`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CtxSample {
+    pub tokens: Option<u64>,
+    pub model: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct SessionBook {
+    /// Story 151: sesiones cuyo contexto hay que (re)pedir (`Stop`, `SessionStart`, Panel a visible). Sin plazo: solo eventos.
+    ctx_want: std::collections::BTreeSet<String>,
     projects: Vec<ProjectRoot>,
     sessions: BTreeMap<String, Session>,
     last_global_seq: Option<u64>,
@@ -385,6 +435,9 @@ impl Session {
             model: None,
             permission_mode: None,
             detail: None,
+            transcript: None,
+            ctx_tokens: None,
+            ctx_window: None,
             last_seq: 0,
             pending_key: None,
             from_listing: false,
@@ -426,6 +479,8 @@ impl Session {
             permission_mode: self.permission_mode.clone(),
             detail: self.detail.clone(),
             pid: self.pid,
+            ctx_tokens: self.ctx_tokens,
+            ctx_window: self.ctx_window,
         }
     }
 }
@@ -547,6 +602,14 @@ impl SessionBook {
         if let Some(m) = &p.input.permission_mode {
             s.permission_mode = Some(m.clone());
         }
+        if let Some(t) = p.input.transcript_path.as_deref().filter(|t| !t.is_empty()) {
+            if s.transcript.as_deref() != Some(t) {
+                s.transcript = Some(t.to_string());
+            }
+        }
+        if matches!(p.kind, Kind::Stop | Kind::SessionStart) {
+            self.ctx_want.insert(id.clone());
+        }
         use SessionState as St;
         match &p.kind {
             Kind::SessionStart => {
@@ -662,8 +725,68 @@ impl SessionBook {
     pub fn set_panel_visible(&mut self, visible: bool) {
         if visible && !self.panel_visible {
             self.want_reconcile = true;
+            let ids = self
+                .sessions
+                .values()
+                .filter(|s| s.state != SessionState::Ended && s.transcript.is_some())
+                .map(|s| s.session_id.clone());
+            self.ctx_want.extend(ids);
         }
         self.panel_visible = visible;
+    }
+
+    /// Story 151: ¿hay sesiones con el contexto por pedir? (`false` en reposo: el driver no hace nada.)
+    pub fn ctx_wanted(&self) -> bool {
+        !self.ctx_want.is_empty()
+    }
+
+    /// Story 151: saca las peticiones de contexto pendientes como `(session_id, transcript)` (≤ 64, sin repetir ruta). Las sesiones
+    /// terminadas, desconocidas o sin ruta de transcript se descartan (no hay nada que pedir). El driver las coalesce: como mucho una
+    /// petición en vuelo; mientras tanto `ctx_want` conserva los eventos nuevos.
+    pub fn take_ctx_requests(&mut self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut keep = std::collections::BTreeSet::new();
+        for id in std::mem::take(&mut self.ctx_want) {
+            let Some(s) = self.sessions.get(&id) else {
+                continue;
+            };
+            let Some(path) = s.transcript.clone() else {
+                continue;
+            };
+            if s.state == SessionState::Ended {
+                continue;
+            }
+            if out.len() >= CTX_MAX_PATHS {
+                keep.insert(id); // lo que no cabe espera a la siguiente petición
+            } else if !out.iter().any(|(_, p)| *p == path) {
+                out.push((id, path));
+            }
+        }
+        self.ctx_want = keep;
+        out
+    }
+
+    /// Story 151: aplica el resultado de `ctx`. `None` (o sin tokens) = «n/d». La ventana sale del modelo del hook y, si no lo hay, del
+    /// del transcript; `[1m]` en cualquiera de los dos ⇒ 1 M. Devuelve `true` si algo cambió.
+    pub fn apply_ctx(&mut self, items: &[(String, Option<CtxSample>)]) -> bool {
+        let mut changed = false;
+        for (id, sample) in items {
+            let Some(s) = self.sessions.get_mut(id) else {
+                continue;
+            };
+            let tokens = sample.as_ref().and_then(|c| c.tokens);
+            let window = tokens.and_then(|_| {
+                let tm = sample.as_ref().and_then(|c| c.model.as_deref());
+                let (a, b) = (ctx_window(s.model.as_deref()), ctx_window(tm));
+                a.max(b)
+            });
+            if s.ctx_tokens != tokens || s.ctx_window != window {
+                s.ctx_tokens = tokens;
+                s.ctx_window = window;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Botón «Actualizar»: pide una reconciliación inmediata.
@@ -3040,5 +3163,181 @@ mod tests {
             e.next_wake(T0 + 100_000),
             Some(T0 + 100_000 + PERMISSION_STALE_MS)
         );
+    }
+
+    // ---- Story 151 (FR-104, S326): contexto de sesión por eventos ----
+
+    /// Evento con `transcript_path` sintético (ruta ficticia: nunca se lee nada).
+    fn ev_tp(seq: u64, fx: &str, sid: &str, tp: &str) -> Parsed {
+        let mut raw = fixture(fx);
+        raw["session_id"] = sid.into();
+        raw["cwd"] = "/mnt/c/x/demo".into();
+        raw["transcript_path"] = tp.into();
+        let event = raw["hook_event_name"].as_str().unwrap().to_string();
+        parse(&HookEvent {
+            seq,
+            event,
+            session_id: sid.into(),
+            cwd: "/mnt/c/x/demo".into(),
+            transcript: None,
+            raw,
+        })
+    }
+    fn sample(t: Option<u64>, m: Option<&str>) -> Option<CtxSample> {
+        Some(CtxSample {
+            tokens: t,
+            model: m.map(String::from),
+        })
+    }
+
+    #[test]
+    fn ventana_200k_salvo_1m_y_sin_modelo_ninguna() {
+        assert_eq!(ctx_window(Some("claude-opus-4-5")), Some(200_000));
+        assert_eq!(ctx_window(Some("claude-sonnet-4-5[1m]")), Some(1_000_000));
+        assert_eq!(ctx_window(Some("Sonnet[1M]")), Some(1_000_000));
+        assert_eq!(ctx_window(Some("  ")), None);
+        assert_eq!(ctx_window(None), None);
+    }
+
+    #[test]
+    fn stop_pide_el_ctx_de_su_transcript_y_el_snapshot_trae_los_tokens() {
+        let mut b = book();
+        assert!(!b.ctx_wanted(), "en reposo no hay nada que pedir");
+        b.apply_hook(
+            &ev_tp(1, "Stop", "s1", "/home/u/.claude/projects/-x/s1.jsonl"),
+            T0,
+        );
+        assert!(b.ctx_wanted());
+        let reqs = b.take_ctx_requests();
+        assert_eq!(
+            reqs,
+            vec![(
+                "s1".to_string(),
+                "/home/u/.claude/projects/-x/s1.jsonl".to_string()
+            )]
+        );
+        assert!(!b.ctx_wanted(), "coalescido: se saca una sola vez");
+        assert!(b.take_changed().is_some());
+        assert!(b.apply_ctx(&[("s1".into(), sample(Some(50_000), Some("claude-opus-4-5")))]));
+        let snap = b.take_changed().expect("el contexto cambia lo visible");
+        let v = snap.live().next().unwrap();
+        assert_eq!((v.ctx_tokens, v.ctx_window), (Some(50_000), Some(200_000)));
+        assert_eq!(v.ctx_percent(), Some(25));
+        assert!(!v.ctx_warn());
+        // mismo dato otra vez: nada cambia
+        assert!(!b.apply_ctx(&[("s1".into(), sample(Some(50_000), Some("claude-opus-4-5")))]));
+        assert!(b.take_changed().is_none());
+    }
+
+    #[test]
+    fn ventana_1m_del_modelo_del_hook_y_aviso_desde_80_por_ciento() {
+        let mut b = book();
+        let mut p = ev_tp(1, "SessionStart", "s1", "/p/s1.jsonl");
+        p.input.model = Some("claude-opus-4-5[1m]".into());
+        b.apply_hook(&p, T0);
+        let _ = b.take_ctx_requests();
+        b.apply_ctx(&[("s1".into(), sample(Some(900_000), Some("claude-opus-4-5")))]);
+        let v = b.snapshot().live().next().unwrap().clone();
+        assert_eq!(v.ctx_window, Some(1_000_000));
+        assert!(v.ctx_warn());
+        b.apply_ctx(&[("s1".into(), sample(Some(799_999), None))]);
+        assert!(!b.snapshot().live().next().unwrap().ctx_warn());
+    }
+
+    #[test]
+    fn sin_modelo_solo_tokens_y_n_d_si_no_hay_dato() {
+        let mut b = book();
+        b.apply_hook(&ev_tp(1, "Stop", "s1", "/p/s1.jsonl"), T0);
+        let _ = b.take_ctx_requests();
+        // el fixture puede traer modelo en el hook: lo anulamos para probar «solo tokens»
+        b.sessions.get_mut("s1").unwrap().model = None;
+        b.apply_ctx(&[("s1".into(), sample(Some(1234), None))]);
+        let v = b.snapshot().live().next().unwrap().clone();
+        assert_eq!(
+            (v.ctx_tokens, v.ctx_window, v.ctx_percent()),
+            (Some(1234), None, None)
+        );
+        // transcript ilegible / helper antiguo / última línea sin `usage` (QA 149 H3): n/d, la sesión sigue funcionando
+        b.apply_ctx(&[("s1".into(), None)]);
+        let v = b.snapshot().live().next().unwrap().clone();
+        assert_eq!((v.ctx_tokens, v.ctx_window), (None, None));
+        assert!(b.apply_ctx(&[("s1".into(), sample(None, Some("m")))]) == false);
+        assert_ne!(v.state, St::Ended);
+    }
+
+    #[test]
+    fn panel_visible_pide_las_sesiones_vivas_con_transcript_y_solo_al_pasar_a_visible() {
+        let mut b = book();
+        b.panel_visible = false; // `book()` lo da por visible
+        b.apply_hook(&ev_tp(1, "Stop", "s1", "/p/s1.jsonl"), T0);
+        b.apply_hook(&ev_tp(2, "Stop", "s2", "/p/s2.jsonl"), T0);
+        let _ = b.take_ctx_requests();
+        assert!(!b.ctx_wanted());
+        b.set_panel_visible(true);
+        let ids: Vec<String> = b.take_ctx_requests().into_iter().map(|r| r.0).collect();
+        assert_eq!(ids, vec!["s1".to_string(), "s2".to_string()]);
+        b.set_panel_visible(true); // ya visible: sin petición nueva
+        assert!(!b.ctx_wanted());
+        b.set_panel_visible(false);
+        assert!(!b.ctx_wanted());
+    }
+
+    #[test]
+    fn sin_transcript_terminada_o_repetida_no_se_pide() {
+        let mut b = book();
+        b.apply_hook(&ev(1, "Stop", "sin"), T0); // el fixture trae una ruta; la quitamos
+        b.sessions.get_mut("sin").unwrap().transcript = None;
+        b.ctx_want.insert("sin".into());
+        b.apply_hook(&ev_tp(2, "Stop", "a", "/p/igual.jsonl"), T0);
+        b.apply_hook(&ev_tp(3, "Stop", "b", "/p/igual.jsonl"), T0);
+        b.apply_hook(&ev_tp(4, "SessionStart", "fin", "/p/fin.jsonl"), T0);
+        b.apply_hook(&ev_tp(5, "SessionEnd", "fin", "/p/fin.jsonl"), T0);
+        b.ctx_want.insert("fin".into());
+        b.ctx_want.insert("fantasma".into());
+        let reqs = b.take_ctx_requests();
+        assert_eq!(reqs, vec![("a".to_string(), "/p/igual.jsonl".to_string())]);
+    }
+
+    #[test]
+    fn el_ctx_no_programa_plazos_ni_reconcilia_en_reposo() {
+        let mut b = book();
+        for i in 0..6u64 {
+            b.apply_hook(
+                &ev_tp(i + 1, "Stop", &format!("s{i}"), &format!("/p/s{i}.jsonl")),
+                T0,
+            );
+        }
+        let _ = b.take_ctx_requests();
+        b.apply_ctx(
+            &(0..6)
+                .map(|i| (format!("s{i}"), sample(Some(10), Some("m"))))
+                .collect::<Vec<_>>(),
+        );
+        // 6 sesiones en reposo (`Done`): ni plazos del modelo ni reconciliación ni peticiones pendientes
+        let _ = b.take_changed();
+        assert!(!b.reconcile_due(T0 + 10_000_000));
+        assert_eq!(b.next_wake(T0 + 10_000_000), None);
+        assert!(!b.ctx_wanted());
+        assert!(b.take_ctx_requests().is_empty());
+    }
+
+    #[test]
+    fn mas_de_64_transcripts_se_piden_en_tandas() {
+        let mut b = book();
+        for i in 0..70u64 {
+            b.apply_hook(
+                &ev_tp(
+                    i + 1,
+                    "Stop",
+                    &format!("s{i:02}"),
+                    &format!("/p/s{i:02}.jsonl"),
+                ),
+                T0,
+            );
+        }
+        assert_eq!(b.take_ctx_requests().len(), 64);
+        assert!(b.ctx_wanted());
+        assert_eq!(b.take_ctx_requests().len(), 6);
+        assert!(!b.ctx_wanted());
     }
 }
