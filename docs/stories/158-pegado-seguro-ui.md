@@ -21,3 +21,5 @@
 [[architecture]] §18 · `docs/prd.md` §2j
 
 > Nota del orquestador (QA 156, H2): bajo tmux, `TermMode` BRACKETED_PASTE del emulador exterior no refleja el de la aplicación interna (con `cat` dio `bracketed=true`), así que NO sirve para decidir si un pegado multilínea es seguro. En la 156 se resolvió confirmando siempre la multilínea (`promptins::needs_confirm`). Aplicar el mismo criterio aquí, o consultar el modo real al panel tmux.
+
+> Nota del orquestador (QA 157): usa `termpaste::needs_confirm` (confirma toda multilínea aunque el flag diga bracketed); `needs_confirm_trusting` solo en paneles sin tmux de por medio. Rutas soltadas: `drop_paths_cwd` + `paths_text` (siempre entre comillas simples, sin Intro).
