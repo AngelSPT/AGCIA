@@ -418,4 +418,18 @@ mod tests {
         assert!(t.files.is_none());
         assert_eq!(t.cwd, "/x");
     }
+
+    #[test]
+    fn s138_saltos_en_el_mismo_archivo_se_recorren_con_atras_y_adelante() {
+        let mut o = OpenFiles::new();
+        o.open("a");
+        o.push_pos("a", 2, 0); // partida
+        o.push_pos("a", 40, 3); // llegada del salto (enlace/goto)
+        o.push_pos("a", 40, 3); // duplicado consecutivo: no se apila
+        let p = o.back().unwrap();
+        assert_eq!((p.path.as_str(), p.line), ("a", 2));
+        let p = o.forward().unwrap();
+        assert_eq!((p.line, p.col), (40, 3));
+        assert!(o.forward().is_none());
+    }
 }
