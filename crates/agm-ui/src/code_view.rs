@@ -983,6 +983,15 @@ impl CodeView {
         &self.path
     }
 
+    /// Story 156: texto seleccionado en el editor (varias selecciones unidas por saltos de línea); `None` sin selección.
+    pub fn selection_text(&self) -> Option<String> {
+        self.edit
+            .as_ref()
+            .filter(|e| e.has_any_sel())
+            .map(|e| e.selected_texts())
+            .filter(|t| !t.is_empty())
+    }
+
     /// Story 80: ¿este visor muestra `full` leído desde `root`? (la raíz de un destino fuera del proyecto no lleva ruta).
     pub fn shows(&self, root: &Root, full: &str) -> bool {
         self.static_title.is_none() && self.path == full && same_fs(&self.root, root)

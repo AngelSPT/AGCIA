@@ -231,7 +231,9 @@ impl WorkspaceView {
         // Story 44: fuente `Commands` (prefijo `>`) según el estado de la pestaña activa.
         let ctx = self.cmd_ctx();
         let has_viewer = ctx.has_viewer;
-        let cmds = file_menu::commands(&ctx);
+        let mut cmds = file_menu::commands(&ctx);
+        // Story 156: «plantilla: …» (globales y del proyecto activo)
+        cmds.extend(file_menu::prompt_commands(&self.prompt_names(), &ctx));
         view.update(cx, |v, _| {
             v.set_commands(cmds);
             v.set_command_base(commands);

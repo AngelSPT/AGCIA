@@ -108,6 +108,13 @@ impl WorkspaceView {
             }
             return;
         }
+        // Story 156: diálogo de valor/confirmación de una plantilla de prompt: recibe todas las teclas.
+        if self.ask.is_some() {
+            if self.ask_key(ev, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if let Some(p) = &self.palette {
             // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
             // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
@@ -396,6 +403,11 @@ impl WorkspaceView {
             {
                 // Story 108: Ctrl+Shift+P = comandos; Ctrl+P = archivos.
                 self.open_palette_mode(shift, window, cx);
+                true
+            }
+            // Story 156 (FR-106): selector de plantillas de prompt (`global.prompt_templates`, desde cualquier foco).
+            ("i", true) => {
+                self.open_prompt_picker(window, cx);
                 true
             }
             ("w", true) => {

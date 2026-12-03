@@ -34,6 +34,42 @@ impl TermView {
         self.write_paste(&v);
     }
 
+    /// ¿La aplicación del terminal activó el bracketed paste? (story 156: decide si un texto multilínea pide confirmación.)
+    pub fn bracketed_paste(&self) -> bool {
+        // QA 156 (solo verificación): fuerza «sin bracketed» para ejercitar el diálogo de confirmación (bajo tmux el modo
+        // del emulador exterior no refleja el de la aplicación interna, ver docs/qa/156.md).
+        #[cfg(feature = "test-hooks")]
+        if std::env::var_os("AGM_TEST_NO_BRACKETED").is_some() {
+            return false;
+        }
+        self.mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
+    /// Texto seleccionado en el terminal (story 156: `{seleccion}` cuando el editor no tiene selección).
+    pub fn selection_text(&self) -> Option<String> {
+        self.selected_text()
+    }
+
+    /// Story 156 (FR-106, S329): inserta una plantilla de prompt YA saneada (`agm_core::promptins`) por la ruta de pegado
+    /// (bracketed si la app lo activó), sin Intro final y sin tocar el portapapeles. `false` = sin sesión viva (aviso, nada escrito).
+    pub fn insert_template(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        if !self.session_alive() {
+            self.paste_notice("No hay sesión viva en este panel: no se insertó nada", cx);
+            return false;
+        }
+        if text.is_empty() {
+            return false;
+        }
+        self.clear_selection();
+        self.scroll_bottom();
+        self.paste_text(text);
+        self.log(format!(
+            "plantilla: insertados {} caracteres",
+            text.chars().count()
+        ));
+        true
+    }
+
     // ------------------------------------------------------------ pegar (story 60, FR-41 b/c)
     /// Aviso discreto (se retira solo a los 4 s; un único temporizador de una sola vez por aviso).
     pub(super) fn paste_notice(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {

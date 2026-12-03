@@ -316,6 +316,7 @@ impl WorkspaceView {
         self.rename = None;
         self.palette = None;
         self.history = None;
+        self.ask = None;
         self.pick_guard = None;
         for t in self.trees.values().cloned().collect::<Vec<_>>() {
             t.update(cx, |t, cx| t.dismiss_modals(cx));

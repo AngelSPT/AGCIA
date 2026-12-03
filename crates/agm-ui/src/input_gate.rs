@@ -133,6 +133,7 @@ pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
     ("tabs/rename.rs", 1, "WorkspaceView::recover_overlays: menú contextual de la pestaña (story 115)"),
     ("tabs/links_palette.rs", 1, "WorkspaceView::recover_overlays: paleta (story 67)"),
     ("tabs/history_glue.rs", 1, "WorkspaceView::recover_overlays: selector de historial (story 154)"),
+    ("tabs/prompts.rs", 1, "WorkspaceView::recover_overlays: diálogo de valor/confirmación de plantilla (story 156)"),
     ("tabs/panes_ops.rs", 1, "WorkspaceView::recover_overlays: confirmación de cierre de panel (story 67)"),
     ("tabs/script.rs", 1, "hook de test `orphan` (AC2), que libera `InputGate::reset`"),
 ];

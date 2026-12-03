@@ -788,6 +788,10 @@ fn term_config(
     let folders = persist_dir
         .as_deref()
         .map(|d| Arc::new(agm_core::folders::FolderStore::open(d)));
+    // Story 156 (FR-106): biblioteca de plantillas, solo si la sesión persiste (misma carpeta de estado que `folders.json`).
+    let library = persist_dir
+        .as_deref()
+        .map(|d| Arc::new(agm_core::library::LibraryStore::open(d)));
     // Story 44: existencia de las carpetas del menú «Archivo» (caché 30 s; el lote de WSL corre en un hilo de fondo).
     let exist_cache = Arc::new(std::sync::Mutex::new(
         agm_core::folders::ExistCache::default(),
@@ -897,6 +901,7 @@ fn term_config(
         respawn,
         panel,
         folders,
+        library,
         exists,
         settings,
         helper,
