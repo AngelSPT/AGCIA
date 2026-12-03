@@ -76,6 +76,7 @@ impl TabPanes {
                     cmd: cmd_for(kind, claude_cmd),
                     layout: None,
                     file: None,
+                    first_args: Vec::new(), // S328: nunca se hereda
                     ..tab.clone()
                 };
                 panes.insert(
@@ -182,6 +183,15 @@ pub fn kind_of(cmd: &str) -> PaneKind {
         PaneKind::Bash
     } else {
         PaneKind::Claude
+    }
+}
+
+/// Story 154 (S328): argumentos del primer arranque que lleva el panel nuevo: solo `claude` los recibe (un shell nunca).
+pub fn first_args_for(kind: PaneKind, args: Vec<String>) -> Vec<String> {
+    if kind == PaneKind::Claude {
+        args
+    } else {
+        Vec::new()
     }
 }
 
@@ -541,7 +551,14 @@ fn node(
 
 #[cfg(test)]
 mod tests {
-    use super::{cmd_for, kind_of, PaneKind, SHELL_CMD};
+    use super::{cmd_for, first_args_for, kind_of, PaneKind, SHELL_CMD};
+
+    #[test]
+    fn first_args_solo_en_paneles_claude() {
+        let a = vec!["--resume".to_string(), "abc-1".to_string()];
+        assert_eq!(first_args_for(PaneKind::Claude, a.clone()), a);
+        assert!(first_args_for(PaneKind::Bash, a).is_empty());
+    }
 
     #[test]
     fn comando_por_tipo_de_panel() {

@@ -4,6 +4,7 @@ mod divider;
 mod empty_state;
 pub mod fonts;
 mod git_deco;
+mod history_view;
 mod icons;
 mod input_gate;
 mod keys;

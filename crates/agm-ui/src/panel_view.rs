@@ -232,6 +232,7 @@ pub fn render(
     decide: Decide,
     open: ExtAct,
     dismiss: ExtAct,
+    hist: ExtAct,
     recheck: Action,
     window: &mut Window,
     cx: &mut Context<WorkspaceView>,
@@ -335,7 +336,7 @@ pub fn render(
         let first = flat;
         flat += card.live().len().max(1);
         cards.push(render_card(
-            t, card, i, first, d.selected, &go, &decide, &dismiss, cx,
+            t, card, i, first, d.selected, &go, &decide, &dismiss, &hist, cx,
         ));
     }
     let ext: Vec<&SessionView> = d.external.iter().filter(|s| s.is_live()).collect();
@@ -400,9 +401,11 @@ fn render_card(
     go: &Go,
     decide: &Decide,
     dismiss: &ExtAct,
+    hist: &ExtAct,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
     let _ = cx;
+    let (hist, hist_project) = (hist.clone(), card.project.clone());
     let c = th::color;
     let live = card.live();
     let top = card.view.as_ref().and_then(|v| v.state);
@@ -496,7 +499,23 @@ fn render_card(
                 )
                 .when_some(badge, |d, b| {
                     d.child(div().flex().flex_shrink(1.).min_w_0().ml_auto().child(b))
-                }),
+                })
+                // Story 154 (FR-105): historial de sesiones del proyecto (no propaga el clic a la tarjeta).
+                .child(
+                    th::text(
+                        th::control_button(SharedString::from(format!("tarjeta-historial-{i}")), t),
+                        t.text.xs,
+                    )
+                    .h(px(t.heights.button))
+                    .flex_none()
+                    .px(px(t.space.s2))
+                    .rounded(px(t.radii.md))
+                    .on_click(move |_e, w, app| {
+                        app.stop_propagation();
+                        hist(&hist_project, w, app)
+                    })
+                    .child("Historial"),
+                ),
         )
         .child(
             th::text(div(), t.text.xs)

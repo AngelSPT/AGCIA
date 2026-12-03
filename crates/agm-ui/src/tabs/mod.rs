@@ -15,6 +15,7 @@
 mod close_recover;
 mod diag_glue;
 mod helper_glue;
+mod history_glue;
 pub use diag_glue::DiagConfig;
 pub use helper_glue::HelperInstallConfig;
 mod keys;
@@ -170,6 +171,8 @@ pub struct WorkspaceView {
     viewers: HashMap<String, Entity<CodeView>>,
     /// Búsqueda rápida de archivos por nombre (Ctrl+Shift+P, story 14/20).
     palette: Option<PaletteSlot>,
+    /// Story 154 (FR-105): selector «Historial de sesiones» del proyecto activo (Ctrl+Shift+A); un solo modal a la vez.
+    history: Option<history_glue::HistorySlot>,
     /// Story 156: diálogo de valor/confirmación de la inserción de una plantilla de prompt.
     ask: Option<prompts::AskSlot>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
@@ -451,6 +454,7 @@ impl WorkspaceView {
             tree_visible,
             viewers: HashMap::new(),
             palette: None,
+            history: None,
             ask: None,
             win,
             save_gen: 0,

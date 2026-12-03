@@ -315,6 +315,7 @@ impl WorkspaceView {
         self.tab_menu = None;
         self.rename = None;
         self.palette = None;
+        self.history = None;
         self.ask = None;
         self.pick_guard = None;
         for t in self.trees.values().cloned().collect::<Vec<_>>() {

@@ -1262,6 +1262,45 @@ impl HelperPool {
     }
 }
 
+impl HelperPool {
+    /// Story 154 (FR-105, S327): sesiones de Claude de `cwd` (ruta POSIX de la distro) por el helper de `distro`; `count` = ids
+    /// cuyos mensajes se cuentan. Sin la feature `transcripts` = `Old` (no se envió nada). Bloqueante: hilo de fondo; un solo
+    /// intento (los errores `busy`/timeout vuelven a la UI, que no reintenta sola).
+    pub fn transcript_history(
+        &self,
+        distro: &str,
+        cwd: &str,
+        limit: u32,
+        count: &[String],
+    ) -> Result<crate::history::Page, TmuxFail> {
+        let req = crate::history::request(cwd, limit, count);
+        let mut page = None;
+        let wait = Duration::from_millis(agm_proto::TRANSCRIPT_TIMEOUT_MS + 1000);
+        let r = self.ask(
+            distro,
+            agm_proto::FEATURE_TRANSCRIPTS,
+            wait,
+            |c| c.transcripts(&req),
+            |m| match m {
+                Msg::TranscriptData { data, .. } => {
+                    page = Some(crate::history::Page {
+                        sessions: data.sessions,
+                        truncated: data.truncated,
+                    });
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
+        match r {
+            Ok(_) => page.ok_or_else(|| TmuxFail::Remote(None, "respuesta vacía".into())),
+            Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
+            Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
+            Err(Ask::Remote(c, m)) => Err(TmuxFail::Remote(c, m)),
+        }
+    }
+}
+
 /// Fallo de una orden de scrollback de tmux por el helper (story 71).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TmuxFail {

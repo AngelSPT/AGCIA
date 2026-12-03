@@ -612,6 +612,18 @@ fn term_config(
                 log!("recuperacion: sesion {session} inexistente en tmux; se crea de nuevo (`{cmd}`, sin --continue)");
             }
             let line = agm_core::recover::launch_line(&cmd, recover, &first_args);
+            // Story 154 (QA, solo `test-hooks`): `AGM_TEST_FAKE_CLAUDE=1` NO ejecuta `claude`: imprime la línea de lanzamiento
+            // calculada (sin recuperación, sin comillas: solo `exec claude [--resume <id>]`) y deja un shell.
+            #[cfg(feature = "test-hooks")]
+            let line = if !recover
+                && std::env::var_os("AGM_TEST_FAKE_CLAUDE").is_some()
+                && agm_core::recover::is_claude_cmd(&cmd)
+            {
+                log!("terminal: lanzamiento simulado `{line}`");
+                format!("echo '[agm-test] {line}'; exec bash")
+            } else {
+                line
+            };
             let sh: Vec<&str> = vec!["bash", "-lc", &line];
             let argv = if no_tmux {
                 sh.iter().map(|s| s.to_string()).collect()
