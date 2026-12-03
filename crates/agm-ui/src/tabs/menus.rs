@@ -541,6 +541,10 @@ impl WorkspaceView {
             Action::FileMenu => self.toggle_file_menu(window, cx),
             Action::OpenFolder => self.pick_folder(false, window, cx),
             Action::SearchFile => self.open_palette_mode(false, window, cx),
+            Action::SearchProject => {
+                let prev = self.focus_kind(window, cx);
+                self.open_search(prev, cx);
+            }
             Action::ToggleTree => self.toggle_tree(cx),
             Action::CloseTab => self.close_active(cx),
             Action::DetachTab => {

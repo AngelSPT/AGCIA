@@ -17,6 +17,7 @@ impl WorkspaceView {
             self.settings_prev = prev;
             self.close_usage(cx);
             self.close_manual(false, cx);
+            self.close_search(false, true, cx);
         }
         // Lo guardado en este arranque llega al archivo antes de releerlo (así la vista refleja la verdad del disco, incluidas
         // las ediciones a mano y los avisos actuales).

@@ -47,6 +47,16 @@ impl Render for WorkspaceView {
                 m.update(cx, |m, cx| m.ensure_focus(window, cx));
             }
         }
+        // Story 140: con «Buscar» abierto el foco va a su campo de texto (al abrir, con el contenido seleccionado) o se mantiene dentro.
+        if self.search_active {
+            if let Some(s) = self.search.clone() {
+                if std::mem::take(&mut self.search_focus_query) {
+                    s.update(cx, |s, cx| s.focus_query(window, cx));
+                } else {
+                    s.update(cx, |s, cx| s.ensure_focus(window, cx));
+                }
+            }
+        }
         // Story 94: las carpetas de `--open` se abren (en segundo plano) con la ventana ya presentada.
         if self.live && !self.start_open.is_empty() {
             for p in std::mem::take(&mut self.start_open) {
@@ -140,6 +150,7 @@ impl Render for WorkspaceView {
         let usage_on = self.usage_active && !self.manual_active;
         let manual_on = self.manual_active;
         let settings_on = self.settings_active;
+        let search_on = self.search_active;
         let panel_tab = {
             let mut el = div()
                 .id("tab-panel")
@@ -262,11 +273,39 @@ impl Render for WorkspaceView {
                         .child("×"),
                 )
         });
+        // Story 140: mientras «Buscar» está abierto aparece su pestaña (×/Esc la cierran).
+        let search_tab = search_on.then(|| {
+            th::text(div(), t.text.base)
+                .id("tab-buscar")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .pl(px_(t.space.s3))
+                .pr(px_(t.space.s2))
+                .rounded_t(px_(t.radii.sm))
+                .bg(c(t.bg.raised))
+                .border_b(px_(t.borders.marker))
+                .border_color(c(t.accent.base))
+                .text_color(c(t.fg.primary))
+                .font_weight(th::weight(t.text.md.weight))
+                .child(crate::search_view::TITLE)
+                .child(
+                    th::control_icon("buscar-cerrar", t)
+                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                            this.close_search(true, true, cx)
+                        }))
+                        .child("×"),
+                )
+        });
         tabs_bar = tabs_bar
             .child(panel_tab)
             .children(usage_tab)
             .children(manual_tab)
             .children(settings_tab)
+            .children(search_tab)
             .child(
                 div()
                     .flex_none()
@@ -291,6 +330,7 @@ impl Render for WorkspaceView {
                 && !usage_on
                 && !manual_on
                 && !settings_on
+                && !search_on
                 && self.opening_shown().is_none();
             let pstate = self
                 .snapshot
@@ -553,6 +593,8 @@ impl Render for WorkspaceView {
         let manual_body = self.manual.clone().filter(|_| self.manual_active);
         // Story 104: «Ajustes» (una sola vista especial a la vez: abrir otra lo cierra).
         let settings_body = self.settings.clone().filter(|_| self.settings_active);
+        // Story 140: «Buscar».
+        let search_body = self.search.clone().filter(|_| self.search_active);
         // Story 94: la pestaña «abriendo…»/con error ocupa el área principal (estado vacío con «Reintentar/Cerrar»).
         let opening_body = self
             .opening_shown()
@@ -562,12 +604,14 @@ impl Render for WorkspaceView {
                     && usage_body.is_none()
                     && manual_body.is_none()
                     && settings_body.is_none()
+                    && search_body.is_none()
             });
         let body = match self.views.get(active).filter(|_| {
             panel_body.is_none()
                 && usage_body.is_none()
                 && manual_body.is_none()
                 && settings_body.is_none()
+                && search_body.is_none()
                 && opening_body.is_none()
         }) {
             Some(tp) => {
@@ -601,7 +645,9 @@ impl Render for WorkspaceView {
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
             None => {
-                if let Some(s) = settings_body {
+                if let Some(s) = search_body {
+                    div().flex_1().min_h_0().w_full().child(s)
+                } else if let Some(s) = settings_body {
                     div().flex_1().min_h_0().w_full().child(s)
                 } else if let Some(m) = manual_body {
                     div().flex_1().min_h_0().w_full().flex().child(m)

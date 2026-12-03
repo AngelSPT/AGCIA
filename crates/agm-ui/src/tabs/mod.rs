@@ -26,6 +26,7 @@ mod render;
 mod restart;
 #[cfg(feature = "test-hooks")]
 mod script;
+mod search_glue;
 mod settings_glue;
 mod start_queue;
 mod startup;
@@ -39,6 +40,7 @@ use crate::manual_view::{self, ManualEvent, ManualView};
 use crate::palette::{PaletteEvent, PaletteView};
 use crate::panel_view::{self, Badge, CardData, PanelData};
 use crate::panes::{self, TabPanes};
+use crate::search_view::{SearchUiEvent, SearchView};
 use crate::settings_view::{SettingsEvent, SettingsView};
 use crate::term_view::{TermConfig, TermEvent, TermView};
 use crate::theme::{self as th, ActiveTheme};
@@ -200,6 +202,15 @@ pub struct WorkspaceView {
     settings: Option<Entity<SettingsView>>,
     _settings_sub: Option<Subscription>,
     settings_prev: Restore,
+    /// Story 140 (FR-96): el panel «Buscar» (Ctrl+Shift+F). La entidad se conserva al cerrar (reabrir muestra lo último);
+    /// `search_root` = raíz de esa búsqueda (otra raíz la vacía).
+    search_active: bool,
+    search: Option<Entity<SearchView>>,
+    _search_sub: Option<Subscription>,
+    search_prev: Restore,
+    search_root: Option<Root>,
+    /// Al abrir, el campo de texto toma el foco con su contenido seleccionado (se aplica en el siguiente pintado).
+    search_focus_query: bool,
     /// Desplegable «Ayuda» abierto (story 67); nunca a la vez que el de «Archivo».
     help_menu: Option<HelpMenu>,
     /// Story 115 (FR-91): edición en línea del nombre de una pestaña o terminal, y menú contextual de la pestaña.
@@ -452,6 +463,12 @@ impl WorkspaceView {
             settings: None,
             _settings_sub: None,
             settings_prev: Restore::Terminal,
+            search_active: false,
+            search: None,
+            _search_sub: None,
+            search_prev: Restore::Terminal,
+            search_root: None,
+            search_focus_query: false,
             help_menu: None,
             rename: None,
             rename_focus: false,
