@@ -125,6 +125,38 @@ impl OpenFiles {
         }
     }
 
+    /// Renombra la ranura `from` a `to` (renombrado/movido desde el árbol). Si `to` ya existía, la ranura vieja se descarta.
+    /// También corrige los cerrados y el historial. `true` si había ranura (abierta) con esa ruta.
+    pub fn rename(&mut self, from: &str, to: &str) -> bool {
+        for c in self.closed.iter_mut().filter(|c| c.path == from) {
+            c.path = to.to_string();
+        }
+        for p in self.history.iter_mut().filter(|p| p.path == from) {
+            p.path = to.to_string();
+        }
+        let Some(i) = self.index_of(from) else {
+            return false;
+        };
+        match self.index_of(to) {
+            Some(j) if j != i => {
+                self.tabs.remove(i);
+                if self.active > i || self.active >= self.tabs.len() {
+                    self.active = self.active.saturating_sub(1);
+                }
+            }
+            _ => self.tabs[i].path = to.to_string(),
+        }
+        self.active = self.active.min(self.tabs.len().saturating_sub(1));
+        true
+    }
+
+    /// Quita la ranura `i` SIN apilarla en cerrados (el archivo ya no existe: no hay nada que reabrir).
+    pub fn discard(&mut self, i: usize) -> Option<FileTab> {
+        let t = self.close(i)?;
+        self.closed.pop();
+        Some(t)
+    }
+
     /// Guarda cursor y desplazamiento de la ranura activa.
     pub fn set_cursor(&mut self, line: usize, col: usize, top: usize) {
         if let Some(t) = self.tabs.get_mut(self.active) {
@@ -216,6 +248,26 @@ impl OpenFiles {
 mod tests {
     use super::*;
     use crate::state::TabState;
+
+    #[test]
+    fn rename_sigue_al_archivo_y_discard_no_apila_cerrados() {
+        let mut o = OpenFiles::new();
+        o.open("a.rs");
+        o.open("b.rs");
+        o.push_pos("a.rs", 3, 1);
+        assert!(o.rename("a.rs", "z.rs"));
+        assert_eq!(o.tabs()[0].path, "z.rs");
+        assert_eq!(o.back().map(|p| p.path), None, "un solo punto: nada atrás");
+        assert!(!o.rename("nada.rs", "q.rs"));
+        // renombrar sobre una ruta ya abierta funde las ranuras
+        assert!(o.rename("z.rs", "b.rs"));
+        assert_eq!(o.len(), 1);
+        assert_eq!(o.active().unwrap().path, "b.rs");
+        // discard: sin pila de cerrados
+        assert!(o.discard(0).is_some());
+        assert!(o.closed().is_empty());
+        assert!(o.is_empty());
+    }
 
     #[test]
     fn abrir_tres_y_reabrir_existente_lo_activa() {

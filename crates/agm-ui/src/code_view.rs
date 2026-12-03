@@ -15,6 +15,7 @@ use crate::theme::{self as th, ActiveTheme};
 use agm_core::diag::LockOk;
 use agm_core::editor::{self, Document, Encoding, Eol, Prepared, SaveError, SaveOpts};
 use agm_core::filewatch::{Debounce, DiskStamp, ExtState, FileWatchHub};
+use agm_core::openfiles::OpenFiles;
 use agm_core::tree::{HelperPool, Root};
 use agm_core::viewer::{self, Span};
 use agm_core::wrap::{self, WrapMap};
@@ -22,6 +23,7 @@ use futures::StreamExt;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -30,6 +32,7 @@ use std::time::Instant;
 
 mod editing;
 mod extwatch;
+mod filebar;
 mod findbar;
 mod image;
 
@@ -44,8 +47,6 @@ pub enum Next {
     Close,
     /// Salir del modo edición y volver al visor de solo lectura.
     ExitEdit,
-    /// Abrir otro archivo en el visor.
-    Open(String),
     /// Cerrar la pestaña (por su sesión), terminando sus sesiones (con la confirmación habitual).
     CloseTab(String),
     /// Cerrar la pestaña sin terminar sus sesiones (`Ctrl+Shift+K`).
@@ -69,6 +70,8 @@ pub enum CodeEvent {
     /// Story 80 (FR-67 AC6): un archivo abierto por un enlace de la terminal no se pudo leer (borrado entre el hover y el clic):
     /// el espacio de trabajo avisa «No se puede abrir <ruta>».
     LoadFailed(String),
+    /// Story 136: cambió la lista de archivos abiertos o la activa (el espacio de trabajo la persiste en `Tab.files`).
+    FilesChanged,
 }
 
 /// Story 47: qué le pasa al visor cuando el archivo que muestra se elimina desde el árbol.
@@ -266,6 +269,15 @@ pub struct CodeView {
     pending_center: bool,
     /// Abierto desde un enlace: un fallo de lectura se avisa con `CodeEvent::LoadFailed`.
     announce_fail: bool,
+    // ----- story 136 (FR-97, S313): varios archivos en un mismo `CodeView` -----
+    /// Ranuras de archivo (lista, activo, historial de posiciones y cerrados); la activa es el estado de arriba.
+    files: OpenFiles,
+    /// Ranuras inactivas: con `EditState` conservado (cursores, selección, deshacer) o «frías» (se vuelven a leer).
+    parked: HashMap<String, filebar::Parked>,
+    /// Sube en cada cambio de ranura: las tareas de fondo lanzadas para otro archivo descartan su resultado.
+    epoch: u64,
+    /// Raíz y hub de la pestaña de proyecto (los archivos de otra raíz no se persisten ni se vigilan).
+    home: Option<filebar::Home>,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
@@ -312,6 +324,24 @@ impl CodeView {
         hub: Option<FileWatchHub>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // La textura de la imagen sale del atlas al soltarse el visor (cerrar, vista previa sustituida).
+        cx.on_release(|this: &mut CodeView, cx: &mut App| this.image_release(cx))
+            .detach();
+        Self::blank(path, root, pool, log, gate, focus_on_open, hub, cx)
+    }
+
+    /// Estado de un archivo recién abierto (arranca su lectura). También lo usa el cambio de ranura (`filebar`).
+    #[allow(clippy::too_many_arguments)]
+    fn blank(
+        path: String,
+        root: Root,
+        pool: Arc<HelperPool>,
+        log: Arc<dyn Fn(String)>,
+        gate: InputGate,
+        focus_on_open: bool,
+        hub: Option<FileWatchHub>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let root_path = root.path().to_string();
         let cancel = Arc::new(AtomicBool::new(false));
         // Story 74: png/jpg/gif/webp/bmp/ico/svg ⇒ modo imagen (la carga arranca en el primer pintado); el resto, texto.
@@ -319,12 +349,10 @@ impl CodeView {
         if img.is_none() {
             Self::start_worker(&path, &root, &pool, &cancel, cx);
         }
-        // La textura de la imagen sale del atlas al soltarse el visor (cerrar, vista previa sustituida).
-        cx.on_release(|this: &mut CodeView, cx: &mut App| this.image_release(cx))
-            .detach();
         (log)(format!("visor: abriendo {path}"));
         let dir = header_dir(&path, root_path);
         let path_for_wrap = path.clone();
+        let path_for_files = path.clone();
         let owner = extwatch::next_owner();
         if let Some(h) = &hub {
             h.set(owner, Some(&path)); // Story 68: el hub deja pasar los eventos de este archivo
@@ -403,6 +431,14 @@ impl CodeView {
             goto_col: None,
             pending_center: false,
             announce_fail: false,
+            files: {
+                let mut f = OpenFiles::new();
+                f.open(&path_for_files);
+                f
+            },
+            parked: HashMap::new(),
+            epoch: 0,
+            home: None,
         }
     }
 
@@ -420,12 +456,22 @@ impl CodeView {
         });
         let (tx, rx) = channel::<CodeMsg>();
         let (p2, c2, root, pool) = (path.to_string(), cancel.clone(), root.clone(), pool.clone());
+        let c3 = cancel.clone();
         std::thread::spawn(move || worker(&root, &p2, &pool, &tx, &notify, &c2));
         let rx = Arc::new(std::sync::Mutex::new(rx));
         cx.spawn(async move |this, cx| {
             while nrx.next().await.is_some() {
                 let rx = rx.clone();
-                if this.update(cx, |v, cx| v.drain(&rx.lock_ok(), cx)).is_err() {
+                let c3 = c3.clone();
+                let r = this.update(cx, |v, cx| {
+                    if c3.load(Ordering::SeqCst) {
+                        // lectura cancelada (otro archivo ocupa la ranura, o se relee): sus mensajes ya no valen
+                        for _ in rx.lock_ok().try_iter() {}
+                    } else {
+                        v.drain(&rx.lock_ok(), cx)
+                    }
+                });
+                if r.is_err() {
                     break;
                 }
             }
@@ -1008,6 +1054,7 @@ impl Render for CodeView {
         }
         let ext_band = self.render_ext_band(cx);
         let find_band = self.render_find_band(cx);
+        let file_bar = self.render_file_bar(cx);
         let t = cx.theme();
         let c = th::color;
         let line_h = body_line();
@@ -1239,6 +1286,11 @@ impl Render for CodeView {
             .text_color(c(t.fg.primary))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
+                // Story 136: Ctrl+W, Alt+Mayús+T y Alt+←/→ (archivos abiertos), con el visor, el editor o una imagen
+                if this.slot_key(ev, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.is_image() {
                     // Story 74: `+ - 0 1` y Esc; nada de edición (Ctrl+E), ajuste (Alt+Z) ni guardado
                     if this.image_key(ev, cx) {
@@ -1456,6 +1508,7 @@ impl Render for CodeView {
                         )),
                 )
             })
+            .children(file_bar)
             .children(ext_band)
             .when_some(self.notice.as_ref(), |d, n| {
                 let (bg, fg) = if n.error {

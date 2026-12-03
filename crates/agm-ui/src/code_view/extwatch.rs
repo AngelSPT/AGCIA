@@ -84,10 +84,11 @@ impl CodeView {
                 known.size,
                 self.reload_gen,
             );
+            let ep = self.epoch;
             cx.spawn(async move |this, cx| {
                 let same = cx.background_executor().spawn(async move { matches!(pool.read_file(&distro, &path, 0), Ok((_, _, total)) if total == size) }).await;
                 let _ = this.update(cx, |v, cx| {
-                    if !same && gen == v.reload_gen && v.is_image() {
+                    if !same && gen == v.reload_gen && v.epoch == ep && v.is_image() {
                         v.launch_probe(cx);
                     }
                 });
@@ -139,6 +140,7 @@ impl CodeView {
             self.reload_gen,
             self.disk_gen,
         );
+        let ep = self.epoch;
         cx.spawn(async move |this, cx| {
             let r: Probe = cx
                 .background_executor()
@@ -159,7 +161,11 @@ impl CodeView {
                     })
                 })
                 .await;
-            let _ = this.update(cx, |v, cx| v.probed(r, gen, dgen, cap, cx));
+            let _ = this.update(cx, |v, cx| {
+                if v.epoch == ep {
+                    v.probed(r, gen, dgen, cap, cx)
+                }
+            });
         })
         .detach();
     }

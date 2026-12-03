@@ -92,17 +92,8 @@ impl WorkspaceView {
                 return;
             }
         }
-        if self.guard_viewer(&session, Next::Open(full.clone()), cx) {
-            self.link_open = Some(LinkOpen {
-                full,
-                root,
-                inside,
-                goto,
-            });
-            return;
-        }
         self.notice = None;
-        if inside {
+        if inside && !self.viewers.contains_key(&session) {
             self.ws.tabs[a].file = Some(full.clone());
         }
         self.make_viewer_in(
@@ -113,7 +104,7 @@ impl WorkspaceView {
         );
         self.focus_viewer(cx);
         if inside {
-            self.save_now();
+            self.sync_files(&session, cx);
         }
         cx.notify();
     }
@@ -124,6 +115,7 @@ impl WorkspaceView {
             return;
         };
         t.file = None;
+        t.files = None;
         let s = t.session.clone();
         self.viewers.remove(&s);
         self.focus_pending = true;
@@ -140,7 +132,12 @@ impl WorkspaceView {
             return;
         };
         if !self.viewers.contains_key(&tab.session) {
+            // Story 136: se restauran también las ranuras guardadas (la activa es `f`; las demás se leen al activarse)
+            let (session, files) = (tab.session.clone(), tab.files.clone());
             self.make_viewer(f, false, cx);
+            if let (Some(fs), Some(v)) = (files, self.viewers.get(&session).cloned()) {
+                v.update(cx, |v, _| v.restore_files(&fs));
+            }
         }
     }
 

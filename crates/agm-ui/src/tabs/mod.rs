@@ -134,14 +134,6 @@ pub struct WorkspaceConfig {
     pub diag: Option<DiagConfig>,
 }
 
-/// Story 80: destino de una apertura por enlace pendiente de que el editor actual resuelva sus cambios.
-struct LinkOpen {
-    full: String,
-    root: Root,
-    inside: bool,
-    goto: Option<(u32, u32)>,
-}
-
 pub struct WorkspaceView {
     ws: Workspace,
     views: Vec<TabPanes>,
@@ -155,9 +147,6 @@ pub struct WorkspaceView {
     /// Si el primer frame ya se presentó (antes de eso no se crea ninguna ConPTY, architecture §5).
     live: bool,
     notice: Option<String>,
-    /// Story 80: apertura desde un enlace de la terminal que espera a que el visor con cambios sin guardar se resuelva
-    /// (`Next::Open` solo lleva la ruta; la raíz y la posición se recuperan aquí en `open_file`).
-    link_open: Option<LinkOpen>,
     /// Foco del contenedor raíz: lo toma cuando no hay pestañas, para que `Ctrl+Shift+T` siga funcionando.
     focus: FocusHandle,
     /// Desplazamiento horizontal de la barra (muchas pestañas) y última pestaña activa mostrada.
@@ -431,7 +420,6 @@ impl WorkspaceView {
             prev_focus: Restore::Terminal,
             live: false,
             notice: None,
-            link_open: None,
             focus: cx.focus_handle(),
             bar_scroll: ScrollHandle::new(),
             scroll_retry: 0,
