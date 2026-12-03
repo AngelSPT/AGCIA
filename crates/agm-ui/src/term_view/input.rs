@@ -27,10 +27,15 @@ impl TermView {
         }
         // Story 158: confirmación de pegado abierta: Intro pega, Esc cancela, el resto se ignora.
         if self.pending_paste.is_some() {
-            match ks.key.as_str() {
-                "enter" => self.confirm_paste(true, cx),
-                "escape" => self.confirm_paste(false, cx),
-                _ => {}
+            let done = match ks.key.as_str() {
+                "enter" => Some(true),
+                "escape" => Some(false),
+                _ => None,
+            };
+            if let Some(ok) = done {
+                self.confirm_paste(ok, cx);
+                // El WM_CHAR de Intro llega justo después de esta tecla: sin esto, su `\r` ejecutaría lo pegado.
+                self.swallow_menu_char = is_text_key(ks);
             }
             return;
         }
