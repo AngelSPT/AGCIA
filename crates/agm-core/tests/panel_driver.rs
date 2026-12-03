@@ -40,15 +40,25 @@ struct Rig {
 }
 
 fn rig(tag: &str, hooks: HooksState) -> Rig {
+    rig_ctx(tag, hooks, false).0
+}
+
+/// `real_ctx`: el `ctx` del driver va al helper real (HOME temporal propio: `<xdg>/home`); si no, `Unsupported`. Devuelve también
+/// el contador de peticiones `ctx` que llegan al cierre.
+fn rig_ctx(tag: &str, hooks: HooksState, real_ctx: bool) -> (Rig, Arc<AtomicUsize>) {
     let bin = helper_bin();
     let xdg = std::env::temp_dir().join(format!("agm-drv-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&xdg).unwrap();
     let (x, b) = (xdg.to_str().unwrap().to_string(), bin.clone());
+    let home = xdg.join("home");
+    std::fs::create_dir_all(home.join(".claude/projects")).unwrap();
+    let h = home.to_str().unwrap().to_string();
     let pool = HelperPool::with_spawner(Box::new(move |_| {
         HelperClient::spawn_with(
             "env",
             &[
                 &format!("XDG_RUNTIME_DIR={x}"),
+                &format!("HOME={h}"),
                 "AGM_NO_CLAUDE_VERSION=1",
                 &b,
                 "--stdio",
@@ -60,7 +70,17 @@ fn rig(tag: &str, hooks: HooksState) -> Rig {
     let agents: Arc<Mutex<Vec<AgentSession>>> = Arc::new(Mutex::new(vec![]));
     let (c2, a2) = (agents_calls.clone(), agents.clone());
     let skew = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let (sk, pool2) = (skew.clone(), pool.clone());
+    let (sk, pool2, pool3) = (skew.clone(), pool.clone(), pool.clone());
+    let ctx_calls = Arc::new(AtomicUsize::new(0));
+    let cc = ctx_calls.clone();
+    let ctx: agm_core::panel_driver::CtxFn = if real_ctx {
+        Arc::new(move |paths| {
+            cc.fetch_add(1, Ordering::SeqCst);
+            agm_core::panel_driver::ctx_fetch(paths, &|ps| pool3.transcript_ctx("x", ps))
+        })
+    } else {
+        Arc::new(|_| Err(agm_core::panel_driver::CtxFail::Unsupported))
+    };
     let cfg = DriverConfig {
         pool,
         distro: "x".into(),
@@ -71,18 +91,22 @@ fn rig(tag: &str, hooks: HooksState) -> Rig {
         }),
         check_hooks: Arc::new(move || hooks),
         decide: Arc::new(move |gen, seq, d, why| pool2.decide("x", gen, seq, d, why)),
+        ctx,
     };
     let (tx, rx) = channel();
     let driver = PanelDriver::spawn(cfg, tx, Arc::new(|| {}));
-    Rig {
-        xdg,
-        bin,
-        driver,
-        rx,
-        agents_calls,
-        agents,
-        skew,
-    }
+    (
+        Rig {
+            xdg,
+            bin,
+            driver,
+            rx,
+            agents_calls,
+            agents,
+            skew,
+        },
+        ctx_calls,
+    )
 }
 
 impl Rig {
@@ -684,4 +708,70 @@ fn s83_panel_oculto_el_disparo_unico_de_120_s_degrada_el_permiso_sin_consultas()
     );
     let _ = h.kill();
     let _ = h.wait();
+}
+
+/// Story 151 (FR-104, S326): `Stop`/`SessionStart` piden `ctx` al helper REAL (HOME temporal, transcripts sintéticos de la 149) y el
+/// `Snapshot` trae `ctx_tokens`; una sesión con transcript inexistente (H2: invalida el lote) queda en «n/d» sin tumbar a las demás;
+/// sin eventos, 0 peticiones y 0 vueltas del hilo.
+#[test]
+#[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+fn s326_stop_pide_ctx_al_helper_y_sin_eventos_no_pide_nada() {
+    let (r, calls) = rig_ctx("ctx", HooksState::Installed, true);
+    r.up();
+    let dir = r.xdg.join("home/.claude/projects/-work-demo");
+    std::fs::create_dir_all(&dir).unwrap();
+    let fx = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../agm-helper/tests/fixtures/transcripts"
+    );
+    let (a, b) = (dir.join("aaa.jsonl"), dir.join("bbb.jsonl"));
+    std::fs::copy(format!("{fx}/v1.jsonl"), &a).unwrap();
+    std::fs::copy(format!("{fx}/v2.jsonl"), &b).unwrap(); // dos versiones de formato (AC3)
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p".into(),
+        path: "/work/demo".into(),
+    }]);
+    let hook = |seq: u64, ev: &str, sid: &str, tp: &std::path::Path| {
+        let raw = serde_json::json!({"session_id": sid, "cwd": "/work/demo", "transcript_path": tp,
+            "hook_event_name": ev, "model": "claude-x"});
+        r.driver.send_hook(agm_proto::HookEvent {
+            seq,
+            event: ev.into(),
+            session_id: sid.into(),
+            cwd: "/work/demo".into(),
+            transcript: None,
+            raw,
+        });
+    };
+    let tokens = |s: &Snapshot, sid: &str| {
+        s.live()
+            .find(|v| v.session_id == sid)
+            .map(|v| (v.ctx_tokens, v.ctx_window))
+    };
+    hook(1, "Stop", "sa", &a);
+    r.until(10, |e| match e {
+        Event::Sessions(s) => (tokens(s, "sa") == Some((Some(4105), Some(200_000)))).then_some(()),
+        _ => None,
+    });
+    // dos sesiones a la vez: una con transcript v2 y otra con ruta inexistente (lote inválido) -> la buena conserva su dato
+    let ghost = dir.join("no-existe.jsonl");
+    hook(2, "SessionStart", "sb", &b);
+    hook(3, "SessionStart", "sg", &ghost);
+    let g = r.until(10, |e| match e {
+        Event::Sessions(s) => (tokens(s, "sb") == Some((Some(7), Some(200_000))))
+            .then(|| tokens(s, "sg"))
+            .flatten(),
+        _ => None,
+    });
+    assert_eq!(
+        g,
+        (None, None),
+        "transcript inexistente = n/d y la sesión sigue viva"
+    );
+    // reposo: ni peticiones nuevas ni vueltas
+    std::thread::sleep(Duration::from_millis(800));
+    let (c0, w0) = (calls.load(Ordering::SeqCst), r.driver.wakeups());
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(calls.load(Ordering::SeqCst), c0);
+    assert_eq!(r.driver.wakeups(), w0);
 }

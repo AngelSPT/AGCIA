@@ -180,6 +180,8 @@ mod tests {
             permission_mode: None,
             detail: None,
             pid: None,
+            ctx_tokens: None,
+            ctx_window: None,
         }
     }
     fn snap(sessions: Vec<SessionView>, external: Vec<SessionView>) -> Snapshot {

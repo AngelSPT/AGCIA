@@ -960,6 +960,7 @@ impl HelperPool {
                     | Msg::UsageProgress { id, .. }
                     | Msg::TmuxState { id, .. }
                     | Msg::StatData { id, .. }
+                    | Msg::TranscriptData { id, .. }
                     | Msg::GitShowData { id, .. }
                     | Msg::SearchData { id, .. } => *id,
                     _ => continue,
@@ -1220,6 +1221,44 @@ impl HelperPool {
         };
         conn.forget(id);
         r
+    }
+}
+
+impl HelperPool {
+    /// Story 151 (FR-104, S326): tokens de contexto de los transcripts `paths` (rutas POSIX absolutas de `*.jsonl`) por el helper
+    /// de `distro`. Mismo orden que `paths`. Sin la feature `transcripts` = `Old` (no se envió nada). Una ruta inexistente invalida
+    /// todo el lote (`Remote(Some("invalid"), _)`, QA 149 H2): el llamante decide si reintenta por ruta. Bloqueante: hilo de fondo.
+    pub fn transcript_ctx(
+        &self,
+        distro: &str,
+        paths: &[String],
+    ) -> Result<Vec<agm_proto::TranscriptCtx>, TmuxFail> {
+        let req = agm_proto::TranscriptReq {
+            op: agm_proto::TRANSCRIPT_OP_CTX.into(),
+            paths: paths.to_vec(),
+            ..Default::default()
+        };
+        let mut ctx = None;
+        let wait = Duration::from_millis(agm_proto::TRANSCRIPT_TIMEOUT_MS + 1000);
+        let r = self.ask(
+            distro,
+            agm_proto::FEATURE_TRANSCRIPTS,
+            wait,
+            |c| c.transcripts(&req),
+            |m| match m {
+                Msg::TranscriptData { data, .. } => {
+                    ctx = Some(data.ctx);
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
+        match r {
+            Ok(_) => ctx.ok_or_else(|| TmuxFail::Remote(None, "respuesta vacía".into())),
+            Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
+            Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
+            Err(Ask::Remote(c, m)) => Err(TmuxFail::Remote(c, m)),
+        }
     }
 }
 
