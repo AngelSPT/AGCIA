@@ -41,13 +41,22 @@ fn have_tmux() -> bool {
 }
 
 fn spawn() -> H {
+    spawn_path(None)
+}
+
+/// `path`: PATH del helper (para anteponer un `tmux` falso y lento en las pruebas de `busy`/`cancelled`).
+fn spawn_path(path: Option<&str>) -> H {
     let (home, xdg, tmux_tmp) = (
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
     let socket = format!("agm-t150-{}", std::process::id());
-    let mut child = Command::new(BIN)
+    let mut cmd = Command::new(BIN);
+    if let Some(p) = path {
+        cmd.env("PATH", p);
+    }
+    let mut child = cmd
         .arg("--stdio")
         .env("HOME", home.path())
         .env("XDG_RUNTIME_DIR", xdg.path())
@@ -291,4 +300,74 @@ fn cincuenta_mil_lineas_posiciones_correctas_y_sin_texto() {
     assert_eq!(d.matches.len(), CAPTURE_MAX_MATCHES);
     // Privacidad: nada escrito en HOME (ni caché de disco).
     assert_eq!(std::fs::read_dir(h.home.path()).unwrap().count(), 0);
+}
+
+/// `tmux` falso (script) que tarda ~1 s y devuelve unas líneas: determinista para `busy` y `cancelled`.
+fn lento() -> (tempfile::TempDir, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("tmux");
+    std::fs::write(
+        &p,
+        "#!/bin/sh\nsleep 1\ncase \"$3\" in capture-pane) printf 'uno\\nAGUJA\\n';; display-message) echo 0;; esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", d.path().display());
+    (d, path)
+}
+
+fn send(h: &mut H, id: u32, ses: &str) {
+    let r = CaptureReq {
+        socket: h.socket.clone(),
+        session: ses.into(),
+        query: "aguja".into(),
+        case_sensitive: false,
+    };
+    Frame::json(CAPTURE_REQ, id, &r).write_to(&mut h.w).unwrap();
+}
+
+fn recoger(h: &mut H, n: usize) -> std::collections::HashMap<u32, Option<String>> {
+    let mut m = std::collections::HashMap::new();
+    while m.len() < n {
+        let f =
+            h.rx.recv_timeout(Duration::from_secs(15))
+                .expect("sin respuesta");
+        if f.ty == ERROR {
+            let e: ErrorMsg = serde_json::from_slice(&f.payload).unwrap();
+            m.insert(f.id, Some(e.code.unwrap_or_default()));
+        } else if f.ty == CAPTURE_DATA {
+            m.insert(f.id, None);
+        }
+    }
+    m
+}
+
+/// QA 150: ráfaga de 4 sesiones distintas con tmux lento: solo 2 capturas a la vez, las otras `busy` al instante.
+#[test]
+fn rafaga_de_mas_de_dos_responde_busy() {
+    let (_d, path) = lento();
+    let mut h = spawn_path(Some(&path));
+    for (i, s) in ["a", "b", "c", "d"].iter().enumerate() {
+        send(&mut h, i as u32 + 1, s);
+    }
+    let r = recoger(&mut h, 4);
+    let busy = r.values().filter(|v| v.as_deref() == Some("busy")).count();
+    let ok = r.values().filter(|v| v.is_none()).count();
+    assert_eq!((busy, ok), (2, 2), "{r:?}");
+    // Liberados los huecos, una nueva petición vuelve a funcionar.
+    send(&mut h, 9, "a");
+    assert_eq!(recoger(&mut h, 1)[&9], None);
+}
+
+/// QA 150: una segunda petición de la misma sesión sustituye a la primera (`cancelled`); la vigente responde datos.
+#[test]
+fn sustitucion_misma_sesion_responde_cancelled() {
+    let (_d, path) = lento();
+    let mut h = spawn_path(Some(&path));
+    send(&mut h, 1, "misma");
+    send(&mut h, 2, "misma");
+    let r = recoger(&mut h, 2);
+    assert_eq!(r[&1].as_deref(), Some(CODE_CANCELLED), "{r:?}");
+    assert_eq!(r[&2], None, "{r:?}");
 }
