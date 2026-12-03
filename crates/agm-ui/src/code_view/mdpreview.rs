@@ -55,6 +55,22 @@ pub(super) struct Preview {
     synced: Option<usize>,
 }
 
+#[cfg(feature = "test-hooks")]
+impl Preview {
+    pub(super) fn gen(&self) -> u64 {
+        self.gen
+    }
+    pub(super) fn clipped(&self) -> bool {
+        self.clipped
+    }
+    pub(super) fn md(&self) -> &Entity<MdView> {
+        &self.md
+    }
+    pub(super) fn synced(&self) -> Option<usize> {
+        self.synced
+    }
+}
+
 impl CodeView {
     /// ¿Admite vista previa el archivo activo?
     pub(super) fn can_preview(&self) -> bool {

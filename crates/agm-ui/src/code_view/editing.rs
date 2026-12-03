@@ -1707,6 +1707,24 @@ impl CodeView {
             "fback" | "fforward" => {
                 self.navigate(op == "fback", cx);
             }
+            // QA 144: `mdstate` registra el estado de la vista previa de Markdown y el contador de repintados del panel
+            "mdstate" => {
+                let msg = match self.preview.as_ref() {
+                    Some(p) => format!(
+                        "vista previa: abierta gen={} recortada={} bloques={} bloque_superior={} sincronizado={:?} top_hint={} renders_md={}",
+                        p.gen(),
+                        p.clipped(),
+                        p.md().read(cx).doc().blocks.len(),
+                        p.md().read(cx).top_block(),
+                        p.synced(),
+                        self.top_hint,
+                        crate::md_view::RENDERS.load(std::sync::atomic::Ordering::Relaxed)
+                    ),
+                    None => "vista previa: cerrada".to_string(),
+                };
+                (log)(msg);
+            }
+            "mdtoggle" => self.toggle_md_preview(cx),
             "fstate" => {
                 let (l, c, _) = self.cur_pos();
                 let slots: Vec<String> = self

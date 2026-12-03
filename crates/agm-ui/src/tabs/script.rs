@@ -751,7 +751,7 @@ impl WorkspaceView {
             | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" | "efind"
             | "ereplace" | "eqry" | "efindopt" | "ereplall" | "erepl1" | "efindstat" | "ecursoradd"
             | "ecolumn" | "etext" | "fslot" | "fclose" | "freopen" | "fback" | "fforward"
-            | "fstate" => {
+            | "fstate" | "mdstate" | "mdtoggle" => {
                 if let Some(v) = self
                     .ws
                     .tabs
