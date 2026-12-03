@@ -86,7 +86,7 @@ impl WorkspaceView {
         if let Some(v) = self.viewers.get(&session).cloned() {
             if v.read(cx).shows(&root, &full) {
                 self.notice = None;
-                v.update(cx, |v, cx| v.goto(l, c, cx));
+                v.update(cx, |v, cx| v.jump_to(l, c, cx));
                 self.focus_viewer(cx);
                 cx.notify();
                 return;
@@ -243,7 +243,7 @@ impl WorkspaceView {
             }
             if let (PaletteEvent::Line(n), Some(s)) = (ev, session.as_ref()) {
                 if let Some(v) = this.viewers.get(s).cloned() {
-                    v.update(cx, |v, cx| v.goto(*n, 1, cx));
+                    v.update(cx, |v, cx| v.jump_to(*n, 1, cx));
                     this.restore = Restore::Viewer;
                     this.focus_now(Restore::Viewer, cx);
                 }
