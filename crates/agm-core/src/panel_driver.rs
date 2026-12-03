@@ -137,6 +137,42 @@ impl DriverConfig {
             pool.clone(),
         );
         let (p4, d4) = (pool.clone(), distro.to_string());
+        // Story 152 (QA, solo `test-hooks`): `AGM_TEST_CTX_SYNTH=1` sustituye al helper por datos 100 % sintéticos según el
+        // nombre del transcript (`...150k.jsonl`, `...170k.jsonl`, `...nowin.jsonl`, `...nd.jsonl`, `...stale.jsonl`). Nunca lee ficheros.
+        #[cfg(feature = "test-hooks")]
+        let ctx: CtxFn = if std::env::var_os("AGM_TEST_CTX_SYNTH").is_some() {
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            Arc::new(move |paths: &[String]| {
+                Ok(paths
+                    .iter()
+                    .map(|p| {
+                        let (tokens, model): (Option<u64>, Option<&str>) =
+                            if p.ends_with("150k.jsonl") {
+                                (Some(150_000), Some("claude-opus-4-5"))
+                            } else if p.ends_with("170k.jsonl") {
+                                (Some(170_000), Some("claude-opus-4-5"))
+                            } else if p.ends_with("nowin.jsonl") {
+                                (Some(22_900), None)
+                            } else if p.ends_with("stale.jsonl")
+                                && calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0
+                            {
+                                (Some(170_000), Some("claude-opus-4-5"))
+                            } else {
+                                return None;
+                            };
+                        Some(TranscriptCtx {
+                            tokens,
+                            model: model.map(String::from),
+                            ..Default::default()
+                        })
+                    })
+                    .collect())
+            })
+        } else {
+            Arc::new(move |paths| ctx_fetch(paths, &|ps| p4.transcript_ctx(&d4, ps)))
+        };
+        #[cfg(not(feature = "test-hooks"))]
+        let ctx: CtxFn = Arc::new(move |paths| ctx_fetch(paths, &|ps| p4.transcript_ctx(&d4, ps)));
         DriverConfig {
             pool,
             distro: distro.to_string(),
@@ -147,7 +183,7 @@ impl DriverConfig {
             }),
             check_hooks: Arc::new(move || check_hooks_installed(&d2)),
             decide: Arc::new(move |gen, seq, dec, why| p3.decide(&d3, gen, seq, dec, why)),
-            ctx: Arc::new(move |paths| ctx_fetch(paths, &|ps| p4.transcript_ctx(&d4, ps))),
+            ctx,
         }
     }
 }
