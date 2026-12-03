@@ -552,6 +552,8 @@ fn term_config(
     let pool_links = pool.clone();
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
+        // Story 153 (S328): argumentos del primer arranque (`--resume <id>`); no persistidos ni usados en la recuperación.
+        let first_args = tab.first_args.clone();
         let drop_dir = cwd.clone();
         let (socket, conf) = (sock.clone(), conf.clone());
         log!("terminal: cmd={cmd} cwd={cwd:?} sesion={session}");
@@ -607,7 +609,7 @@ fn term_config(
             } else if restored {
                 log!("recuperacion: sesion {session} inexistente en tmux; se crea de nuevo (`{cmd}`, sin --continue)");
             }
-            let line = agm_core::recover::launch_line(&cmd, recover);
+            let line = agm_core::recover::launch_line(&cmd, recover, &first_args);
             let sh: Vec<&str> = vec!["bash", "-lc", &line];
             let argv = if no_tmux {
                 sh.iter().map(|s| s.to_string()).collect()
@@ -848,7 +850,7 @@ fn term_config(
     let respawn_sock = socket.clone();
     let respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync> =
         Arc::new(move |session: &str, cmd: &str, resume: bool, nonce: &str| {
-            let line = agm_core::recover::launch_line(cmd, resume);
+            let line = agm_core::recover::launch_line(cmd, resume, &[]);
             agm_core::sessions::respawn_pane(
                 distro(),
                 &respawn_sock,

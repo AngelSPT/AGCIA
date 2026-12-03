@@ -398,6 +398,19 @@ impl<W: Write> HelperClient<W> {
         Frame::json(TRANSCRIPT_REQ, id, req).write_to(&mut self.w)?;
         Ok(id)
     }
+    /// Story 153 (FR-105, S327): pide la lista de sesiones de `cwd` (`op:"history"`); `count` = ids cuyos mensajes se cuentan
+    /// (se descartan los ids no válidos antes de enviar). Con un helper sin `transcripts` no se envía nada y el error es el
+    /// texto [`crate::history::HELPER_OUTDATED`] (no fatal: la UI lo muestra y no reintenta).
+    pub fn history(&mut self, cwd: &str, limit: u32, count: &[String]) -> Result<u32, String> {
+        let req = crate::history::request(cwd, limit, count);
+        self.transcripts(&req).map_err(|e| {
+            if e.kind() == io::ErrorKind::Unsupported {
+                crate::history::HELPER_OUTDATED.to_string()
+            } else {
+                e.to_string()
+            }
+        })
+    }
     pub fn has_transcripts(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_TRANSCRIPTS)
     }
@@ -757,6 +770,39 @@ pub(crate) mod tests {
         c.transcripts(&req).unwrap();
         let b = w.0.lock().unwrap()[tras_hello..].to_vec();
         assert_eq!(b[0], TRANSCRIPT_REQ, "{b:?}");
+    }
+
+    #[test]
+    fn history_sin_feature_devuelve_requiere_actualizar_y_con_ella_envia() {
+        let w = Sink::default();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_STAT])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
+        let n = w.0.lock().unwrap().len();
+        assert_eq!(
+            c.history("/x", 0, &[]).unwrap_err(),
+            "requiere actualizar el helper"
+        );
+        assert_eq!(w.0.lock().unwrap().len(), n);
+        let w = Sink::default();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_TRANSCRIPTS])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
+        let n = w.0.lock().unwrap().len();
+        c.history("/x", 0, &["ok-1".into(), "a'b".into()]).unwrap();
+        let b = w.0.lock().unwrap()[n..].to_vec();
+        assert_eq!(b[0], TRANSCRIPT_REQ);
+        let txt = String::from_utf8_lossy(&b);
+        assert!(
+            txt.contains("\"history\"") && txt.contains("ok-1") && !txt.contains("a'b"),
+            "{txt}"
+        );
     }
 
     /// Escritor compartido para comprobar qué bytes salieron hacia el helper.

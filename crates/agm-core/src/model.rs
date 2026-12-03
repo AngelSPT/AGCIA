@@ -31,6 +31,9 @@ pub struct Tab {
     pub color: Option<u8>,
     /// Story 136 (FR-97, S314): archivos abiertos de la pestaña (ranuras del visor) y el activo; `None` = solo `file`.
     pub files: Option<crate::openfiles::FilesState>,
+    /// Story 153 (S328): argumentos SOLO del primer arranque del proceso (p. ej. `["--resume", "<id>"]`). No se persiste:
+    /// `TabState` no lo tiene, así que `to_state`/`from_state` lo descartan y tras reiniciar la app manda `--continue`.
+    pub first_args: Vec<String>,
 }
 
 /// Tope de pestañas desacopladas recordadas.
@@ -65,6 +68,7 @@ impl Tab {
             name: t.name.clone(),
             color: t.color,
             files: t.files.clone(),
+            first_args: Vec::new(),
         }
     }
 }
@@ -711,6 +715,17 @@ pub fn plan_launch(cli: &Cli, state: &State, cfg: &Config, has_state: bool) -> L
 
 #[cfg(test)]
 mod tests {
+    /// Story 153 (S328): `first_args` no se persiste ni sobrevive a `to_state`/`from_state`.
+    #[test]
+    fn first_args_no_se_persiste() {
+        let t = super::Tab {
+            first_args: vec!["--resume".into(), "abc".into()],
+            ..Default::default()
+        };
+        let back = super::Tab::from_state(&t.to_state());
+        assert!(back.first_args.is_empty());
+    }
+
     #[test]
     fn los_archivos_abiertos_viajan_por_to_state_y_from_state() {
         use crate::openfiles::{FileTab, FilesState};
