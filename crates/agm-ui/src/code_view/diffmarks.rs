@@ -75,6 +75,16 @@ pub(super) fn classify(l: &str) -> Row {
     }
 }
 
+/// Texto del documento tal como quedaría en disco para compararlo con `HEAD`: `Document::text` no lleva el salto final
+/// (se guarda aparte en `final_newline`), y sin él toda última línea saldría como «modificada» frente a la base.
+pub(super) fn diff_text(doc: &agm_core::editor::Document) -> String {
+    let mut t = doc.text();
+    if doc.final_newline && !t.is_empty() {
+        t.push('\n');
+    }
+    t
+}
+
 impl CodeView {
     /// Señal del árbol (se llama al componer; solo actúa si cambió).
     pub fn set_git_gen(&mut self, g: u64, cx: &mut Context<Self>) {
@@ -105,7 +115,7 @@ impl CodeView {
         self.diff.again = false;
         self.diff.inflight = Some(self.epoch);
         let (gen, ep) = (self.diff.gen, self.epoch);
-        let (pool, path, text) = (self.pool.clone(), self.path.clone(), st.doc.text());
+        let (pool, path, text) = (self.pool.clone(), self.path.clone(), diff_text(&st.doc));
         cx.spawn(async move |this, cx| {
             let hunks = cx
                 .background_executor()
@@ -159,7 +169,7 @@ impl CodeView {
             return;
         }
         let text = match (&self.edit, self.truncated) {
-            (Some(st), _) => st.doc.text(),
+            (Some(st), _) => diff_text(&st.doc),
             (None, false) if matches!(self.status, Status::Ready) => {
                 let mut s = self.lines.join("\n");
                 s.push('\n');
@@ -328,7 +338,15 @@ impl CodeView {
                             .child("Volver"),
                     ),
             )
-            .child(div().flex_1().min_h_0().pt(px(t.space.s2)).child(list))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .pt(px(t.space.s2))
+                    .child(list),
+            )
             .into_any_element()
     }
 
@@ -359,8 +377,23 @@ impl CodeView {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify, color, glyph, Row};
-    use agm_core::linediff::HunkKind;
+    use super::{classify, color, diff_text, glyph, Row};
+    use agm_core::editor::Document;
+    use agm_core::linediff::{self, HunkKind};
+
+    #[test]
+    fn el_texto_del_diff_conserva_el_salto_final() {
+        // QA 142: sin esto, un archivo sin cambios marcaba su última línea como modificada frente a HEAD
+        for base in ["a\r\nb\r\n", "a\nb\n", "a\nb"] {
+            let d = Document::from_bytes(base.as_bytes(), false, base.len() as u64);
+            assert!(
+                linediff::hunks(base, &diff_text(&d)).unwrap().is_empty(),
+                "{base:?}"
+            );
+        }
+        let d = Document::from_bytes(b"", false, 0);
+        assert_eq!(diff_text(&d), "");
+    }
 
     #[test]
     fn glifos_distintos_y_colores_de_tema() {
