@@ -19,3 +19,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §18 · `docs/prd.md` §2j
+
+> Nota del orquestador (QA 149, H2): en `ctx`, una ruta inexistente invalida todo el lote con `ERROR invalid`. La app debe tratarlo mostrando «n/d» y no romper; considerar pedir solo rutas existentes.
