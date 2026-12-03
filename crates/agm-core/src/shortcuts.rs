@@ -1114,7 +1114,8 @@ pub const REASSIGNABLE: &[&str] = &[
     "terminals.prev",
     RECOVER,
     TOGGLE_WRAP,
-    SEARCH_SCROLLBACK,
+    // `terminal.search_scrollback` NO es reasignable (QA 148): comparte `Ctrl+Shift+F` con `outside.search_project`, y `remap`
+    // no distingue ámbitos: moverlo dejaría `Ctrl+Shift+F` «liberado» (muerto) también fuera del terminal.
     SESSION_HISTORY,
     PROMPT_TEMPLATES,
     SEND_TO_SESSIONS,
@@ -1604,7 +1605,7 @@ mod tests {
             let s = get(id).unwrap_or_else(|| panic!("falta {id}"));
             assert_eq!((s.keys, s.scope), (k, sc), "{id}");
             assert!(!s.desc.is_empty());
-            assert!(is_reassignable(id), "{id}");
+            assert_eq!(is_reassignable(id), id != SEARCH_SCROLLBACK, "{id}");
         }
         // FR-109 AC4: el mismo chord según el foco
         let f = "Ctrl+Shift+F";
@@ -1641,10 +1642,11 @@ mod tests {
             m.check(SEND_TO_SESSIONS, &kc("Ctrl+Shift+F")),
             Err(Reject::Conflict(_))
         ));
-        assert!(matches!(
-            m.check(SEARCH_SCROLLBACK, &kc("Ctrl+Shift+A")),
-            Err(Reject::Conflict(_))
-        ));
+        // QA 148: la búsqueda en el historial no se reasigna (compartiría `Ctrl+Shift+F` con la búsqueda global)
+        assert_eq!(
+            m.check(SEARCH_SCROLLBACK, &kc("Ctrl+Shift+K")),
+            Err(Reject::Reserved)
+        );
     }
 
     #[test]
