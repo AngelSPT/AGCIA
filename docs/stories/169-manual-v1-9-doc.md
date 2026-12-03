@@ -20,3 +20,5 @@
 [[architecture]] §18 · `docs/prd.md` §2j
 
 > Nota del orquestador (QA 157 H1): actualizar el PRD FR-112 AC1 («con bracketed no se confirma»): bajo tmux el flag no es fiable y se confirma siempre la multilínea (S336 en §18.5 ya actualizado).
+
+> Nota del orquestador (QA 154 I1): añadir al checklist manual la prueba con ratón real de «Reanudar» y «Reintentar» en el selector de historial (el arnés no pudo validar clics dentro de la caja).
