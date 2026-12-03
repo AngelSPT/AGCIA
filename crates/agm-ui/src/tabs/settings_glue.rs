@@ -240,6 +240,7 @@ impl WorkspaceView {
             || self.help_menu.is_some()
             || self.file_menu.is_some()
             || self.palette.is_some()
+            || self.history.is_some()
             || self.ask.is_some()
             || self.rename.is_some()
             || self.tab_menu.is_some();

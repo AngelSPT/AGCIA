@@ -187,10 +187,12 @@ pub enum Action {
     /// Story 142 (FR-98): saltar al siguiente / anterior cambio de git del archivo (Alt+F5 / Alt+Mayús+F5).
     NextChange,
     PrevChange,
+    /// Story 154 (FR-105): historial de sesiones de Claude del proyecto activo (Ctrl+Shift+A).
+    SessionHistory,
 }
 
 impl Action {
-    pub const ALL: [Action; 32] = [
+    pub const ALL: [Action; 33] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -223,6 +225,7 @@ impl Action {
         Action::SelectNext,
         Action::NextChange,
         Action::PrevChange,
+        Action::SessionHistory,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -261,6 +264,7 @@ impl Action {
             Action::SelectNext => "editor.select_next",
             Action::NextChange => "editor.diff_next",
             Action::PrevChange => "editor.diff_prev",
+            Action::SessionHistory => sc::SESSION_HISTORY,
         }
     }
 
@@ -298,6 +302,7 @@ impl Action {
             Action::SelectNext => "Seleccionar siguiente coincidencia",
             Action::NextChange => "Siguiente cambio",
             Action::PrevChange => "Cambio anterior",
+            Action::SessionHistory => "Historial de sesiones de Claude (reanudar)",
         }
     }
 
@@ -322,6 +327,7 @@ impl Action {
             | Action::CloseTab
             | Action::DetachTab
             | Action::RenameTab
+            | Action::SessionHistory
             | Action::SearchProject => c.has_project,
             Action::NextTab | Action::PrevTab => c.tabs > 1,
             Action::Maximize | Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,

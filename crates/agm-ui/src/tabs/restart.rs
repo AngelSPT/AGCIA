@@ -24,6 +24,7 @@ impl WorkspaceView {
             cmd: panes::cmd_for(p.kind, &self.cfg.cmd),
             layout: None,
             file: None,
+            first_args: Vec::new(), // S328: nunca se hereda
             ..tab
         };
         (self.cfg.log)(format!(

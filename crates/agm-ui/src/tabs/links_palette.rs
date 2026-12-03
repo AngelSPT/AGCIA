@@ -356,6 +356,11 @@ impl WorkspaceView {
         }) {
             self.palette = None;
         }
+        if self.history.as_ref().is_some_and(|h| {
+            self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&h.session)
+        }) {
+            self.history = None;
+        }
         // Story 56: el maximizado sigue al foco y desaparece con < 2 paneles (cerrar/crear con uno maximizado).
         for tp in &mut self.views {
             tp.sync_zoom();
