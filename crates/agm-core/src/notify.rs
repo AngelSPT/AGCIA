@@ -182,6 +182,7 @@ mod tests {
             pid: None,
             ctx_tokens: None,
             ctx_window: None,
+            ctx_stale: false,
         }
     }
     fn snap(sessions: Vec<SessionView>, external: Vec<SessionView>) -> Snapshot {
