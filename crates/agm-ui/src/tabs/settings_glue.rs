@@ -45,8 +45,14 @@ impl WorkspaceView {
         }
         // Story 124: el proyecto activo (el de la pestaña que abre Ajustes) para «Patrones de este proyecto».
         let project = self.active_root().map(|r| ProjectCtx::of(&r));
+        // Story 156: biblioteca de plantillas y su ámbito de proyecto
+        let (lib, lib_project) = (
+            self.cfg.library.clone(),
+            project.as_ref().map(|p| p.path.clone()),
+        );
         if let Some(v) = self.settings.clone() {
             v.update(cx, |v, cx| v.set_project(project, &cfg, cx));
+            v.update(cx, |v, cx| v.set_library(lib, lib_project, cx));
         }
         if self.cfg.settings.is_none() {
             self.set_settings_error(Some("no hay carpeta de configuración".into()), cx);

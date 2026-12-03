@@ -180,12 +180,7 @@ impl Render for PromptAskView {
                             .font_family(crate::fonts::terminal_family())
                             .text_color(c(t.fg.primary))
                             .child(self.input.clone())
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .child(self.preedit.clone())
-                                    .underline(),
-                            )
+                            .child(div().flex_none().child(self.preedit.clone()).underline())
                             .child(
                                 div()
                                     .flex_none()

@@ -57,7 +57,10 @@ impl TermView {
         self.clear_selection();
         self.scroll_bottom();
         self.paste_text(text);
-        self.log(format!("plantilla: insertados {} caracteres", text.chars().count()));
+        self.log(format!(
+            "plantilla: insertados {} caracteres",
+            text.chars().count()
+        ));
         true
     }
 

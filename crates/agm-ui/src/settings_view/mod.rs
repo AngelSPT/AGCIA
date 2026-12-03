@@ -8,6 +8,7 @@
 //! - Teclado completo: ↑/↓ (o Tab) cambian de campo, ←/→ eligen tema, Espacio/Intro conmutan o editan, Esc vuelve.
 mod keys_tab;
 pub mod model;
+mod tpl_tab;
 mod widgets;
 
 use crate::theme::{self as th, ActiveTheme};
@@ -44,6 +45,8 @@ pub enum SettingsEvent {
 pub struct SettingsView {
     m: Settings,
     keys: keys_tab::KeysModel,
+    /// Story 156: plantillas de prompt.
+    tpl: tpl_tab::TplModel,
     scroll: ScrollHandle,
     scrollbar: Option<crate::scrollbar::ScrollbarState>,
 }
@@ -64,6 +67,7 @@ impl SettingsView {
         SettingsView {
             m: Settings::from_config(cfg, issues),
             keys: keys_tab::KeysModel::new(map),
+            tpl: tpl_tab::TplModel::default(),
             scroll: ScrollHandle::new(),
             scrollbar: None,
         }
@@ -171,6 +175,9 @@ impl SettingsView {
         }
         if self.keys.focus {
             return self.keys_key(ev, cx);
+        }
+        if self.tpl.focus {
+            return self.tpl_key(ev, cx);
         }
         match key {
             "escape" if plain => cx.emit(SettingsEvent::Close),
@@ -292,6 +299,8 @@ impl SettingsView {
             self.keys.cancel();
         }
         self.keys.focus = false;
+        self.tpl.focus = false;
+        self.tpl.edit = None;
         if let Some(e) = &self.m.edit {
             if e.field != f {
                 // cambiar de campo confirma lo tecleado; si es inválido se queda donde está
@@ -428,7 +437,7 @@ impl SettingsView {
     fn row_shell(&self, f: Field, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.theme();
         // con el foco en la lista de atajos (story 107) ningún campo del formulario aparece seleccionado
-        let on = self.m.field() == f && !self.keys.focus;
+        let on = self.m.field() == f && !self.keys.focus && !self.tpl.focus;
         let mut r = div()
             .id(("ajustes-fila", f as usize))
             .relative()
@@ -710,7 +719,8 @@ impl Render for SettingsView {
             .p(th::px(t.space.s5))
             .when(self.banner_visible(), |d| d.child(self.banner(cx)))
             .children(sections)
-            .children(self.keys_children(cx));
+            .children(self.keys_children(cx))
+            .children(self.tpl_children(cx));
         div()
             .id("ajustes-vista")
             .size_full()
