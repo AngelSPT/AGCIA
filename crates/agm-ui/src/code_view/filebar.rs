@@ -167,6 +167,16 @@ impl CodeView {
         ok
     }
 
+    /// Salto dentro del archivo abierto (enlace de la terminal, «Ir a línea»): coloca el cursor y apunta partida y llegada
+    /// en el historial Atrás/Adelante (QA 138: antes llamaban a `goto` directo y no entraban).
+    pub fn jump_to(&mut self, line: u32, col: u32, cx: &mut Context<Self>) {
+        if self.is_image() || self.static_title.is_some() {
+            return;
+        }
+        let path = self.path.clone();
+        self.switch(&path, None, Some((line, col)), true, cx);
+    }
+
     /// Activa la ranura `i` de la barra.
     pub fn activate_slot(&mut self, i: usize, cx: &mut Context<Self>) -> bool {
         let Some(t) = self.files.tabs().get(i).cloned() else {
@@ -411,6 +421,7 @@ impl CodeView {
     /// Sin cambios pendientes: cierra la ranura ACTIVA. Con otras abiertas activa la vecina; si era la última, el visor
     /// se cierra (`CodeEvent::Close`, como el × de siempre).
     pub(super) fn close_active_now(&mut self, cx: &mut Context<Self>) {
+        let (line, col, top) = self.cur_pos(); // QA 138: el cursor vivo viaja a «cerrados» (Alt+Mayús+T lo restaura)
         self.edit = None;
         if self.static_title.is_some() || self.files.len() <= 1 {
             cx.emit(CodeEvent::Close);
@@ -420,6 +431,8 @@ impl CodeView {
             cx.emit(CodeEvent::Close);
             return;
         };
+        self.files.activate(i);
+        self.files.set_cursor(line, col, top);
         self.files.close(i);
         let Some(next) = self.files.active().cloned() else {
             cx.emit(CodeEvent::Close);
