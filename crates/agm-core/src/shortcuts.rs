@@ -74,6 +74,10 @@ pub struct Shortcut {
 }
 
 // Identificadores que usa el código (rótulos de menús, paleta, banda de modo copia…).
+pub const SEARCH_SCROLLBACK: &str = "terminal.search_scrollback";
+pub const SESSION_HISTORY: &str = "global.session_history";
+pub const PROMPT_TEMPLATES: &str = "global.prompt_templates";
+pub const SEND_TO_SESSIONS: &str = "global.send_to_sessions";
 pub const FILE_MENU: &str = "global.file_menu";
 pub const HELP_MENU: &str = "outside.help_menu_f1";
 pub const OPEN_FOLDER: &str = "global.open_folder";
@@ -188,6 +192,25 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Ctrl+Shift+U",
         Global,
         "Abrir o cerrar Uso de IA y trabajo"
+    ),
+    // v1.9 (story 148, S324)
+    sc!(
+        SESSION_HISTORY,
+        "Ctrl+Shift+A",
+        Global,
+        "Abrir el historial de sesiones"
+    ),
+    sc!(
+        PROMPT_TEMPLATES,
+        "Ctrl+Shift+I",
+        Global,
+        "Abrir las plantillas de prompt"
+    ),
+    sc!(
+        SEND_TO_SESSIONS,
+        "Ctrl+Shift+Q",
+        Global,
+        "Enviar un prompt a varias sesiones"
     ),
     sc!(
         "global.system_menu",
@@ -344,6 +367,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Ctrl+Insert",
         Terminal,
         "Copiar la selección (alternativa)"
+    ),
+    sc!(
+        SEARCH_SCROLLBACK,
+        "Ctrl+Shift+F",
+        Terminal,
+        "Buscar en el historial del terminal"
     ),
     sc!(
         "terminal.history",
@@ -1085,6 +1114,11 @@ pub const REASSIGNABLE: &[&str] = &[
     "terminals.prev",
     RECOVER,
     TOGGLE_WRAP,
+    // `terminal.search_scrollback` NO es reasignable (QA 148): comparte `Ctrl+Shift+F` con `outside.search_project`, y `remap`
+    // no distingue ámbitos: moverlo dejaría `Ctrl+Shift+F` «liberado» (muerto) también fuera del terminal.
+    SESSION_HISTORY,
+    PROMPT_TEMPLATES,
+    SEND_TO_SESSIONS,
 ];
 
 /// Comandos que dan acceso a Ajustes y a la paleta (R84): se pueden mover a otro chord pero nunca quedarse sin ninguno
@@ -1128,6 +1162,8 @@ pub enum Reject {
     Alias(&'static str),
     /// Ya lo usa otro comando que actúa en un foco en común.
     Conflict(&'static Shortcut),
+    /// Ya lo usa otro chord dinámico (p. ej. otra tarea).
+    Taken,
 }
 
 impl Reject {
@@ -1145,6 +1181,7 @@ impl Reject {
                 "{chord} lo necesita el terminal (readline, vim…): usa Ctrl+Mayús o Alt+Mayús"
             ),
             Reject::Alias(d) => format!("{chord} ya lo usa «{d}» (alias oculto)"),
+            Reject::Taken => format!("{chord} ya está asignado a otro elemento"),
             Reject::Conflict(s) => format!(
                 "{chord} ya lo usa «{}» ({}). Cámbialo primero o elige otro atajo",
                 s.desc,
@@ -1152,6 +1189,26 @@ impl Reject {
             ),
         }
     }
+}
+
+/// Valida un chord dinámico (p. ej. el de una tarea, story 148): se trata como un comando `Global` (llega a cualquier foco),
+/// así que rechaza Windows/reservados, `Ctrl+Alt+<carácter>` (AltGr), teclas del terminal y cualquier chord por defecto del
+/// registro (de cualquier ámbito), y los que ya tienen otros chords dinámicos (`taken`).
+pub fn check_dynamic(chord: &KeyChord, taken: &[KeyChord]) -> Result<(), Reject> {
+    KeyMap::new().check_static("", chord)?;
+    if let Some(s) = SHORTCUTS.iter().find(|s| default_chords(s).contains(chord)) {
+        return Err(Reject::Conflict(s));
+    }
+    if HIDDEN_ALIASES
+        .iter()
+        .any(|(a, _)| KeyChord::parse(a).as_ref() == Ok(chord))
+    {
+        return Err(Reject::Reserved);
+    }
+    if taken.contains(chord) {
+        return Err(Reject::Taken);
+    }
+    Ok(())
 }
 
 /// Qué hacer con una pulsación según la tabla efectiva.
@@ -1537,6 +1594,91 @@ mod tests {
     }
 
     #[test]
+    fn atajos_de_v1_9_story_148() {
+        let esperados = [
+            (SEARCH_SCROLLBACK, "Ctrl+Shift+F", Scope::Terminal),
+            (SESSION_HISTORY, "Ctrl+Shift+A", Scope::Global),
+            (PROMPT_TEMPLATES, "Ctrl+Shift+I", Scope::Global),
+            (SEND_TO_SESSIONS, "Ctrl+Shift+Q", Scope::Global),
+        ];
+        for (id, k, sc) in esperados {
+            let s = get(id).unwrap_or_else(|| panic!("falta {id}"));
+            assert_eq!((s.keys, s.scope), (k, sc), "{id}");
+            assert!(!s.desc.is_empty());
+            assert_eq!(is_reassignable(id), id != SEARCH_SCROLLBACK, "{id}");
+        }
+        // FR-109 AC4: el mismo chord según el foco
+        let f = "Ctrl+Shift+F";
+        assert_eq!(
+            resolve(f, Scope::Terminal).map(|s| s.id),
+            Some("terminal.search_scrollback")
+        );
+        for fuera in [
+            Scope::OutsideTerminal,
+            Scope::Tree,
+            Scope::Editor,
+            Scope::Viewer,
+        ] {
+            assert_eq!(
+                resolve(f, fuera).map(|s| s.id),
+                Some("outside.search_project"),
+                "{fuera:?}"
+            );
+        }
+        assert!(!Scope::Terminal.overlaps(Scope::OutsideTerminal));
+        // sin choques con los vecinos
+        assert_eq!(
+            resolve("Ctrl+Shift+V", Scope::Terminal).map(|s| s.id),
+            Some("terminal.paste_always")
+        );
+        assert_eq!(
+            resolve("Ctrl+Shift+A", Scope::Terminal).map(|s| s.id),
+            Some(SESSION_HISTORY)
+        );
+        // reasignar uno de los dos chords de F entre ámbitos disjuntos es válido; pisar el otro no
+        let m = KeyMap::new();
+        let kc = |s: &str| KeyChord::parse(s).unwrap();
+        assert!(matches!(
+            m.check(SEND_TO_SESSIONS, &kc("Ctrl+Shift+F")),
+            Err(Reject::Conflict(_))
+        ));
+        // QA 148: la búsqueda en el historial no se reasigna (compartiría `Ctrl+Shift+F` con la búsqueda global)
+        assert_eq!(
+            m.check(SEARCH_SCROLLBACK, &kc("Ctrl+Shift+K")),
+            Err(Reject::Reserved)
+        );
+    }
+
+    #[test]
+    fn check_dynamic_story_148() {
+        let kc = |s: &str| KeyChord::parse(s).unwrap();
+        assert_eq!(check_dynamic(&kc("Ctrl+Alt+1"), &[]), Err(Reject::AltGr));
+        assert!(matches!(
+            check_dynamic(&kc("Ctrl+Shift+D"), &[]),
+            Err(Reject::Conflict(_))
+        ));
+        // chord de otro ámbito (terminal) también se rechaza: la tarea es global
+        assert!(matches!(
+            check_dynamic(&kc("Ctrl+Shift+F"), &[]),
+            Err(Reject::Conflict(_))
+        ));
+        assert!(matches!(
+            check_dynamic(&kc("Ctrl+Shift+Q"), &[]),
+            Err(Reject::Conflict(_))
+        ));
+        assert_eq!(check_dynamic(&kc("Ctrl+Shift+F5"), &[]), Ok(()));
+        assert_eq!(
+            check_dynamic(&kc("Ctrl+Shift+F5"), &[kc("Ctrl+Shift+F5")]),
+            Err(Reject::Taken)
+        );
+        assert_eq!(check_dynamic(&kc("Win+K"), &[]), Err(Reject::Win));
+        assert_eq!(check_dynamic(&kc("Ctrl+B"), &[]), Err(Reject::TerminalKey));
+        assert_eq!(check_dynamic(&kc("K"), &[]), Err(Reject::NeedsModifier));
+        assert_eq!(check_dynamic(&kc("Alt+Z"), &[]), Err(Reject::TerminalKey));
+        assert!(!Reject::Taken.message(&kc("Ctrl+Shift+F5")).is_empty());
+    }
+
+    #[test]
     fn el_registro_no_usa_chords_reservados_ni_ctrl_alt_imprimible() {
         for s in SHORTCUTS {
             assert!(!is_reserved(s.keys), "{} usa un chord reservado", s.id);
@@ -1605,7 +1747,11 @@ mod tests {
             resolve("Ctrl+Shift+F", Scope::Tree).map(|s| s.id),
             Some("outside.search_project")
         );
-        assert_eq!(resolve("Ctrl+Shift+F", Scope::Terminal), None);
+        // story 148: dentro del terminal es la búsqueda en el historial
+        assert_eq!(
+            resolve("Ctrl+Shift+F", Scope::Terminal).map(|s| s.id),
+            Some(SEARCH_SCROLLBACK)
+        );
         // Ctrl+1…9 globales, en cualquier orden de modificadores
         for d in 1..=9 {
             assert_eq!(
