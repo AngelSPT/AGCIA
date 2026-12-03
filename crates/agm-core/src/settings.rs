@@ -206,6 +206,19 @@ pub fn parse_config(text: &str) -> (Config, Vec<ConfigIssue>) {
     boolean("wrap_default_code", &mut cfg.wrap_default_code);
     boolean("dnd", &mut cfg.dnd);
     boolean("hide_ignored", &mut cfg.hide_ignored);
+    // S336: valor inválido => aviso y valor por defecto (`true`, se queda en `None`).
+    if let Some(v) = table.get("paste_confirm") {
+        match v {
+            toml::Value::Boolean(b) => cfg.paste_confirm = Some(*b),
+            v => issues.push(ConfigIssue::new(
+                "paste_confirm",
+                format!(
+                    "se esperaba true/false, hay {}; se usa true (confirmar pegados multilínea)",
+                    type_name(v)
+                ),
+            )),
+        }
+    }
 
     match table.get("theme") {
         None => {}
@@ -761,6 +774,23 @@ mod tests {
 
     fn keys(issues: &[ConfigIssue]) -> Vec<&str> {
         issues.iter().map(|i| i.key.as_str()).collect()
+    }
+
+    #[test]
+    fn paste_confirm_por_defecto_valido_e_invalido() {
+        let (c, i) = parse_config("cmd = \"bash\"\n");
+        assert!(i.is_empty());
+        assert_eq!(c.paste_confirm, None);
+        assert!(c.paste_confirm_on(), "configs antiguas: confirmar");
+        let (c, i) = parse_config("paste_confirm = false\n");
+        assert!(i.is_empty());
+        assert!(!c.paste_confirm_on());
+        let (c, i) = parse_config("paste_confirm = true\n");
+        assert!(i.is_empty() && c.paste_confirm_on());
+        let (c, i) = parse_config("paste_confirm = \"x\"\n");
+        assert_eq!(i.len(), 1);
+        assert_eq!(i[0].key, "paste_confirm");
+        assert!(c.paste_confirm_on(), "inválido: valor seguro");
     }
 
     #[test]

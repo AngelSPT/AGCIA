@@ -85,6 +85,78 @@ pub fn drop_paths(project_dir: &str, paths: &[String], absolute: bool) -> Vec<St
         .collect()
 }
 
+/// Story 157 (S337): como [`drop_paths`] pero relativa al cwd vivo del panel (`cwd`, p. ej. `pane_current_path`) si está
+/// debajo de él. Si `cwd` es `None` o está vacío (sin respuesta) cae a la raíz del proyecto (`root`, comportamiento anterior).
+/// Si el elemento está fuera del cwd pero dentro de la raíz, no se usa el cwd: se conserva la relativa a la raíz solo cuando
+/// no hay cwd; con cwd conocido y elemento fuera de él la ruta queda ABSOLUTA (una relativa a la raíz sería falsa desde el
+/// cwd). `./` si empieza por `-`; `absolute` (Mayús) fuerza absoluta.
+pub fn drop_paths_cwd(
+    cwd: Option<&str>,
+    root: &str,
+    paths: &[String],
+    absolute: bool,
+) -> Vec<String> {
+    match cwd.filter(|c| !c.trim().is_empty()) {
+        Some(c) => drop_paths(c, paths, absolute),
+        None => drop_paths(root, paths, absolute),
+    }
+}
+
+/// Qué hace `Ctrl+V` (FR-112, S336).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CtrlV {
+    /// Pegar el portapapeles (comportamiento de siempre).
+    Paste,
+    /// Enviar `^V` (0x16) a la aplicación: usa pantalla alterna (vim, less…) y gestiona sus propios pegados.
+    SendCtrlV,
+}
+
+/// Decisión de `Ctrl+V` según `alternate_on` de tmux (`alt`; `None` = desconocido). Con la aplicación en pantalla alterna
+/// ⇒ [`CtrlV::SendCtrlV`]; con `Some(false)` o `None` ⇒ el comportamiento actual: pegar si el portapapeles tiene datos y,
+/// si no, `^V` (S88).
+pub fn ctrl_v_action(alt: Option<bool>, clipboard_has_data: bool) -> CtrlV {
+    if alt == Some(true) || !clipboard_has_data {
+        CtrlV::SendCtrlV
+    } else {
+        CtrlV::Paste
+    }
+}
+
+/// S336: líneas de `text` (`\r\n`, `\n` y `\r` separan; una última línea vacía tras el salto final no cuenta).
+pub fn line_count(text: &str) -> usize {
+    let t = text.replace("\r\n", "\n").replace('\r', "\n");
+    let t = t.strip_suffix('\n').unwrap_or(&t);
+    if t.is_empty() {
+        0
+    } else {
+        t.split('\n').count()
+    }
+}
+
+/// S336: `Some(líneas)` si hay que pedir confirmación antes de pegar `text` (≥ 2 líneas y `enabled`). `bracketed` se
+/// IGNORA a propósito (QA 156 H2, coherente con `promptins::needs_confirm`): bajo tmux el modo BRACKETED_PASTE del emulador
+/// exterior no refleja el de la aplicación interna (`cat` dio `bracketed=true`), así que no garantiza que cada `\n` no sea un
+/// Intro. Decisión que sustituye a la de §18/S336 («sin bracketed paste»); para un panel que NO pase por tmux, el
+/// consumidor puede usar [`needs_confirm_trusting`].
+pub fn needs_confirm(text: &str, bracketed: bool, enabled: bool) -> Option<usize> {
+    needs_confirm_trusting(text, bracketed, false, enabled)
+}
+
+/// Como [`needs_confirm`] pero con `bracketed_reliable = true` el flag `bracketed` sí exime de confirmar (panel sin tmux por
+/// medio, donde el modo del emulador es el de la aplicación).
+pub fn needs_confirm_trusting(
+    text: &str,
+    bracketed: bool,
+    bracketed_reliable: bool,
+    enabled: bool,
+) -> Option<usize> {
+    if !enabled || (bracketed && bracketed_reliable) {
+        return None;
+    }
+    let n = line_count(text);
+    (n >= 2).then_some(n)
+}
+
 /// Tope de rutas que una sola inserción por arrastre puede escribir en el terminal (story 78, S180).
 pub const MAX_DROP_PATHS: usize = 256;
 
@@ -116,6 +188,133 @@ pub fn posix_paths(items: &[ClipItem]) -> (Vec<String>, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirma_multilinea_aunque_el_flag_diga_bracketed() {
+        let t = "a\nb\nc\nd\ne";
+        assert_eq!(needs_confirm(t, false, true), Some(5));
+        assert_eq!(
+            needs_confirm(t, true, true),
+            Some(5),
+            "tmux: flag no fiable"
+        );
+        assert_eq!(needs_confirm(t, false, false), None);
+        assert_eq!(needs_confirm("una", false, true), None);
+        assert_eq!(needs_confirm("una\n", false, true), None);
+        assert_eq!(needs_confirm("a\r\nb", false, true), Some(2));
+        assert_eq!(needs_confirm("", false, true), None);
+    }
+
+    #[test]
+    fn needs_confirm_trusting_respeta_bracketed_solo_si_es_fiable() {
+        let t = "a\nb";
+        assert_eq!(needs_confirm_trusting(t, true, true, true), None);
+        assert_eq!(needs_confirm_trusting(t, true, false, true), Some(2));
+        assert_eq!(needs_confirm_trusting(t, false, true, true), Some(2));
+    }
+
+    #[test]
+    fn ctrl_v_alt_va_a_la_aplicacion() {
+        assert_eq!(ctrl_v_action(Some(true), true), CtrlV::SendCtrlV);
+        assert_eq!(ctrl_v_action(Some(false), true), CtrlV::Paste);
+        assert_eq!(ctrl_v_action(None, true), CtrlV::Paste);
+        assert_eq!(ctrl_v_action(None, false), CtrlV::SendCtrlV, "como hoy");
+        assert_eq!(ctrl_v_action(Some(false), false), CtrlV::SendCtrlV);
+    }
+
+    #[test]
+    fn drop_paths_cwd_relativa_al_cwd_o_a_la_raiz() {
+        let p = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            drop_paths_cwd(Some("/p/src"), "/p", &p(&["/p/src/a.rs"]), false),
+            ["a.rs"]
+        );
+        assert_eq!(
+            drop_paths_cwd(Some("/p/other"), "/p", &p(&["/p/src/a.rs"]), false),
+            ["/p/src/a.rs"],
+            "fuera del cwd: absoluta"
+        );
+        assert_eq!(
+            drop_paths_cwd(None, "/p", &p(&["/p/src/a.rs"]), false),
+            ["src/a.rs"]
+        );
+        assert_eq!(
+            drop_paths_cwd(Some(" "), "/p", &p(&["/p/src/a.rs"]), false),
+            ["src/a.rs"]
+        );
+        assert_eq!(
+            drop_paths_cwd(Some("/p/src"), "/p", &p(&["/p/src/a.rs"]), true),
+            ["/p/src/a.rs"]
+        );
+        assert_eq!(
+            drop_paths_cwd(Some("/p"), "/p", &p(&["/p/-x"]), false),
+            ["./-x"]
+        );
+    }
+
+    #[test]
+    fn drop_paths_cwd_hostiles_no_inyectan() {
+        let p = vec!["/p/a\nrm -rf ~".to_string(), "/p/-x".to_string()];
+        let r = drop_paths_cwd(Some("/p"), "/p", &p, false);
+        let (txt, omitted) = paths_text(&r);
+        assert_eq!(omitted, 1, "el salto de línea se omite");
+        assert_eq!(txt, "'./-x'");
+    }
+
+    #[test]
+    fn qa157_drop_paths_cwd_siempre_entrecomilla_y_no_inyecta() {
+        let cwd = "/p/src";
+        let nombres = [
+            "/p/src/a b.rs",
+            "/p/src/it's",
+            "/p/src/$(touch x)",
+            "/p/src/`id`",
+            "/p/src/a;b&c|d",
+            "/p/src/ñandú-é.rs",
+            "/p/src/-rf",
+            "/p/src/../../etc/passwd",
+            "/p/srcx/o.rs",
+        ];
+        let v: Vec<String> = nombres.iter().map(|s| s.to_string()).collect();
+        let r = drop_paths_cwd(Some(cwd), "/p", &v, false);
+        assert_eq!(r[0], "a b.rs");
+        assert_eq!(r[6], "./-rf");
+        assert_eq!(r[7], "/p/src/../../etc/passwd", "con `..` no se relativiza");
+        assert_eq!(
+            r[8], "/p/srcx/o.rs",
+            "hermano con prefijo de texto: absoluta"
+        );
+        let (txt, omitidas) = paths_text(&r);
+        assert_eq!(omitidas, 0);
+        assert!(txt.contains("'a b.rs'") && txt.contains("'./-rf'"));
+        assert!(
+            txt.contains("'it'\\''s'") && txt.contains("'$(touch x)'") && txt.contains("'`id`'")
+        );
+        assert!(txt.contains("'a;b&c|d'") && txt.contains("'ñandú-é.rs'"));
+        let con_nl = vec!["/p/src/a\nb".to_string(), "/p/src/ok".to_string()];
+        let (t2, o2) = paths_text(&drop_paths_cwd(Some(cwd), "/p", &con_nl, false));
+        assert_eq!((t2.as_str(), o2), ("'ok'", 1));
+        assert_eq!(
+            drop_paths_cwd(Some("/p/src/"), "/p", &["/p/src/a".to_string()], false),
+            ["a"]
+        );
+        assert_eq!(
+            drop_paths_cwd(Some("/p/src"), "/p", &["/p/src".to_string()], false),
+            ["."]
+        );
+    }
+
+    #[test]
+    fn qa157_line_count_bordes() {
+        assert_eq!(line_count("a\rb\rc"), 3);
+        assert_eq!(line_count("\n"), 0);
+        assert_eq!(line_count("a\n\nb"), 3);
+        assert_eq!(
+            needs_confirm("a\n\n", false, true),
+            Some(2),
+            "línea vacía real"
+        );
+    }
 
     #[test]
     fn el_tope_de_256_rutas_recorta_y_cuenta() {
