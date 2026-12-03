@@ -54,6 +54,7 @@ pub mod state;
 pub mod term;
 pub mod termlink;
 pub mod termpaste;
+pub mod termsearch;
 pub mod tmuxscroll;
 pub mod tree;
 pub mod treefilter;
