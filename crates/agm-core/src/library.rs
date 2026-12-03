@@ -27,6 +27,8 @@ pub const MAX_CMD: usize = 200;
 /// Topes defensivos al leer un archivo editado a mano.
 const MAX_PROMPTS: usize = 500;
 const MAX_LAYOUTS: usize = 200;
+/// Tamaño máximo de `library.json` que se lee en memoria (QA 155): más grande = ilegible (`.bad`), nunca se parsea.
+pub const MAX_FILE: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptTpl {
@@ -64,6 +66,8 @@ pub enum LibError {
     BadCmd,
     /// La biblioteca es de una versión mayor: solo lectura.
     ReadOnly,
+    /// Se alcanzó el tope de plantillas (500 de prompt / 200 de layout); lo que sobrepasa se descartaría al recargar.
+    Full,
 }
 
 fn valid_name(n: &str) -> bool {
@@ -272,6 +276,9 @@ impl Library {
         if self.has_prompt(name, project) {
             return Err(LibError::Duplicate);
         }
+        if self.prompts.len() >= MAX_PROMPTS {
+            return Err(LibError::Full);
+        }
         self.prompts.push(PromptTpl {
             name: name.into(),
             text: text.into(),
@@ -332,6 +339,9 @@ impl Library {
         let cmds = check_layout(&layout, cmds)?;
         if self.has_layout(name, project) {
             return Err(LibError::Duplicate);
+        }
+        if self.layouts.len() >= MAX_LAYOUTS {
+            return Err(LibError::Full);
         }
         self.layouts.push(LayoutTpl {
             name: name.into(),
@@ -478,9 +488,22 @@ impl LibraryStore {
     pub fn open(dir: &Path) -> LibraryStore {
         let p = dir.join(FILE);
         let mut warning = None;
-        let (lib, read_only) = match std::fs::read(&p) {
+        let read = match std::fs::metadata(&p) {
+            Ok(m) if m.len() > MAX_FILE => Ok(None), // demasiado grande: no se lee
+            _ => std::fs::read(&p).map(Some),
+        };
+        let (lib, read_only) = match read {
             Err(_) => (Library::default(), false),
-            Ok(b) => match Library::parse(&b) {
+            Ok(None) => {
+                let bad = free_bad_path_for(dir, FILE);
+                let _ = std::fs::rename(&p, &bad);
+                warning = Some(format!(
+                    "{FILE} demasiado grande: copia en {}",
+                    bad.display()
+                ));
+                (Library::default(), false)
+            }
+            Ok(Some(b)) => match Library::parse(&b) {
                 Parsed::Ok(l, d) => {
                     if d > 0 {
                         warning = Some(format!(
@@ -528,14 +551,15 @@ impl LibraryStore {
         if self.read_only {
             return Err(LibError::ReadOnly);
         }
-        let bytes = {
+        {
             let mut l = self.lib.lock_ok();
             let mut copia = l.clone();
             f(&mut copia)?;
             *l = copia;
-            l.to_json()
-        };
-        self.save(bytes);
+            // Se encola con el cerrojo tomado: el orden de la cola es el de las mutaciones (si no, un guardado viejo
+            // podría llegar después de uno nuevo y quedar en disco).
+            self.save(l.to_json());
+        }
         Ok(())
     }
 
@@ -917,5 +941,103 @@ mod tests {
             Library::parse(br#"{"version":0}"#),
             Parsed::Ok(_, 0)
         ));
+    }
+
+    #[test]
+    fn qa155_comandos_con_controles_o_escapes_se_rechazan() {
+        for mal in [
+            "ls\nrm -rf x",
+            "ls\r",
+            "\x1b[200~ls",
+            "\x1b]0;t\x07",
+            "a\u{9b}31m",
+            "a\x7fb",
+            "a\0b",
+            "   ",
+        ] {
+            let (st, _) = tres();
+            let mut c = BTreeMap::new();
+            c.insert(0u32, mal.to_string());
+            let r = check_layout(&st, &c);
+            // en blanco se descarta (Ok vacío); el resto es BadCmd
+            if mal.trim().is_empty() {
+                assert!(r.unwrap().is_empty());
+            } else {
+                assert_eq!(r, Err(LibError::BadCmd), "{mal:?}");
+            }
+        }
+        let (st, _) = tres();
+        let mut c = BTreeMap::new();
+        c.insert(0u32, "x".repeat(201));
+        assert_eq!(check_layout(&st, &c), Err(LibError::BadCmd));
+        c.insert(0u32, "x".repeat(200));
+        assert!(check_layout(&st, &c).is_ok());
+        let mut c = BTreeMap::new();
+        c.insert(1u32, "ls".to_string()); // panel claude
+        assert_eq!(check_layout(&st, &c), Err(LibError::BadCmd));
+        // texto: sin ESC (bracketed paste) ni NUL
+        assert!(!valid_text("a\x1b[201~b"));
+        assert!(!valid_text("a\0b"));
+        assert!(valid_text("l1\nl2\tx"));
+    }
+
+    #[test]
+    fn qa155_archivo_enorme_no_se_lee_y_pasa_a_bad() {
+        let d = tmp("huge");
+        let f = std::fs::File::create(d.join(FILE)).unwrap();
+        f.set_len(MAX_FILE + 1).unwrap(); // disperso
+        drop(f);
+        let s = LibraryStore::open(&d);
+        assert!(s.warning().unwrap().contains("grande"));
+        assert!(s.snapshot().prompts.is_empty());
+        assert!(d.join("library.json.bad").exists());
+        assert!(!s.read_only());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn qa155_topes_al_crear_coinciden_con_los_de_carga() {
+        let mut l = Library::default();
+        for i in 0..MAX_PROMPTS {
+            l.add_prompt(&format!("p{i}"), "t", None).unwrap();
+        }
+        assert_eq!(l.add_prompt("otra", "t", None), Err(LibError::Full));
+        let Parsed::Ok(l2, 0) = Library::parse(&l.to_json()) else {
+            panic!()
+        };
+        assert_eq!(l2.prompts.len(), MAX_PROMPTS);
+    }
+
+    #[test]
+    fn qa155_concurrencia_el_disco_queda_con_el_ultimo_estado() {
+        let d = tmp("conc");
+        let s = std::sync::Arc::new(LibraryStore::open(&d));
+        let hs: Vec<_> = (0..8)
+            .map(|t| {
+                let s = s.clone();
+                std::thread::spawn(move || {
+                    for i in 0..25 {
+                        s.add_prompt(&format!("t{t}-{i}"), "x", None).unwrap();
+                        let _ = s.snapshot();
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        s.flush();
+        let disco = LibraryStore::open(&d).snapshot();
+        assert_eq!(disco, s.snapshot());
+        assert_eq!(disco.prompts.len(), 200);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn qa155_expand_puede_traer_saltos_y_controles_desde_el_contexto() {
+        // Documenta el comportamiento: expand no filtra los valores; la story 156 debe sanear antes de enviar teclas.
+        let c = ctx(Some("a\nb"), Some("x\x1b[201~y"), None);
+        let r = expand("{archivo}|{seleccion}", &c).unwrap();
+        assert!(r.contains('\n') && r.contains('\x1b'));
     }
 }
