@@ -326,6 +326,8 @@ impl CodeView {
             focus,
             scrollbar,
             bar_moved,
+            hbar,
+            hbar_to,
             body_bounds,
             last_input,
             lat_ms,
