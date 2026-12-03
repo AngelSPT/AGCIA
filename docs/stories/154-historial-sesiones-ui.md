@@ -19,3 +19,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §18 · `docs/prd.md` §2j
+
+> Nota del orquestador (Dev 153): `Tab.first_args` (no persistido) lleva `--resume <id>` al primer arranque; `launch_line` no comprueba que el comando sea `claude`, así que ponlo solo en pestañas/paneles `claude`. Ojo: `Tab { ..tab.clone() }` en `panes.rs`, `restart.rs` y `panes_ops.rs` copiaría `first_args` a otros paneles: limpiarlo tras el primer arranque o al clonar. Si llegan recuperación y `first_args` a la vez, gana `--continue`.
