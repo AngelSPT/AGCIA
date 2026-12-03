@@ -964,10 +964,8 @@ fn diag_cfg(
 fn os_version() -> Option<String> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let o = std::process::Command::new("cmd")
+        let o = agm_git::proc::command("cmd") // FR-32: CREATE_NO_WINDOW
             .args(["/C", "ver"])
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .output()
             .ok()?;
         let t = String::from_utf8_lossy(&o.stdout).trim().to_string();

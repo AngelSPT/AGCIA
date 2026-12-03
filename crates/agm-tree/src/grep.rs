@@ -7,7 +7,7 @@ use agm_proto::{SearchHit, SEARCH_MAX_LINE};
 use regex::{Regex, RegexBuilder};
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -288,7 +288,7 @@ fn run_rg(
     deadline: Instant,
     b: &mut Batcher,
 ) -> Option<GrepEnd> {
-    let mut cmd = Command::new(bin);
+    let mut cmd = agm_git::proc::command(bin);
     cmd.args(["--json", "--no-config", "--no-messages", "--no-require-git"]);
     if !o.regex {
         cmd.arg("-F");

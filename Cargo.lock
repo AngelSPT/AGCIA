@@ -82,6 +82,7 @@ name = "agm-app"
 version = "0.1.0"
 dependencies = [
  "agm-core",
+ "agm-git",
  "agm-theme",
  "agm-ui",
  "embed-resource",
@@ -180,6 +181,7 @@ version = "0.1.0"
 name = "agm-tree"
 version = "0.1.0"
 dependencies = [
+ "agm-git",
  "agm-proto",
  "ignore",
  "notify",

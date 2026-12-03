@@ -20,6 +20,8 @@ workspace = true
 
 [dependencies]
 agm-core.workspace = true
+# FR-32: procesos auxiliares vía agm_git::proc::command (sin ventana de consola).
+agm-git.workspace = true
 agm-ui.workspace = true
 # Story 103 (S213): `main` fija el tema activo antes de abrir la ventana.
 agm-theme.workspace = true

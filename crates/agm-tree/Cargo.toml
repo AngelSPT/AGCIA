@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 agm-proto.workspace = true
+# FR-32: `rg` se lanza vía agm_git::proc::command (sin ventana de consola en Windows).
+agm-git.workspace = true
 ignore = "0.4"
 notify = "8"
 regex = "1"
