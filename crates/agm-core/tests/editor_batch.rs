@@ -201,5 +201,8 @@ fn adopt_reload_encadenadas_respetan_el_tope() {
 
 fn sha(b: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
