@@ -1,0 +1,4 @@
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"  Prompt\ncon   saltos sintetico  "}]}}
+{"type":"assistant","message":{"content":[]}}
+{"type":"assistant","timestamp":"2026-02-02T00:00:00Z","message":{"model":"modelo-sintetico-b","usage":{"input_tokens":7}}}
+{"type":"last-prompt","lastPrompt":"nada"}

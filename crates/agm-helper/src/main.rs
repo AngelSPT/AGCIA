@@ -9,6 +9,7 @@ mod search;
 mod settings;
 mod stat;
 mod tmux;
+mod transcripts;
 mod tree;
 mod usage;
 mod watch;
@@ -321,6 +322,7 @@ fn main() {
                         Some(FEATURE_STAT),
                         Some(FEATURE_SEARCH),
                         Some(FEATURE_GIT_SHOW),
+                        Some(FEATURE_TRANSCRIPTS),
                         Some(FEATURE_TREE_DEPTH),
                         Some(FEATURE_TREE_IGNORED),
                         receiver.as_ref().map(|_| FEATURE_HOOKS),
@@ -388,6 +390,7 @@ fn main() {
             TMUX_REQ => tmux::tmux_req(&out, f.id, &f.payload),
             STAT_REQ => stat::stat_req(&out, f.id, &f.payload),
             GIT_SHOW_REQ => gitagents::git_show(&out, f.id, &f.payload),
+            TRANSCRIPT_REQ => transcripts::transcript_req(&out, f.id, &f.payload),
             SEARCH_REQ => search::search_req(&out, f.id, &f.payload),
             SEARCH_CANCEL => search::search_cancel(&f.payload),
             HOOK_DECISION => {

@@ -1,0 +1,462 @@
+//! Story 149 (v1.9, FR-104/105, S325–S327): `TRANSCRIPT_REQ` -> `TRANSCRIPT_DATA` o `ERROR`. Solo lectura de
+//! `~/.claude/projects/**/*.jsonl` (datos sensibles, R100): rutas canonicalizadas y confinadas bajo esa raíz, lecturas de
+//! cabeza/cola acotadas, respuesta con números y metadatos (el título solo viaja en memoria hacia la UI), sin contenido en logs ni
+//! caché de disco. Parser tolerante (R101): todo `Option`. Cada petición corre en su hilo (≤ `MAX_INFLIGHT`) con tope de tiempo.
+use crate::{send, send_error_code, Out};
+use agm_proto::*;
+use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::time::Duration;
+
+const MAX_INFLIGHT: usize = 4;
+static INFLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+struct Slot;
+impl Slot {
+    fn take() -> Option<Slot> {
+        if INFLIGHT.fetch_add(1, Ordering::SeqCst) < MAX_INFLIGHT {
+            Some(Slot)
+        } else {
+            INFLIGHT.fetch_sub(1, Ordering::SeqCst);
+            None
+        }
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        INFLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Raíz de proyectos de Claude: `$HOME/.claude/projects`.
+fn projects_root() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(".claude").join("projects"))
+}
+
+/// Id de sesión seguro para nombre de archivo: `[0-9A-Za-z_-]{1,64}`.
+pub fn safe_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Nombre del directorio de proyecto de Claude para un `cwd`: cada carácter no alfanumérico pasa a `-`.
+pub fn dir_name(cwd: &str) -> String {
+    cwd.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+/// Abre un fichero regular sin bloquear (`O_NONBLOCK|O_NOCTTY`, sin seguir un symlink final) y comprueba el fd.
+fn open_regular(p: &Path) -> Option<(std::fs::File, u64)> {
+    const O_NOFOLLOW: i32 = 0o400000;
+    const O_NONBLOCK: i32 = 0o4000;
+    const O_NOCTTY: i32 = 0o400;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW | O_NONBLOCK | O_NOCTTY)
+        .open(p)
+        .ok()?;
+    let m = f.metadata().ok()?;
+    m.is_file().then_some((f, m.len()))
+}
+
+/// Ruta canónica de un transcript: absoluta, sin NUL, `.jsonl`, y bajo `root` (ya canónica) tras resolver `..` y enlaces.
+fn confine(root: &Path, p: &str) -> Result<PathBuf, String> {
+    if !p.starts_with('/') || p.contains('\0') || p.len() > 4096 {
+        return Err("ruta no válida (solo POSIX absolutas)".into());
+    }
+    let c = std::fs::canonicalize(p).map_err(|_| "ruta fuera de ~/.claude/projects".to_string())?;
+    if !c.starts_with(root) || c.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+        return Err("ruta fuera de ~/.claude/projects".into());
+    }
+    Ok(c)
+}
+
+/// Lee como mucho `max` bytes finales; descarta la primera línea si no se leyó desde el inicio del archivo.
+fn read_tail(p: &Path, max: u64) -> Option<Vec<u8>> {
+    let (mut f, len) = open_regular(p)?;
+    let start = len.saturating_sub(max);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::with_capacity(len.min(max) as usize);
+    f.take(max).read_to_end(&mut buf).ok()?;
+    if start > 0 {
+        let cut = memchr::memchr(b'\n', &buf).map_or(buf.len(), |i| i + 1);
+        buf.drain(..cut);
+    }
+    Some(buf)
+}
+
+/// Lee como mucho `max` bytes iniciales; descarta la última línea si quedó cortada.
+fn read_head(p: &Path, max: u64) -> Option<Vec<u8>> {
+    let (f, len) = open_regular(p)?;
+    let mut buf = Vec::new();
+    f.take(max).read_to_end(&mut buf).ok()?;
+    if len > buf.len() as u64 {
+        let keep = memchr::memrchr(b'\n', &buf).map_or(0, |i| i + 1);
+        buf.truncate(keep);
+    }
+    Some(buf)
+}
+
+fn lines(buf: &[u8]) -> impl DoubleEndedIterator<Item = &[u8]> {
+    buf.split(|b| *b == b'\n').filter(|l| !l.is_empty())
+}
+
+fn ty_of(v: &serde_json::Value) -> &str {
+    v.get("type").and_then(|t| t.as_str()).unwrap_or("")
+}
+
+/// Contexto de un transcript a partir de su cola (S326): `(tokens, model, turns, ts)`. Todo `None` si no hay línea `assistant`.
+pub fn ctx_of(tail: &[u8]) -> (Option<u64>, Option<String>, Option<u32>, Option<String>) {
+    let mut turns = 0u32;
+    let mut last: Option<serde_json::Value> = None;
+    for l in lines(tail) {
+        if memchr::memmem::find(l, b"assistant").is_none() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) else {
+            continue;
+        };
+        if ty_of(&v) == "assistant" {
+            turns = turns.saturating_add(1);
+            last = Some(v);
+        }
+    }
+    let Some(v) = last else {
+        return (None, None, None, None);
+    };
+    let msg = v.get("message");
+    let usage = msg.and_then(|m| m.get("usage"));
+    let n = |k: &str| usage.and_then(|u| u.get(k)).and_then(|x| x.as_u64());
+    let parts = [
+        n("input_tokens"),
+        n("cache_read_input_tokens"),
+        n("cache_creation_input_tokens"),
+    ];
+    let tokens = parts.iter().any(Option::is_some).then(|| {
+        parts
+            .iter()
+            .flatten()
+            .fold(0u64, |a, b| a.saturating_add(*b))
+    });
+    let model = msg
+        .and_then(|m| m.get("model"))
+        .and_then(|m| m.as_str())
+        .filter(|m| m.len() <= 100 && m.chars().all(|c| !c.is_control()))
+        .map(String::from);
+    let ts = v
+        .get("timestamp")
+        .and_then(|t| t.as_str())
+        .filter(|t| t.len() <= 40)
+        .map(String::from);
+    (tokens, model, Some(turns), ts)
+}
+
+fn ctx_one(root: &Path, path: &str) -> Result<TranscriptCtx, String> {
+    let c = confine(root, path)?;
+    let mut out = TranscriptCtx {
+        path: path.to_string(),
+        ..Default::default()
+    };
+    if let Some(tail) = read_tail(&c, TRANSCRIPT_TAIL_BYTES) {
+        (out.tokens, out.model, out.turns, out.ts) = ctx_of(&tail);
+    }
+    Ok(out)
+}
+
+/// Texto de un prompt de usuario (`message.content` como cadena o lista de bloques `text`), ya limpio.
+fn prompt_text(v: &serde_json::Value) -> Option<String> {
+    let c = v.get("message")?.get("content")?;
+    let raw = match c {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a
+            .iter()
+            .find(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))?
+            .get("text")?
+            .as_str()?
+            .to_string(),
+        _ => return None,
+    };
+    clean_title(&raw)
+}
+
+/// Una sola línea, sin controles, recortada a `TRANSCRIPT_TITLE_MAX` caracteres; vacío ⇒ `None`.
+fn clean_title(s: &str) -> Option<String> {
+    let one: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let t = one.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!t.is_empty()).then(|| t.chars().take(TRANSCRIPT_TITLE_MAX).collect())
+}
+
+/// Título: `ai-title` de la cola; si no, el primer prompt de la cabeza (S327).
+pub fn title_of(head: Option<&[u8]>, tail: Option<&[u8]>) -> Option<String> {
+    if let Some(t) = tail {
+        for l in lines(t).rev() {
+            if memchr::memmem::find(l, b"ai-title").is_none() {
+                continue;
+            }
+            let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) else {
+                continue;
+            };
+            if ty_of(&v) != "ai-title" {
+                continue;
+            }
+            let s = ["aiTitle", "ai_title", "title"]
+                .iter()
+                .find_map(|k| v.get(*k).and_then(|x| x.as_str()));
+            if let Some(t) = s.and_then(clean_title) {
+                return Some(t);
+            }
+        }
+    }
+    for l in lines(head?) {
+        if memchr::memmem::find(l, b"user").is_none() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) else {
+            continue;
+        };
+        if ty_of(&v) == "user" {
+            if let Some(t) = prompt_text(&v) {
+                return Some(t);
+            }
+        }
+    }
+    None
+}
+
+/// Cuenta líneas `user`/`assistant` leyendo ≤ `TRANSCRIPT_COUNT_MAX_BYTES` (por líneas, sin cargar el archivo). `(n, capped)`.
+pub fn count_messages(p: &Path) -> Option<(u64, bool)> {
+    let (f, len) = open_regular(p)?;
+    let mut r = std::io::BufReader::with_capacity(64 << 10, f.take(TRANSCRIPT_COUNT_MAX_BYTES));
+    let mut line = Vec::new();
+    let (mut n, mut read) = (0u64, 0u64);
+    loop {
+        line.clear();
+        let got = std::io::BufRead::read_until(&mut r, b'\n', &mut line).ok()?;
+        if got == 0 {
+            break;
+        }
+        read += got as u64;
+        let head = &line[..line.len().min(512)];
+        if memchr::memmem::find(head, br#""type":"user""#).is_some()
+            || memchr::memmem::find(head, br#""type":"assistant""#).is_some()
+        {
+            n += 1;
+        }
+    }
+    Some((n, len > read))
+}
+
+/// Id de sesión de una entrada de directorio: fichero regular (no symlink) `<id>.jsonl` con id seguro.
+fn is_session_file(e: &std::fs::DirEntry) -> Option<String> {
+    if !e.file_type().ok()?.is_file() {
+        return None;
+    }
+    let name = e.file_name();
+    let id = name.to_str()?.strip_suffix(".jsonl")?;
+    safe_id(id).then(|| id.to_string())
+}
+
+/// Directorio de sesiones de un `cwd`: el nombre derivado si existe; si no, el primer subdirectorio cuyo `cwd` de cabecera coincide.
+fn project_dir(root: &Path, cwd: &str) -> Option<PathBuf> {
+    let direct = root.join(dir_name(cwd));
+    if std::fs::symlink_metadata(&direct).is_ok_and(|m| m.is_dir()) {
+        return Some(direct);
+    }
+    for e in std::fs::read_dir(root).ok()?.flatten().take(2000) {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(e.path()) else {
+            continue;
+        };
+        let Some(first) = rd.flatten().find(|f| is_session_file(f).is_some()) else {
+            continue;
+        };
+        let Some(head) = read_head(&first.path(), TRANSCRIPT_HEAD_BYTES) else {
+            continue;
+        };
+        let hit = lines(&head).any(|l| {
+            memchr::memmem::find(l, b"\"cwd\"").is_some()
+                && serde_json::from_slice::<serde_json::Value>(l)
+                    .ok()
+                    .is_some_and(|v| v.get("cwd").and_then(|c| c.as_str()) == Some(cwd))
+        });
+        if hit {
+            return Some(e.path());
+        }
+    }
+    None
+}
+
+fn history(root: &Path, req: &TranscriptReq) -> Result<TranscriptData, String> {
+    let cwd = req.cwd.as_deref().unwrap_or("");
+    if !cwd.starts_with('/') || cwd.contains('\0') || cwd.len() > 4096 {
+        return Err("cwd no válido (solo POSIX absolutas)".into());
+    }
+    if req.count.len() > TRANSCRIPT_MAX_COUNT {
+        return Err("demasiados ids en count".into());
+    }
+    if let Some(id) = req.count.iter().find(|i| !safe_id(i)) {
+        let id: String = id.chars().take(20).collect();
+        return Err(format!("id de sesión no válido: {id}"));
+    }
+    let limit = match req.limit {
+        None | Some(0) => TRANSCRIPT_MAX_SESSIONS,
+        Some(n) => (n as usize).min(TRANSCRIPT_MAX_SESSIONS),
+    };
+    let mut data = TranscriptData {
+        op: TRANSCRIPT_OP_HISTORY.into(),
+        ..Default::default()
+    };
+    let Some(dir) = project_dir(root, cwd) else {
+        return Ok(data);
+    };
+    let mut files: Vec<(String, u64, u64)> = std::fs::read_dir(&dir)
+        .map_err(|_| "no se pudo listar el proyecto".to_string())?
+        .flatten()
+        .filter_map(|e| {
+            let id = is_session_file(&e)?;
+            let m = e.metadata().ok()?;
+            let mtime = m
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            Some((id, mtime, m.len()))
+        })
+        .collect();
+    files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    data.truncated = files.len() > limit;
+    files.truncate(limit);
+    for (id, mtime, size) in files {
+        let p = dir.join(format!("{id}.jsonl"));
+        let title = title_of(
+            read_head(&p, TRANSCRIPT_HEAD_BYTES).as_deref(),
+            read_tail(&p, TRANSCRIPT_TAIL_BYTES).as_deref(),
+        );
+        let (messages, capped) = if req.count.contains(&id) {
+            count_messages(&p).map_or((None, false), |(n, c)| (Some(n), c))
+        } else {
+            (None, false)
+        };
+        data.sessions.push(TranscriptSession {
+            id,
+            title,
+            mtime,
+            size,
+            messages,
+            capped,
+        });
+    }
+    Ok(data)
+}
+
+/// Resuelve la petición contra `root` (ya canónica). `Err(mensaje)` = `ERROR invalid`.
+pub fn handle(root: &Path, req: &TranscriptReq) -> Result<TranscriptData, String> {
+    match req.op.as_str() {
+        TRANSCRIPT_OP_CTX => {
+            if req.paths.len() > TRANSCRIPT_MAX_PATHS {
+                return Err(format!(
+                    "TRANSCRIPT_REQ: {} rutas (máximo {TRANSCRIPT_MAX_PATHS})",
+                    req.paths.len()
+                ));
+            }
+            // Valida TODAS antes de leer nada.
+            for p in &req.paths {
+                confine(root, p).map_err(|e| format!("TRANSCRIPT_REQ: {e}"))?;
+            }
+            let ctx = req
+                .paths
+                .iter()
+                .map(|p| ctx_one(root, p))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(TranscriptData {
+                op: TRANSCRIPT_OP_CTX.into(),
+                ctx,
+                ..Default::default()
+            })
+        }
+        TRANSCRIPT_OP_HISTORY => history(root, req).map_err(|e| format!("TRANSCRIPT_REQ: {e}")),
+        _ => Err("TRANSCRIPT_REQ: op desconocida".into()),
+    }
+}
+
+/// `TRANSCRIPT_REQ`: valida, lanza un hilo y responde `TRANSCRIPT_DATA` o `ERROR` (`invalid`, `timeout`, `busy`, `failed`).
+pub fn transcript_req(out: &Out, id: u32, payload: &[u8]) {
+    let Ok(req) = serde_json::from_slice::<TranscriptReq>(payload) else {
+        return send_error_code(
+            out,
+            id,
+            "TRANSCRIPT_REQ: JSON inválido".into(),
+            CODE_INVALID,
+        );
+    };
+    if req.op != TRANSCRIPT_OP_CTX && req.op != TRANSCRIPT_OP_HISTORY {
+        return send_error_code(
+            out,
+            id,
+            "TRANSCRIPT_REQ: op desconocida".into(),
+            CODE_INVALID,
+        );
+    }
+    let Some(root) = projects_root().and_then(|r| std::fs::canonicalize(r).ok()) else {
+        // Sin ~/.claude/projects: `history` no tiene nada que listar; `ctx` no puede validar ninguna ruta.
+        if req.op == TRANSCRIPT_OP_HISTORY && req.cwd.as_deref().is_some_and(|c| c.starts_with('/'))
+        {
+            let d = TranscriptData {
+                op: TRANSCRIPT_OP_HISTORY.into(),
+                ..Default::default()
+            };
+            return send(out, TRANSCRIPT_DATA, id, &serde_json::to_vec(&d).unwrap());
+        }
+        return send_error_code(
+            out,
+            id,
+            "TRANSCRIPT_REQ: sin ~/.claude/projects".into(),
+            CODE_INVALID,
+        );
+    };
+    let Some(slot) = Slot::take() else {
+        return send_error_code(
+            out,
+            id,
+            "demasiadas consultas de transcripts en curso".into(),
+            "busy",
+        );
+    };
+    let o = out.clone();
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _keep = slot;
+        let _ = tx.send(handle(&root, &req));
+    });
+    std::thread::spawn(move || {
+        match rx.recv_timeout(Duration::from_millis(TRANSCRIPT_TIMEOUT_MS)) {
+            Ok(Ok(d)) => send(&o, TRANSCRIPT_DATA, id, &serde_json::to_vec(&d).unwrap()),
+            Ok(Err(m)) => send_error_code(&o, id, m, CODE_INVALID),
+            Err(RecvTimeoutError::Timeout) => send_error_code(
+                &o,
+                id,
+                format!("transcripts no terminó en {TRANSCRIPT_TIMEOUT_MS} ms"),
+                "timeout",
+            ),
+            Err(RecvTimeoutError::Disconnected) => send_error_code(
+                &o,
+                id,
+                "transcripts: el hilo de E/S terminó sin resultado".into(),
+                "failed",
+            ),
+        }
+    });
+}
