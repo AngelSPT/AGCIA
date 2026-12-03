@@ -83,9 +83,11 @@ pub fn prepare(texto: &str, ctx: &Ctx) -> Result<Prepared, Vec<VarFalta>> {
     expand(texto, ctx).map(|s| finish(&s))
 }
 
-/// S336: confirmar el pegado si tiene ≥ 2 líneas y la aplicación NO activó el bracketed paste (cada `\n` sería un Intro).
-pub fn needs_confirm(p: &Prepared, bracketed: bool) -> bool {
-    p.multiline() && !bracketed
+/// S336: confirmar el pegado si tiene ≥ 2 líneas. Se confirma SIEMPRE (QA 156, H2): bajo tmux el modo bracketed del
+/// emulador exterior no refleja el de la aplicación interna (p. ej. `cat` con `bracketed=true`), así que cada `\n`
+/// podría ser un Intro. `bracketed` se conserva en la firma por compatibilidad y para registro.
+pub fn needs_confirm(p: &Prepared, _bracketed: bool) -> bool {
+    p.multiline()
 }
 
 /// Paso siguiente del flujo de inserción.
@@ -224,12 +226,16 @@ mod tests {
     }
 
     #[test]
-    fn confirma_solo_multilinea_sin_bracketed() {
+    fn confirma_siempre_la_multilinea_aunque_haya_bracketed() {
         let m = finish("a\nb");
         let u = finish("a");
         assert!(needs_confirm(&m, false));
-        assert!(!needs_confirm(&m, true));
+        assert!(
+            needs_confirm(&m, true),
+            "bajo tmux el bracketed no es fiable (QA 156 H2)"
+        );
         assert!(!needs_confirm(&u, false));
+        assert!(!needs_confirm(&u, true));
     }
 
     #[test]
@@ -250,11 +256,11 @@ mod tests {
     }
 
     #[test]
-    fn flujo_con_bracketed_o_una_linea_inserta_directo() {
+    fn flujo_una_linea_inserta_directo_y_multilinea_confirma_aun_con_bracketed() {
         let f = Flow::new("{archivo}", ctx(Some("/p/a.rs"), None), false);
         assert!(matches!(f.step(), Step::Insert(p) if p.text == "/p/a.rs"));
         let f = Flow::new("a\nb", ctx(None, None), true);
-        assert!(matches!(f.step(), Step::Insert(_)));
+        assert!(matches!(f.step(), Step::Confirm(_)), "QA 156 H2");
         let f = Flow::new("\n", ctx(None, None), true);
         assert_eq!(f.step(), Step::Empty);
     }
