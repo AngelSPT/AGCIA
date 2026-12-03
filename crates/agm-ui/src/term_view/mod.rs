@@ -670,6 +670,7 @@ impl TermView {
         self.preedit.clear();
         self.clear_selection();
         self.ctx_menu = None;
+        self.pending_paste = None; // story 158: la confirmación de pegado también se descarta (sin escribir nada)
         self.scroll_bottom();
         self.focus.focus(window, cx);
         self.set_focused(true);

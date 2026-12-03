@@ -127,7 +127,7 @@ pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
     ("code_view/editing.rs", 1, "CodeView::dismiss_dialog (recuperar y al ocultarse el visor)"),
     ("tree_view/ops.rs", 1, "TreeView::dismiss_modals (recuperar y al ocultarse el árbol)"),
     ("tree_view/menu.rs", 1, "TreeView::dismiss_modals (cierra el menú contextual)"),
-    ("term_view/paste.rs", 1, "TermView::recover (menú contextual del terminal, story 60; también Esc, clic fuera y perder el foco)"),
+    ("term_view/paste.rs", 2, "TermView::recover (menú contextual del terminal, story 60; también Esc, clic fuera y perder el foco; y confirmación de pegado multilínea, story 158: Intro/Esc/clic)"),
     ("tabs/close_recover.rs", 2, "WorkspaceView::recover_overlays: selector de carpeta (pick_guard, con tope) y confirmación de cierre (story 67)"),
     ("tabs/menus.rs", 2, "WorkspaceView::recover_overlays: menú Archivo y menú Ayuda (story 67)"),
     ("tabs/rename.rs", 1, "WorkspaceView::recover_overlays: menú contextual de la pestaña (story 115)"),
