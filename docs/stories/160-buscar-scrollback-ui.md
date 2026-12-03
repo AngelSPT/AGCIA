@@ -19,3 +19,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §18 · `docs/prd.md` §2j
+
+> Nota del orquestador (QA 150): `CaptureMatch.col/len` están en caracteres Unicode, no en celdas de terminal; si se resalta por celdas (CJK/emoji), convertir.

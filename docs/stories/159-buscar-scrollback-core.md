@@ -19,3 +19,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §18 · `docs/prd.md` §2j
+
+> Nota del orquestador (QA 150): el helper responde `busy` si hay 2 capturas en vuelo (una obsoleta sigue ocupando hueco hasta terminar, ≤ ~4 s). El cliente debe aplicar debounce al teclear y reintentar tras `busy`. `col`/`len` vienen en caracteres Unicode, no en celdas.
