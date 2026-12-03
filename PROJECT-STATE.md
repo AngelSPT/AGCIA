@@ -160,6 +160,29 @@
 | 145 | recarga-conserva-deshacer (docs/stories/145-recarga-conserva-deshacer.md) | pendiente | v1.8 editor, FR-102. Depende de 127, 136 |
 | 146 | barra-horizontal-editor (docs/stories/146-barra-horizontal-editor.md) | pendiente | v1.8 editor, FR-102. Depende de 144 |
 | 147 | manual-cierre-v1-8-doc (docs/stories/147-manual-cierre-v1-8-doc.md) | pendiente | v1.8 editor, FR-103. Depende de 126–146 |
+| 148 | atajos-v1-9-registro (docs/stories/148-atajos-v1-9-registro.md) | pendiente | v1.9 sesiones y terminal, FR-105/106/107/109/110. Oleada W1. Depende de — |
+| 149 | transcripts-protocolo (docs/stories/149-transcripts-protocolo.md) | pendiente | v1.9 sesiones y terminal, FR-104, FR-105. Oleada W1. Depende de — |
+| 150 | capture-protocolo (docs/stories/150-capture-protocolo.md) | pendiente | v1.9 sesiones y terminal, FR-109. Oleada W2. Depende de 149 |
+| 151 | sesion-contexto-core (docs/stories/151-sesion-contexto-core.md) | pendiente | v1.9 sesiones y terminal, FR-104. Oleada W3. Depende de 149 |
+| 152 | sesion-contexto-ui (docs/stories/152-sesion-contexto-ui.md) | pendiente | v1.9 sesiones y terminal, FR-104. Oleada W4. Depende de 151 |
+| 153 | historial-sesiones-core (docs/stories/153-historial-sesiones-core.md) | pendiente | v1.9 sesiones y terminal, FR-105. Oleada W4. Depende de 149 |
+| 154 | historial-sesiones-ui (docs/stories/154-historial-sesiones-ui.md) | pendiente | v1.9 sesiones y terminal, FR-105. Oleada W5. Depende de 148, 152, 153 |
+| 155 | biblioteca-core (docs/stories/155-biblioteca-core.md) | pendiente | v1.9 sesiones y terminal, FR-106, FR-111. Oleada W2. Depende de — |
+| 156 | plantillas-prompt-ui (docs/stories/156-plantillas-prompt-ui.md) | pendiente | v1.9 sesiones y terminal, FR-106. Oleada W7. Depende de 148, 155 |
+| 157 | pegado-seguro-core (docs/stories/157-pegado-seguro-core.md) | pendiente | v1.9 sesiones y terminal, FR-112. Oleada W3. Depende de — |
+| 158 | pegado-seguro-ui (docs/stories/158-pegado-seguro-ui.md) | pendiente | v1.9 sesiones y terminal, FR-112. Oleada W6. Depende de 157 |
+| 159 | buscar-scrollback-core (docs/stories/159-buscar-scrollback-core.md) | pendiente | v1.9 sesiones y terminal, FR-109. Oleada W5. Depende de 150 |
+| 160 | buscar-scrollback-ui (docs/stories/160-buscar-scrollback-ui.md) | pendiente | v1.9 sesiones y terminal, FR-109. Oleada W8. Depende de 148, 158, 159 |
+| 161 | tareas-core (docs/stories/161-tareas-core.md) | pendiente | v1.9 sesiones y terminal, FR-110. Oleada W6. Depende de 148 |
+| 162 | tareas-ui (docs/stories/162-tareas-ui.md) | pendiente | v1.9 sesiones y terminal, FR-110. Oleada W9. Depende de 148, 156, 161 |
+| 163 | plantillas-layout-ui (docs/stories/163-plantillas-layout-ui.md) | pendiente | v1.9 sesiones y terminal, FR-111. Oleada W10. Depende de 155, 162 |
+| 164 | cola-envio-core (docs/stories/164-cola-envio-core.md) | pendiente | v1.9 sesiones y terminal, FR-107. Oleada W8. Depende de 151 |
+| 165 | cola-envio-ui (docs/stories/165-cola-envio-ui.md) | pendiente | v1.9 sesiones y terminal, FR-107. Oleada W11. Depende de 154, 164 |
+| 166 | agentes-adaptadores-core (docs/stories/166-agentes-adaptadores-core.md) | pendiente | v1.9 sesiones y terminal, FR-108. Oleada W7. Depende de 150, 151 |
+| 167 | agentes-hooks-instalacion (docs/stories/167-agentes-hooks-instalacion.md) | pendiente | v1.9 sesiones y terminal, FR-108. Oleada W9. Depende de 166 |
+| 168 | agentes-panel-ui (docs/stories/168-agentes-panel-ui.md) | pendiente | v1.9 sesiones y terminal, FR-108. Oleada W12. Depende de 154, 165, 166, 167 |
+| 169 | manual-v1-9-doc (docs/stories/169-manual-v1-9-doc.md) | pendiente | v1.9 sesiones y terminal, FR-113. Oleada W12. Depende de 148–168 |
+| 170 | cierre-v1-9-nfr (docs/stories/170-cierre-v1-9-nfr.md) | pendiente | v1.9 sesiones y terminal, FR-113. Oleada W13. Depende de 148–169 |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -267,6 +290,7 @@ olders.json`; tope de recientes 10.
 - S260–S272 (PM S260–S266 + Architect S267–S272, FR-114, docs/prd.md §2k y architecture §15): «Abrir con» en el menú del árbol: solo archivos (carpetas sin entrada), multiselección deshabilita, submenú asíncrono (predeterminada + recomendadas + «Elegir otra aplicación…»), WSL por UNC, sin iconos en v1, `SHAssocEnumHandlers`+`IAssocHandler::Invoke`+`SHOpenWithDialog` en `agm-core::openwith` (hilo STA corto, sin `cmd`), una sola story 98.
 - S273–S290 (Architect, docs/architecture.md §16): v1.7 en 19 stories 99–117: tema activo = `AtomicU8`+generación en `agm-theme` (sin gpui; `Global` de `agm-ui` como espejo; un `refresh_windows`; `ShapeKey.theme_gen`=generación + `force_full`; `dark()` solo en tests, 46 usos a migrar en la 99); métricas compartidas `..METRICS`, colores por tema; `pulldown-cmark` + crate puro `agm-md` y render en `agm-ui/md_view` (virtualizado); helper embebido musl generado por `scripts/embed-helper.sh` e instalado por stdin con `sha256` y `mv` atómico (banda no modal, nunca silencioso); `toml_edit` para guardar config preservando claves; `[keys]` reasignables con `KeyChord`; `Ctrl+B` solo fuera del terminal; hallazgo: el listado del árbol YA omite ignorados → FR-89 requiere `show_ignored` aditivo (`tree_ignored`, stories 113/114); v1.7 arranca tras el cierre 97; oleadas máx. 2: W1 99∥101, W2 100∥102, W3 103∥106, W4 104∥105, W5 108∥115, W6 107∥113, W7 109∥114, W8 110∥112, W9 111∥116, W10 117. Riesgos R75–R88.
 - S305–S321 (Architect, docs/architecture.md §17): v1.8 en 22 stories 126–147 (11 oleadas, 147 = cierre solo documental): registro de atajos único (126; `Alt+Shift+T` reabrir, `Alt+Shift+L` todas las coincidencias por choque con `OPEN_FOLDER`/`CLAUDE_HERE`), `Document.undo` como `Step` agrupado con `batch`/`adopt_external` (127), `regex` y `similar` como únicos crates nuevos, búsqueda global `SEARCH_REQ 0x14/0x94/0x15` (feature `search`; rg o recorrido propio), `GIT_SHOW 0x16/0x96` (feature `git_show`), un `CodeView` por pestaña de proyecto con ranuras de archivo, `agm-md` `block_lines` para la vista previa, multicursor con `extra` vacío = ruta actual; S321: mediciones de v1.8 diferidas al cierre de v1.9 por orden del usuario 2026-12-01.
+- S323–S340 (Architect, docs/architecture.md §18): v1.9 en 23 stories 148–170 (13 oleadas; solo la 170 mide rendimiento = cierre conjunto v1.7→v1.9 con los AC diferidos de v1.8, S321/S340): registro de atajos único (148: `Ctrl+Shift+F` en terminal = buscar scrollback, `Ctrl+Shift+A/I/Q` historial/plantillas/enviar; `check_dynamic` para atajos de tareas, `Ctrl+Alt+1` del PRD es AltGr), protocolo aditivo `TRANSCRIPT_REQ 0x17/0x97` (contexto e historial) y `CAPTURE_REQ 0x18/0x98` (scrollback, solo posiciones), `HookEvent.agent`, contexto = tokens de la última línea `assistant` (coste «n/d»), `--resume <id>` con `Tab.first_args` no persistido, cola/envío solo a sesiones `Done` sin `pending` (cola en pausa tras reiniciar), `library.json` (plantillas de prompt y layout), tareas con confianza por sha256, Codex/Gemini mejor esfuerzo (reanudar solo Claude y Codex), pegado seguro con consulta puntual de `alternate_on`.
 
 ## Bloqueos
 
