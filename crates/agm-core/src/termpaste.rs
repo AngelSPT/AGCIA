@@ -262,6 +262,61 @@ mod tests {
     }
 
     #[test]
+    fn qa157_drop_paths_cwd_siempre_entrecomilla_y_no_inyecta() {
+        let cwd = "/p/src";
+        let nombres = [
+            "/p/src/a b.rs",
+            "/p/src/it's",
+            "/p/src/$(touch x)",
+            "/p/src/`id`",
+            "/p/src/a;b&c|d",
+            "/p/src/ñandú-é.rs",
+            "/p/src/-rf",
+            "/p/src/../../etc/passwd",
+            "/p/srcx/o.rs",
+        ];
+        let v: Vec<String> = nombres.iter().map(|s| s.to_string()).collect();
+        let r = drop_paths_cwd(Some(cwd), "/p", &v, false);
+        assert_eq!(r[0], "a b.rs");
+        assert_eq!(r[6], "./-rf");
+        assert_eq!(r[7], "/p/src/../../etc/passwd", "con `..` no se relativiza");
+        assert_eq!(
+            r[8], "/p/srcx/o.rs",
+            "hermano con prefijo de texto: absoluta"
+        );
+        let (txt, omitidas) = paths_text(&r);
+        assert_eq!(omitidas, 0);
+        assert!(txt.contains("'a b.rs'") && txt.contains("'./-rf'"));
+        assert!(
+            txt.contains("'it'\\''s'") && txt.contains("'$(touch x)'") && txt.contains("'`id`'")
+        );
+        assert!(txt.contains("'a;b&c|d'") && txt.contains("'ñandú-é.rs'"));
+        let con_nl = vec!["/p/src/a\nb".to_string(), "/p/src/ok".to_string()];
+        let (t2, o2) = paths_text(&drop_paths_cwd(Some(cwd), "/p", &con_nl, false));
+        assert_eq!((t2.as_str(), o2), ("'ok'", 1));
+        assert_eq!(
+            drop_paths_cwd(Some("/p/src/"), "/p", &["/p/src/a".to_string()], false),
+            ["a"]
+        );
+        assert_eq!(
+            drop_paths_cwd(Some("/p/src"), "/p", &["/p/src".to_string()], false),
+            ["."]
+        );
+    }
+
+    #[test]
+    fn qa157_line_count_bordes() {
+        assert_eq!(line_count("a\rb\rc"), 3);
+        assert_eq!(line_count("\n"), 0);
+        assert_eq!(line_count("a\n\nb"), 3);
+        assert_eq!(
+            needs_confirm("a\n\n", false, true),
+            Some(2),
+            "línea vacía real"
+        );
+    }
+
+    #[test]
     fn el_tope_de_256_rutas_recorta_y_cuenta() {
         let mut v: Vec<String> = (0..300).map(|i| format!("/a/{i}")).collect();
         assert_eq!(cap_drop(&mut v), 44);
