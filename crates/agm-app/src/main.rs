@@ -278,6 +278,8 @@ fn resolve_launch(
     }
     // Story 104/112: «No molestar» arranca con lo guardado (lo consulta el ToastHost antes de cada aviso).
     agm_ui::set_dnd(cfg.dnd.unwrap_or(false));
+    // Story 158 (FR-112): confirmar pegado multilínea (por defecto sí).
+    agm_ui::set_paste_confirm(cfg.paste_confirm_on());
     // Story 114: «Ocultar ignorados» y patrones ocultos del árbol (ya validados) rigen desde el primer árbol.
     agm_ui::init_tree_filter(
         cfg.hide_ignored,

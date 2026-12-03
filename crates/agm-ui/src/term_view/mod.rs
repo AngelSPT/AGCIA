@@ -244,6 +244,13 @@ pub struct TermView {
     paste_note: Option<String>,
     paste_note_seq: u64,
     pasting_image: bool,
+    /// Story 158: confirmación de pegado multilínea, caché de `alternate_on` (1 s) y consulta de Ctrl+V en vuelo.
+    pending_paste: Option<PendingPaste>,
+    alt_cache: Option<(Instant, bool)>,
+    ctrl_v_busy: bool,
+    /// Solo verificación: portapapeles simulado (nunca se toca el del sistema cuando está presente).
+    #[cfg(feature = "test-hooks")]
+    fake_clip: Option<String>,
     /// Story 61: carpeta del proyecto (WSL) para relativizar las rutas soltadas.
     drop_dir: String,
     /// Story 82: enlaces de ruta (resolvedor por panel, creado en `start`), hover, pulsación consumida y apertura pendiente.
@@ -290,6 +297,14 @@ struct CtxMenu {
     /// `(etiqueta, atajo, acción, habilitada)`
     items: Vec<(&'static str, &'static str, MenuAct, bool)>,
     sel: usize,
+    _guard: crate::input_gate::ModalGuard,
+}
+
+/// Story 158 (FR-112, S336): pegado multilínea a la espera de confirmación («Pegar N líneas»). Mientras existe, el `ModalGuard`
+/// cierra el `InputGate` y Intro lo pega, Esc lo cancela (sin escribir nada en la PTY).
+struct PendingPaste {
+    text: String,
+    lines: usize,
     _guard: crate::input_gate::ModalGuard,
 }
 
@@ -389,6 +404,11 @@ impl TermView {
             ctx_menu: None,
             paste_note: None,
             paste_note_seq: 0,
+            pending_paste: None,
+            alt_cache: None,
+            ctrl_v_busy: false,
+            #[cfg(feature = "test-hooks")]
+            fake_clip: None,
             drop_dir,
             link_cfg,
             resolver: None,
