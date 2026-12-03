@@ -351,6 +351,9 @@ pub struct Config {
     pub dnd: Option<bool>,
     /// Ocultar los archivos ignorados en el árbol.
     pub hide_ignored: Option<bool>,
+    /// Story 157 (FR-112, S336): pedir confirmación al pegar texto multilínea. Ausente = `true` (valor seguro); un valor
+    /// inválido ya llega como `None` con aviso. Úsese [`Config::paste_confirm_on`].
+    pub paste_confirm: Option<bool>,
     /// Patrones glob de nombres a ocultar en el árbol (solo los válidos).
     pub hidden_patterns: Option<Vec<String>>,
     /// Story 124: `[projects."<ruta>"] hidden_patterns` — patrones ocultos por proyecto. La clave es la ruta canónica
@@ -358,6 +361,13 @@ pub struct Config {
     pub projects: std::collections::BTreeMap<String, Vec<String>>,
     /// Sección `[keys]`: id de comando -> atajo (solo los parseables; la reasignación es la story 107).
     pub keys: std::collections::BTreeMap<String, String>,
+}
+
+impl Config {
+    /// `paste_confirm` efectivo: `true` salvo que el usuario lo desactive explícitamente.
+    pub fn paste_confirm_on(&self) -> bool {
+        self.paste_confirm.unwrap_or(true)
+    }
 }
 
 /// Directorio de estado/config.
