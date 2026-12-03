@@ -104,6 +104,7 @@ impl WorkspaceView {
         };
         let ctx = self.prompt_ctx(&term, cx);
         let bracketed = term.read(cx).bracketed_paste();
+        (self.cfg.log)(format!("plantilla: bracketed_paste={bracketed}"));
         let flow = Flow::new(&tpl.text, ctx, bracketed);
         match flow.step() {
             Step::Insert(p) => self.do_insert(p, cx),

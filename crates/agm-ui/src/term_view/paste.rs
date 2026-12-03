@@ -36,6 +36,12 @@ impl TermView {
 
     /// ¿La aplicación del terminal activó el bracketed paste? (story 156: decide si un texto multilínea pide confirmación.)
     pub fn bracketed_paste(&self) -> bool {
+        // QA 156 (solo verificación): fuerza «sin bracketed» para ejercitar el diálogo de confirmación (bajo tmux el modo
+        // del emulador exterior no refleja el de la aplicación interna, ver docs/qa/156.md).
+        #[cfg(feature = "test-hooks")]
+        if std::env::var_os("AGM_TEST_NO_BRACKETED").is_some() {
+            return false;
+        }
         self.mode().contains(TermMode::BRACKETED_PASTE)
     }
 

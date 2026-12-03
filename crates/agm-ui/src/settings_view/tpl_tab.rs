@@ -399,6 +399,7 @@ impl SettingsView {
         let width = t.widths.palette + t.widths.term_list;
         let new_btn = th::control_button("ajustes-plantilla-nueva", t)
             .px(th::px(t.space.s3))
+            .flex_none()
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.click_tpl_new(cx)))
             .child(th::text(div(), t.text.sm).child("Nueva plantilla"));
         let head = div()
@@ -415,6 +416,8 @@ impl SettingsView {
             .child(
                 div()
                     .flex()
+                    .flex_1()
+                    .min_w_0()
                     .flex_col()
                     .gap(th::px(t.space.s1))
                     .child(
@@ -495,6 +498,7 @@ impl SettingsView {
                 .w_full()
                 .max_w(th::px(width))
                 .mx_auto()
+                .flex_none() // sin esto el contenedor con scroll (flex_col) lo encoge a 0 por overflow_hidden (QA 156)
                 .flex()
                 .flex_col()
                 .overflow_hidden()
