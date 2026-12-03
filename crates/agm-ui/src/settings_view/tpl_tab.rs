@@ -85,6 +85,7 @@ pub fn rows_of(lib: &Library, project: Option<&str>) -> Vec<Row> {
 }
 
 impl TplModel {
+    #[cfg(test)]
     pub fn new(store: Option<Arc<LibraryStore>>, project: Option<String>) -> Self {
         let mut m = TplModel {
             store,
