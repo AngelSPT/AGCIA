@@ -573,6 +573,9 @@ impl Render for WorkspaceView {
             let dis = cx.listener(|this, sid: &String, _w, _cx| this.dismiss_external(sid));
             let dismiss: panel_view::ExtAct =
                 std::rc::Rc::new(move |sid, w, app| dis(&sid.to_string(), w, app));
+            let hl = cx.listener(|this, p: &String, w, cx| this.open_history_of(p, w, cx));
+            let hist: panel_view::ExtAct =
+                std::rc::Rc::new(move |p, w, app| hl(&p.to_string(), w, app));
             let again = cx.listener(|this, _: &(), _w, _cx| {
                 if let Some(d) = &this.panel_driver {
                     d.recheck_hooks();
@@ -582,7 +585,7 @@ impl Render for WorkspaceView {
             });
             let again: crate::empty_state::Action =
                 std::rc::Rc::new(move |w, app| again(&(), w, app));
-            panel_view::render(&data, go, decide, open, dismiss, again, window, cx)
+            panel_view::render(&data, go, decide, open, dismiss, hist, again, window, cx)
         });
         // Story 64: la vista de uso ocupa el área principal con prioridad sobre el Panel y los proyectos.
         let usage_body = self
@@ -966,6 +969,7 @@ impl Render for WorkspaceView {
             .track_focus(&self.focus)
             .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
                 this.dismiss_palette(cx);
+                this.dismiss_history(cx);
                 this.close_help_menu(false, cx);
                 this.close_tab_menu(false, cx);
                 this.cancel_rename(false, cx); // clic fuera: cancela (los clics de la propia caja no llegan aqui)
@@ -990,6 +994,7 @@ impl Render for WorkspaceView {
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| {
                 d.child(v)
             })
+            .when_some(self.history_view(), |d, v| d.child(v))
             .when_some(menu_floating, |d, m| {
                 d.child(
                     div()

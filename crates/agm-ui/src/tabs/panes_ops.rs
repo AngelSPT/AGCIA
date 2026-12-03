@@ -200,6 +200,18 @@ impl WorkspaceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.add_pane_with(axis, kind, Vec::new(), window, cx)
+    }
+
+    /// Story 154 (S328): como `add_pane` pero con argumentos del PRIMER arranque (`["--resume", id]`), solo para paneles `claude`.
+    pub(super) fn add_pane_with(
+        &mut self,
+        axis: Option<Axis>,
+        kind: PaneKind,
+        first_args: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else {
             return;
@@ -230,7 +242,9 @@ impl WorkspaceView {
                 let used = this.used_sessions();
                 let used: Vec<&str> = used.iter().map(String::as_str).collect();
                 let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
-                let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), ..tab.clone() };
+                // S328: `first_args` solo en el panel nuevo y solo si es `claude`; nunca se hereda por `..tab.clone()`.
+                let first_args = panes::first_args_for(kind, first_args);
+                let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), first_args, ..tab.clone() };
                 let view = Self::new_term((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx);
                 let tp = &mut this.views[a];
                 let id = match axis {

@@ -15,6 +15,7 @@
 mod close_recover;
 mod diag_glue;
 mod helper_glue;
+mod history_glue;
 pub use diag_glue::DiagConfig;
 pub use helper_glue::HelperInstallConfig;
 mod keys;
@@ -167,6 +168,8 @@ pub struct WorkspaceView {
     viewers: HashMap<String, Entity<CodeView>>,
     /// Búsqueda rápida de archivos por nombre (Ctrl+Shift+P, story 14/20).
     palette: Option<PaletteSlot>,
+    /// Story 154 (FR-105): selector «Historial de sesiones» del proyecto activo (Ctrl+Shift+A); un solo modal a la vez.
+    history: Option<history_glue::HistorySlot>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
@@ -443,6 +446,7 @@ impl WorkspaceView {
             tree_visible,
             viewers: HashMap::new(),
             palette: None,
+            history: None,
             win,
             save_gen: 0,
             gate,

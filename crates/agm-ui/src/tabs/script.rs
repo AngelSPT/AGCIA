@@ -651,6 +651,15 @@ impl WorkspaceView {
             }
             "closefile" => self.close_file(cx),
             // QA 140: pasos del panel «Buscar» (ver `SearchView::test_step`); `sopen` = Ctrl+Shift+F, `sclose` = ×/Esc.
+            // QA 154: `hopen` = Ctrl+Shift+A; `hstate`, `hq:<texto>`, `htab`, `hresume:<fila>` (ver `HistoryView::test_step`).
+            "hopen" => self.open_history(window, cx),
+            "hstate" | "hq" | "htab" | "hresume" => {
+                if let Some(v) = self.history_view() {
+                    if let Some(l) = v.update(cx, |v, cx| v.test_step(op, arg, cx)) {
+                        (self.cfg.log)(l);
+                    }
+                }
+            }
             "sopen" => self.open_search(Restore::Terminal, cx),
             "sclose" => self.close_search(true, true, cx),
             "sq" | "sinc" | "sexc" | "sopt" | "srun" | "scancel" | "sclick" | "sstate" => {

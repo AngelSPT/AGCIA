@@ -101,6 +101,13 @@ impl WorkspaceView {
                 return;
             }
         }
+        // Story 154: con el historial abierto recibe todas las teclas (salvo el texto, que llega por WM_CHAR/IME).
+        if self.history.is_some() {
+            if self.history_key(ev, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if let Some(p) = &self.palette {
             // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
             // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
@@ -408,6 +415,11 @@ impl WorkspaceView {
             }
             ("l", true) if n > 0 => {
                 self.open_claude_here(window, cx);
+                true
+            }
+            // Story 154 (FR-105): historial de sesiones del proyecto activo, desde cualquier foco (libre en el terminal).
+            ("a", true) if n > 0 && self.cmd_ctx().has_project => {
+                self.open_history(window, cx);
                 true
             }
             // Story 56 (FR-36): maximizar/restaurar el panel activo y navegar entre terminales. Libres: el terminal no usa
