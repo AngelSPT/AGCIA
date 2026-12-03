@@ -83,6 +83,11 @@ pub const TRANSCRIPT_REQ: u8 = 0x17;
 /// Story 149: respuesta a `TRANSCRIPT_REQ` (`TranscriptData`, JSON, mismo id). Solo números y metadatos (el título de una
 /// sesión viaja solo en memoria hacia la UI).
 pub const TRANSCRIPT_DATA: u8 = 0x97;
+/// Story 150 (v1.9, FR-109, S325/S334): captura el scrollback de una sesión de tmux y busca en él (`CaptureReq`, JSON) ->
+/// `CAPTURE_DATA` o `ERROR`. Aditivo: la app solo lo envía si el `HelloOk` declara `capture`.
+pub const CAPTURE_REQ: u8 = 0x18;
+/// Story 150: respuesta a `CAPTURE_REQ` (`CaptureData`, JSON, mismo id). Solo posiciones: nunca el texto de las líneas.
+pub const CAPTURE_DATA: u8 = 0x98;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -190,6 +195,8 @@ pub const FEATURE_SEARCH: &str = "search";
 pub const FEATURE_GIT_SHOW: &str = "git_show";
 /// Capacidad: el helper entiende `TRANSCRIPT_REQ` (story 149, FR-104/105).
 pub const FEATURE_TRANSCRIPTS: &str = "transcripts";
+/// Capacidad: el helper entiende `CAPTURE_REQ` (story 150, FR-109).
+pub const FEATURE_CAPTURE: &str = "capture";
 /// Capacidad: `ListTreeReq.max_depth` limita el recorrido (story 88, FR-72).
 pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
 /// Capacidad: `ListTreeReq.show_ignored`/`WatchReq.show_ignored` y el bit 1 (ignorado) de `TreeEntry` (story 113, FR-89 a).
@@ -901,6 +908,98 @@ pub struct TranscriptData {
     pub truncated: bool,
 }
 
+/// Líneas de historial que pide `CAPTURE_REQ` a `capture-pane` (`-S -50000`).
+pub const CAPTURE_HISTORY_LINES: u32 = 50_000;
+/// Tope de la salida de `capture-pane` (bytes); más ⇒ `truncated`.
+pub const CAPTURE_MAX_BYTES: usize = 16 << 20;
+/// Tope de coincidencias devueltas; más ⇒ `truncated`.
+pub const CAPTURE_MAX_MATCHES: usize = 5000;
+/// Tope (bytes) de `CaptureReq::query`.
+pub const CAPTURE_QUERY_MAX: usize = 256;
+/// Tiempo máximo (ms) de cada orden de tmux de una captura.
+pub const CAPTURE_TIMEOUT_MS: u64 = 2000;
+/// Capturas simultáneas como máximo en el helper (el resto ⇒ `busy`).
+pub const CAPTURE_MAX_INFLIGHT: usize = 2;
+
+/// Cuerpo de `CAPTURE_REQ`: `socket` y `session` con la regla de `valid_tmux_name`; `query` literal no vacía (≤ 256 bytes,
+/// sin caracteres de control); `case_sensitive` distingue mayúsculas (por defecto no).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CaptureReq {
+    pub socket: String,
+    pub session: String,
+    pub query: String,
+    pub case_sensitive: bool,
+}
+
+/// Una coincidencia: `line` = índice de línea desde la más antigua capturada (0 = primera), `col` y `len` en caracteres.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CaptureMatch {
+    pub line: u32,
+    pub col: u32,
+    pub len: u32,
+}
+
+/// Cuerpo de `CAPTURE_DATA`: `lines` = líneas capturadas (historial + pantalla), `history` = `history_size` de tmux,
+/// `matches` en orden (≤ 5 000; `truncated` si hubo más o la captura superó el tope de bytes). Sin texto de líneas.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CaptureData {
+    pub lines: u32,
+    pub history: u32,
+    pub matches: Vec<CaptureMatch>,
+    pub truncated: bool,
+}
+
+/// Argumentos (argv, nunca shell) de `capture-pane` para la sesión exacta; `None` si socket/sesión no son válidos.
+pub fn capture_args(socket: &str, session: &str) -> Option<Vec<String>> {
+    if !valid_tmux_name(socket) || !valid_tmux_name(session) {
+        return None;
+    }
+    Some(
+        [
+            "-L",
+            socket,
+            "capture-pane",
+            "-p",
+            "-S",
+            &format!("-{CAPTURE_HISTORY_LINES}"),
+            "-t",
+            &format!("={session}:"),
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
+    )
+}
+
+/// Argumentos de `display-message` que devuelven `#{history_size}` del panel activo de la sesión exacta.
+pub fn capture_history_args(socket: &str, session: &str) -> Option<Vec<String>> {
+    if !valid_tmux_name(socket) || !valid_tmux_name(session) {
+        return None;
+    }
+    Some(
+        [
+            "-L",
+            socket,
+            "display-message",
+            "-p",
+            "-t",
+            &format!("={session}:"),
+            "#{history_size}",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
+    )
+}
+
+/// `true` si `q` es una consulta válida de captura: 1..=256 bytes y sin caracteres de control.
+pub fn valid_capture_query(q: &str) -> bool {
+    !q.is_empty() && q.len() <= CAPTURE_QUERY_MAX && !q.chars().any(char::is_control)
+}
+
 /// Tope de bytes del contenido de `HEAD` que devuelve `GIT_SHOW_DATA` (story 141); más grande ⇒ `found:false` con `truncated`.
 pub const GIT_SHOW_MAX_BYTES: usize = 8 << 20;
 /// Tiempo máximo (ms) de `git show HEAD:<ruta>` (story 141).
@@ -1122,6 +1221,11 @@ pub enum Msg {
         id: u32,
         data: TranscriptData,
     },
+    /// Resultado de un `CAPTURE_REQ` (story 150).
+    CaptureData {
+        id: u32,
+        data: CaptureData,
+    },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error {
         id: u32,
@@ -1184,6 +1288,8 @@ impl Msg {
                 .map_or(bad, |data| Msg::GitShowData { id: f.id, data }),
             TRANSCRIPT_DATA => serde_json::from_slice(&f.payload)
                 .map_or(bad, |data| Msg::TranscriptData { id: f.id, data }),
+            CAPTURE_DATA => serde_json::from_slice(&f.payload)
+                .map_or(bad, |data| Msg::CaptureData { id: f.id, data }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error {
                 id: f.id,
                 message: e.message,
@@ -1428,6 +1534,8 @@ mod tests {
             ("GIT_SHOW_DATA", GIT_SHOW_DATA),
             ("TRANSCRIPT_REQ", TRANSCRIPT_REQ),
             ("TRANSCRIPT_DATA", TRANSCRIPT_DATA),
+            ("CAPTURE_REQ", CAPTURE_REQ),
+            ("CAPTURE_DATA", CAPTURE_DATA),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -1459,6 +1567,7 @@ mod tests {
                     "SEARCH_DATA",
                     "GIT_SHOW_DATA",
                     "TRANSCRIPT_DATA",
+                    "CAPTURE_DATA",
                     "ERROR"
                 ]
                 .contains(n),
@@ -1561,6 +1670,75 @@ mod tests {
         );
     }
     /// Story 149 (S325): `TRANSCRIPT_*` ida y vuelta, JSON tolerante, aditivo (`PROTO_VERSION` intacto) y `HelloOk` antiguo sin `transcripts`.
+    /// Story 150 (S325/S334): `CAPTURE_*` ida y vuelta, aditivo, argv sin shell y validación.
+    #[test]
+    fn capture_roundtrip_y_aditivo() {
+        let req = CaptureReq {
+            socket: "agm".into(),
+            session: "p-1".into(),
+            query: "error".into(),
+            case_sensitive: true,
+        };
+        let f = Frame::json(CAPTURE_REQ, 4, &req);
+        assert_eq!((f.ty, f.id), (CAPTURE_REQ, 4));
+        assert_eq!(
+            serde_json::from_slice::<CaptureReq>(&f.payload).unwrap(),
+            req
+        );
+        let data = CaptureData {
+            lines: 10,
+            history: 4,
+            matches: vec![CaptureMatch {
+                line: 1,
+                col: 2,
+                len: 3,
+            }],
+            truncated: false,
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(CAPTURE_DATA, 4, &data)),
+            Msg::CaptureData { id: 4, data }
+        );
+        let t: CaptureData = serde_json::from_str(r#"{"nuevo":1}"#).unwrap();
+        assert_eq!(t, CaptureData::default());
+        let viejo: HelloOk = serde_json::from_str(
+            r#"{"proto":1,"helper_version":"0.9.0","features":["transcripts"]}"#,
+        )
+        .unwrap();
+        assert!(!viejo.features.iter().any(|f| f == FEATURE_CAPTURE));
+        assert_eq!(
+            (CAPTURE_REQ, CAPTURE_DATA, FEATURE_CAPTURE),
+            (0x18, 0x98, "capture")
+        );
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "capture es aditiva: no sube PROTO_VERSION"
+        );
+        let a = capture_args("agm", "p-1").unwrap();
+        assert_eq!(a[..3], ["-L", "agm", "capture-pane"]);
+        assert_eq!(a.last().unwrap(), "=p-1:");
+        assert!(a.contains(&"-50000".to_string()));
+        for (s, n) in [
+            ("a;b", "x"),
+            ("ok", "$(id)"),
+            ("", "x"),
+            ("ok", "a:b"),
+            ("ok", "-t"),
+        ] {
+            // "-t" es un nombre válido pero va precedido de `=` y `-t`: nunca como argumento suelto.
+            if n == "-t" {
+                assert!(capture_args(s, n).unwrap().contains(&"=-t:".to_string()));
+            } else {
+                assert!(capture_args(s, n).is_none(), "{s:?} {n:?}");
+                assert!(capture_history_args(s, n).is_none());
+            }
+        }
+        assert!(valid_capture_query("a b"));
+        assert!(!valid_capture_query(""));
+        assert!(!valid_capture_query("a\nb"));
+        assert!(!valid_capture_query("a\0b"));
+        assert!(!valid_capture_query(&"x".repeat(257)));
+    }
     #[test]
     fn transcript_roundtrip_y_aditivo() {
         let req = TranscriptReq {
