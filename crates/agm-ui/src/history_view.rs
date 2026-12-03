@@ -206,7 +206,8 @@ impl Render for HistoryView {
                 .items_center()
                 .justify_center()
                 .text_color(c(t.fg.secondary))
-                .child(text)
+                // QA 154: los mensajes largos (error del helper) se ajustan al ancho de la caja en vez de salirse por ambos lados
+                .child(div().min_w_0().text_center().child(text))
         };
         let mut list = div().py(px(t.space.s1)).flex().flex_col();
         match (&self.model.load, &view) {
