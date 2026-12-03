@@ -933,6 +933,8 @@ mod tests {
             permission_mode: None,
             detail: None,
             pid: None,
+            ctx_tokens: None,
+            ctx_window: None,
         }
     }
     fn card(name: &str, sess: Vec<SessionView>) -> CardData {

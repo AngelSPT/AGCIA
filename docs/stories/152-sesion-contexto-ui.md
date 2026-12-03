@@ -18,3 +18,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §18 · `docs/prd.md` §2j
+
+> Nota del orquestador (QA 151, L1): un fallo transitorio (`busy`/timeout) borra el `ctx_tokens` previo y la UI parpadea a «n/d» hasta el siguiente evento. Preferible conservar el último valor válido (p. ej. marcarlo como antiguo) en vez de mostrar «n/d».
