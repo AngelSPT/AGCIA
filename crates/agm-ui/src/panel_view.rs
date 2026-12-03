@@ -174,6 +174,19 @@ pub fn state_colors(t: &Theme, st: SessionState) -> (u32, u32) {
     }
 }
 
+/// Contexto de la fila (story 152, FR-104): texto y color. Desde el 80 % lleva el glifo «⚠» y `status.warn` (el color nunca va solo,
+/// UX §5); el resto va en `fg.secondary` (4.5:1 sobre la tarjeta) y «n/d» en `fg.muted`. Solo tokens de tema (NFR-9).
+pub fn ctx_display(t: &Theme, s: &SessionView) -> (String, u32) {
+    let label = format!("Contexto {}", s.ctx_label());
+    if s.ctx_warn() {
+        (format!("⚠ {label}"), t.status.warn.fg)
+    } else if s.ctx_tokens.is_none() {
+        (label, t.fg.muted)
+    } else {
+        (label, t.fg.secondary)
+    }
+}
+
 /// «desde 18:42» mientras la sesión trabaja o espera permiso; la hora a secas en los demás (maqueta `Panel`).
 pub fn since_label(st: SessionState, since_ms: u64) -> String {
     match st {
@@ -564,10 +577,17 @@ fn render_session(
                     .child(format!("· {h}")),
             )
         })
-        .child(
+        .child({
+            let (txt, col) = ctx_display(t, s);
             th::text(div(), t.text.xs)
                 .flex_none()
                 .ml_auto()
+                .text_color(c(col))
+                .child(txt)
+        })
+        .child(
+            th::text(div(), t.text.xs)
+                .flex_none()
                 .text_color(c(t.fg.muted))
                 .child(since_label(s.state, s.since_ms)),
         )
@@ -935,6 +955,7 @@ mod tests {
             pid: None,
             ctx_tokens: None,
             ctx_window: None,
+            ctx_stale: false,
         }
     }
     fn card(name: &str, sess: Vec<SessionView>) -> CardData {
@@ -1086,6 +1107,49 @@ mod tests {
             gen: 0,
             expired: false,
         };
+    }
+
+    #[test]
+    fn la_fila_muestra_porcentaje_aviso_desde_80_y_n_d() {
+        let t = agm_theme::active();
+        let mut s = sv("a", SessionState::Done);
+        assert_eq!(
+            super::ctx_display(t, &s),
+            ("Contexto n/d".to_string(), t.fg.muted)
+        );
+        s.ctx_tokens = Some(150_000);
+        s.ctx_window = Some(200_000);
+        assert_eq!(
+            super::ctx_display(t, &s),
+            ("Contexto 75 %".to_string(), t.fg.secondary)
+        );
+        s.ctx_tokens = Some(170_000);
+        assert_eq!(
+            super::ctx_display(t, &s),
+            ("⚠ Contexto 85 %".to_string(), t.status.warn.fg)
+        );
+        s.ctx_window = None; // sin ventana: solo tokens, sin aviso
+        assert_eq!(
+            super::ctx_display(t, &s),
+            ("Contexto 170 mil tokens".to_string(), t.fg.secondary)
+        );
+        s.ctx_window = Some(200_000);
+        s.ctx_stale = true;
+        assert!(super::ctx_display(t, &s).0.ends_with("85 % (antiguo)"));
+    }
+
+    #[test]
+    fn el_contexto_cumple_contraste_en_los_3_temas_nfr8() {
+        for t in agm_theme::BUILTIN {
+            for bg in [t.bg.surface, t.bg.overlay] {
+                for (name, fg) in [("aviso", t.status.warn.fg), ("normal", t.fg.secondary)] {
+                    let r = agm_theme::contrast(fg, bg);
+                    assert!(r >= 4.5, "{name} sobre {bg:06X} = {r:.2}");
+                }
+                let r = agm_theme::contrast(t.fg.muted, bg);
+                assert!(r >= 3.0, "n/d sobre {bg:06X} = {r:.2}");
+            }
+        }
     }
 
     #[test]

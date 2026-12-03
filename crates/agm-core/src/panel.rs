@@ -200,6 +200,8 @@ pub struct Session {
     pub ctx_tokens: Option<u64>,
     /// Ventana de contexto del modelo ([`ctx_window`]); `None` = desconocida (se muestran solo los tokens).
     pub ctx_window: Option<u64>,
+    /// Story 152: el último refresco falló (`busy`/timeout/ilegible) y `ctx_tokens` es el último valor válido, ya antiguo.
+    pub ctx_stale: bool,
     last_seq: u64,
     pending_key: Option<String>,
     /// El estado actual (`WaitingInput`) lo fijó el listado de agentes (`waitingFor`), no un hook: solo el listado puede
@@ -238,6 +240,8 @@ pub struct SessionView {
     /// Story 151 (FR-104): tokens de contexto y ventana (`None` = «n/d»). El coste es siempre «n/d» (S326: no existe en los datos).
     pub ctx_tokens: Option<u64>,
     pub ctx_window: Option<u64>,
+    /// Story 152: `ctx_tokens` es el último valor válido de un refresco posterior fallido (se pinta como «antiguo», no «n/d»).
+    pub ctx_stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -260,6 +264,20 @@ impl SessionView {
     /// Desde el 80 % la fila avisa (`theme.status.warn`, architecture §18.2).
     pub fn ctx_warn(&self) -> bool {
         self.ctx_percent().is_some_and(|p| p >= CTX_WARN_PERCENT)
+    }
+    /// Texto de contexto de la fila (story 152, FR-104): «75 %» con ventana, «150 mil tokens» sin ella, «n/d» sin dato.
+    /// Un valor antiguo (refresco fallido) se conserva con el sufijo « (antiguo)». El aviso (≥ 80 %) lo añade la UI con glifo y color.
+    pub fn ctx_label(&self) -> String {
+        let base = match (self.ctx_percent(), self.ctx_tokens) {
+            (Some(p), _) => format!("{p} %"),
+            (None, Some(t)) => format!("{} tokens", crate::usage::fmt_tokens(t)),
+            (None, None) => return "n/d".into(),
+        };
+        if self.ctx_stale {
+            format!("{base} (antiguo)")
+        } else {
+            base
+        }
     }
     /// `false` solo para `Ended` (no cuenta en los recuentos del encabezado).
     pub fn is_live(&self) -> bool {
@@ -438,6 +456,7 @@ impl Session {
             transcript: None,
             ctx_tokens: None,
             ctx_window: None,
+            ctx_stale: false,
             last_seq: 0,
             pending_key: None,
             from_listing: false,
@@ -481,6 +500,7 @@ impl Session {
             pid: self.pid,
             ctx_tokens: self.ctx_tokens,
             ctx_window: self.ctx_window,
+            ctx_stale: self.ctx_stale,
         }
     }
 }
@@ -774,15 +794,25 @@ impl SessionBook {
             let Some(s) = self.sessions.get_mut(id) else {
                 continue;
             };
+            // Story 152 (QA 151 L1): un fallo (`None`) conserva el último valor válido marcado como antiguo en vez de parpadear a «n/d».
+            let Some(sample) = sample else {
+                if s.ctx_tokens.is_some() && !s.ctx_stale {
+                    s.ctx_stale = true;
+                    changed = true;
+                }
+                continue;
+            };
+            let sample = Some(sample);
             let tokens = sample.as_ref().and_then(|c| c.tokens);
             let window = tokens.and_then(|_| {
                 let tm = sample.as_ref().and_then(|c| c.model.as_deref());
                 let (a, b) = (ctx_window(s.model.as_deref()), ctx_window(tm));
                 a.max(b)
             });
-            if s.ctx_tokens != tokens || s.ctx_window != window {
+            if s.ctx_tokens != tokens || s.ctx_window != window || s.ctx_stale {
                 s.ctx_tokens = tokens;
                 s.ctx_window = window;
+                s.ctx_stale = false;
                 changed = true;
             }
         }
@@ -3258,11 +3288,49 @@ mod tests {
             (Some(1234), None, None)
         );
         // transcript ilegible / helper antiguo / última línea sin `usage` (QA 149 H3): n/d, la sesión sigue funcionando
-        b.apply_ctx(&[("s1".into(), None)]);
+        b.apply_ctx(&[("s1".into(), sample(None, Some("m")))]);
         let v = b.snapshot().live().next().unwrap().clone();
         assert_eq!((v.ctx_tokens, v.ctx_window), (None, None));
-        assert!(!b.apply_ctx(&[("s1".into(), sample(None, Some("m")))]));
+        assert_eq!(v.ctx_label(), "n/d");
+        assert!(
+            !b.apply_ctx(&[("s1".into(), None)]),
+            "sin valor previo un fallo no cambia nada"
+        );
         assert_ne!(v.state, St::Ended);
+    }
+
+    #[test]
+    fn un_fallo_transitorio_conserva_el_ultimo_valor_como_antiguo() {
+        let mut b = book();
+        b.apply_hook(&ev_tp(1, "Stop", "s1", "/p/s1.jsonl"), T0);
+        let _ = b.take_ctx_requests();
+        b.apply_ctx(&[("s1".into(), sample(Some(150_000), Some("claude-opus-4-5")))]);
+        assert!(b.apply_ctx(&[("s1".into(), None)]));
+        let v = b.snapshot().live().next().unwrap().clone();
+        assert_eq!(
+            (v.ctx_tokens, v.ctx_percent(), v.ctx_stale),
+            (Some(150_000), Some(75), true)
+        );
+        assert_eq!(v.ctx_label(), "75 % (antiguo)");
+        assert!(!b.apply_ctx(&[("s1".into(), None)]), "idempotente");
+        b.apply_ctx(&[("s1".into(), sample(Some(170_000), Some("claude-opus-4-5")))]);
+        let v = b.snapshot().live().next().unwrap().clone();
+        assert!(!v.ctx_stale);
+        assert_eq!((v.ctx_label(), v.ctx_warn()), ("85 %".into(), true));
+    }
+
+    #[test]
+    fn etiqueta_de_contexto_porcentaje_tokens_o_n_d() {
+        let mut b = book();
+        b.apply_hook(&ev_tp(1, "Stop", "s1", "/p/s1.jsonl"), T0);
+        let _ = b.take_ctx_requests();
+        b.sessions.get_mut("s1").unwrap().model = None;
+        assert_eq!(b.snapshot().live().next().unwrap().ctx_label(), "n/d");
+        b.apply_ctx(&[("s1".into(), sample(Some(22_900), None))]);
+        assert_eq!(
+            b.snapshot().live().next().unwrap().ctx_label(),
+            "22,9 mil tokens"
+        );
     }
 
     #[test]
