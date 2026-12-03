@@ -518,6 +518,18 @@ impl WorkspaceView {
                     v.update(cx, |v, cx| v.view_changes(cx));
                 }
             }
+            Cmd::MdPreview => {
+                let act = self.ws.active;
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(act)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
+                    v.update(cx, |v, cx| v.toggle_md_preview(cx));
+                }
+            }
             // Igual que elegirlo en Ajustes: aplica en caliente (`set_theme`) y guarda en `config.toml`.
             Cmd::UpdateHelper => self.run_helper_install(cx),
             Cmd::InstallHooks => self.run_install_hooks(cx),

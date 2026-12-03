@@ -92,6 +92,19 @@ pub struct Doc {
 }
 
 impl Doc {
+    /// Índice del bloque de primer nivel que contiene la línea de fuente `line` (base 0): el último cuyo inicio es
+    /// `<= line`; antes del primero, el 0. Sin bloques, 0. Story 144 (sincronía del desplazamiento, editor maestro).
+    pub fn block_at_line(&self, line: usize) -> usize {
+        self.block_lines
+            .partition_point(|&l| l <= line)
+            .saturating_sub(1)
+    }
+
+    /// Línea de fuente (base 0) donde empieza el bloque de primer nivel `block`; `None` si no existe.
+    pub fn line_of_block(&self, block: usize) -> Option<usize> {
+        self.block_lines.get(block).copied()
+    }
+
     /// Encabezados en orden de documento (incluye los anidados en citas/listas). Iterativo.
     pub fn headings(&self) -> Vec<HeadingRef<'_>> {
         let mut out = Vec::new();

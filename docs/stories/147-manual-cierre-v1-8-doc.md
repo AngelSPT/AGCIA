@@ -20,3 +20,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §17 · `docs/prd.md` §2i
+
+> Nota del orquestador (QA 144): documentar en el manual que en el editor de un `.md` Ctrl+Shift+V alterna la vista previa (no pega; Ctrl+V sí pega), que el botón «Vista previa» se oculta con el visor < 520 px y que los enlaces de la vista previa no salen de la carpeta del archivo.

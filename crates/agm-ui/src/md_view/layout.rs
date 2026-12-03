@@ -43,6 +43,23 @@ pub enum Item {
     },
 }
 
+/// Bloque de primer nivel al que pertenece un elemento (story 144).
+pub fn block_of(i: Item) -> usize {
+    match i {
+        Item::Block(b)
+        | Item::Entry { block: b, .. }
+        | Item::Code { block: b, .. }
+        | Item::Table { block: b, .. } => b,
+    }
+}
+
+/// Primer elemento del bloque `block`; si no existe (más allá del último), el primero del último bloque. `None` sin elementos.
+pub fn first_item_of_block(items: &[Item], block: usize) -> Option<usize> {
+    let last = block_of(*items.last()?);
+    let want = block.min(last);
+    items.iter().position(|i| block_of(*i) >= want)
+}
+
 /// Líneas de un bloque de código (un salto final no añade línea vacía; vacío = una línea).
 pub fn code_lines(text: &str) -> Vec<&str> {
     let mut v: Vec<&str> = text.split('\n').collect();
@@ -392,6 +409,23 @@ mod tests {
 
     fn doc(md: &str) -> Doc {
         parse(md)
+    }
+
+    /// Story 144: bloque <-> elemento (las listas, el código y las tablas pueden ocupar varios elementos).
+    #[test]
+    fn bloque_y_primer_elemento_de_un_bloque() {
+        let d = doc("# T\n\n- a\n- b\n- c\n\n```\nx\n```\n\nfin\n");
+        let it = flatten(&d);
+        // bloques: 0 encabezado, 1 lista (3 elementos), 2 código, 3 párrafo
+        assert_eq!(it.len(), 6);
+        assert_eq!(first_item_of_block(&it, 0), Some(0));
+        assert_eq!(first_item_of_block(&it, 1), Some(1));
+        assert_eq!(first_item_of_block(&it, 2), Some(4));
+        assert_eq!(first_item_of_block(&it, 3), Some(5));
+        assert_eq!(first_item_of_block(&it, 99), Some(5), "se acota al último");
+        assert_eq!(first_item_of_block(&[], 0), None);
+        assert_eq!(block_of(it[3]), 1);
+        assert_eq!(block_of(it[4]), 2);
     }
 
     #[test]
