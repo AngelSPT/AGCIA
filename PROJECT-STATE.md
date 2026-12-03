@@ -161,7 +161,7 @@
 | 146 | barra-horizontal-editor (docs/stories/146-barra-horizontal-editor.md) | pendiente | v1.8 editor, FR-102. Depende de 144 |
 | 147 | manual-cierre-v1-8-doc (docs/stories/147-manual-cierre-v1-8-doc.md) | pendiente | v1.8 editor, FR-103. Depende de 126–146 |
 | 148 | atajos-v1-9-registro (docs/stories/148-atajos-v1-9-registro.md) | pendiente | v1.9 sesiones y terminal, FR-105/106/107/109/110. Oleada W1. Depende de — |
-| 149 | transcripts-protocolo (docs/stories/149-transcripts-protocolo.md) | en-progreso | v1.9 FR-104/105. Dev 149 en curso |
+| 149 | transcripts-protocolo (docs/stories/149-transcripts-protocolo.md) | en-progreso | v1.9 FR-104/105. Dev 26717d7 (TRANSCRIPT_REQ/DATA 0x17/0x97, feature transcripts; helper transcripts.rs: ctx (cola ≤256 KiB, tokens) e history (ids validados, título ≤120, conteo perezoso ≤8 MiB), confinado a ~/.claude/projects canónico, O_NOFOLLOW, sin escribir ni registrar; fixtures sintéticos; check verde 580 s); QA 149 en curso |
 | 150 | capture-protocolo (docs/stories/150-capture-protocolo.md) | pendiente | v1.9 sesiones y terminal, FR-109. Oleada W2. Depende de 149 |
 | 151 | sesion-contexto-core (docs/stories/151-sesion-contexto-core.md) | pendiente | v1.9 sesiones y terminal, FR-104. Oleada W3. Depende de 149 |
 | 152 | sesion-contexto-ui (docs/stories/152-sesion-contexto-ui.md) | pendiente | v1.9 sesiones y terminal, FR-104. Oleada W4. Depende de 151 |
