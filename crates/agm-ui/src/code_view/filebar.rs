@@ -190,7 +190,22 @@ impl CodeView {
         }
         if path == self.path {
             if let Some((l, c)) = goto {
+                // salto dentro del mismo archivo (enlace, `goto`): apunta partida y llegada en el historial
+                if record {
+                    let (pl, pc, _) = self.cur_pos();
+                    self.files.push_pos(path, pl, pc);
+                }
                 self.goto(l, c, cx);
+                if record {
+                    let (nl, nc, _) = self.cur_pos();
+                    let to = if matches!(self.status, Status::Ready) {
+                        (nl, nc)
+                    } else {
+                        (l.saturating_sub(1) as usize, c.saturating_sub(1) as usize)
+                    };
+                    self.files.push_pos(path, to.0, to.1);
+                    cx.emit(CodeEvent::FilesChanged); // persiste también el cursor (QA 136 H3)
+                }
             }
             return true;
         }
