@@ -166,6 +166,10 @@ pub struct CodeView {
     /// arrastró el usuario (suelta `top_anchor` en el siguiente `render`, igual que la rueda).
     scrollbar: crate::scrollbar::ScrollbarState,
     bar_moved: Rc<Cell<bool>>,
+    /// Story 146 (FR-102): barra horizontal (sin ajuste de línea) y el desplazamiento que pide al arrastrarla (se aplica al
+    /// pintar: solo cambia `hscroll`).
+    hbar: crate::scrollbar::ScrollbarState,
+    hbar_to: Rc<Cell<Option<f32>>>,
     /// Línea de referencia del teclado (flechas/AvPág/Inicio/Fin) y desplazamiento horizontal en píxeles.
     cursor: usize,
     hscroll: f32,
@@ -379,6 +383,8 @@ impl CodeView {
             scroll: UniformListScrollHandle::new(),
             scrollbar: crate::scrollbar::ScrollbarState::new(cx),
             bar_moved: Rc::new(Cell::new(false)),
+            hbar: crate::scrollbar::ScrollbarState::new(cx),
+            hbar_to: Rc::new(Cell::new(None)),
             cursor: 0,
             hscroll: 0.,
             max_cols: 0,
@@ -659,11 +665,49 @@ fn col_w() -> f32 {
 }
 
 impl CodeView {
+    /// Desplazamiento horizontal máximo (0 con ajuste de línea o si todo cabe). Es el mismo que usa la barra (story 146).
     fn max_hscroll(&self) -> f32 {
         if self.wrap_on {
             return 0.; // con ajuste de línea no hay desplazamiento horizontal
         }
-        (self.max_cols as f32 * col_w() - 200.).max(0.)
+        hscroll_metrics(self.longest_line(), self.cell_w(), self.text_view_w(), 0.)
+            .map_or(0., |m| m.max_offset())
+    }
+
+    /// Columnas de la línea más larga (editor: la del documento vivo; visor: la leída).
+    fn longest_line(&self) -> usize {
+        self.edit.as_ref().map_or(self.max_cols, |e| e.max_cols)
+    }
+
+    fn cell_w(&self) -> f32 {
+        if self.cw > 0. {
+            self.cw
+        } else {
+            col_w()
+        }
+    }
+
+    /// Ancho (px) de la zona de texto: caja del cuerpo del editor (ya sin el panel de vista previa) o, sin pintar aún,
+    /// el ancho que da `tabs.rs` (la mitad con la vista previa abierta), menos el aire izquierdo y el margen de números.
+    fn text_view_w(&self) -> f32 {
+        let t = agm_theme::active();
+        let mut w = f32::from(self.body_bounds.get().size.width);
+        if w <= 0. {
+            w = if self.preview.is_some() {
+                self.avail_w / 2.
+            } else {
+                self.avail_w
+            };
+        }
+        w - t.space.s3 - self.metrics().0
+    }
+
+    /// Aplica lo que pidió la barra horizontal y acota el desplazamiento (el ancho o el texto pueden haber cambiado).
+    fn settle_hscroll(&mut self) {
+        if let Some(o) = self.hbar_to.take() {
+            self.hscroll = o;
+        }
+        self.hscroll = self.hscroll.clamp(0., self.max_hscroll());
     }
 
     /// Teclado básico del visor: flechas, AvPág/RePág, Inicio/Fin (Ctrl+Inicio/Fin = principio/final del archivo).
@@ -1022,6 +1066,54 @@ struct CodeScroll {
     moved: Rc<Cell<bool>>,
 }
 
+/// Columnas de aire tras la línea más larga: el cursor al final de ella cabe (`reveal_cursor` deja 3).
+const H_MARGIN_COLS: usize = 3;
+
+/// Story 146 (FR-102): métricas de la barra horizontal. Contenido = línea más larga (más el margen) en píxeles; ventana =
+/// zona de texto; `None` si no hay ancho que medir. `offset` se acota a `0..=max`.
+pub(crate) fn hscroll_metrics(
+    max_cols: usize,
+    cw: f32,
+    view_w: f32,
+    offset: f32,
+) -> Option<agm_core::scrollbar::Metrics> {
+    if !(cw > 0. && view_w > 0.) {
+        return None;
+    }
+    let content = (max_cols + H_MARGIN_COLS) as f32 * cw;
+    let m = agm_core::scrollbar::Metrics {
+        content,
+        viewport: view_w,
+        offset: 0.,
+    };
+    Some(agm_core::scrollbar::Metrics {
+        offset: offset.clamp(0., m.max_offset()),
+        ..m
+    })
+}
+
+/// Fuente de la barra horizontal: métricas instantáneas del fotograma; arrastrar o pulsar el carril solo deja anotado el
+/// nuevo `hscroll` (ni cursor, ni selección, ni desplazamiento vertical).
+struct HScroll {
+    m: Option<agm_core::scrollbar::Metrics>,
+    to: Rc<Cell<Option<f32>>>,
+}
+
+impl crate::scrollbar::ScrollSource for HScroll {
+    fn metrics(&self, axis: Axis) -> Option<agm_core::scrollbar::Metrics> {
+        if axis == Axis::Horizontal {
+            self.m
+        } else {
+            None
+        }
+    }
+    fn scroll_to(&self, axis: Axis, offset: f32) {
+        if axis == Axis::Horizontal {
+            self.to.set(Some(offset));
+        }
+    }
+}
+
 impl crate::scrollbar::ScrollSource for CodeScroll {
     fn metrics(&self, axis: Axis) -> Option<agm_core::scrollbar::Metrics> {
         crate::scrollbar::ScrollSource::metrics(&self.list, axis)
@@ -1043,6 +1135,29 @@ impl CodeView {
                 moved: self.bar_moved.clone(),
             },
             Axis::Vertical,
+        )
+    }
+
+    /// Story 146: barra horizontal (mismo contenedor que la vertical). Sin pintar, o con ajuste de línea, no hay métricas
+    /// y el elemento no pinta ni captura nada.
+    pub(super) fn hscrollbar(&self) -> crate::scrollbar::ScrollbarElement {
+        let m = if self.wrap_on {
+            None
+        } else {
+            hscroll_metrics(
+                self.longest_line(),
+                self.cell_w(),
+                self.text_view_w(),
+                self.hscroll,
+            )
+        };
+        crate::scrollbar::scrollbar(
+            &self.hbar,
+            HScroll {
+                m,
+                to: self.hbar_to.clone(),
+            },
+            Axis::Horizontal,
         )
     }
 }
@@ -1075,6 +1190,7 @@ impl Render for CodeView {
         } else {
             self.focus_seen.set(false);
         }
+        self.settle_hscroll(); // story 146: barra horizontal y acotado del desplazamiento
         if self.bar_moved.take() {
             self.top_anchor = None; // arrastre de la barra: el `offset` de la lista vuelve a ser la verdad (como la rueda)
         }
@@ -1294,7 +1410,8 @@ impl Render for CodeView {
                         .flex()
                         .flex_col()
                         .child(list)
-                        .child(self.scrollbar()),
+                        .child(self.scrollbar())
+                        .child(self.hscrollbar()),
                 )
                 .into_any_element(),
         };
@@ -1670,6 +1787,44 @@ mod tests {
             contents: size(px(800.), px(200.)),
         });
         assert!(!src.metrics(Axis::Vertical).unwrap().overflows());
+    }
+
+    /// Story 146 (FR-102 AC1/AC4): métricas de la barra horizontal y fuente que solo anota `hscroll`.
+    #[test]
+    fn la_barra_horizontal_mide_la_linea_mas_larga_y_solo_mueve_hscroll() {
+        use super::{hscroll_metrics, HScroll, H_MARGIN_COLS};
+        use crate::scrollbar::ScrollSource;
+        use gpui::Axis;
+        use std::cell::Cell;
+        use std::rc::Rc;
+        // línea de 500 columnas de 8 px en 800 px: desborda, pulgar proporcional
+        let m = hscroll_metrics(500, 8., 800., 0.).unwrap();
+        assert_eq!(m.content, (500 + H_MARGIN_COLS) as f32 * 8.);
+        assert!(m.overflows());
+        let th = agm_core::scrollbar::thumb(&m, 800., 20.).unwrap();
+        assert!((th.len - 800. * 800. / m.content).abs() < 0.5);
+        // el desplazamiento se acota a 0..=max y el máximo deja ver el final de la línea
+        assert_eq!(hscroll_metrics(500, 8., 800., -5.).unwrap().offset, 0.);
+        assert_eq!(
+            hscroll_metrics(500, 8., 800., 1e9).unwrap().offset,
+            m.max_offset()
+        );
+        // todo cabe: sin barra; sin ancho medible: sin métricas
+        assert!(!hscroll_metrics(40, 8., 800., 0.).unwrap().overflows());
+        assert!(hscroll_metrics(500, 8., 0., 0.).is_none());
+        assert!(hscroll_metrics(500, 0., 800., 0.).is_none());
+        // la fuente solo responde en horizontal y solo anota el nuevo desplazamiento
+        let to = Rc::new(Cell::new(None));
+        let src = HScroll {
+            m: Some(m),
+            to: to.clone(),
+        };
+        assert!(src.metrics(Axis::Vertical).is_none());
+        src.scroll_to(Axis::Vertical, 50.);
+        assert_eq!(to.get(), None, "el eje vertical no se toca");
+        src.scroll_to(Axis::Horizontal, 123.);
+        assert_eq!(to.get(), Some(123.));
+        assert_eq!(src.metrics(Axis::Horizontal).unwrap().offset, 0.);
     }
 
     #[test]

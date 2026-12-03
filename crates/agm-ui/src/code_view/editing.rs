@@ -1589,7 +1589,8 @@ impl CodeView {
                     .flex()
                     .flex_col()
                     .child(list)
-                    .child(self.scrollbar()),
+                    .child(self.scrollbar())
+                    .child(self.hscrollbar()),
             )
             .child(
                 // registra la caja y el `EntityInputHandler` en cada pintado; mide la latencia tecla→pintado
