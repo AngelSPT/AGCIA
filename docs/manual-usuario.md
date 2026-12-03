@@ -176,12 +176,86 @@ Un archivo abierto desde el árbol o la paleta se muestra **directamente en modo
 - **Botones**: los controles (×, +, Guardar, Editar…) usan una superficie algo más clara que el resto, para que se distingan de un vistazo.
 - **Color de git en la cabecera**: si el archivo tiene cambios, su nombre y una letra (M, U, A…) llevan el color de git (ver «Decoración de git»).
 
+### Buscar y reemplazar en el archivo
+
+Con el foco en el editor, `Ctrl+F` abre la **banda de búsqueda**, `Ctrl+H` la abre con el campo de reemplazo y `Ctrl+G` pide una línea (`n` o `n:col`; un número mayor que el último lleva a la última línea). También están en la paleta (`Ctrl+Shift+P`: «Buscar en el archivo», «Buscar y reemplazar»).
+
+- **Resultados**: todas las coincidencias visibles se resaltan y la banda muestra «n de N». Por defecto no distingue mayúsculas. Los botones **Aa** (distinguir mayúsculas), **ab** (palabra completa) y **.\*** (expresión regular) se pueden activar con el ratón.
+- **Moverse**: `Intro` o `F3` van a la siguiente; `Mayús+Intro` o `Mayús+F3`, a la anterior; al llegar al final se da la vuelta. `Esc` cierra la banda y devuelve el foco al texto.
+- **Reemplazar todo**: sustituye todas las coincidencias y avisa («N reemplazos»); se deshace con **un solo** `Ctrl+Z`. En modo regular se pueden usar `$1` o `${nombre}` para los grupos; en modo literal el `$` es un carácter más. Las coincidencias vacías (por ejemplo `^` o `$` solos) se ignoran, así que un reemplazo regular no puede insertar texto en posiciones vacías.
+- **Expresión no válida**: la banda lo dice («Expresión no válida: …») con el campo en rojo y no hace nada más.
+- **Con el foco en el terminal** estos atajos no actúan: la banda solo reacciona cuando el foco está en el editor (`Ctrl+F` en una terminal busca en su historial).
+- **Limitaciones**: los campos de la banda solo admiten escribir al final (`Retroceso` y `Ctrl+Retroceso` borran; `←`/`→`/`Inicio`/`Fin` no mueven el cursor del campo) y `Ctrl+Z` actúa sobre el texto del editor, no sobre el campo. Pulsa `Esc` o haz clic en el texto para volver a él.
+
+### Búsqueda en todo el proyecto
+
+`Ctrl+Shift+F` (fuera del terminal) o el comando de la paleta abre la vista de **búsqueda en el proyecto**. Escribe el texto y pulsa `Intro`.
+
+- **Resultados**: agrupados por archivo, con cabeceras plegables, número de línea y columna, el fragmento y la coincidencia resaltada. Llegan en tiempo real y la búsqueda se puede **cancelar**; lo ya recibido se conserva.
+- **Abrir un resultado**: un clic abre el archivo en esa línea y columna **y marca la coincidencia**; `Alt+←` vuelve al sitio anterior.
+- **Opciones**: **Aa**, **ab** y **.\*** como en la banda del archivo, más los campos *incluir* y *excluir* con patrones de archivo separados por `;` (por ejemplo `*.rs;*.md` o `big/**`).
+- **Qué se busca**: se omiten por defecto `node_modules`, `target`, la carpeta de git, los archivos ocultos, los binarios y lo que ignore `.gitignore`. No sigue enlaces simbólicos.
+- **Límite**: se muestran como máximo 5 000 coincidencias; si se supera, la vista lo indica («mostrando solo las primeras 5000: afina la búsqueda»).
+- **Motor**: en proyectos de Windows y en WSL sin `rg` (ripgrep) se usa el recorrido propio de AGCIA; en WSL, si `rg` está instalado, lo usa el ayudante. Para buscar en un proyecto de WSL hace falta un ayudante reciente: con uno antiguo la vista avisa («Buscar requiere actualizar el helper…»); usa **Ayuda → Actualizar helper de WSL**.
+- **No hay reemplazo global**: la vista solo busca. `Esc` o la «×» la cierran; al reabrirla conserva la última lista.
+
+### Archivos abiertos: pestañas, historial y reabrir
+
+Sobre el editor hay una **barra de pestañas de archivo**: cada archivo abierto conserva su cursor, su selección y su historial de deshacer al cambiar de uno a otro.
+
+- **Cerrar**: la «×» de la pestaña, el clic central o `Ctrl+W` cierran el archivo activo (`Ctrl+Shift+W` sigue cerrando la pestaña del proyecto). Si tiene cambios, AGCIA pregunta antes; también al cerrar la ventana con un archivo modificado en segundo plano.
+- **Historial de posiciones**: `Alt+←` y `Alt+→` retroceden y avanzan por los saltos (abrir otro archivo, un enlace, una línea o un resultado de búsqueda), con al menos 50 entradas; solo con el foco en el editor. El simple movimiento del cursor no cuenta como salto.
+- **Reabrir**: `Alt+Shift+T` reabre el último archivo cerrado, con el cursor donde estaba (hasta 20; `Ctrl+Shift+T` sigue abriendo una carpeta). Con el foco en el terminal no actúa.
+- **Se recuerdan** por proyecto al cerrar y abrir AGCIA (`state.json`). Renombrar o borrar un archivo desde el árbol actualiza o cierra su pestaña.
+
+### Marcas de cambios de git (diff)
+
+En el margen izquierdo del editor, junto a los números de línea, AGCIA marca lo que cambió respecto al último commit (`HEAD`): una barra verde para las líneas **añadidas**, una naranja para las **modificadas** y un triángulo rojo (▾) donde se **borraron** líneas.
+
+- **Cuándo se calculan**: al abrir el archivo, al guardar, al recargarlo desde disco y cuando cambia `HEAD` o el índice de git. **No se actualizan mientras tecleas**: las marcas reflejan el último guardado.
+- **Saltar entre cambios**: `Alt+F5` va al siguiente bloque y `Alt+Shift+F5` al anterior (da la vuelta).
+- **Ver cambios**: el comando de la paleta «Ver cambios del archivo (diff)» abre el diff unificado (`@@`, líneas `+` y `-`) en solo lectura; `Esc` o «Volver» regresan al editor.
+- **Sin marcas, sin error**: archivos fuera de git, sin seguimiento (nuevos), binarios, de más de 8 MiB, en el visor de solo lectura, fuera de la raíz del proyecto o si git no está disponible. En WSL hace falta un ayudante reciente; con uno antiguo simplemente no hay marcas. Las diferencias de final de línea (CRLF o LF) no cuentan como cambio. Si calcular el diff tarda demasiado (más de 250 ms) no se muestran marcas.
+
+### Vista previa de Markdown
+
+En un archivo `.md`, **`Ctrl+Shift+V`** abre o cierra un panel de **vista previa** a la derecha del editor (50/50). También se abre con el botón «Vista previa» de la cabecera y con el comando de la paleta; la «×» del panel lo cierra.
+
+- **Ojo**: `Ctrl+Shift+V` en el editor de un `.md` **alterna la vista previa y no pega**; `Ctrl+V` sí pega. En una terminal y en el editor de cualquier otro tipo de archivo, `Ctrl+Shift+V` sigue pegando.
+- **El botón se oculta** cuando el visor mide menos de 520 px (con el árbol, el visor y la terminal en una ventana normal puede no verse; usa el atajo o la paleta, o ensancha el visor o maximiza la ventana). En archivos que no son Markdown la paleta avisa de que la vista previa solo está disponible para `.md`.
+- **Se actualiza mientras escribes** (con una pequeña espera) y sigue el tema activo. El panel se desplaza con el editor (el editor manda).
+- **Enlaces**: un enlace a otro `.md` o archivo local lo abre en el editor; los enlaces no salen de la carpeta del archivo (uno con `..` que sale de ella no hace nada, sin error). Los enlaces web se abren en el navegador. Las imágenes locales se resuelven respecto a la carpeta del archivo.
+- **Archivos grandes**: de la vista previa se muestra solo el primer MiB, y el panel lo avisa; la ventana no se bloquea.
+- Al abrir un archivo que no es `.md` el panel se cierra.
+
+### Edición asistida
+
+Cada comando asistido se deshace con **un solo** `Ctrl+Z`; el lenguaje se detecta por la extensión del archivo.
+
+- **Intro** conserva la sangría de la línea; tras `{` (o `(`, `[`) añade un nivel, y un `}` en una línea solo de sangría quita uno. Entre `{` y `}` abre el bloque expandido.
+- **Comentar o descomentar**: `Ctrl+/` (en teclados donde `/` exige `Mayús`, como el español, también `Ctrl+Mayús+7`) actúa sobre la línea o las líneas seleccionadas con el comentario propio del lenguaje. En JSON y en tipos sin sintaxis de comentarios conocida avisa y no cambia nada.
+- **Pares**: al escribir `(`, `[`, `{` o una comilla se inserta el cierre con el cursor dentro; escribir el cierre lo sobrescribe, `Retroceso` en un par vacío borra ambos y las comillas no emparejan pegadas a una letra. En Rust la comilla simple no empareja (por las vidas `'a`).
+- **Mover líneas**: `Alt+↑` y `Alt+↓` intercambian la línea (o las seleccionadas) con la vecina; en los extremos no hacen nada.
+- **Duplicar**: `Ctrl+Alt+Shift+↑` y `Ctrl+Alt+Shift+↓` duplican la línea o la selección encima o debajo. (`Alt+Shift+↑/↓` sigue moviendo el foco entre terminales.)
+- Con el foco en el terminal estos atajos no actúan. Las combinaciones con AltGr siguen escribiendo texto.
+
+### Varios cursores
+
+- **`Ctrl+D`**: selecciona la palabra bajo el cursor y, al repetirlo, añade la siguiente aparición como otro cursor. **`Alt+Shift+L`** pone un cursor en todas las apariciones.
+- **`Ctrl+clic`** añade un cursor en el punto pulsado (solo en el editor; en el terminal sigue abriendo enlaces). **`Alt+Shift+clic`** o arrastre crea cursores en columna (selección rectangular). `Alt+Intro` en la banda de búsqueda selecciona todas las coincidencias.
+- Lo que escribes, borras o pegas va a todos los cursores, y las flechas, `Inicio` y `Fin` los mueven a todos. Un mismo `Ctrl+Z` revierte lo tecleado de corrido. Comentar, mover o duplicar con varios cursores también es un solo paso.
+- `Esc` deja solo el cursor principal. Copiar y cortar unen las selecciones con un salto de línea. Deshacer deja un único cursor y la composición de texto (IME) descarta los cursores extra. `Ctrl+clic` sobre un cursor existente no lo quita.
+
+### Barra de desplazamiento horizontal
+
+Con el ajuste de línea desactivado (`Alt+Shift+Z`; viene activado por defecto en `.md`, `.txt` y archivos sin extensión) aparece, abajo, una **barra horizontal** si hay líneas más anchas que la vista. Arrastra el pulgar o haz clic en el carril (salta una página) para moverte a los lados sin cambiar la posición vertical; `Mayús+rueda` también desplaza en horizontal, en el editor y en el visor. Con el ajuste de línea activado no hay barra y `Mayús+rueda` sigue desplazando en vertical. Al escribir, el editor desplaza solo para que el cursor quede visible; con la vista previa abierta la barra ocupa solo la mitad del editor. Cada pestaña de archivo recuerda su desplazamiento. El largo se calcula por caracteres, así que con muchos tabuladores o caracteres anchos la barra puede quedarse algo corta.
+
 ### Cambios hechos fuera de AGCIA
 
 Si otro programa (por ejemplo, `claude` en una terminal) modifica en disco un archivo que tienes abierto, AGCIA lo detecta sin sondeo, aprovechando los avisos que ya recibe el árbol:
 
-- **Sin cambios tuyos sin guardar**: el contenido se **recarga solo** en menos de un segundo, sin perder el foco y conservando el cursor y la posición de lectura (la misma línea; si el archivo se acortó, la última). La recarga es silenciosa. El historial de deshacer se reinicia: tras una recarga, `Ctrl+Z` no recupera el texto anterior.
-- **Con cambios tuyos sin guardar**: **no se pisan**. Aparece una banda «El archivo cambió en disco» con dos acciones: **Recargar (descartar mis cambios)**, que carga lo de disco (y lo confirma con el aviso «recargado desde disco»), y **Mantener los míos**, que oculta la banda y no vuelve a avisar por ese mismo cambio (sí por uno posterior). La banda no roba el teclado: puedes seguir escribiendo. Si tras «Mantener los míos» guardas, AGCIA te avisa de que vas a sobrescribir lo que escribió el otro programa y te pide confirmación.
+- **Sin cambios tuyos sin guardar**: el contenido se **recarga solo** en menos de un segundo, sin perder el foco y conservando el cursor y la posición de lectura (la misma línea; si el archivo se acortó, la última). La recarga es silenciosa y **se puede deshacer**: `Ctrl+Z` devuelve el texto anterior (el documento queda entonces como modificado, y guardar sobrescribe el disco con ese texto, sin falso conflicto). Varias recargas seguidas se deshacen de una en una.
+- **Con cambios tuyos sin guardar**: **no se pisan**. Aparece una banda «El archivo cambió en disco» con dos acciones: **Recargar (descartar mis cambios)**, que carga lo de disco (y lo confirma con el aviso «recargado desde disco»), y en ese caso el historial de deshacer se vacía, y **Mantener los míos**, que oculta la banda y no vuelve a avisar por ese mismo cambio (sí por uno posterior). La banda no roba el teclado: puedes seguir escribiendo. Si tras «Mantener los míos» guardas, AGCIA te avisa de que vas a sobrescribir lo que escribió el otro programa y te pide confirmación.
 - **Archivo borrado o renombrado desde fuera**: aparece una banda amarilla bajo la cabecera: «Borrado en disco · Guardar lo recrea» si estás editando, o solo «Borrado en disco» en el visor de solo lectura. El texto se conserva y `Ctrl+S` vuelve a crear el archivo (en solo lectura no hay nada que guardar: cierra el visor). Si el archivo reaparece enseguida (como hacen los programas que guardan escribiendo un temporal y renombrándolo), se trata como un cambio y no como un borrado. Lo que borras o renombras desde el propio árbol de AGCIA sigue su lógica normal y no muestra este aviso.
 - Guardar desde AGCIA nunca dispara una recarga ni la banda. Los archivos de más de 2 MiB abiertos en solo lectura también se recargan.
 - **Limitación**: los archivos dentro de carpetas ignoradas por `.gitignore` (como `target/` o `node_modules/`), los abiertos fuera de la raíz del proyecto y los de proyectos con más de 8000 carpetas no generan avisos; para ellos AGCIA comprueba una sola vez al volver a enfocar el visor.

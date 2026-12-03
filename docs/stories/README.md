@@ -303,30 +303,32 @@ Detalle, cifras y fuentes en `docs/v1-6-resultados.md` §5; el checklist manual 
 ## v1.8 — editor (FR-95…103; `docs/prd.md` §2i, `docs/architecture.md` §17)
 Sin cierre con mediciones: por orden del usuario (2026-12-01, S321) el rendimiento se mide una sola vez al cierre de v1.9; la 147 es un cierre solo documental. QA focalizado por story. Oleadas (máx. 2): W1 126∥127; W2 128∥129; W3 130∥131; W4 132∥133; W5 134∥135; W6 136∥137; W7 138∥139; W8 140∥141; W9 142∥143; W10 144∥145; W11 146∥147.
 
+**Estado (cierre documental, story 147): v1.8 cerrada en lo funcional (126–146 completadas con QA aprobada; 147 documenta manual y checklist).** Mediciones diferidas al cierre conjunto v1.7→v1.9 (story 170, S321): quedan pendientes de medir los AC de rendimiento de FR-95…101 (búsqueda en archivo < 100 ms, < 16 ms por tecla con varios cursores, 0 wakeups en reposo con diff/vista previa, RAM de 20 archivos × 1 MB, tope de memoria del historial).
+
 | # | Story | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 126 | [atajos-v1-8-registro](126-atajos-v1-8-registro.md) | FR-95…101 | — | 127 | pendiente |
-| 127 | [doc-undo-agrupado](127-doc-undo-agrupado.md) | FR-95/100/101/102 | — | 126 | pendiente |
-| 128 | [busqueda-archivo-core](128-busqueda-archivo-core.md) | FR-95 | — | 129 | pendiente |
-| 129 | [edicion-asistida-core](129-edicion-asistida-core.md) | FR-100 | 127 | 128 | pendiente |
-| 130 | [buscar-banda-ui](130-buscar-banda-ui.md) | FR-95 | 126, 127, 128 | 131 | pendiente |
-| 131 | [multicursor-core](131-multicursor-core.md) | FR-101 | 127, 128 | 130 | pendiente |
-| 132 | [edicion-asistida-ui](132-edicion-asistida-ui.md) | FR-100 | 126, 129, 130 | 133 | pendiente |
-| 133 | [archivos-abiertos-core](133-archivos-abiertos-core.md) | FR-97 | — | 132 | pendiente |
-| 134 | [multicursor-ui](134-multicursor-ui.md) | FR-101 | 131, 132 | 135 | pendiente |
-| 135 | [busqueda-global-protocolo](135-busqueda-global-protocolo.md) | FR-96 | — | 136 | pendiente |
-| 136 | [archivos-pestanas-ui](136-archivos-pestanas-ui.md) | FR-97 | 127, 133, 134 | 137 | pendiente |
-| 137 | [busqueda-global-cliente](137-busqueda-global-cliente.md) | FR-96 | 135 | 136 | pendiente |
-| 138 | [archivos-historial-reabrir](138-archivos-historial-reabrir.md) | FR-97 | 136 | 139 | pendiente |
-| 139 | [diff-core](139-diff-core.md) | FR-98 | — | 138 | pendiente |
-| 140 | [busqueda-global-ui](140-busqueda-global-ui.md) | FR-96 | 126, 137, 138 | 141 | pendiente |
-| 141 | [diff-protocolo](141-diff-protocolo.md) | FR-98 | — | 140 | pendiente |
-| 142 | [diff-ui](142-diff-ui.md) | FR-98 | 136, 139, 141 | 143 | pendiente |
-| 143 | [md-lineas-bloques](143-md-lineas-bloques.md) | FR-99 | — | 142 | pendiente |
-| 144 | [vista-previa-md](144-vista-previa-md.md) | FR-99 | 126, 142, 143 | 145 | pendiente |
-| 145 | [recarga-conserva-deshacer](145-recarga-conserva-deshacer.md) | FR-102 | 127, 136 | 144 | pendiente |
-| 146 | [barra-horizontal-editor](146-barra-horizontal-editor.md) | FR-102 | 144 | 147 | pendiente |
-| 147 | [manual-cierre-v1-8-doc](147-manual-cierre-v1-8-doc.md) | FR-103 | 126–146 | 146 (solo toca `docs/`) | pendiente |
+| 126 | [atajos-v1-8-registro](126-atajos-v1-8-registro.md) | FR-95…101 | — | 127 | completada |
+| 127 | [doc-undo-agrupado](127-doc-undo-agrupado.md) | FR-95/100/101/102 | — | 126 | completada |
+| 128 | [busqueda-archivo-core](128-busqueda-archivo-core.md) | FR-95 | — | 129 | completada |
+| 129 | [edicion-asistida-core](129-edicion-asistida-core.md) | FR-100 | 127 | 128 | completada |
+| 130 | [buscar-banda-ui](130-buscar-banda-ui.md) | FR-95 | 126, 127, 128 | 131 | completada |
+| 131 | [multicursor-core](131-multicursor-core.md) | FR-101 | 127, 128 | 130 | completada |
+| 132 | [edicion-asistida-ui](132-edicion-asistida-ui.md) | FR-100 | 126, 129, 130 | 133 | completada |
+| 133 | [archivos-abiertos-core](133-archivos-abiertos-core.md) | FR-97 | — | 132 | completada |
+| 134 | [multicursor-ui](134-multicursor-ui.md) | FR-101 | 131, 132 | 135 | completada |
+| 135 | [busqueda-global-protocolo](135-busqueda-global-protocolo.md) | FR-96 | — | 136 | completada |
+| 136 | [archivos-pestanas-ui](136-archivos-pestanas-ui.md) | FR-97 | 127, 133, 134 | 137 | completada |
+| 137 | [busqueda-global-cliente](137-busqueda-global-cliente.md) | FR-96 | 135 | 136 | completada |
+| 138 | [archivos-historial-reabrir](138-archivos-historial-reabrir.md) | FR-97 | 136 | 139 | completada |
+| 139 | [diff-core](139-diff-core.md) | FR-98 | — | 138 | completada |
+| 140 | [busqueda-global-ui](140-busqueda-global-ui.md) | FR-96 | 126, 137, 138 | 141 | completada |
+| 141 | [diff-protocolo](141-diff-protocolo.md) | FR-98 | — | 140 | completada |
+| 142 | [diff-ui](142-diff-ui.md) | FR-98 | 136, 139, 141 | 143 | completada |
+| 143 | [md-lineas-bloques](143-md-lineas-bloques.md) | FR-99 | — | 142 | completada |
+| 144 | [vista-previa-md](144-vista-previa-md.md) | FR-99 | 126, 142, 143 | 145 | completada |
+| 145 | [recarga-conserva-deshacer](145-recarga-conserva-deshacer.md) | FR-102 | 127, 136 | 144 | completada |
+| 146 | [barra-horizontal-editor](146-barra-horizontal-editor.md) | FR-102 | 144 | 147 | completada |
+| 147 | [manual-cierre-v1-8-doc](147-manual-cierre-v1-8-doc.md) | FR-103 | 126–146 | 146 (solo toca `docs/`) | hecha (pendiente de QA focalizada) |
 
 ## v1.9 — sesiones y terminal (FR-104…113; `docs/prd.md` §2j, `docs/architecture.md` §18)
 Única story con mediciones: la 170 (cierre conjunto v1.7→v1.9, S340); QA focalizado en las demás. Oleadas (máx. 2): W1 148∥149; W2 150∥155; W3 151∥157; W4 152∥153; W5 154∥159; W6 158∥161; W7 156∥166; W8 160∥164; W9 162∥167; W10 163; W11 165; W12 168∥169; W13 170.
