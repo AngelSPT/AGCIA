@@ -84,6 +84,9 @@ pub struct HeadingRef<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Doc {
     pub blocks: Vec<Block>,
+    /// Linea de fuente (0-based) donde empieza cada bloque de nivel 1; paralelo a `blocks`
+    /// (`block_lines.len() == blocks.len()`; `Truncated` apunta a la ultima linea).
+    pub block_lines: Vec<usize>,
     /// `true` si se aplico algun limite (anidado, bloques o tamano) y el contenido esta recortado/aplanado.
     pub truncated: bool,
 }
