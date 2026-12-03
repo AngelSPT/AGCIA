@@ -41,7 +41,12 @@ pub enum SearchUiEvent {
     /// Esc sin búsqueda en curso: cerrar la vista.
     Close,
     /// Abrir un resultado: ruta relativa a la raíz, línea 1-based y columna 0-based (en caracteres).
-    Open { rel: String, line: u32, col: u32 },
+    Open {
+        rel: String,
+        line: u32,
+        col: u32,
+        len: u32,
+    },
 }
 
 const PAT: usize = 0;
@@ -251,6 +256,7 @@ impl SearchView {
                         rel: h.path.clone(),
                         line: h.line,
                         col: h.col,
+                        len: h.len,
                     });
                 }
             }
@@ -709,6 +715,59 @@ fn worker(
         }
     }
     drop(handle);
+}
+
+#[cfg(feature = "test-hooks")]
+impl SearchView {
+    /// QA 140 (solo verificación): pasos del guion sobre la vista. `;` separa los globs (la coma separa los pasos).
+    pub fn test_step(&mut self, op: &str, arg: &str, cx: &mut Context<Self>) -> Option<String> {
+        let set = |f: &mut Fld, t: &str| {
+            f.ed.select_all();
+            f.ed.insert(t);
+        };
+        match op {
+            "sq" => set(&mut self.f[PAT], arg),
+            "sinc" => set(&mut self.f[INC], &arg.replace(';', ",")),
+            "sexc" => set(&mut self.f[EXC], &arg.replace(';', ",")),
+            "sopt" => match arg {
+                "case" => self.case_sensitive = !self.case_sensitive,
+                "word" => self.whole_word = !self.whole_word,
+                _ => self.regex = !self.regex,
+            },
+            "srun" => self.run(cx),
+            "scancel" => self.cancel(cx),
+            "sclick" => {
+                if let Ok(i) = arg.parse() {
+                    self.activate(i, cx);
+                }
+            }
+            "sstate" => {
+                let r = &self.tracker.results;
+                let first: Vec<String> = r
+                    .groups
+                    .iter()
+                    .take(6)
+                    .map(|g| format!("{}({})", g.path, g.hits.len()))
+                    .collect();
+                return Some(format!(
+                    "buscar-estado: en_curso={} total={} archivos={} estado={:?} aviso={:?} gen={} opts=aa:{}/ab:{}/re:{} primeros={:?}",
+                    self.tracker.running(),
+                    r.total,
+                    r.groups.len(),
+                    self.tracker.status(),
+                    self.tracker.notice,
+                    self.tracker.generation(),
+                    self.case_sensitive,
+                    self.whole_word,
+                    self.regex,
+                    first
+                ));
+            }
+            _ => {}
+        }
+        cx.notify();
+        None
+    }
 }
 
 impl Drop for SearchView {

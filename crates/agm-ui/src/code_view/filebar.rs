@@ -339,6 +339,7 @@ impl CodeView {
             log,
             pool,
             home,
+            mark_len, // story 140: es de la vista (un salto pedido), no del archivo que entra o sale
         );
         self.epoch += 1;
         self.find.reset_for_slot();

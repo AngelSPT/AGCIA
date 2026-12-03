@@ -206,6 +206,10 @@ impl CodeView {
             .map_or(0, |c| c.min(st.doc.line_len(line)));
         let at = st.doc.line_to_char(line) + col;
         st.set_cursor(at, false);
+        if let Some(n) = self.mark_len.take() {
+            st.set_cursor(at + n.min(st.doc.line_len(line).saturating_sub(col)), false);
+            st.set_cursor(at, true); // cursor al inicio, ancla al final (ver `goto`)
+        }
         (self.log)(format!("editor: {} listo para editar en {ms:.1} ms (lectura+decodificación; {} líneas, {}, {})", self.path, st.doc.len_lines(), st.doc.encoding.label(), eol_label(st.doc.eol)));
         if win1252 && self.auto_edit && !self.focus_on_open {
             // S87: al restaurar el layout no se abre un diálogo (robaría el foco): queda en solo lectura hasta «Editar».

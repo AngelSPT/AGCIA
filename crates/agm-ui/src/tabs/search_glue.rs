@@ -55,9 +55,12 @@ impl WorkspaceView {
                     Some(
                         cx.subscribe(&view, |this, _v, ev: &SearchUiEvent, cx| match ev {
                             SearchUiEvent::Close => this.close_search(true, true, cx),
-                            SearchUiEvent::Open { rel, line, col } => {
-                                this.open_search_hit(rel, *line, *col, cx)
-                            }
+                            SearchUiEvent::Open {
+                                rel,
+                                line,
+                                col,
+                                len,
+                            } => this.open_search_hit(rel, *line, *col, *len, cx),
                         }),
                     );
                 self.search = Some(view.clone());
@@ -97,7 +100,14 @@ impl WorkspaceView {
     }
 
     /// Abre un resultado (`rel` relativo a la raíz de la búsqueda; `col` 0-based) en `línea:col` del visor de la pestaña.
-    fn open_search_hit(&mut self, rel: &str, line: u32, col: u32, cx: &mut Context<Self>) {
+    fn open_search_hit(
+        &mut self,
+        rel: &str,
+        line: u32,
+        col: u32,
+        len: u32,
+        cx: &mut Context<Self>,
+    ) {
         let Some(root) = self.search_root.clone() else {
             return;
         };
@@ -108,6 +118,6 @@ impl WorkspaceView {
         let full = agm_core::searchmodel::full_path(base, rel, windows);
         self.close_search(false, false, cx);
         (self.cfg.log)(format!("buscar: abre {full}:{line}:{}", col + 1));
-        self.open_at(root, full, Some((line.max(1), col + 1)), cx);
+        self.open_at_marked(root, full, Some((line.max(1), col + 1)), len, cx);
     }
 }
