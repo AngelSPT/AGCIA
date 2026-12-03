@@ -1439,6 +1439,22 @@ impl Render for CodeView {
         if std::mem::take(&mut self.pin_dirty) {
             cx.notify();
         }
+        // Story 146: desplazamiento vertical de la lista al empezar cada evento de rueda (fase de captura, antes de que
+        // la lista lo mueva); el `on_scroll` de abajo lo restituye si la rueda se usó en horizontal.
+        let y0: Rc<Cell<Option<Pixels>>> = Rc::new(Cell::new(None));
+        let wheel_guard = canvas(|_, _, _| (), {
+            let (list, y0) = (self.scroll.clone(), y0.clone());
+            move |_, _, w, _| {
+                let (list, y0) = (list.clone(), y0.clone());
+                w.on_mouse_event(move |_: &ScrollEvent, phase, _w, _cx| {
+                    if phase == DispatchPhase::Capture {
+                        y0.set(Some(list.0.borrow().base_handle.offset().y));
+                    }
+                });
+            }
+        })
+        .absolute()
+        .size_0();
         div()
             .flex_1()
             .min_w_0()
@@ -1446,6 +1462,7 @@ impl Render for CodeView {
             .flex()
             .flex_col()
             .bg(c(t.bg.base))
+            .child(wheel_guard)
             .overflow_hidden() // el borde derecho lo pinta el asa del divisor (story 57)
             .font_family(crate::fonts::terminal_family())
             .text_size(px(body_size()))
@@ -1495,25 +1512,35 @@ impl Render for CodeView {
                     cx.stop_propagation();
                 }
             }))
-            // rueda horizontal / Shift+rueda: desplazamiento lateral (la vertical la atiende la lista)
-            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _w, cx| {
-                if this.is_image() {
-                    return; // la rueda de la imagen la atiende su lienzo
-                }
-                this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
-                let d = ev.delta.pixel_delta(px(body_line()));
-                let dx = if f32::from(d.x) != 0. {
-                    f32::from(d.x)
-                } else if ev.modifiers.shift {
-                    f32::from(d.y)
-                } else {
-                    0.
-                };
-                if dx != 0. {
-                    this.hscroll = (this.hscroll - dx).clamp(0., this.max_hscroll());
-                    cx.notify();
-                }
-            }))
+            // rueda horizontal / Shift+rueda: desplazamiento lateral. La lista (hija, atiende antes) también mueve la
+            // vertical con esa misma rueda; si aquí se consume en horizontal se devuelve la vertical a donde estaba al
+            // empezar el evento (story 146, FR-102 AC3: Mayús+rueda desplaza solo en horizontal).
+            .on_scroll({
+                let (list, y0) = (self.scroll.clone(), y0.clone());
+                cx.listener(move |this, ev: &ScrollEvent, _w, cx| {
+                    if this.is_image() {
+                        return; // la rueda de la imagen la atiende su lienzo
+                    }
+                    this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
+                    let d = ev.delta.pixel_delta(px(body_line()));
+                    let dx = if f32::from(d.x) != 0. {
+                        f32::from(d.x)
+                    } else if ev.modifiers.shift {
+                        f32::from(d.y)
+                    } else {
+                        0.
+                    };
+                    if dx != 0. && this.max_hscroll() > 0. {
+                        this.hscroll = (this.hscroll - dx).clamp(0., this.max_hscroll());
+                        if let Some(y) = y0.take() {
+                            let st = list.0.borrow();
+                            let o = st.base_handle.offset();
+                            st.base_handle.set_offset(point(o.x, y));
+                        }
+                        cx.notify();
+                    }
+                })
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _e: &MouseDownEvent, w, cx| this.focus.focus(w, cx)),
