@@ -23,6 +23,7 @@ pub mod imgload;
 pub mod imgview;
 pub mod layout;
 pub mod library;
+pub mod promptins;
 pub mod linediff;
 pub mod linkcheck;
 pub mod model;

@@ -21,6 +21,7 @@ mod keys;
 mod links_palette;
 mod menus;
 mod panes_ops;
+mod prompts;
 mod rename;
 mod render;
 mod restart;
@@ -125,6 +126,8 @@ pub struct WorkspaceConfig {
     pub panel: Option<PanelConfig>,
     /// Favoritas y recientes (story 43); `None` = no se alimentan (CLI efímeras, pruebas).
     pub folders: Option<Arc<agm_core::folders::FolderStore>>,
+    /// Story 156 (FR-106): biblioteca de plantillas (`library.json`); `None` = sin carpeta de estado/pruebas (sin plantillas).
+    pub library: Option<Arc<agm_core::library::LibraryStore>>,
     /// ¿Existe cada carpeta (rutas originales, mismo orden)? Corre en un hilo de fondo al abrir el menú «Archivo»
     /// (story 44, AC3); la app lo implementa con `ExistCache` (Windows con `fs::metadata`, WSL en un lote).
     pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
@@ -167,6 +170,8 @@ pub struct WorkspaceView {
     viewers: HashMap<String, Entity<CodeView>>,
     /// Búsqueda rápida de archivos por nombre (Ctrl+Shift+P, story 14/20).
     palette: Option<PaletteSlot>,
+    /// Story 156: diálogo de valor/confirmación de la inserción de una plantilla de prompt.
+    ask: Option<prompts::AskSlot>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
@@ -384,6 +389,9 @@ impl WorkspaceView {
                 if let Some(f) = &this.cfg.folders {
                     f.flush();
                 }
+                if let Some(l) = &this.cfg.library {
+                    l.flush(); // story 156: la biblioteca de plantillas llega a disco antes de cerrar
+                }
                 (this.cfg.flush)(); // state.json: guardado final garantizado (tope 2 s)
                 this.guard_window(cx)
             });
@@ -443,6 +451,7 @@ impl WorkspaceView {
             tree_visible,
             viewers: HashMap::new(),
             palette: None,
+            ask: None,
             win,
             save_gen: 0,
             gate,

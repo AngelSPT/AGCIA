@@ -990,6 +990,7 @@ impl Render for WorkspaceView {
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| {
                 d.child(v)
             })
+            .when_some(self.ask_view(), |d, v| d.child(v))
             .when_some(menu_floating, |d, m| {
                 d.child(
                     div()

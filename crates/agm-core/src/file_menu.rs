@@ -388,6 +388,8 @@ pub enum Cmd {
     ViewChanges,
     /// Story 144 (FR-99): muestra u oculta la vista previa de Markdown del archivo abierto.
     MdPreview,
+    /// Story 156 (FR-106): inserta la plantilla de prompt n.º `i` (índice en `Library::prompts_for` del proyecto activo).
+    Prompt(u16),
 }
 
 impl Cmd {
@@ -397,6 +399,8 @@ impl Cmd {
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
             Cmd::ViewChanges | Cmd::MdPreview => c.has_project && c.has_viewer,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
+            // sin terminal activo (Panel, Ajustes, pestaña sin paneles) el comando queda visible pero deshabilitado
+            Cmd::Prompt(_) => c.has_project && c.panes >= 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings
             | Cmd::Theme(_)
@@ -437,6 +441,28 @@ pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks de Claude";
 pub const DIAG_OPEN_LOG: &str = "Diagnóstico: abrir log";
 pub const DIAG_OPEN_FOLDER: &str = "Diagnóstico: abrir carpeta del log";
 pub const DIAG_COPY_INFO: &str = "Diagnóstico: copiar información";
+
+/// Prefijo de los comandos de plantilla de prompt (story 156): «plantilla: <nombre>».
+pub const PROMPT_PREFIX: &str = "plantilla: ";
+
+/// Comandos de plantilla de prompt (story 156), uno por nombre y en el mismo orden que `Library::prompts_for`: `Cmd::Prompt(i)`.
+/// Se acotan a `u16::MAX` (el tope de la biblioteca es 500).
+pub fn prompt_commands(names: &[String], ctx: &CmdCtx) -> Vec<CmdItem> {
+    names
+        .iter()
+        .take(usize::from(u16::MAX))
+        .enumerate()
+        .map(|(i, n)| {
+            let cmd = Cmd::Prompt(i as u16);
+            CmdItem {
+                cmd,
+                label: format!("{PROMPT_PREFIX}{n}"),
+                hint: String::new(),
+                enabled: cmd.enabled(ctx),
+            }
+        })
+        .collect()
+}
 
 /// Rótulo de «Tema: …» (story 108).
 pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
@@ -564,6 +590,35 @@ mod tests {
         b.pin("/home/u/a");
         b.pin("/home/u/fija");
         b
+    }
+
+    #[test]
+    fn comandos_de_plantilla_story_156() {
+        let names = vec!["Revisar".to_string(), "Explicar".to_string()];
+        let con = CmdCtx {
+            has_project: true,
+            panes: 1,
+            ..Default::default()
+        };
+        let v = prompt_commands(&names, &con);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[1].cmd, Cmd::Prompt(1));
+        assert_eq!(v[1].label, "plantilla: Explicar");
+        assert!(v.iter().all(|i| i.enabled));
+        // sin terminal activo (Panel/Ajustes/sin paneles): deshabilitados
+        for sin in [
+            CmdCtx::default(),
+            CmdCtx {
+                has_project: true,
+                panes: 0,
+                ..Default::default()
+            },
+        ] {
+            assert!(prompt_commands(&names, &sin).iter().all(|i| !i.enabled));
+        }
+        // la consulta «plantilla:» filtra solo estas entradas
+        let f = filter(&v, "plantilla: expl");
+        assert_eq!(f, vec![1]);
     }
 
     #[test]

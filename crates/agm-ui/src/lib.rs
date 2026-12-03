@@ -11,6 +11,7 @@ mod manual_view;
 pub mod md_view;
 pub mod motion;
 mod palette;
+mod prompt_ask;
 mod panel_view;
 mod panes;
 mod scrollbar;
