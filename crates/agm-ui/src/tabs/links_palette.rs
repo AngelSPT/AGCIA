@@ -77,13 +77,27 @@ impl WorkspaceView {
         goto: Option<(u32, u32)>,
         cx: &mut Context<Self>,
     ) {
+        self.open_at_marked(root, full, goto, 0, cx)
+    }
+
+    /// Como `open_at`, y con `mark > 0` deja seleccionados esos caracteres desde `goto` (resultado de búsqueda, FR-96).
+    pub fn open_at_marked(
+        &mut self,
+        root: Root,
+        full: String,
+        goto: Option<(u32, u32)>,
+        mark: u32,
+        cx: &mut Context<Self>,
+    ) {
         let a = self.ws.active;
         let Some(session) = self.ws.tabs.get(a).map(|t| t.session.clone()) else {
             return;
         };
         let inside = self.active_root().as_ref() == Some(&root);
         let (l, c) = goto.unwrap_or((1, 1));
+        let had_viewer = self.viewers.contains_key(&session);
         if let Some(v) = self.viewers.get(&session).cloned() {
+            v.update(cx, |v, _| v.mark_next_goto(mark));
             if v.read(cx).shows(&root, &full) {
                 self.notice = None;
                 v.update(cx, |v, cx| v.jump_to(l, c, cx));
@@ -102,6 +116,11 @@ impl WorkspaceView {
             Some((if inside { None } else { Some(root) }, Some((l, c)))),
             cx,
         );
+        if !had_viewer {
+            if let Some(v) = self.viewers.get(&session).cloned() {
+                v.update(cx, |v, _| v.mark_next_goto(mark));
+            }
+        }
         self.focus_viewer(cx);
         if inside {
             self.sync_files(&session, cx);

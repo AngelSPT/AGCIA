@@ -152,6 +152,8 @@ pub enum Action {
     FileMenu,
     OpenFolder,
     SearchFile,
+    /// Story 140 (FR-96): panel «Buscar» en todo el proyecto (Ctrl+Shift+F).
+    SearchProject,
     ToggleTree,
     CloseTab,
     DetachTab,
@@ -188,7 +190,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 31] = [
+    pub const ALL: [Action; 32] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -198,6 +200,7 @@ impl Action {
         Action::NextPane,
         Action::PrevPane,
         Action::SearchFile,
+        Action::SearchProject,
         Action::ToggleTree,
         Action::ReloadTree,
         Action::ToggleWrap,
@@ -229,6 +232,7 @@ impl Action {
             Action::FileMenu => sc::FILE_MENU,
             Action::OpenFolder => sc::OPEN_FOLDER,
             Action::SearchFile => "outside.search_file",
+            Action::SearchProject => "outside.search_project",
             Action::ToggleTree => sc::TOGGLE_TREE,
             Action::CloseTab => "global.close_tab",
             Action::DetachTab => "global.detach_tab",
@@ -265,6 +269,7 @@ impl Action {
             Action::FileMenu => "Abrir el menú Archivo",
             Action::OpenFolder => "Abrir una carpeta como pestaña",
             Action::SearchFile => "Buscar archivo por nombre",
+            Action::SearchProject => "Buscar en el proyecto",
             Action::ToggleTree => "Mostrar u ocultar el árbol",
             Action::CloseTab => "Cerrar la pestaña",
             Action::DetachTab => "Cerrar la pestaña sin terminar sus terminales",
@@ -316,7 +321,8 @@ impl Action {
             | Action::ClosePane
             | Action::CloseTab
             | Action::DetachTab
-            | Action::RenameTab => c.has_project,
+            | Action::RenameTab
+            | Action::SearchProject => c.has_project,
             Action::NextTab | Action::PrevTab => c.tabs > 1,
             Action::Maximize | Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,
             Action::ToggleWrap
@@ -733,6 +739,17 @@ mod tests {
             v.iter().all(|i| i.enabled),
             "con todo el contexto no hay deshabilitados"
         );
+    }
+
+    #[test]
+    fn buscar_en_el_proyecto_es_comando_con_su_atajo_y_pide_proyecto() {
+        // Story 140: «Buscar en el proyecto» (Ctrl+Shift+F) solo con una pestaña de proyecto activa.
+        let it = find(&commands(&full()), Cmd::Action(Action::SearchProject)).clone();
+        assert_eq!(it.label, "Buscar en el proyecto");
+        assert_eq!(it.hint, "Ctrl+Shift+F");
+        assert!(it.enabled);
+        let sin = CmdCtx::default();
+        assert!(!find(&commands(&sin), Cmd::Action(Action::SearchProject)).enabled);
     }
 
     #[test]

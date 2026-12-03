@@ -232,6 +232,23 @@ impl WorkspaceView {
                 return;
             }
         }
+        // Story 140: con «Buscar» abierto las teclas llegan a su vista (campos, lista, Intro, Esc); solo se admiten abrir
+        // carpeta, el menú «Archivo», cambiar de pestaña y volver a pulsar Ctrl+Shift+F (reenfoca el campo de texto).
+        if self.search_active {
+            let nav = matches!(
+                (ks.key.as_str(), m.shift),
+                ("t", true)
+                    | ("o", true)
+                    | ("f", true)
+                    | ("pageup", false)
+                    | ("pagedown", false)
+                    | ("tab", _)
+                    | ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9", false)
+            );
+            if !(m.control && !m.alt && !m.platform && nav) {
+                return;
+            }
+        }
         // Pestaña «Panel» activa: Arriba/Abajo/Intro navegan por las sesiones; con Ctrl solo se admiten abrir carpeta y cambiar
         // de pestaña (los atajos de panel/árbol/cierre actúan sobre un proyecto que no se está viendo).
         if self.panel_active {
@@ -318,13 +335,20 @@ impl WorkspaceView {
                 self.pick_folder(false, window, cx);
                 true
             }
+            // Story 140 (FR-96): «Buscar en el proyecto» desde cualquier foco, con un proyecto activo (el terminal no usa
+            // Ctrl+Shift+F). Sin proyecto no se consume y sigue a la PTY.
+            ("f", true) if n > 0 && self.cmd_ctx().has_project || self.search_active => {
+                let prev = self.focus_kind(window, cx);
+                self.open_search(prev, cx);
+                true
+            }
             // Story 44 (S81): menú «Archivo» desde cualquier foco (el terminal no usa Ctrl+Shift+O).
             ("o", true) => {
                 self.toggle_file_menu(window, cx);
                 true
             }
             // Story 106 (S221, R85): árbol con Ctrl+Shift+B desde cualquier foco (dentro del terminal también) y con Ctrl+B solo
-            // fuera del terminal (dentro es readline `backward-char`). Ctrl+Shift+F queda reservado (búsqueda global v1.8):
+            // fuera del terminal (dentro es readline `backward-char`). Ctrl+Shift+F abre la búsqueda global (story 140, más abajo):
             // no se consume.
             ("b", true) => {
                 self.toggle_tree_key(window, cx);

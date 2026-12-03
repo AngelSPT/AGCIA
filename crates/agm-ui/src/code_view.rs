@@ -264,6 +264,8 @@ pub struct CodeView {
     // ----- story 80 (FR-67, S200): abrir en una posición -----
     /// Posición (línea, columna; 1-based) a aplicar UNA vez cuando llegue `Loaded` (apertura desde un enlace).
     pending_goto: Option<(u32, u32)>,
+    /// Story 140: longitud (en caracteres) de la coincidencia que el próximo `goto` debe dejar seleccionada.
+    mark_len: Option<usize>,
     /// Columna (0-based) pedida por `goto`: la usa el editor al instalarse (el visor solo conoce la línea).
     goto_col: Option<usize>,
     /// Centrar el cursor cuando el editor se instale (el `goto` se pidió en el visor de solo lectura).
@@ -431,6 +433,7 @@ impl CodeView {
             img,
             find: findbar::Find::default(),
             pending_goto: None,
+            mark_len: None,
             goto_col: None,
             pending_center: false,
             announce_fail: false,
@@ -942,6 +945,12 @@ impl CodeView {
         self.announce_fail = true;
     }
 
+    /// Story 140 (FR-96): el próximo `goto` (también el diferido hasta que cargue el archivo o entre en edición) deja
+    /// seleccionados `len` caracteres desde la posición pedida (la coincidencia de un resultado de búsqueda).
+    pub fn mark_next_goto(&mut self, len: u32) {
+        self.mark_len = (len > 0).then_some(len as usize);
+    }
+
     /// Story 80 (FR-67, S200): lleva el cursor a (`line`, `col`), 1-based, acotado al final del archivo y de la línea, y lo
     /// centra. Antes de que el archivo cargue, queda como `pending_goto`. Con el editor activo mueve su cursor (el búfer
     /// sin guardar no se toca); en el visor de solo lectura fija la línea de referencia y la columna para cuando entre en edición.
@@ -966,6 +975,13 @@ impl CodeView {
         if let Some(st) = self.edit.as_mut() {
             let at = st.doc.line_to_char(l) + c;
             st.set_cursor(at, false);
+            if let Some(n) = self.mark_len.take() {
+                let end = st.doc.line_to_char(l) + (c + n).min(st.doc.line_len(l));
+                // coincidencia marcada con el cursor al INICIO (ancla al final): el cursor queda en `línea:col` como pide
+                // FR-67 y Atrás vuelve a la partida sin un paso extra (el historial apunta la llegada en `línea:col`)
+                st.set_cursor(end, false);
+                st.set_cursor(at, true);
+            }
             self.reveal_cursor(cx);
             self.center_cursor();
         } else {

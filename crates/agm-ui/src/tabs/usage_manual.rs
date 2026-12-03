@@ -9,6 +9,7 @@ impl WorkspaceView {
             || self.usage_active
             || self.manual_active
             || self.settings_active
+            || self.search_active
             || self.opening_shown().is_some()
     }
 
@@ -21,7 +22,7 @@ impl WorkspaceView {
 
     /// Una vista especial (uso de IA, manual o ajustes) tapa al Panel y a los proyectos.
     pub(super) fn overlay_view(&self) -> bool {
-        self.usage_active || self.manual_active || self.settings_active
+        self.usage_active || self.manual_active || self.settings_active || self.search_active
     }
 
     /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
@@ -34,6 +35,7 @@ impl WorkspaceView {
         }
         self.close_manual(false, cx);
         self.close_settings(false, cx);
+        self.close_search(false, true, cx);
         if self.panel_active == on {
             if was_usage && on {
                 self.sync_panel_visible(); // el Panel vuelve a verse tras cerrar la vista de uso
@@ -95,6 +97,7 @@ impl WorkspaceView {
         }
         self.close_manual(false, cx); // Story 67: una sola vista especial a la vez
         self.close_settings(false, cx);
+        self.close_search(false, true, cx);
         self.usage_active = true;
         self.sync_panel_visible();
         let on = window.is_window_active();
@@ -117,6 +120,7 @@ impl WorkspaceView {
             self.manual_prev = prev;
             self.close_usage(cx);
             self.close_settings(false, cx);
+            self.close_search(false, true, cx);
         }
         if self.manual.is_none() {
             let view = cx.new(ManualView::new);

@@ -14,6 +14,7 @@ mod palette;
 mod panel_view;
 mod panes;
 mod scrollbar;
+mod search_view;
 mod settings_view;
 mod tabs;
 mod term_links;

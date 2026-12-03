@@ -650,6 +650,16 @@ impl WorkspaceView {
                 ))
             }
             "closefile" => self.close_file(cx),
+            // QA 140: pasos del panel «Buscar» (ver `SearchView::test_step`); `sopen` = Ctrl+Shift+F, `sclose` = ×/Esc.
+            "sopen" => self.open_search(Restore::Terminal, cx),
+            "sclose" => self.close_search(true, true, cx),
+            "sq" | "sinc" | "sexc" | "sopt" | "srun" | "scancel" | "sclick" | "sstate" => {
+                if let Some(v) = self.search.clone() {
+                    if let Some(l) = v.update(cx, |v, cx| v.test_step(op, arg, cx)) {
+                        (self.cfg.log)(l);
+                    }
+                }
+            }
             // Story 136: `fopen:<ruta>` abre el archivo como un clic en el árbol (ranura nueva o existente)
             "fopen" => self.open_file(arg.to_string(), cx),
             "noticestate" => (self.cfg.log)(format!("script: aviso={:?}", self.notice)),
