@@ -36,6 +36,7 @@ mod extwatch;
 mod filebar;
 mod findbar;
 mod image;
+mod mdpreview;
 
 /// Líneas resaltadas antes de publicar el primer pintado (una pantalla larga) y tamaño de las tandas siguientes.
 const FIRST_CHUNK: usize = 120;
@@ -283,6 +284,8 @@ pub struct CodeView {
     home: Option<filebar::Home>,
     /// Story 142 (FR-98): marcas de diff contra `HEAD` y «Ver cambios» (por ranura).
     diff: diffmarks::DiffState,
+    /// Story 144 (FR-99): panel de vista previa de Markdown (de la vista, no de la ranura).
+    preview: Option<mdpreview::Preview>,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
@@ -446,6 +449,7 @@ impl CodeView {
             epoch: 0,
             home: None,
             diff: Default::default(),
+            preview: None,
         }
     }
 
@@ -747,6 +751,7 @@ impl CodeView {
         if w <= 0. {
             return None;
         }
+        let w = if self.preview.is_some() { w / 2. } else { w }; // story 144: el panel ocupa la mitad derecha
         let (gutter, _) = self.metrics();
         let cw = if self.cw > 0. { self.cw } else { col_w() };
         let view_w = w - t.space.s3 - gutter - t.borders.marker;
@@ -1061,7 +1066,8 @@ impl Render for CodeView {
         // (el visor de solo lectura sigue intacto; el modo edición pinta su propio cuerpo)
         self.sync_theme(cx);
         self.find_tick(cx); // story 130: relanza la búsqueda si cambió la consulta o el documento
-                            // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
+        self.preview_tick(cx); // story 144: vista previa de Markdown (debounce 150 ms)
+                               // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
         if _w.is_window_active() && self.focus.is_focused(_w) {
             if !self.focus_seen.replace(true) {
                 self.focus_check(cx);
@@ -1125,6 +1131,7 @@ impl Render for CodeView {
                 .top_anchor
                 .unwrap_or_else(|| self.line_at_row(self.top_row()));
         }
+        self.preview_sync(cx); // story 144: el editor manda el desplazamiento del panel
         let viewing = matches!(self.status, Status::Ready) && !self.binary && !editing && !image;
         if viewing {
             self.sync_view_wrap();
@@ -1140,6 +1147,7 @@ impl Render for CodeView {
         let hscroll = self.hscroll;
         let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty || gone);
         // Story 74: botones de zoom de la imagen con sitio para ellos (al ancho mínimo, «×» sigue visible)
+        let can_preview = self.can_preview() && (self.avail_w <= 0. || self.avail_w >= 520.);
         let img_buttons = self.image_shown() && (self.avail_w <= 0. || self.avail_w >= 440.);
         let list = uniform_list(
             "codigo-lineas",
@@ -1290,6 +1298,26 @@ impl Render for CodeView {
                 )
                 .into_any_element(),
         };
+        // Story 144: con la vista previa abierta, el cuerpo comparte la fila con el panel (mitad y mitad)
+        let body = match self.render_preview_panel(cx) {
+            Some(panel) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_row()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(body),
+                )
+                .child(panel)
+                .into_any_element(),
+            None => body,
+        };
         self.hint_key = self.wrap_key();
         if std::mem::take(&mut self.pin_dirty) {
             cx.notify();
@@ -1314,6 +1342,11 @@ impl Render for CodeView {
                 }
                 // Story 142: con «Ver cambios» abierto, Esc vuelve y nada llega al editor de debajo
                 if this.diff_pane_key(ev, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // Story 144: Ctrl+Shift+V alterna la vista previa de un `.md`
+                if this.preview_key(ev, cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -1475,6 +1508,17 @@ impl Render for CodeView {
                                 )
                             })
                             .when(img_buttons, |d| d.child(self.image_buttons(cx)))
+                            .when(can_preview, |d| {
+                                d.child(
+                                    th::control_button("vista-previa-md", t)
+                                        .whitespace_nowrap()
+                                        .px(px(t.space.s2))
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                            this.toggle_md_preview(cx)
+                                        }))
+                                        .child("Vista previa"),
+                                )
+                            })
                             .when(can_edit, |d| {
                                 d.child(
                                     th::control_button("editar", t)

@@ -386,6 +386,8 @@ pub enum Cmd {
     ToggleDnd,
     /// Story 142 (FR-98): «Ver cambios» del archivo abierto (diff unificado de solo lectura contra `HEAD`).
     ViewChanges,
+    /// Story 144 (FR-99): muestra u oculta la vista previa de Markdown del archivo abierto.
+    MdPreview,
 }
 
 impl Cmd {
@@ -393,7 +395,7 @@ impl Cmd {
         match self {
             Cmd::Action(a) => a.enabled(c),
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
-            Cmd::ViewChanges => c.has_project && c.has_viewer,
+            Cmd::ViewChanges | Cmd::MdPreview => c.has_project && c.has_viewer,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings
@@ -425,6 +427,8 @@ pub const DND_OFF: &str = "Desactivar No molestar (volver a recibir avisos)";
 pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
 /// Story 142 (FR-98): comando de la paleta sin atajo propio.
 pub const VIEW_CHANGES: &str = "Ver cambios del archivo (diff)";
+/// Story 144 (FR-99): comando de la paleta; su atajo (Ctrl+Shift+V en el editor) es `editor.md_preview`.
+pub const MD_PREVIEW: &str = "Vista previa de Markdown";
 
 /// Rótulos de los comandos del helper (story 110).
 pub const UPDATE_HELPER: &str = "Actualizar helper de WSL";
@@ -465,6 +469,11 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, String::new()));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, String::new()));
     v.push(item(Cmd::ViewChanges, VIEW_CHANGES, String::new()));
+    v.push(item(
+        Cmd::MdPreview,
+        MD_PREVIEW,
+        sc::effective("editor.md_preview"),
+    ));
     v.push(item(Cmd::Settings, SETTINGS, String::new()));
     v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, String::new()));
     v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, String::new()));
@@ -783,6 +792,20 @@ mod tests {
         for a in [Action::NextChange, Action::PrevChange] {
             assert!(!a.enabled(&CmdCtx::default()) && a.enabled(&c));
         }
+    }
+
+    #[test]
+    fn vista_previa_md_requiere_visor_y_esta_en_la_paleta() {
+        let c = CmdCtx {
+            has_project: true,
+            has_viewer: true,
+            ..CmdCtx::default()
+        };
+        let all = commands(&c);
+        let it = find(&all, Cmd::MdPreview);
+        assert!(it.enabled);
+        assert_eq!(it.label, MD_PREVIEW);
+        assert!(!find(&commands(&CmdCtx::default()), Cmd::MdPreview).enabled);
     }
 
     #[test]
