@@ -46,7 +46,8 @@ pub fn needs_recovery(restored: bool, cmd: &str, session: &str, live: &[LiveSess
 /// carpeta). Defensa en profundidad (R103): si algún argumento no es `[0-9A-Za-z_.=-]+`, no se añade ninguno.
 pub fn launch_line(cmd: &str, recover: bool, first_args: &[String]) -> String {
     if !recover {
-        return match first_args_suffix(first_args) {
+        // QA 153: solo un comando `claude` admite `first_args` (un panel bash heredado por `..tab.clone()` no los recibe).
+        return match first_args_suffix(first_args).filter(|_| is_claude_cmd(cmd)) {
             Some(a) => format!("exec {cmd} {a}"),
             None => format!("exec {cmd}"),
         };
@@ -109,6 +110,11 @@ mod tests {
         let rec = launch_line("claude", true, &[]);
         assert_eq!(rec, launch_line("claude", true, &a(&["--resume", "abc"])));
         assert!(rec.contains("claude --continue;") && !rec.contains("--resume"));
+        // QA 153: un comando que no es claude ignora first_args.
+        assert_eq!(
+            launch_line("bash", false, &a(&["--resume", "abc"])),
+            "exec bash"
+        );
         // Hostil: un argumento inseguro descarta todos.
         for bad in ["abc'; rm -rf ~", "../x", "a b", "$(x)", "", "a;b"] {
             assert_eq!(
