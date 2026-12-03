@@ -339,6 +339,7 @@ impl CodeView {
             log,
             pool,
             home,
+            preview,
         );
         self.epoch += 1;
         self.find.reset_for_slot();

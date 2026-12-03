@@ -364,10 +364,44 @@ impl MdView {
         cx.notify();
     }
 
+    /// Story 144: como `set_source` pero con el `Doc` ya analizado fuera del hilo de UI (vista previa del editor), y
+    /// conservando el bloque de primer nivel que se veía arriba (no vuelve al inicio al teclear).
+    pub fn set_parsed(&mut self, source: Arc<str>, doc: Arc<Doc>, cx: &mut Context<Self>) {
+        if *source == *self.source {
+            return;
+        }
+        let keep = self.top_block();
+        self.install(source, doc);
+        self.scroll_to_block(keep);
+        cx.notify();
+    }
+
+    /// Bloque de primer nivel del elemento que está en lo alto de la vista (story 144).
+    pub fn top_block(&self) -> usize {
+        self.items
+            .get(self.top_item())
+            .map_or(0, |i| layout::block_of(*i))
+    }
+
+    /// Sube el bloque de primer nivel `block` (acotado al último) a lo alto de la vista (story 144). No repinta por sí
+    /// solo: quien llama ya está notificando.
+    pub fn scroll_to_block(&mut self, block: usize) {
+        if let Some(ix) = layout::first_item_of_block(&self.items, block) {
+            self.state.scroll_to(ListOffset {
+                item_ix: ix,
+                offset_in_item: Pixels::ZERO,
+            });
+        }
+    }
+
     fn load(&mut self, source: Arc<str>, _cx: &mut Context<Self>) {
+        let doc = Arc::new(agm_md::parse(&source));
+        self.install(source, doc);
+    }
+
+    fn install(&mut self, source: Arc<str>, doc: Arc<Doc>) {
         let zt = self.zt.get();
         let t = &*zt;
-        let doc = Arc::new(agm_md::parse(&source));
         let items = layout::flatten(&doc);
         let anchors = layout::anchors(&doc, &items);
         // Con la lista ya medida se siembra la altura estimada; en la primera carga (ancho aún desconocido) la lista la
