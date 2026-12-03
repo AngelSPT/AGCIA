@@ -47,6 +47,22 @@ impl CodeView {
     // ------------------------------------------------------------------ consulta
     /// Raíz y hub de la pestaña (los fija el espacio de trabajo al crear el visor).
     pub fn set_home(&mut self, root: Root, hub: Option<FileWatchHub>) {
+        // QA 136: un visor restaurado al arrancar nace antes que el árbol (sin hub); al abrir el siguiente archivo el
+        // espacio de trabajo vuelve a llamar aquí con el hub ya existente y las ranuras de la raíz pasan a vigilarse
+        // (FR-50), como cuando cada apertura creaba un visor nuevo.
+        if let Some(h) = &hub {
+            if self.hub.is_none() && self.root == root {
+                self.hub = Some(h.clone());
+                h.set(self.owner, Some(&self.path));
+            }
+            for p in self.parked.values_mut() {
+                if let Parked::Warm(b) = p {
+                    if b.hub.is_none() && b.root == root {
+                        b.hub = Some(h.clone()); // se registra al reactivarla (`wake`)
+                    }
+                }
+            }
+        }
         self.home = Some(Home { root, hub });
     }
 

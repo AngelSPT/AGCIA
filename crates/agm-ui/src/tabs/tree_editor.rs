@@ -318,6 +318,13 @@ impl WorkspaceView {
         let read_only = self.is_diag_log(&full);
         // Story 136 (S313): con un visor ya creado en la pestaña, el archivo ocupa (o activa) una ranura suya
         if let Some(v) = self.viewers.get(&session).cloned() {
+            // QA 136: el visor restaurado al arrancar no tenía hub (el árbol aún no existía): se le entrega ahora
+            if let (Some(r), Some(h)) = (
+                (tc.root_for)(tab),
+                self.trees.get(&session).map(|t| t.read(cx).file_hub()),
+            ) {
+                v.update(cx, |v, _| v.set_home(r, Some(h)));
+            }
             let announce = link.is_some();
             let ok = v.update(cx, |v, cx| {
                 v.open_slot(full.clone(), root, read_only, goto, announce, cx)
