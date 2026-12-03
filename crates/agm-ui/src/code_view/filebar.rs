@@ -66,7 +66,7 @@ impl CodeView {
         self.home = Some(Home { root, hub });
     }
 
-    fn home_root(&self) -> Root {
+    pub(super) fn home_root(&self) -> Root {
         self.home
             .as_ref()
             .map_or_else(|| self.root.clone(), |h| h.root.clone())
