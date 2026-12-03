@@ -18,6 +18,16 @@ pub const FAST_FAIL_SECS: u32 = 15;
 /// el aviso no llega a verse (QA 11). Solo se aplica a paneles recuperados (tras reinicio de WSL), no al arranque normal.
 pub const NOTICE_SECS: &str = "1.5";
 
+fn first_args_suffix(args: &[String]) -> Option<String> {
+    let safe = |a: &String| {
+        !a.is_empty()
+            && a.len() <= 80
+            && a.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'=' | b'-'))
+    };
+    (!args.is_empty() && args.iter().all(safe)).then(|| args.join(" "))
+}
+
 /// `true` si el comando del panel es `claude` (con o sin argumentos), el único tipo que se recupera.
 pub fn is_claude_cmd(cmd: &str) -> bool {
     cmd.split_whitespace().next() == Some("claude")
@@ -30,9 +40,17 @@ pub fn needs_recovery(restored: bool, cmd: &str, session: &str, live: &[LiveSess
 
 /// Línea para `bash -lc`: texto fijo más el `cmd` configurado por el usuario (nunca rutas ni nombres de sesión).
 /// Sin recuperación es el `exec <cmd>` de siempre.
-pub fn launch_line(cmd: &str, recover: bool) -> String {
+///
+/// Story 153 (S328): `first_args` (p. ej. `["--resume", "<id>"]`) se añade SOLO al primer arranque (`recover = false`):
+/// `exec claude --resume <id>`. En una recuperación manda `--continue` (la sesión reanudada es la más reciente de la
+/// carpeta). Defensa en profundidad (R103): si algún argumento no es `[0-9A-Za-z_.=-]+`, no se añade ninguno.
+pub fn launch_line(cmd: &str, recover: bool, first_args: &[String]) -> String {
     if !recover {
-        return format!("exec {cmd}");
+        // QA 153: solo un comando `claude` admite `first_args` (un panel bash heredado por `..tab.clone()` no los recibe).
+        return match first_args_suffix(first_args).filter(|_| is_claude_cmd(cmd)) {
+            Some(a) => format!("exec {cmd} {a}"),
+            None => format!("exec {cmd}"),
+        };
     }
     // `set -m` (control de trabajos): sin él `claude --continue` comparte el grupo de procesos del `bash -lc` y tmux informa
     // `bash` como proceso en primer plano, con lo que la confirmación al cerrar (S42, story 23) no detectaría `claude`.
@@ -76,15 +94,42 @@ mod tests {
             !needs_recovery(true, "bash", "a-2", &[]),
             "shell muerto: nunca --continue (story 40, R15)"
         );
-        assert!(!launch_line("bash", false).contains("--continue"));
+        assert!(!launch_line("bash", false, &[]).contains("--continue"));
         assert!(!needs_recovery(true, "claudex", "a-2", &l));
     }
 
     #[test]
+    fn primer_arranque_con_resume_y_sin_args_identica() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            launch_line("claude", false, &a(&["--resume", "abc-123_X"])),
+            "exec claude --resume abc-123_X"
+        );
+        // Regresión: sin first_args todo igual que antes; la recuperación sigue con --continue y no usa first_args.
+        assert_eq!(launch_line("claude", false, &[]), "exec claude");
+        let rec = launch_line("claude", true, &[]);
+        assert_eq!(rec, launch_line("claude", true, &a(&["--resume", "abc"])));
+        assert!(rec.contains("claude --continue;") && !rec.contains("--resume"));
+        // QA 153: un comando que no es claude ignora first_args.
+        assert_eq!(
+            launch_line("bash", false, &a(&["--resume", "abc"])),
+            "exec bash"
+        );
+        // Hostil: un argumento inseguro descarta todos.
+        for bad in ["abc'; rm -rf ~", "../x", "a b", "$(x)", "", "a;b"] {
+            assert_eq!(
+                launch_line("claude", false, &a(&["--resume", bad])),
+                "exec claude",
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
     fn linea() {
-        assert_eq!(launch_line("claude", false), "exec claude");
-        assert_eq!(launch_line("bash", false), "exec bash");
-        let l = launch_line("claude", true);
+        assert_eq!(launch_line("claude", false, &[]), "exec claude");
+        assert_eq!(launch_line("bash", false, &[]), "exec bash");
+        let l = launch_line("claude", true, &[]);
         assert!(
             l.contains("claude --continue;") && l.contains("exec claude;"),
             "{l}"
@@ -109,7 +154,7 @@ mod tests {
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
         let sock = format!("agmtest{id}");
         let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
-        let line = launch_line("claude", true).replace(&format!("sleep {NOTICE_SECS};"), "");
+        let line = launch_line("claude", true, &[]).replace(&format!("sleep {NOTICE_SECS};"), "");
         let ok = Command::new("tmux")
             .args([
                 "-L",
@@ -165,7 +210,7 @@ mod tests {
         let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
         let o = std::process::Command::new("bash")
             .arg("-c")
-            .arg(launch_line("claude", true))
+            .arg(launch_line("claude", true, &[]))
             .env("PATH", path)
             .output()
             .unwrap();

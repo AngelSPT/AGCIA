@@ -19,6 +19,7 @@ pub mod gitmarks;
 pub mod gsearch;
 pub mod helper_client;
 pub mod helper_install;
+pub mod history;
 pub mod imgload;
 pub mod imgview;
 pub mod layout;

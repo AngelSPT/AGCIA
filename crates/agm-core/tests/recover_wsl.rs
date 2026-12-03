@@ -88,7 +88,7 @@ fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
 
     // Abre un panel como la app: `tmux new -A -s` + `@agm_cwd`, con la línea de lanzamiento de `recover`.
     let open = |sess: &str, dir: &str, cmd: &str, recover: bool| {
-        let line = launch_line(cmd, recover);
+        let line = launch_line(cmd, recover, &[]);
         let argv = tmux_argv_cwd(&base.sock, None, sess, dir, &["bash", "-lc", &line]);
         let spec = Spec::new(100, 30, dir.to_string(), argv);
         let api = api.clone();
@@ -151,7 +151,7 @@ fn seis_sesiones_muertas_se_recuperan_sin_colisiones() {
         .map(|(s, d)| {
             let (fake, sock, api) = (fake.clone(), base.sock.clone(), api.clone());
             std::thread::spawn(move || {
-                let line = launch_line(&fake, true);
+                let line = launch_line(&fake, true, &[]);
                 let argv = tmux_argv_cwd(&sock, None, &s, &d, &["bash", "-lc", &line]);
                 let spec = Spec::new(100, 30, d.clone(), argv);
                 TermSession::open(
