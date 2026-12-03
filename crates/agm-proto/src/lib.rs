@@ -76,6 +76,13 @@ pub const SEARCH_DATA: u8 = 0x94;
 pub const GIT_SHOW_REQ: u8 = 0x16;
 /// Story 141: respuesta a `GIT_SHOW_REQ` (`GitShowData`, JSON, mismo id).
 pub const GIT_SHOW_DATA: u8 = 0x96;
+/// Story 149 (v1.9, FR-104/105, S325): consulta de solo lectura de transcripts de Claude (`TranscriptReq`, JSON; `op` = `ctx` |
+/// `history`) -> `TRANSCRIPT_DATA` o `ERROR`. Aditivo: la app solo lo envía si el `HelloOk` declara `transcripts`; un helper
+/// anterior responde `ERROR invalid`/descarta el tipo y la app degrada a «n/d».
+pub const TRANSCRIPT_REQ: u8 = 0x17;
+/// Story 149: respuesta a `TRANSCRIPT_REQ` (`TranscriptData`, JSON, mismo id). Solo números y metadatos (el título de una
+/// sesión viaja solo en memoria hacia la UI).
+pub const TRANSCRIPT_DATA: u8 = 0x97;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -181,6 +188,8 @@ pub const FEATURE_STAT: &str = "stat";
 pub const FEATURE_SEARCH: &str = "search";
 /// Capacidad: el helper entiende `GIT_SHOW_REQ` (story 141, FR-98).
 pub const FEATURE_GIT_SHOW: &str = "git_show";
+/// Capacidad: el helper entiende `TRANSCRIPT_REQ` (story 149, FR-104/105).
+pub const FEATURE_TRANSCRIPTS: &str = "transcripts";
 /// Capacidad: `ListTreeReq.max_depth` limita el recorrido (story 88, FR-72).
 pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
 /// Capacidad: `ListTreeReq.show_ignored`/`WatchReq.show_ignored` y el bit 1 (ignorado) de `TreeEntry` (story 113, FR-89 a).
@@ -822,6 +831,76 @@ pub struct StatData {
     pub items: Vec<StatItem>,
 }
 
+/// `TranscriptReq::op`: tokens de contexto por transcript.
+pub const TRANSCRIPT_OP_CTX: &str = "ctx";
+/// `TranscriptReq::op`: lista de sesiones de un proyecto.
+pub const TRANSCRIPT_OP_HISTORY: &str = "history";
+/// Tope de rutas de un `ctx`.
+pub const TRANSCRIPT_MAX_PATHS: usize = 64;
+/// Tope de sesiones que devuelve `history`.
+pub const TRANSCRIPT_MAX_SESSIONS: usize = 500;
+/// Tope de ids de `TranscriptReq::count`.
+pub const TRANSCRIPT_MAX_COUNT: usize = 100;
+/// Bytes de cola que lee `ctx`/título por transcript.
+pub const TRANSCRIPT_TAIL_BYTES: u64 = 256 << 10;
+/// Bytes de cabeza que lee el título (primer prompt).
+pub const TRANSCRIPT_HEAD_BYTES: u64 = 64 << 10;
+/// Tope de bytes leídos por archivo al contar mensajes; al alcanzarlo, `capped`.
+pub const TRANSCRIPT_COUNT_MAX_BYTES: u64 = 8 << 20;
+/// Longitud máxima (caracteres) del título de una sesión.
+pub const TRANSCRIPT_TITLE_MAX: usize = 120;
+/// Tiempo máximo (ms) de una petición de transcripts.
+pub const TRANSCRIPT_TIMEOUT_MS: u64 = 5000;
+
+/// Cuerpo de `TRANSCRIPT_REQ`. `ctx`: `paths` = rutas POSIX absolutas de `*.jsonl` bajo `~/.claude/projects` (≤ 64; cualquier ruta
+/// fuera de esa raíz, tras canonicalizar, ⇒ `ERROR invalid` y no se lee nada). `history`: `cwd` = carpeta del proyecto,
+/// `limit` (0/ausente = 500, máx. 500) y `count` = ids de sesión (`[0-9A-Za-z_-]{1,64}`) cuyos mensajes se cuentan.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TranscriptReq {
+    pub op: String,
+    pub paths: Vec<String>,
+    pub cwd: Option<String>,
+    pub limit: Option<u32>,
+    pub count: Vec<String>,
+}
+
+/// Resultado de `ctx` por ruta (mismo orden que `paths`); `None` = dato ausente o ilegible (la app muestra «n/d»).
+/// `tokens` = input + cache_read + cache_creation de la última línea `assistant`; `turns` = líneas `assistant` de la cola leída.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TranscriptCtx {
+    pub path: String,
+    pub tokens: Option<u64>,
+    pub model: Option<String>,
+    pub turns: Option<u32>,
+    pub ts: Option<String>,
+}
+
+/// Una sesión de `history`. `mtime` = segundos Unix; `messages` solo para los ids pedidos en `count` (`capped` = recuento
+/// parcial por el tope de lectura).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TranscriptSession {
+    pub id: String,
+    pub title: Option<String>,
+    pub mtime: u64,
+    pub size: u64,
+    pub messages: Option<u64>,
+    pub capped: bool,
+}
+
+/// Cuerpo de `TRANSCRIPT_DATA`: `ctx` rellena `ctx`; `history` rellena `sessions` (más recientes primero; `truncated` si había más
+/// que el tope).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TranscriptData {
+    pub op: String,
+    pub ctx: Vec<TranscriptCtx>,
+    pub sessions: Vec<TranscriptSession>,
+    pub truncated: bool,
+}
+
 /// Tope de bytes del contenido de `HEAD` que devuelve `GIT_SHOW_DATA` (story 141); más grande ⇒ `found:false` con `truncated`.
 pub const GIT_SHOW_MAX_BYTES: usize = 8 << 20;
 /// Tiempo máximo (ms) de `git show HEAD:<ruta>` (story 141).
@@ -1038,6 +1117,11 @@ pub enum Msg {
         id: u32,
         data: GitShowData,
     },
+    /// Resultado de un `TRANSCRIPT_REQ` (story 149).
+    TranscriptData {
+        id: u32,
+        data: TranscriptData,
+    },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error {
         id: u32,
@@ -1098,6 +1182,8 @@ impl Msg {
                 .map_or(bad, |data| Msg::SearchData { id: f.id, data }),
             GIT_SHOW_DATA => serde_json::from_slice(&f.payload)
                 .map_or(bad, |data| Msg::GitShowData { id: f.id, data }),
+            TRANSCRIPT_DATA => serde_json::from_slice(&f.payload)
+                .map_or(bad, |data| Msg::TranscriptData { id: f.id, data }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error {
                 id: f.id,
                 message: e.message,
@@ -1340,6 +1426,8 @@ mod tests {
             ("SEARCH_DATA", SEARCH_DATA),
             ("GIT_SHOW_REQ", GIT_SHOW_REQ),
             ("GIT_SHOW_DATA", GIT_SHOW_DATA),
+            ("TRANSCRIPT_REQ", TRANSCRIPT_REQ),
+            ("TRANSCRIPT_DATA", TRANSCRIPT_DATA),
             ("ERROR", ERROR),
         ];
         for (i, (n, v)) in t.iter().enumerate() {
@@ -1370,6 +1458,7 @@ mod tests {
                     "STAT_DATA",
                     "SEARCH_DATA",
                     "GIT_SHOW_DATA",
+                    "TRANSCRIPT_DATA",
                     "ERROR"
                 ]
                 .contains(n),
@@ -1469,6 +1558,55 @@ mod tests {
         assert_eq!(
             PROTO_VERSION, 1,
             "git_show es aditivo: no sube PROTO_VERSION"
+        );
+    }
+    /// Story 149 (S325): `TRANSCRIPT_*` ida y vuelta, JSON tolerante, aditivo (`PROTO_VERSION` intacto) y `HelloOk` antiguo sin `transcripts`.
+    #[test]
+    fn transcript_roundtrip_y_aditivo() {
+        let req = TranscriptReq {
+            op: TRANSCRIPT_OP_CTX.into(),
+            paths: vec!["/h/.claude/projects/p/a.jsonl".into()],
+            ..Default::default()
+        };
+        let f = Frame::json(TRANSCRIPT_REQ, 9, &req);
+        assert_eq!((f.ty, f.id), (TRANSCRIPT_REQ, 9));
+        assert_eq!(
+            serde_json::from_slice::<TranscriptReq>(&f.payload).unwrap(),
+            req
+        );
+        let data = TranscriptData {
+            op: "ctx".into(),
+            ctx: vec![TranscriptCtx {
+                path: "x".into(),
+                tokens: Some(10),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            Msg::from_frame(&Frame::json(TRANSCRIPT_DATA, 9, &data)),
+            Msg::TranscriptData { id: 9, data }
+        );
+        let t: TranscriptData = serde_json::from_str(r#"{"nuevo":1}"#).unwrap();
+        assert!(t.ctx.is_empty() && t.sessions.is_empty() && !t.truncated);
+        assert_eq!(
+            Msg::from_frame(&Frame::new(TRANSCRIPT_DATA, 9, b"x".to_vec())),
+            Msg::Unknown {
+                ty: TRANSCRIPT_DATA
+            }
+        );
+        let viejo: HelloOk = serde_json::from_str(
+            r#"{"proto":1,"helper_version":"0.9.0","features":["read_file","git_show"]}"#,
+        )
+        .unwrap();
+        assert!(!viejo.features.iter().any(|f| f == FEATURE_TRANSCRIPTS));
+        assert_eq!(
+            (TRANSCRIPT_REQ, TRANSCRIPT_DATA, FEATURE_TRANSCRIPTS),
+            (0x17, 0x97, "transcripts")
+        );
+        assert_eq!(
+            PROTO_VERSION, 1,
+            "transcripts es aditiva: no sube PROTO_VERSION"
         );
     }
     #[test]

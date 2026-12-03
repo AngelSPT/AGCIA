@@ -1,0 +1,5 @@
+{"type":"user","timestamp":"2026-01-01T10:00:00Z","cwd":"/work/demo","message":{"role":"user","content":"SENTINELA-PROMPT-UNO primer prompt sintetico"}}
+{"type":"assistant","timestamp":"2026-01-01T10:00:05Z","message":{"model":"modelo-sintetico-a","content":[{"type":"text","text":"SENTINELA-RESPUESTA"}],"usage":{"input_tokens":10,"cache_read_input_tokens":2000,"cache_creation_input_tokens":300,"output_tokens":50}}}
+{"type":"user","timestamp":"2026-01-01T10:01:00Z","message":{"role":"user","content":"segundo"}}
+{"type":"assistant","timestamp":"2026-01-01T10:01:05Z","message":{"model":"modelo-sintetico-a","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":5,"cache_read_input_tokens":4000,"cache_creation_input_tokens":100,"output_tokens":9}}}
+{"type":"ai-title","aiTitle":"Titulo sintetico generado"}
