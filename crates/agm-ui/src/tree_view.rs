@@ -146,6 +146,8 @@ pub struct TreeView {
     _git: GitMonitor,
     _agf: AgfMonitor,
     git: Option<GitState>,
+    /// Story 142: sube con cada estado nuevo de la señal de cambios del repositorio (el visor refresca sus marcas de diff).
+    git_gen: u64,
     marks: GitMarks,
     counts: Counts,
     agf: Option<AgfState>,
@@ -268,6 +270,7 @@ impl TreeView {
             _git: git,
             _agf: agf,
             git: None,
+            git_gen: 0,
             marks: GitMarks::default(),
             counts: Counts::default(),
             agf: None,
@@ -319,6 +322,11 @@ impl TreeView {
     /// Estado de git de la raíz; `None` mientras no hay primera respuesta.
     pub fn git(&self) -> Option<&GitState> {
         self.git.as_ref()
+    }
+
+    /// Story 142: generación de la señal de cambios del repositorio.
+    pub fn git_gen(&self) -> u64 {
+        self.git_gen
     }
 
     pub fn git_counts(&self) -> Counts {
@@ -373,6 +381,7 @@ impl TreeView {
                         }
                     }
                     self.git = Some(state);
+                    self.git_gen += 1;
                     changed = true;
                 }
                 Event::Agf { state, .. } => {

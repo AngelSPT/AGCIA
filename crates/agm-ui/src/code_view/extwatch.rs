@@ -384,6 +384,7 @@ impl CodeView {
                 self.sync_edit_wrap();
                 let row = self.vrow_of_line(top);
                 self.pin_top(top, row);
+                self.diff_refresh(cx); // story 142: el contenido cambió en disco
             }
             Err(e) => {
                 (self.log)(format!(

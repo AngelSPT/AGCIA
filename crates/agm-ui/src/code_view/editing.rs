@@ -250,6 +250,7 @@ impl CodeView {
         self.ignored = None;
         self.edit = Some(st);
         self.hscroll = 0.;
+        self.diff_refresh(cx); // story 142: marcas contra HEAD (hilo de fondo)
         self.reveal_cursor(cx);
         if self.pending_center {
             self.pending_center = false;
@@ -570,6 +571,8 @@ impl CodeView {
                         ));
                         self.confirm_eol = false;
                         self.notice = None;
+                        self.diff_refresh(cx); // story 142: el guardado cambia el diff
+                        let Some(st) = self.edit.as_ref() else { return };
                         if st.doc.dirty {
                             // se editó mientras se guardaba: sigue sucio; lo pendiente se vuelve a preguntar
                             self.after_save = None;
@@ -771,6 +774,11 @@ impl CodeView {
                 );
                 return true;
             }
+        }
+        // Story 142 (FR-98): Alt+F5 / Alt+Mayús+F5 saltan al siguiente / anterior cambio de git
+        if m.alt && !m.control && !m.platform && ks.key == "f5" {
+            self.diff_jump(!m.shift, cx);
+            return true;
         }
         // Story 134 (FR-101): Ctrl+D añade la siguiente coincidencia; Alt+Mayús+L selecciona todas (S306/S322)
         if !m.platform && !m.function {
@@ -1159,7 +1167,10 @@ impl CodeView {
         i: usize,
         (sel, preedit, cur_vis): (&std::ops::Range<usize>, &String, Option<(usize, usize)>),
         (gutter, line_h, cw): (f32, f32, f32),
-        marks: Option<&[std::ops::Range<usize>]>,
+        (marks, hunks): (
+            Option<&[std::ops::Range<usize>]>,
+            &[agm_core::linediff::Hunk],
+        ),
         t: &agm_theme::Theme,
         cx: &mut Context<CodeView>,
     ) -> Stateful<Div> {
@@ -1291,14 +1302,20 @@ impl CodeView {
                 }
             }
         }
+        let mark = rv
+            .as_ref()
+            .filter(|r| r.first)
+            .and_then(|r| Self::margin_mark(hunks, r.line, st.doc.len_lines(), t, line_h));
         div()
             .id(("l", i))
+            .relative()
             .h(px(line_h))
             .w_full()
             .flex()
             .flex_row()
             .items_center()
             .pl(px(t.space.s3))
+            .children(mark)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _w, cx| this.click(i, e, cx)),
@@ -1341,6 +1358,7 @@ impl CodeView {
         let ent = cx.entity();
         let (focus, bb) = (self.focus.clone(), self.body_bounds.clone());
         let marks = self.find_marks();
+        let hunks = self.diff.hunks.clone();
         let (li, lat) = (self.last_input.clone(), self.lat_ms.clone());
         let (r0, frames) = (self.render_t0.clone(), self.frame_ms.clone());
         r0.set(Some(Instant::now()));
@@ -1375,7 +1393,7 @@ impl CodeView {
                                     i,
                                     (&sel, &preedit, cur_vis),
                                     (gutter, line_h, cw),
-                                    marks.as_ref().map(|m| m.as_slice()),
+                                    (marks.as_ref().map(|m| m.as_slice()), hunks.as_slice()),
                                     t,
                                     cx,
                                 );
@@ -1504,14 +1522,17 @@ impl CodeView {
                                     );
                                 }
                             }
+                            let mark = Self::margin_mark(&hunks, i, st.doc.len_lines(), t, line_h);
                             div()
                                 .id(("l", i))
+                                .relative()
                                 .h(px(line_h))
                                 .w_full()
                                 .flex()
                                 .flex_row()
                                 .items_center()
                                 .pl(px(t.space.s3))
+                                .children(mark)
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, e: &MouseDownEvent, _w, cx| {

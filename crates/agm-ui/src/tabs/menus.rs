@@ -506,6 +506,18 @@ impl WorkspaceView {
                 self.open_settings(prev, cx);
             }
             Cmd::ToggleDnd => self.toggle_dnd(cx),
+            Cmd::ViewChanges => {
+                let act = self.ws.active;
+                if let Some(v) = self
+                    .ws
+                    .tabs
+                    .get(act)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .cloned()
+                {
+                    v.update(cx, |v, cx| v.view_changes(cx));
+                }
+            }
             // Igual que elegirlo en Ajustes: aplica en caliente (`set_theme`) y guarda en `config.toml`.
             Cmd::UpdateHelper => self.run_helper_install(cx),
             Cmd::InstallHooks => self.run_install_hooks(cx),
@@ -588,7 +600,10 @@ impl WorkspaceView {
                     self.focus_viewer(cx);
                 }
             }
-            Action::ToggleComment | Action::SelectNext => {
+            Action::ToggleComment
+            | Action::SelectNext
+            | Action::NextChange
+            | Action::PrevChange => {
                 if let Some(v) = self
                     .ws
                     .tabs
@@ -598,6 +613,8 @@ impl WorkspaceView {
                 {
                     v.update(cx, |v, cx| match a {
                         Action::SelectNext => v.select_next(cx),
+                        Action::NextChange => v.diff_jump(true, cx),
+                        Action::PrevChange => v.diff_jump(false, cx),
                         _ => v.toggle_comment(cx),
                     });
                     self.focus_viewer(cx);

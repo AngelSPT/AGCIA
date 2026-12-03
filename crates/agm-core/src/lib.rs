@@ -8,6 +8,7 @@ pub mod clock;
 pub mod conpty;
 pub mod cursors;
 pub mod diag;
+pub mod diffbase;
 pub mod editor;
 pub mod empty;
 pub mod file_menu;

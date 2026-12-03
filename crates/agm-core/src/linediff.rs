@@ -120,6 +120,65 @@ pub fn unified(path: &str, base: &str, actual: &str) -> Option<String> {
     )
 }
 
+/// Story 142 (FR-98): línea del texto actual (base 0) donde se pinta/salta un hunk. `Deleted` marca la línea que
+/// sigue al borrado (acotada a la última línea cuando se borró al final del archivo).
+pub fn target_line(h: &Hunk, nlines: usize) -> usize {
+    h.new_range.start.min(nlines.saturating_sub(1))
+}
+
+/// Marca del margen para `line` (base 0): `Added`/`Modified` cubren su rango; `Deleted` marca el borde (la línea
+/// siguiente al borrado). Gana el cambio de contenido si coinciden. `hunks` ordenados, como los da [`hunks`].
+pub fn mark_at(hunks: &[Hunk], line: usize, nlines: usize) -> Option<HunkKind> {
+    // primer hunk cuyo inicio es > line: los candidatos están justo antes
+    let i = hunks.partition_point(|h| h.new_range.start <= line);
+    let mut del = None;
+    // el último también: un borrado al final se acota a la última línea y su `start` queda por encima de `line`
+    let window = hunks[i.saturating_sub(2)..i.min(hunks.len())]
+        .iter()
+        .chain(hunks.last());
+    for h in window {
+        match h.kind {
+            HunkKind::Deleted => {
+                if target_line(h, nlines) == line {
+                    del = Some(HunkKind::Deleted);
+                }
+            }
+            k => {
+                if h.new_range.contains(&line) {
+                    return Some(k);
+                }
+            }
+        }
+    }
+    del
+}
+
+/// Línea del siguiente cambio estrictamente después de `line` (con vuelta al primero). `None` sin hunks.
+pub fn next_change(hunks: &[Hunk], line: usize, nlines: usize) -> Option<usize> {
+    let mut first = None;
+    for h in hunks {
+        let t = target_line(h, nlines);
+        first.get_or_insert(t);
+        if t > line {
+            return Some(t);
+        }
+    }
+    first
+}
+
+/// Línea del cambio anterior estrictamente antes de `line` (con vuelta al último). `None` sin hunks.
+pub fn prev_change(hunks: &[Hunk], line: usize, nlines: usize) -> Option<usize> {
+    let mut last = None;
+    for h in hunks.iter().rev() {
+        let t = target_line(h, nlines);
+        last.get_or_insert(t);
+        if t < line {
+            return Some(t);
+        }
+    }
+    last
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +300,58 @@ mod tests_qa139 {
         let u = unified("f", "a\nb", "a\nc").unwrap();
         println!("{u}");
         assert!(u.contains("No newline"), "{u}");
+    }
+
+    // ---- story 142: marcas del margen y salto entre cambios ----
+    #[test]
+    fn marcas_del_margen_y_saltos() {
+        // 3 editadas (l3..l5), 2 añadidas (15,16) y 1 borrada (tras l25)
+        let base: String = (1..=30).map(|i| format!("l{i}\n")).collect();
+        let mut a: Vec<String> = base.lines().map(String::from).collect();
+        for i in [2, 3, 4] {
+            a[i] = format!("X{i}");
+        }
+        a.insert(14, "n1".into());
+        a.insert(15, "n2".into());
+        a.remove(26); // l25 original queda en 25 -> borra la siguiente
+        let actual = a.join("\n") + "\n";
+        let h = hunks(&base, &actual).unwrap();
+        let n = actual.lines().count();
+        let kinds: Vec<_> = (0..n).map(|l| mark_at(&h, l, n)).collect();
+        assert_eq!(kinds[1], None);
+        for l in [2, 3, 4] {
+            assert_eq!(kinds[l], Some(HunkKind::Modified), "{l}");
+        }
+        assert_eq!(kinds[14], Some(HunkKind::Added));
+        assert_eq!(kinds[15], Some(HunkKind::Added));
+        assert_eq!(kinds[16], None);
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|k| **k == Some(HunkKind::Deleted))
+                .count(),
+            1
+        );
+        // saltos: 2 -> 14 -> (borrado) -> vuelta a 2; y hacia atrás
+        let t: Vec<usize> = h.iter().map(|x| target_line(x, n)).collect();
+        assert_eq!(t.len(), 3);
+        assert_eq!(next_change(&h, 0, n), Some(t[0]));
+        assert_eq!(next_change(&h, t[0], n), Some(t[1]));
+        assert_eq!(next_change(&h, t[2], n), Some(t[0]), "vuelta al primero");
+        assert_eq!(prev_change(&h, t[2], n), Some(t[1]));
+        assert_eq!(prev_change(&h, t[0], n), Some(t[2]), "vuelta al último");
+        assert_eq!(next_change(&[], 0, n), None);
+        assert_eq!(prev_change(&[], 0, n), None);
+    }
+
+    #[test]
+    fn borrado_al_final_se_marca_en_la_ultima_linea_y_cambio_gana_a_borrado() {
+        let h = hunks("a\nb\nc\n", "a\nb\n").unwrap();
+        assert_eq!(mark_at(&h, 1, 2), Some(HunkKind::Deleted));
+        assert_eq!(mark_at(&h, 0, 2), None);
+        // borrado y modificado pegados: la línea modificada gana
+        let h = hunks("a\nb\nc\nd\n", "a\nX\nd\n").unwrap();
+        assert!(mark_at(&h, 1, 3).is_some());
+        assert_eq!(mark_at(&[], 0, 0), None);
     }
 }

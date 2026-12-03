@@ -182,10 +182,13 @@ pub enum Action {
     ToggleComment,
     /// Story 134 (FR-101): añadir un cursor en la siguiente coincidencia (Ctrl+D).
     SelectNext,
+    /// Story 142 (FR-98): saltar al siguiente / anterior cambio de git del archivo (Alt+F5 / Alt+Mayús+F5).
+    NextChange,
+    PrevChange,
 }
 
 impl Action {
-    pub const ALL: [Action; 29] = [
+    pub const ALL: [Action; 31] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -215,6 +218,8 @@ impl Action {
         Action::GotoLine,
         Action::ToggleComment,
         Action::SelectNext,
+        Action::NextChange,
+        Action::PrevChange,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -250,6 +255,8 @@ impl Action {
             Action::GotoLine => "editor.goto",
             Action::ToggleComment => "editor.comment",
             Action::SelectNext => "editor.select_next",
+            Action::NextChange => "editor.diff_next",
+            Action::PrevChange => "editor.diff_prev",
         }
     }
 
@@ -284,6 +291,8 @@ impl Action {
             Action::GotoLine => "Ir a la línea",
             Action::ToggleComment => "Comentar o descomentar las líneas",
             Action::SelectNext => "Seleccionar siguiente coincidencia",
+            Action::NextChange => "Siguiente cambio",
+            Action::PrevChange => "Cambio anterior",
         }
     }
 
@@ -315,7 +324,9 @@ impl Action {
             | Action::ReplaceInFile
             | Action::GotoLine
             | Action::ToggleComment
-            | Action::SelectNext => c.has_project && c.has_viewer,
+            | Action::SelectNext
+            | Action::NextChange
+            | Action::PrevChange => c.has_project && c.has_viewer,
         }
     }
 }
@@ -367,6 +378,8 @@ pub enum Cmd {
     DiagCopyInfo,
     /// Story 112 (FR-88): alterna «No molestar» (siempre disponible).
     ToggleDnd,
+    /// Story 142 (FR-98): «Ver cambios» del archivo abierto (diff unificado de solo lectura contra `HEAD`).
+    ViewChanges,
 }
 
 impl Cmd {
@@ -374,6 +387,7 @@ impl Cmd {
         match self {
             Cmd::Action(a) => a.enabled(c),
             Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
+            Cmd::ViewChanges => c.has_project && c.has_viewer,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings
@@ -403,6 +417,8 @@ pub const DND_OFF: &str = "Desactivar No molestar (volver a recibir avisos)";
 
 /// Rótulo del comando «Renombrar terminal» (story 115).
 pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
+/// Story 142 (FR-98): comando de la paleta sin atajo propio.
+pub const VIEW_CHANGES: &str = "Ver cambios del archivo (diff)";
 
 /// Rótulos de los comandos del helper (story 110).
 pub const UPDATE_HELPER: &str = "Actualizar helper de WSL";
@@ -442,6 +458,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     ));
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, String::new()));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, String::new()));
+    v.push(item(Cmd::ViewChanges, VIEW_CHANGES, String::new()));
     v.push(item(Cmd::Settings, SETTINGS, String::new()));
     v.push(item(Cmd::UpdateHelper, UPDATE_HELPER, String::new()));
     v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, String::new()));
@@ -733,6 +750,21 @@ mod tests {
         }
         for id in agm_theme::ThemeId::ALL {
             assert!(find(&v, Cmd::Theme(id)).enabled);
+        }
+    }
+
+    #[test]
+    fn ver_cambios_requiere_visor_y_esta_en_la_paleta() {
+        let c = CmdCtx {
+            has_project: true,
+            has_viewer: true,
+            ..CmdCtx::default()
+        };
+        assert!(find(&commands(&c), Cmd::ViewChanges).enabled);
+        assert_eq!(find(&commands(&c), Cmd::ViewChanges).label, VIEW_CHANGES);
+        assert!(!find(&commands(&CmdCtx::default()), Cmd::ViewChanges).enabled);
+        for a in [Action::NextChange, Action::PrevChange] {
+            assert!(!a.enabled(&CmdCtx::default()) && a.enabled(&c));
         }
     }
 

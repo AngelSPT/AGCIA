@@ -30,6 +30,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod diffmarks;
 mod editing;
 mod extwatch;
 mod filebar;
@@ -278,6 +279,8 @@ pub struct CodeView {
     epoch: u64,
     /// Raíz y hub de la pestaña de proyecto (los archivos de otra raíz no se persisten ni se vigilan).
     home: Option<filebar::Home>,
+    /// Story 142 (FR-98): marcas de diff contra `HEAD` y «Ver cambios» (por ranura).
+    diff: diffmarks::DiffState,
 }
 
 impl EventEmitter<CodeEvent> for CodeView {}
@@ -439,6 +442,7 @@ impl CodeView {
             parked: HashMap::new(),
             epoch: 0,
             home: None,
+            diff: Default::default(),
         }
     }
 
@@ -1249,6 +1253,7 @@ impl Render for CodeView {
                     self.total / 1024
                 ))
                 .into_any_element(),
+            Status::Ready if self.diff.pane.is_some() => self.render_diff_pane(cx),
             Status::Ready if editing => self.render_edit_body(cx),
             // Story 70: la barra va superpuesta sobre la zona de la lista (bajo el `s3` de aire, fuera de cabecera y bandas).
             Status::Ready => div()
@@ -1288,6 +1293,11 @@ impl Render for CodeView {
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
                 // Story 136: Ctrl+W, Alt+Mayús+T y Alt+←/→ (archivos abiertos), con el visor, el editor o una imagen
                 if this.slot_key(ev, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // Story 142: con «Ver cambios» abierto, Esc vuelve y nada llega al editor de debajo
+                if this.diff_pane_key(ev, cx) {
                     cx.stop_propagation();
                     return;
                 }

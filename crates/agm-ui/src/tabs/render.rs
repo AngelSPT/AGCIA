@@ -1047,9 +1047,16 @@ impl WorkspaceView {
                     .get(self.ws.active)
                     .and_then(|t| self.trees.get(&t.session))
                     .and_then(|tr| tr.read(cx).deco_of(v.read(cx).path()));
-                v.update(cx, |v, _| {
+                let ggen = self
+                    .ws
+                    .tabs
+                    .get(self.ws.active)
+                    .and_then(|t| self.trees.get(&t.session))
+                    .map_or(0, |tr| tr.read(cx).git_gen());
+                v.update(cx, |v, cx| {
                     v.set_avail_w(viewer_w);
                     v.set_git(deco);
+                    v.set_git_gen(ggen, cx); // story 142: refresca las marcas de diff solo si cambió la señal
                 });
                 div()
                     .flex_1()
