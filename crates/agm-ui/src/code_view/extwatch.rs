@@ -297,7 +297,7 @@ impl CodeView {
     }
 
     /// Recarga silenciosa (búfer limpio): cursor por (línea, columna acotada), scroll por línea superior, selección solo
-    /// si sigue siendo válida, historial de deshacer reiniciado (el documento es nuevo).
+    /// si sigue siendo válida, historial de deshacer conservado (story 145: la recarga es una operación deshacible).
     fn reload_in_place(&mut self, doc: Option<Document>, stamp: DiskStamp, cx: &mut Context<Self>) {
         if self.is_image() {
             // Story 74: en modo imagen no hay cambios propios que proteger: se relee en segundo plano, sin banda, y se
@@ -317,7 +317,7 @@ impl CodeView {
             };
             self.ext = ExtState::Clean;
             self.ignored = None;
-            self.adopt_doc(doc, Some(stamp), top, cx);
+            self.adopt_doc(doc, Some(stamp), top, true, cx);
         } else {
             // visor de solo lectura (> 2 MiB, no editable, binario...): se relee con el camino normal del visor
             self.ext = ExtState::Clean;
@@ -333,9 +333,10 @@ impl CodeView {
     /// muestra el estado correspondiente sin romperse.
     pub(super) fn adopt_doc(
         &mut self,
-        doc: Document,
+        mut doc: Document,
         stamp: Option<DiskStamp>,
         top: usize,
+        keep_undo: bool,
         cx: &mut Context<Self>,
     ) {
         let old = self.edit.as_ref().map(|e| {
@@ -354,6 +355,15 @@ impl CodeView {
         });
         let top = old.map_or(top, |(_, t)| t);
         let old = old.map(|(o, _)| o);
+        // Story 145 (FR-102): recarga silenciosa (búfer limpio) = una operación deshacible sobre el documento previo; si no
+        // aplica (cambios locales, solo lectura, «Recargar» explícito) se instala `doc` tal cual con la pila vacía.
+        if keep_undo {
+            if let Some(st) = self.edit.as_mut() {
+                if st.doc.adopt_reload(&doc) {
+                    doc = std::mem::replace(&mut st.doc, Document::new_file());
+                }
+            }
+        }
         match EditState::new(doc, &self.path) {
             Ok(mut st) => {
                 let n = st.doc.len_lines();
