@@ -651,6 +651,27 @@ impl Document {
         Ok(())
     }
 
+    /// Story 145 (FR-102): recarga silenciosa de `new` (leído del disco) sobre ESTE documento conservando la pila de
+    /// deshacer/rehacer: el texto entra como UNA edición deshacible (`adopt_external`) y los metadatos de disco (hash
+    /// base, codificación, EOL, salto final, avisos) pasan a ser los de `new`. Devuelve `false` sin tocar nada si no
+    /// aplica (este documento tiene cambios locales o es de solo lectura, o `new` no es editable): el llamador instala
+    /// `new` tal cual. El documento NO queda sucio; deshacer la recarga sí lo ensucia y guardar usa el hash nuevo (R97).
+    pub fn adopt_reload(&mut self, new: &Document) -> bool {
+        if self.dirty || self.read_only.is_some() || new.read_only.is_some() {
+            return false;
+        }
+        if self.adopt_external(&new.text()).is_err() {
+            return false;
+        }
+        self.encoding = new.encoding;
+        self.eol = new.eol;
+        self.final_newline = new.final_newline;
+        self.base_sha256 = new.base_sha256.clone();
+        self.mixed_eol = new.mixed_eol;
+        self.warnings = new.warnings.clone();
+        true
+    }
+
     /// Deshace el último paso. Devuelve `(inicio de lo cambiado, posición del cursor)` en caracteres. El documento sigue SUCIO
     /// aunque el texto vuelva al guardado: solo un `WriteOk` válido limpia (R11).
     pub fn undo(&mut self) -> Option<(usize, usize)> {

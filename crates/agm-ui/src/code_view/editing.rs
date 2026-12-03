@@ -643,7 +643,7 @@ impl CodeView {
                 v.busy = Busy::No;
                 match r {
                     Ok(d) => {
-                        v.adopt_doc(d, None, top, cx);
+                        v.adopt_doc(d, None, top, false, cx);
                         v.set_notice("recargado desde disco".into(), false, cx);
                     }
                     Err(e) => v.set_notice(format!("no se pudo recargar: {e}"), true, cx),
