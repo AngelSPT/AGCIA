@@ -193,7 +193,11 @@ mod tests {
     fn confirma_multilinea_aunque_el_flag_diga_bracketed() {
         let t = "a\nb\nc\nd\ne";
         assert_eq!(needs_confirm(t, false, true), Some(5));
-        assert_eq!(needs_confirm(t, true, true), Some(5), "tmux: flag no fiable");
+        assert_eq!(
+            needs_confirm(t, true, true),
+            Some(5),
+            "tmux: flag no fiable"
+        );
         assert_eq!(needs_confirm(t, false, false), None);
         assert_eq!(needs_confirm("una", false, true), None);
         assert_eq!(needs_confirm("una\n", false, true), None);
