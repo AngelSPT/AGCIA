@@ -328,7 +328,7 @@ Sin cierre con mediciones: por orden del usuario (2026-12-01, S321) el rendimien
 | 144 | [vista-previa-md](144-vista-previa-md.md) | FR-99 | 126, 142, 143 | 145 | completada |
 | 145 | [recarga-conserva-deshacer](145-recarga-conserva-deshacer.md) | FR-102 | 127, 136 | 144 | completada |
 | 146 | [barra-horizontal-editor](146-barra-horizontal-editor.md) | FR-102 | 144 | 147 | completada |
-| 147 | [manual-cierre-v1-8-doc](147-manual-cierre-v1-8-doc.md) | FR-103 | 126–146 | 146 (solo toca `docs/`) | hecha (pendiente de QA focalizada) |
+| 147 | [manual-cierre-v1-8-doc](147-manual-cierre-v1-8-doc.md) | FR-103 | 126–146 | 146 (solo toca `docs/`) | completada |
 
 ## v1.9 — sesiones y terminal (FR-104…113; `docs/prd.md` §2j, `docs/architecture.md` §18)
 Única story con mediciones: la 170 (cierre conjunto v1.7→v1.9, S340); QA focalizado en las demás. Oleadas (máx. 2): W1 148∥149; W2 150∥155; W3 151∥157; W4 152∥153; W5 154∥159; W6 158∥161; W7 156∥166; W8 160∥164; W9 162∥167; W10 163; W11 165; W12 168∥169; W13 170.
