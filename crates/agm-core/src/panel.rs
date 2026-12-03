@@ -3261,7 +3261,7 @@ mod tests {
         b.apply_ctx(&[("s1".into(), None)]);
         let v = b.snapshot().live().next().unwrap().clone();
         assert_eq!((v.ctx_tokens, v.ctx_window), (None, None));
-        assert!(b.apply_ctx(&[("s1".into(), sample(None, Some("m")))]) == false);
+        assert!(!b.apply_ctx(&[("s1".into(), sample(None, Some("m")))]));
         assert_ne!(v.state, St::Ended);
     }
 
