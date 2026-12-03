@@ -19,3 +19,5 @@
 
 ## 🔗 Relacionado
 [[architecture]] §18 · `docs/prd.md` §2j
+
+> Nota del orquestador (QA 155): `library::expand` NO sanea los valores sustituidos: `{seleccion}`/`{archivo}` pueden traer `\n`, ESC o `ESC[201~`. Antes de enviar el texto como teclas a una sesión, sanear (quitar ESC/C0 salvo `\n`/`\t`, neutralizar secuencias de bracketed paste) y acotar tamaño; respetar S329 (sin Intro final) y S336 (confirmar pegado multilínea). `add_prompt`/`add_layout` pueden devolver `LibError::Full` (topes 500/200): mostrar aviso.
