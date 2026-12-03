@@ -281,6 +281,8 @@ pub struct ProjectCtx {
     pub save_key: String,
     /// Clave de búsqueda en `Config::projects` y en el filtro del árbol (`settings::project_fold`).
     pub fold: String,
+    /// Ruta del proyecto (ámbito de sus plantillas de prompt, story 156; la biblioteca la normaliza con `project_key`).
+    pub path: String,
 }
 
 impl ProjectCtx {
@@ -295,6 +297,7 @@ impl ProjectCtx {
             name,
             save_key: agm_core::settings::project_setting_key(root),
             fold: agm_core::settings::project_fold(root),
+            path: root.path().to_string(),
         }
     }
 }
@@ -983,6 +986,7 @@ mod tests {
             name: "a".into(),
             save_key: "projects:/p/a".into(),
             fold: "/p/a".into(),
+            path: "/p/a".into(),
         };
         m.set_project(Some(ctx.clone()), &cfg);
         assert_eq!(m.text_of(Field::ProjectPatterns), Some("*.log"));

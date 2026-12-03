@@ -263,6 +263,11 @@ impl SettingsView {
         let plain = !md.control && !md.alt && !md.platform;
         match ks.key.as_str() {
             "escape" if plain => cx.emit(SettingsEvent::Close),
+            // pasada la última fila: la sección de plantillas de prompt (story 156)
+            "down" | "tab" if plain && !md.shift && self.keys.sel + 1 >= self.keys.len() => {
+                self.keys.msg = None;
+                self.tpl_enter();
+            }
             "down" if plain => {
                 self.keys.move_sel(1);
                 self.scroll_to_key();
