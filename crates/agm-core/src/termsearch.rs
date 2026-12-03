@@ -245,6 +245,7 @@ pub struct SearchModel {
     lines: u32,
     truncated: bool,
     pending: Option<Pending>,
+    trimmed: bool,
 }
 
 impl Default for SearchModel {
@@ -279,6 +280,17 @@ impl SearchModel {
             lines: 0,
             truncated: false,
             pending: None,
+            trimmed: false,
+        }
+    }
+    /// QA 159: la consulta tecleada se recortó (controles quitados o > 256 bytes): la UI puede avisarlo.
+    pub fn query_trimmed(&self) -> bool {
+        self.trimmed
+    }
+    /// QA 159: relanza la búsqueda actual (p. ej. tras un fallo: `set_query` con el mismo texto no hace nada).
+    pub fn retry(&mut self, now: Instant) {
+        if !self.query.is_empty() {
+            self.restart(now);
         }
     }
     pub fn query(&self) -> &str {
@@ -319,7 +331,9 @@ impl SearchModel {
 
     /// Cambia el texto buscado. Vacío (o solo control) ⇒ limpia todo, sin captura. Igual al actual ⇒ no hace nada.
     pub fn set_query(&mut self, q: &str, now: Instant) {
-        let q = sanitize(q);
+        let clean = sanitize(q);
+        self.trimmed = clean != q;
+        let q = clean;
         if q == self.query {
             return;
         }
@@ -859,6 +873,80 @@ mod tests {
         assert_eq!(cells_for(txt, &cm(0, 2)), (0, 4));
         assert_eq!(cells_for("e\u{301}x", &cm(2, 1)), (1, 1));
         assert_eq!(cells_for("ab", &cm(9, 3)), (2, 0));
+    }
+
+    #[test]
+    fn qa159_cells_for_casos_limite_sin_panico() {
+        let cm = |col, len| CaptureMatch { line: 0, col, len };
+        // ZWJ: cada componente suma su ancho (el ZWJ 0); no hay pánico
+        let fam = "a👨\u{200d}👩b";
+        assert_eq!(cells_for(fam, &cm(1, 3)), (1, 4));
+        assert_eq!(cells_for(fam, &cm(4, 1)), (5, 1));
+        // tabulador (control ⇒ ancho 0), vacío y col/len extremos
+        assert_eq!(cells_for("a\tb", &cm(2, 1)), (1, 1));
+        assert_eq!(cells_for("", &cm(0, 0)), (0, 0));
+        assert_eq!(cells_for("ab", &cm(u32::MAX, u32::MAX)), (2, 0));
+        assert_eq!(cells_for("日日", &cm(0, u32::MAX)), (0, 4));
+    }
+
+    #[test]
+    fn qa159_view_alto_1_historial_vacio_y_ultima_linea() {
+        let mm = |line| CaptureMatch {
+            line,
+            col: 0,
+            len: 1,
+        };
+        let vw = |history, pos, height| View {
+            history,
+            pos,
+            height,
+        };
+        let t = target_for(&mm(500), &vw(1000, 0, 1));
+        assert_eq!((t.offset, t.goto_line, t.row), (500, 500, 0));
+        let t = target_for(&mm(3), &vw(10, 0, 0));
+        assert_eq!(t.row, 0);
+        let t = target_for(&mm(7), &vw(0, 0, 24));
+        assert_eq!((t.offset, t.goto_line, t.row), (0, 0, 7));
+        let t = target_for(&mm(1000 + 23), &vw(1000, 0, 24));
+        assert_eq!((t.goto_line, t.row), (0, 23));
+        assert_eq!(visible_row(&mm(995), 1000, 5, 24), Some(0));
+        assert_eq!(visible_row(&mm(994), 1000, 5, 24), None);
+        assert_eq!(visible_row(&mm(1018), 1000, 5, 24), Some(23));
+        assert_eq!(visible_row(&mm(1019), 1000, 5, 24), None);
+        assert_eq!(visible_row(&mm(0), 10, 99, 24), Some(0));
+        let t = target_for(&mm(0), &vw(1000, 0, 24));
+        assert_eq!((t.offset, t.goto_line, t.row), (0, 1000, 0));
+    }
+
+    #[test]
+    fn qa159_consulta_recortada_se_avisa_y_retry_relanza_tras_fallo() {
+        let t0 = Instant::now();
+        let mut s = SearchModel::new();
+        s.set_query("ab", t0);
+        assert!(!s.query_trimmed());
+        s.set_query("a\u{7}b", t0);
+        assert!(s.query_trimmed());
+        s.set_query(&"x".repeat(300), t0);
+        assert!(s.query_trimmed());
+        assert_eq!(s.query().len(), 256);
+        s.set_query("q", t0);
+        let mut now = t0 + DEBOUNCE;
+        let mut r = s.poll(now).unwrap();
+        for _ in 0..RETRY_DELAYS.len() {
+            let Applied::Retry(w) = s.apply(r.seq, Err(Fail::Busy), now) else {
+                panic!()
+            };
+            now += w;
+            r = s.poll(now).unwrap();
+        }
+        assert_eq!(
+            s.apply(r.seq, Err(Fail::Busy), now),
+            Applied::Failed(Fail::Busy)
+        );
+        s.set_query("q", now);
+        assert_eq!(s.next_wake(now), None);
+        s.retry(now);
+        assert!(s.poll(now + DEBOUNCE).is_some());
     }
 
     #[test]
