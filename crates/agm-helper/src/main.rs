@@ -1,6 +1,7 @@
 //! agm-helper (Linux/WSL): `--stdio` habla el protocolo v1 (agm-proto): Hello, ListTree, Watch, ReadFile, WriteFile (story 33).
 //! Story 26: receptor de hooks de Claude dentro de `--stdio` (`hook.sock`), cliente `hook <evento>` e instalador
 //! `install-hooks`/`uninstall-hooks`. Story 27: `GitStatus` y `AgentsList`. Story 71: `TmuxReq` (scrollback de tmux). Sin PTYs (v2). `--list RUTA [reps]` y `--version` para diagnóstico.
+mod capture;
 mod fsops;
 mod gitagents;
 mod hook;
@@ -323,6 +324,7 @@ fn main() {
                         Some(FEATURE_SEARCH),
                         Some(FEATURE_GIT_SHOW),
                         Some(FEATURE_TRANSCRIPTS),
+                        Some(FEATURE_CAPTURE),
                         Some(FEATURE_TREE_DEPTH),
                         Some(FEATURE_TREE_IGNORED),
                         receiver.as_ref().map(|_| FEATURE_HOOKS),
@@ -391,6 +393,7 @@ fn main() {
             STAT_REQ => stat::stat_req(&out, f.id, &f.payload),
             GIT_SHOW_REQ => gitagents::git_show(&out, f.id, &f.payload),
             TRANSCRIPT_REQ => transcripts::transcript_req(&out, f.id, &f.payload),
+            CAPTURE_REQ => capture::capture_req(&out, f.id, &f.payload),
             SEARCH_REQ => search::search_req(&out, f.id, &f.payload),
             SEARCH_CANCEL => search::search_cancel(&f.payload),
             HOOK_DECISION => {
