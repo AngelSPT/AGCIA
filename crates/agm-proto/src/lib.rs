@@ -201,6 +201,8 @@ pub const FEATURE_CAPTURE: &str = "capture";
 pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
 /// Capacidad: `ListTreeReq.show_ignored`/`WatchReq.show_ignored` y el bit 1 (ignorado) de `TreeEntry` (story 113, FR-89 a).
 pub const FEATURE_TREE_IGNORED: &str = "tree_ignored";
+/// Capacidad: soporte de Antigravity (hooks `--agent antigravity`, descubrimiento de sesiones, transcripts y uso).
+pub const FEATURE_ANTIGRAVITY: &str = "antigravity";
 /// `ErrorMsg::code` de `USAGE_REQ` cancelada con `USAGE_CANCEL` (o por cierre).
 pub const CODE_CANCELLED: &str = "cancelled";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
@@ -327,7 +329,7 @@ pub struct FsEvent {
     pub paths: Vec<String>,
 }
 
-/// Cuerpo de `HOOK_EVENT` (H->C). `raw` es el JSON que escribió `claude` por stdin, con todos sus campos.
+/// Cuerpo de `HOOK_EVENT` (H->C). `raw` es el JSON que escribió el agente por stdin, con todos sus campos.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HookEvent {
     /// Número de secuencia asignado por el helper (monótono desde 1 en cada proceso del helper).
@@ -339,6 +341,9 @@ pub struct HookEvent {
     pub cwd: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<String>,
+    /// Agente emisor (`None` = `"claude"`, `"antigravity"`, `"codex"`, `"gemini"`). Aditivo (PROTO_VERSION 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub raw: serde_json::Value,
 }
 
@@ -885,7 +890,7 @@ pub struct TranscriptCtx {
 }
 
 /// Una sesión de `history`. `mtime` = segundos Unix; `messages` solo para los ids pedidos en `count` (`capped` = recuento
-/// parcial por el tope de lectura).
+/// parcial por el tope de lectura). `agent`: proveedor (`None` = `"claude"`, `"antigravity"`…). Aditivo.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct TranscriptSession {
@@ -895,6 +900,8 @@ pub struct TranscriptSession {
     pub size: u64,
     pub messages: Option<u64>,
     pub capped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// Cuerpo de `TRANSCRIPT_DATA`: `ctx` rellena `ctx`; `history` rellena `sessions` (más recientes primero; `truncated` si había más
@@ -1828,18 +1835,33 @@ mod tests {
             session_id: "s".into(),
             cwd: "/x".into(),
             transcript: None,
+            agent: None,
             raw: raw.clone(),
         };
         let f = Frame::json(HOOK_EVENT, 0, &ev);
         assert_eq!(f.ty, 0x88);
         assert_eq!(Msg::from_frame(&f), Msg::HookEvent(ev));
+        // un HookEvent con agent explícito (Antigravity) hace roundtrip
+        let ev_agy = HookEvent {
+            seq: 8,
+            event: "Stop".into(),
+            session_id: "conv-1".into(),
+            cwd: "/p".into(),
+            transcript: Some("/t.jsonl".into()),
+            agent: Some("antigravity".into()),
+            raw: raw.clone(),
+        };
+        let f_agy = Frame::json(HOOK_EVENT, 0, &ev_agy);
+        assert_eq!(Msg::from_frame(&f_agy), Msg::HookEvent(ev_agy));
         // un HookEvent con campos extra de un helper futuro sigue interpretándose
         let f = Frame::new(
             HOOK_EVENT,
             0,
             br#"{"seq":1,"event":"X","raw":{},"futuro":true}"#.to_vec(),
         );
-        assert!(matches!(Msg::from_frame(&f), Msg::HookEvent(e) if e.seq == 1 && e.cwd.is_empty()));
+        assert!(
+            matches!(Msg::from_frame(&f), Msg::HookEvent(e) if e.seq == 1 && e.cwd.is_empty() && e.agent.is_none())
+        );
     }
     #[test]
     fn hook_decision_roundtrip_y_salida() {

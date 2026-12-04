@@ -154,10 +154,11 @@ pub fn model_label(model: &str) -> String {
     out
 }
 
-/// Nombre del agente (`claude` → «Claude Code»).
+/// Nombre del agente (`claude` → «Claude Code», `antigravity` → «Antigravity»).
 pub fn agent_name(id: &str) -> String {
     match id {
         "claude" => "Claude Code".into(),
+        "antigravity" => "Antigravity".into(),
         "codex" => "Codex".into(),
         "gemini" => "Gemini".into(),
         other => {

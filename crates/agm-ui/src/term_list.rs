@@ -53,9 +53,19 @@ pub fn action_button(
         .child(text)
 }
 
-/// «+» y «Claude» (acciones de la pestaña; no dependen del panel). `scope` distingue los ids de cada sitio.
-pub fn actions(scope: usize, cx: &mut Context<WorkspaceView>) -> Div {
+/// «+», «Claude» y «Antigravity» (acciones de la pestaña; no dependen del panel). `compact` acorta rótulos en la columna de 176 px.
+pub fn actions(scope: usize, compact: bool, cx: &mut Context<WorkspaceView>) -> Div {
     let t = cx.theme();
+    let claude_lbl = if compact {
+        "Claude"
+    } else {
+        agm_core::empty::CLAUDE_HERE
+    };
+    let agy_lbl = if compact {
+        "AGY"
+    } else {
+        agm_core::empty::ANTIGRAVITY_HERE
+    };
     div()
         .flex()
         .flex_row()
@@ -67,9 +77,12 @@ pub fn actions(scope: usize, cx: &mut Context<WorkspaceView>) -> Div {
                 .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.add_terminal(w, cx))),
         )
         .child(
-            action_button(("claude-aqui", scope), agm_core::empty::CLAUDE_HERE, cx)
+            action_button(("claude-aqui", scope), claude_lbl, cx)
                 .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx))),
         )
+        .child(action_button(("agy-aqui", scope), agy_lbl, cx).on_click(
+            cx.listener(|this, _e: &ClickEvent, w, cx| this.open_antigravity_here(w, cx)),
+        ))
 }
 
 /// Columna fija a la derecha (con ≥ 2 terminales). `agg`: estado agregado de la pestaña para el glifo de las filas
@@ -88,9 +101,9 @@ pub fn column(
             .filter(|(e, _)| *e == id)
             .map(|(_, i)| i.clone());
         let (glyph, gcolor) = match (r.kind, agg) {
-            (PaneKind::Claude, Some(st)) => (st.glyph(), crate::panel_view::state_colors(t, st).0),
-            (PaneKind::Claude, None) => ("–", t.fg.muted),
-            (PaneKind::Bash, _) => ("›", t.fg.muted),
+            (k, Some(st)) if k.is_agent() => (st.glyph(), crate::panel_view::state_colors(t, st).0),
+            (k, None) if k.is_agent() => ("–", t.fg.muted),
+            (_, _) => ("›", t.fg.muted),
         };
         th::text(div(), t.text.sm)
             .id(("term-fila", id as usize))
@@ -156,7 +169,7 @@ pub fn column(
                 .px(px(t.space.s2))
                 .border_b(px(t.borders.hairline))
                 .border_color(th::color(t.border.subtle))
-                .child(actions(0, cx)),
+                .child(actions(0, true, cx)),
         )
         .child(div().flex_1().min_h_0().overflow_hidden().children(list))
         .into_any_element()

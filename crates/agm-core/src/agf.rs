@@ -164,14 +164,15 @@ pub fn parse(text: &str) -> Option<AgfState> {
                 }
                 if let Some(v) = col.and_then(|i| c.get(i)) {
                     match v.trim_matches('`').trim().to_lowercase().as_str() {
-                        "pendiente" => counts.pendiente += 1,
-                        "en-progreso" | "en progreso" | "en_progreso" | "en curso" => {
-                            counts.en_progreso += 1
-                        }
+                        "pendiente" | "pending" => counts.pendiente += 1,
+                        "en-progreso" | "en progreso" | "en_progreso" | "en curso"
+                        | "in-progress" | "in progress" | "in_progress" => counts.en_progreso += 1,
                         // «en curso (pausada)» y variantes con nota entre paréntesis.
                         x if x.starts_with("en curso") => counts.en_progreso += 1,
-                        "completada" | "completado" | "hecha" => counts.completada += 1,
-                        "bloqueada" | "bloqueado" => counts.bloqueada += 1,
+                        "completada" | "completado" | "hecha" | "done" | "completed" => {
+                            counts.completada += 1
+                        }
+                        "bloqueada" | "bloqueado" | "blocked" => counts.bloqueada += 1,
                         _ => counts.otras += 1,
                     }
                 }

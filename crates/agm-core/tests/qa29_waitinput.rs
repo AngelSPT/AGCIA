@@ -23,6 +23,7 @@ fn hook(seq: u64, name: &str, fixture: &str) -> agm_core::claude::Parsed {
         session_id: "s".into(),
         cwd: "/home/a/p".into(),
         transcript: None,
+        agent: None,
         raw,
     })
 }
@@ -31,6 +32,7 @@ fn listing(state: AgentState, waiting_for: &str) -> Result<Vec<AgentSession>, St
     let mut a = AgentSession {
         id: None,
         session_id: Some("s".into()),
+        agent: agm_core::claude::AgentId::Claude,
         pid: Some(7),
         cwd: "/home/a/p".into(),
         kind: "interactive".into(),

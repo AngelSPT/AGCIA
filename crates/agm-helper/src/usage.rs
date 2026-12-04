@@ -392,7 +392,130 @@ impl UsageSource for Codex {
     }
 }
 
-/// Gemini CLI / Antigravity (`~/.gemini`): solo detección (sus logs no son JSONL incremental; R29).
+/// Antigravity CLI (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`).
+/// Solo lee `transcript.jsonl` (nunca `transcript_full.jsonl`, para no duplicar turnos) y jamás guarda texto de mensajes.
+pub struct Antigravity;
+
+#[derive(Deserialize)]
+struct ALine<'a> {
+    #[serde(rename = "type", borrow, default)]
+    t: Option<Cow<'a, str>>,
+    #[serde(default)]
+    step_index: Option<u64>,
+    #[serde(borrow, default)]
+    created_at: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    model: Option<Cow<'a, str>>,
+    #[serde(default)]
+    input_tokens: Option<u64>,
+    #[serde(default)]
+    cache_read_tokens: Option<u64>,
+    #[serde(default)]
+    output_tokens: Option<u64>,
+}
+
+/// Mapea `conversationId -> proyecto codificado` leyendo `~/.gemini/antigravity-cli/history.jsonl`.
+fn agy_projects_map(agy_dir: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(f) = std::fs::File::open(agy_dir.join("history.jsonl")) else {
+        return map;
+    };
+    let mut r = BufReader::with_capacity(64 << 10, f);
+    let mut line = Vec::new();
+    while r.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+        if line.len() <= MAX_LINE && memmem::find(&line, b"conversationId").is_some() {
+            #[derive(Deserialize)]
+            struct H<'a> {
+                #[serde(rename = "conversationId", borrow, default)]
+                id: Option<Cow<'a, str>>,
+                #[serde(borrow, default)]
+                workspace: Option<Cow<'a, str>>,
+            }
+            if let Ok(h) = serde_json::from_slice::<H>(&line) {
+                if let (Some(id), Some(ws)) = (h.id.as_deref(), h.workspace.as_deref()) {
+                    if !id.is_empty() && ws.starts_with('/') {
+                        let trimmed = ws.trim_end_matches('/');
+                        let enc = crate::transcripts::dir_name(if trimmed.is_empty() {
+                            "/"
+                        } else {
+                            trimmed
+                        });
+                        map.insert(id.to_string(), enc);
+                    }
+                }
+            }
+        }
+        line.clear();
+    }
+    map
+}
+
+impl UsageSource for Antigravity {
+    fn agent(&self) -> &'static str {
+        "antigravity"
+    }
+    fn detect(&self, home: &Path) -> bool {
+        home.join(".gemini/antigravity-cli/brain").is_dir()
+    }
+    fn files(&self, home: &Path) -> Vec<FileRef> {
+        let agy_dir = home.join(".gemini/antigravity-cli");
+        let brain = agy_dir.join("brain");
+        let Ok(rd) = std::fs::read_dir(&brain) else {
+            return vec![];
+        };
+        let projects = agy_projects_map(&agy_dir);
+        let mut out = Vec::new();
+        for e in rd.flatten() {
+            if !e.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let id = e.file_name().to_string_lossy().into_owned();
+            let path = e.path().join(".system_generated/logs/transcript.jsonl");
+            if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+                continue;
+            }
+            let project = projects
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| "antigravity".into());
+            out.push(FileRef {
+                path,
+                project,
+                id,
+                sub: false,
+            });
+        }
+        out.sort_by(|a, b| a.path.cmp(&b.path));
+        out
+    }
+    fn parse(&self, line: &[u8], _st: &mut FileState) -> Option<Rec> {
+        memmem::find(line, b"\"PLANNER_RESPONSE\"")?;
+        let l: ALine = serde_json::from_slice(line).ok()?;
+        if l.t.as_deref() != Some("PLANNER_RESPONSE") {
+            return None;
+        }
+        if l.input_tokens.is_none() && l.cache_read_tokens.is_none() && l.output_tokens.is_none() {
+            return None;
+        }
+        let model = l
+            .model
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("gemini");
+        Some(Rec {
+            ts_ms: parse_ts(l.created_at.as_deref()?)?,
+            model: model.to_string(),
+            id_hash: l.step_index.map_or(0, |s| fnv(&s.to_string())),
+            // En Antigravity `input_tokens` es la entrada no cacheada y `cache_read_tokens` la cacheada (S121).
+            input: l.input_tokens.unwrap_or(0),
+            output: l.output_tokens.unwrap_or(0),
+            cache_create: 0,
+            cache_read: l.cache_read_tokens.unwrap_or(0),
+        })
+    }
+}
+
+/// Gemini CLI (`~/.gemini`): solo detección cuando no está cubierto por Antigravity (R29).
 pub struct Gemini;
 impl UsageSource for Gemini {
     fn agent(&self) -> &'static str {
@@ -400,6 +523,8 @@ impl UsageSource for Gemini {
     }
     fn detect(&self, home: &Path) -> bool {
         home.join(".gemini").is_dir()
+            && (!home.join(".gemini/antigravity-cli/brain").is_dir()
+                || home.join(".gemini/tmp").is_dir())
     }
     fn files(&self, _home: &Path) -> Vec<FileRef> {
         vec![]
@@ -409,8 +534,8 @@ impl UsageSource for Gemini {
     }
 }
 
-fn sources() -> [&'static dyn UsageSource; 3] {
-    [&Claude, &Codex, &Gemini]
+fn sources() -> [&'static dyn UsageSource; 4] {
+    [&Claude, &Codex, &Antigravity, &Gemini]
 }
 
 // ---------------------------------------------------------------- utilidades

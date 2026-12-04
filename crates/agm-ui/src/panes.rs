@@ -66,10 +66,10 @@ impl TabPanes {
         {
             let mut panes = HashMap::new();
             for p in &l.panes {
-                let kind = if p.kind == "bash" {
-                    PaneKind::Bash
-                } else {
-                    PaneKind::Claude
+                let kind = match p.kind.as_str() {
+                    "bash" => PaneKind::Bash,
+                    "antigravity" => PaneKind::Antigravity,
+                    _ => PaneKind::Claude,
                 };
                 let pane_tab = Tab {
                     session: p.session.clone(),
@@ -118,10 +118,10 @@ impl TabPanes {
                 self.panes.get(&id).map(|p| PaneState {
                     id,
                     session: p.session.clone(),
-                    kind: if p.kind == PaneKind::Bash {
-                        "bash"
-                    } else {
-                        "claude"
+                    kind: match p.kind {
+                        PaneKind::Bash => "bash",
+                        PaneKind::Antigravity => "antigravity",
+                        PaneKind::Claude => "claude",
                     }
                     .into(),
                     label: p.label.clone(),
@@ -177,28 +177,29 @@ impl TabPanes {
 /// Comando de la pestaña nueva (story 40, FR-27): un shell; `claude` solo con «Abrir Claude aquí».
 pub const SHELL_CMD: &str = "bash";
 
-/// `bash` -> panel de bash; cualquier otra cosa (`claude`…) -> panel de claude.
+/// `bash` -> panel de bash; `agy` -> panel de Antigravity; cualquier otra cosa (`claude`…) -> panel de claude.
 pub fn kind_of(cmd: &str) -> PaneKind {
-    if matches!(cmd.trim(), "bash" | "sh" | "zsh") {
-        PaneKind::Bash
-    } else {
-        PaneKind::Claude
+    match cmd.split_whitespace().next().unwrap_or("") {
+        "bash" | "sh" | "zsh" => PaneKind::Bash,
+        "agy" => PaneKind::Antigravity,
+        _ => PaneKind::Claude,
     }
 }
 
-/// Story 154 (S328): argumentos del primer arranque que lleva el panel nuevo: solo `claude` los recibe (un shell nunca).
+/// Story 154 (S328): argumentos del primer arranque que lleva el panel nuevo: solo agentes (`claude`/`agy`) los reciben (un shell nunca).
 pub fn first_args_for(kind: PaneKind, args: Vec<String>) -> Vec<String> {
-    if kind == PaneKind::Claude {
+    if kind.is_agent() {
         args
     } else {
         Vec::new()
     }
 }
 
-/// Comando de un panel: `bash`, o el comando de Claude de `WorkspaceConfig.cmd` (`claude` por defecto; story 40, S62).
+/// Comando de un panel: `bash`, `agy`, o el comando de Claude de `WorkspaceConfig.cmd` (`claude` por defecto; story 40, S62).
 pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
     match kind {
         PaneKind::Bash => "bash".into(),
+        PaneKind::Antigravity => "agy".into(),
         PaneKind::Claude => {
             if kind_of(claude_cmd) == PaneKind::Bash {
                 "claude".into()
@@ -355,8 +356,9 @@ fn leaf(
         let resume = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, true, w, cx));
         let fresh = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
         let bash = tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash);
-        // Panel de claude: «Continuar conversación» (`claude --continue`, primaria) y «Nueva conversación»; bash: una sola acción.
+        // Panel de agente: «Continuar conversación» (`--continue`, primaria) y «Nueva conversación»; bash: iniciar o abrir agente.
         let claude_here = cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
+        let agy_here = cx.listener(move |this, _: &(), w, cx| this.open_antigravity_here(w, cx));
         let acts = if bash {
             vec![
                 crate::empty_state::BandAction::new(
@@ -366,6 +368,10 @@ fn leaf(
                 crate::empty_state::BandAction::new(
                     agm_core::empty::CLAUDE_HERE,
                     std::rc::Rc::new(move |w, app| claude_here(&(), w, app)),
+                ),
+                crate::empty_state::BandAction::new(
+                    agm_core::empty::ANTIGRAVITY_HERE,
+                    std::rc::Rc::new(move |w, app| agy_here(&(), w, app)),
                 ),
             ]
         } else {
@@ -390,15 +396,15 @@ fn leaf(
     }
     let kind = tp.panes.get(&id).map(|p| p.kind);
     let t = cx.theme();
-    let name = if kind == Some(PaneKind::Bash) {
-        "bash"
-    } else {
-        "claude"
+    let name = match kind {
+        Some(PaneKind::Bash) => "bash",
+        Some(PaneKind::Antigravity) => "agy",
+        _ => "claude",
     };
     // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo de estado + nombre y, a la
-    // derecha del nombre, «Trabajando · desde 18:42» (story 29; solo paneles `claude`). Panel con foco: borde de 1 px
+    // derecha del nombre, «Trabajando · desde 18:42» (story 29; solo paneles de agente). Panel con foco: borde de 1 px
     // `border.strong` (gris, no acento).
-    let state = pstate.filter(|_| kind == Some(PaneKind::Claude));
+    let state = pstate.filter(|_| kind.is_some_and(PaneKind::is_agent));
     let header = th::text(div(), t.text.sm)
         .flex_none()
         .flex()
@@ -434,10 +440,10 @@ fn leaf(
                     )),
             )
         })
-        // Con un solo terminal no hay lista: «+» y «Claude» en la cabecera (story 41; QA 40 D3: con aspecto de botón).
+        // Con un solo terminal no hay lista: «+», «Abrir Claude aquí» y «Abrir Antigravity aquí» en la cabecera.
         .when(!multi, |d| {
             d.child(div().flex_1())
-                .child(crate::term_list::actions(id as usize, cx))
+                .child(crate::term_list::actions(id as usize, false, cx))
         })
         // Con ≥ 2 terminales (story 56): indicador «maximizado (n de m)» y botones ‹ › / Maximizar|Restaurar.
         .when(multi, |d| {
@@ -557,6 +563,7 @@ mod tests {
     fn first_args_solo_en_paneles_claude() {
         let a = vec!["--resume".to_string(), "abc-1".to_string()];
         assert_eq!(first_args_for(PaneKind::Claude, a.clone()), a);
+        assert_eq!(first_args_for(PaneKind::Antigravity, a.clone()), a);
         assert!(first_args_for(PaneKind::Bash, a).is_empty());
     }
 
@@ -564,6 +571,7 @@ mod tests {
     fn comando_por_tipo_de_panel() {
         // story 40: el de Claude sale de WorkspaceConfig.cmd, nunca de Tab.cmd (que en pestañas nuevas es `bash`)
         assert_eq!(cmd_for(PaneKind::Bash, "claude"), "bash");
+        assert_eq!(cmd_for(PaneKind::Antigravity, "claude"), "agy");
         assert_eq!(cmd_for(PaneKind::Claude, "claude"), "claude");
         assert_eq!(
             cmd_for(PaneKind::Claude, "claude --model x"),
@@ -576,6 +584,7 @@ mod tests {
         );
         assert_eq!(kind_of(SHELL_CMD), PaneKind::Bash);
         assert_eq!(kind_of("claude"), PaneKind::Claude);
+        assert_eq!(kind_of("agy"), PaneKind::Antigravity);
     }
 
     #[test]

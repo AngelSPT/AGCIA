@@ -267,23 +267,45 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
     let Some(nl) = f.payload.iter().position(|b| *b == b'\n') else {
         return;
     };
-    let event = String::from_utf8_lossy(&f.payload[..nl]).into_owned();
+    let head = String::from_utf8_lossy(&f.payload[..nl]).into_owned();
+    let (event, agent) = match head.split_once('\t') {
+        Some((e, a)) if !a.is_empty() => (e.to_string(), Some(a.to_string())),
+        _ => (head, None),
+    };
     let Ok(raw) = serde_json::from_slice::<serde_json::Value>(&f.payload[nl + 1..]) else {
         eprintln!("agm-helper: hook {event}: stdin no es JSON; descartado");
         return;
     };
     let text = |k: &str| raw.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    st.resolve(&event, &raw);
+    let session_id = text("session_id")
+        .or_else(|| text("conversationId"))
+        .unwrap_or_default();
+    let cwd = text("cwd")
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            raw.get("workspacePaths")
+                .and_then(|w| w.as_array())
+                .and_then(|a| a.first())
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    let transcript = text("transcript_path").or_else(|| text("transcriptPath"));
+    let is_claude = agent.as_deref().is_none_or(|a| a == "claude");
+    if is_claude {
+        st.resolve(&event, &raw);
+    }
     let seq = st.seq.fetch_add(1, Ordering::SeqCst) + 1;
     let ev = HookEvent {
         seq,
         event: event.clone(),
-        session_id: text("session_id").unwrap_or_default(),
-        cwd: text("cwd").unwrap_or_default(),
-        transcript: text("transcript_path"),
+        session_id,
+        cwd,
+        transcript,
+        agent,
         raw: raw.clone(),
     };
-    let wait = event == "PermissionRequest";
+    let wait = is_claude && event == "PermissionRequest";
     if wait {
         let Ok(clone) = conn.try_clone() else { return };
         let mut g = st.lock();
@@ -312,39 +334,81 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
     st.lock().remove(&seq);
 }
 
-/// Cliente: `agm-helper hook <evento>`. Nunca falla hacia `claude`: cualquier problema sale 0 sin salida.
-pub fn run_client(event: &str) -> ! {
-    if event.is_empty()
-        || event.len() > 64
-        || !event
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    {
-        std::process::exit(0);
+/// Cliente: `agm-helper hook [--agent <id>] <evento>`. Nunca falla hacia el agente: cualquier problema sale 0.
+/// Para Antigravity (`--agent antigravity`), siempre escribe `{}\n` en stdout (contrato JSON de hooks de Antigravity)
+/// para que el agente continúe sin bloquearse aunque AGCIA esté cerrada.
+pub fn run_client_args(args: &[String]) -> ! {
+    let mut agent: Option<&str> = None;
+    let mut event: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--agent" => {
+                if let Some(a) = args.get(i + 1) {
+                    agent = Some(a.as_str());
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+            }
+            s if s.starts_with("--agent=") => {
+                agent = s.strip_prefix("--agent=");
+                i += 1;
+            }
+            s => {
+                if event.is_none() {
+                    event = Some(s);
+                }
+                i += 1;
+            }
+        }
     }
+    let is_antigravity = agent == Some("antigravity");
+    let finish = || -> ! {
+        if is_antigravity {
+            let mut so = std::io::stdout().lock();
+            let _ = so.write_all(b"{}\n");
+            let _ = so.flush();
+        }
+        std::process::exit(0)
+    };
+    let valid_tok = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    let Some(event) = event.filter(|e| valid_tok(e)) else {
+        finish()
+    };
+    let agent = agent.filter(|a| valid_tok(a));
     if !socket_trusted(&sock_path(), uid()) {
-        std::process::exit(0);
+        finish()
     }
-    // Connect con tope (un helper congelado no debe frenar a `claude`, R9).
+    // Connect con tope (un helper congelado no debe frenar al agente, R9).
     let (tx, rx) = std::sync::mpsc::channel();
     let path = sock_path();
     std::thread::spawn(move || {
         let _ = tx.send(UnixStream::connect(path));
     });
     let Ok(Ok(mut s)) = rx.recv_timeout(Duration::from_millis(300)) else {
-        std::process::exit(0)
+        finish()
     };
     let mut input = Vec::new();
     let _ = std::io::stdin()
         .take(MAX_PAYLOAD as u64 - 128)
         .read_to_end(&mut input);
     let mut payload = event.as_bytes().to_vec();
+    if let Some(a) = agent {
+        payload.push(b'\t');
+        payload.extend_from_slice(a.as_bytes());
+    }
     payload.push(b'\n');
     payload.extend_from_slice(&input);
     let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
-    if Frame::new(HOOK_EVENT, 0, payload).write_to(&mut s).is_err() || event != "PermissionRequest"
-    {
-        std::process::exit(0);
+    let is_claude_perm = agent.is_none_or(|a| a == "claude") && event == "PermissionRequest";
+    if Frame::new(HOOK_EVENT, 0, payload).write_to(&mut s).is_err() || !is_claude_perm {
+        finish()
     }
     let wait = std::env::var("AGM_HOOK_WAIT_MS")
         .ok()
@@ -709,5 +773,30 @@ mod tests {
         let (d, _r, _rx, _g) = start();
         let m = std::fs::metadata(d.path().join("agm/hook.lock")).unwrap();
         assert_eq!(m.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn hook_antigravity_extrae_conversation_id_workspace_y_transcript() {
+        let (_d, _r, rx, _g) = start();
+        let raw = serde_json::json!({
+            "conversationId": "conv-abc-123",
+            "workspacePaths": ["/home/u/mi-proyecto"],
+            "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/conv-abc-123/.system_generated/logs/transcript.jsonl",
+            "modelName": "gemini-4-neon-high",
+            "hookEventName": "PreInvocation"
+        });
+        let mut s = UnixStream::connect(sock_path()).unwrap();
+        let mut p = b"PreInvocation\tantigravity\n".to_vec();
+        p.extend(serde_json::to_vec(&raw).unwrap());
+        Frame::new(HOOK_EVENT, 0, p).write_to(&mut s).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(ev.agent.as_deref(), Some("antigravity"));
+        assert_eq!(ev.event, "PreInvocation");
+        assert_eq!(ev.session_id, "conv-abc-123");
+        assert_eq!(ev.cwd, "/home/u/mi-proyecto");
+        assert_eq!(
+            ev.transcript.as_deref(),
+            Some("/home/u/.gemini/antigravity-cli/brain/conv-abc-123/.system_generated/logs/transcript.jsonl")
+        );
     }
 }

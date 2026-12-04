@@ -38,7 +38,15 @@ pub enum Dir {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaneKind {
     Claude,
+    Antigravity,
     Bash,
+}
+
+impl PaneKind {
+    /// `true` si el panel ejecuta un agente de IA (`Claude` o `Antigravity`).
+    pub fn is_agent(self) -> bool {
+        matches!(self, PaneKind::Claude | PaneKind::Antigravity)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
