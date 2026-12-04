@@ -411,6 +411,23 @@ impl<W: Write> HelperClient<W> {
             }
         })
     }
+    /// Story 159 (v1.9, FR-109, S334): captura el scrollback de `req.session` y busca `req.query`; llega un `CaptureData` o un
+    /// `Error` (`busy`, `cancelled`, `timeout`, `notmux`, `failed`) con ese id. Sin la feature `capture` no se emite NINGUNA
+    /// trama (`Err(Unsupported)`): la app muestra «actualiza el helper» (no hay modo degradado por `wsl.exe`).
+    pub fn capture(&mut self, req: &CaptureReq) -> io::Result<u32> {
+        if !self.has_capture() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "el helper no declara «capture»",
+            ));
+        }
+        let id = self.id();
+        Frame::json(CAPTURE_REQ, id, req).write_to(&mut self.w)?;
+        Ok(id)
+    }
+    pub fn has_capture(&self) -> bool {
+        self.features.iter().any(|f| f == FEATURE_CAPTURE)
+    }
     pub fn has_transcripts(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_TRANSCRIPTS)
     }
@@ -770,6 +787,39 @@ pub(crate) mod tests {
         c.transcripts(&req).unwrap();
         let b = w.0.lock().unwrap()[tras_hello..].to_vec();
         assert_eq!(b[0], TRANSCRIPT_REQ, "{b:?}");
+    }
+
+    #[test]
+    fn capture_sin_la_feature_no_envia_nada_y_con_ella_envia_0x18() {
+        let req = CaptureReq {
+            socket: "agm".into(),
+            session: "p-1".into(),
+            query: "x".into(),
+            case_sensitive: false,
+        };
+        let w = Sink::default();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_TRANSCRIPTS])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
+        let n = w.0.lock().unwrap().len();
+        assert_eq!(
+            c.capture(&req).unwrap_err().kind(),
+            std::io::ErrorKind::Unsupported
+        );
+        assert_eq!(w.0.lock().unwrap().len(), n);
+        let w = Sink::default();
+        let mut c = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_CAPTURE])),
+            w.clone(),
+            "t",
+        )
+        .unwrap();
+        let n = w.0.lock().unwrap().len();
+        c.capture(&req).unwrap();
+        assert_eq!(w.0.lock().unwrap()[n..][0], CAPTURE_REQ);
     }
 
     #[test]
