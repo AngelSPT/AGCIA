@@ -149,7 +149,7 @@ impl Field {
             }
             Field::Dnd => "Silencia las notificaciones de Windows de AGCIA.",
             Field::PasteConfirm => {
-                "Pide confirmación antes de pegar texto de varias líneas en el terminal (Ctrl+Shift+V siempre pega)."
+                "Pide confirmación antes de pegar texto de varias líneas en el terminal (Ctrl+Shift+V pega siempre, también en pantalla completa, y también pide confirmación)."
             }
             Field::Socket => "Servidor tmux dedicado de AGCIA (por defecto, agm).",
             Field::Session => {

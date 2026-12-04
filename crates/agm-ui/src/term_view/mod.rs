@@ -1068,6 +1068,12 @@ impl TermView {
         if !f && self.ctx_menu.take().is_some() {
             cx.notify(); // el menú contextual se cierra al perder el foco la terminal o la ventana
         }
+        // Story 158 (QA): la confirmación de pegado cierra el `InputGate` de TODA la ventana; si el panel pierde el foco (clic en otro
+        // panel o pestaña) se descarta sin escribir nada, o el texto tecleado en el otro panel se perdería en silencio.
+        if self.pending_paste.is_some() && !self.focus.is_focused(window) {
+            self.pending_paste = None;
+            cx.notify();
+        }
         if !f {
             // Story 82 (R55): sin foco ya no llegan los cambios de modificadores; el subrayado no puede quedarse obsoleto.
             self.link_mod = false;
