@@ -21,3 +21,5 @@
 [[architecture]] §18 · `docs/prd.md` §2j
 
 > Nota del orquestador (QA 150): `CaptureMatch.col/len` están en caracteres Unicode, no en celdas de terminal; si se resalta por celdas (CJK/emoji), convertir.
+
+> Nota del orquestador (QA 159): `SearchModel::query_trimmed()` indica que la consulta se recortó (controles / >256 bytes): mostrar aviso. `SearchModel::retry(now)` reintenta la misma consulta tras un fallo (ligarlo a Intro). El modelo hace debounce y reintentos: la UI solo programa un despertar puntual con `next_wake()` (None en reposo).
