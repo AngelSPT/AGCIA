@@ -51,6 +51,7 @@ pub mod settings;
 pub mod shellopen;
 pub mod shortcuts;
 pub mod state;
+pub mod tasks;
 pub mod term;
 pub mod termlink;
 pub mod termpaste;
