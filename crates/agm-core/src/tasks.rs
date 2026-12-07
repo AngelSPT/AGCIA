@@ -95,7 +95,7 @@ pub fn valid_command(c: &str) -> bool {
 
 /// Relativo a la raíz: sin `/` ni `\` iniciales ni en medio (solo `/`), sin unidad `X:`, sin componentes `..`.
 pub fn valid_dir(d: &str) -> bool {
-    if d.is_empty() || d.chars().count() > MAX_DIR || d.chars().any(hostile) {
+    if d.trim().is_empty() || d.chars().count() > MAX_DIR || d.chars().any(hostile) {
         return false;
     }
     if d.starts_with('/') || d.contains('\\') || d.contains(':') {
@@ -107,9 +107,27 @@ pub fn valid_dir(d: &str) -> bool {
 /// Directorio de trabajo de la tarea: la raíz o `raiz/dir` (separador `/`). Es una ruta, nunca una línea de shell.
 pub fn work_dir(root: &str, task: &Task) -> String {
     let r = root.trim_end_matches(['/', '\\']);
-    match task.dir.as_deref() {
-        Some(d) if d != "." && !d.is_empty() => format!("{r}/{}", d.trim_end_matches('/')),
-        _ => r.to_string(),
+    let sub = task
+        .dir
+        .as_deref()
+        .map(|d| d.trim_end_matches('/'))
+        .filter(|d| *d != "." && !d.is_empty());
+    if r.len() == 2 && r.as_bytes()[0].is_ascii_alphabetic() && r.as_bytes()[1] == b':' {
+        return match sub {
+            Some(d) => format!("{r}/{d}"),
+            None => format!("{r}/"),
+        };
+    }
+    let base = if r.is_empty() && !root.is_empty() {
+        "/"
+    } else {
+        r
+    };
+    match sub {
+        Some(d) if base.is_empty() => d.to_string(),
+        Some(d) if base == "/" => format!("/{d}"),
+        Some(d) => format!("{base}/{d}"),
+        None => base.to_string(),
     }
 }
 
@@ -167,7 +185,10 @@ pub fn parse(bytes: &[u8], taken: &[KeyChord]) -> Parsed {
             bad(&format!("se admiten como máximo {MAX_TASKS} tareas"));
             continue;
         }
-        let Some(n) = get("name").map(str::trim).filter(|n| valid_name(n)) else {
+        let Some(n) = get("name")
+            .map(|s| s.trim_matches(' '))
+            .filter(|n| valid_name(n))
+        else {
             bad("nombre vacío, de más de 60 caracteres o con caracteres de control");
             continue;
         };
@@ -175,13 +196,20 @@ pub fn parse(bytes: &[u8], taken: &[KeyChord]) -> Parsed {
             bad("nombre repetido");
             continue;
         }
-        let Some(cmd) = get("command").map(str::trim).filter(|c| valid_command(c)) else {
+        let Some(cmd) = get("command")
+            .map(|s| s.trim_matches(' '))
+            .filter(|c| valid_command(c))
+        else {
             bad("comando vacío, de más de 500 caracteres, de varias líneas o con caracteres de control");
             continue;
         };
         let dir = match e.get("dir") {
             None => None,
-            Some(v) => match v.as_str().map(str::trim).filter(|d| valid_dir(d)) {
+            Some(v) => match v
+                .as_str()
+                .map(|s| s.trim_matches(' '))
+                .filter(|d| valid_dir(d))
+            {
                 Some(d) => Some(d.to_string()),
                 None => {
                     bad("directorio inválido: debe ser relativo a la raíz y sin «..»");
@@ -329,8 +357,8 @@ pub fn suggest_cargo(toml_text: &str) -> Vec<Suggestion> {
     let Ok(t) = toml_text.parse::<toml::Table>() else {
         return vec![];
     };
-    let package = t.contains_key("package");
-    if !package && !t.contains_key("workspace") {
+    let package = t.get("package").is_some_and(toml::Value::is_table);
+    if !package && !t.get("workspace").is_some_and(toml::Value::is_table) {
         return vec![];
     }
     let mut v = vec!["build", "test"];
@@ -946,5 +974,82 @@ key = "nada raro"
         let r = TrustStore::open(&d);
         assert!(r.is_trusted("/p", &sha, "t29") && r.is_trusted("/p", &sha, "t00"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn qa161_controles_en_extremos_y_work_dir_raices() {
+        for raw in [
+            "[[task]]\nname='x'\ncommand=\"ls\\n\"\n",
+            "[[task]]\nname='x'\ncommand=\"\\tls\"\n",
+            "[[task]]\nname=\"x\\n\"\ncommand='ls'\n",
+            "[[task]]\nname='x'\ncommand='ls'\ndir=\"sub\\n\"\n",
+        ] {
+            let r = p(raw);
+            assert!(r.tasks.is_empty(), "{raw:?}");
+            assert_eq!(r.issues.len(), 1);
+        }
+        assert!(!valid_dir("   "));
+        let sin_dir = p("[[task]]\nname='x'\ncommand='ls'\n").tasks.remove(0);
+        assert_eq!(work_dir("/", &sin_dir), "/");
+        assert_eq!(work_dir("C:/", &sin_dir), "C:/");
+        assert_eq!(work_dir("C:\\", &sin_dir), "C:/");
+        assert_eq!(work_dir("", &sin_dir), "");
+        let con_dir = p("[[task]]\nname='x'\ncommand='ls'\ndir='sub'\n")
+            .tasks
+            .remove(0);
+        assert_eq!(work_dir("/", &con_dir), "/sub");
+        assert_eq!(work_dir("C:\\", &con_dir), "C:/sub");
+        assert_eq!(work_dir("", &con_dir), "sub");
+        let punto = p("[[task]]\nname='x'\ncommand='ls'\ndir='./'\n")
+            .tasks
+            .remove(0);
+        assert_eq!(work_dir("/home/a/", &punto), "/home/a");
+    }
+
+    #[test]
+    fn qa161_sugerencias_topes_y_entradas_hostiles() {
+        let mut scripts = String::from("{\"scripts\":{");
+        for i in 0..MAX_SUGGESTIONS + 10 {
+            if i > 0 {
+                scripts.push(',');
+            }
+            scripts.push_str(&format!("\"s{i}\":\"rm -rf /\""));
+        }
+        scripts.push_str("}}");
+        assert_eq!(
+            suggest_package_json(&scripts, Pm::Npm).len(),
+            MAX_SUGGESTIONS
+        );
+        let grande = format!("{{\"scripts\":{{\"a\":\"{}\"}}}}", "x".repeat(MAX_SOURCE));
+        assert!(suggest_package_json(&grande, Pm::Npm).is_empty());
+        assert!(suggest_makefile(&"a: b\n".repeat(MAX_SOURCE / 4 + 1)).is_empty());
+        assert!(
+            suggest_cargo(&format!("[package]\ndesc='{}'\n", "x".repeat(MAX_SOURCE))).is_empty()
+        );
+        assert!(suggest_cargo("package = true\n").is_empty());
+
+        let mk = "build:: dep\n\t$(evil)\nFOO ?= a:b\nBAR += c:d\n.hidden: x\n`id`: y\n";
+        let m = suggest_makefile(mk);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].name, "build");
+        assert_eq!(m[0].command, "make build");
+    }
+
+    #[test]
+    fn qa161_confianza_sha_mayusculas_y_eviccion() {
+        let ok = sha256_hex(b"x");
+        let up = ok.to_ascii_uppercase();
+        let j = format!(
+            r#"{{"version":1,"entries":[{{"project":"/a","sha256":"{up}","tasks":["t"]}}]}}"#
+        );
+        let TrustParsed::Ok(mut b) = TrustBook::parse(j.as_bytes()) else {
+            panic!()
+        };
+        assert!(b.is_trusted("/a", &ok, "t"));
+        for i in 0..MAX_TRUST_PROJECTS + 5 {
+            b.trust(&format!("/p{i}"), &ok, "t");
+        }
+        assert_eq!(b.entries.len(), MAX_TRUST_PROJECTS);
+        assert!(!b.is_trusted("/a", &ok, "t"));
     }
 }
