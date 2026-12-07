@@ -44,6 +44,19 @@ impl TermView {
             cx.notify();
             return;
         }
+        // Ctrl+C con texto seleccionado COPIA y conserva la selección (como Windows Terminal); sin selección es el
+        // Ctrl+C de siempre (0x03 a la aplicación). Ctrl+Mayús+C / Ctrl+Ins copian siempre.
+        if m.control
+            && !m.shift
+            && !m.alt
+            && !m.platform
+            && ks.key == "c"
+            && self.selected_text().is_some()
+        {
+            self.copy_selection(cx);
+            cx.notify();
+            return;
+        }
         if (m.control && m.shift && ks.key == "c")
             || (m.control && !m.shift && !m.alt && ks.key == "insert")
         {
@@ -266,6 +279,12 @@ impl TermView {
         let mode = self.mode();
         // Shift fuerza la selección local aunque la aplicación pida ratón (convención xterm)
         if !mode.intersects(TermMode::MOUSE_MODE) || m.shift {
+            return false;
+        }
+        // El botón izquierdo (clic/arrastre/soltar) es SIEMPRE selección local de AGCIA: con `mouse on` en tmux (siempre activo
+        // aquí) el arrastre entraba en el modo copia de tmux, que al soltar copia y se CANCELA (la selección desaparecía y
+        // Ctrl+C acababa interrumpiendo el programa). La rueda y el resto de botones siguen yendo a tmux.
+        if button == Some(MouseButton::Left) && kind != 3 {
             return false;
         }
         if kind == 2
