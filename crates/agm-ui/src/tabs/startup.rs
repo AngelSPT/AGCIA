@@ -293,13 +293,10 @@ impl WorkspaceView {
         };
         self.set_panel_active(false, cx);
         self.ws.activate(i);
-        let claude = self.views.get(i).map_or(0, |tp| {
-            tp.panes
-                .values()
-                .filter(|p| p.kind == PaneKind::Claude)
-                .count()
+        let agents = self.views.get(i).map_or(0, |tp| {
+            tp.panes.values().filter(|p| p.kind.is_agent()).count()
         });
-        match session.filter(|_| claude > 1) {
+        match session.filter(|_| agents > 1) {
             Some(sid) => self.locate_session_pane(project, sid),
             None => self.apply_pane_focus(project, None, cx),
         }
@@ -320,16 +317,15 @@ impl WorkspaceView {
         };
         let mut ids = tp.layout.panes();
         ids.sort_unstable();
-        let claude = |id: &agm_core::layout::PaneId| {
-            tp.panes.get(id).is_some_and(|p| p.kind == PaneKind::Claude)
-        };
+        let is_agent =
+            |id: &agm_core::layout::PaneId| tp.panes.get(id).is_some_and(|p| p.kind.is_agent());
         let target = pane
             .and_then(|s| {
                 ids.iter()
                     .copied()
-                    .find(|id| claude(id) && tp.panes.get(id).is_some_and(|p| p.session == s))
+                    .find(|id| is_agent(id) && tp.panes.get(id).is_some_and(|p| p.session == s))
             })
-            .or_else(|| ids.iter().copied().find(|id| claude(id)));
+            .or_else(|| ids.iter().copied().find(|id| is_agent(id)));
         if let Some(id) = target {
             tp.layout.set_focus(id);
         }
@@ -418,13 +414,7 @@ impl WorkspaceView {
     /// las sesiones vivas del proyecto.
     pub(super) fn pane_state(&self, i: usize) -> Option<(SessionState, u64)> {
         let (tab, tp) = (self.ws.tabs.get(i)?, self.views.get(i)?);
-        if tp
-            .panes
-            .values()
-            .filter(|p| p.kind == PaneKind::Claude)
-            .count()
-            != 1
-        {
+        if tp.panes.values().filter(|p| p.kind.is_agent()).count() != 1 {
             return None;
         }
         let p = self

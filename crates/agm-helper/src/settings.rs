@@ -308,6 +308,143 @@ pub fn uninstall(path: &Path) -> Result<Outcome, String> {
     Ok(Outcome::Changed { backup: None })
 }
 
+/// Eventos que registra AGCIA para Antigravity en `~/.gemini/config/hooks.json` (solo observación, sin interferir con permisos).
+pub const AGY_FLAT_EVENTS: [&str; 4] = ["SessionStart", "PreInvocation", "PostInvocation", "Stop"];
+pub const AGY_HOOK_KEY: &str = "agcia";
+pub const AGY_TIMEOUT_SECS: u64 = 10;
+
+/// Ruta por defecto de los hooks globales de Antigravity: `$HOME/.gemini/config/hooks.json`.
+pub fn default_antigravity_path() -> Result<PathBuf, String> {
+    match std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        Some(h) => Ok(PathBuf::from(h).join(".gemini/config/hooks.json")),
+        None => Err("no se pudo determinar hooks.json de Antigravity (falta HOME)".into()),
+    }
+}
+
+/// `true` si existe `$HOME/.gemini` (Antigravity instalado/usado en esta distro).
+pub fn antigravity_present() -> bool {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .is_some_and(|h| PathBuf::from(h).join(".gemini").is_dir())
+}
+
+fn agy_entry_managed(v: &Value) -> bool {
+    if is_managed(v) {
+        return true;
+    }
+    if let Some(a) = v.as_array() {
+        return a.iter().any(agy_entry_managed);
+    }
+    if let Some(o) = v.as_object() {
+        return o.values().any(agy_entry_managed);
+    }
+    false
+}
+
+fn load_agy(path: &Path, create_ok: bool) -> Result<Loaded, String> {
+    let show = path.display();
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if create_ok {
+                return Ok(Loaded {
+                    root: json!({}),
+                    bytes: None,
+                });
+            }
+            return Err(format!("{show} no existe: nada que desinstalar"));
+        }
+        Err(e) => return Err(format!("{show}: {e}")),
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(format!("{show} es un enlace simbólico: no se modifica"))
+        }
+        Ok(m) if !m.is_file() => return Err(format!("{show} no es un fichero regular")),
+        Ok(m) if m.permissions().mode() & 0o200 == 0 => {
+            return Err(format!("{show} es de solo lectura: no se modifica"))
+        }
+        Ok(_) => {}
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{show}: {e}"))?;
+    let text =
+        std::str::from_utf8(&bytes).map_err(|_| format!("{show} no es UTF-8: no se modifica"))?;
+    if text.trim().is_empty() {
+        return Err(format!("{show} está vacío: no se modifica"));
+    }
+    let root: Value = serde_json::from_str(text)
+        .map_err(|e| format!("{show} no es JSON válido ({e}): no se modifica"))?;
+    if !root.is_object() {
+        return Err(format!(
+            "{show}: la raíz debe ser un objeto JSON: no se modifica"
+        ));
+    }
+    Ok(Loaded {
+        root,
+        bytes: Some(bytes),
+    })
+}
+
+fn agy_block(helper: &str) -> Value {
+    let q = shell_quote(helper);
+    let handler = |ev: &str| {
+        json!({
+            "type": "command",
+            "command": format!("{q} hook --agent antigravity {ev} {MARK}"),
+            "timeout": AGY_TIMEOUT_SECS,
+        })
+    };
+    let mut m = Map::new();
+    for ev in AGY_FLAT_EVENTS {
+        m.insert(ev.into(), json!([handler(ev)]));
+    }
+    m.insert(
+        "PostToolUse".into(),
+        json!([{"matcher": "*", "hooks": [handler("PostToolUse")]}]),
+    );
+    Value::Object(m)
+}
+
+/// Instala los hooks de AGCIA en `~/.gemini/config/hooks.json` (clave `"agcia"`, idempotente, copia `.agm-bak`).
+pub fn install_antigravity(path: &Path, helper: &str) -> Result<Outcome, String> {
+    let l = load_agy(path, true)?;
+    let mut new = l.root.clone();
+    new.as_object_mut()
+        .expect("objeto")
+        .insert(AGY_HOOK_KEY.into(), agy_block(helper));
+    if new == l.root && l.bytes.is_some() {
+        return Ok(Outcome::Unchanged);
+    }
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut backup = None;
+    if let Some(orig) = &l.bytes {
+        let bak = bak_path(path);
+        let had = l.root.get(AGY_HOOK_KEY).is_some_and(agy_entry_managed);
+        if !had || !bak.exists() {
+            write_atomic(&bak, orig, Some(path))?;
+            backup = Some(bak);
+        }
+    }
+    write_atomic(path, &pretty(&new), l.bytes.as_ref().map(|_| path))?;
+    Ok(Outcome::Changed { backup })
+}
+
+/// Quita los hooks de AGCIA de `~/.gemini/config/hooks.json`, conservando los demás hooks del usuario.
+pub fn uninstall_antigravity(path: &Path) -> Result<Outcome, String> {
+    let l = load_agy(path, false)?;
+    if !l.root.get(AGY_HOOK_KEY).is_some_and(agy_entry_managed) {
+        return Ok(Outcome::Unchanged);
+    }
+    let mut new = l.root.clone();
+    new.as_object_mut().expect("objeto").remove(AGY_HOOK_KEY);
+    let bak = bak_path(path);
+    let restored = std::fs::read(&bak)
+        .ok()
+        .filter(|b| serde_json::from_slice::<Value>(b).ok().as_ref() == Some(&new));
+    let data = restored.unwrap_or_else(|| pretty(&new));
+    write_atomic(path, &data, Some(path))?;
+    Ok(Outcome::Changed { backup: None })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,5 +657,43 @@ mod tests {
     #[test]
     fn comillas_en_la_ruta_del_helper() {
         assert_eq!(shell_quote("/a b/it's"), "'/a b/it'\\''s'");
+    }
+
+    #[test]
+    fn antigravity_hooks_instala_conserva_usuario_idempotente_y_desinstala() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config/hooks.json");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let orig_str = "{\n  \"mi-linter\": {\n    \"PostToolUse\": [{\"matcher\": \"run_command\", \"hooks\": [{\"type\": \"command\", \"command\": \"./lint.sh\"}]}]\n  }\n}\n";
+        std::fs::write(&p, orig_str).unwrap();
+        let orig = sha(&p);
+        assert!(matches!(
+            install_antigravity(&p, HELPER).unwrap(),
+            Outcome::Changed { backup: Some(_) }
+        ));
+        let once = sha(&p);
+        assert_eq!(install_antigravity(&p, HELPER).unwrap(), Outcome::Unchanged);
+        assert_eq!(sha(&p), once);
+        let v: Value = serde_json::from_slice(&once).unwrap();
+        assert!(v.get("mi-linter").is_some(), "conserva hooks del usuario");
+        let ag = &v["agcia"];
+        for ev in AGY_FLAT_EVENTS {
+            let cmd = ag[ev][0]["command"].as_str().unwrap();
+            assert!(
+                cmd.contains("--agent antigravity") && cmd.contains(ev) && cmd.ends_with(MARK),
+                "{ev}: {cmd}"
+            );
+        }
+        assert_eq!(ag["PostToolUse"][0]["matcher"], "*");
+        assert!(ag["PostToolUse"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap()
+            .contains("hook --agent antigravity PostToolUse"));
+        assert_eq!(
+            uninstall_antigravity(&p).unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        assert_eq!(sha(&p), orig, "restaura original byte a byte");
+        assert_eq!(uninstall_antigravity(&p).unwrap(), Outcome::Unchanged);
     }
 }

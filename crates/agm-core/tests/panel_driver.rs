@@ -621,6 +621,7 @@ fn s45_permiso_sin_hooks_se_degrada_a_los_120_s_se_descarta_y_el_reposo_no_da_vu
     r.agents.lock().unwrap().push(AgentSession {
         id: None,
         session_id: Some("ext".into()),
+        agent: agm_core::claude::AgentId::Claude,
         pid: Some(7),
         cwd: EXT.into(),
         kind: "interactive".into(),
@@ -740,6 +741,7 @@ fn s326_stop_pide_ctx_al_helper_y_sin_eventos_no_pide_nada() {
             session_id: sid.into(),
             cwd: "/work/demo".into(),
             transcript: None,
+            agent: None,
             raw,
         });
     };

@@ -427,3 +427,49 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
     v.sort();
     v
 }
+
+#[test]
+fn antigravity_ctx_e_history_funcionan_sin_claude() {
+    let mut h = spawn();
+    let agy = h.home.path().join(".gemini/antigravity-cli");
+    let logs = agy.join("brain/conv-1/.system_generated/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::create_dir_all(agy.join("annotations")).unwrap();
+    let t = logs.join("transcript.jsonl");
+    std::fs::write(
+        &t,
+        concat!(
+            "{\"step_index\":0,\"type\":\"USER_INPUT\",\"status\":\"DONE\",\"created_at\":\"2026-12-04T17:30:00Z\",\"content\":\"Arreglar panel\"}\n",
+            "{\"step_index\":1,\"type\":\"PLANNER_RESPONSE\",\"status\":\"DONE\",\"created_at\":\"2026-12-04T17:31:00Z\",\"model\":\"gemini-4-neon-high\",\"input_tokens\":3000,\"cache_read_tokens\":450000,\"output_tokens\":1200}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        agy.join("history.jsonl"),
+        "{\"conversationId\":\"conv-1\",\"workspace\":\"/work/demo\",\"display\":\"Arreglar panel\",\"timestamp\":1764869400000}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        agy.join("annotations/conv-1.pbtxt"),
+        "title:\"Hotfix Antigravity\"\n",
+    )
+    .unwrap();
+
+    // ctx funciona aunque no exista ~/.claude/projects
+    let c = data(h.ctx(&[&t]));
+    assert_eq!(c.ctx.len(), 1);
+    assert_eq!(c.ctx[0].tokens, Some(453_000));
+    assert_eq!(c.ctx[0].model.as_deref(), Some("gemini-4-neon-high"));
+    assert_eq!(c.ctx[0].turns, Some(1));
+    assert_eq!(c.ctx[0].ts.as_deref(), Some("2026-12-04T17:31:00Z"));
+
+    // history lista la sesión de Antigravity con título, agente y conteo
+    let hist = data(h.hist("/work/demo", &["conv-1"]));
+    assert_eq!(hist.sessions.len(), 1);
+    let s = &hist.sessions[0];
+    assert_eq!(s.id, "conv-1");
+    assert_eq!(s.title.as_deref(), Some("Hotfix Antigravity"));
+    assert_eq!(s.agent.as_deref(), Some("antigravity"));
+    assert_eq!(s.messages, Some(2));
+    assert!(!s.capped);
+}

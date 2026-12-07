@@ -282,6 +282,14 @@ impl WorkspaceView {
         self.add_pane(None, PaneKind::Claude, window, cx);
     }
 
+    /// «Abrir Antigravity aquí»: panel NUEVO de tipo `Antigravity` (`agy`) en la carpeta de la pestaña activa.
+    pub(crate) fn open_antigravity_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ws.tabs.is_empty() {
+            return;
+        }
+        self.add_pane(None, PaneKind::Antigravity, window, cx);
+    }
+
     /// Cierra un panel y mata su sesión tmux (un panel cerrado no deja procesos): el hermano ocupa su espacio y el
     /// foco pasa al vecino. El único panel de una pestaña no se cierra aquí (para eso está `Ctrl+Shift+W`).
     /// El `kill-session` (`wsl.exe`) corre en segundo plano.
@@ -363,12 +371,10 @@ impl WorkspaceView {
             Ok(v) => (
                 v.iter()
                     .filter(|p| !sessions::is_shell(&p.command))
-                    .map(|p| {
-                        if kind == PaneKind::Claude {
-                            "claude".to_string()
-                        } else {
-                            p.command.clone()
-                        }
+                    .map(|p| match kind {
+                        PaneKind::Claude => "claude".to_string(),
+                        PaneKind::Antigravity => "agy".to_string(),
+                        PaneKind::Bash => p.command.clone(),
                     })
                     .collect::<Vec<_>>(),
                 false,
@@ -388,7 +394,11 @@ impl WorkspaceView {
         }
         (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
         let project = title(&self.ws.tabs[i]);
-        let has_claude = kind == PaneKind::Claude && !procs.is_empty();
+        let resume_cmd = match kind {
+            PaneKind::Claude if !procs.is_empty() => Some("claude --continue"),
+            PaneKind::Antigravity if !procs.is_empty() => Some("agy --continue"),
+            _ => None,
+        };
         let label = self
             .views
             .get(i)
@@ -400,7 +410,7 @@ impl WorkspaceView {
             project,
             sessions: 1,
             procs,
-            claude: has_claude,
+            resume_cmd,
             unknown,
             dont_ask: false,
             pane: Some((id, label)),

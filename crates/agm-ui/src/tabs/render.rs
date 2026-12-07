@@ -893,7 +893,7 @@ impl Render for WorkspaceView {
                     .child(self.dnd_toggle(t, cx))
                     .child(match summary.clone() {
                         Some(v) => summary_el(t, v).into_any_element(),
-                        None => div().child("Sin sesiones de Claude").into_any_element(),
+                        None => div().child("Sin sesiones activas").into_any_element(),
                     })
             })
         });
@@ -1210,8 +1210,7 @@ impl WorkspaceView {
             ));
         }
         let mut hl = Vec::new();
-        if d.claude {
-            let cmd = "claude --continue";
+        if let Some(cmd) = d.resume_cmd {
             body.push_str(" Su conversación se podrá reanudar con ");
             let start = body.len();
             body.push_str(cmd);

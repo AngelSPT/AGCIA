@@ -137,13 +137,14 @@ fn read_file(out: &Out, id: u32, req: ReadFileReq) {
     }
 }
 
-/// `install-hooks` / `uninstall-hooks [--settings FICHERO] [--helper RUTA]`; devuelve el código de salida.
+/// `install-hooks` / `uninstall-hooks [--settings FICHERO] [--antigravity-hooks FICHERO] [--helper RUTA]`; devuelve el código de salida.
 fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
-    let (mut settings_arg, mut helper_arg) = (None, None);
+    let (mut settings_arg, mut agy_arg, mut helper_arg) = (None, None, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--settings" => settings_arg = it.next().cloned(),
+            "--antigravity-hooks" => agy_arg = it.next().cloned(),
             "--helper" => helper_arg = it.next().cloned(),
             o => {
                 eprintln!("agm-helper {cmd}: argumento desconocido {o}");
@@ -151,6 +152,7 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
             }
         }
     }
+    let explicit_settings = settings_arg.is_some();
     let path = match settings_arg
         .map(std::path::PathBuf::from)
         .map_or_else(settings::default_path, Ok)
@@ -161,24 +163,24 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
             return 1;
         }
     };
+    let installed = std::env::var_os("HOME")
+        .map(|h| std::path::PathBuf::from(h).join(".local/bin/agm-helper"))
+        .filter(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned());
+    let helper = helper_arg
+        .or(installed)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "agm-helper".into());
     let r = if cmd == "install-hooks" {
-        // Sin --helper: el instalado en ~/.local/bin si existe (ruta estable); si no, el ejecutable actual (p. ej. target/debug).
-        let installed = std::env::var_os("HOME")
-            .map(|h| std::path::PathBuf::from(h).join(".local/bin/agm-helper"))
-            .filter(|p| p.is_file())
-            .map(|p| p.to_string_lossy().into_owned());
-        let helper = helper_arg
-            .or(installed)
-            .or_else(|| {
-                std::env::current_exe()
-                    .ok()
-                    .map(|p| p.to_string_lossy().into_owned())
-            })
-            .unwrap_or_else(|| "agm-helper".into());
         settings::install(&path, &helper)
     } else {
         settings::uninstall(&path)
     };
+    let mut rc = 0;
     match r {
         Ok(settings::Outcome::Unchanged) => println!("sin cambios: {}", path.display()),
         Ok(settings::Outcome::Changed { backup }) => {
@@ -189,10 +191,41 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
         }
         Err(e) => {
             eprintln!("agm-helper {cmd}: {e}");
-            return 1;
+            rc = 1;
         }
     }
-    0
+    // Antigravity (`~/.gemini/config/hooks.json`): se instala junto a Claude cuando no se forzó `--settings`
+    // (o cuando se pasa `--antigravity-hooks` explícito) y existe `~/.gemini`.
+    let agy_path = agy_arg.map(std::path::PathBuf::from).or_else(|| {
+        (!explicit_settings && settings::antigravity_present())
+            .then(|| settings::default_antigravity_path().ok())
+            .flatten()
+    });
+    if let Some(ap) = agy_path {
+        let ar = if cmd == "install-hooks" {
+            settings::install_antigravity(&ap, &helper)
+        } else if ap.exists() {
+            settings::uninstall_antigravity(&ap)
+        } else {
+            Ok(settings::Outcome::Unchanged)
+        };
+        match ar {
+            Ok(settings::Outcome::Unchanged) => println!("sin cambios: {}", ap.display()),
+            Ok(settings::Outcome::Changed { backup }) => {
+                println!("actualizado: {}", ap.display());
+                if let Some(b) = backup {
+                    println!("copia: {}", b.display());
+                }
+            }
+            Err(e) => {
+                eprintln!("agm-helper {cmd} (antigravity): {e}");
+                if explicit_settings {
+                    rc = 1;
+                }
+            }
+        }
+    }
+    rc
 }
 
 /// Registra la versión de `claude` en el log (stderr) sin bloquear el arranque: exec directo, sin shell, con tope.
@@ -247,7 +280,7 @@ fn main() {
         }
         Some("--list") if argv.len() > 1 => return tree::cli_list(&argv[1..]),
         Some("--usage") => return usage::cli(&argv[1..]),
-        Some("hook") => hook::run_client(argv.get(1).map(String::as_str).unwrap_or("")),
+        Some("hook") => hook::run_client_args(&argv[1..]),
         Some(c @ ("install-hooks" | "uninstall-hooks")) => {
             std::process::exit(hooks_cli(c, &argv[1..]))
         }
@@ -327,6 +360,7 @@ fn main() {
                         Some(FEATURE_CAPTURE),
                         Some(FEATURE_TREE_DEPTH),
                         Some(FEATURE_TREE_IGNORED),
+                        Some(FEATURE_ANTIGRAVITY),
                         receiver.as_ref().map(|_| FEATURE_HOOKS),
                         busy.then_some(FEATURE_HOOKS_BUSY),
                     ]

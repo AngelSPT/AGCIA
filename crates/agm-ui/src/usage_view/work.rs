@@ -191,7 +191,7 @@ fn sessions(t: &Theme, p: &ProjectWork, off_min: i64) -> Div {
     let empty = if p.ambiguous {
         "Carpeta ambigua: otro proyecto abierto comparte su nombre de carpeta de transcripts, así que no se pueden repartir sus sesiones"
     } else {
-        "Sin sesiones de Claude en WSL para esta carpeta"
+        "Sin sesiones de IA en WSL para esta carpeta"
     };
     div()
         .flex()

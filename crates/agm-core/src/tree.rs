@@ -780,7 +780,7 @@ pub enum PoolHook {
     /// Se lanzó un helper nuevo (primera conexión o reconexión): `hooks` = es el receptor del socket; `busy` = otro helper ya lo es (S34).
     Connected { hooks: bool, busy: bool },
     /// Un `HookEvent` del helper y la generación del helper que lo emitió (story 30: un `seq` solo vale en su helper).
-    Event(HookEvent, usize),
+    Event(Box<HookEvent>, usize),
     /// El helper actual murió (EOF).
     Down,
 }
@@ -942,7 +942,7 @@ impl HelperPool {
                 if let Msg::HookEvent(ev) = &msg {
                     let f = lock_ok(&sink).clone();
                     if let Some(f) = f {
-                        f(PoolHook::Event(ev.clone(), gen));
+                        f(PoolHook::Event(Box::new(ev.clone()), gen));
                     }
                     continue;
                 }

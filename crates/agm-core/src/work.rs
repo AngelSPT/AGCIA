@@ -138,7 +138,10 @@ fn attribute<'a>(
             (
                 sessions
                     .iter()
-                    .filter(|s| s.agent == "claude" && belongs(&s.project, &keys[i], ci))
+                    .filter(|s| {
+                        (s.agent == "claude" || s.agent == "antigravity")
+                            && belongs(&s.project, &keys[i], ci)
+                    })
                     .collect(),
                 false,
             )

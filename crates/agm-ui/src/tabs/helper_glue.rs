@@ -101,10 +101,15 @@ impl WorkspaceView {
             let _ = this.update(cx, |this, cx| {
                 this.helper_ui.busy = false;
                 this.helper_ui.note = Some(match r {
-                    Ok(_) => (
-                        "Hooks de Claude instalados (copia en settings.json.agm-bak).".into(),
-                        false,
-                    ),
+                    Ok(_) => {
+                        if let Some(d) = &this.panel_driver {
+                            d.recheck_hooks();
+                        }
+                        (
+                            "Hooks instalados (Claude y Antigravity; copias .agm-bak).".into(),
+                            false,
+                        )
+                    }
                     Err(e) => (e, true),
                 });
                 (this.cfg.log)("helper: install-hooks terminado".to_string());

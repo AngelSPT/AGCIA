@@ -56,6 +56,9 @@ impl Filter {
             || s.title
                 .as_deref()
                 .is_some_and(|t| t.to_lowercase().contains(&q))
+            || s.agent
+                .as_deref()
+                .is_some_and(|a| a.to_lowercase().contains(&q))
     }
 }
 
@@ -395,6 +398,15 @@ impl Model {
     pub fn counted(&mut self, page: Option<Page>) -> bool {
         self.counting = false;
         page.is_some_and(|p| merge_counts(&mut self.sessions, &p.sessions))
+    }
+
+    /// Agente propietario de la fila seleccionada (`Claude` por defecto si no trae `agent`).
+    pub fn selected_agent(&self, now: u64) -> crate::claude::AgentId {
+        let a = self
+            .visible(now)
+            .get(self.sel)
+            .and_then(|s| s.agent.as_deref());
+        crate::claude::AgentId::from_name(a)
     }
 
     /// Argv de reanudar la fila seleccionada. `Err` = motivo para mostrar (id no válido o lista vacía); nunca genera línea
