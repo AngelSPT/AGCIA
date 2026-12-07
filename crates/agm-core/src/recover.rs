@@ -28,37 +28,44 @@ fn first_args_suffix(args: &[String]) -> Option<String> {
     (!args.is_empty() && args.iter().all(safe)).then(|| args.join(" "))
 }
 
-/// `true` si el comando del panel es `claude` (con o sin argumentos), el único tipo que se recupera.
+/// `true` si el comando del panel es `claude` (con o sin argumentos).
 pub fn is_claude_cmd(cmd: &str) -> bool {
     cmd.split_whitespace().next() == Some("claude")
 }
 
-/// `true` si hay que recuperar el panel: venía de `state.json`, es de tipo claude y su sesión no está viva.
+/// `true` si el comando del panel es un agente recuperable (`claude` o `agy` de Antigravity).
+pub fn is_agent_cmd(cmd: &str) -> bool {
+    matches!(cmd.split_whitespace().next(), Some("claude" | "agy"))
+}
+
+/// `true` si hay que recuperar el panel: venía de `state.json`, es de un agente (`claude`/`agy`) y su sesión no está viva.
 pub fn needs_recovery(restored: bool, cmd: &str, session: &str, live: &[LiveSession]) -> bool {
-    restored && is_claude_cmd(cmd) && !live.iter().any(|l| l.name == session)
+    restored && is_agent_cmd(cmd) && !live.iter().any(|l| l.name == session)
 }
 
 /// Línea para `bash -lc`: texto fijo más el `cmd` configurado por el usuario (nunca rutas ni nombres de sesión).
 /// Sin recuperación es el `exec <cmd>` de siempre.
 ///
 /// Story 153 (S328): `first_args` (p. ej. `["--resume", "<id>"]`) se añade SOLO al primer arranque (`recover = false`):
-/// `exec claude --resume <id>`. En una recuperación manda `--continue` (la sesión reanudada es la más reciente de la
-/// carpeta). Defensa en profundidad (R103): si algún argumento no es `[0-9A-Za-z_.=-]+`, no se añade ninguno.
+/// `exec claude --resume <id>` o `exec agy --resume <id>`. En una recuperación manda `--continue` (la sesión reanudada
+/// es la más reciente de la carpeta). Defensa en profundidad (R103): si algún argumento no es `[0-9A-Za-z_.=-]+`, no se
+/// añade ninguno.
 pub fn launch_line(cmd: &str, recover: bool, first_args: &[String]) -> String {
     if !recover {
-        // QA 153: solo un comando `claude` admite `first_args` (un panel bash heredado por `..tab.clone()` no los recibe).
-        return match first_args_suffix(first_args).filter(|_| is_claude_cmd(cmd)) {
+        // QA 153: solo un comando de agente (`claude`/`agy`) admite `first_args` (un panel bash heredado por `..tab.clone()` no los recibe).
+        return match first_args_suffix(first_args).filter(|_| is_agent_cmd(cmd)) {
             Some(a) => format!("exec {cmd} {a}"),
             None => format!("exec {cmd}"),
         };
     }
+    let bin = cmd.split_whitespace().next().unwrap_or("claude");
     // `set -m` (control de trabajos): sin él `claude --continue` comparte el grupo de procesos del `bash -lc` y tmux informa
-    // `bash` como proceso en primer plano, con lo que la confirmación al cerrar (S42, story 23) no detectaría `claude`.
+    // `bash` como proceso en primer plano, con lo que la confirmación al cerrar (S42, story 23) no detectaría el agente.
     format!(
-        "set -m; printf '\\033[2m[agm] sesion tmux recreada: claude --continue\\033[0m\\n'; sleep {NOTICE_SECS}; \
+        "set -m; printf '\\033[2m[agm] sesion tmux recreada: {bin} --continue\\033[0m\\n'; sleep {NOTICE_SECS}; \
          t=$SECONDS; {cmd} --continue; rc=$?; \
          if [ $rc -ne 0 ] && [ $((SECONDS-t)) -lt {FAST_FAIL_SECS} ]; then \
-         printf '\\033[2m[agm] sin conversacion previa: claude limpio\\033[0m\\n'; sleep {NOTICE_SECS}; exec {cmd}; fi; exit $rc"
+         printf '\\033[2m[agm] sin conversacion previa: {bin} limpio\\033[0m\\n'; sleep {NOTICE_SECS}; exec {cmd}; fi; exit $rc"
     )
 }
 
@@ -96,6 +103,13 @@ mod tests {
         );
         assert!(!launch_line("bash", false, &[]).contains("--continue"));
         assert!(!needs_recovery(true, "claudex", "a-2", &l));
+        assert!(needs_recovery(true, "agy", "a-2", &l));
+        assert!(!needs_recovery(true, "agy", "a-1", &l));
+        assert_eq!(
+            launch_line("agy", false, &["--resume".into(), "conv-1".into()]),
+            "exec agy --resume conv-1"
+        );
+        assert!(launch_line("agy", true, &[]).contains("agy --continue;"));
     }
 
     #[test]

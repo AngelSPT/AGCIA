@@ -314,10 +314,10 @@ impl WorkspaceView {
                 };
                 self.split_pane(
                     axis,
-                    if kind == "claude" {
-                        PaneKind::Claude
-                    } else {
-                        PaneKind::Bash
+                    match kind {
+                        "claude" => PaneKind::Claude,
+                        "antigravity" | "agy" => PaneKind::Antigravity,
+                        _ => PaneKind::Bash,
                     },
                     window,
                     cx,
@@ -335,6 +335,7 @@ impl WorkspaceView {
                 }
             }
             "claude" => self.open_claude_here(window, cx),
+            "antigravity" | "agy" => self.open_antigravity_here(window, cx),
             // `closereq[:id]` = «×» de la fila (con la confirmación S42); `closepane` cierra directo (sin confirmar).
             "closepanereq" => {
                 let id = arg

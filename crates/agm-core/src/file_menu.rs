@@ -30,6 +30,7 @@ pub const UNPIN_FOLDER: &str = "Quitar carpeta como favorita";
 pub enum Row {
     Open,
     ClaudeHere,
+    AntigravityHere,
     /// «Recuperar terminal» (story 52): solo con un proyecto activo, como «Abrir Claude aquí».
     Recover,
     /// «Uso de IA y trabajo» (story 64): siempre visible, haya o no proyecto.
@@ -68,6 +69,7 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
     let mut v = vec![Row::Open];
     if claude_here {
         v.push(Row::ClaudeHere);
+        v.push(Row::AntigravityHere);
         v.push(Row::Recover);
     }
     v.push(Row::Usage);
@@ -302,7 +304,7 @@ impl Action {
             Action::SelectNext => "Seleccionar siguiente coincidencia",
             Action::NextChange => "Siguiente cambio",
             Action::PrevChange => "Cambio anterior",
-            Action::SessionHistory => "Historial de sesiones de Claude (reanudar)",
+            Action::SessionHistory => "Historial de sesiones (reanudar)",
         }
     }
 
@@ -372,6 +374,7 @@ pub enum Cmd {
     /// Entrada del registro de atajos (story 108).
     Action(Action),
     NewTerminal,
+    AntigravityHere,
     ToggleFavorite,
     ClearRecents,
     /// Story 115 (FR-91): renombrar/renumerar el terminal enfocado (también doble clic en su fila).
@@ -402,7 +405,7 @@ impl Cmd {
     pub fn enabled(self, c: &CmdCtx) -> bool {
         match self {
             Cmd::Action(a) => a.enabled(c),
-            Cmd::NewTerminal | Cmd::ToggleFavorite => c.has_project,
+            Cmd::NewTerminal | Cmd::AntigravityHere | Cmd::ToggleFavorite => c.has_project,
             Cmd::ViewChanges | Cmd::MdPreview => c.has_project && c.has_viewer,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             // sin terminal activo (Panel, Ajustes, pestaña sin paneles) el comando queda visible pero deshabilitado
@@ -442,7 +445,7 @@ pub const MD_PREVIEW: &str = "Vista previa de Markdown";
 
 /// Rótulos de los comandos del helper (story 110).
 pub const UPDATE_HELPER: &str = "Actualizar helper de WSL";
-pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks de Claude";
+pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks (Claude y Antigravity)";
 /// Rótulos de «Diagnóstico» (story 111): menú Ayuda y paleta.
 pub const DIAG_OPEN_LOG: &str = "Diagnóstico: abrir log";
 pub const DIAG_OPEN_FOLDER: &str = "Diagnóstico: abrir carpeta del log";
@@ -493,6 +496,11 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
         .map(|a| item(Cmd::Action(*a), a.label(), sc::effective(a.id())))
         .collect();
     v.push(item(Cmd::NewTerminal, NEW_TERMINAL, String::new()));
+    v.push(item(
+        Cmd::AntigravityHere,
+        crate::empty::ANTIGRAVITY_HERE,
+        String::new(),
+    ));
     v.push(item(
         Cmd::ToggleFavorite,
         if ctx.pinned { UNPIN_FOLDER } else { PIN_FOLDER },
@@ -632,32 +640,34 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(r[0], Row::Open);
         assert_eq!(r[1], Row::ClaudeHere);
-        assert_eq!(r[2], Row::Recover);
-        assert_eq!(r[3], Row::Usage);
-        assert_eq!(r[4], Row::Settings);
-        assert_eq!(r[5], Row::Header(FAVORITES));
-        assert_eq!(r[6], Row::Favorite("/home/u/a".into()));
-        assert_eq!(r[7], Row::Favorite("/home/u/fija".into()));
-        assert_eq!(r[8], Row::Header(RECENTS));
+        assert_eq!(r[2], Row::AntigravityHere);
+        assert_eq!(r[3], Row::Recover);
+        assert_eq!(r[4], Row::Usage);
+        assert_eq!(r[5], Row::Settings);
+        assert_eq!(r[6], Row::Header(FAVORITES));
+        assert_eq!(r[7], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[8], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[9], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
         assert_eq!(
-            r[9],
+            r[10],
             Row::Recent {
                 path: "/home/u/b".into(),
                 fav: false
             }
         );
         assert_eq!(
-            r[10],
+            r[11],
             Row::Recent {
                 path: "/home/u/a".into(),
                 fav: true
             }
         );
-        assert_eq!(r[11], Row::ClearRecents);
-        assert_eq!(r.len(), 12);
-        // sin proyecto activo no hay «Abrir Claude aquí»
+        assert_eq!(r[12], Row::ClearRecents);
+        assert_eq!(r.len(), 13);
+        // sin proyecto activo no hay «Abrir Claude aquí» ni «Abrir Antigravity aquí»
         assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
+        assert!(!rows(&book(), false, true).contains(&Row::AntigravityHere));
         assert!(!rows(&book(), false, true).contains(&Row::Recover));
         // «Uso de IA y trabajo» (story 64) no depende de ningún proyecto
         assert!(rows(&book(), false, true).contains(&Row::Usage));
@@ -672,6 +682,7 @@ mod tests {
             vec![
                 Row::Open,
                 Row::ClaudeHere,
+                Row::AntigravityHere,
                 Row::Recover,
                 Row::Usage,
                 Row::Settings
@@ -725,10 +736,10 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(first(&r), 0);
         assert_eq!(step(&r, 0, 1), 1);
-        assert_eq!(step(&r, 4, 1), 6, "salta la cabecera «Favoritas»");
-        assert_eq!(step(&r, 7, 1), 9, "salta la cabecera «Recientes»");
-        assert_eq!(step(&r, 11, 1), 11, "no da la vuelta");
-        assert_eq!(step(&r, 6, -1), 4);
+        assert_eq!(step(&r, 5, 1), 7, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 8, 1), 10, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 12, 1), 12, "no da la vuelta");
+        assert_eq!(step(&r, 7, -1), 5);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
         assert_eq!(

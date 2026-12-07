@@ -188,14 +188,16 @@ impl DriverConfig {
     }
 }
 
-/// Comprueba por `wsl.exe` si `settings.json` lleva la marca `agm-managed` (que pone `install-hooks`). Una consulta puntual,
-/// con tope de 8 s. Solo con `test-hooks`, `AGM_HOOKS_SETTINGS=<ruta Linux>` apunta a otro fichero (verificación aislada).
+/// Comprueba por `wsl.exe` si `settings.json` (Claude) o `~/.gemini/config/hooks.json` (Antigravity) lleva la marca `agm-managed`
+/// (que pone `install-hooks`). Una consulta puntual, con tope de 8 s. Solo con `test-hooks`, `AGM_HOOKS_SETTINGS=<ruta Linux>`
+/// apunta a otro fichero (verificación aislada).
 pub fn check_hooks_installed(distro: &str) -> HooksState {
     #[cfg_attr(not(feature = "test-hooks"), allow(unused_mut))]
     let mut argv: Vec<String> = [
         "sh",
         "-c",
-        "grep -qs agm-managed \"${1:-$HOME/.claude/settings.json}\" && echo si || echo no",
+        "if [ -n \"$1\" ]; then grep -qs agm-managed \"$1\" && echo si || echo no; \
+         else { grep -qs agm-managed \"$HOME/.claude/settings.json\" || grep -qs agm-managed \"$HOME/.gemini/config/hooks.json\"; } && echo si || echo no; fi",
         "sh",
     ]
     .map(String::from)
@@ -297,7 +299,7 @@ impl PanelDriver {
         let txh = std::sync::Mutex::new(tx.clone());
         cfg.pool.subscribe_hooks(Arc::new(move |h| {
             let m = match h {
-                PoolHook::Event(e, gen) => Msg::Hook(Box::new(e), gen),
+                PoolHook::Event(e, gen) => Msg::Hook(e, gen),
                 PoolHook::Connected { hooks, busy } => Msg::Connected { hooks, busy },
                 PoolHook::Down => Msg::Down,
             };

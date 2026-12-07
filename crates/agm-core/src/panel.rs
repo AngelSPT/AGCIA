@@ -42,7 +42,7 @@
 //!
 //! Política de sondeo «por eventos» (S51): ver [`SessionBook::reconcile_due`]. Con el Panel visible y una sesión `Working`/`WaitingPermission`
 //! la reconciliación se pide cada 30 s; con el Panel oculto y en reposo, nunca.
-use crate::claude::{AgentSession, AgentState, Kind, NotificationKind, Parsed};
+use crate::claude::{AgentId, AgentSession, AgentState, Kind, NotificationKind, Parsed};
 use crate::model::to_wsl;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -173,6 +173,7 @@ pub struct Pending {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Session {
     pub session_id: String,
+    pub agent: AgentId,
     pub cwd: String,
     /// `ProjectRoot::id` al que pertenece; `None` = sesión «externa» (S8).
     pub project: Option<String>,
@@ -226,6 +227,7 @@ pub struct ProjectRoot {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionView {
     pub session_id: String,
+    pub agent: AgentId,
     pub cwd: String,
     pub name: Option<String>,
     pub state: SessionState,
@@ -327,14 +329,15 @@ pub const CTX_WARN_PERCENT: u32 = 80;
 /// Tope de transcripts por petición `ctx` (`agm_proto::TRANSCRIPT_MAX_PATHS`).
 const CTX_MAX_PATHS: usize = agm_proto::TRANSCRIPT_MAX_PATHS;
 
-/// Story 151 (S326): ventana de contexto según el nombre de modelo: 1 M con `[1m]`, 200 000 en otro caso; sin modelo, `None`
-/// (solo se muestran los tokens).
+/// Story 151 (S326): ventana de contexto según el nombre de modelo: 1 M con `[1m]` o modelos Gemini, 200 000 en otro caso;
+/// sin modelo, `None` (solo se muestran los tokens).
 pub fn ctx_window(model: Option<&str>) -> Option<u64> {
     let m = model?.trim();
     if m.is_empty() {
         return None;
     }
-    Some(if m.to_ascii_lowercase().contains("[1m]") {
+    let lo = m.to_ascii_lowercase();
+    Some(if lo.contains("[1m]") || lo.contains("gemini") {
         CTX_WINDOW_1M
     } else {
         CTX_WINDOW_DEFAULT
@@ -437,6 +440,7 @@ impl Session {
     fn new(id: &str, cwd: &str, now: u64) -> Self {
         Session {
             session_id: id.to_string(),
+            agent: AgentId::Claude,
             cwd: cwd.to_string(),
             project: None,
             state: SessionState::Unknown,
@@ -488,6 +492,7 @@ impl Session {
     fn view(&self) -> SessionView {
         SessionView {
             session_id: self.session_id.clone(),
+            agent: self.agent,
             cwd: self.cwd.clone(),
             name: self.name.clone(),
             state: self.state,
@@ -606,9 +611,11 @@ impl SessionBook {
             s.last_seq = p.seq;
         }
         s.last_seen_ms = now;
+        s.agent = p.agent;
         s.last_event = p
             .raw
             .get("hook_event_name")
+            .or_else(|| p.raw.get("hookEventName"))
             .and_then(Value::as_str)
             .map_or_else(|| format!("{:?}", p.kind), str::to_string);
         s.last_event_ms = now;
@@ -979,9 +986,25 @@ impl SessionBook {
                 AgentState::Other(_) | AgentState::Unknown => SessionState::Unknown,
             };
             let project = self.project_of(&a.cwd);
+            let tp = a
+                .extra
+                .get("transcriptPath")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty());
             match self.sessions.get_mut(id) {
                 Some(s) => {
                     s.last_seen_ms = now;
+                    if a.agent != AgentId::Claude || s.source == Source::Reconciled {
+                        s.agent = a.agent;
+                    }
+                    if s.transcript.is_none() {
+                        if let Some(t) = tp {
+                            s.transcript = Some(t.to_string());
+                            if self.panel_visible {
+                                self.ctx_want.insert(id.to_string());
+                            }
+                        }
+                    }
                     s.name = a.name.clone().or(s.name.take());
                     s.pid = a.pid.or(s.pid);
                     s.started_at_ms = a.started_at_ms.or(s.started_at_ms);
@@ -1048,6 +1071,7 @@ impl SessionBook {
                 }
                 None => {
                     let mut s = Session::new(id, &a.cwd, a.started_at_ms.unwrap_or(now));
+                    s.agent = a.agent;
                     s.source = Source::Reconciled;
                     s.project = project;
                     s.name = a.name.clone();
@@ -1055,6 +1079,12 @@ impl SessionBook {
                     s.started_at_ms = a.started_at_ms;
                     s.last_seen_ms = now;
                     s.state = declared;
+                    if let Some(t) = tp {
+                        s.transcript = Some(t.to_string());
+                        if self.panel_visible {
+                            self.ctx_want.insert(id.to_string());
+                        }
+                    }
                     self.sessions.insert(id.to_string(), s);
                 }
             }
@@ -1200,6 +1230,7 @@ mod tests {
             session_id: sid.into(),
             cwd: cwd.into(),
             transcript: None,
+            agent: None,
             raw,
         })
     }
@@ -1218,6 +1249,7 @@ mod tests {
             session_id: sid.into(),
             cwd: "/home/a/p".into(),
             transcript: None,
+            agent: None,
             raw,
         })
     }
@@ -1233,6 +1265,7 @@ mod tests {
             session_id: sid.into(),
             cwd: "/home/a/p".into(),
             transcript: None,
+            agent: None,
             raw,
         })
     }
@@ -1262,6 +1295,7 @@ mod tests {
         AgentSession {
             id: None,
             session_id: Some(sid.into()),
+            agent: AgentId::Claude,
             pid: Some(7),
             cwd: cwd.into(),
             kind: "interactive".into(),
@@ -1565,6 +1599,7 @@ mod tests {
             session_id: "s".into(),
             cwd: "/home/a/p".into(),
             transcript: None,
+            agent: None,
             raw,
         });
         b.apply_hook(&ev(1, "UserPromptSubmit", "s"), T0);
@@ -1705,6 +1740,7 @@ mod tests {
             session_id: String::new(),
             cwd: "/x".into(),
             transcript: None,
+            agent: None,
             raw: serde_json::json!({"hook_event_name":"Stop"}),
         });
         assert!(!b.apply_hook(&p, T0));
@@ -1714,6 +1750,7 @@ mod tests {
             session_id: "  ".into(),
             cwd: "/x".into(),
             transcript: None,
+            agent: None,
             raw: serde_json::json!(null),
         });
         assert!(!b.apply_hook(&p, T0));
@@ -1729,6 +1766,7 @@ mod tests {
             session_id: "h".into(),
             cwd: "/home/a/p/z".into(),
             transcript: None,
+            agent: None,
             raw: serde_json::json!({"hook_event_name":"UserPromptSubmit"}),
         });
         assert!(b.apply_hook(&p, T0));
@@ -1750,6 +1788,7 @@ mod tests {
             session_id: "s".into(),
             cwd: "/home/a/p".into(),
             transcript: None,
+            agent: None,
             raw,
         });
         assert!(b.apply_hook(&p, T0));
@@ -1761,6 +1800,7 @@ mod tests {
             session_id: "s".into(),
             cwd: "/home/a/p".into(),
             transcript: None,
+            agent: None,
             raw: serde_json::json!({"session_id":"s"}),
         });
         assert!(b.apply_hook(&u, T0 + 9));
@@ -1775,6 +1815,7 @@ mod tests {
             session_id: "otra".into(),
             cwd: "/x".into(),
             transcript: None,
+            agent: None,
             raw: serde_json::json!({"session_id":"otra"}),
         });
         assert!(!b.apply_hook(&u2, T0 + 10));
@@ -1788,6 +1829,7 @@ mod tests {
             session_id: "s".into(),
             cwd: "/home/a/p".into(),
             transcript: None,
+            agent: None,
             raw,
         });
         assert!(b.apply_hook(&p, T0 + 11));
@@ -2746,6 +2788,7 @@ mod tests {
                     session_id: "s".into(),
                     cwd: "/home/a/p".into(),
                     transcript: None,
+                    agent: None,
                     raw,
                 })
             } else {
@@ -3210,6 +3253,7 @@ mod tests {
             session_id: sid.into(),
             cwd: "/mnt/c/x/demo".into(),
             transcript: None,
+            agent: None,
             raw,
         })
     }
@@ -3225,8 +3269,57 @@ mod tests {
         assert_eq!(ctx_window(Some("claude-opus-4-5")), Some(200_000));
         assert_eq!(ctx_window(Some("claude-sonnet-4-5[1m]")), Some(1_000_000));
         assert_eq!(ctx_window(Some("Sonnet[1M]")), Some(1_000_000));
+        assert_eq!(ctx_window(Some("gemini-4-neon-high")), Some(1_000_000));
         assert_eq!(ctx_window(Some("  ")), None);
         assert_eq!(ctx_window(None), None);
+    }
+
+    #[test]
+    fn antigravity_ciclo_de_vida_y_reconciliacion() {
+        let mut b = book();
+        let mk = |seq: u64, event: &str, raw: Value| {
+            parse(&HookEvent {
+                seq,
+                event: event.into(),
+                session_id: "conv-ag".into(),
+                cwd: "/home/a/p".into(),
+                transcript: Some("/home/a/.gemini/antigravity-cli/brain/conv-ag/.system_generated/logs/transcript.jsonl".into()),
+                agent: Some("antigravity".into()),
+                raw,
+            })
+        };
+        assert_eq!(
+            run(
+                &mut b,
+                &[
+                    mk(
+                        1,
+                        "SessionStart",
+                        serde_json::json!({"conversationId":"conv-ag"})
+                    ),
+                    mk(
+                        2,
+                        "PreInvocation",
+                        serde_json::json!({"conversationId":"conv-ag","modelName":"gemini-4-neon-high"})
+                    ),
+                    mk(
+                        3,
+                        "PostToolUse",
+                        serde_json::json!({"conversationId":"conv-ag"})
+                    ),
+                    mk(
+                        4,
+                        "Stop",
+                        serde_json::json!({"conversationId":"conv-ag","terminationReason":"NO_TOOL_CALL"})
+                    ),
+                ]
+            ),
+            vec![St::Done, St::Working, St::Working, St::Done]
+        );
+        let snap = b.snapshot();
+        let sv = &snap.projects[0].sessions[0];
+        assert_eq!(sv.agent, AgentId::Antigravity);
+        assert!(b.ctx_wanted());
     }
 
     #[test]

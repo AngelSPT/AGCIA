@@ -13,6 +13,8 @@ pub const NEW_CHAT: &str = "Nueva conversación";
 pub const START: &str = "Iniciar sesión";
 /// Acción explícita para lanzar `claude` en un panel nuevo de la carpeta (story 40, FR-27).
 pub const CLAUDE_HERE: &str = "Abrir Claude aquí";
+/// Acción explícita para lanzar Antigravity (`agy`) en un panel nuevo de la carpeta.
+pub const ANTIGRAVITY_HERE: &str = "Abrir Antigravity aquí";
 
 pub fn session_actions(bash: bool) -> Vec<&'static str> {
     if bash {

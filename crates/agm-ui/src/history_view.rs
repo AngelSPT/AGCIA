@@ -20,8 +20,8 @@ pub type Fetch = Arc<dyn Fn(&[String]) -> Result<Page, Failure> + Send + Sync>;
 pub enum HistoryEvent {
     /// Esc / Ctrl+Shift+A: cerrar sin elegir.
     Close,
-    /// «Reanudar»: id de la sesión y `["--resume", id]` (validado).
-    Resume(String, Vec<String>),
+    /// «Reanudar»: id de la sesión, agente propietario y `["--resume", id]` (validado).
+    Resume(String, agm_core::claude::AgentId, Vec<String>),
 }
 
 pub struct HistoryView {
@@ -129,10 +129,15 @@ impl HistoryView {
 
     /// Reanuda la fila seleccionada: emite el evento o deja el aviso del modelo.
     fn resume(&mut self, cx: &mut Context<Self>) {
-        match self.model.resume_selected(now_secs()) {
+        let now = now_secs();
+        let agent = self.model.selected_agent(now);
+        match self.model.resume_selected(now) {
             Ok((id, args)) => {
-                (self.log)("historial: reanudar sesión elegida".to_string());
-                cx.emit(HistoryEvent::Resume(id, args));
+                (self.log)(format!(
+                    "historial: reanudar sesión elegida ({})",
+                    agent.id()
+                ));
+                cx.emit(HistoryEvent::Resume(id, agent, args));
             }
             Err(_) => cx.notify(),
         }
@@ -225,7 +230,7 @@ impl Render for HistoryView {
             }
             (Load::Ready, View::Empty) => {
                 list = list.child(msg_row(
-                    "Este proyecto aún no tiene sesiones de Claude para reanudar.".into(),
+                    "Este proyecto aún no tiene sesiones para reanudar.".into(),
                 ))
             }
             (Load::Ready, View::NoMatches) => {
@@ -247,6 +252,7 @@ impl Render for HistoryView {
                         Some(m) => format!("{when} · {m}"),
                         None => when,
                     };
+                    let ag = agm_core::claude::AgentId::from_name(s.agent.as_deref());
                     list = list.child(
                         th::text(div().id(("historial-fila", k)), t.text.base)
                             .h(px(t.heights.palette_row))
@@ -266,6 +272,17 @@ impl Render for HistoryView {
                                     .border_color(c(t.accent.base))
                             })
                             .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+                            .child(
+                                th::text(div(), t.text.xs)
+                                    .flex_none()
+                                    .px(px(t.space.s1))
+                                    .rounded(px(t.radii.sm))
+                                    .bg(c(t.bg.raised))
+                                    .border(px(t.borders.hairline))
+                                    .border_color(c(t.border.subtle))
+                                    .text_color(c(t.fg.secondary))
+                                    .child(ag.short()),
+                            )
                             .child(
                                 div()
                                     .flex_1()

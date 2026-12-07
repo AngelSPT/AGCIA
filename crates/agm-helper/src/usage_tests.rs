@@ -604,3 +604,62 @@ fn guardar_la_cache_no_sigue_enlaces_y_usa_permisos_privados() {
         0o700
     );
 }
+
+#[test]
+fn antigravity_indexa_tokens_ignora_full_mapea_proyecto_y_sin_texto_en_cache() {
+    let h = Home::new();
+    h.write(
+        ".gemini/antigravity-cli/history.jsonl",
+        &[r#"{"conversationId":"conv-ag","workspace":"/work/demo","display":"SECRETO_AG_PROMPT"}"#.into()],
+    );
+    h.write(
+        ".gemini/antigravity-cli/brain/conv-ag/.system_generated/logs/transcript.jsonl",
+        &[
+            r#"{"step_index":0,"type":"USER_INPUT","created_at":"2026-01-01T10:00:00Z","content":"SECRETO_AG_USER"}"#.into(),
+            r#"{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-01-01T10:00:05Z","model":"gemini-4-neon-high","input_tokens":3000,"cache_read_tokens":400000,"output_tokens":500,"content":"SECRETO_AG_MODEL"}"#.into(),
+            // mismo step_index (actualización): sustituye al anterior, no duplica
+            r#"{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-01-01T10:00:10Z","model":"gemini-4-neon-high","input_tokens":3000,"cache_read_tokens":400000,"output_tokens":900}"#.into(),
+            r#"{"step_index":2,"type":"PLANNER_RESPONSE","created_at":"2026-01-01T10:02:00Z","model":"gemini-4-neon-high","input_tokens":2000,"cache_read_tokens":410000,"output_tokens":400}"#.into(),
+        ],
+    );
+    // transcript_full.jsonl NO debe leerse (evita doble conteo)
+    h.write(
+        ".gemini/antigravity-cli/brain/conv-ag/.system_generated/logs/transcript_full.jsonl",
+        &[
+            r#"{"step_index":9,"type":"PLANNER_RESPONSE","created_at":"2026-01-01T10:03:00Z","model":"gemini-4-neon-high","input_tokens":999999,"cache_read_tokens":999999,"output_tokens":999999}"#.into(),
+        ],
+    );
+    assert_eq!(detected(h.p()), vec!["antigravity".to_string()]);
+    let (c, _) = h.refresh();
+    let d = aggregate(&c.files, &req(), 0);
+    let ag: Vec<_> = d
+        .buckets
+        .iter()
+        .filter(|b| b.agent == "antigravity")
+        .collect();
+    assert_eq!(ag.len(), 1);
+    assert_eq!(
+        (
+            ag[0].model.as_str(),
+            ag[0].turns,
+            ag[0].input,
+            ag[0].cache_read,
+            ag[0].cache_create,
+            ag[0].output
+        ),
+        ("gemini-4-neon-high", 2, 5000, 810_000, 0, 1300)
+    );
+    assert_eq!(d.sessions.len(), 1);
+    assert_eq!(d.sessions[0].agent, "antigravity");
+    assert_eq!(d.sessions[0].project, "-work-demo");
+    assert_eq!(d.sessions[0].id, "conv-ag");
+    let raw_cache = std::fs::read(h.cache()).unwrap();
+    for secret in ["SECRETO_AG_PROMPT", "SECRETO_AG_USER", "SECRETO_AG_MODEL"] {
+        assert!(
+            !raw_cache
+                .windows(secret.len())
+                .any(|w| w == secret.as_bytes()),
+            "la caché filtró {secret}"
+        );
+    }
+}

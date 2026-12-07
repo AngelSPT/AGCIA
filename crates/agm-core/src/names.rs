@@ -10,10 +10,10 @@ use crate::state::sanitize_label;
 pub const MAX_NUM: u32 = 999;
 
 fn kind_name(kind: PaneKind) -> &'static str {
-    if kind == PaneKind::Bash {
-        "bash"
-    } else {
-        "claude"
+    match kind {
+        PaneKind::Bash => "bash",
+        PaneKind::Claude => "claude",
+        PaneKind::Antigravity => "agy",
     }
 }
 

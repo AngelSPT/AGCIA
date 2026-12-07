@@ -79,32 +79,33 @@ fn request(project: Option<&str>, s: &SessionView, win: &WindowCtx) -> ToastRequ
         Some(p) => (win.name_of)(p),
         None => base_name(&s.cwd),
     };
+    let agent = s.agent.label();
     let (what, body) = match s.state {
         SessionState::WaitingPermission => {
             let b = match &s.pending {
                 Some(p) if !p.summary.is_empty() => format!("{}: {}", p.tool, p.summary),
                 Some(p) => p.tool.clone(),
-                None => "Claude espera tu permiso".to_string(),
+                None => format!("{agent} espera tu permiso"),
             };
             ("pide permiso", b)
         }
         SessionState::WaitingInput => (
             "espera tu respuesta",
-            "Claude necesita que le respondas".to_string(),
+            format!("{agent} necesita que le respondas"),
         ),
         _ => (
             "terminó con error",
             s.detail
                 .clone()
                 .filter(|d| !d.is_empty())
-                .unwrap_or_else(|| "La sesión de Claude falló".to_string()),
+                .unwrap_or_else(|| format!("La sesión de {agent} falló")),
         ),
     };
     ToastRequest {
         project: project.map(str::to_string),
         session_id: s.session_id.clone(),
         state: s.state,
-        title: format!("{name}: Claude {what}"),
+        title: format!("{name}: {agent} {what}"),
         body: clip(&body, 160),
     }
 }
@@ -170,6 +171,7 @@ mod tests {
     fn sv(id: &str, st: SessionState) -> SessionView {
         SessionView {
             session_id: id.into(),
+            agent: crate::claude::AgentId::Claude,
             cwd: "/mnt/c/x/demo".into(),
             name: None,
             state: st,

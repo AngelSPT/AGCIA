@@ -396,14 +396,14 @@ impl WorkspaceView {
         if !sessions.contains(&key) {
             sessions.push(key.clone());
         }
-        let claude: Vec<String> = self
+        let agents: Vec<(String, PaneKind)> = self
             .views
             .get(i)
             .map(|tp| {
                 tp.panes
                     .values()
-                    .filter(|p| p.kind == PaneKind::Claude)
-                    .map(|p| p.session.clone())
+                    .filter(|p| p.kind.is_agent())
+                    .map(|p| (p.session.clone(), p.kind))
                     .collect()
             })
             .unwrap_or_default();
@@ -416,7 +416,7 @@ impl WorkspaceView {
                 .spawn(async move { fg(&list) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.finish_close_check(key, sessions.len(), claude, res, cx)
+                this.finish_close_check(key, sessions.len(), agents, res, cx)
             });
         })
         .detach();
@@ -427,7 +427,7 @@ impl WorkspaceView {
         &mut self,
         key: String,
         n: usize,
-        claude: Vec<String>,
+        agents: Vec<(String, PaneKind)>,
         res: Result<Vec<PaneProc>, String>,
         cx: &mut Context<Self>,
     ) {
@@ -435,7 +435,8 @@ impl WorkspaceView {
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else {
             return;
         };
-        let (procs, unknown, has_claude) = match &res {
+        let kind_of = |sess: &str| agents.iter().find(|(s, _)| s == sess).map(|(_, k)| *k);
+        let (procs, unknown, resume_cmd) = match &res {
             Ok(v) => {
                 let busy: Vec<&PaneProc> = v
                     .iter()
@@ -443,21 +444,20 @@ impl WorkspaceView {
                     .collect();
                 let names = busy
                     .iter()
-                    .map(|p| {
-                        if claude.contains(&p.session) {
-                            "claude".to_string()
-                        } else {
-                            p.command.clone()
-                        }
+                    .map(|p| match kind_of(&p.session) {
+                        Some(PaneKind::Claude) => "claude".to_string(),
+                        Some(PaneKind::Antigravity) => "agy".to_string(),
+                        _ => p.command.clone(),
                     })
                     .collect::<Vec<_>>();
-                (
-                    names,
-                    false,
-                    busy.iter().any(|p| claude.contains(&p.session)),
-                )
+                let resume_cmd = busy.iter().find_map(|p| match kind_of(&p.session) {
+                    Some(PaneKind::Claude) => Some("claude --continue"),
+                    Some(PaneKind::Antigravity) => Some("agy --continue"),
+                    _ => None,
+                });
+                (names, false, resume_cmd)
             }
-            Err(_) => (Vec::new(), true, false),
+            Err(_) => (Vec::new(), true, None),
         };
         if procs.is_empty() && !unknown {
             (self.cfg.log)(format!(
@@ -473,7 +473,7 @@ impl WorkspaceView {
             project,
             sessions: n,
             procs,
-            claude: has_claude,
+            resume_cmd,
             unknown,
             dont_ask: false,
             pane: None,

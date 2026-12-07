@@ -225,6 +225,18 @@ fn pill(t: &Theme, st: SessionState) -> Div {
         .child(state_text(st))
 }
 
+fn agent_tag(t: &Theme, agent: agm_core::claude::AgentId) -> Div {
+    th::text(div(), t.text.xs)
+        .flex_none()
+        .px(px(t.space.s1))
+        .rounded(px(t.radii.sm))
+        .bg(th::color(t.bg.raised))
+        .border(px(t.borders.hairline))
+        .border_color(th::color(t.border.subtle))
+        .text_color(th::color(t.fg.secondary))
+        .child(agent.short())
+}
+
 /// Cuerpo del panel global: tarjetas, externas o el estado vacío que toque.
 pub fn render(
     d: &PanelData,
@@ -302,7 +314,7 @@ pub fn render(
                     th::text(div(), t.text.base)
                         .text_color(c(t.fg.secondary))
                         .child(format!(
-                            "{} · {} de Claude",
+                            "{} · {}",
                             plural(projects, "proyecto", "proyectos"),
                             plural(live, "sesión", "sesiones")
                         )),
@@ -535,7 +547,7 @@ fn render_card(
                 .rounded(px(t.radii.sm))
                 .when(sel, |d| d.bg(c(t.bg.overlay)))
                 .text_color(c(t.fg.muted))
-                .child("Sin sesiones de Claude"),
+                .child("Sin sesiones activas"),
         );
     }
     for (j, s) in live.iter().enumerate() {
@@ -578,6 +590,7 @@ fn render_session(
         .items_center()
         .gap(px(t.space.s2))
         .child(pill(t, s.state))
+        .child(agent_tag(t, s.agent))
         .child(
             th::text(div(), t.text.base)
                 .min_w_0()
@@ -679,7 +692,7 @@ fn render_session(
                         .child(
                             div()
                                 .font_family(crate::fonts::terminal_family())
-                                .child("claude --continue"),
+                                .child(format!("{} --continue", s.agent.cmd())),
                         ),
                 ),
         );
@@ -729,6 +742,7 @@ fn external_row(
         .items_center()
         .gap(px(t.space.s2))
         .child(pill(t, s.state))
+        .child(agent_tag(t, s.agent))
         .child(
             th::text(div(), t.text.sm)
                 .font_family(crate::fonts::terminal_family())
@@ -901,7 +915,7 @@ fn tray(
                 .gap(px(t.space.s1))
                 .min_w_0()
                 .text_color(c(t.fg.secondary))
-                .child("Claude quiere ejecutar")
+                .child(format!("{} quiere ejecutar", s.agent.label()))
                 .child(
                     div()
                         .min_w_0()
@@ -962,6 +976,7 @@ mod tests {
     fn sv(id: &str, st: SessionState) -> SessionView {
         SessionView {
             session_id: id.into(),
+            agent: agm_core::claude::AgentId::Claude,
             cwd: "/x".into(),
             name: None,
             state: st,

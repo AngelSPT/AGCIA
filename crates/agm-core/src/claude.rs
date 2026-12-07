@@ -9,6 +9,59 @@ use serde_json::{Map, Value};
 /// Versión de `claude` contra la que se capturaron los fixtures del contrato.
 pub const CONTRACT_VERSION: &str = "2.1.329";
 
+/// Proveedor/agente propietario de una sesión o evento de hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AgentId {
+    #[default]
+    Claude,
+    Antigravity,
+    Codex,
+    Gemini,
+}
+
+impl AgentId {
+    pub fn from_name(n: Option<&str>) -> Self {
+        match n.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("antigravity" | "agy") => Self::Antigravity,
+            Some("codex") => Self::Codex,
+            Some("gemini") => Self::Gemini,
+            _ => Self::Claude,
+        }
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Antigravity => "antigravity",
+            Self::Codex => "codex",
+            Self::Gemini => "gemini",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Antigravity => "Antigravity",
+            Self::Codex => "Codex",
+            Self::Gemini => "Gemini",
+        }
+    }
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Antigravity => "AGY",
+            Self::Codex => "Codex",
+            Self::Gemini => "Gemini",
+        }
+    }
+    pub fn cmd(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Antigravity => "agy",
+            Self::Codex => "codex",
+            Self::Gemini => "gemini",
+        }
+    }
+}
+
 /// Nombre del evento según `hook_event_name` / la trama.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
@@ -121,6 +174,7 @@ pub struct Input {
 #[derive(Debug, Clone)]
 pub struct Parsed {
     pub seq: u64,
+    pub agent: AgentId,
     pub kind: Kind,
     pub input: Input,
     pub raw: Value,
@@ -162,9 +216,154 @@ impl Parsed {
     }
 }
 
+/// Campos conocidos en hooks de Antigravity CLI (`~/.gemini/config/hooks.json`).
+const AGY_KNOWN: [&str; 17] = [
+    "conversationId",
+    "workspacePaths",
+    "transcriptPath",
+    "artifactDirectoryPath",
+    "modelName",
+    "lastUserInput",
+    "hookEventName",
+    "cwd",
+    "toolCall",
+    "stepIdx",
+    "error",
+    "executionNum",
+    "terminationReason",
+    "fullyIdle",
+    "output",
+    "timestamp",
+    "source",
+];
+
+fn parse_antigravity(ev: &HookEvent) -> Parsed {
+    let raw = &ev.raw;
+    let s = |k: &str| raw.get(k).and_then(Value::as_str).map(str::to_string);
+    let session_id = if !ev.session_id.is_empty() {
+        ev.session_id.clone()
+    } else {
+        s("conversationId").unwrap_or_default()
+    };
+    let cwd = if !ev.cwd.is_empty() {
+        ev.cwd.clone()
+    } else {
+        s("cwd")
+            .or_else(|| {
+                raw.get("workspacePaths")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_default()
+    };
+    let transcript_path = ev
+        .transcript
+        .clone()
+        .or_else(|| s("transcriptPath").filter(|t| !t.is_empty()));
+    let tool_call = raw.get("toolCall");
+    let tool_name = tool_call
+        .and_then(|t| t.get("name"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let tool_input = tool_call.and_then(|t| t.get("args")).cloned();
+    let tool_use_id = tool_call
+        .and_then(|t| t.get("id"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let err_msg = raw.get("error").and_then(|e| match e {
+        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+        Value::Object(o) => o
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|m| !m.trim().is_empty())
+            .map(str::to_string),
+        _ => None,
+    });
+    let term_reason = s("terminationReason");
+    let mut notification_type = None;
+    let kind = match ev.event.as_str() {
+        "SessionStart" => Kind::SessionStart,
+        "PreInvocation" => Kind::UserPromptSubmit,
+        "PreToolUse" => {
+            if tool_name.as_deref() == Some("ask_question") {
+                notification_type = Some("input_needed".to_string());
+                Kind::Notification
+            } else {
+                Kind::PreToolUse
+            }
+        }
+        "PostToolUse" => {
+            if err_msg.is_some() {
+                Kind::PostToolUseFailure
+            } else {
+                Kind::PostToolUse
+            }
+        }
+        "PostInvocation" => Kind::PostToolUse,
+        "Stop" => {
+            if err_msg.is_some()
+                || term_reason
+                    .as_deref()
+                    .is_some_and(|r| r.eq_ignore_ascii_case("ERROR"))
+            {
+                Kind::StopFailure
+            } else {
+                Kind::Stop
+            }
+        }
+        "SessionEnd" => Kind::SessionEnd,
+        other => Kind::from_name(other),
+    };
+    let input = Input {
+        session_id,
+        transcript_path,
+        cwd,
+        hook_event_name: s("hookEventName").or_else(|| Some(ev.event.clone())),
+        tool_name,
+        tool_input,
+        tool_use_id,
+        notification_type,
+        prompt: s("lastUserInput"),
+        source: s("source"),
+        model: s("modelName"),
+        reason: term_reason,
+        last_assistant_message: err_msg,
+        ..Default::default()
+    };
+    let unknown_fields = raw
+        .as_object()
+        .map(|o| {
+            o.keys()
+                .filter(|k| !AGY_KNOWN.contains(&k.as_str()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Parsed {
+        seq: ev.seq,
+        agent: AgentId::Antigravity,
+        kind,
+        input,
+        raw: ev.raw.clone(),
+        unknown_fields,
+    }
+}
+
 /// Interpreta un `HookEvent` de la trama. No falla nunca: si `raw` no es un objeto reconocible, queda un `Input`
 /// vacío y el evento sigue entregándose con su `raw`.
 pub fn parse(ev: &HookEvent) -> Parsed {
+    let agent = match ev.agent.as_deref() {
+        Some(a) => AgentId::from_name(Some(a)),
+        None if ev.raw.get("conversationId").is_some() && ev.raw.get("session_id").is_none() => {
+            AgentId::Antigravity
+        }
+        None => AgentId::Claude,
+    };
+    if agent == AgentId::Antigravity {
+        return parse_antigravity(ev);
+    }
     let mut input: Input = serde_json::from_value(ev.raw.clone()).unwrap_or_default();
     // Un campo conocido con tipo inesperado hace fallar `from_value`; se recupera lo esencial de la cabecera.
     if input.session_id.is_empty() {
@@ -172,6 +371,9 @@ pub fn parse(ev: &HookEvent) -> Parsed {
     }
     if input.cwd.is_empty() {
         input.cwd = ev.cwd.clone();
+    }
+    if input.transcript_path.is_none() {
+        input.transcript_path = ev.transcript.clone();
     }
     let unknown_fields = ev
         .raw
@@ -185,6 +387,7 @@ pub fn parse(ev: &HookEvent) -> Parsed {
         .unwrap_or_default();
     Parsed {
         seq: ev.seq,
+        agent,
         kind: Kind::from_name(&ev.event),
         input,
         raw: ev.raw.clone(),
@@ -267,6 +470,7 @@ impl AgentState {
 pub struct AgentSession {
     pub id: Option<String>,
     pub session_id: Option<String>,
+    pub agent: AgentId,
     pub pid: Option<u32>,
     pub cwd: String,
     pub kind: String,
@@ -293,13 +497,15 @@ impl AgentSession {
     }
 }
 
-const AGENT_KNOWN: [&str; 8] = [
+const AGENT_KNOWN: [&str; 10] = [
     "id",
     "sessionId",
+    "agent",
     "pid",
     "cwd",
     "kind",
     "name",
+    "title",
     "state",
     "status",
 ];
@@ -331,13 +537,14 @@ pub fn parse_agents(raw: &[u8]) -> Result<Vec<AgentSession>, String> {
             Some(AgentSession {
                 id: s(&o, "id"),
                 session_id: s(&o, "sessionId"),
+                agent: AgentId::from_name(s(&o, "agent").as_deref()),
                 pid: o
                     .get("pid")
                     .and_then(Value::as_u64)
                     .and_then(|p| u32::try_from(p).ok()),
                 cwd: s(&o, "cwd").unwrap_or_default(),
                 kind: s(&o, "kind").unwrap_or_default(),
-                name: s(&o, "name"),
+                name: s(&o, "name").or_else(|| s(&o, "title")),
                 state,
                 started_at_ms: o.get("startedAt").and_then(Value::as_u64),
                 extra: o
@@ -368,6 +575,7 @@ mod tests {
             session_id: raw["session_id"].as_str().unwrap_or_default().into(),
             cwd: raw["cwd"].as_str().unwrap_or_default().into(),
             transcript: None,
+            agent: None,
             raw,
         }
     }
@@ -696,6 +904,65 @@ mod tests {
         assert_eq!(
             parse_git_info(b"{}").unwrap(),
             agm_proto::GitInfo::default()
+        );
+    }
+
+    #[test]
+    fn hooks_y_agentes_de_antigravity_se_normalizan() {
+        let mk = |seq: u64, event: &str, raw: Value| HookEvent {
+            seq,
+            event: event.into(),
+            session_id: String::new(),
+            cwd: String::new(),
+            transcript: None,
+            agent: Some("antigravity".into()),
+            raw,
+        };
+        let p = parse(&mk(
+            1,
+            "PreInvocation",
+            json!({
+                "conversationId": "conv-1",
+                "workspacePaths": ["/work/app"],
+                "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl",
+                "modelName": "gemini-4-neon-high",
+                "lastUserInput": "hola"
+            }),
+        ));
+        assert_eq!(p.agent, AgentId::Antigravity);
+        assert_eq!(p.kind, Kind::UserPromptSubmit);
+        assert_eq!(p.input.session_id, "conv-1");
+        assert_eq!(p.input.cwd, "/work/app");
+        assert_eq!(p.input.model.as_deref(), Some("gemini-4-neon-high"));
+        assert!(p.input.transcript_path.is_some());
+        assert!(p.unknown_fields.is_empty());
+
+        let stop_err = parse(&mk(
+            2,
+            "Stop",
+            json!({"conversationId": "conv-1", "terminationReason": "ERROR", "error": "boom"}),
+        ));
+        assert_eq!(stop_err.kind, Kind::StopFailure);
+        assert_eq!(
+            stop_err.input.last_assistant_message.as_deref(),
+            Some("boom")
+        );
+
+        let stop_ok = parse(&mk(
+            3,
+            "Stop",
+            json!({"conversationId": "conv-1", "terminationReason": "NO_TOOL_CALL"}),
+        ));
+        assert_eq!(stop_ok.kind, Kind::Stop);
+
+        let a = parse_agents(br#"[{"sessionId":"conv-1","cwd":"/work/app","status":"busy","agent":"antigravity","title":"Hotfix","transcriptPath":"/t.jsonl"}]"#).unwrap();
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].agent, AgentId::Antigravity);
+        assert_eq!(a[0].name.as_deref(), Some("Hotfix"));
+        assert_eq!(a[0].state, AgentState::Working);
+        assert_eq!(
+            a[0].extra.get("transcriptPath").and_then(Value::as_str),
+            Some("/t.jsonl")
         );
     }
 }

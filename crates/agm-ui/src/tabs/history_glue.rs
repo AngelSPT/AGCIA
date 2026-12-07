@@ -66,10 +66,14 @@ impl WorkspaceView {
             this.restore = this.prev_focus;
             this.focus_pending = true;
             this.focus_now(this.prev_focus, cx);
-            if let HistoryEvent::Resume(id, args) = ev {
-                // panel NUEVO del proyecto activo con `claude --resume <id>`; el id ya salió validado del modelo
+            if let HistoryEvent::Resume(id, agent, args) = ev {
+                // panel NUEVO del proyecto activo con `claude --resume <id>` o `agy --resume <id>`; el id ya salió validado
                 if agm_core::history::resume_args(id).as_ref() == Some(args) {
-                    this.add_pane_with(None, PaneKind::Claude, args.clone(), window, cx);
+                    let kind = match agent {
+                        agm_core::claude::AgentId::Antigravity => PaneKind::Antigravity,
+                        _ => PaneKind::Claude,
+                    };
+                    this.add_pane_with(None, kind, args.clone(), window, cx);
                 }
             }
             cx.notify();

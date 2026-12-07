@@ -780,7 +780,7 @@ pub enum PoolHook {
     /// Se lanzó un helper nuevo (primera conexión o reconexión): `hooks` = es el receptor del socket; `busy` = otro helper ya lo es (S34).
     Connected { hooks: bool, busy: bool },
     /// Un `HookEvent` del helper y la generación del helper que lo emitió (story 30: un `seq` solo vale en su helper).
-    Event(HookEvent, usize),
+    Event(Box<HookEvent>, usize),
     /// El helper actual murió (EOF).
     Down,
 }
@@ -942,7 +942,7 @@ impl HelperPool {
                 if let Msg::HookEvent(ev) = &msg {
                     let f = lock_ok(&sink).clone();
                     if let Some(f) = f {
-                        f(PoolHook::Event(ev.clone(), gen));
+                        f(PoolHook::Event(Box::new(ev.clone()), gen));
                     }
                     continue;
                 }
@@ -961,6 +961,7 @@ impl HelperPool {
                     | Msg::TmuxState { id, .. }
                     | Msg::StatData { id, .. }
                     | Msg::TranscriptData { id, .. }
+                    | Msg::CaptureData { id, .. }
                     | Msg::GitShowData { id, .. }
                     | Msg::SearchData { id, .. } => *id,
                     _ => continue,
@@ -1294,6 +1295,40 @@ impl HelperPool {
         );
         match r {
             Ok(_) => page.ok_or_else(|| TmuxFail::Remote(None, "respuesta vacía".into())),
+            Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
+            Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
+            Err(Ask::Remote(c, m)) => Err(TmuxFail::Remote(c, m)),
+        }
+    }
+}
+
+impl HelperPool {
+    /// Story 159 (FR-109, S334): captura el scrollback de `req.session` y busca `req.query` por el helper de `distro`. Solo
+    /// posiciones (nunca texto). Sin la feature `capture` = `Old` (no se envió nada). Un solo intento y bloqueante: hilo de
+    /// fondo; el reintento tras `busy` y el debounce los gobierna [`crate::termsearch`].
+    pub fn capture(
+        &self,
+        distro: &str,
+        req: &agm_proto::CaptureReq,
+    ) -> Result<agm_proto::CaptureData, TmuxFail> {
+        let mut out = None;
+        // Dos órdenes de tmux por captura (2 s cada una) + margen.
+        let wait = Duration::from_millis(agm_proto::CAPTURE_TIMEOUT_MS * 2 + 1000);
+        let r = self.ask(
+            distro,
+            agm_proto::FEATURE_CAPTURE,
+            wait,
+            |c| c.capture(req),
+            |m| match m {
+                Msg::CaptureData { data, .. } => {
+                    out = Some(data);
+                    Some(Ok(vec![]))
+                }
+                _ => None,
+            },
+        );
+        match r {
+            Ok(_) => out.ok_or_else(|| TmuxFail::Remote(None, "respuesta vacía".into())),
             Err(Ask::Old(m)) => Err(TmuxFail::Old(m)),
             Err(Ask::Down(m)) => Err(TmuxFail::Down(m)),
             Err(Ask::Remote(c, m)) => Err(TmuxFail::Remote(c, m)),

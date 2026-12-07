@@ -310,8 +310,8 @@ struct CloseConfirm {
     sessions: usize,
     /// Programas en primer plano (uno por panel que no está en el shell).
     procs: Vec<String>,
-    /// Algún panel de claude está en primer plano: la conversación se puede reanudar con `claude --continue`.
-    claude: bool,
+    /// Algún panel de agente está en primer plano: comando para reanudar (`claude --continue` o `agy --continue`).
+    resume_cmd: Option<&'static str>,
     /// No se pudo comprobar qué corre: se pregunta por precaución.
     unknown: bool,
     dont_ask: bool,

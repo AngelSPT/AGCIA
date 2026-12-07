@@ -21,7 +21,10 @@ pub const HOOKS_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Capacidades que la app exige del helper (más allá de la versión): su ausencia = helper antiguo aunque la versión
 /// coincida (el número de versión del workspace no sube en cada story).
-pub const REQUIRED_FEATURES: &[&str] = &[agm_proto::FEATURE_TREE_IGNORED];
+pub const REQUIRED_FEATURES: &[&str] = &[
+    agm_proto::FEATURE_TREE_IGNORED,
+    agm_proto::FEATURE_ANTIGRAVITY,
+];
 
 /// Códigos de salida del guion de instalación.
 const E_ARCH: i32 = 20;
