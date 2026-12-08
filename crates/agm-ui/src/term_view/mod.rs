@@ -36,6 +36,7 @@ mod links;
 mod paint;
 mod paste;
 mod rows;
+mod search;
 
 #[cfg(feature = "test-hooks")]
 pub use bench::{pct, BenchResult, BenchSpec, ThroughputCase, ThroughputSpec};
@@ -121,6 +122,12 @@ pub type Reopen = Arc<
     dyn Fn(u16, u16, Arc<dyn Fn() + Send + Sync>) -> std::io::Result<TermSession> + Send + Sync,
 >;
 
+/// Story 160 (FR-109, S334): captura y búsqueda del scrollback de ESTE panel por el helper (`HelperPool::capture`).
+/// Bloqueante: llamar desde un hilo de fondo.
+pub type CaptureFn = Arc<
+    dyn Fn(&str, bool) -> Result<agm_proto::CaptureData, agm_core::termsearch::Fail> + Send + Sync,
+>;
+
 /// Operaciones de tmux del panel (story 52). Todas corren en hilos de fondo y SOLO a petición (nunca periódicas).
 #[derive(Clone)]
 pub struct TmuxOps {
@@ -137,6 +144,8 @@ pub struct TmuxOps {
     pub degraded: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Story 82 (S193): `(pane_current_path, $HOME)` del panel por tmux (`ScrollRoute::cwd_for_session`); `None` = no se pudo.
     pub cwd: agm_core::tmuxscroll::CwdFn,
+    /// Story 160 (FR-109): búsqueda en el scrollback vía helper (`HelperPool::capture`).
+    pub capture: CaptureFn,
 }
 
 /// Espera sin eventos de ratón/teclas antes de consultar `#{pane_in_mode}` (S95: una consulta única diferida, 150 ms).
@@ -248,6 +257,8 @@ pub struct TermView {
     pending_paste: Option<PendingPaste>,
     alt_cache: Option<(Instant, bool)>,
     ctrl_v_busy: bool,
+    /// Story 160 (FR-109): banda de búsqueda en el historial del terminal (`Ctrl+Shift+F`).
+    search: search::TermSearch,
     /// Solo verificación: portapapeles simulado (nunca se toca el del sistema cuando está presente).
     #[cfg(feature = "test-hooks")]
     fake_clip: Option<String>,
@@ -407,6 +418,7 @@ impl TermView {
             pending_paste: None,
             alt_cache: None,
             ctrl_v_busy: false,
+            search: search::TermSearch::default(),
             #[cfg(feature = "test-hooks")]
             fake_clip: None,
             drop_dir,
@@ -633,6 +645,7 @@ impl TermView {
                 // Con la barra en movimiento (o si envió algo mientras tanto) mandan sus propias respuestas.
                 let quiet = !v.bar.borrow().busy() && v.bar.borrow().sent_ops == gen;
                 if let (Some(s), true) = (st, quiet) {
+                    v.search.sync_tmux_scroll(&s);
                     v.bar.borrow_mut().adopt(s);
                     cx.notify();
                 }
@@ -671,6 +684,8 @@ impl TermView {
         self.clear_selection();
         self.ctx_menu = None;
         self.pending_paste = None; // story 158: la confirmación de pegado también se descarta (sin escribir nada)
+        self.search.reset_local();
+        self.cache.lock_ok().force_full = true;
         self.scroll_bottom();
         self.focus.focus(window, cx);
         self.set_focused(true);
@@ -763,6 +778,10 @@ impl TermView {
             self.gate.deliver(ModalText::Commit(text), cx);
             return;
         }
+        if self.search_focused() {
+            self.search_type_text(text, cx);
+            return;
+        }
         // Story 91 (R4): un commit de texto (WM_CHAR/IME) en modo copia primero sale del modo (la tecla espera al `cancel`).
         self.leave_copy_mode(cx);
         self.input_text(text);
@@ -847,6 +866,9 @@ impl TermView {
                 self.drain();
                 if self.tmux.is_some() {
                     self.bar.borrow_mut().on_output(Instant::now());
+                }
+                if self.search.open {
+                    self.search.dirty_output = true;
                 }
                 if !self.content_logged && self.has_content() {
                     self.content_logged = true;
@@ -1078,6 +1100,7 @@ impl TermView {
             // Story 82 (R55): sin foco ya no llegan los cambios de modificadores; el subrayado no puede quedarse obsoleto.
             self.link_mod = false;
             self.clear_hover(cx);
+            self.search.preedit.clear();
         }
         self.set_focused(f);
     }

@@ -551,7 +551,7 @@ fn term_config(
         &socket,
         Box::new(|s: &str| log!("barra de terminal: {s}")),
     );
-    let pool_links = pool.clone();
+    let (pool_links, pool_capture) = (pool.clone(), pool.clone());
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
         // Story 153 (S328): argumentos del primer arranque (`--resume <id>`); no persistidos ni usados en la recuperación.
@@ -673,12 +673,15 @@ fn term_config(
             let scroll = scroll_route.for_session(&sess_for_ops);
             let cwd = cwd_fn.clone().expect("cwd_fn con tmux");
             let route = scroll_route.clone();
-            let (sock_a, sess_a, sock_b, sess_b) = (
+            let (sock_a, sess_a, sock_b, sess_b, sock_c, sess_c) = (
+                sock_for_ops.clone(),
+                sess_for_ops.clone(),
                 sock_for_ops.clone(),
                 sess_for_ops.clone(),
                 sock_for_ops,
                 sess_for_ops,
             );
+            let pool_c = pool_capture.clone();
             agm_ui::TmuxOps {
                 scroll,
                 degraded: Arc::new(move || route.degraded()),
@@ -692,6 +695,17 @@ fn term_config(
                     })
                 }),
                 reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),
+                capture: Arc::new(move |query: &str, case_sensitive: bool| {
+                    let req = agm_proto::CaptureReq {
+                        socket: sock_c.clone(),
+                        session: sess_c.clone(),
+                        query: query.to_string(),
+                        case_sensitive,
+                    };
+                    pool_c
+                        .capture(distro(), &req)
+                        .map_err(|e| agm_core::termsearch::classify(&e))
+                }),
             }
         });
         #[cfg(feature = "test-hooks")]

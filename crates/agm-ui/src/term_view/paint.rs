@@ -4,6 +4,7 @@ use super::links::{link_mod, LinkPaint};
 use super::rows::{
     build_row, key_invalidates, plan_shape, rgb_h, shape_rows, RowCache, RowData, ShapeKey,
 };
+use super::search::{compute_visible_highlights, row_text, SearchPaintSnap};
 use super::{font_size, hairline, marker, pad, Layout, MouseEv, TermView};
 use crate::scrollbar::scrollbar;
 use crate::term_links::{link_gate, LinkEv};
@@ -77,6 +78,7 @@ impl Render for TermView {
         let (layout, layout2) = (self.layout.clone(), self.layout.clone());
         let (cache, cache2) = (self.cache.clone(), self.cache.clone());
         let link_paint = self.link_paint.clone();
+        let search_snap = self.search.snap(self.bar.borrow().known(), self.copy_mode);
         let hovering = self.link_hover.is_some();
         #[cfg(feature = "test-hooks")]
         let probe = self.probe.clone();
@@ -117,6 +119,10 @@ impl Render for TermView {
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, w, cx| {
                     this.focus.focus(w, cx);
+                    if this.search.on {
+                        this.search.on = false;
+                        cx.notify();
+                    }
                     if this.gate(MouseEv::Down, cx) {
                         return;
                     }
@@ -333,6 +339,7 @@ impl Render for TermView {
                             &layout2,
                             &cache2,
                             &link_paint,
+                            search_snap.as_ref(),
                             #[cfg(feature = "test-hooks")]
                             &probe,
                             #[cfg(feature = "test-hooks")]
@@ -379,15 +386,20 @@ impl Render for TermView {
             });
         // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
         let Some(why) = self.ended.clone() else {
-            let (menu, note) = (self.render_menu(cx), self.render_paste_note(cx));
+            let (menu, note, search) = (
+                self.render_menu(cx),
+                self.render_paste_note(cx),
+                self.render_search_band(cx),
+            );
             if !self.copy_mode {
-                if menu.is_none() && note.is_none() {
+                if menu.is_none() && note.is_none() && search.is_none() {
                     return term.into_any_element();
                 }
                 return div()
                     .relative()
                     .size_full()
                     .child(term)
+                    .children(search)
                     .children(note)
                     .children(menu)
                     .into_any_element();
@@ -432,13 +444,14 @@ impl Render for TermView {
                 .relative()
                 .size_full()
                 .child(term)
+                .children(search)
                 .child(band)
                 .children(note)
                 .children(menu)
                 .into_any_element();
         };
         let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
-        let note = self.render_paste_note(cx);
+        let (note, search) = (self.render_paste_note(cx), self.render_search_band(cx));
         let t = cx.theme();
         let band = crate::empty_state::ended_band(&why, &id, self.actions.clone(), window, cx);
         div()
@@ -459,6 +472,7 @@ impl Render for TermView {
                             .size_full()
                             .bg(th::alpha(t.empty.dim)),
                     )
+                    .children(search)
                     .children(note),
             )
             .child(band)
@@ -506,6 +520,7 @@ pub(super) fn paint(
     layout: &Mutex<Layout>,
     cache: &Mutex<RowCache>,
     links: &Mutex<LinkPaint>,
+    search_snap: Option<&SearchPaintSnap>,
     #[cfg(feature = "test-hooks")] probe: &Arc<Mutex<Probe>>,
     #[cfg(feature = "test-hooks")] tput: &Mutex<Tput>,
     status: &str,
@@ -593,6 +608,34 @@ pub(super) fn paint(
             c.rows.resize_with(nrows, RowData::default);
             dirty = (0..nrows).collect();
         }
+        let new_hl = match search_snap {
+            Some(sp) => compute_visible_highlights(
+                &sp.matches,
+                sp.cur,
+                sp.history,
+                sp.pos,
+                nrows,
+                ncols,
+                |r| row_text(term, r, off, ncols),
+            ),
+            None => Vec::new(),
+        };
+        if c.search_hl != new_hl {
+            if !full {
+                dirty.extend(
+                    c.search_hl
+                        .iter()
+                        .chain(new_hl.iter())
+                        .map(|h| h.row)
+                        .filter(|r| *r < nrows),
+                );
+            }
+            c.search_hl = new_hl;
+        }
+        if !full {
+            dirty.sort_unstable();
+            dirty.dedup();
+        }
         // Story 82 (S190): si el bucle de filas sucias toca una fila subrayada, el subrayado se descarta (la rejilla cambió);
         // el siguiente evento de ratón vuelve a detectar.
         {
@@ -606,9 +649,10 @@ pub(super) fn paint(
         c.force_full = false;
         c.offset = off;
         c.rebuilt_last = dirty.len();
+        let cache_ref = &mut *c;
         for r in dirty {
-            let row = build_row(term, r, off, ncols, sel);
-            c.rows[r] = row;
+            let row = build_row(term, r, off, ncols, sel, &cache_ref.search_hl);
+            cache_ref.rows[r] = row;
         }
         drop(c);
         let cp = term.grid().cursor.point;

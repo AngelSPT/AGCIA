@@ -171,6 +171,9 @@ impl TermView {
 
     pub(super) fn bar_done(&mut self, res: Option<TmuxScroll>, cx: &mut Context<Self>) {
         let in_mode = res.as_ref().map(|s| s.in_mode);
+        if let Some(s) = res.as_ref() {
+            self.search.sync_tmux_scroll(s);
+        }
         let op = self.bar.borrow_mut().done(res);
         self.flush_held();
         let drag = self.bar.borrow().dragging();
