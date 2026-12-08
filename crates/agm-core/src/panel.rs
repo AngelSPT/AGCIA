@@ -670,7 +670,9 @@ impl SessionBook {
                 s.transcript = Some(t.to_string());
             }
         }
-        if matches!(p.kind, Kind::Stop | Kind::SessionStart) {
+        if matches!(p.agent, AgentId::Claude | AgentId::Antigravity)
+            && matches!(p.kind, Kind::Stop | Kind::SessionStart)
+        {
             self.ctx_want.insert(id.clone());
         }
         use SessionState as St;
@@ -806,7 +808,11 @@ impl SessionBook {
             let ids = self
                 .sessions
                 .values()
-                .filter(|s| s.state != SessionState::Ended && s.transcript.is_some())
+                .filter(|s| {
+                    s.state != SessionState::Ended
+                        && s.transcript.is_some()
+                        && matches!(s.agent, AgentId::Claude | AgentId::Antigravity)
+                })
                 .map(|s| s.session_id.clone());
             self.ctx_want.extend(ids);
         }
@@ -831,7 +837,9 @@ impl SessionBook {
             let Some(path) = s.transcript.clone() else {
                 continue;
             };
-            if s.state == SessionState::Ended {
+            if s.state == SessionState::Ended
+                || !matches!(s.agent, AgentId::Claude | AgentId::Antigravity)
+            {
                 continue;
             }
             if out.len() >= CTX_MAX_PATHS {
@@ -1142,6 +1150,7 @@ impl SessionBook {
         }
         for s in self.sessions.values_mut() {
             if !seen.contains(&s.session_id)
+                && matches!(s.agent, AgentId::Claude | AgentId::Antigravity)
                 && !s.session_id.starts_with(FG_SESSION_PREFIX)
                 && s.state != SessionState::Ended
                 && now.saturating_sub(s.last_seen_ms) > ABSENT_GRACE_MS
@@ -3789,5 +3798,46 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn qa166_apply_agents_y_ctx_no_afectan_codex_ni_gemini() {
+        let mut b = book();
+        assert!(b.apply_hook(
+            &ev_agent(1, "codex", "notify", "codex/SessionStart", "cx-h"),
+            T0
+        ));
+        assert!(b.apply_hook(
+            &ev_agent(2, "gemini", "SessionStart", "gemini/SessionStart", "gm-h"),
+            T0
+        ));
+        assert!(b.apply_hook(
+            &ev_agent(3, "gemini", "AfterAgent", "gemini/AfterAgent", "gm-h"),
+            T0 + 1_000
+        ));
+        // Gemini/Codex no deben entrar en `ctx_want` ni al abrir el Panel (su transcript no es JSONL de Claude/AGY)
+        assert!(!b.ctx_wanted());
+        b.set_panel_visible(true);
+        assert!(!b.ctx_wanted());
+        assert!(b.take_ctx_requests().is_empty());
+
+        // Si conviven con Claude, solo Claude pide contexto
+        assert!(b.apply_hook(
+            &ev_tp(4, "Stop", "cl-1", "/home/u/.claude/projects/-x/cl-1.jsonl"),
+            T0 + 2_000
+        ));
+        assert_eq!(
+            b.take_ctx_requests(),
+            vec![(
+                "cl-1".to_string(),
+                "/home/u/.claude/projects/-x/cl-1.jsonl".to_string()
+            )]
+        );
+
+        // `apply_agents` (listado de Claude) tras >2 min cierra Claude ausente, pero conserva Codex y Gemini con hooks
+        assert!(b.apply_agents(&Ok(vec![]), T0 + ABSENT_GRACE_MS + 10_000));
+        assert_eq!(b.get("cl-1").unwrap().state, St::Ended);
+        assert_eq!(b.get("cx-h").unwrap().state, St::Done);
+        assert_eq!(b.get("gm-h").unwrap().state, St::Done);
     }
 }
