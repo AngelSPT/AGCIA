@@ -794,6 +794,10 @@ fn term_config(
     let library = persist_dir
         .as_deref()
         .map(|d| Arc::new(agm_core::library::LibraryStore::open(d)));
+    // Story 162 (FR-110): confianza por sha256 de `.agcia/tasks.toml`, solo si la sesión persiste.
+    let tasks_trust = persist_dir
+        .as_deref()
+        .map(|d| Arc::new(agm_core::tasks::TrustStore::open(d)));
     // Story 44: existencia de las carpetas del menú «Archivo» (caché 30 s; el lote de WSL corre en un hilo de fondo).
     let exist_cache = Arc::new(std::sync::Mutex::new(
         agm_core::folders::ExistCache::default(),
@@ -904,6 +908,7 @@ fn term_config(
         panel,
         folders,
         library,
+        tasks_trust,
         exists,
         settings,
         helper,

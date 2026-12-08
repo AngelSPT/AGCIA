@@ -234,11 +234,14 @@ impl WorkspaceView {
         let mut cmds = file_menu::commands(&ctx);
         // Story 156: «plantilla: …» (globales y del proyecto activo)
         cmds.extend(file_menu::prompt_commands(&self.prompt_names(), &ctx));
+        // Story 162: «tarea: …» (tareas del proyecto activo) + refresco con comprobación de mtime
+        cmds.extend(file_menu::task_commands(&self.active_tasks(), &ctx));
         view.update(cx, |v, _| {
             v.set_commands(cmds);
             v.set_command_base(commands);
             v.set_has_viewer(has_viewer);
         });
+        self.refresh_tasks_for_active(false, true, cx);
         let weak = view.downgrade();
         let sink: ModalSink = std::rc::Rc::new(move |t: ModalText<'_>, cx: &mut App| {
             let _ = weak.update(cx, |p, cx| match t {
@@ -360,6 +363,11 @@ impl WorkspaceView {
             self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&h.session)
         }) {
             self.history = None;
+        }
+        if self.task_run.as_ref().is_some_and(|tr| {
+            self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&tr.session)
+        }) {
+            self.task_run = None;
         }
         // Story 56: el maximizado sigue al foco y desaparece con < 2 paneles (cerrar/crear con uno maximizado).
         for tp in &mut self.views {

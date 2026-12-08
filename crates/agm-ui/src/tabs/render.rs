@@ -996,6 +996,7 @@ impl Render for WorkspaceView {
             })
             .when_some(self.history_view(), |d, v| d.child(v))
             .when_some(self.ask_view(), |d, v| d.child(v))
+            .when_some(self.task_run_view(), |d, v| d.child(v))
             .when_some(menu_floating, |d, m| {
                 d.child(
                     div()

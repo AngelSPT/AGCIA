@@ -212,6 +212,21 @@ impl WorkspaceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.add_pane_full(axis, kind, first_args, None, None, window, cx)
+    }
+
+    /// Story 162 (FR-110): abre un panel con directorio inicial opcional y una tarea pendiente a ejecutar al arrancar (`StartDone`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_pane_full(
+        &mut self,
+        axis: Option<Axis>,
+        kind: PaneKind,
+        first_args: Vec<String>,
+        cwd_override: Option<String>,
+        pending_task: Option<agm_core::tasks::Task>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else {
             return;
@@ -244,8 +259,12 @@ impl WorkspaceView {
                 let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
                 // S328: `first_args` solo en el panel nuevo y solo si es `claude`; nunca se hereda por `..tab.clone()`.
                 let first_args = panes::first_args_for(kind, first_args);
-                let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), first_args, ..tab.clone() };
+                let pane_cwd = cwd_override.unwrap_or_else(|| tab.cwd.clone());
+                let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), cwd: pane_cwd, first_args, ..tab.clone() };
                 let view = Self::new_term((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx);
+                if let Some(t) = pending_task {
+                    this.pending_tasks.insert(view.entity_id(), t);
+                }
                 let tp = &mut this.views[a];
                 let id = match axis {
                     Some(axis) => tp.layout.split(axis),

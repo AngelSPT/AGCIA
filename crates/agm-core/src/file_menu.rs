@@ -399,13 +399,17 @@ pub enum Cmd {
     MdPreview,
     /// Story 156 (FR-106): inserta la plantilla de prompt n.º `i` (índice en `Library::prompts_for` del proyecto activo).
     Prompt(u16),
+    /// Story 162 (FR-110): ejecuta la tarea n.º `i` (índice en las tareas de `.agcia/tasks.toml` del proyecto activo).
+    Task(u16),
 }
 
 impl Cmd {
     pub fn enabled(self, c: &CmdCtx) -> bool {
         match self {
             Cmd::Action(a) => a.enabled(c),
-            Cmd::NewTerminal | Cmd::AntigravityHere | Cmd::ToggleFavorite => c.has_project,
+            Cmd::NewTerminal | Cmd::AntigravityHere | Cmd::ToggleFavorite | Cmd::Task(_) => {
+                c.has_project
+            }
             Cmd::ViewChanges | Cmd::MdPreview => c.has_project && c.has_viewer,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             // sin terminal activo (Panel, Ajustes, pestaña sin paneles) el comando queda visible pero deshabilitado
@@ -453,6 +457,8 @@ pub const DIAG_COPY_INFO: &str = "Diagnóstico: copiar información";
 
 /// Prefijo de los comandos de plantilla de prompt (story 156): «plantilla: <nombre>».
 pub const PROMPT_PREFIX: &str = "plantilla: ";
+/// Prefijo de los comandos de tarea por proyecto (story 162, FR-110): «tarea: <nombre>».
+pub const TASK_PREFIX: &str = "tarea: ";
 
 /// Comandos de plantilla de prompt (story 156), uno por nombre y en el mismo orden que `Library::prompts_for`: `Cmd::Prompt(i)`.
 /// Se acotan a `u16::MAX` (el tope de la biblioteca es 500).
@@ -467,6 +473,24 @@ pub fn prompt_commands(names: &[String], ctx: &CmdCtx) -> Vec<CmdItem> {
                 cmd,
                 label: format!("{PROMPT_PREFIX}{n}"),
                 hint: String::new(),
+                enabled: cmd.enabled(ctx),
+            }
+        })
+        .collect()
+}
+
+/// Comandos de tarea por proyecto (story 162, FR-110), uno por tarea y en el mismo orden que `tasks.toml`: `Cmd::Task(i)`.
+pub fn task_commands(tasks: &[crate::tasks::Task], ctx: &CmdCtx) -> Vec<CmdItem> {
+    tasks
+        .iter()
+        .take(usize::from(u16::MAX))
+        .enumerate()
+        .map(|(i, t)| {
+            let cmd = Cmd::Task(i as u16);
+            CmdItem {
+                cmd,
+                label: format!("{TASK_PREFIX}{}", t.name),
+                hint: t.key.as_ref().map(|k| k.display()).unwrap_or_default(),
                 enabled: cmd.enabled(ctx),
             }
         })
@@ -633,6 +657,32 @@ mod tests {
         // la consulta «plantilla:» filtra solo estas entradas
         let f = filter(&v, "plantilla: expl");
         assert_eq!(f, vec![1]);
+    }
+
+    #[test]
+    fn comandos_de_tarea_story_162() {
+        let p = crate::tasks::parse(
+            b"[[task]]\nname='dev'\ncommand='pnpm dev'\nkey='Ctrl+Shift+F5'\n[[task]]\nname='test'\ncommand='pnpm test'\n",
+            &[],
+        );
+        let con = CmdCtx {
+            has_project: true,
+            ..Default::default()
+        };
+        let v = task_commands(&p.tasks, &con);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].cmd, Cmd::Task(0));
+        assert_eq!(v[0].label, "tarea: dev");
+        assert_eq!(v[0].hint, "Ctrl+Shift+F5");
+        assert_eq!(v[1].cmd, Cmd::Task(1));
+        assert_eq!(v[1].label, "tarea: test");
+        assert_eq!(v[1].hint, "");
+        assert!(v.iter().all(|i| i.enabled));
+        assert!(task_commands(&p.tasks, &CmdCtx::default())
+            .iter()
+            .all(|i| !i.enabled));
+        let f = filter(&v, "tarea: dev");
+        assert_eq!(f, vec![0]);
     }
 
     #[test]

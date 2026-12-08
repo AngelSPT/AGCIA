@@ -169,6 +169,7 @@ impl WorkspaceView {
                 }
                 if let Some(tab) = self.reattach_detached(i, &extra) {
                     // S43: pestaña cerrada con Ctrl+Shift+K: vuelve con todos sus paneles y divisiones, reenganchados.
+                    let sess = tab.session.clone();
                     let gate = self.gate.clone();
                     let make = &self.cfg.make_term;
                     let tp = TabPanes::restore(&tab, &self.cfg.cmd, |pt| {
@@ -176,17 +177,20 @@ impl WorkspaceView {
                     });
                     self.views.push(tp);
                     self.ws.tabs[i].layout = None;
+                    self.refresh_tasks_for_session(&sess, false, false, cx);
                     self.notice = None;
                     self.changed(cx);
                     return;
                 }
                 let tc = (self.cfg.make_term)(&self.ws.tabs[i]);
                 let t = &self.ws.tabs[i];
+                let sess = t.session.clone();
                 self.views.push(TabPanes::new(
                     Self::new_term(tc, self.gate.clone(), window, cx),
                     &t.session,
                     &t.cmd,
                 ));
+                self.refresh_tasks_for_session(&sess, false, false, cx);
                 self.notice = None;
                 self.changed(cx);
             }

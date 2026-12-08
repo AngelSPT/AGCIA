@@ -74,6 +74,8 @@ pub enum CodeEvent {
     LoadFailed(String),
     /// Story 136: cambió la lista de archivos abiertos o la activa (el espacio de trabajo la persiste en `Tab.files`).
     FilesChanged,
+    /// Story 162: el archivo `path` se guardó en disco correctamente (refresca `.agcia/tasks.toml`).
+    Saved(String),
 }
 
 /// Story 47: qué le pasa al visor cuando el archivo que muestra se elimina desde el árbol.
