@@ -16,6 +16,7 @@ agm-git.workspace = true
 agm-fsops.workspace = true
 # preserve_order: el instalador de hooks conserva el orden de claves del settings.json del usuario (R10).
 serde_json = { version = "1", features = ["preserve_order"] }
+toml_edit = "0.25"
 ignore = "0.4"
 sha2 = "0.10"
 memchr = "2"
