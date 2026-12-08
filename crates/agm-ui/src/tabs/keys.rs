@@ -115,6 +115,19 @@ impl WorkspaceView {
             }
             return;
         }
+        // Story 165 (FR-107): modales de envío múltiple y editor de cola.
+        if self.send_to.is_some() {
+            if self.send_to_key(ev, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.queue_ed.is_some() {
+            if self.queue_ed_key(ev, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if let Some(p) = &self.palette {
             // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
             // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
@@ -185,11 +198,15 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
-        // Story 64 (S122) / story 106: Ctrl+Shift+U abre/cierra «Uso de IA y trabajo» desde cualquier foco (antes Ctrl+Alt+U,
-        // que con AltGr es texto: «ú» en US-Internacional). Con la vista abierta: Esc limpia el filtro de agente y, sin filtro,
-        // vuelve; ←/→ cambian de tab; solo se admiten abrir carpeta y cambiar de pestaña (como en el Panel).
+        // Story 64 (S122) / story 106: Ctrl+Shift+U abre/cierra «Uso de IA y trabajo» desde cualquier foco
         if ks.key == "u" && m.control && m.shift && !m.alt && !m.platform {
             self.toggle_usage(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // Story 165 (FR-107, S324): Ctrl+Shift+Q abre «Enviar a…» desde cualquier foco (`global.send_to_sessions`).
+        if ks.key == "q" && m.control && m.shift && !m.alt && !m.platform {
+            self.open_send_to(window, cx);
             cx.stop_propagation();
             return;
         }

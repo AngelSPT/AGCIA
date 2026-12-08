@@ -245,6 +245,8 @@ impl WorkspaceView {
             || self.palette.is_some()
             || self.history.is_some()
             || self.ask.is_some()
+            || self.send_to.is_some()
+            || self.queue_ed.is_some()
             || self.rename.is_some()
             || self.tab_menu.is_some();
         // Story 107: grabando un atajo, TODAS las teclas (incluidos los atajos de AGCIA) son de la vista de Ajustes.

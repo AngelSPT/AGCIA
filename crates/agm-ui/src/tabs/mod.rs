@@ -23,6 +23,7 @@ mod links_palette;
 mod menus;
 mod panes_ops;
 mod prompts;
+mod queue_glue;
 mod rename;
 mod render;
 mod restart;
@@ -129,6 +130,8 @@ pub struct WorkspaceConfig {
     pub folders: Option<Arc<agm_core::folders::FolderStore>>,
     /// Story 156 (FR-106): biblioteca de plantillas (`library.json`); `None` = sin carpeta de estado/pruebas (sin plantillas).
     pub library: Option<Arc<agm_core::library::LibraryStore>>,
+    /// Story 165 (FR-107): colas de prompts por sesión (`queues.json`); `None` = en memoria (pruebas/efímera).
+    pub queues: Option<Arc<agm_core::promptq::QueueStore>>,
     /// ¿Existe cada carpeta (rutas originales, mismo orden)? Corre en un hilo de fondo al abrir el menú «Archivo»
     /// (story 44, AC3); la app lo implementa con `ExistCache` (Windows con `fs::metadata`, WSL en un lote).
     pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
@@ -175,6 +178,12 @@ pub struct WorkspaceView {
     history: Option<history_glue::HistorySlot>,
     /// Story 156: diálogo de valor/confirmación de la inserción de una plantilla de prompt.
     ask: Option<prompts::AskSlot>,
+    /// Story 165 (FR-107): colas de prompts por sesión, casillas del Panel y modales de envío/cola.
+    queues: queue_glue::QueueBackend,
+    panel_checked: HashSet<String>,
+    pane_sessions: HashMap<String, String>,
+    send_to: Option<queue_glue::SendToSlot>,
+    queue_ed: Option<queue_glue::QueueEdSlot>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
@@ -317,8 +326,16 @@ struct CloseConfirm {
     dont_ask: bool,
     /// Variante «terminal» (story 42): cierra solo este panel (id y etiqueta visible) en vez de toda la pestaña.
     pane: Option<(agm_core::layout::PaneId, String)>,
-    /// Control con el foco: 0 Cancelar (inicial), 1 casilla, 2 confirmar.
+    /// Control con el foco: 0 Cancelar (inicial), 1 casilla «no preguntar», 2 casilla «conservar cola», 3 confirmar.
     focus: usize,
+    /// Mostrar la casilla «No volver a preguntar» (oculta si solo se pregunta por conservar la cola).
+    ask_dont_ask: bool,
+    /// Sesiones de agente (`session_id`) con cola afectada por este cierre (story 165, AC4).
+    queue_sessions: Vec<String>,
+    /// Total de prompts en esas colas.
+    queue_items: usize,
+    /// AC4: conservar la cola al cerrar (`CloseAction::Keep`) en lugar de descartarla.
+    keep_queue: bool,
     _guard: ModalGuard,
 }
 
@@ -395,6 +412,9 @@ impl WorkspaceView {
                 if let Some(l) = &this.cfg.library {
                     l.flush(); // story 156: la biblioteca de plantillas llega a disco antes de cerrar
                 }
+                if let Some(q) = &this.cfg.queues {
+                    q.flush(); // story 165: las colas de prompts llegan a disco antes de cerrar
+                }
                 (this.cfg.flush)(); // state.json: guardado final garantizado (tope 2 s)
                 this.guard_window(cx)
             });
@@ -433,6 +453,15 @@ impl WorkspaceView {
         .detach();
         let (info_tx, info_rx) = std::sync::mpsc::channel();
         let (focus_tx, focus_rx) = std::sync::mpsc::channel();
+        let queue_warn = cfg
+            .queues
+            .as_ref()
+            .and_then(|q| q.warning())
+            .map(str::to_string);
+        if let Some(w) = &queue_warn {
+            (cfg.log)(format!("cola: {w}"));
+        }
+        let queues = queue_glue::QueueBackend::from_opt(cfg.queues.clone());
         WorkspaceView {
             ws,
             views,
@@ -441,7 +470,7 @@ impl WorkspaceView {
             restore: Restore::Terminal,
             prev_focus: Restore::Terminal,
             live: false,
-            notice: None,
+            notice: queue_warn,
             focus: cx.focus_handle(),
             bar_scroll: ScrollHandle::new(),
             scroll_retry: 0,
@@ -456,6 +485,11 @@ impl WorkspaceView {
             palette: None,
             history: None,
             ask: None,
+            queues,
+            panel_checked: HashSet::new(),
+            pane_sessions: HashMap::new(),
+            send_to: None,
+            queue_ed: None,
             win,
             save_gen: 0,
             gate,

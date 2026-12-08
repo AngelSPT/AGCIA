@@ -191,10 +191,12 @@ pub enum Action {
     PrevChange,
     /// Story 154 (FR-105): historial de sesiones de Claude del proyecto activo (Ctrl+Shift+A).
     SessionHistory,
+    /// Story 165 (FR-107): enviar un prompt a varias sesiones elegidas por casillas (Ctrl+Shift+Q).
+    SendToSessions,
 }
 
 impl Action {
-    pub const ALL: [Action; 33] = [
+    pub const ALL: [Action; 34] = [
         Action::ClaudeHere,
         Action::Recover,
         Action::SplitCols,
@@ -228,6 +230,7 @@ impl Action {
         Action::NextChange,
         Action::PrevChange,
         Action::SessionHistory,
+        Action::SendToSessions,
     ];
 
     /// Id de la entrada del registro `shortcuts` (de ahí salen el atajo mostrado y el ámbito).
@@ -267,6 +270,7 @@ impl Action {
             Action::NextChange => "editor.diff_next",
             Action::PrevChange => "editor.diff_prev",
             Action::SessionHistory => sc::SESSION_HISTORY,
+            Action::SendToSessions => sc::SEND_TO_SESSIONS,
         }
     }
 
@@ -305,6 +309,7 @@ impl Action {
             Action::NextChange => "Siguiente cambio",
             Action::PrevChange => "Cambio anterior",
             Action::SessionHistory => "Historial de sesiones (reanudar)",
+            Action::SendToSessions => "Enviar prompt a varias sesiones…",
         }
     }
 
@@ -317,7 +322,8 @@ impl Action {
             | Action::HelpMenu
             | Action::FontZoomIn
             | Action::FontZoomOut
-            | Action::FontZoomReset => true,
+            | Action::FontZoomReset
+            | Action::SendToSessions => true,
             Action::SearchFile | Action::ToggleTree | Action::ReloadTree => {
                 c.has_project && c.has_tree
             }
@@ -902,6 +908,7 @@ mod tests {
                             | Action::FontZoomIn
                             | Action::FontZoomOut
                             | Action::FontZoomReset
+                            | Action::SendToSessions
                     )
             );
             assert_eq!(it.enabled, always, "{}", it.label);

@@ -23,6 +23,7 @@ use agm_core::panel_driver::{HooksState, Link, PanelStatus};
 use agm_theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Insignia de `agf` de la tarjeta: `Unknown` = aún no se ha leído (el árbol de esa pestaña no se ha creado).
@@ -69,6 +70,14 @@ impl CardData {
     }
 }
 
+/// Resumen de la cola de una sesión para pintar su botón en el Panel (story 165).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QueueBadge {
+    pub len: usize,
+    pub paused: bool,
+    pub in_flight: bool,
+}
+
 /// Todo lo que necesita el panel para pintarse.
 pub struct PanelData {
     pub cards: Vec<CardData>,
@@ -78,6 +87,40 @@ pub struct PanelData {
     pub selected: Option<usize>,
     /// Story 70 (S141/S153): desplazamiento del cuerpo y su barra (los guarda el espacio de trabajo entre fotogramas).
     pub scroll: PanelScroll,
+    /// Story 165 (FR-107): sesiones marcadas con casilla para «Enviar a…».
+    pub checked: HashSet<String>,
+    /// Story 165 (FR-107): estado de cola por `session_id`.
+    pub queues: HashMap<String, QueueBadge>,
+    /// ¿Hay helper embebido para ofrecer «Instalar hooks»?
+    pub can_install_hooks: bool,
+}
+
+/// Acciones de cola y envío múltiple desde el Panel (story 165).
+pub struct QueueActions {
+    pub toggle_check: ExtAct,
+    pub open_send: Action,
+    pub open_queue: ExtAct,
+    pub install_hooks: Action,
+}
+
+/// Rótulo del chip/botón de cola de una fila del Panel.
+pub fn queue_badge_label(q: Option<QueueBadge>, hooks_ok: bool) -> String {
+    match q {
+        Some(b) if b.len > 0 && !hooks_ok => format!("Cola ({} · deshab.)", b.len),
+        Some(b) if b.len > 0 && b.paused => format!("Cola ({} · pausa)", b.len),
+        Some(b) if b.len > 0 && b.in_flight => format!("Cola ({} · envío)", b.len),
+        Some(b) if b.len > 0 => format!("Cola ({})", b.len),
+        _ => "Cola".to_string(),
+    }
+}
+
+/// Cuántas sesiones marcadas siguen vivas en las tarjetas del Panel.
+pub fn checked_live_count(cards: &[CardData], checked: &HashSet<String>) -> usize {
+    cards
+        .iter()
+        .flat_map(|c| c.live())
+        .filter(|s| checked.contains(&s.session_id))
+        .count()
 }
 
 /// Desplazamiento del Panel y estado de su barra; clonar es barato (comparten estado).
@@ -238,6 +281,7 @@ fn agent_tag(t: &Theme, agent: agm_core::claude::AgentId) -> Div {
 }
 
 /// Cuerpo del panel global: tarjetas, externas o el estado vacío que toque.
+#[allow(clippy::too_many_arguments)]
 pub fn render(
     d: &PanelData,
     go: Go,
@@ -246,6 +290,7 @@ pub fn render(
     dismiss: ExtAct,
     hist: ExtAct,
     recheck: Action,
+    queue: QueueActions,
     window: &mut Window,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
@@ -261,6 +306,10 @@ pub fn render(
         return empty_state::render(&e, "panel-vacio", Some(recheck), window, cx);
     }
     let refresh = recheck.clone();
+    let send_act = queue.open_send.clone();
+    let hooks_act = queue.install_hooks.clone();
+    let hooks_ok = crate::queue_modals::hooks_ok_from_status(&d.status);
+    let checked_n = checked_live_count(&d.cards, &d.checked);
     let t = cx.theme();
     let c = th::color;
     let projects = d.cards.len();
@@ -331,6 +380,19 @@ pub fn render(
                 .ml_auto()
                 .children(chips)
                 .child(
+                    th::text(th::control_button("enviar-a", t), t.text.sm)
+                        .h(px(t.heights.button))
+                        .px(px(t.space.s3))
+                        .rounded(px(t.radii.md))
+                        .when(checked_n > 0, |b| b.border_color(c(t.accent.base)))
+                        .on_click(move |_e, w, app| send_act(w, app))
+                        .child(if checked_n > 0 {
+                            format!("Enviar a… ({checked_n})")
+                        } else {
+                            "Enviar a…".to_string()
+                        }),
+                )
+                .child(
                     th::text(th::control_button("actualizar", t), t.text.sm)
                         .h(px(t.heights.button))
                         .px(px(t.space.s3))
@@ -339,8 +401,44 @@ pub fn render(
                         .child("Actualizar"),
                 ),
         );
-    let banner = (d.status.hooks == HooksState::Missing).then(|| {
-        th::text(div(), t.text.sm).text_color(c(t.status.warn.fg)).child(format!("Hooks sin instalar: el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.", agm_core::empty::INSTALL_HOOKS))
+    let banner = crate::queue_modals::hooks_disabled_reason(&d.status).map(|reason| {
+        let msg = if d.status.hooks == HooksState::Missing {
+            format!(
+                "Hooks sin instalar: la cola queda deshabilitada y el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.",
+                agm_core::empty::INSTALL_HOOKS
+            )
+        } else {
+            reason.to_string()
+        };
+        let show_install = d.status.hooks == HooksState::Missing && d.can_install_hooks;
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .p(px(t.space.s2))
+            .rounded(px(t.radii.md))
+            .bg(c(t.status.warn.tint))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.status.warn.fg))
+            .child(
+                th::text(div(), t.text.sm)
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(c(t.status.warn.fg))
+                    .child(msg),
+            )
+            .when(show_install, |b| {
+                let act = hooks_act.clone();
+                b.child(
+                    th::text(th::control_button("panel-instalar-hooks", t), t.text.sm)
+                        .h(px(t.heights.button))
+                        .px(px(t.space.s3))
+                        .rounded(px(t.radii.md))
+                        .on_click(move |_e, w, app| act(w, app))
+                        .child("Instalar hooks"),
+                )
+            })
     });
     let mut flat = 0usize;
     let mut cards = vec![];
@@ -348,7 +446,21 @@ pub fn render(
         let first = flat;
         flat += card.live().len().max(1);
         cards.push(render_card(
-            t, card, i, first, d.selected, &go, &decide, &dismiss, &hist, cx,
+            t,
+            card,
+            i,
+            first,
+            d.selected,
+            &d.checked,
+            &d.queues,
+            hooks_ok,
+            &go,
+            &decide,
+            &dismiss,
+            &hist,
+            &queue.toggle_check,
+            &queue.open_queue,
+            cx,
         ));
     }
     let ext: Vec<&SessionView> = d.external.iter().filter(|s| s.is_live()).collect();
@@ -410,10 +522,15 @@ fn render_card(
     i: usize,
     first: usize,
     selected: Option<usize>,
+    checked: &HashSet<String>,
+    queues: &HashMap<String, QueueBadge>,
+    hooks_ok: bool,
     go: &Go,
     decide: &Decide,
     dismiss: &ExtAct,
     hist: &ExtAct,
+    toggle_check: &ExtAct,
+    open_queue: &ExtAct,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
     let _ = cx;
@@ -558,9 +675,14 @@ fn render_card(
             i,
             j,
             selected == Some(first + j),
+            checked.contains(&s.session_id),
+            queues.get(&s.session_id).copied(),
+            hooks_ok,
             go,
             decide,
             dismiss,
+            toggle_check,
+            open_queue,
         ));
     }
     el.into_any_element()
@@ -574,9 +696,14 @@ fn render_session(
     ci: usize,
     j: usize,
     selected: bool,
+    is_checked: bool,
+    queue_badge: Option<QueueBadge>,
+    hooks_ok: bool,
     go: &Go,
     decide: &Decide,
     dismiss: &ExtAct,
+    toggle_check: &ExtAct,
+    open_queue: &ExtAct,
 ) -> AnyElement {
     let c = th::color;
     let (project, sid) = (project.to_string(), s.session_id.clone());
@@ -584,11 +711,61 @@ fn render_session(
     let go_row = go.clone();
     let card_key = ci;
     let sid2 = sid.clone();
+    let (sid_chk, chk_cb) = (sid.clone(), toggle_check.clone());
+    let (sid_q, q_cb) = (sid.clone(), open_queue.clone());
+    let q_label = queue_badge_label(queue_badge, hooks_ok);
+    let q_active = queue_badge.is_some_and(|b| b.len > 0);
+    let check_el = div()
+        .id(SharedString::from(format!("sesion-casilla-{ci}-{j}")))
+        .flex_none()
+        .min_w(px(t.heights.hit_min))
+        .min_h(px(t.heights.hit_min))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .on_click(move |_e, w, app| {
+            app.stop_propagation();
+            chk_cb(&sid_chk, w, app)
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(t.heights.checkbox))
+                .rounded(px(t.radii.sm))
+                .border(px(t.borders.hairline))
+                .border_color(c(if is_checked {
+                    t.accent.base
+                } else {
+                    t.border.strong
+                }))
+                .when(is_checked, |b| {
+                    b.bg(c(t.accent.base))
+                        .text_color(c(t.accent.on_accent))
+                        .child("✓")
+                }),
+        );
+    let q_btn = th::text(
+        th::control_button(SharedString::from(format!("sesion-cola-{ci}-{j}")), t),
+        t.text.xs,
+    )
+    .h(px(t.heights.hit_min))
+    .px(px(t.space.s2))
+    .rounded(px(t.radii.md))
+    .when(q_active, |b| b.border_color(c(t.accent.base)))
+    .on_click(move |_e, w, app| {
+        app.stop_propagation();
+        q_cb(&sid_q, w, app)
+    })
+    .child(q_label);
     let row = div()
         .flex()
         .flex_row()
         .items_center()
         .gap(px(t.space.s2))
+        .child(check_el)
         .child(pill(t, s.state))
         .child(agent_tag(t, s.agent))
         .child(
@@ -623,6 +800,7 @@ fn render_session(
                 .text_color(c(t.fg.muted))
                 .child(since_label(s.state, s.since_ms)),
         )
+        .child(q_btn)
         .when(external_hint(s).is_some(), |d| {
             d.child(dismiss_button(
                 t,
@@ -954,8 +1132,8 @@ fn tray(
 mod tests {
     // Sin `use super::*`: traería `gpui::test` y chocaría con `#[test]` (límite de recursión de macros).
     use super::{
-        attention, order_cards, session_name, since_label, state_colors, state_text,
-        summary_counts, targets, Badge, CardData,
+        attention, checked_live_count, order_cards, queue_badge_label, session_name, since_label,
+        state_colors, state_text, summary_counts, targets, Badge, CardData, QueueBadge,
     };
     use agm_core::clock::hhmm;
     use agm_core::panel::{Pending, ProjectView, SessionState, SessionView, Snapshot, Source};
@@ -1272,5 +1450,67 @@ mod tests {
         assert_eq!(session_name(&s), "01234567");
         s.name = Some("sesion-b".into());
         assert_eq!(session_name(&s), "sesion-b");
+    }
+
+    #[test]
+    fn etiqueta_de_cola_y_recuento_de_casillas_vivas() {
+        assert_eq!(queue_badge_label(None, true), "Cola");
+        assert_eq!(
+            queue_badge_label(
+                Some(QueueBadge {
+                    len: 3,
+                    paused: false,
+                    in_flight: false
+                }),
+                true
+            ),
+            "Cola (3)"
+        );
+        assert_eq!(
+            queue_badge_label(
+                Some(QueueBadge {
+                    len: 2,
+                    paused: true,
+                    in_flight: false
+                }),
+                true
+            ),
+            "Cola (2 · pausa)"
+        );
+        assert_eq!(
+            queue_badge_label(
+                Some(QueueBadge {
+                    len: 2,
+                    paused: false,
+                    in_flight: true
+                }),
+                true
+            ),
+            "Cola (2 · envío)"
+        );
+        assert_eq!(
+            queue_badge_label(
+                Some(QueueBadge {
+                    len: 3,
+                    paused: false,
+                    in_flight: false
+                }),
+                false
+            ),
+            "Cola (3 · deshab.)"
+        );
+        let cs = vec![card(
+            "a",
+            vec![
+                sv("1", SessionState::Done),
+                sv("2", SessionState::Ended),
+                sv("3", SessionState::Working),
+            ],
+        )];
+        let checked: std::collections::HashSet<String> = ["1", "2", "fantasma"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(checked_live_count(&cs, &checked), 1);
     }
 }

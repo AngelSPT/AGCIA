@@ -144,6 +144,8 @@ impl WorkspaceView {
                     ));
                     self.toast_new(&s);
                     self.snapshot = Some(s);
+                    self.dispatch_queues(cx);
+                    self.sync_queue_modals(cx);
                     any = true;
                 }
                 Event::Panel(st) => {
@@ -152,6 +154,8 @@ impl WorkspaceView {
                         st.link, st.hooks
                     ));
                     self.panel_status = st;
+                    self.dispatch_queues(cx);
+                    self.sync_queue_modals(cx);
                     any = true;
                 }
                 _ => {}
@@ -486,6 +490,9 @@ impl WorkspaceView {
             status: self.panel_status.clone(),
             selected: self.panel_sel,
             scroll: self.panel_scroll.clone(),
+            checked: self.panel_checked.clone(),
+            queues: self.queue_badges(),
+            can_install_hooks: self.cfg.helper.is_some(),
         }
     }
 }
