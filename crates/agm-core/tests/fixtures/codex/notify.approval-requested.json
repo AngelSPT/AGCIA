@@ -1,0 +1,8 @@
+{
+  "type": "approval-requested",
+  "thread-id": "0194f1c2-0000-7000-8000-000000000001",
+  "turn-id": "turn-2",
+  "cwd": "/home/a/p",
+  "command": "cargo test -p agm-core",
+  "reason": "Ejecutar pruebas unitarias"
+}

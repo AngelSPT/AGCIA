@@ -1,0 +1,19 @@
+{
+  "session_id": "gem-0001",
+  "transcript_path": "/home/a/.gemini/tmp/p/chats/session-1.json",
+  "cwd": "/home/a/p",
+  "hook_event_name": "AfterTool",
+  "timestamp": "2026-12-08T12:00:05.000Z",
+  "tool_name": "run_shell_command",
+  "tool_input": {
+    "command": "false"
+  },
+  "tool_response": {
+    "llmContent": "Command failed",
+    "returnDisplay": "Error",
+    "error": {
+      "message": "Exit code 1",
+      "type": "execution_failed"
+    }
+  }
+}

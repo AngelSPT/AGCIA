@@ -42,10 +42,12 @@
 //!
 //! Política de sondeo «por eventos» (S51): ver [`SessionBook::reconcile_due`]. Con el Panel visible y una sesión `Working`/`WaitingPermission`
 //! la reconciliación se pide cada 30 s; con el Panel oculto y en reposo, nunca.
+use crate::agents::{fg_agent_session, FG_SESSION_PREFIX};
 use crate::claude::{AgentId, AgentSession, AgentState, Kind, NotificationKind, Parsed};
 use crate::model::to_wsl;
+use crate::sessions::PaneProc;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Una sesión `Ended` se purga a los 10 minutos de terminar.
 pub const PURGE_ENDED_MS: u64 = 10 * 60_000;
@@ -427,6 +429,8 @@ fn summarize(tool: &str, input: Option<&Value>) -> String {
         _ => None,
     };
     by_tool
+        .or_else(|| get("command"))
+        .or_else(|| get("file_path"))
         .or_else(|| {
             input
                 .and_then(Value::as_object)
@@ -521,13 +525,45 @@ impl SessionBook {
         let map: Vec<(String, Option<String>)> = self
             .sessions
             .values()
-            .map(|s| (s.session_id.clone(), self.project_of(&s.cwd)))
+            .map(|s| {
+                let p = self.project_of(&s.cwd).or_else(|| {
+                    s.session_id
+                        .starts_with(FG_SESSION_PREFIX)
+                        .then(|| {
+                            s.name
+                                .as_deref()
+                                .and_then(|n| self.project_for_pane(n))
+                                .map(|r| r.id.clone())
+                        })
+                        .flatten()
+                });
+                (s.session_id.clone(), p)
+            })
             .collect();
         for (id, p) in map {
             if let Some(s) = self.sessions.get_mut(&id) {
                 s.project = p;
             }
         }
+    }
+
+    /// Busca el proyecto dueño de una sesión tmux (`id == tmux_session`, o `<slug>-<n>` único).
+    fn project_for_pane(&self, tmux_session: &str) -> Option<&ProjectRoot> {
+        if let Some(r) = self.projects.iter().find(|r| r.id == tmux_session) {
+            return Some(r);
+        }
+        fn strip_num(s: &str) -> Option<&str> {
+            let (slug, num) = s.rsplit_once('-')?;
+            (!slug.is_empty() && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()))
+                .then_some(slug)
+        }
+        let slug = strip_num(tmux_session)?;
+        let mut matches = self
+            .projects
+            .iter()
+            .filter(|r| r.id == slug || strip_num(&r.id) == Some(slug));
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
     }
 
     /// Proyecto de un `cwd`: prefijo de ruta más largo sobre rutas normalizadas; `None` = externa.
@@ -679,7 +715,8 @@ impl SessionBook {
                     requested_ms: now,
                     seq: p.seq,
                     gen: 0,
-                    expired: false,
+                    // Solo Claude bloquea el socket esperando decisión desde la bandeja; otros agentes responden en terminal.
+                    expired: p.agent != AgentId::Claude,
                 });
                 s.pending_key = p.call_key();
                 s.enter(St::WaitingPermission, now);
@@ -723,7 +760,21 @@ impl SessionBook {
         if s.state != prev_state {
             s.from_listing = false; // D1 (QA 29): un hook que no cambia el estado (p. ej. `permission_prompt` tardío) no lo toca
         }
+        let proj = s.project.clone();
+        let ag = s.agent;
         self.sessions.insert(id, s);
+        if is_new && matches!(ag, AgentId::Codex | AgentId::Gemini) && proj.is_some() {
+            if let Some(fg_s) = self.sessions.values_mut().find(|x| {
+                x.session_id.starts_with(FG_SESSION_PREFIX)
+                    && x.agent == ag
+                    && x.project == proj
+                    && x.state != SessionState::Ended
+            }) {
+                fg_s.enter(SessionState::Ended, now);
+                fg_s.end_cause = Some(EndCause::Reconcile);
+                fg_s.clear_pending();
+            }
+        }
         true
     }
 
@@ -1091,8 +1142,104 @@ impl SessionBook {
         }
         for s in self.sessions.values_mut() {
             if !seen.contains(&s.session_id)
+                && !s.session_id.starts_with(FG_SESSION_PREFIX)
                 && s.state != SessionState::Ended
                 && now.saturating_sub(s.last_seen_ms) > ABSENT_GRACE_MS
+            {
+                s.enter(SessionState::Ended, now);
+                s.end_cause = Some(EndCause::Reconcile);
+                s.clear_pending();
+            }
+        }
+        before != self.views()
+    }
+
+    /// Aplica procesos en primer plano de tmux (`sessions::parse_fg`) al abrir o refrescar el Panel:
+    /// detecta `codex` / `gemini` sin hooks como sesiones `Working` (sin temporizadores nuevos) y retira
+    /// las sesiones `fg:` que volvieron al shell o ya están cubiertas por hooks de ese agente en el proyecto.
+    pub fn apply_fg(&mut self, procs: &[PaneProc], now: u64) -> bool {
+        self.apply_fg_with_cwds(procs, &HashMap::new(), now)
+    }
+
+    /// Variante de [`Self::apply_fg`] con mapa opcional `tmux_session -> cwd`.
+    pub fn apply_fg_with_cwds(
+        &mut self,
+        procs: &[PaneProc],
+        cwds: &HashMap<String, String>,
+        now: u64,
+    ) -> bool {
+        let before = self.views();
+        let mut hook_counts: HashMap<(AgentId, String), usize> = HashMap::new();
+        for s in self.sessions.values() {
+            if s.source == Source::Hooks && s.state != SessionState::Ended {
+                if let Some(p) = &s.project {
+                    *hook_counts.entry((s.agent, p.clone())).or_default() += 1;
+                }
+            }
+        }
+        let mut seen_fg: HashSet<String> = HashSet::new();
+        for proc in procs {
+            let explicit_cwd = cwds.get(&proc.session).map(String::as_str).unwrap_or("");
+            let matched_root = if explicit_cwd.is_empty() {
+                self.project_for_pane(&proc.session)
+                    .map(|r| (r.id.clone(), r.path.clone()))
+            } else {
+                None
+            };
+            let cwd = if !explicit_cwd.is_empty() {
+                explicit_cwd.to_string()
+            } else {
+                matched_root
+                    .as_ref()
+                    .map(|(_, p)| p.clone())
+                    .unwrap_or_default()
+            };
+            let Some(a) = fg_agent_session(proc, &cwd) else {
+                continue;
+            };
+            let Some(id) = a.session_id.clone() else {
+                continue;
+            };
+            let project = self
+                .project_of(&cwd)
+                .or_else(|| matched_root.map(|(pid, _)| pid));
+            if let Some(ref proj) = project {
+                if let Some(rem) = hook_counts.get_mut(&(a.agent, proj.clone())) {
+                    if *rem > 0 {
+                        *rem -= 1;
+                        continue; // ya hay sesión con hooks para este agente/proyecto
+                    }
+                }
+            }
+            seen_fg.insert(id.clone());
+            match self.sessions.get_mut(&id) {
+                Some(s) => {
+                    s.last_seen_ms = now;
+                    s.agent = a.agent;
+                    s.project = project;
+                    if !cwd.is_empty() {
+                        s.cwd = cwd;
+                    }
+                    if s.source == Source::Reconciled {
+                        s.enter(SessionState::Working, now);
+                    }
+                }
+                None => {
+                    let mut s = Session::new(&id, &cwd, now);
+                    s.agent = a.agent;
+                    s.source = Source::Reconciled;
+                    s.project = project;
+                    s.name = a.name;
+                    s.last_seen_ms = now;
+                    s.state = SessionState::Working;
+                    self.sessions.insert(id, s);
+                }
+            }
+        }
+        for s in self.sessions.values_mut() {
+            if s.session_id.starts_with(FG_SESSION_PREFIX)
+                && !seen_fg.contains(&s.session_id)
+                && s.state != SessionState::Ended
             {
                 s.enter(SessionState::Ended, now);
                 s.end_cause = Some(EndCause::Reconcile);
@@ -3500,5 +3647,147 @@ mod tests {
         assert!(b.ctx_wanted());
         assert_eq!(b.take_ctx_requests().len(), 6);
         assert!(!b.ctx_wanted());
+    }
+
+    // ---- Story 166 (FR-108): Codex y Gemini (hooks + proceso en primer plano) ----
+
+    fn ev_agent(seq: u64, agent: &str, event: &str, fx_path: &str, sid: &str) -> Parsed {
+        let p = format!(
+            "{}/tests/fixtures/{fx_path}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        if raw.get("thread-id").is_some() {
+            raw["thread-id"] = sid.into();
+        } else {
+            raw["session_id"] = sid.into();
+        }
+        raw["cwd"] = "/home/a/p".into();
+        crate::agents::parse(&HookEvent {
+            seq,
+            event: event.into(),
+            session_id: sid.into(),
+            cwd: "/home/a/p".into(),
+            transcript: raw["transcript_path"].as_str().map(str::to_string),
+            agent: Some(agent.into()),
+            raw,
+        })
+    }
+
+    #[test]
+    fn codex_y_gemini_hooks_actualizan_estado_y_permiso_solo_en_terminal() {
+        let mut b = book();
+        assert_eq!(
+            run(
+                &mut b,
+                &[
+                    ev_agent(1, "codex", "notify", "codex/SessionStart", "cx-1"),
+                    ev_agent(2, "codex", "notify", "codex/turn-started", "cx-1"),
+                    ev_agent(
+                        3,
+                        "codex",
+                        "notify",
+                        "codex/notify.approval-requested",
+                        "cx-1"
+                    ),
+                ]
+            ),
+            vec![St::Done, St::Working, St::WaitingPermission]
+        );
+        let pend = b.pending_of("cx-1").unwrap();
+        assert!(
+            pend.expired,
+            "Codex no bloquea hook.sock: debe mostrarse 'Responde en el terminal'"
+        );
+        assert_eq!(pend.summary, "cargo test -p agm-core");
+        assert_eq!(
+            run(
+                &mut b,
+                &[
+                    ev_agent(4, "codex", "notify", "codex/tool-call-end", "cx-1"),
+                    ev_agent(5, "codex", "notify", "codex/notify.turn-complete", "cx-1"),
+                    ev_agent(6, "codex", "notify", "codex/turn-failed", "cx-1"),
+                    ev_agent(7, "codex", "notify", "codex/SessionEnd", "cx-1"),
+                ]
+            ),
+            vec![St::Working, St::Done, St::Error, St::Ended]
+        );
+        assert_eq!(b.get("cx-1").unwrap().agent, AgentId::Codex);
+
+        let mut g = book();
+        assert_eq!(
+            run(
+                &mut g,
+                &[
+                    ev_agent(1, "gemini", "SessionStart", "gemini/SessionStart", "gm-1"),
+                    ev_agent(2, "gemini", "BeforeAgent", "gemini/BeforeAgent", "gm-1"),
+                    ev_agent(
+                        3,
+                        "gemini",
+                        "Notification",
+                        "gemini/Notification.ToolPermission",
+                        "gm-1"
+                    ),
+                    ev_agent(4, "gemini", "AfterTool", "gemini/AfterTool", "gm-1"),
+                    ev_agent(5, "gemini", "AfterAgent", "gemini/AfterAgent", "gm-1"),
+                    ev_agent(6, "gemini", "SessionEnd", "gemini/SessionEnd", "gm-1"),
+                ]
+            ),
+            vec![
+                St::Done,
+                St::Working,
+                St::WaitingPermission,
+                St::Working,
+                St::Done,
+                St::Ended
+            ]
+        );
+        assert_eq!(g.get("gm-1").unwrap().agent, AgentId::Gemini);
+        assert_eq!(g.get("gm-1").unwrap().view().ctx_label(), "n/d");
+    }
+
+    #[test]
+    fn codex_y_gemini_en_primer_plano_sin_hooks_y_retiro_al_salir() {
+        let mut b = book();
+        b.set_projects(vec![ProjectRoot {
+            id: "p-0".into(),
+            path: "/home/a/p".into(),
+        }]);
+        let procs =
+            crate::sessions::parse_fg("p-0 0 codex\np-1 0 gemini\n", &["p-0".into(), "p-1".into()]);
+        assert!(b.apply_fg(&procs, T0));
+        let snap = b.take_changed().unwrap();
+        assert_eq!(snap.projects[0].sessions.len(), 2);
+        assert_eq!(snap.projects[0].sessions[0].agent, AgentId::Codex);
+        assert_eq!(snap.projects[0].sessions[0].state, St::Working);
+        assert_eq!(snap.projects[0].sessions[0].ctx_label(), "n/d");
+        assert_eq!(snap.projects[0].sessions[1].agent, AgentId::Gemini);
+        assert_eq!(snap.projects[0].sessions[1].state, St::Working);
+
+        // `apply_agents` con lista vacía de Claude tras 2 min no mata las sesiones `fg:` vivas
+        assert!(!b.apply_agents(&Ok(vec![]), T0 + ABSENT_GRACE_MS + 10_000));
+        assert_eq!(b.snapshot().count(St::Working), 2);
+
+        // si llegan hooks reales de Codex para ese proyecto, la sesión `fg:` sintética se retira sin duplicarse
+        assert!(b.apply_hook(
+            &ev_agent(1, "codex", "notify", "codex/turn-started", "cx-real"),
+            T0 + 20_000
+        ));
+        let snap2 = b.snapshot();
+        let live_codex: Vec<_> = snap2.live().filter(|s| s.agent == AgentId::Codex).collect();
+        assert_eq!(live_codex.len(), 1);
+        assert_eq!(live_codex[0].session_id, "cx-real");
+
+        // al volver al shell en p-1, gemini `fg:` pasa a Ended
+        let procs2 =
+            crate::sessions::parse_fg("p-0 0 codex\np-1 0 bash\n", &["p-0".into(), "p-1".into()]);
+        assert!(b.apply_fg(&procs2, T0 + 30_000));
+        assert_eq!(
+            b.snapshot()
+                .live()
+                .filter(|s| s.agent == AgentId::Gemini)
+                .count(),
+            0
+        );
     }
 }

@@ -1,0 +1,7 @@
+{
+  "type": "turn-started",
+  "thread-id": "0194f1c2-0000-7000-8000-000000000001",
+  "turn-id": "turn-2",
+  "cwd": "/home/a/p",
+  "input-messages": ["Ejecuta cargo test"]
+}

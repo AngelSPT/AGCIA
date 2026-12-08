@@ -1,0 +1,8 @@
+{
+  "type": "agent-turn-complete",
+  "thread-id": "0194f1c2-0000-7000-8000-000000000001",
+  "turn-id": "turn-1",
+  "cwd": "/home/a/p",
+  "input-messages": ["Resume los cambios del repo"],
+  "last-assistant-message": "Todo revisado y sin cambios pendientes."
+}
