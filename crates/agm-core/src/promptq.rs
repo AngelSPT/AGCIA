@@ -140,7 +140,7 @@ pub fn send_bytes(text: &str, bracketed: bool) -> Vec<u8> {
         while !trimmed.is_char_boundary(end) {
             end -= 1;
         }
-        trimmed = &trimmed[..end];
+        trimmed = trimmed[..end].trim_end_matches(['\n', '\r']);
     }
     if trimmed.trim().is_empty() {
         return Vec::new();
@@ -360,6 +360,15 @@ struct RawSavedQueue {
     items: Vec<serde_json::Value>,
 }
 
+fn next_free_id(next_id: &mut u64, used: &HashSet<u64>) -> u64 {
+    loop {
+        *next_id = next_id.wrapping_add(1).max(1);
+        if !used.contains(next_id) {
+            return *next_id;
+        }
+    }
+}
+
 impl QueueBook {
     pub fn new() -> Self {
         Self::default()
@@ -443,8 +452,7 @@ impl QueueBook {
         for q in book.queues.values_mut() {
             for item in &mut q.items {
                 if item.id == 0 {
-                    book.next_id += 1;
-                    item.id = book.next_id;
+                    item.id = next_free_id(&mut book.next_id, &used_ids);
                     used_ids.insert(item.id);
                 }
             }
@@ -539,11 +547,23 @@ impl QueueBook {
                 return Err(QueueError::Full);
             }
         }
-        self.next_id += 1;
-        let id = self.next_id;
+        let id = self.alloc_id();
         let q = self.queues.entry(session_id.to_string()).or_default();
         q.items.push_back(Item { id, text });
         Ok(id)
+    }
+
+    fn alloc_id(&mut self) -> u64 {
+        loop {
+            self.next_id = self.next_id.wrapping_add(1).max(1);
+            let exists = self
+                .queues
+                .values()
+                .any(|q| q.items.iter().any(|i| i.id == self.next_id));
+            if !exists {
+                return self.next_id;
+            }
+        }
     }
 
     pub fn edit_item(
@@ -1561,5 +1581,141 @@ mod tests {
         assert_eq!(ds.len(), 2);
         assert_eq!(ds[0].item.text, "para claude");
         assert_eq!(ds[1].item.text, "para agy");
+    }
+
+    #[test]
+    fn qa164_send_bytes_limites_truncado_y_controles() {
+        // El Intro \r va siempre fuera del bracketed paste, y los saltos finales no se duplican dentro
+        assert_eq!(send_bytes("hola\n\r\n", true), b"\x1b[200~hola\x1b[201~\r");
+        assert!(send_bytes("\x1b[31m\x00\x07\x7f\u{9b}  \n", true).is_empty());
+        assert!(send_bytes("\x1b[31m", false).is_empty());
+
+        // Secuencias OSC/CSI/C1 no escapan del bracketed paste ni dejan controles
+        let out = send_bytes("a\x1b]0;t\x07b\x1b[201~c\u{9b}d", true);
+        let body = &out[6..out.len() - 7];
+        assert!(!body.contains(&0x1b), "no debe quedar ESC dentro del paste");
+        assert_eq!(&out[out.len() - 7..], b"\x1b[201~\r");
+
+        // Truncado a 8 KiB con '\n' en el borde y multibyte: nunca mete '\r' final dentro del paste
+        let borde_nl = format!("{}\n\nfin", "a".repeat(MAX_PROMPT_BYTES - 1));
+        let trunc = send_bytes(&borde_nl, true);
+        assert_eq!(trunc.len(), 6 + (MAX_PROMPT_BYTES - 1) + 7);
+        assert_eq!(&trunc[trunc.len() - 8..], b"a\x1b[201~\r");
+
+        let multibyte = "é".repeat(MAX_PROMPT_BYTES);
+        let mb_out = send_bytes(&multibyte, false);
+        assert!(mb_out.len() <= MAX_PROMPT_BYTES + 1);
+        assert!(mb_out.ends_with(b"\r"));
+        assert!(std::str::from_utf8(&mb_out[..mb_out.len() - 1]).is_ok());
+    }
+
+    #[test]
+    fn qa164_queues_json_tamano_limite_y_topes() {
+        // > 8 MiB -> renombrado a .bad, aviso y colas vacías sin pánico
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let f = std::fs::File::create(dir.path().join(FILE)).unwrap();
+            f.set_len(MAX_FILE + 1).unwrap();
+        }
+        let store = QueueStore::open(dir.path());
+        assert!(store.warning().is_some());
+        assert_eq!(store.total_items(), 0);
+        assert!(!store.read_only());
+        assert!(dir.path().join("queues.json.bad").exists());
+
+        // > 20 elementos por sesión -> recorta a 20 y cuenta dropped
+        let items: Vec<String> = (0..25)
+            .map(|i| format!(r#"{{"id":{},"text":"p{i}"}}"#, i + 1))
+            .collect();
+        let over_items = format!(
+            r#"{{"version":1,"sessions":{{"s1":{{"paused":false,"items":[{}]}}}}}}"#,
+            items.join(",")
+        );
+        let Parsed::Ok(book, dropped) = QueueBook::parse(over_items.as_bytes()) else {
+            panic!("debió parsear");
+        };
+        assert_eq!(book.queue_len("s1"), MAX_ITEMS_PER_SESSION);
+        assert_eq!(dropped, 5);
+        assert!(book.is_paused("s1"));
+
+        // > 500 sesiones -> recorta a 500 y cuenta dropped
+        let sessions: Vec<String> = (0..505)
+            .map(|i| format!(r#""s{i:03}":{{"paused":false,"items":[{{"id":1,"text":"x"}}]}}"#))
+            .collect();
+        let over_sess = format!(r#"{{"version":1,"sessions":{{{}}}}}"#, sessions.join(","));
+        let Parsed::Ok(book2, dropped2) = QueueBook::parse(over_sess.as_bytes()) else {
+            panic!("debió parsear");
+        };
+        assert_eq!(book2.session_ids().len(), MAX_SESSIONS);
+        assert_eq!(dropped2, 5);
+
+        // id u64::MAX no provoca pánico por overflow
+        let max_id_json =
+            br#"{"version":1,"sessions":{"s1":{"paused":false,"items":[{"id":18446744073709551615,"text":"a"},{"id":0,"text":"b"}]}}}"#;
+        let Parsed::Ok(mut book3, _) = QueueBook::parse(max_id_json) else {
+            panic!("debió parsear");
+        };
+        let extra = book3.enqueue("s1", "c").unwrap();
+        let ids: HashSet<u64> = book3.items("s1").into_iter().map(|i| i.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert!(!ids.contains(&0));
+        assert!(ids.contains(&extra));
+    }
+
+    #[test]
+    fn qa164_plan_send_todos_los_estados_y_dedup() {
+        let states = [
+            SessionStatus::new("done", SessionState::Done, false),
+            SessionStatus::new("done_pend", SessionState::Done, true),
+            SessionStatus::new("work", SessionState::Working, false),
+            SessionStatus::new("perm", SessionState::WaitingPermission, true),
+            SessionStatus::new("wait", SessionState::WaitingInput, false),
+            SessionStatus::new("err", SessionState::Error, false),
+            SessionStatus::new("end", SessionState::Ended, false),
+            SessionStatus::new("unk", SessionState::Unknown, false),
+        ];
+        let plan = plan_send(
+            &[
+                "done",
+                "done",
+                "done_pend",
+                "work",
+                "perm",
+                "wait",
+                "err",
+                "end",
+                "unk",
+                "missing",
+            ],
+            states,
+            true,
+        );
+        assert_eq!(plan.now, vec!["done"]);
+        assert_eq!(plan.queued, vec!["work", "perm", "wait"]);
+        assert_eq!(
+            plan.skipped,
+            vec![
+                Skipped {
+                    session_id: "done_pend".into(),
+                    reason: SkipReason::HasPending,
+                },
+                Skipped {
+                    session_id: "err".into(),
+                    reason: SkipReason::Error,
+                },
+                Skipped {
+                    session_id: "end".into(),
+                    reason: SkipReason::Ended,
+                },
+                Skipped {
+                    session_id: "unk".into(),
+                    reason: SkipReason::Unknown,
+                },
+                Skipped {
+                    session_id: "missing".into(),
+                    reason: SkipReason::NotFound,
+                },
+            ]
+        );
     }
 }
