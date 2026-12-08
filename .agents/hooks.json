@@ -1,0 +1,15 @@
+{
+  "agf-update-state": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/angel/PROYECTOS/agentic-framework/hooks/update-state-agy.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

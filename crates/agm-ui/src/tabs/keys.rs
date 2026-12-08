@@ -128,6 +128,13 @@ impl WorkspaceView {
             }
             return;
         }
+        // Story 162: diálogo de confirmación/selección de panel de una tarea: recibe todas las teclas.
+        if self.task_run.is_some() {
+            if self.task_run_key(ev, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if let Some(p) = &self.palette {
             // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
             // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
@@ -336,7 +343,9 @@ impl WorkspaceView {
                 self.focus_dir(d, cx);
                 cx.stop_propagation();
             }
-            return;
+            if d.is_some() {
+                return;
+            }
         }
         // Story 57 (S90): Ctrl+Alt+←/→ mueve el divisor con el foco FUERA del terminal (en el terminal sigue a la PTY).
         // AltGr llega como Ctrl+Alt: si la pulsación produjo un carácter es texto y nunca es un atajo (story 106, AC4).
@@ -357,6 +366,15 @@ impl WorkspaceView {
             }
         }
         if !m.control || m.alt || m.platform {
+            if let Some(idx) = self.match_task_shortcut(ks) {
+                self.trigger_task(idx, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if let Some(idx) = self.match_task_shortcut(ks) {
+            self.trigger_task(idx, window, cx);
+            cx.stop_propagation();
             return;
         }
         let n = self.ws.tabs.len();

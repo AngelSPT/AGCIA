@@ -32,12 +32,34 @@ impl WorkspaceView {
             Some(v) => v.update(cx, |v, cx| v.reload(&cfg, issues, cx)),
             None => {
                 let view = cx.new(|_| SettingsView::new(&cfg, issues));
+                let ws = cx.entity().downgrade();
                 self._settings_sub = Some(cx.subscribe(
                     &view,
-                    |this, _v, ev: &SettingsEvent, cx| match ev {
+                    move |this, _v, ev: &SettingsEvent, cx| match ev {
                         SettingsEvent::Close => this.close_settings(true, cx),
                         SettingsEvent::Change(f, v) => this.apply_setting(*f, v, cx),
                         SettingsEvent::Keys(map, changes) => this.apply_keys(map, changes, cx),
+                        SettingsEvent::SaveTasks {
+                            bytes,
+                            expect_sha256,
+                        } => {
+                            this.save_tasks_from_settings(bytes.clone(), expect_sha256.clone(), cx)
+                        }
+                        SettingsEvent::RunTask(i) => {
+                            let i = *i;
+                            let ws = ws.clone();
+                            this.close_settings(false, cx);
+                            if let Some(w) = cx.windows().into_iter().next() {
+                                cx.defer(move |cx| {
+                                    let _ = w.update(cx, |_root, window, cx| {
+                                        let _ = ws.update(cx, |this, cx| {
+                                            this.trigger_task(i, window, cx)
+                                        });
+                                    });
+                                });
+                            }
+                        }
+                        SettingsEvent::RevokeTaskTrust => this.revoke_task_trust(cx),
                     },
                 ));
                 self.settings = Some(view);
@@ -54,6 +76,8 @@ impl WorkspaceView {
             v.update(cx, |v, cx| v.set_project(project, &cfg, cx));
             v.update(cx, |v, cx| v.set_library(lib, lib_project, cx));
         }
+        // Story 162: tareas y sugerencias del proyecto activo
+        self.load_settings_tasks(cx);
         if self.cfg.settings.is_none() {
             self.set_settings_error(Some("no hay carpeta de configuración".into()), cx);
         }
@@ -168,6 +192,7 @@ impl WorkspaceView {
             err = self.persist_key(&key, v.as_deref(), cx).or(err);
         }
         self.set_settings_error(err, cx);
+        self.refresh_all_tasks(true, cx);
         cx.notify();
     }
 
@@ -247,6 +272,7 @@ impl WorkspaceView {
             || self.ask.is_some()
             || self.send_to.is_some()
             || self.queue_ed.is_some()
+            || self.task_run.is_some()
             || self.rename.is_some()
             || self.tab_menu.is_some();
         // Story 107: grabando un atajo, TODAS las teclas (incluidos los atajos de AGCIA) son de la vista de Ajustes.

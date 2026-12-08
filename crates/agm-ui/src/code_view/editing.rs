@@ -576,6 +576,7 @@ impl CodeView {
                         self.confirm_eol = false;
                         self.notice = None;
                         self.diff_refresh(cx); // story 142: el guardado cambia el diff
+                        cx.emit(CodeEvent::Saved(self.path.clone()));
                         let Some(st) = self.edit.as_ref() else { return };
                         if st.doc.dirty {
                             // se editó mientras se guardaba: sigue sucio; lo pendiente se vuelve a preguntar

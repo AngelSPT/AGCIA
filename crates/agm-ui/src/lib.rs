@@ -20,6 +20,7 @@ mod scrollbar;
 mod search_view;
 mod settings_view;
 mod tabs;
+mod task_run;
 mod term_links;
 mod term_list;
 mod term_view;

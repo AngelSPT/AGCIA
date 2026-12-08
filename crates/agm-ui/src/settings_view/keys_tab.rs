@@ -214,7 +214,7 @@ impl KeysModel {
 impl SettingsView {
     /// Hay una grabación en curso: el anfitrión entrega TODAS las teclas a la vista (también las reservadas al resto).
     pub fn recording(&self) -> bool {
-        self.keys.recording
+        self.keys.recording || self.tasks.is_recording()
     }
 
     /// Posición del hijo del contenedor desplazable que corresponde a la fila `i` (para mantenerla a la vista).
@@ -316,6 +316,10 @@ impl SettingsView {
                 return;
             }
         }
+        self.tpl.focus = false;
+        self.tpl.edit = None;
+        self.tasks.focus = false;
+        self.tasks.edit = None;
         self.keys.focus = true;
         self.keys.select(i);
         cx.notify();

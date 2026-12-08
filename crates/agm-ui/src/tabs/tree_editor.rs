@@ -88,6 +88,21 @@ impl WorkspaceView {
             self.start_q.done(&start_queue::PaneKey::new(&tab, id));
             break;
         }
+        if let Some(task) = self.pending_tasks.remove(&view) {
+            let pane_view = self.views.iter().find_map(|tp| {
+                tp.panes
+                    .values()
+                    .find(|p| p.view.entity_id() == view)
+                    .map(|p| p.view.clone())
+            });
+            if let Some(pv) = pane_view {
+                let ok = pv.update(cx, |v, cx| v.run_task(&task, cx));
+                if !ok {
+                    self.notice =
+                        Some("No hay sesión viva en el panel nuevo: no se ejecutó la tarea".into());
+                }
+            }
+        }
         self.ensure_started(cx);
     }
 
@@ -226,6 +241,13 @@ impl WorkspaceView {
                 changed = true;
             }
         }
+        if tasks_glue::is_tasks_file_path(from, None)
+            || tasks_glue::is_tasks_file_path(to, None)
+            || from.replace('\\', "/").ends_with("/.agcia")
+            || to.replace('\\', "/").ends_with("/.agcia")
+        {
+            self.refresh_tasks_for_active(true, false, cx);
+        }
         if changed {
             self.save_now();
         }
@@ -276,6 +298,11 @@ impl WorkspaceView {
         }
         if changed {
             self.save_now();
+        }
+        if tasks_glue::is_tasks_file_path(path, None)
+            || path.replace('\\', "/").ends_with("/.agcia")
+        {
+            self.refresh_tasks_for_active(true, false, cx);
         }
         cx.notify();
     }
@@ -352,6 +379,18 @@ impl WorkspaceView {
         cx.subscribe(&v, move |this, _v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
             CodeEvent::FilesChanged => this.sync_files(&ev_session, cx),
+            CodeEvent::Saved(full) => {
+                let root = this.cfg.tree.as_ref().and_then(|tc| {
+                    this.ws
+                        .tabs
+                        .iter()
+                        .find(|t| t.session == ev_session)
+                        .and_then(|t| (tc.root_for)(t))
+                });
+                if tasks_glue::is_tasks_file_path(full, root.as_ref()) {
+                    this.refresh_tasks_for_session(&ev_session, true, false, cx);
+                }
+            }
             CodeEvent::ReturnFocus => {
                 this.focus_pending = true;
                 cx.notify();
