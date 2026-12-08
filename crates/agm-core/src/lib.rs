@@ -1,9 +1,11 @@
 //! Núcleo sin UI: modelo, estado, PtyIo, emulación, cliente del helper. No depende de gpui.
+pub mod agents;
 pub mod agf;
 pub mod assist;
 pub mod claude;
 pub mod clipimg;
 pub mod clock;
+pub mod codex;
 #[cfg(windows)]
 pub mod conpty;
 pub mod cursors;
@@ -15,6 +17,7 @@ pub mod file_menu;
 pub mod filewatch;
 pub mod folders;
 pub mod fsops;
+pub mod gemini;
 pub mod gitmarks;
 pub mod gsearch;
 pub mod helper_client;

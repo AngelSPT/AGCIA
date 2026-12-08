@@ -777,3 +777,51 @@ fn s326_stop_pide_ctx_al_helper_y_sin_eventos_no_pide_nada() {
     assert_eq!(calls.load(Ordering::SeqCst), c0);
     assert_eq!(r.driver.wakeups(), w0);
 }
+
+#[test]
+#[ignore = "requiere target/debug/agm-helper (Linux/WSL): scripts/check.sh usa --include-ignored"]
+fn codex_y_gemini_en_driver_por_hooks_y_fg_sin_vueltas_en_reposo() {
+    let r = rig("ag166", HooksState::Installed);
+    r.up();
+    r.driver.set_projects(vec![ProjectRoot {
+        id: "p-0".into(),
+        path: "/work/demo".into(),
+    }]);
+    r.driver.send_hook(agm_proto::HookEvent {
+        seq: 1,
+        event: "notify".into(),
+        session_id: "cx-1".into(),
+        cwd: "/work/demo".into(),
+        transcript: None,
+        agent: Some("codex".into()),
+        raw: serde_json::json!({
+            "type": "turn-started",
+            "thread-id": "cx-1",
+            "cwd": "/work/demo"
+        }),
+    });
+    r.until(10, |e| match e {
+        Event::Sessions(s) => s
+            .live()
+            .find(|v| v.session_id == "cx-1")
+            .is_some_and(|v| {
+                v.agent == agm_core::claude::AgentId::Codex && v.state == SessionState::Working
+            })
+            .then_some(()),
+        _ => None,
+    });
+    let procs = agm_core::sessions::parse_fg("p-0 0 gemini\n", &["p-0".into()]);
+    r.driver.apply_fg(procs);
+    r.until(10, |e| match e {
+        Event::Sessions(s) => s
+            .live()
+            .find(|v| v.agent == agm_core::claude::AgentId::Gemini)
+            .is_some_and(|v| v.state == SessionState::Working)
+            .then_some(()),
+        _ => None,
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let w0 = r.driver.wakeups();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(r.driver.wakeups(), w0);
+}

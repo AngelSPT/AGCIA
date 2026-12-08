@@ -12,10 +12,12 @@
 //! La reconciliación se hace en un hilo de trabajo aparte (`claude agents --json` puede tardar segundos): el hilo del driver
 //! nunca bloquea y un `PermissionRequest` se aplica en cuanto llega (latencia: helper -> pool -> driver -> UI, < 1 s).
 //! `wakeups()` cuenta las vueltas del hilo (verificación de NFR-6: en reposo no crece).
-use crate::claude::{parse, AgentSession};
+use crate::agents::parse;
+use crate::claude::AgentSession;
 use crate::diag::LockOk;
 use crate::monitor::{fetch_agents, Event};
 use crate::panel::{CtxSample, ProjectRoot, SessionBook};
+use crate::sessions::PaneProc;
 use crate::tree::{HelperPool, PoolHook, TmuxFail};
 pub use agm_proto::Decision;
 use agm_proto::{HookEvent, TranscriptCtx};
@@ -268,6 +270,8 @@ enum Msg {
     Down,
     Ensured(Result<(bool, bool), String>),
     Agents(Result<Vec<AgentSession>, String>),
+    /// Story 166: procesos en primer plano de tmux (`codex` / `gemini` sin hooks).
+    Fg(Vec<PaneProc>),
     HooksChecked(HooksState),
     Projects(Vec<ProjectRoot>),
     Recheck,
@@ -346,6 +350,11 @@ impl PanelDriver {
     /// Botón «Actualizar»: reconcilia ya.
     pub fn refresh(&self) {
         let _ = self.tx.send(Msg::Refresh);
+    }
+
+    /// Story 166: actualiza las sesiones sin hooks detectadas por proceso en primer plano (`sessions::parse_fg`).
+    pub fn apply_fg(&self, procs: Vec<PaneProc>) {
+        let _ = self.tx.send(Msg::Fg(procs));
     }
 
     /// Vuelve a comprobar si los hooks están instalados (tras ejecutar `install-hooks`).
@@ -525,6 +534,9 @@ fn run(
             Ok(Msg::Agents(r)) => {
                 fetching = false;
                 book.apply_agents(&r, now);
+            }
+            Ok(Msg::Fg(procs)) => {
+                book.apply_fg(&procs, now);
             }
             Ok(Msg::HooksChecked(h)) => {
                 let h = if hook_seen { HooksState::Installed } else { h };

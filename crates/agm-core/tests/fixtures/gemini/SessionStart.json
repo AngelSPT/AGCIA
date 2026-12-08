@@ -1,0 +1,8 @@
+{
+  "session_id": "gem-0001",
+  "transcript_path": "/home/a/.gemini/tmp/p/chats/session-1.json",
+  "cwd": "/home/a/p",
+  "hook_event_name": "SessionStart",
+  "timestamp": "2026-12-08T12:00:00.000Z",
+  "source": "startup"
+}

@@ -279,9 +279,13 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
     let text = |k: &str| raw.get(k).and_then(|v| v.as_str()).map(str::to_string);
     let session_id = text("session_id")
         .or_else(|| text("conversationId"))
+        .or_else(|| text("thread-id"))
+        .or_else(|| text("thread_id"))
+        .or_else(|| text("session-id"))
         .unwrap_or_default();
     let cwd = text("cwd")
         .filter(|s| !s.is_empty())
+        .or_else(|| text("workdir").filter(|s| !s.is_empty()))
         .or_else(|| {
             raw.get("workspacePaths")
                 .and_then(|w| w.as_array())
@@ -290,7 +294,9 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
                 .map(str::to_string)
         })
         .unwrap_or_default();
-    let transcript = text("transcript_path").or_else(|| text("transcriptPath"));
+    let transcript = text("transcript_path")
+        .or_else(|| text("transcriptPath"))
+        .or_else(|| text("transcript-path"));
     let is_claude = agent.as_deref().is_none_or(|a| a == "claude");
     if is_claude {
         st.resolve(&event, &raw);
@@ -334,12 +340,14 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
     st.lock().remove(&seq);
 }
 
-/// Cliente: `agm-helper hook [--agent <id>] <evento>`. Nunca falla hacia el agente: cualquier problema sale 0.
-/// Para Antigravity (`--agent antigravity`), siempre escribe `{}\n` en stdout (contrato JSON de hooks de Antigravity)
-/// para que el agente continúe sin bloquearse aunque AGCIA esté cerrada.
-pub fn run_client_args(args: &[String]) -> ! {
-    let mut agent: Option<&str> = None;
-    let mut event: Option<&str> = None;
+/// Analiza los argumentos de `agm-helper hook [--agent <id>] [<evento>] [<json>]`.
+/// Codex `notify` pasa el JSON como último argumento CLI en lugar de stdin: se detecta si empieza por `{`.
+fn parse_client_args<'a>(
+    args: &'a [String],
+) -> (Option<&'a str>, Option<&'a str>, Option<&'a str>) {
+    let mut agent: Option<&'a str> = None;
+    let mut event: Option<&'a str> = None;
+    let mut json_arg: Option<&'a str> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -355,6 +363,12 @@ pub fn run_client_args(args: &[String]) -> ! {
                 agent = s.strip_prefix("--agent=");
                 i += 1;
             }
+            s if s.trim_start().starts_with('{') => {
+                if json_arg.is_none() {
+                    json_arg = Some(s);
+                }
+                i += 1;
+            }
             s => {
                 if event.is_none() {
                     event = Some(s);
@@ -363,6 +377,17 @@ pub fn run_client_args(args: &[String]) -> ! {
             }
         }
     }
+    if event.is_none() && json_arg.is_some() {
+        event = Some("notify");
+    }
+    (agent, event, json_arg)
+}
+
+/// Cliente: `agm-helper hook [--agent <id>] <evento> [<json>]`. Nunca falla hacia el agente: cualquier problema sale 0.
+/// Para Antigravity (`--agent antigravity`), siempre escribe `{}\n` en stdout (contrato JSON de hooks de Antigravity)
+/// para que el agente continúe sin bloquearse aunque AGCIA esté cerrada.
+pub fn run_client_args(args: &[String]) -> ! {
+    let (agent, event, json_arg) = parse_client_args(args);
     let is_antigravity = agent == Some("antigravity");
     let finish = || -> ! {
         if is_antigravity {
@@ -394,10 +419,15 @@ pub fn run_client_args(args: &[String]) -> ! {
     let Ok(Ok(mut s)) = rx.recv_timeout(Duration::from_millis(300)) else {
         finish()
     };
-    let mut input = Vec::new();
-    let _ = std::io::stdin()
-        .take(MAX_PAYLOAD as u64 - 128)
-        .read_to_end(&mut input);
+    let cap = MAX_PAYLOAD - 128;
+    let input = if let Some(j) = json_arg {
+        let b = j.as_bytes();
+        b[..b.len().min(cap)].to_vec()
+    } else {
+        let mut buf = Vec::new();
+        let _ = std::io::stdin().take(cap as u64).read_to_end(&mut buf);
+        buf
+    };
     let mut payload = event.as_bytes().to_vec();
     if let Some(a) = agent {
         payload.push(b'\t');
@@ -797,6 +827,88 @@ mod tests {
         assert_eq!(
             ev.transcript.as_deref(),
             Some("/home/u/.gemini/antigravity-cli/brain/conv-abc-123/.system_generated/logs/transcript.jsonl")
+        );
+    }
+
+    #[test]
+    fn hook_codex_y_gemini_no_bloquean_y_extraen_metadatos() {
+        let (_d, r, rx, _g) = start();
+        // Codex notify con thread-id y cwd
+        let codex_raw = serde_json::json!({
+            "type": "agent-turn-complete",
+            "thread-id": "0194f1c2-0000-7000-8000-000000000001",
+            "cwd": "/home/u/codex-proj",
+            "last-assistant-message": "Listo"
+        });
+        let mut s = UnixStream::connect(sock_path()).unwrap();
+        let mut p = b"notify\tcodex\n".to_vec();
+        p.extend(serde_json::to_vec(&codex_raw).unwrap());
+        Frame::new(HOOK_EVENT, 0, p).write_to(&mut s).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(ev.agent.as_deref(), Some("codex"));
+        assert_eq!(ev.event, "notify");
+        assert_eq!(ev.session_id, "0194f1c2-0000-7000-8000-000000000001");
+        assert_eq!(ev.cwd, "/home/u/codex-proj");
+
+        // Incluso con evento PermissionRequest, un agente no-Claude no bloquea ni queda pendiente en el receptor
+        for ag in ["codex", "gemini"] {
+            let mut s2 = UnixStream::connect(sock_path()).unwrap();
+            let mut p2 = format!("PermissionRequest\t{ag}\n").into_bytes();
+            p2.extend(
+                serde_json::to_vec(&serde_json::json!({
+                    "session_id": format!("s-{ag}"),
+                    "cwd": "/home/u/proj",
+                    "transcript_path": "/home/u/.gemini/t.json"
+                }))
+                .unwrap(),
+            );
+            Frame::new(HOOK_EVENT, 0, p2).write_to(&mut s2).unwrap();
+            let ev2 = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(ev2.agent.as_deref(), Some(ag));
+            assert_eq!(
+                r.pending_len(),
+                0,
+                "{ag} no debe bloquear en PermissionRequest"
+            );
+        }
+
+        // parse_client_args: stdin vs argumento JSON posicional (Codex notify)
+        let args1: Vec<String> = [
+            "--agent",
+            "codex",
+            "notify",
+            "{\"type\":\"agent-turn-complete\"}",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert_eq!(
+            parse_client_args(&args1),
+            (
+                Some("codex"),
+                Some("notify"),
+                Some("{\"type\":\"agent-turn-complete\"}")
+            )
+        );
+        let args2: Vec<String> = ["--agent=codex", "{\"type\":\"agent-turn-complete\"}"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            parse_client_args(&args2),
+            (
+                Some("codex"),
+                Some("notify"),
+                Some("{\"type\":\"agent-turn-complete\"}")
+            )
+        );
+        let args3: Vec<String> = ["--agent", "gemini", "BeforeTool"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            parse_client_args(&args3),
+            (Some("gemini"), Some("BeforeTool"), None)
         );
     }
 }
