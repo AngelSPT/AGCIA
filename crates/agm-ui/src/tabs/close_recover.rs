@@ -317,6 +317,8 @@ impl WorkspaceView {
         self.palette = None;
         self.history = None;
         self.ask = None;
+        self.send_to = None;
+        self.queue_ed = None;
         self.pick_guard = None;
         for t in self.trees.values().cloned().collect::<Vec<_>>() {
             t.update(cx, |t, cx| t.dismiss_modals(cx));
@@ -384,7 +386,30 @@ impl WorkspaceView {
             return;
         }
         if self.ws.skip_close_confirm {
-            self.close_at(i, cx);
+            let (q_sids, q_items) = self.affected_queues_for_tab(i);
+            if q_items == 0 {
+                self.close_at(i, cx);
+                return;
+            }
+            let project = title(&self.ws.tabs[i]);
+            let sessions = self.views.get(i).map_or(1, |tp| tp.sessions().len().max(1));
+            self.confirm = Some(CloseConfirm {
+                session,
+                project,
+                sessions,
+                procs: Vec::new(),
+                resume_cmd: None,
+                unknown: false,
+                dont_ask: false,
+                pane: None,
+                focus: 0,
+                ask_dont_ask: false,
+                queue_sessions: q_sids,
+                queue_items: q_items,
+                keep_queue: false,
+                _guard: self.gate.block(),
+            });
+            cx.notify();
             return;
         }
         let key = session.clone();
@@ -459,14 +484,16 @@ impl WorkspaceView {
             }
             Err(_) => (Vec::new(), true, None),
         };
-        if procs.is_empty() && !unknown {
+        let (q_sids, q_items) = self.affected_queues_for_tab(i);
+        if procs.is_empty() && !unknown && q_items == 0 {
             (self.cfg.log)(format!(
                 "cerrar pestaña {key}: todos los paneles en el shell; sin confirmación"
             ));
             self.close_at(i, cx);
             return;
         }
-        (self.cfg.log)(format!("cerrar pestaña {key}: confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
+        (self.cfg.log)(format!("cerrar pestaña {key}: confirmación (en primer plano: {procs:?}, no comprobado: {unknown}, cola: {q_items})"));
+        let ask_dont_ask = !procs.is_empty() || unknown;
         let project = title(&self.ws.tabs[i]);
         self.confirm = Some(CloseConfirm {
             session: key,
@@ -478,17 +505,24 @@ impl WorkspaceView {
             dont_ask: false,
             pane: None,
             focus: 0,
+            ask_dont_ask,
+            queue_sessions: q_sids,
+            queue_items: q_items,
+            keep_queue: false,
             _guard: self.gate.block(),
         });
         cx.notify();
     }
 
-    /// «Cerrar y terminar»: guarda «No volver a preguntar» si está marcada y cierra la pestaña (mata sus sesiones).
+    /// «Cerrar y terminar»: guarda «No volver a preguntar» si está marcada, aplica la decisión de cola (AC4) y cierra.
     pub(super) fn confirm_close(&mut self, cx: &mut Context<Self>) {
         let Some(c) = self.confirm.take() else { return };
         if c.dont_ask {
             self.ws.skip_close_confirm = true;
             self.save_now();
+        }
+        if !c.queue_sessions.is_empty() {
+            self.apply_close_queues(&c.queue_sessions, c.keep_queue);
         }
         if let Some(i) = self.ws.tabs.iter().position(|t| t.session == c.session) {
             match c.pane {
@@ -516,24 +550,38 @@ impl WorkspaceView {
         let Some(c) = self.confirm.as_mut() else {
             return;
         };
+        let mut stops = vec![0usize];
+        if c.ask_dont_ask {
+            stops.push(1);
+        }
+        if !c.queue_sessions.is_empty() {
+            stops.push(2);
+        }
+        stops.push(3);
         match key {
             "escape" => self.cancel_close(cx),
             "tab" | "left" | "right" => {
                 let back = (key == "tab" && shift) || key == "left";
-                c.focus = if back {
-                    (c.focus + 2) % 3
+                let pos = stops.iter().position(|&x| x == c.focus).unwrap_or(0);
+                let next = if back {
+                    (pos + stops.len() - 1) % stops.len()
                 } else {
-                    (c.focus + 1) % 3
+                    (pos + 1) % stops.len()
                 };
+                c.focus = stops[next];
                 cx.notify();
             }
             "enter" | "space" => match c.focus {
                 0 if key == "enter" => self.cancel_close(cx),
-                1 => {
+                1 if c.ask_dont_ask => {
                     c.dont_ask = !c.dont_ask;
                     cx.notify();
                 }
-                2 if key == "enter" => self.confirm_close(cx),
+                2 if !c.queue_sessions.is_empty() => {
+                    c.keep_queue = !c.keep_queue;
+                    cx.notify();
+                }
+                3 if key == "enter" => self.confirm_close(cx),
                 _ => {}
             },
             _ => {}
@@ -650,6 +698,7 @@ impl WorkspaceView {
                 }
                 None => return false,
             },
+            "space" => return self.panel_toggle_selected_check(cx),
             _ => return false,
         }
         cx.notify();

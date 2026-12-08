@@ -655,6 +655,7 @@ impl WorkspaceView {
             }
             Action::RenameTab => self.start_rename_tab(act, window, cx),
             Action::SessionHistory => self.open_history(window, cx),
+            Action::SendToSessions => self.open_send_to(window, cx),
             Action::ReloadTree => {
                 if let Some(tree) = self
                     .ws

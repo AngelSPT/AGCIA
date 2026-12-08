@@ -77,6 +77,18 @@ impl TermView {
         true
     }
 
+    /// Story 165 (FR-107): escribe un prompt ya preparado por `agm_core::promptq::send_bytes` (bracketed si procede + `\r`)
+    /// en la PTY del panel. `false` si la sesión ya no está viva o el panel murió en tmux.
+    pub fn send_prompt_bytes(&mut self, bytes: &[u8]) -> bool {
+        if !self.session_alive() || self.dead_in_tmux() || bytes.is_empty() {
+            return false;
+        }
+        self.clear_selection();
+        self.scroll_bottom();
+        self.write_paste(bytes);
+        true
+    }
+
     // ------------------------------------------------------------ pegar (story 60, FR-41 b/c)
     /// Aviso discreto (se retira solo a los 4 s; un único temporizador de una sola vez por aviso).
     pub(super) fn paste_notice(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
@@ -381,7 +393,7 @@ impl TermView {
 
     // ------------------------------------------------------------ soltar archivos (story 61, FR-47)
     /// Hay una sesión viva donde escribir (ni terminada, ni panel muerto en tmux, ni cliente salido).
-    pub(super) fn session_alive(&self) -> bool {
+    pub(crate) fn session_alive(&self) -> bool {
         self.ended.is_none()
             && !self.dead_in_tmux()
             && !self.client_exited

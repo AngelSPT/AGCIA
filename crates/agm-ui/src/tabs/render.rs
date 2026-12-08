@@ -585,7 +585,27 @@ impl Render for WorkspaceView {
             });
             let again: crate::empty_state::Action =
                 std::rc::Rc::new(move |w, app| again(&(), w, app));
-            panel_view::render(&data, go, decide, open, dismiss, hist, again, window, cx)
+            let chk = cx.listener(|this, sid: &String, _w, cx| this.toggle_panel_check(sid, cx));
+            let toggle_check: panel_view::ExtAct =
+                std::rc::Rc::new(move |sid, w, app| chk(&sid.to_string(), w, app));
+            let send = cx.listener(|this, _: &(), w, cx| this.open_send_to(w, cx));
+            let open_send: crate::empty_state::Action =
+                std::rc::Rc::new(move |w, app| send(&(), w, app));
+            let qed = cx.listener(|this, sid: &String, w, cx| this.open_queue_editor(sid, w, cx));
+            let open_queue: panel_view::ExtAct =
+                std::rc::Rc::new(move |sid, w, app| qed(&sid.to_string(), w, app));
+            let ih = cx.listener(|this, _: &(), _w, cx| this.run_install_hooks(cx));
+            let install_hooks: crate::empty_state::Action =
+                std::rc::Rc::new(move |w, app| ih(&(), w, app));
+            let q_actions = panel_view::QueueActions {
+                toggle_check,
+                open_send,
+                open_queue,
+                install_hooks,
+            };
+            panel_view::render(
+                &data, go, decide, open, dismiss, hist, again, q_actions, window, cx,
+            )
         });
         // Story 64: la vista de uso ocupa el área principal con prioridad sobre el Panel y los proyectos.
         let usage_body = self
@@ -996,6 +1016,8 @@ impl Render for WorkspaceView {
             })
             .when_some(self.history_view(), |d, v| d.child(v))
             .when_some(self.ask_view(), |d, v| d.child(v))
+            .when_some(self.send_to_view(), |d, v| d.child(v))
+            .when_some(self.queue_ed_view(), |d, v| d.child(v))
             .when_some(menu_floating, |d, m| {
                 d.child(
                     div()
@@ -1192,6 +1214,8 @@ impl WorkspaceView {
         };
         if d.unknown {
             body.push_str(" No se pudo comprobar si hay programas en ejecución.");
+        } else if d.procs.is_empty() {
+            // Cierre únicamente con cola pendiente (sin procesos activos).
         } else if n == 1 {
             body.push_str(&format!(
                 " Tiene en ejecución {}.",
@@ -1222,6 +1246,20 @@ impl WorkspaceView {
                 },
             ));
             body.push_str(", pero se perderá el turno en curso.");
+        }
+        if d.queue_items > 0 {
+            let nq = d.queue_sessions.len();
+            if nq <= 1 {
+                body.push_str(&format!(
+                    " Hay {} prompt(s) pendientes en la cola de esta sesión.",
+                    d.queue_items
+                ));
+            } else {
+                body.push_str(&format!(
+                    " Hay {} prompt(s) pendientes en {nq} colas de esta pestaña.",
+                    d.queue_items
+                ));
+            }
         }
         let button =
             |id: &'static str, label: &'static str, focused: bool, color: u32, border: u32| {
@@ -1287,6 +1325,51 @@ impl WorkspaceView {
                     cx.notify();
                 }
             }));
+        let keep_queue_check = (!d.queue_sessions.is_empty()).then(|| {
+            div()
+                .id("conservar-cola")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(t.space.s2))
+                .cursor_pointer()
+                .child({
+                    let mut bx = div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(t.heights.checkbox))
+                        .rounded(px(t.radii.sm))
+                        .border(px(t.borders.hairline))
+                        .border_color(c(if d.keep_queue {
+                            t.accent.base
+                        } else {
+                            t.border.strong
+                        }))
+                        .when(d.keep_queue, |b| {
+                            b.bg(c(t.accent.base))
+                                .text_color(c(t.accent.on_accent))
+                                .child("✓")
+                        });
+                    if d.focus == 2 {
+                        bx = bx.shadow(vec![th::ring(c(t.focus), t.borders.marker)]);
+                    }
+                    bx
+                })
+                .child(
+                    th::text(div(), t.text.sm)
+                        .text_color(c(t.fg.secondary))
+                        .child("Conservar la cola de prompts (para reanudar más tarde)"),
+                )
+                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                    if let Some(d) = this.confirm.as_mut() {
+                        d.keep_queue = !d.keep_queue;
+                        d.focus = 2;
+                        cx.notify();
+                    }
+                }))
+        });
         let card = div()
             .id("dialogo-cerrar")
             .w(px(t.widths.dialog))
@@ -1313,7 +1396,8 @@ impl WorkspaceView {
                     .text_color(c(t.fg.secondary))
                     .child(StyledText::new(body).with_highlights(hl)),
             )
-            .child(check)
+            .when(d.ask_dont_ask, |el| el.child(check))
+            .when_some(keep_queue_check, |el, kc| el.child(kc))
             .child(
                 div()
                     .flex()
@@ -1336,7 +1420,7 @@ impl WorkspaceView {
                         button(
                             "terminar",
                             "Cerrar y terminar",
-                            d.focus == 2,
+                            d.focus == 3,
                             t.status.error.fg,
                             t.status.error.fg,
                         )

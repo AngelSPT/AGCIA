@@ -128,13 +128,14 @@ pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
     ("tree_view/ops.rs", 1, "TreeView::dismiss_modals (recuperar y al ocultarse el árbol)"),
     ("tree_view/menu.rs", 1, "TreeView::dismiss_modals (cierra el menú contextual)"),
     ("term_view/paste.rs", 2, "TermView::recover (menú contextual del terminal, story 60; también Esc, clic fuera y perder el foco; y confirmación de pegado multilínea, story 158: Intro/Esc/clic)"),
-    ("tabs/close_recover.rs", 2, "WorkspaceView::recover_overlays: selector de carpeta (pick_guard, con tope) y confirmación de cierre (story 67)"),
+    ("tabs/close_recover.rs", 3, "WorkspaceView::recover_overlays: selector de carpeta (pick_guard, con tope) y confirmaciones de cierre (story 67, 165)"),
     ("tabs/menus.rs", 2, "WorkspaceView::recover_overlays: menú Archivo y menú Ayuda (story 67)"),
     ("tabs/rename.rs", 1, "WorkspaceView::recover_overlays: menú contextual de la pestaña (story 115)"),
     ("tabs/links_palette.rs", 1, "WorkspaceView::recover_overlays: paleta (story 67)"),
     ("tabs/history_glue.rs", 1, "WorkspaceView::recover_overlays: selector de historial (story 154)"),
     ("tabs/prompts.rs", 1, "WorkspaceView::recover_overlays: diálogo de valor/confirmación de plantilla (story 156)"),
-    ("tabs/panes_ops.rs", 1, "WorkspaceView::recover_overlays: confirmación de cierre de panel (story 67)"),
+    ("tabs/queue_glue.rs", 2, "WorkspaceView::recover_overlays: diálogo Enviar a… y editor de cola (story 165)"),
+    ("tabs/panes_ops.rs", 2, "WorkspaceView::recover_overlays: confirmaciones de cierre de panel (story 67, 165)"),
     ("tabs/script.rs", 1, "hook de test `orphan` (AC2), que libera `InputGate::reset`"),
 ];
 

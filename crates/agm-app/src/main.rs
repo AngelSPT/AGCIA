@@ -808,6 +808,10 @@ fn term_config(
     let library = persist_dir
         .as_deref()
         .map(|d| Arc::new(agm_core::library::LibraryStore::open(d)));
+    // Story 165 (FR-107): colas de prompts por sesión (`queues.json`), en la misma carpeta de estado.
+    let queues = persist_dir
+        .as_deref()
+        .map(|d| Arc::new(agm_core::promptq::QueueStore::open(d)));
     // Story 44: existencia de las carpetas del menú «Archivo» (caché 30 s; el lote de WSL corre en un hilo de fondo).
     let exist_cache = Arc::new(std::sync::Mutex::new(
         agm_core::folders::ExistCache::default(),
@@ -918,6 +922,7 @@ fn term_config(
         panel,
         folders,
         library,
+        queues,
         exists,
         settings,
         helper,

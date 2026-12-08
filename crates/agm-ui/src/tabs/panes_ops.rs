@@ -317,40 +317,134 @@ impl WorkspaceView {
             return self.request_close(a, cx);
         }
         let Some(p) = tp.panes.get(&id) else { return };
-        if self.ws.skip_close_confirm || p.view.read(cx).dead_in_tmux() {
-            (self.cfg.log)(format!(
-                "cerrar terminal {id}: {}; sin confirmación",
-                if self.ws.skip_close_confirm {
-                    "sin preguntar"
-                } else {
-                    "panel muerto"
+        let sync_q = self.affected_queues_for_pane_sync(a, id);
+        let skip_fg = self.ws.skip_close_confirm || p.view.read(cx).dead_in_tmux();
+        if skip_fg {
+            if let Some((q_sids, q_items)) = sync_q {
+                if q_items == 0 {
+                    (self.cfg.log)(format!(
+                        "cerrar terminal {id}: {}; sin confirmación",
+                        if self.ws.skip_close_confirm {
+                            "sin preguntar"
+                        } else {
+                            "panel muerto"
+                        }
+                    ));
+                    return self.close_pane_at(a, id, cx);
                 }
-            ));
-            return self.close_pane_at(a, id, cx);
+                let project = title(&self.ws.tabs[a]);
+                let label =
+                    agm_core::names::pane_label(p.kind, &p.session, p.label.as_deref(), p.num);
+                self.confirm = Some(CloseConfirm {
+                    session: tab.session.clone(),
+                    project,
+                    sessions: 1,
+                    procs: Vec::new(),
+                    resume_cmd: None,
+                    unknown: false,
+                    dont_ask: false,
+                    pane: Some((id, label)),
+                    focus: 0,
+                    ask_dont_ask: false,
+                    queue_sessions: q_sids,
+                    queue_items: q_items,
+                    keep_queue: false,
+                    _guard: self.gate.block(),
+                });
+                cx.notify();
+                return;
+            }
         }
         let (key, session, kind) = (tab.session.clone(), p.session.clone(), p.kind);
         let fg = self.cfg.fg.clone();
         let list = vec![session.clone()];
+        // Si hay ambigüedad de cola (varios paneles del mismo agente), preparamos los candidatos para resolver por pid.
+        let ambig: Vec<(String, Option<u32>, usize)> = if sync_q.is_none() {
+            let book = self.queues.snapshot();
+            self.snapshot
+                .as_ref()
+                .and_then(|s| s.projects.iter().find(|pr| pr.id == key))
+                .map(|pr| {
+                    pr.sessions
+                        .iter()
+                        .filter(|s| super::queue_glue::pane_matches_agent(kind, s.agent))
+                        .filter_map(|s| {
+                            let n = book.queue_len(&s.session_id);
+                            (n > 0).then(|| (s.session_id.clone(), s.pid, n))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let panel_cfg = self
+            .cfg
+            .panel
+            .as_ref()
+            .map(|pc| (pc.pool.clone(), pc.distro.clone(), pc.socket.clone()));
         self.checking = true;
         cx.spawn(async move |this, cx| {
-            let res = cx
+            let (res, q_res) = cx
                 .background_executor()
-                .spawn(async move { fg(&list) })
+                .spawn(async move {
+                    let fg_res = if skip_fg { Ok(Vec::new()) } else { fg(&list) };
+                    let q = match sync_q {
+                        Some(q) => q,
+                        None => match panel_cfg {
+                            Some((pool, distro, socket)) => {
+                                let mut sids = Vec::new();
+                                let mut total = 0usize;
+                                let agents_list = if ambig.iter().any(|(_, pid, _)| pid.is_none()) {
+                                    match agm_core::monitor::fetch_agents(&pool, &distro) {
+                                        Event::Agents(Ok(l)) => l,
+                                        _ => Vec::new(),
+                                    }
+                                } else {
+                                    Vec::new()
+                                };
+                                for (sid, known_pid, n) in ambig {
+                                    let pid = known_pid.or_else(|| {
+                                        agents_list
+                                            .iter()
+                                            .find(|a| a.session_id.as_deref() == Some(sid.as_str()))
+                                            .and_then(|a| a.pid)
+                                    });
+                                    if let Some(p) = pid {
+                                        if agm_core::sessions::locate_pane(&distro, &socket, p)
+                                            .as_deref()
+                                            == Some(list[0].as_str())
+                                        {
+                                            sids.push(sid);
+                                            total += n;
+                                        }
+                                    }
+                                }
+                                (sids, total)
+                            }
+                            None => (Vec::new(), 0),
+                        },
+                    };
+                    (fg_res, q)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.finish_close_pane_check(key, id, session, kind, res, cx)
+                this.finish_close_pane_check(key, id, session, kind, skip_fg, res, q_res, cx)
             });
         })
         .detach();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finish_close_pane_check(
         &mut self,
         key: String,
         id: agm_core::layout::PaneId,
         session: String,
         kind: PaneKind,
+        skip_fg: bool,
         res: Result<Vec<PaneProc>, String>,
+        (q_sids, q_items): (Vec<String>, usize),
         cx: &mut Context<Self>,
     ) {
         self.checking = false;
@@ -367,21 +461,25 @@ impl WorkspaceView {
         {
             return;
         }
-        let (procs, unknown) = match &res {
-            Ok(v) => (
-                v.iter()
-                    .filter(|p| !sessions::is_shell(&p.command))
-                    .map(|p| match kind {
-                        PaneKind::Claude => "claude".to_string(),
-                        PaneKind::Antigravity => "agy".to_string(),
-                        PaneKind::Bash => p.command.clone(),
-                    })
-                    .collect::<Vec<_>>(),
-                false,
-            ),
-            Err(_) => (Vec::new(), true),
+        let (procs, unknown) = if skip_fg {
+            (Vec::new(), false)
+        } else {
+            match &res {
+                Ok(v) => (
+                    v.iter()
+                        .filter(|p| !sessions::is_shell(&p.command))
+                        .map(|p| match kind {
+                            PaneKind::Claude => "claude".to_string(),
+                            PaneKind::Antigravity => "agy".to_string(),
+                            PaneKind::Bash => p.command.clone(),
+                        })
+                        .collect::<Vec<_>>(),
+                    false,
+                ),
+                Err(_) => (Vec::new(), true),
+            }
         };
-        if procs.is_empty() && !unknown {
+        if procs.is_empty() && !unknown && q_items == 0 {
             (self.cfg.log)(format!(
                 "cerrar terminal {id} ({session}): en el shell; sin confirmación"
             ));
@@ -392,7 +490,7 @@ impl WorkspaceView {
             }
             return;
         }
-        (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown})"));
+        (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown}, cola: {q_items})"));
         let project = title(&self.ws.tabs[i]);
         let resume_cmd = match kind {
             PaneKind::Claude if !procs.is_empty() => Some("claude --continue"),
@@ -409,12 +507,16 @@ impl WorkspaceView {
             session: key,
             project,
             sessions: 1,
-            procs,
+            procs: procs.clone(),
             resume_cmd,
             unknown,
             dont_ask: false,
             pane: Some((id, label)),
             focus: 0,
+            ask_dont_ask: !skip_fg && (!procs.is_empty() || unknown),
+            queue_sessions: q_sids,
+            queue_items: q_items,
+            keep_queue: false,
             _guard: self.gate.block(),
         });
         cx.notify();

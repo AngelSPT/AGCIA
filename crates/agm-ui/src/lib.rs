@@ -15,6 +15,7 @@ mod palette;
 mod panel_view;
 mod panes;
 mod prompt_ask;
+mod queue_modals;
 mod scrollbar;
 mod search_view;
 mod settings_view;
