@@ -505,3 +505,147 @@ fn instalador_cli_sobre_home_de_prueba() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("`hooks` debe ser un objeto"));
     assert_eq!(std::fs::read_to_string(&st).unwrap(), "{\"hooks\": 3}");
 }
+
+#[test]
+fn instalador_cli_codex_gemini_y_antigravity_sobre_home_de_prueba() {
+    let d = tmp();
+    let claude_dir = d.path().join(".claude");
+    let gemini_dir = d.path().join(".gemini");
+    let codex_dir = d.path().join(".codex");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+
+    let run = |cmd: &str, extra: &[&str]| {
+        Command::new(BIN)
+            .arg(cmd)
+            .args(extra)
+            .env("HOME", d.path())
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .output()
+            .unwrap()
+    };
+
+    // 1) Proveedores ausentes: sin error e informa "no instalado" para Gemini y Codex.
+    std::fs::write(claude_dir.join("settings.json"), "{}").unwrap();
+    let o = run("install-hooks", &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("no instalado: gemini"), "{out}");
+    assert!(out.contains("no instalado: codex"), "{out}");
+    assert!(!gemini_dir.exists() && !codex_dir.exists());
+
+    // 2) Solo Antigravity presente (`~/.gemini/config/hooks.json`): Gemini CLI sigue sin instalarse ni crear settings.json.
+    std::fs::create_dir_all(gemini_dir.join("config")).unwrap();
+    std::fs::write(gemini_dir.join("config/hooks.json"), "{}").unwrap();
+    let o = run("install-hooks", &[]);
+    assert!(o.status.success());
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("no instalado: gemini"), "{out}");
+    assert!(!gemini_dir.join("settings.json").exists());
+    assert!(gemini_dir.join("config/hooks.json").exists());
+
+    // 3) Todos presentes: `.agm-bak`, claves propias, idempotencia y desinstalación restaurada.
+    let gem_orig = r#"{"selectedAuthType":"oauth-personal","hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"/bin/true"}]}]}}"#;
+    let codex_orig = "model = \"gpt-5\"\n\n[features]\nshell_tool = true\n";
+    let agy_orig = "{\"mio\":{}}\n";
+    std::fs::write(gemini_dir.join("settings.json"), gem_orig).unwrap();
+    std::fs::write(gemini_dir.join("config/hooks.json"), agy_orig).unwrap();
+    std::fs::create_dir_all(&codex_dir).unwrap();
+    std::fs::write(codex_dir.join("config.toml"), codex_orig).unwrap();
+
+    let o = run("install-hooks", &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(gemini_dir.join("settings.json.agm-bak").exists());
+    assert!(gemini_dir.join("config/hooks.json.agm-bak").exists());
+    assert!(codex_dir.join("config.toml.agm-bak").exists());
+
+    let g1 = std::fs::read(gemini_dir.join("settings.json")).unwrap();
+    let a1 = std::fs::read(gemini_dir.join("config/hooks.json")).unwrap();
+    let c1 = std::fs::read(codex_dir.join("config.toml")).unwrap();
+
+    let gv = json(&String::from_utf8(g1.clone()).unwrap());
+    assert_eq!(gv["selectedAuthType"], "oauth-personal");
+    assert_eq!(gv["hooks"]["BeforeTool"].as_array().unwrap().len(), 2);
+    assert!(gv["hooks"]["AfterAgent"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .contains("hook --agent gemini AfterAgent"));
+    let cs = String::from_utf8(c1.clone()).unwrap();
+    assert!(
+        cs.contains("hook\", \"--agent\", \"codex\", \"notify\""),
+        "{cs}"
+    );
+    assert!(cs.contains("[features]"), "{cs}");
+
+    // Segunda ejecución idempotente
+    let o2 = run("install-hooks", &[]);
+    assert!(o2.status.success());
+    let out2 = String::from_utf8_lossy(&o2.stdout);
+    assert!(
+        out2.contains("sin cambios: ") && !out2.contains("actualizado:"),
+        "{out2}"
+    );
+    assert_eq!(std::fs::read(gemini_dir.join("settings.json")).unwrap(), g1);
+    assert_eq!(
+        std::fs::read(gemini_dir.join("config/hooks.json")).unwrap(),
+        a1
+    );
+    assert_eq!(std::fs::read(codex_dir.join("config.toml")).unwrap(), c1);
+
+    // Desinstalación restaura los originales
+    assert!(run("uninstall-hooks", &[]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(gemini_dir.join("settings.json")).unwrap(),
+        gem_orig
+    );
+    assert_eq!(
+        std::fs::read_to_string(gemini_dir.join("config/hooks.json")).unwrap(),
+        agy_orig
+    );
+    assert_eq!(
+        std::fs::read_to_string(codex_dir.join("config.toml")).unwrap(),
+        codex_orig
+    );
+
+    // 4) Ilegibles / notify ajeno: omitidos con aviso y sin tocar los ficheros.
+    std::fs::write(gemini_dir.join("settings.json"), "{corrupto").unwrap();
+    let _ = std::fs::remove_file(gemini_dir.join("settings.json.agm-bak"));
+    let codex_custom = "notify = [\"notify-send\", \"codex\"]\n";
+    std::fs::write(codex_dir.join("config.toml"), codex_custom).unwrap();
+    let _ = std::fs::remove_file(codex_dir.join("config.toml.agm-bak"));
+
+    let o3 = run("install-hooks", &[]);
+    assert!(
+        o3.status.success(),
+        "{}",
+        String::from_utf8_lossy(&o3.stderr)
+    );
+    let out3 = String::from_utf8_lossy(&o3.stdout);
+    assert!(out3.contains("omitido: gemini"), "{out3}");
+    assert!(out3.contains("omitido: codex"), "{out3}");
+    assert_eq!(
+        std::fs::read_to_string(gemini_dir.join("settings.json")).unwrap(),
+        "{corrupto"
+    );
+    assert_eq!(
+        std::fs::read_to_string(codex_dir.join("config.toml")).unwrap(),
+        codex_custom
+    );
+    assert!(!gemini_dir.join("settings.json.agm-bak").exists());
+    assert!(!codex_dir.join("config.toml.agm-bak").exists());
+
+    // 5) `--settings <ruta>` explícito sin `--all` no toca otros proveedores.
+    std::fs::write(gemini_dir.join("settings.json"), "{}").unwrap();
+    std::fs::write(codex_dir.join("config.toml"), "model = \"o3\"\n").unwrap();
+    let explicit = d.path().join("solo_claude.json");
+    let o4 = run("install-hooks", &["--settings", explicit.to_str().unwrap()]);
+    assert!(o4.status.success());
+    assert!(explicit.exists());
+    assert_eq!(
+        std::fs::read_to_string(gemini_dir.join("settings.json")).unwrap(),
+        "{}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(codex_dir.join("config.toml")).unwrap(),
+        "model = \"o3\"\n"
+    );
+}

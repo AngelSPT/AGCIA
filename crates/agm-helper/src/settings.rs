@@ -1,6 +1,6 @@
-//! Story 26 (R10): `install-hooks` / `uninstall-hooks` sobre el `settings.json` de Claude.
-//! Mezcla idempotente con marca `agm-managed` (en el propio comando, como comentario de shell, para no añadir claves
-//! desconocidas a la config de Claude), copia `.agm-bak`, escritura atómica y rechazo claro de ficheros hostiles.
+//! Story 26 (R10): `install-hooks` / `uninstall-hooks` sobre `settings.json` de Claude, Antigravity
+//! (`~/.gemini/config/hooks.json`), Gemini CLI (`~/.gemini/settings.json`) y Codex (`~/.codex/config.toml`).
+//! Mezcla idempotente con marca `agm-managed`, copia `.agm-bak`, escritura atómica y rechazo claro de ficheros hostiles.
 //! No toca los hooks del usuario ni `statusLine`; las claves conservan su orden (`preserve_order`).
 use serde_json::{json, Map, Value};
 use std::os::unix::fs::PermissionsExt;
@@ -69,32 +69,59 @@ struct Loaded {
     bytes: Option<Vec<u8>>,
 }
 
-fn load(path: &Path, create_ok: bool) -> Result<Loaded, String> {
+fn read_writable_utf8(
+    path: &Path,
+    create_ok: bool,
+    hint_symlink: bool,
+) -> Result<Option<(Vec<u8>, String)>, String> {
     let show = path.display();
     match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             if create_ok {
-                return Ok(Loaded { root: json!({}), bytes: None });
+                return Ok(None);
             }
             return Err(format!("{show} no existe: nada que desinstalar"));
         }
         Err(e) => return Err(format!("{show}: {e}")),
         Ok(m) if m.file_type().is_symlink() => {
-            return Err(format!("{show} es un enlace simbólico: no se modifica (apúntalo a un fichero real o usa --settings con la ruta destino)"))
+            return Err(if hint_symlink {
+                format!("{show} es un enlace simbólico: no se modifica (apúntalo a un fichero real o usa --settings con la ruta destino)")
+            } else {
+                format!("{show} es un enlace simbólico: no se modifica")
+            });
         }
         Ok(m) if !m.is_file() => return Err(format!("{show} no es un fichero regular")),
-        Ok(m) if m.permissions().mode() & 0o200 == 0 => return Err(format!("{show} es de solo lectura: no se modifica")),
+        Ok(m) if m.permissions().mode() & 0o200 == 0 => {
+            return Err(format!("{show} es de solo lectura: no se modifica"))
+        }
         Ok(_) => {}
     }
     let bytes = std::fs::read(path).map_err(|e| format!("{show}: {e}"))?;
-    let text =
-        std::str::from_utf8(&bytes).map_err(|_| format!("{show} no es UTF-8: no se modifica"))?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| format!("{show} no es UTF-8: no se modifica"))?
+        .to_string();
+    Ok(Some((bytes, text)))
+}
+
+fn load_json_hooks(
+    path: &Path,
+    create_ok: bool,
+    events: &[&str],
+    hint_symlink: bool,
+) -> Result<Loaded, String> {
+    let show = path.display();
+    let Some((bytes, text)) = read_writable_utf8(path, create_ok, hint_symlink)? else {
+        return Ok(Loaded {
+            root: json!({}),
+            bytes: None,
+        });
+    };
     if text.trim().is_empty() {
         return Err(format!(
             "{show} está vacío: no se modifica (bórralo o escribe `{{}}` si quieres que se cree)"
         ));
     }
-    let root: Value = serde_json::from_str(text)
+    let root: Value = serde_json::from_str(&text)
         .map_err(|e| format!("{show} no es JSON válido ({e}): no se modifica"))?;
     if !root.is_object() {
         return Err(format!(
@@ -104,8 +131,8 @@ fn load(path: &Path, create_ok: bool) -> Result<Loaded, String> {
     match root.get("hooks") {
         None => {}
         Some(Value::Object(h)) => {
-            for ev in EVENTS {
-                if h.get(ev).is_some_and(|v| !v.is_array()) {
+            for ev in events {
+                if h.get(*ev).is_some_and(|v| !v.is_array()) {
                     return Err(format!(
                         "{show}: `hooks.{ev}` debe ser una lista: no se modifica"
                     ));
@@ -124,8 +151,14 @@ fn load(path: &Path, create_ok: bool) -> Result<Loaded, String> {
     })
 }
 
-/// Aplica la mezcla en memoria (sin E/S).
-fn merged(root: &Value, helper: &str) -> Value {
+/// Aplica la mezcla en memoria (sin E/S) para `settings.json` estilo Claude / Gemini CLI.
+fn merge_json_hooks(
+    root: &Value,
+    helper: &str,
+    events: &[&str],
+    agent: Option<&str>,
+    timeout: u64,
+) -> Value {
     let mut root = root.clone();
     let obj = root.as_object_mut().expect("objeto");
     let hooks = obj
@@ -133,13 +166,18 @@ fn merged(root: &Value, helper: &str) -> Value {
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .expect("objeto hooks");
-    for ev in EVENTS {
+    let q = shell_quote(helper);
+    for ev in events {
         let arr = hooks
-            .entry(ev)
+            .entry(*ev)
             .or_insert_with(|| Value::Array(vec![]))
             .as_array_mut()
             .expect("lista");
-        let ours = json!({"hooks": [{"type": "command", "command": format!("{} hook {ev} {MARK}", shell_quote(helper)), "timeout": TIMEOUT_SECS}]});
+        let cmd = match agent {
+            Some(a) => format!("{q} hook --agent {a} {ev} {MARK}"),
+            None => format!("{q} hook {ev} {MARK}"),
+        };
+        let ours = json!({"hooks": [{"type": "command", "command": cmd, "timeout": timeout}]});
         // Sustituye en sitio el primer grupo 100 % nuestro; el resto de entradas gestionadas se retira.
         let pos = arr.iter().position(|g| {
             group_managed(g)
@@ -270,9 +308,16 @@ fn pretty(v: &Value) -> Vec<u8> {
     b
 }
 
-pub fn install(path: &Path, helper: &str) -> Result<Outcome, String> {
-    let l = load(path, true)?;
-    let new = merged(&l.root, helper);
+fn install_json_hooks(
+    path: &Path,
+    helper: &str,
+    events: &[&str],
+    agent: Option<&str>,
+    timeout: u64,
+    hint_symlink: bool,
+) -> Result<Outcome, String> {
+    let l = load_json_hooks(path, true, events, hint_symlink)?;
+    let new = merge_json_hooks(&l.root, helper, events, agent, timeout);
     if new == l.root && l.bytes.is_some() {
         return Ok(Outcome::Unchanged);
     }
@@ -292,8 +337,12 @@ pub fn install(path: &Path, helper: &str) -> Result<Outcome, String> {
     Ok(Outcome::Changed { backup })
 }
 
-pub fn uninstall(path: &Path) -> Result<Outcome, String> {
-    let l = load(path, false)?;
+fn uninstall_json_hooks(
+    path: &Path,
+    events: &[&str],
+    hint_symlink: bool,
+) -> Result<Outcome, String> {
+    let l = load_json_hooks(path, false, events, hint_symlink)?;
     if !has_managed(&l.root) {
         return Ok(Outcome::Unchanged);
     }
@@ -306,6 +355,14 @@ pub fn uninstall(path: &Path) -> Result<Outcome, String> {
     let data = restored.unwrap_or_else(|| pretty(&new));
     write_atomic(path, &data, Some(path))?;
     Ok(Outcome::Changed { backup: None })
+}
+
+pub fn install(path: &Path, helper: &str) -> Result<Outcome, String> {
+    install_json_hooks(path, helper, &EVENTS, None, TIMEOUT_SECS, true)
+}
+
+pub fn uninstall(path: &Path) -> Result<Outcome, String> {
+    uninstall_json_hooks(path, &EVENTS, true)
 }
 
 /// Eventos que registra AGCIA para Antigravity en `~/.gemini/config/hooks.json` (solo observación, sin interferir con permisos).
@@ -343,33 +400,16 @@ fn agy_entry_managed(v: &Value) -> bool {
 
 fn load_agy(path: &Path, create_ok: bool) -> Result<Loaded, String> {
     let show = path.display();
-    match std::fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if create_ok {
-                return Ok(Loaded {
-                    root: json!({}),
-                    bytes: None,
-                });
-            }
-            return Err(format!("{show} no existe: nada que desinstalar"));
-        }
-        Err(e) => return Err(format!("{show}: {e}")),
-        Ok(m) if m.file_type().is_symlink() => {
-            return Err(format!("{show} es un enlace simbólico: no se modifica"))
-        }
-        Ok(m) if !m.is_file() => return Err(format!("{show} no es un fichero regular")),
-        Ok(m) if m.permissions().mode() & 0o200 == 0 => {
-            return Err(format!("{show} es de solo lectura: no se modifica"))
-        }
-        Ok(_) => {}
-    }
-    let bytes = std::fs::read(path).map_err(|e| format!("{show}: {e}"))?;
-    let text =
-        std::str::from_utf8(&bytes).map_err(|_| format!("{show} no es UTF-8: no se modifica"))?;
+    let Some((bytes, text)) = read_writable_utf8(path, create_ok, false)? else {
+        return Ok(Loaded {
+            root: json!({}),
+            bytes: None,
+        });
+    };
     if text.trim().is_empty() {
         return Err(format!("{show} está vacío: no se modifica"));
     }
-    let root: Value = serde_json::from_str(text)
+    let root: Value = serde_json::from_str(&text)
         .map_err(|e| format!("{show} no es JSON válido ({e}): no se modifica"))?;
     if !root.is_object() {
         return Err(format!(
@@ -441,6 +481,238 @@ pub fn uninstall_antigravity(path: &Path) -> Result<Outcome, String> {
         .ok()
         .filter(|b| serde_json::from_slice::<Value>(b).ok().as_ref() == Some(&new));
     let data = restored.unwrap_or_else(|| pretty(&new));
+    write_atomic(path, &data, Some(path))?;
+    Ok(Outcome::Changed { backup: None })
+}
+
+/// Eventos de `@google/gemini-cli` que registra AGCIA en `~/.gemini/settings.json` (FR-108, S339).
+pub const GEMINI_EVENTS: [&str; 7] = [
+    "SessionStart",
+    "BeforeAgent",
+    "BeforeTool",
+    "AfterTool",
+    "Notification",
+    "AfterAgent",
+    "SessionEnd",
+];
+/// Tiempo límite en milisegundos según el esquema de hooks de Gemini CLI.
+pub const GEMINI_TIMEOUT_MS: u64 = 10_000;
+
+/// Ruta por defecto de Gemini CLI: `$HOME/.gemini/settings.json`.
+pub fn default_gemini_path() -> Result<PathBuf, String> {
+    match std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        Some(h) => Ok(PathBuf::from(h).join(".gemini/settings.json")),
+        None => Err("no se pudo determinar settings.json de Gemini (falta HOME)".into()),
+    }
+}
+
+/// `true` si Gemini CLI parece instalado/configurado bajo `$HOME/.gemini`
+/// (existe `settings.json` o ficheros propios de Gemini CLI; no se confunde con Antigravity).
+pub fn gemini_present() -> bool {
+    let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else {
+        return false;
+    };
+    let dir = PathBuf::from(home).join(".gemini");
+    if !dir.is_dir() {
+        return false;
+    }
+    if std::fs::symlink_metadata(dir.join("settings.json")).is_ok() {
+        return true;
+    }
+    [
+        "oauth_creds.json",
+        "google_accounts.json",
+        "installation_id",
+    ]
+    .iter()
+    .any(|f| dir.join(f).exists())
+}
+
+/// Instala los hooks de AGCIA en `~/.gemini/settings.json` (idempotente, copia `.agm-bak`).
+pub fn install_gemini(path: &Path, helper: &str) -> Result<Outcome, String> {
+    install_json_hooks(
+        path,
+        helper,
+        &GEMINI_EVENTS,
+        Some("gemini"),
+        GEMINI_TIMEOUT_MS,
+        false,
+    )
+}
+
+/// Quita los hooks de AGCIA de `~/.gemini/settings.json`, conservando los demás hooks y ajustes del usuario.
+pub fn uninstall_gemini(path: &Path) -> Result<Outcome, String> {
+    uninstall_json_hooks(path, &GEMINI_EVENTS, false)
+}
+
+/// Ruta por defecto de Codex: `$HOME/.codex/config.toml`.
+pub fn default_codex_path() -> Result<PathBuf, String> {
+    match std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        Some(h) => Ok(PathBuf::from(h).join(".codex/config.toml")),
+        None => Err("no se pudo determinar config.toml de Codex (falta HOME)".into()),
+    }
+}
+
+/// `true` si existe `$HOME/.codex` como directorio (o `$HOME/.codex/config.toml`).
+pub fn codex_present() -> bool {
+    let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else {
+        return false;
+    };
+    let dir = PathBuf::from(home).join(".codex");
+    dir.is_dir() || std::fs::symlink_metadata(dir.join("config.toml")).is_ok()
+}
+
+fn codex_notify_array(helper: &str) -> toml_edit::Array {
+    let mut arr = toml_edit::Array::new();
+    arr.push(helper);
+    arr.push("hook");
+    arr.push("--agent");
+    arr.push("codex");
+    arr.push("notify");
+    arr.decor_mut().set_suffix(format!(" {MARK}"));
+    arr
+}
+
+fn codex_notify_strings(item: &toml_edit::Item) -> Option<Vec<&str>> {
+    item.as_value()?
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str())
+        .collect()
+}
+
+fn is_codex_notify_managed(item: &toml_edit::Item) -> bool {
+    let Some(s) = codex_notify_strings(item) else {
+        return false;
+    };
+    let is_helper_bin = s.first().is_some_and(|bin| {
+        Path::new(bin).file_name().and_then(|n| n.to_str()) == Some("agm-helper")
+    });
+    is_helper_bin
+        && matches!(
+            s.get(1..),
+            Some(["hook", "--agent", "codex", "notify"] | ["hook", "--agent", "codex"])
+        )
+}
+
+fn load_codex(
+    path: &Path,
+    create_ok: bool,
+) -> Result<(toml_edit::DocumentMut, Option<Vec<u8>>), String> {
+    let show = path.display();
+    let Some((bytes, text)) = read_writable_utf8(path, create_ok, false)? else {
+        return Ok((toml_edit::DocumentMut::new(), None));
+    };
+    let doc = text
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|e| format!("{show} no es TOML válido ({e}): no se modifica"))?;
+    Ok((doc, Some(bytes)))
+}
+
+fn toml_value_eq(a: &toml_edit::Value, b: &toml_edit::Value) -> bool {
+    use toml_edit::Value as V;
+    match (a, b) {
+        (V::String(x), V::String(y)) => x.value() == y.value(),
+        (V::Integer(x), V::Integer(y)) => x.value() == y.value(),
+        (V::Float(x), V::Float(y)) => x.value().to_bits() == y.value().to_bits(),
+        (V::Boolean(x), V::Boolean(y)) => x.value() == y.value(),
+        (V::Datetime(x), V::Datetime(y)) => x.value().to_string() == y.value().to_string(),
+        (V::Array(x), V::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| toml_value_eq(u, v))
+        }
+        (V::InlineTable(x), V::InlineTable(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|yv| toml_value_eq(v, yv)))
+        }
+        _ => false,
+    }
+}
+
+fn toml_item_eq(a: &toml_edit::Item, b: &toml_edit::Item) -> bool {
+    use toml_edit::Item as I;
+    match (a, b) {
+        (I::None, I::None) => true,
+        (I::Value(x), I::Value(y)) => toml_value_eq(x, y),
+        (I::Table(x), I::Table(y)) => toml_table_eq(x, y),
+        (I::ArrayOfTables(x), I::ArrayOfTables(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| toml_table_eq(u, v))
+        }
+        _ => false,
+    }
+}
+
+fn toml_table_eq(a: &toml_edit::Table, b: &toml_edit::Table) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .all(|(k, v)| b.get(k).is_some_and(|bv| toml_item_eq(v, bv)))
+}
+
+/// Instala `notify` de AGCIA en `~/.codex/config.toml` (idempotente, copia `.agm-bak`, no pisa un `notify` ajeno).
+pub fn install_codex(path: &Path, helper: &str) -> Result<Outcome, String> {
+    let (mut doc, orig_bytes) = load_codex(path, true)?;
+    let had_managed = match doc.get("notify") {
+        Some(existing) => {
+            if !is_codex_notify_managed(existing) {
+                return Err(format!(
+                    "{}: ya tiene `notify` configurado por el usuario: no se modifica",
+                    path.display()
+                ));
+            }
+            if codex_notify_strings(existing)
+                .is_some_and(|s| s == [helper, "hook", "--agent", "codex", "notify"])
+            {
+                return Ok(Outcome::Unchanged);
+            }
+            true
+        }
+        None => false,
+    };
+
+    let arr = codex_notify_array(helper);
+    if had_managed {
+        doc["notify"] = toml_edit::value(arr);
+    } else {
+        doc.insert("notify", toml_edit::value(arr));
+        // En TOML toda clave raíz debe ir antes de la primera `[tabla]`.
+        doc.as_table_mut().sort_values_by(|_, a, _, b| {
+            let a_tab = a.is_table() || a.is_array_of_tables();
+            let b_tab = b.is_table() || b.is_array_of_tables();
+            a_tab.cmp(&b_tab)
+        });
+    }
+
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut backup = None;
+    if let Some(orig) = &orig_bytes {
+        let bak = bak_path(path);
+        if !had_managed || !bak.exists() {
+            write_atomic(&bak, orig, Some(path))?;
+            backup = Some(bak);
+        }
+    }
+    let out = doc.to_string();
+    write_atomic(path, out.as_bytes(), orig_bytes.as_ref().map(|_| path))?;
+    Ok(Outcome::Changed { backup })
+}
+
+/// Quita `notify` gestionado por AGCIA de `~/.codex/config.toml`, conservando el resto del archivo o un `notify` ajeno.
+pub fn uninstall_codex(path: &Path) -> Result<Outcome, String> {
+    let (mut doc, _orig) = load_codex(path, false)?;
+    if !doc.get("notify").is_some_and(is_codex_notify_managed) {
+        return Ok(Outcome::Unchanged);
+    }
+    doc.as_table_mut().remove("notify");
+    let bak = bak_path(path);
+    let restored = std::fs::read(&bak).ok().filter(|b| {
+        std::str::from_utf8(b)
+            .ok()
+            .and_then(|s| s.parse::<toml_edit::DocumentMut>().ok())
+            .is_some_and(|bd| toml_table_eq(bd.as_table(), doc.as_table()))
+    });
+    let data = restored.unwrap_or_else(|| doc.to_string().into_bytes());
     write_atomic(path, &data, Some(path))?;
     Ok(Outcome::Changed { backup: None })
 }
@@ -695,5 +967,281 @@ mod tests {
         );
         assert_eq!(sha(&p), orig, "restaura original byte a byte");
         assert_eq!(uninstall_antigravity(&p).unwrap(), Outcome::Unchanged);
+    }
+
+    static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct HomeGuard {
+        prev: Option<std::ffi::OsString>,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl HomeGuard {
+        fn set(path: &Path) -> Self {
+            let lock = HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = std::env::var_os("HOME");
+            std::env::set_var("HOME", path);
+            Self { prev, _lock: lock }
+        }
+    }
+    impl Drop for HomeGuard {
+        fn drop(&mut self) {
+            match &self.prev {
+                Some(v) => std::env::set_var("HOME", v),
+                None => std::env::remove_var("HOME"),
+            }
+        }
+    }
+
+    #[test]
+    fn gemini_hooks_instala_conserva_usuario_idempotente_y_desinstala() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(".gemini/settings.json");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let orig_str = r#"{
+  "selectedAuthType": "oauth-personal",
+  "hooksConfig": { "enabled": true },
+  "hooks": {
+    "BeforeTool": [{"matcher": "run_shell_command", "hooks": [{"type": "command", "command": "/usr/local/bin/mi-guard.sh"}]}]
+  }
+}
+"#;
+        std::fs::write(&p, orig_str).unwrap();
+        let orig = sha(&p);
+        assert!(matches!(
+            install_gemini(&p, HELPER).unwrap(),
+            Outcome::Changed { backup: Some(_) }
+        ));
+        let once = sha(&p);
+        assert_eq!(install_gemini(&p, HELPER).unwrap(), Outcome::Unchanged);
+        assert_eq!(sha(&p), once);
+
+        let v: Value = serde_json::from_slice(&once).unwrap();
+        assert_eq!(v["selectedAuthType"], "oauth-personal");
+        assert_eq!(v["hooksConfig"]["enabled"], true);
+        assert_eq!(
+            v["hooks"]["BeforeTool"][0]["hooks"][0]["command"],
+            "/usr/local/bin/mi-guard.sh"
+        );
+        for ev in GEMINI_EVENTS {
+            let arr = v["hooks"][ev].as_array().unwrap();
+            let managed: Vec<&Value> = arr.iter().filter(|g| group_managed(g)).collect();
+            assert_eq!(managed.len(), 1, "{ev}");
+            let h = &managed[0]["hooks"][0];
+            assert_eq!(h["type"], "command");
+            assert_eq!(h["timeout"], GEMINI_TIMEOUT_MS);
+            assert_eq!(
+                h["command"],
+                format!("'{}' hook --agent gemini {ev} {MARK}", HELPER)
+            );
+        }
+        assert_eq!(sha(&bak_path(&p)), orig);
+
+        // Reinstalar con otra ruta actualiza sin duplicar ni pisar .agm-bak
+        install_gemini(&p, "/otro/camino/agm-helper").unwrap();
+        let v2: Value = serde_json::from_slice(&sha(&p)).unwrap();
+        assert_eq!(v2["hooks"]["BeforeTool"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            v2["hooks"]["BeforeTool"][1]["hooks"][0]["command"],
+            "'/otro/camino/agm-helper' hook --agent gemini BeforeTool # agm-managed"
+        );
+        assert_eq!(sha(&bak_path(&p)), orig);
+
+        assert_eq!(
+            uninstall_gemini(&p).unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        assert_eq!(sha(&p), orig, "restaura el original byte a byte");
+        assert_eq!(uninstall_gemini(&p).unwrap(), Outcome::Unchanged);
+    }
+
+    #[test]
+    fn gemini_rechaza_hostiles_y_no_confunde_antigravity() {
+        let d = tempfile::tempdir().unwrap();
+        let _g = HomeGuard::set(d.path());
+        assert!(!gemini_present());
+        assert!(!antigravity_present());
+
+        // Solo `~/.gemini` vacío o con Antigravity (`config/hooks.json`) no activa Gemini CLI.
+        std::fs::create_dir_all(d.path().join(".gemini/config")).unwrap();
+        std::fs::write(d.path().join(".gemini/config/hooks.json"), "{}").unwrap();
+        assert!(antigravity_present());
+        assert!(!gemini_present());
+
+        // Con `settings.json` ambos coexisten.
+        let gp = d.path().join(".gemini/settings.json");
+        std::fs::write(&gp, "{}").unwrap();
+        assert!(gemini_present());
+        assert!(antigravity_present());
+
+        // Hostiles en Gemini `settings.json`: intacto y sin `.agm-bak`.
+        for (nombre, contenido) in [
+            ("corrupto", "{\"hooks\":"),
+            ("no_objeto", "[]"),
+            ("hooks_malo", "{\"hooks\": 42}"),
+            ("evento_malo", "{\"hooks\": {\"BeforeTool\": {}}}"),
+        ] {
+            let p = d.path().join(format!("{nombre}.json"));
+            std::fs::write(&p, contenido).unwrap();
+            assert!(install_gemini(&p, HELPER).is_err(), "{nombre}");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), contenido);
+            assert!(!bak_path(&p).exists());
+        }
+
+        // Symlink y solo lectura
+        let real = d.path().join("real_gemini.json");
+        let sym = d.path().join("sym_gemini.json");
+        std::fs::write(&real, "{}").unwrap();
+        std::os::unix::fs::symlink(&real, &sym).unwrap();
+        assert!(install_gemini(&sym, HELPER)
+            .unwrap_err()
+            .contains("enlace simbólico"));
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "{}");
+
+        let ro = d.path().join("ro_gemini.json");
+        std::fs::write(&ro, "{}").unwrap();
+        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(install_gemini(&ro, HELPER)
+            .unwrap_err()
+            .contains("solo lectura"));
+        assert_eq!(std::fs::read_to_string(&ro).unwrap(), "{}");
+    }
+
+    #[test]
+    fn codex_config_toml_instala_conserva_comentarios_y_tablas_idempotente_y_desinstala() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(".codex/config.toml");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        // Empieza directamente con tabla para verificar que `notify` se inserta en raíz antes de `[features]`.
+        let orig_str = concat!(
+            "# Comentario del usuario\n",
+            "[features]\n",
+            "shell_tool = true\n\n",
+            "[projects.\"/tmp/p\"]\n",
+            "trust_level = \"trusted\"\n"
+        );
+        std::fs::write(&p, orig_str).unwrap();
+        let orig = sha(&p);
+
+        assert!(matches!(
+            install_codex(&p, HELPER).unwrap(),
+            Outcome::Changed { backup: Some(_) }
+        ));
+        let once = sha(&p);
+        assert_eq!(install_codex(&p, HELPER).unwrap(), Outcome::Unchanged);
+        assert_eq!(sha(&p), once);
+        assert_eq!(sha(&bak_path(&p)), orig);
+
+        let text = String::from_utf8(once).unwrap();
+        assert!(text.contains("# Comentario del usuario"));
+        assert!(text.contains(MARK));
+        let doc: toml_edit::DocumentMut = text.parse().unwrap();
+        assert_eq!(
+            codex_notify_strings(doc.get("notify").expect("notify en raíz")).unwrap(),
+            vec![HELPER, "hook", "--agent", "codex", "notify"]
+        );
+        assert!(
+            doc["features"].as_table().unwrap().get("notify").is_none(),
+            "no debe caer dentro de [features]:\n{text}"
+        );
+        assert_eq!(doc["features"]["shell_tool"].as_bool(), Some(true));
+        assert_eq!(
+            doc["projects"]["/tmp/p"]["trust_level"].as_str(),
+            Some("trusted")
+        );
+
+        // Reinstalar con otra ruta actualiza in-place sin pisar `.agm-bak`.
+        install_codex(&p, "/otra/ruta/agm-helper").unwrap();
+        let doc2: toml_edit::DocumentMut = std::fs::read_to_string(&p).unwrap().parse().unwrap();
+        assert_eq!(
+            codex_notify_strings(doc2.get("notify").unwrap()).unwrap(),
+            vec![
+                "/otra/ruta/agm-helper",
+                "hook",
+                "--agent",
+                "codex",
+                "notify"
+            ]
+        );
+        assert_eq!(sha(&bak_path(&p)), orig);
+
+        // Desinstalar restaura el original byte a byte.
+        assert_eq!(
+            uninstall_codex(&p).unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        assert_eq!(sha(&p), orig);
+        assert_eq!(uninstall_codex(&p).unwrap(), Outcome::Unchanged);
+    }
+
+    #[test]
+    fn codex_no_pisa_notify_ajeno_ni_archivos_hostiles() {
+        let d = tempfile::tempdir().unwrap();
+        let _g = HomeGuard::set(d.path());
+        assert!(!codex_present());
+
+        std::fs::create_dir_all(d.path().join(".codex")).unwrap();
+        assert!(codex_present());
+
+        // `notify` ajeno (array o string): no lo modifica ni crea `.agm-bak`.
+        for orig in [
+            "model = \"gpt-5\"\nnotify = [\"notify-send\", \"codex\"]\n",
+            "notify = \"/usr/local/bin/mi-notify.sh\"\n",
+        ] {
+            let p = d.path().join(".codex/config.toml");
+            let bak = bak_path(&p);
+            let _ = std::fs::remove_file(&bak);
+            std::fs::write(&p, orig).unwrap();
+            let err = install_codex(&p, HELPER).unwrap_err();
+            assert!(err.contains("notify"), "{err}");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), orig);
+            assert!(!bak.exists());
+            assert_eq!(uninstall_codex(&p).unwrap(), Outcome::Unchanged);
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), orig);
+        }
+
+        // TOML inválido, no-UTF8, symlink, solo lectura
+        let bad = d.path().join("bad.toml");
+        std::fs::write(&bad, "notify = [\n").unwrap();
+        assert!(install_codex(&bad, HELPER).unwrap_err().contains("TOML"));
+        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "notify = [\n");
+        assert!(!bak_path(&bad).exists());
+
+        let nonutf = d.path().join("bin.toml");
+        std::fs::write(&nonutf, [0xff, 0xfe, b'a']).unwrap();
+        assert!(install_codex(&nonutf, HELPER)
+            .unwrap_err()
+            .contains("UTF-8"));
+        assert_eq!(std::fs::read(&nonutf).unwrap(), [0xff, 0xfe, b'a']);
+
+        let real = d.path().join("real.toml");
+        let sym = d.path().join("sym.toml");
+        std::fs::write(&real, "model = \"o3\"\n").unwrap();
+        std::os::unix::fs::symlink(&real, &sym).unwrap();
+        assert!(install_codex(&sym, HELPER)
+            .unwrap_err()
+            .contains("enlace simbólico"));
+
+        let ro = d.path().join("ro.toml");
+        std::fs::write(&ro, "model = \"o3\"\n").unwrap();
+        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(install_codex(&ro, HELPER)
+            .unwrap_err()
+            .contains("solo lectura"));
+
+        // Desinstalar tras cambios del usuario los conserva intactos.
+        let p = d.path().join("editado.toml");
+        std::fs::write(&p, "model = \"gpt-5\"\n").unwrap();
+        install_codex(&p, HELPER).unwrap();
+        let mut edited = std::fs::read_to_string(&p).unwrap();
+        edited.push_str("\n# añadido después\nmodel_reasoning_effort = \"high\"\n");
+        std::fs::write(&p, edited).unwrap();
+        assert_eq!(
+            uninstall_codex(&p).unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        let after = std::fs::read_to_string(&p).unwrap();
+        assert!(!after.contains("notify"));
+        assert!(after.contains("model_reasoning_effort = \"high\""));
+        assert!(after.contains("# añadido después"));
     }
 }

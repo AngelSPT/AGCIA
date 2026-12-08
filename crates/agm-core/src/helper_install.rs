@@ -57,13 +57,22 @@ trap - EXIT
 "$dest" --version"#;
 
 /// Guion fijo de «Instalar hooks»: `$1` = destino del helper (vacío = por defecto), `$2` = HOME (vacío = el real),
-/// `$3` = settings.json (vacío = el por defecto del helper).
+/// `$3` = settings.json (vacío = el por defecto del helper). Con `$2` presente limpia `CLAUDE_CONFIG_DIR` y pasa `--all`
+/// para que el HOME de prueba también alcance Antigravity, Gemini CLI y Codex sin tocar la config real del usuario.
 pub const HOOKS_SCRIPT: &str = r#"dest="$1"; home="$2"; settings="$3"
-[ -n "$home" ] && export HOME="$home"
+if [ -n "$home" ]; then export HOME="$home"; unset CLAUDE_CONFIG_DIR; fi
 [ -n "$dest" ] || dest="$HOME/.local/bin/agm-helper"
 [ -x "$dest" ] || { echo "no existe $dest" >&2; exit 30; }
-if [ -n "$settings" ]; then exec "$dest" install-hooks --helper "$dest" --settings "$settings"; fi
+if [ -n "$settings" ]; then exec "$dest" install-hooks --helper "$dest" --settings "$settings" --all; fi
 exec "$dest" install-hooks --helper "$dest""#;
+
+/// Guion fijo de «Desinstalar hooks» con los mismos argumentos posicionales que [`HOOKS_SCRIPT`].
+pub const UNINSTALL_HOOKS_SCRIPT: &str = r#"dest="$1"; home="$2"; settings="$3"
+if [ -n "$home" ]; then export HOME="$home"; unset CLAUDE_CONFIG_DIR; fi
+[ -n "$dest" ] || dest="$HOME/.local/bin/agm-helper"
+[ -x "$dest" ] || { echo "no existe $dest" >&2; exit 30; }
+if [ -n "$settings" ]; then exec "$dest" uninstall-hooks --helper "$dest" --settings "$settings" --all; fi
+exec "$dest" uninstall-hooks --helper "$dest""#;
 
 /// Helper embebido en el exe (lo construye `agm-app` con `include_bytes!`).
 #[derive(Clone, Copy, Debug)]
@@ -183,13 +192,12 @@ pub fn install_argv(dest: Option<&str>, sha256: &str) -> Vec<String> {
         .collect()
 }
 
-/// Argumentos tras `--exec` de «Instalar hooks».
-pub fn hooks_argv(dest: Option<&str>, home: Option<&str>) -> Vec<String> {
+fn hooks_argv_with_script(script: &str, dest: Option<&str>, home: Option<&str>) -> Vec<String> {
     let settings = home.map(|h| format!("{}/.claude/settings.json", h.trim_end_matches('/')));
     [
         "sh",
         "-c",
-        HOOKS_SCRIPT,
+        script,
         "sh",
         dest.unwrap_or(""),
         home.unwrap_or(""),
@@ -198,6 +206,16 @@ pub fn hooks_argv(dest: Option<&str>, home: Option<&str>) -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect()
+}
+
+/// Argumentos tras `--exec` de «Instalar hooks».
+pub fn hooks_argv(dest: Option<&str>, home: Option<&str>) -> Vec<String> {
+    hooks_argv_with_script(HOOKS_SCRIPT, dest, home)
+}
+
+/// Argumentos tras `--exec` de «Desinstalar hooks».
+pub fn uninstall_hooks_argv(dest: Option<&str>, home: Option<&str>) -> Vec<String> {
+    hooks_argv_with_script(UNINSTALL_HOOKS_SCRIPT, dest, home)
 }
 
 /// Instala (o actualiza) el helper embebido por stdin. Sin reiniciar nada ni matar procesos (S283).
@@ -243,25 +261,40 @@ pub fn install(
     }
 }
 
-/// «Instalar hooks» = `<dest> install-hooks --helper <dest>` (hace la copia `settings.json.agm-bak`; idempotente).
-/// Devuelve lo que imprimió el helper.
-pub fn install_hooks(
+fn run_hooks_argv(
     runner: &dyn WslRun,
-    dest: Option<&str>,
-    home: Option<&str>,
+    argv: Vec<String>,
+    action: &str,
 ) -> Result<String, InstallError> {
-    let o = runner
-        .run(&hooks_argv(dest, home), HOOKS_TIMEOUT)
-        .map_err(io_err)?;
+    let o = runner.run(&argv, HOOKS_TIMEOUT).map_err(io_err)?;
     if o.status.success() {
         return Ok(String::from_utf8_lossy(&o.stdout).trim().to_string());
     }
     let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
     Err(InstallError::Wsl(if err.is_empty() {
-        "install-hooks falló; instala o actualiza el helper primero".into()
+        format!("{action} falló; instala o actualiza el helper primero")
     } else {
         err
     }))
+}
+
+/// «Instalar hooks» = `<dest> install-hooks --helper <dest>` (copias `.agm-bak` en Claude, Antigravity, Gemini CLI y Codex; idempotente).
+/// Devuelve lo que imprimió el helper (incluidos avisos de proveedores omitidos o «no instalado»).
+pub fn install_hooks(
+    runner: &dyn WslRun,
+    dest: Option<&str>,
+    home: Option<&str>,
+) -> Result<String, InstallError> {
+    run_hooks_argv(runner, hooks_argv(dest, home), "install-hooks")
+}
+
+/// «Desinstalar hooks» = `<dest> uninstall-hooks --helper <dest>` (restaura `.agm-bak` si coincide; idempotente).
+pub fn uninstall_hooks(
+    runner: &dyn WslRun,
+    dest: Option<&str>,
+    home: Option<&str>,
+) -> Result<String, InstallError> {
+    run_hooks_argv(runner, uninstall_hooks_argv(dest, home), "uninstall-hooks")
 }
 
 #[cfg(test)]
@@ -403,6 +436,58 @@ mod tests {
         assert_eq!(&a[4..], ["/d", "/tmp/h/", "/tmp/h/.claude/settings.json"]);
         let a = hooks_argv(None, None);
         assert_eq!(&a[4..], ["", "", ""]);
+        let u = uninstall_hooks_argv(Some("/d"), Some("/tmp/h/"));
+        assert_eq!(&u[4..], ["/d", "/tmp/h/", "/tmp/h/.claude/settings.json"]);
+        assert!(u[2].contains("uninstall-hooks"));
+    }
+
+    #[test]
+    fn install_y_uninstall_hooks_devuelven_salida_y_errores() {
+        struct OutFake {
+            code: i32,
+            stdout: &'static str,
+            stderr: &'static str,
+        }
+        impl WslRun for OutFake {
+            fn run(&self, _argv: &[String], _t: Duration) -> io::Result<Output> {
+                Ok(Output {
+                    status: status(self.code),
+                    stdout: self.stdout.as_bytes().to_vec(),
+                    stderr: self.stderr.as_bytes().to_vec(),
+                })
+            }
+            fn run_input(&self, _a: &[String], _i: &[u8], _t: Duration) -> io::Result<Output> {
+                unreachable!()
+            }
+        }
+        let ok = OutFake {
+            code: 0,
+            stdout: "actualizado: /h/.claude/settings.json\nno instalado: gemini (/h/.gemini/settings.json)\nomitido: codex (notify ajeno)\n",
+            stderr: "",
+        };
+        let out = install_hooks(&ok, Some("/h/bin/agm-helper"), Some("/h")).unwrap();
+        assert!(out.contains("no instalado: gemini") && out.contains("omitido: codex"));
+        let uout = uninstall_hooks(&ok, Some("/h/bin/agm-helper"), Some("/h")).unwrap();
+        assert!(uout.contains("actualizado:"));
+
+        let fail = OutFake {
+            code: 1,
+            stdout: "",
+            stderr: "error fatal\n",
+        };
+        assert_eq!(
+            install_hooks(&fail, None, None).unwrap_err(),
+            InstallError::Wsl("error fatal".into())
+        );
+        let empty_fail = OutFake {
+            code: 30,
+            stdout: "",
+            stderr: "",
+        };
+        assert!(matches!(
+            uninstall_hooks(&empty_fail, None, None).unwrap_err(),
+            InstallError::Wsl(m) if m.contains("uninstall-hooks falló")
+        ));
     }
 
     /// Ejecuta el guion REAL con `sh` local (solo Linux) contra un destino temporal: nunca toca el HOME del usuario.
@@ -570,6 +655,40 @@ mod tests {
         }
 
         #[test]
+        fn hooks_script_pasa_all_con_home_temporal() {
+            let d = tmpdir("hooks-script");
+            let home = d.join("home");
+            std::fs::create_dir_all(&home).unwrap();
+            let bin = d.join("fake-helper");
+            std::fs::write(
+                &bin,
+                "#!/bin/sh\nprintf '%s|%s|' \"$HOME\" \"$CLAUDE_CONFIG_DIR\"\nprintf '%s ' \"$@\"\nprintf '\\n'\n",
+            )
+            .unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            let h = home.to_str().unwrap();
+            let out = install_hooks(&Local, bin.to_str(), Some(h)).unwrap();
+            assert!(
+                out.starts_with(&format!(
+                    "{h}||install-hooks --helper {} --settings {h}/.claude/settings.json --all",
+                    bin.display()
+                )),
+                "{out}"
+            );
+            let uout = uninstall_hooks(&Local, bin.to_str(), Some(h)).unwrap();
+            assert!(
+                uout.starts_with(&format!(
+                    "{h}||uninstall-hooks --helper {} --settings {h}/.claude/settings.json --all",
+                    bin.display()
+                )),
+                "{uout}"
+            );
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
         fn hooks_con_home_temporal_hace_copia_e_idempotente() {
             // Necesita el helper real (target/debug/agm-helper); se activa con AGM_TEST_REAL_HELPER=<ruta>.
             let Some(real) = std::env::var_os("AGM_TEST_REAL_HELPER") else {
@@ -582,15 +701,79 @@ mod tests {
             let dest = d.join("agm-helper");
             std::fs::copy(real, &dest).unwrap();
             let h = home.to_str().unwrap();
-            install_hooks(&Local, dest.to_str(), Some(h)).unwrap();
+
+            // 1) Proveedores ausentes sin error ("no instalado")
+            let out0 = install_hooks(&Local, dest.to_str(), Some(h)).unwrap();
+            assert!(out0.contains("no instalado: gemini"), "{out0}");
+            assert!(out0.contains("no instalado: codex"), "{out0}");
             let s1 = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
             assert!(s1.contains("agm-managed"), "{s1}");
             assert!(home.join(".claude/settings.json.agm-bak").is_file());
+
+            // 2) Gemini CLI, Antigravity y Codex presentes: `.agm-bak` + idempotencia + desinstalar
+            std::fs::create_dir_all(home.join(".gemini/config")).unwrap();
+            std::fs::write(home.join(".gemini/config/hooks.json"), "{}").unwrap();
+            std::fs::write(home.join(".gemini/settings.json"), "{\"theme\":\"dark\"}").unwrap();
+            std::fs::create_dir_all(home.join(".codex")).unwrap();
+            std::fs::write(home.join(".codex/config.toml"), "model = \"gpt-5\"\n").unwrap();
+
+            install_hooks(&Local, dest.to_str(), Some(h)).unwrap();
+            let g1 = std::fs::read_to_string(home.join(".gemini/settings.json")).unwrap();
+            let a1 = std::fs::read_to_string(home.join(".gemini/config/hooks.json")).unwrap();
+            let c1 = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+            assert!(g1.contains("hook --agent gemini AfterAgent"));
+            assert!(a1.contains("hook --agent antigravity SessionStart"));
+            assert!(c1.contains("hook\", \"--agent\", \"codex\", \"notify\""));
+            assert!(home.join(".gemini/settings.json.agm-bak").is_file());
+            assert!(home.join(".gemini/config/hooks.json.agm-bak").is_file());
+            assert!(home.join(".codex/config.toml.agm-bak").is_file());
+
             install_hooks(&Local, dest.to_str(), Some(h)).unwrap();
             assert_eq!(
                 std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
                 s1,
                 "idempotente"
+            );
+            assert_eq!(
+                std::fs::read_to_string(home.join(".gemini/settings.json")).unwrap(),
+                g1
+            );
+            assert_eq!(
+                std::fs::read_to_string(home.join(".gemini/config/hooks.json")).unwrap(),
+                a1
+            );
+            assert_eq!(
+                std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+                c1
+            );
+
+            uninstall_hooks(&Local, dest.to_str(), Some(h)).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
+                "{\"model\":\"x\"}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(home.join(".gemini/settings.json")).unwrap(),
+                "{\"theme\":\"dark\"}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+                "model = \"gpt-5\"\n"
+            );
+
+            // 3) Archivo ilegible / `notify` ajeno: omitido con aviso y sin tocar
+            std::fs::write(home.join(".gemini/settings.json"), "{mal").unwrap();
+            std::fs::write(home.join(".codex/config.toml"), "notify = [\"otro\"]\n").unwrap();
+            let out_skip = install_hooks(&Local, dest.to_str(), Some(h)).unwrap();
+            assert!(out_skip.contains("omitido: gemini"), "{out_skip}");
+            assert!(out_skip.contains("omitido: codex"), "{out_skip}");
+            assert_eq!(
+                std::fs::read_to_string(home.join(".gemini/settings.json")).unwrap(),
+                "{mal"
+            );
+            assert_eq!(
+                std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+                "notify = [\"otro\"]\n"
             );
             let _ = std::fs::remove_dir_all(&d);
         }

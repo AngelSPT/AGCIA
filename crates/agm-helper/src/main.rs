@@ -137,15 +137,87 @@ fn read_file(out: &Out, id: u32, req: ReadFileReq) {
     }
 }
 
-/// `install-hooks` / `uninstall-hooks [--settings FICHERO] [--antigravity-hooks FICHERO] [--helper RUTA]`; devuelve el código de salida.
+fn report_outcome(
+    label: &str,
+    path: &std::path::Path,
+    r: Result<settings::Outcome, String>,
+    cmd: &str,
+    fatal: bool,
+) -> i32 {
+    match r {
+        Ok(settings::Outcome::Unchanged) => {
+            println!("sin cambios: {}", path.display());
+            0
+        }
+        Ok(settings::Outcome::Changed { backup }) => {
+            println!("actualizado: {}", path.display());
+            if let Some(b) = backup {
+                println!("copia: {}", b.display());
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("agm-helper {cmd} ({label}): {e}");
+            if fatal {
+                1
+            } else {
+                println!("omitido: {label} ({e})");
+                0
+            }
+        }
+    }
+}
+
+fn run_extra_provider(
+    label: &str,
+    explicit: Option<String>,
+    present: bool,
+    default_path: fn() -> Result<std::path::PathBuf, String>,
+    run_others: bool,
+    is_install: bool,
+    cmd: &str,
+    install_fn: fn(&std::path::Path, &str) -> Result<settings::Outcome, String>,
+    uninstall_fn: fn(&std::path::Path) -> Result<settings::Outcome, String>,
+    helper: &str,
+) -> i32 {
+    let is_explicit = explicit.is_some();
+    let Some(p) = explicit
+        .map(std::path::PathBuf::from)
+        .or_else(|| run_others.then(|| default_path().ok()).flatten())
+    else {
+        return 0;
+    };
+    if !(is_explicit || present) {
+        println!("no instalado: {label} ({})", p.display());
+        return 0;
+    }
+    if is_install {
+        return report_outcome(label, &p, install_fn(&p, helper), cmd, is_explicit);
+    }
+    if std::fs::symlink_metadata(&p).is_ok() {
+        return report_outcome(label, &p, uninstall_fn(&p), cmd, is_explicit);
+    }
+    if is_explicit {
+        return report_outcome(label, &p, uninstall_fn(&p), cmd, true);
+    }
+    println!("no instalado: {label} ({})", p.display());
+    0
+}
+
+/// `install-hooks` / `uninstall-hooks [--settings FICHERO] [--antigravity-hooks FICHERO] [--gemini-settings FICHERO] [--codex-config FICHERO] [--all] [--helper RUTA]`; devuelve el código de salida.
 fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
-    let (mut settings_arg, mut agy_arg, mut helper_arg) = (None, None, None);
+    let (mut settings_arg, mut agy_arg, mut gemini_arg, mut codex_arg, mut helper_arg) =
+        (None, None, None, None, None);
+    let mut all_providers = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--settings" => settings_arg = it.next().cloned(),
             "--antigravity-hooks" => agy_arg = it.next().cloned(),
+            "--gemini-settings" => gemini_arg = it.next().cloned(),
+            "--codex-config" => codex_arg = it.next().cloned(),
             "--helper" => helper_arg = it.next().cloned(),
+            "--all" => all_providers = true,
             o => {
                 eprintln!("agm-helper {cmd}: argumento desconocido {o}");
                 return 2;
@@ -153,6 +225,7 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
         }
     }
     let explicit_settings = settings_arg.is_some();
+    let run_others = !explicit_settings || all_providers;
     let path = match settings_arg
         .map(std::path::PathBuf::from)
         .map_or_else(settings::default_path, Ok)
@@ -175,7 +248,8 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
                 .map(|p| p.to_string_lossy().into_owned())
         })
         .unwrap_or_else(|| "agm-helper".into());
-    let r = if cmd == "install-hooks" {
+    let is_install = cmd == "install-hooks";
+    let r = if is_install {
         settings::install(&path, &helper)
     } else {
         settings::uninstall(&path)
@@ -195,35 +269,60 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
         }
     }
     // Antigravity (`~/.gemini/config/hooks.json`): se instala junto a Claude cuando no se forzó `--settings`
-    // (o cuando se pasa `--antigravity-hooks` explícito) y existe `~/.gemini`.
+    // (o cuando se pasa `--all` / `--antigravity-hooks` explícito) y existe `~/.gemini`.
+    let explicit_agy = agy_arg.is_some();
     let agy_path = agy_arg.map(std::path::PathBuf::from).or_else(|| {
-        (!explicit_settings && settings::antigravity_present())
+        (run_others && settings::antigravity_present())
             .then(|| settings::default_antigravity_path().ok())
             .flatten()
     });
     if let Some(ap) = agy_path {
-        let ar = if cmd == "install-hooks" {
+        let ar = if is_install {
             settings::install_antigravity(&ap, &helper)
         } else if ap.exists() {
             settings::uninstall_antigravity(&ap)
         } else {
             Ok(settings::Outcome::Unchanged)
         };
-        match ar {
-            Ok(settings::Outcome::Unchanged) => println!("sin cambios: {}", ap.display()),
-            Ok(settings::Outcome::Changed { backup }) => {
-                println!("actualizado: {}", ap.display());
-                if let Some(b) = backup {
-                    println!("copia: {}", b.display());
-                }
+        if let Err(e) = ar {
+            eprintln!("agm-helper {cmd} (antigravity): {e}");
+            if explicit_agy {
+                rc = 1;
             }
-            Err(e) => {
-                eprintln!("agm-helper {cmd} (antigravity): {e}");
-                if explicit_settings {
-                    rc = 1;
-                }
-            }
+        } else {
+            let _ = report_outcome("antigravity", &ap, ar, cmd, explicit_agy);
         }
+    }
+    // Gemini CLI (`~/.gemini/settings.json`) y Codex (`~/.codex/config.toml`).
+    if run_extra_provider(
+        "gemini",
+        gemini_arg,
+        settings::gemini_present(),
+        settings::default_gemini_path,
+        run_others,
+        is_install,
+        cmd,
+        settings::install_gemini,
+        settings::uninstall_gemini,
+        &helper,
+    ) != 0
+    {
+        rc = 1;
+    }
+    if run_extra_provider(
+        "codex",
+        codex_arg,
+        settings::codex_present(),
+        settings::default_codex_path,
+        run_others,
+        is_install,
+        cmd,
+        settings::install_codex,
+        settings::uninstall_codex,
+        &helper,
+    ) != 0
+    {
+        rc = 1;
     }
     rc
 }
