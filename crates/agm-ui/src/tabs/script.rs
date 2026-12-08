@@ -522,6 +522,32 @@ impl WorkspaceView {
                     cx.notify();
                 }
             }
+            // Story 158 (solo verificación, NUNCA el portapapeles del sistema): `fclip:<texto>` fija un portapapeles simulado en
+            // el terminal con foco (`\n` = salto de línea; vacío = portapapeles vacío), `fclip_off` lo retira; `fpaste` = Ctrl+Shift+V;
+            // `fctrlv` = Ctrl+V; `fdrop:<ruta>|<ruta>[|shift]` suelta rutas POSIX sintéticas; `fpend` anota si hay confirmación.
+            "fclip" | "fclip_off" | "fpaste" | "fctrlv" | "fdrop" | "fpend" => {
+                let Some(p) = self.views.get(self.ws.active).and_then(|tp| tp.focused()) else {
+                    return;
+                };
+                let arg = arg.to_string();
+                let op = op.to_string();
+                let log = self.cfg.log.clone();
+                p.view.update(cx, |t, cx| match op.as_str() {
+                    "fclip" => t.test_fake_clip(Some(arg.replace("\\n", "\n"))),
+                    "fclip_off" => t.test_fake_clip(None),
+                    "fpaste" => t.test_paste(cx),
+                    "fctrlv" => t.test_ctrl_v(cx),
+                    "fpend" => log(format!("script: confirmacion de pegado={:?}", t.test_pending_lines())),
+                    _ => {
+                        let mut parts: Vec<String> = arg.split('|').map(String::from).collect();
+                        let shift = parts.last().is_some_and(|l| l == "shift");
+                        if shift {
+                            parts.pop();
+                        }
+                        t.test_drop(parts, shift, window, cx);
+                    }
+                });
+            }
             "type" => {
                 if let Some(p) = self.views.get(self.ws.active).and_then(|tp| tp.focused()) {
                     p.view.read(cx).send_text(&arg.replace("\\r", "\r"));

@@ -419,9 +419,7 @@ impl TermView {
         } else if l == "paste" {
             self.paste_clipboard(true, cx);
         } else if l == "ctrlv" {
-            if !self.paste_clipboard(false, cx) {
-                self.write(&[0x16]);
-            }
+            self.ctrl_v(cx);
         } else if let Some(p) = l.strip_prefix("menu ") {
             // `menu <x> <y>` abre el menú contextual en esa posición de ventana; `menu-run <n>` ejecuta la fila n.
             let n: Vec<f32> = p

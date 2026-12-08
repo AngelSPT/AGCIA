@@ -35,7 +35,7 @@ pub mod zoom;
 pub use input_gate::{InputGate, ModalGuard};
 pub use panes::SHELL_CMD;
 /// «No molestar» (story 104, QA): la app fija el valor de `config.toml` al arrancar.
-pub use settings_view::set_dnd;
+pub use settings_view::{set_dnd, set_paste_confirm};
 pub use tabs::{
     DiagConfig, HelperInstallConfig, PanelConfig, SettingsConfig, TreeConfig, WorkspaceConfig,
     WorkspaceView,

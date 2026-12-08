@@ -31,6 +31,17 @@ pub fn dnd() -> bool {
     DND.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Story 158 (FR-112): ¿se confirma el pegado multilínea? Global como `dnd`; lo fija el arranque y el ajuste en vivo.
+static PASTE_CONFIRM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_paste_confirm(on: bool) {
+    PASTE_CONFIRM.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn paste_confirm() -> bool {
+    PASTE_CONFIRM.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Lo que la vista le pide a quien la aloja.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsEvent {

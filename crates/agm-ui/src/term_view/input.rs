@@ -25,6 +25,20 @@ impl TermView {
             self.swallow_menu_char = self.ctx_menu.is_none() && is_text_key(ks);
             return;
         }
+        // Story 158: confirmación de pegado abierta: Intro pega, Esc cancela, el resto se ignora.
+        if self.pending_paste.is_some() {
+            let done = match ks.key.as_str() {
+                "enter" => Some(true),
+                "escape" => Some(false),
+                _ => None,
+            };
+            if let Some(ok) = done {
+                self.confirm_paste(ok, cx);
+                // El WM_CHAR de Intro llega justo después de esta tecla: sin esto, su `\r` ejecutaría lo pegado.
+                self.swallow_menu_char = is_text_key(ks);
+            }
+            return;
+        }
         // Story 60 (FR-41 b): Ctrl+Shift+V / Shift+Insert pegan siempre (archivos, texto o imagen) y avisan si no hay nada.
         if (m.control && m.shift && ks.key == "v")
             || (m.shift && !m.control && !m.alt && ks.key == "insert")
@@ -33,14 +47,10 @@ impl TermView {
             cx.notify();
             return;
         }
-        // Ctrl+V pega lo mismo; solo con el portapapeles sin archivos, texto ni imagen envía 0x16 (readline/vim) como siempre.
-        if m.control
-            && !m.shift
-            && !m.alt
-            && !m.platform
-            && ks.key == "v"
-            && self.paste_clipboard(false, cx)
-        {
+        // Ctrl+V (story 158, S336): en una aplicación de pantalla alterna (vim, less…) envía ^V; si no, pega lo mismo que antes y
+        // solo con el portapapeles vacío envía 0x16 (readline/vim) como siempre.
+        if m.control && !m.shift && !m.alt && !m.platform && ks.key == "v" {
+            self.ctrl_v(cx);
             cx.notify();
             return;
         }

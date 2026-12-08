@@ -61,6 +61,8 @@ pub enum Field {
     /// Story 124: patrones ocultos del proyecto activo (`[projects."<ruta>"] hidden_patterns`).
     ProjectPatterns,
     Dnd,
+    /// Story 158 (FR-112): confirmar el pegado de texto multilínea.
+    PasteConfirm,
     Socket,
     Session,
     Distro,
@@ -75,10 +77,11 @@ pub enum Kind {
 }
 
 /// Orden de navegación (de arriba abajo, agrupado).
-pub const FIELDS: [Field; 11] = [
+pub const FIELDS: [Field; 12] = [
     Field::Theme,
     Field::Cmd,
     Field::Cwd,
+    Field::PasteConfirm,
     Field::Wrap,
     Field::HideIgnored,
     Field::HiddenPatterns,
@@ -101,6 +104,7 @@ impl Field {
             // sección `[projects."<ruta>"]`: la clave real de guardado depende del proyecto activo
             Field::ProjectPatterns => "projects",
             Field::Dnd => "dnd",
+            Field::PasteConfirm => "paste_confirm",
             Field::Socket => "socket",
             Field::Session => "session",
             Field::Distro => "distro",
@@ -116,6 +120,7 @@ impl Field {
             Field::HiddenPatterns => "Patrones ocultos",
             Field::ProjectPatterns => "Patrones de este proyecto",
             Field::Dnd => "No molestar",
+            Field::PasteConfirm => "Confirmar pegado multilínea",
             Field::Socket => "Socket de tmux",
             Field::Session => "Sesión de tmux",
             Field::Distro => "Distribución de WSL",
@@ -143,6 +148,9 @@ impl Field {
                 "Además de los globales, solo para el proyecto activo. Vacío = ninguno propio."
             }
             Field::Dnd => "Silencia las notificaciones de Windows de AGCIA.",
+            Field::PasteConfirm => {
+                "Pide confirmación antes de pegar texto de varias líneas en el terminal (Ctrl+Shift+V pega siempre, también en pantalla completa, y también pide confirmación)."
+            }
             Field::Socket => "Servidor tmux dedicado de AGCIA (por defecto, agm).",
             Field::Session => {
                 "Nombre de la sesión de la primera pestaña (por defecto, automático)."
@@ -167,14 +175,14 @@ impl Field {
     pub fn kind(self) -> Kind {
         match self {
             Field::Theme => Kind::Theme,
-            Field::Wrap | Field::Dnd | Field::HideIgnored => Kind::Toggle,
+            Field::Wrap | Field::Dnd | Field::HideIgnored | Field::PasteConfirm => Kind::Toggle,
             _ => Kind::Text,
         }
     }
     pub fn group(self) -> Group {
         match self {
             Field::Theme => Group::Appearance,
-            Field::Cmd | Field::Cwd => Group::Terminals,
+            Field::Cmd | Field::Cwd | Field::PasteConfirm => Group::Terminals,
             Field::Wrap => Group::Editor,
             Field::HideIgnored | Field::HiddenPatterns | Field::ProjectPatterns => Group::Tree,
             Field::Dnd => Group::Notifications,
@@ -317,6 +325,7 @@ pub struct Settings {
     pub distro: Option<String>,
     pub wrap: bool,
     pub dnd: bool,
+    pub paste_confirm: bool,
     /// Story 114: ocultar lo ignorado por git en el árbol (por defecto sí).
     pub hide_ignored: bool,
     /// Story 114: patrones glob ocultos, como el texto que se edita (separados por «, »); `None` = ninguno.
@@ -345,6 +354,7 @@ impl Settings {
             distro: cfg.distro.clone(),
             wrap: cfg.wrap_default_code.unwrap_or(false),
             dnd: cfg.dnd.unwrap_or(false),
+            paste_confirm: cfg.paste_confirm_on(),
             hide_ignored: cfg.hide_ignored.unwrap_or(true),
             hidden_patterns: cfg
                 .hidden_patterns
@@ -420,6 +430,7 @@ impl Settings {
         match f {
             Field::Wrap => self.wrap,
             Field::Dnd => self.dnd,
+            Field::PasteConfirm => self.paste_confirm,
             Field::HideIgnored => self.hide_ignored,
             _ => false,
         }
@@ -588,6 +599,7 @@ impl Settings {
         match f {
             Field::Wrap => self.wrap = v,
             Field::HideIgnored => self.hide_ignored = v,
+            Field::PasteConfirm => self.paste_confirm = v,
             _ => self.dnd = v,
         }
         self.resolve(f);
@@ -898,6 +910,22 @@ mod tests {
         assert!(issues2.is_empty());
         assert_eq!(cfg2.socket.as_deref(), Some("mi_socket"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn story_158_confirmar_pegado_es_un_interruptor_de_terminales() {
+        let mut m = s();
+        assert!(
+            m.paste_confirm,
+            "por defecto se confirma el pegado multilínea"
+        );
+        assert_eq!(Field::of_key("paste_confirm"), Some(Field::PasteConfirm));
+        assert_eq!(Field::PasteConfirm.kind(), Kind::Toggle);
+        assert_eq!(Field::PasteConfirm.group(), Group::Terminals);
+        goto(&mut m, Field::PasteConfirm);
+        let ch = m.toggle().unwrap();
+        assert_eq!(ch, (Field::PasteConfirm, SettingValue::Bool(false)));
+        assert!(!m.toggle_of(Field::PasteConfirm));
     }
 
     #[test]

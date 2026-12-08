@@ -1,9 +1,16 @@
-use super::{CtxMenu, MenuAct, TermView};
+use super::{CtxMenu, MenuAct, PendingPaste, TermView};
 use crate::theme::{self as th, ActiveTheme};
 use alacritty_terminal::term::TermMode;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Story 158: espera máxima del cwd del panel al soltar archivos; después, raíz del proyecto (S337).
+const DROP_CWD_WAIT: Duration = Duration::from_millis(600);
+/// Vigencia de la consulta `alternate_on` de Ctrl+V (S336).
+const ALT_CACHE: Duration = Duration::from_secs(1);
+const PREVIEW_LINES: usize = 6;
+const PREVIEW_COLS: usize = 80;
 
 impl TermView {
     /// Texto confirmado por el sistema (tecla muerta compuesta, AltGr, carácter normal, resultado de IME).
@@ -119,6 +126,259 @@ impl TermView {
         }
     }
 
+    // ------------------------------------------------------------ pegado seguro (story 158, FR-112)
+    /// Pega `text`: con ≥ 2 líneas y `paste_confirm` activo abre «Pegar N líneas» (S336). `bracketed` no exime con tmux de por
+    /// medio (QA 156 H2); solo sin tmux el modo del emulador es el de la aplicación (`needs_confirm_trusting`).
+    pub(super) fn paste_or_confirm(&mut self, text: &str, cx: &mut Context<Self>) {
+        let enabled = crate::settings_view::paste_confirm();
+        let bracketed = self.mode().contains(TermMode::BRACKETED_PASTE);
+        let n = agm_core::termpaste::needs_confirm_trusting(
+            text,
+            bracketed,
+            self.tmux.is_none(),
+            enabled,
+        );
+        match n {
+            Some(lines) => {
+                self.log(format!("pegar: {lines} lineas, pide confirmacion"));
+                self.pending_paste = Some(PendingPaste {
+                    text: text.to_string(),
+                    lines,
+                    _guard: self.gate.block(),
+                });
+                cx.notify();
+            }
+            None => {
+                self.clear_selection();
+                self.scroll_bottom();
+                self.paste_text(text);
+            }
+        }
+    }
+
+    /// Resuelve la confirmación: `true` pega (sin Intro), `false` descarta sin escribir nada.
+    pub(super) fn confirm_paste(&mut self, ok: bool, cx: &mut Context<Self>) {
+        let Some(p) = self.pending_paste.take() else {
+            return;
+        };
+        let PendingPaste {
+            text,
+            lines,
+            _guard,
+        } = p;
+        drop(_guard);
+        if ok {
+            self.log(format!("pegar: {lines} lineas confirmadas"));
+            self.clear_selection();
+            self.scroll_bottom();
+            self.paste_text(&text);
+        } else {
+            self.log(format!("pegar: {lines} lineas canceladas"));
+        }
+        cx.notify();
+    }
+
+    fn clip_has_data(&self) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if let Some(t) = &self.fake_clip {
+            return !t.is_empty();
+        }
+        let c = agm_core::treeops::clipboard();
+        c.has_items() || c.has_text() || c.has_image()
+    }
+
+    /// Ctrl+V (S336): `^V` a la aplicación si está en pantalla alterna (consulta puntual `alternate_on` por tmux, caché 1 s; la
+    /// tecla queda consumida mientras responde); si no, el comportamiento de siempre. Sin tmux, el modo del propio emulador.
+    pub(super) fn ctrl_v(&mut self, cx: &mut Context<Self>) {
+        if self.gate.blocked() {
+            return;
+        }
+        let Some(ops) = self.tmux.clone() else {
+            let alt = self.mode().contains(TermMode::ALT_SCREEN);
+            self.ctrl_v_decide(Some(alt), cx);
+            return;
+        };
+        if let Some((t, a)) = self.alt_cache {
+            if t.elapsed() < ALT_CACHE {
+                self.ctrl_v_decide(Some(a), cx);
+                return;
+            }
+        }
+        if self.ctrl_v_busy {
+            return; // consulta en vuelo: la pulsación se consume
+        }
+        self.ctrl_v_busy = true;
+        let scroll = ops.scroll.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { scroll(agm_core::tmuxscroll::TmuxOp::Query).map(|s| s.alt) });
+        cx.spawn(async move |this, cx| {
+            let alt = task.await;
+            let _ = this.update(cx, |v, cx| {
+                v.ctrl_v_busy = false;
+                if let Some(a) = alt {
+                    v.alt_cache = Some((Instant::now(), a));
+                }
+                v.ctrl_v_decide(alt, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn ctrl_v_decide(&mut self, alt: Option<bool>, cx: &mut Context<Self>) {
+        use agm_core::termpaste::{ctrl_v_action, CtrlV};
+        self.log(format!("ctrl+v: alternate_on={alt:?}"));
+        match ctrl_v_action(alt, self.clip_has_data()) {
+            CtrlV::SendCtrlV => self.write(&[0x16]),
+            CtrlV::Paste => {
+                if !self.paste_clipboard(false, cx) {
+                    self.write(&[0x16]);
+                }
+            }
+        }
+    }
+
+    /// Solo verificación: portapapeles simulado (`None` = usar el del sistema).
+    #[cfg(feature = "test-hooks")]
+    pub fn test_fake_clip(&mut self, t: Option<String>) {
+        self.fake_clip = t;
+    }
+
+    /// Solo verificación: suelta rutas POSIX sintéticas (como `drop_rows`).
+    #[cfg(feature = "test-hooks")]
+    pub fn test_drop(
+        &mut self,
+        paths: Vec<String>,
+        shift: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drop_insert(paths, 0, shift, w, cx);
+    }
+
+    /// Solo verificación: Ctrl+Shift+V.
+    #[cfg(feature = "test-hooks")]
+    pub fn test_paste(&mut self, cx: &mut Context<Self>) {
+        self.paste_clipboard(true, cx);
+    }
+
+    /// Solo verificación: Ctrl+V.
+    #[cfg(feature = "test-hooks")]
+    pub fn test_ctrl_v(&mut self, cx: &mut Context<Self>) {
+        self.ctrl_v(cx);
+    }
+
+    /// Solo verificación: líneas de la confirmación abierta.
+    #[cfg(feature = "test-hooks")]
+    pub fn test_pending_lines(&self) -> Option<usize> {
+        self.pending_paste.as_ref().map(|p| p.lines)
+    }
+
+    /// Diálogo «Pegar N líneas» (superpuesto al terminal, con velo): vista previa acotada; Intro pega, Esc cancela.
+    pub(super) fn render_paste_confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.pending_paste.as_ref()?;
+        let t = cx.theme();
+        let c = th::color;
+        let mut prev: Vec<String> = p
+            .text
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .lines()
+            .take(PREVIEW_LINES)
+            .map(|l| {
+                let mut o: String = l.chars().take(PREVIEW_COLS).collect();
+                if l.chars().count() > PREVIEW_COLS {
+                    o.push('…');
+                }
+                o
+            })
+            .collect();
+        if p.lines > PREVIEW_LINES {
+            prev.push(format!("… (+{} líneas)", p.lines - PREVIEW_LINES));
+        }
+        let btn = |id: &'static str, label: &str, on: bool, ok: bool, cx: &mut Context<Self>| {
+            let b = th::text(th::control_button(id, t), t.text.sm)
+                .font_weight(th::weight(t.text.md.weight))
+                .h(px(t.heights.button))
+                .px(px(t.space.s3))
+                .border_color(c(t.control.border))
+                .child(label.to_string());
+            th::control_focus(b, t, on).on_click(
+                cx.listener(move |this, _e: &ClickEvent, _w, cx| this.confirm_paste(ok, cx)),
+            )
+        };
+        let card = div()
+            .id("term-paste-confirm")
+            .w(px(t.widths.dialog))
+            .flex()
+            .flex_col()
+            .gap(px(t.space.s4))
+            .p(px(t.space.s5))
+            .bg(c(t.bg.overlay))
+            .border(px(t.borders.hairline))
+            .border_color(c(t.border.default))
+            .rounded(px(t.radii.lg))
+            .shadow(vec![th::shadow(t.elevation.level2)])
+            .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
+            .child(
+                th::text(div(), t.text.lg)
+                    .text_color(c(t.fg.primary))
+                    .child(format!("Pegar {} líneas", p.lines)),
+            )
+            .child(
+                th::text(div(), t.text.sm)
+                    .text_color(c(t.fg.secondary))
+                    .child("Se pegará el texto sin ejecutarlo (no se añade Intro)."),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .p(px(t.space.s2))
+                    .bg(c(t.bg.raised))
+                    .border(px(t.borders.hairline))
+                    .border_color(c(t.border.default))
+                    .rounded(px(t.radii.md))
+                    .children(prev.into_iter().map(|l| {
+                        th::text(div(), t.text.xs)
+                            .text_color(c(t.fg.secondary))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .child(if l.is_empty() { " ".to_string() } else { l })
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .gap(px(t.space.s2))
+                    .child(btn("term-paste-cancel", "Cancelar", false, false, cx))
+                    .child(btn("term-paste-ok", "Pegar", true, true, cx)),
+            );
+        Some(
+            div()
+                .id("term-paste-velo")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(th::alpha(t.scrim))
+                .occlude()
+                .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                    this.confirm_paste(false, cx);
+                    cx.stop_propagation();
+                }))
+                .child(card)
+                .into_any_element(),
+        )
+    }
+
     // ------------------------------------------------------------ soltar archivos (story 61, FR-47)
     /// Hay una sesión viva donde escribir (ni terminada, ni panel muerto en tmux, ni cliente salido).
     pub(super) fn session_alive(&self) -> bool {
@@ -148,7 +408,42 @@ impl TermView {
             return;
         }
         self.focus.focus(w, cx);
-        let rel = agm_core::termpaste::drop_paths(&self.drop_dir, &paths, shift);
+        // Story 158 (S337): relativas al cwd VIVO del panel (consulta puntual en segundo plano, solo al soltar); sin respuesta a
+        // tiempo, o sin tmux, a la raíz del proyecto.
+        let Some(cwd_fn) = self.tmux.as_ref().map(|o| o.cwd.clone()) else {
+            self.finish_drop(None, &paths, skipped, shift, over, total, cx);
+            return;
+        };
+        let task = cx.background_executor().spawn(async move { cwd_fn() });
+        let timer = cx.background_executor().timer(DROP_CWD_WAIT);
+        cx.spawn(async move |this, cx| {
+            let cwd = match futures::future::select(task, timer).await {
+                futures::future::Either::Left((r, _)) => r.map(|(p, _home)| p),
+                futures::future::Either::Right(_) => None,
+            };
+            let _ = this.update(cx, |v, cx| {
+                v.finish_drop(cwd, &paths, skipped, shift, over, total, cx)
+            });
+        })
+        .detach();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_drop(
+        &mut self,
+        cwd: Option<String>,
+        paths: &[String],
+        skipped: usize,
+        shift: bool,
+        over: usize,
+        total: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.session_alive() {
+            self.paste_notice("No hay sesión viva en este panel: no se insertó nada", cx);
+            return;
+        }
+        let rel = agm_core::termpaste::drop_paths_cwd(cwd.as_deref(), &self.drop_dir, paths, shift);
         self.insert_paths(&rel, skipped, true, cx);
         if over > 0 {
             // S180: tope de 256 rutas por inserción; el aviso sustituye al de omitidas (que ya habría salido).
@@ -212,6 +507,21 @@ impl TermView {
         if self.gate.blocked() {
             return true;
         }
+        #[cfg(feature = "test-hooks")]
+        if let Some(t) = self.fake_clip.clone() {
+            // Solo verificación: portapapeles simulado, nunca el del sistema.
+            if t.is_empty() {
+                if notify {
+                    self.paste_notice(
+                        "El portapapeles está vacío o tiene un formato que no se puede pegar",
+                        cx,
+                    );
+                }
+                return false;
+            }
+            self.paste_or_confirm(&t, cx);
+            return true;
+        }
         let clip = agm_core::treeops::clipboard();
         let (files, text, image) = (clip.has_items(), clip.has_text(), clip.has_image());
         match pick(files, text, image) {
@@ -241,9 +551,7 @@ impl TermView {
                         .and_then(|c| c.text())
                         .filter(|t| !t.is_empty())
                     {
-                        self.clear_selection();
-                        self.scroll_bottom();
-                        self.paste_text(&t);
+                        self.paste_or_confirm(&t, cx);
                         return true;
                     }
                 }
@@ -399,6 +707,9 @@ impl TermView {
     }
 
     pub(super) fn render_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.pending_paste.is_some() {
+            return self.render_paste_confirm(cx); // story 158: el diálogo de pegado ocupa el lugar del menú
+        }
         let m = self.ctx_menu.as_ref()?;
         let t = cx.theme();
         let c = th::color;
