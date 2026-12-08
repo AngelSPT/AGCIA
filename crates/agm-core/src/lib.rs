@@ -39,6 +39,7 @@ pub mod panel_driver;
 pub mod pastedir;
 pub mod pathfmt;
 pub mod promptins;
+pub mod promptq;
 pub mod pty;
 pub mod ptywriter;
 pub mod recover;
