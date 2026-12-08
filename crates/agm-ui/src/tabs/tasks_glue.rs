@@ -396,8 +396,8 @@ impl WorkspaceView {
         Some((name, pt))
     }
 
-    /// Carga `.agcia/tasks.toml` para todas las pestañas abiertas (arranque tras primer frame).
-    pub(super) fn refresh_all_tasks(&mut self, cx: &mut Context<Self>) {
+    /// Carga `.agcia/tasks.toml` para todas las pestañas abiertas (arranque tras primer frame o tras reasignar atajos).
+    pub(super) fn refresh_all_tasks(&mut self, force: bool, cx: &mut Context<Self>) {
         let Some(tc) = &self.cfg.tree else {
             return;
         };
@@ -410,7 +410,7 @@ impl WorkspaceView {
             .filter(|r| seen.insert(Self::root_key(r)))
             .collect();
         for r in roots {
-            self.refresh_tasks_for_root(r, false, false, cx);
+            self.refresh_tasks_for_root(r, force, false, cx);
         }
     }
 

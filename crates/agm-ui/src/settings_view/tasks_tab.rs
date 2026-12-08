@@ -1427,4 +1427,44 @@ mod tests {
         assert!(m.edit.is_none());
         assert!(m.msg.as_ref().unwrap().error);
     }
+
+    #[test]
+    fn qa162_graba_alt_shift_y_rechaza_dir_y_hostiles() {
+        let mut m = model_with("");
+        m.begin_new();
+        m.insert("dev");
+        m.switch_field(1);
+        m.insert("pnpm dev");
+        m.switch_field(1);
+        m.insert("../escape");
+        m.switch_field(1);
+        let ed = m.edit.as_mut().unwrap();
+        ed.recording = true;
+        assert!(m.record_key(
+            &Pressed {
+                ctrl: false,
+                alt: true,
+                shift: true,
+                platform: false,
+                key: "r".into(),
+                key_char: None,
+            },
+            &[],
+        ));
+        assert!(!m.is_recording());
+        assert_eq!(m.edit.as_ref().unwrap().key, "Alt+Shift+R");
+        // `..` en dir se rechaza al guardar
+        assert!(m.prepare_save(&[]).is_none());
+        assert!(m.msg.as_ref().unwrap().error);
+        // Nombre con carácter bidi/ancho cero se rechaza
+        m.edit.as_mut().unwrap().dir = "apps/web".into();
+        m.edit.as_mut().unwrap().name = "dev\u{202E}".into();
+        assert!(m.prepare_save(&[]).is_none());
+        assert!(m.msg.as_ref().unwrap().error);
+        // Al corregir el nombre, guarda válido con Alt+Mayús+R
+        m.edit.as_mut().unwrap().name = "dev".into();
+        let (bytes, _) = m.prepare_save(&[]).expect("válida");
+        let parsed = parse(&bytes, &[]);
+        assert_eq!(parsed.tasks[0].key, KeyChord::parse("Alt+Shift+R").ok());
+    }
 }

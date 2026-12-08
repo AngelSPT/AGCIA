@@ -32,9 +32,10 @@ impl WorkspaceView {
             Some(v) => v.update(cx, |v, cx| v.reload(&cfg, issues, cx)),
             None => {
                 let view = cx.new(|_| SettingsView::new(&cfg, issues));
+                let ws = cx.entity().downgrade();
                 self._settings_sub = Some(cx.subscribe(
                     &view,
-                    |this, _v, ev: &SettingsEvent, cx| match ev {
+                    move |this, _v, ev: &SettingsEvent, cx| match ev {
                         SettingsEvent::Close => this.close_settings(true, cx),
                         SettingsEvent::Change(f, v) => this.apply_setting(*f, v, cx),
                         SettingsEvent::Keys(map, changes) => this.apply_keys(map, changes, cx),
@@ -46,15 +47,14 @@ impl WorkspaceView {
                         }
                         SettingsEvent::RunTask(i) => {
                             let i = *i;
+                            let ws = ws.clone();
                             this.close_settings(false, cx);
                             if let Some(w) = cx.windows().into_iter().next() {
                                 cx.defer(move |cx| {
-                                    let _ = w.update(cx, |root, window, cx| {
-                                        if let Ok(ws) = root.downcast::<WorkspaceView>() {
-                                            ws.update(cx, |this, cx| {
-                                                this.trigger_task(i, window, cx)
-                                            });
-                                        }
+                                    let _ = w.update(cx, |_root, window, cx| {
+                                        let _ = ws.update(cx, |this, cx| {
+                                            this.trigger_task(i, window, cx)
+                                        });
                                     });
                                 });
                             }
@@ -192,7 +192,7 @@ impl WorkspaceView {
             err = self.persist_key(&key, v.as_deref(), cx).or(err);
         }
         self.set_settings_error(err, cx);
-        self.refresh_all_tasks(cx);
+        self.refresh_all_tasks(true, cx);
         cx.notify();
     }
 

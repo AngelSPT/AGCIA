@@ -326,7 +326,9 @@ impl WorkspaceView {
                 self.focus_dir(d, cx);
                 cx.stop_propagation();
             }
-            return;
+            if d.is_some() {
+                return;
+            }
         }
         // Story 57 (S90): Ctrl+Alt+←/→ mueve el divisor con el foco FUERA del terminal (en el terminal sigue a la PTY).
         // AltGr llega como Ctrl+Alt: si la pulsación produjo un carácter es texto y nunca es un atajo (story 106, AC4).

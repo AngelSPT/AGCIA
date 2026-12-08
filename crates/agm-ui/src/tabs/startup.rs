@@ -53,7 +53,7 @@ impl WorkspaceView {
         }
         self.ensure_started(cx);
         self.ensure_tree(cx);
-        self.refresh_all_tasks(cx);
+        self.refresh_all_tasks(false, cx);
         self.start_panel(cx);
         self.start_helper_check(cx);
         cx.notify();
