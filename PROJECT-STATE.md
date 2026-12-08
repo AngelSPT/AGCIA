@@ -176,7 +176,7 @@
 | 161 | tareas-core (docs/stories/161-tareas-core.md) | completada | v1.9 FR-110. Oleada W6. Dev 1f5b9bb + merge 4ebda55 (`agm_core::tasks`: tasks.toml, run_bytes, TrustBook/TrustStore sha256, sugerencias). QA focalizada APROBADA 70243ff (docs/qa/161.md; QA corrigió controles en extremos en `parse`, raíces en `work_dir` y tabla en `suggest_cargo`; 21/21 tests, clippy/no_console_window OK). Fusionada. |
 | 162 | tareas-ui (docs/stories/162-tareas-ui.md) | pendiente | v1.9 sesiones y terminal, FR-110. Oleada W9. Depende de 148, 156, 161 |
 | 163 | plantillas-layout-ui (docs/stories/163-plantillas-layout-ui.md) | pendiente | v1.9 sesiones y terminal, FR-111. Oleada W10. Depende de 155, 162 |
-| 164 | cola-envio-core (docs/stories/164-cola-envio-core.md) | pendiente | v1.9 sesiones y terminal, FR-107. Oleada W8. Depende de 151 |
+| 164 | cola-envio-core (docs/stories/164-cola-envio-core.md) | completada | v1.9 FR-107. Oleada W8. Dev 1096e3c (`agm_core::promptq`: `QueueBook`, `QueueStore`, `plan_send`, `send_bytes`, pausa tras reinicio, anti-doble-despacho `in_flight`, multi-agente). QA focalizada APROBADA b5a57df (docs/qa/164.md; QA corrigió recorte de `\r` tras truncado en `send_bytes` y overflow de `id == u64::MAX`; 16/16 tests, clippy/no_console_window OK). Fusionada. |
 | 165 | cola-envio-ui (docs/stories/165-cola-envio-ui.md) | pendiente | v1.9 sesiones y terminal, FR-107. Oleada W11. Depende de 154, 164 |
 | 166 | agentes-adaptadores-core (docs/stories/166-agentes-adaptadores-core.md) | pendiente | v1.9 sesiones y terminal, FR-108. Oleada W7. Depende de 150, 151 |
 | 167 | agentes-hooks-instalacion (docs/stories/167-agentes-hooks-instalacion.md) | pendiente | v1.9 sesiones y terminal, FR-108. Oleada W9. Depende de 166 |
