@@ -39,6 +39,29 @@ impl TermView {
             }
             return;
         }
+        // Story 160 (FR-109): Ctrl+Shift+F abre/reenfoca la banda de búsqueda en el scrollback del terminal.
+        if !self.gate.blocked() && super::search::is_find_chord(ks) {
+            self.open_search(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if !self.gate.blocked() && self.search_focused() {
+            self.search_key(ev, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if !self.gate.blocked()
+            && self.search_open()
+            && ks.key == "escape"
+            && !m.control
+            && !m.alt
+            && !m.platform
+        {
+            self.close_search(true, cx);
+            self.swallow_menu_char = is_text_key(ks);
+            cx.stop_propagation();
+            return;
+        }
         // Story 60 (FR-41 b): Ctrl+Shift+V / Shift+Insert pegan siempre (archivos, texto o imagen) y avisan si no hay nada.
         if (m.control && m.shift && ks.key == "v")
             || (m.shift && !m.control && !m.alt && ks.key == "insert")
@@ -412,7 +435,12 @@ impl EntityInputHandler for TermView {
         _w: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        let n = utf16_len(&self.preedit);
+        let pre = if !self.gate.blocked() && self.search_focused() {
+            &self.search.preedit
+        } else {
+            &self.preedit
+        };
+        let n = utf16_len(pre);
         Some(UTF16Selection {
             range: n..n,
             reversed: false,
@@ -424,15 +452,21 @@ impl EntityInputHandler for TermView {
         _w: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<std::ops::Range<usize>> {
-        if self.preedit.is_empty() {
+        let pre = if !self.gate.blocked() && self.search_focused() {
+            &self.search.preedit
+        } else {
+            &self.preedit
+        };
+        if pre.is_empty() {
             None
         } else {
-            Some(0..utf16_len(&self.preedit))
+            Some(0..utf16_len(pre))
         }
     }
 
     fn unmark_text(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
         self.preedit.clear();
+        self.search.preedit.clear();
         if self.gate.blocked() {
             self.gate.deliver(ModalText::Preedit(""), cx);
         }
@@ -446,7 +480,7 @@ impl EntityInputHandler for TermView {
         _w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let had_preedit = !self.preedit.is_empty();
+        let had_preedit = !self.preedit.is_empty() || !self.search.preedit.is_empty();
         self.route_text(text, cx);
         if had_preedit {
             cx.notify(); // solo hay que repintar si desaparece el texto en composición
@@ -463,7 +497,10 @@ impl EntityInputHandler for TermView {
     ) {
         if self.gate.blocked() {
             self.preedit.clear();
+            self.search.preedit.clear();
             self.gate.deliver(ModalText::Preedit(new_text), cx);
+        } else if self.search_focused() {
+            self.search.preedit = new_text.to_string();
         } else {
             self.preedit = new_text.to_string();
         }
