@@ -259,12 +259,6 @@ impl TermView {
             }
         }
         if self.tmux.is_none() {
-            let seq = self.search.model.poll(Instant::now()).map(|r| r.seq);
-            if let Some(seq) = seq {
-                self.search
-                    .model
-                    .apply(seq, Err(Fail::NoTmux), Instant::now());
-            }
             self.search.failed = true;
             cx.notify();
             return;
@@ -720,9 +714,15 @@ impl TermView {
         let empty = query.is_empty() && preedit.is_empty();
         let focused = self.search.on;
         let case_on = self.search.model.case_sensitive();
+        let no_tmux = self.tmux.is_none();
+        let failed = self.search.failed || no_tmux;
         let has_matches = !self.search.model.matches().is_empty();
-        let status = self.search.model.status_text();
-        let no_results = !self.search.failed
+        let status = if no_tmux {
+            Fail::NoTmux.message()
+        } else {
+            self.search.model.status_text()
+        };
+        let no_results = !failed
             && !self.search.model.busy()
             && !query.is_empty()
             && self.search.model.matches().is_empty();
@@ -741,7 +741,7 @@ impl TermView {
             .rounded(px(t.radii.sm))
             .border(px(t.borders.hairline))
             .border_color(c(if focused {
-                if self.search.failed {
+                if failed {
                     t.status.error.fg
                 } else {
                     t.accent.base
@@ -808,7 +808,8 @@ impl TermView {
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                cx.listener(|this, _e: &MouseDownEvent, w, cx| {
+                    this.focus.focus(w, cx);
                     this.toggle_search_case(cx);
                     cx.stop_propagation();
                 }),
@@ -820,7 +821,8 @@ impl TermView {
                 .px(px(t.space.s1))
                 .child(label)
                 .when(enabled, |d| {
-                    d.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    d.on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
+                        this.focus.focus(w, cx);
                         this.step_search(dir, cx);
                     }))
                 })
@@ -833,12 +835,12 @@ impl TermView {
                 this.focus.focus(w, cx);
             }));
 
-        let inline_status = if self.search.failed {
+        let inline_status = if failed {
             "error".to_string()
         } else {
             status.clone()
         };
-        let status_color = if self.search.failed {
+        let status_color = if failed {
             t.status.error.fg
         } else if no_results {
             t.status.warn.fg
@@ -885,11 +887,16 @@ impl TermView {
             .on_mouse_up(MouseButton::Left, |_e, _w, cx| cx.stop_propagation())
             .on_scroll(|_e, _w, cx| cx.stop_propagation())
             .child(top_row)
-            .when(self.search.failed, |d| {
+            .when(failed, |d| {
+                let msg = if no_tmux {
+                    status.clone()
+                } else {
+                    format!("{status} · Intro para reintentar")
+                };
                 d.child(
                     th::text(div(), t.text.xs)
                         .text_color(c(t.status.error.fg))
-                        .child(format!("{status} · Intro para reintentar")),
+                        .child(msg),
                 )
             })
             .when(trimmed, |d| {
@@ -961,8 +968,8 @@ mod tests {
     fn resaltado_visible_convierte_caracteres_cjk_y_combinantes_a_celdas() {
         let mut ts = TermState::new(12, 4, Listener::default());
         ts.advance(b"\r\n");
-        ts.advance("日本xy e\u{301}z".as_bytes());
-        // línea 1 en la rejilla (history 100, pos 0 => offset 100 => línea capturada 101)
+        ts.advance("日本xy e\u{301}z123".as_bytes());
+        // línea 1 en la rejilla (history 100, pos 0 => offset 100 => línea capturada 101; 12 celdas)
         let matches = vec![
             CaptureMatch {
                 line: 99,
@@ -983,7 +990,7 @@ mod tests {
                 line: 101,
                 col: 0,
                 len: 99,
-            }, // se acota al ancho 12
+            }, // 13 celdas se acotan al ancho 12
             CaptureMatch {
                 line: 104,
                 col: 0,
@@ -1011,7 +1018,7 @@ mod tests {
                 SearchHl {
                     row: 1,
                     c0: 0,
-                    c1: 10,
+                    c1: 12,
                     current: false,
                 },
             ]
@@ -1039,5 +1046,44 @@ mod tests {
         assert!(should_goto(0, true, 12));
         assert!(should_goto(10, false, 0));
         assert!(!should_goto(10, true, 10));
+        assert_eq!(effective_view_pos(Some(&ts), true, 900), (1000, 250));
+    }
+
+    #[test]
+    fn resaltado_acota_pos_mayor_que_history_y_snap_con_coincidencias() {
+        let mut s = TermSearch {
+            open: true,
+            matches_arc: super::Arc::new(vec![CaptureMatch {
+                line: 1,
+                col: 0,
+                len: 4,
+            }]),
+            ..Default::default()
+        };
+        let ts = TmuxScroll {
+            in_mode: true,
+            pane_id: "%1".into(),
+            history: 10,
+            pos: 50,
+            alt: false,
+            height: 4,
+        };
+        let sp = s.snap(Some(&ts), true).unwrap();
+        let hls =
+            compute_visible_highlights(&sp.matches, sp.cur, sp.history, sp.pos, 4, 20, |_| {
+                "hola mundo".into()
+            });
+        assert_eq!(
+            hls,
+            vec![SearchHl {
+                row: 1,
+                c0: 0,
+                c1: 4,
+                current: false,
+            }]
+        );
+        s.reset_local();
+        assert!(!s.open);
+        assert!(s.snap(Some(&ts), true).is_none());
     }
 }

@@ -509,5 +509,21 @@ mod tests {
                 (11, 15, rgb_h(agm_core::term::rgb3(th.accent.base))),
             ]
         );
+        // La selección tiene prioridad sobre el resalte actual cuando se solapan.
+        use alacritty_terminal::index::{Column, Line, Point};
+        let sel = alacritty_terminal::selection::SelectionRange::new(
+            Point::new(Line(0), Column(11)),
+            Point::new(Line(0), Column(12)),
+            false,
+        );
+        let rd_sel = build_row(&ts.term, 0, 0, 20, Some(sel), &hls);
+        assert_eq!(
+            rd_sel.bgs,
+            vec![
+                (0, 4, rgb_h(agm_core::term::rgb3(th.terminal.selection))),
+                (11, 13, rgb_h(agm_core::term::rgb3(th.terminal.selection))),
+                (13, 15, rgb_h(agm_core::term::rgb3(th.accent.base))),
+            ]
+        );
     }
 }

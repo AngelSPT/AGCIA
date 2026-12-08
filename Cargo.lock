@@ -83,6 +83,7 @@ version = "0.1.0"
 dependencies = [
  "agm-core",
  "agm-git",
+ "agm-proto",
  "agm-theme",
  "agm-ui",
  "embed-resource",
