@@ -349,9 +349,12 @@ impl WorkspaceView {
                 self.pick_folder(false, window, cx);
                 true
             }
-            // Story 140 (FR-96): «Buscar en el proyecto» desde cualquier foco, con un proyecto activo (el terminal no usa
-            // Ctrl+Shift+F). Sin proyecto no se consume y sigue a la PTY.
-            ("f", true) if n > 0 && self.cmd_ctx().has_project || self.search_active => {
+            // Story 140 / 160 (FR-96 / FR-109): «Buscar en el proyecto» fuera del terminal; con el foco en el terminal
+            // (y sin «Buscar» abierto) Ctrl+Shift+F pasa a `TermView` para buscar en el historial del terminal (AC4).
+            ("f", true)
+                if (n > 0 && self.cmd_ctx().has_project && !self.terminal_focused(window, cx))
+                    || self.search_active =>
+            {
                 let prev = self.focus_kind(window, cx);
                 self.open_search(prev, cx);
                 true

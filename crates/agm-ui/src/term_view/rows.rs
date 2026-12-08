@@ -34,6 +34,15 @@ pub(super) struct RowData {
     pub(super) bgs: Vec<(usize, usize, Hsla)>,
 }
 
+/// Tramo resaltado de una coincidencia visible en la rejilla (story 160).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SearchHl {
+    pub(super) row: usize,
+    pub(super) c0: usize,
+    pub(super) c1: usize,
+    pub(super) current: bool,
+}
+
 #[derive(Default)]
 pub(super) struct RowCache {
     pub(super) rows: Vec<RowData>,
@@ -43,6 +52,8 @@ pub(super) struct RowCache {
     pub(super) rebuilt_last: usize,
     /// selección con la que se construyeron las filas (si cambia, se reconstruye todo)
     pub(super) sel: Option<SelectionRange>,
+    /// Coincidencias de búsqueda visibles con las que se construyeron las filas (story 160).
+    pub(super) search_hl: Vec<SearchHl>,
     /// Con qué se formaron las líneas: si cambia, todas las filas se vuelven a formar (una vez).
     pub(super) shape_key: Option<ShapeKey>,
     /// Filas pedidas a `plan_shape` en total y en el último frame (tests/diagnóstico; NO es medición de rendimiento).
@@ -125,6 +136,7 @@ pub(super) fn build_row(
     off: i32,
     ncols: usize,
     sel: Option<SelectionRange>,
+    hls: &[SearchHl],
 ) -> RowData {
     let line = &term.grid()[Line(r as i32 - off)];
     let colors = term.colors();
@@ -147,9 +159,25 @@ pub(super) fn build_row(
         }
         // Texto seleccionado: fondo `terminal.selection` (acento al 22 % oscurecido, NFR-8 sobre todo el texto) y el texto
         // conserva su color (decisión de la story 23 con capturas: docs/qa/capturas-23); antes se invertía el vídeo.
-        if sel.is_some_and(|s| s.contains(GridPoint::new(Line(r as i32 - off), Column(col)))) {
+        let in_sel =
+            sel.is_some_and(|s| s.contains(GridPoint::new(Line(r as i32 - off), Column(col))));
+        let hl = hls
+            .iter()
+            .filter(|h| h.row == r && col >= h.c0 && col < h.c1)
+            .fold(None, |acc, h| match acc {
+                Some(true) => Some(true),
+                _ => Some(h.current),
+            });
+        if in_sel {
             fg = selected_fg(fg, fl.contains(Flags::INVERSE) || bg != def_bg());
             bg = rgb3(agm_theme::active().terminal.selection);
+        } else if let Some(is_cur) = hl {
+            (fg, bg) = hl_colors(
+                agm_theme::active(),
+                fg,
+                fl.contains(Flags::INVERSE) || bg != def_bg(),
+                is_cur,
+            );
         }
         if fl.contains(Flags::DIM) {
             fg = dim(fg);
@@ -219,15 +247,33 @@ pub(super) fn build_row(
     rd
 }
 
-// ------------------------------------------------------------------ colores
+/// Colores `(fg, bg)` de una celda resaltada por búsqueda (story 160): la coincidencia actual usa
+/// `accent.on_accent`/`accent.base` y el resto `selected_fg`/`terminal.selection`.
+pub(super) fn hl_colors(
+    th: &agm_theme::Theme,
+    fg: Rgb3,
+    own_bg: bool,
+    current: bool,
+) -> (Rgb3, Rgb3) {
+    if current {
+        (rgb3(th.accent.on_accent), rgb3(th.accent.base))
+    } else {
+        (selected_fg_in(th, fg, own_bg), rgb3(th.terminal.selection))
+    }
+}
+
 /// Color del texto de una celda seleccionada (QA 23 D1): con vídeo inverso o fondo propio el `fg` suele ser oscuro
 /// (1,3:1 sobre `terminal.selection`), así que pasa a `terminal.fg`; igual si su contraste con la selección no llega a
 /// 4,5:1 (NFR-8). La selección normal conserva el color del texto.
 pub(super) fn selected_fg(fg: Rgb3, own_bg: bool) -> Rgb3 {
-    let th = &agm_theme::active().terminal;
+    selected_fg_in(agm_theme::active(), fg, own_bg)
+}
+
+fn selected_fg_in(th: &agm_theme::Theme, fg: Rgb3, own_bg: bool) -> Rgb3 {
+    let t = &th.terminal;
     let fg_u32 = (fg.0 as u32) << 16 | (fg.1 as u32) << 8 | fg.2 as u32;
-    if own_bg || agm_theme::contrast(fg_u32, th.selection) < agm_theme::Min::Text.ratio() {
-        rgb3(th.fg)
+    if own_bg || agm_theme::contrast(fg_u32, t.selection) < agm_theme::Min::Text.ratio() {
+        rgb3(t.fg)
     } else {
         fg
     }
@@ -303,7 +349,7 @@ mod tests {
     }
 
     fn row_texts(ts: &TermState, r: usize, ncols: usize) -> Vec<(usize, String)> {
-        build_row(&ts.term, r, 0, ncols, None)
+        build_row(&ts.term, r, 0, ncols, None, &[])
             .runs
             .into_iter()
             .map(|r| (r.col, r.text))
@@ -412,9 +458,56 @@ mod tests {
         }
         let ts = grid(500, 1, s.as_bytes());
         let t = std::time::Instant::now();
-        let rd = build_row(&ts.term, 0, 0, 500, None);
+        let rd = build_row(&ts.term, 0, 0, 500, None, &[]);
         assert_eq!(rd.runs.len(), 250);
         assert!(rd.runs.iter().all(|r| r.end_col - r.col == 2));
         assert!(t.elapsed().as_millis() < 50, "lineal, holgado para debug");
+    }
+
+    /// Story 160: el resalte de coincidencia usa tokens de tema (actual = `accent.base`/`on_accent`, resto =
+    /// `terminal.selection`/`selected_fg`) y cumple contraste NFR-8 en Oscuro, Claro y VS Code.
+    #[test]
+    fn resalte_de_busqueda_cumple_contraste_en_los_tres_temas() {
+        use super::{hl_colors, rgb_h, SearchHl};
+        use agm_theme::{contrast, BUILTIN};
+        let to_u32 = |c: (u8, u8, u8)| ((c.0 as u32) << 16) | ((c.1 as u32) << 8) | c.2 as u32;
+        for th in BUILTIN {
+            let (fg_c, bg_c) = hl_colors(th, agm_core::term::rgb3(th.terminal.fg), false, true);
+            assert_eq!(
+                (to_u32(fg_c), to_u32(bg_c)),
+                (th.accent.on_accent, th.accent.base)
+            );
+            assert!(contrast(to_u32(fg_c), to_u32(bg_c)) >= 4.5);
+            let (fg_o, bg_o) = hl_colors(th, agm_core::term::rgb3(th.terminal.fg), false, false);
+            assert_eq!(to_u32(bg_o), th.terminal.selection);
+            assert!(contrast(to_u32(fg_o), to_u32(bg_o)) >= 4.5);
+            // con fondo propio también garantiza contraste
+            let (fg_inv, bg_inv) = hl_colors(th, agm_core::term::rgb3(th.terminal.bg), true, false);
+            assert!(contrast(to_u32(fg_inv), to_u32(bg_inv)) >= 4.5);
+        }
+        let ts = grid(20, 2, b"hola mundo hola");
+        let th = agm_theme::active();
+        let hls = vec![
+            SearchHl {
+                row: 0,
+                c0: 0,
+                c1: 4,
+                current: false,
+            },
+            SearchHl {
+                row: 0,
+                c0: 11,
+                c1: 15,
+                current: true,
+            },
+        ];
+        let rd = build_row(&ts.term, 0, 0, 20, None, &hls);
+        assert_eq!(
+            rd.bgs,
+            vec![
+                (0, 4, rgb_h(agm_core::term::rgb3(th.terminal.selection))),
+                (11, 15, rgb_h(agm_core::term::rgb3(th.accent.base))),
+            ]
+        );
     }
 }

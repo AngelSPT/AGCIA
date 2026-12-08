@@ -20,6 +20,7 @@ workspace = true
 
 [dependencies]
 agm-core.workspace = true
+agm-proto.workspace = true
 # FR-32: procesos auxiliares vía agm_git::proc::command (sin ventana de consola).
 agm-git.workspace = true
 agm-ui.workspace = true
