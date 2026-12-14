@@ -10,7 +10,7 @@
 //!   se cargan al abrir el tab, al volver a él con los datos viejos (> `POLL_SECS`), al recuperar el foco de la ventana con
 //!   datos viejos y con el botón «Actualizar». Cerrar la vista cancela la petición (0 wakeups, 0 lecturas).
 //! - El cálculo (día local, mapa de calor, filtro por agente, delta, formato) es puro y vive en `agm_core::usage`.
-mod charts;
+pub(crate) mod charts;
 mod work;
 
 use crate::theme::{self as th, ActiveTheme};

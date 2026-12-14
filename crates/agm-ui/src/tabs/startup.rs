@@ -104,6 +104,9 @@ impl WorkspaceView {
         .detach();
         self.sync_projects();
         self.refresh_project_info();
+        if self.panel_active && !self.overlay_view() {
+            self.sync_panel_visible(cx);
+        }
         cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 if this.update(cx, |v, cx| v.drain_panel(cx)).is_err() {
@@ -297,14 +300,56 @@ impl WorkspaceView {
         };
         self.set_panel_active(false, cx);
         self.ws.activate(i);
-        let agents = self.views.get(i).map_or(0, |tp| {
-            tp.panes.values().filter(|p| p.kind.is_agent()).count()
-        });
-        match session.filter(|_| agents > 1) {
-            Some(sid) => self.locate_session_pane(project, sid),
-            None => self.apply_pane_focus(project, None, cx),
+        let is_fg = session.is_some_and(|s| s.starts_with(agm_core::agents::FG_SESSION_PREFIX));
+        if is_fg {
+            let pane = session.and_then(fg_session_pane).map(str::to_string);
+            self.apply_pane_focus(project, pane.as_deref(), cx);
+        } else {
+            let agents = self.views.get(i).map_or(0, |tp| {
+                tp.panes.values().filter(|p| p.kind.is_agent()).count()
+            });
+            match session.filter(|_| agents > 1) {
+                Some(sid) => self.locate_session_pane(project, sid),
+                None => self.apply_pane_focus(project, None, cx),
+            }
         }
         self.changed(cx);
+    }
+
+    /// Consulta puntual (en hilo de fondo, sin temporizadores) los procesos en primer plano de los paneles abiertos
+    /// y los entrega a `PanelDriver::apply_fg` para descubrir sesiones Codex/Gemini sin hooks (story 168, AC1-AC2).
+    pub(super) fn refresh_panel_fg(&mut self, cx: &mut Context<Self>) {
+        let Some(driver) = &self.panel_driver else {
+            return;
+        };
+        let mut sessions = Vec::new();
+        let mut seen = HashSet::new();
+        for s in self.live_sessions() {
+            if seen.insert(s.clone()) {
+                sessions.push(s);
+            }
+        }
+        self.fg_gen = self.fg_gen.wrapping_add(1);
+        let gen = self.fg_gen;
+        if sessions.is_empty() {
+            driver.apply_fg(Vec::new());
+            return;
+        }
+        let fg = self.cfg.fg.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { fg(&sessions) })
+                .await;
+            let _ = this.update(cx, |this, _cx| {
+                if this.fg_gen == gen {
+                    if let (Ok(procs), Some(d)) = (res, &this.panel_driver) {
+                        d.apply_fg(procs);
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     /// Da el foco al panel `claude` cuya sesión tmux es `pane` (o, sin ella, al primero) de la pestaña `project`, si el usuario sigue
@@ -328,6 +373,13 @@ impl WorkspaceView {
                 ids.iter()
                     .copied()
                     .find(|id| is_agent(id) && tp.panes.get(id).is_some_and(|p| p.session == s))
+            })
+            .or_else(|| {
+                pane.and_then(|s| {
+                    ids.iter()
+                        .copied()
+                        .find(|id| tp.panes.get(id).is_some_and(|p| p.session == s))
+                })
             })
             .or_else(|| ids.iter().copied().find(|id| is_agent(id)));
         if let Some(id) = target {
@@ -494,5 +546,26 @@ impl WorkspaceView {
             queues: self.queue_badges(),
             can_install_hooks: self.cfg.helper.is_some(),
         }
+    }
+}
+
+/// Extrae el nombre de la sesión tmux de un `session_id` sintético `fg:<agente>:<tmux_session>`.
+fn fg_session_pane(session_id: &str) -> Option<&str> {
+    let rest = session_id.strip_prefix(agm_core::agents::FG_SESSION_PREFIX)?;
+    let (_, pane) = rest.split_once(':')?;
+    (!pane.is_empty()).then_some(pane)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fg_session_pane;
+
+    #[test]
+    fn extrae_sesion_tmux_de_id_fg() {
+        assert_eq!(fg_session_pane("fg:codex:proj-0"), Some("proj-0"));
+        assert_eq!(fg_session_pane("fg:gemini:a:b"), Some("a:b"));
+        assert_eq!(fg_session_pane("fg:codex:"), None);
+        assert_eq!(fg_session_pane("fg:codex"), None);
+        assert_eq!(fg_session_pane("abc-123"), None);
     }
 }

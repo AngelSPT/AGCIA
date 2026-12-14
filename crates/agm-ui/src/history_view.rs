@@ -127,10 +127,16 @@ impl HistoryView {
         cx.notify();
     }
 
-    /// Reanuda la fila seleccionada: emite el evento o deja el aviso del modelo.
+    /// Reanuda la fila seleccionada: emite el evento o deja el aviso del modelo (Gemini no soporta reanudar por id).
     fn resume(&mut self, cx: &mut Context<Self>) {
         let now = now_secs();
         let agent = self.model.selected_agent(now);
+        if !crate::panel_view::supports_resume(agent) {
+            self.model.notice =
+                Some("Gemini CLI no soporta reanudar sesiones por identificador.".to_string());
+            cx.notify();
+            return;
+        }
         match self.model.resume_selected(now) {
             Ok((id, args)) => {
                 (self.log)(format!(
@@ -272,17 +278,7 @@ impl Render for HistoryView {
                                     .border_color(c(t.accent.base))
                             })
                             .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
-                            .child(
-                                th::text(div(), t.text.xs)
-                                    .flex_none()
-                                    .px(px(t.space.s1))
-                                    .rounded(px(t.radii.sm))
-                                    .bg(c(t.bg.raised))
-                                    .border(px(t.borders.hairline))
-                                    .border_color(c(t.border.subtle))
-                                    .text_color(c(t.fg.secondary))
-                                    .child(ag.short()),
-                            )
+                            .child(crate::panel_view::agent_tag(t, ag))
                             .child(
                                 div()
                                     .flex_1()
@@ -298,20 +294,22 @@ impl Render for HistoryView {
                                     .text_color(c(t.fg.muted))
                                     .child(meta),
                             )
-                            .child(
-                                th::text(
-                                    th::control_button(("historial-reanudar", k), t),
-                                    t.text.sm,
+                            .when(crate::panel_view::supports_resume(ag), |d| {
+                                d.child(
+                                    th::text(
+                                        th::control_button(("historial-reanudar", k), t),
+                                        t.text.sm,
+                                    )
+                                    .h(px(t.heights.button))
+                                    .flex_none()
+                                    .px(px(t.space.s3))
+                                    .rounded(px(t.radii.md))
+                                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                        this.pick(k, cx)
+                                    }))
+                                    .child("Reanudar"),
                                 )
-                                .h(px(t.heights.button))
-                                .flex_none()
-                                .px(px(t.space.s3))
-                                .rounded(px(t.radii.md))
-                                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                    this.pick(k, cx)
-                                }))
-                                .child("Reanudar"),
-                            ),
+                            }),
                     );
                 }
             }

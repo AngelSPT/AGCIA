@@ -70,7 +70,7 @@ impl WorkspaceView {
         view.update(cx, |v, cx| v.set_launcher(Some(launcher), fresh, cx));
         (self.cfg.log)("buscar: abierto".to_string());
         self.search_active = true;
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         self.focus_pending = true;
         self.search_focus_query = true;
         cx.notify();
@@ -89,7 +89,7 @@ impl WorkspaceView {
             }
         }
         (self.cfg.log)("buscar: cerrado".to_string());
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         self.focus_pending = true;
         if restore {
             let to = self.search_prev;

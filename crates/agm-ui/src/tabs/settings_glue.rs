@@ -59,7 +59,7 @@ impl WorkspaceView {
         }
         (self.cfg.log)("ajustes: abierto".to_string());
         self.settings_active = true;
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         self.focus_pending = true;
         cx.notify();
     }
@@ -71,7 +71,7 @@ impl WorkspaceView {
         }
         self.settings_active = false;
         (self.cfg.log)("ajustes: cerrado".to_string());
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         self.focus_pending = true;
         if restore {
             let to = self.settings_prev;

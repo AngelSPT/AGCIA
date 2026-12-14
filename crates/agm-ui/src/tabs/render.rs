@@ -576,12 +576,13 @@ impl Render for WorkspaceView {
             let hl = cx.listener(|this, p: &String, w, cx| this.open_history_of(p, w, cx));
             let hist: panel_view::ExtAct =
                 std::rc::Rc::new(move |p, w, app| hl(&p.to_string(), w, app));
-            let again = cx.listener(|this, _: &(), _w, _cx| {
+            let again = cx.listener(|this, _: &(), _w, cx| {
                 if let Some(d) = &this.panel_driver {
                     d.recheck_hooks();
                     d.refresh();
                 }
                 this.refresh_project_info();
+                this.refresh_panel_fg(cx);
             });
             let again: crate::empty_state::Action =
                 std::rc::Rc::new(move |w, app| again(&(), w, app));

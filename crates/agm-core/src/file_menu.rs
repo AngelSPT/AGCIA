@@ -451,7 +451,7 @@ pub const MD_PREVIEW: &str = "Vista previa de Markdown";
 
 /// Rótulos de los comandos del helper (story 110).
 pub const UPDATE_HELPER: &str = "Actualizar helper de WSL";
-pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks (Claude y Antigravity)";
+pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks (Claude, Antigravity, Codex y Gemini)";
 /// Rótulos de «Diagnóstico» (story 111): menú Ayuda y paleta.
 pub const DIAG_OPEN_LOG: &str = "Diagnóstico: abrir log";
 pub const DIAG_OPEN_FOLDER: &str = "Diagnóstico: abrir carpeta del log";

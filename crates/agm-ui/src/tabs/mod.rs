@@ -202,6 +202,10 @@ pub struct WorkspaceView {
     div_drag: Option<DividerId>,
     /// La pestaña fija «Panel» (S43) es la activa: el cuerpo es el panel global y no un proyecto.
     panel_active: bool,
+    /// Última visibilidad efectiva del Panel (`panel_active && !overlay_view()`): evita consultas `fg` repetidas si no cambia.
+    panel_was_visible: bool,
+    /// Generación de la consulta puntual de procesos en primer plano (`self.cfg.fg`) para el Panel.
+    fg_gen: u64,
     /// Story 64 (S122): la vista especial «Uso de IA y trabajo» está abierta sobre el área principal (tiene prioridad sobre el
     /// Panel y los proyectos; Esc o cualquier cambio de pestaña vuelve). La entidad se crea al abrir por primera vez.
     usage_active: bool,
@@ -499,6 +503,8 @@ impl WorkspaceView {
             sep_drag: None,
             div_drag: None,
             panel_active: false,
+            panel_was_visible: false,
+            fg_gen: 0,
             usage_active: false,
             usage: None,
             _usage_sub: None,

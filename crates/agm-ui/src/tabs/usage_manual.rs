@@ -38,22 +38,28 @@ impl WorkspaceView {
         self.close_search(false, true, cx);
         if self.panel_active == on {
             if was_usage && on {
-                self.sync_panel_visible(); // el Panel vuelve a verse tras cerrar la vista de uso
+                self.sync_panel_visible(cx); // el Panel vuelve a verse tras cerrar la vista de uso
             }
             return;
         }
         self.panel_active = on;
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         if on {
             self.refresh_project_info();
         }
     }
 
     /// El driver del Panel solo sondea mientras el Panel es visible (y no está tapado por la vista de uso).
-    pub(super) fn sync_panel_visible(&self) {
+    /// Al pasar de oculto a visible, lanza una consulta puntual (`self.cfg.fg` -> `apply_fg`, sin temporizadores).
+    pub(super) fn sync_panel_visible(&mut self, cx: &mut Context<Self>) {
+        let visible = self.panel_active && !self.overlay_view();
         if let Some(d) = &self.panel_driver {
-            d.set_panel_visible(self.panel_active && !self.overlay_view());
+            d.set_panel_visible(visible);
         }
+        if visible && !self.panel_was_visible {
+            self.refresh_panel_fg(cx);
+        }
+        self.panel_was_visible = visible;
     }
 
     /// Abre la vista «Uso de IA y trabajo» (menú «Archivo» o `Ctrl+Shift+U`); si ya está abierta, la cierra.
@@ -99,7 +105,7 @@ impl WorkspaceView {
         self.close_settings(false, cx);
         self.close_search(false, true, cx);
         self.usage_active = true;
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         let on = window.is_window_active();
         if let Some(v) = self.usage.clone() {
             let projects = self.work_projects();
@@ -135,7 +141,7 @@ impl WorkspaceView {
         }
         (self.cfg.log)("manual: abierto".to_string());
         self.manual_active = true;
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         self.focus_pending = true;
         cx.notify();
     }
@@ -147,7 +153,7 @@ impl WorkspaceView {
         }
         self.manual_active = false;
         (self.cfg.log)("manual: cerrado".to_string());
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         self.focus_pending = true;
         if restore {
             let to = self.manual_prev;
@@ -183,7 +189,7 @@ impl WorkspaceView {
         if let Some(v) = self.usage.clone() {
             v.update(cx, |v, cx| v.close(cx));
         }
-        self.sync_panel_visible();
+        self.sync_panel_visible(cx);
         self.focus_pending = true;
         cx.notify();
     }

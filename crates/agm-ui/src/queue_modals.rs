@@ -383,15 +383,7 @@ fn render_hooks_banner(
 }
 
 fn agent_chip(t: &Theme, agent: AgentId) -> Div {
-    th::text(div(), t.text.xs)
-        .flex_none()
-        .px(px(t.space.s1))
-        .rounded(px(t.radii.sm))
-        .bg(th::color(t.bg.raised))
-        .border(px(t.borders.hairline))
-        .border_color(th::color(t.border.subtle))
-        .text_color(th::color(t.fg.secondary))
-        .child(agent.short())
+    crate::panel_view::agent_tag(t, agent)
 }
 
 fn state_badge(t: &Theme, st: SessionState) -> Div {

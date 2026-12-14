@@ -257,26 +257,87 @@ pub fn state_text(st: SessionState) -> String {
     format!("{} {}", st.glyph(), st.label())
 }
 
-fn pill(t: &Theme, st: SessionState) -> Div {
-    let (fg, tint) = state_colors(t, st);
+/// ¿Proviene la sesión de la detección degradada por proceso en primer plano (`fg:`) sin hooks? (story 168, AC1-AC2).
+pub fn is_fg_session(s: &SessionView) -> bool {
+    s.session_id
+        .starts_with(agm_core::agents::FG_SESSION_PREFIX)
+}
+
+/// Texto del estado de una sesión: las sesiones `fg:` en marcha muestran «en ejecución» (sin hooks, AC1).
+pub fn session_state_text(s: &SessionView) -> String {
+    if is_fg_session(s) && s.state == SessionState::Working {
+        format!("{} en ejecución", s.state.glyph())
+    } else {
+        state_text(s.state)
+    }
+}
+
+/// Pista secundaria junto al nombre de la sesión: caducidad (`sin confirmar`) o detección sin hooks (`sin hooks`).
+pub fn session_hint(s: &SessionView) -> Option<&str> {
+    external_hint(s).or_else(|| is_fg_session(s).then_some("sin hooks"))
+}
+
+/// ¿Soporta reanudación por identificador este proveedor? (AC5, S338: Claude, Antigravity y Codex sí; Gemini usa índice).
+pub fn supports_resume(agent: agm_core::claude::AgentId) -> bool {
+    !matches!(agent, agm_core::claude::AgentId::Gemini)
+}
+
+/// Sugerencia de comando para reanudar una sesión fallida según el proveedor (AC5, S338).
+/// Claude/Antigravity usan `--continue`; Codex usa `codex resume <id>` (o `codex resume` si el id es sintético `fg:`
+/// o no es válido); Gemini no ofrece reanudación (`None`).
+pub fn resume_hint(agent: agm_core::claude::AgentId, session_id: &str) -> Option<String> {
+    use agm_core::claude::AgentId;
+    if !supports_resume(agent) {
+        return None;
+    }
+    match agent {
+        AgentId::Claude | AgentId::Antigravity => Some(format!("{} --continue", agent.cmd())),
+        AgentId::Codex => {
+            let id = session_id.trim();
+            if !id.is_empty()
+                && !id.starts_with(agm_core::agents::FG_SESSION_PREFIX)
+                && agm_core::history::valid_id(id)
+            {
+                Some(format!("codex resume {id}"))
+            } else {
+                Some("codex resume".to_string())
+            }
+        }
+        AgentId::Gemini => None,
+    }
+}
+
+/// Color del punto indicador del proveedor (NFR-9: siempre desde los tokens de `usage.*`).
+pub fn agent_dot_color(t: &Theme, agent: agm_core::claude::AgentId) -> u32 {
+    crate::usage_view::charts::agent_color(t, agent.id())
+}
+
+fn session_pill(t: &Theme, s: &SessionView) -> Div {
+    let (fg, tint) = state_colors(t, s.state);
     th::text(div(), t.text.sm)
         .flex_none()
         .px(px(t.space.s2))
         .rounded(px(t.radii.sm))
         .bg(th::color(tint))
         .text_color(th::color(fg))
-        .child(state_text(st))
+        .child(session_state_text(s))
 }
 
-fn agent_tag(t: &Theme, agent: agm_core::claude::AgentId) -> Div {
+pub(crate) fn agent_tag(t: &Theme, agent: agm_core::claude::AgentId) -> Div {
+    let dot_color = agent_dot_color(t, agent);
     th::text(div(), t.text.xs)
         .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(t.space.s1))
         .px(px(t.space.s1))
         .rounded(px(t.radii.sm))
         .bg(th::color(t.bg.raised))
         .border(px(t.borders.hairline))
         .border_color(th::color(t.border.subtle))
         .text_color(th::color(t.fg.secondary))
+        .child(crate::usage_view::charts::dot(t, dot_color))
         .child(agent.short())
 }
 
@@ -404,7 +465,7 @@ pub fn render(
     let banner = crate::queue_modals::hooks_disabled_reason(&d.status).map(|reason| {
         let msg = if d.status.hooks == HooksState::Missing {
             format!(
-                "Hooks sin instalar: la cola queda deshabilitada y el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.",
+                "Hooks sin instalar (Claude, Antigravity, Codex y Gemini): la cola queda deshabilitada y el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.",
                 agm_core::empty::INSTALL_HOOKS
             )
         } else {
@@ -766,7 +827,7 @@ fn render_session(
         .items_center()
         .gap(px(t.space.s2))
         .child(check_el)
-        .child(pill(t, s.state))
+        .child(session_pill(t, s))
         .child(agent_tag(t, s.agent))
         .child(
             th::text(div(), t.text.base)
@@ -777,8 +838,9 @@ fn render_session(
                 .text_color(c(t.fg.primary))
                 .child(session_name(s)),
         )
-        // D3 (QA 45): una sesión degradada por caducidad conserva en su tarjeta el «sin confirmar» y el «Descartar» de la fila externa.
-        .when_some(external_hint(s).map(str::to_string), |d, h| {
+        // D3 (QA 45): una sesión degradada por caducidad conserva en su tarjeta el «sin confirmar» y el «Descartar» de la fila externa;
+        // una sesión `fg:` sin hooks muestra «sin hooks».
+        .when_some(session_hint(s).map(str::to_string), |d, h| {
             d.child(
                 th::text(div(), t.text.xs)
                     .flex_none()
@@ -861,18 +923,20 @@ fn render_session(
                         .overflow_hidden()
                         .child(why),
                 )
-                .child(
-                    th::text(div(), t.text.sm)
-                        .flex()
-                        .flex_row()
-                        .gap(px(t.space.s1))
-                        .child("Reanudar con")
-                        .child(
-                            div()
-                                .font_family(crate::fonts::terminal_family())
-                                .child(format!("{} --continue", s.agent.cmd())),
-                        ),
-                ),
+                .when_some(resume_hint(s.agent, &s.session_id), |d, cmd| {
+                    d.child(
+                        th::text(div(), t.text.sm)
+                            .flex()
+                            .flex_row()
+                            .gap(px(t.space.s1))
+                            .child("Reanudar con")
+                            .child(
+                                div()
+                                    .font_family(crate::fonts::terminal_family())
+                                    .child(cmd),
+                            ),
+                    )
+                }),
         );
     }
     col.into_any_element()
@@ -913,13 +977,13 @@ fn external_row(
     let (cwd, sid) = (s.cwd.clone(), s.session_id.clone());
     let (open_row, open_btn, dis) = (open.clone(), open.clone(), dismiss.clone());
     let (cwd_row, cwd_btn) = (cwd.clone(), cwd.clone());
-    let hint = external_hint(s).map(str::to_string);
+    let hint = session_hint(s).map(str::to_string);
     let row = div()
         .flex()
         .flex_row()
         .items_center()
         .gap(px(t.space.s2))
-        .child(pill(t, s.state))
+        .child(session_pill(t, s))
         .child(agent_tag(t, s.agent))
         .child(
             th::text(div(), t.text.sm)
@@ -1512,5 +1576,106 @@ mod tests {
             .map(String::from)
             .collect();
         assert_eq!(checked_live_count(&cs, &checked), 1);
+    }
+
+    #[test]
+    fn etiquetas_y_colores_de_proveedor_cumplen_nfr8() {
+        use agm_core::claude::AgentId;
+        let all = [
+            AgentId::Claude,
+            AgentId::Antigravity,
+            AgentId::Codex,
+            AgentId::Gemini,
+        ];
+        assert_eq!(AgentId::Claude.short(), "Claude");
+        assert_eq!(AgentId::Antigravity.short(), "AGY");
+        assert_eq!(AgentId::Codex.short(), "Codex");
+        assert_eq!(AgentId::Gemini.short(), "Gemini");
+        for t in agm_theme::BUILTIN {
+            assert_eq!(
+                super::agent_dot_color(t, AgentId::Claude),
+                t.usage.anthropic
+            );
+            assert_eq!(super::agent_dot_color(t, AgentId::Codex), t.usage.openai);
+            assert_eq!(super::agent_dot_color(t, AgentId::Gemini), t.usage.google);
+            assert_eq!(
+                super::agent_dot_color(t, AgentId::Antigravity),
+                t.usage.google
+            );
+            assert!(
+                agm_theme::contrast(t.fg.secondary, t.bg.raised) >= 4.5,
+                "texto de etiqueta de agente sobre bg.raised en {}",
+                t.fonts.ui
+            );
+            for a in all {
+                let dot = super::agent_dot_color(t, a);
+                assert!(
+                    agm_theme::contrast(dot, t.bg.raised) >= 3.0,
+                    "punto de {a:?} sobre bg.raised < 3.0"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn estado_degradado_para_sesiones_fg() {
+        use agm_core::claude::AgentId;
+        let mut fg_codex = sv("fg:codex:proj-0", SessionState::Working);
+        fg_codex.agent = AgentId::Codex;
+        fg_codex.source = Source::Reconciled;
+        assert!(super::is_fg_session(&fg_codex));
+        assert_eq!(super::session_state_text(&fg_codex), "◐ en ejecución");
+        assert_eq!(super::session_hint(&fg_codex), Some("sin hooks"));
+
+        let mut fg_gemini = sv("fg:gemini:proj-1", SessionState::Working);
+        fg_gemini.agent = AgentId::Gemini;
+        fg_gemini.source = Source::Reconciled;
+        assert!(super::is_fg_session(&fg_gemini));
+        assert_eq!(super::session_state_text(&fg_gemini), "◐ en ejecución");
+        assert_eq!(super::session_hint(&fg_gemini), Some("sin hooks"));
+
+        let mut hooked_codex = sv(
+            "01941234-5678-7abc-8def-0123456789ab",
+            SessionState::Working,
+        );
+        hooked_codex.agent = AgentId::Codex;
+        assert!(!super::is_fg_session(&hooked_codex));
+        assert_eq!(super::session_state_text(&hooked_codex), "◐ Trabajando");
+        assert_eq!(super::session_hint(&hooked_codex), None);
+    }
+
+    #[test]
+    fn sugerencia_de_reanudacion_por_agente_y_gemini_sin_reanudar() {
+        use agm_core::claude::AgentId;
+        assert!(super::supports_resume(AgentId::Claude));
+        assert!(super::supports_resume(AgentId::Antigravity));
+        assert!(super::supports_resume(AgentId::Codex));
+        assert!(!super::supports_resume(AgentId::Gemini));
+
+        assert_eq!(
+            super::resume_hint(AgentId::Claude, "s1").as_deref(),
+            Some("claude --continue")
+        );
+        assert_eq!(
+            super::resume_hint(AgentId::Antigravity, "s2").as_deref(),
+            Some("agy --continue")
+        );
+        assert_eq!(
+            super::resume_hint(AgentId::Codex, "01941234-5678-7abc-8def-0123456789ab").as_deref(),
+            Some("codex resume 01941234-5678-7abc-8def-0123456789ab")
+        );
+        assert_eq!(
+            super::resume_hint(AgentId::Codex, "fg:codex:proj-0").as_deref(),
+            Some("codex resume")
+        );
+        assert_eq!(
+            super::resume_hint(AgentId::Codex, "malo; rm -rf ~").as_deref(),
+            Some("codex resume")
+        );
+        assert_eq!(super::resume_hint(AgentId::Gemini, "g1"), None);
+        assert_eq!(
+            super::resume_hint(AgentId::Gemini, "fg:gemini:proj-0"),
+            None
+        );
     }
 }
