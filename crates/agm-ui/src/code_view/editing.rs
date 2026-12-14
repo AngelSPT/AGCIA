@@ -265,11 +265,11 @@ impl CodeView {
 
     /// Sale del modo edición (sin cambios pendientes) y relee el visor de solo lectura.
     fn leave_edit(&mut self, cx: &mut Context<Self>) {
+        self.stop_drag();
         self.edit = None;
         self.staged = None;
         self.notice = None;
         self.after_save = None;
-        self.dragging = false;
         self.auto_edit = false; // elegido a propósito: no vuelve a editar solo
         self.restart_viewer(cx);
         cx.notify();
@@ -281,6 +281,7 @@ impl CodeView {
             Next::ExitEdit => self.leave_edit(cx),
             Next::Close => self.close_active_now(cx),
             other => {
+                self.stop_drag();
                 self.edit = None;
                 cx.emit(CodeEvent::Proceed(other));
             }
@@ -1107,6 +1108,16 @@ impl CodeView {
         Some(st.doc.line_to_char(line) + edit::char_at_col(&raw, dx / cw))
     }
 
+    /// Detiene el arrastre de selección y cancela al instante cualquier temporizador de auto-scroll.
+    pub(super) fn stop_drag(&mut self) {
+        self.dragging = false;
+        self.drag_pos = None;
+        if self.autoscroll_active {
+            self.autoscroll_active = false;
+            self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+        }
+    }
+
     fn click(&mut self, line: usize, e: &MouseDownEvent, cx: &mut Context<Self>) {
         if self.dialog.is_some() {
             return;
@@ -1129,24 +1140,189 @@ impl CodeView {
             }
         }
         self.dragging = true;
+        self.drag_pos = Some(e.position);
+        if self.autoscroll_active {
+            self.autoscroll_active = false;
+            self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+        }
         cx.notify();
     }
 
     fn drag(&mut self, line: usize, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         if !self.dragging || e.pressed_button != Some(MouseButton::Left) {
+            if self.dragging {
+                self.stop_drag();
+            }
             return;
         }
+        self.drag_pos = Some(e.position);
+        self.sync_autoscroll(e.position.y, cx);
         let Some(at) = self.pos_at(line, e.position.x) else {
             return;
         };
         if let Some(st) = self.edit.as_mut() {
+            let prev_cur = st.cursor;
+            let prev_extra = st.extra.clone();
             if st.column_to(at) {
-                cx.notify();
+                if st.cursor != prev_cur || st.extra != prev_extra {
+                    cx.notify();
+                }
             } else if st.cursor != at {
                 st.drag_to(at);
                 cx.notify();
             }
         }
+        cx.stop_propagation();
+    }
+
+    /// Arrastre sobre el cuerpo o fuera de `body_bounds` (en `Capture`): actualiza selección y arma/para el auto-scroll.
+    pub(super) fn drag_move(
+        &mut self,
+        pos: Point<Pixels>,
+        pressed: Option<MouseButton>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.dragging || pressed != Some(MouseButton::Left) || self.dialog.is_some() {
+            if self.dragging {
+                self.stop_drag();
+            }
+            return;
+        }
+        self.drag_pos = Some(pos);
+        self.sync_autoscroll(pos.y, cx);
+        self.extend_drag_at_pos(pos, cx);
+    }
+
+    fn row_at_y(&self, y: Pixels) -> Option<usize> {
+        let st = self.edit.as_ref()?;
+        let n_rows = st.wrap.as_ref().map_or(st.doc.len_lines(), |w| w.rows());
+        if n_rows == 0 {
+            return None;
+        }
+        let b = self.body_bounds.get();
+        let top_pad = agm_theme::active().space.s3;
+        let list_top = f32::from(b.origin.y) + top_pad;
+        let list_bottom = f32::from(b.origin.y + b.size.height);
+        let (_, line_h) = self.metrics();
+        let scroll_y = -f32::from(self.scroll.0.borrow().base_handle.offset().y);
+        let clamped_y = clamp_drag_y(f32::from(y), list_top, list_bottom);
+        Some(row_at_offset(clamped_y, list_top, scroll_y, line_h, n_rows))
+    }
+
+    /// Extiende la selección (normal o columna) hacia la posición `pos` en coordenadas de ventana.
+    pub(super) fn extend_drag_at_pos(
+        &mut self,
+        pos: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(row) = self.row_at_y(pos.y) else {
+            return false;
+        };
+        let Some(at) = self.pos_at(row, pos.x) else {
+            return false;
+        };
+        let Some(st) = self.edit.as_mut() else {
+            return false;
+        };
+        let prev_cur = st.cursor;
+        let prev_extra = st.extra.clone();
+        if st.column_to(at) {
+            if st.cursor != prev_cur || st.extra != prev_extra {
+                cx.notify();
+                return true;
+            }
+            return false;
+        }
+        if st.cursor != at {
+            st.drag_to(at);
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    fn autoscroll_delta(&self, y: Pixels) -> i32 {
+        if !self.dragging || self.dialog.is_some() || self.edit.is_none() {
+            return 0;
+        }
+        let b = self.body_bounds.get();
+        let top = f32::from(b.origin.y);
+        let bottom = f32::from(b.origin.y + b.size.height);
+        let (_, line_h) = self.metrics();
+        drag_autoscroll_lines(f32::from(y), top, bottom, line_h)
+    }
+
+    fn scroll_drag_lines(&mut self, lines: i32) -> bool {
+        use crate::scrollbar::ScrollSource;
+        if lines == 0 {
+            return false;
+        }
+        let (_, line_h) = self.metrics();
+        let Some(m) = ScrollSource::metrics(&self.scroll, Axis::Vertical) else {
+            return false;
+        };
+        let next = (m.offset + lines as f32 * line_h).clamp(0.0, m.max_offset());
+        if (next - m.offset).abs() <= f32::EPSILON {
+            return false;
+        }
+        self.scroll.0.borrow_mut().deferred_scroll_to_item = None;
+        ScrollSource::scroll_to(&self.scroll, Axis::Vertical, next);
+        self.top_anchor = None;
+        true
+    }
+
+    fn sync_autoscroll(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        if self.autoscroll_delta(y) == 0 {
+            if self.autoscroll_active {
+                self.autoscroll_active = false;
+                self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+            }
+            return;
+        }
+        if self.autoscroll_active {
+            return;
+        }
+        self.autoscroll_active = true;
+        self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+        let gen = self.autoscroll_gen;
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(40))
+                .await;
+            let keep = this
+                .update(cx, |v, cx| v.step_autoscroll(gen, cx))
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    fn step_autoscroll(&mut self, gen: u64, cx: &mut Context<Self>) -> bool {
+        if !self.dragging
+            || !self.autoscroll_active
+            || self.autoscroll_gen != gen
+            || self.dialog.is_some()
+            || self.edit.is_none()
+        {
+            return false;
+        }
+        let Some(pos) = self.drag_pos else {
+            self.autoscroll_active = false;
+            return false;
+        };
+        let lines = self.autoscroll_delta(pos.y);
+        if lines == 0 {
+            self.autoscroll_active = false;
+            return false;
+        }
+        let scrolled = self.scroll_drag_lines(lines);
+        let sel_changed = self.extend_drag_at_pos(pos, cx);
+        if scrolled && !sel_changed {
+            cx.notify();
+        }
+        true
     }
 
     // ------------------------------------------------------------------ pintado
@@ -1367,6 +1543,7 @@ impl CodeView {
         let (li, lat) = (self.last_input.clone(), self.lat_ms.clone());
         let (r0, frames) = (self.render_t0.clone(), self.frame_ms.clone());
         r0.set(Some(Instant::now()));
+        let dragging = self.dragging;
         let list = uniform_list(
             "editor-lineas",
             n,
@@ -1581,6 +1758,17 @@ impl CodeView {
             .flex()
             .flex_col()
             .pt(px(t.space.s3))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _w, cx| {
+                this.drag_move(e.position, e.pressed_button, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.stop_drag()),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.stop_drag()),
+            )
             // Story 70: barra superpuesta solo sobre la lista; arrastrarla no toca cursor, selección ni foco.
             .child(
                 div()
@@ -1605,6 +1793,24 @@ impl CodeView {
                     },
                     move |b, _s, w, cx| {
                         w.handle_input(&focus, ElementInputHandler::new(b, ent.clone()), cx);
+                        if dragging {
+                            let e_move = ent.clone();
+                            w.on_mouse_event(move |ev: &MouseMoveEvent, phase, _w, cx| {
+                                if phase != DispatchPhase::Capture {
+                                    return;
+                                }
+                                e_move.update(cx, |this, cx| {
+                                    this.drag_move(ev.position, ev.pressed_button, cx);
+                                });
+                            });
+                            let e_up = ent.clone();
+                            w.on_mouse_event(move |ev: &MouseUpEvent, phase, _w, cx| {
+                                if phase == DispatchPhase::Capture && ev.button == MouseButton::Left
+                                {
+                                    e_up.update(cx, |this, _cx| this.stop_drag());
+                                }
+                            });
+                        }
                         if let Some(t0) = li.take() {
                             lat.borrow_mut().push(t0.elapsed().as_secs_f64() * 1000.);
                             if let Some(r) = r0.take() {
@@ -2059,5 +2265,89 @@ fn move_key(st: &mut edit::EditState, key: &str, ctrl: bool, shift: bool) {
                 st.end(ctrl, shift)
             }
         }
+    }
+}
+
+/// Líneas de auto-scroll (negativo = arriba, positivo = abajo, 0 = dentro) según la distancia fuera de `top..=bottom`.
+pub(super) fn drag_autoscroll_lines(y: f32, top: f32, bottom: f32, line_h: f32) -> i32 {
+    if bottom <= top || line_h <= 0.0 {
+        return 0;
+    }
+    let step = line_h * 1.5;
+    if y < top {
+        let dist = top - y;
+        -((1 + (dist / step).floor() as i32).clamp(1, 4))
+    } else if y > bottom {
+        let dist = y - bottom;
+        (1 + (dist / step).floor() as i32).clamp(1, 4)
+    } else {
+        0
+    }
+}
+
+pub(super) fn clamp_drag_y(y: f32, list_top: f32, list_bottom: f32) -> f32 {
+    if list_bottom <= list_top {
+        list_top
+    } else {
+        y.clamp(list_top, (list_bottom - 1.0).max(list_top))
+    }
+}
+
+pub(super) fn row_at_offset(
+    clamped_y: f32,
+    list_top: f32,
+    scroll_y: f32,
+    line_h: f32,
+    n_rows: usize,
+) -> usize {
+    if n_rows == 0 || line_h <= 0.0 {
+        return 0;
+    }
+    let rel = (clamped_y - list_top + scroll_y).max(0.0);
+    ((rel / line_h).floor() as usize).min(n_rows - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_drag_y, drag_autoscroll_lines, row_at_offset};
+
+    #[test]
+    fn autoscroll_dentro_de_limites_es_cero() {
+        assert_eq!(drag_autoscroll_lines(100.0, 100.0, 500.0, 20.0), 0);
+        assert_eq!(drag_autoscroll_lines(300.0, 100.0, 500.0, 20.0), 0);
+        assert_eq!(drag_autoscroll_lines(500.0, 100.0, 500.0, 20.0), 0);
+        assert_eq!(drag_autoscroll_lines(50.0, 100.0, 100.0, 20.0), 0);
+        assert_eq!(drag_autoscroll_lines(50.0, 100.0, 500.0, 0.0), 0);
+    }
+
+    #[test]
+    fn autoscroll_arriba_y_abajo_escala_de_1_a_4_lineas() {
+        // Arriba (< top): negativo, -1..-4 según distancia
+        assert_eq!(drag_autoscroll_lines(95.0, 100.0, 500.0, 20.0), -1);
+        assert_eq!(drag_autoscroll_lines(65.0, 100.0, 500.0, 20.0), -2);
+        assert_eq!(drag_autoscroll_lines(35.0, 100.0, 500.0, 20.0), -3);
+        assert_eq!(drag_autoscroll_lines(5.0, 100.0, 500.0, 20.0), -4);
+        assert_eq!(drag_autoscroll_lines(-500.0, 100.0, 500.0, 20.0), -4);
+        // Abajo (> bottom): positivo, 1..4 según distancia
+        assert_eq!(drag_autoscroll_lines(505.0, 100.0, 500.0, 20.0), 1);
+        assert_eq!(drag_autoscroll_lines(535.0, 100.0, 500.0, 20.0), 2);
+        assert_eq!(drag_autoscroll_lines(565.0, 100.0, 500.0, 20.0), 3);
+        assert_eq!(drag_autoscroll_lines(595.0, 100.0, 500.0, 20.0), 4);
+        assert_eq!(drag_autoscroll_lines(1500.0, 100.0, 500.0, 20.0), 4);
+    }
+
+    #[test]
+    fn fila_bajo_puntero_respeta_scroll_y_acota_limites() {
+        let top = 100.0;
+        let bottom = 500.0;
+        let cy_top = clamp_drag_y(40.0, top, bottom);
+        let cy_bot = clamp_drag_y(700.0, top, bottom);
+        assert_eq!(row_at_offset(cy_top, top, 0.0, 20.0, 100), 0);
+        assert_eq!(row_at_offset(cy_bot, top, 0.0, 20.0, 100), 19);
+        // Al hacer scroll de 5 líneas (100 px), el borde superior e inferior avanzan 5 filas
+        assert_eq!(row_at_offset(cy_top, top, 100.0, 20.0, 100), 5);
+        assert_eq!(row_at_offset(cy_bot, top, 100.0, 20.0, 100), 24);
+        // Archivo corto acota a última fila
+        assert_eq!(row_at_offset(cy_bot, top, 0.0, 20.0, 8), 7);
     }
 }

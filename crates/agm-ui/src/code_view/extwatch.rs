@@ -401,6 +401,7 @@ impl CodeView {
                     "editor: {} ya no se puede editar tras recargar: {e}",
                     self.path
                 ));
+                self.stop_drag();
                 self.edit = None;
                 self.auto_edit = false;
                 self.keep_top = Some(top);

@@ -594,7 +594,20 @@ impl WorkspaceView {
                     }
                 }
             }
-            Action::Maximize => self.toggle_maximize(cx),
+            Action::Maximize => {
+                let restored_to_viewer = !self.special()
+                    && self.restore == Restore::Viewer
+                    && self
+                        .ws
+                        .tabs
+                        .get(act)
+                        .is_some_and(|t| self.viewers.contains_key(&t.session));
+                if self.should_maximize_editor(window, cx) || restored_to_viewer {
+                    self.toggle_editor_maximize(cx);
+                } else {
+                    self.toggle_maximize(cx);
+                }
+            }
             Action::NextPane => self.cycle_terminal(true, cx),
             Action::PrevPane => self.cycle_terminal(false, cx),
             Action::Recover => self.recover_terminal(None, window, cx),

@@ -176,6 +176,8 @@ pub struct WorkspaceView {
     tree_visible: bool,
     /// Visores de código por sesión de pestaña (story 14): se crean al abrir un archivo o al restaurar `Tab::file`.
     viewers: HashMap<String, Entity<CodeView>>,
+    /// Pestañas (`tab.session`) con el visor maximizado al 100 % del área principal (oculta divisor y terminales).
+    viewer_maximized: HashSet<String>,
     /// Búsqueda rápida de archivos por nombre (Ctrl+Shift+P, story 14/20).
     palette: Option<PaletteSlot>,
     /// Story 154 (FR-105): selector «Historial de sesiones» del proyecto activo (Ctrl+Shift+A); un solo modal a la vez.
@@ -501,6 +503,7 @@ impl WorkspaceView {
             trees: HashMap::new(),
             tree_visible,
             viewers: HashMap::new(),
+            viewer_maximized: HashSet::new(),
             palette: None,
             history: None,
             ask: None,

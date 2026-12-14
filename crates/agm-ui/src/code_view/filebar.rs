@@ -343,11 +343,12 @@ impl CodeView {
             home,
             mark_len, // story 140: es de la vista (un salto pedido), no del archivo que entra o sale
             preview,
+            maximized,
         );
         self.epoch += 1;
         self.find.reset_for_slot();
         self.focus_seen.set(false);
-        self.dragging = false;
+        self.stop_drag();
         self.dialog = None;
         other
     }
@@ -426,6 +427,7 @@ impl CodeView {
     /// se cierra (`CodeEvent::Close`, como el × de siempre).
     pub(super) fn close_active_now(&mut self, cx: &mut Context<Self>) {
         let (line, col, top) = self.cur_pos(); // QA 138: el cursor vivo viaja a «cerrados» (Alt+Mayús+T lo restaura)
+        self.stop_drag();
         self.edit = None;
         if self.static_title.is_some() || self.files.len() <= 1 {
             cx.emit(CodeEvent::Close);

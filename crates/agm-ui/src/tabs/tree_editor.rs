@@ -137,6 +137,8 @@ impl WorkspaceView {
         let sessions: Vec<&str> = self.ws.tabs.iter().map(|t| t.session.as_str()).collect();
         self.trees.retain(|k, _| sessions.contains(&k.as_str()));
         self.viewers.retain(|k, _| sessions.contains(&k.as_str()));
+        self.viewer_maximized
+            .retain(|k| sessions.contains(&k.as_str()));
         self.ensure_viewer(cx);
         // QA 32 D1: la entidad del árbol (y con ella el vigilante único y los monitores de git y `agf`) existe también con
         // el árbol oculto; solo se deja de pintar. Así la barra de estado no depende de un ajuste de interfaz.
@@ -294,6 +296,7 @@ impl WorkspaceView {
         }
         for s in &close {
             self.viewers.remove(s);
+            self.viewer_maximized.remove(s);
         }
         if !close.is_empty() {
             self.focus_pending = true;
@@ -379,6 +382,7 @@ impl WorkspaceView {
         }
         cx.subscribe(&v, move |this, v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
+            CodeEvent::ToggleMaximize => this.toggle_editor_maximize(cx),
             CodeEvent::FilesChanged => {
                 if let Some(s) = this.session_of_viewer(&v) {
                     this.sync_files(&s, cx);
@@ -581,9 +585,47 @@ impl WorkspaceView {
         if let Some(v) = self.viewers.remove(old) {
             self.viewers.insert(new.clone(), v);
         }
+        if self.viewer_maximized.remove(old) {
+            self.viewer_maximized.insert(new.clone());
+        }
         if let Some(info) = self.proj_info.remove(old) {
             self.proj_info.insert(new, info);
         }
+    }
+
+    /// Alterna el maximizado del editor en la pestaña activa (solo si tiene visor abierto).
+    pub(crate) fn toggle_editor_maximize(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.ws.tabs.get(self.ws.active).map(|t| t.session.clone()) else {
+            return;
+        };
+        let Some(v) = self.viewers.get(&session).cloned() else {
+            return;
+        };
+        let on = toggle_viewer_maximized_key(&mut self.viewer_maximized, &session);
+        v.update(cx, |v, _| v.set_maximized(on));
+        (self.cfg.log)(format!(
+            "editor: {}",
+            if on { "maximizado" } else { "restaurado" }
+        ));
+        self.restore = Restore::Viewer;
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    /// `true` si `Ctrl+Shift+M` / `Action::Maximize` debe maximizar/restaurar el editor en lugar de los terminales.
+    pub(super) fn should_maximize_editor(&self, window: &Window, cx: &App) -> bool {
+        if self.special() {
+            return false;
+        }
+        let Some(t) = self.ws.tabs.get(self.ws.active) else {
+            return false;
+        };
+        let Some(v) = self.viewers.get(&t.session) else {
+            return false;
+        };
+        let focused = v.read(cx).focus_handle().is_focused(window);
+        let maximized = self.viewer_maximized.contains(&t.session);
+        should_maximize_viewer(true, focused, maximized)
     }
 
     /// Story 82: crea un terminal y atiende su `TermEvent::OpenLink` (Ctrl+clic en un enlace) con `open_target`.
@@ -600,5 +642,52 @@ impl WorkspaceView {
         })
         .detach();
         view
+    }
+}
+
+pub(super) fn toggle_viewer_maximized_key(
+    set: &mut std::collections::HashSet<String>,
+    session: &str,
+) -> bool {
+    if set.remove(session) {
+        false
+    } else {
+        set.insert(session.to_string());
+        true
+    }
+}
+
+pub(super) fn should_maximize_viewer(
+    has_viewer: bool,
+    viewer_focused: bool,
+    viewer_maximized: bool,
+) -> bool {
+    has_viewer && (viewer_focused || viewer_maximized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_maximize_viewer, toggle_viewer_maximized_key};
+    use std::collections::HashSet;
+
+    #[test]
+    fn alterna_estado_de_visor_maximizado_por_sesion() {
+        let mut set = HashSet::new();
+        assert!(toggle_viewer_maximized_key(&mut set, "proj-a"));
+        assert!(set.contains("proj-a"));
+        assert!(toggle_viewer_maximized_key(&mut set, "proj-b"));
+        assert!(!toggle_viewer_maximized_key(&mut set, "proj-a"));
+        assert!(!set.contains("proj-a"));
+        assert!(set.contains("proj-b"));
+    }
+
+    #[test]
+    fn decide_si_maximize_actua_sobre_editor() {
+        assert!(!should_maximize_viewer(false, false, false));
+        assert!(!should_maximize_viewer(false, true, true));
+        assert!(!should_maximize_viewer(true, false, false));
+        assert!(should_maximize_viewer(true, true, false));
+        assert!(should_maximize_viewer(true, false, true));
+        assert!(should_maximize_viewer(true, true, true));
     }
 }

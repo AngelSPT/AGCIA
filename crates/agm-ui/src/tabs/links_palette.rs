@@ -137,6 +137,7 @@ impl WorkspaceView {
         t.files = None;
         let s = t.session.clone();
         self.viewers.remove(&s);
+        self.viewer_maximized.remove(&s);
         self.focus_pending = true;
         self.save_now();
         cx.notify();

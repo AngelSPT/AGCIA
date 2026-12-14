@@ -76,6 +76,8 @@ pub enum CodeEvent {
     FilesChanged,
     /// Story 162: el archivo `path` se guardó en disco correctamente (refresca `.agcia/tasks.toml`).
     Saved(String),
+    /// El usuario pulsó el botón de maximizar/restaurar en la cabecera del visor.
+    ToggleMaximize,
 }
 
 /// Story 47: qué le pasa al visor cuando el archivo que muestra se elimina desde el árbol.
@@ -203,6 +205,13 @@ pub struct CodeView {
     /// Zoom (px) con el que se midió `cw` (story 105).
     cw_px: u32,
     dragging: bool,
+    /// Última posición del puntero durante un arrastre de selección (incluye fuera de `body_bounds`).
+    drag_pos: Option<Point<Pixels>>,
+    /// Temporizador de auto-scroll mientras se arrastra por encima o por debajo del cuerpo (0 wakeups en reposo).
+    autoscroll_active: bool,
+    autoscroll_gen: u64,
+    /// Si el visor está maximizado sobre el área principal (lo fija `tabs/render.rs`).
+    maximized: bool,
     /// Instante de la última entrada de teclado/texto y latencias hasta el pintado (medida de NFR, `ebench`).
     last_input: Rc<Cell<Option<Instant>>>,
     lat_ms: Rc<RefCell<Vec<f64>>>,
@@ -409,6 +418,10 @@ impl CodeView {
             cw_family: "",
             cw_px: 0,
             dragging: false,
+            drag_pos: None,
+            autoscroll_active: false,
+            autoscroll_gen: 0,
+            maximized: false,
             last_input: Rc::new(Cell::new(None)),
             lat_ms: Rc::new(RefCell::new(Vec::new())),
             frame_ms: Rc::new(RefCell::new(Vec::new())),
@@ -980,6 +993,11 @@ impl CodeView {
         self.avail_w = w;
     }
 
+    /// Si el visor ocupa el 100 % del área principal (oculta terminales; lo fija `tabs.rs`).
+    pub(crate) fn set_maximized(&mut self, on: bool) {
+        self.maximized = on;
+    }
+
     /// Ruta completa del archivo abierto.
     pub fn path(&self) -> &str {
         &self.path
@@ -1276,6 +1294,11 @@ impl Render for CodeView {
         // Story 74: botones de zoom de la imagen con sitio para ellos (al ancho mínimo, «×» sigue visible)
         let can_preview = self.can_preview() && (self.avail_w <= 0. || self.avail_w >= 520.);
         let img_buttons = self.image_shown() && (self.avail_w <= 0. || self.avail_w >= 440.);
+        let max_tip = if self.maximized {
+            "Restaurar editor (Ctrl+Shift+M)"
+        } else {
+            "Maximizar editor (Ctrl+Shift+M)"
+        };
         let list = uniform_list(
             "codigo-lineas",
             n,
@@ -1550,6 +1573,10 @@ impl Render for CodeView {
                         }
                         cx.notify();
                     }
+                    if this.dragging && this.edit.is_some() {
+                        this.drag_pos = Some(ev.position);
+                        this.extend_drag_at_pos(ev.position, cx);
+                    }
                 })
             })
             .on_mouse_down(
@@ -1558,11 +1585,11 @@ impl Render for CodeView {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false),
+                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.stop_drag()),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.dragging = false),
+                cx.listener(|this, _e: &MouseUpEvent, _w, _cx| this.stop_drag()),
             )
             .child(
                 // Cabecera (UX §5, maqueta): `bg.surface`, borde inferior `subtle`; nombre `primary` 500 (ui), carpeta en mono `xs`
@@ -1707,6 +1734,17 @@ impl Render for CodeView {
                                         .child("Solo lectura"),
                                 )
                             })
+                            .child(
+                                th::control_icon("maximizar-visor", t)
+                                    .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| {
+                                        cx.emit(CodeEvent::ToggleMaximize);
+                                    }))
+                                    .tooltip(move |_w, cx| {
+                                        cx.new(|_| crate::tabs::DragGhost(max_tip.to_string()))
+                                            .into()
+                                    })
+                                    .child(if self.maximized { "❐" } else { "□" }),
+                            )
                             .child(
                                 th::control_icon("cerrar-visor", t)
                                     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {

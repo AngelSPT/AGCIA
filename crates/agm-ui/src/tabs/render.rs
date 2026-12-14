@@ -1106,18 +1106,13 @@ impl WorkspaceView {
         } else {
             vw
         };
+        let editor_max = self
+            .ws
+            .tabs
+            .get(self.ws.active)
+            .is_some_and(|t| self.viewer_maximized.contains(&t.session));
         let main = match viewer {
             Some(v) => {
-                let avail = (main_w - agm_core::layout::SEP).max(1.);
-                let split = self
-                    .ws
-                    .tabs
-                    .get(self.ws.active)
-                    .and_then(|t| t.split)
-                    .unwrap_or(divider::DEFAULT_SPLIT);
-                let viewer_w =
-                    divider::clamp_ratio(split, avail, divider::VIEWER_MIN, divider::TERM_MIN)
-                        * avail;
                 // Story 62 (FR-48): color y letra git del archivo abierto, según el estado vigente del árbol de la pestaña.
                 let deco = self
                     .ws
@@ -1131,42 +1126,63 @@ impl WorkspaceView {
                     .get(self.ws.active)
                     .and_then(|t| self.trees.get(&t.session))
                     .map_or(0, |tr| tr.read(cx).git_gen());
-                v.update(cx, |v, cx| {
-                    v.set_avail_w(viewer_w);
-                    v.set_git(deco);
-                    v.set_git_gen(ggen, cx); // story 142: refresca las marcas de diff solo si cambió la señal
-                });
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_row()
-                    .on_drag_move::<DivDrag>(cx.listener(
-                        move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
-                            if ev.drag(cx).0 != DividerId::Viewer {
-                                return;
-                            }
-                            let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x)
-                                - agm_core::layout::SEP / 2.;
-                            let avail = f32::from(ev.bounds.size.width) - agm_core::layout::SEP;
-                            this.set_divider(
-                                DividerId::Viewer,
-                                a_px,
-                                f32::from(w.viewport_size().width),
-                                avail,
-                                cx,
-                            );
-                        },
-                    ))
-                    .child(div().w(px(viewer_w)).h_full().flex_none().flex().child(v))
-                    .child(divider::handle(
-                        DividerId::Viewer,
-                        dragging == Some(DividerId::Viewer),
-                        reset(DividerId::Viewer, cx),
-                        cx,
-                    ))
-                    .child(div().flex_1().min_w_0().h_full().child(panes_el))
+                if editor_max {
+                    v.update(cx, |v, cx| {
+                        v.set_avail_w(main_w);
+                        v.set_maximized(true);
+                        v.set_git(deco);
+                        v.set_git_gen(ggen, cx);
+                    });
+                    div().flex_1().min_w_0().h_full().flex().child(v)
+                } else {
+                    let avail = (main_w - agm_core::layout::SEP).max(1.);
+                    let split = self
+                        .ws
+                        .tabs
+                        .get(self.ws.active)
+                        .and_then(|t| t.split)
+                        .unwrap_or(divider::DEFAULT_SPLIT);
+                    let viewer_w =
+                        divider::clamp_ratio(split, avail, divider::VIEWER_MIN, divider::TERM_MIN)
+                            * avail;
+                    v.update(cx, |v, cx| {
+                        v.set_avail_w(viewer_w);
+                        v.set_maximized(false);
+                        v.set_git(deco);
+                        v.set_git_gen(ggen, cx); // story 142: refresca las marcas de diff solo si cambió la señal
+                    });
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .flex_row()
+                        .on_drag_move::<DivDrag>(cx.listener(
+                            move |this, ev: &DragMoveEvent<DivDrag>, w, cx| {
+                                if ev.drag(cx).0 != DividerId::Viewer {
+                                    return;
+                                }
+                                let a_px = f32::from(ev.event.position.x - ev.bounds.origin.x)
+                                    - agm_core::layout::SEP / 2.;
+                                let avail = f32::from(ev.bounds.size.width) - agm_core::layout::SEP;
+                                this.set_divider(
+                                    DividerId::Viewer,
+                                    a_px,
+                                    f32::from(w.viewport_size().width),
+                                    avail,
+                                    cx,
+                                );
+                            },
+                        ))
+                        .child(div().w(px(viewer_w)).h_full().flex_none().flex().child(v))
+                        .child(divider::handle(
+                            DividerId::Viewer,
+                            dragging == Some(DividerId::Viewer),
+                            reset(DividerId::Viewer, cx),
+                            cx,
+                        ))
+                        .child(div().flex_1().min_w_0().h_full().child(panes_el))
+                }
             }
             None => div().flex_1().min_w_0().h_full().child(panes_el),
         };

@@ -338,7 +338,8 @@ impl Action {
             | Action::SessionHistory
             | Action::SearchProject => c.has_project,
             Action::NextTab | Action::PrevTab => c.tabs > 1,
-            Action::Maximize | Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,
+            Action::Maximize => c.has_project && (c.panes > 1 || c.has_viewer),
+            Action::NextPane | Action::PrevPane => c.has_project && c.panes > 1,
             Action::ToggleWrap
             | Action::FindInFile
             | Action::ReplaceInFile
@@ -1041,6 +1042,12 @@ mod tests {
         assert!(!find(&v, Cmd::Action(Action::ToggleWrap)).enabled);
         assert!(!find(&v, Cmd::Action(Action::Maximize)).enabled);
         assert!(find(&v, Cmd::Action(Action::SplitCols)).enabled);
+        let c_viewer_only = CmdCtx {
+            has_viewer: true,
+            panes: 1,
+            ..full()
+        };
+        assert!(find(&commands(&c_viewer_only), Cmd::Action(Action::Maximize)).enabled);
         let c = CmdCtx {
             has_recents: false,
             pinned: true,

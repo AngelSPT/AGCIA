@@ -299,6 +299,11 @@ impl WorkspaceView {
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else {
             return;
         };
+        if self.viewer_maximized.remove(project) {
+            if let Some(v) = self.viewers.get(project).cloned() {
+                v.update(cx, |v, _| v.set_maximized(false));
+            }
+        }
         self.set_panel_active(false, cx);
         self.ws.activate(i);
         let is_fg = session.is_some_and(|s| s.starts_with(agm_core::agents::FG_SESSION_PREFIX));
@@ -361,6 +366,11 @@ impl WorkspaceView {
         };
         if self.special() || self.ws.active != i {
             return;
+        }
+        if self.viewer_maximized.remove(project) {
+            if let Some(v) = self.viewers.get(project).cloned() {
+                v.update(cx, |v, _| v.set_maximized(false));
+            }
         }
         let Some(tp) = self.views.get_mut(i) else {
             return;

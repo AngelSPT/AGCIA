@@ -485,9 +485,12 @@ impl WorkspaceView {
                 self.open_history(window, cx);
                 true
             }
-            // Story 56 (FR-36): maximizar/restaurar el panel activo y navegar entre terminales. Libres: el terminal no usa
-            // Ctrl+Shift+M ni Ctrl+Shift+RePág/AvPág (Shift+RePág sin Ctrl es el historial local). Con un solo panel no se
-            // consumen y siguen a la PTY.
+            // Story 56 (FR-36): maximizar/restaurar el editor (si está abierto y enfocado o ya maximizado, incluso con 1
+            // terminal) o el panel activo (con ≥ 2 terminales). Con un solo panel y sin visor en foco no se consume.
+            ("m", true) if n > 0 && self.should_maximize_editor(window, cx) => {
+                self.toggle_editor_maximize(cx);
+                true
+            }
             ("m", true) if n > 0 && self.views.get(a).is_some_and(|tp| tp.layout.len() > 1) => {
                 self.toggle_maximize(cx);
                 true
