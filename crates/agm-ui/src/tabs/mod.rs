@@ -33,6 +33,7 @@ mod search_glue;
 mod settings_glue;
 mod start_queue;
 mod startup;
+mod tasks_glue;
 mod tree_editor;
 mod usage_manual;
 
@@ -132,6 +133,8 @@ pub struct WorkspaceConfig {
     pub library: Option<Arc<agm_core::library::LibraryStore>>,
     /// Story 165 (FR-107): colas de prompts por sesión (`queues.json`); `None` = en memoria (pruebas/efímera).
     pub queues: Option<Arc<agm_core::promptq::QueueStore>>,
+    /// Story 162 (FR-110): confianza por sha256 de `.agcia/tasks.toml` (`tasks-trust.json`); `None` = confianza solo en memoria de sesión.
+    pub tasks_trust: Option<Arc<agm_core::tasks::TrustStore>>,
     /// ¿Existe cada carpeta (rutas originales, mismo orden)? Corre en un hilo de fondo al abrir el menú «Archivo»
     /// (story 44, AC3); la app lo implementa con `ExistCache` (Windows con `fs::metadata`, WSL en un lote).
     pub exists: Arc<dyn Fn(&[String]) -> Vec<bool> + Send + Sync>,
@@ -184,6 +187,11 @@ pub struct WorkspaceView {
     pane_sessions: HashMap<String, String>,
     send_to: Option<queue_glue::SendToSlot>,
     queue_ed: Option<queue_glue::QueueEdSlot>,
+    /// Story 162 (FR-110): tareas por proyecto cacheadas por clave de raíz (`project_key`), confianza de sesión y diálogo de ejecución.
+    project_tasks: HashMap<String, tasks_glue::ProjectTasks>,
+    session_trust: agm_core::tasks::TrustBook,
+    task_run: Option<tasks_glue::TaskRunSlot>,
+    pending_tasks: HashMap<gpui::EntityId, agm_core::tasks::Task>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
@@ -419,6 +427,9 @@ impl WorkspaceView {
                 if let Some(q) = &this.cfg.queues {
                     q.flush(); // story 165: las colas de prompts llegan a disco antes de cerrar
                 }
+                if let Some(tt) = &this.cfg.tasks_trust {
+                    tt.flush(); // story 162: la confianza de tareas llega a disco antes de cerrar
+                }
                 (this.cfg.flush)(); // state.json: guardado final garantizado (tope 2 s)
                 this.guard_window(cx)
             });
@@ -494,6 +505,10 @@ impl WorkspaceView {
             pane_sessions: HashMap::new(),
             send_to: None,
             queue_ed: None,
+            project_tasks: HashMap::new(),
+            session_trust: agm_core::tasks::TrustBook::default(),
+            task_run: None,
+            pending_tasks: HashMap::new(),
             win,
             save_gen: 0,
             gate,

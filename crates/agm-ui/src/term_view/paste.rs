@@ -89,6 +89,27 @@ impl TermView {
         true
     }
 
+    /// Story 162 (FR-110): ejecuta una tarea escribiendo [`agm_core::tasks::run_bytes`] tal cual (bracketed si la app
+    /// lo activó; nunca interpola el nombre). `false` = sin sesión viva (aviso y nada escrito).
+    pub fn run_task(&mut self, task: &agm_core::tasks::Task, cx: &mut Context<Self>) -> bool {
+        if !self.session_alive() {
+            self.paste_notice(
+                "No hay sesión viva en este panel: no se ejecutó la tarea",
+                cx,
+            );
+            return false;
+        }
+        if self.copy_mode {
+            self.leave_copy_mode(cx);
+        }
+        let bytes = agm_core::tasks::run_bytes(task, self.bracketed_paste());
+        self.clear_selection();
+        self.scroll_bottom();
+        self.write_paste(&bytes);
+        self.log(format!("tarea: ejecutada ({} bytes)", bytes.len()));
+        true
+    }
+
     // ------------------------------------------------------------ pegar (story 60, FR-41 b/c)
     /// Aviso discreto (se retira solo a los 4 s; un único temporizador de una sola vez por aviso).
     pub(super) fn paste_notice(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {

@@ -310,6 +310,7 @@ impl SettingsView {
 
     pub(super) fn tpl_enter(&mut self) {
         self.keys.focus = false;
+        self.tasks.focus = false;
         self.tpl.focus = true;
         self.tpl.msg = None;
         self.scroll.scroll_to_bottom();
@@ -345,6 +346,13 @@ impl SettingsView {
         }
         match key {
             "escape" if plain => cx.emit(super::SettingsEvent::Close),
+            "down" | "tab" if plain && !md.shift && self.tpl.sel + 1 >= self.tpl.len() => {
+                self.tpl.focus = false;
+                self.tpl.msg = None;
+                self.tasks_enter(false);
+                cx.notify();
+                return true;
+            }
             "down" | "tab" if plain && !md.shift => self.tpl.move_sel(1),
             "up" if plain || (key == "tab" && md.shift) => {
                 if self.tpl.sel == 0 {
@@ -379,6 +387,8 @@ impl SettingsView {
 
     fn click_tpl_row(&mut self, i: usize, cx: &mut Context<Self>) {
         self.keys.focus = false;
+        self.tasks.focus = false;
+        self.tasks.edit = None;
         self.tpl.focus = true;
         self.tpl.edit = None;
         self.tpl.arm_delete = false;

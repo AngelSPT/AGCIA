@@ -8,6 +8,7 @@
 //! - Teclado completo: ↑/↓ (o Tab) cambian de campo, ←/→ eligen tema, Espacio/Intro conmutan o editan, Esc vuelve.
 mod keys_tab;
 pub mod model;
+mod tasks_tab;
 mod tpl_tab;
 mod widgets;
 
@@ -51,6 +52,15 @@ pub enum SettingsEvent {
     Change(Field, SettingValue),
     /// Story 107: atajos reasignados. La tabla efectiva resultante y los cambios a guardar en `[keys]` (`None` = restablecer).
     Keys(KeyMap, Vec<keys_tab::KeyChange>),
+    /// Story 162 (FR-110): guardar `.agcia/tasks.toml` editado desde «Tareas».
+    SaveTasks {
+        bytes: Vec<u8>,
+        expect_sha256: Option<String>,
+    },
+    /// Story 162 (FR-110): ejecutar una tarea desde Ajustes (cierra Ajustes y abre el diálogo de panel/confianza).
+    RunTask(usize),
+    /// Story 162 (FR-110): revocar la confianza guardada para el proyecto activo.
+    RevokeTaskTrust,
 }
 
 pub struct SettingsView {
@@ -58,6 +68,8 @@ pub struct SettingsView {
     keys: keys_tab::KeysModel,
     /// Story 156: plantillas de prompt.
     tpl: tpl_tab::TplModel,
+    /// Story 162: tareas por proyecto y sugerencias.
+    tasks: tasks_tab::TasksModel,
     scroll: ScrollHandle,
     scrollbar: Option<crate::scrollbar::ScrollbarState>,
 }
@@ -79,6 +91,7 @@ impl SettingsView {
             m: Settings::from_config(cfg, issues),
             keys: keys_tab::KeysModel::new(map),
             tpl: tpl_tab::TplModel::default(),
+            tasks: tasks_tab::TasksModel::default(),
             scroll: ScrollHandle::new(),
             scrollbar: None,
         }
@@ -189,6 +202,9 @@ impl SettingsView {
         }
         if self.tpl.focus {
             return self.tpl_key(ev, cx);
+        }
+        if self.tasks.focus {
+            return self.tasks_key(ev, cx);
         }
         match key {
             "escape" if plain => cx.emit(SettingsEvent::Close),
@@ -312,6 +328,8 @@ impl SettingsView {
         self.keys.focus = false;
         self.tpl.focus = false;
         self.tpl.edit = None;
+        self.tasks.focus = false;
+        self.tasks.edit = None;
         if let Some(e) = &self.m.edit {
             if e.field != f {
                 // cambiar de campo confirma lo tecleado; si es inválido se queda donde está
@@ -448,7 +466,7 @@ impl SettingsView {
     fn row_shell(&self, f: Field, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.theme();
         // con el foco en la lista de atajos (story 107) ningún campo del formulario aparece seleccionado
-        let on = self.m.field() == f && !self.keys.focus && !self.tpl.focus;
+        let on = self.m.field() == f && !self.keys.focus && !self.tpl.focus && !self.tasks.focus;
         let mut r = div()
             .id(("ajustes-fila", f as usize))
             .relative()
@@ -731,7 +749,8 @@ impl Render for SettingsView {
             .when(self.banner_visible(), |d| d.child(self.banner(cx)))
             .children(sections)
             .children(self.keys_children(cx))
-            .children(self.tpl_children(cx));
+            .children(self.tpl_children(cx))
+            .children(self.tasks_children(cx));
         div()
             .id("ajustes-vista")
             .size_full()

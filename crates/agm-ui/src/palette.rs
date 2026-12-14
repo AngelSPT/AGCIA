@@ -117,6 +117,17 @@ impl PaletteView {
         }
     }
 
+    /// Actualiza los comandos con la paleta ya abierta (p. ej. tras releer `tasks.toml`), conservando consulta y selección.
+    pub fn update_commands(&mut self, c: Vec<CmdItem>, cx: &mut Context<Self>) {
+        self.commands = c;
+        if self.command_mode() {
+            self.results = file_menu::filter(&self.commands, &self.query);
+            self.sel = self.sel.min(self.results.len().saturating_sub(1));
+            self.ensure_visible();
+            cx.notify();
+        }
+    }
+
     /// Story 108: abre en modo comandos (sin `>`); `Ctrl+P` lo deja en archivos.
     pub fn set_command_base(&mut self, on: bool) {
         self.cmd_base = on;
