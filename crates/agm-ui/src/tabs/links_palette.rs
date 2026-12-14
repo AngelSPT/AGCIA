@@ -236,6 +236,8 @@ impl WorkspaceView {
         cmds.extend(file_menu::prompt_commands(&self.prompt_names(), &ctx));
         // Story 162: «tarea: …» (tareas del proyecto activo) + refresco con comprobación de mtime
         cmds.extend(file_menu::task_commands(&self.active_tasks(), &ctx));
+        // Story 163: «Aplicar plantilla de layout: …» (globales y del proyecto activo)
+        cmds.extend(file_menu::layout_commands(&self.layout_names(), &ctx));
         view.update(cx, |v, _| {
             v.set_commands(cmds);
             v.set_command_base(commands);
@@ -368,6 +370,16 @@ impl WorkspaceView {
             self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&tr.session)
         }) {
             self.task_run = None;
+        }
+        if self.layout_save.as_ref().is_some_and(|ls| {
+            self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&ls.session)
+        }) {
+            self.layout_save = None;
+        }
+        if self.layout_apply.as_ref().is_some_and(|la| {
+            self.ws.tabs.get(self.ws.active).map(|t| &t.session) != Some(&la.session)
+        }) {
+            self.layout_apply = None;
         }
         // Story 56: el maximizado sigue al foco y desaparece con < 2 paneles (cerrar/crear con uno maximizado).
         for tp in &mut self.views {

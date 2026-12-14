@@ -135,6 +135,19 @@ impl WorkspaceView {
             }
             return;
         }
+        // Story 163 (FR-111): modales de guardar y aplicar plantillas de layout.
+        if self.layout_save.is_some() {
+            if self.layout_save_key(ev, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.layout_apply.is_some() {
+            if self.layout_apply_key(ev, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if let Some(p) = &self.palette {
             // Con la paleta abierta nada llega al terminal ni a los atajos: la paleta consume todo salvo las teclas de
             // TEXTO, cuyo texto llega por WM_CHAR/IME (y el terminal lo desvía a la paleta, ver `input_gate`).
