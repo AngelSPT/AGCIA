@@ -329,7 +329,7 @@ Desde el Panel puedes enviar un mismo prompt a varias sesiones a la vez o dejar 
   - Las sesiones que están **trabajando** o esperan un permiso pasan a su **cola** para entregarse cuando queden libres.
   - Las que no están operables se omiten con el motivo.
 - **Cola por sesión**: cada fila del Panel tiene el botón **Cola** (muestra el recuento y el estado: `Cola (3)`, `Cola (2 · pausa)`, `Cola (2 · envío)` o `Cola (3 · deshab.)`). Al abrirlo puedes añadir prompts, editarlos, reordenarlos con `↑`/`↓`, borrarlos, vaciar la cola y **pausar o reanudar**.
-- **Despacho automático y seguridad**: la cola solo envía el siguiente prompt cuando los hooks confirman que la sesión pasó a esperar entrada (sin sondeo en reposo) y nunca envía dos veces el mismo turno. Si faltan hooks instalados (o otra ventana de AGCIA tiene el receptor de hooks), la cola queda **deshabilitada** con un aviso y el botón para instalarlos.
+- **Despacho automático y seguridad**: la cola solo envía el siguiente prompt cuando los hooks confirman que la sesión pasó a esperar entrada (sin sondeo en reposo) y nunca envía dos veces el mismo turno. Si faltan hooks instalados (u otra ventana de AGCIA tiene el receptor de hooks), la cola queda **deshabilitada** con un aviso y el botón para instalarlos.
 - **Al reiniciar y al cerrar**: las colas se guardan en `queues.json` y **arrancan siempre en pausa al abrir AGCIA** para que nada se despache solo sin tu confirmación. Si cierras una pestaña o un panel que tiene prompts pendientes en cola, AGCIA te pregunta si quieres **conservar la cola** para más tarde o descartarla.
 
 ## Uso de IA y trabajo
@@ -453,7 +453,7 @@ Permiten guardar prompts frecuentes (globales o propios de un proyecto) en `libr
 
 - **Gestionar**: en **Ajustes → Plantillas de prompt** puedes crear, editar y borrar plantillas, eligiendo si son globales o del proyecto activo (sin nombres repetidos en el mismo ámbito).
 - **Variables**: puedes usar `{archivo}` (el archivo abierto en el editor), `{seleccion}` (el texto seleccionado en el editor o, si no hay, en la terminal) y `{proyecto}` (el nombre del proyecto). Escribe `{{` y `}}` para llaves literales. Si falta el valor de alguna variable al insertar, un diálogo te lo pide antes de pegar.
-- **Insertar**: pulsa **`Ctrl+Shift+I`** desde cualquier foco (abre la paleta filtrada por `plantilla: `) o elige una plantilla en la paleta (`Ctrl+Shift+P`). El texto se sanea y se pega sin Intro (si tiene 2 o más líneas bajo tmux, pide confirmación igual que el pegado seguro).
+- **Insertar**: pulsa **`Ctrl+Shift+I`** desde cualquier foco (abre la paleta filtrada por `plantilla: `) o elige una plantilla en la paleta (`Ctrl+Shift+P`). El texto se sanea y se pega sin Intro (si tiene 2 o más líneas, pide confirmación antes de pegarlo).
 
 ### Tareas por proyecto
 
@@ -474,7 +474,7 @@ Guardan la estructura de divisiones de paneles, sus proporciones y comandos inic
 
 AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `state.json` guarda el espacio de trabajo (incluidos los nombres y colores de pestañas y terminales), `folders.json` las favoritas y recientes, `config.toml` tu configuración (ver «Configuración»), `library.json` tus plantillas de prompt y de layout, `queues.json` las colas de prompts (siempre en pausa al reiniciar) y `tasks-trust.json` las tareas confiadas de `.agcia/tasks.toml`.
 
-Las terminales son sesiones de tmux en WSL con un socket propio (`agm`), separado del tmux que uses a mano, así que **sobreviven al cierre de la ventana**: al abrir AGCIA se reconectan al mismo proceso y al mismo historial. Una terminal que ya estaba abierta no se duplica al reconectar. Si tmux murió (por ejemplo, tras reiniciar Windows o ejecutar `wsl --shutdown`), las terminales `claude` se relanzan con `claude --continue` y las de shell vuelven como un shell limpio en la carpeta del proyecto. Las sesiones que no son de AGCIA (por ejemplo, las de `agf start`) no se tocan.
+Las terminales son sesiones de tmux en WSL con un socket propio (`agm`), separado del tmux que uses a mano, así que **sobreviven al cierre de la ventana**: al abrir AGCIA se reconectan al mismo proceso y al mismo historial. Una terminal que ya estaba abierta no se duplica al reconectar. Si tmux murió (por ejemplo, tras reiniciar Windows o ejecutar `wsl --shutdown`), las terminales de agente (`claude` o `agy`) se relanzan con `--continue` y las de shell vuelven como un shell limpio en la carpeta del proyecto. Las sesiones que no son de AGCIA (por ejemplo, las de `agf start`) no se tocan.
 
 AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arrancar ni mientras funciona.
 
