@@ -508,6 +508,8 @@ impl WorkspaceView {
             Cmd::RenameTerminal => self.start_rename_focused_pane(window, cx),
             Cmd::Prompt(i) => self.insert_prompt(usize::from(i), cx),
             Cmd::Task(i) => self.trigger_task(usize::from(i), window, cx),
+            Cmd::SaveLayout => self.open_save_layout(window, cx),
+            Cmd::ApplyLayout(i) => self.open_apply_layout_idx(usize::from(i), window, cx),
             Cmd::Settings => {
                 let prev = self.focus_kind(window, cx);
                 self.open_settings(prev, cx);

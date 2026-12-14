@@ -7,6 +7,7 @@
 //! - Sin temporizadores: ni cursor parpadeante ni animaciones (0 wakeups en reposo).
 //! - Teclado completo: ↑/↓ (o Tab) cambian de campo, ←/→ eligen tema, Espacio/Intro conmutan o editan, Esc vuelve.
 mod keys_tab;
+mod layout_tab;
 pub mod model;
 mod tasks_tab;
 mod tpl_tab;
@@ -61,6 +62,8 @@ pub enum SettingsEvent {
     RunTask(usize),
     /// Story 162 (FR-110): revocar la confianza guardada para el proyecto activo.
     RevokeTaskTrust,
+    /// Story 163 (FR-111): aplicar una plantilla de layout desde Ajustes (cierra Ajustes y abre el diálogo).
+    ApplyLayout { name: String, project: bool },
 }
 
 pub struct SettingsView {
@@ -70,6 +73,8 @@ pub struct SettingsView {
     tpl: tpl_tab::TplModel,
     /// Story 162: tareas por proyecto y sugerencias.
     tasks: tasks_tab::TasksModel,
+    /// Story 163: plantillas de layout por proyecto y globales.
+    layouts: layout_tab::LayoutTplModel,
     scroll: ScrollHandle,
     scrollbar: Option<crate::scrollbar::ScrollbarState>,
 }
@@ -92,6 +97,7 @@ impl SettingsView {
             keys: keys_tab::KeysModel::new(map),
             tpl: tpl_tab::TplModel::default(),
             tasks: tasks_tab::TasksModel::default(),
+            layouts: layout_tab::LayoutTplModel::default(),
             scroll: ScrollHandle::new(),
             scrollbar: None,
         }
@@ -205,6 +211,9 @@ impl SettingsView {
         }
         if self.tasks.focus {
             return self.tasks_key(ev, cx);
+        }
+        if self.layouts.focus {
+            return self.layouts_key(ev, cx);
         }
         match key {
             "escape" if plain => cx.emit(SettingsEvent::Close),
@@ -330,6 +339,8 @@ impl SettingsView {
         self.tpl.edit = None;
         self.tasks.focus = false;
         self.tasks.edit = None;
+        self.layouts.focus = false;
+        self.layouts.edit = None;
         if let Some(e) = &self.m.edit {
             if e.field != f {
                 // cambiar de campo confirma lo tecleado; si es inválido se queda donde está
@@ -466,7 +477,11 @@ impl SettingsView {
     fn row_shell(&self, f: Field, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.theme();
         // con el foco en la lista de atajos (story 107) ningún campo del formulario aparece seleccionado
-        let on = self.m.field() == f && !self.keys.focus && !self.tpl.focus && !self.tasks.focus;
+        let on = self.m.field() == f
+            && !self.keys.focus
+            && !self.tpl.focus
+            && !self.tasks.focus
+            && !self.layouts.focus;
         let mut r = div()
             .id(("ajustes-fila", f as usize))
             .relative()
@@ -750,7 +765,8 @@ impl Render for SettingsView {
             .children(sections)
             .children(self.keys_children(cx))
             .children(self.tpl_children(cx))
-            .children(self.tasks_children(cx));
+            .children(self.tasks_children(cx))
+            .children(self.layouts_children(cx));
         div()
             .id("ajustes-vista")
             .size_full()

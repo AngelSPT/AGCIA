@@ -580,6 +580,7 @@ impl SettingsView {
     pub(super) fn tasks_enter(&mut self, from_bottom: bool) {
         self.keys.focus = false;
         self.tpl.focus = false;
+        self.layouts.focus = false;
         self.tasks.focus = true;
         self.tasks.msg = None;
         if from_bottom {
@@ -674,6 +675,13 @@ impl SettingsView {
         }
         match key {
             "escape" if plain => cx.emit(SettingsEvent::Close),
+            "down" | "tab" if plain && !md.shift && self.tasks.sel + 1 >= self.tasks.len() => {
+                self.tasks.focus = false;
+                self.tasks.msg = None;
+                self.layouts_enter(false);
+                cx.notify();
+                return true;
+            }
             "down" | "tab" if plain && !md.shift => self.tasks.move_sel(1),
             "up" if plain || (key == "tab" && md.shift) => {
                 if self.tasks.sel == 0 {
@@ -713,6 +721,8 @@ impl SettingsView {
     fn click_task_row(&mut self, i: usize, cx: &mut Context<Self>) {
         self.keys.focus = false;
         self.tpl.focus = false;
+        self.layouts.focus = false;
+        self.layouts.edit = None;
         self.tasks.focus = true;
         self.tasks.edit = None;
         self.tasks.arm_delete = false;

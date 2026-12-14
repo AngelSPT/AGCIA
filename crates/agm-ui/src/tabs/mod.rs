@@ -19,6 +19,7 @@ mod history_glue;
 pub use diag_glue::DiagConfig;
 pub use helper_glue::HelperInstallConfig;
 mod keys;
+mod layout_glue;
 mod links_palette;
 mod menus;
 mod panes_ops;
@@ -192,6 +193,9 @@ pub struct WorkspaceView {
     session_trust: agm_core::tasks::TrustBook,
     task_run: Option<tasks_glue::TaskRunSlot>,
     pending_tasks: HashMap<gpui::EntityId, agm_core::tasks::Task>,
+    /// Story 163 (FR-111): modales de guardar y aplicar plantillas de layout.
+    layout_save: Option<layout_glue::LayoutSaveSlot>,
+    layout_apply: Option<layout_glue::LayoutApplySlot>,
     /// Tamaño y posición de la ventana (story 10), actualizados al moverla/redimensionarla.
     win: Option<WindowState>,
     /// Generación del guardado con retardo: solo el último temporizador pendiente guarda (debounce).
@@ -505,6 +509,8 @@ impl WorkspaceView {
             session_trust: agm_core::tasks::TrustBook::default(),
             task_run: None,
             pending_tasks: HashMap::new(),
+            layout_save: None,
+            layout_apply: None,
             win,
             save_gen: 0,
             gate,

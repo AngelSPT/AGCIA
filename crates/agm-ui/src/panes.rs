@@ -5,12 +5,12 @@ use crate::tabs::WorkspaceView;
 use crate::term_view::TermView;
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::layout::{Axis, Layout, Node, PaneId, PaneKind, SEP};
-use agm_core::model::Tab;
+use agm_core::model::{self, LiveSession, Tab};
 use agm_core::panel::SessionState;
 use agm_core::state::{LayoutState, PaneState};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub struct Pane {
     pub view: Entity<TermView>,
@@ -66,11 +66,7 @@ impl TabPanes {
         {
             let mut panes = HashMap::new();
             for p in &l.panes {
-                let kind = match p.kind.as_str() {
-                    "bash" => PaneKind::Bash,
-                    "antigravity" => PaneKind::Antigravity,
-                    _ => PaneKind::Claude,
-                };
+                let kind = pane_kind_from_str(&p.kind);
                 let pane_tab = Tab {
                     session: p.session.clone(),
                     cmd: cmd_for(kind, claude_cmd),
@@ -106,6 +102,64 @@ impl TabPanes {
             };
         }
         TabPanes::new(make(tab), &tab.session, &tab.cmd)
+    }
+
+    /// Story 163 (FR-111, S333): construye `TabPanes` desde una plantilla de layout (`LayoutState`), asignando sesiones
+    /// tmux FRESCAS a cada panel (nunca reutiliza las de la plantilla ni sesiones vivas/reservadas) y devolviendo los
+    /// comandos iniciales de los paneles `bash` (`(EntityId, command)` para ejecutar tras `TermEvent::StartDone`).
+    pub fn from_state(
+        state: &LayoutState,
+        cmds: &BTreeMap<u32, String>,
+        tab: &Tab,
+        claude_cmd: &str,
+        used: &mut Vec<String>,
+        live: &[LiveSession],
+        mut make: impl FnMut(&Tab) -> Entity<TermView>,
+    ) -> Option<(TabPanes, Vec<(EntityId, String)>)> {
+        let (layout, maximized, planned) =
+            plan_from_state(state, cmds, tab, claude_cmd, used, live)?;
+        let mut panes = HashMap::new();
+        let mut init_cmds = Vec::new();
+        for pp in planned {
+            let view = make(&pp.tab);
+            if let Some(cmd) = pp.init_cmd {
+                init_cmds.push((view.entity_id(), cmd));
+            }
+            panes.insert(
+                pp.id,
+                Pane {
+                    view,
+                    started: false,
+                    session: pp.session,
+                    kind: pp.kind,
+                    label: pp.label,
+                    num: pp.num,
+                },
+            );
+        }
+        Some((
+            TabPanes {
+                layout,
+                panes,
+                maximized,
+            },
+            init_cmds,
+        ))
+    }
+
+    /// Sesión representativa de la pestaña (panel 0, si no el enfocado, si no el primero en orden).
+    pub fn primary_session(&self) -> Option<String> {
+        self.panes
+            .get(&0)
+            .or_else(|| self.focused())
+            .or_else(|| {
+                self.layout
+                    .order()
+                    .into_iter()
+                    .next()
+                    .and_then(|id| self.panes.get(&id))
+            })
+            .map(|p| p.session.clone())
     }
 
     /// Layout para `state.json`: árbol, tamaños, foco y, por panel, sesión y tipo.
@@ -172,6 +226,86 @@ impl TabPanes {
     pub fn focused(&self) -> Option<&Pane> {
         self.panes.get(&self.layout.focus())
     }
+}
+
+/// Tipo de panel desde su representación en `PaneState.kind`.
+pub fn pane_kind_from_str(s: &str) -> PaneKind {
+    match s {
+        "bash" => PaneKind::Bash,
+        "antigravity" => PaneKind::Antigravity,
+        _ => PaneKind::Claude,
+    }
+}
+
+/// Primera sesión `<slug>-<n>` que NO está en `used` ni existe en `live` (S333: al aplicar una plantilla de layout
+/// siempre se crean sesiones tmux nuevas, nunca se reutilizan sesiones existentes).
+pub fn pick_fresh_session(slug: &str, used: &[String], live: &[LiveSession]) -> String {
+    (0u32..)
+        .map(|n| model::session_name(slug, n))
+        .find(|s| !used.iter().any(|u| u == s) && !live.iter().any(|l| &l.name == s))
+        .unwrap()
+}
+
+/// Panel planificado al importar una plantilla de layout (puro, sin GPUI).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlannedPane {
+    pub id: PaneId,
+    pub kind: PaneKind,
+    pub session: String,
+    pub tab: Tab,
+    pub init_cmd: Option<String>,
+    pub label: Option<String>,
+    pub num: Option<u32>,
+}
+
+/// Plan puro para [`TabPanes::from_state`] (S333): valida estructura (`Layout::import`), asigna sesiones frescas a cada
+/// panel y conserva los comandos iniciales únicamente para paneles `Bash` (los paneles de agente arrancan limpios).
+pub fn plan_from_state(
+    state: &LayoutState,
+    cmds: &BTreeMap<u32, String>,
+    tab: &Tab,
+    claude_cmd: &str,
+    used: &mut Vec<String>,
+    live: &[LiveSession],
+) -> Option<(Layout, Option<PaneId>, Vec<PlannedPane>)> {
+    let mut layout = Layout::import(state)?;
+    let slug = model::session_slug(&tab.project);
+    let mut planned = Vec::with_capacity(state.panes.len());
+    for p in &state.panes {
+        let kind = pane_kind_from_str(&p.kind);
+        let session = pick_fresh_session(&slug, used, live);
+        used.push(session.clone());
+        let pane_tab = Tab {
+            session: session.clone(),
+            cmd: cmd_for(kind, claude_cmd),
+            layout: None,
+            file: None,
+            first_args: Vec::new(), // S328: nunca se hereda; agentes arrancan limpios
+            ..tab.clone()
+        };
+        let init_cmd = (kind == PaneKind::Bash)
+            .then(|| cmds.get(&p.id))
+            .flatten()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        planned.push(PlannedPane {
+            id: p.id,
+            kind,
+            session,
+            tab: pane_tab,
+            init_cmd,
+            label: p.label.clone(),
+            num: p.num,
+        });
+    }
+    let maximized = state
+        .maximized
+        .filter(|m| layout.panes().contains(m) && layout.len() > 1);
+    if let Some(m) = maximized {
+        layout.set_focus(m);
+    }
+    Some((layout, maximized, planned))
 }
 
 /// Comando de la pestaña nueva (story 40, FR-27): un shell; `claude` solo con «Abrir Claude aquí».
@@ -600,5 +734,117 @@ mod tests {
             "p-1",
             &[]
         ));
+    }
+
+    #[test]
+    fn from_state_reproduce_estructura_sesiones_frescas_y_comandos_solo_bash() {
+        use agm_core::layout::{Axis, Layout};
+        use agm_core::model::{LiveSession, Tab};
+        use agm_core::state::{NodeState, PaneState};
+        use std::collections::BTreeMap;
+
+        let mut l = Layout::new();
+        l.split(Axis::Horizontal);
+        l.split(Axis::Vertical);
+        let mut st = l.export(vec![
+            PaneState {
+                id: 0,
+                session: "orig-0".into(),
+                kind: "bash".into(),
+                label: Some("dev".into()),
+                num: None,
+            },
+            PaneState {
+                id: 1,
+                session: "orig-1".into(),
+                kind: "claude".into(),
+                label: None,
+                num: None,
+            },
+            PaneState {
+                id: 2,
+                session: "orig-2".into(),
+                kind: "bash".into(),
+                label: None,
+                num: Some(3),
+            },
+        ]);
+        if let NodeState::Split { ratio, .. } = &mut st.root {
+            *ratio = 300_000;
+        }
+        let mut cmds = BTreeMap::new();
+        cmds.insert(0, "pnpm dev".to_string());
+        // Aunque hubiese un comando asociado a un panel claude, nunca se ejecuta
+        cmds.insert(1, "rm -rf /".to_string());
+
+        let base_tab = Tab {
+            project: "mi-app".into(),
+            cwd: "/home/u/mi-app".into(),
+            origin: r"C:\mi-app".into(),
+            session: "mi-app-0".into(),
+            cmd: "bash".into(),
+            first_args: vec!["--resume".into(), "abc".into()],
+            ..Default::default()
+        };
+        let live = vec![LiveSession {
+            name: "mi-app-1".into(),
+            cwd: "/home/u/mi-app".into(),
+        }];
+        let mut used = vec!["mi-app-0".into()];
+
+        let (imported, max, planned) =
+            super::plan_from_state(&st, &cmds, &base_tab, "claude", &mut used, &live).unwrap();
+        assert!(max.is_none());
+        assert_eq!(imported.panes(), vec![0, 1, 2]);
+        let exported = imported.export(vec![]);
+        assert_eq!(exported.root, st.root);
+
+        // Sesiones frescas: evita mi-app-0 (used) y mi-app-1 (live aunque sea misma cwd)
+        let sessions: Vec<&str> = planned.iter().map(|p| p.session.as_str()).collect();
+        assert_eq!(sessions, vec!["mi-app-2", "mi-app-3", "mi-app-4"]);
+
+        // Panel 0 (bash): comando inicial, cmd="bash"
+        assert_eq!(planned[0].kind, PaneKind::Bash);
+        assert_eq!(planned[0].tab.cmd, "bash");
+        assert_eq!(planned[0].init_cmd.as_deref(), Some("pnpm dev"));
+        assert_eq!(planned[0].label.as_deref(), Some("dev"));
+        assert!(planned[0].tab.first_args.is_empty());
+
+        // Panel 1 (claude): arranca limpio sin comando inicial ni first_args
+        assert_eq!(planned[1].kind, PaneKind::Claude);
+        assert_eq!(planned[1].tab.cmd, "claude");
+        assert_eq!(planned[1].init_cmd, None);
+        assert!(planned[1].tab.first_args.is_empty());
+
+        // Panel 2 (bash sin comando): cmd="bash", sin init_cmd
+        assert_eq!(planned[2].kind, PaneKind::Bash);
+        assert_eq!(planned[2].tab.cmd, "bash");
+        assert_eq!(planned[2].init_cmd, None);
+        assert_eq!(planned[2].num, Some(3));
+    }
+
+    #[test]
+    fn from_state_rechaza_layout_invalido() {
+        use agm_core::model::Tab;
+        use agm_core::state::{LayoutState, NodeState};
+        use std::collections::BTreeMap;
+
+        let bad = LayoutState {
+            root: NodeState::Leaf { id: 0 },
+            focus: 0,
+            next: 1,
+            panes: vec![], // inconsistente: falta el panel 0
+            maximized: None,
+        };
+        let mut used = vec![];
+        assert!(super::plan_from_state(
+            &bad,
+            &BTreeMap::new(),
+            &Tab::default(),
+            "claude",
+            &mut used,
+            &[]
+        )
+        .is_none());
     }
 }

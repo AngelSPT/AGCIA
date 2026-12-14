@@ -569,6 +569,7 @@ impl WorkspaceView {
         let mut cmds = file_menu::commands(&ctx);
         cmds.extend(file_menu::prompt_commands(&self.prompt_names(), &ctx));
         cmds.extend(file_menu::task_commands(&self.active_tasks(), &ctx));
+        cmds.extend(file_menu::layout_commands(&self.layout_names(), &ctx));
         p.update(cx, |v, cx| v.update_commands(cmds, cx));
     }
 

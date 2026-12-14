@@ -302,15 +302,18 @@ impl SettingsView {
         &mut self,
         store: Option<Arc<LibraryStore>>,
         project: Option<String>,
+        active_layout: Option<agm_core::state::LayoutState>,
         cx: &mut Context<Self>,
     ) {
-        self.tpl.set_source(store, project);
+        self.tpl.set_source(store.clone(), project.clone());
+        self.layouts.set_source(store, project, active_layout);
         cx.notify();
     }
 
     pub(super) fn tpl_enter(&mut self) {
         self.keys.focus = false;
         self.tasks.focus = false;
+        self.layouts.focus = false;
         self.tpl.focus = true;
         self.tpl.msg = None;
         self.scroll.scroll_to_bottom();
@@ -389,6 +392,8 @@ impl SettingsView {
         self.keys.focus = false;
         self.tasks.focus = false;
         self.tasks.edit = None;
+        self.layouts.focus = false;
+        self.layouts.edit = None;
         self.tpl.focus = true;
         self.tpl.edit = None;
         self.tpl.arm_delete = false;

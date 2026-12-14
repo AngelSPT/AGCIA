@@ -323,6 +323,9 @@ impl WorkspaceView {
         self.ask = None;
         self.send_to = None;
         self.queue_ed = None;
+        self.task_run = None;
+        self.layout_save = None;
+        self.layout_apply = None;
         self.pick_guard = None;
         for t in self.trees.values().cloned().collect::<Vec<_>>() {
             t.update(cx, |t, cx| t.dismiss_modals(cx));

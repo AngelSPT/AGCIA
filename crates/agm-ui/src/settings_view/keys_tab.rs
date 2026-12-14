@@ -320,6 +320,8 @@ impl SettingsView {
         self.tpl.edit = None;
         self.tasks.focus = false;
         self.tasks.edit = None;
+        self.layouts.focus = false;
+        self.layouts.edit = None;
         self.keys.focus = true;
         self.keys.select(i);
         cx.notify();
@@ -340,6 +342,9 @@ impl SettingsView {
     }
 
     fn click_reset_all(&mut self, cx: &mut Context<Self>) {
+        self.tpl.focus = false;
+        self.tasks.focus = false;
+        self.layouts.focus = false;
         self.keys.focus = true;
         let ch = self.keys.reset_all();
         self.emit_keys(ch, cx);

@@ -158,11 +158,13 @@ impl WorkspaceView {
             t
         });
         let log = self.cfg.log.clone();
-        let tree_session = session.clone();
-        cx.subscribe(&tree, move |this, _t, ev: &TreeEvent, cx| match ev {
+        cx.subscribe(&tree, move |this, t, ev: &TreeEvent, cx| match ev {
             // Story 68 (FR-50): el vigilante del árbol tocó el archivo abierto de esta pestaña (o su carpeta).
             TreeEvent::FileChanged(paths) => {
-                if let Some(v) = this.viewers.get(&tree_session).cloned() {
+                if let Some(v) = this
+                    .session_of_tree(&t)
+                    .and_then(|s| this.viewers.get(&s).cloned())
+                {
                     v.update(cx, |v, cx| v.file_event(paths, cx));
                 }
             }
@@ -375,20 +377,25 @@ impl WorkspaceView {
         if link.is_some() {
             v.update(cx, |v, _| v.open_from_link(goto));
         }
-        let ev_session = session.clone();
-        cx.subscribe(&v, move |this, _v, ev: &CodeEvent, cx| match ev {
+        cx.subscribe(&v, move |this, v, ev: &CodeEvent, cx| match ev {
             CodeEvent::Close => this.close_file(cx),
-            CodeEvent::FilesChanged => this.sync_files(&ev_session, cx),
+            CodeEvent::FilesChanged => {
+                if let Some(s) = this.session_of_viewer(&v) {
+                    this.sync_files(&s, cx);
+                }
+            }
             CodeEvent::Saved(full) => {
-                let root = this.cfg.tree.as_ref().and_then(|tc| {
-                    this.ws
-                        .tabs
-                        .iter()
-                        .find(|t| t.session == ev_session)
-                        .and_then(|t| (tc.root_for)(t))
-                });
-                if tasks_glue::is_tasks_file_path(full, root.as_ref()) {
-                    this.refresh_tasks_for_session(&ev_session, true, false, cx);
+                if let Some(s) = this.session_of_viewer(&v) {
+                    let root = this.cfg.tree.as_ref().and_then(|tc| {
+                        this.ws
+                            .tabs
+                            .iter()
+                            .find(|t| t.session == s)
+                            .and_then(|t| (tc.root_for)(t))
+                    });
+                    if tasks_glue::is_tasks_file_path(full, root.as_ref()) {
+                        this.refresh_tasks_for_session(&s, true, false, cx);
+                    }
                 }
             }
             CodeEvent::ReturnFocus => {
@@ -546,6 +553,36 @@ impl WorkspaceView {
             self.restore = Restore::Viewer;
             self.focus_pending = true;
             self.focus_now(Restore::Viewer, cx);
+        }
+    }
+
+    fn session_of_tree(&self, tree: &Entity<TreeView>) -> Option<String> {
+        self.trees
+            .iter()
+            .find(|(_, e)| *e == tree)
+            .map(|(k, _)| k.clone())
+    }
+
+    fn session_of_viewer(&self, viewer: &Entity<CodeView>) -> Option<String> {
+        self.viewers
+            .iter()
+            .find(|(_, e)| *e == viewer)
+            .map(|(k, _)| k.clone())
+    }
+
+    /// Reasigna árbol, editor e info de proyecto cuando cambia `Tab::session` (story 163).
+    pub(super) fn rekey_tab_session(&mut self, old: &str, new: String) {
+        if old == new {
+            return;
+        }
+        if let Some(t) = self.trees.remove(old) {
+            self.trees.insert(new.clone(), t);
+        }
+        if let Some(v) = self.viewers.remove(old) {
+            self.viewers.insert(new.clone(), v);
+        }
+        if let Some(info) = self.proj_info.remove(old) {
+            self.proj_info.insert(new, info);
         }
     }
 

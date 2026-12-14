@@ -60,6 +60,23 @@ impl WorkspaceView {
                             }
                         }
                         SettingsEvent::RevokeTaskTrust => this.revoke_task_trust(cx),
+                        SettingsEvent::ApplyLayout { name, project } => {
+                            let name = name.clone();
+                            let project = *project;
+                            let ws = ws.clone();
+                            this.close_settings(false, cx);
+                            if let Some(w) = cx.windows().into_iter().next() {
+                                cx.defer(move |cx| {
+                                    let _ = w.update(cx, |_root, window, cx| {
+                                        let _ = ws.update(cx, |this, cx| {
+                                            this.open_apply_layout_by_name(
+                                                &name, project, window, cx,
+                                            )
+                                        });
+                                    });
+                                });
+                            }
+                        }
                     },
                 ));
                 self.settings = Some(view);
@@ -67,14 +84,23 @@ impl WorkspaceView {
         }
         // Story 124: el proyecto activo (el de la pestaña que abre Ajustes) para «Patrones de este proyecto».
         let project = self.active_root().map(|r| ProjectCtx::of(&r));
-        // Story 156: biblioteca de plantillas y su ámbito de proyecto
+        // Story 156: biblioteca de plantillas y su ámbito de proyecto; story 163: layout de la pestaña activa.
         let (lib, lib_project) = (
             self.cfg.library.clone(),
             project.as_ref().map(|p| p.path.clone()),
         );
+        let active_layout = (!self.panel_active
+            && !self.usage_active
+            && !self.manual_active
+            && !self.search_active
+            && self.opening_shown().is_none())
+        .then(|| self.views.get(self.ws.active).map(TabPanes::export))
+        .flatten();
         if let Some(v) = self.settings.clone() {
             v.update(cx, |v, cx| v.set_project(project, &cfg, cx));
-            v.update(cx, |v, cx| v.set_library(lib, lib_project, cx));
+            v.update(cx, |v, cx| {
+                v.set_library(lib, lib_project, active_layout, cx)
+            });
         }
         // Story 162: tareas y sugerencias del proyecto activo
         self.load_settings_tasks(cx);
@@ -273,6 +299,8 @@ impl WorkspaceView {
             || self.send_to.is_some()
             || self.queue_ed.is_some()
             || self.task_run.is_some()
+            || self.layout_save.is_some()
+            || self.layout_apply.is_some()
             || self.rename.is_some()
             || self.tab_menu.is_some();
         // Story 107: grabando un atajo, TODAS las teclas (incluidos los atajos de AGCIA) son de la vista de Ajustes.

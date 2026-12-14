@@ -407,19 +407,25 @@ pub enum Cmd {
     Prompt(u16),
     /// Story 162 (FR-110): ejecuta la tarea n.º `i` (índice en las tareas de `.agcia/tasks.toml` del proyecto activo).
     Task(u16),
+    /// Story 163 (FR-111): guarda el layout de paneles de la pestaña activa como plantilla.
+    SaveLayout,
+    /// Story 163 (FR-111): aplica la plantilla de layout n.º `i` (índice en `Library::layouts_for` del proyecto activo).
+    ApplyLayout(u16),
 }
 
 impl Cmd {
     pub fn enabled(self, c: &CmdCtx) -> bool {
         match self {
             Cmd::Action(a) => a.enabled(c),
-            Cmd::NewTerminal | Cmd::AntigravityHere | Cmd::ToggleFavorite | Cmd::Task(_) => {
-                c.has_project
-            }
+            Cmd::NewTerminal
+            | Cmd::AntigravityHere
+            | Cmd::ToggleFavorite
+            | Cmd::Task(_)
+            | Cmd::ApplyLayout(_) => c.has_project,
             Cmd::ViewChanges | Cmd::MdPreview => c.has_project && c.has_viewer,
             Cmd::RenameTerminal => c.has_project && c.panes > 1,
             // sin terminal activo (Panel, Ajustes, pestaña sin paneles) el comando queda visible pero deshabilitado
-            Cmd::Prompt(_) => c.has_project && c.panes >= 1,
+            Cmd::Prompt(_) | Cmd::SaveLayout => c.has_project && c.panes >= 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings
             | Cmd::Theme(_)
@@ -465,6 +471,9 @@ pub const DIAG_COPY_INFO: &str = "Diagnóstico: copiar información";
 pub const PROMPT_PREFIX: &str = "plantilla: ";
 /// Prefijo de los comandos de tarea por proyecto (story 162, FR-110): «tarea: <nombre>».
 pub const TASK_PREFIX: &str = "tarea: ";
+/// Story 163 (FR-111): guardar y aplicar plantillas de layout.
+pub const SAVE_LAYOUT: &str = "Guardar layout como plantilla";
+pub const LAYOUT_PREFIX: &str = "Aplicar plantilla de layout: ";
 
 /// Comandos de plantilla de prompt (story 156), uno por nombre y en el mismo orden que `Library::prompts_for`: `Cmd::Prompt(i)`.
 /// Se acotan a `u16::MAX` (el tope de la biblioteca es 500).
@@ -497,6 +506,25 @@ pub fn task_commands(tasks: &[crate::tasks::Task], ctx: &CmdCtx) -> Vec<CmdItem>
                 cmd,
                 label: format!("{TASK_PREFIX}{}", t.name),
                 hint: t.key.as_ref().map(|k| k.display()).unwrap_or_default(),
+                enabled: cmd.enabled(ctx),
+            }
+        })
+        .collect()
+}
+
+/// Comandos de plantilla de layout (story 163, FR-111), uno por nombre y en el mismo orden que `Library::layouts_for`:
+/// `Cmd::ApplyLayout(i)`.
+pub fn layout_commands(names: &[String], ctx: &CmdCtx) -> Vec<CmdItem> {
+    names
+        .iter()
+        .take(usize::from(u16::MAX))
+        .enumerate()
+        .map(|(i, n)| {
+            let cmd = Cmd::ApplyLayout(i as u16);
+            CmdItem {
+                cmd,
+                label: format!("{LAYOUT_PREFIX}{n}"),
+                hint: String::new(),
                 enabled: cmd.enabled(ctx),
             }
         })
@@ -538,6 +566,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     ));
     v.push(item(Cmd::ClearRecents, CLEAR_RECENTS, String::new()));
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, String::new()));
+    v.push(item(Cmd::SaveLayout, SAVE_LAYOUT, String::new()));
     v.push(item(Cmd::ViewChanges, VIEW_CHANGES, String::new()));
     v.push(item(
         Cmd::MdPreview,
@@ -689,6 +718,44 @@ mod tests {
             .all(|i| !i.enabled));
         let f = filter(&v, "tarea: dev");
         assert_eq!(f, vec![0]);
+    }
+
+    #[test]
+    fn comandos_de_layout_story_163() {
+        let con = CmdCtx {
+            has_project: true,
+            panes: 1,
+            ..Default::default()
+        };
+        let all = commands(&con);
+        let save = find(&all, Cmd::SaveLayout);
+        assert_eq!(save.label, SAVE_LAYOUT);
+        assert!(save.enabled);
+        assert!(!find(&commands(&CmdCtx::default()), Cmd::SaveLayout).enabled);
+        assert!(
+            !find(
+                &commands(&CmdCtx {
+                    has_project: true,
+                    panes: 0,
+                    ..Default::default()
+                }),
+                Cmd::SaveLayout
+            )
+            .enabled
+        );
+
+        let names = vec!["Dev 2x1".to_string(), "Solo bash".to_string()];
+        let v = layout_commands(&names, &con);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].cmd, Cmd::ApplyLayout(0));
+        assert_eq!(v[0].label, "Aplicar plantilla de layout: Dev 2x1");
+        assert_eq!(v[1].cmd, Cmd::ApplyLayout(1));
+        assert!(v.iter().all(|i| i.enabled));
+        assert!(layout_commands(&names, &CmdCtx::default())
+            .iter()
+            .all(|i| !i.enabled));
+        assert_eq!(filter(&v, "layout dev"), vec![0]);
+        assert_eq!(filter(&v, "aplicar solo"), vec![1]);
     }
 
     #[test]

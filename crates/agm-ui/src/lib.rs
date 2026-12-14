@@ -8,6 +8,7 @@ mod history_view;
 mod icons;
 mod input_gate;
 mod keys;
+mod layout_modals;
 mod manual_view;
 pub mod md_view;
 pub mod motion;
