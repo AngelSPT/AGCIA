@@ -1,5 +1,6 @@
 #[cfg(feature = "test-hooks")]
 use super::bench::{echo_in_grid, Probe, Tput, TputGuard};
+use super::drag_sel::DragScrollBuf;
 use super::links::{link_mod, LinkPaint};
 use super::rows::{
     build_row, key_invalidates, plan_shape, rgb_h, shape_rows, RowCache, RowData, ShapeKey,
@@ -78,6 +79,7 @@ impl Render for TermView {
         let (layout, layout2) = (self.layout.clone(), self.layout.clone());
         let (cache, cache2) = (self.cache.clone(), self.cache.clone());
         let link_paint = self.link_paint.clone();
+        let drag_buf = self.drag_buf.clone();
         let search_snap = self.search.snap(self.bar.borrow().known(), self.copy_mode);
         let hovering = self.link_hover.is_some();
         #[cfg(feature = "test-hooks")]
@@ -280,6 +282,9 @@ impl Render for TermView {
                 };
                 this.scroll_wheel(lines, ev.position, &ev.modifiers);
                 if lines != 0 {
+                    if this.selecting && this.tmux.is_none() {
+                        this.update_selection(ev.position, cx);
+                    }
                     this.arm_mode_probe(cx);
                 }
                 cx.notify();
@@ -339,6 +344,7 @@ impl Render for TermView {
                             &layout2,
                             &cache2,
                             &link_paint,
+                            &drag_buf,
                             search_snap.as_ref(),
                             #[cfg(feature = "test-hooks")]
                             &probe,
@@ -520,6 +526,7 @@ pub(super) fn paint(
     layout: &Mutex<Layout>,
     cache: &Mutex<RowCache>,
     links: &Mutex<LinkPaint>,
+    drag_buf: &Mutex<DragScrollBuf>,
     search_snap: Option<&SearchPaintSnap>,
     #[cfg(feature = "test-hooks")] probe: &Arc<Mutex<Probe>>,
     #[cfg(feature = "test-hooks")] tput: &Mutex<Tput>,
@@ -575,6 +582,7 @@ pub(super) fn paint(
         let mut ts = sess.term.lock_ok();
         ts.poll_sync();
         let term = &mut ts.term;
+        super::input::sync_drag_buf_with_term(drag_buf, term);
         let nrows = term.screen_lines();
         let ncols = term.columns();
         let off = term.grid().display_offset() as i32;

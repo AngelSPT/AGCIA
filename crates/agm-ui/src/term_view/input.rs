@@ -1,12 +1,34 @@
+use super::drag_sel::{autoscroll_steps, CapturedRow, DragScrollBuf};
 use super::{pad, sep_gate, MouseEv, TermView};
 use crate::input_gate::ModalText;
 use crate::keys::{encode_key, is_text_key};
 use agm_core::diag::LockOk;
+use agm_core::term::Listener;
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
-use alacritty_terminal::term::TermMode;
+use alacritty_terminal::term::{Term, TermMode};
 use gpui::*;
+use std::sync::Mutex;
+use std::time::Duration;
+
+const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(60);
+
+/// Sincroniza `DragScrollBuf` con el estado actual de la rejilla y refleja el tramo visible en `term.selection`.
+pub(super) fn sync_drag_buf_with_term(drag_buf: &Mutex<DragScrollBuf>, term: &mut Term<Listener>) {
+    let mut buf = drag_buf.lock_ok();
+    if !buf.should_sync() {
+        return;
+    }
+    let off = term.grid().display_offset() as i32;
+    let nrows = term.screen_lines();
+    let ncols = term.columns();
+    let curr: Vec<CapturedRow> = (0..nrows)
+        .map(|r| CapturedRow::from_term_row(term, r, off, ncols))
+        .collect();
+    buf.sync_grid(&curr);
+    term.selection = buf.visible_alacritty_selection(off);
+}
 
 impl TermView {
     // ------------------------------------------------------------ entrada
@@ -156,35 +178,156 @@ impl TermView {
         clicks: usize,
         cx: &mut Context<Self>,
     ) {
+        self.stop_autoscroll();
+        self.drag_pos = Some(pos);
         let (pt, side) = self.grid_point(pos);
         let ty = match clicks {
             0 | 1 => SelectionType::Simple,
             2 => SelectionType::Semantic,
             _ => SelectionType::Lines,
         };
-        self.with_session(|s| s.term.lock_ok().term.selection = Some(Selection::new(ty, pt, side)));
+        let has_tmux = self.tmux.is_some();
+        self.with_session(|s| {
+            let mut ts = s.term.lock_ok();
+            ts.term.selection = Some(Selection::new(ty, pt, side));
+            if has_tmux {
+                self.drag_buf
+                    .lock_ok()
+                    .start_from_term(&ts.term, ty, pt, side);
+            } else {
+                self.drag_buf.lock_ok().clear();
+            }
+        });
         self.selecting = true;
         self.cache.lock_ok().force_full = true;
         cx.notify();
     }
 
-    pub(super) fn update_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
-        // arrastre fuera de la ventana: desplaza el historial
-        let (top, bottom) = {
-            let l = self.layout.lock_ok();
-            (
-                l.origin.y,
-                l.origin.y + px(l.rows as f32 * l.cell_h + 2. * pad()),
-            )
+    fn drag_bounds(&self) -> (f32, f32, f32) {
+        let l = self.layout.lock_ok();
+        let top = f32::from(l.origin.y);
+        let bottom = top + l.rows as f32 * l.cell_h + 2. * pad();
+        (top, bottom, l.cell_h)
+    }
+
+    pub(super) fn stop_autoscroll(&mut self) {
+        if self.autoscroll_active {
+            self.autoscroll_active = false;
+            self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+        }
+    }
+
+    fn start_autoscroll(&mut self, cx: &mut Context<Self>) {
+        if self.autoscroll_active {
+            return;
+        }
+        self.autoscroll_active = true;
+        self.autoscroll_gen = self.autoscroll_gen.wrapping_add(1);
+        let gen = self.autoscroll_gen;
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(AUTOSCROLL_INTERVAL).await;
+            let keep = this
+                .update(cx, |v, cx| v.on_autoscroll_tick(gen, cx))
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    fn on_autoscroll_tick(&mut self, gen: u64, cx: &mut Context<Self>) -> bool {
+        if !self.autoscroll_active || self.autoscroll_gen != gen || !self.selecting {
+            self.autoscroll_active = false;
+            return false;
+        }
+        let Some(pos) = self.drag_pos else {
+            self.autoscroll_active = false;
+            return false;
         };
-        if pos.y < top {
-            self.with_session(|s| s.term.lock_ok().term.scroll_display(Scroll::Delta(1)));
-        } else if pos.y > bottom {
-            self.with_session(|s| s.term.lock_ok().term.scroll_display(Scroll::Delta(-1)));
+        let (top, bottom, cell_h) = self.drag_bounds();
+        let steps = autoscroll_steps(f32::from(pos.y), top, bottom, cell_h);
+        if steps == 0 {
+            self.stop_autoscroll();
+            return false;
+        }
+        self.apply_drag_scroll(steps, pos, cx);
+        true
+    }
+
+    fn apply_drag_scroll(&mut self, steps: i32, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        if steps == 0 {
+            return;
+        }
+        let up = steps > 0;
+        if self.tmux.is_some() {
+            let mut reported = false;
+            for _ in 0..steps.abs() {
+                if self.mouse_report(3, None, pos, &Modifiers::default(), up) {
+                    reported = true;
+                }
+            }
+            if reported {
+                self.bar.borrow_mut().wheel(steps);
+                let (pt, side) = self.grid_point(pos);
+                {
+                    let mut buf = self.drag_buf.lock_ok();
+                    buf.on_scroll_hint(steps);
+                    buf.update_cursor(pt.line.0.max(0) as usize, pt.column.0, side);
+                }
+                self.arm_mode_probe(cx);
+                cx.notify();
+            }
+        } else {
+            self.with_session(|s| s.term.lock_ok().term.scroll_display(Scroll::Delta(steps)));
+            let (pt, side) = self.grid_point(pos);
+            self.with_session(|s| {
+                if let Some(sel) = s.term.lock_ok().term.selection.as_mut() {
+                    sel.update(pt, side);
+                }
+            });
+            cx.notify();
+        }
+    }
+
+    pub(super) fn update_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        self.drag_pos = Some(pos);
+        // arrastre fuera de la ventana: desplaza el historial y activa auto-scroll periódico (~60 ms)
+        let (top, bottom, cell_h) = self.drag_bounds();
+        let steps = autoscroll_steps(f32::from(pos.y), top, bottom, cell_h);
+        if steps != 0 {
+            if !self.autoscroll_active {
+                self.apply_drag_scroll(steps, pos, cx);
+                self.start_autoscroll(cx);
+            }
+        } else {
+            self.stop_autoscroll();
         }
         let (pt, side) = self.grid_point(pos);
+        let has_tmux = self.tmux.is_some();
         self.with_session(|s| {
-            if let Some(sel) = s.term.lock_ok().term.selection.as_mut() {
+            let mut ts = s.term.lock_ok();
+            if has_tmux {
+                let off = ts.term.grid().display_offset() as i32;
+                let nrows = ts.term.screen_lines();
+                let ncols = ts.term.columns();
+                let active = {
+                    let mut buf = self.drag_buf.lock_ok();
+                    if buf.should_sync() {
+                        let curr: Vec<CapturedRow> = (0..nrows)
+                            .map(|r| CapturedRow::from_term_row(&ts.term, r, off, ncols))
+                            .collect();
+                        buf.sync_grid(&curr);
+                    }
+                    buf.update_cursor((pt.line.0 + off).max(0) as usize, pt.column.0, side);
+                    buf.active
+                };
+                if active {
+                    ts.term.selection = self.drag_buf.lock_ok().visible_alacritty_selection(off);
+                } else if let Some(sel) = ts.term.selection.as_mut() {
+                    sel.update(pt, side);
+                }
+            } else if let Some(sel) = ts.term.selection.as_mut() {
                 sel.update(pt, side);
             }
         });
@@ -193,15 +336,35 @@ impl TermView {
 
     /// Termina el arrastre: copia lo seleccionado (copiar al seleccionar); un clic simple sin arrastre solo limpia.
     pub(super) fn finish_selection(&mut self, cx: &mut Context<Self>) {
+        self.stop_autoscroll();
         self.selecting = false;
+        self.drag_pos = None;
+        let has_tmux = self.tmux.is_some();
         let empty = self
             .with_session(|s| {
-                s.term
-                    .lock_ok()
-                    .term
-                    .selection
-                    .as_ref()
-                    .is_none_or(|x| x.is_empty())
+                let mut ts = s.term.lock_ok();
+                if has_tmux {
+                    let off = ts.term.grid().display_offset() as i32;
+                    let nrows = ts.term.screen_lines();
+                    let ncols = ts.term.columns();
+                    let (active, is_empty) = {
+                        let mut buf = self.drag_buf.lock_ok();
+                        if buf.should_sync() {
+                            let curr: Vec<CapturedRow> = (0..nrows)
+                                .map(|r| CapturedRow::from_term_row(&ts.term, r, off, ncols))
+                                .collect();
+                            buf.sync_grid(&curr);
+                        }
+                        buf.finish();
+                        (buf.active, buf.is_empty())
+                    };
+                    if active {
+                        ts.term.selection =
+                            self.drag_buf.lock_ok().visible_alacritty_selection(off);
+                        return is_empty;
+                    }
+                }
+                ts.term.selection.as_ref().is_none_or(|x| x.is_empty())
             })
             .unwrap_or(true);
         if empty {
@@ -213,6 +376,12 @@ impl TermView {
     }
 
     pub(super) fn selected_text(&self) -> Option<String> {
+        {
+            let buf = self.drag_buf.lock_ok();
+            if buf.active {
+                return buf.selected_text();
+            }
+        }
         self.with_session(|s| s.term.lock_ok().term.selection_to_string())
             .flatten()
             .filter(|t| !t.is_empty())
@@ -227,13 +396,16 @@ impl TermView {
     /// Quita la selección; true si había una.
     pub(super) fn clear_selection(&mut self) -> bool {
         self.selecting = false;
+        self.stop_autoscroll();
+        self.drag_pos = None;
+        let had_buf = self.drag_buf.lock_ok().clear();
         let had = self
             .with_session(|s| s.term.lock_ok().term.selection.take().is_some())
             .unwrap_or(false);
-        if had {
+        if had || had_buf {
             self.cache.lock_ok().force_full = true;
         }
-        had
+        had || had_buf
     }
 
     pub(super) fn cell_at(&self, pos: Point<Pixels>) -> (usize, usize) {
@@ -266,6 +438,7 @@ impl TermView {
     ) {
         // Story 82: una pulsación Ctrl consumida que acaba fuera no tiene «up» que la cierre aquí; no hay nada que enviar a tmux.
         self.link_down = None;
+        self.stop_autoscroll();
         if !self.down_here {
             return;
         }
@@ -371,7 +544,7 @@ impl TermView {
         true
     }
 
-    pub(super) fn scroll_wheel(&self, lines: i32, pos: Point<Pixels>, m: &Modifiers) {
+    pub(super) fn scroll_wheel(&mut self, lines: i32, pos: Point<Pixels>, m: &Modifiers) {
         if lines == 0 {
             return;
         }
@@ -397,6 +570,23 @@ impl TermView {
         // Story 72: con tmux la rueda la mueve tmux (modo copia); el pulgar se adelanta ±5 líneas y la consulta corrige.
         if reported && self.tmux.is_some() {
             self.bar.borrow_mut().wheel(lines);
+            if self.selecting {
+                self.drag_pos = Some(pos);
+                let (pt, side) = self.grid_point(pos);
+                {
+                    let mut buf = self.drag_buf.lock_ok();
+                    buf.on_scroll_hint(lines);
+                    buf.update_cursor(pt.line.0.max(0) as usize, pt.column.0, side);
+                }
+                self.with_session(|s| {
+                    let mut ts = s.term.lock_ok();
+                    let off = ts.term.grid().display_offset() as i32;
+                    let buf = self.drag_buf.lock_ok();
+                    if buf.active {
+                        ts.term.selection = buf.visible_alacritty_selection(off);
+                    }
+                });
+            }
         }
     }
 

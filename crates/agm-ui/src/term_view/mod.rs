@@ -9,6 +9,7 @@
 use self::bar::HELD_MAX;
 #[cfg(feature = "test-hooks")]
 use self::bench::{Probe, Tput};
+use self::drag_sel::DragScrollBuf;
 use self::links::{Hover, LinkPaint, PendingOpen};
 use self::rows::RowCache;
 use crate::input_gate::{InputGate, ModalText};
@@ -31,6 +32,7 @@ use std::time::{Duration, Instant};
 mod bar;
 #[cfg(feature = "test-hooks")]
 mod bench;
+mod drag_sel;
 mod input;
 mod links;
 mod paint;
@@ -224,6 +226,14 @@ pub struct TermView {
     tput: Arc<Mutex<Tput>>,
     /// arrastre de selección en curso (botón izquierdo sin modo ratón de la aplicación, o con Shift)
     selecting: bool,
+    /// Búfer de selección con scroll durante el arrastre (con tmux `scrolling_history == 0`).
+    drag_buf: Arc<Mutex<DragScrollBuf>>,
+    /// Última posición del puntero durante el arrastre de selección (para el auto-scroll fuera de bordes).
+    drag_pos: Option<Point<Pixels>>,
+    /// Temporizador ligero de auto-scroll activo mientras el arrastre está fuera de `top..bottom` (0 wakeups en reposo).
+    autoscroll_active: bool,
+    /// Contador de generación del auto-scroll para cancelar al instante al volver/soltar/limpiar.
+    autoscroll_gen: u64,
     /// El botón izquierdo se pulsó dentro de este terminal (ver `sep_gate`, story 09).
     down_here: bool,
     /// Story 52: operaciones de tmux (indicador + recuperar) y el aviso de salida de la PTY para reabrir el cliente.
@@ -409,6 +419,10 @@ impl TermView {
             #[cfg(feature = "test-hooks")]
             tput: Arc::new(Mutex::new(Tput::default())),
             selecting: false,
+            drag_buf: Arc::new(Mutex::new(DragScrollBuf::default())),
+            drag_pos: None,
+            autoscroll_active: false,
+            autoscroll_gen: 0,
             down_here: false,
             tmux,
             recover_action: None,
@@ -864,6 +878,12 @@ impl TermView {
         match m {
             Msg::Wake => {
                 self.drain();
+                if self.selecting && self.tmux.is_some() {
+                    self.with_session(|s| {
+                        let mut ts = s.term.lock_ok();
+                        self::input::sync_drag_buf_with_term(&self.drag_buf, &mut ts.term);
+                    });
+                }
                 if self.tmux.is_some() {
                     self.bar.borrow_mut().on_output(Instant::now());
                 }
@@ -950,19 +970,26 @@ impl TermView {
     /// Vacía los eventos del core y hace ack ANTES de que el paint lea la rejilla (QA 04 obs. 2): la salida que llegue
     /// después genera un nuevo `Wakeup`.
     fn drain(&mut self) {
-        let g = self.slot.lock_ok();
-        let Some(s) = g.as_ref() else { return };
-        while let Ok(ev) = s.events.try_recv() {
-            if let Event::Exit(code) = ev {
-                *self.status.lock_ok() = format!("[proceso terminado con código {code}]");
-                // El código de `Event::Exit` es el del cliente `tmux attach` (siempre 0): no es fiable y no se muestra (QA 24 D3).
-                let _ = code;
-                self.ended = Some("Sesión terminada".to_string());
-                self.client_exited = true;
-                self.status.lock_ok().clear();
+        let mut exited = false;
+        {
+            let g = self.slot.lock_ok();
+            let Some(s) = g.as_ref() else { return };
+            while let Ok(ev) = s.events.try_recv() {
+                if let Event::Exit(code) = ev {
+                    *self.status.lock_ok() = format!("[proceso terminado con código {code}]");
+                    // El código de `Event::Exit` es el del cliente `tmux attach` (siempre 0): no es fiable y no se muestra (QA 24 D3).
+                    let _ = code;
+                    self.ended = Some("Sesión terminada".to_string());
+                    self.client_exited = true;
+                    exited = true;
+                    self.status.lock_ok().clear();
+                }
             }
+            s.ack_wakeup();
         }
-        s.ack_wakeup();
+        if exited {
+            self.stop_autoscroll();
+        }
     }
 
     /// Tras procesar salida: copia al portapapeles lo que la aplicación pidió por OSC 52 y, si hay una actualización
