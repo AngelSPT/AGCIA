@@ -135,6 +135,7 @@ pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
     ("tabs/history_glue.rs", 1, "WorkspaceView::recover_overlays: selector de historial (story 154)"),
     ("tabs/prompts.rs", 1, "WorkspaceView::recover_overlays: diálogo de valor/confirmación de plantilla (story 156)"),
     ("tabs/queue_glue.rs", 2, "WorkspaceView::recover_overlays: diálogo Enviar a… y editor de cola (story 165)"),
+    ("tabs/tasks_glue.rs", 1, "WorkspaceView::recover_overlays: diálogo de ejecución/confianza de tarea (story 162)"),
     ("tabs/panes_ops.rs", 2, "WorkspaceView::recover_overlays: confirmaciones de cierre de panel (story 67, 165)"),
     ("tabs/script.rs", 1, "hook de test `orphan` (AC2), que libera `InputGate::reset`"),
 ];

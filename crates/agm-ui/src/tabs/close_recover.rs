@@ -321,6 +321,7 @@ impl WorkspaceView {
         self.palette = None;
         self.history = None;
         self.ask = None;
+        self.task_run = None;
         self.send_to = None;
         self.queue_ed = None;
         self.pick_guard = None;
