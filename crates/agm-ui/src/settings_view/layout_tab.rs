@@ -432,7 +432,7 @@ impl SettingsView {
         match key {
             "escape" if plain => cx.emit(SettingsEvent::Close),
             "down" | "tab" if plain && !md.shift => self.layouts.move_sel(1),
-            "up" if plain || (key == "tab" && md.shift) => {
+            "up" | "tab" if plain && (key == "up" || md.shift) => {
                 if self.layouts.sel == 0 {
                     self.layouts.focus = false;
                     self.layouts.msg = None;
@@ -441,7 +441,6 @@ impl SettingsView {
                     self.layouts.move_sel(-1);
                 }
             }
-            "tab" if plain && md.shift => self.layouts.move_sel(-1),
             "home" if plain => self.layouts.sel = 0,
             "end" if plain => self.layouts.sel = self.layouts.len().saturating_sub(1),
             "n" if plain => self.layouts.begin_save_current(),

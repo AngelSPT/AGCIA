@@ -287,7 +287,11 @@ pub fn plan_from_state(
             .then(|| cmds.get(&p.id))
             .flatten()
             .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
+            .filter(|s| {
+                !s.is_empty()
+                    && s.chars().count() <= agm_core::library::MAX_CMD
+                    && agm_core::tasks::valid_command(s)
+            })
             .map(str::to_string);
         planned.push(PlannedPane {
             id: p.id,
@@ -846,5 +850,67 @@ mod tests {
             &[]
         )
         .is_none());
+    }
+
+    #[test]
+    fn from_state_rechaza_comandos_hostiles_y_deja_limpio_antigravity() {
+        use agm_core::layout::{Axis, Layout};
+        use agm_core::model::Tab;
+        use agm_core::state::PaneState;
+        use std::collections::BTreeMap;
+
+        let mut l = Layout::new();
+        l.split(Axis::Horizontal);
+        l.split(Axis::Vertical);
+        l.split(Axis::Vertical);
+        let st = l.export(vec![
+            PaneState {
+                id: 0,
+                session: "orig-0".into(),
+                kind: "bash".into(),
+                ..Default::default()
+            },
+            PaneState {
+                id: 1,
+                session: "orig-1".into(),
+                kind: "bash".into(),
+                ..Default::default()
+            },
+            PaneState {
+                id: 2,
+                session: "orig-2".into(),
+                kind: "bash".into(),
+                ..Default::default()
+            },
+            PaneState {
+                id: 3,
+                session: "orig-3".into(),
+                kind: "antigravity".into(),
+                ..Default::default()
+            },
+        ]);
+        let mut cmds = BTreeMap::new();
+        cmds.insert(0, "echo ok\nrm -rf /".to_string());
+        cmds.insert(1, "echo \x1b[31mhi\rwhoami".to_string());
+        cmds.insert(2, "x".repeat(agm_core::library::MAX_CMD + 1));
+        cmds.insert(3, "echo no-agy".to_string());
+
+        let base_tab = Tab {
+            project: "mi-app".into(),
+            cwd: "/home/u/mi-app".into(),
+            first_args: vec!["--resume".into(), "abc".into()],
+            ..Default::default()
+        };
+        let mut used = Vec::new();
+        let (_, _, planned) =
+            super::plan_from_state(&st, &cmds, &base_tab, "claude", &mut used, &[]).unwrap();
+
+        assert_eq!(planned[0].init_cmd, None);
+        assert_eq!(planned[1].init_cmd, None);
+        assert_eq!(planned[2].init_cmd, None);
+        assert_eq!(planned[3].kind, PaneKind::Antigravity);
+        assert_eq!(planned[3].tab.cmd, "agy");
+        assert_eq!(planned[3].init_cmd, None);
+        assert!(planned[3].tab.first_args.is_empty());
     }
 }
