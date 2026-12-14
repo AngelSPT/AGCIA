@@ -1,10 +1,10 @@
 # Manual de usuario de AGCIA
 
-Este manual describe la versión 1.7 de AGCIA (los enlaces de ruta de la terminal son de la versión 1.5). Está dentro de la propia aplicación: no necesita red ni archivos externos. Para abrirlo, elige **Ayuda → Manual de usuario** en la barra de título, o pulsa `F1` o `Alt+H` (ambas solo cuando el foco no está en un terminal; desde una terminal usa el menú con el ratón o la paleta) y luego `Enter`. Se lee como cualquier texto: desplázate con la rueda o con las flechas, `RePág` y `AvPág`; `Alt+Shift+Z` activa o desactiva el ajuste de línea. Con `Esc` (o con la «×» de su pestaña) vuelves a lo que estabas haciendo. El manual es de solo lectura: no se puede editar. Para cambiar el tema, los atajos, el zoom y demás, ve a [Configuración](#configuración).
+Este manual describe la versión 1.7 de AGCIA (los enlaces de ruta de la terminal son de la versión 1.5), ampliado con las funciones de edición de la v1.8 y las de sesiones y terminal de la v1.9. Está dentro de la propia aplicación: no necesita red ni archivos externos. Para abrirlo, elige **Ayuda → Manual de usuario** en la barra de título, o pulsa `F1` o `Alt+H` (ambas solo cuando el foco no está en un terminal; desde una terminal usa el menú con el ratón o la paleta) y luego `Enter`. Se lee como cualquier texto: desplázate con la rueda o con las flechas, `RePág` y `AvPág`; `Alt+Shift+Z` activa o desactiva el ajuste de línea. Con `Esc` (o con la «×» de su pestaña) vuelves a lo que estabas haciendo. El manual es de solo lectura: no se puede editar. Para cambiar el tema, los atajos, el zoom y demás, ve a [Configuración](#configuración).
 
 ## Qué es AGCIA
 
-AGCIA es un gestor de proyectos para trabajar con Claude Code. En una sola ventana reúne, por cada carpeta de proyecto, tres cosas: un **árbol de archivos**, un **visor/editor de código** y una o varias **terminales** donde corre el shell o el propio `claude`. Además tiene un **Panel** que muestra de un vistazo qué sesiones de Claude están trabajando, esperando un permiso o terminadas, y una vista de **Uso de IA y trabajo** con tus cifras de consumo.
+AGCIA es un gestor de proyectos para trabajar con agentes de programación en terminal (Claude Code, Antigravity, Codex CLI y Gemini CLI). En una sola ventana reúne, por cada carpeta de proyecto, tres cosas: un **árbol de archivos**, un **visor/editor de código** y una o varias **terminales** donde corre el shell o el agente. Además tiene un **Panel** que muestra de un vistazo qué sesiones están trabajando, esperando un permiso, esperando entrada o terminadas (con su proveedor, uso de contexto, historial reanudable, envío múltiple y cola de prompts), y una vista de **Uso de IA y trabajo** con tus cifras de consumo.
 
 Las terminales viven dentro de tmux en WSL (Linux en Windows). Eso significa que **cerrar la ventana no mata lo que estaba corriendo**: al volver a abrir AGCIA se reconectan a sus sesiones. Los proyectos pueden estar en una carpeta de Windows (`C:\...`) o de WSL (`/home/...`).
 
@@ -24,7 +24,7 @@ Cada proyecto es una carpeta y ocupa una pestaña. Para abrir uno: menú **Archi
 Se abre con un clic en «Archivo», con `Ctrl+Shift+O` (desde cualquier foco) o con `Alt+F` (solo cuando el foco no está en un terminal; en el terminal `Alt+F` sigue siendo «avanzar una palabra» de readline). Contiene:
 
 - **Abrir carpeta…**: el selector de carpetas.
-- **Abrir Claude aquí** y **Recuperar terminal**: acciones del proyecto activo (ver más abajo).
+- **Abrir Claude aquí**, **Abrir Antigravity aquí** y **Recuperar terminal**: acciones del proyecto activo (ver más abajo).
 - **Uso de IA y trabajo**: abre la vista de uso (`Ctrl+Shift+U`).
 - **Favoritas**: carpetas que fijaste. Un clic abre (o enfoca) su pestaña.
 - **Recientes**: las últimas carpetas abiertas, la más reciente primero (hasta 10, sin repetir). **Borrar recientes** vacía la lista.
@@ -55,9 +55,17 @@ Cada proyecto tiene una o varias terminales. Cada una es un panel con su propia 
 - **Cerrar la terminal enfocada**: `Ctrl+Shift+X`. Si es la única, el aviso te recuerda que `Ctrl+Shift+W` cierra la pestaña.
 - **Redimensionar**: arrastra el separador entre dos terminales.
 - **Maximizar**: con dos o más terminales, `Ctrl+Shift+M` (o el botón «Maximizar» de la cabecera) hace que la activa ocupe todo el área; la cabecera muestra «maximizado (n de m)» con las flechas ‹ › para ir a la anterior o siguiente y el botón «Restaurar». No se pierde nada: las demás terminales siguen vivas y la división vuelve exactamente como estaba. `Ctrl+Shift+AvPág` y `Ctrl+Shift+RePág` pasan a la terminal siguiente o anterior (con vuelta); si había una maximizada, la nueva pasa a ocupar la pantalla.
-- **Seleccionar y copiar**: al soltar el ratón tras arrastrar, el texto seleccionado se copia solo. También `Ctrl+Shift+C` o `Ctrl+Insert`. El clic derecho abre un menú con «Copiar» y «Pegar»; con `Mayús` pulsada el clic derecho se envía al programa de la terminal (por ejemplo, un TUI con ratón).
-- **Historial**: `Shift+RePág` / `Shift+AvPág` recorren lo que ya salió de pantalla; `Shift+Inicio` / `Shift+Fin` van al principio o al final. En programas de pantalla completa (vim, el TUI de claude) estas teclas van al programa. Cuando hay historial, la terminal muestra además una **barra de desplazamiento** a la derecha (ver «Barras de desplazamiento»).
+- **Seleccionar y copiar**: arrastrar con el botón izquierdo selecciona localmente el texto de la terminal, lo copia al portapapeles al soltar y **mantiene la selección resaltada** (un clic simple o teclear la limpia). Con texto seleccionado, **`Ctrl+C` copia la selección** sin enviar `^C` ni interrumpir el programa; sin selección, `Ctrl+C` envía el `^C` normal al programa. `Ctrl+Shift+C` y `Ctrl+Insert` copian siempre. El clic derecho abre un menú con «Copiar» y «Pegar»; con `Mayús` pulsada el clic derecho se envía al programa de la terminal (por ejemplo, un TUI con ratón).
+- **Historial**: `Shift+RePág` / `Shift+AvPág` recorren lo que ya salió de pantalla; `Shift+Inicio` / `Shift+Fin` van al principio o al final. En programas de pantalla completa (vim, el TUI de claude) estas teclas van al programa. Cuando hay historial, la terminal muestra además una **barra de desplazamiento** a la derecha (ver «Barras de desplazamiento»). Para buscar texto en el historial, pulsa `Ctrl+Shift+F` (ver más abajo).
 - **Salto de línea sin enviar**: `Shift+Enter` (o `Alt+Enter`) escribe un salto de línea en el prompt de `claude` sin enviar el mensaje.
+
+### Buscar en el historial de la terminal (`Ctrl+Shift+F`)
+
+Con el foco en una terminal, **`Ctrl+Shift+F`** abre en la esquina superior derecha la **banda de búsqueda en el scrollback** (sin cambiar el tamaño de la terminal ni provocar reflow en tmux). Busca de forma literal en el historial de esa sesión de tmux hasta las últimas **50 000 líneas** (tope 5 000 coincidencias) sin bloquear la ventana. Fuera del terminal, `Ctrl+Shift+F` sigue abriendo la búsqueda en todo el proyecto.
+
+- **Texto inicial**: si tenías seleccionada una línea antes de abrirla, se rellena sola en el campo de búsqueda.
+- **Opciones y navegación**: `Enter` o `↓` saltan a la coincidencia siguiente; `Mayús+Enter` o `↑`, a la anterior (al llegar al extremo da la vuelta). `Alt+C` o el botón **Aa** alternan si distingue mayúsculas y minúsculas. Si no hay coincidencias o falta sesión de tmux (o el ayudante necesita actualizarse), la banda lo indica.
+- **Cerrar y volver a escribir**: `Esc` (o la «×» de la banda) cierra la búsqueda, limpia los resaltados, sale del modo copia de tmux y te devuelve al fondo para que puedas seguir escribiendo al instante.
 
 ### Enlaces de ruta en la terminal (`Ctrl+clic`)
 
@@ -81,9 +89,9 @@ Límites y avisos:
 
 ## Shell o Claude
 
-Abrir una carpeta crea una terminal con el **shell** en esa carpeta: AGCIA no ejecuta `claude` por su cuenta. Para lanzar Claude Code usa **Abrir Claude aquí** (menú Archivo, paleta con `>`, el estado vacío o `Ctrl+Shift+L`): abre un panel nuevo con `claude` ejecutándose en la carpeta del proyecto. Nunca escribe `claude` dentro de un shell que estés usando.
+Abrir una carpeta crea una terminal con el **shell** en esa carpeta: AGCIA no ejecuta ningún agente por su cuenta. Para lanzar un agente en un panel nuevo de la carpeta del proyecto usa **Abrir Claude aquí** (`Ctrl+Shift+L`, menú Archivo o paleta) o **Abrir Antigravity aquí** (menú Archivo o paleta; ejecuta `agy`). Nunca escriben el comando dentro de un shell que estés usando. También puedes lanzar `codex` o `gemini` a mano en cualquier shell.
 
-La diferencia importa al recuperar: si una terminal `claude` se pierde (por ejemplo, tras reiniciar Windows y morir tmux), AGCIA la relanza con `claude --continue` para retomar la conversación. Una terminal de shell nunca se relanza con `--continue`: vuelve como un shell limpio en la carpeta del proyecto.
+La diferencia importa al recuperar: si una terminal de agente (`claude` o `agy`) se pierde (por ejemplo, tras reiniciar Windows y morir tmux), AGCIA la relanza con `--continue` para retomar la conversación. Una terminal de shell nunca se relanza con `--continue`: vuelve como un shell limpio en la carpeta del proyecto. (Si quieres abrir una sesión concreta del pasado, usa [Historial de sesiones y reanudar](#historial-de-sesiones-y-reanudar-ctrlshifta).)
 
 ## Recuperar un terminal
 
@@ -152,12 +160,12 @@ El ancho del árbol se cambia arrastrando el borde entre el árbol y la zona pri
 **Pegar en una terminal** (`Ctrl+V`, `Ctrl+Shift+V`, `Shift+Insert` o «Pegar» del clic derecho) hace lo que corresponde según lo que haya en el portapapeles, con este orden de prioridad:
 
 1. **Archivos** (copiados en el Explorador o en el árbol): se insertan sus rutas, entrecomilladas de forma segura.
-2. **Texto**: se pega tal cual, con saltos de línea y caracteres no ASCII intactos. Si el programa de la terminal activó el pegado «entre corchetes» (como hace `claude`), el texto llega marcado como pegado y no se ejecuta solo.
+2. **Texto**: se pega tal cual, con saltos de línea y caracteres no ASCII intactos. Si el texto tiene **2 o más líneas**, AGCIA abre el diálogo de confirmación **«Pegar N líneas»** con una vista previa antes de escribir nada, para evitar que un bloque multilínea se ejecute por error en un shell. Pulsa `Enter` (o «Pegar») para insertarlo **sin añadir Intro**, o `Esc` (o «Cancelar» o clic fuera) para descartar sin enviar nada. Bajo tmux, el indicador de *bracketed paste* del emulador exterior no refleja de forma fiable si el programa interno lo tiene activo, así que la confirmación multilínea se pide siempre mientras esté activada (solo en paneles sin tmux se omite automáticamente cuando el *bracketed paste* está activo). Puedes desactivarla en **Ajustes → Terminales → Confirmar pegado multilínea** (`paste_confirm = false` en `config.toml`).
 3. **Imagen** (por ejemplo, un recorte de pantalla): AGCIA guarda un PNG temporal y escribe su ruta en la entrada **sin pulsar Enter**, para que `claude` lo adjunte (verás algo como `[Image #1]`). El PNG temporal vive en la carpeta temporal del usuario (`%TEMP%\agm-paste`) y se borra al cerrar AGCIA o pasadas 24 horas.
 
-`Ctrl+V` pega si hay algo pegable y, solo con el portapapeles vacío, envía el `Ctrl+V` normal a la terminal (el de readline o vim). `Ctrl+Shift+V` pega siempre y avisa si no hay nada. Si necesitas el bloque visual de vim, usa `Ctrl+Q` dentro de vim (equivale a `Ctrl+V` y entra en `-- VISUAL BLOCK --`; en bash `Ctrl+Q` es «insertar el siguiente carácter tal cual», como `Ctrl+V`). Con el portapapeles vacío, `Ctrl+V` también llega a vim.
+**`Ctrl+V` en aplicaciones de pantalla completa (`vim`, `nano`, `less`)**: cuando la terminal está en modo de pantalla alterna (como `vim`, `nano` o `less`), `Ctrl+V` se envía directamente como `^V` a la aplicación (por ejemplo, para entrar en `-- VISUAL BLOCK --` en `vim`) en lugar de pegar el portapapeles de Windows. En un shell normal, `Ctrl+V` pega si hay algo pegable y, solo con el portapapeles vacío, envía `^V` (como readline). **`Ctrl+Shift+V`** y **`Shift+Insert`** pegan **siempre** (también dentro de `vim` o `nano`, y también pidiendo confirmación si el texto tiene varias líneas) y avisan si no hay nada en el portapapeles. En bash o vim también puedes usar `Ctrl+Q` para insertar el carácter siguiente o entrar en bloque visual.
 
-**Arrastrar archivos a la terminal**: suelta uno o varios archivos del árbol sobre un panel de terminal (shell, `claude` u otro programa) y se escriben sus rutas en una sola línea, separadas por espacios, **sin Enter** y sin ejecutar nada. Las rutas son relativas a la carpeta del proyecto si el archivo está dentro; si está fuera, o si sueltas con `Mayús` pulsada, son absolutas. También puedes soltar archivos desde el Explorador de Windows: `C:\Users\yo\a b.txt` se convierte en `/mnt/c/Users/yo/'a b.txt'` en terminales de WSL. Los nombres con espacios, comillas u otros caracteres raros se entrecomillan de forma segura. Si la terminal no tiene sesión viva, no se inserta nada y AGCIA lo avisa.
+**Arrastrar archivos a la terminal**: suelta uno o varios archivos del árbol sobre un panel de terminal (shell, `claude` u otro programa) y se escriben sus rutas en una sola línea, separadas por espacios, **sin Enter** y sin ejecutar nada. Las rutas se insertan **relativas a la carpeta actual (`cwd`) de ese panel** cuando el archivo está dentro de ella (por ejemplo, si hiciste `cd src` en esa terminal y sueltas `src/a.rs`, se inserta `a.rs`); si está fuera de la carpeta actual del panel (aunque esté dentro del proyecto) o si sueltas con `Mayús` pulsada, se inserta la **ruta absoluta**. Si la terminal no tiene tmux o el `cwd` no responde a tiempo, se toma la raíz del proyecto como referencia. También puedes soltar archivos desde el Explorador de Windows: `C:\Users\yo\a b.txt` se convierte en `/mnt/c/Users/yo/'a b.txt'` en terminales de WSL. Los nombres con espacios, comillas u otros caracteres raros se entrecomillan de forma segura. Si la terminal no tiene sesión viva, no se inserta nada y AGCIA lo avisa.
 
 ## Visor y editor
 
@@ -275,14 +283,54 @@ Los archivos **png, jpg/jpeg, gif, webp, bmp, ico y svg** se abren en el visor c
 
 ## Panel de sesiones y permisos
 
-La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto abierto con el estado de sus sesiones de Claude: trabajando, esperando un permiso, esperando respuesta, terminado o con error. Se alimenta de los *hooks* oficiales de Claude Code, que instala el ayudante de AGCIA en WSL, y no lee la pantalla de la terminal.
+La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto abierto con el estado de sus sesiones de agentes: trabajando, esperando un permiso, esperando respuesta, terminado (esperando entrada) o con error. Se alimenta de los *hooks* oficiales de los agentes soportados (instalados por el ayudante de AGCIA en WSL), sin sondeo oculto y sin leer la pantalla de la terminal.
 
 - Con `↑` y `↓` eliges una sesión y con `Enter` (o «Ir al terminal ›») vas a su terminal.
 - Cuando una sesión pide un permiso, la tarjeta muestra qué quiere ejecutar con los botones **Permitir** y **Denegar**; puedes responder desde el Panel sin cambiar de pestaña. Si el permiso no se puede responder desde aquí, la tarjeta dice «Responde en el terminal».
-- Las sesiones de Claude que corren **fuera de los proyectos abiertos** aparecen en la sección «Fuera de los proyectos abiertos». Puedes abrir su carpeta con «Abrir carpeta ›» o descartar la fila con «Descartar» (descartar solo oculta la fila en AGCIA; no toca la sesión de `claude`).
+- Las sesiones que corren **fuera de los proyectos abiertos** aparecen en la sección «Fuera de los proyectos abiertos». Puedes abrir su carpeta con «Abrir carpeta ›» o descartar la fila con «Descartar» (descartar solo oculta la fila en AGCIA; no toca la sesión del agente).
 - Un permiso que expiró o se resolvió en el TUI deja de aparecer como pendiente en menos de un minuto; uno antiguo sin respuesta posible se degrada solo.
 - Cuando una sesión pasa a esperar, Windows muestra una notificación; un clic en ella te lleva al Panel o a su terminal.
 - Si el ayudante de WSL no está instalado, o faltan los hooks, el Panel lo explica con la acción a seguir (ver «Solución de problemas»). «Actualizar» fuerza una nueva consulta.
+
+### Contexto y tokens en vivo
+
+Cada fila de sesión muestra a la derecha el uso de **contexto** de la conversación (`Contexto 42 %`, o el número de tokens cuando la ventana del modelo no se conoce) calculado localmente a partir de la transcripción sin leer tu texto y actualizado por eventos de hooks y al abrir el Panel (sin sondeo en reposo).
+
+- Si aún no hay datos o el proveedor no los expone, aparece **`Contexto n/d`**. Si el dato corresponde a una lectura anterior pendiente de actualizarse, aparece con la marca **`(antiguo)`**.
+- Cuando la ocupación alcanza o supera el **80 %**, la fila muestra el aviso **`⚠`** junto al porcentaje en el color de advertencia del tema, para que decidas cuándo compactar o abrir una sesión nueva.
+
+### Proveedores de agentes: Claude, Antigravity, Codex y Gemini
+
+Cada fila lleva una etiqueta con el nombre y el punto de color propio del proveedor: **Claude**, **Antigravity** (`agy`), **Codex** (`codex`) y **Gemini** (`gemini`).
+
+- **Instalar hooks**: desde **Ayuda → Instalar hooks (Claude, Antigravity, Codex y Gemini)**, desde la paleta o ejecutando `~/.local/bin/agm-helper install-hooks --all` en WSL, AGCIA registra sus hooks en:
+  - Claude Code (`~/.claude/settings.json`),
+  - Antigravity (`~/.gemini/config/hooks.json`, bajo la clave `"agcia"`),
+  - Gemini CLI (`~/.gemini/settings.json`),
+  - Codex CLI (`~/.codex/config.toml`, configurando `notify` solo si no tienes ya un `notify` propio).
+  Antes de modificar cada archivo existente deja una copia de seguridad `.agm-bak` y nunca pisa tus propios hooks.
+- **Estado degradado sin hooks**: si abres `codex`, `gemini` u otro agente en una terminal sin hooks activos (por ejemplo, sin configurar `notify` en Codex), al abrir o pulsar **Actualizar** en el Panel aparece igualmente en estado **`◐ en ejecución`** con la marca **`· sin hooks`** y su contexto en `n/d`.
+- **Reanudación según proveedor**: ante un fallo o desde el historial, Claude y Antigravity se reanudan con `--continue` o `--resume <id>`, Codex con `codex resume <id>`, y Gemini CLI no ofrece reanudación por identificador.
+
+### Historial de sesiones y reanudar (`Ctrl+Shift+A`)
+
+Pulsa **`Ctrl+Shift+A`** desde cualquier sitio (o elige **Historial de sesiones (reanudar)** en la paleta o el botón **Historial** en la tarjeta del proyecto del Panel) para abrir el selector de sesiones pasadas del proyecto activo.
+
+- **Lista privada y bajo demanda**: el ayudante lee solo metadatos locales (título, proveedor, fecha y número de mensajes contado de forma perezosa para las filas visibles); no guarda ni registra el contenido de tus conversaciones. Si la consulta falla, muestra el motivo con el botón **Reintentar**.
+- **Buscar y filtrar**: escribe para filtrar por título, identificador o proveedor; pulsa **`Tab`** para ciclar el rango de fechas (**Todas**, **24 h**, **7 d**, **30 d**). Muévete con `↑`/`↓`, `RePág`/`AvPág`, `Inicio`/`Fin`.
+- **Reanudar en un panel nuevo**: pulsa `Enter` o haz clic en **Reanudar** para abrir un **panel nuevo** del proyecto con esa conversación (`claude --resume <id>`, `agy --resume <id>` o `codex resume <id>`) sin tocar las sesiones ya abiertas. Los identificadores se validan antes de lanzar nada y el `--resume` solo se aplica en ese primer arranque (si luego recuperas la sesión, usa `--continue`). En sesiones de Gemini CLI la reanudación por identificador no está disponible.
+
+### Enviar a varias sesiones (`Ctrl+Shift+Q`) y cola de prompts
+
+Desde el Panel puedes enviar un mismo prompt a varias sesiones a la vez o dejar prompts en cola por sesión para que se despachen solos cuando el agente termine su turno.
+
+- **Enviar a varias sesiones (`Ctrl+Shift+Q`)**: marca las sesiones que quieras con las **casillas** del Panel y pulsa **Enviar a…** en la barra superior (o pulsa `Ctrl+Shift+Q` desde cualquier foco, o el comando de la paleta «Enviar prompt a varias sesiones…»). Escribe el prompt (puedes revisar la vista previa) y pasa a la confirmación, que muestra el recuento exacto antes de escribir nada:
+  - Las sesiones **terminadas / esperando entrada** (sin permisos pendientes) lo reciben al instante con `Intro`.
+  - Las sesiones que están **trabajando** o esperan un permiso pasan a su **cola** para entregarse cuando queden libres.
+  - Las que no están operables se omiten con el motivo.
+- **Cola por sesión**: cada fila del Panel tiene el botón **Cola** (muestra el recuento y el estado: `Cola (3)`, `Cola (2 · pausa)`, `Cola (2 · envío)` o `Cola (3 · deshab.)`). Al abrirlo puedes añadir prompts, editarlos, reordenarlos con `↑`/`↓`, borrarlos, vaciar la cola y **pausar o reanudar**.
+- **Despacho automático y seguridad**: la cola solo envía el siguiente prompt cuando los hooks confirman que la sesión pasó a esperar entrada (sin sondeo en reposo) y nunca envía dos veces el mismo turno. Si faltan hooks instalados (o otra ventana de AGCIA tiene el receptor de hooks), la cola queda **deshabilitada** con un aviso y el botón para instalarlos.
+- **Al reiniciar y al cerrar**: las colas se guardan en `queues.json` y **arrancan siempre en pausa al abrir AGCIA** para que nada se despache solo sin tu confirmación. Si cierras una pestaña o un panel que tiene prompts pendientes en cola, AGCIA te pregunta si quieres **conservar la cola** para más tarde o descartarla.
 
 ## Uso de IA y trabajo
 
@@ -332,7 +380,7 @@ Todo lo que puedes ajustar en AGCIA está en un solo sitio: la vista **Ajustes**
 
 Se abre desde el menú «Archivo» → **Ajustes** o desde la paleta (`Ctrl+Shift+P`). Es una vista propia, con su pestaña (como el manual): `Esc` o la `×` vuelven a donde estabas. Es un formulario sobre `config.toml`: cada cambio se guarda al momento (sin botón «Guardar») y conserva los comentarios y las claves que hayas puesto a mano en el archivo.
 
-Los campos están en grupos: **Apariencia** (tema), **Terminales** (comando de las pestañas nuevas y carpeta inicial), **Editor** (ajuste de línea en código), **Árbol de archivos** (ocultar ignorados y patrones ocultos), **Notificaciones** (No molestar), **Arranque y WSL** (socket y sesión de tmux, distribución) y **Atajos de teclado**.
+Los campos están en grupos: **Apariencia** (tema), **Terminales** (comando de las pestañas nuevas, carpeta inicial y confirmar pegado multilínea), **Editor** (ajuste de línea en código), **Árbol de archivos** (ocultar ignorados y patrones ocultos), **Notificaciones** (No molestar), **Arranque y WSL** (socket y sesión de tmux, distribución), **Atajos de teclado**, **Plantillas de prompt**, **Tareas del proyecto** y **Plantillas de layout**.
 
 Se maneja solo con teclado: `↑`/`↓` (o `Tab`/`Mayús+Tab`) cambian de campo, `←`/`→` eligen el tema o fijan un interruptor, `Enter` o `Espacio` activan, y en un campo de texto basta teclear (o `F2`) para editarlo; `Enter` confirma y `Esc` cancela la edición. Un valor inválido (por ejemplo, un socket con espacios) se rechaza con su motivo y **no toca el archivo**.
 
@@ -353,6 +401,7 @@ Puedes editar `config.toml` con cualquier editor; Ajustes conserva tus comentari
 | `theme` | Tema: `dark` (o `oscuro`), `light` (o `claro`), `vscode` (`vs code` o `vs-code`). Da igual mayúsculas o minúsculas. |
 | `cmd` | Comando de las pestañas nuevas (por defecto, `claude`). |
 | `cwd` | Carpeta de la primera pestaña cuando no hay estado guardado. |
+| `paste_confirm` | `true` (por defecto): pide confirmación al pegar texto de 2 o más líneas en una terminal. |
 | `socket`, `session`, `distro` | Socket y sesión de tmux, y distribución de WSL (por defecto `agm`, automática y `Ubuntu`). |
 | `wrap_default_code` | `true`: los archivos de código parten con ajuste de línea. |
 | `font_px` | Tamaño de la fuente, de 8 a 32 (lo escribe el zoom). |
@@ -395,12 +444,35 @@ El menú **Ayuda** (`F1` o `Alt+H`, ver el principio) y la paleta reúnen:
 
 - **Manual de usuario**: este texto, con índice lateral, búsqueda y el zoom de la fuente.
 - **Actualizar helper de WSL** (o «Instalar»): el ayudante de WSL viene dentro de AGCIA. Si falta o es antiguo, una **banda** lo avisa con el botón «Instalar» o «Actualizar»: un clic lo deja en `~/.local/bin/agm-helper` sin abrir una terminal ni usar `scripts/install-helper.sh`, y AGCIA se reconecta sola al nuevo (las sesiones siguen vivas). Si la instalación falla, el helper anterior queda intacto y el mensaje dice qué hacer. «Cerrar» oculta la banda.
-- **Instalar hooks de Claude**: instala los hooks que alimentan el Panel (deja una copia en `settings.json.agm-bak`).
+- **Instalar hooks (Claude, Antigravity, Codex y Gemini)**: instala los hooks que alimentan el Panel y la cola de prompts (deja una copia `.agm-bak` de cada archivo modificado).
 - **Diagnóstico**: «abrir log» (`%LOCALAPPDATA%\agm\logs\agm.log`, en el editor; hace falta un proyecto abierto), «abrir carpeta del log» y «copiar información» (versión de AGCIA, del helper, de tmux y de la distribución, y Windows y tema; sin rutas ni nombres tuyos). Útil al comunicar un problema.
+
+### Plantillas de prompt (`Ctrl+Shift+I`)
+
+Permiten guardar prompts frecuentes (globales o propios de un proyecto) en `library.json` (hasta 500 plantillas, máx. 8 KiB por plantilla) e insertarlos en la terminal activa **sin pulsar Intro**.
+
+- **Gestionar**: en **Ajustes → Plantillas de prompt** puedes crear, editar y borrar plantillas, eligiendo si son globales o del proyecto activo (sin nombres repetidos en el mismo ámbito).
+- **Variables**: puedes usar `{archivo}` (el archivo abierto en el editor), `{seleccion}` (el texto seleccionado en el editor o, si no hay, en la terminal) y `{proyecto}` (el nombre del proyecto). Escribe `{{` y `}}` para llaves literales. Si falta el valor de alguna variable al insertar, un diálogo te lo pide antes de pegar.
+- **Insertar**: pulsa **`Ctrl+Shift+I`** desde cualquier foco (abre la paleta filtrada por `plantilla: `) o elige una plantilla en la paleta (`Ctrl+Shift+P`). El texto se sanea y se pega sin Intro (si tiene 2 o más líneas bajo tmux, pide confirmación igual que el pegado seguro).
+
+### Tareas por proyecto
+
+Cada proyecto puede definir sus propias tareas en **`.agcia/tasks.toml`** (`[[task]]` con `name`, `command`, opcionales `dir` relativo a la raíz y `key` como atajo global).
+
+- **Gestionar y sugerencias**: en **Ajustes → Tareas del proyecto** puedes crear, editar, borrar y asignar atajos a las tareas (se guardan en `.agcia/tasks.toml`). Si el proyecto tiene `package.json`, `Makefile` o `Cargo.toml`, AGCIA muestra **tareas sugeridas** para añadirlas con un clic; las sugerencias nunca se ejecutan solas.
+- **Ejecutar**: abre la paleta (`Ctrl+Shift+P`) y elige `tarea: <nombre>`, o pulsa su atajo asignado (validado con las mismas reglas que los atajos globales: sin `Ctrl+Alt+<letra>`). El comando se escribe tal cual en un panel de shell (en el directorio `dir` si se indicó, nuevo o existente según corresponda), sin interpolar nunca el nombre de la tarea.
+- **Confianza por SHA-256**: la primera vez que ejecutas una tarea de un proyecto —o cada vez que cambia `.agcia/tasks.toml` en disco— AGCIA pide confirmación mostrando el comando exacto antes de ejecutarlo (`tasks-trust.json`). Si `.agcia/tasks.toml` tiene errores de sintaxis o alguna entrada inválida, AGCIA avisa sin romper el proyecto.
+
+### Plantillas de layout
+
+Guardan la estructura de divisiones de paneles, sus proporciones y comandos iniciales opcionales (solo en paneles shell/`bash`) en `library.json` (hasta 200 plantillas, globales o por proyecto).
+
+- **Guardar**: abre la paleta (`Ctrl+Shift+P`) y ejecuta **Guardar layout como plantilla**, indica un nombre, si es global o del proyecto y, si quieres, qué comando inicial debe lanzarse en cada panel `bash`.
+- **Editar y aplicar**: desde **Ajustes → Plantillas de layout** o desde la paleta (**Aplicar plantilla de layout: `<nombre>`**) puedes aplicarla en **otra pestaña de la misma carpeta** o **reemplazar la pestaña actual** (si hay sesiones vivas pide confirmación antes de cerrarlas). Cada panel se crea con sesiones tmux frescas y los paneles de agente arrancan limpios.
 
 ## Persistencia y reenganche
 
-AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `state.json` guarda el espacio de trabajo (incluidos los nombres y colores de pestañas y terminales), `folders.json` las favoritas y recientes y `config.toml` tu configuración (ver «Configuración»).
+AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `state.json` guarda el espacio de trabajo (incluidos los nombres y colores de pestañas y terminales), `folders.json` las favoritas y recientes, `config.toml` tu configuración (ver «Configuración»), `library.json` tus plantillas de prompt y de layout, `queues.json` las colas de prompts (siempre en pausa al reiniciar) y `tasks-trust.json` las tareas confiadas de `.agcia/tasks.toml`.
 
 Las terminales son sesiones de tmux en WSL con un socket propio (`agm`), separado del tmux que uses a mano, así que **sobreviven al cierre de la ventana**: al abrir AGCIA se reconectan al mismo proceso y al mismo historial. Una terminal que ya estaba abierta no se duplica al reconectar. Si tmux murió (por ejemplo, tras reiniciar Windows o ejecutar `wsl --shutdown`), las terminales `claude` se relanzan con `claude --continue` y las de shell vuelven como un shell limpio en la carpeta del proyecto. Las sesiones que no son de AGCIA (por ejemplo, las de `agf start`) no se tocan.
 
@@ -410,7 +482,10 @@ AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arran
 
 - **No puedo escribir en una terminal**: pulsa `Ctrl+Shift+R` (Recuperar terminal). Sale del modo copia de tmux, libera el teclado y reengancha el cliente si hace falta, sin perder nada. Ver «Recuperar un terminal».
 - **«Helper antiguo» o «Falta el helper en WSL»** (en el Panel, el árbol o la vista de uso): el ayudante de WSL no está instalado o es de otra versión. Lo más fácil: **Ayuda → Actualizar helper de WSL** (o «Instalar») o el botón de la banda; ver [Ayuda: manual, helper y diagnóstico](#ayuda-manual-helper-y-diagnóstico). Si prefieres el script, abre una terminal de WSL (puede ser una de AGCIA), entra en la carpeta del código fuente de AGCIA (el repositorio desde el que se compiló la aplicación; el script no existe fuera de él) y ejecuta `bash scripts/install-helper.sh`. Compila el ayudante con `cargo`, así que necesita Rust instalado en WSL, y lo deja en `~/.local/bin/agm-helper`. Después pulsa «Volver a comprobar» (o «Actualizar»).
-- **«Faltan los hooks de AGCIA»**: ejecuta en WSL `~/.local/bin/agm-helper install-hooks` y pulsa «Volver a comprobar». También está en **Ayuda → Instalar hooks de Claude**. Sin hooks el Panel no sabe en qué estado están tus sesiones.
+- **«Faltan los hooks de AGCIA»** (o **la cola de prompts aparece deshabilitada**): ejecuta en WSL `~/.local/bin/agm-helper install-hooks --all` y pulsa «Volver a comprobar». También está en **Ayuda → Instalar hooks (Claude, Antigravity, Codex y Gemini)**. Sin hooks activos (o si otra ventana de AGCIA tiene el receptor) el Panel no conoce el estado de las sesiones y la cola queda deshabilitada.
+- **`Ctrl+V` no pega dentro de `vim`, `nano` o `less`**: en aplicaciones de pantalla alterna `Ctrl+V` envía `^V` a la aplicación (por ejemplo, para entrar en bloque visual en `vim`). Usa `Ctrl+Shift+V` o `Shift+Insert` para pegar el portapapeles igualmente.
+- **Una tarea de `.agcia/tasks.toml` vuelve a pedir confirmación o avisa de error**: cualquier cambio en `.agcia/tasks.toml` invalida la confianza previa (hash SHA-256) y vuelve a mostrar el comando exacto para confirmar; si el archivo supera 64 KiB o tiene sintaxis inválida, Ajustes › Tareas del proyecto muestra el detalle del fallo.
+- **El historial de sesiones o `Ctrl+Shift+F` en la terminal piden actualizar el helper**: abre **Ayuda → Actualizar helper de WSL** para instalar el ayudante embebido con soporte de `transcripts` y `capture`.
 - **`Alt+Z` no ajusta las líneas**: el overlay de NVIDIA (GeForce Experience) suele capturar `Alt+Z` en todo el sistema. Usa `Alt+Shift+Z` (el atajo de la guía), el comando «Ajuste de línea» de la paleta, o desactiva ese atajo en el overlay de NVIDIA. Recuerda que hace falta el foco en el editor, no en el árbol.
 - **`Ctrl+Alt+←` / `Ctrl+Alt+→` no mueven nada en bash**: en una terminal con el foco, esas teclas se envían al shell, y bash no las asocia a ninguna acción. Para mover el divisor, pon el foco fuera del terminal (en el árbol o el visor). Si quieres que bash las use para saltar por palabras, añade a `~/.inputrc`:
 
@@ -472,9 +547,9 @@ Funcionan desde cualquier foco, también con una terminal enfocada (no chocan co
 | `Ctrl+Shift+Tab` | Cualquier foco | Pestaña anterior (alternativa) | Igual que Ctrl+RePág: vuelve a la pestaña anterior. |
 | `Ctrl+Shift+←/→` | Cualquier foco | Mover la pestaña a la izquierda o a la derecha | Cambia de sitio la pestaña activa: con la flecha izquierda la adelanta y con la derecha la retrasa (da la vuelta en los extremos). |
 | `Ctrl+Shift+U` | Cualquier foco | Abrir o cerrar Uso de IA y trabajo | Abre la vista de uso de IA y trabajo; si ya está abierta, la cierra. Sustituye a Ctrl+Alt+U, que con AltGr es texto. |
-| `Ctrl+Shift+A` | Cualquier foco | Abrir el historial de sesiones | Abre el historial de sesiones de agentes del proyecto para buscar y reanudar una anterior. |
-| `Ctrl+Shift+I` | Cualquier foco | Abrir las plantillas de prompt | Abre la lista de plantillas de prompt para insertar una en la terminal enfocada. |
-| `Ctrl+Shift+Q` | Cualquier foco | Enviar un prompt a varias sesiones | Abre el cuadro para enviar un mismo prompt a las sesiones que elijas. |
+| `Ctrl+Shift+A` | Cualquier foco | Abrir el historial de sesiones | Abre el historial de sesiones de agentes del proyecto para filtrar por texto/fecha y reanudar una sesión en un panel nuevo. |
+| `Ctrl+Shift+I` | Cualquier foco | Abrir las plantillas de prompt | Abre la paleta filtrada en tus plantillas de prompt (`plantilla: …`) para insertar una en la terminal activa sin Intro. |
+| `Ctrl+Shift+Q` | Cualquier foco | Enviar un prompt a varias sesiones | Abre el diálogo para enviar un mismo prompt a varias sesiones (inmediato o en cola tras confirmar el recuento). |
 | `Alt+Espacio` | Cualquier foco | Abrir el menú del sistema de la ventana | Abre el menú del sistema de la ventana (mover, tamaño, minimizar, cerrar), como en cualquier ventana de Windows. |
 | `Shift+clic en la barra` | Cualquier foco | Saltar al punto pulsado de la barra de desplazamiento | Un clic normal en el canal de una barra avanza una página; con Shift salta directamente a ese punto y puedes seguir arrastrando. |
 
@@ -518,11 +593,11 @@ Actúan con el foco en una terminal. Todo lo demás que escribes va directo al s
 
 | Atajo | Dónde actúa | Qué hace | Explicación |
 |---|---|---|---|
-| `Ctrl+V` | Terminal | Pegar texto, imagen o archivos | Pega según el contenido del portapapeles: archivos (sus rutas), texto o imagen (ruta de un PNG temporal); vacío, envía Ctrl+V al programa. |
-| `Ctrl+Shift+V` | Terminal | Pegar siempre | Pega siempre (archivos, texto o imagen) y avisa si no hay nada pegable; nunca envía Ctrl+V al programa. |
-| `Ctrl+Shift+F` | Terminal | Buscar en el historial del terminal | Abre la banda de búsqueda sobre el historial (scrollback) de la terminal enfocada; `Enter` y `Mayús+Enter` van a la coincidencia siguiente o anterior y `Esc` la cierra. Fuera del terminal la misma tecla busca en todo el proyecto. |
+| `Ctrl+V` | Terminal | Pegar texto, imagen o archivos | Pega archivos (rutas relativas al cwd), texto (con confirmación si es multilínea) o imagen; en pantalla alterna (vim, nano) o vacío envía ^V al programa. |
+| `Ctrl+Shift+V` | Terminal | Pegar siempre | Pega siempre (archivos, texto o imagen, también en pantalla alterna y con confirmación multilínea) y avisa si no hay nada pegable; nunca envía Ctrl+V al programa. |
+| `Ctrl+Shift+F` | Terminal | Buscar en el historial del terminal | Abre la banda de búsqueda sobre el historial (scrollback) de la terminal enfocada; `Enter`/`↓` y `Mayús+Enter`/`↑` navegan, `Alt+C` alterna Aa y `Esc` sale del modo copia. Fuera del terminal busca en todo el proyecto. |
 | `Shift+Insert` | Terminal | Pegar siempre (alternativa) | Alternativa clásica de Ctrl+Shift+V. |
-| `Ctrl+Shift+C` | Terminal | Copiar la selección | Copia al portapapeles el texto seleccionado en la terminal (al soltar el ratón tras seleccionar también se copia solo). |
+| `Ctrl+Shift+C` | Terminal | Copiar la selección | Copia al portapapeles el texto seleccionado en la terminal (arrastrar también copia y conserva la selección, y con selección activa `Ctrl+C` copia sin enviar `^C`). |
 | `Ctrl+Insert` | Terminal | Copiar la selección (alternativa) | Alternativa clásica de Ctrl+Shift+C. |
 | `Shift+RePág/AvPág` | Terminal | Recorrer el historial del terminal | Sube o baja una página por el historial que ya salió de la pantalla; en programas de pantalla completa va al programa. |
 | `Shift+Inicio/Fin` | Terminal | Ir al principio o al final del historial | Salta al principio o al final del historial de la terminal; en programas de pantalla completa va al programa. |

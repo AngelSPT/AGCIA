@@ -335,26 +335,26 @@ Sin cierre con mediciones: por orden del usuario (2026-12-01, S321) el rendimien
 
 | # | Story | Cubre | Depende de | Paralelo con | Estado |
 |---|---|---|---|---|---|
-| 148 | [atajos-v1-9-registro](148-atajos-v1-9-registro.md) | FR-105/106/107/109/110 | — | 149 | pendiente |
-| 149 | [transcripts-protocolo](149-transcripts-protocolo.md) | FR-104, FR-105 | — | 148 | pendiente |
-| 150 | [capture-protocolo](150-capture-protocolo.md) | FR-109 | 149 | 155 | pendiente |
-| 151 | [sesion-contexto-core](151-sesion-contexto-core.md) | FR-104 | 149 | 157 | pendiente |
-| 152 | [sesion-contexto-ui](152-sesion-contexto-ui.md) | FR-104 | 151 | 153 | pendiente |
-| 153 | [historial-sesiones-core](153-historial-sesiones-core.md) | FR-105 | 149 | 152 | pendiente |
-| 154 | [historial-sesiones-ui](154-historial-sesiones-ui.md) | FR-105 | 148, 152, 153 | 159 | pendiente |
-| 155 | [biblioteca-core](155-biblioteca-core.md) | FR-106, FR-111 | — | 150 | pendiente |
-| 156 | [plantillas-prompt-ui](156-plantillas-prompt-ui.md) | FR-106 | 148, 155 | 166 | pendiente |
-| 157 | [pegado-seguro-core](157-pegado-seguro-core.md) | FR-112 | — | 151 | pendiente |
-| 158 | [pegado-seguro-ui](158-pegado-seguro-ui.md) | FR-112 | 157 | 161 | pendiente |
-| 159 | [buscar-scrollback-core](159-buscar-scrollback-core.md) | FR-109 | 150 | 154 | pendiente |
-| 160 | [buscar-scrollback-ui](160-buscar-scrollback-ui.md) | FR-109 | 148, 158, 159 | 164 | pendiente |
-| 161 | [tareas-core](161-tareas-core.md) | FR-110 | 148 | 158 | pendiente |
-| 162 | [tareas-ui](162-tareas-ui.md) | FR-110 | 148, 156, 161 | 167 | pendiente |
-| 163 | [plantillas-layout-ui](163-plantillas-layout-ui.md) | FR-111 | 155, 162 | — | pendiente |
-| 164 | [cola-envio-core](164-cola-envio-core.md) | FR-107 | 151 | 160 | pendiente |
-| 165 | [cola-envio-ui](165-cola-envio-ui.md) | FR-107 | 154, 164 | — | pendiente |
-| 166 | [agentes-adaptadores-core](166-agentes-adaptadores-core.md) | FR-108 | 150, 151 | 156 | pendiente |
-| 167 | [agentes-hooks-instalacion](167-agentes-hooks-instalacion.md) | FR-108 | 166 | 162 | pendiente |
-| 168 | [agentes-panel-ui](168-agentes-panel-ui.md) | FR-108 | 154, 165, 166, 167 | 169 | pendiente |
-| 169 | [manual-v1-9-doc](169-manual-v1-9-doc.md) | FR-113 | 148–168 | 168 (solo toca `docs/`) | pendiente |
+| 148 | [atajos-v1-9-registro](148-atajos-v1-9-registro.md) | FR-105/106/107/109/110 | — | 149 | completada |
+| 149 | [transcripts-protocolo](149-transcripts-protocolo.md) | FR-104, FR-105 | — | 148 | completada |
+| 150 | [capture-protocolo](150-capture-protocolo.md) | FR-109 | 149 | 155 | completada |
+| 151 | [sesion-contexto-core](151-sesion-contexto-core.md) | FR-104 | 149 | 157 | completada |
+| 152 | [sesion-contexto-ui](152-sesion-contexto-ui.md) | FR-104 | 151 | 153 | completada |
+| 153 | [historial-sesiones-core](153-historial-sesiones-core.md) | FR-105 | 149 | 152 | completada |
+| 154 | [historial-sesiones-ui](154-historial-sesiones-ui.md) | FR-105 | 148, 152, 153 | 159 | completada |
+| 155 | [biblioteca-core](155-biblioteca-core.md) | FR-106, FR-111 | — | 150 | completada |
+| 156 | [plantillas-prompt-ui](156-plantillas-prompt-ui.md) | FR-106 | 148, 155 | 166 | completada |
+| 157 | [pegado-seguro-core](157-pegado-seguro-core.md) | FR-112 | — | 151 | completada |
+| 158 | [pegado-seguro-ui](158-pegado-seguro-ui.md) | FR-112 | 157 | 161 | completada |
+| 159 | [buscar-scrollback-core](159-buscar-scrollback-core.md) | FR-109 | 150 | 154 | completada |
+| 160 | [buscar-scrollback-ui](160-buscar-scrollback-ui.md) | FR-109 | 148, 158, 159 | 164 | completada |
+| 161 | [tareas-core](161-tareas-core.md) | FR-110 | 148 | 158 | completada |
+| 162 | [tareas-ui](162-tareas-ui.md) | FR-110 | 148, 156, 161 | 167 | completada |
+| 163 | [plantillas-layout-ui](163-plantillas-layout-ui.md) | FR-111 | 155, 162 | — | completada |
+| 164 | [cola-envio-core](164-cola-envio-core.md) | FR-107 | 151 | 160 | completada |
+| 165 | [cola-envio-ui](165-cola-envio-ui.md) | FR-107 | 154, 164 | — | completada |
+| 166 | [agentes-adaptadores-core](166-agentes-adaptadores-core.md) | FR-108 | 150, 151 | 156 | completada |
+| 167 | [agentes-hooks-instalacion](167-agentes-hooks-instalacion.md) | FR-108 | 166 | 162 | completada |
+| 168 | [agentes-panel-ui](168-agentes-panel-ui.md) | FR-108 | 154, 165, 166, 167 | 169 | completada |
+| 169 | [manual-v1-9-doc](169-manual-v1-9-doc.md) | FR-113 | 148–168 | 168 (solo toca `docs/`) | hecha (pendiente de QA focalizada) |
 | 170 | [cierre-v1-9-nfr](170-cierre-v1-9-nfr.md) | FR-113 | 148–169 | — | pendiente |
