@@ -5,6 +5,9 @@ use super::*;
 impl WorkspaceView {
     pub(super) fn toggle_tree(&mut self, cx: &mut Context<Self>) {
         self.tree_visible = !self.tree_visible;
+        let to = if self.tree_visible { 1.0 } else { 0.0 };
+        let ms = cx.theme().motion.base_ms;
+        self.tree_motion.retarget(to, std::time::Instant::now(), ms);
         self.save_now();
         cx.notify();
     }

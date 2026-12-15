@@ -64,6 +64,7 @@ impl WorkspaceView {
             rows.len(),
             paths.len()
         ));
+        self.menu_motion = crate::motion::entrance_motion(cx.theme());
         self.file_menu = Some(FileMenu {
             rows,
             sel,
@@ -314,6 +315,7 @@ impl WorkspaceView {
             .or(self.help_menu.take().map(|m| m.prev_focus))
             .unwrap_or_else(|| self.focus_kind(window, cx));
         (self.cfg.log)("menu ayuda: abierto".to_string());
+        self.menu_motion = crate::motion::entrance_motion(cx.theme());
         self.help_menu = Some(HelpMenu {
             prev_focus,
             sel: 0,
@@ -416,7 +418,7 @@ impl WorkspaceView {
     }
 
     /// Desplegable «Ayuda»: mismo estilo que «Archivo» (`bg.overlay`, borde `default`, sombra `level1`), una fila.
-    pub(super) fn render_help_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_help_menu(&self, menu_v: f32, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
         let sel = self.help_menu.as_ref().map_or(0, |m| m.sel);
@@ -467,6 +469,10 @@ impl WorkspaceView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
+            .when(menu_v < 1.0, |d| {
+                d.opacity(menu_v)
+                    .mt(px(crate::motion::slide_offset(menu_v, t.space.s1)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .children(rows)
             .child(
@@ -882,7 +888,12 @@ impl WorkspaceView {
     }
 
     /// Desplegable «Archivo»: overlay propio de nivel 1 (`bg.overlay`, borde `default`, sombra `level1`), sin velo.
-    pub(super) fn render_file_menu(&self, m: &FileMenu, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_file_menu(
+        &self,
+        m: &FileMenu,
+        menu_v: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = cx.theme();
         let c = th::color;
         let rows: Vec<AnyElement> = m
@@ -989,6 +1000,10 @@ impl WorkspaceView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
+            .when(menu_v < 1.0, |d| {
+                d.opacity(menu_v)
+                    .mt(px(crate::motion::slide_offset(menu_v, t.space.s1)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .child(
                 th::text(div(), t.text.base)

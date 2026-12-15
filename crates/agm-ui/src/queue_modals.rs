@@ -428,6 +428,7 @@ pub struct SendToView {
     want_focus: bool,
     error: Option<String>,
     scroll: ScrollHandle,
+    appear: crate::motion::Motion,
 }
 
 impl EventEmitter<SendToEvent> for SendToView {}
@@ -454,6 +455,7 @@ impl SendToView {
             want_focus: true,
             error: None,
             scroll: ScrollHandle::new(),
+            appear: crate::motion::entrance_motion(cx.theme()),
         }
     }
 
@@ -708,6 +710,7 @@ impl Render for SendToView {
         if std::mem::take(&mut self.want_focus) {
             window.focus(&self.focus, cx);
         }
+        let v = crate::motion::step(&mut self.appear, window);
         let t = cx.theme();
         let c = th::color;
         let checked = self.checked_count();
@@ -725,6 +728,10 @@ impl Render for SendToView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
+            .when(v < 1.0, |d| {
+                d.opacity(v)
+                    .mt(px(crate::motion::slide_offset(v, t.space.s2)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation());
 
         match &self.step {
@@ -1113,6 +1120,7 @@ pub struct QueueModalView {
     want_focus: bool,
     error: Option<String>,
     scroll: ScrollHandle,
+    appear: crate::motion::Motion,
 }
 
 impl EventEmitter<QueueModalEvent> for QueueModalView {}
@@ -1150,6 +1158,7 @@ impl QueueModalView {
             want_focus: true,
             error: None,
             scroll: ScrollHandle::new(),
+            appear: crate::motion::entrance_motion(cx.theme()),
         }
     }
 
@@ -1350,6 +1359,7 @@ impl Render for QueueModalView {
         if std::mem::take(&mut self.want_focus) {
             window.focus(&self.focus, cx);
         }
+        let v = crate::motion::step(&mut self.appear, window);
         let t = cx.theme();
         let c = th::color;
         let len = self.queue.items.len();
@@ -1579,6 +1589,10 @@ impl Render for QueueModalView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
+            .when(v < 1.0, |d| {
+                d.opacity(v)
+                    .mt(px(crate::motion::slide_offset(v, t.space.s2)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .child(header)
             .when_some(self.hooks_msg.as_ref(), |d, msg| {

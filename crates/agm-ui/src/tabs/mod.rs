@@ -174,6 +174,10 @@ pub struct WorkspaceView {
     /// Árboles de archivos por sesión (clave única por pestaña); se crean al mostrar la pestaña y se podan al cerrarla.
     trees: HashMap<String, Entity<TreeView>>,
     tree_visible: bool,
+    tree_motion: crate::motion::Motion,
+    view_motion: crate::motion::Motion,
+    last_body_key: BodyKey,
+    menu_motion: crate::motion::Motion,
     /// Visores de código por sesión de pestaña (story 14): se crean al abrir un archivo o al restaurar `Tab::file`.
     viewers: HashMap<String, Entity<CodeView>>,
     /// Pestañas (`tab.session`) con el visor maximizado al 100 % del área principal (oculta divisor y terminales).
@@ -360,6 +364,19 @@ struct CloseConfirm {
 /// Paleta abierta: la vista (consulta, índice, resultados), la pestaña a la que pertenece y lo que la mantiene viva.
 /// Soltar el slot (Esc, Enter, cambio/cierre de pestaña, destrucción de la vista) suelta su `ModalGuard`: el terminal
 /// vuelve a recibir texto y se retira el receptor del texto desviado.
+/// Qué ocupó el área principal en el último fotograma: al cambiar se dispara `view_motion`.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum BodyKey {
+    Search,
+    Settings,
+    Manual,
+    Usage,
+    Panel,
+    Opening(u64),
+    Tab(String),
+    Empty,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Restore {
     Terminal,
@@ -483,6 +500,15 @@ impl WorkspaceView {
             (cfg.log)(format!("cola: {w}"));
         }
         let queues = queue_glue::QueueBackend::from_opt(cfg.queues.clone());
+        let ease = cx.theme().motion.ease_out;
+        let tree_motion = crate::motion::Motion::new(if tree_visible { 1.0 } else { 0.0 }, ease);
+        let view_motion = crate::motion::Motion::new(1.0, ease);
+        let menu_motion = crate::motion::Motion::new(1.0, ease);
+        let last_body_key = ws
+            .tabs
+            .get(ws.active)
+            .map(|t| BodyKey::Tab(t.session.clone()))
+            .unwrap_or(BodyKey::Empty);
         WorkspaceView {
             ws,
             views,
@@ -502,6 +528,10 @@ impl WorkspaceView {
                 .filter(|s| !s.is_empty()),
             trees: HashMap::new(),
             tree_visible,
+            tree_motion,
+            view_motion,
+            last_body_key,
+            menu_motion,
             viewers: HashMap::new(),
             viewer_maximized: HashSet::new(),
             palette: None,

@@ -47,6 +47,7 @@ pub(super) struct TermSearch {
     step_gen: u64,
     nav_gen: u64,
     entered_copy: bool,
+    pub(super) appear: crate::motion::Motion,
 }
 
 impl Default for TermSearch {
@@ -64,6 +65,7 @@ impl Default for TermSearch {
             step_gen: 0,
             nav_gen: 0,
             entered_copy: false,
+            appear: crate::motion::Motion::new(1.0, agm_theme::active().motion.ease_out),
         }
     }
 }
@@ -245,6 +247,9 @@ impl TermView {
     /// suficientemente corta en el terminal, la toma como consulta inicial.
     pub(super) fn open_search(&mut self, cx: &mut Context<Self>) {
         let was_open = self.search.open;
+        if !was_open {
+            self.search.appear = crate::motion::entrance_motion(cx.theme());
+        }
         self.search.open = true;
         self.search.on = true;
         self.search.preedit.clear();
@@ -703,10 +708,15 @@ impl TermView {
     }
 
     /// Banda flotante de búsqueda sobre la esquina superior derecha del terminal (sin cambiar filas ConPTY).
-    pub(super) fn render_search_band(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_search_band(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.search.open {
             return None;
         }
+        let v = crate::motion::step(&mut self.search.appear, window);
         let t = cx.theme();
         let c = th::color;
         let query = self.search.model.query();
@@ -882,6 +892,10 @@ impl TermView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.md))
             .shadow(vec![th::shadow(t.elevation.level1)])
+            .when(v < 1.0, |d| {
+                d.opacity(v)
+                    .mt(px(crate::motion::slide_offset(v, t.space.s1)))
+            })
             .occlude()
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_e, _w, cx| cx.stop_propagation())

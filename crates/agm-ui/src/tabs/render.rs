@@ -630,6 +630,28 @@ impl Render for WorkspaceView {
                     && settings_body.is_none()
                     && search_body.is_none()
             });
+        let body_key = if search_body.is_some() {
+            BodyKey::Search
+        } else if settings_body.is_some() {
+            BodyKey::Settings
+        } else if manual_body.is_some() {
+            BodyKey::Manual
+        } else if usage_body.is_some() {
+            BodyKey::Usage
+        } else if panel_body.is_some() {
+            BodyKey::Panel
+        } else if let Some(o) = &opening_body {
+            BodyKey::Opening(o.gen)
+        } else if let Some(t) = self.ws.tabs.get(active) {
+            BodyKey::Tab(t.session.clone())
+        } else {
+            BodyKey::Empty
+        };
+        if body_key != self.last_body_key {
+            self.last_body_key = body_key;
+            self.view_motion = crate::motion::entrance_motion(t);
+        }
+        let view_v = crate::motion::step(&mut self.view_motion, window);
         let body = match self.views.get(active).filter(|_| {
             panel_body.is_none()
                 && usage_body.is_none()
@@ -645,7 +667,9 @@ impl Render for WorkspaceView {
                     .get(active)
                     .and_then(|t| self.viewers.get(&t.session))
                     .cloned();
-                let tree = if self.tree_visible {
+                let tree = if self.tree_visible
+                    || self.tree_motion.value(std::time::Instant::now()) > 0.0
+                {
                     self.ws
                         .tabs
                         .get(active)
@@ -719,6 +743,9 @@ impl Render for WorkspaceView {
                 }
             }
         };
+        let body = body.when(view_v < 1.0, |d| {
+            d.opacity(crate::motion::reveal_opacity(view_v, 0.78))
+        });
         // Barra de estado (UX §5, maqueta `Workspace`): ruta del proyecto (mono), rama y recuentos de git, fase/feature de
         // `agf` y, a la derecha, el nº de sesiones; ninguna sin pestañas.
         let summary = self
@@ -927,11 +954,20 @@ impl Render for WorkspaceView {
             .map(title);
         crate::window_frame::sync_title(window, project.as_deref());
         // Story 44: botón «Archivo» y su desplegable (anclado bajo el botón; con barra nativa, en la esquina de la ventana).
+        let menu_v =
+            if self.file_menu.is_some() || self.help_menu.is_some() || self.tab_menu.is_some() {
+                crate::motion::step(&mut self.menu_motion, window)
+            } else {
+                1.0
+            };
         let menu_el = self
             .file_menu
             .as_ref()
-            .map(|m| self.render_file_menu(m, cx));
-        let help_el = self.help_menu.is_some().then(|| self.render_help_menu(cx));
+            .map(|m| self.render_file_menu(m, menu_v, cx));
+        let help_el = self
+            .help_menu
+            .is_some()
+            .then(|| self.render_help_menu(menu_v, cx));
         let (menu_in_bar, menu_floating) = if crate::window_frame::custom() {
             (menu_el, None)
         } else {
@@ -965,7 +1001,7 @@ impl Render for WorkspaceView {
             };
             crate::window_frame::titlebar(project.as_deref(), file, help, window, cx)
         });
-        let tab_menu_el = self.render_tab_menu(cx);
+        let tab_menu_el = self.render_tab_menu(menu_v, cx);
         let dialog = self.confirm.as_ref().map(|d| self.render_confirm(d, cx));
         let editor_dialog = self
             .ws
@@ -1100,9 +1136,12 @@ impl WorkspaceView {
                 let _ = me.update(app, |this, cx| this.reset_divider(id, cx));
             }
         };
+        let tree_v = crate::motion::step(&mut self.tree_motion, window);
+        let tree = tree.filter(|_| self.tree_visible || tree_v > 0.0);
         let tree_w = self.tree_width(vw, cx);
+        let vis_tree_w = tree_w * tree_v;
         let main_w = if tree.is_some() {
-            vw - tree_w - agm_core::layout::SEP
+            vw - vis_tree_w - agm_core::layout::SEP
         } else {
             vw
         };
@@ -1209,13 +1248,20 @@ impl WorkspaceView {
                 },
             ))
             .when_some(tree, |d, t| {
-                d.child(div().w(px(tree_w)).h_full().flex_none().child(t))
-                    .child(divider::handle(
-                        DividerId::Tree,
-                        dragging == Some(DividerId::Tree),
-                        reset(DividerId::Tree, cx),
-                        cx,
-                    ))
+                d.child(
+                    div()
+                        .w(px(vis_tree_w))
+                        .h_full()
+                        .flex_none()
+                        .overflow_hidden()
+                        .child(t),
+                )
+                .child(divider::handle(
+                    DividerId::Tree,
+                    dragging == Some(DividerId::Tree),
+                    reset(DividerId::Tree, cx),
+                    cx,
+                ))
             })
             .child(main)
     }

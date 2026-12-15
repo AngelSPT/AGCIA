@@ -80,6 +80,7 @@ pub struct Find {
     pub pending: Option<bool>,
     /// Tras teclear en la consulta, al llegar los resultados se selecciona la más cercana al cursor.
     pub follow: bool,
+    pub appear: crate::motion::Motion,
 }
 
 impl Find {
@@ -120,6 +121,7 @@ impl Default for Find {
             gen: 0,
             pending: None,
             follow: false,
+            appear: crate::motion::Motion::new(1.0, agm_theme::active().motion.ease_out),
         }
     }
 }
@@ -302,6 +304,9 @@ impl CodeView {
                 self.find.follow = false;
             }
         }
+        if !self.find.open {
+            self.find.appear = crate::motion::entrance_motion(cx.theme());
+        }
         self.find.open = true;
         self.find.on = true;
         self.find.mode = if replace { Mode::Replace } else { Mode::Find };
@@ -318,6 +323,9 @@ impl CodeView {
                 false,
                 cx,
             );
+        }
+        if !self.find.open {
+            self.find.appear = crate::motion::entrance_motion(cx.theme());
         }
         self.find.open = true;
         self.find.on = true;
@@ -537,6 +545,7 @@ impl CodeView {
         let Some(st) = self.edit.as_ref() else { return };
         if !self.find.open {
             // F3 sin banda: la abre con la última consulta
+            self.find.appear = crate::motion::entrance_motion(cx.theme());
             self.find.open = true;
             self.find.on = false;
             self.find.mode = Mode::Find;
@@ -686,10 +695,15 @@ impl CodeView {
     }
 
     /// Banda sobre el cuerpo del editor.
-    pub(super) fn render_find_band(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_find_band(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.find.open || self.edit.is_none() {
             return None;
         }
+        let v = crate::motion::step(&mut self.find.appear, window);
         let t = cx.theme();
         let c = th::color;
         let f = &self.find;
@@ -813,7 +827,11 @@ impl CodeView {
             .flex_col()
             .bg(c(t.bg.surface))
             .border_b(px(t.borders.hairline))
-            .border_color(c(t.border.subtle));
+            .border_color(c(t.border.subtle))
+            .when(v < 1.0, |d| {
+                d.opacity(v)
+                    .mt(px(crate::motion::slide_offset(v, t.space.s1)))
+            });
         if f.mode == Mode::Goto {
             let msg = if f.goto_err {
                 "Escribe un número de línea (o línea:columna)"

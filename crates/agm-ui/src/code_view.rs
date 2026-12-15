@@ -1224,7 +1224,7 @@ impl Render for CodeView {
             self.top_anchor = None; // arrastre de la barra: el `offset` de la lista vuelve a ser la verdad (como la rueda)
         }
         let ext_band = self.render_ext_band(cx);
-        let find_band = self.render_find_band(cx);
+        let find_band = self.render_find_band(_w, cx);
         let file_bar = self.render_file_bar(cx);
         let t = cx.theme();
         let c = th::color;
