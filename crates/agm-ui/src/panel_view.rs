@@ -623,6 +623,7 @@ fn render_card(
         .border(px(t.borders.hairline))
         .border_color(c(t.border.default))
         .rounded(px(t.radii.lg))
+        .overflow_hidden()
         .cursor_pointer()
         .on_click(move |_e, w, app| go_card(&p2, None, w, app));
     if waiting {
@@ -678,14 +679,15 @@ fn render_card(
     el = el
         .child(
             div()
+                .min_w_0()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(px(t.space.s2))
                 .child(
                     th::text(div(), t.text.md)
-                        .flex_none()
-                        .max_w_full()
+                        .min_w_0()
+                        .flex_shrink(1.)
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
@@ -826,7 +828,9 @@ fn render_session(
         q_cb(&sid_q, w, app)
     })
     .child(q_label);
-    let row = div()
+    let row1 = div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_row()
         .items_center()
@@ -836,6 +840,7 @@ fn render_session(
         .child(agent_tag(t, s.agent))
         .child(
             th::text(div(), t.text.base)
+                .flex_1()
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -843,30 +848,20 @@ fn render_session(
                 .text_color(c(t.fg.primary))
                 .child(session_name(s)),
         )
-        // D3 (QA 45): una sesión degradada por caducidad conserva en su tarjeta el «sin confirmar» y el «Descartar» de la fila externa;
-        // una sesión `fg:` sin hooks muestra «sin hooks».
-        .when_some(session_hint(s).map(str::to_string), |d, h| {
-            d.child(
-                th::text(div(), t.text.xs)
-                    .flex_none()
-                    .text_color(c(t.fg.muted))
-                    .child(format!("· {h}")),
-            )
-        })
-        .child({
-            let (txt, col) = ctx_display(t, s);
-            th::text(div(), t.text.xs)
-                .flex_none()
-                .ml_auto()
-                .text_color(c(col))
-                .child(txt)
-        })
         .child(
             th::text(div(), t.text.xs)
                 .flex_none()
+                .ml_auto()
                 .text_color(c(t.fg.muted))
                 .child(since_label(s.state, s.since_ms)),
-        )
+        );
+    let actions = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(t.space.s2))
+        .ml_auto()
+        .flex_none()
         .child(q_btn)
         .when(external_hint(s).is_some(), |d| {
             d.child(dismiss_button(
@@ -876,11 +871,44 @@ fn render_session(
                 dismiss.clone(),
             ))
         });
+    let row2 = div()
+        .w_full()
+        .min_w_0()
+        .pl(px(t.heights.hit_min + t.space.s2))
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(t.space.s2))
+        .child({
+            let (txt, col) = ctx_display(t, s);
+            th::text(div(), t.text.xs)
+                .flex_none()
+                .text_color(c(col))
+                .child(txt)
+        })
+        // D3 (QA 45): una sesión degradada por caducidad conserva en su tarjeta el «sin confirmar» y el «Descartar» de la fila externa;
+        // una sesión `fg:` sin hooks muestra «sin hooks».
+        .when_some(session_hint(s).map(str::to_string), |d, h| {
+            d.child(
+                th::text(div(), t.text.xs)
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(c(t.fg.muted))
+                    .child(format!("· {h}")),
+            )
+        })
+        .child(actions);
     let mut col = div()
         .id(SharedString::from(format!("sesion-{card_key}-{j}")))
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .flex_col()
-        .gap(px(t.space.s2))
+        .gap(px(t.space.s1))
         .p(px(t.space.s1))
         .rounded(px(t.radii.sm))
         // D3 (QA 29): la fila seleccionada con el teclado lleva anillo `border.strong` (3:1 sobre la tarjeta, NFR-8) además del relleno
@@ -889,7 +917,8 @@ fn render_session(
                 .shadow(vec![th::ring(c(t.border.strong), t.borders.marker)])
         })
         .hover(|d| d.bg(c(t.bg.overlay)))
-        .child(row);
+        .child(row1)
+        .child(row2);
     // clic en la fila: ir a ESA sesión (no a la tarjeta entera)
     col = col.on_click(move |_e, w, app| {
         app.stop_propagation();
@@ -984,8 +1013,11 @@ fn external_row(
     let (cwd_row, cwd_btn) = (cwd.clone(), cwd.clone());
     let hint = session_hint(s).map(str::to_string);
     let row = div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .gap(px(t.space.s2))
         .child(session_pill(t, s))
@@ -1025,6 +1057,9 @@ fn external_row(
         ));
     let mut col = div()
         .id(SharedString::from(format!("externa-{i}")))
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .flex_col()
         .gap(px(t.space.s2))
