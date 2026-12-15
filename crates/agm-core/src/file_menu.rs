@@ -546,6 +546,7 @@ pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
     match id {
         agm_theme::ThemeId::Light => "Tema: Claro",
         agm_theme::ThemeId::VsCode => "Tema: VS Code",
+        agm_theme::ThemeId::Clay => "Tema: Arcilla",
         _ => "Tema: Oscuro",
     }
 }
@@ -983,16 +984,21 @@ mod tests {
     }
 
     #[test]
-    fn el_tema_ofrece_los_tres_y_son_siempre_ejecutables() {
+    fn el_tema_ofrece_los_cuatro_y_son_siempre_ejecutables() {
         // AC2
         let v = commands(&CmdCtx::default());
         let r: Vec<&str> = filter(&v, "tema")
             .into_iter()
             .map(|i| v[i].label.as_str())
             .collect();
-        assert!(r.len() >= 3, "{r:?}");
-        let r = &r[..3]; // los tres temas son lo mejor que casa con «tema»
-        for l in ["Tema: Oscuro", "Tema: Claro", "Tema: VS Code"] {
+        assert!(r.len() >= 4, "{r:?}");
+        let r = &r[..4]; // los cuatro temas son lo mejor que casa con «tema»
+        for l in [
+            "Tema: Oscuro",
+            "Tema: Claro",
+            "Tema: VS Code",
+            "Tema: Arcilla",
+        ] {
             assert!(r.contains(&l), "{l}");
         }
         for id in agm_theme::ThemeId::ALL {

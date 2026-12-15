@@ -1056,7 +1056,8 @@ mod tests {
     fn los_nombres_de_tema_del_manual_los_acepta_la_configuracion() {
         use agm_core::settings::theme_from_name;
         for n in [
-            "dark", "oscuro", "light", "claro", "vscode", "vs code", "vs-code",
+            "dark", "oscuro", "light", "claro", "vscode", "vs code", "vs-code", "clay", "arcilla",
+            "beige",
         ] {
             assert!(
                 theme_from_name(n).is_some(),

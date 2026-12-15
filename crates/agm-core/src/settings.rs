@@ -50,6 +50,7 @@ pub fn theme_name(id: ThemeId) -> &'static str {
     match id {
         ThemeId::Light => "light",
         ThemeId::VsCode => "vscode",
+        ThemeId::Clay => "clay",
         _ => "dark",
     }
 }
@@ -60,6 +61,7 @@ pub fn theme_from_name(name: &str) -> Option<ThemeId> {
         "dark" | "oscuro" => Some(ThemeId::Dark),
         "light" | "claro" => Some(ThemeId::Light),
         "vscode" | "vs code" | "vs-code" => Some(ThemeId::VsCode),
+        "clay" | "arcilla" | "beige" => Some(ThemeId::Clay),
         _ => None,
     }
 }
@@ -842,6 +844,12 @@ mod tests {
             parse_config("theme = \"claro\"").0.theme,
             Some(ThemeId::Light)
         );
+        for alias in ["clay", "arcilla", "beige"] {
+            assert_eq!(
+                parse_config(&format!("theme = \"{alias}\"")).0.theme,
+                Some(ThemeId::Clay)
+            );
+        }
     }
 
     #[test]

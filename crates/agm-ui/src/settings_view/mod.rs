@@ -564,7 +564,7 @@ impl SettingsView {
                         div()
                             .id(("ajustes-tema", id as usize))
                             .flex_1()
-                            .min_w_0()
+                            .min_w(th::px(t.widths.tab_min))
                             .flex()
                             .flex_col()
                             .gap(th::px(t.space.s2))
@@ -604,6 +604,7 @@ impl SettingsView {
                         div()
                             .flex()
                             .flex_row()
+                            .flex_wrap()
                             .gap(th::px(t.space.s3))
                             .children(cards),
                     )

@@ -1,7 +1,7 @@
 //! NFR-8: contraste WCAG de todos los pares declarados y cobertura de tokens.
 use agm_theme::{contrast, dark, luminance, Min, Pair, Role, Token, BUILTIN, PAIRS, WHITE};
 
-const NOMBRES: [&str; 3] = ["Oscuro", "Claro", "VS Code"];
+const NOMBRES: [&str; 4] = ["Oscuro", "Claro", "VS Code", "Arcilla"];
 
 fn uncovered(pairs: &[Pair]) -> Vec<Token> {
     Token::all()
@@ -36,8 +36,8 @@ fn pares_malos(nombre: &str, th: &agm_theme::Theme) -> Vec<String> {
 
 #[test]
 fn todos_los_pares_cumplen_su_minimo() {
-    // Un caso por tema real y par, con el nombre del tema en el fallo (story 100: los TRES temas).
-    assert_eq!(BUILTIN.len(), 3, "deben estar los tres temas");
+    // Un caso por tema real y par, con el nombre del tema en el fallo (story 100 + Clay: los CUATRO temas).
+    assert_eq!(BUILTIN.len(), 4, "deben estar los cuatro temas");
     let mut mal: Vec<String> = Vec::new();
     for (nombre, th) in NOMBRES.iter().zip(BUILTIN.iter()) {
         mal.extend(pares_malos(nombre, th));
@@ -126,8 +126,12 @@ fn paridad_de_metricas_y_temas_distintos() {
     assert!(luminance(BUILTIN[1].bg.base) > 0.9, "Claro es claro");
     assert!(luminance(BUILTIN[0].bg.base) < 0.05 && luminance(BUILTIN[2].bg.base) < 0.05);
     assert!(
-        luminance(BUILTIN[1].terminal.fg) < 0.1,
-        "texto oscuro sobre Claro"
+        (0.4..0.85).contains(&luminance(BUILTIN[3].bg.base)),
+        "Arcilla es cálido intermedio"
+    );
+    assert!(
+        luminance(BUILTIN[1].terminal.fg) < 0.1 && luminance(BUILTIN[3].terminal.fg) < 0.1,
+        "texto oscuro sobre Claro y Arcilla"
     );
     // S225: scrim, sombras y velo definidos (alfa válido) en todos.
     for th in BUILTIN.iter() {

@@ -391,7 +391,7 @@ Se maneja solo con teclado: `↑`/`↓` (o `Tab`/`Mayús+Tab`) cambian de campo,
 
 ### Temas
 
-AGCIA trae tres temas: **Oscuro** (el predeterminado), **Claro** y **VS Code** (el azul de ese editor). Se eligen en Ajustes › Apariencia o con la paleta (escribe «Tema»: «Tema: Oscuro», «Tema: Claro», «Tema: VS Code»). El cambio es inmediato y afecta a la ventana entera, a las terminales (su paleta de colores), al editor, al árbol y a este manual; no se pierde ninguna sesión. Se recuerda al reiniciar.
+AGCIA trae cuatro temas: **Oscuro** (el predeterminado), **Claro**, **VS Code** (el azul de ese editor) y **Arcilla** (cálido en tonos arcilla). Se eligen en Ajustes › Apariencia o con la paleta (escribe «Tema»: «Tema: Oscuro», «Tema: Claro», «Tema: VS Code», «Tema: Arcilla»). El cambio es inmediato y afecta a la ventana entera, a las terminales (su paleta de colores), al editor, al árbol y a este manual; no se pierde ninguna sesión. Se recuerda al reiniciar.
 
 ### Editar `config.toml` a mano
 
@@ -399,7 +399,7 @@ Puedes editar `config.toml` con cualquier editor; Ajustes conserva tus comentari
 
 | Clave | Qué es |
 |---|---|
-| `theme` | Tema: `dark` (o `oscuro`), `light` (o `claro`), `vscode` (`vs code` o `vs-code`). Da igual mayúsculas o minúsculas. |
+| `theme` | Tema: `dark` (o `oscuro`), `light` (o `claro`), `vscode` (`vs code` o `vs-code`), `clay` (`arcilla` o `beige`). Da igual mayúsculas o minúsculas. |
 | `cmd` | Comando de las pestañas nuevas (por defecto, `claude`). |
 | `cwd` | Carpeta de la primera pestaña cuando no hay estado guardado. |
 | `paste_confirm` | `true` (por defecto): pide confirmación al pegar texto de 2 o más líneas en una terminal. |
@@ -424,7 +424,7 @@ En Ajustes › **Atajos de teclado** cada comando muestra su atajo y dónde act�
 
 ### Pestañas y terminales con nombre y color
 
-- **Pestañas de proyecto**: `F2` (con el foco fuera de la terminal y del árbol), **doble clic** o clic derecho › **Renombrar** editan el nombre en su sitio (`Enter` confirma, `Esc` cancela). El menú del clic derecho también ofrece **Restablecer nombre** y ocho **colores**: la pestaña lleva un filete de ese color (cumple el contraste en los tres temas).
+- **Pestañas de proyecto**: `F2` (con el foco fuera de la terminal y del árbol), **doble clic** o clic derecho › **Renombrar** editan el nombre en su sitio (`Enter` confirma, `Esc` cancela). El menú del clic derecho también ofrece **Restablecer nombre** y ocho **colores**: la pestaña lleva un filete de ese color (cumple el contraste en los cuatro temas).
 - **Terminales**: doble clic en su fila de la lista de terminales (o el comando «Renombrar el terminal enfocado» de la paleta). Un terminal se muestra como «bash 1»: escribe un nombre («build»), un número («bash 3», o solo «7») o ambos («build 2»). Volver al texto por defecto lo restablece.
 - Son solo etiquetas: no cambian la sesión de tmux. Se guardan en `state.json` y vuelven al reiniciar.
 
@@ -534,7 +534,7 @@ Funcionan desde cualquier foco, también con una terminal enfocada (no chocan co
 |---|---|---|---|
 | `Ctrl+Shift+O` | Cualquier foco | Abrir el menú Archivo | Abre (o cierra) el menú Archivo: abrir carpeta, favoritas y recientes. No choca con ningún programa de la terminal. |
 | `Ctrl+Shift+T` | Cualquier foco | Abrir una carpeta como pestaña | Abre el selector de carpetas de Windows y crea una pestaña con la carpeta elegida (o enfoca la que ya esté abierta). |
-| `Ctrl+Shift+P` | Cualquier foco | Abrir la paleta de comandos | Abre la paleta con todos los comandos y su atajo (los que no valen ahora salen atenuados); escribe para filtrar, también con letras salteadas. Incluye «Tema: Oscuro/Claro/VS Code» y «Buscar archivo por nombre», que cambia a la búsqueda de archivos. |
+| `Ctrl+Shift+P` | Cualquier foco | Abrir la paleta de comandos | Abre la paleta con todos los comandos y su atajo (los que no valen ahora salen atenuados); escribe para filtrar, también con letras salteadas. Incluye «Tema: Oscuro/Claro/VS Code/Arcilla» y «Buscar archivo por nombre», que cambia a la búsqueda de archivos. |
 | `Ctrl+Shift+B` | Cualquier foco | Mostrar u ocultar el árbol (también dentro del terminal) | Oculta o muestra el árbol de archivos del proyecto para ganar espacio; funciona también con una terminal enfocada. `Ctrl+Shift+F` ya no hace esto: desde la versión 1.8 es la búsqueda en todo el proyecto. |
 | `Ctrl+1…9` | Cualquier foco | Ir al proyecto (pestaña) N; con menos proyectos no hace nada | `Ctrl+1` activa la primera pestaña de proyecto, `Ctrl+2` la segunda, etc. (no cuenta «Panel»). Si no existe esa pestaña no cambia nada: con el foco en una terminal la tecla le llega al programa (`Ctrl+2…8` son teclas de control de readline y vim), y fuera de la terminal se ignora. Con el proyecto N abierto, `Ctrl+N` se queda para AGCIA. |
 | `Ctrl++` | Cualquier foco | Ampliar la fuente del terminal y del editor (también Ctrl+=) | Sube un píxel el tamaño de letra del terminal y del visor/editor (de 8 a 32 px). `Ctrl+=` hace lo mismo para los teclados donde `+` necesita Mayús. El cambio se guarda en `config.toml` (`font_px`) y se conserva al reiniciar. Estas teclas no llegan al programa del terminal. |

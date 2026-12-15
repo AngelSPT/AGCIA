@@ -1,0 +1,171 @@
+use crate::metrics::{sc, METRICS};
+use crate::*;
+
+/// Tema Arcilla (`Clay`): paleta monocromática cálida sobre base pergamino-arcilla (`0xE5CBB6`) con texto
+/// espresso profundo (`0x22150D`) y acento terracota tostado (`0x6E3517`). Todos los pares cumplen NFR-8.
+pub static CLAY: Theme = Theme {
+    bg: Bg {
+        base: 0xE5CBB6,
+        surface: 0xDCBEA6,
+        raised: 0xD3B196,
+        overlay: 0xECDBC9,
+    },
+    fg: Fg {
+        primary: 0x22150D,
+        secondary: 0x462F21,
+        muted: 0x553928,
+    },
+    border: Border {
+        subtle: 0xCEAC91,
+        default: 0xC29C7E,
+        strong: 0x6E4C36,
+    },
+    accent: Accent {
+        base: 0x6E3517,
+        hover: 0x582910,
+        on_accent: 0xFAF0E6,
+        text: 0x6E3517,
+    },
+    focus: 0x6E3517,
+    control: Control {
+        bg: 0xF7EDE2,
+        bg_hover: 0xFFF8F0,
+        bg_pressed: 0xE4CEBA,
+        bg_disabled: 0xDFC7B3,
+        fg: 0x22150D,
+        fg_disabled: 0x7A5C48,
+        border: 0x664530,
+    },
+    icon: IconColors {
+        file: 0x6A503E,
+        lock: 0x4A586B,
+        folder: 0x8A5610,
+        folder_special: 0x0A6B5C,
+        rust: 0xA33B14,
+        html: 0xAE1E1A,
+        css: 0x5E3DB8,
+        js: 0x6B6200,
+        ts: 0x1E46B8,
+        python: 0x28628A,
+        json: 0x456B00,
+        markdown: 0x2A324B,
+        config: 0x82309E,
+        shell: 0x1C6E2E,
+        image: 0xB02068,
+        sql: 0x872C52,
+        native: 0x424098,
+        go: 0x00668A,
+        java: 0x8C3A32,
+        docker: 0x00457D,
+    },
+    git: GitColors {
+        new: 0x184F26,
+        modified: 0x683A00,
+        deleted: 0x881A16,
+        renamed: 0x004E4E,
+        conflict: 0x851644,
+        ignored: 0x553928,
+    },
+    usage: UsageColors {
+        input: 0x6B4B36,
+        output: 0x1A59A8,
+        anthropic: 0x6E3517,
+        google: 0x265C8A,
+        openai: 0x2E6B38,
+        other: 0x624735,
+        heat: [0xDEC2AB, 0xCCAA8E, 0x73523D, 0x4E3222, 0x22150D],
+        chart_h: 132.0,
+        spark_h: 28.0,
+        heat_row_h: 14.0,
+        heat_label_w: 16.0,
+        bar_h: 6.0,
+        bar_w: 160.0,
+        num_w: 72.0,
+        card_min: 200.0,
+        section_min: 320.0,
+        dot: 8.0,
+        max_w: 1280.0,
+    },
+    selection: 0xD4B6A0,
+    selection_dim: 0xD6B8A2,
+    status_bar: StatusBar {
+        bg: 0xD3B196,
+        fg: 0x22150D,
+        fg_muted: 0x462F21,
+        hover: 0xC6A082,
+        border: 0xBC9272,
+    },
+    status: Status {
+        ok: sc(0x1C4D22, 0xC5B096),
+        warn: sc(0x633B00, 0xCDAE92),
+        error: sc(0x761410, 0xD0A993),
+        info: sc(0x104369, 0xC4AF9F),
+        working: sc(0x0A4D48, 0xC3B09B),
+        waiting: sc(0x6E3517, 0xCFAE95),
+    },
+    tab_colors: [
+        0xAD222C, 0x984200, 0x705400, 0x226828, 0x00665A, 0x1852A8, 0x6A309E, 0x982068,
+    ],
+    terminal: Terminal {
+        fg: 0x22150D,
+        bg: 0xE5CBB6,
+        cursor: 0x6E3517,
+        selection: 0xCBAA93,
+        ansi: [
+            0xB6947A, 0x9B1E1A, 0x1E5E24, 0x6A4E00, 0x16498F, 0x782082, 0x00586B,
+            0x462F21, // 0-7
+            0x5A4030, 0xAA2520, 0x24682A, 0x745500, 0x1B58AA, 0x8C2A98, 0x006378,
+            0x22150D, // 8-15
+        ],
+    },
+    syntax: Syntax {
+        comment: 0x553928,
+        keyword: 0x69187E,
+        string: 0x7B1E16,
+        number: 0x084A33,
+        function: 0x593A0F,
+        r#type: 0x104658,
+        constant: 0x0C4273,
+        punct: 0x523726,
+    },
+    scrollbar: 0xB8947A,
+    scrollbar_hover: 0x704E39,
+    scrollbar_active: 0x4F3322,
+    scrollbar_track: 0xDEC1A9,
+    image: ImageColors {
+        checker_a: 0xE5CBB6,
+        checker_b: 0xD7B89F,
+        checker: 16.0,
+    },
+    scrim: Alpha {
+        rgb: 0x22150D,
+        a: 0.40,
+    },
+    elevation: Elevation {
+        level1: Shadow {
+            y: 8.0,
+            blur: 24.0,
+            color: Alpha {
+                rgb: 0x22150D,
+                a: 0.20,
+            },
+        },
+        level2: Shadow {
+            y: 16.0,
+            blur: 48.0,
+            color: Alpha {
+                rgb: 0x22150D,
+                a: 0.26,
+            },
+        },
+    },
+    empty: EmptyState {
+        column: 360.0,
+        mark: 48.0,
+        dim: Alpha {
+            rgb: 0x000000,
+            a: 0.35,
+        },
+    },
+    ..METRICS
+};

@@ -67,11 +67,12 @@ impl WorkspaceView {
         (self.cfg.log)(format!("script: {step}"));
         match op {
             "activate" => self.activate(idx(arg), cx),
-            // QA 100 (solo verificación): `theme:dark|light|vscode` activa el tema (aún no hay selector, story 104).
+            // QA 100 (solo verificación): `theme:dark|light|vscode|clay` activa el tema (aún no hay selector, story 104).
             "theme" => {
                 let id = match arg {
                     "light" => agm_theme::ThemeId::Light,
                     "vscode" => agm_theme::ThemeId::VsCode,
+                    "clay" | "arcilla" => agm_theme::ThemeId::Clay,
                     _ => agm_theme::ThemeId::Dark,
                 };
                 crate::theme::set_theme(id, cx);
@@ -83,6 +84,7 @@ impl WorkspaceView {
                 let id = match arg {
                     "light" => agm_theme::ThemeId::Light,
                     "vscode" => agm_theme::ThemeId::VsCode,
+                    "clay" | "arcilla" => agm_theme::ThemeId::Clay,
                     _ => agm_theme::ThemeId::Dark,
                 };
                 let log = self.cfg.log.clone();

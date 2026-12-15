@@ -35,6 +35,7 @@ fn theme_id(s: &str) -> agm_theme::ThemeId {
     match s {
         "light" => agm_theme::ThemeId::Light,
         "vscode" => agm_theme::ThemeId::VsCode,
+        "clay" | "arcilla" => agm_theme::ThemeId::Clay,
         _ => agm_theme::ThemeId::Dark,
     }
 }

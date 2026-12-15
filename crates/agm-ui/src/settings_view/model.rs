@@ -207,6 +207,7 @@ pub fn theme_label(id: ThemeId) -> &'static str {
     match id {
         ThemeId::Light => "Claro",
         ThemeId::VsCode => "VS Code",
+        ThemeId::Clay => "Arcilla",
         _ => "Oscuro",
     }
 }
@@ -834,11 +835,16 @@ mod tests {
             m.step_theme(1),
             Some((Field::Theme, SettingValue::Str("vscode".into())))
         );
+        assert_eq!(
+            m.step_theme(1),
+            Some((Field::Theme, SettingValue::Str("clay".into())))
+        );
         assert_eq!(m.step_theme(1), None, "no da la vuelta");
-        assert_eq!(m.theme, ThemeId::VsCode);
-        m.step_theme(-2);
+        assert_eq!(m.theme, ThemeId::Clay);
+        m.step_theme(-3);
         assert_eq!(m.theme, ThemeId::Dark);
         assert_eq!(theme_label(ThemeId::Light), "Claro");
+        assert_eq!(theme_label(ThemeId::Clay), "Arcilla");
     }
 
     #[test]
