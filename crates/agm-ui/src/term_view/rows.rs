@@ -168,19 +168,28 @@ pub(super) fn build_row(
                 Some(true) => Some(true),
                 _ => Some(h.current),
             });
+        let th = agm_theme::active();
         if in_sel {
             fg = selected_fg(fg, fl.contains(Flags::INVERSE) || bg != def_bg());
-            bg = rgb3(agm_theme::active().terminal.selection);
+            bg = rgb3(th.terminal.selection);
         } else if let Some(is_cur) = hl {
             (fg, bg) = hl_colors(
-                agm_theme::active(),
+                th,
                 fg,
                 fl.contains(Flags::INVERSE) || bg != def_bg(),
                 is_cur,
             );
         }
+        let theme_fg = rgb3(th.terminal.fg);
         if fl.contains(Flags::DIM) {
-            fg = dim(fg);
+            if agm_theme::luminance(pack_rgb(bg)) > 0.25 {
+                fg = mix_rgb(fg, bg, 0.3);
+                fg = ensure_light_contrast(fg, bg, theme_fg, 4.0);
+            } else {
+                fg = dim(fg);
+            }
+        } else {
+            fg = ensure_light_contrast(fg, bg, theme_fg, 4.6);
         }
         let wide = fl.contains(Flags::WIDE_CHAR);
         if bg != def_bg() {
@@ -322,6 +331,79 @@ pub(super) fn resolve(
                 _ => def_fg(),
             }
         }
+    }
+}
+
+#[inline]
+fn pack_rgb(c: Rgb3) -> u32 {
+    ((c.0 as u32) << 16) | ((c.1 as u32) << 8) | c.2 as u32
+}
+
+#[inline]
+fn mix_rgb(a: Rgb3, b: Rgb3, t: f64) -> Rgb3 {
+    let ch = |x: u8, y: u8| {
+        (f64::from(x) + (f64::from(y) - f64::from(x)) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    (ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
+}
+
+#[inline]
+fn scale_rgb(c: Rgb3, k: f64) -> Rgb3 {
+    let ch = |x: u8| (f64::from(x) * k).round().clamp(0.0, 255.0) as u8;
+    (ch(c.0), ch(c.1), ch(c.2))
+}
+
+/// Garantiza contraste legible sobre fondos claros (`luminance(bg) > 0.25`) sin alterar temas oscuros ni píldoras
+/// con fondo oscuro explícito. Textos neutros se interpolan hacia `theme_fg`; cromáticos se oscurecen escalando RGB
+/// para preservar el matiz exacto.
+pub(super) fn ensure_light_contrast(fg: Rgb3, bg: Rgb3, theme_fg: Rgb3, min_ratio: f64) -> Rgb3 {
+    let bg_u32 = pack_rgb(bg);
+    if agm_theme::luminance(bg_u32) <= 0.25 {
+        return fg;
+    }
+    if agm_theme::contrast(pack_rgb(fg), bg_u32) >= min_ratio {
+        return fg;
+    }
+    let spread = fg.0.max(fg.1).max(fg.2) - fg.0.min(fg.1).min(fg.2);
+    if spread <= 28 {
+        let target = min_ratio.max(5.5);
+        let ink = if agm_theme::contrast(pack_rgb(theme_fg), bg_u32) >= target {
+            theme_fg
+        } else {
+            (0, 0, 0)
+        };
+        let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+        let mut best = ink;
+        for _ in 0..7 {
+            let mid = 0.5 * (lo + hi);
+            let cand = mix_rgb(fg, ink, mid);
+            if agm_theme::contrast(pack_rgb(cand), bg_u32) >= target {
+                best = cand;
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        best
+    } else {
+        if agm_theme::contrast(0, bg_u32) < min_ratio {
+            return theme_fg;
+        }
+        let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+        let mut best = (0, 0, 0);
+        for _ in 0..7 {
+            let mid = 0.5 * (lo + hi);
+            let cand = scale_rgb(fg, mid);
+            if agm_theme::contrast(pack_rgb(cand), bg_u32) >= min_ratio {
+                best = cand;
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        best
     }
 }
 
@@ -525,5 +607,72 @@ mod tests {
                 (13, 15, rgb_h(agm_core::term::rgb3(th.accent.base))),
             ]
         );
+    }
+
+    #[test]
+    fn contraste_adaptativo_no_toca_oscuro_ni_pildoras_y_protege_claros() {
+        use super::{ensure_light_contrast, pack_rgb, rgb_h};
+        use agm_core::term::rgb3;
+        use agm_theme::{contrast, CLAY, DARK, LIGHT};
+
+        let dark_bg = rgb3(DARK.terminal.bg);
+        let dark_fg = rgb3(DARK.terminal.fg);
+        let light_gray = (0xD8, 0xDC, 0xE8);
+        let pale_yellow = (0xF5, 0xDC, 0x7A);
+        let dim_gray = (0x55, 0x55, 0x55);
+
+        // En tema oscuro (#111111) no altera ningún color.
+        for c in [light_gray, pale_yellow, dim_gray, dark_fg] {
+            assert_eq!(ensure_light_contrast(c, dark_bg, dark_fg, 4.6), c);
+        }
+
+        // Píldora de código con fondo oscuro explícito (#1E1E2E) conserva intacto su texto claro (#E0E4F0).
+        let pill_bg = (0x1E, 0x1E, 0x2E);
+        let pill_fg = (0xE0, 0xE4, 0xF0);
+        assert_eq!(
+            ensure_light_contrast(pill_fg, pill_bg, rgb3(LIGHT.terminal.fg), 4.6),
+            pill_fg
+        );
+
+        // Sobre Claro (#FAF9F5) y Arcilla (#ECDBC8): gris claro y amarillo pálido alcanzan >= 4.6.
+        for th in [&LIGHT, &CLAY] {
+            let bg = rgb3(th.terminal.bg);
+            let theme_fg = rgb3(th.terminal.fg);
+            let adj_gray = ensure_light_contrast(light_gray, bg, theme_fg, 4.6);
+            assert!(
+                contrast(pack_rgb(adj_gray), th.terminal.bg) >= 4.6,
+                "gris claro sobre {:06X}",
+                th.terminal.bg
+            );
+            let adj_yellow = ensure_light_contrast(pale_yellow, bg, theme_fg, 4.6);
+            assert!(
+                contrast(pack_rgb(adj_yellow), th.terminal.bg) >= 4.6,
+                "amarillo pálido sobre {:06X}",
+                th.terminal.bg
+            );
+            // Conserva matiz amarillo (R >= G > B).
+            assert!(
+                adj_yellow.0 >= adj_yellow.1 && adj_yellow.1 > adj_yellow.2,
+                "matiz amarillo perdido: {adj_yellow:?}"
+            );
+        }
+
+        // Integración en build_row: fondo claro explícito (#FAF9F5) con SGR normal y DIM, y píldora oscura (#1E1E2E).
+        let seq = concat!(
+            "\x1b[48;2;250;249;245m",
+            "\x1b[38;2;216;220;232mA",
+            "\x1b[2;38;2;26;25;21mB",
+            "\x1b[48;2;30;30;46m\x1b[22;38;2;224;228;240mC"
+        );
+        let ts = grid(10, 1, seq.as_bytes());
+        let rd = build_row(&ts.term, 0, 0, 10, None, &[]);
+        assert_eq!(rd.runs.len(), 3);
+        // 'A': ya no es gris claro #D8DCE8; fue adaptado a tinta legible.
+        assert_ne!(rd.runs[0].fg, rgb_h(light_gray));
+        // 'B': DIM sobre fondo claro se suaviza hacia el fondo (más claro que #1A1915, no más oscuro).
+        assert_ne!(rd.runs[1].fg, rgb_h((0x1A, 0x19, 0x15)));
+        assert_ne!(rd.runs[1].fg, rgb_h(super::dim((0x1A, 0x19, 0x15))));
+        // 'C': píldora oscura conserva su texto claro #E0E4F0 intacto.
+        assert_eq!(rd.runs[2].fg, rgb_h(pill_fg));
     }
 }

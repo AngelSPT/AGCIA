@@ -120,17 +120,17 @@ pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod tests {
     use super::*;
 
-    /// Story 121: Oscuro y Claro conservan la barra de estado de antes (bg.base, fg.secondary/muted, borde subtle); VS Code es
-    /// `#007ACC` con texto blanco >= 4,5:1; ningun tema deja un token de la barra con el centinela magenta.
+    /// Story 121: Oscuro conserva la barra de estado de antes (bg.base, fg.secondary/muted, borde subtle); Claro armoniza con
+    /// `bg.surface` (`#F0EEE6`); VS Code es `#007ACC` con texto blanco >= 4,5:1; ningún tema deja el centinela magenta.
     #[test]
     fn barra_de_estado_paridad_y_vscode_azul() {
-        for t in [&DARK, &LIGHT] {
-            assert_eq!(t.status_bar.bg, t.bg.base);
-            assert_eq!(t.status_bar.fg, t.fg.secondary);
-            assert_eq!(t.status_bar.fg_muted, t.fg.muted);
-            assert_eq!(t.status_bar.hover, t.bg.raised);
-            assert_eq!(t.status_bar.border, t.border.subtle);
-        }
+        assert_eq!(DARK.status_bar.bg, DARK.bg.base);
+        assert_eq!(DARK.status_bar.fg, DARK.fg.secondary);
+        assert_eq!(DARK.status_bar.fg_muted, DARK.fg.muted);
+        assert_eq!(DARK.status_bar.hover, DARK.bg.raised);
+        assert_eq!(DARK.status_bar.border, DARK.border.subtle);
+        assert_eq!(LIGHT.status_bar.bg, LIGHT.bg.surface);
+        assert_eq!(LIGHT.status_bar.hover, LIGHT.bg.raised);
         assert_eq!(VSCODE.status_bar.bg, 0x007ACC);
         assert_eq!(VSCODE.status_bar.fg, 0xFFFFFF);
         assert!(contrast(VSCODE.status_bar.fg, VSCODE.status_bar.bg) >= 4.5);
@@ -199,15 +199,18 @@ mod tests {
                 && c.accent.base != l.accent.base
                 && c.accent.base != v.accent.base
         );
-        // Referencias de cada tema: Claro blanco, VS Code Dark+ (#1E1E1E / #252526 / acento azul #007ACC), Arcilla cálido.
-        assert_eq!(l.bg.base, 0xFFFFFF);
+        // Referencias de cada tema: Claro Claude Desktop (#FAF9F5 / #F0EEE6 / terracota #B8532A), VS Code Dark+ (#1E1E1E / #252526 / acento azul #007ACC), Arcilla cálido.
+        assert_eq!(
+            (l.bg.base, l.bg.surface, l.accent.base),
+            (0xFAF9F5, 0xF0EEE6, 0xB8532A)
+        );
         assert_eq!(
             (v.bg.base, v.bg.surface, v.accent.base),
             (0x1E1E1E, 0x252526, 0x007ACC)
         );
         assert_eq!(
             (c.bg.base, c.bg.surface, c.accent.base),
-            (0xE5CBB6, 0xDCBEA6, 0x6E3517)
+            (0xECDBC8, 0xE0C8B0, 0x7D3A18)
         );
         set_active(ThemeId::Dark);
     }
