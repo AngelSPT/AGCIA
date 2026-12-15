@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.6–v1.9 — paquete de mejoras del análisis 2026-11-29 (docs/investigacion/analisis-mejoras-2026-11-29.md): rendimiento, robustez y salud del proyecto; temas (Oscuro/Claro/VS Code), ajustes y calidad de vida, manual con Markdown renderizado; editor completo; panel de sesiones y terminal. (v1.5 completada e instalada 2026-11-28; checklist manual en docs/v1-5-resultados.md)
-**Fase:** implementacion
+**Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -182,7 +182,7 @@
 | 167 | agentes-hooks-instalacion (docs/stories/167-agentes-hooks-instalacion.md) | completada | v1.9 FR-108. Oleada W9. Dev 04494b6 (`settings.rs` Gemini CLI `~/.gemini/settings.json` + Codex `~/.codex/config.toml` con `toml_edit`, coexistiendo con Claude y Antigravity; `main.rs` `--all`, `helper_install.rs` `uninstall_hooks`). QA focalizada APROBADA af2b82d (docs/qa/167.md; 0 defectos; 13/13 `settings`, 15/15 `hooks`, 11/11 `helper_install`, `no_console_window` y `cargo deny licenses` OK, todo en HOME temporal). Fusionada. |
 | 168 | agentes-panel-ui (docs/stories/168-agentes-panel-ui.md) | completada | v1.9 FR-108. Oleada W12. Dev 0904dd0 (punto de color por proveedor vía `charts::agent_color`, estado degradado `fg:` al abrir/refrescar Panel sin temporizadores nuevos, reanudación Claude/Antigravity/Codex y ocultación en Gemini, foco `fg:`). QA focalizada APROBADA 4d5d490 (docs/qa/168.md; QA añadió `task_run` a `RESET_OWNERS`/`recover_overlays`; `agm-theme` 34/34, `no_console_window` 2/2, Windows clippy + `agm-ui` 284/284 OK). Fusionada. |
 | 169 | manual-v1-9-doc (docs/stories/169-manual-v1-9-doc.md) | completada | v1.9 FR-113. Oleada W12. Dev 5ccf779 (`docs/manual-usuario.md`, `docs/checklist-manual.md` §J, `docs/prd.md` FR-112/S336, `docs/stories/README.md`; 135 filas sincronizadas con `shortcuts.rs`). QA focalizada APROBADA bc99a01 (docs/qa/169.md; 3 ajustes menores M1–M3 en manual; `shortcuts` 23/23, `agm-md` 69/69, Windows `manual_view` 15/15 OK). Fusionada. |
-| 170 | cierre-v1-9-nfr (docs/stories/170-cierre-v1-9-nfr.md) | pendiente | v1.9 sesiones y terminal, FR-113. Oleada W13. Depende de 148–169 |
+| 170 | cierre-v1-9-nfr (docs/stories/170-cierre-v1-9-nfr.md) | completada | v1.9 FR-113. Cierre conjunto v1.7→v1.9 (`docs/v1-9-resultados.md`, `docs/qa/170.md`): suite general en verde (fixes menores en `input_gate.rs` y `gitagents.rs`), NFR-1 `171–172 ms`, NFR-2 `0.97–1.24 ms`, NFR-5 `cat` 100 MB `5,472 ms` (0 fallos), NFR-6 `0.00 %` p50, NFR-7 `~1.32 s`, NFR-10 `194.7–195.1 MB` (`Δ −0.15 MB` vs v1.7). Incluye maximizar editor (`60a0607`) y selección con scroll en editor/terminal (`c096494`). Instalada en Windows (`C:\Users\angel\AppData\Local\Programs\AGCIA\agcia.exe`) y `~/.local/bin/agm-helper`; temporales de Windows eliminados. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -306,8 +306,13 @@ olders.json`; tope de recientes 10.
 
 ## Última sesión
 
-- Fecha: 2026-12-07
-- Resumen: Hotfix de selección local + `Ctrl+C` en terminal (`395e032`, instalado en Windows) y reanudación del ciclo v1.9 con QA focalizado:
+- Fecha: 2026-12-14
+- Resumen: **v1.9 CERRADA e INSTALADA en Windows (`master`).**
+  - **Completadas, aprobadas y fusionadas:** **168** (`agentes-panel-ui`, `4d5d490`), **163** (`plantillas-layout-ui`, `b1e99f1`), **169** (`manual-v1-9-doc`, `bc99a01`), mejoras UX solicitadas (**maximizar editor + selección con scroll en `CodeView`** `60a0607`, **selección con clic izquierdo mantenido + scroll en `TermView`** `c096494`), y **170** (`cierre-v1-9-nfr`, `docs/v1-9-resultados.md`, `docs/qa/170.md`).
+  - **Benchmarks v1.7 vs v1.9 (todos en «Pasa»):** NFR-1 `171–172 ms`, NFR-2 `0.97–1.24 ms`, NFR-5 `cat` 100 MB `5,472 ms` (`13.3 MB/s`, 0 fallos), NFR-6 `0.00 %` p50 (p95 `0.09–0.15 %`), NFR-7 `1,313–1,347 ms`, NFR-10 `194.7–195.1 MB` (`Δ −0.15 MB` vs v1.7).
+  - **Instalación y limpieza:** `agcia.exe` (`--release` puro con `agm-helper` musl embebido) y `tmux/agm.conf` instalados en `C:\Users\angel\AppData\Local\Programs\AGCIA\` (anterior rotado a `agcia.old.exe`); `agm-helper` actualizado en `~/.local/bin/agm-helper` (respaldo `.agm-bak`). Temporales de Windows (`agm-dev170`, `agm-d170-bench`, `/tmp/agm100m.txt`) eliminados.
+- Siguiente paso: Reiniciar AGCIA si estaba abierto para cargar v1.9; pendiente confirmación del usuario antes de `git push` o limpieza de worktrees históricos en `.claude/worktrees/`.
+- Histórico previo (2026-12-07): Hotfix de selección local + `Ctrl+C` en terminal (`395e032`, instalado en Windows) y reanudación del ciclo v1.9 con QA focalizado:
   - **Completadas, aprobadas en QA focalizado y fusionadas en `master`:** **158** (`pegado-seguro-ui`, `4152bca`), **161** (`tareas-core`, `70243ff`) y **164** (`cola-envio-core`, `b5a57df`).
   - **Detenidas por pausa del usuario:** **160** (`buscar-scrollback-ui`, WIP guardado en rama `dev160` en `/home/angel/PROYECTOS/agm-dev160`, copia temporal `C:\Users\angel\dev\agm-dev160` eliminada) y **162** (`tareas-ui`, sin cambios todavía, sigue `pendiente`).
 - Siguiente paso: Al reanudar, retomar **Dev 160** desde `dev160` (con `git merge master` para traer 161/164) y lanzar **Dev 162** (`tareas-ui`), manteniendo QA focalizado por story y reservando `check.sh` completo + NFR únicamente para la story **170**.

@@ -411,10 +411,12 @@ fn doce_peticiones_con_git_colgado_dan_4_busy_y_8_timeout_y_el_helper_se_recuper
 fn timeout_mata_el_grupo_entero_sin_huerfanos_en_git_y_en_claude() {
     let t = tempfile::tempdir().unwrap();
     let bin = t.path().join("bin");
+    let home = t.path().join("home");
     std::fs::create_dir(&bin).unwrap();
+    std::fs::create_dir(&home).unwrap();
     script(&bin, "git", "sleep 31411 & sleep 31412; echo tarde");
     script(&bin, "claude", "sleep 31413 & sleep 31414; echo tarde");
-    let mut h = spawn(Some(&sys_path(&bin)), None);
+    let mut h = spawn(Some(&sys_path(&bin)), Some(&home));
     h.git(1, t.path().to_str().unwrap());
     assert!(
         matches!(h.reply(1, Duration::from_secs(6)), Msg::Error { code: Some(c), .. } if c == "timeout")

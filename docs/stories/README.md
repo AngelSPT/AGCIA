@@ -356,5 +356,5 @@ Sin cierre con mediciones: por orden del usuario (2026-12-01, S321) el rendimien
 | 166 | [agentes-adaptadores-core](166-agentes-adaptadores-core.md) | FR-108 | 150, 151 | 156 | completada |
 | 167 | [agentes-hooks-instalacion](167-agentes-hooks-instalacion.md) | FR-108 | 166 | 162 | completada |
 | 168 | [agentes-panel-ui](168-agentes-panel-ui.md) | FR-108 | 154, 165, 166, 167 | 169 | completada |
-| 169 | [manual-v1-9-doc](169-manual-v1-9-doc.md) | FR-113 | 148–168 | 168 (solo toca `docs/`) | hecha (pendiente de QA focalizada) |
-| 170 | [cierre-v1-9-nfr](170-cierre-v1-9-nfr.md) | FR-113 | 148–169 | — | pendiente |
+| 169 | [manual-v1-9-doc](169-manual-v1-9-doc.md) | FR-113 | 148–168 | 168 (solo toca `docs/`) | completada |
+| 170 | [cierre-v1-9-nfr](170-cierre-v1-9-nfr.md) | FR-113 | 148–169 | — | completada |
