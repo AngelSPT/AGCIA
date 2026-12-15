@@ -277,14 +277,22 @@ pub fn session_hint(s: &SessionView) -> Option<&str> {
     external_hint(s).or_else(|| is_fg_session(s).then_some("sin hooks"))
 }
 
-/// ¿Soporta reanudación por identificador este proveedor? (AC5, S338: Claude, Antigravity y Codex sí; Gemini usa índice).
+/// ¿Soporta reanudación por identificador este proveedor? (AC5, S338: Claude, Antigravity, Codex y OpenCode sí; Gemini usa índice).
 pub fn supports_resume(agent: agm_core::claude::AgentId) -> bool {
     !matches!(agent, agm_core::claude::AgentId::Gemini)
 }
 
+fn valid_real_session_id(session_id: &str) -> Option<&str> {
+    let id = session_id.trim();
+    (!id.is_empty()
+        && !id.starts_with(agm_core::agents::FG_SESSION_PREFIX)
+        && agm_core::history::valid_id(id))
+    .then_some(id)
+}
+
 /// Sugerencia de comando para reanudar una sesión fallida según el proveedor (AC5, S338).
 /// Claude/Antigravity usan `--continue`; Codex usa `codex resume <id>` (o `codex resume` si el id es sintético `fg:`
-/// o no es válido); Gemini no ofrece reanudación (`None`).
+/// o no es válido); OpenCode usa `opencode --session <id>` (o `opencode --continue`); Gemini no ofrece reanudación (`None`).
 pub fn resume_hint(agent: agm_core::claude::AgentId, session_id: &str) -> Option<String> {
     use agm_core::claude::AgentId;
     if !supports_resume(agent) {
@@ -292,17 +300,14 @@ pub fn resume_hint(agent: agm_core::claude::AgentId, session_id: &str) -> Option
     }
     match agent {
         AgentId::Claude | AgentId::Antigravity => Some(format!("{} --continue", agent.cmd())),
-        AgentId::Codex => {
-            let id = session_id.trim();
-            if !id.is_empty()
-                && !id.starts_with(agm_core::agents::FG_SESSION_PREFIX)
-                && agm_core::history::valid_id(id)
-            {
-                Some(format!("codex resume {id}"))
-            } else {
-                Some("codex resume".to_string())
-            }
-        }
+        AgentId::Codex => Some(match valid_real_session_id(session_id) {
+            Some(id) => format!("codex resume {id}"),
+            None => "codex resume".to_string(),
+        }),
+        AgentId::OpenCode => Some(match valid_real_session_id(session_id) {
+            Some(id) => format!("opencode --session {id}"),
+            None => "opencode --continue".to_string(),
+        }),
         AgentId::Gemini => None,
     }
 }
@@ -465,7 +470,7 @@ pub fn render(
     let banner = crate::queue_modals::hooks_disabled_reason(&d.status).map(|reason| {
         let msg = if d.status.hooks == HooksState::Missing {
             format!(
-                "Hooks sin instalar (Claude, Antigravity, Codex y Gemini): la cola queda deshabilitada y el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.",
+                "Hooks sin instalar (Claude, Antigravity, Codex, Gemini y OpenCode): la cola queda deshabilitada y el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.",
                 agm_core::empty::INSTALL_HOOKS
             )
         } else {
@@ -1586,11 +1591,13 @@ mod tests {
             AgentId::Antigravity,
             AgentId::Codex,
             AgentId::Gemini,
+            AgentId::OpenCode,
         ];
         assert_eq!(AgentId::Claude.short(), "Claude");
         assert_eq!(AgentId::Antigravity.short(), "AGY");
         assert_eq!(AgentId::Codex.short(), "Codex");
         assert_eq!(AgentId::Gemini.short(), "Gemini");
+        assert_eq!(AgentId::OpenCode.short(), "OpenCode");
         for t in agm_theme::BUILTIN {
             assert_eq!(
                 super::agent_dot_color(t, AgentId::Claude),
@@ -1602,6 +1609,7 @@ mod tests {
                 super::agent_dot_color(t, AgentId::Antigravity),
                 t.usage.google
             );
+            assert_eq!(super::agent_dot_color(t, AgentId::OpenCode), t.usage.other);
             assert!(
                 agm_theme::contrast(t.fg.secondary, t.bg.raised) >= 4.5,
                 "texto de etiqueta de agente sobre bg.raised en {}",
@@ -1634,6 +1642,13 @@ mod tests {
         assert_eq!(super::session_state_text(&fg_gemini), "◐ en ejecución");
         assert_eq!(super::session_hint(&fg_gemini), Some("sin hooks"));
 
+        let mut fg_opencode = sv("fg:opencode:proj-2", SessionState::Working);
+        fg_opencode.agent = AgentId::OpenCode;
+        fg_opencode.source = Source::Reconciled;
+        assert!(super::is_fg_session(&fg_opencode));
+        assert_eq!(super::session_state_text(&fg_opencode), "◐ en ejecución");
+        assert_eq!(super::session_hint(&fg_opencode), Some("sin hooks"));
+
         let mut hooked_codex = sv(
             "01941234-5678-7abc-8def-0123456789ab",
             SessionState::Working,
@@ -1650,6 +1665,7 @@ mod tests {
         assert!(super::supports_resume(AgentId::Claude));
         assert!(super::supports_resume(AgentId::Antigravity));
         assert!(super::supports_resume(AgentId::Codex));
+        assert!(super::supports_resume(AgentId::OpenCode));
         assert!(!super::supports_resume(AgentId::Gemini));
 
         assert_eq!(
@@ -1671,6 +1687,18 @@ mod tests {
         assert_eq!(
             super::resume_hint(AgentId::Codex, "malo; rm -rf ~").as_deref(),
             Some("codex resume")
+        );
+        assert_eq!(
+            super::resume_hint(AgentId::OpenCode, "ses_abc-123").as_deref(),
+            Some("opencode --session ses_abc-123")
+        );
+        assert_eq!(
+            super::resume_hint(AgentId::OpenCode, "fg:opencode:proj-2").as_deref(),
+            Some("opencode --continue")
+        );
+        assert_eq!(
+            super::resume_hint(AgentId::OpenCode, "malo; rm -rf ~").as_deref(),
+            Some("opencode --continue")
         );
         assert_eq!(super::resume_hint(AgentId::Gemini, "g1"), None);
         assert_eq!(

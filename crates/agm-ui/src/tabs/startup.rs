@@ -574,6 +574,7 @@ mod tests {
     #[test]
     fn extrae_sesion_tmux_de_id_fg() {
         assert_eq!(fg_session_pane("fg:codex:proj-0"), Some("proj-0"));
+        assert_eq!(fg_session_pane("fg:opencode:proj-2"), Some("proj-2"));
         assert_eq!(fg_session_pane("fg:gemini:a:b"), Some("a:b"));
         assert_eq!(fg_session_pane("fg:codex:"), None);
         assert_eq!(fg_session_pane("fg:codex"), None);

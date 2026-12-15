@@ -345,7 +345,7 @@ pub fn render<T: 'static>(
                     let again = button(id, "Actualizar", Kind::Secondary, None, action, window, cx);
                     column
                         .child(title("Sin sesiones activas"))
-                        .child(sentence("Cuando una sesión de agente (Claude, Antigravity, Codex o Gemini) empiece en uno de los proyectos abiertos, aparecerá aquí con su estado."))
+                        .child(sentence("Cuando una sesión de agente (Claude, Antigravity, Codex, OpenCode o Gemini) empiece en uno de los proyectos abiertos, aparecerá aquí con su estado."))
                         .child(again)
                 }
                 Empty::HooksMissing => {
@@ -369,7 +369,7 @@ pub fn render<T: 'static>(
                     );
                     column
                         .child(title("Faltan los hooks de AGCIA"))
-                        .child(sentence("Sin ellos el panel no sabe qué hace cada sesión (Claude, Antigravity, Codex o Gemini). Instálalos con este comando y vuelve a comprobar:"))
+                        .child(sentence("Sin ellos el panel no sabe qué hace cada sesión (Claude, Antigravity, Codex, OpenCode o Gemini). Instálalos con este comando y vuelve a comprobar:"))
                         .child(
                             th::text(div(), t.text.sm)
                                 .font_family(crate::fonts::terminal_family())
@@ -559,6 +559,8 @@ pub fn ended_band<T: 'static>(
             div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
+                .justify_end()
                 .flex_none()
                 .gap(px(t.space.s2))
                 .children(buttons),

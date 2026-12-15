@@ -17,12 +17,13 @@ pub fn provider_color(t: &Theme, p: Provider) -> u32 {
     }
 }
 
-/// Color de un agente: el de su proveedor natural (`claude`→Anthropic, `codex`→OpenAI, `gemini`/`antigravity`→Google).
+/// Color de un agente: el de su proveedor natural (`claude`→Anthropic, `codex`→OpenAI, `gemini`/`antigravity`→Google, `opencode`→Other).
 pub fn agent_color(t: &Theme, id: &str) -> u32 {
     match id {
         "claude" => t.usage.anthropic,
         "codex" => t.usage.openai,
         "gemini" | "antigravity" => t.usage.google,
+        "opencode" => t.usage.other,
         _ => t.usage.other,
     }
 }

@@ -478,16 +478,13 @@ impl WorkspaceView {
                 let names = busy
                     .iter()
                     .map(|p| match kind_of(&p.session) {
-                        Some(PaneKind::Claude) => "claude".to_string(),
-                        Some(PaneKind::Antigravity) => "agy".to_string(),
-                        _ => p.command.clone(),
+                        Some(k) => pane_proc_name(k, &p.command),
+                        None => p.command.clone(),
                     })
                     .collect::<Vec<_>>();
-                let resume_cmd = busy.iter().find_map(|p| match kind_of(&p.session) {
-                    Some(PaneKind::Claude) => Some("claude --continue"),
-                    Some(PaneKind::Antigravity) => Some("agy --continue"),
-                    _ => None,
-                });
+                let resume_cmd = busy
+                    .iter()
+                    .find_map(|p| kind_of(&p.session).and_then(pane_resume_cmd));
                 (names, false, resume_cmd)
             }
             Err(_) => (Vec::new(), true, None),
@@ -711,5 +708,55 @@ impl WorkspaceView {
         }
         cx.notify();
         true
+    }
+}
+
+pub(super) fn pane_proc_name(kind: PaneKind, fallback: &str) -> String {
+    match kind {
+        PaneKind::Claude => "claude".to_string(),
+        PaneKind::Antigravity => "agy".to_string(),
+        PaneKind::Codex => "codex".to_string(),
+        PaneKind::OpenCode => "opencode".to_string(),
+        PaneKind::Bash => fallback.to_string(),
+    }
+}
+
+pub(super) fn pane_resume_cmd(kind: PaneKind) -> Option<&'static str> {
+    match kind {
+        PaneKind::Claude => Some("claude --continue"),
+        PaneKind::Antigravity => Some("agy --continue"),
+        PaneKind::Codex => Some("codex resume --last"),
+        PaneKind::OpenCode => Some("opencode --continue"),
+        PaneKind::Bash => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pane_proc_name, pane_resume_cmd};
+    use agm_core::layout::PaneKind;
+
+    #[test]
+    fn nombre_y_comando_de_recuperacion_por_tipo_de_panel() {
+        assert_eq!(pane_proc_name(PaneKind::Claude, "x"), "claude");
+        assert_eq!(pane_proc_name(PaneKind::Antigravity, "x"), "agy");
+        assert_eq!(pane_proc_name(PaneKind::Codex, "x"), "codex");
+        assert_eq!(pane_proc_name(PaneKind::OpenCode, "x"), "opencode");
+        assert_eq!(pane_proc_name(PaneKind::Bash, "vim"), "vim");
+
+        assert_eq!(pane_resume_cmd(PaneKind::Claude), Some("claude --continue"));
+        assert_eq!(
+            pane_resume_cmd(PaneKind::Antigravity),
+            Some("agy --continue")
+        );
+        assert_eq!(
+            pane_resume_cmd(PaneKind::Codex),
+            Some("codex resume --last")
+        );
+        assert_eq!(
+            pane_resume_cmd(PaneKind::OpenCode),
+            Some("opencode --continue")
+        );
+        assert_eq!(pane_resume_cmd(PaneKind::Bash), None);
     }
 }

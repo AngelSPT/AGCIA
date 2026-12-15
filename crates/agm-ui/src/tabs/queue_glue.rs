@@ -155,7 +155,9 @@ pub(crate) fn pane_matches_agent(kind: PaneKind, agent: AgentId) -> bool {
     match agent {
         AgentId::Claude => kind == PaneKind::Claude,
         AgentId::Antigravity => kind == PaneKind::Antigravity,
-        _ => kind.is_agent(),
+        AgentId::Codex => kind == PaneKind::Codex,
+        AgentId::OpenCode => kind == PaneKind::OpenCode,
+        AgentId::Gemini => kind.is_agent(),
     }
 }
 
@@ -950,8 +952,14 @@ mod tests {
             AgentId::Antigravity
         ));
         assert!(!pane_matches_agent(PaneKind::Antigravity, AgentId::Claude));
+        assert!(pane_matches_agent(PaneKind::Codex, AgentId::Codex));
+        assert!(!pane_matches_agent(PaneKind::Codex, AgentId::OpenCode));
+        assert!(pane_matches_agent(PaneKind::OpenCode, AgentId::OpenCode));
+        assert!(!pane_matches_agent(PaneKind::OpenCode, AgentId::Codex));
         assert!(!pane_matches_agent(PaneKind::Bash, AgentId::Claude));
         assert!(!pane_matches_agent(PaneKind::Bash, AgentId::Antigravity));
+        assert!(!pane_matches_agent(PaneKind::Bash, AgentId::Codex));
+        assert!(!pane_matches_agent(PaneKind::Bash, AgentId::OpenCode));
     }
 
     #[test]

@@ -175,6 +175,8 @@ impl TabPanes {
                     kind: match p.kind {
                         PaneKind::Bash => "bash",
                         PaneKind::Antigravity => "antigravity",
+                        PaneKind::Codex => "codex",
+                        PaneKind::OpenCode => "opencode",
                         PaneKind::Claude => "claude",
                     }
                     .into(),
@@ -233,6 +235,8 @@ pub fn pane_kind_from_str(s: &str) -> PaneKind {
     match s {
         "bash" => PaneKind::Bash,
         "antigravity" => PaneKind::Antigravity,
+        "codex" => PaneKind::Codex,
+        "opencode" => PaneKind::OpenCode,
         _ => PaneKind::Claude,
     }
 }
@@ -315,16 +319,18 @@ pub fn plan_from_state(
 /// Comando de la pestaña nueva (story 40, FR-27): un shell; `claude` solo con «Abrir Claude aquí».
 pub const SHELL_CMD: &str = "bash";
 
-/// `bash` -> panel de bash; `agy` -> panel de Antigravity; cualquier otra cosa (`claude`…) -> panel de claude.
+/// `bash` -> panel de bash; `agy` -> Antigravity; `codex` -> Codex; `opencode` -> OpenCode; cualquier otra cosa (`claude`…) -> Claude.
 pub fn kind_of(cmd: &str) -> PaneKind {
     match cmd.split_whitespace().next().unwrap_or("") {
         "bash" | "sh" | "zsh" => PaneKind::Bash,
         "agy" => PaneKind::Antigravity,
+        "codex" | "codex-cli" => PaneKind::Codex,
+        "opencode" | "opencode-cli" => PaneKind::OpenCode,
         _ => PaneKind::Claude,
     }
 }
 
-/// Story 154 (S328): argumentos del primer arranque que lleva el panel nuevo: solo agentes (`claude`/`agy`) los reciben (un shell nunca).
+/// Story 154 (S328): argumentos del primer arranque que lleva el panel nuevo: solo agentes (`claude`/`agy`/`codex`/`opencode`) los reciben (un shell nunca).
 pub fn first_args_for(kind: PaneKind, args: Vec<String>) -> Vec<String> {
     if kind.is_agent() {
         args
@@ -333,11 +339,13 @@ pub fn first_args_for(kind: PaneKind, args: Vec<String>) -> Vec<String> {
     }
 }
 
-/// Comando de un panel: `bash`, `agy`, o el comando de Claude de `WorkspaceConfig.cmd` (`claude` por defecto; story 40, S62).
+/// Comando de un panel: `bash`, `agy`, `codex`, `opencode`, o el comando de Claude de `WorkspaceConfig.cmd` (`claude` por defecto; story 40, S62).
 pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
     match kind {
         PaneKind::Bash => "bash".into(),
         PaneKind::Antigravity => "agy".into(),
+        PaneKind::Codex => "codex".into(),
+        PaneKind::OpenCode => "opencode".into(),
         PaneKind::Claude => {
             if kind_of(claude_cmd) == PaneKind::Bash {
                 "claude".into()
@@ -497,6 +505,8 @@ fn leaf(
         // Panel de agente: «Continuar conversación» (`--continue`, primaria) y «Nueva conversación»; bash: iniciar o abrir agente.
         let claude_here = cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
         let agy_here = cx.listener(move |this, _: &(), w, cx| this.open_antigravity_here(w, cx));
+        let codex_here = cx.listener(move |this, _: &(), w, cx| this.open_codex_here(w, cx));
+        let opencode_here = cx.listener(move |this, _: &(), w, cx| this.open_opencode_here(w, cx));
         let acts = if bash {
             vec![
                 crate::empty_state::BandAction::new(
@@ -510,6 +520,14 @@ fn leaf(
                 crate::empty_state::BandAction::new(
                     agm_core::empty::ANTIGRAVITY_HERE,
                     std::rc::Rc::new(move |w, app| agy_here(&(), w, app)),
+                ),
+                crate::empty_state::BandAction::new(
+                    agm_core::empty::CODEX_HERE,
+                    std::rc::Rc::new(move |w, app| codex_here(&(), w, app)),
+                ),
+                crate::empty_state::BandAction::new(
+                    agm_core::empty::OPENCODE_HERE,
+                    std::rc::Rc::new(move |w, app| opencode_here(&(), w, app)),
                 ),
             ]
         } else {
@@ -537,6 +555,8 @@ fn leaf(
     let name = match kind {
         Some(PaneKind::Bash) => "bash",
         Some(PaneKind::Antigravity) => "agy",
+        Some(PaneKind::Codex) => "codex",
+        Some(PaneKind::OpenCode) => "opencode",
         _ => "claude",
     };
     // Cabecera por panel (maqueta `Workspace`): `bg.surface`, borde inferior `subtle`; glifo de estado + nombre y, a la
@@ -570,6 +590,9 @@ fn leaf(
         .when_some(state, |d, (st, since)| {
             d.child(
                 th::text(div(), t.text.xs)
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .truncate()
                     .text_color(th::color(t.fg.muted))
                     .child(format!(
                         "{} · {}",
@@ -578,7 +601,7 @@ fn leaf(
                     )),
             )
         })
-        // Con un solo terminal no hay lista: «+», «Abrir Claude aquí» y «Abrir Antigravity aquí» en la cabecera.
+        // Con un solo terminal no hay lista: «+» y botones rápidos de agentes en la cabecera.
         .when(!multi, |d| {
             d.child(div().flex_1())
                 .child(crate::term_list::actions(id as usize, false, cx))
@@ -702,6 +725,8 @@ mod tests {
         let a = vec!["--resume".to_string(), "abc-1".to_string()];
         assert_eq!(first_args_for(PaneKind::Claude, a.clone()), a);
         assert_eq!(first_args_for(PaneKind::Antigravity, a.clone()), a);
+        assert_eq!(first_args_for(PaneKind::Codex, a.clone()), a);
+        assert_eq!(first_args_for(PaneKind::OpenCode, a.clone()), a);
         assert!(first_args_for(PaneKind::Bash, a).is_empty());
     }
 
@@ -710,6 +735,8 @@ mod tests {
         // story 40: el de Claude sale de WorkspaceConfig.cmd, nunca de Tab.cmd (que en pestañas nuevas es `bash`)
         assert_eq!(cmd_for(PaneKind::Bash, "claude"), "bash");
         assert_eq!(cmd_for(PaneKind::Antigravity, "claude"), "agy");
+        assert_eq!(cmd_for(PaneKind::Codex, "claude"), "codex");
+        assert_eq!(cmd_for(PaneKind::OpenCode, "claude"), "opencode");
         assert_eq!(cmd_for(PaneKind::Claude, "claude"), "claude");
         assert_eq!(
             cmd_for(PaneKind::Claude, "claude --model x"),
@@ -723,6 +750,10 @@ mod tests {
         assert_eq!(kind_of(SHELL_CMD), PaneKind::Bash);
         assert_eq!(kind_of("claude"), PaneKind::Claude);
         assert_eq!(kind_of("agy"), PaneKind::Antigravity);
+        assert_eq!(kind_of("codex"), PaneKind::Codex);
+        assert_eq!(kind_of("codex-cli"), PaneKind::Codex);
+        assert_eq!(kind_of("opencode"), PaneKind::OpenCode);
+        assert_eq!(kind_of("opencode-cli"), PaneKind::OpenCode);
     }
 
     #[test]
@@ -732,12 +763,19 @@ mod tests {
             !agm_core::recover::needs_recovery(true, &sh, "p-1", &[]),
             "{sh}"
         );
-        assert!(agm_core::recover::needs_recovery(
-            true,
-            &cmd_for(PaneKind::Claude, "claude"),
-            "p-1",
-            &[]
-        ));
+        for kind in [
+            PaneKind::Claude,
+            PaneKind::Antigravity,
+            PaneKind::Codex,
+            PaneKind::OpenCode,
+        ] {
+            assert!(agm_core::recover::needs_recovery(
+                true,
+                &cmd_for(kind, "claude"),
+                "p-1",
+                &[]
+            ));
+        }
     }
 
     #[test]
@@ -912,5 +950,64 @@ mod tests {
         assert_eq!(planned[3].tab.cmd, "agy");
         assert_eq!(planned[3].init_cmd, None);
         assert!(planned[3].tab.first_args.is_empty());
+    }
+
+    #[test]
+    fn from_state_deja_limpios_codex_y_opencode() {
+        use agm_core::layout::{Axis, Layout};
+        use agm_core::model::Tab;
+        use agm_core::state::PaneState;
+        use std::collections::BTreeMap;
+
+        let mut l = Layout::new();
+        l.split(Axis::Horizontal);
+        l.split(Axis::Vertical);
+        let st = l.export(vec![
+            PaneState {
+                id: 0,
+                session: "orig-0".into(),
+                kind: "bash".into(),
+                ..Default::default()
+            },
+            PaneState {
+                id: 1,
+                session: "orig-1".into(),
+                kind: "codex".into(),
+                ..Default::default()
+            },
+            PaneState {
+                id: 2,
+                session: "orig-2".into(),
+                kind: "opencode".into(),
+                ..Default::default()
+            },
+        ]);
+        let mut cmds = BTreeMap::new();
+        cmds.insert(0, "echo ok".to_string());
+        cmds.insert(1, "echo no-codex".to_string());
+        cmds.insert(2, "echo no-opencode".to_string());
+
+        let base_tab = Tab {
+            project: "mi-app".into(),
+            cwd: "/home/u/mi-app".into(),
+            first_args: vec!["--session".into(), "abc".into()],
+            ..Default::default()
+        };
+        let mut used = Vec::new();
+        let (_, _, planned) =
+            super::plan_from_state(&st, &cmds, &base_tab, "claude", &mut used, &[]).unwrap();
+
+        assert_eq!(planned[0].kind, PaneKind::Bash);
+        assert_eq!(planned[0].init_cmd.as_deref(), Some("echo ok"));
+
+        assert_eq!(planned[1].kind, PaneKind::Codex);
+        assert_eq!(planned[1].tab.cmd, "codex");
+        assert_eq!(planned[1].init_cmd, None);
+        assert!(planned[1].tab.first_args.is_empty());
+
+        assert_eq!(planned[2].kind, PaneKind::OpenCode);
+        assert_eq!(planned[2].tab.cmd, "opencode");
+        assert_eq!(planned[2].init_cmd, None);
+        assert!(planned[2].tab.first_args.is_empty());
     }
 }

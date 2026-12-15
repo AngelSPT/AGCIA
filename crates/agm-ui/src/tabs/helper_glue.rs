@@ -106,7 +106,7 @@ impl WorkspaceView {
                             d.recheck_hooks();
                         }
                         (
-                            "Hooks instalados (Claude, Antigravity, Codex y Gemini; copias .agm-bak).".into(),
+                            "Hooks instalados (Claude, Antigravity, Codex, Gemini y OpenCode; copias .agm-bak).".into(),
                             false,
                         )
                     }

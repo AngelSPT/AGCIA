@@ -317,6 +317,8 @@ impl WorkspaceView {
                     match kind {
                         "claude" => PaneKind::Claude,
                         "antigravity" | "agy" => PaneKind::Antigravity,
+                        "codex" => PaneKind::Codex,
+                        "opencode" => PaneKind::OpenCode,
                         _ => PaneKind::Bash,
                     },
                     window,
@@ -336,6 +338,8 @@ impl WorkspaceView {
             }
             "claude" => self.open_claude_here(window, cx),
             "antigravity" | "agy" => self.open_antigravity_here(window, cx),
+            "codex" => self.open_codex_here(window, cx),
+            "opencode" => self.open_opencode_here(window, cx),
             // `closereq[:id]` = «×» de la fila (con la confirmación S42); `closepane` cierra directo (sin confirmar).
             "closepanereq" => {
                 let id = arg

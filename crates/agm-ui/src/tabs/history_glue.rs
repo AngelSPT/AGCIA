@@ -67,15 +67,13 @@ impl WorkspaceView {
             this.focus_pending = true;
             this.focus_now(this.prev_focus, cx);
             if let HistoryEvent::Resume(id, agent, args) = ev {
-                // panel NUEVO del proyecto activo con `claude --resume <id>` o `agy --resume <id>`; Gemini no soporta reanudar.
+                // panel NUEVO del proyecto activo con el comando de reanudación del agente; Gemini no soporta reanudar.
                 if crate::panel_view::supports_resume(*agent)
-                    && agm_core::history::resume_args(id).as_ref() == Some(args)
+                    && agm_core::history::resume_args_for(*agent, id).as_ref() == Some(args)
                 {
-                    let kind = match agent {
-                        agm_core::claude::AgentId::Antigravity => PaneKind::Antigravity,
-                        _ => PaneKind::Claude,
-                    };
-                    this.add_pane_with(None, kind, args.clone(), window, cx);
+                    if let Some(kind) = pane_kind_for_resume(*agent) {
+                        this.add_pane_with(None, kind, args.clone(), window, cx);
+                    }
                 }
             }
             cx.notify();
@@ -119,5 +117,52 @@ impl WorkspaceView {
 
     pub(super) fn history_view(&self) -> Option<Entity<HistoryView>> {
         self.history.as_ref().map(|h| h.view.clone())
+    }
+}
+
+pub(crate) fn pane_kind_for_resume(agent: agm_core::claude::AgentId) -> Option<PaneKind> {
+    use agm_core::claude::AgentId;
+    match agent {
+        AgentId::Claude => Some(PaneKind::Claude),
+        AgentId::Antigravity => Some(PaneKind::Antigravity),
+        AgentId::Codex => Some(PaneKind::Codex),
+        AgentId::OpenCode => Some(PaneKind::OpenCode),
+        AgentId::Gemini => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pane_kind_for_resume;
+    use agm_core::claude::AgentId;
+    use agm_core::history::resume_args_for;
+    use agm_core::layout::PaneKind;
+
+    #[test]
+    fn reanudacion_de_historial_elige_panel_y_args_por_agente() {
+        assert_eq!(
+            pane_kind_for_resume(AgentId::Claude),
+            Some(PaneKind::Claude)
+        );
+        assert_eq!(
+            pane_kind_for_resume(AgentId::Antigravity),
+            Some(PaneKind::Antigravity)
+        );
+        assert_eq!(pane_kind_for_resume(AgentId::Codex), Some(PaneKind::Codex));
+        assert_eq!(
+            pane_kind_for_resume(AgentId::OpenCode),
+            Some(PaneKind::OpenCode)
+        );
+        assert_eq!(pane_kind_for_resume(AgentId::Gemini), None);
+
+        assert_eq!(
+            resume_args_for(AgentId::Codex, "ses-1").as_deref(),
+            Some(&["resume".to_string(), "ses-1".to_string()][..])
+        );
+        assert_eq!(
+            resume_args_for(AgentId::OpenCode, "ses-2").as_deref(),
+            Some(&["--session".to_string(), "ses-2".to_string()][..])
+        );
+        assert_eq!(resume_args_for(AgentId::Gemini, "ses-3"), None);
     }
 }

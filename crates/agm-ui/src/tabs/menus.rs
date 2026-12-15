@@ -188,6 +188,14 @@ impl WorkspaceView {
                 self.close_file_menu(true, cx);
                 self.open_antigravity_here(window, cx);
             }
+            Row::CodexHere => {
+                self.close_file_menu(true, cx);
+                self.open_codex_here(window, cx);
+            }
+            Row::OpenCodeHere => {
+                self.close_file_menu(true, cx);
+                self.open_opencode_here(window, cx);
+            }
             Row::Recover => {
                 self.close_file_menu(false, cx);
                 self.recover_terminal(None, window, cx);
@@ -490,6 +498,8 @@ impl WorkspaceView {
             Cmd::Action(a) => self.run_action(a, window, cx),
             Cmd::NewTerminal => self.add_terminal(window, cx),
             Cmd::AntigravityHere => self.open_antigravity_here(window, cx),
+            Cmd::CodexHere => self.open_codex_here(window, cx),
+            Cmd::OpenCodeHere => self.open_opencode_here(window, cx),
             Cmd::ToggleFavorite => {
                 if let (Some(f), Some(t)) = (&self.cfg.folders, self.ws.tabs.get(self.ws.active)) {
                     let p = t.origin_or_cwd().to_string();
@@ -894,6 +904,12 @@ impl WorkspaceView {
                     ),
                     Row::AntigravityHere => {
                         self.menu_action_row(i, agm_core::empty::ANTIGRAVITY_HERE, None, on, cx)
+                    }
+                    Row::CodexHere => {
+                        self.menu_action_row(i, agm_core::empty::CODEX_HERE, None, on, cx)
+                    }
+                    Row::OpenCodeHere => {
+                        self.menu_action_row(i, agm_core::empty::OPENCODE_HERE, None, on, cx)
                     }
                     Row::Recover => self.menu_action_row(
                         i,

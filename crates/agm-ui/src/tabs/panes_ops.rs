@@ -309,6 +309,22 @@ impl WorkspaceView {
         self.add_pane(None, PaneKind::Antigravity, window, cx);
     }
 
+    /// «Abrir Codex aquí»: panel NUEVO de tipo `Codex` (`codex`) en la carpeta de la pestaña activa.
+    pub(crate) fn open_codex_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ws.tabs.is_empty() {
+            return;
+        }
+        self.add_pane(None, PaneKind::Codex, window, cx);
+    }
+
+    /// «Abrir OpenCode aquí»: panel NUEVO de tipo `OpenCode` (`opencode`) en la carpeta de la pestaña activa.
+    pub(crate) fn open_opencode_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ws.tabs.is_empty() {
+            return;
+        }
+        self.add_pane(None, PaneKind::OpenCode, window, cx);
+    }
+
     /// Cierra un panel y mata su sesión tmux (un panel cerrado no deja procesos): el hermano ocupa su espacio y el
     /// foco pasa al vecino. El único panel de una pestaña no se cierra aquí (para eso está `Ctrl+Shift+W`).
     /// El `kill-session` (`wsl.exe`) corre en segundo plano.
@@ -487,11 +503,7 @@ impl WorkspaceView {
                 Ok(v) => (
                     v.iter()
                         .filter(|p| !sessions::is_shell(&p.command))
-                        .map(|p| match kind {
-                            PaneKind::Claude => "claude".to_string(),
-                            PaneKind::Antigravity => "agy".to_string(),
-                            PaneKind::Bash => p.command.clone(),
-                        })
+                        .map(|p| super::close_recover::pane_proc_name(kind, &p.command))
                         .collect::<Vec<_>>(),
                     false,
                 ),
@@ -511,11 +523,9 @@ impl WorkspaceView {
         }
         (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown}, cola: {q_items})"));
         let project = title(&self.ws.tabs[i]);
-        let resume_cmd = match kind {
-            PaneKind::Claude if !procs.is_empty() => Some("claude --continue"),
-            PaneKind::Antigravity if !procs.is_empty() => Some("agy --continue"),
-            _ => None,
-        };
+        let resume_cmd = (!procs.is_empty())
+            .then(|| super::close_recover::pane_resume_cmd(kind))
+            .flatten();
         let label = self
             .views
             .get(i)

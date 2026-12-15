@@ -4,7 +4,7 @@
 //!   un fallo: sin sondeo ni temporizadores en reposo. Buscar y filtrar por fecha es local (`agm_core::history::Model`).
 //! - Los mensajes de cada sesión se cuentan de forma perezosa solo para las primeras filas del filtro (una petición a la vez,
 //!   cada id una sola vez).
-//! - «Reanudar» emite `HistoryEvent::Resume` con `["--resume", id]` ya validado (`[0-9A-Za-z_-]{1,64}`); abrir el panel nuevo es
+//! - «Reanudar» emite `HistoryEvent::Resume` con los argumentos validados (`agm_core::history::resume_args_for`); abrir el panel nuevo es
 //!   cosa de la pestaña (`add_pane_with`), la sesión actual no se toca.
 //! - Texto: igual que la paleta, entra por WM_CHAR/IME (`commit`/`preedit`); privacidad: los títulos solo viven en memoria.
 use crate::theme::{self as th, ActiveTheme};
@@ -20,7 +20,7 @@ pub type Fetch = Arc<dyn Fn(&[String]) -> Result<Page, Failure> + Send + Sync>;
 pub enum HistoryEvent {
     /// Esc / Ctrl+Shift+A: cerrar sin elegir.
     Close,
-    /// «Reanudar»: id de la sesión, agente propietario y `["--resume", id]` (validado).
+    /// «Reanudar»: id de la sesión, agente propietario y argumentos de arranque (validados).
     Resume(String, agm_core::claude::AgentId, Vec<String>),
 }
 
@@ -327,7 +327,7 @@ impl Render for HistoryView {
         let shown = if q.is_empty() && self.preedit.is_empty() {
             div()
                 .text_color(c(t.fg.muted))
-                .child("Buscar por título o id…")
+                .child("Buscar por título, agente o id…")
         } else {
             div()
                 .flex()
@@ -486,11 +486,56 @@ impl HistoryView {
 #[cfg(test)]
 mod tests {
     use super::{clean, short};
+    use agm_core::claude::AgentId;
+    use agm_core::history::{Model, Page};
+    use agm_proto::TranscriptSession;
 
     #[test]
     fn el_texto_no_admite_controles_y_el_id_corto_es_de_8() {
         assert_eq!(clean("a\r\nb\u{1b}"), "ab");
         assert_eq!(short("0123456789abcdef"), "01234567");
         assert_eq!(short("ab"), "ab");
+    }
+
+    #[test]
+    fn historial_soporta_filtro_chip_y_reanudacion_codex_y_opencode() {
+        let mut m = Model::new();
+        m.loaded(Page {
+            sessions: vec![
+                TranscriptSession {
+                    id: "cx-1".into(),
+                    agent: Some("codex".into()),
+                    title: Some("Refactorizar parser".into()),
+                    mtime: 200,
+                    ..Default::default()
+                },
+                TranscriptSession {
+                    id: "oc-1".into(),
+                    agent: Some("opencode".into()),
+                    title: Some("Corregir tests".into()),
+                    mtime: 100,
+                    ..Default::default()
+                },
+            ],
+            truncated: false,
+        });
+
+        m.set_text("codex".into());
+        assert_eq!(m.visible(500).len(), 1);
+        assert_eq!(m.selected_agent(500), AgentId::Codex);
+        assert!(crate::panel_view::supports_resume(AgentId::Codex));
+        assert_eq!(
+            m.resume_selected(500),
+            Ok(("cx-1".into(), vec!["resume".into(), "cx-1".into()]))
+        );
+
+        m.set_text("opencode".into());
+        assert_eq!(m.visible(500).len(), 1);
+        assert_eq!(m.selected_agent(500), AgentId::OpenCode);
+        assert!(crate::panel_view::supports_resume(AgentId::OpenCode));
+        assert_eq!(
+            m.resume_selected(500),
+            Ok(("oc-1".into(), vec!["--session".into(), "oc-1".into()]))
+        );
     }
 }

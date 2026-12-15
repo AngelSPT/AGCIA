@@ -53,18 +53,31 @@ pub fn action_button(
         .child(text)
 }
 
-/// «+», «Claude» y «Antigravity» (acciones de la pestaña; no dependen del panel). `compact` acorta rótulos en la columna de 176 px.
+fn compact_action_button(
+    id: impl Into<ElementId>,
+    text: &'static str,
+    compact: bool,
+    tip_text: &'static str,
+    cx: &Context<WorkspaceView>,
+) -> Stateful<Div> {
+    let t = cx.theme();
+    let pad = if compact { t.space.s1 } else { t.space.s2 };
+    th::text(th::control_button(id, t), t.text.xs)
+        .px(px(pad))
+        .tooltip(move |_w, cx| {
+            cx.new(|_| crate::tabs::DragGhost(tip_text.to_string()))
+                .into()
+        })
+        .child(text)
+}
+
+/// «+», «Claude», «AGY», «Codex» y «OpenCode» (acciones de la pestaña; no dependen del panel). `compact` acorta rótulos en la columna de 176 px.
 pub fn actions(scope: usize, compact: bool, cx: &mut Context<WorkspaceView>) -> Div {
     let t = cx.theme();
-    let claude_lbl = if compact {
-        "Claude"
+    let (claude_lbl, agy_lbl, codex_lbl, oc_lbl) = if compact {
+        ("Cl", "AGY", "Cdx", "OC")
     } else {
-        agm_core::empty::CLAUDE_HERE
-    };
-    let agy_lbl = if compact {
-        "AGY"
-    } else {
-        agm_core::empty::ANTIGRAVITY_HERE
+        ("Claude", "AGY", "Codex", "OpenCode")
     };
     div()
         .flex()
@@ -73,16 +86,57 @@ pub fn actions(scope: usize, compact: bool, cx: &mut Context<WorkspaceView>) -> 
         .items_center()
         .gap(px(t.space.s1))
         .child(
-            action_button(("terminal-mas", scope), "+", cx)
-                .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.add_terminal(w, cx))),
+            compact_action_button(
+                ("terminal-mas", scope),
+                "+",
+                compact,
+                agm_core::file_menu::NEW_TERMINAL,
+                cx,
+            )
+            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.add_terminal(w, cx))),
         )
         .child(
-            action_button(("claude-aqui", scope), claude_lbl, cx)
-                .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx))),
+            compact_action_button(
+                ("claude-aqui", scope),
+                claude_lbl,
+                compact,
+                agm_core::empty::CLAUDE_HERE,
+                cx,
+            )
+            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx))),
         )
-        .child(action_button(("agy-aqui", scope), agy_lbl, cx).on_click(
-            cx.listener(|this, _e: &ClickEvent, w, cx| this.open_antigravity_here(w, cx)),
-        ))
+        .child(
+            compact_action_button(
+                ("agy-aqui", scope),
+                agy_lbl,
+                compact,
+                agm_core::empty::ANTIGRAVITY_HERE,
+                cx,
+            )
+            .on_click(
+                cx.listener(|this, _e: &ClickEvent, w, cx| this.open_antigravity_here(w, cx)),
+            ),
+        )
+        .child(
+            compact_action_button(
+                ("codex-aqui", scope),
+                codex_lbl,
+                compact,
+                agm_core::empty::CODEX_HERE,
+                cx,
+            )
+            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_codex_here(w, cx))),
+        )
+        .child(
+            compact_action_button(
+                ("opencode-aqui", scope),
+                oc_lbl,
+                compact,
+                agm_core::empty::OPENCODE_HERE,
+                cx,
+            )
+            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_opencode_here(w, cx))),
+        )
 }
 
 /// Columna fija a la derecha (con ≥ 2 terminales). `agg`: estado agregado de la pestaña para el glifo de las filas
@@ -184,6 +238,9 @@ mod tests {
         assert_eq!(label(PaneKind::Bash, "proyecto-0"), "bash 1");
         assert_eq!(label(PaneKind::Bash, "proyecto-1"), "bash 2");
         assert_eq!(label(PaneKind::Claude, "mi-proyecto-12"), "claude 13");
+        assert_eq!(label(PaneKind::Antigravity, "mi-proyecto-1"), "agy 2");
+        assert_eq!(label(PaneKind::Codex, "mi-proyecto-2"), "codex 3");
+        assert_eq!(label(PaneKind::OpenCode, "mi-proyecto-3"), "opencode 4");
         assert_eq!(label(PaneKind::Bash, "rara"), "bash rara");
     }
 }

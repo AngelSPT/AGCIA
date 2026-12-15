@@ -36,22 +36,19 @@ pub fn layout_lib_error_msg(e: &LibError) -> &'static str {
 /// Resumen legible de los paneles y comandos de un `LayoutState`.
 pub fn layout_summary(layout: &LayoutState, cmds: &BTreeMap<u32, String>) -> String {
     let total = layout.panes.len();
-    let bash = layout.panes.iter().filter(|p| p.kind == "bash").count();
-    let claude = layout.panes.iter().filter(|p| p.kind == "claude").count();
-    let agy = layout
-        .panes
-        .iter()
-        .filter(|p| p.kind == "antigravity")
-        .count();
+    let counts = [
+        ("bash", "bash"),
+        ("claude", "claude"),
+        ("antigravity", "agy"),
+        ("codex", "codex"),
+        ("opencode", "opencode"),
+    ];
     let mut parts = Vec::new();
-    if bash > 0 {
-        parts.push(format!("{bash} bash"));
-    }
-    if claude > 0 {
-        parts.push(format!("{claude} claude"));
-    }
-    if agy > 0 {
-        parts.push(format!("{agy} agy"));
+    for (kind, label) in counts {
+        let n = layout.panes.iter().filter(|p| p.kind == kind).count();
+        if n > 0 {
+            parts.push(format!("{n} {label}"));
+        }
     }
     let n_cmds = cmds.values().filter(|c| !c.trim().is_empty()).count();
     let cmd_part = match n_cmds {
@@ -1055,6 +1052,41 @@ mod tests {
         assert_eq!(
             m.activate(),
             ApplyAction::Apply(ApplyTarget::ReplaceCurrent)
+        );
+    }
+
+    #[test]
+    fn resumen_de_layout_cuenta_codex_y_opencode() {
+        use agm_core::state::{LayoutState, NodeState};
+        let layout = LayoutState {
+            root: NodeState::Leaf { id: 0 },
+            focus: 0,
+            next: 4,
+            panes: vec![
+                PaneState {
+                    id: 0,
+                    session: "s-0".into(),
+                    kind: "bash".into(),
+                    ..Default::default()
+                },
+                PaneState {
+                    id: 1,
+                    session: "s-1".into(),
+                    kind: "codex".into(),
+                    ..Default::default()
+                },
+                PaneState {
+                    id: 2,
+                    session: "s-2".into(),
+                    kind: "opencode".into(),
+                    ..Default::default()
+                },
+            ],
+            maximized: None,
+        };
+        assert_eq!(
+            super::layout_summary(&layout, &BTreeMap::new()),
+            "3 paneles (1 bash, 1 codex, 1 opencode)"
         );
     }
 }

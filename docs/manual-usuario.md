@@ -4,7 +4,7 @@ Este manual describe la versión 1.7 de AGCIA (los enlaces de ruta de la termina
 
 ## Qué es AGCIA
 
-AGCIA es un gestor de proyectos para trabajar con agentes de programación en terminal (Claude Code, Antigravity, Codex CLI y Gemini CLI). En una sola ventana reúne, por cada carpeta de proyecto, tres cosas: un **árbol de archivos**, un **visor/editor de código** y una o varias **terminales** donde corre el shell o el agente. Además tiene un **Panel** que muestra de un vistazo qué sesiones están trabajando, esperando un permiso, esperando entrada o terminadas (con su proveedor, uso de contexto, historial reanudable, envío múltiple y cola de prompts), y una vista de **Uso de IA y trabajo** con tus cifras de consumo.
+AGCIA es un gestor de proyectos para trabajar con agentes de programación en terminal (Claude Code, Antigravity, Codex CLI, OpenCode y Gemini CLI). En una sola ventana reúne, por cada carpeta de proyecto, tres cosas: un **árbol de archivos**, un **visor/editor de código** y una o varias **terminales** donde corre el shell o el agente. Además tiene un **Panel** que muestra de un vistazo qué sesiones están trabajando, esperando un permiso, esperando entrada o terminadas (con su proveedor, uso de contexto, historial reanudable, envío múltiple y cola de prompts), y una vista de **Uso de IA y trabajo** con tus cifras de consumo.
 
 Las terminales viven dentro de tmux en WSL (Linux en Windows). Eso significa que **cerrar la ventana no mata lo que estaba corriendo**: al volver a abrir AGCIA se reconectan a sus sesiones. Los proyectos pueden estar en una carpeta de Windows (`C:\...`) o de WSL (`/home/...`).
 
@@ -24,7 +24,7 @@ Cada proyecto es una carpeta y ocupa una pestaña. Para abrir uno: menú **Archi
 Se abre con un clic en «Archivo», con `Ctrl+Shift+O` (desde cualquier foco) o con `Alt+F` (solo cuando el foco no está en un terminal; en el terminal `Alt+F` sigue siendo «avanzar una palabra» de readline). Contiene:
 
 - **Abrir carpeta…**: el selector de carpetas.
-- **Abrir Claude aquí**, **Abrir Antigravity aquí** y **Recuperar terminal**: acciones del proyecto activo (ver más abajo).
+- **Abrir Claude aquí**, **Abrir Antigravity aquí**, **Abrir Codex aquí**, **Abrir OpenCode aquí** y **Recuperar terminal**: acciones del proyecto activo (ver más abajo).
 - **Uso de IA y trabajo**: abre la vista de uso (`Ctrl+Shift+U`).
 - **Favoritas**: carpetas que fijaste. Un clic abre (o enfoca) su pestaña.
 - **Recientes**: las últimas carpetas abiertas, la más reciente primero (hasta 10, sin repetir). **Borrar recientes** vacía la lista.
@@ -89,9 +89,9 @@ Límites y avisos:
 
 ## Shell o Claude
 
-Abrir una carpeta crea una terminal con el **shell** en esa carpeta: AGCIA no ejecuta ningún agente por su cuenta. Para lanzar un agente en un panel nuevo de la carpeta del proyecto usa **Abrir Claude aquí** (`Ctrl+Shift+L`, menú Archivo o paleta) o **Abrir Antigravity aquí** (menú Archivo o paleta; ejecuta `agy`). Nunca escriben el comando dentro de un shell que estés usando. También puedes lanzar `codex` o `gemini` a mano en cualquier shell.
+Abrir una carpeta crea una terminal con el **shell** en esa carpeta: AGCIA no ejecuta ningún agente por su cuenta. Para lanzar un agente en un panel nuevo de la carpeta del proyecto usa **Abrir Claude aquí** (`Ctrl+Shift+L`, menú Archivo, paleta o barra de cabecera), **Abrir Antigravity aquí** (`agy`), **Abrir Codex aquí** (`codex`) o **Abrir OpenCode aquí** (`opencode`). Nunca escriben el comando dentro de un shell que estés usando. También puedes lanzar `gemini` a mano en cualquier shell.
 
-La diferencia importa al recuperar: si una terminal de agente (`claude` o `agy`) se pierde (por ejemplo, tras reiniciar Windows y morir tmux), AGCIA la relanza con `--continue` para retomar la conversación. Una terminal de shell nunca se relanza con `--continue`: vuelve como un shell limpio en la carpeta del proyecto. (Si quieres abrir una sesión concreta del pasado, usa [Historial de sesiones y reanudar](#historial-de-sesiones-y-reanudar-ctrlshifta).)
+La diferencia importa al recuperar: si una terminal de agente (`claude`, `agy`, `codex` u `opencode`) se pierde (por ejemplo, tras reiniciar Windows y morir tmux), AGCIA la relanza para retomar la conversación (`--continue` en Claude, Antigravity y OpenCode; `codex resume --last` en Codex). Una terminal de shell nunca se relanza así: vuelve como un shell limpio en la carpeta del proyecto. (Si quieres abrir una sesión concreta del pasado, usa [Historial de sesiones y reanudar](#historial-de-sesiones-y-reanudar-ctrlshifta).)
 
 ## Recuperar un terminal
 
@@ -299,18 +299,19 @@ Cada fila de sesión muestra a la derecha el uso de **contexto** de la conversac
 - Si aún no hay datos o el proveedor no los expone, aparece **`Contexto n/d`**. Si el dato corresponde a una lectura anterior pendiente de actualizarse, aparece con la marca **`(antiguo)`**.
 - Cuando la ocupación alcanza o supera el **80 %**, la fila muestra el aviso **`⚠`** junto al porcentaje en el color de advertencia del tema, para que decidas cuándo compactar o abrir una sesión nueva.
 
-### Proveedores de agentes: Claude, Antigravity, Codex y Gemini
+### Proveedores de agentes: Claude, Antigravity, Codex, OpenCode y Gemini
 
-Cada fila lleva una etiqueta con el nombre y el punto de color propio del proveedor: **Claude**, **Antigravity** (`agy`), **Codex** (`codex`) y **Gemini** (`gemini`).
+Cada fila lleva una etiqueta con el nombre y el punto de color propio del proveedor: **Claude**, **Antigravity** (`agy`), **Codex** (`codex`), **OpenCode** (`opencode`) y **Gemini** (`gemini`).
 
-- **Instalar hooks**: desde **Ayuda → Instalar hooks (Claude, Antigravity, Codex y Gemini)**, desde la paleta o ejecutando `~/.local/bin/agm-helper install-hooks --all` en WSL, AGCIA registra sus hooks en:
+- **Instalar hooks**: desde **Ayuda → Instalar hooks (Claude, Antigravity, Codex, Gemini y OpenCode)**, desde la paleta o ejecutando `~/.local/bin/agm-helper install-hooks --all` en WSL, AGCIA registra sus hooks en:
   - Claude Code (`~/.claude/settings.json`),
   - Antigravity (`~/.gemini/config/hooks.json`, bajo la clave `"agcia"`),
   - Gemini CLI (`~/.gemini/settings.json`),
-  - Codex CLI (`~/.codex/config.toml`, configurando `notify` solo si no tienes ya un `notify` propio).
+  - Codex CLI (`~/.codex/config.toml`, configurando `notify` solo si no tienes ya un `notify` propio),
+  - OpenCode (`~/.config/opencode/plugins/agcia-hooks.js`).
   Antes de modificar cada archivo existente deja una copia de seguridad `.agm-bak` y nunca pisa tus propios hooks.
-- **Estado degradado sin hooks**: si abres `codex`, `gemini` u otro agente en una terminal sin hooks activos (por ejemplo, sin configurar `notify` en Codex), al abrir o pulsar **Actualizar** en el Panel aparece igualmente en estado **`◐ en ejecución`** con la marca **`· sin hooks`** y su contexto en `n/d`.
-- **Reanudación según proveedor**: ante un fallo o desde el historial, Claude y Antigravity se reanudan con `--continue` o `--resume <id>`, Codex con `codex resume <id>`, y Gemini CLI no ofrece reanudación por identificador.
+- **Estado degradado sin hooks**: si abres `codex`, `opencode`, `gemini` u otro agente en una terminal sin hooks activos (por ejemplo, sin configurar `notify` en Codex ni el plugin en OpenCode), al abrir o pulsar **Actualizar** en el Panel aparece igualmente en estado **`◐ en ejecución`** con la marca **`· sin hooks`** y su contexto en `n/d`.
+- **Reanudación según proveedor**: ante un fallo o desde el historial, Claude y Antigravity se reanudan con `--continue` o `--resume <id>`, Codex con `codex resume --last` o `codex resume <id>`, OpenCode con `opencode --continue` o `opencode --session <id>`, y Gemini CLI no ofrece reanudación por identificador.
 
 ### Historial de sesiones y reanudar (`Ctrl+Shift+A`)
 
@@ -318,7 +319,7 @@ Pulsa **`Ctrl+Shift+A`** desde cualquier sitio (o elige **Historial de sesiones 
 
 - **Lista privada y bajo demanda**: el ayudante lee solo metadatos locales (título, proveedor, fecha y número de mensajes contado de forma perezosa para las filas visibles); no guarda ni registra el contenido de tus conversaciones. Si la consulta falla, muestra el motivo con el botón **Reintentar**.
 - **Buscar y filtrar**: escribe para filtrar por título, identificador o proveedor; pulsa **`Tab`** para ciclar el rango de fechas (**Todas**, **24 h**, **7 d**, **30 d**). Muévete con `↑`/`↓`, `RePág`/`AvPág`, `Inicio`/`Fin`.
-- **Reanudar en un panel nuevo**: pulsa `Enter` o haz clic en **Reanudar** para abrir un **panel nuevo** del proyecto con esa conversación (`claude --resume <id>`, `agy --resume <id>` o `codex resume <id>`) sin tocar las sesiones ya abiertas. Los identificadores se validan antes de lanzar nada y el `--resume` solo se aplica en ese primer arranque (si luego recuperas la sesión, usa `--continue`). En sesiones de Gemini CLI la reanudación por identificador no está disponible.
+- **Reanudar en un panel nuevo**: pulsa `Enter` o haz clic en **Reanudar** para abrir un **panel nuevo** del proyecto con esa conversación (`claude --resume <id>`, `agy --resume <id>`, `codex resume <id>` u `opencode --session <id>`) sin tocar las sesiones ya abiertas. Los identificadores se validan antes de lanzar nada y los argumentos de reanudación solo se aplican en ese primer arranque (si luego recuperas la sesión, usa `--continue` o `codex resume --last`). En sesiones de Gemini CLI la reanudación por identificador no está disponible.
 
 ### Enviar a varias sesiones (`Ctrl+Shift+Q`) y cola de prompts
 
@@ -334,7 +335,7 @@ Desde el Panel puedes enviar un mismo prompt a varias sesiones a la vez o dejar 
 
 ## Uso de IA y trabajo
 
-Menú **Archivo → Uso de IA y trabajo** o `Ctrl+Shift+U` (otra vez para cerrar). Es una vista que ocupa el área principal, con dos pestañas internas que cambias con un clic o con `←` y `→`. `Esc` vuelve (si hay un agente filtrado, el primer `Esc` quita el filtro). Los datos son **locales**: AGCIA lee los registros (transcripts) de Claude Code en `~/.claude/projects/` de WSL y calcula solo cifras; **nunca lee ni guarda el texto de tus mensajes** y no usa la red. Si existen registros de Codex o Gemini, aparecen también como agentes; si no, no se muestran.
+Menú **Archivo → Uso de IA y trabajo** o `Ctrl+Shift+U` (otra vez para cerrar). Es una vista que ocupa el área principal, con dos pestañas internas que cambias con un clic o con `←` y `→`. `Esc` vuelve (si hay un agente filtrado, el primer `Esc` quita el filtro). Los datos son **locales**: AGCIA lee los registros (transcripts) de Claude Code en `~/.claude/projects/` de WSL y calcula solo cifras; **nunca lee ni guarda el texto de tus mensajes** y no usa la red. Si existen registros de Codex, OpenCode o Gemini, aparecen también como agentes; si no, no se muestran.
 
 ### Pestaña «Uso de IA»
 
@@ -444,7 +445,7 @@ El menú **Ayuda** (`F1` o `Alt+H`, ver el principio) y la paleta reúnen:
 
 - **Manual de usuario**: este texto, con índice lateral, búsqueda y el zoom de la fuente.
 - **Actualizar helper de WSL** (o «Instalar»): el ayudante de WSL viene dentro de AGCIA. Si falta o es antiguo, una **banda** lo avisa con el botón «Instalar» o «Actualizar»: un clic lo deja en `~/.local/bin/agm-helper` sin abrir una terminal ni usar `scripts/install-helper.sh`, y AGCIA se reconecta sola al nuevo (las sesiones siguen vivas). Si la instalación falla, el helper anterior queda intacto y el mensaje dice qué hacer. «Cerrar» oculta la banda.
-- **Instalar hooks (Claude, Antigravity, Codex y Gemini)**: instala los hooks que alimentan el Panel y la cola de prompts (deja una copia `.agm-bak` de cada archivo modificado).
+- **Instalar hooks (Claude, Antigravity, Codex, Gemini y OpenCode)**: instala los hooks que alimentan el Panel y la cola de prompts (deja una copia `.agm-bak` de cada archivo modificado).
 - **Diagnóstico**: «abrir log» (`%LOCALAPPDATA%\agm\logs\agm.log`, en el editor; hace falta un proyecto abierto), «abrir carpeta del log» y «copiar información» (versión de AGCIA, del helper, de tmux y de la distribución, y Windows y tema; sin rutas ni nombres tuyos). Útil al comunicar un problema.
 
 ### Plantillas de prompt (`Ctrl+Shift+I`)
@@ -474,7 +475,7 @@ Guardan la estructura de divisiones de paneles, sus proporciones y comandos inic
 
 AGCIA recuerda tu espacio de trabajo y lo restaura al abrir: pestañas, terminales, divisiones y maximizado, el ancho del árbol, la proporción visor/terminal de cada pestaña, el archivo abierto, y el periodo y la pestaña de la vista de uso. Los datos viven en la carpeta de datos de AGCIA (`%APPDATA%\agm`): `state.json` guarda el espacio de trabajo (incluidos los nombres y colores de pestañas y terminales), `folders.json` las favoritas y recientes, `config.toml` tu configuración (ver «Configuración»), `library.json` tus plantillas de prompt y de layout, `queues.json` las colas de prompts (siempre en pausa al reiniciar) y `tasks-trust.json` las tareas confiadas de `.agcia/tasks.toml`.
 
-Las terminales son sesiones de tmux en WSL con un socket propio (`agm`), separado del tmux que uses a mano, así que **sobreviven al cierre de la ventana**: al abrir AGCIA se reconectan al mismo proceso y al mismo historial. Una terminal que ya estaba abierta no se duplica al reconectar. Si tmux murió (por ejemplo, tras reiniciar Windows o ejecutar `wsl --shutdown`), las terminales de agente (`claude` o `agy`) se relanzan con `--continue` y las de shell vuelven como un shell limpio en la carpeta del proyecto. Las sesiones que no son de AGCIA (por ejemplo, las de `agf start`) no se tocan.
+Las terminales son sesiones de tmux en WSL con un socket propio (`agm`), separado del tmux que uses a mano, así que **sobreviven al cierre de la ventana**: al abrir AGCIA se reconectan al mismo proceso y al mismo historial. Una terminal que ya estaba abierta no se duplica al reconectar. Si tmux murió (por ejemplo, tras reiniciar Windows o ejecutar `wsl --shutdown`), las terminales de agente (`claude`, `agy`, `codex` u `opencode`) se relanzan para retomar la sesión (`--continue` o `codex resume --last`) y las de shell vuelven como un shell limpio en la carpeta del proyecto. Las sesiones que no son de AGCIA (por ejemplo, las de `agf start`) no se tocan.
 
 AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arrancar ni mientras funciona.
 
@@ -482,7 +483,7 @@ AGCIA no abre ninguna ventana de consola (de `wsl.exe` o de PowerShell) al arran
 
 - **No puedo escribir en una terminal**: pulsa `Ctrl+Shift+R` (Recuperar terminal). Sale del modo copia de tmux, libera el teclado y reengancha el cliente si hace falta, sin perder nada. Ver «Recuperar un terminal».
 - **«Helper antiguo» o «Falta el helper en WSL»** (en el Panel, el árbol o la vista de uso): el ayudante de WSL no está instalado o es de otra versión. Lo más fácil: **Ayuda → Actualizar helper de WSL** (o «Instalar») o el botón de la banda; ver [Ayuda: manual, helper y diagnóstico](#ayuda-manual-helper-y-diagnóstico). Si prefieres el script, abre una terminal de WSL (puede ser una de AGCIA), entra en la carpeta del código fuente de AGCIA (el repositorio desde el que se compiló la aplicación; el script no existe fuera de él) y ejecuta `bash scripts/install-helper.sh`. Compila el ayudante con `cargo`, así que necesita Rust instalado en WSL, y lo deja en `~/.local/bin/agm-helper`. Después pulsa «Volver a comprobar» (o «Actualizar»).
-- **«Faltan los hooks de AGCIA»** (o **la cola de prompts aparece deshabilitada**): ejecuta en WSL `~/.local/bin/agm-helper install-hooks --all` y pulsa «Volver a comprobar». También está en **Ayuda → Instalar hooks (Claude, Antigravity, Codex y Gemini)**. Sin hooks activos (o si otra ventana de AGCIA tiene el receptor) el Panel no conoce el estado de las sesiones y la cola queda deshabilitada.
+- **«Faltan los hooks de AGCIA»** (o **la cola de prompts aparece deshabilitada**): ejecuta en WSL `~/.local/bin/agm-helper install-hooks --all` y pulsa «Volver a comprobar». También está en **Ayuda → Instalar hooks (Claude, Antigravity, Codex, Gemini y OpenCode)**. Sin hooks activos (o si otra ventana de AGCIA tiene el receptor) el Panel no conoce el estado de las sesiones y la cola queda deshabilitada.
 - **`Ctrl+V` no pega dentro de `vim`, `nano` o `less`**: en aplicaciones de pantalla alterna `Ctrl+V` envía `^V` a la aplicación (por ejemplo, para entrar en bloque visual en `vim`). Usa `Ctrl+Shift+V` o `Shift+Insert` para pegar el portapapeles igualmente.
 - **Una tarea de `.agcia/tasks.toml` vuelve a pedir confirmación o avisa de error**: cualquier cambio en `.agcia/tasks.toml` invalida la confianza previa (hash SHA-256) y vuelve a mostrar el comando exacto para confirmar; si el archivo supera 64 KiB o tiene sintaxis inválida, Ajustes › Tareas del proyecto muestra el detalle del fallo.
 - **El historial de sesiones o `Ctrl+Shift+F` en la terminal piden actualizar el helper**: abre **Ayuda → Actualizar helper de WSL** para instalar el ayudante embebido con soporte de `transcripts` y `capture`.

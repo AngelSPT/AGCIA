@@ -1740,18 +1740,20 @@ mod tests {
             target("s1", AgentId::Claude, SessionState::Done, false),
             target("s2", AgentId::Antigravity, SessionState::Working, false),
             target("s3", AgentId::Claude, SessionState::Done, true),
+            target("s4", AgentId::Codex, SessionState::Done, false),
+            target("s5", AgentId::OpenCode, SessionState::Working, false),
         ];
         let book = QueueBook::new();
         let statuses = targets.iter().map(SendTarget::as_status);
-        let plan = book.plan_send(&["s1", "s2", "s3"], statuses, true);
+        let plan = book.plan_send(&["s1", "s2", "s3", "s4", "s5"], statuses, true);
         let sum = build_plan_summary(&plan, &targets);
-        assert_eq!(sum.now_names, vec!["proj · ses-s1"]);
-        assert_eq!(sum.queued_names, vec!["proj · ses-s2"]);
+        assert_eq!(sum.now_names, vec!["proj · ses-s1", "proj · ses-s4"]);
+        assert_eq!(sum.queued_names, vec!["proj · ses-s2", "proj · ses-s5"]);
         assert_eq!(
             sum.skipped_reasons,
             vec![("proj · ses-s3".to_string(), "tiene un permiso pendiente")]
         );
-        assert_eq!(sum.deliverable_count, 2);
+        assert_eq!(sum.deliverable_count, 4);
     }
 
     #[test]

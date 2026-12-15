@@ -31,6 +31,8 @@ pub enum Row {
     Open,
     ClaudeHere,
     AntigravityHere,
+    CodexHere,
+    OpenCodeHere,
     /// «Recuperar terminal» (story 52): solo con un proyecto activo, como «Abrir Claude aquí».
     Recover,
     /// «Uso de IA y trabajo» (story 64): siempre visible, haya o no proyecto.
@@ -70,6 +72,8 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
     if claude_here {
         v.push(Row::ClaudeHere);
         v.push(Row::AntigravityHere);
+        v.push(Row::CodexHere);
+        v.push(Row::OpenCodeHere);
         v.push(Row::Recover);
     }
     v.push(Row::Usage);
@@ -780,33 +784,37 @@ mod tests {
         assert_eq!(r[0], Row::Open);
         assert_eq!(r[1], Row::ClaudeHere);
         assert_eq!(r[2], Row::AntigravityHere);
-        assert_eq!(r[3], Row::Recover);
-        assert_eq!(r[4], Row::Usage);
-        assert_eq!(r[5], Row::Settings);
-        assert_eq!(r[6], Row::Header(FAVORITES));
-        assert_eq!(r[7], Row::Favorite("/home/u/a".into()));
-        assert_eq!(r[8], Row::Favorite("/home/u/fija".into()));
-        assert_eq!(r[9], Row::Header(RECENTS));
+        assert_eq!(r[3], Row::CodexHere);
+        assert_eq!(r[4], Row::OpenCodeHere);
+        assert_eq!(r[5], Row::Recover);
+        assert_eq!(r[6], Row::Usage);
+        assert_eq!(r[7], Row::Settings);
+        assert_eq!(r[8], Row::Header(FAVORITES));
+        assert_eq!(r[9], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[10], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[11], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
         assert_eq!(
-            r[10],
+            r[12],
             Row::Recent {
                 path: "/home/u/b".into(),
                 fav: false
             }
         );
         assert_eq!(
-            r[11],
+            r[13],
             Row::Recent {
                 path: "/home/u/a".into(),
                 fav: true
             }
         );
-        assert_eq!(r[12], Row::ClearRecents);
-        assert_eq!(r.len(), 13);
-        // sin proyecto activo no hay «Abrir Claude aquí» ni «Abrir Antigravity aquí»
+        assert_eq!(r[14], Row::ClearRecents);
+        assert_eq!(r.len(), 15);
+        // sin proyecto activo no hay «Abrir <agente> aquí»
         assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
         assert!(!rows(&book(), false, true).contains(&Row::AntigravityHere));
+        assert!(!rows(&book(), false, true).contains(&Row::CodexHere));
+        assert!(!rows(&book(), false, true).contains(&Row::OpenCodeHere));
         assert!(!rows(&book(), false, true).contains(&Row::Recover));
         // «Uso de IA y trabajo» (story 64) no depende de ningún proyecto
         assert!(rows(&book(), false, true).contains(&Row::Usage));
@@ -822,6 +830,8 @@ mod tests {
                 Row::Open,
                 Row::ClaudeHere,
                 Row::AntigravityHere,
+                Row::CodexHere,
+                Row::OpenCodeHere,
                 Row::Recover,
                 Row::Usage,
                 Row::Settings
@@ -875,10 +885,10 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(first(&r), 0);
         assert_eq!(step(&r, 0, 1), 1);
-        assert_eq!(step(&r, 5, 1), 7, "salta la cabecera «Favoritas»");
-        assert_eq!(step(&r, 8, 1), 10, "salta la cabecera «Recientes»");
-        assert_eq!(step(&r, 12, 1), 12, "no da la vuelta");
-        assert_eq!(step(&r, 7, -1), 5);
+        assert_eq!(step(&r, 7, 1), 9, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 10, 1), 12, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 14, 1), 14, "no da la vuelta");
+        assert_eq!(step(&r, 9, -1), 7);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
         assert_eq!(
