@@ -306,8 +306,13 @@ olders.json`; tope de recientes 10.
 
 ## Última sesión
 
-- Fecha: 2026-12-14
-- Resumen: **v1.9 CERRADA e INSTALADA en Windows (`master`).**
+- Fecha: 2026-12-15
+- Resumen: **Soporte completo de Codex (paridad con Claude/Antigravity) y nuevo soporte completo de OpenCode (`opencode`)** fusionados en `master` (`49a360c` + `6e54838`, 40 archivos):
+  - **Codex completo:** `PaneKind::Codex`, «Abrir Codex aquí» (paleta, menú Archivo, barra de terminales), recuperación automática `codex resume --last`, diálogo «Continuar / Nueva conversación», reanudación desde Historial (`codex resume <id>`), lectura de sesiones/títulos y contexto/tokens en vivo desde `~/.codex/sessions/**/rollout-*.jsonl` (`turn_context`/`token_count`/`model_context_window`), atribución en pestaña Trabajo (`work.rs`) y coincidencia de cola (`queue_glue.rs`).
+  - **OpenCode completo:** `AgentId::OpenCode`, `PaneKind::OpenCode`, adaptador `opencode.rs` (`session.created/status/idle/error`, `permission.asked/updated/replied`), detección en primer plano `fg:opencode:*`, `agm-helper hook --agent opencode <event>`, instalador de plugin ESM `~/.config/opencode/plugins/agcia-hooks.js` (`// agm-managed`, `--opencode` y `--all`), lectura de historial/contexto/uso en `~/.local/share/opencode/storage/`, «Abrir OpenCode aquí», recuperación `opencode --continue`, reanudación `opencode --session <id>` y actualización de `docs/manual-usuario.md`.
+  - **Verificación:** `cargo fmt --all --check`, `clippy -D warnings` (WSL y Windows), `agm-theme` 34/34, `agm-proto` 28/28, `agm-helper` 72/72 + integración, `agm-core` 898/898 (`shortcuts` 23/23, `file_menu` 19/19, `no_console_window` 2/2), `agm-md` 69/69 y Windows `agm-ui` 310/310 en verde.
+- Siguiente paso: Recompilar e instalar `agcia.exe` + `agm-helper` en Windows si el usuario lo solicita (y opcionalmente instalar hooks de Codex en `~/.codex/config.toml`).
+- Histórico previo (2026-12-14): **v1.9 CERRADA e INSTALADA en Windows (`master`).**
   - **Completadas, aprobadas y fusionadas:** **168** (`agentes-panel-ui`, `4d5d490`), **163** (`plantillas-layout-ui`, `b1e99f1`), **169** (`manual-v1-9-doc`, `bc99a01`), mejoras UX solicitadas (**maximizar editor + selección con scroll en `CodeView`** `60a0607`, **selección con clic izquierdo mantenido + scroll en `TermView`** `c096494`), y **170** (`cierre-v1-9-nfr`, `docs/v1-9-resultados.md`, `docs/qa/170.md`).
   - **Benchmarks v1.7 vs v1.9 (todos en «Pasa»):** NFR-1 `171–172 ms`, NFR-2 `0.97–1.24 ms`, NFR-5 `cat` 100 MB `5,472 ms` (`13.3 MB/s`, 0 fallos), NFR-6 `0.00 %` p50 (p95 `0.09–0.15 %`), NFR-7 `1,313–1,347 ms`, NFR-10 `194.7–195.1 MB` (`Δ −0.15 MB` vs v1.7).
   - **Instalación y limpieza:** `agcia.exe` (`--release` puro con `agm-helper` musl embebido) y `tmux/agm.conf` instalados en `C:\Users\angel\AppData\Local\Programs\AGCIA\` (anterior rotado a `agcia.old.exe`); `agm-helper` actualizado en `~/.local/bin/agm-helper` (respaldo `.agm-bak`). Temporales de Windows (`agm-dev170`, `agm-d170-bench`, `/tmp/agm100m.txt`) eliminados.
