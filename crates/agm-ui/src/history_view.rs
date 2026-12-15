@@ -30,6 +30,7 @@ pub struct HistoryView {
     preedit: String,
     fetch: Fetch,
     log: Arc<dyn Fn(String)>,
+    appear: crate::motion::Motion,
 }
 
 impl EventEmitter<HistoryEvent> for HistoryView {}
@@ -55,6 +56,7 @@ impl HistoryView {
             preedit: String::new(),
             fetch,
             log,
+            appear: crate::motion::entrance_motion(cx.theme()),
         };
         v.load(cx);
         v
@@ -202,7 +204,8 @@ impl HistoryView {
 }
 
 impl Render for HistoryView {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let v = crate::motion::step(&mut self.appear, window);
         let t = cx.theme();
         let c = th::color;
         let now = now_secs();
@@ -376,6 +379,10 @@ impl Render for HistoryView {
                     .border_color(c(t.border.default))
                     .rounded(px(t.radii.lg))
                     .shadow(vec![th::shadow(t.elevation.level2)])
+                    .when(v < 1.0, |d| {
+                        d.opacity(v)
+                            .mt(px(crate::motion::slide_offset(v, t.space.s2)))
+                    })
                     .child(
                         th::text(div(), t.text.sm)
                             .h(px(t.heights.palette_row))

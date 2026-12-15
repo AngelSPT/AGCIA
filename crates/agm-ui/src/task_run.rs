@@ -88,13 +88,17 @@ pub enum TaskRunEvent {
 
 pub struct TaskRunView {
     m: TaskRunModel,
+    appear: crate::motion::Motion,
 }
 
 impl EventEmitter<TaskRunEvent> for TaskRunView {}
 
 impl TaskRunView {
     pub fn new(m: TaskRunModel) -> Self {
-        TaskRunView { m }
+        TaskRunView {
+            m,
+            appear: crate::motion::entrance_motion(agm_theme::active()),
+        }
     }
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
@@ -126,7 +130,8 @@ impl TaskRunView {
 }
 
 impl Render for TaskRunView {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let v = crate::motion::step(&mut self.appear, window);
         let t = cx.theme();
         let c = th::color;
         let title = if self.m.trusted {
@@ -269,6 +274,10 @@ impl Render for TaskRunView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
+            .when(v < 1.0, |d| {
+                d.opacity(v)
+                    .mt(px(crate::motion::slide_offset(v, t.space.s2)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .child(
                 th::text(div(), t.text.lg)

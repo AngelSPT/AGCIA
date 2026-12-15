@@ -206,6 +206,7 @@ pub struct LayoutSaveView {
     m: LayoutSaveModel,
     store: Arc<LibraryStore>,
     project_path: Option<String>,
+    appear: crate::motion::Motion,
 }
 
 impl EventEmitter<LayoutSaveEvent> for LayoutSaveView {}
@@ -216,6 +217,7 @@ impl LayoutSaveView {
             m,
             store,
             project_path,
+            appear: crate::motion::entrance_motion(agm_theme::active()),
         }
     }
 
@@ -279,7 +281,8 @@ impl LayoutSaveView {
 }
 
 impl Render for LayoutSaveView {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let v = crate::motion::step(&mut self.appear, window);
         let t = cx.theme();
         let c = th::color;
         let caret = || {
@@ -340,6 +343,10 @@ impl Render for LayoutSaveView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
+            .when(v < 1.0, |d| {
+                d.opacity(v)
+                    .mt(px(crate::motion::slide_offset(v, t.space.s2)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .child(
                 th::text(div(), t.text.lg)
@@ -607,13 +614,17 @@ pub enum LayoutApplyEvent {
 
 pub struct LayoutApplyView {
     m: LayoutApplyModel,
+    appear: crate::motion::Motion,
 }
 
 impl EventEmitter<LayoutApplyEvent> for LayoutApplyView {}
 
 impl LayoutApplyView {
     pub fn new(m: LayoutApplyModel) -> Self {
-        LayoutApplyView { m }
+        LayoutApplyView {
+            m,
+            appear: crate::motion::entrance_motion(agm_theme::active()),
+        }
     }
 
     fn dispatch_activate(&mut self, cx: &mut Context<Self>) {
@@ -655,7 +666,8 @@ impl LayoutApplyView {
 }
 
 impl Render for LayoutApplyView {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let v = crate::motion::step(&mut self.appear, window);
         let t = cx.theme();
         let c = th::color;
         let mut card = div()
@@ -670,6 +682,10 @@ impl Render for LayoutApplyView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level2)])
+            .when(v < 1.0, |d| {
+                d.opacity(v)
+                    .mt(px(crate::motion::slide_offset(v, t.space.s2)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation());
 
         match self.m.step {

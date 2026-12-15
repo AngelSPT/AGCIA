@@ -392,11 +392,8 @@ impl Render for TermView {
             });
         // Story 24 (QA D3/D5): sin sesión, la última salida se conserva (atenuada y con scroll) y debajo va la banda de acción.
         let Some(why) = self.ended.clone() else {
-            let (menu, note, search) = (
-                self.render_menu(cx),
-                self.render_paste_note(cx),
-                self.render_search_band(cx),
-            );
+            let search = self.render_search_band(window, cx);
+            let (menu, note) = (self.render_menu(cx), self.render_paste_note(cx));
             if !self.copy_mode {
                 if menu.is_none() && note.is_none() && search.is_none() {
                     return term.into_any_element();
@@ -457,7 +454,8 @@ impl Render for TermView {
                 .into_any_element();
         };
         let id = format!("sin-sesion-{}", cx.entity_id().as_u64());
-        let (note, search) = (self.render_paste_note(cx), self.render_search_band(cx));
+        let search = self.render_search_band(window, cx);
+        let note = self.render_paste_note(cx);
         let t = cx.theme();
         let band = crate::empty_state::ended_band(&why, &id, self.actions.clone(), window, cx);
         div()

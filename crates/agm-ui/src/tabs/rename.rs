@@ -273,6 +273,7 @@ impl WorkspaceView {
             .unwrap_or_else(|| self.focus_kind(window, cx));
         let color = tab.color.map_or(TAB_COLORS, usize::from);
         (self.cfg.log)(format!("pestaña {i}: menú contextual abierto"));
+        self.menu_motion = crate::motion::entrance_motion(cx.theme());
         self.tab_menu = Some(TabMenu {
             session: tab.session.clone(),
             at,
@@ -388,7 +389,11 @@ impl WorkspaceView {
     }
 
     /// Menú contextual de la pestaña: mismo estilo que los desplegables (`bg.overlay`, borde `default`, sombra `level1`).
-    pub(super) fn render_tab_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_tab_menu(
+        &self,
+        menu_v: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let menu = self.tab_menu.as_ref()?;
         let t = cx.theme();
         let c = th::color;
@@ -507,6 +512,10 @@ impl WorkspaceView {
             .border_color(c(t.border.default))
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
+            .when(menu_v < 1.0, |d| {
+                d.opacity(menu_v)
+                    .mt(px(crate::motion::slide_offset(menu_v, t.space.s1)))
+            })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .child(text_row(
                 "pestana-menu-renombrar",

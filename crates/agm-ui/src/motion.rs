@@ -5,6 +5,7 @@
 //! Regla de uso: una vista con un `Motion` activo llama a [`next_frame`] al pintar y, al terminar, no llama a nada:
 //! no hay temporizadores periódicos, spinners ni pulsos, y en reposo el número de wakeups no crece.
 use gpui::{Hsla, Window};
+use std::time::Instant;
 
 pub use agm_core::motion::Motion;
 
@@ -12,6 +13,39 @@ pub use agm_core::motion::Motion;
 pub fn next_frame(window: &Window) {
     agm_core::motion::count_wakeup();
     window.request_animation_frame();
+}
+
+/// Crea un [`Motion`] de entrada (`0.0 -> 1.0`) con la duración rápida y curva `ease_out` del tema.
+pub fn entrance_motion(t: &agm_theme::Theme) -> Motion {
+    let mut m = Motion::new(0.0, t.motion.ease_out);
+    m.retarget(1.0, Instant::now(), t.motion.fast_ms);
+    m
+}
+
+/// Muestrea `m` en `now` y devuelve `(valor_acotado, sigue_activo)`.
+pub fn sample_at(m: &Motion, now: Instant) -> (f32, bool) {
+    (m.value(now).clamp(0.0, 1.0), m.active(now))
+}
+
+/// Muestrea `m` en el instante actual, pide el siguiente frame solo mientras siga activo y devuelve `0.0..=1.0`.
+pub fn step(m: &mut Motion, window: &Window) -> f32 {
+    let (v, active) = sample_at(m, Instant::now());
+    if active {
+        next_frame(window);
+    }
+    v
+}
+
+/// Opacidad de entrada desde `floor` hasta `1.0` según `v` (`0.0..=1.0`).
+pub fn reveal_opacity(v: f32, floor: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    let floor = floor.clamp(0.0, 1.0);
+    (floor + (1.0 - floor) * v).clamp(0.0, 1.0)
+}
+
+/// Desplazamiento sutil de entrada desde `-dist` hasta `0.0` según `v` (`0.0..=1.0`).
+pub fn slide_offset(v: f32, dist: f32) -> f32 {
+    -dist * (1.0 - v.clamp(0.0, 1.0))
 }
 
 /// `a` hacia `b` en la proporción `v` (0..1), para animar fondos y bordes.
@@ -84,5 +118,78 @@ mod sys {
         unsafe {
             let _ = EnumThreadWindows(GetCurrentThreadId(), Some(each), LPARAM(0));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn entrance_motion_inicia_y_termina_sin_wakeups_en_reposo() {
+        let t = &agm_theme::DARK;
+        agm_core::motion::set_reduce(false);
+        let t0 = Instant::now();
+        let mut m = Motion::new(0.0, t.motion.ease_out);
+        m.retarget_with(1.0, t0, t.motion.fast_ms, false);
+
+        let (v0, a0) = sample_at(&m, t0);
+        assert!((0.0..0.1).contains(&v0));
+        assert!(a0);
+
+        let (vmid, amid) = sample_at(
+            &m,
+            t0 + Duration::from_millis(u64::from(t.motion.fast_ms / 2)),
+        );
+        assert!(vmid > 0.0 && vmid < 1.0);
+        assert!(amid);
+
+        let (v1, a1) = sample_at(&m, t0 + Duration::from_millis(u64::from(t.motion.fast_ms)));
+        assert_eq!(v1, 1.0);
+        assert!(!a1, "al terminar la duración no pide más frames");
+
+        let (v_idle, a_idle) = sample_at(&m, t0 + Duration::from_secs(10));
+        assert_eq!(v_idle, 1.0);
+        assert!(!a_idle);
+    }
+
+    #[test]
+    fn reduce_motion_salta_a_uno_inmediato_con_cero_wakeups() {
+        struct Restore;
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                agm_core::motion::set_reduce(false);
+            }
+        }
+        let t = &agm_theme::DARK;
+        let w0 = agm_core::motion::wakeups();
+        let (m, v, active) = {
+            let _restore = Restore;
+            agm_core::motion::set_reduce(true);
+            let m = entrance_motion(t);
+            let (v, active) = sample_at(&m, Instant::now());
+            (m, v, active)
+        };
+        let w1 = agm_core::motion::wakeups();
+        assert_eq!(m.duration_ms(), 0);
+        assert_eq!(v, 1.0);
+        assert!(!active);
+        assert_eq!(w0, w1, "0 wakeups cuando reducir animaciones está activo");
+    }
+
+    #[test]
+    fn reveal_opacity_y_slide_offset_interpolan_y_acotan() {
+        assert!((reveal_opacity(0.0, 0.78) - 0.78).abs() < 1e-6);
+        assert!((reveal_opacity(0.5, 0.78) - 0.89).abs() < 1e-6);
+        assert!((reveal_opacity(1.0, 0.78) - 1.0).abs() < 1e-6);
+        assert!((reveal_opacity(-0.5, 0.78) - 0.78).abs() < 1e-6);
+        assert!((reveal_opacity(1.5, 0.78) - 1.0).abs() < 1e-6);
+
+        assert!((slide_offset(0.0, 8.0) + 8.0).abs() < 1e-6);
+        assert!((slide_offset(0.5, 8.0) + 4.0).abs() < 1e-6);
+        assert!(slide_offset(1.0, 8.0).abs() < 1e-6);
+        assert!((slide_offset(-1.0, 4.0) + 4.0).abs() < 1e-6);
+        assert!(slide_offset(2.0, 4.0).abs() < 1e-6);
     }
 }

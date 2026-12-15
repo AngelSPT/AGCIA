@@ -52,6 +52,7 @@ pub struct PaletteView {
     has_viewer: bool,
     /// Primera fila visible de la lista de comandos (la lista desplaza; se ven [`PALETTE_ROWS`]).
     top: usize,
+    appear: crate::motion::Motion,
 }
 
 impl EventEmitter<PaletteEvent> for PaletteView {}
@@ -104,6 +105,7 @@ impl PaletteView {
             cmd_base: false,
             has_viewer: false,
             top: 0,
+            appear: crate::motion::entrance_motion(cx.theme()),
         }
     }
 
@@ -346,7 +348,8 @@ fn highlighted(text: &str, char_off: usize, pos: &[usize], on: HighlightStyle) -
 }
 
 impl Render for PaletteView {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let v = crate::motion::step(&mut self.appear, window);
         let t = cx.theme();
         let c = th::color;
         // Coincidencias: `accent.text` solo en la fila activa; en las demás `fg.primary` (maqueta, S46); ambas en peso 500.
@@ -537,6 +540,10 @@ impl Render for PaletteView {
                     .border_color(c(t.border.default))
                     .rounded(px(t.radii.lg))
                     .shadow(vec![th::shadow(t.elevation.level2)])
+                    .when(v < 1.0, |d| {
+                        d.opacity(v)
+                            .mt(px(crate::motion::slide_offset(v, t.space.s2)))
+                    })
                     .child(
                         th::text(div(), t.text.md)
                             .h(px(t.heights.palette_field))
