@@ -58,7 +58,7 @@ trap - EXIT
 
 /// Guion fijo de «Instalar hooks»: `$1` = destino del helper (vacío = por defecto), `$2` = HOME (vacío = el real),
 /// `$3` = settings.json (vacío = el por defecto del helper). Con `$2` presente limpia `CLAUDE_CONFIG_DIR` y pasa `--all`
-/// para que el HOME de prueba también alcance Antigravity, Gemini CLI y Codex sin tocar la config real del usuario.
+/// para que el HOME de prueba también alcance Antigravity, Gemini CLI, Codex y OpenCode sin tocar la config real del usuario.
 pub const HOOKS_SCRIPT: &str = r#"dest="$1"; home="$2"; settings="$3"
 if [ -n "$home" ]; then export HOME="$home"; unset CLAUDE_CONFIG_DIR; fi
 [ -n "$dest" ] || dest="$HOME/.local/bin/agm-helper"
@@ -278,7 +278,7 @@ fn run_hooks_argv(
     }))
 }
 
-/// «Instalar hooks» = `<dest> install-hooks --helper <dest>` (copias `.agm-bak` en Claude, Antigravity, Gemini CLI y Codex; idempotente).
+/// «Instalar hooks» = `<dest> install-hooks --helper <dest>` (copias `.agm-bak` en Claude, Antigravity, Gemini CLI, Codex y OpenCode; idempotente).
 /// Devuelve lo que imprimió el helper (incluidos avisos de proveedores omitidos o «no instalado»).
 pub fn install_hooks(
     runner: &dyn WslRun,
@@ -706,6 +706,7 @@ mod tests {
             let out0 = install_hooks(&Local, dest.to_str(), Some(h)).unwrap();
             assert!(out0.contains("no instalado: gemini"), "{out0}");
             assert!(out0.contains("no instalado: codex"), "{out0}");
+            assert!(out0.contains("no instalado: opencode"), "{out0}");
             let s1 = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
             assert!(s1.contains("agm-managed"), "{s1}");
             assert!(home.join(".claude/settings.json.agm-bak").is_file());

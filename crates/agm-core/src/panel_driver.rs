@@ -190,16 +190,22 @@ impl DriverConfig {
     }
 }
 
-/// Comprueba por `wsl.exe` si `settings.json` (Claude) o `~/.gemini/config/hooks.json` (Antigravity) lleva la marca `agm-managed`
-/// (que pone `install-hooks`). Una consulta puntual, con tope de 8 s. Solo con `test-hooks`, `AGM_HOOKS_SETTINGS=<ruta Linux>`
-/// apunta a otro fichero (verificación aislada).
+/// Comprueba por `wsl.exe` si algún proveedor soportado (`settings.json` de Claude, `~/.gemini/config/hooks.json` de
+/// Antigravity, `~/.gemini/settings.json` de Gemini CLI, `~/.codex/config.toml` de Codex o
+/// `~/.config/opencode/plugins/agcia-hooks.js` de OpenCode) lleva la marca `agm-managed` (que pone `install-hooks`).
+/// Una consulta puntual, con tope de 8 s. Solo con `test-hooks`, `AGM_HOOKS_SETTINGS=<ruta Linux>` apunta a otro fichero
+/// (verificación aislada).
 pub fn check_hooks_installed(distro: &str) -> HooksState {
     #[cfg_attr(not(feature = "test-hooks"), allow(unused_mut))]
     let mut argv: Vec<String> = [
         "sh",
         "-c",
         "if [ -n \"$1\" ]; then grep -qs agm-managed \"$1\" && echo si || echo no; \
-         else { grep -qs agm-managed \"$HOME/.claude/settings.json\" || grep -qs agm-managed \"$HOME/.gemini/config/hooks.json\"; } && echo si || echo no; fi",
+         else { grep -qs agm-managed \"$HOME/.claude/settings.json\" \
+             || grep -qs agm-managed \"$HOME/.gemini/config/hooks.json\" \
+             || grep -qs agm-managed \"$HOME/.gemini/settings.json\" \
+             || grep -qs agm-managed \"$HOME/.codex/config.toml\" \
+             || grep -qs agm-managed \"$HOME/.config/opencode/plugins/agcia-hooks.js\"; } && echo si || echo no; fi",
         "sh",
     ]
     .map(String::from)
@@ -558,6 +564,7 @@ fn run(
                                 c.map(|c| CtxSample {
                                     tokens: c.tokens,
                                     model: c.model,
+                                    window: c.window,
                                 }),
                             )
                         })

@@ -57,6 +57,24 @@ fn antigravity_brain_roots() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Raíz de sesiones de Codex: `$HOME/.codex/sessions`.
+fn codex_sessions_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(".codex").join("sessions"))
+}
+
+/// Raíz de almacenamiento de OpenCode: `$HOME/.local/share/opencode/storage`.
+fn opencode_storage_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| {
+        PathBuf::from(h)
+            .join(".local")
+            .join("share")
+            .join("opencode")
+            .join("storage")
+    })
+}
+
 /// Id de sesión seguro para nombre de archivo: `[0-9A-Za-z_-]{1,64}`.
 pub fn safe_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
@@ -86,20 +104,35 @@ fn open_regular(p: &Path) -> Option<(std::fs::File, u64)> {
     m.is_file().then_some((f, m.len()))
 }
 
-/// Ruta canónica de un transcript: absoluta, sin NUL, `.jsonl`, y bajo alguna de las `roots` (ya canónicas)
+/// Ruta canónica de un transcript `.jsonl`: absoluta, sin NUL, `.jsonl`, y bajo alguna de las `roots` (ya canónicas)
 /// tras resolver `..` y enlaces.
 fn confine_any(roots: &[PathBuf], p: &str) -> Result<PathBuf, String> {
+    confine_ext(roots, p, "jsonl")
+}
+
+fn confine_ext(roots: &[PathBuf], p: &str, ext: &str) -> Result<PathBuf, String> {
     if !p.starts_with('/') || p.contains('\0') || p.len() > 4096 {
         return Err("ruta no válida (solo POSIX absolutas)".into());
     }
     let c = std::fs::canonicalize(p)
         .map_err(|_| "ruta fuera de raíces de transcripts permitidas".to_string())?;
     if !roots.iter().any(|r| c.starts_with(r))
-        || c.extension().and_then(|e| e.to_str()) != Some("jsonl")
+        || c.extension().and_then(|e| e.to_str()) != Some(ext)
     {
         return Err("ruta fuera de raíces de transcripts permitidas".into());
     }
     Ok(c)
+}
+
+/// Lee un fichero regular completo acotado a `max` bytes (`O_NOFOLLOW | O_NONBLOCK | O_NOCTTY`).
+fn read_bounded(p: &Path, max: u64) -> Option<(Vec<u8>, u64)> {
+    let (f, len) = open_regular(p)?;
+    if len > max {
+        return None;
+    }
+    let mut buf = Vec::with_capacity(len as usize);
+    f.take(max).read_to_end(&mut buf).ok()?;
+    Some((buf, len))
 }
 
 /// Lee como mucho `max` bytes finales; descarta la primera línea si no se leyó desde el inicio del archivo.
@@ -214,16 +247,244 @@ pub fn ctx_of(tail: &[u8]) -> (Option<u64>, Option<String>, Option<u32>, Option<
     (tokens, model, Some(turns), ts)
 }
 
-fn ctx_one(roots: &[PathBuf], path: &str) -> Result<TranscriptCtx, String> {
-    let c = confine_any(roots, path)?;
+fn valid_model_name(m: &str) -> Option<String> {
+    (!m.is_empty() && m.len() <= 100 && m.chars().all(|c| !c.is_control())).then(|| m.to_string())
+}
+
+/// Contexto de un rollout de Codex a partir de su cola (y cabecera opcional para el modelo):
+/// `(tokens, model, turns, ts, window)`.
+pub fn codex_ctx_of(
+    tail: &[u8],
+    head: Option<&[u8]>,
+) -> (
+    Option<u64>,
+    Option<String>,
+    Option<u32>,
+    Option<String>,
+    Option<u64>,
+) {
+    let mut model: Option<String> = None;
+    let mut window: Option<u64> = None;
+    let mut turns: u32 = 0;
+    let mut resp_turns: u32 = 0;
+    let mut tokens: Option<u64> = None;
+    let mut ts: Option<String> = None;
+
+    for l in lines(tail) {
+        let is_tc = memchr::memmem::find(l, b"turn_context").is_some();
+        let is_tok = memchr::memmem::find(l, b"token_count").is_some();
+        let is_resp = memchr::memmem::find(l, b"response_item").is_some();
+        if !is_tc && !is_tok && !is_resp {
+            continue;
+        }
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) else {
+            continue;
+        };
+        match ty_of(&v) {
+            "turn_context" => {
+                if let Some(m) = v
+                    .pointer("/payload/model")
+                    .and_then(|x| x.as_str())
+                    .and_then(valid_model_name)
+                {
+                    model = Some(m);
+                }
+                if let Some(w) = v
+                    .pointer("/payload/model_context_window")
+                    .and_then(|x| x.as_u64())
+                    .filter(|&w| w > 0)
+                {
+                    window = Some(w);
+                }
+            }
+            "event_msg"
+                if v.pointer("/payload/type").and_then(|x| x.as_str()) == Some("token_count") =>
+            {
+                let Some(info) = v.pointer("/payload/info").filter(|i| i.is_object()) else {
+                    continue;
+                };
+                if let Some(w) = info
+                    .get("model_context_window")
+                    .and_then(|x| x.as_u64())
+                    .filter(|&w| w > 0)
+                {
+                    window = Some(w);
+                }
+                let last = info.get("last_token_usage").filter(|u| u.is_object());
+                let tot = info.get("total_token_usage").filter(|u| u.is_object());
+                let t = last
+                    .and_then(|u| u.get("input_tokens").or_else(|| u.get("total_tokens")))
+                    .and_then(|x| x.as_u64())
+                    .or_else(|| {
+                        tot.and_then(|u| u.get("input_tokens").or_else(|| u.get("total_tokens")))
+                            .and_then(|x| x.as_u64())
+                    });
+                if t.is_some() {
+                    turns = turns.saturating_add(1);
+                    tokens = t;
+                    ts = v
+                        .get("timestamp")
+                        .and_then(|x| x.as_str())
+                        .filter(|s| s.len() <= 40)
+                        .map(String::from);
+                }
+            }
+            "response_item"
+                if v.pointer("/payload/type").and_then(|x| x.as_str()) == Some("message")
+                    && v.pointer("/payload/role").and_then(|x| x.as_str()) == Some("assistant") =>
+            {
+                resp_turns = resp_turns.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
+
+    if model.is_none() {
+        if let Some(h) = head {
+            for l in lines(h) {
+                if memchr::memmem::find(l, b"turn_context").is_none() {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) {
+                    if ty_of(&v) == "turn_context" {
+                        if let Some(m) = v
+                            .pointer("/payload/model")
+                            .and_then(|x| x.as_str())
+                            .and_then(valid_model_name)
+                        {
+                            model = Some(m);
+                        }
+                        if window.is_none() {
+                            window = v
+                                .pointer("/payload/model_context_window")
+                                .and_then(|x| x.as_u64())
+                                .filter(|&w| w > 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let total_turns = if turns > 0 { turns } else { resp_turns };
+    let turns_opt = (total_turns > 0).then_some(total_turns);
+    (tokens, model, turns_opt, ts, window)
+}
+
+fn ctx_one_codex(path: &Path, key: &str) -> TranscriptCtx {
     let mut out = TranscriptCtx {
-        path: path.to_string(),
+        path: key.to_string(),
         ..Default::default()
     };
-    if let Some(tail) = read_tail(&c, TRANSCRIPT_TAIL_BYTES) {
-        (out.tokens, out.model, out.turns, out.ts) = ctx_of(&tail);
+    if let Some(tail) = read_tail(path, TRANSCRIPT_TAIL_BYTES) {
+        let head = read_head(path, TRANSCRIPT_HEAD_BYTES);
+        (out.tokens, out.model, out.turns, out.ts, out.window) =
+            codex_ctx_of(&tail, head.as_deref());
     }
-    Ok(out)
+    out
+}
+
+fn ctx_one_opencode(msg_root: &Path, session_id: &str, key: &str) -> TranscriptCtx {
+    let mut out = TranscriptCtx {
+        path: key.to_string(),
+        ..Default::default()
+    };
+    if !safe_id(session_id) {
+        return out;
+    }
+    let dir = msg_root.join(session_id);
+    let Ok(cdir) = std::fs::canonicalize(&dir) else {
+        return out;
+    };
+    if !cdir.starts_with(msg_root) {
+        return out;
+    }
+    let Ok(rd) = std::fs::read_dir(&cdir) else {
+        return out;
+    };
+    let mut turns: u32 = 0;
+    let mut best: Option<(u64, String, u64, Option<String>, Option<String>)> = None;
+    for e in rd.flatten().take(2000) {
+        if !e.file_type().ok().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".json") {
+            continue;
+        }
+        let p = e.path();
+        let Some((bytes, _)) = read_bounded(&p, 256 << 10) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        if v.get("role").and_then(|r| r.as_str()) != Some("assistant") {
+            continue;
+        }
+        turns = turns.saturating_add(1);
+        let Some(toks) = v.get("tokens").filter(|t| t.is_object()) else {
+            continue;
+        };
+        let inp = toks.get("input").and_then(|x| x.as_u64());
+        let out_t = toks.get("output").and_then(|x| x.as_u64());
+        let cr = toks
+            .get("cache")
+            .and_then(|c| c.get("read"))
+            .and_then(|x| x.as_u64());
+        let cw = toks
+            .get("cache")
+            .and_then(|c| c.get("write"))
+            .and_then(|x| x.as_u64());
+        if inp.is_none() && out_t.is_none() && cr.is_none() && cw.is_none() {
+            continue;
+        }
+        let total_ctx = inp
+            .unwrap_or(0)
+            .saturating_add(cr.unwrap_or(0))
+            .saturating_add(cw.unwrap_or(0));
+        let model = v
+            .get("modelID")
+            .or_else(|| v.pointer("/model/modelID"))
+            .and_then(|m| m.as_str())
+            .and_then(valid_model_name);
+        let ts_ms = v
+            .pointer("/time/completed")
+            .or_else(|| v.pointer("/time/created"))
+            .and_then(|x| x.as_u64())
+            .or_else(|| {
+                std::fs::metadata(&p)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+            })
+            .unwrap_or(0);
+        let ts = v
+            .pointer("/time/completed")
+            .or_else(|| v.pointer("/time/created"))
+            .and_then(|x| {
+                x.as_u64()
+                    .map(|n| n.to_string())
+                    .or_else(|| x.as_str().map(String::from))
+            });
+        let replace = match &best {
+            None => true,
+            Some((bt, bn, _, _, _)) => ts_ms > *bt || (ts_ms == *bt && name > *bn),
+        };
+        if replace {
+            best = Some((ts_ms, name, total_ctx, model, ts));
+        }
+    }
+    if turns > 0 {
+        out.turns = Some(turns);
+    }
+    if let Some((_, _, tokens, model, ts)) = best {
+        out.tokens = Some(tokens);
+        out.model = model;
+        out.ts = ts;
+    }
+    out
 }
 
 /// Texto de un prompt de usuario (`message.content` como cadena o lista de bloques `text`), ya limpio.
@@ -303,12 +564,13 @@ pub fn title_of(head: Option<&[u8]>, tail: Option<&[u8]>) -> Option<String> {
     None
 }
 
-/// Cuenta líneas `user`/`assistant` (Claude) o `USER_INPUT`/`PLANNER_RESPONSE` (Antigravity) leyendo ≤ `TRANSCRIPT_COUNT_MAX_BYTES`. `(n, capped)`.
+/// Cuenta líneas de mensajes de Claude (`user`/`assistant`), Antigravity (`USER_INPUT`/`PLANNER_RESPONSE`) o
+/// Codex (`response_item` user/assistant o `event_msg` `user_message`/`agent_message`) leyendo ≤ `TRANSCRIPT_COUNT_MAX_BYTES`.
 pub fn count_messages(p: &Path) -> Option<(u64, bool)> {
     let (f, len) = open_regular(p)?;
     let mut r = std::io::BufReader::with_capacity(64 << 10, f.take(TRANSCRIPT_COUNT_MAX_BYTES));
     let mut line = Vec::new();
-    let (mut n, mut read) = (0u64, 0u64);
+    let (mut n, mut codex_resp, mut codex_ev, mut read) = (0u64, 0u64, 0u64, 0u64);
     loop {
         line.clear();
         let got = std::io::BufRead::read_until(&mut r, b'\n', &mut line).ok()?;
@@ -323,9 +585,39 @@ pub fn count_messages(p: &Path) -> Option<(u64, bool)> {
             || memchr::memmem::find(head, br#""type":"PLANNER_RESPONSE""#).is_some()
         {
             n += 1;
+        } else if memchr::memmem::find(&line, b"\"response_item\"").is_some() {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&line) {
+                if ty_of(&v) == "response_item"
+                    && v.pointer("/payload/type").and_then(|x| x.as_str()) == Some("message")
+                    && matches!(
+                        v.pointer("/payload/role").and_then(|x| x.as_str()),
+                        Some("user" | "assistant")
+                    )
+                {
+                    codex_resp += 1;
+                }
+            }
+        } else if memchr::memmem::find(&line, b"\"event_msg\"").is_some() {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&line) {
+                if ty_of(&v) == "event_msg"
+                    && matches!(
+                        v.pointer("/payload/type").and_then(|x| x.as_str()),
+                        Some("user_message" | "agent_message")
+                    )
+                {
+                    codex_ev += 1;
+                }
+            }
         }
     }
-    Some((n, len > read))
+    let total = if n > 0 {
+        n
+    } else if codex_resp > 0 {
+        codex_resp
+    } else {
+        codex_ev
+    };
+    Some((total, len > read))
 }
 
 /// Id de sesión de una entrada de directorio: fichero regular (no symlink) `<id>.jsonl` con id seguro.
@@ -377,6 +669,7 @@ struct HistEntry {
     path: PathBuf,
     agent: Option<String>,
     fallback_title: Option<String>,
+    opencode_messages: Option<u64>,
 }
 
 fn norm_cwd(p: &str) -> &str {
@@ -467,16 +760,466 @@ fn antigravity_history(agy_dir: &Path, cwd: &str) -> Vec<HistEntry> {
             path: p,
             agent: Some("antigravity".into()),
             fallback_title: disp,
+            opencode_messages: None,
         });
     }
     out
 }
 
-fn history(
-    claude_root: Option<&Path>,
-    agy_dir: Option<&Path>,
-    req: &TranscriptReq,
-) -> Result<TranscriptData, String> {
+/// Recorre `root` sin seguir enlaces y devuelve hasta `max_files` ficheros regulares que cumplen `pred`.
+fn walk_confined_files(
+    root: &Path,
+    depth: usize,
+    max_files: usize,
+    pred: fn(&str) -> bool,
+) -> Vec<PathBuf> {
+    fn go(
+        root: &Path,
+        dir: &Path,
+        depth: usize,
+        max_files: usize,
+        pred: fn(&str) -> bool,
+        out: &mut Vec<PathBuf>,
+    ) {
+        if out.len() >= max_files {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            if out.len() >= max_files {
+                return;
+            }
+            let Ok(t) = e.file_type() else { continue };
+            let name = e.file_name().to_string_lossy().into_owned();
+            if t.is_dir() && depth > 1 {
+                let p = e.path();
+                if std::fs::canonicalize(&p).is_ok_and(|c| c.starts_with(root)) {
+                    go(root, &p, depth - 1, max_files, pred, out);
+                }
+            } else if t.is_file() && pred(&name) {
+                let p = e.path();
+                if std::fs::canonicalize(&p).is_ok_and(|c| c.starts_with(root)) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    go(root, root, depth, max_files, pred, &mut out);
+    out.sort();
+    out
+}
+
+fn is_codex_rollout_name(name: &str) -> bool {
+    name.starts_with("rollout-") && name.ends_with(".jsonl")
+}
+
+fn is_json_name(name: &str) -> bool {
+    name.ends_with(".json")
+}
+
+fn codex_user_text(v: &serde_json::Value) -> Option<String> {
+    let is_boilerplate = |s: &str| {
+        let t = s.trim_start();
+        t.starts_with("<environment_context>")
+            || t.starts_with("<user_instructions>")
+            || t.starts_with("<permissions instructions>")
+    };
+    match ty_of(v) {
+        "event_msg"
+            if v.pointer("/payload/type").and_then(|x| x.as_str()) == Some("user_message") =>
+        {
+            v.pointer("/payload/message")
+                .or_else(|| v.pointer("/payload/text"))
+                .and_then(|x| x.as_str())
+                .filter(|s| !is_boilerplate(s))
+                .and_then(clean_title)
+        }
+        "response_item"
+            if v.pointer("/payload/type").and_then(|x| x.as_str()) == Some("message")
+                && v.pointer("/payload/role").and_then(|x| x.as_str()) == Some("user") =>
+        {
+            let content = v.pointer("/payload/content")?;
+            let raw = match content {
+                serde_json::Value::String(s) => s.as_str(),
+                serde_json::Value::Array(arr) => arr
+                    .iter()
+                    .filter_map(|item| {
+                        let ty = item.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                        if ty == "input_text" || ty == "text" {
+                            item.get("text").and_then(|x| x.as_str())
+                        } else {
+                            None
+                        }
+                    })
+                    .find(|s| !is_boilerplate(s))?,
+                _ => return None,
+            };
+            if is_boilerplate(raw) {
+                return None;
+            }
+            clean_title(raw)
+        }
+        "user" => prompt_text(v),
+        _ => None,
+    }
+}
+
+struct CodexHead {
+    id: Option<String>,
+    cwd: Option<String>,
+    title: Option<String>,
+    started_at: Option<u64>,
+}
+
+fn codex_parse_head(head: &[u8]) -> CodexHead {
+    let mut out = CodexHead {
+        id: None,
+        cwd: None,
+        title: None,
+        started_at: None,
+    };
+    for l in lines(head) {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) else {
+            continue;
+        };
+        if out.started_at.is_none() {
+            out.started_at = v
+                .get("timestamp")
+                .or_else(|| v.pointer("/payload/timestamp"))
+                .and_then(|x| x.as_str())
+                .and_then(crate::usage::parse_ts)
+                .map(|ms| ms / 1000);
+        }
+        match ty_of(&v) {
+            "session_meta" => {
+                if out.id.is_none() {
+                    out.id = v
+                        .pointer("/payload/id")
+                        .and_then(|x| x.as_str())
+                        .filter(|s| safe_id(s))
+                        .map(String::from);
+                }
+                if out.cwd.is_none() {
+                    out.cwd = v
+                        .pointer("/payload/cwd")
+                        .and_then(|x| x.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(String::from);
+                }
+            }
+            "turn_context" if out.cwd.is_none() => {
+                out.cwd = v
+                    .pointer("/payload/cwd")
+                    .and_then(|x| x.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from);
+            }
+            _ => {}
+        }
+        if out.id.is_none() {
+            out.id = v
+                .get("session_id")
+                .or_else(|| v.get("thread_id"))
+                .or_else(|| v.get("id"))
+                .and_then(|x| x.as_str())
+                .filter(|s| safe_id(s))
+                .map(String::from);
+        }
+        if out.cwd.is_none() {
+            out.cwd = v
+                .get("cwd")
+                .and_then(|x| x.as_str())
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+        }
+        if out.title.is_none() {
+            out.title = codex_user_text(&v);
+        }
+    }
+    out
+}
+
+/// `cwd` declarado en la cabecera de un `rollout-*.jsonl` de Codex (para atribución en `usage.rs`).
+pub fn codex_head_cwd(p: &Path) -> Option<String> {
+    let head = read_head(p, TRANSCRIPT_HEAD_BYTES)?;
+    codex_parse_head(&head).cwd
+}
+
+fn codex_tail_updated_at(tail: &[u8]) -> Option<u64> {
+    for l in lines(tail).rev() {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(l) {
+            if let Some(ms) = v
+                .get("timestamp")
+                .and_then(|x| x.as_str())
+                .and_then(crate::usage::parse_ts)
+            {
+                return Some(ms / 1000);
+            }
+        }
+    }
+    None
+}
+
+fn codex_id_from_filename(p: &Path) -> Option<String> {
+    let stem = p.file_stem()?.to_str()?;
+    // `rollout-2026-01-01T10-00-00-0194f1c2-0000-7000-8000-000000000001` -> UUID o sufijo
+    if let Some(rest) = stem.strip_prefix("rollout-") {
+        // Si trae timestamp `YYYY-MM-DDTHH-MM-SS-<id>` (20 chars + `-`)
+        if rest.len() > 20 && rest.as_bytes()[19] == b'-' {
+            let cand = &rest[20..];
+            if safe_id(cand) {
+                return Some(cand.to_string());
+            }
+        }
+        if safe_id(rest) {
+            return Some(rest.to_string());
+        }
+    }
+    safe_id(stem).then(|| stem.to_string())
+}
+
+fn find_codex_rollout(codex_root: &Path, session_id: &str) -> Option<PathBuf> {
+    if !safe_id(session_id) {
+        return None;
+    }
+    let files = walk_confined_files(codex_root, 6, 2000, is_codex_rollout_name);
+    let suffix = format!("-{session_id}.jsonl");
+    let exact = format!("{session_id}.jsonl");
+    if let Some(p) = files.iter().find(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(&suffix) || n == exact)
+    }) {
+        return Some(p.clone());
+    }
+    for p in files {
+        let Some(head) = read_head(&p, TRANSCRIPT_HEAD_BYTES) else {
+            continue;
+        };
+        if codex_parse_head(&head).id.as_deref() == Some(session_id) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn codex_history(codex_root: &Path, cwd: &str) -> Vec<HistEntry> {
+    let want = norm_cwd(cwd);
+    let files = walk_confined_files(codex_root, 6, 2000, is_codex_rollout_name);
+    let mut out = Vec::new();
+    for p in files {
+        let Some((f, size)) = open_regular(&p) else {
+            continue;
+        };
+        let file_mtime = f
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        let Some(head_bytes) = read_head(&p, TRANSCRIPT_HEAD_BYTES) else {
+            continue;
+        };
+        let meta = codex_parse_head(&head_bytes);
+        let Some(ref fcwd) = meta.cwd else {
+            continue;
+        };
+        if norm_cwd(fcwd) != want {
+            continue;
+        }
+        let Some(id) = meta.id.or_else(|| codex_id_from_filename(&p)) else {
+            continue;
+        };
+        let updated_at =
+            read_tail(&p, TRANSCRIPT_TAIL_BYTES).and_then(|t| codex_tail_updated_at(&t));
+        let mtime = updated_at.or(meta.started_at).unwrap_or(file_mtime);
+        out.push(HistEntry {
+            id,
+            mtime,
+            size,
+            path: p,
+            agent: Some("codex".into()),
+            fallback_title: meta.title,
+            opencode_messages: None,
+        });
+    }
+    out
+}
+
+fn opencode_ts_secs(v: &serde_json::Value) -> Option<u64> {
+    let raw = v
+        .pointer("/time/updated")
+        .or_else(|| v.pointer("/time/created"))
+        .and_then(|x| x.as_u64())?;
+    Some(if raw >= 10_000_000_000 {
+        raw / 1000
+    } else {
+        raw
+    })
+}
+
+fn count_opencode_messages(msg_root: &Path, session_id: &str) -> Option<(u64, bool)> {
+    if !safe_id(session_id) {
+        return None;
+    }
+    let dir = std::fs::canonicalize(msg_root.join(session_id)).ok()?;
+    if !dir.starts_with(msg_root) {
+        return None;
+    }
+    let rd = std::fs::read_dir(&dir).ok()?;
+    let mut n = 0u64;
+    let mut capped = false;
+    for e in rd.flatten() {
+        if !e.file_type().ok().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        if e.file_name().to_str().is_some_and(is_json_name) {
+            if n >= 10_000 {
+                capped = true;
+                break;
+            }
+            n += 1;
+        }
+    }
+    Some((n, capped))
+}
+
+/// Mapa `session_id -> cwd` leído de `~/.local/share/opencode/storage/session/**/*.json` (para `usage.rs`).
+pub fn opencode_session_cwds(storage_root: &Path) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let Ok(sess_root) = std::fs::canonicalize(storage_root.join("session")) else {
+        return map;
+    };
+    for p in walk_confined_files(&sess_root, 4, 2000, is_json_name) {
+        let Some((bytes, _)) = read_bounded(&p, 256 << 10) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        let id = v
+            .get("id")
+            .and_then(|x| x.as_str())
+            .or_else(|| p.file_stem().and_then(|s| s.to_str()))
+            .filter(|s| safe_id(s));
+        let dir = v
+            .get("directory")
+            .or_else(|| v.get("cwd"))
+            .and_then(|x| x.as_str())
+            .filter(|s| s.starts_with('/'));
+        if let (Some(id), Some(dir)) = (id, dir) {
+            map.insert(id.to_string(), dir.to_string());
+        }
+    }
+    map
+}
+
+fn opencode_history(
+    session_root: &Path,
+    msg_root: Option<&Path>,
+    cwd: &str,
+    count_ids: &[String],
+) -> Vec<HistEntry> {
+    let want = norm_cwd(cwd);
+    let files = walk_confined_files(session_root, 4, 2000, is_json_name);
+    let mut out = Vec::new();
+    for p in files {
+        let Some((bytes, size)) = read_bounded(&p, 256 << 10) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        let Some(dir) = v
+            .get("directory")
+            .or_else(|| v.get("cwd"))
+            .and_then(|x| x.as_str())
+        else {
+            continue;
+        };
+        if norm_cwd(dir) != want {
+            continue;
+        }
+        let Some(id) = v
+            .get("id")
+            .and_then(|x| x.as_str())
+            .or_else(|| p.file_stem().and_then(|s| s.to_str()))
+            .filter(|s| safe_id(s))
+            .map(String::from)
+        else {
+            continue;
+        };
+        let file_mtime = std::fs::metadata(&p)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        let mtime = opencode_ts_secs(&v).unwrap_or(file_mtime);
+        let title = v
+            .get("title")
+            .and_then(|x| x.as_str())
+            .and_then(clean_title);
+        let opencode_messages = if count_ids.contains(&id) {
+            msg_root.and_then(|mr| count_opencode_messages(mr, &id).map(|(n, _)| n))
+        } else {
+            None
+        };
+        out.push(HistEntry {
+            id,
+            mtime,
+            size,
+            path: p,
+            agent: Some("opencode".into()),
+            fallback_title: title,
+            opencode_messages,
+        });
+    }
+    out
+}
+
+#[derive(Default)]
+pub struct Roots {
+    pub claude_root: Option<PathBuf>,
+    pub agy_roots: Vec<PathBuf>,
+    pub agy_dir: Option<PathBuf>,
+    pub codex_root: Option<PathBuf>,
+    pub opencode_storage: Option<PathBuf>,
+    pub opencode_sessions: Option<PathBuf>,
+    pub opencode_messages: Option<PathBuf>,
+}
+
+impl Roots {
+    fn from_env() -> Self {
+        let opencode_storage = opencode_storage_dir().and_then(|r| std::fs::canonicalize(r).ok());
+        let opencode_sessions = opencode_storage
+            .as_ref()
+            .and_then(|s| std::fs::canonicalize(s.join("session")).ok());
+        let opencode_messages = opencode_storage
+            .as_ref()
+            .and_then(|s| std::fs::canonicalize(s.join("message")).ok());
+        Roots {
+            claude_root: projects_root().and_then(|r| std::fs::canonicalize(r).ok()),
+            agy_roots: antigravity_brain_roots(),
+            agy_dir: antigravity_dir().filter(|d| d.is_dir()),
+            codex_root: codex_sessions_dir().and_then(|r| std::fs::canonicalize(r).ok()),
+            opencode_storage,
+            opencode_sessions,
+            opencode_messages,
+        }
+    }
+    fn any(&self) -> bool {
+        self.claude_root.is_some()
+            || !self.agy_roots.is_empty()
+            || self.agy_dir.is_some()
+            || self.codex_root.is_some()
+            || self.opencode_storage.is_some()
+    }
+}
+
+fn history_with(roots: &Roots, req: &TranscriptReq) -> Result<TranscriptData, String> {
     let cwd = req.cwd.as_deref().unwrap_or("");
     if !cwd.starts_with('/') || cwd.contains('\0') || cwd.len() > 4096 {
         return Err("cwd no válido (solo POSIX absolutas)".into());
@@ -497,7 +1240,7 @@ fn history(
         ..Default::default()
     };
     let mut entries: Vec<HistEntry> = Vec::new();
-    if let Some(root) = claude_root {
+    if let Some(root) = roots.claude_root.as_deref() {
         if let Some(dir) = project_dir(root, cwd) {
             let claude_entries = std::fs::read_dir(&dir)
                 .map_err(|_| "no se pudo listar el proyecto".to_string())?
@@ -518,20 +1261,34 @@ fn history(
                         path,
                         agent: None,
                         fallback_title: None,
+                        opencode_messages: None,
                     })
                 });
             entries.extend(claude_entries);
         }
     }
-    if let Some(agy) = agy_dir {
+    if let Some(agy) = roots.agy_dir.as_deref() {
         entries.extend(antigravity_history(agy, cwd));
+    }
+    if let Some(codex) = roots.codex_root.as_deref() {
+        entries.extend(codex_history(codex, cwd));
+    }
+    if let Some(oc_sess) = roots.opencode_sessions.as_deref() {
+        entries.extend(opencode_history(
+            oc_sess,
+            roots.opencode_messages.as_deref(),
+            cwd,
+            &req.count,
+        ));
     }
     entries.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.id.cmp(&b.id)));
     data.truncated = entries.len() > limit;
     entries.truncate(limit);
     for e in entries {
-        let title = if e.agent.as_deref() == Some("antigravity") {
-            agy_dir
+        let title = match e.agent.as_deref() {
+            Some("antigravity") => roots
+                .agy_dir
+                .as_deref()
                 .and_then(|d| crate::gitagents::agy_annotation_title(d, &e.id))
                 .or_else(|| {
                     title_of(
@@ -539,15 +1296,19 @@ fn history(
                         read_tail(&e.path, TRANSCRIPT_TAIL_BYTES).as_deref(),
                     )
                 })
-                .or(e.fallback_title)
-        } else {
-            title_of(
+                .or(e.fallback_title),
+            Some("codex" | "opencode") => e.fallback_title,
+            _ => title_of(
                 read_head(&e.path, TRANSCRIPT_HEAD_BYTES).as_deref(),
                 read_tail(&e.path, TRANSCRIPT_TAIL_BYTES).as_deref(),
-            )
+            ),
         };
         let (messages, capped) = if req.count.contains(&e.id) {
-            count_messages(&e.path).map_or((None, false), |(n, c)| (Some(n), c))
+            if e.agent.as_deref() == Some("opencode") {
+                (e.opencode_messages, false)
+            } else {
+                count_messages(&e.path).map_or((None, false), |(n, c)| (Some(n), c))
+            }
         } else {
             (None, false)
         };
@@ -564,13 +1325,127 @@ fn history(
     Ok(data)
 }
 
+enum CtxTarget {
+    Jsonl(PathBuf),
+    CodexId(String),
+    OpenCodeId(String),
+    BareId(String),
+}
+
+fn validate_ctx_target(
+    roots: &Roots,
+    jsonl_roots: &[PathBuf],
+    p: &str,
+) -> Result<CtxTarget, String> {
+    if let Some(id) = p.strip_prefix("codex:") {
+        return safe_id(id)
+            .then(|| CtxTarget::CodexId(id.to_string()))
+            .ok_or_else(|| "id de sesión Codex no válido".into());
+    }
+    if let Some(id) = p.strip_prefix("opencode:") {
+        return safe_id(id)
+            .then(|| CtxTarget::OpenCodeId(id.to_string()))
+            .ok_or_else(|| "id de sesión OpenCode no válido".into());
+    }
+    if safe_id(p) {
+        return Ok(CtxTarget::BareId(p.to_string()));
+    }
+    if let Some(oc_storage) = roots.opencode_storage.as_deref() {
+        if let Ok(c) = confine_ext(&[oc_storage.to_path_buf()], p, "json") {
+            if let Some(mr) = roots.opencode_messages.as_deref() {
+                if let Ok(rel) = c.strip_prefix(mr) {
+                    if let Some(sid) = rel
+                        .components()
+                        .next()
+                        .and_then(|x| x.as_os_str().to_str())
+                        .filter(|s| safe_id(s))
+                    {
+                        return Ok(CtxTarget::OpenCodeId(sid.to_string()));
+                    }
+                }
+            }
+            if let Some(sr) = roots.opencode_sessions.as_deref() {
+                if c.starts_with(sr) {
+                    let sid = read_bounded(&c, 256 << 10)
+                        .and_then(|(b, _)| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                        .and_then(|v| v.get("id").and_then(|x| x.as_str()).map(String::from))
+                        .or_else(|| c.file_stem().and_then(|s| s.to_str()).map(String::from))
+                        .filter(|s| safe_id(s));
+                    if let Some(id) = sid {
+                        return Ok(CtxTarget::OpenCodeId(id));
+                    }
+                }
+            }
+            return Err("ruta fuera de raíces de transcripts permitidas".into());
+        }
+    }
+    if jsonl_roots.is_empty() {
+        return Err("ruta fuera de raíces de transcripts permitidas".into());
+    }
+    confine_any(jsonl_roots, p).map(CtxTarget::Jsonl)
+}
+
+fn resolve_ctx_target(roots: &Roots, target: CtxTarget, orig: &str) -> TranscriptCtx {
+    match target {
+        CtxTarget::Jsonl(c) => {
+            if roots
+                .codex_root
+                .as_deref()
+                .is_some_and(|cr| c.starts_with(cr))
+            {
+                return ctx_one_codex(&c, orig);
+            }
+            let mut out = TranscriptCtx {
+                path: orig.to_string(),
+                ..Default::default()
+            };
+            if let Some(tail) = read_tail(&c, TRANSCRIPT_TAIL_BYTES) {
+                (out.tokens, out.model, out.turns, out.ts) = ctx_of(&tail);
+            }
+            out
+        }
+        CtxTarget::CodexId(id) => roots
+            .codex_root
+            .as_deref()
+            .and_then(|cr| find_codex_rollout(cr, &id))
+            .map_or_else(
+                || TranscriptCtx {
+                    path: orig.to_string(),
+                    ..Default::default()
+                },
+                |p| ctx_one_codex(&p, orig),
+            ),
+        CtxTarget::OpenCodeId(id) => roots.opencode_messages.as_deref().map_or_else(
+            || TranscriptCtx {
+                path: orig.to_string(),
+                ..Default::default()
+            },
+            |mr| ctx_one_opencode(mr, &id, orig),
+        ),
+        CtxTarget::BareId(id) => {
+            if let Some(p) = roots
+                .codex_root
+                .as_deref()
+                .and_then(|cr| find_codex_rollout(cr, &id))
+            {
+                return ctx_one_codex(&p, orig);
+            }
+            if let Some(mr) = roots.opencode_messages.as_deref() {
+                let res = ctx_one_opencode(mr, &id, orig);
+                if res.turns.is_some() || res.tokens.is_some() {
+                    return res;
+                }
+            }
+            TranscriptCtx {
+                path: orig.to_string(),
+                ..Default::default()
+            }
+        }
+    }
+}
+
 /// Resuelve la petición contra las raíces canónicas permitidas. `Err(mensaje)` = `ERROR invalid`.
-pub fn handle_roots(
-    claude_root: Option<&Path>,
-    agy_roots: &[PathBuf],
-    agy_dir: Option<&Path>,
-    req: &TranscriptReq,
-) -> Result<TranscriptData, String> {
+pub fn handle_all_roots(roots: &Roots, req: &TranscriptReq) -> Result<TranscriptData, String> {
     match req.op.as_str() {
         TRANSCRIPT_OP_CTX => {
             if req.paths.len() > TRANSCRIPT_MAX_PATHS {
@@ -579,23 +1454,30 @@ pub fn handle_roots(
                     req.paths.len()
                 ));
             }
-            let mut roots: Vec<PathBuf> = Vec::with_capacity(1 + agy_roots.len());
-            if let Some(r) = claude_root {
-                roots.push(r.to_path_buf());
+            let mut jsonl_roots: Vec<PathBuf> = Vec::with_capacity(2 + roots.agy_roots.len());
+            if let Some(r) = &roots.claude_root {
+                jsonl_roots.push(r.clone());
             }
-            roots.extend(agy_roots.iter().cloned());
-            if roots.is_empty() {
+            jsonl_roots.extend(roots.agy_roots.iter().cloned());
+            if let Some(r) = &roots.codex_root {
+                jsonl_roots.push(r.clone());
+            }
+            if jsonl_roots.is_empty() && roots.opencode_storage.is_none() {
                 return Err("TRANSCRIPT_REQ: sin raíces de transcripts".into());
             }
             // Valida TODAS antes de leer nada.
+            let mut targets = Vec::with_capacity(req.paths.len());
             for p in &req.paths {
-                confine_any(&roots, p).map_err(|e| format!("TRANSCRIPT_REQ: {e}"))?;
+                targets.push((
+                    p.as_str(),
+                    validate_ctx_target(roots, &jsonl_roots, p)
+                        .map_err(|e| format!("TRANSCRIPT_REQ: {e}"))?,
+                ));
             }
-            let ctx = req
-                .paths
-                .iter()
-                .map(|p| ctx_one(&roots, p))
-                .collect::<Result<Vec<_>, _>>()?;
+            let ctx = targets
+                .into_iter()
+                .map(|(orig, t)| resolve_ctx_target(roots, t, orig))
+                .collect();
             Ok(TranscriptData {
                 op: TRANSCRIPT_OP_CTX.into(),
                 ctx,
@@ -603,7 +1485,7 @@ pub fn handle_roots(
             })
         }
         TRANSCRIPT_OP_HISTORY => {
-            history(claude_root, agy_dir, req).map_err(|e| format!("TRANSCRIPT_REQ: {e}"))
+            history_with(roots, req).map_err(|e| format!("TRANSCRIPT_REQ: {e}"))
         }
         _ => Err("TRANSCRIPT_REQ: op desconocida".into()),
     }
@@ -627,11 +1509,9 @@ pub fn transcript_req(out: &Out, id: u32, payload: &[u8]) {
             CODE_INVALID,
         );
     }
-    let claude_root = projects_root().and_then(|r| std::fs::canonicalize(r).ok());
-    let agy_roots = antigravity_brain_roots();
-    let agy_dir = antigravity_dir().filter(|d| d.is_dir());
-    if claude_root.is_none() && agy_roots.is_empty() && agy_dir.is_none() {
-        // Sin ~/.claude/projects ni ~/.gemini/antigravity-cli: `history` no tiene nada que listar; `ctx` no puede validar ninguna ruta.
+    let roots = Roots::from_env();
+    if !roots.any() {
+        // Sin raíces de transcripts en HOME: `history` devuelve vacío; `ctx` no puede validar ninguna ruta.
         if req.op == TRANSCRIPT_OP_HISTORY && req.cwd.as_deref().is_some_and(|c| c.starts_with('/'))
         {
             let d = TranscriptData {
@@ -659,12 +1539,7 @@ pub fn transcript_req(out: &Out, id: u32, payload: &[u8]) {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let _keep = slot;
-        let _ = tx.send(handle_roots(
-            claude_root.as_deref(),
-            &agy_roots,
-            agy_dir.as_deref(),
-            &req,
-        ));
+        let _ = tx.send(handle_all_roots(&roots, &req));
     });
     std::thread::spawn(move || {
         match rx.recv_timeout(Duration::from_millis(TRANSCRIPT_TIMEOUT_MS)) {
@@ -684,4 +1559,213 @@ pub fn transcript_req(out: &Out, id: u32, payload: &[u8]) {
             ),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_history_y_context_desde_tempdir() {
+        let home = tempfile::tempdir().unwrap();
+        let codex_dir = home.path().join(".codex/sessions/2026/02/10");
+        std::fs::create_dir_all(&codex_dir).unwrap();
+
+        let sid = "0194f1c2-0000-7000-8000-000000000099";
+        let rollout = codex_dir.join(format!("rollout-2026-02-10T10-00-00-{sid}.jsonl"));
+        let lines = [
+            serde_json::json!({
+                "timestamp": "2026-02-10T10:00:00Z",
+                "type": "session_meta",
+                "payload": {"id": sid, "timestamp": "2026-02-10T10:00:00Z", "cwd": "/work/codex-app"}
+            }),
+            serde_json::json!({
+                "timestamp": "2026-02-10T10:00:01Z",
+                "type": "response_item",
+                "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>cwd</environment_context>"}]}
+            }),
+            serde_json::json!({
+                "timestamp": "2026-02-10T10:00:02Z",
+                "type": "response_item",
+                "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Implementa soporte de OpenCode"}]}
+            }),
+            serde_json::json!({
+                "timestamp": "2026-02-10T10:00:05Z",
+                "type": "turn_context",
+                "payload": {"cwd": "/work/codex-app", "model": "gpt-5.3-codex"}
+            }),
+            serde_json::json!({
+                "timestamp": "2026-02-10T10:00:10Z",
+                "type": "response_item",
+                "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Listo"}]}
+            }),
+            serde_json::json!({
+                "timestamp": "2026-02-10T10:01:00Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "model_context_window": 400000,
+                        "last_token_usage": {"input_tokens": 12000, "cached_input_tokens": 8000, "output_tokens": 500, "total_tokens": 12500},
+                        "total_token_usage": {"input_tokens": 12000, "output_tokens": 500, "total_tokens": 12500}
+                    }
+                }
+            }),
+        ];
+        std::fs::write(
+            &rollout,
+            lines.iter().map(|v| format!("{v}\n")).collect::<String>(),
+        )
+        .unwrap();
+
+        // Symlink fuera de ~/.codex/sessions debe ignorarse.
+        let outside = tempfile::tempdir().unwrap();
+        let evil = outside.path().join("rollout-evil.jsonl");
+        std::fs::write(&evil, "{\"type\":\"session_meta\",\"payload\":{\"id\":\"evil\",\"cwd\":\"/work/codex-app\"}}\n").unwrap();
+        std::os::unix::fs::symlink(&evil, codex_dir.join("rollout-evil.jsonl")).unwrap();
+
+        let roots = Roots {
+            codex_root: Some(std::fs::canonicalize(home.path().join(".codex/sessions")).unwrap()),
+            ..Default::default()
+        };
+
+        let hist = handle_all_roots(
+            &roots,
+            &TranscriptReq {
+                op: TRANSCRIPT_OP_HISTORY.into(),
+                cwd: Some("/work/codex-app".into()),
+                count: vec![sid.into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(hist.sessions.len(), 1);
+        let s = &hist.sessions[0];
+        assert_eq!(s.id, sid);
+        assert_eq!(s.agent.as_deref(), Some("codex"));
+        assert_eq!(s.title.as_deref(), Some("Implementa soporte de OpenCode"));
+        assert_eq!(s.messages, Some(3));
+        assert!(s.mtime > 0);
+
+        // Contexto por transcript_path y por session_id (`codex:<id>` y bare id).
+        let c = handle_all_roots(
+            &roots,
+            &TranscriptReq {
+                op: TRANSCRIPT_OP_CTX.into(),
+                paths: vec![
+                    rollout.to_string_lossy().into_owned(),
+                    format!("codex:{sid}"),
+                    sid.to_string(),
+                ],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(c.ctx.len(), 3);
+        for item in &c.ctx {
+            assert_eq!(item.tokens, Some(12_000));
+            assert_eq!(item.model.as_deref(), Some("gpt-5.3-codex"));
+            assert_eq!(item.window, Some(400_000));
+            assert_eq!(item.turns, Some(1));
+            assert_eq!(item.ts.as_deref(), Some("2026-02-10T10:01:00Z"));
+        }
+    }
+
+    #[test]
+    fn opencode_history_y_context_desde_tempdir() {
+        let home = tempfile::tempdir().unwrap();
+        let storage = home.path().join(".local/share/opencode/storage");
+        let sess_dir = storage.join("session/proj-abc");
+        let msg_dir = storage.join("message/ses_oc1");
+        std::fs::create_dir_all(&sess_dir).unwrap();
+        std::fs::create_dir_all(&msg_dir).unwrap();
+
+        std::fs::write(
+            sess_dir.join("ses_oc1.json"),
+            serde_json::json!({
+                "id": "ses_oc1",
+                "directory": "/work/oc-app",
+                "title": "Revisar permisos",
+                "time": {"created": 1767261600000u64, "updated": 1767261700000u64}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            sess_dir.join("ses_other.json"),
+            serde_json::json!({
+                "id": "ses_other",
+                "directory": "/work/otro",
+                "title": "Otro proyecto",
+                "time": {"created": 1767261600000u64}
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        std::fs::write(
+            msg_dir.join("msg_001.json"),
+            serde_json::json!({
+                "id": "msg_001",
+                "sessionID": "ses_oc1",
+                "role": "user",
+                "time": {"created": 1767261601000u64}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            msg_dir.join("msg_002.json"),
+            serde_json::json!({
+                "id": "msg_002",
+                "sessionID": "ses_oc1",
+                "role": "assistant",
+                "modelID": "claude-sonnet-4-5",
+                "time": {"created": 1767261605000u64, "completed": 1767261610000u64},
+                "tokens": {"input": 1200, "output": 300, "cache": {"read": 4000, "write": 500}}
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let st_canon = std::fs::canonicalize(&storage).unwrap();
+        let roots = Roots {
+            opencode_storage: Some(st_canon.clone()),
+            opencode_sessions: Some(st_canon.join("session")),
+            opencode_messages: Some(st_canon.join("message")),
+            ..Default::default()
+        };
+
+        let hist = handle_all_roots(
+            &roots,
+            &TranscriptReq {
+                op: TRANSCRIPT_OP_HISTORY.into(),
+                cwd: Some("/work/oc-app".into()),
+                count: vec!["ses_oc1".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(hist.sessions.len(), 1);
+        let s = &hist.sessions[0];
+        assert_eq!(s.id, "ses_oc1");
+        assert_eq!(s.agent.as_deref(), Some("opencode"));
+        assert_eq!(s.title.as_deref(), Some("Revisar permisos"));
+        assert_eq!(s.mtime, 1_767_261_700);
+        assert_eq!(s.messages, Some(2));
+
+        let c = handle_all_roots(
+            &roots,
+            &TranscriptReq {
+                op: TRANSCRIPT_OP_CTX.into(),
+                paths: vec!["opencode:ses_oc1".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(c.ctx.len(), 1);
+        assert_eq!(c.ctx[0].tokens, Some(1200 + 4000 + 500));
+        assert_eq!(c.ctx[0].model.as_deref(), Some("claude-sonnet-4-5"));
+        assert_eq!(c.ctx[0].turns, Some(1));
+    }
 }

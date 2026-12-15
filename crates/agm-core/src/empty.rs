@@ -15,6 +15,10 @@ pub const START: &str = "Iniciar sesión";
 pub const CLAUDE_HERE: &str = "Abrir Claude aquí";
 /// Acción explícita para lanzar Antigravity (`agy`) en un panel nuevo de la carpeta.
 pub const ANTIGRAVITY_HERE: &str = "Abrir Antigravity aquí";
+/// Acción explícita para lanzar Codex (`codex`) en un panel nuevo de la carpeta.
+pub const CODEX_HERE: &str = "Abrir Codex aquí";
+/// Acción explícita para lanzar OpenCode (`opencode`) en un panel nuevo de la carpeta.
+pub const OPENCODE_HERE: &str = "Abrir OpenCode aquí";
 
 pub fn session_actions(bash: bool) -> Vec<&'static str> {
     if bash {

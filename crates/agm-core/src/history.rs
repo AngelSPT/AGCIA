@@ -16,9 +16,25 @@ pub fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// Argv de primer arranque para reanudar según agente; `None` si el id no es válido o el agente no lo soporta.
+pub fn resume_args_for(agent: crate::claude::AgentId, id: &str) -> Option<Vec<String>> {
+    use crate::claude::AgentId;
+    if !valid_id(id) {
+        return None;
+    }
+    match agent {
+        AgentId::Claude | AgentId::Antigravity => {
+            Some(vec!["--resume".to_string(), id.to_string()])
+        }
+        AgentId::Codex => Some(vec!["resume".to_string(), id.to_string()]),
+        AgentId::OpenCode => Some(vec!["--session".to_string(), id.to_string()]),
+        AgentId::Gemini => None,
+    }
+}
+
 /// Argv de primer arranque para reanudar (`["--resume", id]`); `None` si el id no es válido (no se genera ninguna línea).
 pub fn resume_args(id: &str) -> Option<Vec<String>> {
-    valid_id(id).then(|| vec!["--resume".to_string(), id.to_string()])
+    resume_args_for(crate::claude::AgentId::Claude, id)
 }
 
 /// Petición `history` para `cwd`; `limit` 0 = el del helper (500). Descarta ids de `count` no válidos y limita a 100.
@@ -412,15 +428,23 @@ impl Model {
     /// Argv de reanudar la fila seleccionada. `Err` = motivo para mostrar (id no válido o lista vacía); nunca genera línea
     /// con un id no válido (FR-105 AC3).
     pub fn resume_selected(&mut self, now: u64) -> Result<(String, Vec<String>), String> {
-        let id = match self.visible(now).get(self.sel) {
-            Some(s) => s.id.clone(),
+        let (id, agent) = match self.visible(now).get(self.sel) {
+            Some(s) => (
+                s.id.clone(),
+                crate::claude::AgentId::from_name(s.agent.as_deref()),
+            ),
             None => return Err("No hay ninguna sesión seleccionada.".into()),
         };
-        match resume_args(&id) {
+        if !valid_id(&id) {
+            let msg =
+                "Esta sesión tiene un identificador no válido y no se puede reanudar.".to_string();
+            self.notice = Some(msg.clone());
+            return Err(msg);
+        }
+        match resume_args_for(agent, &id) {
             Some(a) => Ok((id, a)),
             None => {
-                let msg = "Esta sesión tiene un identificador no válido y no se puede reanudar."
-                    .to_string();
+                let msg = "Este agente no soporta reanudar sesiones por identificador.".to_string();
                 self.notice = Some(msg.clone());
                 Err(msg)
             }
@@ -704,6 +728,26 @@ mod tests {
             assert!(valid_id(ok), "{ok}");
         }
         assert_eq!(resume_args("abc-1").unwrap(), ["--resume", "abc-1"]);
+        assert_eq!(
+            resume_args_for(crate::claude::AgentId::Antigravity, "abc-1").unwrap(),
+            ["--resume", "abc-1"]
+        );
+        assert_eq!(
+            resume_args_for(crate::claude::AgentId::Codex, "abc-1").unwrap(),
+            ["resume", "abc-1"]
+        );
+        assert_eq!(
+            resume_args_for(crate::claude::AgentId::OpenCode, "abc-1").unwrap(),
+            ["--session", "abc-1"]
+        );
+        assert_eq!(
+            resume_args_for(crate::claude::AgentId::Gemini, "abc-1"),
+            None
+        );
+        assert_eq!(
+            resume_args_for(crate::claude::AgentId::Codex, "../bad"),
+            None
+        );
         // ningún id hostil produce línea de lanzamiento
         let linea =
             resume_args("abc'; rm -rf ~").map(|a| crate::recover::launch_line("claude", false, &a));

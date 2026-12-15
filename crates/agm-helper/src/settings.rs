@@ -1,5 +1,6 @@
 //! Story 26 (R10): `install-hooks` / `uninstall-hooks` sobre `settings.json` de Claude, Antigravity
-//! (`~/.gemini/config/hooks.json`), Gemini CLI (`~/.gemini/settings.json`) y Codex (`~/.codex/config.toml`).
+//! (`~/.gemini/config/hooks.json`), Gemini CLI (`~/.gemini/settings.json`), Codex (`~/.codex/config.toml`)
+//! y OpenCode (`~/.config/opencode/plugins/agcia-hooks.js`).
 //! Mezcla idempotente con marca `agm-managed`, copia `.agm-bak`, escritura atómica y rechazo claro de ficheros hostiles.
 //! No toca los hooks del usuario ni `statusLine`; las claves conservan su orden (`preserve_order`).
 use serde_json::{json, Map, Value};
@@ -717,6 +718,115 @@ pub fn uninstall_codex(path: &Path) -> Result<Outcome, String> {
     Ok(Outcome::Changed { backup: None })
 }
 
+pub const OPENCODE_MARK: &str = "// agm-managed";
+
+/// Ruta por defecto del plugin global de OpenCode: `$HOME/.config/opencode/plugins/agcia-hooks.js`.
+pub fn default_opencode_path() -> Result<PathBuf, String> {
+    match std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        Some(h) => Ok(PathBuf::from(h).join(".config/opencode/plugins/agcia-hooks.js")),
+        None => Err("no se pudo determinar plugin de OpenCode (falta HOME)".into()),
+    }
+}
+
+/// `true` si existe `$HOME/.config/opencode` o `$HOME/.local/share/opencode`.
+pub fn opencode_present() -> bool {
+    let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else {
+        return false;
+    };
+    let h = PathBuf::from(home);
+    h.join(".config/opencode").is_dir() || h.join(".local/share/opencode").is_dir()
+}
+
+fn opencode_plugin_js(helper: &str) -> String {
+    let helper_lit = serde_json::to_string(helper).expect("serializar ruta");
+    format!(
+        r#"{OPENCODE_MARK}
+import {{ spawnSync }} from "node:child_process";
+
+const HELPER = {helper_lit};
+const EVENTS = new Set([
+  "session.created",
+  "session.status",
+  "session.idle",
+  "session.error",
+  "permission.asked",
+  "permission.updated",
+  "permission.replied",
+]);
+
+export const AgciaHooks = async () => ({{
+  event: async ({{ event }}) => {{
+    try {{
+      const type = event && typeof event.type === "string" ? event.type : "";
+      if (!EVENTS.has(type)) return;
+      const payload = JSON.stringify(event);
+      if (typeof Bun !== "undefined" && typeof Bun.spawn === "function") {{
+        const proc = Bun.spawn([HELPER, "hook", "--agent", "opencode", type], {{
+          stdin: new Response(payload),
+          stdout: "ignore",
+          stderr: "ignore",
+        }});
+        void proc.exited.catch(() => {{}});
+        return;
+      }}
+      spawnSync(HELPER, ["hook", "--agent", "opencode", type], {{
+        input: payload,
+        stdio: ["pipe", "ignore", "ignore"],
+        timeout: 1500,
+        windowsHide: true,
+      }});
+    }} catch {{
+      // No bloquear ni fallar si AGCIA está cerrada.
+    }}
+  }},
+}});
+"#
+    )
+}
+
+/// Instala el plugin global de AGCIA en `~/.config/opencode/plugins/agcia-hooks.js` (idempotente; `.agm-bak` si existía sin marca).
+pub fn install_opencode(path: &Path, helper: &str) -> Result<Outcome, String> {
+    let existing = read_writable_utf8(path, true, false)?;
+    let new_js = opencode_plugin_js(helper);
+    if let Some((orig, _)) = &existing {
+        if orig == new_js.as_bytes() {
+            return Ok(Outcome::Unchanged);
+        }
+    }
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut backup = None;
+    if let Some((orig, text)) = &existing {
+        let had_managed = text.contains(OPENCODE_MARK);
+        let bak = bak_path(path);
+        if !had_managed {
+            write_atomic(&bak, orig, Some(path))?;
+            backup = Some(bak);
+        }
+    }
+    write_atomic(path, new_js.as_bytes(), existing.as_ref().map(|_| path))?;
+    Ok(Outcome::Changed { backup })
+}
+
+/// Desinstala el plugin de OpenCode si lleva la marca `// agm-managed` (restaura `.agm-bak` si existía).
+pub fn uninstall_opencode(path: &Path) -> Result<Outcome, String> {
+    let Some((_, text)) = read_writable_utf8(path, false, false)? else {
+        return Ok(Outcome::Unchanged);
+    };
+    if !text.contains(OPENCODE_MARK) {
+        return Ok(Outcome::Unchanged);
+    }
+    let bak = bak_path(path);
+    if let Ok(orig) = std::fs::read(&bak) {
+        write_atomic(path, &orig, Some(path))?;
+        let _ = std::fs::remove_file(&bak);
+    } else {
+        std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(Outcome::Changed { backup: None })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1243,5 +1353,91 @@ mod tests {
         assert!(!after.contains("notify"));
         assert!(after.contains("model_reasoning_effort = \"high\""));
         assert!(after.contains("# añadido después"));
+    }
+
+    #[test]
+    fn opencode_plugin_instala_idempotente_respalda_sin_marca_y_desinstala() {
+        let d = tempfile::tempdir().unwrap();
+        let _g = HomeGuard::set(d.path());
+        assert!(!opencode_present());
+        std::fs::create_dir_all(d.path().join(".local/share/opencode")).unwrap();
+        assert!(opencode_present());
+
+        let p = default_opencode_path().unwrap();
+        assert!(p.ends_with(".config/opencode/plugins/agcia-hooks.js"));
+
+        // Instalación limpia (sin archivo previo): crea padre y escribe plugin ESM sin .agm-bak.
+        assert_eq!(
+            install_opencode(&p, HELPER).unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        let once = sha(&p);
+        let text = String::from_utf8(once.clone()).unwrap();
+        assert!(text.starts_with(OPENCODE_MARK));
+        for ev in [
+            "session.created",
+            "session.status",
+            "session.idle",
+            "session.error",
+            "permission.asked",
+            "permission.updated",
+            "permission.replied",
+        ] {
+            assert!(text.contains(ev), "falta evento {ev}");
+        }
+        assert!(text.contains(HELPER));
+        assert!(!bak_path(&p).exists());
+
+        // Idempotente.
+        assert_eq!(install_opencode(&p, HELPER).unwrap(), Outcome::Unchanged);
+        assert_eq!(sha(&p), once);
+
+        // Reinstalar con otra ruta actualiza sin crear .agm-bak.
+        assert_eq!(
+            install_opencode(&p, "/otro/agm-helper").unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        assert!(String::from_utf8(sha(&p))
+            .unwrap()
+            .contains("/otro/agm-helper"));
+
+        // Desinstalar borra el plugin si fue creado desde cero.
+        assert_eq!(
+            uninstall_opencode(&p).unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        assert!(!p.exists());
+
+        // Archivo previo SIN marca: crea `.agm-bak` y lo restaura al desinstalar.
+        let custom = "export const Custom = async () => ({});\n";
+        std::fs::write(&p, custom).unwrap();
+        assert!(matches!(
+            install_opencode(&p, HELPER).unwrap(),
+            Outcome::Changed { backup: Some(_) }
+        ));
+        assert_eq!(std::fs::read_to_string(bak_path(&p)).unwrap(), custom);
+        assert_eq!(
+            uninstall_opencode(&p).unwrap(),
+            Outcome::Changed { backup: None }
+        );
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), custom);
+        assert_eq!(uninstall_opencode(&p).unwrap(), Outcome::Unchanged);
+
+        // Hostiles: symlink y solo lectura rechazados.
+        let real = d.path().join("real_oc.js");
+        let sym = d.path().join("sym_oc.js");
+        std::fs::write(&real, "// user").unwrap();
+        std::os::unix::fs::symlink(&real, &sym).unwrap();
+        assert!(install_opencode(&sym, HELPER)
+            .unwrap_err()
+            .contains("enlace simbólico"));
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "// user");
+
+        let ro = d.path().join("ro_oc.js");
+        std::fs::write(&ro, "// ro").unwrap();
+        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(install_opencode(&ro, HELPER)
+            .unwrap_err()
+            .contains("solo lectura"));
     }
 }

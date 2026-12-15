@@ -17,14 +17,16 @@ pub enum AgentId {
     Antigravity,
     Codex,
     Gemini,
+    OpenCode,
 }
 
 impl AgentId {
     pub fn from_name(n: Option<&str>) -> Self {
         match n.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
             Some("antigravity" | "agy") => Self::Antigravity,
-            Some("codex") => Self::Codex,
-            Some("gemini") => Self::Gemini,
+            Some("codex" | "codex-cli") => Self::Codex,
+            Some("gemini" | "gemini-cli") => Self::Gemini,
+            Some("opencode" | "opencode-cli") => Self::OpenCode,
             _ => Self::Claude,
         }
     }
@@ -34,7 +36,11 @@ impl AgentId {
             Self::Antigravity => "antigravity",
             Self::Codex => "codex",
             Self::Gemini => "gemini",
+            Self::OpenCode => "opencode",
         }
+    }
+    pub fn as_str(self) -> &'static str {
+        self.id()
     }
     pub fn label(self) -> &'static str {
         match self {
@@ -42,6 +48,7 @@ impl AgentId {
             Self::Antigravity => "Antigravity",
             Self::Codex => "Codex",
             Self::Gemini => "Gemini",
+            Self::OpenCode => "OpenCode",
         }
     }
     pub fn short(self) -> &'static str {
@@ -50,6 +57,7 @@ impl AgentId {
             Self::Antigravity => "AGY",
             Self::Codex => "Codex",
             Self::Gemini => "Gemini",
+            Self::OpenCode => "OpenCode",
         }
     }
     pub fn cmd(self) -> &'static str {
@@ -58,6 +66,7 @@ impl AgentId {
             Self::Antigravity => "agy",
             Self::Codex => "codex",
             Self::Gemini => "gemini",
+            Self::OpenCode => "opencode",
         }
     }
 }

@@ -204,20 +204,58 @@ fn run_extra_provider(
     0
 }
 
-/// `install-hooks` / `uninstall-hooks [--settings FICHERO] [--antigravity-hooks FICHERO] [--gemini-settings FICHERO] [--codex-config FICHERO] [--all] [--helper RUTA]`; devuelve el código de salida.
+/// `install-hooks` / `uninstall-hooks [--settings FICHERO] [--antigravity-hooks FICHERO] [--gemini-settings FICHERO] [--codex-config FICHERO] [--opencode [FICHERO]] [--all] [--helper RUTA]`; devuelve el código de salida.
 fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
-    let (mut settings_arg, mut agy_arg, mut gemini_arg, mut codex_arg, mut helper_arg) =
-        (None, None, None, None, None);
+    let (
+        mut settings_arg,
+        mut agy_arg,
+        mut gemini_arg,
+        mut codex_arg,
+        mut opencode_arg,
+        mut helper_arg,
+    ) = (None, None, None, None, None, None);
+    let mut opencode_flag = false;
     let mut all_providers = false;
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--settings" => settings_arg = it.next().cloned(),
-            "--antigravity-hooks" => agy_arg = it.next().cloned(),
-            "--gemini-settings" => gemini_arg = it.next().cloned(),
-            "--codex-config" => codex_arg = it.next().cloned(),
-            "--helper" => helper_arg = it.next().cloned(),
-            "--all" => all_providers = true,
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--settings" => {
+                settings_arg = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--antigravity-hooks" => {
+                agy_arg = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--gemini-settings" => {
+                gemini_arg = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--codex-config" => {
+                codex_arg = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--opencode-plugin" => {
+                opencode_arg = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--opencode" => {
+                if let Some(next) = args.get(i + 1).filter(|s| !s.starts_with("--")) {
+                    opencode_arg = Some(next.clone());
+                    i += 2;
+                } else {
+                    opencode_flag = true;
+                    i += 1;
+                }
+            }
+            "--helper" => {
+                helper_arg = args.get(i + 1).cloned();
+                i += 2;
+            }
+            "--all" => {
+                all_providers = true;
+                i += 1;
+            }
             o => {
                 eprintln!("agm-helper {cmd}: argumento desconocido {o}");
                 return 2;
@@ -319,6 +357,35 @@ fn hooks_cli(cmd: &str, args: &[String]) -> i32 {
         cmd,
         settings::install_codex,
         settings::uninstall_codex,
+        &helper,
+    ) != 0
+    {
+        rc = 1;
+    }
+    let opencode_explicit = if opencode_arg.is_some() {
+        opencode_arg
+    } else if opencode_flag {
+        match settings::default_opencode_path() {
+            Ok(p) => Some(p.to_string_lossy().into_owned()),
+            Err(e) => {
+                eprintln!("agm-helper {cmd} (opencode): {e}");
+                rc = 1;
+                None
+            }
+        }
+    } else {
+        None
+    };
+    if run_extra_provider(
+        "opencode",
+        opencode_explicit,
+        settings::opencode_present(),
+        settings::default_opencode_path,
+        run_others,
+        is_install,
+        cmd,
+        settings::install_opencode,
+        settings::uninstall_opencode,
         &helper,
     ) != 0
     {

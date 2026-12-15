@@ -203,6 +203,8 @@ pub struct Session {
     pub ctx_tokens: Option<u64>,
     /// Ventana de contexto del modelo ([`ctx_window`]); `None` = desconocida (se muestran solo los tokens).
     pub ctx_window: Option<u64>,
+    /// Ventana explícita recibida en un evento de hook (`model_context_window` / `context_window`), si la hubo.
+    explicit_window: Option<u64>,
     /// Story 152: el último refresco falló (`busy`/timeout/ilegible) y `ctx_tokens` es el último valor válido, ya antiguo.
     pub ctx_stale: bool,
     last_seq: u64,
@@ -324,6 +326,8 @@ impl Snapshot {
 
 /// Story 151 (S326): ventana de contexto por defecto.
 pub const CTX_WINDOW_DEFAULT: u64 = 200_000;
+/// Ventana de contexto de modelos OpenAI/Codex (`gpt-5*` / `codex*`).
+pub const CTX_WINDOW_CODEX: u64 = 400_000;
 /// Story 151 (S326): ventana de los modelos con `[1m]` en su nombre.
 pub const CTX_WINDOW_1M: u64 = 1_000_000;
 /// Porcentaje de la ventana desde el que la fila usa el color de aviso.
@@ -331,17 +335,21 @@ pub const CTX_WARN_PERCENT: u32 = 80;
 /// Tope de transcripts por petición `ctx` (`agm_proto::TRANSCRIPT_MAX_PATHS`).
 const CTX_MAX_PATHS: usize = agm_proto::TRANSCRIPT_MAX_PATHS;
 
-/// Story 151 (S326): ventana de contexto según el nombre de modelo: 1 M con `[1m]` o modelos Gemini, 200 000 en otro caso;
-/// sin modelo, `None` (solo se muestran los tokens).
+/// Story 151 (S326): ventana de contexto según el nombre de modelo: 1 M con `[1m]` o modelos Gemini,
+/// 400 000 para `gpt-5*` / `codex*`, 200 000 para `o3*` / `o4*` / `gpt-4*` y resto; sin modelo, `None`.
 pub fn ctx_window(model: Option<&str>) -> Option<u64> {
     let m = model?.trim();
     if m.is_empty() {
         return None;
     }
     let lo = m.to_ascii_lowercase();
-    Some(if lo.contains("[1m]") || lo.contains("gemini") {
+    let base = lo.rsplit('/').next().unwrap_or(&lo);
+    Some(if lo.contains("[1m]") || base.contains("gemini") {
         CTX_WINDOW_1M
+    } else if base.starts_with("gpt-5") || base.contains("codex") {
+        CTX_WINDOW_CODEX
     } else {
+        // Incluye `o3*`, `o4*`, `gpt-4*` y modelos estándar de 200k.
         CTX_WINDOW_DEFAULT
     })
 }
@@ -351,6 +359,7 @@ pub fn ctx_window(model: Option<&str>) -> Option<u64> {
 pub struct CtxSample {
     pub tokens: Option<u64>,
     pub model: Option<String>,
+    pub window: Option<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -464,6 +473,7 @@ impl Session {
             transcript: None,
             ctx_tokens: None,
             ctx_window: None,
+            explicit_window: None,
             ctx_stale: false,
             last_seq: 0,
             pending_key: None,
@@ -662,6 +672,17 @@ impl SessionBook {
         if let Some(m) = &p.input.model {
             s.model = Some(m.clone());
         }
+        if let Some(w) = p
+            .raw
+            .get("model_context_window")
+            .or_else(|| p.raw.get("context_window"))
+            .or_else(|| p.raw.pointer("/info/model_context_window"))
+            .or_else(|| p.raw.pointer("/properties/context_window"))
+            .and_then(Value::as_u64)
+            .filter(|&w| w > 0)
+        {
+            s.explicit_window = Some(w);
+        }
         if let Some(m) = &p.input.permission_mode {
             s.permission_mode = Some(m.clone());
         }
@@ -670,8 +691,11 @@ impl SessionBook {
                 s.transcript = Some(t.to_string());
             }
         }
-        if matches!(p.agent, AgentId::Claude | AgentId::Antigravity)
-            && matches!(p.kind, Kind::Stop | Kind::SessionStart)
+        if matches!(
+            p.agent,
+            AgentId::Claude | AgentId::Antigravity | AgentId::Codex | AgentId::OpenCode
+        ) && (matches!(p.kind, Kind::Stop | Kind::SessionStart)
+            || (is_new && p.agent == AgentId::OpenCode && p.kind == Kind::UserPromptSubmit))
         {
             self.ctx_want.insert(id.clone());
         }
@@ -765,7 +789,10 @@ impl SessionBook {
         let proj = s.project.clone();
         let ag = s.agent;
         self.sessions.insert(id, s);
-        if is_new && matches!(ag, AgentId::Codex | AgentId::Gemini) && proj.is_some() {
+        if is_new
+            && matches!(ag, AgentId::Codex | AgentId::Gemini | AgentId::OpenCode)
+            && proj.is_some()
+        {
             if let Some(fg_s) = self.sessions.values_mut().find(|x| {
                 x.session_id.starts_with(FG_SESSION_PREFIX)
                     && x.agent == ag
@@ -801,6 +828,26 @@ impl SessionBook {
         self.next_due(now).is_some_and(|d| d <= now)
     }
 
+    /// Clave de petición de contexto para una sesión viva (`None` para Gemini o sesiones `fg:` sin id real).
+    fn ctx_key(s: &Session) -> Option<String> {
+        if s.state == SessionState::Ended {
+            return None;
+        }
+        match s.agent {
+            AgentId::Claude | AgentId::Antigravity => {
+                s.transcript.clone().filter(|t| !t.is_empty())
+            }
+            AgentId::Codex => s.transcript.clone().filter(|t| !t.is_empty()).or_else(|| {
+                crate::history::valid_id(&s.session_id).then(|| format!("codex:{}", s.session_id))
+            }),
+            AgentId::OpenCode => s.transcript.clone().filter(|t| !t.is_empty()).or_else(|| {
+                crate::history::valid_id(&s.session_id)
+                    .then(|| format!("opencode:{}", s.session_id))
+            }),
+            AgentId::Gemini => None,
+        }
+    }
+
     /// Fija si la pestaña «Panel» está visible; al pasar a visible pide una reconciliación (abrir/enfocar el Panel).
     pub fn set_panel_visible(&mut self, visible: bool) {
         if visible && !self.panel_visible {
@@ -808,11 +855,7 @@ impl SessionBook {
             let ids = self
                 .sessions
                 .values()
-                .filter(|s| {
-                    s.state != SessionState::Ended
-                        && s.transcript.is_some()
-                        && matches!(s.agent, AgentId::Claude | AgentId::Antigravity)
-                })
+                .filter(|s| Self::ctx_key(s).is_some())
                 .map(|s| s.session_id.clone());
             self.ctx_want.extend(ids);
         }
@@ -825,7 +868,7 @@ impl SessionBook {
     }
 
     /// Story 151: saca las peticiones de contexto pendientes como `(session_id, transcript)` (≤ 64, sin repetir ruta). Las sesiones
-    /// terminadas, desconocidas o sin ruta de transcript se descartan (no hay nada que pedir). El driver las coalesce: como mucho una
+    /// terminadas, desconocidas o sin ruta/id válido se descartan. El driver las coalesce: como mucho una
     /// petición en vuelo; mientras tanto `ctx_want` conserva los eventos nuevos.
     pub fn take_ctx_requests(&mut self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = Vec::new();
@@ -834,14 +877,9 @@ impl SessionBook {
             let Some(s) = self.sessions.get(&id) else {
                 continue;
             };
-            let Some(path) = s.transcript.clone() else {
+            let Some(path) = Self::ctx_key(s) else {
                 continue;
             };
-            if s.state == SessionState::Ended
-                || !matches!(s.agent, AgentId::Claude | AgentId::Antigravity)
-            {
-                continue;
-            }
             if out.len() >= CTX_MAX_PATHS {
                 keep.insert(id); // lo que no cabe espera a la siguiente petición
             } else if !out.iter().any(|(_, p)| *p == path) {
@@ -852,8 +890,8 @@ impl SessionBook {
         out
     }
 
-    /// Story 151: aplica el resultado de `ctx`. `None` (o sin tokens) = «n/d». La ventana sale del modelo del hook y, si no lo hay, del
-    /// del transcript; `[1m]` en cualquiera de los dos ⇒ 1 M. Devuelve `true` si algo cambió.
+    /// Story 151: aplica el resultado de `ctx`. `None` (o sin tokens) = «n/d». La ventana sale de cualquier valor explícito
+    /// del transcript/hook o, si no lo hay, del modelo del hook/transcript; `[1m]` en cualquiera de los dos ⇒ 1 M.
     pub fn apply_ctx(&mut self, items: &[(String, Option<CtxSample>)]) -> bool {
         let mut changed = false;
         for (id, sample) in items {
@@ -872,8 +910,15 @@ impl SessionBook {
             let tokens = sample.as_ref().and_then(|c| c.tokens);
             let window = tokens.and_then(|_| {
                 let tm = sample.as_ref().and_then(|c| c.model.as_deref());
-                let (a, b) = (ctx_window(s.model.as_deref()), ctx_window(tm));
-                a.max(b)
+                let explicit = sample
+                    .as_ref()
+                    .and_then(|c| c.window)
+                    .filter(|&w| w > 0)
+                    .or(s.explicit_window);
+                explicit.or_else(|| {
+                    let (a, b) = (ctx_window(s.model.as_deref()), ctx_window(tm));
+                    a.max(b)
+                })
             });
             if s.ctx_tokens != tokens || s.ctx_window != window || s.ctx_stale {
                 s.ctx_tokens = tokens;
@@ -3417,6 +3462,7 @@ mod tests {
         Some(CtxSample {
             tokens: t,
             model: m.map(String::from),
+            window: None,
         })
     }
 
@@ -3426,6 +3472,12 @@ mod tests {
         assert_eq!(ctx_window(Some("claude-sonnet-4-5[1m]")), Some(1_000_000));
         assert_eq!(ctx_window(Some("Sonnet[1M]")), Some(1_000_000));
         assert_eq!(ctx_window(Some("gemini-4-neon-high")), Some(1_000_000));
+        assert_eq!(ctx_window(Some("gpt-5")), Some(400_000));
+        assert_eq!(ctx_window(Some("openai/gpt-5.3-codex")), Some(400_000));
+        assert_eq!(ctx_window(Some("codex-mini")), Some(400_000));
+        assert_eq!(ctx_window(Some("o3-mini")), Some(200_000));
+        assert_eq!(ctx_window(Some("o4-mini")), Some(200_000));
+        assert_eq!(ctx_window(Some("gpt-4o")), Some(200_000));
         assert_eq!(ctx_window(Some("  ")), None);
         assert_eq!(ctx_window(None), None);
     }
@@ -3801,7 +3853,7 @@ mod tests {
     }
 
     #[test]
-    fn qa166_apply_agents_y_ctx_no_afectan_codex_ni_gemini() {
+    fn qa166_apply_agents_y_ctx_protegen_codex_gemini_y_opencode() {
         let mut b = book();
         assert!(b.apply_hook(
             &ev_agent(1, "codex", "notify", "codex/SessionStart", "cx-h"),
@@ -3815,15 +3867,50 @@ mod tests {
             &ev_agent(3, "gemini", "AfterAgent", "gemini/AfterAgent", "gm-h"),
             T0 + 1_000
         ));
-        // Gemini/Codex no deben entrar en `ctx_want` ni al abrir el Panel (su transcript no es JSONL de Claude/AGY)
-        assert!(!b.ctx_wanted());
-        b.set_panel_visible(true);
-        assert!(!b.ctx_wanted());
-        assert!(b.take_ctx_requests().is_empty());
+        let oc_hook = crate::agents::parse(&HookEvent {
+            seq: 4,
+            event: "session.created".into(),
+            session_id: "oc-h".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            agent: Some("opencode".into()),
+            raw: serde_json::json!({"type": "session.created", "properties": {"info": {"id": "oc-h", "directory": "/home/a/p"}}}),
+        });
+        assert!(b.apply_hook(&oc_hook, T0 + 1_500));
 
-        // Si conviven con Claude, solo Claude pide contexto
+        // Codex y OpenCode SÍ entran en `ctx_want`; Gemini queda fuera.
+        assert!(b.ctx_wanted());
+        assert_eq!(
+            b.take_ctx_requests(),
+            vec![
+                ("cx-h".to_string(), "codex:cx-h".to_string()),
+                ("oc-h".to_string(), "opencode:oc-h".to_string()),
+            ]
+        );
+        b.set_panel_visible(false);
+        b.set_panel_visible(true);
+        assert_eq!(
+            b.take_ctx_requests(),
+            vec![
+                ("cx-h".to_string(), "codex:cx-h".to_string()),
+                ("oc-h".to_string(), "opencode:oc-h".to_string()),
+            ]
+        );
+
+        // Respuesta explícita de ventana en Codex (272k) se respeta sobre la tabla de modelo.
+        assert!(b.apply_ctx(&[(
+            "cx-h".into(),
+            Some(CtxSample {
+                tokens: Some(100_000),
+                model: Some("gpt-5.3-codex".into()),
+                window: Some(272_000),
+            })
+        )]));
+        assert_eq!(b.get("cx-h").unwrap().ctx_window, Some(272_000));
+
+        // Si conviven con Claude, Claude pide por ruta.
         assert!(b.apply_hook(
-            &ev_tp(4, "Stop", "cl-1", "/home/u/.claude/projects/-x/cl-1.jsonl"),
+            &ev_tp(5, "Stop", "cl-1", "/home/u/.claude/projects/-x/cl-1.jsonl"),
             T0 + 2_000
         ));
         assert_eq!(
@@ -3834,10 +3921,46 @@ mod tests {
             )]
         );
 
-        // `apply_agents` (listado de Claude) tras >2 min cierra Claude ausente, pero conserva Codex y Gemini con hooks
+        // `apply_agents` (listado de Claude) tras >2 min cierra Claude ausente, pero conserva Codex, Gemini y OpenCode con hooks
         assert!(b.apply_agents(&Ok(vec![]), T0 + ABSENT_GRACE_MS + 10_000));
         assert_eq!(b.get("cl-1").unwrap().state, St::Ended);
         assert_eq!(b.get("cx-h").unwrap().state, St::Done);
         assert_eq!(b.get("gm-h").unwrap().state, St::Done);
+        assert_eq!(b.get("oc-h").unwrap().state, St::Working);
+    }
+
+    #[test]
+    fn opencode_en_primer_plano_sin_hooks_y_retiro_al_llegar_hook() {
+        let mut b = book();
+        b.set_projects(vec![ProjectRoot {
+            id: "p-0".into(),
+            path: "/home/a/p".into(),
+        }]);
+        let procs = crate::sessions::parse_fg("p-0 0 opencode\n", &["p-0".into()]);
+        assert!(b.apply_fg(&procs, T0));
+        let snap = b.snapshot();
+        assert_eq!(snap.projects[0].sessions.len(), 1);
+        assert_eq!(snap.projects[0].sessions[0].agent, AgentId::OpenCode);
+        assert_eq!(snap.projects[0].sessions[0].state, St::Working);
+        // `fg:opencode:p-0` no pide `ctx`.
+        assert!(!b.ctx_wanted());
+
+        let oc_hook = crate::agents::parse(&HookEvent {
+            seq: 1,
+            event: "session.created".into(),
+            session_id: "oc-real".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            agent: Some("opencode".into()),
+            raw: serde_json::json!({"type": "session.created", "properties": {"info": {"id": "oc-real", "directory": "/home/a/p"}}}),
+        });
+        assert!(b.apply_hook(&oc_hook, T0 + 5_000));
+        let snap2 = b.snapshot();
+        let live_oc: Vec<_> = snap2
+            .live()
+            .filter(|s| s.agent == AgentId::OpenCode)
+            .collect();
+        assert_eq!(live_oc.len(), 1);
+        assert_eq!(live_oc[0].session_id, "oc-real");
     }
 }

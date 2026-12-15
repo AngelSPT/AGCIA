@@ -166,13 +166,23 @@ pub trait UsageSource: Sync {
     fn agent(&self) -> &'static str;
     fn detect(&self, home: &Path) -> bool;
     fn files(&self, home: &Path) -> Vec<FileRef>;
-    /// Interpreta UNA línea completa; `None` = no es un turno con uso. Nunca debe guardar texto.
+    /// `true` si cada archivo es un único objeto JSON (no JSONL por líneas).
+    fn whole_file(&self) -> bool {
+        false
+    }
+    /// Interpreta UNA línea completa (o el archivo JSON entero si `whole_file`); `None` = no es un turno con uso. Nunca debe guardar texto.
     fn parse(&self, line: &[u8], st: &mut FileState) -> Option<Rec>;
 }
 
-/// Recorre `root` (sin seguir enlaces) hasta `depth` niveles y devuelve los `.jsonl` con su ruta relativa.
-fn walk_jsonl(root: &Path, depth: usize) -> Vec<(PathBuf, Vec<String>)> {
-    fn go(dir: &Path, rel: &mut Vec<String>, depth: usize, out: &mut Vec<(PathBuf, Vec<String>)>) {
+/// Recorre `root` (sin seguir enlaces) hasta `depth` niveles y devuelve los archivos que terminan en `ext` con su ruta relativa.
+fn walk_ext(root: &Path, depth: usize, ext: &str) -> Vec<(PathBuf, Vec<String>)> {
+    fn go(
+        dir: &Path,
+        rel: &mut Vec<String>,
+        depth: usize,
+        ext: &str,
+        out: &mut Vec<(PathBuf, Vec<String>)>,
+    ) {
         let Ok(rd) = std::fs::read_dir(dir) else {
             return;
         };
@@ -181,9 +191,9 @@ fn walk_jsonl(root: &Path, depth: usize) -> Vec<(PathBuf, Vec<String>)> {
             let name = e.file_name().to_string_lossy().into_owned();
             if t.is_dir() && depth > 1 {
                 rel.push(name);
-                go(&e.path(), rel, depth - 1, out);
+                go(&e.path(), rel, depth - 1, ext, out);
                 rel.pop();
-            } else if t.is_file() && name.ends_with(".jsonl") {
+            } else if t.is_file() && name.ends_with(ext) {
                 let mut r = rel.clone();
                 r.push(name);
                 out.push((e.path(), r));
@@ -191,9 +201,14 @@ fn walk_jsonl(root: &Path, depth: usize) -> Vec<(PathBuf, Vec<String>)> {
         }
     }
     let mut out = vec![];
-    go(root, &mut vec![], depth, &mut out);
+    go(root, &mut vec![], depth, ext, &mut out);
     out.sort();
     out
+}
+
+/// Recorre `root` (sin seguir enlaces) hasta `depth` niveles y devuelve los `.jsonl` con su ruta relativa.
+fn walk_jsonl(root: &Path, depth: usize) -> Vec<(PathBuf, Vec<String>)> {
+    walk_ext(root, depth, ".jsonl")
 }
 
 fn stem(n: &str) -> String {
@@ -337,11 +352,16 @@ impl UsageSource for Codex {
     fn files(&self, home: &Path) -> Vec<FileRef> {
         walk_jsonl(&home.join(".codex/sessions"), 5)
             .into_iter()
-            .map(|(path, r)| FileRef {
-                path,
-                project: "codex".into(),
-                id: stem(r.last().map_or("", String::as_str)),
-                sub: false,
+            .map(|(path, r)| {
+                let project = crate::transcripts::codex_head_cwd(&path)
+                    .map(|c| crate::transcripts::dir_name(&c))
+                    .unwrap_or_else(|| "codex".into());
+                FileRef {
+                    path,
+                    project,
+                    id: stem(r.last().map_or("", String::as_str)),
+                    sub: false,
+                }
             })
             .collect()
     }
@@ -534,8 +554,126 @@ impl UsageSource for Gemini {
     }
 }
 
-fn sources() -> [&'static dyn UsageSource; 4] {
-    [&Claude, &Codex, &Antigravity, &Gemini]
+/// OpenCode (`~/.local/share/opencode/storage/message/**/*.json`): cada archivo es un mensaje JSON individual.
+pub struct OpenCode;
+
+#[derive(Deserialize)]
+struct OMsg<'a> {
+    #[serde(borrow, default)]
+    id: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    role: Option<Cow<'a, str>>,
+    #[serde(rename = "modelID", borrow, default)]
+    model_id: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    model: Option<OModel<'a>>,
+    #[serde(default)]
+    time: Option<OTime>,
+    #[serde(default)]
+    tokens: Option<OTokens>,
+}
+#[derive(Deserialize)]
+struct OModel<'a> {
+    #[serde(rename = "modelID", borrow, default)]
+    model_id: Option<Cow<'a, str>>,
+}
+#[derive(Deserialize, Default)]
+struct OTime {
+    #[serde(default)]
+    created: Option<u64>,
+    #[serde(default)]
+    completed: Option<u64>,
+}
+#[derive(Deserialize, Default)]
+struct OTokens {
+    #[serde(default)]
+    input: Option<u64>,
+    #[serde(default)]
+    output: Option<u64>,
+    #[serde(default)]
+    cache: Option<OCache>,
+}
+#[derive(Deserialize, Default)]
+struct OCache {
+    #[serde(default)]
+    read: Option<u64>,
+    #[serde(default)]
+    write: Option<u64>,
+}
+
+impl UsageSource for OpenCode {
+    fn agent(&self) -> &'static str {
+        "opencode"
+    }
+    fn whole_file(&self) -> bool {
+        true
+    }
+    fn detect(&self, home: &Path) -> bool {
+        home.join(".local/share/opencode").is_dir()
+    }
+    fn files(&self, home: &Path) -> Vec<FileRef> {
+        let storage = home.join(".local/share/opencode/storage");
+        let cwds = crate::transcripts::opencode_session_cwds(&storage);
+        walk_ext(&storage.join("message"), 3, ".json")
+            .into_iter()
+            .filter(|(_, r)| r.len() >= 2)
+            .map(|(path, r)| {
+                let id = r[0].clone();
+                let project = cwds
+                    .get(&id)
+                    .map(|c| crate::transcripts::dir_name(c))
+                    .unwrap_or_else(|| "opencode".into());
+                FileRef {
+                    path,
+                    project,
+                    id,
+                    sub: false,
+                }
+            })
+            .collect()
+    }
+    fn parse(&self, data: &[u8], _st: &mut FileState) -> Option<Rec> {
+        memmem::find(data, b"\"assistant\"")?;
+        memmem::find(data, b"\"tokens\"")?;
+        let m: OMsg = serde_json::from_slice(data).ok()?;
+        if m.role.as_deref() != Some("assistant") {
+            return None;
+        }
+        let t = m.tokens?;
+        if t.input.is_none()
+            && t.output.is_none()
+            && t.cache.as_ref().and_then(|c| c.read).is_none()
+            && t.cache.as_ref().and_then(|c| c.write).is_none()
+        {
+            return None;
+        }
+        let raw_ts = m.time.as_ref().and_then(|tm| tm.completed.or(tm.created))?;
+        let ts_ms = if raw_ts < 10_000_000_000 {
+            raw_ts.saturating_mul(1000)
+        } else {
+            raw_ts
+        };
+        let model = m
+            .model_id
+            .as_deref()
+            .or_else(|| m.model.as_ref().and_then(|md| md.model_id.as_deref()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or("opencode");
+        let cache = t.cache.unwrap_or_default();
+        Some(Rec {
+            ts_ms,
+            model: model.to_string(),
+            id_hash: m.id.as_deref().map_or(0, fnv),
+            input: t.input.unwrap_or(0),
+            output: t.output.unwrap_or(0),
+            cache_create: cache.write.unwrap_or(0),
+            cache_read: cache.read.unwrap_or(0),
+        })
+    }
+}
+
+fn sources() -> [&'static dyn UsageSource; 5] {
+    [&Claude, &Codex, &Antigravity, &Gemini, &OpenCode]
 }
 
 // ---------------------------------------------------------------- utilidades
@@ -735,6 +873,21 @@ fn index_file(src: &dyn UsageSource, w: &mut Work, sh: &Shared) -> std::io::Resu
     let mut head = [0u8; 256];
     let hn = f.read(&mut head)?;
     let hh = if hn == 0 { 0 } else { fnv_bytes(&head[..hn]) };
+    if src.whole_file() {
+        st.reset_content();
+        st.head = hh;
+        f.seek(SeekFrom::Start(0))?;
+        let mut buf = Vec::new();
+        (&mut f).take(MAX_LINE as u64).read_to_end(&mut buf)?;
+        let n = buf.len() as u64;
+        if let Some(rec) = src.parse(&buf, st) {
+            st.apply(rec);
+        }
+        st.offset = n;
+        st.tail = tail_hash(&f, st.offset)?;
+        sh.bytes_done.fetch_add(n, Ordering::Relaxed);
+        return Ok(n);
+    }
     if st.offset > 0 && (st.head != hh || st.tail != tail_hash(&f, st.offset)?) {
         st.reset_content();
     }
@@ -1157,6 +1310,15 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
     let mut all_iv: Vec<(u64, u64)> = vec![];
     let mut sess_active: HashMap<(&str, &str), u64> = HashMap::new();
     let mut sessions: Vec<UsageSession> = vec![];
+    #[derive(Default)]
+    struct OcSess<'a> {
+        turns: u64,
+        start_ms: u64,
+        end_ms: u64,
+        ivs: Vec<(u64, u64)>,
+        _p: std::marker::PhantomData<&'a str>,
+    }
+    let mut oc_sessions: HashMap<(&str, &str), OcSess<'_>> = HashMap::new();
     for f in files {
         let mut turns = 0;
         for ((h, m), c) in f.buckets.range((hlo, 0)..(hhi, 0)) {
@@ -1169,6 +1331,18 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
             b.cache_read += c.cache_read;
             b.turns += c.turns;
             turns += c.turns;
+        }
+        if f.agent == "opencode" {
+            let entry = oc_sessions
+                .entry((f.project.as_str(), f.id.as_str()))
+                .or_default();
+            entry.turns += turns;
+            if f.first_ts > 0 && (entry.start_ms == 0 || f.first_ts < entry.start_ms) {
+                entry.start_ms = f.first_ts;
+            }
+            entry.end_ms = entry.end_ms.max(f.last_ts);
+            entry.ivs.extend_from_slice(&f.ivs);
+            continue;
         }
         let mut file_active = 0;
         for (s, e) in merged(&f.ivs) {
@@ -1198,6 +1372,38 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
                 end_ms: f.last_ts,
                 active_ms: 0,
                 turns,
+            });
+        }
+    }
+    for ((proj, id), oc) in oc_sessions {
+        let mut file_active = 0;
+        for (s, e) in merged(&oc.ivs) {
+            let (s, e) = (s.max(lo), e.min(hi));
+            if e <= s {
+                continue;
+            }
+            file_active += e - s;
+            all_iv.push((s, e));
+            let mut t = s;
+            while t < e {
+                let h = t / HOUR_MS;
+                let end = e.min((h + 1) * HOUR_MS);
+                *active.entry(h as u32).or_default() += end - t;
+                t = end;
+            }
+        }
+        d.turns += oc.turns;
+        d.agent_ms += file_active;
+        *sess_active.entry((proj, id)).or_default() += file_active;
+        if oc.turns > 0 {
+            sessions.push(UsageSession {
+                project: proj.to_string(),
+                id: id.to_string(),
+                agent: "opencode".into(),
+                start_ms: oc.start_ms,
+                end_ms: oc.end_ms,
+                active_ms: 0,
+                turns: oc.turns,
             });
         }
     }

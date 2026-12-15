@@ -39,13 +39,18 @@ pub enum Dir {
 pub enum PaneKind {
     Claude,
     Antigravity,
+    Codex,
+    OpenCode,
     Bash,
 }
 
 impl PaneKind {
-    /// `true` si el panel ejecuta un agente de IA (`Claude` o `Antigravity`).
+    /// `true` si el panel ejecuta un agente de IA (`Claude`, `Antigravity`, `Codex` u `OpenCode`).
     pub fn is_agent(self) -> bool {
-        matches!(self, PaneKind::Claude | PaneKind::Antigravity)
+        matches!(
+            self,
+            PaneKind::Claude | PaneKind::Antigravity | PaneKind::Codex | PaneKind::OpenCode
+        )
     }
 }
 

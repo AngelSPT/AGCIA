@@ -341,7 +341,7 @@ pub struct HookEvent {
     pub cwd: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<String>,
-    /// Agente emisor (`None` = `"claude"`, `"antigravity"`, `"codex"`, `"gemini"`). Aditivo (PROTO_VERSION 1).
+    /// Agente emisor (`None` = `"claude"`, `"antigravity"`, `"codex"`, `"gemini"`, `"opencode"`). Aditivo (PROTO_VERSION 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     pub raw: serde_json::Value,
@@ -887,10 +887,13 @@ pub struct TranscriptCtx {
     pub model: Option<String>,
     pub turns: Option<u32>,
     pub ts: Option<String>,
+    /// Ventana de contexto explícita declarada en el transcript (p. ej. Codex `model_context_window`). Aditivo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u64>,
 }
 
 /// Una sesión de `history`. `mtime` = segundos Unix; `messages` solo para los ids pedidos en `count` (`capped` = recuento
-/// parcial por el tope de lectura). `agent`: proveedor (`None` = `"claude"`, `"antigravity"`…). Aditivo.
+/// parcial por el tope de lectura). `agent`: proveedor (`None` = `"claude"`, `"antigravity"`, `"codex"`, `"opencode"`…). Aditivo.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct TranscriptSession {

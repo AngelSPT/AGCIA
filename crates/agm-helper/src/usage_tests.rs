@@ -663,3 +663,84 @@ fn antigravity_indexa_tokens_ignora_full_mapea_proyecto_y_sin_texto_en_cache() {
         );
     }
 }
+
+#[test]
+fn opencode_indexa_mensajes_json_mapea_proyecto_y_sin_texto_en_cache() {
+    let h = Home::new();
+    let sess_file = h
+        .p()
+        .join(".local/share/opencode/storage/session/proj1/ses_oc1.json");
+    std::fs::create_dir_all(sess_file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &sess_file,
+        r#"{"id":"ses_oc1","directory":"/work/oc","title":"SECRETO_OC_TITULO","time":{"created":1767261600000,"updated":1767261720000}}"#,
+    )
+    .unwrap();
+
+    let msg_dir = h.p().join(".local/share/opencode/storage/message/ses_oc1");
+    std::fs::create_dir_all(&msg_dir).unwrap();
+    // Sin salto de línea final + texto secreto que NO debe entrar en la caché.
+    std::fs::write(
+        msg_dir.join("msg_1.json"),
+        format!(
+            r#"{{"id":"msg_1","sessionID":"ses_oc1","role":"assistant","modelID":"claude-sonnet-4-5","time":{{"created":{},"completed":{}}},"tokens":{{"input":100,"output":40,"cache":{{"read":2000,"write":300}}}},"parts":[{{"text":"SECRETO_OC_MSG1"}}]}}"#,
+            T10,
+            T10 + 5_000
+        ),
+    )
+    .unwrap();
+    // Segundo mensaje (pretty-printed multi-línea) 120 s después.
+    std::fs::write(
+        msg_dir.join("msg_2.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "id": "msg_2",
+            "sessionID": "ses_oc1",
+            "role": "assistant",
+            "modelID": "claude-sonnet-4-5",
+            "time": {"created": T10 + 120_000, "completed": T10 + 125_000},
+            "tokens": {"input": 50, "output": 20, "cache": {"read": 1000, "write": 0}},
+            "secret": "SECRETO_OC_MSG2"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    // Mensaje user sin tokens: ignorado.
+    std::fs::write(
+        msg_dir.join("msg_0.json"),
+        r#"{"id":"msg_0","sessionID":"ses_oc1","role":"user","time":{"created":1767261600000}}"#,
+    )
+    .unwrap();
+
+    assert_eq!(detected(h.p()), vec!["opencode".to_string()]);
+    let (c, _) = h.refresh();
+    let d = aggregate(&c.files, &req(), T10 + 24 * HOUR_MS);
+    let oc: Vec<_> = d.buckets.iter().filter(|b| b.agent == "opencode").collect();
+    assert_eq!(oc.len(), 1);
+    assert_eq!(
+        (
+            oc[0].model.as_str(),
+            oc[0].turns,
+            oc[0].input,
+            oc[0].output,
+            oc[0].cache_read,
+            oc[0].cache_create,
+        ),
+        ("claude-sonnet-4-5", 2, 150, 60, 3000, 300)
+    );
+    assert_eq!(d.tasks, 1);
+    assert_eq!(d.sessions.len(), 1);
+    assert_eq!(d.sessions[0].agent, "opencode");
+    assert_eq!(d.sessions[0].project, "-work-oc");
+    assert_eq!(d.sessions[0].id, "ses_oc1");
+    assert_eq!(d.sessions[0].active_ms, 120_000);
+
+    let raw_cache = std::fs::read(h.cache()).unwrap();
+    for secret in ["SECRETO_OC_TITULO", "SECRETO_OC_MSG1", "SECRETO_OC_MSG2"] {
+        assert!(
+            !raw_cache
+                .windows(secret.len())
+                .any(|w| w == secret.as_bytes()),
+            "la caché filtró {secret}"
+        );
+    }
+}

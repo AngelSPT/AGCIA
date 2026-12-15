@@ -382,6 +382,8 @@ pub enum Cmd {
     Action(Action),
     NewTerminal,
     AntigravityHere,
+    CodexHere,
+    OpenCodeHere,
     ToggleFavorite,
     ClearRecents,
     /// Story 115 (FR-91): renombrar/renumerar el terminal enfocado (también doble clic en su fila).
@@ -420,6 +422,8 @@ impl Cmd {
             Cmd::Action(a) => a.enabled(c),
             Cmd::NewTerminal
             | Cmd::AntigravityHere
+            | Cmd::CodexHere
+            | Cmd::OpenCodeHere
             | Cmd::ToggleFavorite
             | Cmd::Task(_)
             | Cmd::ApplyLayout(_) => c.has_project,
@@ -462,7 +466,8 @@ pub const MD_PREVIEW: &str = "Vista previa de Markdown";
 
 /// Rótulos de los comandos del helper (story 110).
 pub const UPDATE_HELPER: &str = "Actualizar helper de WSL";
-pub const INSTALL_HOOKS_CMD: &str = "Instalar hooks (Claude, Antigravity, Codex y Gemini)";
+pub const INSTALL_HOOKS_CMD: &str =
+    "Instalar hooks (Claude, Antigravity, Codex, Gemini y OpenCode)";
 /// Rótulos de «Diagnóstico» (story 111): menú Ayuda y paleta.
 pub const DIAG_OPEN_LOG: &str = "Diagnóstico: abrir log";
 pub const DIAG_OPEN_FOLDER: &str = "Diagnóstico: abrir carpeta del log";
@@ -558,6 +563,16 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(
         Cmd::AntigravityHere,
         crate::empty::ANTIGRAVITY_HERE,
+        String::new(),
+    ));
+    v.push(item(
+        Cmd::CodexHere,
+        crate::empty::CODEX_HERE,
+        String::new(),
+    ));
+    v.push(item(
+        Cmd::OpenCodeHere,
+        crate::empty::OPENCODE_HERE,
         String::new(),
     ));
     v.push(item(
@@ -1102,6 +1117,10 @@ mod tests {
         assert_eq!(filter(&c, "").len(), c.len(), "sin «>» también");
         assert_eq!(label(&filter(&c, ">ajust"), 0), "Ajustes");
         assert_eq!(label(&filter(&c, "claude"), 0), "Abrir Claude aquí");
+        assert_eq!(label(&filter(&c, "codex"), 0), "Abrir Codex aquí");
+        assert_eq!(label(&filter(&c, "opencode"), 0), "Abrir OpenCode aquí");
+        assert!(!find(&commands(&CmdCtx::default()), Cmd::CodexHere).enabled);
+        assert!(!find(&commands(&CmdCtx::default()), Cmd::OpenCodeHere).enabled);
         assert_eq!(
             label(&filter(&c, ">ABRIR CLAUDE AQUI"), 0),
             "Abrir Claude aquí"

@@ -139,8 +139,10 @@ fn attribute<'a>(
                 sessions
                     .iter()
                     .filter(|s| {
-                        (s.agent == "claude" || s.agent == "antigravity")
-                            && belongs(&s.project, &keys[i], ci)
+                        matches!(
+                            s.agent.as_str(),
+                            "claude" | "antigravity" | "codex" | "opencode"
+                        ) && belongs(&s.project, &keys[i], ci)
                     })
                     .collect(),
                 false,
@@ -408,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_no_distingue_mayusculas_y_otros_agentes_no_cuentan() {
+    fn windows_no_distingue_mayusculas_incluye_codex_opencode_y_excluye_otros() {
         let ps = [proj(
             "w",
             Root::Local {
@@ -417,11 +419,20 @@ mod tests {
         )];
         let mut codex = sess("-mnt-c-Users-U-Dev", "x", 2000, 1);
         codex.agent = "codex".into();
+        let mut opencode = sess("-mnt-c-Users-U-Dev", "o", 3000, 1);
+        opencode.agent = "opencode".into();
+        let mut other = sess("-mnt-c-Users-U-Dev", "g", 4000, 1);
+        other.agent = "gemini".into();
         let d = UsageData {
-            sessions: vec![sess("-mnt-c-users-u-dev", "a", 1000, 1), codex],
+            sessions: vec![
+                sess("-mnt-c-users-u-dev", "a", 1000, 1),
+                codex,
+                opencode,
+                other,
+            ],
             ..Default::default()
         };
-        assert_eq!(build(&ps, &d, vec![], vec![], 0).rows[0].sessions, 1);
+        assert_eq!(build(&ps, &d, vec![], vec![], 0).rows[0].sessions, 3);
     }
 
     #[test]

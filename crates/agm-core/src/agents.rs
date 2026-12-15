@@ -1,5 +1,5 @@
 //! Despachador multi-agente (story 166, FR-108, S338): enruta cada [`HookEvent`] al adaptador de su proveedor
-//! (`claude`, `antigravity`, `codex`, `gemini`) y traduce procesos en primer plano de tmux (`sessions::fg_argv`/
+//! (`claude`, `antigravity`, `codex`, `gemini`, `opencode`) y traduce procesos en primer plano de tmux (`sessions::fg_argv`/
 //! `sessions::parse_fg`) en sesiones sintéticas cuando un agente corre sin hooks.
 use crate::claude::{self, AgentId, AgentSession, AgentState, Parsed};
 use crate::sessions::PaneProc;
@@ -25,11 +25,12 @@ pub fn parse(ev: &HookEvent) -> Parsed {
     match detect_agent(ev) {
         AgentId::Codex => crate::codex::parse(ev),
         AgentId::Gemini => crate::gemini::parse(ev),
+        AgentId::OpenCode => crate::opencode::parse(ev),
         AgentId::Claude | AgentId::Antigravity => claude::parse(ev),
     }
 }
 
-/// Identifica un proceso en primer plano (`#{pane_current_command}`) sin hooks como `Codex` o `Gemini`.
+/// Identifica un proceso en primer plano (`#{pane_current_command}`) sin hooks como `Codex`, `Gemini` u `OpenCode`.
 /// Los shells y demás comandos devuelven `None`.
 pub fn fg_agent(command: &str) -> Option<AgentId> {
     let base = command
@@ -41,6 +42,7 @@ pub fn fg_agent(command: &str) -> Option<AgentId> {
     match base.to_ascii_lowercase().as_str() {
         "codex" | "codex-cli" => Some(AgentId::Codex),
         "gemini" | "gemini-cli" => Some(AgentId::Gemini),
+        "opencode" | "opencode-cli" => Some(AgentId::OpenCode),
         _ => None,
     }
 }
@@ -133,6 +135,21 @@ mod tests {
         assert_eq!(pg.agent, AgentId::Gemini);
         assert_eq!(pg.kind, claude::Kind::UserPromptSubmit);
         assert_eq!(pg.input.session_id, "g1");
+
+        let oc_ev = HookEvent {
+            seq: 4,
+            event: "session.created".into(),
+            session_id: String::new(),
+            cwd: String::new(),
+            transcript: None,
+            agent: Some("opencode".into()),
+            raw: json!({"type": "session.created", "properties": {"info": {"id": "o1", "directory": "/p"}}}),
+        };
+        let po = parse(&oc_ev);
+        assert_eq!(po.agent, AgentId::OpenCode);
+        assert_eq!(po.kind, claude::Kind::UserPromptSubmit);
+        assert_eq!(po.input.session_id, "o1");
+        assert_eq!(po.input.cwd, "/p");
     }
 
     #[test]
@@ -141,15 +158,23 @@ mod tests {
         assert_eq!(fg_agent("/usr/local/bin/codex"), Some(AgentId::Codex));
         assert_eq!(fg_agent("gemini"), Some(AgentId::Gemini));
         assert_eq!(fg_agent("gemini-cli"), Some(AgentId::Gemini));
+        assert_eq!(fg_agent("opencode"), Some(AgentId::OpenCode));
+        assert_eq!(fg_agent("opencode-cli"), Some(AgentId::OpenCode));
         assert_eq!(fg_agent("bash"), None);
         assert_eq!(fg_agent("-bash"), None);
         assert_eq!(fg_agent("claude"), None);
         assert_eq!(fg_agent("vim"), None);
 
-        let out = "p-0 0 bash\np-1 0 codex\np-2 0 gemini\np-3 1 codex\n";
-        let sessions = vec!["p-0".into(), "p-1".into(), "p-2".into(), "p-3".into()];
+        let out = "p-0 0 bash\np-1 0 codex\np-2 0 gemini\np-3 1 codex\np-4 0 opencode\n";
+        let sessions = vec![
+            "p-0".into(),
+            "p-1".into(),
+            "p-2".into(),
+            "p-3".into(),
+            "p-4".into(),
+        ];
         let list = parse_fg_sessions(out, &sessions);
-        assert_eq!(list.len(), 2, "panel muerto p-3 y bash p-0 se excluyen");
+        assert_eq!(list.len(), 3, "panel muerto p-3 y bash p-0 se excluyen");
         assert_eq!(
             (
                 list[0].agent,
@@ -165,6 +190,18 @@ mod tests {
                 list[1].session_id.as_deref()
             ),
             (AgentId::Gemini, AgentState::Working, Some("fg:gemini:p-2"))
+        );
+        assert_eq!(
+            (
+                list[2].agent,
+                list[2].state.clone(),
+                list[2].session_id.as_deref()
+            ),
+            (
+                AgentId::OpenCode,
+                AgentState::Working,
+                Some("fg:opencode:p-4")
+            )
         );
     }
 }

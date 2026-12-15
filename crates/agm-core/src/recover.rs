@@ -33,9 +33,12 @@ pub fn is_claude_cmd(cmd: &str) -> bool {
     cmd.split_whitespace().next() == Some("claude")
 }
 
-/// `true` si el comando del panel es un agente recuperable (`claude` o `agy` de Antigravity).
+/// `true` si el comando del panel es un agente recuperable (`claude`, `agy`, `codex` u `opencode`).
 pub fn is_agent_cmd(cmd: &str) -> bool {
-    matches!(cmd.split_whitespace().next(), Some("claude" | "agy"))
+    matches!(
+        cmd.split_whitespace().next(),
+        Some("claude" | "agy" | "codex" | "opencode")
+    )
 }
 
 /// `true` si hay que recuperar el panel: venía de `state.json`, es de un agente (`claude`/`agy`) y su sesión no está viva.
@@ -59,11 +62,16 @@ pub fn launch_line(cmd: &str, recover: bool, first_args: &[String]) -> String {
         };
     }
     let bin = cmd.split_whitespace().next().unwrap_or("claude");
+    let cont_args = if bin == "codex" {
+        "resume --last"
+    } else {
+        "--continue"
+    };
     // `set -m` (control de trabajos): sin él `claude --continue` comparte el grupo de procesos del `bash -lc` y tmux informa
     // `bash` como proceso en primer plano, con lo que la confirmación al cerrar (S42, story 23) no detectaría el agente.
     format!(
-        "set -m; printf '\\033[2m[agm] sesion tmux recreada: {bin} --continue\\033[0m\\n'; sleep {NOTICE_SECS}; \
-         t=$SECONDS; {cmd} --continue; rc=$?; \
+        "set -m; printf '\\033[2m[agm] sesion tmux recreada: {bin} {cont_args}\\033[0m\\n'; sleep {NOTICE_SECS}; \
+         t=$SECONDS; {cmd} {cont_args}; rc=$?; \
          if [ $rc -ne 0 ] && [ $((SECONDS-t)) -lt {FAST_FAIL_SECS} ]; then \
          printf '\\033[2m[agm] sin conversacion previa: {bin} limpio\\033[0m\\n'; sleep {NOTICE_SECS}; exec {cmd}; fi; exit $rc"
     )
@@ -110,6 +118,20 @@ mod tests {
             "exec agy --resume conv-1"
         );
         assert!(launch_line("agy", true, &[]).contains("agy --continue;"));
+        assert!(needs_recovery(true, "codex", "a-2", &l));
+        assert!(needs_recovery(true, "opencode", "a-2", &l));
+        assert_eq!(
+            launch_line("codex", false, &["resume".into(), "cx-1".into()]),
+            "exec codex resume cx-1"
+        );
+        assert_eq!(
+            launch_line("opencode", false, &["--session".into(), "ses_1".into()]),
+            "exec opencode --session ses_1"
+        );
+        let cx_rec = launch_line("codex", true, &[]);
+        assert!(cx_rec.contains("codex resume --last;") && cx_rec.contains("exec codex;"));
+        let oc_rec = launch_line("opencode", true, &[]);
+        assert!(oc_rec.contains("opencode --continue;") && oc_rec.contains("exec opencode;"));
     }
 
     #[test]

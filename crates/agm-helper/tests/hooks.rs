@@ -524,14 +524,17 @@ fn instalador_cli_codex_gemini_y_antigravity_sobre_home_de_prueba() {
             .unwrap()
     };
 
-    // 1) Proveedores ausentes: sin error e informa "no instalado" para Gemini y Codex.
+    // 1) Proveedores ausentes: sin error e informa "no instalado" para Gemini, Codex y OpenCode.
     std::fs::write(claude_dir.join("settings.json"), "{}").unwrap();
     let o = run("install-hooks", &[]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let out = String::from_utf8_lossy(&o.stdout);
     assert!(out.contains("no instalado: gemini"), "{out}");
     assert!(out.contains("no instalado: codex"), "{out}");
-    assert!(!gemini_dir.exists() && !codex_dir.exists());
+    assert!(out.contains("no instalado: opencode"), "{out}");
+    assert!(
+        !gemini_dir.exists() && !codex_dir.exists() && !d.path().join(".config/opencode").exists()
+    );
 
     // 2) Solo Antigravity presente (`~/.gemini/config/hooks.json`): Gemini CLI sigue sin instalarse ni crear settings.json.
     std::fs::create_dir_all(gemini_dir.join("config")).unwrap();
@@ -648,4 +651,71 @@ fn instalador_cli_codex_gemini_y_antigravity_sobre_home_de_prueba() {
         std::fs::read_to_string(codex_dir.join("config.toml")).unwrap(),
         "model = \"o3\"\n"
     );
+}
+
+#[test]
+fn instalador_cli_opencode_y_hook_opencode_no_bloqueante() {
+    let d = tmp();
+    let claude_dir = d.path().join(".claude");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    std::fs::write(claude_dir.join("settings.json"), "{}").unwrap();
+
+    let run = |cmd: &str, extra: &[&str]| {
+        Command::new(BIN)
+            .arg(cmd)
+            .args(extra)
+            .env("HOME", d.path())
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .output()
+            .unwrap()
+    };
+
+    // Flag --opencode instala el plugin aunque ~/.config/opencode no existiera aún.
+    let plugin = d.path().join(".config/opencode/plugins/agcia-hooks.js");
+    let o = run("install-hooks", &["--opencode"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(plugin.is_file());
+    let js = std::fs::read_to_string(&plugin).unwrap();
+    assert!(js.starts_with("// agm-managed"));
+    assert!(js.contains("session.created"));
+
+    // Idempotente con --all cuando ~/.config/opencode existe.
+    let o2 = run("install-hooks", &["--all"]);
+    assert!(o2.status.success());
+    let out2 = String::from_utf8_lossy(&o2.stdout);
+    assert!(
+        out2.contains("sin cambios:") && out2.contains("agcia-hooks.js"),
+        "{out2}"
+    );
+
+    // Uninstall con --opencode elimina el plugin creado.
+    let o3 = run("uninstall-hooks", &["--opencode"]);
+    assert!(o3.status.success());
+    assert!(!plugin.exists());
+
+    // Cliente `agm-helper hook --agent opencode <event>`: siempre responde `{}` y nunca bloquea.
+    let xdg = tmp();
+    let h = spawn_helper(xdg.path());
+    let mut c = Command::new(BIN)
+        .args(["hook", "--agent", "opencode", "permission.asked"])
+        .env("XDG_RUNTIME_DIR", xdg.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    c.stdin
+        .take()
+        .unwrap()
+        .write_all(
+            br#"{"type":"permission.asked","properties":{"sessionID":"ses-oc-1","directory":"/work/oc","permission":"bash"}}"#,
+        )
+        .unwrap();
+    let (ok, out, dur) = out_of(c);
+    assert!(ok && out.trim() == "{}" && dur < Duration::from_secs(2));
+    let ev = h.next_event();
+    assert_eq!(ev.agent.as_deref(), Some("opencode"));
+    assert_eq!(ev.event, "permission.asked");
+    assert_eq!(ev.session_id, "ses-oc-1");
+    assert_eq!(ev.cwd, "/work/oc");
 }

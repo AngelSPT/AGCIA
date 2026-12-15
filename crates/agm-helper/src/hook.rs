@@ -276,16 +276,33 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
         eprintln!("agm-helper: hook {event}: stdin no es JSON; descartado");
         return;
     };
-    let text = |k: &str| raw.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let text = |k: &str| {
+        raw.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let text_in = |obj: Option<&serde_json::Value>, k: &str| {
+        obj.and_then(|v| v.get(k))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let props = raw.get("properties");
+    let props_info = props.and_then(|p| p.get("info"));
     let session_id = text("session_id")
+        .or_else(|| text("sessionID"))
+        .or_else(|| text_in(props, "sessionID"))
+        .or_else(|| text_in(props_info, "id"))
         .or_else(|| text("conversationId"))
         .or_else(|| text("thread-id"))
         .or_else(|| text("thread_id"))
         .or_else(|| text("session-id"))
         .unwrap_or_default();
     let cwd = text("cwd")
-        .filter(|s| !s.is_empty())
-        .or_else(|| text("workdir").filter(|s| !s.is_empty()))
+        .or_else(|| text("directory"))
+        .or_else(|| text_in(props, "directory"))
+        .or_else(|| text("workdir"))
         .or_else(|| {
             raw.get("workspacePaths")
                 .and_then(|w| w.as_array())
@@ -384,29 +401,36 @@ fn parse_client_args<'a>(
 }
 
 /// Cliente: `agm-helper hook [--agent <id>] <evento> [<json>]`. Nunca falla hacia el agente: cualquier problema sale 0.
-/// Para Antigravity (`--agent antigravity`), siempre escribe `{}\n` en stdout (contrato JSON de hooks de Antigravity)
+/// Para Antigravity (`--agent antigravity`) y OpenCode (`--agent opencode`), siempre escribe `{}\n` en stdout
 /// para que el agente continúe sin bloquearse aunque AGCIA esté cerrada.
 pub fn run_client_args(args: &[String]) -> ! {
     let (agent, event, json_arg) = parse_client_args(args);
-    let is_antigravity = agent == Some("antigravity");
+    let outputs_empty_json = matches!(agent, Some("antigravity" | "opencode"));
     let finish = || -> ! {
-        if is_antigravity {
+        if outputs_empty_json {
             let mut so = std::io::stdout().lock();
             let _ = so.write_all(b"{}\n");
             let _ = so.flush();
         }
         std::process::exit(0)
     };
-    let valid_tok = |s: &str| {
+    let valid_agent = |s: &str| {
         !s.is_empty()
             && s.len() <= 64
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
-    let Some(event) = event.filter(|e| valid_tok(e)) else {
+    let valid_event = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 64
+            && !s.contains("..")
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+    };
+    let Some(event) = event.filter(|e| valid_event(e)) else {
         finish()
     };
-    let agent = agent.filter(|a| valid_tok(a));
+    let agent = agent.filter(|a| valid_agent(a));
     if !socket_trusted(&sock_path(), uid()) {
         finish()
     }
@@ -910,5 +934,42 @@ mod tests {
             parse_client_args(&args3),
             (Some("gemini"), Some("BeforeTool"), None)
         );
+    }
+
+    #[test]
+    fn hook_opencode_extrae_session_id_y_directory_y_no_bloquea() {
+        let (_d, r, rx, _g) = start();
+        let cases = [
+            (
+                "session.created",
+                serde_json::json!({"type": "session.created", "properties": {"info": {"id": "ses-1"}, "directory": "/home/u/oc1"}}),
+                "ses-1",
+                "/home/u/oc1",
+            ),
+            (
+                "session.status",
+                serde_json::json!({"type": "session.status", "sessionID": "ses-2", "directory": "/home/u/oc2", "properties": {"status": {"type": "busy"}}}),
+                "ses-2",
+                "/home/u/oc2",
+            ),
+            (
+                "permission.asked",
+                serde_json::json!({"type": "permission.asked", "properties": {"sessionID": "ses-3", "directory": "/home/u/oc3", "permission": "bash"}}),
+                "ses-3",
+                "/home/u/oc3",
+            ),
+        ];
+        for (ev_name, raw, want_id, want_cwd) in cases {
+            let mut s = UnixStream::connect(sock_path()).unwrap();
+            let mut p = format!("{ev_name}\topencode\n").into_bytes();
+            p.extend(serde_json::to_vec(&raw).unwrap());
+            Frame::new(HOOK_EVENT, 0, p).write_to(&mut s).unwrap();
+            let ev = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(ev.agent.as_deref(), Some("opencode"));
+            assert_eq!(ev.event, ev_name);
+            assert_eq!(ev.session_id, want_id);
+            assert_eq!(ev.cwd, want_cwd);
+            assert_eq!(r.pending_len(), 0);
+        }
     }
 }

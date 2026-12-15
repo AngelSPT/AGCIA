@@ -14,6 +14,8 @@ fn kind_name(kind: PaneKind) -> &'static str {
         PaneKind::Bash => "bash",
         PaneKind::Claude => "claude",
         PaneKind::Antigravity => "agy",
+        PaneKind::Codex => "codex",
+        PaneKind::OpenCode => "opencode",
     }
 }
 
@@ -85,6 +87,11 @@ mod tests {
     fn etiqueta_por_defecto_numera_desde_1_y_respeta_label_y_num() {
         assert_eq!(pane_label(Bash, "p-0", None, None), "bash 1");
         assert_eq!(pane_label(Claude, "p-1", None, None), "claude 2");
+        assert_eq!(pane_label(PaneKind::Codex, "p-2", None, None), "codex 3");
+        assert_eq!(
+            pane_label(PaneKind::OpenCode, "p-3", None, None),
+            "opencode 4"
+        );
         assert_eq!(pane_label(Bash, "rara", None, None), "bash rara");
         // renumerar («bash 1 | bash 3»)
         assert_eq!(pane_label(Bash, "p-2", None, Some(1)), "bash 1");
