@@ -292,6 +292,7 @@ impl WorkspaceView {
     ) {
         let modal = self.confirm.is_some()
             || self.diag_ui.guard.is_some()
+            || self.git_review.is_some()
             || self.help_menu.is_some()
             || self.file_menu.is_some()
             || self.palette.is_some()

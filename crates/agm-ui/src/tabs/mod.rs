@@ -12,8 +12,10 @@
 //! nueva es un shell, también `Ctrl+Shift+H`/`J`, sus alias (story 106), y el «+» de la story 41) · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
+mod attention;
 mod close_recover;
 mod diag_glue;
+mod git_review;
 mod helper_glue;
 mod history_glue;
 pub use diag_glue::DiagConfig;
@@ -185,6 +187,7 @@ pub struct WorkspaceView {
     palette: Option<PaletteSlot>,
     /// Story 154 (FR-105): selector «Historial de sesiones» del proyecto activo (Ctrl+Shift+A); un solo modal a la vez.
     history: Option<history_glue::HistorySlot>,
+    git_review: Option<git_review::Review>,
     /// Story 156: diálogo de valor/confirmación de la inserción de una plantilla de prompt.
     ask: Option<prompts::AskSlot>,
     /// Story 165 (FR-107): colas de prompts por sesión, casillas del Panel y modales de envío/cola.
@@ -275,9 +278,12 @@ pub struct WorkspaceView {
     info_tx: std::sync::mpsc::Sender<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
     info_rx: std::sync::mpsc::Receiver<(String, Option<String>, Option<agm_core::agf::AgfState>)>,
     panel_notify: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Resultado de casar una sesión de Claude con su panel (`(proyecto, sesión tmux del panel)`; `None` = no se pudo casar).
-    focus_tx: std::sync::mpsc::Sender<(String, Option<String>)>,
-    focus_rx: std::sync::mpsc::Receiver<(String, Option<String>)>,
+    /// Los saltos y las restauraciones de foco aplazados caducan ante otra navegación.
+    focus_gen: u64,
+    attention_after: Option<(agm_core::claude::AgentId, String)>,
+    /// Resultado de casar una sesión de Claude con su panel (generación, proyecto, panel).
+    focus_tx: std::sync::mpsc::Sender<(u64, String, Option<String>)>,
+    focus_rx: std::sync::mpsc::Receiver<(u64, String, Option<String>)>,
     /// Avisos de Windows (story 31): deduplicación, anfitrión WinRT y si la ventana tiene el foco (evento, sin sondeo).
     notifier: Notifier,
     toasts: Option<ToastHost>,
@@ -542,6 +548,7 @@ impl WorkspaceView {
             viewer_maximized: HashSet::new(),
             palette: None,
             history: None,
+            git_review: None,
             ask: None,
             queues,
             panel_checked: HashSet::new(),
@@ -604,6 +611,8 @@ impl WorkspaceView {
             info_tx,
             info_rx,
             panel_notify: None,
+            focus_gen: 0,
+            attention_after: None,
             focus_tx,
             focus_rx,
             notifier: Notifier::new(),

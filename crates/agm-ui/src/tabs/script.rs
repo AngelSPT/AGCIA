@@ -227,6 +227,23 @@ impl WorkspaceView {
             // Story 29: `panel` muestra la pestaña fija «Panel»; `panelkey:<tecla>` entrega una tecla al panel (`down`, `up`,
             // `enter`); `focus_session:<n>` = clic en el proyecto `n` (Command::Focus).
             "panel" => self.show_panel(cx),
+            // QA 180. Mismo salto que el botón del Panel y recuentos sin contenido de las sesiones.
+            "attentionnext" => self.next_attention(cx),
+            "attentionstate" => {
+                let pane = self.views.get(self.ws.active).and_then(|tp| tp.focused());
+                let count = |state| self.snapshot.as_ref().map_or(0, |s| s.count(state));
+                (self.cfg.log)(format!(
+                    "script: attention tab={} panel={} panel_activo={} foco={} permisos={} errores={} preguntas={} aviso={:?}",
+                    self.ws.active,
+                    pane.map_or("-", |p| p.session.as_str()),
+                    self.panel_active,
+                    pane.is_some_and(|p| p.view.read(cx).focus_handle().is_focused(window)),
+                    count(SessionState::WaitingPermission),
+                    count(SessionState::Error),
+                    count(SessionState::WaitingInput),
+                    self.notice.as_deref().and_then(|s| s.strip_prefix("Atención · ")),
+                ));
+            }
             "panelkey" => {
                 self.panel_key(arg, cx);
             }
@@ -684,6 +701,17 @@ impl WorkspaceView {
                 ))
             }
             "closefile" => self.close_file(cx),
+            // QA 179: desde la paleta del proyecto visible o la tarjeta de la pestaña N en el Panel.
+            "gitopen" if arg.is_empty() => self.open_git_review(None, cx),
+            "gitopen" => {
+                if let Some(id) = self.ws.tabs.get(idx(arg)).map(|t| t.session.clone()) {
+                    self.open_git_review(Some(&id), cx);
+                }
+            }
+            "gitnext" | "gitprev" => self.git_key("tab", op == "gitprev", cx),
+            "gitrefresh" => self.git_key("f5", false, cx),
+            "gitclose" => self.git_key("escape", false, cx),
+            "gitstate" => (self.cfg.log)(format!("script: git {}", self.git_state())),
             // QA 140: pasos del panel «Buscar» (ver `SearchView::test_step`); `sopen` = Ctrl+Shift+F, `sclose` = ×/Esc.
             // QA 154: `hopen` = Ctrl+Shift+A; `hstate`, `hq:<texto>`, `htab`, `hresume:<fila>` (ver `HistoryView::test_step`).
             "hopen" => self.open_history(window, cx),

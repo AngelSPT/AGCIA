@@ -50,6 +50,11 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        if self.git_review.is_some() {
+            self.git_key(&ev.keystroke.key, ev.keystroke.modifiers.shift, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Story 115: edición en línea del nombre de una pestaña/terminal: su entrada (`NameInput`, con el foco) atiende todas
         // las teclas; ningún atajo debe actuar mientras tanto. Menú contextual de la pestaña: recibe todas las teclas.
         if self.renaming() {
@@ -308,8 +313,8 @@ impl WorkspaceView {
                 return;
             }
         }
-        // Pestaña «Panel» activa: Arriba/Abajo/Intro navegan por las sesiones; con Ctrl solo se admiten abrir carpeta y cambiar
-        // de pestaña (los atajos de panel/árbol/cierre actúan sobre un proyecto que no se está viendo).
+        // El Panel admite la paleta de comandos globales y navegación, sin activar
+        // los atajos de panel/árbol/cierre del proyecto oculto.
         if self.panel_active {
             if !m.control && !m.alt && !m.platform && self.panel_key(ks.key.as_str(), cx) {
                 cx.stop_propagation();
@@ -319,6 +324,7 @@ impl WorkspaceView {
                 (ks.key.as_str(), m.shift),
                 ("t", true)
                     | ("o", true)
+                    | ("p", true)
                     | ("pageup", false)
                     | ("pagedown", false)
                     | ("tab", _)

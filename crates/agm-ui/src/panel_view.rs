@@ -197,14 +197,7 @@ pub fn summary_counts(snap: &Snapshot) -> Vec<(SessionState, usize)> {
 
 /// Sesiones que piden algo al usuario (permiso, espera, error): el número del chip de la pestaña «Panel».
 pub fn attention(snap: &Snapshot) -> usize {
-    [
-        SessionState::WaitingPermission,
-        SessionState::WaitingInput,
-        SessionState::Error,
-    ]
-    .iter()
-    .map(|s| snap.count(*s))
-    .sum()
+    snap.attention().count()
 }
 
 /// Colores `(fg, tint)` de un estado. `Ended`/`Unknown` van en `muted` sobre `raised`.
@@ -424,6 +417,17 @@ pub fn render(
                 .ml_auto()
                 .children(chips)
                 .child(
+                    button(
+                        "siguiente-pendiente",
+                        Icon::Next,
+                        "Siguiente sesión pendiente",
+                        t,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.next_attention(cx);
+                    })),
+                )
+                .child(
                     th::text(th::control_button("enviar-a", t), t.text.sm)
                         .h(px(t.heights.button))
                         .px(px(t.space.s3))
@@ -580,8 +584,8 @@ fn render_card(
     open_queue: &ExtAct,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
-    let _ = cx;
     let (hist, hist_project) = (hist.clone(), card.project.clone());
+    let git_project = card.project.clone();
     let c = th::color;
     let live = card.live();
     let top = card.view.as_ref().and_then(|v| v.state);
@@ -696,13 +700,29 @@ fn render_card(
                 ),
         )
         .child(
-            th::text(div(), t.text.xs)
-                .font_family(crate::fonts::terminal_family())
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_color(c(t.fg.muted))
-                .child(path),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(t.space.s2))
+                .child(
+                    th::text(div(), t.text.xs)
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(crate::fonts::terminal_family())
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(c(t.fg.muted))
+                        .child(path),
+                )
+                .child(
+                    button(("tarjeta-git", i), Icon::Git, "Cambios Git", t).on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_git_review(Some(&git_project), cx);
+                        },
+                    )),
+                ),
         )
         .child(div().h(px(t.borders.hairline)).bg(c(t.border.subtle)));
     if live.is_empty() {

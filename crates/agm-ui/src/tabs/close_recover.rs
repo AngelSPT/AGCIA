@@ -321,6 +321,7 @@ impl WorkspaceView {
         self.rename = None;
         self.palette = None;
         self.history = None;
+        self.git_review = None;
         self.ask = None;
         self.task_run = None;
         self.send_to = None;

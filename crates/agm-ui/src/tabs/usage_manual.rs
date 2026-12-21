@@ -28,6 +28,7 @@ impl WorkspaceView {
     /// Informa al driver de que el Panel se muestra u oculta (consulta inmediata al mostrarlo; sondeo solo mientras es visible).
     /// Cualquier cambio de pestaña (Panel o proyecto) cierra la vista de uso que estuviera encima (story 64).
     pub(super) fn set_panel_active(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.focus_gen += 1;
         self.opening_view = None; // cualquier cambio de pestaña sale de la apertura en curso (que sigue en la barra)
         let was_usage = self.usage_active;
         if was_usage {

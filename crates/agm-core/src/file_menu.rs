@@ -410,6 +410,10 @@ pub enum Cmd {
     ToggleDnd,
     /// Story 142 (FR-98): «Ver cambios» del archivo abierto (diff unificado de solo lectura contra `HEAD`).
     ViewChanges,
+    /// Story 179: revisión del proyecto, incluso sin archivo abierto.
+    GitReview,
+    /// Story 180: recorre permisos, errores y preguntas desde cualquier pestaña.
+    NextAttention,
     /// Story 144 (FR-99): muestra u oculta la vista previa de Markdown del archivo abierto.
     MdPreview,
     /// Story 156 (FR-106): inserta la plantilla de prompt n.º `i` (índice en `Library::prompts_for` del proyecto activo).
@@ -431,6 +435,7 @@ impl Cmd {
             | Cmd::CodexHere
             | Cmd::OpenCodeHere
             | Cmd::ToggleFavorite
+            | Cmd::GitReview
             | Cmd::Task(_)
             | Cmd::ApplyLayout(_) => c.has_project,
             Cmd::ViewChanges | Cmd::MdPreview => c.has_project && c.has_viewer,
@@ -439,6 +444,7 @@ impl Cmd {
             Cmd::Prompt(_) | Cmd::SaveLayout => c.has_project && c.panes >= 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings
+            | Cmd::NextAttention
             | Cmd::Theme(_)
             | Cmd::ToggleDnd
             | Cmd::DiagOpenLog
@@ -468,6 +474,8 @@ pub const DND_OFF: &str = "Desactivar No molestar (volver a recibir avisos)";
 pub const RENAME_TERMINAL: &str = "Renombrar el terminal enfocado";
 /// Story 142 (FR-98): comando de la paleta sin atajo propio.
 pub const VIEW_CHANGES: &str = "Ver cambios del archivo (diff)";
+pub const GIT_REVIEW: &str = "Revisar cambios Git del proyecto";
+pub const NEXT_ATTENTION: &str = "Ir a la siguiente sesión que requiere atención";
 /// Story 144 (FR-99): comando de la paleta; su atajo (Ctrl+Shift+V en el editor) es `editor.md_preview`.
 pub const MD_PREVIEW: &str = "Vista previa de Markdown";
 
@@ -593,6 +601,8 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::RenameTerminal, RENAME_TERMINAL, String::new()));
     v.push(item(Cmd::SaveLayout, SAVE_LAYOUT, String::new()));
     v.push(item(Cmd::ViewChanges, VIEW_CHANGES, String::new()));
+    v.push(item(Cmd::GitReview, GIT_REVIEW, String::new()));
+    v.push(item(Cmd::NextAttention, NEXT_ATTENTION, String::new()));
     v.push(item(
         Cmd::MdPreview,
         MD_PREVIEW,
@@ -1012,6 +1022,30 @@ mod tests {
     }
 
     #[test]
+    fn siguiente_sesion_se_encuentra_desde_panel_y_proyecto() {
+        for ctx in [CmdCtx::default(), full()] {
+            let items = commands(&ctx);
+            let found = &items[filter(&items, "siguiente sesi")[0]];
+            assert_eq!(found.cmd, Cmd::NextAttention);
+            assert_eq!(found.label, NEXT_ATTENTION);
+            assert!(found.enabled);
+        }
+    }
+
+    #[test]
+    fn revisar_cambios_git_solo_requiere_proyecto() {
+        let ctx = CmdCtx {
+            has_project: true,
+            ..CmdCtx::default()
+        };
+        let v = commands(&ctx);
+        assert_eq!(find(&v, Cmd::GitReview).label, GIT_REVIEW);
+        assert!(find(&v, Cmd::GitReview).enabled);
+        assert!(!find(&v, Cmd::ViewChanges).enabled);
+        assert!(!find(&commands(&CmdCtx::default()), Cmd::GitReview).enabled);
+    }
+
+    #[test]
     fn ver_cambios_requiere_visor_y_esta_en_la_paleta() {
         let c = CmdCtx {
             has_project: true,
@@ -1049,6 +1083,7 @@ mod tests {
             let always = matches!(
                 it.cmd,
                 Cmd::Settings
+                    | Cmd::NextAttention
                     | Cmd::ToggleDnd
                     | Cmd::DiagOpenLog
                     | Cmd::DiagOpenFolder

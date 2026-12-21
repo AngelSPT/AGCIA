@@ -120,7 +120,9 @@ pub(crate) fn command_icon(label: &str) -> Option<Icon> {
         menu::USAGE => Icon::Chart,
         menu::SETTINGS => Icon::Settings,
         menu::MANUAL => Icon::Book,
+        menu::GIT_REVIEW => Icon::Git,
         menu::MD_PREVIEW => Icon::Eye,
+        menu::NEXT_ATTENTION => Icon::Next,
         menu::CLEAR_RECENTS => Icon::Close,
         _ => return None,
     })

@@ -537,6 +537,8 @@ impl WorkspaceView {
                 self.open_settings(prev, cx);
             }
             Cmd::ToggleDnd => self.toggle_dnd(cx),
+            Cmd::GitReview => self.open_git_review(None, cx),
+            Cmd::NextAttention => self.next_attention(cx),
             Cmd::ViewChanges => {
                 let act = self.ws.active;
                 if let Some(v) = self

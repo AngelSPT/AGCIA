@@ -70,6 +70,7 @@ impl Render for WorkspaceView {
             }
         }
         self.ensure_tree(cx);
+        self.check_git_project();
         let active = self.ws.active;
         // QA 47 D1: los modales del árbol de una pestaña que no se ve (otra pestaña activa, Panel, árbol oculto) se cancelan.
         {
@@ -1024,6 +1025,11 @@ impl Render for WorkspaceView {
             .text_color(c(t.fg.primary))
             .bg(c(t.bg.base))
             .track_focus(&self.focus)
+            // Un clic en otro destino invalida incluso una consulta de tmux en vuelo.
+            // Capturar antes de que el árbol o un terminal detengan la propagación.
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
+                this.focus_gen += 1;
+            }))
             .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
                 this.dismiss_palette(cx);
                 this.dismiss_history(cx);
@@ -1040,9 +1046,10 @@ impl Render for WorkspaceView {
                 MouseButton::Left,
                 cx.listener(|this, _e: &MouseUpEvent, _w, cx| this.end_drag(cx)),
             )
-            .capture_key_down(
-                cx.listener(|this, ev: &KeyDownEvent, w, cx| this.on_key_gate(ev, w, cx)),
-            )
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| {
+                this.focus_gen += 1;
+                this.on_key_gate(ev, w, cx)
+            }))
             .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
             .when_some(helper_banner, |d, b| d.child(b))
@@ -1078,6 +1085,7 @@ impl Render for WorkspaceView {
             })
             .when_some(tab_menu_el, |d, m| d.child(m))
             .when_some(self.render_diag(cx), |d, v| d.child(v))
+            .when_some(self.render_git_review(cx), |d, v| d.child(v))
             .when_some(dialog, |d, v| d.child(v))
             .when_some(editor_dialog, |d, v| d.child(v))
             .when_some(tree_dialog, |d, v| d.child(v))

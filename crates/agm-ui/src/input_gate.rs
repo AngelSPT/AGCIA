@@ -133,6 +133,7 @@ pub const RESET_OWNERS: &[(&str, usize, &str)] = &[
     ("tabs/rename.rs", 1, "WorkspaceView::recover_overlays: menú contextual de la pestaña (story 115)"),
     ("tabs/links_palette.rs", 1, "WorkspaceView::recover_overlays: paleta (story 67)"),
     ("tabs/history_glue.rs", 1, "WorkspaceView::recover_overlays: selector de historial (story 154)"),
+    ("tabs/git_review.rs", 1, "WorkspaceView::recover_overlays: revisión Git (story 179)"),
     ("tabs/diag_glue.rs", 1, "WorkspaceView::recover_overlays: estado de los agentes (story 176)"),
     ("tabs/prompts.rs", 1, "WorkspaceView::recover_overlays: diálogo de valor/confirmación de plantilla (story 156)"),
     ("tabs/queue_glue.rs", 2, "WorkspaceView::recover_overlays: diálogo Enviar a… y editor de cola (story 165)"),

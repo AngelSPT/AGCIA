@@ -268,7 +268,10 @@ impl WorkspaceView {
             this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
             this.restore = this.prev_focus;
             this.focus_pending = true;
-            this.focus_now(this.prev_focus, cx); // O5 (QA 34): devuelve el foco a quien lo tenía antes de abrir la paleta
+            // El salto a una sesión gestiona su propia restauración mientras verifica el destino.
+            if !matches!(ev, PaletteEvent::Command(Cmd::NextAttention)) {
+                this.focus_now(this.prev_focus, cx);
+            }
             if let PaletteEvent::Command(c) = ev {
                 this.run_command(*c, window, cx);
             }
@@ -318,10 +321,14 @@ impl WorkspaceView {
             return;
         };
         let log = self.cfg.log.clone();
-        cx.spawn(async move |_this, cx| {
+        let generation = self.focus_gen;
+        cx.spawn(async move |this, cx| {
             // varios intentos: algo desenfoca la ventana justo tras mostrarse/ocultarse el diálogo
             for ms in [10u64, 60, 200] {
                 cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+                if !this.read_with(cx, |this, _| this.focus_gen == generation).unwrap_or(false) {
+                    return;
+                }
                 let h = h.clone();
                 let log = log.clone();
                 // Story 36 (telemetría): solo se anota cuando el intento realmente tuvo que enfocar. Medido (focusreal, 5 casos):
@@ -359,6 +366,7 @@ impl WorkspaceView {
     }
 
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
+        self.check_git_project();
         // La paleta es de una pestaña: si esa pestaña ya no es la activa (cerrada, otra activada), la paleta se descarta
         // y con ella su ModalGuard (otro camino de cierre distinto de Esc/Enter).
         if self.palette.as_ref().is_some_and(|p| {

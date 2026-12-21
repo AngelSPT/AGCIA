@@ -124,8 +124,10 @@ impl WorkspaceView {
         if let Some(msg) = agm_core::diag::take_panic_notice() {
             self.toast_panic(msg);
         }
-        for (project, pane) in self.focus_rx.try_iter().collect::<Vec<_>>() {
-            self.apply_pane_focus(&project, pane.as_deref(), cx);
+        for (generation, project, pane) in self.focus_rx.try_iter().collect::<Vec<_>>() {
+            if self.focus_gen == generation {
+                self.apply_pane_focus(&project, pane.as_deref(), cx);
+            }
         }
         for (k, branch, agf) in self.info_rx.try_iter().collect::<Vec<_>>() {
             self.proj_info.insert(k, (branch, agf));
@@ -438,6 +440,7 @@ impl WorkspaceView {
             notify.clone(),
         );
         let (project, sid) = (project.to_string(), sid.to_string());
+        let generation = self.focus_gen;
         std::thread::spawn(move || {
             let pid = known.or_else(|| match agm_core::monitor::fetch_agents(&pool, &distro) {
                 Event::Agents(Ok(list)) => list
@@ -447,7 +450,7 @@ impl WorkspaceView {
                 _ => None,
             });
             let pane = pid.and_then(|p| agm_core::sessions::locate_pane(&distro, &socket, p));
-            if tx.send((project, pane)).is_ok() {
+            if tx.send((generation, project, pane)).is_ok() {
                 notify();
             }
         });

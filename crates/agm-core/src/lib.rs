@@ -19,6 +19,7 @@ pub mod folders;
 pub mod fsops;
 pub mod gemini;
 pub mod gitmarks;
+pub mod gitreview;
 pub mod gsearch;
 pub mod helper_client;
 pub mod helper_install;
