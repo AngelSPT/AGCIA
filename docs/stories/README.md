@@ -358,3 +358,28 @@ Sin cierre con mediciones: por orden del usuario (2026-12-01, S321) el rendimien
 | 168 | [agentes-panel-ui](168-agentes-panel-ui.md) | FR-108 | 154, 165, 166, 167 | 169 | completada |
 | 169 | [manual-v1-9-doc](169-manual-v1-9-doc.md) | FR-113 | 148–168 | 168 (solo toca `docs/`) | completada |
 | 170 | [cierre-v1-9-nfr](170-cierre-v1-9-nfr.md) | FR-113 | 148–169 | — | completada |
+
+## Continuidad del editor y sesiones con agentes (FR-115…120, arquitectura §19)
+
+| # | Story | Cubre | Depende de | Estado |
+|---|---|---|---|---|
+| 171 | [editor-al-cerrar-panel-principal](171-editor-al-cerrar-panel-principal.md) | FR-115 · §19.1 | — | completada |
+| 172 | [destino-verificado-prompts-tareas](172-destino-verificado-prompts-tareas.md) | FR-117 · §19.3 | 148, 151, 161, 164 | completada |
+| 173 | [cierre-multiple-por-proyecto](173-cierre-multiple-por-proyecto.md) | FR-116 · §19.2 | Independiente de 171 | completada |
+| 174 | [colas-y-recuperacion](174-colas-y-recuperacion.md) | FR-118, FR-120 · §19.3 | 151, 164 | completada |
+| 175 | [historial-codex-y-atribucion](175-historial-codex-y-atribucion.md) | FR-119 · §19.4 | 149, 153, 155 | completada |
+| 176 | [diagnostico-version-helper](176-diagnostico-version-helper.md) | FR-119, FR-120 · §19.4 | 149, 166, 167 | completada |
+| 177 | [restaurar-conversacion-por-id](177-restaurar-conversacion-por-id.md) | FR-120 · §19.4 | 149, 151, 153 | completada |
+| 178 | [comparar-cambios-externos](178-comparar-cambios-externos.md) | FR-120 · §19.4 | 133, 139 | completada |
+| 179 | [revision-git-por-proyecto](179-revision-git-por-proyecto.md) | FR-120 · §19.4 | 137, 141 | completada |
+| 180 | [siguiente-sesion-con-evento](180-siguiente-sesion-con-evento.md) | FR-120 · §19.4 | 152, 154, 168 | completada |
+
+## Terminal e interfaz (FR-121 a FR-123)
+
+| # | Story | Cubre | Depende de | Paralelo con | Estado |
+|---|---|---|---|---|---|
+| 181 | [abrir-desde-terminal](181-abrir-desde-terminal.md) | FR-121 | — | [QA 181](../qa/181.md) | completada |
+| 182 | [lectura-y-controles](182-lectura-y-controles.md) | FR-122 | — | [QA 182](../qa/182.md) | completada |
+| 183 | [pegado-agentes](183-pegado-agentes.md) | FR-123 | 158 | [QA 183](../qa/183.md) | completada |
+| 184 | [tierra](184-tierra.md) | FR-124 | 182 | [QA 184](../qa/184.md) | completada |
+| 185 | [permiso-codex](185-permiso-codex.md) | FR-108 | — | [QA 185](../qa/185.md) | completada |
