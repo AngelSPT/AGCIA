@@ -798,3 +798,70 @@ Evidencia = código de master tras la 143 y `docs/investigacion/analisis-mejoras
 
 ### 18.5 Supuestos del Architect (S323–S340)
 S323 v1.9 arranca tras v1.8 (126–147); el cierre mide v1.7→v1.9 (S321). S324 registro único (148): `terminal.search_scrollback` `Ctrl+Shift+F` (Terminal), `global.session_history` `Ctrl+Shift+A`, `global.prompt_templates` `Ctrl+Shift+I`, `global.send_to_sessions` `Ctrl+Shift+Q`; tareas y plantillas de layout sin chord por defecto; `Ctrl+Alt+1` de FR-110 es AltGr ⇒ inválido (ejemplo válido `Ctrl+Shift+F5`). S325 mensajes `TRANSCRIPT_REQ 0x17/0x97` (feature `transcripts`), `CAPTURE_REQ 0x18/0x98` (feature `capture`) y `HookEvent.agent` opcional. S326 contexto = tokens de la última línea `assistant`, ventana 200 000 (1 M con `[1m]`), coste «n/d», refresco por `Stop`/`SessionStart`/Panel. S327 historial: dir `~/.claude/projects/<cwd con no alfanuméricos → ->` (si no, por el campo `cwd`), título `ai-title` o primer prompt, conteo de mensajes perezoso con tope. S328 `--resume <id>` con `Tab.first_args` no persistido. S329 «esperando entrada» = `Done` sin `pending`; envío múltiple y cola con Intro, plantillas sin Intro. S330 cola en `queues.json`, en pausa tras reiniciar, ≤ 20 × 8 KiB. S331 `library.json` con patrón `FolderStore`, clave de proyecto `project_key`. S332 variables de prompt con `{{`/`}}` literales y diálogo de valor. S333 layout = `LayoutState` + comando inicial; sesiones nuevas; «nueva» = otra pestaña de la misma carpeta. S334 scrollback: `capture-pane -S -50000` sin `-J`, búsqueda en el helper, solo posiciones. S335 tareas con confianza por sha256 y sugerencias solo listadas. S336 confirmar pegado con ≥ 2 líneas y `paste_confirm` (QA 157: el flag bracketed del emulador NO exime, no es fiable bajo tmux, H2 de la 156; `needs_confirm_trusting` solo para paneles sin tmux); `alternate_on` por consulta puntual. S337 rutas soltadas relativas a `CwdFn`, degradan a la raíz. S338 Codex/Gemini mejor esfuerzo; reanudar solo Claude y Codex. S339 «Instalar hooks» ampliado con `.agm-bak`. S340 mediciones solo en la 170.
+
+## 19. Continuidad del editor y sesiones con agentes (FR-115…120, S341–S348)
+
+Se incluyen las correcciones y las funciones nuevas de los apartados 1 y 3 del resumen del 17 de diciembre. El trabajo de rendimiento del apartado 2 de ese resumen queda excluido. Se conservan los modelos y formatos existentes, sin migración destructiva ni transmisión de conversaciones.
+
+### 19.1 FR-115 — conservar el editor al cerrar el panel principal
+
+En `close_pane_at`, antes del siguiente render que ejecuta `ensure_tree` y `ensure_viewer`, transferir la sesión principal con `rekey_tab_session`, como hace `layout_glue`. Conservar la misma `Entity<CodeView>` y sus `trees`, `viewers`, `viewer_maximized` y `proj_info`, y llamar a `changed()` después de reubicar las claves. No reconstruir desde disco. La persistencia de `openfiles` no incluye buffer pendiente ni undo, por lo que no sustituye la instancia viva.
+
+**Verificación** · abrir dos terminales, editar dos archivos sin guardar en una vista asociada a la sesión principal y cerrar ese panel. Verificar que el mismo buffer, undo/redo, selección y proyecto siguen disponibles, que no hay lectura del disco que los reemplace y que guardar escribe el contenido editado. Repetir con árbol y visor abiertos y con visor maximizado.
+
+### 19.2 FR-116 — guardar todos antes de cerrar o desacoplar
+
+Extender la ruta `guard_window`/`guard_viewer` desde `proceed_editor` para cubrir cierre de ventana, desacoplar y Guardar todos. Resolver cada documento modificado dentro de su vista y proyecto actual, sin reubicar documentos. «Guardar todos» procesa cada cambio en serie. «Revisar» permite decidir si guardar o descartar cada archivo. Al cancelar, fallar o detectar un conflicto, la operación se detiene y las vistas permanecen accesibles.
+
+**Verificación** · con dos archivos en el proyecto A y uno en B, el cierre de ventana debe revisar los tres. El desacople de A solo debe revisar los dos de A. Cancelar conserva los cambios restantes. Error de escritura conserva vistas. Conflicto externo no sobrescribe sin resolución explícita.
+
+### 19.3 FR-117/118 — destino de prompts y tareas
+
+El destino de prompts requiere identidad verificable de agente y sesión, no solo carpeta. Revalidar proceso, cwd y sesión inmediatamente antes de escribir. Si no hay candidato único verificable, conservar el texto y bloquear el envío hasta selección inequívoca. Los prompts Gemini sin asociación verificable quedan bloqueados. Las tareas se envían solo a un panel shell compatible o a uno nuevo creado explícitamente. Una sesión de agente queda excluida.
+
+**Verificación** · dos sesiones del mismo proyecto, cwd cambiado, sesión cerrada entre selección y despacho, y prompt Gemini sin asociación deben bloquear sin escribir en PTY. Un shell seleccionado recibe la tarea. Elegir crear uno nuevo lo crea en el cwd esperado. Verificar también candidatos Claude, Codex, OpenCode y Antigravity y el camino final de revalidación.
+
+El avance de cola no exige exclusivamente `Working`. Aceptar el evento inequívoco de inicio cuando el adaptador lo proporciona. Para adaptadores como Codex que solo emiten fin de turno, admitir avance por ese evento únicamente si el despacho previo está confirmado y la secuencia/identidad coincide. Si no puede determinarse si el texto llegó, dejarlo sin confirmar y exigir revisión manual. Eventos repetidos no duplican envíos.
+
+### 19.4 Secuencia de stories
+
+1. **171 — editor al cerrar panel principal** · rekey y transferencia de la misma vista viva.
+2. **172 — destino de prompts y tareas** · identidad inequívoca, Gemini no asociado bloqueado y tarea solo a shell o panel nuevo.
+3. **173 — cierre múltiple independiente** · cierre de varios documentos con resolución por archivo, independiente de 171.
+4. **174 — colas y recuperación** · persistencia compatible, pausa al reiniciar, estados confirmados/sin confirmar y revisión antes de reasignar.
+5. **175 — historial Codex y atribución** · recorrido completo por lote, índice por ID/ruta/proyecto/fecha y atribución verificable, sin persistir texto de conversación.
+6. **176 — diagnóstico del helper** · versión/build y capacidades reales por proveedor, incluyendo detección de configuración y eventos.
+7. **177 — restaurar conversación** · reanudar por ID exacto y conservar referencia si el proveedor ya no la ofrece.
+8. **178 — comparar cambios externos** · comparación buffer/disco antes de recargar o sobrescribir, con cancelación que no altera estado.
+9. **179 — revisión Git** · cambios por proyecto y diffs de solo lectura, sin atribución especulativa.
+10. **180 — siguiente sesión** · saltar según estados/eventos observados, sin inferir contenido del prompt.
+
+### 19.5 FR-121 — abrir archivo desde CLI Windows/WSL (Story 181)
+
+`agcia .` abre o enfoca la raíz indicada; `agcia <archivo>` abre el archivo en el editor de la instancia. El CLI conserva cada argumento de `argv` como elemento (sin reconstruir una línea de comandos), resuelve las rutas relativas contra el directorio de trabajo del invocador y las normaliza a rutas absolutas antes de enviarlas. Validar que la ruta existe y es del tipo esperado antes de crear pestañas: raíz/directorio para `.` o archivo regular para archivo; rechazos y errores de acceso no dejan pestañas vacías. La apertura de raíz reutiliza `open_or_focus`.
+
+Para archivos, elegir la pestaña cuyo proyecto abierto sea la raíz más específica que contenga la ruta; si ninguna la contiene, usar el proyecto padre disponible según la política de apertura existente. Resolver contención por componentes de ruta normalizados, no por prefijos de texto. Al completar una solicitud asíncrona, verificar que el destino sigue siendo válido; no robar el foco si el usuario navegó a otra pestaña o vista durante la espera.
+
+El puente Windows/WSL usa IPC local autenticado y restringido al perfil del usuario, con activación por evento y sin sondeo en reposo. La instancia receptora adquiere exclusión de escritor antes de `resolve_launch`, para que una segunda invocación no compita con el arranque ni duplique ventanas. Si no hay instancia, el cliente adquiere el perfil y sigue el arranque normal. Si el perfil está ocupado, espera un ACK con plazo acotado; un timeout o fallo de transporte devuelve un error acotado, sin abrir otra ventana ni escribir estado. Los modos efímeros explícitos se conservan por separado, al igual que la semántica existente de `--open`. El contrato no depende de un protocolo IPC concreto; transporta argumentos estructurados y rutas absolutas, con resultado/ACK y sin reinterpretar espacios.
+
+### 19.6 FR-122 — integración de lectura, agentes y terminal (Story 182)
+
+El editor ofrece una única vista Markdown de lectura para todo el editor; alternar maximiza la vista existente por defecto y conserva estado/posición, mientras que la disposición dividida es opcional. La lectura no admite edición accidental: las acciones de edición requieren un gesto explícito y el foco/atajos dejan claro qué vista los recibe. Los iconos de acciones mantienen una gramática visual coherente, tooltip accesible y acción equivalente por teclado. Los agentes usan sus SVG integrados, sin sustituirlos por texto ni rasterizaciones.
+
+La terminal ofrece temas Claro y Arcilla, con Arcilla más oscuro. Ajustar y verificar contraste de ANSI, truecolor y selección en ambos temas, incluido texto seleccionado con foco y sin foco. Las transiciones son cortas y usan Motion bajo demanda; en reposo no deben producir sondeo ni animación activa. Respetar movimiento reducido del sistema y hacer el cambio de estado inmediato cuando se solicite.
+
+### 19.7 FR-123 — pegado en agentes (Story 183, S351)
+
+Al pulsar `Ctrl+V`, una tarea fuera del hilo de interfaz consulta al helper mediante la nueva operación `TmuxOp::PasteContext`. Una sola llamada a `display-message` obtiene `#{alternate_on}` y `#{pane_current_command}` del panel activo de la sesión exacta. La decisión se toma sin reutilizar la caché de la pulsación anterior. Si el helper es antiguo, se ejecuta la misma consulta por `wsl.exe` con argumentos separados, sin shell. El contrato de scroll permanece intacto.
+
+El comando en primer plano prevalece sobre la etiqueta del panel, incluso al iniciar un agente desde Bash. El nombre `node` por sí solo es insuficiente para identificarlo. Sin tmux se usa el comando de lanzamiento conocido. Con Codex, Claude, Antigravity u OpenCode se llama a `paste_clipboard(true)` incluso en pantalla alterna. Se conserva la confirmación multilínea y, si falta contenido pegable, se avisa sin enviar `^V`. Se mantiene FR-112 para las demás aplicaciones, incluidas Vim y Nano. El contenido del portapapeles queda fuera de los registros.
+
+### 19.8 FR-124 — tema Tierra e interacción animada (Story 184, S352)
+
+El quinto tema, `ThemeId::Earth`, conserva los identificadores anteriores. La configuración escribe `earth` y también reconoce `tierra`. La ventana usa marrón oscuro (`#2F2824`), los paneles usan `#382F29` y la terminal reserva su propio fondo casi negro (`#151312`). El cobre (`#E89D72`) identifica acciones y selección. Los pares de texto, controles y estados pasan por la misma matriz de contraste que los demás temas.
+
+En «Uso de IA» y «Trabajo», `Hover` reutiliza la clave de cada elemento de GPUI. `motion::Selection` interpola los colores al entrar y salir en 110 ms. Al invertir el movimiento parte del color visible. Una salida tardía solo libera el elemento al que corresponde. Los límites de las filas y tarjetas son constantes. La vista deja de pedir cuadros al terminar la transición y aplica el color final directamente si Windows solicita reducir las animaciones.
+
+### 19.9 FR-108 — solicitudes de comando de Codex (Story 185, S353)
+
+AGCIA reconoce en la salida visible de la terminal el diálogo estructurado de permiso de Codex CLI, incluyendo `Would you like to run the following command?`, las opciones de confirmación/rechazo y la indicación de Enter/Esc. La detección se habilita únicamente si Codex está validado como proceso en primer plano; una vez detectado, avisa incluso cuando el panel está en segundo plano, sin sondeo periódico. El estado `WaitingPermission` es informativo y no contiene decisión atribuible a AGCIA: el usuario responde directamente en la terminal del panel exacto. El aviso se retira al desaparecer el diálogo o cerrarse el panel. No registrar el comando detectado ni cambiar configuración de Codex.
