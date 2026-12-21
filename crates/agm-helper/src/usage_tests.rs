@@ -536,6 +536,141 @@ fn sin_codex_ni_gemini_no_hay_error_y_con_logs_de_ejemplo_aparecen() {
 }
 
 #[test]
+fn codex_atribuye_el_uso_previo_al_llegar_la_carpeta() {
+    let h = Home::new();
+    let turno = r#"{"timestamp":"2026-01-01T10:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":120},"last_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":20}}}}"#;
+    let f = h.write(
+        ".codex/sessions/2026/01/01/rollout-a.jsonl",
+        &[
+            r#"{"type":"session_meta","payload":{"id":"a"}}"#.into(),
+            format!(
+                r#"{{"type":"event_msg","payload":{{"type":"user_message","message":"{SECRET}"}}}}"#
+            ),
+            r#"{"type":"turn_context","payload":{"model":"gpt-5-codex"}}"#.into(),
+            turno.into(),
+            turno.replace("10:00:00", "10:01:00").replace("120", "240"),
+        ],
+    );
+    let mut esperado = aggregate(&h.refresh().0.files, &req(), 0);
+    assert_eq!(esperado.sessions[0].project, "codex");
+    assert_eq!((esperado.turns, esperado.agent_ms), (2, 60_000));
+    assert_eq!(tot(&esperado, |b| b.input + b.cache_read + b.output), 240);
+    esperado.sessions[0].project = "-work-proyecto".into();
+
+    // El total repetido no debe contarse de nuevo al corregir el proyecto.
+    let extra = format!(
+        "{}\n{turno}\n",
+        r#"{"type":"turn_context","payload":{"cwd":"/work/proyecto/"}}"#
+    );
+    append(&f, &extra);
+    let (actual, stats) = h.refresh();
+    assert_eq!(stats.bytes_read, extra.len() as u64);
+    assert_eq!(aggregate(&actual.files, &req(), 0), esperado);
+    let (limpia, _) = refresh(
+        h.p(),
+        &h.p().join("otra.bin"),
+        &AtomicBool::new(false),
+        &|_| {},
+    );
+    assert_eq!(actual.files, limpia.files);
+    assert_eq!(load_cache(&h.cache()), limpia.files);
+    assert!(memmem::find(&std::fs::read(h.cache()).unwrap(), SECRET.as_bytes()).is_none());
+}
+
+#[test]
+fn codex_carpeta_fuera_de_cabecera_y_cola_en_actualizacion_y_migracion() {
+    let h = Home::new();
+    let relleno = format!(
+        r#"{{"type":"user","content":"{}"}}"#,
+        "x".repeat(TRANSCRIPT_TAIL_BYTES as usize)
+    );
+    let f = h.write(
+        ".codex/sessions/rollout-a.jsonl",
+        &[
+            r#"{"type":"session_meta","payload":{"cwd":"relativa"}}"#.into(),
+            " ".repeat(TRANSCRIPT_COUNT_MAX_BYTES as usize + 1),
+            r#"{"timestamp":"2026-01-01T10:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":80,"output_tokens":20}}}}"#.into(),
+        ],
+    );
+    let sin_carpeta = h.refresh().0.files;
+    assert_eq!(
+        aggregate(&sin_carpeta, &req(), 0).sessions[0].project,
+        "codex"
+    );
+    // Los metadatos ya examinados sin éxito no provocarán nuevas pasadas de migración.
+    let mut anterior = sin_carpeta.clone();
+    anterior[0].project = "codex".into();
+    save_cache(&h.cache(), &anterior).unwrap();
+    assert_eq!(h.refresh().0.files, sin_carpeta);
+    assert_eq!(load_cache(&h.cache()), sin_carpeta);
+    append(
+        &f,
+        &format!(
+            "{}\n{relleno}\n",
+            r#"{"type":"turn_context","payload":{"cwd":"/work/largo/"}}"#
+        ),
+    );
+    let (actual, _) = h.refresh();
+    assert_eq!(actual.files[0].project, "-work-largo");
+    assert_eq!(
+        h.refresh().0.files,
+        actual.files,
+        "la ausencia de metadatos en los extremos no borra la carpeta"
+    );
+    let (limpia, _) = refresh(
+        h.p(),
+        &h.p().join("otra.bin"),
+        &AtomicBool::new(false),
+        &|_| {},
+    );
+    assert_eq!(actual.files, limpia.files);
+
+    // Con el offset ya al final, v1.9 también debe recuperar la carpeta del tramo intermedio.
+    let mut anterior = limpia.files.clone();
+    anterior[0].project = "codex".into();
+    save_cache(&h.cache(), &anterior).unwrap();
+    let (_, cancelada) = refresh(h.p(), &h.cache(), &AtomicBool::new(true), &|_| {});
+    assert!(cancelada.cancelled);
+    assert_eq!(load_cache(&h.cache()), anterior);
+    let (migrada, stats) = h.refresh();
+    assert_eq!((stats.files_read, stats.bytes_read), (0, 0));
+    assert_eq!(migrada.files, limpia.files);
+    assert_eq!(load_cache(&h.cache()), limpia.files);
+}
+
+#[test]
+fn codex_migra_cache_v1_sin_reindexar_y_conserva_sesiones_ausentes() {
+    let h = Home::new();
+    let turno = r#"{"timestamp":"2026-01-01T10:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":80,"output_tokens":20}}}}"#;
+    h.write(
+        ".codex/sessions/rollout-a.jsonl",
+        &[
+            r#"{"type":"session_meta","payload":{"cwd":"/work/proyecto/"}}"#.into(),
+            turno.into(),
+        ],
+    );
+    let otra = h.write(".codex/sessions/rollout-b.jsonl", &[turno.into()]);
+    let (limpia, _) = h.refresh();
+    assert_eq!(limpia.files[0].project, "-work-proyecto");
+    // v1.9 guardaba la etiqueta genérica aunque la cabecera ya declarase la carpeta.
+    let mut anterior = limpia.files.clone();
+    anterior[0].project = "codex".into();
+    save_cache(&h.cache(), &anterior).unwrap();
+    std::fs::remove_file(otra).unwrap();
+    let (actual, stats) = refresh(h.p(), &h.cache(), &AtomicBool::new(false), &|_| {
+        panic!("solo cambió la atribución")
+    });
+    assert_eq!(
+        (stats.files_total, stats.files_read, stats.bytes_read),
+        (1, 0, 0)
+    );
+    assert_eq!(actual.files, limpia.files);
+    assert_eq!(load_cache(&h.cache()), limpia.files);
+    let d = aggregate(&actual.files, &req(), 0);
+    assert_eq!((d.tasks, d.turns, tot(&d, |b| b.input)), (2, 2, 160));
+}
+
+#[test]
 fn lineas_gigantes_se_saltan_sin_acumular() {
     let h = Home::new();
     let big = format!(

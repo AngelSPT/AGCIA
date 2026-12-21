@@ -4,7 +4,8 @@
 //! caché de disco. Parser tolerante (R101): todo `Option`. Cada petición corre en su hilo (≤ `MAX_INFLIGHT`) con tope de tiempo.
 use crate::{send, send_error_code, Out};
 use agm_proto::*;
-use std::io::{Read, Seek, SeekFrom};
+use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,6 +13,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::Duration;
 
 const MAX_INFLIGHT: usize = 4;
+const CODEX_METADATA_BYTES: u64 = TRANSCRIPT_COUNT_MAX_BYTES;
 static INFLIGHT: AtomicUsize = AtomicUsize::new(0);
 
 struct Slot;
@@ -91,7 +93,7 @@ pub fn dir_name(cwd: &str) -> String {
 }
 
 /// Abre un fichero regular sin bloquear (`O_NONBLOCK|O_NOCTTY`, sin seguir un symlink final) y comprueba el fd.
-fn open_regular(p: &Path) -> Option<(std::fs::File, u64)> {
+pub(crate) fn open_regular(p: &Path) -> Option<(std::fs::File, u64)> {
     const O_NOFOLLOW: i32 = 0o400000;
     const O_NONBLOCK: i32 = 0o4000;
     const O_NOCTTY: i32 = 0o400;
@@ -371,11 +373,8 @@ pub fn codex_ctx_of(
     (tokens, model, turns_opt, ts, window)
 }
 
-fn ctx_one_codex(path: &Path, key: &str) -> TranscriptCtx {
-    let mut out = TranscriptCtx {
-        path: key.to_string(),
-        ..Default::default()
-    };
+fn ctx_one_codex(path: &Path) -> TranscriptCtx {
+    let mut out = TranscriptCtx::default();
     if let Some(tail) = read_tail(path, TRANSCRIPT_TAIL_BYTES) {
         let head = read_head(path, TRANSCRIPT_HEAD_BYTES);
         (out.tokens, out.model, out.turns, out.ts, out.window) =
@@ -631,12 +630,13 @@ fn is_session_file(e: &std::fs::DirEntry) -> Option<String> {
 }
 
 /// Directorio de sesiones de un `cwd`: el nombre derivado si existe; si no, el primer subdirectorio cuyo `cwd` de cabecera coincide.
-fn project_dir(root: &Path, cwd: &str) -> Option<PathBuf> {
+fn project_dir(root: &Path, cwd: &str, truncated: &mut bool) -> Option<PathBuf> {
     let direct = root.join(dir_name(cwd));
     if std::fs::symlink_metadata(&direct).is_ok_and(|m| m.is_dir()) {
         return Some(direct);
     }
-    for e in std::fs::read_dir(root).ok()?.flatten().take(2000) {
+    let mut dirs = std::fs::read_dir(root).ok()?.flatten();
+    for e in dirs.by_ref().take(2000) {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
@@ -659,6 +659,7 @@ fn project_dir(root: &Path, cwd: &str) -> Option<PathBuf> {
             return Some(e.path());
         }
     }
+    *truncated |= dirs.next().is_some();
     None
 }
 
@@ -672,7 +673,7 @@ struct HistEntry {
     opencode_messages: Option<u64>,
 }
 
-fn norm_cwd(p: &str) -> &str {
+pub(crate) fn norm_cwd(p: &str) -> &str {
     let t = p.trim_end_matches('/');
     if t.is_empty() && p.starts_with('/') {
         "/"
@@ -682,7 +683,7 @@ fn norm_cwd(p: &str) -> &str {
 }
 
 /// Sesiones de Antigravity para `cwd`, leídas de `$HOME/.gemini/antigravity-cli/{history.jsonl,brain,annotations}`.
-fn antigravity_history(agy_dir: &Path, cwd: &str) -> Vec<HistEntry> {
+fn antigravity_history(agy_dir: &Path, cwd: &str, truncated: &mut bool) -> Vec<HistEntry> {
     let want = norm_cwd(cwd);
     let hist = agy_dir.join("history.jsonl");
     let Some((f, len)) = open_regular(&hist) else {
@@ -691,6 +692,7 @@ fn antigravity_history(agy_dir: &Path, cwd: &str) -> Vec<HistEntry> {
     const MAX_HIST: u64 = 4 << 20;
     let mut f = f;
     let start = len.saturating_sub(MAX_HIST);
+    *truncated |= start > 0;
     if f.seek(SeekFrom::Start(start)).is_err() {
         return vec![];
     }
@@ -766,50 +768,61 @@ fn antigravity_history(agy_dir: &Path, cwd: &str) -> Vec<HistEntry> {
     out
 }
 
-/// Recorre `root` sin seguir enlaces y devuelve hasta `max_files` ficheros regulares que cumplen `pred`.
+/// Visita los archivos regulares sin seguir enlaces. Devuelve si quedó parte
+/// del árbol sin leer por profundidad, límite de archivos o error de E/S.
 fn walk_confined_files(
     root: &Path,
     depth: usize,
     max_files: usize,
     pred: fn(&str) -> bool,
-) -> Vec<PathBuf> {
+    mut visit: impl FnMut(PathBuf),
+) -> bool {
     fn go(
         root: &Path,
         dir: &Path,
         depth: usize,
-        max_files: usize,
+        remaining: &mut usize,
         pred: fn(&str) -> bool,
-        out: &mut Vec<PathBuf>,
-    ) {
-        if out.len() >= max_files {
-            return;
-        }
+        visit: &mut impl FnMut(PathBuf),
+    ) -> bool {
         let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
+            return true;
         };
-        for e in rd.flatten() {
-            if out.len() >= max_files {
-                return;
+        let mut truncated = false;
+        for e in rd {
+            let Ok((e, t)) = e.and_then(|e| e.file_type().map(|t| (e, t))) else {
+                truncated = true;
+                continue;
+            };
+            if !(t.is_dir() || t.is_file() && pred(&e.file_name().to_string_lossy())) {
+                continue;
             }
-            let Ok(t) = e.file_type() else { continue };
-            let name = e.file_name().to_string_lossy().into_owned();
-            if t.is_dir() && depth > 1 {
-                let p = e.path();
-                if std::fs::canonicalize(&p).is_ok_and(|c| c.starts_with(root)) {
-                    go(root, &p, depth - 1, max_files, pred, out);
-                }
-            } else if t.is_file() && pred(&name) {
-                let p = e.path();
-                if std::fs::canonicalize(&p).is_ok_and(|c| c.starts_with(root)) {
-                    out.push(p);
-                }
+            if *remaining == 0 {
+                return true;
+            }
+            let p = e.path();
+            if !std::fs::canonicalize(&p).is_ok_and(|c| c.starts_with(root)) {
+                truncated = true;
+                continue;
+            }
+            if t.is_dir() {
+                truncated |= depth <= 1 || go(root, &p, depth - 1, remaining, pred, visit);
+            } else {
+                *remaining -= 1;
+                visit(p);
             }
         }
+        truncated
     }
-    let mut out = Vec::new();
-    go(root, root, depth, max_files, pred, &mut out);
-    out.sort();
-    out
+    let mut remaining = max_files;
+    go(root, root, depth, &mut remaining, pred, &mut visit)
+}
+
+fn opencode_session_files(root: &Path) -> (Vec<PathBuf>, bool) {
+    let mut files = Vec::new();
+    let truncated = walk_confined_files(root, 4, 2000, is_json_name, |p| files.push(p));
+    files.sort();
+    (files, truncated)
 }
 
 fn is_codex_rollout_name(name: &str) -> bool {
@@ -867,10 +880,13 @@ fn codex_user_text(v: &serde_json::Value) -> Option<String> {
     }
 }
 
+pub(crate) fn valid_codex_cwd(s: &str) -> bool {
+    s.starts_with('/') && s.len() <= 4096 && !s.chars().any(char::is_control)
+}
+
 struct CodexHead {
     id: Option<String>,
     cwd: Option<String>,
-    title: Option<String>,
     started_at: Option<u64>,
 }
 
@@ -878,7 +894,6 @@ fn codex_parse_head(head: &[u8]) -> CodexHead {
     let mut out = CodexHead {
         id: None,
         cwd: None,
-        title: None,
         started_at: None,
     };
     for l in lines(head) {
@@ -906,7 +921,7 @@ fn codex_parse_head(head: &[u8]) -> CodexHead {
                     out.cwd = v
                         .pointer("/payload/cwd")
                         .and_then(|x| x.as_str())
-                        .filter(|s| !s.is_empty())
+                        .filter(|s| valid_codex_cwd(s))
                         .map(String::from);
                 }
             }
@@ -914,7 +929,7 @@ fn codex_parse_head(head: &[u8]) -> CodexHead {
                 out.cwd = v
                     .pointer("/payload/cwd")
                     .and_then(|x| x.as_str())
-                    .filter(|s| !s.is_empty())
+                    .filter(|s| valid_codex_cwd(s))
                     .map(String::from);
             }
             _ => {}
@@ -932,20 +947,55 @@ fn codex_parse_head(head: &[u8]) -> CodexHead {
             out.cwd = v
                 .get("cwd")
                 .and_then(|x| x.as_str())
-                .filter(|s| !s.is_empty())
+                .filter(|s| valid_codex_cwd(s))
                 .map(String::from);
         }
-        if out.title.is_none() {
-            out.title = codex_user_text(&v);
+        if out.id.is_some() && out.cwd.is_some() && out.started_at.is_some() {
+            break;
         }
     }
     out
 }
 
-/// `cwd` declarado en la cabecera de un `rollout-*.jsonl` de Codex (para atribución en `usage.rs`).
-pub fn codex_head_cwd(p: &Path) -> Option<String> {
+/// Los rollouts pueden completar la carpeta en un `turn_context` posterior.
+pub(crate) fn codex_line_cwd(line: &[u8]) -> Option<String> {
+    codex_parse_head(line).cwd
+}
+
+/// Solo si falta la carpeta, busca el primer `cwd` válido más allá de la
+/// cabecera. Respeta el presupuesto del conteo y señala un posible hueco.
+fn codex_metadata(p: &Path, need_cwd: bool) -> Option<(CodexHead, bool)> {
     let head = read_head(p, TRANSCRIPT_HEAD_BYTES)?;
-    codex_parse_head(&head).cwd
+    let mut meta = codex_parse_head(&head);
+    if !need_cwd || meta.cwd.is_some() {
+        return Some((meta, false));
+    }
+    let (mut f, len) = open_regular(p)?;
+    // read_head descarta la última línea incompleta. Retómala desde su inicio.
+    let offset = head.len() as u64;
+    f.seek(SeekFrom::Start(offset)).ok()?;
+    let mut reader = BufReader::new(f.take(CODEX_METADATA_BYTES - offset));
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line).ok()? > 0 {
+        if memchr::memmem::find(&line, br#""cwd""#).is_some() {
+            meta.cwd = codex_line_cwd(&line);
+            if meta.cwd.is_some() {
+                return Some((meta, false));
+            }
+        }
+        line.clear();
+    }
+    if len > CODEX_METADATA_BYTES {
+        meta.cwd = codex_parse_head(&read_tail(p, TRANSCRIPT_TAIL_BYTES)?).cwd;
+        return Some((meta, true));
+    }
+    Some((meta, false))
+}
+
+/// Comprobación rápida de la cabecera en `usage.rs`. El lector incremental
+/// de uso también procesa `codex_line_cwd` si la carpeta se declara después.
+pub fn codex_head_cwd(p: &Path) -> Option<String> {
+    codex_line_cwd(&read_head(p, TRANSCRIPT_HEAD_BYTES)?)
 }
 
 fn codex_tail_updated_at(tail: &[u8]) -> Option<u64> {
@@ -981,72 +1031,92 @@ fn codex_id_from_filename(p: &Path) -> Option<String> {
     safe_id(stem).then(|| stem.to_string())
 }
 
-fn find_codex_rollout(codex_root: &Path, session_id: &str) -> Option<PathBuf> {
-    if !safe_id(session_id) {
-        return None;
-    }
-    let files = walk_confined_files(codex_root, 6, 2000, is_codex_rollout_name);
-    let suffix = format!("-{session_id}.jsonl");
-    let exact = format!("{session_id}.jsonl");
-    if let Some(p) = files.iter().find(|p| {
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with(&suffix) || n == exact)
-    }) {
-        return Some(p.clone());
-    }
-    for p in files {
-        let Some(head) = read_head(&p, TRANSCRIPT_HEAD_BYTES) else {
-            continue;
-        };
-        if codex_parse_head(&head).id.as_deref() == Some(session_id) {
-            return Some(p);
-        }
-    }
-    None
+/// Índice efímero del lote. Solo conserva metadatos de las sesiones del
+/// proyecto o de los ID solicitados. Los títulos se leen tras aplicar el límite.
+#[derive(Default)]
+struct CodexIndex {
+    by_id: HashMap<String, CodexRollout>,
+    ctx_by_path: HashMap<PathBuf, TranscriptCtx>,
+    truncated: bool,
 }
 
-fn codex_history(codex_root: &Path, cwd: &str) -> Vec<HistEntry> {
-    let want = norm_cwd(cwd);
-    let files = walk_confined_files(codex_root, 6, 2000, is_codex_rollout_name);
-    let mut out = Vec::new();
-    for p in files {
-        let Some((f, size)) = open_regular(&p) else {
-            continue;
-        };
-        let file_mtime = f
-            .metadata()
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs());
-        let Some(head_bytes) = read_head(&p, TRANSCRIPT_HEAD_BYTES) else {
-            continue;
-        };
-        let meta = codex_parse_head(&head_bytes);
-        let Some(ref fcwd) = meta.cwd else {
-            continue;
-        };
-        if norm_cwd(fcwd) != want {
-            continue;
-        }
-        let Some(id) = meta.id.or_else(|| codex_id_from_filename(&p)) else {
-            continue;
-        };
-        let updated_at =
-            read_tail(&p, TRANSCRIPT_TAIL_BYTES).and_then(|t| codex_tail_updated_at(&t));
-        let mtime = updated_at.or(meta.started_at).unwrap_or(file_mtime);
-        out.push(HistEntry {
-            id,
-            mtime,
-            size,
-            path: p,
-            agent: Some("codex".into()),
-            fallback_title: meta.title,
-            opencode_messages: None,
-        });
+struct CodexRollout {
+    path: PathBuf,
+    mtime: u64,
+    size: u64,
+}
+
+enum CodexQuery<'a> {
+    Project(&'a str),
+    Ids(HashSet<&'a str>),
+}
+
+impl CodexIndex {
+    fn scan(root: &Path, query: CodexQuery<'_>) -> Self {
+        let mut index = Self::default();
+        index.truncated |=
+            walk_confined_files(root, 6, usize::MAX, is_codex_rollout_name, |path| {
+                let Some((meta, truncated)) =
+                    codex_metadata(&path, matches!(query, CodexQuery::Project(_)))
+                else {
+                    index.truncated = true;
+                    return;
+                };
+                index.truncated |= truncated;
+                let Some(id) = meta.id.or_else(|| codex_id_from_filename(&path)) else {
+                    return;
+                };
+                match &query {
+                    CodexQuery::Project(cwd) if meta.cwd.as_deref().map(norm_cwd) != Some(*cwd) => {
+                        return
+                    }
+                    CodexQuery::Ids(ids) if !ids.contains(id.as_str()) => return,
+                    _ => {}
+                }
+                let Some((f, size)) = open_regular(&path) else {
+                    index.truncated = true;
+                    return;
+                };
+                let mtime = read_tail(&path, TRANSCRIPT_TAIL_BYTES)
+                    .and_then(|t| codex_tail_updated_at(&t))
+                    .or(meta.started_at)
+                    .or_else(|| {
+                        f.metadata()
+                            .ok()?
+                            .modified()
+                            .ok()?
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .ok()
+                            .map(|d| d.as_secs())
+                    })
+                    .unwrap_or(0);
+                // Si hay copias, la actividad más reciente gana independientemente del orden del FS.
+                if index
+                    .by_id
+                    .get(&id)
+                    .is_none_or(|old| (mtime, &path) > (old.mtime, &old.path))
+                {
+                    index.by_id.insert(id, CodexRollout { path, mtime, size });
+                }
+            });
+        index
     }
-    out
+
+    fn context(&mut self, path: PathBuf, orig: &str) -> TranscriptCtx {
+        let mut ctx = self
+            .ctx_by_path
+            .entry(path)
+            .or_insert_with_key(|p| ctx_one_codex(p))
+            .clone();
+        ctx.path = orig.to_string();
+        ctx
+    }
+}
+
+fn codex_title(path: &Path) -> Option<String> {
+    let head = read_head(path, TRANSCRIPT_HEAD_BYTES)?;
+    let title = lines(&head).find_map(|line| codex_user_text(&serde_json::from_slice(line).ok()?));
+    title
 }
 
 fn opencode_ts_secs(v: &serde_json::Value) -> Option<u64> {
@@ -1093,7 +1163,7 @@ pub fn opencode_session_cwds(storage_root: &Path) -> std::collections::HashMap<S
     let Ok(sess_root) = std::fs::canonicalize(storage_root.join("session")) else {
         return map;
     };
-    for p in walk_confined_files(&sess_root, 4, 2000, is_json_name) {
+    for p in opencode_session_files(&sess_root).0 {
         let Some((bytes, _)) = read_bounded(&p, 256 << 10) else {
             continue;
         };
@@ -1122,9 +1192,9 @@ fn opencode_history(
     msg_root: Option<&Path>,
     cwd: &str,
     count_ids: &[String],
-) -> Vec<HistEntry> {
+) -> (Vec<HistEntry>, bool) {
     let want = norm_cwd(cwd);
-    let files = walk_confined_files(session_root, 4, 2000, is_json_name);
+    let (files, truncated) = opencode_session_files(session_root);
     let mut out = Vec::new();
     for p in files {
         let Some((bytes, size)) = read_bounded(&p, 256 << 10) else {
@@ -1177,7 +1247,7 @@ fn opencode_history(
             opencode_messages,
         });
     }
-    out
+    (out, truncated)
 }
 
 #[derive(Default)]
@@ -1241,7 +1311,7 @@ fn history_with(roots: &Roots, req: &TranscriptReq) -> Result<TranscriptData, St
     };
     let mut entries: Vec<HistEntry> = Vec::new();
     if let Some(root) = roots.claude_root.as_deref() {
-        if let Some(dir) = project_dir(root, cwd) {
+        if let Some(dir) = project_dir(root, cwd, &mut data.truncated) {
             let claude_entries = std::fs::read_dir(&dir)
                 .map_err(|_| "no se pudo listar el proyecto".to_string())?
                 .flatten()
@@ -1268,21 +1338,29 @@ fn history_with(roots: &Roots, req: &TranscriptReq) -> Result<TranscriptData, St
         }
     }
     if let Some(agy) = roots.agy_dir.as_deref() {
-        entries.extend(antigravity_history(agy, cwd));
+        entries.extend(antigravity_history(agy, cwd, &mut data.truncated));
     }
     if let Some(codex) = roots.codex_root.as_deref() {
-        entries.extend(codex_history(codex, cwd));
+        let index = CodexIndex::scan(codex, CodexQuery::Project(norm_cwd(cwd)));
+        data.truncated |= index.truncated;
+        entries.extend(index.by_id.into_iter().map(|(id, r)| HistEntry {
+            id,
+            mtime: r.mtime,
+            size: r.size,
+            path: r.path,
+            agent: Some("codex".into()),
+            fallback_title: None,
+            opencode_messages: None,
+        }));
     }
     if let Some(oc_sess) = roots.opencode_sessions.as_deref() {
-        entries.extend(opencode_history(
-            oc_sess,
-            roots.opencode_messages.as_deref(),
-            cwd,
-            &req.count,
-        ));
+        let (oc_entries, truncated) =
+            opencode_history(oc_sess, roots.opencode_messages.as_deref(), cwd, &req.count);
+        entries.extend(oc_entries);
+        data.truncated |= truncated;
     }
     entries.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.id.cmp(&b.id)));
-    data.truncated = entries.len() > limit;
+    data.truncated |= entries.len() > limit;
     entries.truncate(limit);
     for e in entries {
         let title = match e.agent.as_deref() {
@@ -1297,7 +1375,8 @@ fn history_with(roots: &Roots, req: &TranscriptReq) -> Result<TranscriptData, St
                     )
                 })
                 .or(e.fallback_title),
-            Some("codex" | "opencode") => e.fallback_title,
+            Some("codex") => codex_title(&e.path),
+            Some("opencode") => e.fallback_title,
             _ => title_of(
                 read_head(&e.path, TRANSCRIPT_HEAD_BYTES).as_deref(),
                 read_tail(&e.path, TRANSCRIPT_TAIL_BYTES).as_deref(),
@@ -1385,7 +1464,12 @@ fn validate_ctx_target(
     confine_any(jsonl_roots, p).map(CtxTarget::Jsonl)
 }
 
-fn resolve_ctx_target(roots: &Roots, target: CtxTarget, orig: &str) -> TranscriptCtx {
+fn resolve_ctx_target(
+    roots: &Roots,
+    codex: &mut CodexIndex,
+    target: CtxTarget,
+    orig: &str,
+) -> TranscriptCtx {
     match target {
         CtxTarget::Jsonl(c) => {
             if roots
@@ -1393,7 +1477,7 @@ fn resolve_ctx_target(roots: &Roots, target: CtxTarget, orig: &str) -> Transcrip
                 .as_deref()
                 .is_some_and(|cr| c.starts_with(cr))
             {
-                return ctx_one_codex(&c, orig);
+                return codex.context(c, orig);
             }
             let mut out = TranscriptCtx {
                 path: orig.to_string(),
@@ -1404,17 +1488,13 @@ fn resolve_ctx_target(roots: &Roots, target: CtxTarget, orig: &str) -> Transcrip
             }
             out
         }
-        CtxTarget::CodexId(id) => roots
-            .codex_root
-            .as_deref()
-            .and_then(|cr| find_codex_rollout(cr, &id))
-            .map_or_else(
-                || TranscriptCtx {
-                    path: orig.to_string(),
-                    ..Default::default()
-                },
-                |p| ctx_one_codex(&p, orig),
-            ),
+        CtxTarget::CodexId(id) => match codex.by_id.get(&id) {
+            Some(r) => codex.context(r.path.clone(), orig),
+            None => TranscriptCtx {
+                path: orig.to_string(),
+                ..Default::default()
+            },
+        },
         CtxTarget::OpenCodeId(id) => roots.opencode_messages.as_deref().map_or_else(
             || TranscriptCtx {
                 path: orig.to_string(),
@@ -1423,12 +1503,8 @@ fn resolve_ctx_target(roots: &Roots, target: CtxTarget, orig: &str) -> Transcrip
             |mr| ctx_one_opencode(mr, &id, orig),
         ),
         CtxTarget::BareId(id) => {
-            if let Some(p) = roots
-                .codex_root
-                .as_deref()
-                .and_then(|cr| find_codex_rollout(cr, &id))
-            {
-                return ctx_one_codex(&p, orig);
+            if let Some(r) = codex.by_id.get(&id) {
+                return codex.context(r.path.clone(), orig);
             }
             if let Some(mr) = roots.opencode_messages.as_deref() {
                 let res = ctx_one_opencode(mr, &id, orig);
@@ -1474,13 +1550,25 @@ pub fn handle_all_roots(roots: &Roots, req: &TranscriptReq) -> Result<Transcript
                         .map_err(|e| format!("TRANSCRIPT_REQ: {e}"))?,
                 ));
             }
+            let ids: HashSet<_> = targets
+                .iter()
+                .filter_map(|(_, t)| match t {
+                    CtxTarget::CodexId(id) | CtxTarget::BareId(id) => Some(id.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let mut codex = match roots.codex_root.as_deref() {
+                Some(root) if !ids.is_empty() => CodexIndex::scan(root, CodexQuery::Ids(ids)),
+                _ => CodexIndex::default(),
+            };
             let ctx = targets
                 .into_iter()
-                .map(|(orig, t)| resolve_ctx_target(roots, t, orig))
+                .map(|(orig, t)| resolve_ctx_target(roots, &mut codex, t, orig))
                 .collect();
             Ok(TranscriptData {
                 op: TRANSCRIPT_OP_CTX.into(),
                 ctx,
+                truncated: codex.truncated,
                 ..Default::default()
             })
         }
@@ -1564,6 +1652,194 @@ pub fn transcript_req(out: &Out, id: u32, payload: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn put_rollout(path: &Path, id: &str, cwd: &str, updated: &str, tokens: u64) {
+        let meta = serde_json::json!({
+            "timestamp": "2026-01-01T00:00:00Z",
+            "type": "session_meta", "payload": { "id": id, "cwd": cwd }
+        });
+        let usage = serde_json::json!({
+            "timestamp": updated,
+            "type": "event_msg",
+            "payload": { "type": "token_count", "info": { "last_token_usage": { "input_tokens": tokens } } }
+        });
+        std::fs::write(path, format!("{meta}\n{usage}\n")).unwrap();
+    }
+
+    #[test]
+    fn codex_historial_y_lote_tras_mas_de_2000_sesiones_ajenas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let dir = root.join("2026/12/17");
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..2002 {
+            put_rollout(
+                &dir.join(format!("rollout-{i}.jsonl")),
+                &format!("ajena-{i}"),
+                "/work/otro",
+                "2026-12-17T17:00:00Z",
+                42,
+            );
+        }
+        // Sobrescribe la última entrada del recorrido real sin cambiar el directorio.
+        let paths: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        let last = paths.last().unwrap();
+        put_rollout(last, "final", "/work/app/", "2026-12-17T16:00:00Z", 12_345);
+        let roots = Roots {
+            codex_root: Some(root),
+            ..Default::default()
+        };
+        let req = TranscriptReq {
+            op: TRANSCRIPT_OP_HISTORY.into(),
+            cwd: Some("/work/app".into()),
+            limit: Some(1),
+            ..Default::default()
+        };
+        let history = handle_all_roots(&roots, &req).unwrap();
+        assert_eq!(history.sessions.len(), 1);
+        assert_eq!(history.sessions[0].id, "final");
+        assert!(!history.truncated);
+
+        let first_id = paths[0]
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .strip_prefix("rollout-")
+            .unwrap();
+        let batch = TranscriptReq {
+            op: TRANSCRIPT_OP_CTX.into(),
+            paths: vec![
+                "codex:final".into(),
+                format!("codex:ajena-{first_id}"),
+                "codex:ausente".into(),
+                "final".into(),
+                last.to_str().unwrap().into(),
+                "codex:final".into(),
+            ],
+            ..Default::default()
+        };
+        let result = handle_all_roots(&roots, &batch).unwrap();
+        assert!(!result.truncated);
+        assert_eq!(result.ctx.len(), batch.paths.len());
+        for (item, key) in result.ctx.iter().zip(batch.paths) {
+            assert_eq!(item.path, key);
+        }
+        assert_eq!(
+            result.ctx.iter().map(|c| c.tokens).collect::<Vec<_>>(),
+            [
+                Some(12_345),
+                Some(42),
+                None,
+                Some(12_345),
+                Some(12_345),
+                Some(12_345)
+            ]
+        );
+
+        // El límite se aplica a las sesiones del proyecto por última actividad.
+        put_rollout(
+            &paths[0],
+            "anterior",
+            "/work/app",
+            "2026-02-01T00:00:00Z",
+            10,
+        );
+        let history = handle_all_roots(&roots, &req).unwrap();
+        assert_eq!(history.sessions.len(), 1);
+        assert_eq!(history.sessions[0].id, "final");
+        assert!(history.truncated);
+    }
+
+    #[test]
+    fn codex_carpeta_tardia_y_limite_de_metadatos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let path = root.join("rollout-inicial.jsonl");
+        let roots = Roots {
+            codex_root: Some(root),
+            ..Default::default()
+        };
+        let req = TranscriptReq {
+            op: TRANSCRIPT_OP_HISTORY.into(),
+            cwd: Some("/work/app".into()),
+            ..Default::default()
+        };
+        let meta = serde_json::json!({
+            "type": "session_meta", "payload": {"id": "sesion", "cwd": "relativo"}
+        });
+        let turn = serde_json::json!({
+            "type": "turn_context", "payload": {"cwd": "/work/app"}
+        });
+        let padding = " ".repeat(TRANSCRIPT_HEAD_BYTES as usize);
+        let tail = " ".repeat(TRANSCRIPT_TAIL_BYTES as usize);
+        std::fs::write(&path, format!("{meta}\n{padding}\n{turn}\n{tail}\n")).unwrap();
+        assert!(codex_head_cwd(&path).is_none());
+        let history = handle_all_roots(&roots, &req).unwrap();
+        assert!(!history.truncated);
+        assert_eq!(history.sessions[0].id, "sesion");
+
+        // Si falta un tramo entre el presupuesto inicial y la cola, se avisa
+        // incluso cuando ninguna de las entradas visibles pertenece al proyecto.
+        let padding = " ".repeat(CODEX_METADATA_BYTES as usize);
+        std::fs::write(&path, format!("{meta}\n{padding}\n{turn}\n{tail}\n")).unwrap();
+        let partial = handle_all_roots(&roots, &req).unwrap();
+        assert!(partial.truncated);
+        assert!(partial.sessions.is_empty());
+    }
+
+    #[test]
+    fn codex_indica_recorte_de_origen_sin_perder_resultados() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let deep = root.join("a/b/c/d/e/f");
+        std::fs::create_dir_all(&deep).unwrap();
+        put_rollout(
+            &deep.join("rollout-oculta.jsonl"),
+            "oculta",
+            "/app",
+            "2026-12-17T10:00:00Z",
+            2,
+        );
+        put_rollout(
+            &root.join("rollout-visible.jsonl"),
+            "visible",
+            "/app",
+            "2026-12-17T11:00:00Z",
+            3,
+        );
+        let roots = Roots {
+            codex_root: Some(root),
+            ..Default::default()
+        };
+        let history = handle_all_roots(
+            &roots,
+            &TranscriptReq {
+                op: TRANSCRIPT_OP_HISTORY.into(),
+                cwd: Some("/app".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(history.truncated);
+        assert_eq!(history.sessions.len(), 1);
+        assert_eq!(history.sessions[0].id, "visible");
+        let result = handle_all_roots(
+            &roots,
+            &TranscriptReq {
+                op: TRANSCRIPT_OP_CTX.into(),
+                paths: vec!["codex:visible".into(), "codex:oculta".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(result.truncated);
+        assert_eq!(result.ctx[0].tokens, Some(3));
+        assert_eq!(result.ctx[1].tokens, None);
+    }
 
     #[test]
     fn codex_history_y_context_desde_tempdir() {

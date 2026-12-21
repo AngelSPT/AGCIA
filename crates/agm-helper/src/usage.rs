@@ -67,6 +67,8 @@ pub struct Rec {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileState {
     path: String,
+    /// Vacío si se examinó el registro sin encontrar carpeta. v1.9 guardaba «codex»
+    /// antes de examinarla, lo que permite reconocer las sesiones por migrar.
     project: String,
     id: String,
     agent: String,
@@ -156,7 +158,8 @@ impl FileState {
 
 pub struct FileRef {
     pub path: PathBuf,
-    pub project: String,
+    /// Una carpeta declarada sustituye la atribución anterior. Si falta, se conserva la conocida.
+    pub project: Option<String>,
     pub id: String,
     pub sub: bool,
 }
@@ -264,7 +267,7 @@ impl UsageSource for Claude {
                 let id = if sub { r[1].clone() } else { stem(&r[1]) };
                 FileRef {
                     path,
-                    project: r[0].clone(),
+                    project: Some(r[0].clone()),
                     id,
                     sub,
                 }
@@ -342,6 +345,46 @@ struct XUsage {
     total_tokens: u64,
 }
 
+fn codex_project(cwd: &str) -> String {
+    crate::transcripts::dir_name(crate::transcripts::norm_cwd(cwd))
+}
+
+fn codex_line_project(line: &[u8]) -> Option<String> {
+    memmem::find(line, b"\"cwd\"")?;
+    crate::transcripts::codex_line_cwd(line)
+        .as_deref()
+        .map(codex_project)
+}
+
+/// Solo para cachés anteriores sin carpeta en la cabecera. El primer cwd puede
+/// estar en cualquier línea ya consumida, incluso fuera de los límites del historial.
+/// No se vuelven a procesar contadores. Si se interrumpe, se reintentará al refrescar.
+fn legacy_codex_project(path: &Path, st: &FileState, cancel: &AtomicBool) -> Option<String> {
+    // La clave de una carpeta POSIX absoluta siempre empieza por «-».
+    if st.agent != "codex"
+        || st.project.is_empty()
+        || st.project.starts_with('-')
+        || cancel.load(Ordering::Relaxed)
+    {
+        return None;
+    }
+    let (f, _) = crate::transcripts::open_regular(path)?;
+    let mut r = BufReader::new(f.take(st.offset));
+    let mut line = Vec::new();
+    while !cancel.load(Ordering::Relaxed) {
+        let (_, complete, over) = read_line(&mut r, &mut line).ok()?;
+        if !complete {
+            return Some(String::new());
+        }
+        if !over {
+            if let Some(project) = codex_line_project(&line) {
+                return Some(project);
+            }
+        }
+    }
+    None
+}
+
 impl UsageSource for Codex {
     fn agent(&self) -> &'static str {
         "codex"
@@ -354,8 +397,8 @@ impl UsageSource for Codex {
             .into_iter()
             .map(|(path, r)| {
                 let project = crate::transcripts::codex_head_cwd(&path)
-                    .map(|c| crate::transcripts::dir_name(&c))
-                    .unwrap_or_else(|| "codex".into());
+                    .as_deref()
+                    .map(codex_project);
                 FileRef {
                     path,
                     project,
@@ -366,6 +409,12 @@ impl UsageSource for Codex {
             .collect()
     }
     fn parse(&self, line: &[u8], st: &mut FileState) -> Option<Rec> {
+        // Un lote añadido puede dejar el primer cwd fuera de la cabecera y de la cola.
+        if st.project.is_empty() {
+            if let Some(project) = codex_line_project(line) {
+                st.project = project;
+            }
+        }
         let is_ctx = memmem::find(line, b"turn_context").is_some();
         let is_tok = memmem::find(line, b"token_count").is_some();
         if !is_ctx && !is_tok {
@@ -494,10 +543,7 @@ impl UsageSource for Antigravity {
             if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
                 continue;
             }
-            let project = projects
-                .get(&id)
-                .cloned()
-                .unwrap_or_else(|| "antigravity".into());
+            let project = projects.get(&id).cloned();
             out.push(FileRef {
                 path,
                 project,
@@ -619,10 +665,7 @@ impl UsageSource for OpenCode {
             .filter(|(_, r)| r.len() >= 2)
             .map(|(path, r)| {
                 let id = r[0].clone();
-                let project = cwds
-                    .get(&id)
-                    .map(|c| crate::transcripts::dir_name(c))
-                    .unwrap_or_else(|| "opencode".into());
+                let project = cwds.get(&id).map(|c| crate::transcripts::dir_name(c));
                 FileRef {
                     path,
                     project,
@@ -944,6 +987,7 @@ pub fn refresh(
         .collect();
     let mut work: Vec<Work> = vec![];
     let mut stats = Stats::default();
+    let mut projects_changed = false;
     for (si, src) in sources().iter().enumerate() {
         for fr in src.files(home) {
             let Ok(meta) = std::fs::metadata(&fr.path) else {
@@ -954,12 +998,22 @@ pub fn refresh(
             stats.bytes_total += meta.len();
             let mut st = cached.remove(&key).unwrap_or_else(|| FileState {
                 path: key.clone(),
-                project: fr.project.clone(),
-                id: fr.id.clone(),
+                id: fr.id,
                 agent: src.agent().into(),
                 sub: fr.sub,
                 ..Default::default()
             });
+            // FR-119. Incluso con el archivo al día, v1.9 pudo guardar «codex» y un
+            // índice externo puede completar la carpeta sin tocar el transcript.
+            let project = fr
+                .project
+                .or_else(|| legacy_codex_project(&fr.path, &st, cancel));
+            if let Some(project) = project {
+                if project != st.project {
+                    st.project = project;
+                    projects_changed = true;
+                }
+            }
             let mt = mtime_ns(&meta);
             if meta.len() < st.offset {
                 st.reset_content();
@@ -979,7 +1033,7 @@ pub fn refresh(
             });
         }
     }
-    let changed = !work.is_empty();
+    let content_changed = !work.is_empty();
     let total_bytes: u64 = work.iter().map(|w| w.new_bytes).sum();
     let sh = Shared {
         cancel,
@@ -993,7 +1047,7 @@ pub fn refresh(
     let bytes_read = AtomicU64::new(0);
     let cells: Vec<Mutex<Work>> = work.into_iter().map(Mutex::new).collect();
     let next = AtomicUsize::new(0);
-    if changed {
+    if content_changed {
         let srcs = sources();
         std::thread::scope(|sc| {
             for _ in 0..MAX_THREADS.min(cells.len()) {
@@ -1035,7 +1089,7 @@ pub fn refresh(
     // El historial de transcripts borrados se conserva (Claude los limpia pasados unos días; «Todo» sigue sumándolos).
     files.extend(cached.into_values());
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    if changed {
+    if projects_changed || content_changed {
         if let Err(e) = save_cache(cache_path, &files) {
             eprintln!(
                 "agm-helper: uso: no se pudo guardar la caché {}: {e}",
@@ -1320,6 +1374,11 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
     }
     let mut oc_sessions: HashMap<(&str, &str), OcSess<'_>> = HashMap::new();
     for f in files {
+        let project = if f.project.is_empty() {
+            &f.agent
+        } else {
+            &f.project
+        };
         let mut turns = 0;
         for ((h, m), c) in f.buckets.range((hlo, 0)..(hhi, 0)) {
             let b = buckets
@@ -1334,7 +1393,7 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
         }
         if f.agent == "opencode" {
             let entry = oc_sessions
-                .entry((f.project.as_str(), f.id.as_str()))
+                .entry((project.as_str(), f.id.as_str()))
                 .or_default();
             entry.turns += turns;
             if f.first_ts > 0 && (entry.start_ms == 0 || f.first_ts < entry.start_ms) {
@@ -1362,10 +1421,10 @@ pub fn aggregate(files: &[FileState], req: &UsageReq, now: u64) -> UsageData {
         }
         d.turns += turns;
         d.agent_ms += file_active;
-        *sess_active.entry((&f.project, &f.id)).or_default() += file_active;
+        *sess_active.entry((project, &f.id)).or_default() += file_active;
         if !f.sub && turns > 0 {
             sessions.push(UsageSession {
-                project: f.project.clone(),
+                project: project.clone(),
                 id: f.id.clone(),
                 agent: f.agent.clone(),
                 start_ms: f.first_ts,
