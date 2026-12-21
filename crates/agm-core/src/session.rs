@@ -164,6 +164,12 @@ impl TermSession {
         self.pty.try_write_paste(data)
     }
 
+    /// Encola sin bloquear. La confirmación de escritura llega por separado (ver `PtyIo::try_write_prompt`).
+    pub fn try_write_prompt(&self, data: &[u8], ack: Box<dyn FnOnce(bool) + Send>) -> bool {
+        self.mark_write();
+        self.pty.try_write_prompt(data, ack)
+    }
+
     /// Instante del último trozo de salida ya parseado (para medir latencia eco -> pantalla).
     pub fn last_output_at(&self) -> Option<Instant> {
         match self.shared.last_data.load(Ordering::Acquire) {
@@ -223,6 +229,19 @@ mod tests {
         fn exit_code(&self) -> Option<i64> {
             None
         }
+    }
+
+    #[test]
+    fn pty_sin_recibo_no_acepta_prompts() {
+        let s = TermSession::open_with(
+            40,
+            5,
+            Some(0),
+            Arc::new(|| {}),
+            Box::new(|_, _| Ok(Arc::new(Nop) as SharedPty)),
+        )
+        .unwrap();
+        assert!(!s.try_write_prompt(b"uno\r", Box::new(|_| panic!("rechazado"))));
     }
 
     /// Story 91 (P9): una ráfaga de 600 KiB entra por el lector en trozos y deja la rejilla como un `advance` único.

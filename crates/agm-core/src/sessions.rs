@@ -605,6 +605,216 @@ pub fn locate_pane(distro: &str, socket: &str, pid: u32) -> Option<String> {
     st.success().then(|| pane_of_pid(&out, pid)).flatten()
 }
 
+// Story 172 (FR-117). El único dato que recibe el script es el socket validado.
+// Los separadores de tmux son tabuladores literales. `comm` no incluye argumentos ni prompts.
+const VERIFY_SCRIPT: &str = concat!(
+    "tmux -L \"$1\" list-panes -a -F '",
+    "#{session_name}\t#{pane_dead}\t#{pane_in_mode}\t#{pane_current_path}\t#{pane_current_command}\t#{pane_pid}'",
+    " && echo --- && ps -eo pid=,ppid=,pgid=,tpgid=,state=,comm= && echo END",
+);
+
+fn verify_argv(socket: &str) -> Option<[&str; 5]> {
+    valid_session(socket).then_some(["sh", "-c", VERIFY_SCRIPT, "sh", socket])
+}
+
+fn normalized_wsl_path(path: &str) -> Option<Vec<&str>> {
+    if !path.starts_with('/') || path.contains('\\') || path.chars().any(char::is_control) {
+        return None;
+    }
+    // Resolver «..» de forma léxica no es fiable si hay enlaces simbólicos.
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            _ => parts.push(part),
+        }
+    }
+    Some(parts)
+}
+
+#[derive(Clone, Copy)]
+enum VerifyTarget<'a> {
+    Shell(&'a str),
+    Agent(u32, crate::claude::AgentId),
+}
+
+struct VerifyPane<'a> {
+    session: &'a str,
+    ready: bool,
+    cwd: &'a str,
+    command: &'a str,
+    pid: u32,
+}
+
+struct VerifyProcess<'a> {
+    parent: u32,
+    group: u32,
+    foreground: i32,
+    live: bool,
+    command: &'a str,
+}
+
+pub(crate) fn command_agent(command: &str) -> Option<crate::claude::AgentId> {
+    use crate::claude::AgentId;
+    match command.rsplit('/').next()? {
+        "claude" => Some(AgentId::Claude),
+        "agy" | "antigravity" => Some(AgentId::Antigravity),
+        _ => crate::agents::fg_agent(command),
+    }
+}
+
+fn parse_verification(
+    out: &str,
+) -> Option<(
+    Vec<VerifyPane<'_>>,
+    std::collections::HashMap<u32, VerifyProcess<'_>>,
+)> {
+    let mut lines = out.lines();
+    if lines.next_back()? != "END" {
+        return None;
+    }
+    let mut panes = Vec::new();
+    for line in lines.by_ref().take_while(|line| *line != "---") {
+        let mut fields = line.split('\t');
+        let session = fields.next()?;
+        let (dead, mode) = (fields.next()?, fields.next()?);
+        panes.push(VerifyPane {
+            session,
+            ready: dead == "0" && mode == "0",
+            cwd: fields.next()?,
+            command: fields.next()?,
+            pid: fields.next()?.parse().ok()?,
+        });
+        if fields.next().is_some() {
+            return None;
+        }
+    }
+    let mut processes = std::collections::HashMap::new();
+    for line in lines {
+        let mut fields = line.split_ascii_whitespace();
+        let pid: u32 = fields.next()?.parse().ok()?;
+        let process = VerifyProcess {
+            parent: fields.next()?.parse().ok()?,
+            group: fields.next()?.parse().ok()?,
+            foreground: fields.next()?.parse().ok()?,
+            live: matches!(fields.next()?, "S" | "R"),
+            // Otros procesos del sistema pueden tener un nombre con espacios.
+            command: fields
+                .next()
+                .filter(|_| fields.next().is_none())
+                .unwrap_or(""),
+        };
+        if processes.insert(pid, process).is_some() {
+            return None;
+        }
+    }
+    Some((panes, processes))
+}
+
+fn verified_data(out: &str, cwd: &str, target: VerifyTarget<'_>) -> Option<String> {
+    let (panes, processes) = parse_verification(out)?;
+    // Para un agente la identidad es su PID. Dos sesiones distintas pueden compartir cwd.
+    let pane = match target {
+        VerifyTarget::Shell(name) => panes.iter().find(|p| p.session == name)?,
+        VerifyTarget::Agent(pid, agent) => {
+            let process = processes.get(&pid)?;
+            if pid <= 1
+                || process.group <= 1
+                || process.group != u32::try_from(process.foreground).ok()?
+            {
+                return None;
+            }
+            let mut current = pid;
+            let mut seen = HashSet::new();
+            let pane = loop {
+                let ancestor = processes.get(&current)?;
+                if !seen.insert(current)
+                    || !ancestor.live
+                    || ancestor.foreground != process.foreground
+                {
+                    return None;
+                }
+                if let Some(pane) = panes.iter().find(|p| p.pid == current) {
+                    break pane;
+                }
+                current = ancestor.parent;
+            };
+            // Un envoltorio Node puede ser el líder del grupo. Debe haber al menos
+            // una identificación explícita del proveedor, sin contradicciones.
+            let leader = processes.get(&process.group)?;
+            let commands = [process.command, leader.command, pane.command];
+            if !seen.contains(&process.group)
+                || leader.group != process.group
+                || (process.command == "node" && pid != process.group)
+                || commands.iter().all(|&cmd| cmd == "node")
+                || commands
+                    .iter()
+                    .any(|&cmd| cmd != "node" && command_agent(cmd) != Some(agent))
+            {
+                return None;
+            }
+            pane
+        }
+    };
+    if !pane.ready
+        || !valid_session(pane.session)
+        || pane.pid <= 1
+        || normalized_wsl_path(pane.cwd)? != normalized_wsl_path(cwd)?
+        // Incluye paneles muertos, en modo copia, en otras carpetas y ventanas enlazadas.
+        || panes.iter().filter(|p| p.session == pane.session || p.pid == pane.pid).count() != 1
+    {
+        return None;
+    }
+    if let VerifyTarget::Shell(_) = target {
+        let shell = processes.get(&pane.pid)?;
+        if !shell.live
+            || !is_shell(pane.command)
+            || pane.command.trim_start_matches('-') != shell.command.trim_start_matches('-')
+            || shell.group != pane.pid
+            || shell.group != u32::try_from(shell.foreground).ok()?
+            // Un shell sin control de trabajos puede compartir el grupo con un programa.
+            || processes.values().filter(|p| p.group == shell.group).count() != 1
+        {
+            return None;
+        }
+    }
+    Some(pane.session.to_string())
+}
+
+fn verify_destination(
+    distro: &str,
+    socket: &str,
+    cwd: &str,
+    target: VerifyTarget<'_>,
+) -> Option<String> {
+    let argv = verify_argv(socket)?;
+    // La tabla de procesos puede llenar la tubería de Windows antes de que termine wsl.exe.
+    // A diferencia de run_wsl_out, exec drena la salida mientras espera, con tope y timeout.
+    let out = agm_git::exec(exec_command(distro, &argv), FG_TIMEOUT, 4 * 1024 * 1024).ok()?;
+    if !out.status.success() || out.truncated {
+        return None;
+    }
+    verified_data(std::str::from_utf8(&out.stdout).ok()?, cwd, target)
+}
+
+/// Comprueba que la sesión tiene un único panel en la carpeta prevista y su shell está libre.
+pub fn verified_shell(distro: &str, socket: &str, session: &str, cwd: &str) -> bool {
+    valid_session(session)
+        && verify_destination(distro, socket, cwd, VerifyTarget::Shell(session)).is_some()
+}
+
+/// Devuelve la sesión del agente vivo en primer plano si se puede identificar sin ambigüedad.
+pub fn verified_agent_pane(
+    distro: &str,
+    socket: &str,
+    pid: u32,
+    cwd: &str,
+    agent: crate::claude::AgentId,
+) -> Option<String> {
+    verify_destination(distro, socket, cwd, VerifyTarget::Agent(pid, agent))
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct PendingEntry {
     socket: String,
@@ -833,6 +1043,186 @@ mod tests {
         );
         for h in HOSTILE {
             assert!(locate_argv(h).is_none(), "{h:?}");
+        }
+    }
+
+    #[test]
+    fn verifica_consulta_sin_argumentos_de_procesos_y_con_tabuladores_reales() {
+        let argv = verify_argv("agm_172").unwrap();
+        assert_eq!(argv, ["sh", "-c", VERIFY_SCRIPT, "sh", "agm_172"]);
+        assert!(VERIFY_SCRIPT.contains(
+            "list-panes -a -F '#{session_name}\t#{pane_dead}\t#{pane_in_mode}\t#{pane_current_path}\t#{pane_current_command}\t#{pane_pid}'"
+        ));
+        assert!(VERIFY_SCRIPT.ends_with("ps -eo pid=,ppid=,pgid=,tpgid=,state=,comm= && echo END"));
+        assert!(!VERIFY_SCRIPT.contains("agm_172"));
+        for socket in HOSTILE {
+            assert!(verify_argv(socket).is_none(), "{socket:?}");
+        }
+    }
+
+    // Salida tmux + ps. Dos conversaciones con el mismo proveedor y cwd, una de
+    // ellas bajo Node, un shell en reposo y otro panel muerto en la misma ruta.
+    const VERIFY_SAMPLE: &str = concat!(
+        "p-0\t0\t0\t/home/á/Mi app\tcodex\t100\n",
+        "p-1\t0\t0\t/home/á/Mi app\tnode\t200\n",
+        "p-2\t0\t0\t/home/á/Mi app\t-bash\t300\n",
+        "otra\t1\t0\t\t\t400\n",
+        "---\n",
+        "      1       0       1      -1 S init\n",
+        "     99       1      99      -1 S tmux: server\n",
+        "    100      99     100     101 S bash\n",
+        "    101     100     101     101 R codex\n",
+        "    200      99     200     201 S bash\n",
+        "    201     200     201     201 S node\n",
+        "    202     201     201     201 S codex\n",
+        "    300      99     300     300 S bash\n",
+        "END\n",
+    );
+    const VERIFY_CWD: &str = "/home/á/Mi app";
+
+    #[test]
+    fn verifica_por_pid_dos_conversaciones_con_la_misma_carpeta_y_proveedor() {
+        use crate::claude::AgentId::Codex;
+        for (pid, session) in [(101, "p-0"), (202, "p-1")] {
+            assert_eq!(
+                verified_data(
+                    VERIFY_SAMPLE,
+                    "/home//á/./Mi app/",
+                    VerifyTarget::Agent(pid, Codex)
+                )
+                .as_deref(),
+                Some(session)
+            );
+        }
+        for pid in [0, 1, 100, 201, 300, 888] {
+            assert_eq!(
+                verified_data(VERIFY_SAMPLE, VERIFY_CWD, VerifyTarget::Agent(pid, Codex)),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn verifica_proveedor_del_agente_incluso_si_es_el_proceso_del_panel() {
+        use crate::claude::AgentId::*;
+        for (agent, cmd) in [
+            (Claude, "claude"),
+            (Codex, "codex-cli"),
+            (OpenCode, "opencode"),
+            (Antigravity, "agy"),
+            (Antigravity, "antigravity"),
+            (Gemini, "gemini-cli"),
+        ] {
+            let out =
+                format!("p\t0\t0\t/\t{cmd}\t34\r\n---\r\n  34  12  34  34 S {cmd}\r\nEND\r\n");
+            for expected in [Claude, Codex, OpenCode, Antigravity, Gemini] {
+                assert_eq!(
+                    verified_data(&out, "/", VerifyTarget::Agent(34, expected)).as_deref(),
+                    (agent == expected).then_some("p"),
+                    "{cmd} / {expected:?}"
+                );
+            }
+            assert_eq!(verified_data(&out, "/", VerifyTarget::Shell("p")), None);
+        }
+    }
+
+    #[test]
+    fn verifica_rechaza_agente_terminado_en_segundo_plano_o_sin_ascendencia() {
+        let target = VerifyTarget::Agent(101, crate::claude::AgentId::Codex);
+        for (before, after) in [
+            ("    101     100     101     101 R codex\n", ""),
+            ("101 R codex", "101 Z codex"),
+            ("101 R codex", "101 T codex"),
+            ("101 R codex", "101 S vim"),
+            ("101 R codex", "101 S codex otro"),
+            ("101 R codex", "100 R codex"),
+            ("101 R codex", " -1 R codex"),
+            ("101     100", "101      99"),
+            ("101     100", "101     101"),
+            ("101 S bash", "100 S bash"),
+            ("\tcodex\t100", "\tbash\t100"),
+            ("\tcodex\t100", "\tgemini\t100"),
+        ] {
+            let out = VERIFY_SAMPLE.replace(before, after);
+            assert_ne!(out, VERIFY_SAMPLE);
+            assert_eq!(
+                verified_data(&out, VERIFY_CWD, target),
+                None,
+                "{before} -> {after}"
+            );
+        }
+    }
+
+    #[test]
+    fn verifica_lider_del_grupo_y_ventanas_enlazadas() {
+        let target = VerifyTarget::Agent(202, crate::claude::AgentId::Codex);
+        for bad in [
+            VERIFY_SAMPLE.replace("201 S node", "201 S vim"),
+            VERIFY_SAMPLE.replace("201 S node", "201 S gemini"),
+            VERIFY_SAMPLE.replace("201     201 S node", "200     201 S node"),
+            VERIFY_SAMPLE.replace("201 S codex", "201 S node"),
+            format!("enlace\t0\t0\t{VERIFY_CWD}\tnode\t200\n{VERIFY_SAMPLE}"),
+        ] {
+            assert_eq!(verified_data(&bad, VERIFY_CWD, target), None);
+        }
+    }
+
+    #[test]
+    fn verifica_tarea_exige_shell_seleccionado_y_grupo_libre() {
+        let target = VerifyTarget::Shell("p-2");
+        assert_eq!(
+            verified_data(VERIFY_SAMPLE, VERIFY_CWD, target).as_deref(),
+            Some("p-2")
+        );
+        for session in ["p", "p-0", "p-1", "otra", "ausente"] {
+            assert_eq!(
+                verified_data(VERIFY_SAMPLE, VERIFY_CWD, VerifyTarget::Shell(session)),
+                None
+            );
+        }
+        for (before, after) in [
+            ("-bash", "vim"),
+            ("300 S bash", "300 S agy"),
+            ("300 S bash", "301 S bash"),
+            ("300 S bash", "300 T bash"),
+            ("END", "    301 300 300 300 S sleep\nEND"),
+            ("END", "    300 1 300 300 S bash\nEND"),
+        ] {
+            let out = VERIFY_SAMPLE.replace(before, after);
+            assert_ne!(out, VERIFY_SAMPLE);
+            assert_eq!(verified_data(&out, VERIFY_CWD, target), None, "{after}");
+        }
+    }
+
+    #[test]
+    fn verifica_rechaza_panel_ambiguo_muerto_en_modo_copia_o_cwd_distinto() {
+        for (session, target) in [
+            (
+                "p-0",
+                VerifyTarget::Agent(101, crate::claude::AgentId::Codex),
+            ),
+            ("p-2", VerifyTarget::Shell("p-2")),
+        ] {
+            for cwd in [
+                "/home/á/mi app",
+                "/home/á/Mi app/sub",
+                "/home/á/Mi app ",
+                "Mi app",
+                "/home/á/Mi app/../Mi app",
+            ] {
+                assert_eq!(verified_data(VERIFY_SAMPLE, cwd, target), None, "{cwd:?}");
+            }
+            for bad in [
+                VERIFY_SAMPLE.replace(&format!("{session}\t0\t0"), &format!("{session}\t1\t0")),
+                VERIFY_SAMPLE.replace(&format!("{session}\t0\t0"), &format!("{session}\t0\t1")),
+                VERIFY_SAMPLE.replace("otra\t", &format!("{session}\t")),
+                VERIFY_SAMPLE.replace('\t', "\\t"),
+                VERIFY_SAMPLE.replace("---\n", ""),
+                VERIFY_SAMPLE.replace("END\n", ""),
+                format!("{session}\t0\t0\t/otro\tbash\t700\n{VERIFY_SAMPLE}"),
+            ] {
+                assert_eq!(verified_data(&bad, VERIFY_CWD, target), None);
+            }
         }
     }
 

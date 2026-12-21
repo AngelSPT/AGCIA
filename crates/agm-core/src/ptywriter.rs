@@ -5,6 +5,7 @@
 //!   se anota una línea de log (ocurre solo ante una PTY que no drena). Nunca bloquea.
 //! - Pegado ([`WriteQueue::try_push_paste`] y [`WriteQueue::push_paste`]): hasta `PASTE_CAP` bytes en cola. `try_` no bloquea
 //!   (rechaza); `push_paste` bloquea al EMISOR del pegado (backpressure, hilo de fondo) hasta que haya hueco: no se pierde nada.
+//! - Los prompts comparten el límite de pegado y reciben confirmación al terminar la escritura (story 174).
 //! - [`WriteQueue::close`] vacía la cola y despierta a todos; el hilo escritor termina.
 use std::collections::VecDeque;
 use std::io::Write;
@@ -33,10 +34,10 @@ pub fn global_queue() -> Arc<WriteQueue> {
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Key,
     Paste,
+    Prompt(Box<dyn FnOnce(bool) + Send>),
 }
 
 #[derive(Default)]
@@ -96,15 +97,21 @@ impl WriteQueue {
 
     /// Encola un pegado ENTERO sin bloquear. `false` = no cabe ahora (o la cola está cerrada): nada se encola.
     pub fn try_push_paste(&self, d: &[u8]) -> bool {
-        if d.is_empty() {
-            return true;
-        }
+        d.is_empty() || self.try_push_block(Kind::Paste, d)
+    }
+
+    /// Todo el prompt en un único bloque. Al rechazarlo no se invoca el callback.
+    pub fn try_push_prompt(&self, d: &[u8], ack: Box<dyn FnOnce(bool) + Send>) -> bool {
+        !d.is_empty() && self.try_push_block(Kind::Prompt(ack), d)
+    }
+
+    fn try_push_block(&self, kind: Kind, d: &[u8]) -> bool {
         let mut s = self.st.lock_ok();
         if s.closed || s.paste_bytes + d.len() > PASTE_CAP {
             return false;
         }
         s.paste_bytes += d.len();
-        s.q.push_back((Kind::Paste, d.to_vec()));
+        s.q.push_back((kind, d.to_vec()));
         drop(s);
         self.data.notify_one();
         true
@@ -133,12 +140,18 @@ impl WriteQueue {
     pub fn close(&self) {
         let mut s = self.st.lock_ok();
         s.closed = true;
-        s.q.clear();
+        let pending = std::mem::take(&mut s.q);
         s.key_bytes = 0;
         s.paste_bytes = 0;
         drop(s);
         self.data.notify_all();
         self.space.notify_all();
+        // Un callback puede consultar esta misma cola. Nunca se invoca bajo el mutex.
+        for (kind, _) in pending {
+            if let Kind::Prompt(ack) = kind {
+                ack(false);
+            }
+        }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -146,7 +159,7 @@ impl WriteQueue {
     }
 
     /// Siguiente bloque (bloquea hasta que haya uno); `None` al cerrar.
-    fn pop(&self) -> Option<Vec<u8>> {
+    fn pop(&self) -> Option<(Kind, Vec<u8>)> {
         let mut s = self.st.lock_ok();
         loop {
             if s.closed {
@@ -156,11 +169,11 @@ impl WriteQueue {
                 // los bytes se descuentan AL SACAR de la cola, aunque el `write_all` posterior se bloquee
                 match k {
                     Kind::Key => s.key_bytes -= b.len(),
-                    Kind::Paste => s.paste_bytes -= b.len(),
+                    Kind::Paste | Kind::Prompt(_) => s.paste_bytes -= b.len(),
                 }
                 drop(s);
                 self.space.notify_all();
-                return Some(b);
+                return Some((k, b));
             }
             s = self.data.wait(s).unwrap_or_else(|e| e.into_inner());
         }
@@ -169,16 +182,25 @@ impl WriteQueue {
     /// Lanza el hilo escritor: `write_all` de cada bloque en `w`; ante un error cierra la cola y termina.
     pub fn spawn_writer<W: Write + Send + 'static>(self: &Arc<Self>, mut w: W) {
         let q = self.clone();
-        let _ = std::thread::Builder::new()
+        let writer = std::thread::Builder::new()
             .name("pty-writer".into())
             .spawn(move || {
-                while let Some(b) = q.pop() {
-                    if w.write_all(&b).is_err() {
+                while let Some((kind, b)) = q.pop() {
+                    let written = w.write_all(&b).is_ok();
+                    if !written {
+                        q.close();
+                    }
+                    if let Kind::Prompt(ack) = kind {
+                        ack(written && !q.is_closed());
+                    }
+                    if !written {
                         break;
                     }
                 }
-                q.close();
             });
+        if writer.is_err() {
+            self.close();
+        }
     }
 
     #[cfg(test)]
@@ -225,6 +247,92 @@ mod tests {
             open,
             got,
         )
+    }
+
+    #[test]
+    fn prompt_rechazado_no_encola_ni_confirma() {
+        let q = WriteQueue::new(|_| {});
+        assert!(!q.try_push_prompt(b"", Box::new(|_| panic!("vacío"))));
+        assert!(q.try_push_paste(&vec![0; PASTE_CAP]));
+        assert!(!q.try_push_prompt(b"uno\r", Box::new(|_| panic!("llena"))));
+        assert_eq!(q.queued(), (0, PASTE_CAP));
+        q.close();
+        assert!(!q.try_push_prompt(b"dos\r", Box::new(|_| panic!("cerrada"))));
+        assert_eq!(q.queued(), (0, 0));
+    }
+
+    #[test]
+    fn cierre_informa_una_vez_por_prompt_descartado_fuera_del_cerrojo() {
+        let q = WriteQueue::new(|_| {});
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let (tx, queue) = (tx.clone(), q.clone());
+            assert!(q.try_push_prompt(
+                b"uno\r",
+                Box::new(move |ok| {
+                    assert!(queue.is_closed());
+                    tx.send(ok).unwrap();
+                })
+            ));
+        }
+        drop(tx);
+        assert_eq!(q.queued(), (0, 8));
+        q.close();
+        q.close();
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [false, false]);
+        assert_eq!(q.queued(), (0, 0));
+    }
+
+    #[test]
+    fn prompt_solo_se_confirma_tras_escribir_todo_incluido_intro() {
+        let q = WriteQueue::new(|_| {});
+        let (g, open, got) = gate();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let queue = q.clone();
+        q.spawn_writer(g);
+        assert!(q.try_push_prompt(
+            b"uno\r",
+            Box::new(move |ok| {
+                assert!(!queue.is_closed());
+                tx.send(ok).unwrap();
+            })
+        ));
+        assert!(rx.try_recv().is_err());
+        open.store(true, Ordering::Release);
+        assert!(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        assert_eq!(&*got.lock_ok(), b"uno\r");
+        q.close();
+    }
+
+    #[test]
+    fn escritura_parcial_no_confirma_ni_el_prompt_ni_los_pendientes() {
+        struct Parcial(bool);
+        impl Write for Parcial {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                if self.0 {
+                    assert_eq!(b, b"\r");
+                    Err(std::io::ErrorKind::BrokenPipe.into())
+                } else {
+                    self.0 = true;
+                    Ok(b.len() - 1)
+                }
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let q = WriteQueue::new(|_| {});
+        let (tx, rx) = std::sync::mpsc::channel();
+        for data in [b"uno\r", b"dos\r"] {
+            let tx = tx.clone();
+            assert!(q.try_push_prompt(data, Box::new(move |ok| tx.send(ok).unwrap())));
+        }
+        q.spawn_writer(Parcial(false));
+        for _ in 0..2 {
+            assert!(!rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        }
+        assert!(q.is_closed());
+        assert_eq!(q.queued(), (0, 0));
     }
 
     #[test]

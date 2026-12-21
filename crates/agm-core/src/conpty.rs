@@ -112,6 +112,9 @@ impl PtyIo for ConPty {
     fn try_write_paste(&self, d: &[u8]) -> bool {
         self.writer.try_push_paste(d)
     }
+    fn try_write_prompt(&self, data: &[u8], ack: Box<dyn FnOnce(bool) + Send>) -> bool {
+        self.exit_code().is_none() && self.writer.try_push_prompt(data, ack)
+    }
     fn write_paste(&self, d: &[u8]) {
         self.writer.push_paste(d);
     }
@@ -336,6 +339,7 @@ impl ConPty {
                 *g = None;
                 let _ = CloseHandle(HANDLE(ph as *mut _));
                 drop(g);
+                w.writer.close();
                 w.close_hpc();
             });
             // Lector: solo sostiene Weak-like acceso al código de salida mediante el Arc (se suelta al terminar).

@@ -14,6 +14,11 @@ pub trait PtyIo: Send + Sync {
         self.write(data);
         true
     }
+    /// `false` rechaza el prompt sin encolarlo ni llamar a `ack`. Si se acepta, solo `ack(true)` confirma
+    /// la escritura completa en la PTY. El consumo por el agente se comprueba con sus eventos de turno.
+    fn try_write_prompt(&self, _data: &[u8], _ack: Box<dyn FnOnce(bool) + Send>) -> bool {
+        false
+    }
     /// Pegado con backpressure: BLOQUEA al llamador hasta entregar todo. Solo desde un hilo de fondo, nunca desde la UI.
     fn write_paste(&self, data: &[u8]) {
         self.write(data);
@@ -51,13 +56,40 @@ impl Spec {
 /// argv Linux de una sesión tmux persistente: `tmux -L <socket> [-f <conf>] new -A -s <sesion> [cmd…]`.
 /// Los datos van como argumentos propios (sin shell); tmux trata un `;` final como separador, de ahí [`crate::wsl::tmux_arg`].
 pub fn tmux_argv(socket: &str, conf: Option<&str>, session: &str, cmd: &[&str]) -> Vec<String> {
+    tmux_new(socket, conf, session, cmd, true)
+}
+
+/// Reengancha exclusivamente el cliente, sin recrear la sesión si murió mientras tanto.
+pub fn tmux_attach_argv(socket: &str, session: &str) -> Vec<String> {
+    use crate::wsl::tmux_arg;
+    vec![
+        "tmux".into(),
+        "-L".into(),
+        tmux_arg(socket),
+        "attach-session".into(),
+        "-t".into(),
+        tmux_arg(&format!("={session}")),
+    ]
+}
+
+fn tmux_new(
+    socket: &str,
+    conf: Option<&str>,
+    session: &str,
+    cmd: &[&str],
+    attach: bool,
+) -> Vec<String> {
     use crate::wsl::tmux_arg;
     let mut v: Vec<String> = vec!["tmux".into(), "-L".into(), tmux_arg(socket)];
     if let Some(c) = conf {
         v.push("-f".into());
         v.push(tmux_arg(c));
     }
-    v.extend(["new", "-A", "-s"].map(String::from));
+    v.push("new".into());
+    if attach {
+        v.push("-A".into());
+    }
+    v.push("-s".into());
     v.push(tmux_arg(&crate::wsl::tmux_fmt_escape(session)));
     v.extend(cmd.iter().map(|s| tmux_arg(s)));
     v
@@ -85,8 +117,22 @@ pub fn tmux_argv_cwd_nonce(
     cmd: &[&str],
     nonce: &str,
 ) -> Vec<String> {
+    tmux_pane_argv(socket, conf, session, cwd, cmd, nonce, true)
+}
+
+/// Historial exige una sesión nueva (`attach = false`). Una colisión de nombre entre
+/// el sondeo y `new` debe fallar sin conectar el panel a la conversación de otro cliente.
+pub fn tmux_pane_argv(
+    socket: &str,
+    conf: Option<&str>,
+    session: &str,
+    cwd: &str,
+    cmd: &[&str],
+    nonce: &str,
+    attach: bool,
+) -> Vec<String> {
     use crate::wsl::tmux_arg;
-    let mut v = tmux_argv(socket, conf, session, cmd);
+    let mut v = tmux_new(socket, conf, session, cmd, attach);
     // Story 24 (S47): el panel conserva su salida al morir el proceso (`remain-on-exit`) y tmux dibuja al pie una línea con el
     // código REAL (`crate::empty::dead_format`), que la app reconoce. Por panel (no solo en `agm.conf`) para que valga también
     // en un servidor tmux ya iniciado con la configuración anterior.
@@ -155,6 +201,21 @@ pub type SharedPty = Arc<dyn PtyIo>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn historial_nunca_se_adhiere_a_una_sesion_ajena() {
+        let compose =
+            |attach| tmux_pane_argv("test", None, "proy-0", "/x", &["bash"], "nonce", attach);
+        let restored = compose(true);
+        assert_eq!(&restored[3..7], ["new", "-A", "-s", "proy-0"]);
+        let history = compose(false);
+        assert_eq!(&history[3..6], ["new", "-s", "proy-0"]);
+        assert!(!history.contains(&"-A".to_string()));
+        assert_eq!(
+            tmux_attach_argv("test", "proy-0"),
+            ["tmux", "-L", "test", "attach-session", "-t", "=proy-0"]
+        );
+    }
 
     #[test]
     fn el_nombre_de_sesion_escapa_formatos_de_tmux() {
