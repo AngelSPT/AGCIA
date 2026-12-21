@@ -198,7 +198,7 @@
 | 183 | [pegado-agentes](docs/stories/183-pegado-agentes.md) | completada | FR-123. [QA aprobada](docs/qa/183.md). |
 | 184 | [tierra](docs/stories/184-tierra.md) | completada | FR-124. [QA aprobada](docs/qa/184.md). |
 | 185 | [permiso-codex](docs/stories/185-permiso-codex.md) | completada | FR-108. Detección del diálogo en la terminal, incluso sin hooks. [QA aprobada](docs/qa/185.md). |
-| 186 | [fin-turno-codex](docs/stories/186-fin-turno-codex.md) | completada | FR-108. Fin y reanudación de turnos de Codex sin `notify`. [QA aprobada](docs/qa/186.md). |
+| 186 | [fin-turno-codex](docs/stories/186-fin-turno-codex.md) | completada | FR-108. Fin y reanudación de turnos de Codex sin `notify`. [QA aprobada](docs/qa/186.md). Commit `8114582`. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -330,9 +330,11 @@ olders.json`; tope de recientes 10.
 ## Última sesión
 
 - Fecha: 2026-12-21
+- Se verificó que la etiqueta estable `agcia-v0.1.0-estable-20261221.2` apunta al commit `8114582` de la historia 186. Las tres capturas nuevas y la eliminación de una captura anterior quedaron fuera de los commits.
+- Siguiente paso para el usuario — Cerrar y volver a abrir AGCIA para cargar la versión instalada. Al terminar un turno de Codex, comprobar que el Panel muestre «Terminado» si no hay otra sesión activa.
 - [Historia 186 aprobada](docs/qa/186.md). El Panel muestra «Terminado» cuando Codex CLI presenta el resumen de fin y vuelve a la entrada. Al comenzar otro turno se reactiva la sesión. La cola conserva su propia comprobación de destino y los permisos mantienen prioridad.
 - Pasaron 984 pruebas de núcleo y 368 de interfaz en WSL. En Windows se verificaron dos turnos con Codex CLI 0.179.0 y proveedor local sin `notify`, la reapertura del Panel, el cierre de la terminal secundaria con ambos nombres de proyecto y el salto a un permiso.
-- AGCIA 0.1.0 instalada en `%LOCALAPPDATA%\Programs\AGCIA\agcia.exe` con SHA-256 `55072049a2eae780c15191729d28c11a96c9bb420cf322f09d656717362b65da`. Etiqueta `agcia-v0.1.0-estable-20261221.2`. Se conservó el ejecutable anterior en `agcia.bak-20261221-161839.exe`. Para activar la actualización hay que cerrar y volver a abrir AGCIA.
+- AGCIA 0.1.0 instalada en `%LOCALAPPDATA%\Programs\AGCIA\agcia.exe` con SHA-256 `55072049a2eae780c15191729d28c11a96c9bb420cf322f09d656717362b65da`. Se conservó el ejecutable anterior en `agcia.bak-20261221-161839.exe`.
 - Se registraron en Git local las historias 171 a 185 por funcionalidad. La etiqueta `agcia-v0.1.0-estable-20261221` identifica la instalación anterior a la historia 186. Cada historia requiere un commit local de cierre tras la aprobación de QA según `AGENTS.md`.
 - Histórico de la historia 185 (2026-12-21)
 - [Historia 185 aprobada](docs/qa/185.md). AGCIA reconoce la solicitud de ejecución de comandos en Codex CLI incluso desde Bash y sin `notify`. La fila «Esperando permiso» dirige a la terminal responsable. La respuesta queda en Codex y se bloquea el envío de la cola durante la comprobación y la espera.
