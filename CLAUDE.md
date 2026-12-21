@@ -1,4 +1,9 @@
 
+## Cierre de historias
+
+Aplica la sección «Commit local obligatorio por historia» de `AGENTS.md`
+después de la aprobación de QA y antes de comenzar otra historia.
+
 ## Limpieza de residuos (OBLIGATORIO, regla del usuario 2026-11-23)
 - Al terminar CADA prueba/compilación en Windows, borra lo que generaste:
   la copia de `scripts/sync-win.sh` (`C:\Users\angel\dev\<tuya>`, incluido su

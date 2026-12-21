@@ -33,3 +33,16 @@
 - Máximo 2 ciclos fire-and-forget simultáneos en toda la máquina (regla del
   usuario, no de este repo).
 <!-- AGF:END -->
+
+## Commit local obligatorio por historia
+
+- Tras la aprobación de QA y antes de iniciar otra historia, actualiza la tabla
+  de historias y «Última sesión» en `PROJECT-STATE.md`.
+- Revisa el estado de Git y prepara solo los cambios de esa historia, incluidas
+  las pruebas, la documentación, el informe de QA y el estado del proyecto.
+  Si un archivo mezcla cambios, selecciona solo los bloques correspondientes.
+- Revisa `git diff --cached` y ejecuta `git diff --cached --check`. Crea un
+  commit local de cierre con el número de historia y un resumen del cambio.
+- Verifica el commit con `git show --stat HEAD` y revisa `git status --short`.
+  Comunica el hash al usuario. Si falla el cierre, informa del bloqueo y
+  resuélvelo antes de continuar con otra historia. No hagas push sin autorización.
