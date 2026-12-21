@@ -428,6 +428,18 @@ impl<W: Write> HelperClient<W> {
     pub fn has_capture(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_CAPTURE)
     }
+    /// Solo para diagnóstico. Un helper antiguo nunca recibe la consulta.
+    pub(crate) fn request_build(&mut self) -> io::Result<u32> {
+        if !self.features.iter().any(|f| f == FEATURE_HELPER_BUILD) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "helper sin huella",
+            ));
+        }
+        let id = self.id();
+        Frame::new(HELPER_BUILD_REQ, id, vec![]).write_to(&mut self.w)?;
+        Ok(id)
+    }
     pub fn has_transcripts(&self) -> bool {
         self.features.iter().any(|f| f == FEATURE_TRANSCRIPTS)
     }
@@ -633,6 +645,23 @@ pub(crate) mod tests {
             .encode(),
         );
         b
+    }
+
+    #[test]
+    fn diagnostico_176_no_pide_huella_a_un_helper_antiguo() {
+        let sink = Sink::default();
+        let mut client = HelperClient::connect(
+            std::io::Cursor::new(reply_with(&[FEATURE_TRANSCRIPTS])),
+            sink.clone(),
+            "test",
+        )
+        .unwrap();
+        let after_hello = sink.0.lock().unwrap().len();
+        assert_eq!(
+            client.request_build().unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(sink.0.lock().unwrap().len(), after_hello);
     }
 
     #[test]

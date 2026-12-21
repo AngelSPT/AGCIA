@@ -51,6 +51,36 @@ fn str_field(raw: &Value, keys: &[&str]) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Las dos grafías son válidas. Si se contradicen no se puede atribuir el turno.
+fn alias<'a>(raw: &'a Value, dash: &str, snake: &str) -> Option<&'a Value> {
+    match (raw.get(dash), raw.get(snake)) {
+        (Some(a), Some(b)) if a != b => None,
+        (a, b) => a.or(b),
+    }
+}
+
+pub(crate) fn turn_id(raw: &Value) -> Option<&str> {
+    alias(raw, "turn-id", "turn_id")?.as_str()
+}
+
+/// Varios mensajes de entrada pueden incluir intervenciones manuales durante el turno.
+/// No escoger uno de ellos como prueba de que el prompt de la cola se recibió.
+fn turn_prompt(raw: &Value) -> Option<&str> {
+    if raw.get("input-messages").is_none() && raw.get("input_messages").is_none() {
+        return raw.get("prompt")?.as_str();
+    }
+    let [only] = alias(raw, "input-messages", "input_messages")?
+        .as_array()?
+        .as_slice()
+    else {
+        return None;
+    };
+    if raw.get("prompt").is_some_and(|p| p != only) {
+        return None;
+    }
+    only.as_str()
+}
+
 fn non_empty_error(raw: &Value) -> Option<String> {
     match raw.get("error") {
         Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
@@ -75,17 +105,7 @@ pub fn parse(ev: &HookEvent) -> Parsed {
     let session_id = if !ev.session_id.is_empty() {
         ev.session_id.clone()
     } else {
-        str_field(
-            raw,
-            &[
-                "session_id",
-                "thread-id",
-                "thread_id",
-                "session-id",
-                "conversation_id",
-            ],
-        )
-        .unwrap_or_default()
+        str_field(raw, agm_proto::CODEX_SESSION_FIELDS).unwrap_or_default()
     };
     let cwd = if !ev.cwd.is_empty() {
         ev.cwd.clone()
@@ -98,10 +118,18 @@ pub fn parse(ev: &HookEvent) -> Parsed {
     });
 
     let err_msg = non_empty_error(raw);
-    let exit_nonzero = raw
-        .get("exit_code")
-        .and_then(Value::as_i64)
-        .is_some_and(|c| c != 0);
+    // Un error puede contener solo un código, sin texto para la tarjeta.
+    let has_error = match raw.get("error") {
+        None | Some(Value::Null | Value::Bool(false)) => false,
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        _ => true,
+    };
+    let exit_nonzero = match raw.get("exit_code") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(s)) => s.trim().parse::<i64>() != Ok(0),
+        Some(v) => v.as_i64() != Some(0),
+    };
+    let identity = agm_proto::codex_destination_matches(raw, &session_id, &cwd);
 
     let kind = match event_name.to_ascii_lowercase().as_str() {
         "sessionstart" | "session-start" | "session.start" => Kind::SessionStart,
@@ -109,7 +137,7 @@ pub fn parse(ev: &HookEvent) -> Parsed {
         | "turn.started" => Kind::UserPromptSubmit,
         "pretooluse" | "tool-call-start" | "exec-command-begin" | "before-tool" => Kind::PreToolUse,
         "posttooluse" | "tool-call-end" | "exec-command-end" | "after-tool" => {
-            if err_msg.is_some() || exit_nonzero {
+            if has_error || exit_nonzero {
                 Kind::PostToolUseFailure
             } else {
                 Kind::PostToolUse
@@ -123,7 +151,21 @@ pub fn parse(ev: &HookEvent) -> Parsed {
         | "apply-patch-approval-request"
         | "permission-request" => Kind::PermissionRequest,
         "notification" => Kind::Notification,
-        "stop" | "agent-turn-complete" | "turn-complete" | "turn.completed" => Kind::Stop,
+        "stop" | "agent-turn-complete" | "turn-complete" | "turn.completed" => {
+            let success = raw.get("status").is_none_or(|s| {
+                s.as_str().is_some_and(|s| {
+                    matches!(
+                        s.to_ascii_lowercase().as_str(),
+                        "completed" | "complete" | "done" | "success" | "succeeded" | "ok"
+                    )
+                })
+            });
+            if !identity || has_error || exit_nonzero || !success {
+                Kind::StopFailure
+            } else {
+                Kind::Stop
+            }
+        }
         "stopfailure" | "turn-failed" | "turn.failed" | "error" => Kind::StopFailure,
         "sessionend" | "session-end" | "session.end" => Kind::SessionEnd,
         _ => Kind::Unknown(event_name.clone()),
@@ -138,14 +180,7 @@ pub fn parse(ev: &HookEvent) -> Parsed {
         .or_else(|| raw.get("arguments"))
         .cloned()
         .or_else(|| cmd.map(|c| json!({ "command": c })));
-    let prompt = str_field(raw, &["prompt"]).or_else(|| {
-        raw.get("input-messages")
-            .or_else(|| raw.get("input_messages"))
-            .and_then(Value::as_array)
-            .and_then(|a| a.first())
-            .and_then(Value::as_str)
-            .map(str::to_string)
-    });
+    let prompt = turn_prompt(raw).map(str::to_owned);
     let last_assistant_message = if kind == Kind::StopFailure {
         err_msg.or_else(|| str_field(raw, &["message"]))
     } else {
@@ -164,6 +199,19 @@ pub fn parse(ev: &HookEvent) -> Parsed {
     }
 
     let input = Input {
+        codex_pid: ev.codex_pid.filter(|&pid| {
+            pid > 1
+                && ev.seq > 0
+                && ev.agent.as_deref() == Some("codex")
+                && ev.event == "notify"
+                && identity
+                && ev.session_id == session_id
+                && ev.cwd == cwd
+                && !matches!(
+                    kind,
+                    Kind::StopFailure | Kind::SessionEnd | Kind::Unknown(_)
+                )
+        }),
         session_id,
         transcript_path,
         cwd,
@@ -202,6 +250,7 @@ mod tests {
 
     fn ev(seq: u64, event: &str, raw: Value) -> HookEvent {
         HookEvent {
+            codex_pid: None,
             seq,
             event: event.into(),
             session_id: raw["thread-id"].as_str().unwrap_or_default().into(),
@@ -274,6 +323,63 @@ mod tests {
     }
 
     #[test]
+    fn turnos_ambiguos_y_errores_no_confirman_el_envio() {
+        for (key, value) in [
+            ("input-messages", json!(["uno", "dos"])),
+            ("input_messages", json!(["otro"])),
+            ("prompt", json!("otro")),
+        ] {
+            let mut raw = fx("notify.turn-complete.json");
+            raw[key] = value;
+            let parsed = parse(&ev(1, "notify", raw));
+            assert_eq!(parsed.input.prompt, None);
+        }
+        for id in [json!("otro"), json!(""), json!(42)] {
+            let mut raw = fx("notify.turn-complete.json");
+            raw["turn_id"] = id;
+            assert_eq!(parse(&ev(1, "notify", raw)).turn_id(), None);
+        }
+        for (key, value) in [
+            ("status", json!("failed")),
+            ("status", json!("failure")),
+            ("exit_code", json!(1)),
+            ("exit_code", json!("1")),
+            ("error", json!({"message": "error"})),
+            ("error", json!({"code": 503})),
+        ] {
+            let mut raw = fx("notify.turn-complete.json");
+            raw[key] = value;
+            assert_eq!(parse(&ev(1, "notify", raw)).kind, Kind::StopFailure);
+        }
+    }
+
+    #[test]
+    fn pid_exige_avisos_coherentes_con_la_cabecera() {
+        let mut event = ev(1, "notify", fx("notify.turn-complete.json"));
+        event.raw["pid"] = json!(90);
+        event.raw["codex_pid"] = json!(91);
+        assert_eq!(parse(&event).input.codex_pid, None);
+        event.codex_pid = Some(92);
+        assert_eq!(parse(&event).input.codex_pid, Some(92));
+        for key in [
+            "thread_id",
+            "session_id",
+            "session-id",
+            "conversation_id",
+            "workdir",
+        ] {
+            let mut bad = event.clone();
+            bad.raw[key] = json!("otro");
+            let p = parse(&bad);
+            assert_eq!(p.kind, Kind::StopFailure);
+            assert_eq!(p.input.codex_pid, None);
+        }
+        event.session_id = "otro".into();
+        assert_eq!(parse(&event).input.codex_pid, None);
+        assert_eq!(parse(&event).kind, Kind::StopFailure);
+    }
+
+    #[test]
     fn campos_y_eventos_desconocidos_o_malformados_no_fallan() {
         let mut raw = fx("notify.turn-complete.json");
         raw["campo_futuro"] = json!({"x": 1});
@@ -296,6 +402,7 @@ mod tests {
             json!("texto"),
         ] {
             let p = parse(&HookEvent {
+                codex_pid: None,
                 seq: 7,
                 event: "notify".into(),
                 session_id: "t-fb".into(),

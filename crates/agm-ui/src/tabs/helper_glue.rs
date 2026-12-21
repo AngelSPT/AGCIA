@@ -9,6 +9,8 @@ use agm_core::helper_install::{self, HelperState};
 pub struct HelperInstallConfig {
     /// Versión del helper incluido en el exe (para la banda).
     pub embedded_version: String,
+    /// Huella del helper incluido, para compararla con la del proceso conectado.
+    pub embedded_sha256: &'static str,
     /// Estado del helper instalado (bloqueante: hilo de fondo).
     pub check: Arc<dyn Fn() -> HelperState + Send + Sync>,
     /// Instala/actualiza el embebido y reconecta el pool; `Ok` = línea de versión instalada, `Err` = mensaje accionable.

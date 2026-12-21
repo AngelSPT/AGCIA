@@ -153,13 +153,22 @@ impl WorkspaceView {
                     any = true;
                 }
                 Event::Panel(st) => {
-                    (self.cfg.log)(format!(
-                        "panel: enlace {:?} · hooks {:?}",
-                        st.link, st.hooks
-                    ));
+                    // La hora del último evento se refresca aunque no cambie la disponibilidad.
+                    // El despacho lo decide la instantánea de sesiones, nunca la hora por sí sola.
+                    let changed = self.panel_status.link != st.link
+                        || self.panel_status.hooks != st.hooks
+                        || agm_core::panel_driver::AGENTS
+                            .into_iter()
+                            .any(|a| self.panel_status.hooks_available(a) != st.hooks_available(a));
                     self.panel_status = st;
-                    self.dispatch_queues(cx);
-                    self.sync_queue_modals(cx);
+                    if changed {
+                        (self.cfg.log)(format!(
+                            "panel: enlace {:?} · hooks {:?}",
+                            self.panel_status.link, self.panel_status.hooks
+                        ));
+                        self.dispatch_queues(cx);
+                        self.sync_queue_modals(cx);
+                    }
                     any = true;
                 }
                 _ => {}

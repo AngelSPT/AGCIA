@@ -1718,6 +1718,7 @@ mod tests {
     #[test]
     fn estado_hooks_y_motivo_deshabilitado() {
         let ok = PanelStatus {
+            agents: Default::default(),
             link: Link::Up {
                 hooks: true,
                 busy: false,
@@ -1728,6 +1729,7 @@ mod tests {
         assert_eq!(hooks_disabled_reason(&ok), None);
 
         let missing = PanelStatus {
+            agents: Default::default(),
             link: Link::Up {
                 hooks: true,
                 busy: false,
@@ -1738,6 +1740,7 @@ mod tests {
         assert!(hooks_disabled_reason(&missing).is_some());
 
         let busy = PanelStatus {
+            agents: Default::default(),
             link: Link::Up {
                 hooks: false,
                 busy: true,

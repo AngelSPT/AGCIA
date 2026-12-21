@@ -9,6 +9,7 @@
 //! El expandir/colapsar perezoso lo hace [`TreeModel`]: solo se materializan las filas visibles.
 use crate::diag::lock_ok;
 use crate::helper_client::{HelperClient, HelperError};
+use crate::helper_install::HelperReport;
 use crate::treefilter::TreeFilter;
 use agm_git::GitFail;
 use agm_proto::{
@@ -690,6 +691,8 @@ type Spawner = dyn Fn(&str) -> Result<HelperClient<ChildStdin>, HelperError> + S
 struct Conn {
     /// Generación (nº de helpers lanzados hasta este, 1-based): identifica al helper que asignó los `seq` de los hooks.
     gen: usize,
+    /// Metadatos inmutables del Hello. El panel puede leerlos sin esperar al cliente ocupado en E/S.
+    report: HelperReport,
     client: Mutex<HelperClient<ChildStdin>>,
     routes: Mutex<HashMap<u32, Sender<Msg>>>,
     dead: std::sync::atomic::AtomicBool,
@@ -813,8 +816,39 @@ impl HelperPool {
     /// Story 110: versión y capacidades del helper conectado de `distro` (lo lanza si hace falta). Bloqueante: hilo de fondo.
     pub fn helper_info(&self, distro: &str) -> Result<(String, Vec<String>), String> {
         let c = self.conn(distro).map_err(|e| e.to_string())?;
-        let g = lock_ok(&c.client);
-        Ok((g.helper_version.clone(), g.features.clone()))
+        Ok((c.report.version.clone(), c.report.features.clone()))
+    }
+    /// Datos del Hello ya recibido, sin iniciar la conexión ni hacer E/S (sin huella).
+    pub fn connected_report(&self, distro: &str) -> Option<HelperReport> {
+        match lock_ok(&self.conns).get(distro) {
+            Some(Slot::Ready(c)) if !c.is_dead() => Some(c.report.clone()),
+            _ => None,
+        }
+    }
+    /// Diagnóstico (hilo de fondo). Solicita la huella al mismo proceso que dio el Hello:
+    /// una reconexión nunca puede mezclar la versión de un helper con la huella de otro.
+    pub fn helper_report(&self, distro: &str) -> Result<HelperReport, String> {
+        let c = self.conn(distro).map_err(|e| e.to_string())?;
+        let mut report = c.report.clone();
+        if report
+            .features
+            .iter()
+            .any(|f| f == agm_proto::FEATURE_HELPER_BUILD)
+        {
+            let (tx, rx) = channel();
+            let id = c
+                .request(&tx, HelperClient::request_build)
+                .map_err(|e| e.to_string())?;
+            let reply = rx.recv_timeout(Duration::from_secs(2));
+            c.forget(id);
+            if let Ok(Msg::HelperBuild { sha256, .. }) = reply {
+                report.build = Some(sha256[..6].iter().map(|b| format!("{b:02x}")).collect());
+            }
+        }
+        if c.is_dead() {
+            return Err("el helper se desconectó".into());
+        }
+        Ok(report)
     }
     /// Story 110 (reconexión tras instalar): olvida la conexión lista de `distro` y cierra ESE proceso helper (el que lanzó
     /// esta app; sesiones tmux y demás procesos del usuario no se tocan). La siguiente petición lanza el helper nuevo, que
@@ -834,6 +868,10 @@ impl HelperPool {
             c.dead.store(true, std::sync::atomic::Ordering::SeqCst);
             lock_ok(&c.client).shutdown();
         }
+    }
+    /// Comprueba la procedencia de un hook sin abrir otra conexión. Un `seq` solo es válido en su helper.
+    pub(crate) fn is_current_hook(&self, distro: &str, gen: usize) -> bool {
+        matches!(lock_ok(&self.conns).get(distro), Some(Slot::Ready(c)) if c.gen == gen && !c.is_dead())
     }
     /// Story 30: entrega la decisión de un `PermissionRequest` SOLO al helper de la generación `gen` (el que asignó ese `seq`). Nunca lanza
     /// un helper nuevo ni usa otro: con un `seq` de otro helper se respondería otra petición. `Ok(true)` = la trama salió hacia el helper
@@ -930,6 +968,11 @@ impl HelperPool {
         let rx = std::mem::replace(&mut client.rx, channel().1);
         let conn = Arc::new(Conn {
             gen,
+            report: HelperReport {
+                version: client.helper_version.clone(),
+                features: client.features.clone(),
+                build: None,
+            },
             client: Mutex::new(client),
             routes: Mutex::new(HashMap::new()),
             dead: false.into(),
@@ -962,6 +1005,7 @@ impl HelperPool {
                     | Msg::StatData { id, .. }
                     | Msg::TranscriptData { id, .. }
                     | Msg::CaptureData { id, .. }
+                    | Msg::HelperBuild { id, .. }
                     | Msg::GitShowData { id, .. }
                     | Msg::SearchData { id, .. } => *id,
                     _ => continue,
@@ -4074,6 +4118,29 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn diagnostico_176_usa_el_helper_del_pool_y_descarta_su_informe_al_invalidar() {
+        let bin = helper_bin().unwrap();
+        let pool = HelperPool::with_spawner(Box::new(move |_| {
+            HelperClient::spawn_isolated(&bin, "test")
+        }));
+        assert_eq!(pool.connected_report("X"), None);
+        assert_eq!(pool.spawned(), 0);
+        let (version, features) = pool.helper_info("X").unwrap();
+        let mut hello = pool.connected_report("X").unwrap();
+        assert!(hello.build.is_none() && hello.missing_functions().is_empty());
+        assert_eq!((&hello.version, &hello.features), (&version, &features));
+        let report = pool.helper_report("X").unwrap();
+        let hash = report.build.as_ref().unwrap();
+        assert!(hash.len() == 12 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        hello.build = report.build.clone();
+        assert_eq!(report, hello);
+        assert_eq!(pool.spawned(), 1);
+        pool.invalidate("X");
+        assert_eq!(pool.connected_report("X"), None);
+    }
+
+    #[test]
     #[cfg_attr(windows, ignore = "helper Linux local")]
     fn wsl_evento_local_no_relista_la_raiz_y_equivale_al_completo() {
         let Some(bin) = helper_bin() else { return };
@@ -4465,7 +4532,11 @@ mod pool90_tests {
 
     /// Pool con una distro «mudo» (nunca responde al Hello; tope 600 ms) y otra «bueno» (responde al instante).
     fn pool(calls_mudo: Arc<AtomicUsize>) -> (Arc<HelperPool>, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("agm-t90p-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "agm-t90p-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let reply = dir.join("reply.bin");
         std::fs::write(&reply, fake_reply(1)).unwrap();
@@ -4479,11 +4550,38 @@ mod pool90_tests {
                     Duration::from_millis(600),
                 )
             } else {
-                let cmd = format!("cat {}; exec sleep 60", reply.display());
-                HelperClient::spawn_with_timeout("sh", &["-c", &cmd], "t", Duration::from_secs(3))
+                HelperClient::spawn_with_timeout(
+                    "sh",
+                    &[
+                        "-c",
+                        "cat \"$1\"; exec sleep 60",
+                        "sh",
+                        reply.to_str().unwrap(),
+                    ],
+                    "t",
+                    Duration::from_secs(3),
+                )
             }
         }));
         (p, dir)
+    }
+
+    #[test]
+    fn descarta_hook_tardio_tras_reconexion_solo_en_su_distro() {
+        let (p, dir) = pool(Arc::new(AtomicUsize::new(0)));
+        let prev = p.conn("a").unwrap().gen;
+        let other = p.conn("b").unwrap().gen;
+        assert!(p.is_current_hook("a", prev));
+        assert!(!p.is_current_hook("a", other));
+        p.invalidate("a");
+        assert!(!p.is_current_hook("a", prev));
+        let new = p.conn("a").unwrap().gen;
+        assert!(!p.is_current_hook("a", prev));
+        assert!(p.is_current_hook("a", new));
+        assert!(p.is_current_hook("b", other));
+        p.invalidate("a");
+        p.invalidate("b");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Story 137 (QA): los `SearchData` del helper llegan al llamante por id (el router del pool ya no los descarta), el
@@ -4708,6 +4806,8 @@ mod pool90_tests {
         let inflight = Arc::new(AtomicUsize::new(0));
         let overlap = Arc::new(AtomicUsize::new(0));
         let calls = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stress_over = stop.clone();
         let (i2, o2, c2) = (inflight.clone(), overlap.clone(), calls.clone());
         let p = HelperPool::with_spawner(Box::new(move |_| {
             if i2.fetch_add(1, SeqCst) > 0 {
@@ -4715,8 +4815,8 @@ mod pool90_tests {
             }
             let n = c2.fetch_add(1, SeqCst);
             std::thread::sleep(Duration::from_millis(5));
-            let r = if n % 7 == 3 {
-                // algunos intentos fallan (helper mudo, tope corto)
+            let r = if !stress_over.load(SeqCst) && n % 7 == 3 {
+                // El helper mudo se inyecta solo durante el estrés. En reposo se exige reconexión.
                 HelperClient::spawn_with_timeout(
                     "sh",
                     &["-c", "exec sleep 30"],
@@ -4730,7 +4830,6 @@ mod pool90_tests {
             i2.fetch_sub(1, SeqCst);
             r
         }));
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let gens = Arc::new(Mutex::new(Vec::<usize>::new()));
         let mut hs = vec![];
         for t in 0..8 {

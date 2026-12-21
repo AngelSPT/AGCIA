@@ -18,6 +18,7 @@ fn hook(seq: u64, name: &str, fixture: &str) -> agm_core::claude::Parsed {
     raw["session_id"] = "s".into();
     raw["cwd"] = "/home/a/p".into();
     parse(&HookEvent {
+        codex_pid: None,
         seq,
         event: name.into(),
         session_id: "s".into(),

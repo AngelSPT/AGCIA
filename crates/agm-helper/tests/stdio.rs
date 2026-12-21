@@ -137,9 +137,46 @@ fn hello_responde_con_proto_1() {
     match Msg::from_frame(&f) {
         Msg::HelloOk(ok) => {
             assert_eq!(ok.proto, PROTO_VERSION);
-            assert!(ok.features.iter().any(|f| f == FEATURE_TREE_DEPTH));
+            assert_eq!(ok.helper_version, env!("CARGO_PKG_VERSION"));
+            for name in [
+                FEATURE_TREE_DEPTH,
+                FEATURE_CLAUDE_EVENTS,
+                FEATURE_CLAUDE_HISTORY,
+                FEATURE_ANTIGRAVITY_EVENTS,
+                FEATURE_ANTIGRAVITY_HISTORY,
+                FEATURE_GEMINI_EVENTS,
+                FEATURE_CODEX_EVENTS,
+                FEATURE_CODEX_HISTORY,
+                FEATURE_CODEX_NOTIFY_PID,
+                FEATURE_OPENCODE_EVENTS,
+                FEATURE_OPENCODE_HISTORY,
+                FEATURE_HELPER_BUILD,
+            ] {
+                assert!(ok.features.iter().any(|f| f == name), "falta {name}");
+            }
         }
         m => panic!("{m:?}"),
+    }
+}
+
+#[test]
+fn diagnostico_176_huella_del_ejecutable_conectado() {
+    use sha2::{Digest, Sha256};
+    let mut h = spawn();
+    let mut exe = std::fs::File::open(env!("CARGO_BIN_EXE_agm-helper")).unwrap();
+    let mut sha = Sha256::new();
+    std::io::copy(&mut exe, &mut sha).unwrap();
+    let expected: [u8; 32] = sha.finalize().into();
+    for id in [19, 20] {
+        h.send(Frame::new(HELPER_BUILD_REQ, id, vec![]));
+        let f = h.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            Msg::from_frame(&f),
+            Msg::HelperBuild {
+                id,
+                sha256: expected
+            }
+        );
     }
 }
 

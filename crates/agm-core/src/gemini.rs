@@ -208,6 +208,7 @@ mod tests {
 
     fn ev(seq: u64, event: &str, raw: Value) -> HookEvent {
         HookEvent {
+            codex_pid: None,
             seq,
             event: event.into(),
             session_id: raw["session_id"].as_str().unwrap_or_default().into(),
@@ -308,6 +309,7 @@ mod tests {
             json!("str"),
         ] {
             let p = parse(&HookEvent {
+                codex_pid: None,
                 seq: 7,
                 event: "BeforeAgent".into(),
                 session_id: "g-fb".into(),

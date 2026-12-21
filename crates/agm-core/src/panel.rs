@@ -1426,6 +1426,7 @@ mod tests {
         raw["cwd"] = cwd.into();
         let event = raw["hook_event_name"].as_str().unwrap().to_string();
         parse(&HookEvent {
+            codex_pid: None,
             seq,
             event,
             session_id: sid.into(),
@@ -1445,6 +1446,7 @@ mod tests {
         raw["session_id"] = sid.into();
         raw["tool_input"] = fixture("PermissionRequest.write")["tool_input"].clone();
         parse(&HookEvent {
+            codex_pid: None,
             seq,
             event: "PostToolUse".into(),
             session_id: sid.into(),
@@ -1461,6 +1463,7 @@ mod tests {
         raw["cwd"] = "/home/a/p".into();
         raw["notification_type"] = "elicitation_dialog".into();
         parse(&HookEvent {
+            codex_pid: None,
             seq,
             event: "Notification".into(),
             session_id: sid.into(),
@@ -1795,6 +1798,7 @@ mod tests {
         raw["session_id"] = "s".into();
         raw["notification_type"] = "elicitation_dialog".into();
         let p = parse(&HookEvent {
+            codex_pid: None,
             seq: 1,
             event: "Notification".into(),
             session_id: "s".into(),
@@ -1936,6 +1940,7 @@ mod tests {
     fn sin_session_id_se_descarta_y_se_cuenta() {
         let mut b = book();
         let p = parse(&HookEvent {
+            codex_pid: None,
             seq: 1,
             event: "Stop".into(),
             session_id: String::new(),
@@ -1946,6 +1951,7 @@ mod tests {
         });
         assert!(!b.apply_hook(&p, T0));
         let p = parse(&HookEvent {
+            codex_pid: None,
             seq: 2,
             event: "Stop".into(),
             session_id: "  ".into(),
@@ -1962,6 +1968,7 @@ mod tests {
     fn session_id_y_cwd_de_la_cabecera_cuando_el_raw_no_los_trae() {
         let mut b = book();
         let p = parse(&HookEvent {
+            codex_pid: None,
             seq: 1,
             event: "UserPromptSubmit".into(),
             session_id: "h".into(),
@@ -1984,6 +1991,7 @@ mod tests {
         raw["session_id"] = "s".into();
         raw["campo_inventado"] = serde_json::json!({"a": [1, 2]});
         let p = parse(&HookEvent {
+            codex_pid: None,
             seq: 1,
             event: "UserPromptSubmit".into(),
             session_id: "s".into(),
@@ -1996,6 +2004,7 @@ mod tests {
         assert_eq!(st(&b, "s"), St::Working);
         // evento desconocido: no cambia el estado de una sesión conocida (sí cuenta como señal de vida)...
         let u = parse(&HookEvent {
+            codex_pid: None,
             seq: 2,
             event: "EventoDelFuturo".into(),
             session_id: "s".into(),
@@ -2011,6 +2020,7 @@ mod tests {
         );
         // ...y no crea sesiones nuevas
         let u2 = parse(&HookEvent {
+            codex_pid: None,
             seq: 3,
             event: "EventoDelFuturo".into(),
             session_id: "otra".into(),
@@ -2025,6 +2035,7 @@ mod tests {
         let mut raw = fixture("Stop");
         raw["stop_hook_active"] = "no-es-bool".into();
         let p = parse(&HookEvent {
+            codex_pid: None,
             seq: 4,
             event: "Stop".into(),
             session_id: "s".into(),
@@ -2984,6 +2995,7 @@ mod tests {
                 raw["tool_name"] = fixture("PermissionRequest.bash")["tool_name"].clone();
                 raw["tool_input"] = fixture("PermissionRequest.bash")["tool_input"].clone();
                 parse(&HookEvent {
+                    codex_pid: None,
                     seq: 2,
                     event: "PostToolUse".into(),
                     session_id: "s".into(),
@@ -3449,6 +3461,7 @@ mod tests {
         raw["transcript_path"] = tp.into();
         let event = raw["hook_event_name"].as_str().unwrap().to_string();
         parse(&HookEvent {
+            codex_pid: None,
             seq,
             event,
             session_id: sid.into(),
@@ -3487,6 +3500,7 @@ mod tests {
         let mut b = book();
         let mk = |seq: u64, event: &str, raw: Value| {
             parse(&HookEvent {
+                codex_pid: None,
                 seq,
                 event: event.into(),
                 session_id: "conv-ag".into(),
@@ -3725,6 +3739,7 @@ mod tests {
         }
         raw["cwd"] = "/home/a/p".into();
         crate::agents::parse(&HookEvent {
+            codex_pid: None,
             seq,
             event: event.into(),
             session_id: sid.into(),
@@ -3868,6 +3883,7 @@ mod tests {
             T0 + 1_000
         ));
         let oc_hook = crate::agents::parse(&HookEvent {
+            codex_pid: None,
             seq: 4,
             event: "session.created".into(),
             session_id: "oc-h".into(),
@@ -3946,6 +3962,7 @@ mod tests {
         assert!(!b.ctx_wanted());
 
         let oc_hook = crate::agents::parse(&HookEvent {
+            codex_pid: None,
             seq: 1,
             event: "session.created".into(),
             session_id: "oc-real".into(),

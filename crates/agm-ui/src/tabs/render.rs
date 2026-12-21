@@ -1077,6 +1077,7 @@ impl Render for WorkspaceView {
                 )
             })
             .when_some(tab_menu_el, |d, m| d.child(m))
+            .when_some(self.render_diag(cx), |d, v| d.child(v))
             .when_some(dialog, |d, v| d.child(v))
             .when_some(editor_dialog, |d, v| d.child(v))
             .when_some(tree_dialog, |d, v| d.child(v))

@@ -96,6 +96,7 @@ mod tests {
     #[test]
     fn despacha_por_agent_y_preserva_claude_por_defecto() {
         let claude_ev = HookEvent {
+            codex_pid: None,
             seq: 1,
             event: "Stop".into(),
             session_id: "c1".into(),
@@ -109,6 +110,7 @@ mod tests {
         assert_eq!(pc.kind, claude::Kind::Stop);
 
         let codex_ev = HookEvent {
+            codex_pid: None,
             seq: 2,
             event: "notify".into(),
             session_id: String::new(),
@@ -123,6 +125,7 @@ mod tests {
         assert_eq!(px.input.session_id, "t1");
 
         let gem_ev = HookEvent {
+            codex_pid: None,
             seq: 3,
             event: "BeforeAgent".into(),
             session_id: String::new(),
@@ -137,6 +140,7 @@ mod tests {
         assert_eq!(pg.input.session_id, "g1");
 
         let oc_ev = HookEvent {
+            codex_pid: None,
             seq: 4,
             event: "session.created".into(),
             session_id: String::new(),

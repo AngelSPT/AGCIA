@@ -314,6 +314,7 @@ impl WorkspaceView {
     /// árbol y diálogos del visor de TODAS las pestañas. Devuelve cuántos guards quedaron sin dueño (fuga) tras cancelar.
     fn recover_overlays(&mut self, cx: &mut Context<Self>) -> u32 {
         self.confirm = None;
+        self.diag_close(cx);
         self.file_menu = None;
         self.help_menu = None;
         self.tab_menu = None;

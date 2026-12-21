@@ -945,23 +945,29 @@ fn diag_cfg(
     use agm_core::diag::{self, Versions};
     use std::sync::Arc;
     let gather: Arc<dyn Fn() -> Versions + Send + Sync> = Arc::new(move || {
+        let start = std::time::Instant::now();
+        let remaining = || diag::INFO_TIMEOUT.saturating_sub(start.elapsed());
+        let (build_tx, build_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = build_tx.send(diag::app_build());
+        });
         let (tx, rx) = std::sync::mpsc::channel();
         if let Some(p) = pool.clone() {
             std::thread::spawn(move || {
-                let _ = tx.send(p.helper_info(distro()).ok().map(|i| i.0));
+                let _ = tx.send(p.helper_report(distro()).ok());
             });
+        } else {
+            drop(tx);
         }
         let runner = Arc::new(agm_core::wslprobe::RealWsl {
             distro: distro().to_string(),
         });
-        let (tmux, distro_name) = diag::wsl_info(runner, diag::INFO_TIMEOUT);
-        // El helper se pidió en paralelo: lo que falte del plazo de 3 s (como mucho, otro instante) para recogerlo.
-        let helper = rx
-            .recv_timeout(std::time::Duration::from_millis(200))
-            .ok()
-            .flatten();
+        // WSL y las dos huellas se calculan en paralelo, con un único plazo para las tres consultas.
+        let (tmux, distro_name) = diag::wsl_info(runner, remaining());
+        let helper = rx.recv_timeout(remaining()).ok().flatten();
+        let build = build_rx.recv_timeout(remaining()).ok().flatten();
         Versions {
-            agcia: Some(env!("CARGO_PKG_VERSION").to_string()),
+            agcia: Some(diag::build_label(env!("CARGO_PKG_VERSION"), build)),
             helper,
             tmux,
             distro: distro_name,
@@ -1135,6 +1141,7 @@ fn helper_install_cfg(
     });
     Some(agm_ui::HelperInstallConfig {
         embedded_version: version,
+        embedded_sha256: embedded_helper::SHA256.trim(),
         check,
         install,
         hooks,

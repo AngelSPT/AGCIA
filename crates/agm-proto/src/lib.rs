@@ -88,6 +88,10 @@ pub const TRANSCRIPT_DATA: u8 = 0x97;
 pub const CAPTURE_REQ: u8 = 0x18;
 /// Story 150: respuesta a `CAPTURE_REQ` (`CaptureData`, JSON, mismo id). Solo posiciones: nunca el texto de las líneas.
 pub const CAPTURE_DATA: u8 = 0x98;
+/// Diagnóstico a petición (story 176). Cuerpo vacío, solo si el helper anuncia `helper_build`.
+pub const HELPER_BUILD_REQ: u8 = 0x19;
+/// SHA-256 del ejecutable conectado (32 bytes binarios). No depende de la ruta del helper instalado.
+pub const HELPER_BUILD_DATA: u8 = 0x99;
 /// Respuesta a `READ_FILE`: `u8 flags (bit0 = truncado) | u64 LE tamaño total | bytes`.
 pub const FILE_DATA: u8 = 0x89;
 /// Story 33: respuesta a `WRITE_FILE` (`WriteOk`, JSON).
@@ -203,6 +207,20 @@ pub const FEATURE_TREE_DEPTH: &str = "tree_depth";
 pub const FEATURE_TREE_IGNORED: &str = "tree_ignored";
 /// Capacidad: soporte de Antigravity (hooks `--agent antigravity`, descubrimiento de sesiones, transcripts y uso).
 pub const FEATURE_ANTIGRAVITY: &str = "antigravity";
+/// Story 176. Los adaptadores disponibles son independientes del receptor activo (`hooks` o `hooks_busy`)
+/// y de la configuración de cada proveedor. Los historiales requieren además `transcripts`.
+pub const FEATURE_CLAUDE_EVENTS: &str = "claude_events";
+pub const FEATURE_CLAUDE_HISTORY: &str = "claude_history";
+pub const FEATURE_ANTIGRAVITY_EVENTS: &str = "antigravity_events";
+pub const FEATURE_ANTIGRAVITY_HISTORY: &str = "antigravity_history";
+pub const FEATURE_GEMINI_EVENTS: &str = "gemini_events";
+pub const FEATURE_CODEX_EVENTS: &str = "codex_events";
+pub const FEATURE_CODEX_HISTORY: &str = "codex_history";
+/// `notify` de Codex puede identificar el proceso padre verificado (story 172).
+pub const FEATURE_CODEX_NOTIFY_PID: &str = "codex_notify_pid";
+pub const FEATURE_OPENCODE_EVENTS: &str = "opencode_events";
+pub const FEATURE_OPENCODE_HISTORY: &str = "opencode_history";
+pub const FEATURE_HELPER_BUILD: &str = "helper_build";
 /// `ErrorMsg::code` de `USAGE_REQ` cancelada con `USAGE_CANCEL` (o por cierre).
 pub const CODE_CANCELLED: &str = "cancelled";
 /// Tope de rutas que devuelve `GIT_INFO` (architecture §4); si hay más, `truncated = true`.
@@ -344,7 +362,37 @@ pub struct HookEvent {
     /// Agente emisor (`None` = `"claude"`, `"antigravity"`, `"codex"`, `"gemini"`, `"opencode"`). Aditivo (PROTO_VERSION 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// Padre directo del cliente `hook`, verificado por el receptor en Linux. Nunca procede de `raw`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_pid: Option<u32>,
     pub raw: serde_json::Value,
+}
+
+/// Un aviso de Codex puede usar distintas grafías para la misma conversación.
+pub const CODEX_SESSION_FIELDS: &[&str] = &[
+    "thread-id",
+    "thread_id",
+    "session-id",
+    "session_id",
+    "sessionID",
+    "conversation_id",
+    "conversationId",
+];
+
+/// El receptor y la app exigen una identidad explícita en el aviso, coherente con toda la cabecera.
+pub fn codex_destination_matches(raw: &serde_json::Value, id: &str, cwd: &str) -> bool {
+    let matches = |fields: &[&str], expected: &str| {
+        let mut values = fields.iter().filter_map(|k| raw.get(*k)).peekable();
+        values.peek().is_some() && values.all(|v| v.as_str() == Some(expected))
+    };
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        && cwd.starts_with('/')
+        && !cwd.chars().any(char::is_control)
+        && matches(CODEX_SESSION_FIELDS, id)
+        && matches(&["cwd", "workdir", "directory"], cwd)
 }
 
 /// Decisión de la app para un `PermissionRequest` (C->H, `HOOK_DECISION`).
@@ -1236,6 +1284,11 @@ pub enum Msg {
         id: u32,
         data: CaptureData,
     },
+    /// Huella del propio proceso que contestó al Hello, solo bajo petición.
+    HelperBuild {
+        id: u32,
+        sha256: [u8; 32],
+    },
     /// El helper rechazó la petición `id` (`code` = código estable si lo hay).
     Error {
         id: u32,
@@ -1300,6 +1353,8 @@ impl Msg {
                 .map_or(bad, |data| Msg::TranscriptData { id: f.id, data }),
             CAPTURE_DATA => serde_json::from_slice(&f.payload)
                 .map_or(bad, |data| Msg::CaptureData { id: f.id, data }),
+            HELPER_BUILD_DATA => <[u8; 32]>::try_from(f.payload.as_slice())
+                .map_or(bad, |sha256| Msg::HelperBuild { id: f.id, sha256 }),
             ERROR => serde_json::from_slice::<ErrorMsg>(&f.payload).map_or(bad, |e| Msg::Error {
                 id: f.id,
                 message: e.message,
@@ -1382,6 +1437,27 @@ mod tests {
             UsageReq::default()
         );
     }
+    #[test]
+    fn diagnostico_176_huella_binaria_estricta() {
+        let decode = |bytes| Msg::from_frame(&Frame::new(HELPER_BUILD_DATA, 7, bytes));
+        assert_eq!(
+            decode(vec![0x32; 32]),
+            Msg::HelperBuild {
+                id: 7,
+                sha256: [0x32; 32]
+            }
+        );
+        for n in [0, 31, 33] {
+            assert_eq!(
+                decode(vec![0; n]),
+                Msg::Unknown {
+                    ty: HELPER_BUILD_DATA
+                }
+            );
+        }
+        assert_eq!(PROTO_VERSION, 1);
+    }
+
     #[test]
     fn hello_ok_se_interpreta() {
         let f = Frame::json(
@@ -1833,6 +1909,7 @@ mod tests {
     fn hook_event_roundtrip_con_campos_desconocidos() {
         let raw = serde_json::json!({"session_id":"s","cwd":"/x","campo_nuevo":{"a":[1,2]},"hook_event_name":"Stop"});
         let ev = HookEvent {
+            codex_pid: None,
             seq: 7,
             event: "Stop".into(),
             session_id: "s".into(),
@@ -1846,6 +1923,7 @@ mod tests {
         assert_eq!(Msg::from_frame(&f), Msg::HookEvent(ev));
         // un HookEvent con agent explícito (Antigravity) hace roundtrip
         let ev_agy = HookEvent {
+            codex_pid: None,
             seq: 8,
             event: "Stop".into(),
             session_id: "conv-1".into(),
@@ -1863,8 +1941,22 @@ mod tests {
             br#"{"seq":1,"event":"X","raw":{},"futuro":true}"#.to_vec(),
         );
         assert!(
-            matches!(Msg::from_frame(&f), Msg::HookEvent(e) if e.seq == 1 && e.cwd.is_empty() && e.agent.is_none())
+            matches!(Msg::from_frame(&f), Msg::HookEvent(e) if e.seq == 1 && e.cwd.is_empty() && e.agent.is_none() && e.codex_pid.is_none())
         );
+    }
+
+    #[test]
+    fn codex_pid_solo_en_la_cabecera_del_helper_nuevo() {
+        let old = br#"{"seq":1,"event":"notify","agent":"codex","raw":{"codex_pid":12,"pid":34}}"#;
+        let mut event: HookEvent = serde_json::from_slice(old).unwrap();
+        assert_eq!(event.codex_pid, None);
+        assert!(serde_json::to_value(&event)
+            .unwrap()
+            .get("codex_pid")
+            .is_none());
+        event.codex_pid = Some(56);
+        let frame = Frame::json(HOOK_EVENT, 0, &event);
+        assert_eq!(Msg::from_frame(&frame), Msg::HookEvent(event));
     }
     #[test]
     fn hook_decision_roundtrip_y_salida() {

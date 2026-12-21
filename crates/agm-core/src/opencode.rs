@@ -44,6 +44,16 @@ fn extract_error(v: Option<&Value>) -> Option<String> {
     }
 }
 
+/// OpenCode identifica la misma petición con nombres distintos al solicitarla y al responderla.
+pub(crate) fn permission_id(p: &Parsed) -> Option<&str> {
+    let field = match p.input.hook_event_name.as_deref()? {
+        "permission.asked" | "permission.updated" => "id",
+        "permission.replied" => "requestID",
+        _ => return None,
+    };
+    p.raw.get("properties")?.get(field)?.as_str()
+}
+
 /// Interpreta un `HookEvent` emitido por OpenCode (`--agent opencode`). Nunca falla.
 pub fn parse(ev: &HookEvent) -> Parsed {
     let raw = &ev.raw;
@@ -176,6 +186,7 @@ mod tests {
 
     fn ev(seq: u64, event: &str, raw: Value) -> HookEvent {
         HookEvent {
+            codex_pid: None,
             seq,
             event: event.into(),
             session_id: String::new(),
@@ -278,6 +289,7 @@ mod tests {
 
         for bad in [json!(null), json!([1, 2]), json!("x")] {
             let p = parse(&HookEvent {
+                codex_pid: None,
                 seq: 3,
                 event: "session.idle".into(),
                 session_id: "fb".into(),

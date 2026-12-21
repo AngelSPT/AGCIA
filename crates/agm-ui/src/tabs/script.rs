@@ -188,9 +188,10 @@ impl WorkspaceView {
                 self.toggle_dnd(cx);
                 (self.cfg.log)(format!("script: dnd={}", crate::settings_view::dnd()));
             }
-            // Story 111 (solo verificación): las tres acciones de «Diagnóstico» (como el menú Ayuda / la paleta).
+            // Stories 111 y 176 (solo verificación): acciones de «Diagnóstico» (como el menú Ayuda / la paleta).
             "diaglog" => self.diag_open_log(cx),
             "diagfolder" => self.diag_open_folder(cx),
+            "diagstate" => self.diag_agents(cx),
             "diagcopy" => self.diag_copy_info(cx),
             "dndstate" => (self.cfg.log)(format!(
                 "script: dnd={} panel_activo={} pestana_activa={}",

@@ -346,13 +346,18 @@ impl WorkspaceView {
 
     /// Filas del menú «Ayuda»: manual, los dos comandos del helper (story 110, si la app lo lleva embebido) y «Diagnóstico» (story 111).
     fn help_rows(&self) -> Vec<(HelpRow, &'static str)> {
+        Self::help_rows_for(self.cfg.helper.is_some())
+    }
+
+    fn help_rows_for(has_helper: bool) -> Vec<(HelpRow, &'static str)> {
         let mut v = vec![(HelpRow::Manual, file_menu::MANUAL)];
-        if self.cfg.helper.is_some() {
+        if has_helper {
             v.push((HelpRow::UpdateHelper, file_menu::UPDATE_HELPER));
             v.push((HelpRow::InstallHooks, file_menu::INSTALL_HOOKS_CMD));
         }
         v.push((HelpRow::DiagOpenLog, file_menu::DIAG_OPEN_LOG));
         v.push((HelpRow::DiagOpenFolder, file_menu::DIAG_OPEN_FOLDER));
+        v.push((HelpRow::DiagAgents, file_menu::DIAG_AGENTS));
         v.push((HelpRow::DiagCopyInfo, file_menu::DIAG_COPY_INFO));
         v
     }
@@ -378,6 +383,7 @@ impl WorkspaceView {
             HelpRow::InstallHooks => self.run_install_hooks(cx),
             HelpRow::DiagOpenLog => self.diag_open_log(cx),
             HelpRow::DiagOpenFolder => self.diag_open_folder(cx),
+            HelpRow::DiagAgents => self.diag_agents(cx),
             HelpRow::DiagCopyInfo => self.diag_copy_info(cx),
         }
     }
@@ -560,6 +566,7 @@ impl WorkspaceView {
             Cmd::InstallHooks => self.run_install_hooks(cx),
             Cmd::DiagOpenLog => self.diag_open_log(cx),
             Cmd::DiagOpenFolder => self.diag_open_folder(cx),
+            Cmd::DiagAgents => self.diag_agents(cx),
             Cmd::DiagCopyInfo => self.diag_copy_info(cx),
             Cmd::Theme(id) => {
                 let v = agm_core::settings::SettingValue::Str(
@@ -1045,5 +1052,33 @@ enum HelpRow {
     InstallHooks,
     DiagOpenLog,
     DiagOpenFolder,
+    DiagAgents,
     DiagCopyInfo,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{file_menu, Cmd, HelpRow, WorkspaceView};
+
+    #[test]
+    fn diagnostico_sincronizado_entre_ayuda_y_paleta_con_o_sin_helper() {
+        for has_helper in [false, true] {
+            let help = WorkspaceView::help_rows_for(has_helper);
+            let palette = file_menu::commands(&file_menu::CmdCtx {
+                has_helper,
+                ..Default::default()
+            });
+            for (id, cmd) in [
+                (HelpRow::DiagOpenLog, Cmd::DiagOpenLog),
+                (HelpRow::DiagOpenFolder, Cmd::DiagOpenFolder),
+                (HelpRow::DiagAgents, Cmd::DiagAgents),
+                (HelpRow::DiagCopyInfo, Cmd::DiagCopyInfo),
+            ] {
+                let (_, label) = help.iter().find(|r| r.0 == id).unwrap();
+                let item = palette.iter().find(|item| item.cmd == cmd).unwrap();
+                assert!(item.enabled);
+                assert_eq!(item.label, *label);
+            }
+        }
+    }
 }

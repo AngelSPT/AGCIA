@@ -261,11 +261,53 @@ pub const INFO_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Versions {
     pub agcia: Option<String>,
-    pub helper: Option<String>,
+    pub helper: Option<crate::helper_install::HelperReport>,
     pub tmux: Option<String>,
     pub distro: Option<String>,
     pub os: Option<String>,
     pub theme: Option<String>,
+}
+
+/// Huella de la aplicación en ejecución, calculada bajo demanda en un hilo de fondo.
+pub fn app_build() -> Option<&'static str> {
+    use sha2::{Digest, Sha256};
+    static BUILD: OnceLock<Option<String>> = OnceLock::new();
+    BUILD
+        .get_or_init(|| {
+            let mut exe = std::fs::File::open(std::env::current_exe().ok()?).ok()?;
+            let mut hash = Sha256::new();
+            std::io::copy(&mut exe, &mut hash).ok()?;
+            Some(format!("{:x}", hash.finalize())[..12].to_string())
+        })
+        .as_deref()
+}
+
+/// El saludo proviene de otro proceso. Solo se presentan números de versión y huellas hexadecimales.
+pub fn build_label(version: &str, sha: Option<&str>) -> String {
+    let v = version.trim();
+    let v = if v.len() <= 32
+        && v.split('.')
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        v
+    } else {
+        ND
+    };
+    let hash = sha
+        .map(str::trim)
+        .filter(|s| matches!(s.len(), 12 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|s| &s[..12])
+        .unwrap_or(ND);
+    format!("{v} · SHA-256 {hash}")
+}
+
+impl Versions {
+    pub fn helper_label(&self) -> String {
+        self.helper.as_ref().map_or_else(
+            || ND.to_string(),
+            |h| build_label(&h.version, h.build.as_deref()),
+        )
+    }
 }
 
 /// Un valor en una sola línea, sin caracteres de control y acotado: nada que rompa el formato ni arrastre texto ajeno.
@@ -291,7 +333,7 @@ pub fn info_text(v: &Versions) -> String {
     format!(
         "AGCIA: {}\nHelper de WSL: {}\ntmux: {}\nDistro: {}\nSistema: {}\nTema: {}\n",
         clean(&v.agcia),
-        clean(&v.helper),
+        v.helper_label(),
         clean(&v.tmux),
         clean(&v.distro),
         clean(&v.os),
@@ -480,7 +522,11 @@ mod info_tests {
     fn info_text_completo_y_con_nd() {
         let v = Versions {
             agcia: Some("1.7.0".into()),
-            helper: Some("0.9.1".into()),
+            helper: Some(crate::helper_install::HelperReport {
+                version: "0.9.1".into(),
+                build: Some("fedcba987654".into()),
+                ..Default::default()
+            }),
             tmux: Some("tmux 3.4".into()),
             distro: Some("Ubuntu 24.04 LTS".into()),
             os: Some("Windows 11".into()),
@@ -489,7 +535,7 @@ mod info_tests {
         let t = info_text(&v);
         for s in [
             "AGCIA: 1.7.0",
-            "Helper de WSL: 0.9.1",
+            "Helper de WSL: 0.9.1 · SHA-256 fedcba987654",
             "tmux: tmux 3.4",
             "Distro: Ubuntu 24.04 LTS",
             "Tema: Oscuro",
@@ -501,10 +547,25 @@ mod info_tests {
         assert_eq!(vacio.matches("n/d").count(), 6, "{vacio}");
         let v2 = Versions {
             agcia: Some("1.7.0".into()),
-            helper: Some("  ".into()),
+            helper: Some(crate::helper_install::HelperReport {
+                version: "  ".into(),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         assert!(info_text(&v2).contains("Helper de WSL: n/d"));
+    }
+
+    #[test]
+    fn solo_las_huellas_y_versiones_validas_llegan_al_informe() {
+        assert_eq!(
+            build_label("0.1.0", Some(&"fe".repeat(32))),
+            "0.1.0 · SHA-256 fefefefefefe"
+        );
+        assert_eq!(
+            build_label("1.0\nprompt privado", Some("123456789abc\nsecreto")),
+            "n/d · SHA-256 n/d"
+        );
     }
 
     #[test]

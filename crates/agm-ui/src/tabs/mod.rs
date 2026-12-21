@@ -280,8 +280,8 @@ pub struct WorkspaceView {
     toasts: Option<ToastHost>,
     /// Banda de helper ausente/antiguo (story 110).
     helper_ui: helper_glue::HelperUi,
-    /// Story 111: hay una recogida de versiones en curso (evita lanzar varias).
-    diag_busy: bool,
+    /// Stories 111 y 176: consulta compartida entre el cuadro de agentes y «Copiar información».
+    diag_ui: diag_glue::DiagUi,
     window_active: bool,
     /// Desplegable «Archivo» abierto (story 44, FR-29/30, S70).
     file_menu: Option<FileMenu>,
@@ -586,6 +586,7 @@ impl WorkspaceView {
             panel_status: PanelStatus {
                 link: Link::Connecting,
                 hooks: HooksState::Unknown,
+                agents: Default::default(),
             },
             panel_sel: None,
             panel_scroll: panel_view::PanelScroll::new(cx),
@@ -598,7 +599,7 @@ impl WorkspaceView {
             notifier: Notifier::new(),
             toasts: None,
             helper_ui: Default::default(),
-            diag_busy: false,
+            diag_ui: Default::default(),
             window_active: window.is_window_active(),
             file_menu: None,
             pick_guard: None,

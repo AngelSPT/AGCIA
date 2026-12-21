@@ -434,6 +434,19 @@ fn log_claude_version() {
     });
 }
 
+/// Calcula la huella una sola vez, fuera del arranque. `/proc/self/exe` sigue señalando
+/// al binario en ejecución aunque una actualización haya reemplazado su ruta (S283).
+fn helper_build() -> Option<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    static BUILD: std::sync::OnceLock<Option<[u8; 32]>> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(|| {
+        let mut exe = std::fs::File::open("/proc/self/exe").ok()?;
+        let mut hash = Sha256::new();
+        std::io::copy(&mut exe, &mut hash).ok()?;
+        Some(hash.finalize().into())
+    })
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match argv.first().map(String::as_str) {
@@ -527,6 +540,17 @@ fn main() {
                         Some(FEATURE_TREE_DEPTH),
                         Some(FEATURE_TREE_IGNORED),
                         Some(FEATURE_ANTIGRAVITY),
+                        Some(FEATURE_CLAUDE_EVENTS),
+                        Some(FEATURE_CLAUDE_HISTORY),
+                        Some(FEATURE_ANTIGRAVITY_EVENTS),
+                        Some(FEATURE_ANTIGRAVITY_HISTORY),
+                        Some(FEATURE_GEMINI_EVENTS),
+                        Some(FEATURE_CODEX_EVENTS),
+                        Some(FEATURE_CODEX_HISTORY),
+                        Some(FEATURE_CODEX_NOTIFY_PID),
+                        Some(FEATURE_OPENCODE_EVENTS),
+                        Some(FEATURE_OPENCODE_HISTORY),
+                        Some(FEATURE_HELPER_BUILD),
                         receiver.as_ref().map(|_| FEATURE_HOOKS),
                         busy.then_some(FEATURE_HOOKS_BUSY),
                     ]
@@ -536,6 +560,13 @@ fn main() {
                     .collect(),
                 };
                 send(&out, HELLO_OK, f.id, &serde_json::to_vec(&ok).unwrap());
+            }
+            HELPER_BUILD_REQ => {
+                let (o, id) = (out.clone(), f.id);
+                std::thread::spawn(move || match helper_build() {
+                    Some(hash) => send(&o, HELPER_BUILD_DATA, id, &hash),
+                    None => send_error(&o, id, "huella del ejecutable no disponible".into()),
+                });
             }
             LIST_TREE => {
                 let Ok(req) = serde_json::from_slice::<ListTreeReq>(&f.payload) else {

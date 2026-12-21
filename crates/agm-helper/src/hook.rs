@@ -256,6 +256,60 @@ fn socket_trusted(sock: &std::path::Path, my_uid: u32) -> bool {
     }
 }
 
+/// SO_PEERCRED identifica al cliente del socket. El PID declarado dentro del JSON nunca es evidencia.
+fn hook_peer(conn: &UnixStream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = std::mem::size_of_val(&peer) as libc::socklen_t;
+    // SAFETY: conn vive durante la llamada y peer tiene espacio para la estructura ucred completa.
+    let rc = unsafe {
+        libc::getsockopt(
+            conn.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            std::ptr::addr_of_mut!(peer).cast(),
+            &mut len,
+        )
+    };
+    (rc == 0 && len as usize == std::mem::size_of_val(&peer) && peer.uid == uid() && peer.pid > 1)
+        .then_some(peer.pid as u32)
+}
+
+/// `comm` puede contener espacios y paréntesis. Después del último ')' vienen estado y PPID.
+fn live_parent(process: &std::path::Path) -> Option<u32> {
+    let stat = std::fs::read_to_string(process.join("stat")).ok()?;
+    let mut fields = stat.rsplit_once(')')?.1.split_ascii_whitespace();
+    if !matches!(fields.next()?, "R" | "S") {
+        return None;
+    }
+    fields.next()?.parse().ok()
+}
+
+fn codex_parent(proc_dir: &std::path::Path, peer: u32, cwd: &str) -> Option<u32> {
+    let child = proc_dir.join(peer.to_string());
+    let hook = std::fs::metadata(child.join("exe")).ok()?;
+    let this = std::fs::metadata(proc_dir.join("self/exe")).ok()?;
+    if (hook.dev(), hook.ino()) != (this.dev(), this.ino()) {
+        return None;
+    }
+    let pid = live_parent(&child).filter(|pid| *pid > 1)?;
+    let parent = proc_dir.join(pid.to_string());
+    let exe = std::fs::read_link(parent.join("exe")).ok()?;
+    if !matches!(exe.file_name()?.to_str()?, "codex" | "codex-cli")
+        || std::fs::metadata(&parent).ok()?.uid() != uid()
+        || std::fs::read_link(parent.join("cwd")).ok()? != std::path::Path::new(cwd)
+    {
+        return None;
+    }
+    live_parent(&parent)?;
+    // Si Codex terminó durante la comprobación, el sistema habrá reasignado al hijo.
+    (live_parent(&child)? == pid).then_some(pid)
+}
+
 fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
     let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
     let Ok(Some(f)) = Frame::read_from(&mut conn) else {
@@ -318,8 +372,17 @@ fn handle(mut conn: UnixStream, st: &State, emit: &Emit) {
     if is_claude {
         st.resolve(&event, &raw);
     }
+    let codex_pid = if agent.as_deref() == Some("codex")
+        && event == "notify"
+        && codex_destination_matches(&raw, &session_id, &cwd)
+    {
+        hook_peer(&conn).and_then(|peer| codex_parent(std::path::Path::new("/proc"), peer, &cwd))
+    } else {
+        None
+    };
     let seq = st.seq.fetch_add(1, Ordering::SeqCst) + 1;
     let ev = HookEvent {
+        codex_pid,
         seq,
         event: event.clone(),
         session_id,
@@ -461,7 +524,17 @@ pub fn run_client_args(args: &[String]) -> ! {
     payload.extend_from_slice(&input);
     let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
     let is_claude_perm = agent.is_none_or(|a| a == "claude") && event == "PermissionRequest";
-    if Frame::new(HOOK_EVENT, 0, payload).write_to(&mut s).is_err() || !is_claude_perm {
+    if Frame::new(HOOK_EVENT, 0, payload).write_to(&mut s).is_err() {
+        finish()
+    }
+    if agent == Some("codex") && event == "notify" {
+        // Mantener vivo este cliente mientras el receptor comprueba el padre en /proc.
+        // Basta el EOF del socket y el agente no queda esperando si el receptor se congela.
+        if s.set_read_timeout(Some(Duration::from_millis(300))).is_ok() {
+            let _ = s.read(&mut [0]);
+        }
+    }
+    if !is_claude_perm {
         finish()
     }
     let wait = std::env::var("AGM_HOOK_WAIT_MS")
@@ -855,12 +928,44 @@ mod tests {
     }
 
     #[test]
+    fn cliente_del_socket_y_proceso_codex_directo_vivo_en_su_carpeta() {
+        use std::os::unix::fs::symlink;
+        let (peer, _other) = UnixStream::pair().unwrap();
+        assert_eq!(hook_peer(&peer), Some(std::process::id()));
+
+        let d = tempfile::tempdir().unwrap();
+        let proc = d.path();
+        let parent = proc.join("41");
+        let child = proc.join("42");
+        std::fs::create_dir(&parent).unwrap();
+        std::fs::create_dir(&child).unwrap();
+        symlink("42", proc.join("self")).unwrap();
+        std::fs::write(child.join("exe"), []).unwrap();
+        std::fs::write(child.join("stat"), "42 (agm-helper) S 41 42").unwrap();
+        std::fs::write(parent.join("stat"), "41 (codex) R 40 41").unwrap();
+        symlink("/home/u/con espacio", parent.join("cwd")).unwrap();
+        symlink("/opt/codex", parent.join("exe")).unwrap();
+        let observed = || codex_parent(proc, 42, "/home/u/con espacio");
+        assert_eq!(observed(), Some(41));
+        assert_eq!(codex_parent(proc, 42, "/home/u/otra"), None);
+        assert_eq!(codex_parent(proc, 41, "/home/u/con espacio"), None);
+        std::fs::write(parent.join("stat"), "41 (codex) Z 40 41").unwrap();
+        assert_eq!(observed(), None);
+        std::fs::write(parent.join("stat"), "41 (codex) S 40 41").unwrap();
+        std::fs::remove_file(parent.join("exe")).unwrap();
+        symlink("/bin/bash", parent.join("exe")).unwrap();
+        assert_eq!(observed(), None);
+    }
+
+    #[test]
     fn hook_codex_y_gemini_no_bloquean_y_extraen_metadatos() {
         let (_d, r, rx, _g) = start();
         // Codex notify con thread-id y cwd
         let codex_raw = serde_json::json!({
             "type": "agent-turn-complete",
             "thread-id": "0194f1c2-0000-7000-8000-000000000001",
+            "pid": 123,
+            "codex_pid": 456,
             "cwd": "/home/u/codex-proj",
             "last-assistant-message": "Listo"
         });
@@ -873,6 +978,7 @@ mod tests {
         assert_eq!(ev.event, "notify");
         assert_eq!(ev.session_id, "0194f1c2-0000-7000-8000-000000000001");
         assert_eq!(ev.cwd, "/home/u/codex-proj");
+        assert_eq!(ev.codex_pid, None);
 
         // Incluso con evento PermissionRequest, un agente no-Claude no bloquea ni queda pendiente en el receptor
         for ag in ["codex", "gemini"] {

@@ -13,7 +13,7 @@
 //! nunca bloquea y un `PermissionRequest` se aplica en cuanto llega (latencia: helper -> pool -> driver -> UI, < 1 s).
 //! `wakeups()` cuenta las vueltas del hilo (verificación de NFR-6: en reposo no crece).
 use crate::agents::parse;
-use crate::claude::AgentSession;
+use crate::claude::{AgentId, AgentSession};
 use crate::diag::LockOk;
 use crate::monitor::{fetch_agents, Event};
 use crate::panel::{CtxSample, ProjectRoot, SessionBook};
@@ -41,15 +41,8 @@ pub const RECONNECT: [Duration; 4] = [
     Duration::from_secs(60),
 ];
 
-/// ¿Están instalados los hooks de AGCIA en `~/.claude/settings.json` de la distro?
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HooksState {
-    /// Aún no se comprobó (o la comprobación falló).
-    Unknown,
-    Installed,
-    /// Falta la marca `agm-managed`: el panel ofrece `agm-helper install-hooks`.
-    Missing,
-}
+mod hooks;
+pub use hooks::{check_hooks_installed, AgentHooks, HooksState, AGENTS};
 
 /// Estado del enlace con el helper.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +60,9 @@ pub enum Link {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanelStatus {
     pub link: Link,
+    /// Resumen para el aviso general del panel. La cola consulta cada agente por separado.
     pub hooks: HooksState,
+    pub agents: AgentHooks,
 }
 
 /// Entrega de una decisión de permiso al helper `(gen, seq, decisión, motivo)`; `Ok(true)` = la trama salió.
@@ -120,7 +115,7 @@ pub struct DriverConfig {
     /// `claude agents --json` (bloqueante; corre en un hilo de trabajo).
     pub agents: Arc<dyn Fn() -> Result<Vec<AgentSession>, String> + Send + Sync>,
     /// Comprobación de hooks instalados (bloqueante; hilo de trabajo; una vez al conectar y a petición).
-    pub check_hooks: Arc<dyn Fn() -> HooksState + Send + Sync>,
+    pub check_hooks: Arc<dyn Fn() -> AgentHooks + Send + Sync>,
     /// Entrega una decisión de permiso al helper `(gen, seq, decisión, motivo)` (story 30; bloqueante: corre en un hilo de trabajo).
     /// `Ok(true)` = la trama salió; todo lo demás = no se envió nada.
     pub decide: DecideFn,
@@ -190,69 +185,6 @@ impl DriverConfig {
     }
 }
 
-/// Comprueba por `wsl.exe` si algún proveedor soportado (`settings.json` de Claude, `~/.gemini/config/hooks.json` de
-/// Antigravity, `~/.gemini/settings.json` de Gemini CLI, `~/.codex/config.toml` de Codex o
-/// `~/.config/opencode/plugins/agcia-hooks.js` de OpenCode) lleva la marca `agm-managed` (que pone `install-hooks`).
-/// Una consulta puntual, con tope de 8 s. Solo con `test-hooks`, `AGM_HOOKS_SETTINGS=<ruta Linux>` apunta a otro fichero
-/// (verificación aislada).
-pub fn check_hooks_installed(distro: &str) -> HooksState {
-    #[cfg_attr(not(feature = "test-hooks"), allow(unused_mut))]
-    let mut argv: Vec<String> = [
-        "sh",
-        "-c",
-        "if [ -n \"$1\" ]; then grep -qs agm-managed \"$1\" && echo si || echo no; \
-         else { grep -qs agm-managed \"$HOME/.claude/settings.json\" \
-             || grep -qs agm-managed \"$HOME/.gemini/config/hooks.json\" \
-             || grep -qs agm-managed \"$HOME/.gemini/settings.json\" \
-             || grep -qs agm-managed \"$HOME/.codex/config.toml\" \
-             || grep -qs agm-managed \"$HOME/.config/opencode/plugins/agcia-hooks.js\"; } && echo si || echo no; fi",
-        "sh",
-    ]
-    .map(String::from)
-    .to_vec();
-    #[cfg(feature = "test-hooks")]
-    if let Ok(p) = std::env::var("AGM_HOOKS_SETTINGS") {
-        if p.starts_with('/')
-            && p.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))
-        {
-            argv.push(p);
-        }
-    }
-    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let mut cmd = crate::wsl::exec_command(distro, &refs);
-    cmd.stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .stdin(std::process::Stdio::null());
-    let Ok(mut c) = cmd.spawn() else {
-        return HooksState::Unknown;
-    };
-    let t0 = Instant::now();
-    loop {
-        match c.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if t0.elapsed() < Duration::from_secs(8) => {
-                std::thread::sleep(Duration::from_millis(20))
-            }
-            _ => {
-                let _ = c.kill();
-                let _ = c.wait();
-                return HooksState::Unknown;
-            }
-        }
-    }
-    let mut out = String::new();
-    if let Some(mut o) = c.stdout.take() {
-        use std::io::Read;
-        let _ = o.read_to_string(&mut out);
-    }
-    match out.trim() {
-        "si" => HooksState::Installed,
-        "no" => HooksState::Missing,
-        _ => HooksState::Unknown,
-    }
-}
-
 /// Motivo que Claude recibe como error de la herramienta cuando el usuario deniega desde la bandeja (texto fijo, nunca del usuario).
 pub const DENY_REASON: &str = "Denegado desde AGCIA";
 
@@ -278,9 +210,9 @@ enum Msg {
     Agents(Result<Vec<AgentSession>, String>),
     /// Story 166: procesos en primer plano de tmux (`codex` / `gemini` sin hooks).
     Fg(Vec<PaneProc>),
-    HooksChecked(HooksState),
+    HooksChecked(usize, AgentHooks),
     Projects(Vec<ProjectRoot>),
-    Recheck,
+    Recheck(Option<Sender<PanelStatus>>),
     /// Story 45: «Descartar» una fila (acción local; no toca la sesión de `claude`).
     Dismiss(String),
     Visible(bool),
@@ -365,7 +297,15 @@ impl PanelDriver {
 
     /// Vuelve a comprobar si los hooks están instalados (tras ejecutar `install-hooks`).
     pub fn recheck_hooks(&self) {
-        let _ = self.tx.send(Msg::Recheck);
+        let _ = self.tx.send(Msg::Recheck(None));
+    }
+
+    /// Solicita la instantánea al terminar la comprobación, aun si el resultado no cambia.
+    /// El diagnóstico puede esperarla en su hilo de trabajo sin bloquear el driver ni la UI.
+    pub fn recheck_for_diagnosis(&self) -> std::sync::mpsc::Receiver<PanelStatus> {
+        let (tx, rx) = channel();
+        let _ = self.tx.send(Msg::Recheck(Some(tx)));
+        rx
     }
 
     /// Vueltas del hilo del driver desde que arrancó (NFR-6: en reposo no crece).
@@ -392,8 +332,9 @@ fn run(
     let mut status = PanelStatus {
         link: Link::Connecting,
         hooks: HooksState::Unknown,
+        agents: AgentHooks::default(),
     };
-    let (mut fetching, mut ensuring, mut hook_seen) = (false, true, false);
+    let (mut fetching, mut ensuring) = (false, true);
     // Story 151: como mucho UNA petición `ctx` en vuelo; `ctx_off` = helper sin `transcripts` (sin reintentos hasta reconectar).
     let (mut ctx_inflight, mut ctx_off) = (false, false);
     // `seq` con una decisión ya enviada o en vuelo: un doble clic no manda dos tramas.
@@ -413,14 +354,16 @@ fn run(
             let _ = tx.send(Msg::Ensured(pool.ensure(&distro)));
         });
     };
-    let spawn_check = |tx: &Sender<Msg>| {
+    let mut check_id = 0;
+    let mut waiting = Vec::<Sender<PanelStatus>>::new();
+    let spawn_check = |tx: &Sender<Msg>, id| {
         let (f, tx) = (cfg.check_hooks.clone(), tx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::HooksChecked(f()));
+            let _ = tx.send(Msg::HooksChecked(id, f()));
         });
     };
     spawn_ensure(&tx);
-    spawn_check(&tx);
+    spawn_check(&tx, check_id);
     let _ = emit(Event::Panel(status.clone()));
     loop {
         let now = (cfg.clock)();
@@ -453,14 +396,25 @@ fn run(
                 }
             }
             Ok(Msg::Hook(ev, gen)) => {
+                // Un evento del helper reemplazado puede seguir en el canal tras la reconexión.
+                // `send_hook` usa 0 para las inyecciones directas sin pool.
+                if gen != 0 && !cfg.pool.is_current_hook(&cfg.distro, gen) {
+                    continue;
+                }
                 let parsed = parse(&ev);
                 book.apply_hook(&parsed, now);
                 if ev.event == "PermissionRequest" {
                     book.tag_pending(&ev.session_id, ev.seq, gen);
                 }
-                hook_seen = true;
-                if status.hooks != HooksState::Installed {
-                    status.hooks = HooksState::Installed; // si llegan hooks, están instalados
+                // El adaptador tolerante usa Claude como valor por defecto. Un proveedor nuevo
+                // y todavía desconocido no demuestra que estén activos los hooks de Claude.
+                if parsed.agent != AgentId::Claude
+                    || ev
+                        .agent
+                        .as_deref()
+                        .is_none_or(|a| a.trim().eq_ignore_ascii_case("claude"))
+                {
+                    status.note_event(parsed.agent, now);
                     changed_status = true;
                 }
             }
@@ -471,7 +425,7 @@ fn run(
                 book.dismiss(&id);
             }
             Ok(Msg::Connected { hooks, busy }) => {
-                status.link = Link::Up { hooks, busy };
+                status.connect(hooks, busy, cfg.pool.connected_report(&cfg.distro).as_ref());
                 reconnect = None;
                 ctx_off = false; // helper nuevo: puede declarar `transcripts`
                 book.on_connect();
@@ -485,11 +439,15 @@ fn run(
                             ctx_off = false;
                             book.on_connect();
                         }
-                        status.link = Link::Up { hooks, busy };
+                        status.connect(
+                            hooks,
+                            busy,
+                            cfg.pool.connected_report(&cfg.distro).as_ref(),
+                        );
                         reconnect = None;
                     }
                     Err(e) => {
-                        status.link = Link::Down(e);
+                        status.disconnect(e);
                         let n = reconnect.map_or(0, |(_, n)| n);
                         reconnect = RECONNECT.get(n).map(|d| (Instant::now() + *d, n + 1));
                     }
@@ -533,7 +491,7 @@ fn run(
             }
             Ok(Msg::Down) => {
                 book.invalidate_pending();
-                status.link = Link::Down("el helper se desconectó".into());
+                status.disconnect("el helper se desconectó".into());
                 reconnect = Some((Instant::now() + RECONNECT[0], 1));
                 changed_status = true;
             }
@@ -544,14 +502,20 @@ fn run(
             Ok(Msg::Fg(procs)) => {
                 book.apply_fg(&procs, now);
             }
-            Ok(Msg::HooksChecked(h)) => {
-                let h = if hook_seen { HooksState::Installed } else { h };
-                if h != HooksState::Unknown && status.hooks != h {
-                    status.hooks = h;
-                    changed_status = true;
+            Ok(Msg::HooksChecked(id, h)) => {
+                // Si dos comprobaciones se solapan, solo la más reciente responde al diagnóstico.
+                if id == check_id {
+                    changed_status = status.checked(h);
+                    for reply in waiting.drain(..) {
+                        let _ = reply.send(status.clone());
+                    }
                 }
             }
-            Ok(Msg::Recheck) => spawn_check(&tx),
+            Ok(Msg::Recheck(reply)) => {
+                waiting.extend(reply);
+                check_id = check_id.wrapping_add(1);
+                spawn_check(&tx, check_id);
+            }
             Ok(Msg::Ctx(ids, r)) => {
                 ctx_inflight = false;
                 let items: Vec<(String, Option<CtxSample>)> = match r {

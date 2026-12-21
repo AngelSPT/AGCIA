@@ -1,10 +1,10 @@
 //! Story 29: el driver del panel con el helper REAL aislado (`XDG_RUNTIME_DIR` propio: nunca toca el `hook.sock` del usuario).
 //! `permission_request` -> `Event::Sessions` en < 1 s, reconexión, y NFR-6 (sin vueltas del hilo en reposo).
-use agm_core::claude::{AgentSession, AgentState};
+use agm_core::claude::{AgentId, AgentSession, AgentState};
 use agm_core::helper_client::HelperClient;
 use agm_core::monitor::Event;
 use agm_core::panel::{ProjectRoot, SessionState, Snapshot};
-use agm_core::panel_driver::{DriverConfig, HooksState, Link, PanelDriver};
+use agm_core::panel_driver::{AgentHooks, DriverConfig, HooksState, Link, PanelDriver};
 use agm_core::tree::HelperPool;
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -89,7 +89,15 @@ fn rig_ctx(tag: &str, hooks: HooksState, real_ctx: bool) -> (Rig, Arc<AtomicUsiz
             c2.fetch_add(1, Ordering::SeqCst);
             Ok(a2.lock().unwrap().clone())
         }),
-        check_hooks: Arc::new(move || hooks),
+        check_hooks: Arc::new(move || {
+            AgentHooks::from_config([
+                (AgentId::Claude, hooks),
+                (AgentId::Antigravity, HooksState::Missing),
+                (AgentId::Codex, HooksState::Missing),
+                (AgentId::Gemini, HooksState::Missing),
+                (AgentId::OpenCode, HooksState::Missing),
+            ])
+        }),
         decide: Arc::new(move |gen, seq, d, why| pool2.decide("x", gen, seq, d, why)),
         ctx,
     };
@@ -736,6 +744,7 @@ fn s326_stop_pide_ctx_al_helper_y_sin_eventos_no_pide_nada() {
         let raw = serde_json::json!({"session_id": sid, "cwd": "/work/demo", "transcript_path": tp,
             "hook_event_name": ev, "model": "claude-x"});
         r.driver.send_hook(agm_proto::HookEvent {
+            codex_pid: None,
             seq,
             event: ev.into(),
             session_id: sid.into(),
@@ -788,6 +797,7 @@ fn codex_y_gemini_en_driver_por_hooks_y_fg_sin_vueltas_en_reposo() {
         path: "/work/demo".into(),
     }]);
     r.driver.send_hook(agm_proto::HookEvent {
+        codex_pid: None,
         seq: 1,
         event: "notify".into(),
         session_id: "cx-1".into(),
@@ -824,4 +834,71 @@ fn codex_y_gemini_en_driver_por_hooks_y_fg_sin_vueltas_en_reposo() {
     let w0 = r.driver.wakeups();
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(r.driver.wakeups(), w0);
+}
+
+#[test]
+#[ignore = "requiere el helper actual en target/debug/agm-helper (Linux/WSL)"]
+fn diagnostico_del_driver_separa_configuracion_eventos_y_procesos() {
+    let r = rig("ag176", HooksState::Installed);
+    let initial = r.until(10, |e| match e {
+        Event::Panel(p) if p.hooks_available(AgentId::Claude) => Some(p.clone()),
+        _ => None,
+    });
+    for agent in agm_core::panel_driver::AGENTS {
+        assert_eq!(initial.hooks_available(agent), agent == AgentId::Claude);
+        assert_eq!(initial.last_event_ms(agent), None);
+    }
+    r.driver
+        .apply_fg(agm_core::sessions::parse_fg("p 0 gemini\n", &["p".into()]));
+    r.driver.send_hook(agm_proto::HookEvent {
+        agent: Some("desconocido".into()),
+        event: "otro".into(),
+        seq: 1,
+        session_id: "otro".into(),
+        cwd: "/demo".into(),
+        transcript: None,
+        codex_pid: None,
+        raw: serde_json::json!({}),
+    });
+    r.driver.send_hook(agm_proto::HookEvent {
+        codex_pid: None,
+        seq: 2,
+        event: "notify".into(),
+        session_id: "sesion-privada".into(),
+        cwd: "/ruta-privada".into(),
+        transcript: None,
+        agent: Some("codex".into()),
+        raw: serde_json::json!({
+            "type": "turn-started",
+            "thread-id": "sesion-privada",
+            "cwd": "/ruta-privada",
+            "prompt": "mensaje-privado",
+        }),
+    });
+    let after = r.until(5, |e| match e {
+        Event::Panel(p) if p.last_event_ms(AgentId::Codex).is_some() => Some(p.clone()),
+        _ => None,
+    });
+    assert_eq!(after.configured(AgentId::Codex), HooksState::Missing);
+    assert_eq!(after.last_event_ms(AgentId::Gemini), None);
+    assert_eq!(after.last_event_ms(AgentId::Claude), None);
+    assert!(!after.hooks_available(AgentId::Gemini));
+    assert!(!format!("{after:?}").contains("privad"));
+    r.hook("Stop", "Stop", "s1", "/tmp/spike18/proj")
+        .wait()
+        .unwrap();
+    let last = r.until(5, |e| match e {
+        Event::Panel(p) if p.last_event_ms(AgentId::Claude).is_some() => Some(p.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        after.last_event_ms(AgentId::Codex),
+        last.last_event_ms(AgentId::Codex)
+    );
+    assert_eq!(last.last_event_ms(AgentId::Gemini), None);
+    let first = r.driver.recheck_for_diagnosis();
+    let second = r.driver.recheck_for_diagnosis();
+    for rx in [first, second] {
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), last);
+    }
 }

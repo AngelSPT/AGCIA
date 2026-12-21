@@ -10,7 +10,15 @@
 //! Parametrización (pruebas): `dest` (ruta absoluta del helper; `None` = `$HOME/.local/bin/agm-helper`) y `home`
 //! (HOME del proceso hijo para `install-hooks`; `None` = el real de la distro).
 
+use crate::claude::AgentId;
 use crate::wslprobe::WslRun;
+use agm_proto::{
+    FEATURE_ANTIGRAVITY, FEATURE_ANTIGRAVITY_EVENTS, FEATURE_ANTIGRAVITY_HISTORY,
+    FEATURE_CLAUDE_EVENTS, FEATURE_CLAUDE_HISTORY, FEATURE_CODEX_EVENTS, FEATURE_CODEX_HISTORY,
+    FEATURE_CODEX_NOTIFY_PID, FEATURE_GEMINI_EVENTS, FEATURE_HELPER_BUILD, FEATURE_HOOKS,
+    FEATURE_HOOKS_BUSY, FEATURE_OPENCODE_EVENTS, FEATURE_OPENCODE_HISTORY, FEATURE_TRANSCRIPTS,
+    FEATURE_TREE_IGNORED,
+};
 use std::io;
 use std::time::Duration;
 
@@ -22,9 +30,124 @@ pub const HOOKS_TIMEOUT: Duration = Duration::from_secs(20);
 /// Capacidades que la app exige del helper (más allá de la versión): su ausencia = helper antiguo aunque la versión
 /// coincida (el número de versión del workspace no sube en cada story).
 pub const REQUIRED_FEATURES: &[&str] = &[
-    agm_proto::FEATURE_TREE_IGNORED,
-    agm_proto::FEATURE_ANTIGRAVITY,
+    FEATURE_CODEX_HISTORY,
+    FEATURE_CODEX_NOTIFY_PID,
+    FEATURE_OPENCODE_HISTORY,
+    FEATURE_OPENCODE_EVENTS,
+    FEATURE_CODEX_EVENTS,
+    FEATURE_GEMINI_EVENTS,
+    FEATURE_CLAUDE_EVENTS,
+    FEATURE_CLAUDE_HISTORY,
+    FEATURE_ANTIGRAVITY_EVENTS,
+    FEATURE_ANTIGRAVITY_HISTORY,
+    FEATURE_TRANSCRIPTS,
+    FEATURE_ANTIGRAVITY,
+    FEATURE_TREE_IGNORED,
+    FEATURE_HELPER_BUILD,
 ];
+
+/// Datos de un único proceso. La versión y las capacidades vienen del Hello. La huella
+/// (12 caracteres hexadecimales de SHA-256) solo se consulta al abrir el diagnóstico.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HelperReport {
+    pub version: String,
+    pub build: Option<String>,
+    pub features: Vec<String>,
+}
+
+/// Funciones declaradas por el helper. Configurar el agente o poseer el socket es independiente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentCapabilities {
+    pub events: bool,
+    /// `None` si la aplicación no implementa historial para este proveedor.
+    pub history: Option<bool>,
+    /// Solo aplica a `notify` de Codex. No garantiza que cada evento traiga un PID.
+    pub verified_pid: Option<bool>,
+}
+
+impl HelperReport {
+    fn has(&self, feature: &str) -> bool {
+        advertised(&self.features, feature)
+    }
+
+    pub fn receives_hooks(&self) -> bool {
+        self.has(FEATURE_HOOKS) && !self.hooks_busy()
+    }
+
+    pub fn hooks_busy(&self) -> bool {
+        self.has(FEATURE_HOOKS_BUSY)
+    }
+
+    pub fn agent(&self, agent: AgentId) -> AgentCapabilities {
+        let (events, history) = match agent {
+            AgentId::Claude => (FEATURE_CLAUDE_EVENTS, Some(FEATURE_CLAUDE_HISTORY)),
+            AgentId::Antigravity => (
+                FEATURE_ANTIGRAVITY_EVENTS,
+                Some(FEATURE_ANTIGRAVITY_HISTORY),
+            ),
+            AgentId::Codex => (FEATURE_CODEX_EVENTS, Some(FEATURE_CODEX_HISTORY)),
+            AgentId::Gemini => (FEATURE_GEMINI_EVENTS, None),
+            AgentId::OpenCode => (FEATURE_OPENCODE_EVENTS, Some(FEATURE_OPENCODE_HISTORY)),
+        };
+        let events = self.has(events);
+        AgentCapabilities {
+            events,
+            history: history.map(|key| self.has(FEATURE_TRANSCRIPTS) && self.has(key)),
+            verified_pid: (agent == AgentId::Codex)
+                .then(|| events && self.has(FEATURE_CODEX_NOTIFY_PID)),
+        }
+    }
+
+    pub fn missing_functions(&self) -> Vec<&'static str> {
+        missing_functions(&self.features)
+    }
+}
+
+/// Antes de declarar los adaptadores por separado, `hooks` y `transcripts` cubrían a Claude
+/// y `antigravity` garantizaba sus hooks e historial. Ninguna de esas marcas acreditaba
+/// Codex, OpenCode o Gemini. Si ya hay marcas individuales se respeta su ausencia.
+fn advertised(features: &[String], key: &str) -> bool {
+    let has = |name| features.iter().any(|f| f == name);
+    if has(key) {
+        return true;
+    }
+    let legacy = match key {
+        FEATURE_CLAUDE_EVENTS => has(FEATURE_HOOKS) || has(FEATURE_HOOKS_BUSY),
+        FEATURE_CLAUDE_HISTORY => has(FEATURE_TRANSCRIPTS),
+        FEATURE_ANTIGRAVITY_EVENTS | FEATURE_ANTIGRAVITY_HISTORY => has(FEATURE_ANTIGRAVITY),
+        _ => return false,
+    };
+    legacy
+        && !features
+            .iter()
+            .any(|f| f == FEATURE_HELPER_BUILD || f.ends_with("_events") || f.ends_with("_history"))
+}
+
+/// Usar únicamente rótulos propios en los informes, nunca texto de capacidades desconocidas.
+fn missing_functions(features: &[String]) -> Vec<&'static str> {
+    REQUIRED_FEATURES
+        .iter()
+        .copied()
+        .filter(|key| !advertised(features, key))
+        .map(|key| match key {
+            FEATURE_CODEX_HISTORY => "historial de Codex",
+            FEATURE_CODEX_NOTIFY_PID => "PID verificado de Codex",
+            FEATURE_CODEX_EVENTS => "eventos de Codex",
+            FEATURE_OPENCODE_HISTORY => "historial de OpenCode",
+            FEATURE_OPENCODE_EVENTS => "eventos de OpenCode",
+            FEATURE_GEMINI_EVENTS => "eventos de Gemini",
+            FEATURE_CLAUDE_EVENTS => "eventos de Claude",
+            FEATURE_CLAUDE_HISTORY => "historial de Claude",
+            FEATURE_ANTIGRAVITY_EVENTS => "eventos de Antigravity",
+            FEATURE_ANTIGRAVITY_HISTORY => "historial de Antigravity",
+            FEATURE_TRANSCRIPTS => "historial y contexto",
+            FEATURE_ANTIGRAVITY => "Antigravity",
+            FEATURE_TREE_IGNORED => "archivos ignorados",
+            FEATURE_HELPER_BUILD => "huella del helper",
+            _ => "función desconocida",
+        })
+        .collect()
+}
 
 /// Códigos de salida del guion de instalación.
 const E_ARCH: i32 = 20;
@@ -91,7 +214,11 @@ pub enum HelperState {
     /// No hay helper (o no responde al `Hello`).
     Missing,
     /// Más antiguo (versión menor o sin una capacidad exigida): se ofrece «Actualizar».
-    Outdated { installed: String, embedded: String },
+    Outdated {
+        installed: String,
+        embedded: String,
+        missing: Vec<&'static str>,
+    },
 }
 
 fn parse_ver(v: &str) -> Vec<u64> {
@@ -106,13 +233,12 @@ pub fn assess(installed: Option<(&str, &[String])>, embedded_version: &str) -> H
         return HelperState::Missing;
     };
     let older = parse_ver(ver) < parse_ver(embedded_version);
-    let lacks = REQUIRED_FEATURES
-        .iter()
-        .any(|f| !features.iter().any(|g| g == f));
-    if older || lacks {
+    let missing = missing_functions(features);
+    if older || !missing.is_empty() {
         HelperState::Outdated {
             installed: ver.to_string(),
             embedded: embedded_version.to_string(),
+            missing,
         }
     } else {
         HelperState::Ok
@@ -126,9 +252,14 @@ pub fn banner_text(s: &HelperState, embedded_version: &str) -> Option<String> {
         HelperState::Missing => Some(format!(
             "El helper de AGCIA no está instalado en WSL (versión incluida: {embedded_version}). Sin él no hay árbol de archivos."
         )),
-        HelperState::Outdated { installed, embedded } => Some(format!(
-            "El helper de WSL es antiguo: instalado {installed}, incluido {embedded}. Actualízalo para tener todas las funciones."
-        )),
+        HelperState::Outdated { installed, embedded, missing } => {
+            let detail = match missing.as_slice() {
+                [] => String::new(),
+                [only] => format!(" No confirma {only}."),
+                [first, other @ ..] => format!(" No confirma {first} y {} más.", other.len()),
+            };
+            Some(format!("Helper de WSL {installed} (incluido {embedded}).{detail} Elige «Actualizar»."))
+        }
     }
 }
 
@@ -353,6 +484,77 @@ mod tests {
     };
 
     #[test]
+    fn diagnostico_176_v19_y_actual_con_misma_version_y_protocolo() {
+        // Hello de la v1.9 (4d5d490), dueño del socket. Los identificadores se fijan
+        // literalmente para no introducir capacidades nuevas por accidente.
+        let hello: agm_proto::HelloOk = serde_json::from_str(
+            r#"{
+            "proto":1, "helper_version":"0.1.0",
+            "features":["read_file","write_file","fsops","git","agents","usage","tmux",
+                        "stat","search","git_show","transcripts","capture","tree_depth",
+                        "tree_ignored","antigravity","hooks"]
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(hello.proto, agm_proto::PROTO_VERSION);
+        let old = HelperReport {
+            version: hello.helper_version,
+            features: hello.features,
+            build: None,
+        };
+        let assess_report = |r: &HelperReport| assess(Some((&r.version, &r.features)), "0.1.0");
+        let state = assess_report(&old);
+        assert!(matches!(state, HelperState::Outdated { .. }));
+        let message = banner_text(&state, "0.1.0").unwrap();
+        for label in ["0.1.0", "historial de Codex", "Actualizar"] {
+            assert!(message.contains(label), "{message}");
+        }
+        assert!(old.receives_hooks());
+        assert!(old.agent(AgentId::Claude).events);
+        assert_eq!(old.agent(AgentId::Antigravity).history, Some(true));
+        assert_eq!(old.agent(AgentId::Codex).verified_pid, Some(false));
+        assert_eq!(old.agent(AgentId::Codex).history, Some(false));
+        assert!(!old.agent(AgentId::OpenCode).events);
+        assert!(!old.agent(AgentId::Gemini).events);
+        assert!(old.missing_functions().contains(&"eventos de OpenCode"));
+
+        let mut current = HelperReport {
+            version: old.version.clone(),
+            features: REQUIRED_FEATURES.iter().map(|&f| f.to_owned()).collect(),
+            build: Some("0123456789ab".into()),
+        };
+        current.features.push(FEATURE_HOOKS_BUSY.into());
+        assert_eq!(assess_report(&current), HelperState::Ok);
+        assert!(current.missing_functions().is_empty());
+        assert!(current.hooks_busy() && !current.receives_hooks());
+        for id in [
+            AgentId::Claude,
+            AgentId::Antigravity,
+            AgentId::Codex,
+            AgentId::Gemini,
+            AgentId::OpenCode,
+        ] {
+            let caps = current.agent(id);
+            assert!(caps.events, "{id:?}");
+            assert_eq!(caps.history, (id != AgentId::Gemini).then_some(true));
+            assert_eq!(caps.verified_pid, (id == AgentId::Codex).then_some(true));
+        }
+        current.features.retain(|f| f != FEATURE_CODEX_NOTIFY_PID);
+        assert!(current.agent(AgentId::Codex).events);
+        assert_eq!(current.agent(AgentId::Codex).verified_pid, Some(false));
+        assert_eq!(current.missing_functions(), ["PID verificado de Codex"]);
+        assert!(matches!(
+            assess_report(&current),
+            HelperState::Outdated { .. }
+        ));
+        current
+            .features
+            .retain(|f| f != FEATURE_TRANSCRIPTS && f != FEATURE_ANTIGRAVITY_EVENTS);
+        assert_eq!(current.agent(AgentId::OpenCode).history, Some(false));
+        assert!(!current.agent(AgentId::Antigravity).events);
+    }
+
+    #[test]
     fn assess_estados() {
         let f: Vec<String> = REQUIRED_FEATURES.iter().map(|s| s.to_string()).collect();
         assert_eq!(assess(None, "0.1.0"), HelperState::Missing);
@@ -366,7 +568,8 @@ mod tests {
             assess(Some(("0.1.0", &f)), "0.10.0"),
             HelperState::Outdated {
                 installed: "0.1.0".into(),
-                embedded: "0.10.0".into()
+                embedded: "0.10.0".into(),
+                missing: vec![],
             }
         );
         // misma versión pero sin una capacidad exigida = antiguo
@@ -379,6 +582,7 @@ mod tests {
             &HelperState::Outdated {
                 installed: "0.0.9".into(),
                 embedded: "0.1.0".into(),
+                missing: vec![],
             },
             "0.1.0",
         )

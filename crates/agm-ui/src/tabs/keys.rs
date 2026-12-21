@@ -45,6 +45,11 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
+        if self.diag_ui.guard.is_some() {
+            self.diag_key(&ev.keystroke, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Story 115: edición en línea del nombre de una pestaña/terminal: su entrada (`NameInput`, con el foco) atiende todas
         // las teclas; ningún atajo debe actuar mientras tanto. Menú contextual de la pestaña: recibe todas las teclas.
         if self.renaming() {

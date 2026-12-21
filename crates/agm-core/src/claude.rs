@@ -156,6 +156,9 @@ const KNOWN: [&str; 30] = [
 #[serde(default)]
 pub struct Input {
     pub session_id: String,
+    /// Metadato del receptor Linux, nunca un campo deserializado de la entrada del agente.
+    #[serde(skip)]
+    pub codex_pid: Option<u32>,
     pub transcript_path: Option<String>,
     pub cwd: String,
     pub permission_mode: Option<String>,
@@ -192,6 +195,16 @@ pub struct Parsed {
 }
 
 impl Parsed {
+    /// Identificador de turno si el proveedor lo incluye explícitamente en este evento.
+    pub(crate) fn turn_id(&self) -> Option<&str> {
+        let id = match self.agent {
+            AgentId::Claude => self.raw.get("prompt_id")?.as_str()?,
+            AgentId::Codex => crate::codex::turn_id(&self.raw)?,
+            AgentId::Antigravity | AgentId::OpenCode | AgentId::Gemini => return None,
+        };
+        (!id.is_empty() && id.trim() == id && !id.chars().any(char::is_control)).then_some(id)
+    }
+
     pub fn notification_kind(&self) -> NotificationKind {
         match self.input.notification_type.as_deref() {
             None => NotificationKind::None,
@@ -579,6 +592,7 @@ mod tests {
     }
     fn ev(seq: u64, event: &str, raw: Value) -> HookEvent {
         HookEvent {
+            codex_pid: None,
             seq,
             event: event.into(),
             session_id: raw["session_id"].as_str().unwrap_or_default().into(),
@@ -919,6 +933,7 @@ mod tests {
     #[test]
     fn hooks_y_agentes_de_antigravity_se_normalizan() {
         let mk = |seq: u64, event: &str, raw: Value| HookEvent {
+            codex_pid: None,
             seq,
             event: event.into(),
             session_id: String::new(),

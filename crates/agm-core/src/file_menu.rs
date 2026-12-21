@@ -404,6 +404,8 @@ pub enum Cmd {
     DiagOpenLog,
     DiagOpenFolder,
     DiagCopyInfo,
+    /// Story 176: compilaciones y capacidad efectiva por agente, incluso sin proyecto.
+    DiagAgents,
     /// Story 112 (FR-88): alterna «No molestar» (siempre disponible).
     ToggleDnd,
     /// Story 142 (FR-98): «Ver cambios» del archivo abierto (diff unificado de solo lectura contra `HEAD`).
@@ -441,6 +443,7 @@ impl Cmd {
             | Cmd::ToggleDnd
             | Cmd::DiagOpenLog
             | Cmd::DiagOpenFolder
+            | Cmd::DiagAgents
             | Cmd::DiagCopyInfo => true,
             Cmd::UpdateHelper | Cmd::InstallHooks => c.has_helper,
         }
@@ -476,6 +479,7 @@ pub const INSTALL_HOOKS_CMD: &str =
 pub const DIAG_OPEN_LOG: &str = "Diagnóstico: abrir log";
 pub const DIAG_OPEN_FOLDER: &str = "Diagnóstico: abrir carpeta del log";
 pub const DIAG_COPY_INFO: &str = "Diagnóstico: copiar información";
+pub const DIAG_AGENTS: &str = "Diagnóstico: estado de los agentes";
 
 /// Prefijo de los comandos de plantilla de prompt (story 156): «plantilla: <nombre>».
 pub const PROMPT_PREFIX: &str = "plantilla: ";
@@ -599,6 +603,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::InstallHooks, INSTALL_HOOKS_CMD, String::new()));
     v.push(item(Cmd::DiagOpenLog, DIAG_OPEN_LOG, String::new()));
     v.push(item(Cmd::DiagOpenFolder, DIAG_OPEN_FOLDER, String::new()));
+    v.push(item(Cmd::DiagAgents, DIAG_AGENTS, String::new()));
     v.push(item(Cmd::DiagCopyInfo, DIAG_COPY_INFO, String::new()));
     v.push(item(
         Cmd::ToggleDnd,
@@ -1047,6 +1052,7 @@ mod tests {
                     | Cmd::ToggleDnd
                     | Cmd::DiagOpenLog
                     | Cmd::DiagOpenFolder
+                    | Cmd::DiagAgents
                     | Cmd::DiagCopyInfo
                     | Cmd::Theme(_)
                     | Cmd::Action(
