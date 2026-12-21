@@ -247,6 +247,15 @@ fn helper_con_feature_tmux_camino_rapido() {
         notice,
     );
     exercise(&srv, &r);
+    // FR-123: el mismo helper distingue dos sesiones sin tocar el modo ni escribir en ellas.
+    let normal = r.paste_for_session("hist")().expect("contexto normal");
+    let alt = r.paste_for_session("alt")().expect("contexto alterno");
+    assert!(!normal.alt && alt.alt);
+    assert_eq!(alt.command, "sleep");
+    assert!(!agm_core::termpaste::paste_for_agent(
+        Some(&alt),
+        agm_core::termpaste::launch_agent("codex"),
+    ));
     assert!(!r.degraded());
     assert!(n.lock().unwrap().is_empty(), "sin aviso con helper nuevo");
 

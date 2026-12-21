@@ -11,6 +11,7 @@
 //!   está, por `wsl.exe` en modo degradado (0,1–0,5 s por orden) con un aviso de una sola vez. Nunca envía teclas al
 //!   programa del panel (solo comandos del modo copia) ni pasa nada por un shell.
 use crate::diag::LockOk;
+use crate::termpaste::PasteContext;
 use crate::tree::{HelperPool, TmuxFail};
 pub use agm_proto::TmuxOp;
 use agm_proto::{tmux_scroll_args, TmuxReq};
@@ -132,6 +133,7 @@ pub type FastFn = Box<dyn Fn(&TmuxReq) -> Result<String, TmuxFail> + Send + Sync
 pub type SlowFn = Box<dyn Fn(&[String]) -> Option<String> + Send + Sync>;
 /// Lo que la UI guarda por panel (`TmuxOps::scroll`).
 pub type ScrollFn = Arc<dyn Fn(TmuxOp) -> Option<TmuxScroll> + Send + Sync>;
+pub type PasteFn = Arc<dyn Fn() -> Option<PasteContext> + Send + Sync>;
 
 /// Story 81: lo que la UI guarda por panel para saber su cwd (`TmuxOps::cwd`): `(pane_current_path, $HOME)`.
 pub type CwdFn = Arc<dyn Fn() -> Option<(String, String)> + Send + Sync>;
@@ -214,6 +216,10 @@ impl ScrollRoute {
     /// Ejecuta `op` en la sesión y devuelve el estado posterior; `None` = no se pudo saber (sesión inexistente, nombre no
     /// válido, tmux sin responder). Bloqueante: llamar desde un hilo de fondo.
     pub fn run(&self, session: &str, op: TmuxOp) -> Option<TmuxScroll> {
+        parse_scroll(&self.query_raw(session, op)?)
+    }
+
+    fn query_raw(&self, session: &str, op: TmuxOp) -> Option<String> {
         let args = tmux_scroll_args(&self.socket, session, op)?;
         if let (Some(fast), false) = (&self.fast, self.degraded()) {
             let req = TmuxReq {
@@ -224,7 +230,14 @@ impl ScrollRoute {
             match fast(&req) {
                 Ok(out) => {
                     *self.down_at.lock_ok() = None;
-                    return parse_scroll(&out);
+                    return Some(out);
+                }
+                // Un helper anterior no entiende esta operación aditiva. Repetir solo esta
+                // lectura por WSL no deshabilita la ruta rápida de scroll ni duplica órdenes.
+                Err(TmuxFail::Remote(Some(code), _))
+                    if op == TmuxOp::PasteContext && code == agm_proto::CODE_INVALID =>
+                {
+                    return (self.slow)(&args);
                 }
                 // El helper respondió: tmux falló o la sesión no existe; `wsl.exe` no daría otra cosa.
                 Err(TmuxFail::Remote(..)) => return None,
@@ -235,7 +248,13 @@ impl ScrollRoute {
         if !self.warned.swap(true, Ordering::SeqCst) {
             (self.notice)(DEGRADED_NOTICE);
         }
-        parse_scroll(&(self.slow)(&args)?)
+        (self.slow)(&args)
+    }
+
+    /// Solo se ejecuta en el hilo de fondo de Ctrl+V.
+    pub fn paste_for_session(self: &Arc<Self>, session: &str) -> PasteFn {
+        let (route, session) = (self.clone(), session.to_owned());
+        Arc::new(move || PasteContext::parse(&route.query_raw(&session, TmuxOp::PasteContext)?))
     }
 
     /// Story 81 (v1.5, S193): `(pane_current_path, $HOME)` del panel activo de `session`, o `None` (= solo la raíz del proyecto,
@@ -656,6 +675,45 @@ mod tests {
     }
 
     #[test]
+    fn contexto_de_pegado_consulta_cada_vez_y_admite_helper_anterior() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let c = calls.clone();
+        let fast: FastFn = Box::new(move |r| {
+            assert_eq!(r.op, TmuxOp::PasteContext);
+            assert_eq!(r.session, "s-1");
+            let mut log = c.lock_ok();
+            log.push("fast".to_owned());
+            match log.len() {
+                1 => Ok("1\tcodex\n".into()),
+                2 => Ok("1\tvim\n".into()),
+                _ => Err(TmuxFail::Remote(
+                    Some(agm_proto::CODE_INVALID.into()),
+                    "old".into(),
+                )),
+            }
+        });
+        let r = route(
+            Some(fast),
+            Some("0\tbash\n"),
+            calls.clone(),
+            Arc::new(Mutex::new(0)),
+        );
+        let read = r.paste_for_session("s-1");
+        assert_eq!(r.paste_for_session("bad;id")(), None);
+        assert_eq!(read().unwrap().command, "codex");
+        assert_eq!(read().unwrap().command, "vim");
+        assert_eq!(read().unwrap().command, "bash");
+        assert_eq!(
+            calls.lock_ok().last().unwrap(),
+            &format!(
+                "slow -L agm display-message -p -t =s-1: {}",
+                agm_proto::TMUX_PASTE_FORMAT
+            )
+        );
+        assert!(!r.degraded());
+    }
+
+    #[test]
     fn helper_con_feature_no_degrada() {
         let calls = Arc::new(Mutex::new(vec![]));
         let n = Arc::new(Mutex::new(0));
@@ -784,7 +842,7 @@ mod tests {
     /// Simula tmux: aplica la orden al estado y lo devuelve (como `tmux_scroll_args` + `display-message`).
     fn apply(s: &mut TmuxScroll, op: TmuxOp) -> TmuxScroll {
         match op {
-            TmuxOp::Query | TmuxOp::Cwd => {}
+            TmuxOp::Query | TmuxOp::Cwd | TmuxOp::PasteContext => {}
             TmuxOp::Enter => s.in_mode = true,
             TmuxOp::Goto { n } => {
                 s.in_mode = true;

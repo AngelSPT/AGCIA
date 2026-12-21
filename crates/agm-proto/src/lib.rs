@@ -772,6 +772,8 @@ pub enum TmuxOp {
     /// Story 81 (v1.5, S193): solo `#{pane_current_path}` del panel activo (el helper antepone `\t$HOME`, ver [`TmuxState`]).
     /// Un helper anterior rechaza la etiqueta con `ERROR invalid` (JSON inválido).
     Cwd,
+    /// Pantalla alterna y programa del panel en una única lectura, al pulsar Ctrl+V.
+    PasteContext,
 }
 
 /// Cuerpo de `TMUX_REQ`.
@@ -821,6 +823,10 @@ pub fn tmux_scroll_args(socket: &str, session: &str, op: TmuxOp) -> Option<Vec<S
             cmd(&["copy-mode", "-t", &t]);
             cmd(&["send-keys", "-X", "-t", &t, "cancel"]);
         }
+        TmuxOp::PasteContext => {
+            cmd(&["display-message", "-p", "-t", &t, TMUX_PASTE_FORMAT]);
+            return Some(v);
+        }
         // Formato propio (no el de scroll): una sola consulta, sin tocar el modo del panel.
         TmuxOp::Cwd => {
             cmd(&["display-message", "-p", "-t", &t, TMUX_CWD_FORMAT]);
@@ -833,6 +839,8 @@ pub fn tmux_scroll_args(socket: &str, session: &str, op: TmuxOp) -> Option<Vec<S
 
 /// Formato de `TmuxOp::Cwd` (story 81): la ruta actual del panel activo.
 pub const TMUX_CWD_FORMAT: &str = "#{pane_current_path}";
+
+pub const TMUX_PASTE_FORMAT: &str = "#{alternate_on}\t#{pane_current_command}";
 
 /// Interpreta la salida de `TmuxOp::Cwd` como `(cwd, home)`: `"<cwd>\t<home>"` (helper) o solo `"<cwd>"` (modo degradado
 /// por `wsl.exe`, `home` vacío). `None` si la primera línea no es una ruta POSIX absoluta.
@@ -2006,6 +2014,7 @@ mod tests {
             TmuxOp::Goto { n: 42 },
             TmuxOp::Cancel,
             TmuxOp::Cwd,
+            TmuxOp::PasteContext,
         ] {
             let req = TmuxReq {
                 socket: "agm".into(),
@@ -2168,6 +2177,19 @@ mod tests {
     #[test]
     fn tmux_args_validados_y_sin_shell() {
         let f = TMUX_SCROLL_FORMAT;
+        assert_eq!(
+            tmux_scroll_args("agm", "p3-1", TmuxOp::PasteContext).unwrap(),
+            [
+                "-L",
+                "agm",
+                "display-message",
+                "-p",
+                "-t",
+                "=p3-1:",
+                "#{alternate_on}\t#{pane_current_command}"
+            ]
+        );
+        assert!(tmux_scroll_args("agm", "a;b", TmuxOp::PasteContext).is_none());
         assert_eq!(
             tmux_scroll_args("agm", "p3-1", TmuxOp::Query).unwrap(),
             ["-L", "agm", "display-message", "-p", "-t", "=p3-1:", f]

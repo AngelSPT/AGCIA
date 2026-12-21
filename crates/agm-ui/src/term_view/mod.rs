@@ -14,6 +14,7 @@ use self::links::{Hover, LinkPaint, PendingOpen};
 use self::rows::RowCache;
 use crate::input_gate::{InputGate, ModalText};
 use crate::scrollbar::ScrollbarState;
+use agm_core::claude::AgentId;
 use agm_core::diag::LockOk;
 use agm_core::linkcheck::LinkResolver;
 use agm_core::pty::{Command, Event};
@@ -70,6 +71,8 @@ pub type Opener =
 
 pub struct TermConfig {
     pub open: Opener,
+    /// Agente del comando de lanzamiento, usado cuando no hay un comando en primer plano concluyente.
+    pub launch_agent: Option<AgentId>,
     /// `Some` al reanudar un agente. El valor distingue si hay un ID válido.
     pub resume_attempt: Option<bool>,
     pub t_main: Instant,
@@ -143,6 +146,8 @@ pub struct TmuxOps {
     /// Story 71 (FR-54, §11.3): consulta/mueve el scrollback de tmux del panel y devuelve el estado posterior (`None` = no se
     /// pudo saber). Por el helper de la distro (feature `tmux`) o, sin él, por `wsl.exe` (degradado). Bloqueante: hilo de fondo.
     pub scroll: agm_core::tmuxscroll::ScrollFn,
+    /// Contexto de Ctrl+V del panel de esta sesión. Bloqueante y sin caché.
+    pub paste_context: agm_core::tmuxscroll::PasteFn,
     /// Story 72: ¿el canal va por `wsl.exe` (helper sin la feature `tmux`)? Sin E/S. Con él, sin consultas por salida y el
     /// arrastre se aplica una vez al soltar (S155).
     pub degraded: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -193,6 +198,7 @@ pub struct TermView {
     is_dead: Option<DeadProbe>,
     nonce: String,
     resume_attempt: Option<bool>,
+    launch_agent: Option<AgentId>,
     /// Detección del panel muerto (máquina pura de `agm-core`: consultas puntuales, sin sondeo).
     watch: agm_core::empty::DeadWatch,
     /// Se envió una orden (Enter) y aún no se programó la comprobación diferida; ver `arm_probe`.
@@ -266,9 +272,8 @@ pub struct TermView {
     paste_note: Option<String>,
     paste_note_seq: u64,
     pasting_image: bool,
-    /// Story 158: confirmación de pegado multilínea, caché de `alternate_on` (1 s) y consulta de Ctrl+V en vuelo.
+    /// Confirmación de pegado multilínea y consulta de Ctrl+V en vuelo.
     pending_paste: Option<PendingPaste>,
-    alt_cache: Option<(Instant, bool)>,
     ctrl_v_busy: bool,
     /// Story 160 (FR-109): banda de búsqueda en el historial del terminal (`Ctrl+Shift+F`).
     search: search::TermSearch,
@@ -388,6 +393,7 @@ impl TermView {
             is_dead: cfg.is_dead.clone(),
             nonce: cfg.nonce.clone(),
             resume_attempt: cfg.resume_attempt,
+            launch_agent: cfg.launch_agent,
             watch: Default::default(),
             input_tx: None,
             probe_active: false,
@@ -434,7 +440,6 @@ impl TermView {
             paste_note: None,
             paste_note_seq: 0,
             pending_paste: None,
-            alt_cache: None,
             ctrl_v_busy: false,
             search: search::TermSearch::default(),
             #[cfg(feature = "test-hooks")]

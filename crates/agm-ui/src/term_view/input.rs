@@ -92,8 +92,7 @@ impl TermView {
             cx.notify();
             return;
         }
-        // Ctrl+V (story 158, S336): en una aplicación de pantalla alterna (vim, less…) envía ^V; si no, pega lo mismo que antes y
-        // solo con el portapapeles vacío envía 0x16 (readline/vim) como siempre.
+        // Ctrl+V pega en agentes incluso en pantalla alterna (FR-123). Las demás aplicaciones conservan FR-112.
         if m.control && !m.shift && !m.alt && !m.platform && ks.key == "v" {
             self.ctrl_v(cx);
             cx.notify();

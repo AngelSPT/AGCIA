@@ -638,6 +638,7 @@ fn term_config(
     let (pool_links, pool_capture) = (pool.clone(), pool.clone());
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
+        let launch_agent = agm_core::termpaste::launch_agent(&cmd);
         // Argumentos transitorios de Historial o reconstruidos del ID guardado de este panel.
         let first_args = tab.first_args.clone();
         let drop_dir = cwd.clone();
@@ -736,6 +737,7 @@ fn term_config(
         };
         let tmux_ops: Option<agm_ui::TmuxOps> = (!no_tmux).then(|| {
             let scroll = scroll_route.for_session(&sess_for_ops);
+            let paste_context = scroll_route.paste_for_session(&sess_for_ops);
             let cwd = cwd_fn.clone().expect("cwd_fn con tmux");
             let route = scroll_route.clone();
             let (sock_a, sess_a, sock_b, sess_b, sock_c, sess_c) = (
@@ -749,6 +751,7 @@ fn term_config(
             let pool_c = pool_capture.clone();
             agm_ui::TmuxOps {
                 scroll,
+                paste_context,
                 degraded: Arc::new(move || route.degraded()),
                 cwd,
                 probe_copy: Arc::new(move || {
@@ -777,6 +780,7 @@ fn term_config(
         let Some((bench, bench_n, out, tp)) = first.lock_ok().take() else {
             return agm_ui::TermConfig {
                 open,
+                launch_agent,
                 resume_attempt,
                 t_main,
                 log: Arc::new(|s| log!("{s}")),
@@ -845,6 +849,7 @@ fn term_config(
     });
         agm_ui::TermConfig {
             open,
+            launch_agent,
             resume_attempt,
             t_main,
             log: Arc::new(|s| log!("{s}")),

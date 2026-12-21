@@ -1,11 +1,12 @@
 //! Pegar en una terminal (story 60, FR-41 b/c, S88): lógica PURA (sin E/S ni UI) de qué se pega y con qué bytes.
 //!
-//! - Prioridad por contexto (S88): archivos (`CF_HDROP`) > texto > imagen. `Ctrl+V` envía `0x16` (readline/vim) SOLO si el
-//!   portapapeles no tiene nada de eso.
+//! - Prioridad por contexto (S88): archivos (`CF_HDROP`) > texto > imagen. Los agentes usan el pegado
+//!   de AGCIA también en pantalla alterna. Las demás aplicaciones conservan S336.
 //! - Texto: bracketed paste si la aplicación lo activó (DEC 2004); si no, texto plano con `\r`. Nunca se añade Intro.
 //! - Rutas (archivos o el PNG de una captura): cada una entre comillas simples POSIX (`pathfmt::quote_posix`) y unidas por un
 //!   espacio, sin Intro. Una ruta con caracteres de control (salto de línea, ESC…) se OMITE (y se cuenta): en un terminal sin
 //!   bracketed paste un `\n` dentro de las comillas ejecutaría la línea a medias.
+use crate::claude::AgentId;
 use crate::model::to_wsl;
 use crate::pathfmt::{quote_posix, relativize};
 use crate::tree::Root;
@@ -102,7 +103,70 @@ pub fn drop_paths_cwd(
     }
 }
 
-/// Qué hace `Ctrl+V` (FR-112, S336).
+/// Estado observado al pulsar Ctrl+V. Nunca se deduce el proceso del título de la ventana.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PasteContext {
+    pub alt: bool,
+    pub command: String,
+}
+
+impl PasteContext {
+    pub fn parse(out: &str) -> Option<Self> {
+        let line = out.strip_suffix('\n').unwrap_or(out);
+        let (alt, command) = line.trim_end_matches('\r').split_once('\t')?;
+        let alt = match alt {
+            "0" => false,
+            "1" => true,
+            _ => return None,
+        };
+        if command.chars().any(char::is_control) {
+            return None;
+        }
+        Some(Self {
+            alt,
+            command: command.into(),
+        })
+    }
+}
+
+fn paste_agent(command: &str) -> Option<AgentId> {
+    crate::sessions::command_agent(command).filter(|a| {
+        matches!(
+            a,
+            AgentId::Claude | AgentId::Antigravity | AgentId::Codex | AgentId::OpenCode
+        )
+    })
+}
+
+/// El lanzamiento puede incluir opciones. El nombre de proceso que da tmux no las incluye.
+pub fn launch_agent(cmd: &str) -> Option<AgentId> {
+    paste_agent(cmd.split_whitespace().next()?)
+}
+
+/// S351. Un editor abierto dentro del panel de un agente conserva su propio Ctrl+V.
+pub fn paste_for_agent(context: Option<&PasteContext>, launch: Option<AgentId>) -> bool {
+    let Some(ctx) = context else {
+        return launch.is_some();
+    };
+    let command = ctx.command.as_str();
+    if paste_agent(command).is_some() {
+        return true;
+    }
+    // Algunos lanzadores muestran el intérprete o la versión de Claude. Se exige
+    // además que AGCIA haya creado el panel para ese agente.
+    match command {
+        "" | "node" | "nodejs" | "bun" => launch.is_some(),
+        _ => {
+            launch == Some(AgentId::Claude)
+                && command.split('.').count() == 3
+                && command
+                    .split('.')
+                    .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }
+    }
+}
+
+/// Qué hace `Ctrl+V` fuera de un agente (FR-112, S336).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CtrlV {
     /// Pegar el portapapeles (comportamiento de siempre).
@@ -211,6 +275,52 @@ mod tests {
         assert_eq!(needs_confirm_trusting(t, true, true, true), None);
         assert_eq!(needs_confirm_trusting(t, true, false, true), Some(2));
         assert_eq!(needs_confirm_trusting(t, false, true, true), Some(2));
+    }
+
+    #[test]
+    fn pegado_de_agentes_sigue_al_proceso_activo() {
+        for command in [
+            "codex",
+            "codex-cli",
+            "/usr/bin/claude",
+            "agy",
+            "antigravity",
+            "opencode",
+            "opencode-cli",
+        ] {
+            for alt in [0, 1] {
+                let ctx = PasteContext::parse(&format!("{alt}\t{command}\r\n")).unwrap();
+                assert_eq!(ctx.alt, alt == 1);
+                assert!(paste_for_agent(Some(&ctx), None), "{command}");
+            }
+        }
+        let codex = launch_agent("/opt/bin/codex --full-auto");
+        assert!(paste_for_agent(None, codex));
+        for command in [
+            "vim",
+            "nvim",
+            "nano",
+            "less",
+            "bash",
+            "gemini",
+            "my-codex",
+            "codex extra",
+        ] {
+            let ctx = PasteContext::parse(&format!("1\t{command}")).unwrap();
+            assert!(!paste_for_agent(Some(&ctx), codex), "{command}");
+            assert_eq!(ctrl_v_action(Some(ctx.alt), true), CtrlV::SendCtrlV);
+        }
+        for command in ["node", "2.1.330"] {
+            let ctx = PasteContext::parse(&format!("1\t{command}")).unwrap();
+            assert!(!paste_for_agent(Some(&ctx), launch_agent("bash")));
+            assert!(paste_for_agent(
+                Some(&ctx),
+                launch_agent("claude --model x")
+            ));
+        }
+        for bad in ["", "1", "2\tcodex", "1\tcodex\n0\tvim", "1\tvim\tcodex"] {
+            assert_eq!(PasteContext::parse(bad), None);
+        }
     }
 
     #[test]

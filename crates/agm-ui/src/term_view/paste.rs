@@ -1,5 +1,6 @@
 use super::{CtxMenu, MenuAct, PendingPaste, TermView};
 use crate::theme::{self as th, ActiveTheme};
+use agm_core::termpaste::PasteContext;
 use alacritty_terminal::term::TermMode;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -7,8 +8,6 @@ use std::time::{Duration, Instant};
 
 /// Story 158: espera máxima del cwd del panel al soltar archivos; después, raíz del proyecto (S337).
 const DROP_CWD_WAIT: Duration = Duration::from_millis(600);
-/// Vigencia de la consulta `alternate_on` de Ctrl+V (S336).
-const ALT_CACHE: Duration = Duration::from_secs(1);
 const PREVIEW_LINES: usize = 6;
 const PREVIEW_COLS: usize = 80;
 
@@ -265,48 +264,53 @@ impl TermView {
         c.has_items() || c.has_text() || c.has_image()
     }
 
-    /// Ctrl+V (S336): `^V` a la aplicación si está en pantalla alterna (consulta puntual `alternate_on` por tmux, caché 1 s; la
-    /// tecla queda consumida mientras responde); si no, el comportamiento de siempre. Sin tmux, el modo del propio emulador.
+    /// Ctrl+V consulta el programa activo y la pantalla alterna en segundo plano (FR-123).
+    /// Sin tmux se usa el agente de lanzamiento y el modo local del emulador.
     pub(super) fn ctrl_v(&mut self, cx: &mut Context<Self>) {
         if self.gate.blocked() {
             return;
         }
-        let Some(ops) = self.tmux.clone() else {
-            let alt = self.mode().contains(TermMode::ALT_SCREEN);
-            self.ctrl_v_decide(Some(alt), cx);
+        let Some(ops) = &self.tmux else {
+            self.ctrl_v_decide(None, cx);
             return;
         };
-        if let Some((t, a)) = self.alt_cache {
-            if t.elapsed() < ALT_CACHE {
-                self.ctrl_v_decide(Some(a), cx);
-                return;
-            }
-        }
         if self.ctrl_v_busy {
             return; // consulta en vuelo: la pulsación se consume
         }
         self.ctrl_v_busy = true;
-        let scroll = ops.scroll.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { scroll(agm_core::tmuxscroll::TmuxOp::Query).map(|s| s.alt) });
+        let query = ops.paste_context.clone();
+        let nonce = self.nonce.clone();
+        let task = cx.background_executor().spawn(async move { query() });
         cx.spawn(async move |this, cx| {
-            let alt = task.await;
+            let context = task.await;
             let _ = this.update(cx, |v, cx| {
                 v.ctrl_v_busy = false;
-                if let Some(a) = alt {
-                    v.alt_cache = Some((Instant::now(), a));
+                if v.nonce == nonce {
+                    v.ctrl_v_decide(context.as_ref(), cx);
                 }
-                v.ctrl_v_decide(alt, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    fn ctrl_v_decide(&mut self, alt: Option<bool>, cx: &mut Context<Self>) {
-        use agm_core::termpaste::{ctrl_v_action, CtrlV};
-        self.log(format!("ctrl+v: alternate_on={alt:?}"));
+    fn ctrl_v_decide(&mut self, context: Option<&PasteContext>, cx: &mut Context<Self>) {
+        use agm_core::termpaste::{ctrl_v_action, paste_for_agent, CtrlV};
+        if self.gate.blocked() {
+            return;
+        }
+        let alt = context.map(|c| c.alt).or_else(|| {
+            self.tmux
+                .is_none()
+                .then(|| self.mode().contains(TermMode::ALT_SCREEN))
+        });
+        // Si tmux no respondió, el lanzamiento por sí solo no identifica al proceso actual.
+        let agent = alt.is_some() && paste_for_agent(context, self.launch_agent);
+        self.log(format!("ctrl+v: alternate_on={alt:?} agente={agent}"));
+        if agent {
+            self.paste_clipboard(true, cx);
+            return;
+        }
         match ctrl_v_action(alt, self.clip_has_data()) {
             CtrlV::SendCtrlV => self.write(&[0x16]),
             CtrlV::Paste => {
@@ -579,7 +583,7 @@ impl TermView {
     }
 
     /// Pega el portapapeles: archivos (`CF_HDROP`) > texto > imagen (S88). `true` = había algo que pegar (y se atendió, aunque la
-    /// imagen termine en segundo plano). `false` = nada pegable: con `notify` avisa; sin él (Ctrl+V) el llamante envía `0x16`.
+    /// imagen termine en segundo plano). `false` = nada pegable. `notify` pide un aviso, también con Ctrl+V de un agente.
     pub(super) fn paste_clipboard(&mut self, notify: bool, cx: &mut Context<Self>) -> bool {
         use agm_core::termpaste::{pick, Source};
         if self.gate.blocked() {
@@ -615,7 +619,9 @@ impl TermView {
                             .first()
                             .cloned()
                             .unwrap_or_else(|| "No hay archivos en el portapapeles".into());
-                        self.paste_notice(why, cx);
+                        // El detalle de rechazo puede contener una ruta privada del portapapeles.
+                        self.log("pegar: lista de archivos sin rutas admitidas".into());
+                        self.show_note(why, cx);
                     }
                     None => self
                         .paste_notice("No se pudo leer la lista de archivos del portapapeles", cx),
