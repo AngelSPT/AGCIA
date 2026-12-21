@@ -391,9 +391,22 @@ impl WorkspaceView {
         if self.confirm.is_some() || self.checking {
             return;
         }
-        if self.guard_viewer(&session, Next::CloseTab(session.clone()), cx) {
+        if !self.guard_viewer(CloseTarget::Tab(session), cx) {
+            self.check_close(i, Vec::new(), cx);
+        }
+    }
+
+    /// Los descartes se conservan en memoria hasta terminar la confirmación de procesos y colas.
+    pub(super) fn check_close(
+        &mut self,
+        i: usize,
+        discarded: Vec<PendingFile>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.confirm.is_some() || self.checking {
             return;
         }
+        let session = self.ws.tabs[i].session.clone();
         if self.ws.skip_close_confirm {
             let (q_sids, q_items) = self.affected_queues_for_tab(i);
             if q_items == 0 {
@@ -403,6 +416,7 @@ impl WorkspaceView {
             let project = title(&self.ws.tabs[i]);
             let sessions = self.views.get(i).map_or(1, |tp| tp.sessions().len().max(1));
             self.confirm = Some(CloseConfirm {
+                discarded,
                 session,
                 project,
                 sessions,
@@ -450,7 +464,7 @@ impl WorkspaceView {
                 .spawn(async move { fg(&list) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.finish_close_check(key, sessions.len(), agents, res, cx)
+                this.finish_close_check(key, sessions.len(), agents, res, discarded, cx)
             });
         })
         .detach();
@@ -463,12 +477,16 @@ impl WorkspaceView {
         n: usize,
         agents: Vec<(String, PaneKind)>,
         res: Result<Vec<PaneProc>, String>,
+        discarded: Vec<PendingFile>,
         cx: &mut Context<Self>,
     ) {
         self.checking = false;
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == key) else {
             return;
         };
+        if !self.editors_unchanged(&CloseTarget::Tab(key.clone()), &discarded, cx) {
+            return;
+        }
         let kind_of = |sess: &str| agents.iter().find(|(s, _)| s == sess).map(|(_, k)| *k);
         let (procs, unknown, agent_active) = match &res {
             Ok(v) => {
@@ -502,6 +520,7 @@ impl WorkspaceView {
         let ask_dont_ask = !procs.is_empty() || unknown;
         let project = title(&self.ws.tabs[i]);
         self.confirm = Some(CloseConfirm {
+            discarded,
             session: key,
             project,
             sessions: n,
@@ -529,6 +548,11 @@ impl WorkspaceView {
         let pane = c
             .pane
             .filter(|_| self.views.get(i).is_some_and(|tp| tp.layout.len() > 1));
+        if pane.is_none()
+            && !self.editors_unchanged(&CloseTarget::Tab(c.session.clone()), &c.discarded, cx)
+        {
+            return;
+        }
         if let Err(why) = self.apply_close_queues(&c.queue_sessions, c.keep_queue) {
             self.notice = Some(format!("Cierre cancelado · {why}"));
             self.focus_pending = true;

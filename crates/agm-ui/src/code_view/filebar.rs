@@ -23,7 +23,7 @@ pub(super) enum Parked {
 }
 
 impl Parked {
-    fn is_dirty(&self) -> bool {
+    pub(super) fn is_dirty(&self) -> bool {
         matches!(self, Parked::Warm(b) if b.is_dirty())
     }
     fn root(&self) -> &Root {

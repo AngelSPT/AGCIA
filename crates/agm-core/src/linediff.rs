@@ -9,6 +9,19 @@ use std::time::{Duration, Instant};
 /// Plazo máximo del cálculo (S315).
 pub const DEADLINE: Duration = Duration::from_millis(250);
 
+/// Motor común de marcas y vistas unificadas. Los textos ya tienen finales LF.
+pub(crate) fn timed_diff<'a>(
+    base: &'a str,
+    actual: &'a str,
+    limit: Duration,
+) -> Option<TextDiff<'a, 'a, 'a, str>> {
+    let start = Instant::now();
+    let diff = TextDiff::configure()
+        .timeout(limit)
+        .diff_lines(base, actual);
+    (start.elapsed() < limit).then_some(diff)
+}
+
 /// Normaliza `\r\n` a `\n` (QA 139): una base con CRLF y un disco con LF (o al revés) no es un cambio.
 fn norm(s: &str) -> Cow<'_, str> {
     if s.contains("\r\n") {
@@ -48,13 +61,7 @@ pub fn hunks_with_deadline(base: &str, actual: &str, limit: Duration) -> Option<
     if base == actual {
         return Some(Vec::new());
     }
-    let start = Instant::now();
-    let diff = TextDiff::configure()
-        .timeout(limit)
-        .diff_lines(base, actual);
-    if start.elapsed() >= limit {
-        return None;
-    }
+    let diff = timed_diff(base, actual, limit)?;
     let old: Vec<&str> = base.split_inclusive('\n').collect();
     let take = |i: usize, n: usize| -> Vec<String> {
         old[i..i + n]
@@ -104,13 +111,7 @@ pub fn unified(path: &str, base: &str, actual: &str) -> Option<String> {
     if base == actual {
         return Some(String::new());
     }
-    let start = Instant::now();
-    let diff = TextDiff::configure()
-        .timeout(DEADLINE)
-        .diff_lines(base, actual);
-    if start.elapsed() >= DEADLINE {
-        return None;
-    }
+    let diff = timed_diff(base, actual, DEADLINE)?;
     let (a, b) = (format!("a/{path}"), format!("b/{path}"));
     Some(
         diff.unified_diff()

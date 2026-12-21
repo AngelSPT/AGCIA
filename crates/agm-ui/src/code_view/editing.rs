@@ -78,6 +78,14 @@ impl CodeView {
             h.set(self.owner, Some(&new)); // Story 68: los eventos pasan a seguir la ruta nueva
         }
         self.reload_gen += 1; // las lecturas en vuelo de la ruta vieja ya no valen
+        self.reviewed_sha = None;
+        if self
+            .dialog
+            .as_ref()
+            .is_some_and(|d| matches!(d.kind, DialogKind::Compare { .. } | DialogKind::Conflict))
+        {
+            self.dismiss_dialog(cx);
+        }
         self.path = new.clone();
         self.files.rename(&old, &new); // story 136: la ranura sigue al archivo
         cx.emit(CodeEvent::FilesChanged);
@@ -109,7 +117,7 @@ impl CodeView {
         Gone::Kept
     }
 
-    fn name(&self) -> String {
+    pub(super) fn name(&self) -> String {
         self.path
             .rsplit(['/', '\\'])
             .next()
@@ -251,6 +259,7 @@ impl CodeView {
         ));
         self.disk_cap = editor::EDIT_MAX + 1;
         self.ext = ExtState::Clean;
+        self.reviewed_sha = None;
         self.ignored = None;
         self.edit = Some(st);
         self.hscroll = 0.;
@@ -280,11 +289,9 @@ impl CodeView {
         match next {
             Next::ExitEdit => self.leave_edit(cx),
             Next::Close => self.close_active_now(cx),
-            other => {
-                self.stop_drag();
-                self.edit = None;
-                cx.emit(CodeEvent::Proceed(other));
-            }
+            // La vista sigue viva hasta resolver todos los archivos y, si
+            // corresponde, la confirmación de procesos de la pestaña.
+            Next::Batch(plan) => cx.emit(CodeEvent::Proceed(plan)),
         }
     }
 
@@ -295,22 +302,10 @@ impl CodeView {
             return true;
         }
         if !self.is_dirty() {
-            // Story 136: cerrar la pestaña o la ventana cuenta también los archivos aparcados con cambios: se activa el
-            // primero y se pregunta por él (al resolverse, el espacio de trabajo vuelve a llamar y sigue con el siguiente)
-            let all = !matches!(next, Next::Close | Next::ExitEdit);
-            let other = self
-                .files
-                .tabs()
-                .iter()
-                .position(|t| t.path != self.path && self.slot_dirty(&t.path));
-            match other {
-                Some(i) if all => {
-                    if !self.activate_slot(i, cx) {
-                        return true;
-                    }
-                }
-                _ => return false,
-            }
+            return false;
+        }
+        if self.busy != Busy::No {
+            return true;
         }
         (self.log)(format!(
             "editor: cambios sin guardar en {}: se pide confirmación ({next:?})",
@@ -343,7 +338,7 @@ impl CodeView {
     }
 
     // ------------------------------------------------------------------ diálogos
-    fn open_dialog(
+    pub(super) fn open_dialog(
         &mut self,
         kind: DialogKind,
         title: String,
@@ -356,7 +351,10 @@ impl CodeView {
         (self.log)(format!("editor: diálogo {kind:?}"));
         let guard: ModalGuard = self.gate.block();
         let view = cx.new(|_| DialogView::new(title, body, choices, focus, cancel, Some(guard)));
-        let sub = cx.subscribe(&view, |this, _v, ev: &DialogEvent, cx| {
+        let sub = cx.subscribe(&view, |this, view, ev: &DialogEvent, cx| {
+            if this.dialog.as_ref().is_none_or(|d| d.view != view) {
+                return;
+            }
             let DialogEvent::Choose(i) = ev;
             this.dialog_chosen(*i, cx);
         });
@@ -402,8 +400,14 @@ impl CodeView {
                         cx,
                     );
                 }
+                3 => self.compare_disk(true, cx),
                 _ => self.after_save = None,
             },
+            DialogKind::Compare { conflict } => {
+                if conflict {
+                    self.show_conflict(false, cx);
+                }
+            }
             DialogKind::MixedEol => {
                 if i == 1 {
                     self.confirm_eol = true;
@@ -415,13 +419,25 @@ impl CodeView {
             }
             DialogKind::Unmappable(_) => {
                 if i == 1 {
+                    let mut then = self.after_save.take();
                     if let Some(st) = self.edit.as_mut() {
-                        let _ = st.doc.set_encoding(Encoding::Utf8);
+                        if let Err(e) = closing::convert_utf8(&mut st.doc, &mut then) {
+                            return self.set_notice(format!("no se guardó: {e}"), true, cx);
+                        }
                     }
-                    let then = self.after_save.take();
                     self.save(SaveOpts::default(), then, cx);
                 } else {
                     self.after_save = None;
+                }
+            }
+            DialogKind::Multiple(plan) => {
+                if let Some(plan) = plan.choose(i) {
+                    cx.emit(CodeEvent::Proceed(plan));
+                }
+            }
+            DialogKind::Discard(Next::Batch(plan)) if i == 1 => {
+                if self.current_matches(&plan) {
+                    cx.emit(CodeEvent::Proceed(plan.discard()));
                 }
             }
             DialogKind::Discard(next) => match i {
@@ -449,10 +465,17 @@ impl CodeView {
         let mut opts = opts;
         opts.normalize_eol |= self.confirm_eol;
         let name = self.name();
-        let deleted = self.ext == ExtState::Deleted;
+        let batch = matches!(&then, Some(Next::Batch(_)));
+        if let Some(Next::Batch(plan)) = &then {
+            if !self.current_matches(plan) {
+                return;
+            }
+        }
+        // El guardado colectivo también debe detectar un borrado externo.
+        let deleted = !batch && self.ext == ExtState::Deleted;
         let Some(st) = self.edit.as_mut() else { return };
         // Story 68: tras un borrado externo Guardar recrea el archivo (no debe existir: `create`); si reapareció, conflicto
-        let (overwrite, base) = (opts.overwrite, if deleted { None } else { st.doc.base() });
+        let base = if deleted { None } else { st.doc.base() };
         match st.doc.prepare_save(opts) {
             Err(SaveError::MixedEol) => {
                 self.after_save = then;
@@ -505,11 +528,18 @@ impl CodeView {
                 self.after_save = then;
                 let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
                 let (p2, t0, ep) = (p.clone(), Instant::now(), self.epoch);
+                let reviewed = self.reviewed_sha.clone();
+                let checked_overwrite = opts.overwrite && reviewed.is_some();
+                let destination = path.clone();
                 (self.log)(format!(
                     "editor: guardando {} ({} B{})",
                     self.path,
                     p.bytes.len(),
-                    if overwrite { ", sobrescribiendo" } else { "" }
+                    if opts.overwrite {
+                        ", sobrescribiendo"
+                    } else {
+                        ""
+                    }
                 ));
                 cx.spawn(async move |this, cx| {
                     let r = cx
@@ -517,7 +547,15 @@ impl CodeView {
                         .spawn(async move {
                             // un pánico en el guardado no debe dejar «guardando…» para siempre (async_task no lo propaga)
                             agm_core::diag::catch_task(|| {
-                                editor::commit(&root, &path, &pool, &p2, base.as_deref(), overwrite)
+                                comparison::commit(
+                                    &root,
+                                    &path,
+                                    &pool,
+                                    &p2,
+                                    base.as_deref(),
+                                    opts.overwrite,
+                                    reviewed.as_deref(),
+                                )
                             })
                             .map_err(SaveError::Io)
                             .and_then(|r| r)
@@ -525,7 +563,12 @@ impl CodeView {
                         .await;
                     let _ = this.update(cx, |v, cx| {
                         if v.epoch == ep {
-                            v.save_done(p, r, t0, cx)
+                            let r = if v.path == destination {
+                                r
+                            } else {
+                                Err(SaveError::Io("la ruta cambió durante el guardado".into()))
+                            };
+                            v.save_done(p, r, t0, checked_overwrite, cx)
                         }
                     });
                 })
@@ -540,9 +583,10 @@ impl CodeView {
         p: Prepared,
         r: Result<WriteOk, SaveError>,
         t0: Instant,
+        reviewed: bool,
         cx: &mut Context<Self>,
     ) {
-        self.save_done_inner(p, r, t0, cx);
+        self.save_done_inner(p, r, t0, reviewed, cx);
         self.ext_resume(cx);
     }
 
@@ -551,69 +595,56 @@ impl CodeView {
         p: Prepared,
         r: Result<WriteOk, SaveError>,
         t0: Instant,
+        reviewed: bool,
         cx: &mut Context<Self>,
     ) {
         self.disk_gen += 1;
         self.busy = Busy::No;
-        let then = self.after_save.clone();
-        match r {
+        let mut then = self.after_save.take();
+        let batch = matches!(&then, Some(Next::Batch(_)));
+        let Some(st) = self.edit.as_mut() else { return };
+        match closing::finish_write(&mut st.doc, &p, r, &mut then) {
             Ok(ok) => {
-                let Some(st) = self.edit.as_mut() else { return };
-                match st.doc.mark_saved(&p, &ok) {
-                    Ok(()) => {
-                        // Story 68: el guardado propio es lo último que se sabe del disco: su eco no recarga ni avisa
-                        self.disk = Some(DiskStamp::of_sha(&ok.sha256, ok.size));
-                        self.disk_cap = editor::EDIT_MAX + 1;
-                        self.ext = ExtState::Clean;
-                        self.ignored = None;
-                        (self.log)(format!(
-                            "editor: guardado {} WriteOk {} B sha256={} en {:.1} ms; limpio={}",
-                            self.path,
-                            ok.size,
-                            ok.sha256,
-                            t0.elapsed().as_secs_f64() * 1000.,
-                            !st.doc.dirty
-                        ));
-                        self.confirm_eol = false;
-                        self.notice = None;
-                        self.diff_refresh(cx); // story 142: el guardado cambia el diff
-                        cx.emit(CodeEvent::Saved(self.path.clone()));
-                        let Some(st) = self.edit.as_ref() else { return };
-                        if st.doc.dirty {
-                            // se editó mientras se guardaba: sigue sucio; lo pendiente se vuelve a preguntar
-                            self.after_save = None;
-                            if let Some(n) = then {
-                                self.guard(n, cx);
-                            }
-                        } else {
-                            self.after_save = None;
-                            if let Some(n) = then {
-                                self.proceed(n, cx);
-                            }
-                        }
+                let dirty = st.doc.dirty;
+                // Story 68: el guardado propio es lo último que se sabe del disco: su eco no recarga ni avisa
+                self.disk = Some(DiskStamp::of_sha(&ok.sha256, ok.size));
+                self.disk_cap = editor::EDIT_MAX + 1;
+                self.ext = ExtState::Clean;
+                self.reviewed_sha = None;
+                self.ignored = None;
+                (self.log)(format!(
+                    "editor: guardado {} WriteOk {} B sha256={} en {:.1} ms; limpio={}",
+                    self.path,
+                    ok.size,
+                    ok.sha256,
+                    t0.elapsed().as_secs_f64() * 1000.,
+                    !st.doc.dirty
+                ));
+                self.confirm_eol = false;
+                self.notice = None;
+                self.diff_refresh(cx); // story 142: el guardado cambia el diff
+                cx.emit(CodeEvent::Saved(self.path.clone()));
+                if let Some(n) = then {
+                    if dirty {
+                        self.guard(n, cx);
+                    } else {
+                        self.proceed(n, cx);
                     }
-                    Err(e) => {
-                        self.after_save = None;
-                        self.set_notice(format!("no se guardó: {e}"), true, cx)
-                    }
+                } else if batch && dirty {
+                    self.set_notice(
+                        "Cierre cancelado. Hay cambios nuevos sin guardar.".into(),
+                        false,
+                        cx,
+                    );
                 }
             }
             Err(SaveError::Conflict(m)) => {
+                self.after_save = then;
                 (self.log)(format!("editor: conflicto al guardar {}: {m}", self.path));
-                let body = format!("«{}» cambió en disco desde que lo abriste. Sobrescribir guarda tu versión y descarta el cambio externo; Recargar descarta tus cambios y abre la versión del disco. No se ha escrito nada.", self.name());
-                self.open_dialog(
-                    DialogKind::Conflict,
-                    "El archivo cambió en disco".into(),
-                    body,
-                    vec![
-                        Choice::new("Cancelar", Tone::Normal),
-                        Choice::new("Recargar", Tone::Danger),
-                        Choice::new("Sobrescribir", Tone::Danger),
-                    ],
-                    0,
-                    0,
-                    cx,
-                );
+                if reviewed {
+                    self.reviewed_sha = None;
+                }
+                self.show_conflict(reviewed, cx);
             }
             Err(e) => {
                 // O8: un fallo de E/S (p. ej. el helper cayó a mitad) deja el documento SUCIO; el siguiente guardado
@@ -626,14 +657,15 @@ impl CodeView {
 
     /// «Recargar»: descarta los cambios y abre la versión del disco (hilo de fondo), conservando línea de cursor y scroll.
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
-        if self.busy != Busy::No {
+        if self.busy != Busy::No || self.dialog.is_some() {
             return;
         }
         self.busy = Busy::Loading;
         self.after_save = None;
         let (root, pool, path) = (self.root.clone(), self.pool.clone(), self.path.clone());
         let top = self.top_line_now();
-        let ep = self.epoch;
+        let (ep, gen) = (self.epoch, self.reload_gen);
+        let rev = self.edit.as_ref().map(|st| st.doc.revision());
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
@@ -647,12 +679,24 @@ impl CodeView {
                     return;
                 }
                 v.busy = Busy::No;
-                match r {
-                    Ok(d) => {
-                        v.adopt_doc(d, None, top, false, cx);
-                        v.set_notice("recargado desde disco".into(), false, cx);
+                if v.reload_gen != gen || v.edit.as_ref().map(|st| st.doc.revision()) != rev {
+                    v.set_notice(
+                        "Se canceló la recarga porque cambió el documento.".into(),
+                        true,
+                        cx,
+                    );
+                } else {
+                    match r {
+                        Ok(d) if v.reviewed_sha.is_some() && d.base_sha256 != v.reviewed_sha => {
+                            v.reviewed_sha = None;
+                            v.show_conflict(true, cx);
+                        }
+                        Ok(d) => {
+                            v.adopt_doc(d, None, top, false, cx);
+                            v.set_notice("recargado desde disco".into(), false, cx);
+                        }
+                        Err(e) => v.set_notice(format!("no se pudo recargar: {e}"), true, cx),
                     }
-                    Err(e) => v.set_notice(format!("no se pudo recargar: {e}"), true, cx),
                 }
                 v.ext_resume(cx);
             });
@@ -739,6 +783,13 @@ impl CodeView {
     pub(super) fn edit_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         if self.dialog.is_some() {
             return true; // con un diálogo abierto, el espacio de trabajo reparte las teclas; aquí nada
+        }
+        if ev.keystroke.key == "f5"
+            && ev.keystroke.modifiers == Modifiers::default()
+            && matches!(self.ext, ExtState::Changed(_))
+        {
+            self.compare_disk(false, cx);
+            return true;
         }
         // Story 130 (FR-95): Ctrl+F/H/G, F3 y el teclado de la banda de buscar (solo con el foco en el editor)
         if self.edit.is_some() {
@@ -1030,7 +1081,9 @@ impl CodeView {
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.dialog.is_some() || text.is_empty() {
+        // Un modal de la ventana puede dejar el foco en el editor. También
+        // WM_CHAR/IME debe respetar su guard, aunque no pase por los atajos.
+        if self.gate.blocked() || self.dialog.is_some() || text.is_empty() {
             return;
         }
         if self.find.open && self.find.on {
@@ -2057,6 +2110,14 @@ impl CodeView {
             }
             "edlgkey" => {
                 self.dialog_key(arg, false, cx);
+            }
+            "ecomparestate" => {
+                let state = self
+                    .dialog
+                    .as_ref()
+                    .filter(|d| matches!(d.kind, DialogKind::Compare { .. }))
+                    .map_or_else(|| "cerrada".into(), |d| d.view.read(cx).comparison_state());
+                (log)(format!("comparación: estado={state}"));
             }
             // estado del editor al log
             "estate" => {

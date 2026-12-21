@@ -30,7 +30,11 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod closing;
+pub use closing::{ClosePlan, CloseTarget, PendingFile};
+mod comparison;
 mod diffmarks;
+pub(crate) use diffmarks::{DiffList, DiffRows};
 mod editing;
 mod extwatch;
 mod filebar;
@@ -49,12 +53,8 @@ pub enum Next {
     Close,
     /// Salir del modo edición y volver al visor de solo lectura.
     ExitEdit,
-    /// Cerrar la pestaña (por su sesión), terminando sus sesiones (con la confirmación habitual).
-    CloseTab(String),
-    /// Cerrar la pestaña sin terminar sus sesiones (`Ctrl+Shift+K`).
-    DetachTab(String),
-    /// Cerrar la ventana.
-    CloseWindow,
+    /// Continuar el cierre de la ventana o de un proyecto.
+    Batch(ClosePlan),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,8 +63,8 @@ pub enum CodeEvent {
     Close,
     /// Esc: devolver el foco al terminal.
     ReturnFocus,
-    /// Sin cambios pendientes: el espacio de trabajo continúa con la acción que los motivó.
-    Proceed(Next),
+    /// El espacio de trabajo revalida los archivos antes del siguiente paso.
+    Proceed(ClosePlan),
     /// Se abrió o cerró un diálogo del editor (el espacio de trabajo lo pinta sobre toda la ventana).
     DialogChanged,
     /// Story 74: «Mostrar en el árbol» (imagen que no se muestra por su tamaño): seleccionar el archivo sin abrirlo.
@@ -96,6 +96,10 @@ pub enum Gone {
 enum DialogKind {
     /// El fichero cambió en disco: sobrescribir o recargar.
     Conflict,
+    /// Solo lectura. Esc restaura el conflicto o vuelve al editor con la banda.
+    Compare {
+        conflict: bool,
+    },
     /// Finales de línea mezclados: guardar normaliza al dominante.
     MixedEol,
     /// Un carácter no cabe en Windows-1252.
@@ -104,6 +108,7 @@ enum DialogKind {
     Windows1252,
     /// Cambios sin guardar al salir/cerrar.
     Discard(Next),
+    Multiple(ClosePlan),
 }
 
 struct ActiveDialog {
@@ -255,6 +260,8 @@ pub struct CodeView {
     disk: Option<DiskStamp>,
     disk_cap: u64,
     ext: ExtState,
+    /// Versión vista en «Comparar». Viaja con la ranura aunque se cancele el diálogo.
+    reviewed_sha: Option<String>,
     /// Hash de la versión de disco que el usuario descartó con «Mantener los míos».
     ignored: Option<String>,
     deb: Debounce,
@@ -443,6 +450,7 @@ impl CodeView {
             disk: None,
             disk_cap: viewer::MAX_BYTES,
             ext: ExtState::Clean,
+            reviewed_sha: None,
             ignored: None,
             deb: Debounce::default(),
             timer_armed: false,

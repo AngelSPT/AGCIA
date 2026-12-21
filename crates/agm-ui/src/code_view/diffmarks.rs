@@ -28,9 +28,122 @@ pub(super) struct DiffState {
 
 /// Vista de solo lectura del diff unificado.
 pub(super) struct DiffPane {
-    lines: Arc<Vec<String>>,
     rel: String,
+    list: DiffList,
+}
+
+/// La separación en filas y la búsqueda de la más ancha se hacen en el hilo de fondo.
+pub(crate) struct DiffRows {
+    lines: Vec<(Row, String)>,
+    widest: Option<usize>,
+}
+
+impl DiffRows {
+    pub(crate) fn parse(text: &str) -> Self {
+        // Git puede devolver varias secciones (índice y disco), cada una con su
+        // propio par ---/+++. Dentro de un bloque esas mismas líneas son contenido.
+        let mut in_hunk = false;
+        let lines: Vec<_> = text
+            .lines()
+            .map(|line| {
+                let kind = classify(in_hunk, line);
+                in_hunk = kind == Row::Hunk || (in_hunk && line.starts_with([' ', '+', '-', '\\']));
+                (kind, line.to_owned())
+            })
+            .collect();
+        let widest = (0..lines.len()).max_by_key(|&i| edit::display_col(&lines[i].1, usize::MAX));
+        Self { lines, widest }
+    }
+}
+
+/// Lista virtualizada independiente del cursor, la selección y el desplazamiento del editor.
+/// La comparten la vista de Git y el diálogo de comparación con el disco.
+pub(crate) struct DiffList {
+    rows: Arc<DiffRows>,
     scroll: UniformListScrollHandle,
+}
+
+impl DiffList {
+    pub(crate) fn new(rows: DiffRows) -> Self {
+        Self {
+            rows: Arc::new(rows),
+            scroll: UniformListScrollHandle::new(),
+        }
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) fn counts(&self) -> (usize, usize, usize) {
+        let (mut plus, mut minus) = (0, 0);
+        for (kind, _) in &self.rows.lines {
+            plus += usize::from(*kind == Row::Add);
+            minus += usize::from(*kind == Row::Del);
+        }
+        (self.rows.lines.len(), plus, minus)
+    }
+
+    pub(crate) fn scroll_key(&self, key: &str) -> bool {
+        let state = self.scroll.0.borrow();
+        let handle = &state.base_handle;
+        let mut offset = handle.offset();
+        let max = handle.max_offset();
+        let line = px(body_line());
+        let step = px(col_w() * H_STEP_COLS as f32);
+        let page = (handle.bounds().size.height - line).max(line);
+        match key {
+            "up" => offset.y += line,
+            "down" => offset.y -= line,
+            "pageup" => offset.y += page,
+            "pagedown" => offset.y -= page,
+            "home" => offset = Point::default(),
+            "end" => offset.y = -max.y,
+            "left" => offset.x += step,
+            "right" => offset.x -= step,
+            _ => return false,
+        }
+        offset.x = offset.x.clamp(-max.x, Pixels::ZERO);
+        offset.y = offset.y.clamp(-max.y, Pixels::ZERO);
+        handle.set_offset(offset);
+        true
+    }
+
+    pub(crate) fn render(&self) -> UniformList {
+        let rows = self.rows.clone();
+        let line_h = body_line();
+        uniform_list("diff-lineas", rows.lines.len(), move |range, _w, cx| {
+            let t = cx.theme();
+            let c = th::color;
+            range
+                .map(|i| {
+                    let (kind, l) = &rows.lines[i];
+                    let (fg, bg) = match kind {
+                        Row::Add => (t.git.new, Some(t.status.ok.tint)),
+                        Row::Del => (t.git.deleted, Some(t.status.error.tint)),
+                        Row::Hunk => (t.accent.text, None),
+                        Row::Head => (t.fg.secondary, None),
+                        Row::Ctx => (t.fg.primary, None),
+                    };
+                    div()
+                        .id(("d", i))
+                        .h(px(line_h))
+                        .flex()
+                        .items_center()
+                        .px(px(t.space.s3))
+                        .whitespace_nowrap()
+                        .text_color(c(fg))
+                        .when_some(bg, |d, b| d.bg(c(b)))
+                        .child(SharedString::from(l.clone()))
+                })
+                .collect()
+        })
+        .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+        .with_width_from_item(self.rows.widest)
+        .track_scroll(&self.scroll)
+        .font_family(crate::fonts::terminal_family())
+        .text_size(px(body_size()))
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+    }
 }
 
 /// Glifo del margen (forma distinta por tipo: no depende solo del color).
@@ -61,8 +174,8 @@ pub(super) enum Row {
     Ctx,
 }
 
-pub(super) fn classify(l: &str) -> Row {
-    if l.starts_with("+++") || l.starts_with("---") {
+fn classify(in_hunk: bool, l: &str) -> Row {
+    if !in_hunk && (l.starts_with("+++") || l.starts_with("---")) {
         Row::Head
     } else if l.starts_with("@@") {
         Row::Hunk
@@ -199,15 +312,16 @@ impl CodeView {
                 .background_executor()
                 .spawn(async move {
                     agm_core::diag::catch_task(|| {
-                        diffbase::head_base(&home, &pool, &path)
-                            .map(|base| linediff::unified(&rel2, &base, &text))
+                        diffbase::head_base(&home, &pool, &path).map(|base| {
+                            linediff::unified(&rel2, &base, &text).map(|u| DiffRows::parse(&u))
+                        })
                     })
                     .ok()
                     .flatten()
                 })
                 .await;
             let _ = this.update(cx, |v, cx| {
-                if v.epoch != ep {
+                if v.epoch != ep || v.dialog.is_some() {
                     return;
                 }
                 match out {
@@ -220,16 +334,14 @@ impl CodeView {
                     Some(None) => {
                         v.set_notice("El cálculo del diff tardó demasiado".into(), false, cx)
                     }
-                    Some(Some(u)) if u.is_empty() => {
+                    Some(Some(rows)) if rows.lines.is_empty() => {
                         v.set_notice("Sin cambios respecto a HEAD".into(), false, cx)
                     }
-                    Some(Some(u)) => {
-                        let lines = u.lines().map(str::to_string).collect::<Vec<_>>();
+                    Some(Some(rows)) => {
                         v.notice = None;
                         v.diff.pane = Some(DiffPane {
-                            lines: Arc::new(lines),
                             rel,
-                            scroll: UniformListScrollHandle::new(),
+                            list: DiffList::new(rows),
                         });
                         cx.notify();
                     }
@@ -248,11 +360,13 @@ impl CodeView {
     /// Con «Ver cambios» abierto: Esc vuelve; el resto de teclas no llegan al editor de debajo (los atajos de archivo,
     /// como Ctrl+W, ya los atendió `slot_key`).
     pub(super) fn diff_pane_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
-        if self.diff.pane.is_none() {
+        let Some(p) = &self.diff.pane else {
             return false;
-        }
+        };
         if ev.keystroke.key == "escape" {
             self.close_diff_pane(cx);
+        } else if p.list.scroll_key(&ev.keystroke.key) {
+            cx.notify();
         }
         true
     }
@@ -264,47 +378,7 @@ impl CodeView {
         let Some(p) = self.diff.pane.as_ref() else {
             return div().into_any_element();
         };
-        let (lines, line_h) = (p.lines.clone(), body_line());
-        let n = lines.len();
-        let list = uniform_list(
-            "diff-lineas",
-            n,
-            cx.processor(
-                move |_this: &mut CodeView,
-                      range: std::ops::Range<usize>,
-                      _w: &mut Window,
-                      cx: &mut Context<CodeView>| {
-                    let t = cx.theme();
-                    range
-                        .map(|i| {
-                            let l = &lines[i];
-                            let (fg, bg) = match classify(l) {
-                                Row::Add => (t.git.new, Some(t.status.ok.tint)),
-                                Row::Del => (t.git.deleted, Some(t.status.error.tint)),
-                                Row::Hunk => (t.accent.text, None),
-                                Row::Head => (t.fg.secondary, None),
-                                Row::Ctx => (t.fg.primary, None),
-                            };
-                            div()
-                                .id(("d", i))
-                                .h(px(line_h))
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .px(px(t.space.s3))
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_color(c(fg))
-                                .when_some(bg, |d, b| d.bg(c(b)))
-                                .child(SharedString::from(l.clone()))
-                        })
-                        .collect()
-                },
-            ),
-        )
-        .track_scroll(&p.scroll)
-        .flex_1()
-        .min_h_0();
+        let list = p.list.render();
         div()
             .flex_1()
             .min_h_0()
@@ -407,12 +481,38 @@ mod tests {
 
     #[test]
     fn clasifica_el_diff_unificado() {
-        assert_eq!(classify("--- a/x"), Row::Head);
-        assert_eq!(classify("+++ b/x"), Row::Head);
-        assert_eq!(classify("@@ -1,2 +1,2 @@"), Row::Hunk);
-        assert_eq!(classify("+nuevo"), Row::Add);
-        assert_eq!(classify("-viejo"), Row::Del);
-        assert_eq!(classify(" igual"), Row::Ctx);
-        assert_eq!(classify(""), Row::Ctx);
+        assert_eq!(classify(false, "--- a/x"), Row::Head);
+        assert_eq!(classify(false, "+++ b/x"), Row::Head);
+        assert_eq!(classify(false, "@@ -1,2 +1,2 @@"), Row::Hunk);
+        assert_eq!(classify(true, "+nuevo"), Row::Add);
+        assert_eq!(classify(true, "-viejo"), Row::Del);
+        assert_eq!(classify(true, " igual"), Row::Ctx);
+        assert_eq!(classify(false, ""), Row::Ctx);
+        assert_eq!(classify(true, "+++n"), Row::Add);
+        assert_eq!(classify(true, "---n"), Row::Del);
+    }
+
+    #[test]
+    fn revision_git_excluye_ambas_cabeceras_pero_cuenta_el_contenido_que_se_les_parece() {
+        let section =
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n--- anterior\n+++ nuevo\n";
+        let list = super::DiffList::new(super::DiffRows::parse(&format!(
+            "Preparados\n{section}\nSin preparar\n{section}"
+        )));
+        assert_eq!(list.counts(), (15, 2, 2));
+    }
+
+    #[test]
+    fn comparacion_cuenta_solo_los_cambios_y_acepta_teclado_sin_tocar_el_editor() {
+        let list = super::DiffList::new(super::DiffRows::parse(
+            "--- Disco\n+++ Editor\n@@ -1 +1 @@\n-a\n+b\n igual\n+++c\n",
+        ));
+        assert_eq!(list.counts(), (7, 2, 1));
+        for key in [
+            "home", "end", "left", "right", "pageup", "pagedown", "up", "down",
+        ] {
+            assert!(list.scroll_key(key));
+        }
+        assert!(!list.scroll_key("escape"));
     }
 }

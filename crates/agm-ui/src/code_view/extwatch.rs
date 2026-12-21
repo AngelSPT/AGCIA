@@ -339,6 +339,7 @@ impl CodeView {
         keep_undo: bool,
         cx: &mut Context<Self>,
     ) {
+        self.reviewed_sha = None;
         let old = self.edit.as_ref().map(|e| {
             (
                 e.line_col(e.cursor),
@@ -483,6 +484,15 @@ impl CodeView {
                 })
                 .when(actions, |d| {
                     d.child(
+                        th::control_button("ext-comparar", t)
+                            .whitespace_nowrap()
+                            .px(px(t.space.s2))
+                            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                this.compare_disk(false, cx)
+                            }))
+                            .child("Comparar (F5)"),
+                    )
+                    .child(
                         th::control_button("ext-recargar", t)
                             .whitespace_nowrap()
                             .px(px(t.space.s2))

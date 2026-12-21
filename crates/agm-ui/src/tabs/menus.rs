@@ -591,13 +591,7 @@ impl WorkspaceView {
             }
             Action::ToggleTree => self.toggle_tree(cx),
             Action::CloseTab => self.close_active(cx),
-            Action::DetachTab => {
-                if let Some(session) = self.ws.tabs.get(act).map(|t| t.session.clone()) {
-                    if !self.guard_viewer(&session, Next::DetachTab(session.clone()), cx) {
-                        self.detach_at(act, cx);
-                    }
-                }
-            }
+            Action::DetachTab => self.request_detach(act, cx),
             Action::NextTab if n >= 1 => self.cycle_tab(false, cx),
             Action::PrevTab if n >= 1 => self.cycle_tab(true, cx),
             Action::NextTab | Action::PrevTab => {}

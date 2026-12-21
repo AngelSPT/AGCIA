@@ -145,7 +145,11 @@ impl WorkspaceView {
 
     /// Restaura el archivo abierto de la pestaña activa (al arrancar o al activarla).
     pub(super) fn ensure_viewer(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
+        self.ensure_viewer_at(self.ws.active, cx);
+    }
+
+    pub(super) fn ensure_viewer_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.ws.tabs.get(index) else {
             return;
         };
         let Some(f) = tab.file.clone().filter(|f| !f.is_empty()) else {
@@ -154,7 +158,7 @@ impl WorkspaceView {
         if !self.viewers.contains_key(&tab.session) {
             // Story 136: se restauran también las ranuras guardadas (la activa es `f`; las demás se leen al activarse)
             let (session, files) = (tab.session.clone(), tab.files.clone());
-            self.make_viewer(f, false, cx);
+            self.make_viewer_at(index, f, false, None, cx);
             if let (Some(fs), Some(v)) = (files, self.viewers.get(&session).cloned()) {
                 v.update(cx, |v, _| v.restore_files(&fs));
             }

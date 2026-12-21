@@ -505,6 +505,144 @@ fn ficheros_grandes_nunca_se_guardan_truncados() {
     );
 }
 
+/// Story 178. La comparación y su cancelación conservan el historial. Una decisión de
+/// sobrescribir se refiere exclusivamente a la versión del disco que se mostró.
+fn comparar_y_resolver(root: &Root, path: &str, pool: &HelperPool) {
+    std::fs::write(path, "base\n").unwrap();
+    let mut d = Document::load(root, path, pool).unwrap();
+    d.replace(0..4, "local").unwrap();
+    d.insert(0, "otra edición").unwrap();
+    d.undo().unwrap();
+    let external = utf16("externo 🐦\r\n", true, true);
+    std::fs::write(path, &external).unwrap();
+    assert!(matches!(
+        d.save(root, path, pool, SaveOpts::default()),
+        Err(SaveError::Conflict(_))
+    ));
+    let (revision, base) = (d.revision(), d.base());
+    let snapshot = d.comparison_snapshot();
+    let review = snapshot.compare_disk(root, path, pool).unwrap();
+    assert!(review.diff.starts_with("--- Disco · UTF-16 LE · CRLF"));
+    assert!(review.diff.contains("+++ Editor · UTF-8 · LF"));
+    assert!(
+        review.diff.contains("-externo 🐦\n+local\n"),
+        "{}",
+        review.diff
+    );
+    assert_eq!(review.disk_sha256, sha(&external));
+    assert_eq!(std::fs::read(path).unwrap(), external);
+    drop(review);
+    assert_eq!((d.revision(), d.base()), (revision, base));
+    assert!(d.dirty && d.can_undo() && d.can_redo());
+    assert_eq!(d.text(), "local");
+    d.undo().unwrap();
+    assert_eq!(d.text(), "base");
+    d.redo().unwrap();
+
+    let prepared = d.prepare_save(SaveOpts::default()).unwrap();
+    let overwrite =
+        |view: &DiskComparison| commit(root, path, pool, &prepared, Some(&view.disk_sha256), false);
+    let review = snapshot.compare_disk(root, path, pool).unwrap();
+    std::fs::write(path, "externo más reciente").unwrap();
+    assert!(matches!(overwrite(&review), Err(SaveError::Conflict(_))));
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "externo más reciente"
+    );
+    assert!(d.dirty);
+    let fresh = snapshot.compare_disk(root, path, pool).unwrap();
+    let ok = overwrite(&fresh).unwrap();
+    d.mark_saved(&prepared, &ok).unwrap();
+    assert!(!d.dirty);
+    assert_eq!(std::fs::read(path).unwrap(), b"local\n");
+}
+
+#[test]
+fn comparacion_local_cancelar_y_sobrescribir_solo_la_version_revisada() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("conflicto.txt");
+    comparar_y_resolver(&local(dir.path()), file.to_str().unwrap(), &no_pool());
+    assert!(leftovers(dir.path()).is_empty());
+}
+
+#[test]
+fn comparacion_distingue_formato_salto_final_y_texto_vacio() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, pool) = (local(dir.path()), no_pool());
+    let file = dir.path().join("formato.txt");
+    let compare = |doc: Document| {
+        doc.comparison_snapshot()
+            .compare_disk(&root, file.to_str().unwrap(), &pool)
+            .unwrap()
+            .diff
+    };
+    std::fs::write(&file, b"caf\xe9\r\n").unwrap();
+    let u = compare(doc("café\n".as_bytes()));
+    assert!(u.contains("Disco · Windows-1252 · CRLF"));
+    assert!(u.contains("Editor · UTF-8 · LF"));
+    assert!(u.contains("Sin diferencias de texto"));
+    let u = compare(doc("café".as_bytes()));
+    assert!(u.contains("-café\n+café\n\\ Sin salto final"));
+    std::fs::write(&file, b"").unwrap();
+    assert!(compare(Document::new_file()).contains("Sin diferencias de texto"));
+    assert!(compare(doc(b"\n")).contains("\n+\n"));
+}
+
+#[test]
+fn comparacion_distingue_tabulador_y_escape_literal_sin_alterar_rutas() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, pool) = (local(dir.path()), no_pool());
+    let file = dir.path().join("escapes.txt");
+    let snapshot = doc(b"a\\tb\n").comparison_snapshot();
+    let compare = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        snapshot
+            .compare_disk(&root, file.to_str().unwrap(), &pool)
+            .unwrap()
+            .diff
+    };
+    let escaped = compare("a\tb\n");
+    assert!(escaped.contains("-a\\tb\n+a\\\\tb\n"), "{escaped}");
+    let normal = compare("C:\\tareas\n");
+    assert!(normal.contains("-C:\\tareas\n+a\\tb\n"), "{normal}");
+    assert!(!normal.contains("secuencias de escape"));
+}
+
+#[test]
+fn comparacion_avisa_de_recortes_y_rechaza_lecturas_incompletas() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, pool) = (local(dir.path()), no_pool());
+    let file = dir.path().join("largo.txt");
+    let path = file.to_str().unwrap();
+    let snapshot = doc(b"local").comparison_snapshot();
+    assert!(snapshot.compare_disk(&root, path, &pool).is_err());
+    for bytes in [b"\0binario".as_slice(), &[0xFF, 0xFE, 0x01]] {
+        std::fs::write(path, bytes).unwrap();
+        assert!(snapshot.compare_disk(&root, path, &pool).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+    let long = format!("\t{}\n", "á".repeat(2500));
+    std::fs::write(path, &long).unwrap();
+    let view = snapshot.compare_disk(&root, path, &pool).unwrap();
+    assert!(view.diff.contains("recortadas") && view.diff.contains("…\n"));
+    assert!(view.diff.contains("control") && view.diff.contains("-\\tá"));
+    assert_eq!(view.disk_sha256, sha(long.as_bytes()));
+    let many = "línea\n".repeat(20_001);
+    std::fs::write(path, &many).unwrap();
+    let partial = Document::new_file()
+        .comparison_snapshot()
+        .compare_disk(&root, path, &pool)
+        .unwrap();
+    assert!(partial.diff.contains("Comparación parcial"));
+    assert_eq!(partial.diff.matches("-línea\n").count(), 20_000);
+    assert_eq!(partial.disk_sha256, sha(many.as_bytes()));
+    let cut = Document::from_bytes(b"parte", true, 1234);
+    assert!(cut
+        .comparison_snapshot()
+        .compare_disk(&root, path, &pool)
+        .is_err());
+}
+
 #[test]
 fn conflicto_si_el_disco_cambio_y_no_se_sobrescribe() {
     let dir = tempfile::tempdir().unwrap();
@@ -881,6 +1019,14 @@ mod wsl_helper {
             distro: "test".into(),
             path: p.parent().unwrap().to_string_lossy().into(),
         }
+    }
+
+    #[test]
+    #[ignore = "requiere target/debug/agm-helper (Linux/WSL)"]
+    fn comparacion_wsl_cancelar_y_sobrescribir_solo_la_version_revisada() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("conflicto.txt");
+        comparar_y_resolver(&wsl(&file), file.to_str().unwrap(), &helper_pool());
     }
 
     #[test]

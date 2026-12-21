@@ -492,6 +492,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!("viewer.edit", "Ctrl+E", Viewer, "Pasar a modo edición"),
     sc!("viewer.back", "Esc", Viewer, "Devolver el foco al terminal"),
     sc!("editor.save", "Ctrl+S", Editor, "Guardar"),
+    sc!("editor.compare_disk", "F5", Editor, "Comparar con el disco"),
     sc!(
         "editor.read_only",
         "Ctrl+E",
@@ -623,6 +624,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
         "Ctrl+Shift+V",
         Editor,
         "Mostrar u ocultar la vista previa de Markdown"
+    ),
+    sc!(
+        "editor.md_split",
+        "Alt+Shift+V",
+        Editor,
+        "Alternar la vista dividida de Markdown"
     ),
     sc!(
         "editor.comment",
@@ -1556,6 +1563,7 @@ mod tests {
             ("editor.diff_next", "Alt+F5"),
             ("editor.diff_prev", "Alt+Shift+F5"),
             ("editor.md_preview", "Ctrl+Shift+V"),
+            ("editor.md_split", "Alt+Shift+V"),
             ("editor.comment", "Ctrl+/"),
             ("editor.dup_up", "Ctrl+Alt+Shift+↑"),
             ("editor.dup_down", "Ctrl+Alt+Shift+↓"),
@@ -1783,6 +1791,10 @@ mod tests {
             Some("tree.reload")
         );
         assert_eq!(resolve("F5", Scope::Terminal), None);
+        assert_eq!(
+            resolve("F5", Scope::Editor).map(|s| s.id),
+            Some("editor.compare_disk")
+        );
         // el chord libre de las divisiones alternativas
         assert_eq!(
             resolve("Ctrl+Shift+H", Scope::Terminal).map(|s| s.id),

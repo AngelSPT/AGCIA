@@ -527,10 +527,7 @@ impl WorkspaceView {
                 true
             }
             ("k", true) if n > 0 => {
-                let session = self.ws.tabs[a].session.clone();
-                if !self.guard_viewer(&session, Next::DetachTab(session.clone()), cx) {
-                    self.detach_at(a, cx);
-                }
+                self.request_detach(a, cx);
                 true
             }
             ("left", true) if n > 1 => {

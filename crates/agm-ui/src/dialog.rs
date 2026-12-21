@@ -3,8 +3,10 @@
 //! (`bg.raised` + borde), el que destruye lleva el texto `status.error.fg` (nunca un botón relleno rojo). Esc elige la
 //! salida «cancelar». Es una vista propia para pintarse sobre TODA la ventana (la aloja el espacio de trabajo) y
 //! mantiene cerrado el `InputGate` mientras exista (el terminal no recibe texto).
+use crate::code_view::DiffList;
 use crate::input_gate::ModalGuard;
 use crate::theme::{self as th, ActiveTheme};
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -43,6 +45,7 @@ pub struct DialogView {
     focus: usize,
     /// Botón que se elige con Esc o con un clic en el velo.
     cancel: usize,
+    comparison: Option<Result<DiffList, ()>>,
     _guard: Option<ModalGuard>,
 }
 
@@ -64,12 +67,50 @@ impl DialogView {
             choices,
             focus: focus.min(n.saturating_sub(1)),
             cancel: cancel.min(n.saturating_sub(1)),
+            comparison: None,
             _guard: guard,
+        }
+    }
+
+    pub(crate) fn show_comparison(
+        &mut self,
+        result: Result<DiffList, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.comparison = Some(match result {
+            Ok(list) => {
+                self.body =
+                    "Solo lectura · − Disco · + Editor · Desplázate con las flechas o la rueda"
+                        .into();
+                Ok(list)
+            }
+            Err(e) => {
+                self.body = format!("No se pudo comparar. {e}");
+                Err(())
+            }
+        });
+        cx.notify();
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn comparison_state(&self) -> String {
+        match &self.comparison {
+            None => "cargando".into(),
+            Some(Err(())) => "error".into(),
+            Some(Ok(list)) => {
+                let (lines, plus, minus) = list.counts();
+                format!("lista líneas={lines} añadidas={plus} retiradas={minus}")
+            }
         }
     }
 
     /// Teclas con el diálogo abierto: Esc cancela; Tab/flechas mueven el foco; Enter/Espacio activan el botón enfocado.
     pub fn key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) {
+        if let Some(Ok(list)) = &self.comparison {
+            if list.scroll_key(key) {
+                return cx.notify();
+            }
+        }
         let n = self.choices.len().max(1);
         match key {
             "escape" => cx.emit(DialogEvent::Choose(self.cancel)),
@@ -100,6 +141,7 @@ impl Render for DialogView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         let c = th::color;
+        let large = matches!(self.comparison, Some(Ok(_)));
         let mut buttons = div()
             .flex()
             .flex_row()
@@ -127,6 +169,7 @@ impl Render for DialogView {
         let card = div()
             .id("dialogo-editor")
             .w(px(t.widths.dialog))
+            .when(large, |d| d.size_full())
             .flex()
             .flex_col()
             .gap(px(t.space.s4))
@@ -147,13 +190,19 @@ impl Render for DialogView {
                     .text_color(c(t.fg.secondary))
                     .child(self.body.clone()),
             )
+            .when_some(
+                self.comparison.as_ref().and_then(|r| r.as_ref().ok()),
+                |d, list| d.child(list.render().bg(c(t.bg.base))),
+            )
             .child(buttons);
         div()
             .id("velo-editor")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
+            .when(large, |d| d.p(px(t.space.s5)))
             .flex()
             .items_center()
             .justify_center()

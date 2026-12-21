@@ -281,7 +281,7 @@ impl WorkspaceView {
             // Story 23: `closereq` = flujo del `×`/Ctrl+Shift+W (con confirmación); `detach` = Ctrl+Shift+K;
             // `confirm:<tecla>` entrega una tecla al diálogo (`escape`, `tab`, `space`, `enter`).
             "closereq" => self.request_close(idx(arg), cx),
-            "detach" => self.detach_at(idx(arg), cx),
+            "detach" => self.request_detach(idx(arg), cx),
             "confirm" => self.confirm_key(arg, false, cx),
             "open" => self.open_folder(arg, window, cx),
             "openfocus" => self.open_or_focus(arg, window, cx),

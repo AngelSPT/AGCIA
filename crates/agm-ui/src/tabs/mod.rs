@@ -38,7 +38,7 @@ mod tasks_glue;
 mod tree_editor;
 mod usage_manual;
 
-use crate::code_view::{CodeEvent, CodeView, Gone, Next};
+use crate::code_view::{ClosePlan, CloseTarget, CodeEvent, CodeView, Gone, PendingFile};
 use crate::divider::{self, DivDrag, DividerId};
 use crate::input_gate::{InputGate, ModalGuard, ModalSink, ModalText};
 use crate::manual_view::{self, ManualEvent, ManualView};
@@ -146,6 +146,7 @@ pub struct WorkspaceConfig {
 }
 
 pub struct WorkspaceView {
+    window: AnyWindowHandle,
     ws: Workspace,
     views: Vec<TabPanes>,
     cfg: WorkspaceConfig,
@@ -337,6 +338,8 @@ struct HelpMenu {
 
 /// Diálogo de confirmación al cerrar una pestaña con un proceso distinto del shell en primer plano.
 struct CloseConfirm {
+    /// Solo se descartan estas revisiones, y únicamente si se confirma el cierre.
+    discarded: Vec<PendingFile>,
     session: String,
     project: String,
     /// Sesiones de terminal que se terminarían (todos los paneles).
@@ -512,6 +515,7 @@ impl WorkspaceView {
             .map(|t| BodyKey::Tab(t.session.clone()))
             .unwrap_or(BodyKey::Empty);
         WorkspaceView {
+            window: window.window_handle(),
             ws,
             views,
             cfg,

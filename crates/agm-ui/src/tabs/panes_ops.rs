@@ -388,6 +388,7 @@ impl WorkspaceView {
                 let label =
                     agm_core::names::pane_label(p.kind, &p.session, p.label.as_deref(), p.num);
                 self.confirm = Some(CloseConfirm {
+                    discarded: Vec::new(),
                     session: tab.session.clone(),
                     project,
                     sessions: 1,
@@ -534,7 +535,7 @@ impl WorkspaceView {
             if self.views[i].layout.len() > 1 {
                 self.close_pane_at(i, id, cx)
             } else {
-                self.close_at(i, cx)
+                self.request_close(i, cx)
             }
             return;
         }
@@ -547,6 +548,7 @@ impl WorkspaceView {
             .map(|p| agm_core::names::pane_label(kind, &session, p.label.as_deref(), p.num))
             .unwrap_or_else(|| crate::term_list::label(kind, &session));
         self.confirm = Some(CloseConfirm {
+            discarded: Vec::new(),
             session: key,
             project,
             sessions: 1,
@@ -589,7 +591,9 @@ impl WorkspaceView {
                  // para que `state.json` no apunte a una sesión muerta.
         if session == tab.session {
             if let Some(np) = self.views[a].panes.get(&focus) {
-                self.ws.tabs[a].session = np.session.clone();
+                let new_session = np.session.clone();
+                self.ws.tabs[a].session = new_session.clone();
+                self.rekey_tab_session(&tab.session, new_session);
             }
         }
         (self.cfg.log)(format!(
@@ -605,6 +609,16 @@ impl WorkspaceView {
         }
         self.notice = None;
         self.changed(cx);
+        // El vecino sigue oculto si el editor está maximizado. Buscar el visor por la clave ya promovida.
+        let active = &self.ws.tabs[a].session;
+        if a == self.ws.active
+            && !self.special()
+            && self.viewer_maximized.contains(active)
+            && self.viewers.contains_key(active)
+        {
+            self.restore = Restore::Viewer;
+            self.focus_now(Restore::Viewer, cx);
+        }
     }
 
     pub(crate) fn focus_pane(&mut self, id: agm_core::layout::PaneId, cx: &mut Context<Self>) {

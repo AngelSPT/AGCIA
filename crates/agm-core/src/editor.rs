@@ -20,6 +20,9 @@ use std::io::{self, Read, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+mod comparison;
+pub use comparison::{ComparisonSnapshot, DiskComparison};
+
 /// Tope editable: por encima, solo lectura.
 pub const EDIT_MAX: u64 = 5 * 1024 * 1024;
 /// NUL en estos primeros bytes => binario (misma regla que el visor).
@@ -809,6 +812,11 @@ impl Document {
 
     // ----- serialización y guardado -----
 
+    // El salto final por defecto no convierte un archivo nuevo vacío en un fichero de 1 byte (O7).
+    fn writes_final_newline(&self) -> bool {
+        self.final_newline && !(self.base_sha256.is_none() && self.buffer.len_chars() == 0)
+    }
+
     /// Bytes que se escribirían ahora: texto con el EOL dominante, salto final y codificación (con BOM) restaurados.
     pub fn to_bytes(&self, opts: SaveOpts) -> Result<Vec<u8>, SaveError> {
         self.editable()?;
@@ -831,8 +839,7 @@ impl Document {
                 }
             }
         }
-        // `final_newline` por defecto de un fichero nuevo (O7) no convierte «nada» en un fichero de 1 byte.
-        if self.final_newline && !(self.base_sha256.is_none() && self.buffer.len_chars() == 0) {
+        if self.writes_final_newline() {
             text.push_str(eol);
         }
         Ok(match self.encoding {

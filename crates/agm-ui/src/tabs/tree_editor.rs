@@ -333,12 +333,25 @@ impl WorkspaceView {
         link: Option<(Option<Root>, Option<(u32, u32)>)>,
         cx: &mut Context<Self>,
     ) {
-        let Some(tc) = &self.cfg.tree else { return };
-        let Some(tab) = self.ws.tabs.get(self.ws.active) else {
-            return;
+        self.make_viewer_at(self.ws.active, full, focus_on_open, link, cx);
+    }
+
+    pub(super) fn make_viewer_at(
+        &mut self,
+        index: usize,
+        full: String,
+        focus_on_open: bool,
+        link: Option<(Option<Root>, Option<(u32, u32)>)>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(tc) = &self.cfg.tree else {
+            return false;
+        };
+        let Some(tab) = self.ws.tabs.get(index) else {
+            return false;
         };
         let Some(tab_root) = (tc.root_for)(tab) else {
-            return;
+            return false;
         };
         let (outside, goto) = link.clone().unwrap_or((None, None));
         let root = outside.clone().unwrap_or(tab_root);
@@ -368,7 +381,7 @@ impl WorkspaceView {
                     "visor: no se pudo abrir {full} (diálogo o guardado en curso)"
                 ));
             }
-            return;
+            return ok;
         }
         let home_root = (tc.root_for)(tab);
         let home_hub = self.trees.get(&session).map(|t| t.read(cx).file_hub());
@@ -444,69 +457,116 @@ impl WorkspaceView {
         })
         .detach();
         self.viewers.insert(session, v);
+        true
     }
 
-    /// Story 34: ¿el visor de `session` tiene cambios sin guardar? Si los tiene, abre su diálogo «¿Guardar?» (activando
-    /// su pestaña) y devuelve `true`: quien llama NO continúa; al resolverse, el visor emite `Proceed(next)`.
-    pub(super) fn guard_viewer(
-        &mut self,
-        session: &str,
-        next: Next,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(v) = self.viewers.get(session).cloned() else {
-            return false;
-        };
-        let blocked = v.update(cx, |v, cx| v.guard(next, cx));
-        if blocked {
-            if let Some(i) = self.ws.tabs.iter().position(|t| t.session == session) {
-                if i != self.ws.active {
-                    self.activate(i, cx);
-                }
-            }
-        }
-        blocked
-    }
-
-    /// Cerrar la ventana con cambios sin guardar en algún editor: `true` = bloqueado (hay diálogo abierto).
-    pub(super) fn guard_window(&mut self, cx: &mut Context<Self>) -> bool {
-        let dirty = self
+    /// FR-116. Orden de las pestañas, luego orden de las ranuras en cada proyecto.
+    fn pending_editors(&self, target: &CloseTarget, cx: &App) -> Option<Vec<PendingFile>> {
+        let mut files = Vec::new();
+        for tab in self
             .ws
             .tabs
             .iter()
-            .find(|t| {
-                self.viewers
-                    .get(&t.session)
-                    .is_some_and(|v| v.read(cx).has_unsaved() || v.read(cx).has_dialog())
-            })
-            .map(|t| t.session.clone());
-        match dirty {
-            Some(s) => self.guard_viewer(&s, Next::CloseWindow, cx),
-            None => false,
+            .filter(|tab| target.includes(&tab.session))
+        {
+            if let Some(view) = self.viewers.get(&tab.session) {
+                view.read(cx).pending_files(&tab.session, &mut files)?;
+            }
+        }
+        Some(files)
+    }
+
+    /// Se comprueba tras cada escritura y tras las consultas asíncronas de tmux.
+    /// Un archivo nuevo, movido o editado invalida la autorización de cierre.
+    pub(super) fn editors_unchanged(
+        &mut self,
+        target: &CloseTarget,
+        expected: &[PendingFile],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.pending_editors(target, cx).as_deref() == Some(expected) {
+            return true;
+        }
+        self.notice = Some("Cierre cancelado. Revisa los cambios pendientes en el editor.".into());
+        cx.notify();
+        false
+    }
+
+    /// Devuelve true si la petición debe esperar una decisión o un guardado.
+    pub(super) fn guard_viewer(&mut self, target: CloseTarget, cx: &mut Context<Self>) -> bool {
+        let Some(files) = self.pending_editors(&target, cx) else {
+            return true;
+        };
+        if files.is_empty() {
+            return false;
+        }
+        self.show_editor_step(ClosePlan::new(target, files), cx);
+        true
+    }
+
+    pub(super) fn guard_window(&mut self, cx: &mut Context<Self>) -> bool {
+        self.guard_viewer(CloseTarget::Window, cx)
+    }
+
+    pub(super) fn request_detach(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(session) = self.ws.tabs.get(i).map(|tab| tab.session.clone()) else {
+            return;
+        };
+        if !self.guard_viewer(CloseTarget::Detach(session), cx) {
+            self.detach_at(i, cx);
         }
     }
 
-    /// El editor ya no tiene cambios pendientes: continúa lo que los motivó.
-    fn proceed_editor(&mut self, next: Next, cx: &mut Context<Self>) {
-        match next {
-            Next::CloseTab(s) => {
+    fn show_editor_step(&mut self, plan: ClosePlan, cx: &mut Context<Self>) {
+        let Some(file) = plan.current() else { return };
+        let Some(i) = self
+            .ws
+            .tabs
+            .iter()
+            .position(|tab| tab.session == file.session)
+        else {
+            return;
+        };
+        let Some(view) = self.viewers.get(&file.session).cloned() else {
+            return;
+        };
+        if self.ws.active != i || self.special() {
+            self.activate(i, cx);
+        }
+        view.update(cx, |view, cx| view.close_step(plan, cx));
+    }
+
+    fn proceed_editor(&mut self, plan: ClosePlan, cx: &mut Context<Self>) {
+        if !self.editors_unchanged(&plan.target, &plan.files, cx) {
+            return;
+        }
+        if plan.current().is_some() {
+            return self.show_editor_step(plan, cx);
+        }
+        match plan.target {
+            CloseTarget::Tab(s) => {
                 if let Some(i) = self.ws.tabs.iter().position(|t| t.session == s) {
-                    self.request_close(i, cx);
+                    self.check_close(i, plan.files, cx);
                 }
             }
-            Next::DetachTab(s) => {
+            CloseTarget::Detach(s) => {
                 if let Some(i) = self.ws.tabs.iter().position(|t| t.session == s) {
                     self.detach_at(i, cx);
                 }
             }
-            Next::CloseWindow => {
-                if let Some(h) = cx.windows().into_iter().next() {
-                    cx.defer(move |cx| {
-                        let _ = h.update(cx, |_, w, _| w.remove_window());
+            CloseTarget::Window => {
+                let (window, this) = (self.window, cx.weak_entity());
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, w, cx| {
+                        let ready = this.update(cx, |this, cx| {
+                            this.editors_unchanged(&CloseTarget::Window, &plan.files, cx)
+                        });
+                        if ready.unwrap_or(false) {
+                            w.remove_window();
+                        }
                     });
-                }
+                });
             }
-            Next::Close | Next::ExitEdit => {}
         }
     }
 
@@ -578,21 +638,14 @@ impl WorkspaceView {
 
     /// Reasigna árbol, editor e info de proyecto cuando cambia `Tab::session` (story 163).
     pub(super) fn rekey_tab_session(&mut self, old: &str, new: String) {
-        if old == new {
-            return;
-        }
-        if let Some(t) = self.trees.remove(old) {
-            self.trees.insert(new.clone(), t);
-        }
-        if let Some(v) = self.viewers.remove(old) {
-            self.viewers.insert(new.clone(), v);
-        }
-        if self.viewer_maximized.remove(old) {
-            self.viewer_maximized.insert(new.clone());
-        }
-        if let Some(info) = self.proj_info.remove(old) {
-            self.proj_info.insert(new, info);
-        }
+        rekey_views(
+            &mut self.trees,
+            &mut self.viewers,
+            &mut self.viewer_maximized,
+            &mut self.proj_info,
+            old,
+            new,
+        );
     }
 
     /// Alterna el maximizado del editor en la pestaña activa (solo si tiene visor abierto).
@@ -647,6 +700,31 @@ impl WorkspaceView {
     }
 }
 
+fn rekey_views<Tree, Viewer, Info>(
+    trees: &mut std::collections::HashMap<String, Tree>,
+    viewers: &mut std::collections::HashMap<String, Viewer>,
+    maximized: &mut std::collections::HashSet<String>,
+    info: &mut std::collections::HashMap<String, Info>,
+    old: &str,
+    new: String,
+) {
+    if old == new {
+        return;
+    }
+    if let Some(value) = trees.remove(old) {
+        trees.insert(new.clone(), value);
+    }
+    if let Some(value) = viewers.remove(old) {
+        viewers.insert(new.clone(), value);
+    }
+    if maximized.remove(old) {
+        maximized.insert(new.clone());
+    }
+    if let Some(value) = info.remove(old) {
+        info.insert(new, value);
+    }
+}
+
 pub(super) fn toggle_viewer_maximized_key(
     set: &mut std::collections::HashSet<String>,
     session: &str,
@@ -669,8 +747,11 @@ pub(super) fn should_maximize_viewer(
 
 #[cfg(test)]
 mod tests {
-    use super::{should_maximize_viewer, toggle_viewer_maximized_key};
-    use std::collections::HashSet;
+    use super::{rekey_views, should_maximize_viewer, toggle_viewer_maximized_key};
+    use std::{
+        collections::{HashMap, HashSet},
+        rc::Rc,
+    };
 
     #[test]
     fn alterna_estado_de_visor_maximizado_por_sesion() {
@@ -691,5 +772,43 @@ mod tests {
         assert!(should_maximize_viewer(true, true, false));
         assert!(should_maximize_viewer(true, false, true));
         assert!(should_maximize_viewer(true, true, true));
+    }
+
+    #[test]
+    fn rekey_al_promover_principal_conserva_vistas_y_aisla_otras_claves() {
+        let mut trees = HashMap::from([
+            (
+                "principal".to_string(),
+                Rc::new(String::from("editor vivo")),
+            ),
+            ("ajeno".to_string(), Rc::new(String::from("otro proyecto"))),
+        ]);
+        let tree = Rc::clone(&trees["principal"]);
+        let mut viewers = HashMap::from([("principal".into(), Rc::new(String::from("visor")))]);
+        let viewer = Rc::clone(&viewers["principal"]);
+        let mut maximized = HashSet::from(["principal".into(), "ajeno".into()]);
+        let mut info = HashMap::from([("principal".into(), String::from("datos"))]);
+        rekey_views(
+            &mut trees,
+            &mut viewers,
+            &mut maximized,
+            &mut info,
+            "principal",
+            "secundario".into(),
+        );
+        assert!(Rc::ptr_eq(&tree, &trees["secundario"]));
+        assert!(Rc::ptr_eq(&viewer, &viewers["secundario"]));
+        assert!(trees.contains_key("ajeno"));
+        assert_eq!(info["secundario"], "datos");
+        assert!(maximized.contains("secundario") && maximized.contains("ajeno"));
+        rekey_views(
+            &mut trees,
+            &mut viewers,
+            &mut maximized,
+            &mut info,
+            "secundario",
+            "secundario".into(),
+        );
+        assert!(trees.contains_key("secundario") && viewers.contains_key("secundario"));
     }
 }

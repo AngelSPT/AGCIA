@@ -84,17 +84,23 @@ pub struct Find {
 }
 
 impl Find {
+    /// La búsqueda puede repintar coincidencias, pero un salto o un reemplazo
+    /// solicitado antes de comparar ya no debe alterar el documento revisado.
+    pub(super) fn cancel_pending(&mut self) {
+        self.gen += 1;
+        self.sig = None;
+        self.pending = None;
+        self.follow = false;
+    }
+
     /// Story 136: la ranura activa cambió de archivo. Se conservan consulta y opciones (la banda es de la vista), pero las
     /// coincidencias eran de otro documento: se descartan y se invalidan las búsquedas en vuelo (`gen`).
     pub(super) fn reset_for_slot(&mut self) {
-        self.gen += 1;
-        self.sig = None;
+        self.cancel_pending();
         self.for_sig = None;
         self.matches = Arc::new(Vec::new());
         self.error = None;
         self.capped = false;
-        self.pending = None;
-        self.follow = false;
         self.on = false;
     }
 }
@@ -591,7 +597,7 @@ impl CodeView {
     /// «Reemplazar» (la coincidencia actual; si no hay ninguna seleccionada, salta a la siguiente) o «Reemplazar todo».
     pub(super) fn replace_now(&mut self, all: bool, cx: &mut Context<Self>) {
         let Some(st) = self.edit.as_ref() else { return };
-        if self.find.query.is_empty() || self.busy != Busy::No {
+        if self.dialog.is_some() || self.find.query.is_empty() || self.busy != Busy::No {
             return;
         }
         let rev = st.doc.revision();
@@ -616,6 +622,7 @@ impl CodeView {
             self.find.repl.clone(),
         );
         self.find.gen += 1; // la búsqueda previa se descarta; se relanza al cambiar la revisión
+        let gen = self.find.gen;
         let one = only.is_some();
         cx.spawn(async move |this, cx| {
             let out = cx
@@ -625,7 +632,11 @@ impl CodeView {
                         .and_then(|r| r)
                 })
                 .await;
-            let _ = this.update(cx, |v, cx| v.replace_done(out, rev, one, cx));
+            let _ = this.update(cx, |v, cx| {
+                if v.find.gen == gen && v.dialog.is_none() {
+                    v.replace_done(out, rev, one, cx);
+                }
+            });
         })
         .detach();
     }
@@ -923,6 +934,27 @@ mod tests {
             text: t.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn comparar_invalida_respuestas_pendientes_y_conserva_los_campos_de_busqueda() {
+        let mut find = Find {
+            open: true,
+            on: true,
+            query: "local".into(),
+            repl: "reemplazo".into(),
+            pending: Some(true),
+            follow: true,
+            sig: Some((q("local"), 1)),
+            ..Find::default()
+        };
+        let gen = find.gen;
+        find.cancel_pending();
+        assert_ne!(find.gen, gen);
+        assert!(find.sig.is_none() && find.pending.is_none() && !find.follow);
+        assert!(find.open && find.on);
+        assert_eq!(find.query, "local");
+        assert_eq!(find.repl, "reemplazo");
     }
 
     #[test]
