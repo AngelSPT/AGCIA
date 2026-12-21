@@ -12,6 +12,7 @@
 //! - La textura se libera con `cx.drop_image` al sustituirla (recarga, «Abrir como texto») y al soltarse el visor.
 //! - En reposo no hay temporizadores ni fotogramas pedidos: solo se repinta por eventos.
 use super::*;
+use crate::action_icon::{button, Icon};
 use agm_core::imgload::{self, ImgFail, View};
 use agm_core::imgview::{self, ImgKind};
 
@@ -400,20 +401,12 @@ impl CodeView {
                     }))
                     .child("100 %"),
             )
-            .child(
-                th::control_icon("img-menos", t)
-                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                        this.image_cmd(ImgCmd::Out, None, cx)
-                    }))
-                    .child("−"),
-            )
-            .child(
-                th::control_icon("img-mas", t)
-                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                        this.image_cmd(ImgCmd::In, None, cx)
-                    }))
-                    .child("+"),
-            )
+            .child(button("img-menos", Icon::Minus, "Reducir", t).on_click(
+                cx.listener(|this, _e: &ClickEvent, _w, cx| this.image_cmd(ImgCmd::Out, None, cx)),
+            ))
+            .child(button("img-mas", Icon::Plus, "Ampliar", t).on_click(
+                cx.listener(|this, _e: &ClickEvent, _w, cx| this.image_cmd(ImgCmd::In, None, cx)),
+            ))
     }
 
     /// Cuerpo del modo imagen.

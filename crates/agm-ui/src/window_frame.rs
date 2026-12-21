@@ -124,18 +124,8 @@ fn clear(t: &Theme) -> Hsla {
 /// Glifo de trazo (`borders.glyph`) dentro de una caja de `widths.window_glyph`, con el color de texto heredado del
 /// botón (así hover/pulsado cambian el color sin repetir lógica). Sin fuentes de iconos del sistema.
 fn glyph(button: Button, maximized: bool, t: &'static Theme) -> AnyElement {
-    // Cerrar es la «×» de la fuente de la interfaz, NO un trazo (`paint_path`): el primer trazo de la ventana hace que el
-    // renderizador toque sus texturas MSAA de rutas (del tamaño de la ventana) y el Private WS sube ~21 MB (NFR-10, story 37).
-    // Con quads y texto la ventana nunca usa esa tubería.
     if button == Button::Close {
-        return th::text(div(), t.text.xl)
-            .font_weight(th::weight(t.text.base.weight))
-            .size(px(t.widths.window_glyph))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child("×")
-            .into_any_element();
+        return crate::action_icon::glyph(crate::action_icon::Icon::Close).into_any_element();
     }
     canvas(
         |_, _, _| (),

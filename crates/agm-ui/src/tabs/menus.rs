@@ -21,7 +21,7 @@ impl WorkspaceView {
         } else if self
             .viewers
             .get(&t.session)
-            .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
+            .is_some_and(|v| v.read(cx).focus_handle().contains_focused(window, cx))
         {
             Restore::Viewer
         } else {
@@ -476,8 +476,7 @@ impl WorkspaceView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
             .when(menu_v < 1.0, |d| {
-                d.opacity(menu_v)
-                    .mt(px(crate::motion::slide_offset(menu_v, t.space.s1)))
+                d.opacity(crate::motion::reveal_opacity(menu_v, 0.55))
             })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .children(rows)
@@ -745,6 +744,9 @@ impl WorkspaceView {
             .on_click(
                 cx.listener(move |this, _e: &ClickEvent, w, cx| this.file_menu_activate(i, w, cx)),
             )
+            .when_some(crate::action_icon::command_icon(label), |d, icon| {
+                d.child(crate::action_icon::glyph(icon))
+            })
             .child(div().flex_1().child(label))
             .when_some(hint, |d, h| {
                 d.child(
@@ -1004,8 +1006,7 @@ impl WorkspaceView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
             .when(menu_v < 1.0, |d| {
-                d.opacity(menu_v)
-                    .mt(px(crate::motion::slide_offset(menu_v, t.space.s1)))
+                d.opacity(crate::motion::reveal_opacity(menu_v, 0.55))
             })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .child(

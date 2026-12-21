@@ -1,4 +1,4 @@
-//! Story 144 (FR-99, architecture §17.2 f, S232/S317): vista previa de Markdown en un panel derecho del `CodeView`.
+//! Lectura Markdown de ancho completo y vista dividida del editor (FR-99 y FR-122).
 //!
 //! - **Una sola implementación de render**: el panel es un `MdView` (el del manual) alimentado con `agm_md`; aquí solo hay
 //!   pegamento (apertura, debounce, sincronía del desplazamiento, enlaces).
@@ -42,15 +42,42 @@ pub(super) fn base_dir_of(path: &str) -> Option<std::path::PathBuf> {
 /// solo lectura) y número de líneas (solo cuenta en el visor).
 type Sig = (u64, Option<u64>, usize);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Mode {
+    Source,
+    Reading,
+    Split,
+}
+
+impl Mode {
+    fn toggle_reading(self) -> Self {
+        match self {
+            Self::Source => Self::Reading,
+            Self::Reading | Self::Split => Self::Source,
+        }
+    }
+
+    fn toggle_split(self) -> Self {
+        match self {
+            Self::Source | Self::Reading => Self::Split,
+            Self::Split => Self::Reading,
+        }
+    }
+}
+
 /// Estado del panel (vive en la vista, no en la ranura: al cambiar de archivo se queda y se recarga).
 pub(super) struct Preview {
     md: Entity<MdView>,
+    focus: FocusHandle,
+    pub(super) mode: Mode,
+    motion: crate::motion::Motion,
     /// Ruta para la que se fijó el contexto de enlaces.
     path: String,
     sig: Option<Sig>,
     gen: u64,
     /// La fuente mostrada es un recorte del archivo.
     clipped: bool,
+    ready: bool,
     /// Bloque del editor con el que está sincronizado el panel (`None` = falta sincronizar).
     synced: Option<usize>,
 }
@@ -72,6 +99,24 @@ impl Preview {
 }
 
 impl CodeView {
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn preview_focus(&self) -> Option<FocusHandle> {
+        self.preview
+            .as_ref()
+            .filter(|p| p.mode != Mode::Source)
+            .map(|p| p.focus.clone())
+    }
+
+    pub(super) fn preview_mode(&self) -> Mode {
+        self.preview.as_ref().map_or(Mode::Source, |p| p.mode)
+    }
+
+    pub(super) fn show_code_for_action(&mut self, cx: &mut Context<Self>) {
+        if self.preview_mode() == Mode::Reading {
+            self.set_preview_mode(Mode::Source, cx);
+        }
+    }
+
     /// ¿Admite vista previa el archivo activo?
     pub(super) fn can_preview(&self) -> bool {
         is_md_path(&self.path)
@@ -89,19 +134,21 @@ impl CodeView {
         let Some(chord) = crate::keys::chord_of(&ev.keystroke) else {
             return false;
         };
+        if agm_core::shortcuts::is_active_chord("editor.md_split", &chord) {
+            self.toggle_md_split(cx);
+            return true;
+        }
         if !agm_core::shortcuts::is_active_chord("editor.md_preview", &chord) {
             return false;
         }
-        self.toggle_md_preview(cx);
+        if self.diff.pane.is_none() {
+            self.toggle_md_preview(cx);
+        }
         true
     }
 
-    /// Muestra u oculta el panel. En un archivo que no es Markdown solo avisa.
+    /// Alterna entre el código y la lectura. Mantiene el documento renderizado y su posición.
     pub fn toggle_md_preview(&mut self, cx: &mut Context<Self>) {
-        if self.preview.take().is_some() {
-            cx.notify();
-            return;
-        }
         if !is_md_path(&self.path) {
             return self.set_notice(
                 "La vista previa solo está disponible para archivos Markdown (.md, .markdown)"
@@ -110,22 +157,99 @@ impl CodeView {
                 cx,
             );
         }
-        if !self.can_preview() {
+        self.set_preview_mode(self.preview_mode().toggle_reading(), cx);
+    }
+
+    pub(super) fn toggle_md_split(&mut self, cx: &mut Context<Self>) {
+        self.set_preview_mode(self.preview_mode().toggle_split(), cx);
+    }
+
+    fn set_preview_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.dialog.is_some() || (mode != Mode::Source && !self.can_preview()) {
             return;
         }
-        let weak = cx.weak_entity();
-        let ctx = self.preview_ctx(weak);
-        let md = cx.new(|cx| MdView::new(Arc::from(""), ctx, cx));
-        self.preview = Some(Preview {
-            md,
-            path: self.path.clone(),
-            sig: None,
-            gen: 0,
-            clipped: false,
-            synced: None,
-        });
-        self.preview_refresh(true, cx);
+        if mode == Mode::Reading {
+            self.stop_drag();
+            if let Some(st) = &mut self.edit {
+                st.preedit.clear();
+            }
+            self.close_find(cx);
+        }
+        if mode != Mode::Source {
+            self.close_diff_pane(cx);
+        }
+        let motion = crate::motion::entrance_motion(cx.theme());
+        let sig = self.preview_sig();
+        if let Some(p) = &mut self.preview {
+            if mode == Mode::Split {
+                p.synced = None;
+            }
+            if p.mode == Mode::Source && p.sig != Some(sig) {
+                // Al volver a leer tras editar, no mostrar el documento anterior durante el debounce.
+                p.ready = false;
+            }
+            p.mode = mode;
+            p.motion = motion;
+        } else {
+            let ctx = self.preview_ctx(cx.weak_entity());
+            let md = cx.new(|cx| MdView::new(Arc::from(""), ctx, cx));
+            let focus = md.read(cx).focus_handle();
+            self.preview = Some(Preview {
+                md,
+                focus,
+                mode,
+                motion,
+                path: self.path.clone(),
+                sig: None,
+                gen: 0,
+                clipped: false,
+                ready: false,
+                synced: None,
+            });
+            self.preview_refresh(true, cx);
+        }
         cx.notify();
+    }
+
+    pub(super) fn reading_has_keyboard(&self, window: &Window) -> bool {
+        self.preview.as_ref().is_some_and(|p| match p.mode {
+            Mode::Reading => true,
+            Mode::Split => p.focus.is_focused(window),
+            Mode::Source => false,
+        })
+    }
+
+    /// Atiende las teclas de lectura que no consumió el propio documento.
+    pub(super) fn reading_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.reading_has_keyboard(window) || self.dialog.is_some() {
+            return false;
+        }
+        let k = &ev.keystroke;
+        if k.key == "escape" {
+            self.show_code_for_action(cx);
+            self.focus.focus(window, cx);
+        } else if k.key == "s"
+            && k.modifiers.control
+            && !k.modifiers.shift
+            && !k.modifiers.alt
+            && !k.modifiers.platform
+            && self.edit.is_some()
+        {
+            self.save(SaveOpts::default(), None, cx);
+        } else if k.modifiers.alt
+            || k.modifiers.platform
+            || (k.modifiers.control && !matches!(k.key.as_str(), "home" | "end"))
+        {
+            return false;
+        } else if let Some(p) = &self.preview {
+            p.md.update(cx, |m, cx| m.key(ev, cx));
+        }
+        true
     }
 
     fn preview_ctx(&self, weak: WeakEntity<CodeView>) -> MdContext {
@@ -186,8 +310,12 @@ impl CodeView {
             self.preview = None;
             return;
         }
-        if !matches!(self.status, Status::Ready) || self.binary {
-            return; // cargando otra ranura: se queda lo último hasta tener texto
+        if self.binary || matches!(self.status, Status::Error(_)) {
+            self.preview = None;
+            return;
+        }
+        if self.preview_mode() == Mode::Source || !matches!(self.status, Status::Ready) {
+            return;
         }
         let sig = self.preview_sig();
         let ctx = (self.preview.as_ref().is_some_and(|p| p.path != self.path))
@@ -197,10 +325,15 @@ impl CodeView {
         };
         if let Some(ctx) = ctx {
             p.path = self.path.clone();
-            p.md.update(cx, |m, cx| m.set_context(ctx, cx));
+            p.ready = false;
+            p.md.update(cx, |m, cx| {
+                m.set_context(ctx, cx);
+                m.scroll_to_block(0);
+            });
         }
+        let immediate = !p.ready;
         if p.sig != Some(sig) {
-            self.preview_refresh(false, cx);
+            self.preview_refresh(immediate, cx);
         }
     }
 
@@ -251,7 +384,8 @@ impl CodeView {
                     return;
                 };
                 p.clipped = clipped;
-                p.synced = None; // el editor manda: se vuelve a sincronizar en el siguiente pintado
+                p.ready = true;
+                p.synced = None;
                 p.md.update(cx, |m, cx| m.set_parsed(text, doc, cx));
                 cx.notify();
             });
@@ -262,7 +396,11 @@ impl CodeView {
     /// En cada `render`, tras fijar `top_hint`: si cambió el bloque de la línea superior del editor, sube ese bloque en el panel.
     pub(super) fn preview_sync(&mut self, cx: &mut Context<Self>) {
         let line = self.top_hint;
-        let Some(p) = self.preview.as_mut() else {
+        let Some(p) = self
+            .preview
+            .as_mut()
+            .filter(|p| p.mode == Mode::Split && p.ready)
+        else {
             return;
         };
         let b = p.md.read(cx).doc().block_at_line(line);
@@ -275,64 +413,67 @@ impl CodeView {
         }
     }
 
-    /// Panel de la derecha (cabecera con el nombre, aviso de recorte y «×»; debajo el `MdView`). `None` si está cerrado.
-    pub(super) fn render_preview_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = self.preview.as_ref()?;
+    pub(super) fn render_preview_panel(&self, cx: &Context<Self>) -> AnyElement {
+        let p = self.preview.as_ref().expect("modo Markdown activo");
         let t = cx.theme();
         let c = th::color;
-        Some(
-            div()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .border_l(px(t.borders.hairline))
-                .border_color(c(t.border.subtle))
-                .child(
+        let ready = p.ready && p.path == self.path && matches!(self.status, Status::Ready);
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when(p.mode == Mode::Split, |d| {
+                d.border_l(px(t.borders.hairline))
+                    .border_color(c(t.border.subtle))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
+            })
+            .when(p.mode == Mode::Reading, |d| d.pt(th::px(t.space.s4)))
+            .when(!ready || p.clipped, |d| {
+                d.child(
                     th::text(div(), t.text.sm)
                         .flex_none()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(t.space.s2))
-                        .px(px(t.space.s3))
-                        .py(px(t.space.s1))
+                        .px(px(t.space.s4))
+                        .py(px(t.space.s2))
                         .font_family(crate::fonts::ui_family())
                         .text_color(c(t.fg.secondary))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .child(if p.clipped {
-                                    "Vista previa · se muestra solo el primer MiB del archivo"
-                                } else {
-                                    "Vista previa"
-                                }),
-                        )
-                        .child(
-                            div()
-                                .id("md-preview-cerrar")
-                                .flex_none()
-                                .cursor_pointer()
-                                .px(px(t.space.s2))
-                                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                    this.toggle_md_preview(cx)
-                                }))
-                                .child("×"),
-                        ),
+                        .child(if ready {
+                            "Vista previa limitada al primer MiB"
+                        } else {
+                            "Preparando Markdown…"
+                        }),
                 )
-                .child(div().flex_1().min_h_0().child(p.md.clone()))
-                .into_any_element(),
-        )
+            })
+            .when(ready, |d| {
+                d.child(div().flex_1().min_h_0().child(p.md.clone()))
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn preview_opacity(&mut self, window: &Window) -> f32 {
+        self.preview.as_mut().map_or(1.0, |p| {
+            crate::motion::reveal_opacity(crate::motion::step(&mut p.motion, window), 0.85)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{base_dir_of, is_md_path};
+    use super::{base_dir_of, is_md_path, Mode};
     use std::path::PathBuf;
+
+    #[test]
+    fn la_lectura_ocupa_el_editor_hasta_pedir_la_division() {
+        use Mode::*;
+        assert_eq!(Source.toggle_reading(), Reading);
+        assert_eq!(Reading.toggle_reading(), Source);
+        assert_eq!(Source.toggle_split(), Split);
+        assert_eq!(Reading.toggle_split(), Split);
+        assert_eq!(Split.toggle_split(), Reading);
+        assert_eq!(Split.toggle_reading(), Source);
+    }
 
     #[test]
     fn solo_md_y_markdown_sin_distinguir_mayusculas() {

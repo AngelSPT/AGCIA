@@ -36,6 +36,7 @@ fn theme_id(s: &str) -> agm_theme::ThemeId {
         "light" => agm_theme::ThemeId::Light,
         "vscode" => agm_theme::ThemeId::VsCode,
         "clay" | "arcilla" => agm_theme::ThemeId::Clay,
+        "earth" | "tierra" => agm_theme::ThemeId::Earth,
         _ => agm_theme::ThemeId::Dark,
     }
 }

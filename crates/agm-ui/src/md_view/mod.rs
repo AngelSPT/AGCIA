@@ -637,16 +637,17 @@ impl MdView {
         self.focus.clone()
     }
 
-    fn key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub(crate) fn key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let m = ev.keystroke.modifiers;
-        if m.control || m.alt || m.platform {
+        let key = ev.keystroke.key.as_str();
+        if m.alt || m.platform || (m.control && !matches!(key, "home" | "end")) {
             return;
         }
         let zt = self.zt.get();
         let t = &*zt;
         let vh = self.state.viewport_bounds().size.height;
         let line = th::px(layout::body_text(t).line);
-        match ev.keystroke.key.as_str() {
+        match key {
             "pagedown" | "space" if !m.shift => self.state.scroll_by(vh - line),
             "pageup" => self.state.scroll_by(-(vh - line)),
             "space" => self.state.scroll_by(-(vh - line)),

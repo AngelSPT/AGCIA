@@ -8,6 +8,7 @@
 //! - Sin temporizadores periódicos: solo UN despertar puntual con `SearchModel::next_wake` (`None` en reposo).
 use super::rows::SearchHl;
 use super::TermView;
+use crate::action_icon::{button, button_if, Icon};
 use crate::keys::is_text_key;
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::diag::LockOk;
@@ -827,19 +828,26 @@ impl TermView {
             .child("Aa");
 
         let nav_btn = |id: &'static str, label: &'static str, enabled: bool, dir: Dir| {
-            th::text(th::control_button_if(id, t, enabled), t.text.sm)
-                .px(px(t.space.s1))
-                .child(label)
-                .when(enabled, |d| {
-                    d.on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
-                        this.focus.focus(w, cx);
-                        this.step_search(dir, cx);
-                    }))
-                })
+            button_if(
+                id,
+                if matches!(dir, Dir::Prev) {
+                    Icon::Up
+                } else {
+                    Icon::Down
+                },
+                label,
+                t,
+                enabled,
+            )
+            .when(enabled, |d| {
+                d.on_click(cx.listener(move |this, _e: &ClickEvent, w, cx| {
+                    this.focus.focus(w, cx);
+                    this.step_search(dir, cx);
+                }))
+            })
         };
 
-        let close_btn = th::text(th::control_icon("term-find-cerrar", t), t.text.sm)
-            .child("×")
+        let close_btn = button("term-find-cerrar", Icon::Close, "Cerrar búsqueda (Esc)", t)
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
                 this.close_search(true, cx);
                 this.focus.focus(w, cx);
@@ -875,8 +883,18 @@ impl TermView {
                         .child(inline_status),
                 )
             })
-            .child(nav_btn("term-find-prev", "↑", has_matches, Dir::Prev))
-            .child(nav_btn("term-find-next", "↓", has_matches, Dir::Next))
+            .child(nav_btn(
+                "term-find-prev",
+                "Coincidencia anterior",
+                has_matches,
+                Dir::Prev,
+            ))
+            .child(nav_btn(
+                "term-find-next",
+                "Coincidencia siguiente",
+                has_matches,
+                Dir::Next,
+            ))
             .child(close_btn);
 
         let card = div()

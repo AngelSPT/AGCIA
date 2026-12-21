@@ -491,7 +491,15 @@ impl MdView {
         let t = &*zt;
         let body = layout::body_text(t);
         let inner = o.child();
-        let marker_w = th::px(t.space.s5);
+        let marker_w = if ordered && it.task.is_none() {
+            th::px(
+                t.space
+                    .s5
+                    .max(body.size * (number.max(1).ilog10() + 2) as f32 + t.space.s1),
+            )
+        } else {
+            th::px(t.space.s5)
+        };
         let marker: AnyElement = if let Some(done) = it.task {
             let mut bx = div()
                 .size(th::px(t.heights.checkbox))
@@ -507,12 +515,16 @@ impl MdView {
                     .bg(th::color(t.accent.base))
                     .border_color(th::color(t.accent.base))
                     .text_color(th::color(t.accent.on_accent))
-                    .child(th::text(div(), t.text.xs).child("✓"));
+                    .child(
+                        crate::action_icon::glyph(crate::action_icon::Icon::Check)
+                            .size(th::px(t.space.s3)),
+                    );
             }
             bx.into_any_element()
         } else if ordered {
             th::text(div(), body)
                 .w_full()
+                .whitespace_nowrap()
                 .pr(th::px(t.space.s2))
                 .text_right()
                 .text_color(th::color(t.fg.muted))

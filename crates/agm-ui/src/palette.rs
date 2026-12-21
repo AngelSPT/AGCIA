@@ -451,6 +451,9 @@ impl Render for PaletteView {
                     } else {
                         t.fg.secondary
                     }))
+                    .when_some(crate::action_icon::command_icon(&label), |d, icon| {
+                        d.gap(px(t.space.s2)).child(crate::action_icon::glyph(icon))
+                    })
                     .child(div().flex_1().child(label))
                     // atajo del comando, del registro único `agm_core::shortcuts` (story 67)
                     .when(!hint.is_empty(), |d| {

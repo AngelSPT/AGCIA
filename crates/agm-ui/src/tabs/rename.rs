@@ -513,8 +513,7 @@ impl WorkspaceView {
             .rounded(px(t.radii.lg))
             .shadow(vec![th::shadow(t.elevation.level1)])
             .when(menu_v < 1.0, |d| {
-                d.opacity(menu_v)
-                    .mt(px(crate::motion::slide_offset(menu_v, t.space.s1)))
+                d.opacity(crate::motion::reveal_opacity(menu_v, 0.55))
             })
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation())
             .child(text_row(

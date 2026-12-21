@@ -177,6 +177,9 @@ pub struct WorkspaceView {
     trees: HashMap<String, Entity<TreeView>>,
     tree_visible: bool,
     tree_motion: crate::motion::Motion,
+    tree_focus_watch: Option<(FocusHandle, Subscription, Subscription)>,
+    focus_motion: crate::motion::Selection<BodyFocus>,
+    tab_motion: crate::motion::Selection<BodyKey>,
     view_motion: crate::motion::Motion,
     last_body_key: BodyKey,
     menu_motion: crate::motion::Motion,
@@ -390,6 +393,12 @@ pub(super) enum BodyKey {
     Empty,
 }
 
+#[derive(Clone, PartialEq)]
+pub(super) enum BodyFocus {
+    Tree,
+    Pane(agm_core::layout::PaneId),
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Restore {
     Terminal,
@@ -543,6 +552,9 @@ impl WorkspaceView {
             trees: HashMap::new(),
             tree_visible,
             tree_motion,
+            tree_focus_watch: None,
+            focus_motion: crate::motion::Selection::new(),
+            tab_motion: crate::motion::Selection::new(),
             view_motion,
             last_body_key,
             menu_motion,

@@ -296,6 +296,7 @@ impl CodeView {
     // ------------------------------------------------------------------ apertura y cierre
     /// Ctrl+F / Ctrl+H: abre la banda (con la selección de una línea como consulta, si hay) y le da el teclado.
     pub fn open_find(&mut self, replace: bool, cx: &mut Context<Self>) {
+        self.show_code_for_action(cx);
         let Some(st) = self.edit.as_ref() else {
             return self.set_notice(
                 "Buscar funciona en el editor: pulsa Ctrl+E para editar".into(),
@@ -323,6 +324,7 @@ impl CodeView {
 
     /// Ctrl+G: «Ir a línea» (`n` o `n:col`).
     pub fn open_goto(&mut self, cx: &mut Context<Self>) {
+        self.show_code_for_action(cx);
         if self.edit.is_none() {
             return self.set_notice(
                 "Ir a línea funciona en el editor: pulsa Ctrl+E para editar".into(),
@@ -711,6 +713,7 @@ impl CodeView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        use crate::action_icon::{button as icon, button_if, Icon};
         if !self.find.open || self.edit.is_none() {
             return None;
         }
@@ -721,6 +724,7 @@ impl CodeView {
         let st = self.edit.as_ref()?;
         let status = f.status(st.doc.revision(), &st.sel());
         let bad = f.error.is_some() || f.goto_err;
+        let can_step = f.fresh(st.doc.revision()) && !f.matches.is_empty();
         let field = |id: &'static str, text: &str, ph: &str, focused: bool, which: Field| {
             let empty = text.is_empty();
             th::text(div(), t.text.sm)
@@ -867,9 +871,11 @@ impl CodeView {
                             }))
                             .child(msg),
                     )
-                    .child(button("goto-cerrar", "×").on_click(
-                        cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_find(cx)),
-                    )),
+                    .child(
+                        icon("goto-cerrar", Icon::Close, "Cerrar (Esc)", t).on_click(
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_find(cx)),
+                        ),
+                    ),
             );
         } else {
             band = band.child(
@@ -885,15 +891,35 @@ impl CodeView {
                     .child(toggle("find-word", "ab", f.word, 1))
                     .child(toggle("find-re", ".*", f.regex, 2))
                     .child(status_el)
-                    .child(button("find-prev", "↑").on_click(
-                        cx.listener(|this, _e: &ClickEvent, _w, cx| this.find_step(false, cx)),
-                    ))
-                    .child(button("find-next", "↓").on_click(
-                        cx.listener(|this, _e: &ClickEvent, _w, cx| this.find_step(true, cx)),
-                    ))
-                    .child(button("find-cerrar", "×").on_click(
-                        cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_find(cx)),
-                    )),
+                    .child(
+                        button_if(
+                            "find-prev",
+                            Icon::Up,
+                            "Coincidencia anterior (Mayús+F3)",
+                            t,
+                            can_step,
+                        )
+                        .on_click(
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| this.find_step(false, cx)),
+                        ),
+                    )
+                    .child(
+                        button_if(
+                            "find-next",
+                            Icon::Down,
+                            "Siguiente coincidencia (F3)",
+                            t,
+                            can_step,
+                        )
+                        .on_click(
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| this.find_step(true, cx)),
+                        ),
+                    )
+                    .child(
+                        icon("find-cerrar", Icon::Close, "Cerrar búsqueda (Esc)", t).on_click(
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_find(cx)),
+                        ),
+                    ),
             );
             if f.mode == Mode::Replace {
                 band =

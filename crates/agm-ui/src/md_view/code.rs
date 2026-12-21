@@ -170,41 +170,34 @@ impl MdView {
         cx.notify();
     }
 
-    /// Botón «Copiar»: discreto (texto atenuado, sin fondo hasta pasar el ratón). Tras copiar dice «Copiado» hasta que el
-    /// ratón sale de él (sin temporizadores).
+    /// Acción de copiar con confirmación hasta que el ratón salga del control.
     fn copy_button(&self, key: usize, text: &str, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        use crate::action_icon::{button, Icon};
         let done = self.copied == Some(key);
         let src: Option<String> = (key >= NESTED_KEY_BASE).then(|| text.to_string());
-        let hover_bg = th::color(t.bg.overlay);
-        let hover_fg = th::color(t.fg.primary);
-        th::text(
-            div()
-                .id(ElementId::NamedInteger("md-copy".into(), key as u64))
-                .px(th::px(t.space.s2))
-                .py(th::px(t.space.s1))
-                .rounded(th::px(t.radii.sm))
-                .cursor_pointer()
-                .text_color(th::color(if done { t.accent.text } else { t.fg.muted }))
-                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .on_click(cx.listener(move |this, _e, _w, cx| {
-                    let txt = match &src {
-                        Some(s) => s.clone(),
-                        None => match this.doc.blocks.get(key) {
-                            Some(agm_md::Block::Code { text, .. }) => text.clone(),
-                            _ => return,
-                        },
-                    };
-                    this.do_copy(&txt, key, cx);
-                }))
-                .on_hover(cx.listener(move |this, hovered: &bool, _w, cx| {
-                    if !*hovered && this.copied == Some(key) {
-                        this.copied = None;
-                        cx.notify();
-                    }
-                })),
-            t.text.xs,
+        button(
+            ElementId::NamedInteger("md-copy".into(), key as u64),
+            if done { Icon::Check } else { Icon::Copy },
+            if done { "Copiado" } else { "Copiar código" },
+            t,
         )
-        .child(if done { "Copiado" } else { "Copiar" })
+        .text_color(th::color(if done { t.accent.text } else { t.fg.muted }))
+        .on_click(cx.listener(move |this, _e, _w, cx| {
+            let txt = match &src {
+                Some(s) => s.clone(),
+                None => match this.doc.blocks.get(key) {
+                    Some(agm_md::Block::Code { text, .. }) => text.clone(),
+                    _ => return,
+                },
+            };
+            this.do_copy(&txt, key, cx);
+        }))
+        .on_hover(cx.listener(move |this, hovered: &bool, _w, cx| {
+            if !*hovered && this.copied == Some(key) {
+                this.copied = None;
+                cx.notify();
+            }
+        }))
         .into_any_element()
     }
 

@@ -1,6 +1,7 @@
 //! Pintado de `WorkspaceView`: `Render`, cuerpo de pestaña y diálogo de confirmación.
 
 use super::*;
+use crate::action_icon::{button, glyph, Icon};
 
 impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -28,17 +29,19 @@ impl Render for WorkspaceView {
                     Restore::Terminal => {}
                 }
             }
-            match self
-                .views
-                .get(self.ws.active)
-                .filter(|_| !done && !self.special())
-            {
-                Some(tp) => {
-                    if let Some(p) = tp.focused() {
-                        p.view.read(cx).focus_handle().focus(window, cx)
-                    }
+            // El foco restaurado ya pertenece al árbol o al editor. En particular,
+            // maximizar Markdown debe dejar el siguiente atajo en el documento.
+            if !done {
+                if let Some(pane) = self
+                    .views
+                    .get(self.ws.active)
+                    .filter(|_| !self.special())
+                    .and_then(|tp| tp.focused())
+                {
+                    pane.view.read(cx).focus_handle().focus(window, cx);
+                } else {
+                    self.focus.focus(window, cx);
                 }
-                None => self.focus.focus(window, cx),
             }
         }
         // Story 67: con el manual abierto el foco de teclado va a su visor (flechas, RePág/AvPág, Alt+Z, Esc).
@@ -152,8 +155,36 @@ impl Render for WorkspaceView {
         let manual_on = self.manual_active;
         let settings_on = self.settings_active;
         let search_on = self.search_active;
+        let shown_opening = self.opening_shown();
+        let body_key = if search_on && self.search.is_some() {
+            BodyKey::Search
+        } else if settings_on && self.settings.is_some() {
+            BodyKey::Settings
+        } else if manual_on && self.manual.is_some() {
+            BodyKey::Manual
+        } else if usage_on && self.usage.is_some() {
+            BodyKey::Usage
+        } else if panel_on {
+            BodyKey::Panel
+        } else if let Some(opening) = shown_opening.and_then(|gen| self.openings.get(gen)) {
+            BodyKey::Opening(opening.gen)
+        } else if let Some(t) = self.ws.tabs.get(active) {
+            BodyKey::Tab(t.session.clone())
+        } else {
+            BodyKey::Empty
+        };
+        let body_changed = body_key != self.last_body_key;
+        if body_changed {
+            if !self.view_motion.active(std::time::Instant::now()) {
+                self.view_motion = crate::motion::entrance_motion(t);
+            }
+            self.focus_motion = crate::motion::Selection::new();
+        }
+        self.tab_motion.update(Some(&body_key), t, window);
+        self.last_body_key = body_key;
+        let view_v = crate::motion::step(&mut self.view_motion, window);
         let panel_tab = {
-            let mut el = div()
+            let el = div()
                 .id("tab-panel")
                 .flex_none()
                 .flex()
@@ -174,14 +205,10 @@ impl Render for WorkspaceView {
                 } else {
                     t.text.base.weight
                 }));
-            el = if panel_on {
-                el.bg(c(t.bg.raised))
-                    .border_b(px_(t.borders.marker))
-                    .border_color(c(t.accent.base))
-            } else {
-                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
-            };
+            let level = self.tab_motion.level(|key| *key == BodyKey::Panel);
+            let el = tab_selection(el, level, panel_on, t);
             el.on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.show_panel(cx)))
+                .child(glyph(Icon::Panel))
                 .child("Panel")
                 .when(attn > 0, |d| {
                     d.child(
@@ -212,41 +239,40 @@ impl Render for WorkspaceView {
                 .border_color(c(t.accent.base))
                 .text_color(c(t.fg.primary))
                 .font_weight(th::weight(t.text.md.weight))
+                .child(glyph(Icon::Chart))
                 .child("Uso de IA")
                 .child(
-                    th::control_icon("uso-cerrar", t)
-                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_usage(cx)))
-                        .child("×"),
+                    button("uso-cerrar", Icon::Close, "Cerrar Uso de IA", t).on_click(
+                        cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_usage(cx)),
+                    ),
                 )
         });
         // Story 67: mientras el manual está abierto aparece su pestaña junto a «Panel» (×/Esc la cierran).
-        let manual_tab =
-            manual_on.then(|| {
-                th::text(div(), t.text.base)
-                    .id("tab-manual")
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px_(t.space.s2))
-                    .h(px_(t.heights.tab))
-                    .pl(px_(t.space.s3))
-                    .pr(px_(t.space.s2))
-                    .rounded_t(px_(t.radii.sm))
-                    .bg(c(t.bg.raised))
-                    .border_b(px_(t.borders.marker))
-                    .border_color(c(t.accent.base))
-                    .text_color(c(t.fg.primary))
-                    .font_weight(th::weight(t.text.md.weight))
-                    .child(manual_view::TITLE)
-                    .child(
-                        th::control_icon("manual-cerrar", t)
-                            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                this.close_manual(true, cx)
-                            }))
-                            .child("×"),
-                    )
-            });
+        let manual_tab = manual_on.then(|| {
+            th::text(div(), t.text.base)
+                .id("tab-manual")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px_(t.space.s2))
+                .h(px_(t.heights.tab))
+                .pl(px_(t.space.s3))
+                .pr(px_(t.space.s2))
+                .rounded_t(px_(t.radii.sm))
+                .bg(c(t.bg.raised))
+                .border_b(px_(t.borders.marker))
+                .border_color(c(t.accent.base))
+                .text_color(c(t.fg.primary))
+                .font_weight(th::weight(t.text.md.weight))
+                .child(glyph(Icon::Book))
+                .child(manual_view::TITLE)
+                .child(
+                    button("manual-cerrar", Icon::Close, "Cerrar manual", t).on_click(
+                        cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_manual(true, cx)),
+                    ),
+                )
+        });
         // Story 104: mientras «Ajustes» está abierto aparece su pestaña (×/Esc la cierran).
         let settings_tab = settings_on.then(|| {
             th::text(div(), t.text.base)
@@ -265,13 +291,12 @@ impl Render for WorkspaceView {
                 .border_color(c(t.accent.base))
                 .text_color(c(t.fg.primary))
                 .font_weight(th::weight(t.text.md.weight))
+                .child(glyph(Icon::Settings))
                 .child(agm_core::file_menu::SETTINGS)
                 .child(
-                    th::control_icon("ajustes-cerrar", t)
-                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                            this.close_settings(true, cx)
-                        }))
-                        .child("×"),
+                    button("ajustes-cerrar", Icon::Close, "Cerrar ajustes", t).on_click(
+                        cx.listener(|this, _e: &ClickEvent, _w, cx| this.close_settings(true, cx)),
+                    ),
                 )
         });
         // Story 140: mientras «Buscar» está abierto aparece su pestaña (×/Esc la cierran).
@@ -292,13 +317,14 @@ impl Render for WorkspaceView {
                 .border_color(c(t.accent.base))
                 .text_color(c(t.fg.primary))
                 .font_weight(th::weight(t.text.md.weight))
+                .child(glyph(Icon::Search))
                 .child(crate::search_view::TITLE)
                 .child(
-                    th::control_icon("buscar-cerrar", t)
-                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                    button("buscar-cerrar", Icon::Close, "Cerrar búsqueda", t).on_click(
+                        cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.close_search(true, true, cx)
-                        }))
-                        .child("×"),
+                        }),
+                    ),
                 )
         });
         tabs_bar = tabs_bar
@@ -332,7 +358,7 @@ impl Render for WorkspaceView {
                 && !manual_on
                 && !settings_on
                 && !search_on
-                && self.opening_shown().is_none();
+                && shown_opening.is_none();
             let pstate = self
                 .snapshot
                 .as_ref()
@@ -350,7 +376,7 @@ impl Render for WorkspaceView {
                 tip.push_str(&format!("  ·  {}", a.label()));
             }
             let group: SharedString = format!("tab-{i}").into();
-            let mut el = div()
+            let el = div()
                 .id(("tab", i))
                 .group(group.clone())
                 .flex_none()
@@ -371,13 +397,10 @@ impl Render for WorkspaceView {
                 } else {
                     t.text.base.weight
                 }));
-            el = if on {
-                el.bg(c(t.bg.raised))
-                    .border_b(px_(t.borders.marker))
-                    .border_color(c(t.accent.base))
-            } else {
-                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
-            };
+            let level = self
+                .tab_motion
+                .level(|key| matches!(key, BodyKey::Tab(session) if *session == tab.session));
+            let el = tab_selection(el, level, on, t);
             // Story 115 (FR-91): color de la pestaña = filete superior (token `tab_colors`, >= 3:1 en los 3 temas), un hijo
             // absoluto: el borde de GPUI es de un solo color y el inferior de la activa ya es el acento.
             let stripe = tab_color.map(|col| {
@@ -434,12 +457,12 @@ impl Render for WorkspaceView {
                 })
                 .child({
                     // «×»: visible en la activa y al pasar por la pestaña; `muted` -> `primary` al pasar por encima.
-                    let x = th::control_icon(("close", i), t)
-                        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    let x = button(("close", i), Icon::Close, "Cerrar pestaña", t).on_click(
+                        cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                             cx.stop_propagation();
                             this.request_close(i, cx)
-                        }))
-                        .child("×");
+                        }),
+                    );
                     if on {
                         x
                     } else {
@@ -449,7 +472,6 @@ impl Render for WorkspaceView {
             );
         }
         // Story 94: aperturas en curso («abriendo…») o fallidas, tras las pestañas reales; cada una con su «×».
-        let shown_opening = self.opening_shown();
         for o in self.openings.iter() {
             let (gen, on) = (o.gen, shown_opening == Some(o.gen));
             let failed = matches!(o.state, OpenState::Failed(_));
@@ -458,7 +480,7 @@ impl Render for WorkspaceView {
                 OpenState::Probing => format!("{}  ·  abriendo…", o.path),
                 OpenState::Failed(e) => format!("{}  ·  {e}", o.path),
             };
-            let mut el = div()
+            let el = div()
                 .id(("abriendo", gen as usize))
                 .flex_none()
                 .flex()
@@ -484,13 +506,8 @@ impl Render for WorkspaceView {
                 } else {
                     t.text.base.weight
                 }));
-            el = if on {
-                el.bg(c(t.bg.raised))
-                    .border_b(px_(t.borders.marker))
-                    .border_color(c(t.accent.base))
-            } else {
-                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
-            };
+            let level = self.tab_motion.level(|key| *key == BodyKey::Opening(gen));
+            let el = tab_selection(el, level, on, t);
             tabs_bar =
                 tabs_bar.child(
                     el.tooltip(move |_w, cx| cx.new(|_| DragGhost(tip.clone())).into())
@@ -510,12 +527,18 @@ impl Render for WorkspaceView {
                                 )),
                         )
                         .child(
-                            th::control_icon(("abriendo-cerrar", gen as usize), t)
-                                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                            button(
+                                ("abriendo-cerrar", gen as usize),
+                                Icon::Close,
+                                "Cancelar apertura",
+                                t,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _e: &ClickEvent, _w, cx| {
                                     cx.stop_propagation();
                                     this.close_opening(gen, cx)
-                                }))
-                                .child("×"),
+                                },
+                            )),
                         ),
                 );
         }
@@ -532,12 +555,11 @@ impl Render for WorkspaceView {
             .border_color(c(t.border.subtle))
             .child(tabs_bar)
             .child(
-                th::control_button("nueva", t)
+                button("nueva", Icon::Plus, "Abrir carpeta", t)
                     .size(px_(t.heights.tab))
                     .on_click(
                         cx.listener(|this, _e: &ClickEvent, w, cx| this.pick_folder(false, w, cx)),
-                    )
-                    .child("+"),
+                    ),
             );
         if let Some(n) = &self.notice {
             bar = bar.child(
@@ -621,8 +643,7 @@ impl Render for WorkspaceView {
         // Story 140: «Buscar».
         let search_body = self.search.clone().filter(|_| self.search_active);
         // Story 94: la pestaña «abriendo…»/con error ocupa el área principal (estado vacío con «Reintentar/Cerrar»).
-        let opening_body = self
-            .opening_shown()
+        let opening_body = shown_opening
             .and_then(|g| self.openings.get(g).cloned())
             .filter(|_| {
                 panel_body.is_none()
@@ -631,28 +652,6 @@ impl Render for WorkspaceView {
                     && settings_body.is_none()
                     && search_body.is_none()
             });
-        let body_key = if search_body.is_some() {
-            BodyKey::Search
-        } else if settings_body.is_some() {
-            BodyKey::Settings
-        } else if manual_body.is_some() {
-            BodyKey::Manual
-        } else if usage_body.is_some() {
-            BodyKey::Usage
-        } else if panel_body.is_some() {
-            BodyKey::Panel
-        } else if let Some(o) = &opening_body {
-            BodyKey::Opening(o.gen)
-        } else if let Some(t) = self.ws.tabs.get(active) {
-            BodyKey::Tab(t.session.clone())
-        } else {
-            BodyKey::Empty
-        };
-        if body_key != self.last_body_key {
-            self.last_body_key = body_key;
-            self.view_motion = crate::motion::entrance_motion(t);
-        }
-        let view_v = crate::motion::step(&mut self.view_motion, window);
         let body = match self.views.get(active).filter(|_| {
             panel_body.is_none()
                 && usage_body.is_none()
@@ -668,9 +667,7 @@ impl Render for WorkspaceView {
                     .get(active)
                     .and_then(|t| self.viewers.get(&t.session))
                     .cloned();
-                let tree = if self.tree_visible
-                    || self.tree_motion.value(std::time::Instant::now()) > 0.0
-                {
+                let tree = if self.tree_visible {
                     self.ws
                         .tabs
                         .get(active)
@@ -689,11 +686,30 @@ impl Render for WorkspaceView {
                     }
                     _ => None,
                 });
-                let panes_el =
-                    panes::render_panes(tp, self.sep_drag.as_deref(), pstate, agg, editing, cx);
+                let tree_focus = tree.as_ref().map(|tree| tree.read(cx).focus_handle());
+                watch_tree_focus(&mut self.tree_focus_watch, tree_focus.as_ref(), window, cx);
+                let focus = if tree_focus
+                    .as_ref()
+                    .is_some_and(|handle| handle.contains_focused(window, cx))
+                {
+                    BodyFocus::Tree
+                } else {
+                    BodyFocus::Pane(tp.layout.focus())
+                };
+                self.focus_motion.update(Some(&focus), t, window);
+                let panes_el = panes::render_panes(
+                    tp,
+                    self.sep_drag.as_deref(),
+                    pstate,
+                    agg,
+                    editing,
+                    &self.focus_motion,
+                    cx,
+                );
                 self.render_body_row(tree, viewer, panes_el, window, cx)
             }
             None => {
+                self.tree_focus_watch = None;
                 if let Some(s) = search_body {
                     div().flex_1().min_h_0().w_full().child(s)
                 } else if let Some(s) = settings_body {
@@ -744,8 +760,16 @@ impl Render for WorkspaceView {
                 }
             }
         };
-        let body = body.when(view_v < 1.0, |d| {
-            d.opacity(crate::motion::reveal_opacity(view_v, 0.78))
+        let body = body.relative().when(view_v < 1.0, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .bg(c(t.bg.base).opacity(0.16 * (1.0 - view_v))),
+            )
         });
         // Barra de estado (UX §5, maqueta `Workspace`): ruta del proyecto (mono), rama y recuentos de git, fase/feature de
         // `agf` y, a la derecha, el nº de sesiones; ninguna sin pestañas.
@@ -1110,18 +1134,7 @@ impl WorkspaceView {
             .flex()
             .items_center()
             .gap(px(t.space.s1))
-            .when(crate::fonts::nerd_active(), |d| {
-                d.child(
-                    div().font_family(crate::fonts::terminal_family()).child(
-                        if on {
-                            crate::icons::BELL_SLASH
-                        } else {
-                            crate::icons::BELL
-                        }
-                        .to_string(),
-                    ),
-                )
-            })
+            .child(glyph(if on { Icon::Muted } else { Icon::Bell }))
             .child(if on { "No molestar" } else { "Avisos" })
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_dnd(cx)))
     }
@@ -1145,12 +1158,16 @@ impl WorkspaceView {
                 let _ = me.update(app, |this, cx| this.reset_divider(id, cx));
             }
         };
-        let tree_v = crate::motion::step(&mut self.tree_motion, window);
-        let tree = tree.filter(|_| self.tree_visible || tree_v > 0.0);
+        let tree_v = if tree.is_some() {
+            crate::motion::step(&mut self.tree_motion, window)
+        } else {
+            1.0
+        };
+        let tree_focus = self.focus_motion.level(|focus| *focus == BodyFocus::Tree);
+        let theme = cx.theme();
         let tree_w = self.tree_width(vw, cx);
-        let vis_tree_w = tree_w * tree_v;
         let main_w = if tree.is_some() {
-            vw - vis_tree_w - agm_core::layout::SEP
+            vw - tree_w - agm_core::layout::SEP
         } else {
             vw
         };
@@ -1259,11 +1276,24 @@ impl WorkspaceView {
             .when_some(tree, |d, t| {
                 d.child(
                     div()
-                        .w(px(vis_tree_w))
+                        .w(px(tree_w))
                         .h_full()
                         .flex_none()
                         .overflow_hidden()
-                        .child(t),
+                        .relative()
+                        .opacity(crate::motion::reveal_opacity(tree_v, 0.65))
+                        .child(t)
+                        .when(tree_focus > 0.0, |tree| {
+                            tree.child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .w(px(theme.borders.hairline))
+                                    .bg(th::color(theme.focus).opacity(tree_focus)),
+                            )
+                        }),
                 )
                 .child(divider::handle(
                     DividerId::Tree,
@@ -1520,4 +1550,37 @@ impl WorkspaceView {
             }))
             .child(card)
     }
+}
+
+/// El borde mantiene el espacio reservado; solo cambian el fondo y el color del indicador.
+fn tab_selection(tab: Stateful<Div>, level: f32, on: bool, t: &agm_theme::Theme) -> Stateful<Div> {
+    tab.border_b(px(t.borders.marker))
+        .border_color(th::color(t.accent.base).opacity(level))
+        .bg(crate::motion::mix(
+            th::color(t.bg.base),
+            th::color(t.bg.raised),
+            level,
+        ))
+        .when(!on, |tab| {
+            tab.hover(|s| {
+                s.bg(th::color(t.bg.raised))
+                    .text_color(th::color(t.fg.primary))
+            })
+        })
+}
+
+fn watch_tree_focus(
+    watch: &mut Option<(FocusHandle, Subscription, Subscription)>,
+    focus: Option<&FocusHandle>,
+    window: &mut Window,
+    cx: &mut Context<WorkspaceView>,
+) {
+    if watch.as_ref().map(|(handle, _, _)| handle) == focus {
+        return;
+    }
+    *watch = focus.map(|handle| {
+        let on = cx.on_focus_in(handle, window, |_this, _w, cx| cx.notify());
+        let off = cx.on_focus_out(handle, window, |_this, _e, _w, cx| cx.notify());
+        (handle.clone(), on, off)
+    });
 }

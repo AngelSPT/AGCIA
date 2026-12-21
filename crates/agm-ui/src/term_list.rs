@@ -1,6 +1,7 @@
 //! Lista de terminales de una pestaña y botones «+» / «Claude» (story 41, FR-28, S63). Es una VISTA sobre el `Layout`:
 //! una fila por panel en orden de `PaneId` (creación, estable al mover divisiones); no guarda nada propio. Con un solo
 //! panel no hay columna (sin perder columnas, NFR-1): los botones van en la cabecera del panel.
+use crate::action_icon::{button, glyph, Icon};
 use crate::panes::TabPanes;
 use crate::tabs::WorkspaceView;
 use crate::theme::{self as th, ActiveTheme};
@@ -41,99 +42,66 @@ pub fn rows(tp: &TabPanes) -> Vec<Row> {
         .collect()
 }
 
-/// Botón con aspecto de botón (QA 40 D3: descubrible, no texto mudo): fondo `bg.raised`, borde `border.strong`.
-pub fn action_button(
-    id: impl Into<ElementId>,
-    text: &'static str,
-    cx: &Context<WorkspaceView>,
-) -> Stateful<Div> {
-    let t = cx.theme();
-    th::text(th::control_button(id, t), t.text.xs)
-        .px(px(t.space.s2))
-        .child(text)
-}
-
-fn compact_action_button(
-    id: impl Into<ElementId>,
-    text: &'static str,
-    compact: bool,
-    tip_text: &'static str,
-    cx: &Context<WorkspaceView>,
-) -> Stateful<Div> {
-    let t = cx.theme();
-    let pad = if compact { t.space.s1 } else { t.space.s2 };
-    th::text(th::control_button(id, t), t.text.xs)
-        .px(px(pad))
-        .tooltip(move |_w, cx| {
-            cx.new(|_| crate::tabs::DragGhost(tip_text.to_string()))
-                .into()
-        })
-        .child(text)
-}
-
-/// «+», «Claude», «AGY», «Codex» y «OpenCode» (acciones de la pestaña; no dependen del panel). `compact` acorta rótulos en la columna de 176 px.
+/// Acciones de la pestaña. Los mismos iconos en cabecera y en columna estrecha.
 pub fn actions(scope: usize, compact: bool, cx: &mut Context<WorkspaceView>) -> Div {
     let t = cx.theme();
-    let (claude_lbl, agy_lbl, codex_lbl, oc_lbl) = if compact {
-        ("Cl", "AGY", "Cdx", "OC")
-    } else {
-        ("Claude", "AGY", "Codex", "OpenCode")
-    };
     div()
         .flex()
-        .flex_row()
         .flex_none()
         .items_center()
         .gap(px(t.space.s1))
         .child(
-            compact_action_button(
+            button(
                 ("terminal-mas", scope),
-                "+",
-                compact,
+                Icon::Plus,
                 agm_core::file_menu::NEW_TERMINAL,
-                cx,
+                t,
             )
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.add_terminal(w, cx))),
         )
+        .when(!compact, |d| {
+            d.child(
+                div()
+                    .h(px(t.space.s4))
+                    .w(px(t.borders.hairline))
+                    .bg(th::color(t.border.default)),
+            )
+        })
         .child(
-            compact_action_button(
+            button(
                 ("claude-aqui", scope),
-                claude_lbl,
-                compact,
+                PaneKind::Claude.into(),
                 agm_core::empty::CLAUDE_HERE,
-                cx,
+                t,
             )
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_claude_here(w, cx))),
         )
         .child(
-            compact_action_button(
+            button(
                 ("agy-aqui", scope),
-                agy_lbl,
-                compact,
+                PaneKind::Antigravity.into(),
                 agm_core::empty::ANTIGRAVITY_HERE,
-                cx,
+                t,
             )
             .on_click(
                 cx.listener(|this, _e: &ClickEvent, w, cx| this.open_antigravity_here(w, cx)),
             ),
         )
         .child(
-            compact_action_button(
+            button(
                 ("codex-aqui", scope),
-                codex_lbl,
-                compact,
+                PaneKind::Codex.into(),
                 agm_core::empty::CODEX_HERE,
-                cx,
+                t,
             )
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_codex_here(w, cx))),
         )
         .child(
-            compact_action_button(
+            button(
                 ("opencode-aqui", scope),
-                oc_lbl,
-                compact,
+                PaneKind::OpenCode.into(),
                 agm_core::empty::OPENCODE_HERE,
-                cx,
+                t,
             )
             .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| this.open_opencode_here(w, cx))),
         )
@@ -154,11 +122,6 @@ pub fn column(
             .as_ref()
             .filter(|(e, _)| *e == id)
             .map(|(_, i)| i.clone());
-        let (glyph, gcolor) = match (r.kind, agg) {
-            (k, Some(st)) if k.is_agent() => (st.glyph(), crate::panel_view::state_colors(t, st).0),
-            (k, None) if k.is_agent() => ("–", t.fg.muted),
-            (_, _) => ("›", t.fg.muted),
-        };
         th::text(div(), t.text.sm)
             .id(("term-fila", id as usize))
             .flex()
@@ -188,19 +151,31 @@ pub fn column(
                     this.start_rename_pane(id, w, cx);
                 }
             }))
-            .child(div().flex_none().text_color(th::color(gcolor)).child(glyph))
+            .child(glyph(r.kind.into()))
+            .when_some(agg.filter(|_| r.kind.is_agent()), |d, st| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_color(th::color(crate::panel_view::state_colors(t, st).0))
+                        .child(st.glyph()),
+                )
+            })
             .child(match edit {
                 Some(input) => div().flex_1().min_w_0().h_full().child(input),
                 None => div().flex_1().min_w_0().overflow_hidden().child(r.label),
             })
             .child(
                 // «×» por terminal (story 42): `muted` -> `primary` al pasar por encima; no activa la fila (stop_propagation).
-                th::control_icon(("term-cerrar", id as usize), t)
-                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                        cx.stop_propagation();
-                        this.request_close_pane(id, cx)
-                    }))
-                    .child("×"),
+                button(
+                    ("term-cerrar", id as usize),
+                    Icon::Close,
+                    "Cerrar terminal",
+                    t,
+                )
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    cx.stop_propagation();
+                    this.request_close_pane(id, cx)
+                })),
             )
     });
     let list: Vec<_> = list.collect();

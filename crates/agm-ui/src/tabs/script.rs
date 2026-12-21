@@ -828,11 +828,18 @@ impl WorkspaceView {
                 ));
             }
             // Story 34: pasos del editor (ver `CodeView::test_step`) sobre el visor de la pestaña activa.
+            "mdfocus" => {
+                if let Some(focus) = self.ws.tabs.get(self.ws.active)
+                    .and_then(|t| self.viewers.get(&t.session))
+                    .and_then(|v| v.read(cx).preview_focus()) {
+                    focus.focus(window, cx);
+                }
+            }
             "edit" | "eexit" | "eclose" | "etype" | "epreedit" | "ekey" | "ecursor" | "esave"
             | "edlg" | "edlgkey" | "estate" | "elat" | "ewrap" | "iz" | "itext" | "istate" | "efind"
             | "ereplace" | "eqry" | "efindopt" | "ereplall" | "erepl1" | "efindstat" | "ecursoradd"
             | "ecolumn" | "etext" | "fslot" | "fclose" | "freopen" | "fback" | "fforward"
-            | "fstate" | "mdstate" | "mdtoggle" => {
+            | "fstate" | "mdstate" | "mdtoggle" | "mdsplit" | "ecomparestate" => {
                 if let Some(v) = self
                     .ws
                     .tabs

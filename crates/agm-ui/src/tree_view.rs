@@ -13,6 +13,7 @@ pub(crate) mod filter;
 mod menu;
 pub(crate) mod name_input;
 mod ops;
+use crate::action_icon::{button, glyph, Icon};
 use crate::icons;
 use crate::input_gate::InputGate;
 use crate::theme::{self as th, ActiveTheme};
@@ -964,7 +965,7 @@ impl TreeView {
                         .tooltip(move |_w, cx| {
                             cx.new(|_| crate::tabs::DragGhost(tip.clone())).into()
                         })
-                        .child("×"),
+                        .child(glyph(Icon::Close)),
                 )
                 .into_any_element(),
         )
@@ -1363,7 +1364,6 @@ impl Render for TreeView {
         let c = th::color;
         // Story 120: mini botón «Recargar» (solo tokens del tema); atenuado mientras recarga.
         let busy = self.reloading();
-        let nerd = crate::fonts::nerd_active();
         // Story 114: ojo «Mostrar/Ocultar ignorados» junto a ↻ (mismo estilo); acento mientras se muestran los ignorados.
         let hide = filter::hide_ignored();
         let eye_tip = if hide {
@@ -1371,21 +1371,17 @@ impl Render for TreeView {
         } else {
             "Ocultar ignorados"
         };
-        let eye_btn = th::control_icon_if("arbol-ignorados", t, true)
-            .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
-                this.focus.focus(w, cx);
-                this.toggle_ignored(cx);
-            }))
-            .tooltip(move |_w, cx| {
-                cx.new(|_| crate::tabs::DragGhost(eye_tip.to_string()))
-                    .into()
-            })
-            .when(!hide, |b| b.text_color(c(t.accent.text)))
-            .when(nerd, |b| {
-                b.font_family(crate::fonts::terminal_family())
-                    .child(if hide { icons::EYE_CLOSED } else { icons::EYE }.to_string())
-            })
-            .when(!nerd, |b| b.child(if hide { "Ig" } else { "IG" }));
+        let eye_btn = button(
+            "arbol-ignorados",
+            if hide { Icon::Hidden } else { Icon::Eye },
+            eye_tip,
+            t,
+        )
+        .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
+            this.focus.focus(w, cx);
+            this.toggle_ignored(cx);
+        }))
+        .when(!hide, |b| b.text_color(c(t.accent.text)));
         let filter_bar = self.render_filter_bar(cx);
         let (ent, focus_in, bounds_cell) = (cx.entity(), self.focus.clone(), self.bounds.clone());
         let tip = "Recargar árbol (F5)".to_string();
@@ -1395,12 +1391,7 @@ impl Render for TreeView {
                 this.reload(cx);
             }))
             .tooltip(move |_w, cx| cx.new(|_| crate::tabs::DragGhost(tip.clone())).into())
-            // U+21BB no existe en SpaceGrotesk ni en la Nerd Font: con la Nerd Font activa se usa nf-cod refresh.
-            .when(nerd, |b| {
-                b.font_family(crate::fonts::terminal_family())
-                    .child(icons::REFRESH.to_string())
-            })
-            .when(!nerd, |b| b.child("↻"));
+            .child(glyph(Icon::Refresh));
         // Story 57: el ancho lo da el contenedor de `tabs.rs` (divisor arrastrable); el borde derecho lo pinta el asa.
         div()
             .w_full()

@@ -141,9 +141,7 @@ impl Inner {
     fn settle(&mut self, now: Instant, overflow: bool, ms: u32) -> (Vis, bool) {
         let vis = self.fade.vis(now, overflow);
         let to = if vis == Vis::Full { 1.0 } else { 0.0 };
-        if (self.level.target() - to).abs() > f32::EPSILON {
-            self.level.retarget(to, now, ms);
-        }
+        self.level.retarget(to, now, ms);
         (vis, self.level.active(now))
     }
 

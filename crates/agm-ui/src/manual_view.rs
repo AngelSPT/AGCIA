@@ -17,6 +17,7 @@
 //!
 //! Aquí también están los tests de sincronía con el registro único de atajos (`agm_core::shortcuts`) y de los
 //! encabezados esperados.
+use crate::action_icon::{button, button_if, Icon};
 use crate::md_view::{MdContext, MdView};
 use crate::scrollbar::{self, ScrollbarState};
 use crate::theme::{self as th};
@@ -569,22 +570,28 @@ impl Render for ManualView {
                 .child(msg)
         });
         let nav = |id: &'static str, label: &'static str, fwd: bool, cx: &mut Context<Self>| {
-            let b = th::control_icon_if(id, t, total > 0).child(label);
+            let b = button_if(
+                id,
+                if fwd { Icon::Down } else { Icon::Up },
+                label,
+                t,
+                total > 0,
+            );
             if total == 0 {
                 b
             } else {
                 b.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.step(fwd, cx)))
             }
         };
-        let prev = nav("manual-anterior", "↑", false, cx);
-        let next = nav("manual-siguiente", "↓", true, cx);
+        let prev = nav("manual-anterior", "Coincidencia anterior", false, cx);
+        let next = nav("manual-siguiente", "Coincidencia siguiente", true, cx);
         let clear = has_q.then(|| {
-            th::control_icon("manual-limpiar", t)
-                .on_click(cx.listener(|this, _e: &ClickEvent, window, cx| {
+            button("manual-limpiar", Icon::Close, "Limpiar búsqueda", t).on_click(cx.listener(
+                |this, _e: &ClickEvent, window, cx| {
                     this.clear_query(cx);
                     this.focus_doc(window, cx);
-                }))
-                .child("×")
+                },
+            ))
         });
         let toolbar = div()
             .flex_none()
@@ -1057,7 +1064,7 @@ mod tests {
         use agm_core::settings::theme_from_name;
         for n in [
             "dark", "oscuro", "light", "claro", "vscode", "vs code", "vs-code", "clay", "arcilla",
-            "beige",
+            "earth", "tierra", "beige",
         ] {
             assert!(
                 theme_from_name(n).is_some(),

@@ -212,21 +212,7 @@ impl WorkspaceView {
         if tree.is_none() && !commands {
             return;
         }
-        self.prev_focus = if t.is_some_and(|t| {
-            self.trees
-                .get(&t.session)
-                .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
-        }) {
-            Restore::Tree
-        } else if t.is_some_and(|t| {
-            self.viewers
-                .get(&t.session)
-                .is_some_and(|v| v.read(cx).focus_handle().is_focused(window))
-        }) {
-            Restore::Viewer
-        } else {
-            Restore::Terminal
-        };
+        self.prev_focus = self.focus_kind(window, cx);
 
         let files = tree.map(|t| t.read(cx).files()).unwrap_or_default();
         let session = t.map(|t| t.session.clone()).unwrap_or_default();

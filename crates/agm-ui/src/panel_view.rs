@@ -314,7 +314,11 @@ pub(crate) fn agent_tag(t: &Theme, agent: agm_core::claude::AgentId) -> Div {
         .border(px(t.borders.hairline))
         .border_color(th::color(t.border.subtle))
         .text_color(th::color(t.fg.secondary))
-        .child(crate::usage_view::charts::dot(t, dot_color))
+        .child(
+            glyph(Icon::Agent(agent))
+                .size(px(t.heights.checkbox))
+                .text_color(th::color(dot_color)),
+        )
         .child(agent.short())
 }
 
@@ -432,6 +436,8 @@ pub fn render(
                         .h(px(t.heights.button))
                         .px(px(t.space.s3))
                         .rounded(px(t.radii.md))
+                        .gap(px(t.space.s1))
+                        .child(glyph(Icon::Send))
                         .when(checked_n > 0, |b| b.border_color(c(t.accent.base)))
                         .on_click(move |_e, w, app| send_act(w, app))
                         .child(if checked_n > 0 {
@@ -441,12 +447,8 @@ pub fn render(
                         }),
                 )
                 .child(
-                    th::text(th::control_button("actualizar", t), t.text.sm)
-                        .h(px(t.heights.button))
-                        .px(px(t.space.s3))
-                        .rounded(px(t.radii.md))
-                        .on_click(move |_e, w, app| refresh(w, app))
-                        .child("Actualizar"),
+                    button("actualizar", Icon::Refresh, "Actualizar", t)
+                        .on_click(move |_e, w, app| refresh(w, app)),
                 ),
         );
     let banner = crate::queue_modals::queue_warning(
@@ -684,19 +686,16 @@ fn render_card(
                 })
                 // Story 154 (FR-105): historial de sesiones del proyecto (no propaga el clic a la tarjeta).
                 .child(
-                    th::text(
-                        th::control_button(SharedString::from(format!("tarjeta-historial-{i}")), t),
-                        t.text.xs,
+                    button(
+                        SharedString::from(format!("tarjeta-historial-{i}")),
+                        Icon::History,
+                        "Historial",
+                        t,
                     )
-                    .h(px(t.heights.button))
-                    .flex_none()
-                    .px(px(t.space.s2))
-                    .rounded(px(t.radii.md))
                     .on_click(move |_e, w, app| {
                         app.stop_propagation();
                         hist(&hist_project, w, app)
-                    })
-                    .child("Historial"),
+                    }),
                 ),
         )
         .child(

@@ -678,7 +678,7 @@ impl WorkspaceView {
         let Some(v) = self.viewers.get(&t.session) else {
             return false;
         };
-        let focused = v.read(cx).focus_handle().is_focused(window);
+        let focused = v.read(cx).focus_handle().contains_focused(window, cx);
         let maximized = self.viewer_maximized.contains(&t.session);
         should_maximize_viewer(true, focused, maximized)
     }

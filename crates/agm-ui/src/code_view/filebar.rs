@@ -185,8 +185,16 @@ impl CodeView {
         self.switch(&t.path, None, None, true, cx)
     }
 
-    /// Cambio de ranura. `fresh` = (raíz, solo lectura) para un archivo que no estaba abierto. `false` = no se pudo (un
-    /// diálogo abierto o un guardado en curso): el archivo actual sigue activo.
+    /// Aparcar una ranura en recarga la convertiría en fría y se perdería
+    /// el búfer si la lectura falla o la versión comparada ya no coincide.
+    fn switch_blocked(&self) -> bool {
+        self.static_title.is_some()
+            || self.dialog.is_some()
+            || (self.busy != Busy::No && self.edit.is_some())
+    }
+
+    /// Cambio de ranura. `fresh` = (raíz, solo lectura) para un archivo que no estaba abierto.
+    /// `false` = no se pudo cambiar, el archivo actual sigue activo.
     fn switch(
         &mut self,
         path: &str,
@@ -195,7 +203,10 @@ impl CodeView {
         record: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.static_title.is_some() {
+        if self.switch_blocked() {
+            (self.log)(format!(
+                "editor: no se cambia a {path} durante una operación del editor"
+            ));
             return false;
         }
         if path == self.path {
@@ -218,12 +229,6 @@ impl CodeView {
                 }
             }
             return true;
-        }
-        if self.dialog.is_some() || self.busy == Busy::Saving {
-            (self.log)(format!(
-                "editor: no se cambia a {path}: hay un diálogo o un guardado en curso"
-            ));
-            return false;
         }
         let (line, col, top) = self.cur_pos();
         let old_path = self.path.clone();
@@ -485,7 +490,7 @@ impl CodeView {
 
     /// Reabre el último cerrado (con su cursor).
     pub fn reopen_closed(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.static_title.is_some() || self.dialog.is_some() || self.busy == Busy::Saving {
+        if self.switch_blocked() {
             return false;
         }
         let mut files = self.files.clone();
@@ -505,7 +510,7 @@ impl CodeView {
 
     /// Atrás/Adelante en el historial de posiciones. Si el archivo ya no está abierto, se reabre.
     pub fn navigate(&mut self, back: bool, cx: &mut Context<Self>) -> bool {
-        if self.static_title.is_some() {
+        if self.switch_blocked() {
             return false;
         }
         let (line, col, _) = self.cur_pos();
@@ -603,8 +608,9 @@ impl CodeView {
     }
 
     // ------------------------------------------------------------------ barra
-    /// Barra de pestañas de archivo (solo con 2 o más): nombre, ● modificado, ✕, clic activa y clic medio cierra.
+    /// Barra de archivos: estado modificado, activa con clic y cierra con clic medio.
     pub(super) fn render_file_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::action_icon::{button, Icon};
         if self.static_title.is_some() || self.files.len() < 2 {
             return None;
         }
@@ -625,6 +631,8 @@ impl CodeView {
                     .to_string();
                 let dirty = self.slot_dirty(&f.path);
                 let on = Some(i) == active;
+                let close_tip = format!("Cerrar {name}");
+                let path = f.path.clone();
                 th::text(div(), t.text.sm)
                     .id(("archivo", i))
                     .flex_none()
@@ -652,6 +660,7 @@ impl CodeView {
                     .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                         this.activate_slot(i, cx);
                     }))
+                    .tooltip(move |_, cx| cx.new(|_| crate::tabs::DragGhost(path.clone())).into())
                     .on_mouse_down(
                         MouseButton::Middle,
                         cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
@@ -671,18 +680,12 @@ impl CodeView {
                         d.child(div().flex_none().text_color(c(t.accent.text)).child("●"))
                     })
                     .child(
-                        div()
-                            .id(("archivo-cerrar", i))
-                            .flex_none()
-                            .px(px(t.space.s1))
-                            .rounded(px(t.radii.sm))
-                            .text_color(c(t.fg.muted))
-                            .hover(|h| h.bg(c(t.bg.overlay)).text_color(c(t.fg.primary)))
-                            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                        button(("archivo-cerrar", i), Icon::Close, close_tip, t).on_click(
+                            cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                 this.close_slot(i, cx);
                                 cx.stop_propagation();
-                            }))
-                            .child("✕"),
+                            }),
+                        ),
                     )
                     .into_any_element()
             })

@@ -1,7 +1,8 @@
 //! Paneles y divisiones de una pestaña (story 09, FR-7). La geometría y las reglas viven en `agm_core::layout`;
 //! aquí solo se pintan (flexbox anidado: las proporciones y los separadores los resuelve el motor de layout) y se
 //! cablean ratón y foco. Cada panel es una sesión tmux propia `<proyecto>-<n>` con su `TermView`.
-use crate::tabs::WorkspaceView;
+use crate::action_icon::{button, glyph, Icon};
+use crate::tabs::{BodyFocus, WorkspaceView};
 use crate::term_view::TermView;
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::layout::{Axis, Layout, Node, PaneId, PaneKind, SEP};
@@ -354,9 +355,9 @@ pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
     }
 }
 
-/// Texto del indicador de la cabecera de un panel maximizado: «maximizado (n de m)» (story 56, FR-36).
+/// Texto del indicador de la cabecera de un panel maximizado: «n / m» (story 56, FR-36).
 pub fn zoom_label(n: usize, m: usize) -> String {
-    format!("maximizado ({n} de {m})")
+    format!("{n} / {m}")
 }
 
 /// Controles de la cabecera de un panel con ≥ 2 terminales: con uno maximizado, indicador + anterior/siguiente +
@@ -376,9 +377,6 @@ fn zoom_controls(tp: &TabPanes, id: PaneId, cx: &mut Context<WorkspaceView>) -> 
         .items_center()
         .gap(px(t.space.s1));
     if zoomed {
-        let btn = |scope: &'static str, text: &'static str, cx: &Context<WorkspaceView>| {
-            crate::term_list::action_button((scope, id as usize), text, cx)
-        };
         row.when_some(pos, |d, (n, m)| {
             d.child(
                 th::text(div(), t.text.xs)
@@ -390,27 +388,47 @@ fn zoom_controls(tp: &TabPanes, id: PaneId, cx: &mut Context<WorkspaceView>) -> 
             )
         })
         .child(
-            btn("term-ant", "‹", cx).flex_none().on_click(
-                cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(false, cx)),
-            ),
+            button(
+                ("term-ant", id as usize),
+                Icon::Left,
+                "Terminal anterior",
+                t,
+            )
+            .flex_none()
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(false, cx))),
         )
         .child(
-            btn("term-sig", "›", cx).flex_none().on_click(
-                cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(true, cx)),
-            ),
+            button(
+                ("term-sig", id as usize),
+                Icon::Right,
+                "Terminal siguiente",
+                t,
+            )
+            .flex_none()
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.cycle_terminal(true, cx))),
         )
         .child(
-            btn("term-restaurar", "Restaurar", cx)
-                .flex_none()
-                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_maximize(cx))),
+            button(
+                ("term-restaurar", id as usize),
+                Icon::Collapse,
+                "Restaurar paneles",
+                t,
+            )
+            .flex_none()
+            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| this.toggle_maximize(cx))),
         )
     } else {
         row.child(
-            crate::term_list::action_button(("term-maximizar", id as usize), "Maximizar", cx)
-                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                    this.focus_pane(id, cx);
-                    this.toggle_maximize(cx)
-                })),
+            button(
+                ("term-maximizar", id as usize),
+                Icon::Expand,
+                "Maximizar terminal",
+                t,
+            )
+            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                this.focus_pane(id, cx);
+                this.toggle_maximize(cx)
+            })),
         )
     }
 }
@@ -444,6 +462,7 @@ pub fn render_panes(
     pstate: Option<(SessionState, u64)>,
     agg: Option<SessionState>,
     editing: Option<(PaneId, Entity<crate::tree_view::name_input::NameInput>)>,
+    focus: &crate::motion::Selection<BodyFocus>,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
     let multi = tp.layout.len() > 1;
@@ -457,6 +476,7 @@ pub fn render_panes(
             multi,
             dragging,
             pstate,
+            focus,
             cx,
         ),
         None => node(
@@ -466,6 +486,7 @@ pub fn render_panes(
             multi,
             dragging,
             pstate,
+            focus,
             cx,
         ),
     };
@@ -491,9 +512,10 @@ fn leaf(
     id: u32,
     multi: bool,
     pstate: Option<(SessionState, u64)>,
+    focus: &crate::motion::Selection<BodyFocus>,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
-    let focused = multi && tp.layout.focus() == id;
+    let focus_level = focus.level(|focus| *focus == BodyFocus::Pane(id));
     let view = tp.panes.get(&id).map(|p| p.view.clone());
     // Story 24: «Iniciar sesión» del estado vacío de un panel sin sesión recrea este panel.
     if let Some(v) = &view {
@@ -548,24 +570,34 @@ fn leaf(
         .gap(px(t.space.s2))
         .h(px(t.heights.pane_header))
         .px(px(t.space.s3))
-        .bg(th::color(t.bg.surface))
+        .bg(crate::motion::mix(
+            th::color(t.bg.surface),
+            th::color(t.bg.raised),
+            focus_level,
+        ))
         .border_b(px(t.borders.hairline))
         .border_color(th::color(t.border.subtle))
-        .text_color(th::color(if focused {
-            t.fg.primary
-        } else {
-            t.fg.secondary
-        }))
+        .text_color(crate::motion::mix(
+            th::color(t.fg.secondary),
+            th::color(t.fg.primary),
+            focus_level,
+        ))
+        .child(glyph(kind.unwrap_or(PaneKind::Bash).into()))
         .child(
             div()
-                .text_color(th::color(state.map_or(t.fg.muted, |(st, _)| {
-                    crate::panel_view::state_colors(t, st).0
-                })))
-                .child(state.map_or("–", |(st, _)| st.glyph())),
+                .min_w_0()
+                .truncate()
+                .font_weight(th::weight(t.text.md.weight))
+                .child(name),
         )
-        .child(div().font_weight(th::weight(t.text.md.weight)).child(name))
         .when_some(state, |d, (st, since)| {
             d.child(
+                div()
+                    .flex_none()
+                    .text_color(th::color(crate::panel_view::state_colors(t, st).0))
+                    .child(st.glyph()),
+            )
+            .child(
                 th::text(div(), t.text.xs)
                     .flex_shrink(1.)
                     .min_w_0()
@@ -583,7 +615,7 @@ fn leaf(
             d.child(div().flex_1())
                 .child(crate::term_list::actions(id as usize, false, cx))
         })
-        // Con ≥ 2 terminales (story 56): indicador «maximizado (n de m)» y botones ‹ › / Maximizar|Restaurar.
+        // Con ≥ 2 terminales (story 56): indicador «n / m» y botones ‹ › / Maximizar|Restaurar.
         .when(multi, |d| {
             d.child(div().flex_1()).child(zoom_controls(tp, id, cx))
         });
@@ -593,7 +625,11 @@ fn leaf(
         .flex()
         .flex_col()
         .border(px(t.borders.hairline))
-        .border_color(th::color(if focused { t.border.strong } else { t.bg.base }))
+        .border_color(crate::motion::mix(
+            th::color(t.bg.base),
+            th::color(t.border.strong),
+            if multi { focus_level } else { 0.0 },
+        ))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _e: &MouseDownEvent, _w, cx| this.focus_pane(id, cx)),
@@ -610,10 +646,11 @@ fn node(
     multi: bool,
     dragging: Option<&[bool]>,
     pstate: Option<(SessionState, u64)>,
+    focus: &crate::motion::Selection<BodyFocus>,
     cx: &mut Context<WorkspaceView>,
 ) -> AnyElement {
     match n {
-        Node::Leaf(id) => leaf(tp, *id, multi, pstate, cx),
+        Node::Leaf(id) => leaf(tp, *id, multi, pstate, focus, cx),
         Node::Split { axis, ratio, a, b } => {
             let here = path.clone();
             let horiz = *axis == Axis::Horizontal;
@@ -626,10 +663,10 @@ fn node(
                     .overflow_hidden()
             };
             path.push(false);
-            let ea = node(tp, a, path, multi, dragging, pstate, cx);
+            let ea = node(tp, a, path, multi, dragging, pstate, focus, cx);
             path.pop();
             path.push(true);
-            let eb = node(tp, b, path, multi, dragging, pstate, cx);
+            let eb = node(tp, b, path, multi, dragging, pstate, focus, cx);
             path.pop();
             let p_drag = here.clone();
             // Separador: zona de captura de `SEP` px con una línea de 1 px centrada: `border.default`; `border.strong` al

@@ -716,7 +716,7 @@ impl CodeView {
         let t = agm_theme::active();
         let mut w = f32::from(self.body_bounds.get().size.width);
         if w <= 0. {
-            w = if self.preview.is_some() {
+            w = if self.preview_mode() == mdpreview::Mode::Split {
                 self.avail_w / 2.
             } else {
                 self.avail_w
@@ -818,7 +818,11 @@ impl CodeView {
         if w <= 0. {
             return None;
         }
-        let w = if self.preview.is_some() { w / 2. } else { w }; // story 144: el panel ocupa la mitad derecha
+        let w = if self.preview_mode() == mdpreview::Mode::Split && self.avail_w > 0. {
+            w / 2.
+        } else {
+            w
+        };
         let (gutter, _) = self.metrics();
         let cw = if self.cw > 0. { self.cw } else { col_w() };
         let view_w = w - t.space.s3 - gutter - t.borders.marker;
@@ -1215,24 +1219,33 @@ fn header_fit(width: f32, dirty: bool) -> (bool, bool, bool) {
 
 impl Render for CodeView {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::action_icon::{button, Icon};
         // (el visor de solo lectura sigue intacto; el modo edición pinta su propio cuerpo)
         self.sync_theme(cx);
         self.find_tick(cx); // story 130: relanza la búsqueda si cambió la consulta o el documento
         self.preview_tick(cx); // story 144: vista previa de Markdown (debounce 150 ms)
-                               // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
-        if _w.is_window_active() && self.focus.is_focused(_w) {
+        let preview_mode = self.preview_mode();
+        let reading = preview_mode == mdpreview::Mode::Reading;
+        // Story 68 (S135): una sola comprobación del disco al ganar el foco (sin temporizador).
+        if _w.is_window_active() && self.focus.contains_focused(_w, cx) {
             if !self.focus_seen.replace(true) {
                 self.focus_check(cx);
             }
         } else {
             self.focus_seen.set(false);
         }
-        self.settle_hscroll(); // story 146: barra horizontal y acotado del desplazamiento
+        if !reading {
+            self.settle_hscroll(); // story 146: barra horizontal y acotado del desplazamiento
+        }
         if self.bar_moved.take() {
             self.top_anchor = None; // arrastre de la barra: el `offset` de la lista vuelve a ser la verdad (como la rueda)
         }
         let ext_band = self.render_ext_band(cx);
-        let find_band = self.render_find_band(_w, cx);
+        let find_band = if reading {
+            None
+        } else {
+            self.render_find_band(_w, cx)
+        };
         let file_bar = self.render_file_bar(cx);
         let t = cx.theme();
         let c = th::color;
@@ -1257,11 +1270,14 @@ impl Render for CodeView {
             && !self.binary
             && !image
             && !editing
+            && !reading
             && !self.read_only
             && self.busy == Busy::No
             && self.static_title.is_none();
         let mut info = String::new();
-        if let Some(e) = self.edit_info() {
+        if reading {
+            info = "Markdown".into();
+        } else if let Some(e) = self.edit_info() {
             info = e;
         } else if let Some(i) = self.image_info() {
             info = i;
@@ -1278,14 +1294,15 @@ impl Render for CodeView {
             );
         }
         self.measure(_w);
-        if self.wrap_key() == self.hint_key {
+        if !reading && self.wrap_key() == self.hint_key {
             // el desplazamiento se midió con el mapa actual: la pista vale (salvo si hay ancla)
             self.top_hint = self
                 .top_anchor
                 .unwrap_or_else(|| self.line_at_row(self.top_row()));
         }
         self.preview_sync(cx); // story 144: el editor manda el desplazamiento del panel
-        let viewing = matches!(self.status, Status::Ready) && !self.binary && !editing && !image;
+        let viewing =
+            matches!(self.status, Status::Ready) && !self.binary && !editing && !image && !reading;
         if viewing {
             self.sync_view_wrap();
         }
@@ -1300,7 +1317,17 @@ impl Render for CodeView {
         let hscroll = self.hscroll;
         let (show_info, long_dirty, show_ro) = header_fit(self.avail_w, dirty || gone);
         // Story 74: botones de zoom de la imagen con sitio para ellos (al ancho mínimo, «×» sigue visible)
-        let can_preview = self.can_preview() && (self.avail_w <= 0. || self.avail_w >= 520.);
+        let can_preview = self.can_preview() || preview_mode != mdpreview::Mode::Source;
+        let (preview_icon, preview_label) = if preview_mode == mdpreview::Mode::Source {
+            (Icon::Eye, "Leer Markdown")
+        } else {
+            (Icon::Code, "Volver al código")
+        };
+        let (split_icon, split_label) = if preview_mode == mdpreview::Mode::Split {
+            (Icon::Eye, "Leer Markdown a todo el ancho")
+        } else {
+            (Icon::Split, "Dividir código y lectura Markdown")
+        };
         let img_buttons = self.image_shown() && (self.avail_w <= 0. || self.avail_w >= 440.);
         let max_tip = if self.maximized {
             "Restaurar editor (Ctrl+Shift+M)"
@@ -1416,6 +1443,7 @@ impl Render for CodeView {
         .min_h_0();
         // Cuerpo: `s3` de aire sobre la primera línea (maqueta); los avisos de estado van en `fg.muted/secondary` o `status.error`.
         let body = match &self.status {
+            _ if reading => self.render_preview_panel(cx),
             _ if image => self.render_image_body(_w, cx),
             Status::Loading => div()
                 .p(px(t.space.s3))
@@ -1457,9 +1485,8 @@ impl Render for CodeView {
                 )
                 .into_any_element(),
         };
-        // Story 144: con la vista previa abierta, el cuerpo comparte la fila con el panel (mitad y mitad)
-        let body = match self.render_preview_panel(cx) {
-            Some(panel) => div()
+        let body = if preview_mode == mdpreview::Mode::Split {
+            div()
                 .flex_1()
                 .min_h_0()
                 .flex()
@@ -1473,11 +1500,15 @@ impl Render for CodeView {
                         .flex_col()
                         .child(body),
                 )
-                .child(panel)
-                .into_any_element(),
-            None => body,
+                .child(self.render_preview_panel(cx))
+                .into_any_element()
+        } else {
+            body
         };
-        self.hint_key = self.wrap_key();
+        let opacity = self.preview_opacity(_w);
+        if !reading {
+            self.hint_key = self.wrap_key();
+        }
         if std::mem::take(&mut self.pin_dirty) {
             cx.notify();
         }
@@ -1510,19 +1541,27 @@ impl Render for CodeView {
             .text_size(px(body_size()))
             .text_color(c(t.fg.primary))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // Story 136: Ctrl+W, Alt+Mayús+T y Alt+←/→ (archivos abiertos), con el visor, el editor o una imagen
                 if this.slot_key(ev, cx) {
                     cx.stop_propagation();
                     return;
                 }
-                // Story 142: con «Ver cambios» abierto, Esc vuelve y nada llega al editor de debajo
-                if this.diff_pane_key(ev, cx) {
+                if this.preview_key(ev, cx) {
+                    this.focus.focus(window, cx);
                     cx.stop_propagation();
                     return;
                 }
-                // Story 144: Ctrl+Shift+V alterna la vista previa de un `.md`
-                if this.preview_key(ev, cx) {
+                if this.dialog.is_none() && this.reading_has_keyboard(window) {
+                    // Las teclas de lectura se consumen aquí. Los demás atajos siguen hacia
+                    // WorkspaceView sin pasar por el código que está oculto.
+                    if this.reading_key(ev, window, cx) {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                // Story 142: con «Ver cambios» abierto, Esc vuelve y nada llega al editor de debajo
+                if this.diff_pane_key(ev, cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -1560,7 +1599,7 @@ impl Render for CodeView {
             .on_scroll({
                 let (list, y0) = (self.scroll.clone(), y0.clone());
                 cx.listener(move |this, ev: &ScrollEvent, _w, cx| {
-                    if this.is_image() {
+                    if this.is_image() || this.preview_mode() == mdpreview::Mode::Reading {
                         return; // la rueda de la imagen la atiende su lienzo
                     }
                     this.top_anchor = None; // el usuario desplaza: el `offset` de la lista vuelve a ser la verdad
@@ -1673,10 +1712,10 @@ impl Render for CodeView {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(t.space.s3))
+                            .gap(px(t.space.s1))
                             .flex_none() // O2 (QA 51): los metadatos no ceden; la carpeta (flex_1) es la que se recorta
                             .ml(px(t.space.s3))
-                            .when(show_info, |d| {
+                            .when(show_info && (!can_preview || self.avail_w >= 600.), |d| {
                                 d.child(div().flex_none().whitespace_nowrap().child(info))
                             })
                             .when(dirty, |d| {
@@ -1699,66 +1738,92 @@ impl Render for CodeView {
                             })
                             .when(img_buttons, |d| d.child(self.image_buttons(cx)))
                             .when(can_preview, |d| {
+                                let tip = |label, id| {
+                                    let keys = agm_core::shortcuts::effective(id);
+                                    if keys.is_empty() {
+                                        String::from(label)
+                                    } else {
+                                        format!("{label} ({keys})")
+                                    }
+                                };
                                 d.child(
-                                    th::control_button("vista-previa-md", t)
-                                        .whitespace_nowrap()
-                                        .px(px(t.space.s2))
-                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                            this.toggle_md_preview(cx)
-                                        }))
-                                        .child("Vista previa"),
+                                    button(
+                                        "vista-previa-md",
+                                        preview_icon,
+                                        tip(preview_label, "editor.md_preview"),
+                                        t,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _e: &ClickEvent, w, cx| {
+                                            this.toggle_md_preview(cx);
+                                            this.focus.focus(w, cx);
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    button(
+                                        "md-dividir",
+                                        split_icon,
+                                        tip(split_label, "editor.md_split"),
+                                        t,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _e: &ClickEvent, w, cx| {
+                                            this.toggle_md_split(cx);
+                                            this.focus.focus(w, cx);
+                                        },
+                                    )),
                                 )
                             })
                             .when(can_edit, |d| {
                                 d.child(
-                                    th::control_button("editar", t)
-                                        .whitespace_nowrap()
-                                        .px(px(t.space.s2))
-                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                    button("editar", Icon::Edit, "Editar (Ctrl+E)", t).on_click(
+                                        cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                             this.begin_edit(cx)
-                                        }))
-                                        .child("Editar"),
+                                        }),
+                                    ),
                                 )
                             })
                             .when(editing && (dirty || gone), |d| {
                                 d.child(
-                                    th::control_button("guardar", t)
-                                        .whitespace_nowrap()
-                                        .px(px(t.space.s2))
-                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                    button("guardar", Icon::Save, "Guardar (Ctrl+S)", t).on_click(
+                                        cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                             this.save(SaveOpts::default(), None, cx)
-                                        }))
-                                        .child("Guardar"),
+                                        }),
+                                    ),
                                 )
                             })
-                            .when(editing && show_ro, |d| {
+                            .when(editing && show_ro && !reading, |d| {
                                 d.child(
-                                    th::control_button("solo-lectura", t)
-                                        .whitespace_nowrap()
-                                        .px(px(t.space.s2))
+                                    button("solo-lectura", Icon::Check, "Terminar edición", t)
                                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                             this.request(Next::ExitEdit, cx)
-                                        }))
-                                        .child("Solo lectura"),
+                                        })),
                                 )
                             })
                             .child(
-                                th::control_icon("maximizar-visor", t)
-                                    .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| {
+                                button(
+                                    "maximizar-visor",
+                                    if self.maximized {
+                                        Icon::Collapse
+                                    } else {
+                                        Icon::Expand
+                                    },
+                                    max_tip,
+                                    t,
+                                )
+                                .on_click(cx.listener(
+                                    |_this, _e: &ClickEvent, _w, cx| {
                                         cx.emit(CodeEvent::ToggleMaximize);
-                                    }))
-                                    .tooltip(move |_w, cx| {
-                                        cx.new(|_| crate::tabs::DragGhost(max_tip.to_string()))
-                                            .into()
-                                    })
-                                    .child(if self.maximized { "❐" } else { "□" }),
+                                    },
+                                )),
                             )
                             .child(
-                                th::control_icon("cerrar-visor", t)
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                button("cerrar-visor", Icon::Close, "Cerrar editor", t).on_click(
+                                    cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                         this.request(Next::Close, cx)
-                                    }))
-                                    .child("×"),
+                                    }),
+                                ),
                             ),
                     ),
             )
@@ -1799,7 +1864,15 @@ impl Render for CodeView {
                 )
             })
             .children(find_band)
-            .child(body)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .opacity(opacity)
+                    .child(body),
+            )
     }
 }
 

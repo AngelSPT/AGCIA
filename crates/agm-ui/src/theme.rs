@@ -96,12 +96,7 @@ pub fn control_button_if(id: impl Into<ElementId>, t: &Theme, enabled: bool) -> 
     }
 }
 
-/// Botón de icono (×, «+»): `control_button` cuadrado de `heights.icon_button` (≥ 24 px).
-pub fn control_icon(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
-    control_icon_if(id, t, true)
-}
-
-/// `control_icon` activable/desactivable (ver `control_button_if`).
+/// Botón de icono sin marco, con área de clic de `heights.icon_button` (≥ 24 px).
 pub fn control_icon_if(id: impl Into<ElementId>, t: &Theme, enabled: bool) -> Stateful<Div> {
     let base = div()
         .id(id)

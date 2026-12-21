@@ -260,6 +260,7 @@ impl CodeView {
 
     /// Alt+F5 / Alt+Mayús+F5: lleva el cursor al siguiente / anterior cambio (con vuelta).
     pub fn diff_jump(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.show_code_for_action(cx);
         let Some(st) = self.edit.as_ref() else {
             return;
         };
@@ -278,6 +279,7 @@ impl CodeView {
 
     /// «Ver cambios»: diff unificado del archivo contra `HEAD` en una vista de solo lectura.
     pub fn view_changes(&mut self, cx: &mut Context<Self>) {
+        self.show_code_for_action(cx);
         if self.static_title.is_some() || self.is_image() || self.binary {
             return;
         }

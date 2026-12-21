@@ -992,6 +992,7 @@ impl CodeView {
     /// Story 132 (FR-100): Ctrl+/ y el comando «Comentar o descomentar las líneas». Sin lenguaje de comentarios conocido
     /// (o JSON) avisa y no toca el texto.
     pub fn toggle_comment(&mut self, cx: &mut Context<Self>) {
+        self.show_code_for_action(cx);
         if self.edit.is_none() {
             self.set_notice(
                 "Activa el modo edición (Ctrl+E) para comentar líneas".into(),
@@ -1018,6 +1019,7 @@ impl CodeView {
     /// Story 134 (FR-101): Ctrl+D y el comando «Seleccionar siguiente coincidencia». Con un cursor vacío selecciona la
     /// palabra; después añade la siguiente aparición. Avisa si no hay más.
     pub fn select_next(&mut self, cx: &mut Context<Self>) {
+        self.show_code_for_action(cx);
         let Some(st) = self.edit.as_mut() else {
             return self.set_notice(
                 "Activa el modo edición (Ctrl+E) para usar varios cursores".into(),
@@ -1974,9 +1976,10 @@ impl CodeView {
             }
             // QA 144: `mdstate` registra el estado de la vista previa de Markdown y el contador de repintados del panel
             "mdstate" => {
-                let msg = match self.preview.as_ref() {
+                let msg = match self.preview.as_ref().filter(|p| p.mode != mdpreview::Mode::Source) {
                     Some(p) => format!(
-                        "vista previa: abierta gen={} recortada={} bloques={} bloque_superior={} sincronizado={:?} top_hint={} renders_md={}",
+                        "vista previa: abierta modo={:?} gen={} recortada={} bloques={} bloque_superior={} sincronizado={:?} top_hint={} renders_md={}",
+                        p.mode,
                         p.gen(),
                         p.clipped(),
                         p.md().read(cx).doc().blocks.len(),
@@ -1990,6 +1993,7 @@ impl CodeView {
                 (log)(msg);
             }
             "mdtoggle" => self.toggle_md_preview(cx),
+            "mdsplit" => self.toggle_md_split(cx),
             "fstate" => {
                 let (l, c, _) = self.cur_pos();
                 let slots: Vec<String> = self
@@ -2241,10 +2245,12 @@ impl EntityInputHandler for CodeView {
         &mut self,
         r: Option<std::ops::Range<usize>>,
         text: &str,
-        _w: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.commit_text(r, text, cx);
+        if !self.reading_has_keyboard(window) {
+            self.commit_text(r, text, cx);
+        }
     }
 
     fn replace_and_mark_text_in_range(
@@ -2252,10 +2258,14 @@ impl EntityInputHandler for CodeView {
         _r: Option<std::ops::Range<usize>>,
         new_text: &str,
         _sel: Option<std::ops::Range<usize>>,
-        _w: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.dialog.is_some() || (self.find.open && self.find.on) {
+        if self.reading_has_keyboard(window)
+            || self.gate.blocked()
+            || self.dialog.is_some()
+            || (self.find.open && self.find.on)
+        {
             return;
         }
         if let Some(st) = self.edit.as_mut() {
